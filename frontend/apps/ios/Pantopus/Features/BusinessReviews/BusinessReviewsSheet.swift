@@ -141,19 +141,48 @@ struct BusinessReviewsSheet: View {
     @ViewBuilder private var content: some View {
         switch model.phase {
         case .loading:
-            VStack(spacing: Spacing.s3) {
-                ForEach(0..<4, id: \.self) { _ in Shimmer(height: 110, cornerRadius: Radii.lg) }
-                Spacer()
-            }
-            .padding(Spacing.s4)
-            .accessibilityElement(children: .ignore)
-            .accessibilityLabel("Loading reviews")
+            loading
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel("Loading reviews")
         case let .failed(message):
             ErrorState(message: message) { await model.load() }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
         case .loaded:
             list
         }
+    }
+
+    /// The blocks where the list will be: on a big screen the business's name, then the reviews side by side where the
+    /// sheet has the width.
+    @ViewBuilder private var loading: some View {
+        if WideLayout.isBigScreen {
+            VStack(alignment: .leading, spacing: Spacing.s3) {
+                Shimmer(width: 220, height: 40, cornerRadius: Radii.sm)
+                if onWrite != nil { Shimmer(height: 48, cornerRadius: Radii.lg) }
+                LazyVGrid(columns: columns, alignment: .leading, spacing: Spacing.s3) {
+                    ForEach(0..<6, id: \.self) { _ in Shimmer(height: 110, cornerRadius: Radii.lg) }
+                }
+                Spacer(minLength: Spacing.s0)
+            }
+            .padding(Spacing.s4)
+            .frame(maxWidth: listWidth)
+            .frame(maxWidth: .infinity)
+        } else {
+            VStack(spacing: Spacing.s3) {
+                ForEach(0..<4, id: \.self) { _ in Shimmer(height: 110, cornerRadius: Radii.lg) }
+                Spacer()
+            }
+            .padding(Spacing.s4)
+        }
+    }
+
+    /// One review a row in a phone-wide sheet; side by side in a wide one.
+    private var columns: [GridItem] {
+        [GridItem(.adaptive(minimum: 280), spacing: Spacing.s3, alignment: .top)]
+    }
+
+    private var listWidth: CGFloat {
+        WideLayout.splits(width: width, dynamicTypeSize: typeSize) ? .infinity : 640
     }
 
     private var list: some View {
@@ -164,14 +193,9 @@ struct BusinessReviewsSheet: View {
                     PrimaryButton(title: "Write a review") { onWrite() }
                         .accessibilityIdentifier("businessReviews.write")
                 }
-                // One review a row in a phone-wide sheet; side by side in a wide one. No grid without reviews: an
-                // empty grid still adds the stack's spacing.
+                // No grid without reviews: an empty grid still adds the stack's spacing.
                 if !model.cards.isEmpty {
-                    LazyVGrid(
-                        columns: [GridItem(.adaptive(minimum: 280), spacing: Spacing.s3, alignment: .top)],
-                        alignment: .leading,
-                        spacing: Spacing.s3
-                    ) {
+                    LazyVGrid(columns: columns, alignment: .leading, spacing: Spacing.s3) {
                         ForEach(model.cards) { card in
                             BizReviewCard(card: card, businessName: businessName, onReport: onReport)
                                 .onAppear {
@@ -190,7 +214,7 @@ struct BusinessReviewsSheet: View {
                 if model.paidCount > 0 { meaning }
             }
             .padding(Spacing.s4)
-            .frame(maxWidth: WideLayout.splits(width: width, dynamicTypeSize: typeSize) ? .infinity : 640)
+            .frame(maxWidth: listWidth)
             .frame(maxWidth: .infinity)
         }
     }

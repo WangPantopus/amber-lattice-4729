@@ -64,13 +64,23 @@ struct OrderTrackerView: View {
         switch model.state {
         case .loading:
             ScrollView {
-                VStack(spacing: Spacing.s4) {
-                    Shimmer(height: 150, cornerRadius: Radii.xl)
-                    Shimmer(height: 60, cornerRadius: Radii.lg)
+                // Where the order will be: the pass and its steps, the receipt beside them on a wide screen.
+                WideColumns {
+                    VStack(spacing: Spacing.s4) {
+                        Shimmer(height: 150, cornerRadius: Radii.xl)
+                        Shimmer(height: 60, cornerRadius: Radii.lg)
+                    }
+                    .placeColumn(.leading, order: 0)
                     Shimmer(height: 180, cornerRadius: Radii.lg)
+                        .padding(.top, Spacing.s4)
+                        .placeColumn(.trailing, order: 1, trimsTop: Spacing.s4)
                 }
                 .padding(Spacing.s4)
+                .frame(maxWidth: WideLayout.splits(width: width, dynamicTypeSize: typeSize) ? .infinity : 640)
+                .frame(maxWidth: .infinity)
             }
+            .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
+            .wideColumnsScreen()
             .accessibilityIdentifier("orderTracker.loading")
         case let .loaded(order):
             loaded(order)

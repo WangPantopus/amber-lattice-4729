@@ -45,18 +45,8 @@ public struct BusinessPaymentsView: View {
             loadingSkeleton
         case let .loaded(payload):
             ScrollView {
-                // On a big screen wide enough for two columns the note sits beside the account; elsewhere under it.
-                WideColumns {
-                    payoutCard(payload)
-                        .placeColumn(.leading, order: 0)
-                    footnote
-                        .padding(.top, Spacing.s3)
-                        .placeColumn(.trailing, order: 1, trimsTop: Spacing.s3)
-                }
-                .padding(.vertical, Spacing.s4)
-                .wideColumnsMargins()
+                page(account: payoutCard(payload), note: footnote)
             }
-            .wideColumnsScreen()
             .accessibilityIdentifier("businessPayments.loaded")
         case let .error(message):
             EmptyState(
@@ -71,19 +61,33 @@ public struct BusinessPaymentsView: View {
         }
     }
 
+    /// The account over its note: two cards on a phone; on a big screen a short page, one card in the middle.
+    private func page(account: some View, note: some View) -> some View {
+        let isBig = WideLayout.isBigScreen
+        return VStack(spacing: Spacing.s0) {
+            account
+            if isBig {
+                Rectangle()
+                    .fill(Theme.Color.appBorderSubtle)
+                    .frame(height: 1)
+                    .padding(.vertical, Spacing.s4)
+            }
+            note.padding(.top, isBig ? Spacing.s0 : Spacing.s3)
+        }
+        .padding(isBig ? Spacing.s0 : Spacing.s4)
+        .shortPageCard(padding: Spacing.s5)
+    }
+
     // MARK: - Loading
 
     private var loadingSkeleton: some View {
-        WideColumns {
-            Shimmer(height: 190, cornerRadius: Radii.lg)
-                .placeColumn(.leading, order: 0)
-            Shimmer(height: 68, cornerRadius: Radii.lg)
-                .padding(.top, Spacing.s3)
-                .placeColumn(.trailing, order: 1, trimsTop: Spacing.s3)
+        ScrollView {
+            page(
+                account: Shimmer(height: 190, cornerRadius: Radii.lg),
+                note: Shimmer(height: WideLayout.isBigScreen ? 44 : 68, cornerRadius: Radii.lg)
+            )
         }
-        .padding(.vertical, Spacing.s4)
-        .wideColumnsMargins()
-        .wideColumnsScreen()
+        .scrollDisabled(true)
         .accessibilityIdentifier("businessPayments.loading")
     }
 
@@ -111,14 +115,8 @@ public struct BusinessPaymentsView: View {
 
             primaryAction(payload)
         }
-        .padding(14)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Theme.Color.appSurface)
-        .clipShape(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
-        .overlay(
-            RoundedRectangle(cornerRadius: Radii.lg, style: .continuous)
-                .stroke(Theme.Color.appBorder, lineWidth: 1)
-        )
+        .modifier(PaymentsPhoneCard(padding: 14))
         .accessibilityIdentifier("businessPayments.payoutCard")
     }
 
@@ -230,14 +228,8 @@ public struct BusinessPaymentsView: View {
             .foregroundStyle(Theme.Color.appTextSecondary)
             .fixedSize(horizontal: false, vertical: true)
         }
-        .padding(Spacing.s3)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Theme.Color.appSurface)
-        .clipShape(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
-        .overlay(
-            RoundedRectangle(cornerRadius: Radii.lg, style: .continuous)
-                .stroke(Theme.Color.appBorder, lineWidth: 1)
-        )
+        .modifier(PaymentsPhoneCard(padding: Spacing.s3))
     }
 
     // MARK: - Action toast
@@ -261,6 +253,20 @@ public struct BusinessPaymentsView: View {
                     viewModel.clearAction()
                 }
         }
+    }
+}
+
+/// A card of its own on a phone; on a big screen the part lies on the page's one card.
+private struct PaymentsPhoneCard: ViewModifier {
+    let padding: CGFloat
+
+    func body(content: Content) -> some View {
+        let isCard = !WideLayout.isBigScreen
+        let shape = RoundedRectangle(cornerRadius: Radii.lg, style: .continuous)
+        content
+            .padding(isCard ? padding : Spacing.s0)
+            .background(shape.fill(isCard ? Theme.Color.appSurface : Color.clear))
+            .overlay(shape.stroke(isCard ? Theme.Color.appBorder : Color.clear, lineWidth: 1))
     }
 }
 

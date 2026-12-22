@@ -3,9 +3,10 @@
 //  Pantopus
 //
 //  Beside the claim steps on a big screen: the page the picked record starts,
-//  or a page that exists as it is (K1, K2), the record itself while it is
-//  being proved (K3, K6), then the page as Confirm or fix edits it (K4). It
-//  shows nothing a proof adds until the proof is in.
+//  or a page that exists as it is (K1, K2), the record itself over that page
+//  while it is being proved (K3, K6), then the page as Confirm or fix edits it
+//  (K4). It shows nothing a proof adds until the proof is in: an outline says
+//  where it goes.
 //
 
 import SwiftUI
@@ -14,14 +15,16 @@ struct BusinessClaimPreview: View {
     let model: BusinessClaimModel
 
     var body: some View {
-        if model.step == .prove || model.step == .otherWays, let candidate = model.candidate {
-            VStack(alignment: .leading, spacing: Spacing.s2) {
-                Text("The business you're proving", style: .overline)
-                    .foregroundStyle(Theme.Color.appTextSecondary)
-                    .accessibilityAddTraits(.isHeader)
-                ClaimRecordCard(candidate: candidate)
+        // The page stays one view through the steps, so each step starts at the column's top.
+        VStack(alignment: .leading, spacing: Spacing.s5) {
+            if model.isProving, let candidate = model.candidate {
+                VStack(alignment: .leading, spacing: Spacing.s2) {
+                    Text("The business you're proving", style: .overline)
+                        .foregroundStyle(Theme.Color.appTextSecondary)
+                        .accessibilityAddTraits(.isHeader)
+                    ClaimRecordCard(candidate: candidate)
+                }
             }
-        } else {
             BusinessPagePreview(title: title, page: model.pageSoFar, stage: model.step)
         }
     }
@@ -35,10 +38,18 @@ struct BusinessClaimPreview: View {
 }
 
 extension BusinessClaimModel {
+    /// The steps that prove the business is theirs.
+    var isProving: Bool {
+        step == .prove || step == .otherWays
+    }
+
     /// What the page would show so far.
     var pageSoFar: BusinessPageSoFar {
         if step == .confirm { return editedPage }
-        return mode == .create ? startingPage : pageAsItIs
+        var page = mode == .create ? startingPage : pageAsItIs
+        // Where the record's lines go once the proof is in.
+        if isProving { page.outlined.insert(.trust) }
+        return page
     }
 
     /// A new page: the name being searched for, then what the picked record says.
@@ -59,8 +70,8 @@ extension BusinessClaimModel {
         return start
     }
 
-    /// The top of a page that exists already, as it is: no verified mark before the proof. The outline says what the
-    /// proof adds.
+    /// The top of a page that exists already, its About and its place, as customers see them now: no verified mark
+    /// before the proof. The outline says what the proof adds.
     private var pageAsItIs: BusinessPageSoFar {
         var current = pageWithExistingHeader
         current.name = existingName ?? ""
@@ -72,6 +83,17 @@ extension BusinessClaimModel {
             ? BusinessPageSoFar.locality(city: existing.business.city ?? "", state: existing.business.state ?? "")
             : town
         current.categories = existing.profile?.categories ?? []
+        // What of the place a customer gets (a home shows its town alone) is the rule of the page's editor.
+        let rest = EditBusinessPageRest(existing, mainPlace: place)
+        let written = BusinessPageSoFar.trimmed(existing.profile?.description ?? "")
+        current.about = written.isEmpty ? rest.bio : written
+        current.place = BusinessPageSoFar.place(
+            locality: town,
+            street: rest.hidesStreet ? "" : place?.streetLine ?? "",
+            serviceArea: rest.serviceArea,
+            point: rest.point,
+            isApproximate: rest.isApproximate
+        )
         return current
     }
 
