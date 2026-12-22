@@ -182,9 +182,7 @@ public struct ListOfRowsView<DataSource: ListOfRowsDataSource, Header: View>: Vi
                     if !counts.isEmpty { noteCounts = counts }
                     if counts.contains(where: { $0.value > 0 }) { hasHadRows = true }
                 }
-                .onChange(of: dataSource.fab?.accessibilityLabel, initial: true) {
-                    if let fab = dataSource.fab { noteFAB = fab }
-                }
+                .onChange(of: dataSource.fab?.accessibilityLabel, initial: true) { keepFAB() }
                 .onChange(of: loadedRowIDs, initial: true) { _, ids in
                     if let ids { closeOpenedRowOnceGone(from: ids) }
                 }
@@ -469,7 +467,6 @@ private extension ListOfRowsView {
     }
 
     var besidePlaceholderView: some View {
-        let reads = isReading || loadedRowIDs == nil
         let counts = BesideListNote.counts(of: dataSource)
         return BesideListNote(
             icon: besideIcon ?? rowsIcon ?? .list,
@@ -479,12 +476,25 @@ private extension ListOfRowsView {
         )
     }
 
-    /// Reads, while the note keeps what it says.
+    /// Reading, or not read yet: the note keeps what it said.
+    var reads: Bool {
+        isReading || loadedRowIDs == nil
+    }
+
+    /// The + the note keeps while it reads is the one it had: none in a tab without one (Members' Requests, Audit Log).
+    func keepFAB() {
+        if dataSource.fab != nil || !reads { noteFAB = dataSource.fab }
+    }
+
+    /// Reads, while the note keeps what it says. A read cut short by leaving the page settles nothing: it reads again
+    /// on the way back.
     func reading(_ read: @MainActor () async -> Void) async {
         isReading = true
         await read()
         isReading = false
+        guard !Task.isCancelled else { return }
         hasRead = true
+        keepFAB()
     }
 }
 
