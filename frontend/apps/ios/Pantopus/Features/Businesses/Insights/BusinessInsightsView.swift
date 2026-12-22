@@ -17,6 +17,8 @@ import SwiftUI
 public struct BusinessInsightsView: View {
     @State private var viewModel: BusinessInsightsViewModel
     @State private var sharing: BizInsightsShareText?
+    /// The scroll view's height, for a message in the middle of a big screen.
+    @State private var height: CGFloat = 0
     @Environment(\.dynamicTypeSize) private var typeSize
 
     private let onBack: @MainActor () -> Void
@@ -81,13 +83,13 @@ public struct BusinessInsightsView: View {
             }
             // Its own task: the iOS 18 SDK cancels a refresh task on redraw (PR 4536).
             .refreshable { await Task { await viewModel.refresh() }.value }
+            .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height = $0 }
         }
         // No `.offlineBanner` here: `BusinessOwnerView` and `BusinessInsightsTab`, which draw this frame, carry it.
         .background(Theme.Color.appBg)
-        // On a window that holds two columns the tiles and cards take the window's whole width (`WideColumns`). Not as
-        // Business Mode's Customers · Insights: the tab keeps sub-tabs it opened alive behind the one shown, and a
-        // hidden Insights would take the column from the others too. There its two columns sit in the column.
-        .modifier(InsightsWidensScreen(isOn: !embedded))
+        // On a window that holds two columns the tiles and cards take the window's whole width (`WideColumns`), as Business
+        // Mode's Customers · Insights too: each of its sub-tabs has a reading column of its own.
+        .wideColumnsScreen()
         .accessibilityIdentifier("insights.screen")
         .task { await viewModel.load() }
     }
@@ -138,7 +140,8 @@ public struct BusinessInsightsView: View {
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(.horizontal, Spacing.s4)
+        // The page's own margins, so the switcher starts where the tiles do.
+        .wideColumnsMargins(Spacing.s4)
         .padding(.vertical, Spacing.s1)
         .background(Theme.Color.appSurface)
         .overlay(alignment: .bottom) { Rectangle().fill(Theme.Color.appBorder).frame(height: 1) }
@@ -166,7 +169,9 @@ public struct BusinessInsightsView: View {
                 tint: Theme.Color.businessBg,
                 accent: Theme.Color.business
             )
-            .padding(.top, Spacing.s6)
+            .padding(.top, WideLayout.isBigScreen ? Spacing.s0 : Spacing.s6)
+            // In the middle of a big screen, inside the page's own padding.
+            .centeredClearOfFold(minHeight: WideLayout.isBigScreen ? max(0, height - Spacing.s3 - Spacing.s10) : 0)
             .accessibilityIdentifier("insights.error")
         case let .loaded(response):
             loaded(response)
@@ -304,44 +309,59 @@ public struct BusinessInsightsView: View {
     }
 }
 
-/// `wideColumnsScreen()` where Insights is its own screen.
-private struct InsightsWidensScreen: ViewModifier {
-    let isOn: Bool
-
-    func body(content: Content) -> some View {
-        if isOn {
-            content.wideColumnsScreen()
-        } else {
-            content
-        }
-    }
-}
-
 /// The page link handed to the share sheet.
 struct BizInsightsShareText: Identifiable {
     let id = UUID()
     let text: String
 }
 
-/// The loading frame: the tiles and the first cards' shapes.
+/// The loading frame: the tiles and the first cards' shapes, where they come. A wide window has the tiles in one row and
+/// cards on both sides.
 @MainActor
 private struct BizInsightsSkeleton: View {
+    @Environment(\.dynamicTypeSize) private var typeSize
+    @State private var width: CGFloat = 0
+    @State private var hinge: PlaceHinge?
+
     var body: some View {
+        // The tiles' own rule (`BizInsightsKPIGrid`), inside the page's margins.
+        let isWide = WideLayout.splits(width: width + 2 * Spacing.s4, dynamicTypeSize: typeSize)
+        let columns = BizInsightsKPIGrid.columns(isWide ? 4 : 2, width: width, hinge: isWide ? hinge : nil)
         VStack(alignment: .leading, spacing: Spacing.s3) {
             Shimmer(width: 220, height: 14, cornerRadius: Radii.sm)
-            HStack(spacing: Spacing.s3) {
-                Shimmer(height: 92, cornerRadius: Radii.lg)
-                Shimmer(height: 92, cornerRadius: Radii.lg)
+            LazyVGrid(columns: columns, spacing: Spacing.s3) {
+                ForEach(0..<4, id: \.self) { _ in Shimmer(height: 92, cornerRadius: Radii.lg) }
             }
-            HStack(spacing: Spacing.s3) {
-                Shimmer(height: 92, cornerRadius: Radii.lg)
-                Shimmer(height: 92, cornerRadius: Radii.lg)
+            WideColumns {
+                VStack(spacing: Spacing.s3) {
+                    Shimmer(height: 220, cornerRadius: Radii.lg)
+                    Shimmer(height: 160, cornerRadius: Radii.lg)
+                }
+                .placeColumn(.leading, order: 0)
+                BizInsightsBesideSkeleton()
+                    .placeColumn(.trailing, order: 1)
             }
-            Shimmer(height: 220, cornerRadius: Radii.lg)
-            Shimmer(height: 160, cornerRadius: Radii.lg)
         }
+        .frame(minWidth: 0, maxWidth: .infinity, alignment: .leading)
+        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
+        .readsPlaceHinge($hinge)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("Loading Insights")
         .accessibilityIdentifier("insights.loading")
+    }
+}
+
+/// The other side's cards, where there is one.
+@MainActor
+private struct BizInsightsBesideSkeleton: View {
+    @Environment(\.wideColumnsSplit) private var isBeside
+
+    var body: some View {
+        if isBeside {
+            VStack(spacing: Spacing.s3) {
+                Shimmer(height: 150, cornerRadius: Radii.lg)
+                Shimmer(height: 230, cornerRadius: Radii.lg)
+            }
+        }
     }
 }
