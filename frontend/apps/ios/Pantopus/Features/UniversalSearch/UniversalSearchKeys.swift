@@ -45,14 +45,7 @@ private struct UniversalSearchKeyPlace: ViewModifier {
     @Environment(\.universalSearchKeyRow) private var keyRow
 
     func body(content: Content) -> some View {
-        content.overlay {
-            if keyRow == id {
-                RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
-                    .fill(Theme.Color.primary600.opacity(0.12))
-                    .allowsHitTesting(false)
-                    .accessibilityHidden(true)
-            }
-        }
+        content.arrowKeyTint(keyRow == id, cornerRadius: cornerRadius)
     }
 }
 
@@ -73,6 +66,10 @@ struct UniversalSearchKeyButtons: View {
             }
         }
         .frame(width: 1, height: 1)
+        // ↓ in the field, with the results scrolled down: the first comes back into view.
+        .onChange(of: row) { before, row in
+            if before == nil, let row { withAnimation(.easeOut(duration: 0.15)) { proxy.scrollTo(row) } }
+        }
         // What the keys were on is no longer found: they start again.
         .onChange(of: lines) { _, lines in
             if let row, !lines.contains(where: { $0.contains(row) }) { self.row = nil }
