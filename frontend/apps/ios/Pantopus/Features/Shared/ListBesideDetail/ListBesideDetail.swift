@@ -184,14 +184,20 @@ enum ListBesideDetailWidth {
     /// it takes more room than the page needs alone: a 13" iPad held sideways, not an 11" one.
     static let minimumDetailWithPanel: CGFloat = 840
 
+    /// The opened item's room for two columns of its own (`WideLayout.minimumScreenWidth`).
+    private static let twoColumnDetail: CGFloat = 738
+
     /// The list column in a screen this wide: up to the Duo's fold where it runs down the screen and leaves both sides
-    /// room, else about a phone's width, a little more on a big window.
+    /// room, else about a phone's width, a little more on a big window. It gives up a few points where the opened item gets
+    /// its two columns by them: on a 13" iPad held sideways with the side menu open (1,086 or 1,096 pt).
     static func list(in width: CGFloat, hinge: PlaceHinge?) -> CGFloat {
         let widest = width - minimumDetail
         if let hinge, hinge.minX >= minimumList, width - hinge.maxX >= minimumDetail - 40 {
             return min(hinge.minX, widest)
         }
         let ideal: CGFloat = width >= 1100 ? 400 : 360
+        let besideTwoColumns = width - 1 - twoColumnDetail
+        if besideTwoColumns >= 340 { return min(ideal, besideTwoColumns) }
         return max(minimumList, min(ideal, widest))
     }
 

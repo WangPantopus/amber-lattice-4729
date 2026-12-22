@@ -1743,7 +1743,7 @@ struct RowView: View {
         HStack(alignment: .center, spacing: Spacing.s1) {
             Text(row.title)
                 .pantopusTextStyle(.body)
-                .foregroundStyle(Theme.Color.appText)
+                .foregroundStyle(row.titleIsExample ? Theme.Color.appTextMuted : Theme.Color.appText)
                 .fontWeight(row.highlight == .unread ? .bold : .semibold)
                 .lineLimit(row.titleLineLimit)
                 .fixedSize(horizontal: false, vertical: row.titleLineLimit == nil)
