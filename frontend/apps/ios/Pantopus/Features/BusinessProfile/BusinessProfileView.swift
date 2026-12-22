@@ -1202,14 +1202,25 @@ private struct LoadingLayout: View {
                     }
                     .padding(.horizontal, Spacing.s4)
                     .offset(y: -34)
-                    Shimmer(height: 64, cornerRadius: Radii.lg).padding(.horizontal, Spacing.s4)
-                    Shimmer(height: 100, cornerRadius: Radii.lg).padding(.horizontal, Spacing.s4)
-                    Shimmer(height: 120, cornerRadius: Radii.lg).padding(.horizontal, Spacing.s4)
+                    // The loaded page's columns where it has two (about and hours | what they sell and reviews).
+                    WideColumns {
+                        Shimmer(height: 64, cornerRadius: Radii.lg)
+                            .placeColumn(.leading, order: 0)
+                        Shimmer(height: 100, cornerRadius: Radii.lg)
+                            .padding(.top, Spacing.s4)
+                            .placeColumn(.leading, order: 1)
+                        Shimmer(height: 120, cornerRadius: Radii.lg)
+                            .padding(.top, Spacing.s4)
+                            .placeColumn(.trailing, order: 2, trimsTop: Spacing.s4)
+                    }
+                    .padding(.horizontal, Spacing.s4)
                 }
                 .padding(.bottom, Spacing.s4)
             }
         }
         .background(Theme.Color.appBg)
+        // The banner across the window where the loaded page has two columns, so nothing jumps when it loads.
+        .wideColumnsScreen()
         .accessibilityIdentifier("businessProfile.loading")
     }
 }
