@@ -2,6 +2,7 @@
 
 package app.pantopus.android.ui.screens.scheduling.availability
 
+import androidx.lifecycle.SavedStateHandle
 import app.cash.turbine.test
 import app.pantopus.android.data.api.models.scheduling.EventTypeDto
 import app.pantopus.android.data.api.models.scheduling.EventTypeResponse
@@ -37,7 +38,7 @@ class BookingLimitsViewModelTest {
 
     @After fun tearDown() = Dispatchers.resetMain()
 
-    private fun vm() = BookingLimitsViewModel(repo, errors)
+    private fun vm() = BookingLimitsViewModel(repo, errors, SavedStateHandle())
 
     private fun eventType() =
         EventTypeDto(

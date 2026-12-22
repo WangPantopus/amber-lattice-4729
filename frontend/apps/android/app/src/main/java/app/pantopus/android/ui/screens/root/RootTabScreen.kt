@@ -5927,7 +5927,10 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
                         onNavigate = { route -> navController.navigate(route) },
                     )
                 }
-                composable(SchedulingRoutes.BOOKING_LIMITS) {
+                composable(
+                    SchedulingRoutes.BOOKING_LIMITS_ROUTE,
+                    arguments = schedulingOwnerNavArgs() + optionalStringNavArg(SchedulingRoutes.ARG_EVENT_TYPE_ID),
+                ) {
                     // Launch cut #5 (Public scheduling): hidden for the first launch.
                     if (!LaunchFeatures.publicScheduling) return@composable LaunchCutPlaceholder("Scheduling", navController)
                     BookingLimitsScreen(

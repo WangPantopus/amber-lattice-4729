@@ -143,7 +143,18 @@ object SchedulingRoutes {
     const val WEEKLY_HOURS_EDITOR = "scheduling/availability/{$ARG_SCHEDULE_ID}"
     const val DATE_OVERRIDES = "scheduling/availability/{$ARG_SCHEDULE_ID}/overrides"
     const val BOOKING_LIMITS = "scheduling/availability/limits"
+    const val BOOKING_LIMITS_ROUTE = "$BOOKING_LIMITS?$ARG_EVENT_TYPE_ID={$ARG_EVENT_TYPE_ID}&$OWNER_ARGS"
     const val BLOCK_OFF_TIME = "scheduling/availability/blocks"
+
+    /** One service's limits, saved for its owner; plain [BOOKING_LIMITS] is the person's first service. */
+    fun bookingLimits(
+        eventTypeId: String,
+        ownerKind: String?,
+        ownerId: String?,
+    ): String {
+        val owner = ownerQuery(ownerKind, ownerId)
+        return BOOKING_LIMITS + owner + (if (owner.isEmpty()) "?" else "&") + "$ARG_EVENT_TYPE_ID=$eventTypeId"
+    }
 
     fun weeklyHoursEditor(scheduleId: String) = "scheduling/availability/$scheduleId"
 
