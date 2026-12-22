@@ -202,6 +202,7 @@ struct CouponScanResultView: View {
                     .foregroundStyle(Theme.Color.appText)
                     .multilineTextAlignment(.center)
                     .fixedSize(horizontal: false, vertical: true)
+                    .frame(maxWidth: isOneBlock ? 480 : nil)
             }
             if !isOneBlock { Spacer(minLength: Spacing.s6) }
             VStack(spacing: Spacing.s2) {

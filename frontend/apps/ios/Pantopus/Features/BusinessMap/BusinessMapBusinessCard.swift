@@ -404,7 +404,7 @@ extension BusinessMapBusinessCard {
                             Text(line)
                                 .pulseFont(sized: 14)
                                 .foregroundStyle(Theme.Color.appText)
-                                .lineLimit(1)
+                                .lineLimit(WideLayout.isBigScreen ? 2 : 1)
                         }
                         if let chip = moment.actionLabel {
                             Text(chip)

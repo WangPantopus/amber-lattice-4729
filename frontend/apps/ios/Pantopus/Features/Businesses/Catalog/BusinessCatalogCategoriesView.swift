@@ -116,7 +116,7 @@ struct BusinessCatalogCategoriesView: View {
                     Text(detail)
                         .font(.system(size: 11))
                         .foregroundStyle(Theme.Color.appTextSecondary)
-                        .lineLimit(1)
+                        .lineLimit(WideLayout.isBigScreen ? 2 : 1)
                 }
             }
             Spacer(minLength: Spacing.s2)

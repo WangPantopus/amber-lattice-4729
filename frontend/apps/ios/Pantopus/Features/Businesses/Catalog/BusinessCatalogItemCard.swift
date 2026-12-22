@@ -131,19 +131,7 @@ struct BusinessCatalogItemCard: View {
     private var detail: some View {
         HStack(alignment: .center, spacing: Spacing.s2) {
             VStack(alignment: .leading, spacing: 2) {
-                HStack(spacing: Spacing.s1) {
-                    Text(row.name)
-                        .font(.system(size: 13.5, weight: .semibold))
-                        .tracking(-0.1)
-                        .foregroundStyle(Theme.Color.appText)
-                        .lineLimit(1)
-                    if row.kind == .donation { badge("Donation", tint: Theme.Color.business, bg: Theme.Color.businessBg) }
-                    if row.isFeatured {
-                        Icon(.star, size: 12, strokeWidth: 2.2, color: Theme.Color.warning)
-                    }
-                    if row.taxDeductible { badge("Tax-deductible", tint: Theme.Color.success, bg: Theme.Color.successBg) }
-                    if row.status == .draft { badge("Draft", tint: Theme.Color.warning, bg: Theme.Color.warningBg) }
-                }
+                nameAndBadges
                 Text(row.metaLabel)
                     .font(.system(size: 11))
                     .foregroundStyle(Theme.Color.appTextSecondary)
@@ -165,6 +153,42 @@ struct BusinessCatalogItemCard: View {
         .accessibilityLabel("\(row.name), \(row.metaLabel)\(row.priceLabel.map { ", \($0)" } ?? "")")
         .accessibilityHint(rights.edits ? "Opens the item editor" : "")
         .accessibilityAddTraits(isOpen ? .isSelected : [])
+    }
+
+    /// On one line, as on a phone. On a big screen a name that doesn't fit beside its badges stands whole over them: a list
+    /// beside an open item is narrower than a phone.
+    @ViewBuilder private var nameAndBadges: some View {
+        let onOneLine = HStack(spacing: Spacing.s1) {
+            name.lineLimit(1)
+            badges
+        }
+        if WideLayout.isBigScreen {
+            ViewThatFits(in: .horizontal) {
+                onOneLine
+                VStack(alignment: .leading, spacing: 2) {
+                    name.lineLimit(2)
+                    HStack(spacing: Spacing.s1) { badges }
+                }
+            }
+        } else {
+            onOneLine
+        }
+    }
+
+    private var name: Text {
+        Text(row.name)
+            .font(.system(size: 13.5, weight: .semibold))
+            .tracking(-0.1)
+            .foregroundStyle(Theme.Color.appText)
+    }
+
+    @ViewBuilder private var badges: some View {
+        if row.kind == .donation { badge("Donation", tint: Theme.Color.business, bg: Theme.Color.businessBg) }
+        if row.isFeatured {
+            Icon(.star, size: 12, strokeWidth: 2.2, color: Theme.Color.warning)
+        }
+        if row.taxDeductible { badge("Tax-deductible", tint: Theme.Color.success, bg: Theme.Color.successBg) }
+        if row.status == .draft { badge("Draft", tint: Theme.Color.warning, bg: Theme.Color.warningBg) }
     }
 
     private func badge(_ text: String, tint: Color, bg: Color) -> some View {

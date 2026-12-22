@@ -33,12 +33,12 @@ struct InvoiceRecipientPicker: View {
                         Text(person.name)
                             .font(.system(size: 13.5, weight: .semibold))
                             .foregroundStyle(Theme.Color.appText)
-                            .lineLimit(1)
+                            .lineLimit(WideLayout.isBigScreen ? 2 : 1)
                         if let handle = MadeUpUsername.handle(person.username) {
                             Text(handle)
                                 .font(.system(size: 11.5))
                                 .foregroundStyle(Theme.Color.appTextSecondary)
-                                .lineLimit(1)
+                                .lineLimit(WideLayout.isBigScreen ? 2 : 1)
                         }
                     }
                     Spacer(minLength: Spacing.s0)
@@ -107,12 +107,12 @@ struct InvoiceRecipientPicker: View {
                                 Text(person.name)
                                     .font(.system(size: 13.5, weight: .semibold))
                                     .foregroundStyle(Theme.Color.appText)
-                                    .lineLimit(1)
+                                    .lineLimit(WideLayout.isBigScreen ? 2 : 1)
                                 Text([MadeUpUsername.handle(person.username), person.relationLabel]
                                     .compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " · "))
                                     .font(.system(size: 11.5))
                                     .foregroundStyle(Theme.Color.appTextSecondary)
-                                    .lineLimit(1)
+                                    .lineLimit(WideLayout.isBigScreen ? 2 : 1)
                             }
                             Spacer(minLength: Spacing.s0)
                         }

@@ -77,7 +77,7 @@ struct BusinessMapSuggestOverlay: View {
                             Text(item.label)
                                 .pulseFont(sized: 14, weight: .semibold)
                                 .foregroundStyle(Theme.Color.appText)
-                                .lineLimit(1)
+                                .lineLimit(WideLayout.isBigScreen ? 2 : 1)
                             Text(item.kind == "address" ? "Address" : item.kind == "place" ? "Area" : "Search")
                                 .pulseFont(sized: 12)
                                 .foregroundStyle(Theme.Color.appTextSecondary)
@@ -149,12 +149,12 @@ struct BusinessMapSuggestOverlay: View {
                 Text(Self.highlighted(item.title, query: query))
                     .pulseFont(sized: 14.5)
                     .foregroundStyle(Theme.Color.appText)
-                    .lineLimit(1)
+                    .lineLimit(WideLayout.isBigScreen ? 2 : 1)
                 if let sub = item.subtitle, !sub.isEmpty {
                     Text(sub)
                         .pulseFont(sized: 12.5)
                         .foregroundStyle(Theme.Color.appTextSecondary)
-                        .lineLimit(1)
+                        .lineLimit(WideLayout.isBigScreen ? 2 : 1)
                 }
             }
 
@@ -244,7 +244,7 @@ struct BusinessMapAddressPill: View {
             Text("Near \(address.shortLabel)")
                 .pulseFont(sized: 13, weight: .bold)
                 .foregroundStyle(Theme.Color.primaryInk)
-                .lineLimit(1)
+                .lineLimit(WideLayout.isBigScreen ? 2 : 1)
             Button(action: onClear) {
                 Icon(.x, size: 13, strokeWidth: 2.4, color: Theme.Color.primaryInk)
                     .frame(width: 24, height: 24)
