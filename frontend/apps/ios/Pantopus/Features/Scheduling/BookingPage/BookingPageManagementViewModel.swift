@@ -583,7 +583,8 @@ extension BookingPageManagementViewModel {
 
 // MARK: - Helpers
 
-private extension String {
+extension String {
+    /// Without the spaces and line breaks around it; nil when nothing is left.
     var trimmedOrNil: String? {
         let trimmed = trimmingCharacters(in: .whitespacesAndNewlines)
         return trimmed.isEmpty ? nil : trimmed

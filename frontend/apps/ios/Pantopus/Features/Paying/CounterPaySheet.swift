@@ -252,12 +252,14 @@ struct CounterPaySheet: View {
                 .accessibilityIdentifier("counterPay.earlier")
         }
         if let screen = paid.screen {
+            // On a big screen the receipt shown to the staff is one centred card, its buttons as wide under it.
             PaidScreenView(paid: screen, onProblem: onProblem.map { open in
                 { problem in
                     close()
                     open(problem)
                 }
             })
+            .padBottomActionWidth()
         } else {
             paidWords(paid)
         }
@@ -269,6 +271,7 @@ struct CounterPaySheet: View {
                     .accessibilityIdentifier("counterPay.payAgain")
             }
         }
+        .padBottomActionWidth()
     }
 
     private func paidWords(_ paid: CounterPayViewModel.Paid) -> some View {

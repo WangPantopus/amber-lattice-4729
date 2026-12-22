@@ -30,6 +30,9 @@ struct StorefrontSettingsSheet: View {
     @State private var schedule: ScheduledPickupSettings?
     @State private var error: String?
     @State private var isSaving = false
+    /// The sheet's width, for the two forms side by side.
+    @State private var width: CGFloat = 0
+    @Environment(\.dynamicTypeSize) private var typeSize
     @Environment(\.dismiss) private var dismiss
 
     init(
@@ -54,61 +57,43 @@ struct StorefrontSettingsSheet: View {
         _schedule = State(initialValue: settings.scheduledPickup)
     }
 
+    /// A sheet wide enough for two forms side by side (the shared rule).
+    private var isWide: Bool {
+        WideLayout.splits(width: width, margin: Spacing.s4, dynamicTypeSize: typeSize)
+    }
+
     var body: some View {
         NavigationStack {
-            Form {
-                Section {
-                    Toggle("Take orders for pickup", isOn: $takesOrders)
-                        .disabled(!settings.canEdit)
-                        .accessibilityIdentifier("storefrontSettings.ordering")
-                } footer: {
-                    Text("While this is off, your page shows your items without a way to order them.")
-                }
-                paying
-                Section {
-                    Stepper("Answer within \(wait) min", value: $wait, in: 5...60, step: 5)
-                        .accessibilityIdentifier("storefrontSettings.wait")
-                } footer: {
-                    Text("An order nobody accepts by then is called off, and nothing is charged.")
-                }
-                .disabled(!settings.canEdit)
-                Section("Getting it ready") {
-                    Stepper("Usually ready in \(prep) min", value: $prep, in: 5...240, step: 5)
-                        .accessibilityIdentifier("storefrontSettings.prep")
-                    TextField("Where to pick up: \u{201C}Left counter, under the sign\u{201D}", text: $instructions, axis: .vertical)
-                        .lineLimit(2...4)
-                        .onChange(of: instructions) { _, new in if new.count > 300 { instructions = String(new.prefix(300)) } }
-                        .accessibilityIdentifier("storefrontSettings.instructions")
-                }
-                .disabled(!settings.canEdit)
-                if let schedule {
-                    ScheduledPickupSection(
-                        schedule: Binding(get: { schedule }, set: { self.schedule = $0 }),
-                        canEdit: settings.canEdit
-                    )
-                }
-                Section {
-                    HStack {
-                        Text("Sales tax")
-                        Spacer()
-                        TextField("0", text: $tax)
-                            .keyboardType(.decimalPad)
-                            .multilineTextAlignment(.trailing)
-                            .frame(maxWidth: 90)
-                            .accessibilityLabel("Sales tax percent")
-                            .accessibilityIdentifier("storefrontSettings.tax")
-                        Text("%")
+            // On a wide sheet: whether orders are taken, how people pay and tax on the left; how fast, when and the
+            // text beside them. Elsewhere one form, in this order, as on a phone. The left form keeps its place either
+            // way, and everything typed is the sheet's own, so a turn or a narrower window loses none of it.
+            HStack(spacing: Spacing.s0) {
+                Form {
+                    ordering
+                    paying
+                    if !isWide {
+                        answering
+                        gettingReady
+                        later
                     }
-                    .disabled(!settings.canEditMoney || !settings.canEdit)
-                } footer: {
-                    Text("Added to orders and paid to you in full. You send it to your state.")
+                    salesTax
+                    if !isWide { texting }
+                    if let error {
+                        Section { StorefrontNotice(icon: .alertCircle, text: error, tone: .error) }
+                            .listRowInsets(EdgeInsets())
+                    }
                 }
-                if settings.smsAlertAvailable, settings.canEdit { texting }
-                if let error {
-                    Section { StorefrontNotice(icon: .alertCircle, text: error, tone: .error) }
-                        .listRowInsets(EdgeInsets())
+                if isWide {
+                    Form {
+                        answering
+                        gettingReady
+                        later
+                        texting
+                    }
                 }
             }
+            .frame(minWidth: 0, maxWidth: .infinity, alignment: .leading)
+            .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
             .tint(Theme.Color.business)
             .navigationTitle("Storefront settings")
             .navigationBarTitleDisplayMode(.inline)
@@ -131,6 +116,66 @@ struct StorefrontSettingsSheet: View {
         .interactiveDismissDisabled(isSaving)
         .dismissesKeyboardOnTapOutside()
         .accessibilityIdentifier("storefrontSettings")
+    }
+
+    private var ordering: some View {
+        Section {
+            Toggle("Take orders for pickup", isOn: $takesOrders)
+                .disabled(!settings.canEdit)
+                .accessibilityIdentifier("storefrontSettings.ordering")
+        } footer: {
+            Text("While this is off, your page shows your items without a way to order them.")
+        }
+    }
+
+    private var answering: some View {
+        Section {
+            Stepper("Answer within \(wait) min", value: $wait, in: 5...60, step: 5)
+                .accessibilityIdentifier("storefrontSettings.wait")
+        } footer: {
+            Text("An order nobody accepts by then is called off, and nothing is charged.")
+        }
+        .disabled(!settings.canEdit)
+    }
+
+    private var gettingReady: some View {
+        Section("Getting it ready") {
+            Stepper("Usually ready in \(prep) min", value: $prep, in: 5...240, step: 5)
+                .accessibilityIdentifier("storefrontSettings.prep")
+            TextField("Where to pick up: \u{201C}Left counter, under the sign\u{201D}", text: $instructions, axis: .vertical)
+                .lineLimit(2...4)
+                .onChange(of: instructions) { _, new in if new.count > 300 { instructions = String(new.prefix(300)) } }
+                .accessibilityIdentifier("storefrontSettings.instructions")
+        }
+        .disabled(!settings.canEdit)
+    }
+
+    @ViewBuilder private var later: some View {
+        if let schedule {
+            ScheduledPickupSection(
+                schedule: Binding(get: { schedule }, set: { self.schedule = $0 }),
+                canEdit: settings.canEdit
+            )
+        }
+    }
+
+    private var salesTax: some View {
+        Section {
+            HStack {
+                Text("Sales tax")
+                Spacer()
+                TextField("0", text: $tax)
+                    .keyboardType(.decimalPad)
+                    .multilineTextAlignment(.trailing)
+                    .frame(maxWidth: 90)
+                    .accessibilityLabel("Sales tax percent")
+                    .accessibilityIdentifier("storefrontSettings.tax")
+                Text("%")
+            }
+            .disabled(!settings.canEditMoney || !settings.canEdit)
+        } footer: {
+            Text("Added to orders and paid to you in full. You send it to your state.")
+        }
     }
 
     private var paying: some View {
@@ -179,19 +224,21 @@ struct StorefrontSettingsSheet: View {
         }
     }
 
-    private var texting: some View {
-        Section {
-            Toggle("Text me when an order waits", isOn: $texts)
-                .accessibilityIdentifier("storefrontSettings.texts")
-            if texts {
-                TextField("+1 360 555 0100", text: $phone)
-                    .keyboardType(.phonePad)
-                    .textContentType(.telephoneNumber)
-                    .accessibilityLabel("Phone number for order texts")
-                    .accessibilityIdentifier("storefrontSettings.phone")
+    @ViewBuilder private var texting: some View {
+        if settings.smsAlertAvailable, settings.canEdit {
+            Section {
+                Toggle("Text me when an order waits", isOn: $texts)
+                    .accessibilityIdentifier("storefrontSettings.texts")
+                if texts {
+                    TextField("+1 360 555 0100", text: $phone)
+                        .keyboardType(.phonePad)
+                        .textContentType(.telephoneNumber)
+                        .accessibilityLabel("Phone number for order texts")
+                        .accessibilityIdentifier("storefrontSettings.phone")
+                }
+            } footer: {
+                Text("One text, two minutes after an order nobody opened. Only your managers see this number.")
             }
-        } footer: {
-            Text("One text, two minutes after an order nobody opened. Only your managers see this number.")
         }
     }
 

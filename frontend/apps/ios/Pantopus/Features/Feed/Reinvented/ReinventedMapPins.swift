@@ -22,7 +22,7 @@ final class ReinventedPinPictures {
         order = []
         failedAt = [:]
         ReinventedTilePictures.shared.signedOut()
-        ReinventedLivingMap.shared.signedOut() // the map's light and beams go with its pictures
+        ReinventedLivingMap.signedOut() // the map's light and beams go with its pictures
     }
 
     private static let limit = 200

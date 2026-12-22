@@ -574,7 +574,7 @@ struct PkgStripeGate: View {
             Spacer()
         }
         .padding(.horizontal, 18)
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .centeredClearOfFold()
         .background(Theme.Color.appBg)
     }
 }
@@ -602,7 +602,7 @@ struct PkgComingSoon: View {
                 .frame(maxWidth: 260)
             Spacer()
         }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .centeredClearOfFold()
         .background(Theme.Color.appBg)
     }
 }
@@ -639,7 +639,7 @@ struct PkgErrorState: View {
             .buttonStyle(.plain)
             Spacer()
         }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .centeredClearOfFold()
         .padding(.horizontal, Spacing.s8)
         .background(Theme.Color.appBg)
     }

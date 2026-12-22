@@ -144,8 +144,9 @@ struct EyesOnNearSection: View {
 
     /// The Studio opens to answer it (`eyes_on_for`), as the web's Studio does.
     private func answer(_ ask: EyesOnAskDTO) {
-        TogetherStudio.shared.reset()
-        TogetherStudio.shared.context = .eyesOnAnswer(askId: ask.id, question: String(ask.question.prefix(80)))
-        ReinventedStudioPresenter.shared.composing = MomentsComposeRequest(model: MomentsComposerModel(), studio: true)
+        ReinventedStudioPresenter.shared.open(
+            MomentsComposeRequest(model: MomentsComposerModel(), studio: true),
+            for: .eyesOnAnswer(askId: ask.id, question: String(ask.question.prefix(80)))
+        )
     }
 }

@@ -141,18 +141,17 @@ final class PinboardPrompt {
     /// How the board looked before its piece played: it opens again in it, not in the viewer's dark that may linger on
     /// the screen as the viewer leaves. Nil the rest of the time.
     private(set) var returnScheme: ColorScheme?
-    /// The new Pulse's window over the map, while it is on a screen wide enough for one (PHASE-6 §8 O): a board opens
-    /// in it, and its pieces play in it.
-    @ObservationIgnored weak var window: ReinventedPostWindowModel?
 
     func isPiece(_ model: MomentsViewerModel) -> Bool {
         piece == ObjectIdentifier(model)
     }
 
-    /// A tap on a piece of the board `startId`, read and ready to play; `scheme` is how the board looks now.
-    func play(_ session: MomentsWatchSession, from startId: String, scheme: ColorScheme) {
+    /// A tap on a piece of the board `startId`, read and ready to play; `scheme` is how the board looks now, `window` the
+    /// one over the map it shows in, if any: its pieces play there.
+    func play(_ session: MomentsWatchSession, from startId: String, scheme: ColorScheme, in window: ReinventedPostWindowModel?) {
+        if let window, window.board == nil { return } // closed while the piece was read
         piece = ObjectIdentifier(session.model)
-        if let window, window.board != nil {
+        if let window {
             window.play(session)
             return
         }
@@ -201,10 +200,11 @@ final class PinboardPrompt {
         piece = nil
     }
 
-    /// A Moment of a pinboard opens the board (switch on); anything else opens as before.
-    func opens(_ moment: MomentDTO) -> Bool {
+    /// A Moment of a pinboard opens the board (switch on), in that Pulse's own window over the map on a screen wide enough
+    /// for one (PHASE-6 §8 O); anything else opens as before.
+    func opens(_ moment: MomentDTO, in window: ReinventedPostWindowModel) -> Bool {
         guard PulseReinventedFlags.shared.isOn, let board = moment.together.pinboard else { return false }
-        if window?.open(board: board.startId) == true { return true }
+        if window.open(board: board.startId) { return true }
         fromList = Open(id: board.startId)
         return true
     }
@@ -213,11 +213,12 @@ final class PinboardPrompt {
     func addPiece(to board: PinboardDTO) {
         fromList = nil
         inViewer = nil
-        TogetherStudio.shared.reset()
-        TogetherStudio.shared.context = .pinboardPiece(startId: board.startId, prompt: board.prompt)
         Task {
             try? await Task.sleep(for: .milliseconds(600))
-            ReinventedStudioPresenter.shared.composing = MomentsComposeRequest(model: MomentsComposerModel(), studio: true)
+            ReinventedStudioPresenter.shared.open(
+                MomentsComposeRequest(model: MomentsComposerModel(), studio: true),
+                for: .pinboardPiece(startId: board.startId, prompt: board.prompt)
+            )
         }
     }
 }
@@ -247,6 +248,8 @@ struct MomentPinboardListSheet: ViewModifier {
 /// The pinboard: its prompt, who started it, its pieces newest first, and "Add your piece" while it is open.
 struct MomentPinboardView: View {
     let id: String
+    /// The new Pulse's window over the map, when the board shows in it.
+    var window: ReinventedPostWindowModel?
     let onAdd: (PinboardDTO) -> Void
     @State private var board: PinboardDTO?
     @State private var failed = false
@@ -403,7 +406,7 @@ struct MomentPinboardView: View {
                 if case let .signedIn(user) = AuthManager.shared.state { me = user.id }
                 let ring = MomentRingDTO(moment: moment, mine: moment.author.id == me)
                 let session = MomentsWatchSession(request: MomentsWatchRequest(rings: [ring], start: 0, newOnly: false)) { _ in }
-                prompt.play(session, from: startId, scheme: colorScheme)
+                prompt.play(session, from: startId, scheme: colorScheme, in: window)
             } catch {
                 let failure = error as? MomentsFailure
                 // Ended for everyone, a piece still stays (LEAD-9 16:2x): its kept card, never "ended".

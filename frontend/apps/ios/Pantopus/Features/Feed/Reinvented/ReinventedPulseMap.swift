@@ -87,6 +87,7 @@ final class ReinventedMapModel {
     /// Counts the map's rests, so the list can follow the area (PHASE-6 B) at once, before the map's own read.
     private(set) var rests = 0
 
+    let inWindow = ReinventedPulseInWindow()
     @ObservationIgnored private var region: MKCoordinateRegion?
     @ObservationIgnored private var reading: Task<Void, Never>?
     /// The one more try a failed read gets has been used (`readAgainOnce`); a read that lands gives it back.
@@ -268,7 +269,7 @@ final class ReinventedMapModel {
                 + map.kept.map(Item.kept) + map.tickets.map(Item.ticket)
             regroup()
             MomentsGuessSpots.shared.spots = map.guessSpots
-            ReinventedLivingMap.shared.answered(floats: map.floats, region: targetRegion, time: time) // phase 4: floating, sun, beams
+            inWindow.living.answered(floats: map.floats, region: targetRegion, time: time) // phase 4: floating, sun, beams
         case 404:
             ReinventedServer.shared.markBehind()
         case 403:
@@ -402,7 +403,7 @@ struct ReinventedPulseMap: View {
                     .annotationTitles(.hidden)
                 }
             }
-            ReinventedBeamsContent(beams: model.atlas ? [] : ReinventedLivingMap.shared.beams, night: ReinventedLivingMap.shared.night)
+            ReinventedBeamsContent(beams: model.atlas ? [] : model.inWindow.living.beams, night: model.inWindow.living.night)
         }
         .mapGlobe(globe, closeIn: .standard)
         .reinventedNight() // phase 4: the map turns dark when the sun is down over it
