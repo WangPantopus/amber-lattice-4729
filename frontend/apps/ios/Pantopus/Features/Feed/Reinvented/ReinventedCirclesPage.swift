@@ -32,12 +32,12 @@ struct ReinventedCirclesPage: View {
                 EmptyView()
             }
         } placeholder: {
-            Text("Pick a circle to see who's in it and read its magazine.")
-                .pulseFont(15)
-                .foregroundStyle(Theme.Color.appTextSecondary)
-                .multilineTextAlignment(.center)
-                .padding(Spacing.s6)
-                .accessibilityIdentifier("reinventedCircles.besidePlaceholder")
+            BesideListNote(
+                icon: .users,
+                title: "Your circles",
+                line: "Pick a circle to see who's in it and read its magazine.",
+                identifier: "reinventedCircles.besidePlaceholder"
+            )
         }
         .navigationTitle("Your circles")
         .navigationBarTitleDisplayMode(.inline)
