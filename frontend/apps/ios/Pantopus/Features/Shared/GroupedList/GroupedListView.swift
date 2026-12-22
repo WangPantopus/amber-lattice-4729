@@ -58,6 +58,7 @@ public struct GroupedListView<DataSource: GroupedListDataSource>: View {
                     Icon(.chevronLeft, size: 22, color: Theme.Color.appText)
                         .frame(width: 44, height: 44)
                         .contentShape(Rectangle())
+                        .pointerHighlight()
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel("Back")

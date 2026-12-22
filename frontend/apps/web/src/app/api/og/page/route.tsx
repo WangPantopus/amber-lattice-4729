@@ -14,6 +14,7 @@ import { join } from 'node:path';
 import { ImageResponse } from 'next/og';
 import type { NextRequest } from 'next/server';
 import { shareCards } from '@/lib/site/shareCards';
+import { cardFonts } from '../_font';
 import { markDataUri } from '../_mark';
 
 export async function GET(request: NextRequest) {
@@ -43,6 +44,6 @@ export async function GET(request: NextRequest) {
       </div>
     ),
     // The words change only with a release: kept a day by browsers and a week by the CDN.
-    { width: 1200, height: 630, headers: { 'Cache-Control': 'public, max-age=86400, s-maxage=604800' } },
+    { width: 1200, height: 630, fonts: await cardFonts(), headers: { 'Cache-Control': 'public, max-age=86400, s-maxage=604800' } },
   );
 }

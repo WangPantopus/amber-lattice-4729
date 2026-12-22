@@ -6,6 +6,7 @@
 //  strip and the posting card show it.
 //
 
+import CoreLocation
 import Foundation
 
 /// A Moment on its way to the map.
@@ -47,4 +48,23 @@ struct MomentsUploadPart {
     let moment: MomentDTO
     let media: MomentPreparedMedia
     let folderId: String
+}
+
+extension MomentsUploader {
+    /// Where the Moment that just went live is pinned, and its id, for the map of the window `sceneID` (`\.appSceneID`)
+    /// to go to: the window in use takes them, once, and the others get nothing. With one window, that is the one.
+    func takeLive(in sceneID: String?) -> (spot: CLLocationCoordinate2D?, momentId: String?) {
+        guard AppScenes.shared.takesLinks(in: sceneID) else {
+            // The window in use may show no map. Then nobody goes to it, and it isn't left for the next Moment's turn.
+            if let left = liveMomentId {
+                Task {
+                    try? await Task.sleep(for: .seconds(1))
+                    if liveMomentId == left { (liveSpot, liveMomentId) = (nil, nil) }
+                }
+            }
+            return (nil, nil)
+        }
+        defer { (liveSpot, liveMomentId) = (nil, nil) }
+        return (liveSpot, liveMomentId)
+    }
 }

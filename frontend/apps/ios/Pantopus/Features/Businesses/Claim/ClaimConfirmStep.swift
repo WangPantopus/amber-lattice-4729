@@ -289,13 +289,8 @@ struct ClaimConfirmStep: View {
 private struct ClaimHoursSection: View {
     @Bindable var model: BusinessClaimModel
 
-    /// Hours belong to a location: the editor shows once the page has one or the owner gives a street.
-    private var hoursCanSave: Bool {
-        model.page.hasLocation || (model.page.servesAtAddress && model.page.street.trimmingCharacters(in: .whitespaces).count >= 3)
-    }
-
     var body: some View {
-        if hoursCanSave {
+        if model.page.hoursCanSave {
             hoursEditor
         } else {
             ClaimSection(title: "Hours") {

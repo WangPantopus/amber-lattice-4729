@@ -139,6 +139,8 @@ const waLcbLiquor = {
           source_id: `${role}:${number}`,
           kind: 'liquor_licence',
           name: row.tradename,
+          // A place whose licence ran out since the list was made makes no pin on the map (federalLists.js: `permit`).
+          permit: role === 'liquor' && renews && renews >= ctx.today ? { types: PRIVILEGES.map((column) => row[column]) } : null,
           address: row.streetaddress,
           address2: row.roomnumber,
           city: row.city,

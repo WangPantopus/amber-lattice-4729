@@ -8,7 +8,7 @@
 //  runs backwards: the card goes in (`lay` 1 → 0, then `pull` 1 → 0.3), the
 //  flap shuts (`pull` → 0), a press and hold seals it, and the seal is the
 //  send. Then the envelope turns over, is addressed, stamped and postmarked,
-//  and slides off the table.
+//  and slides off the table; a card by link does once its link is sent.
 //
 
 import QuartzCore
@@ -49,12 +49,15 @@ struct CardTableSendingSetup {
     let seal: @MainActor () async -> CardTableSealAnswer
     /// Done (✕ too, once it's sent).
     let onDone: @MainActor () -> Void
+    /// A card by link, sealed, until its link is sent: the main button opens the share sheet with it.
+    var sendsLink: (() -> Void)?
 }
 
 /// What came of the seal.
 enum CardTableSealAnswer {
-    /// Sent: the words for step 5, and its quiet buttons (Take it back, Share this card).
-    case sent(words: String, primary: String, buttons: [CardTableMenuItem])
+    /// Sent: the words for step 5, and its quiet buttons (Take it back, Share this card). A card by link brings
+    /// `sendsLink`: nobody has it until its link is sent, so that is the button, and the envelope waits on the table.
+    case sent(words: String, primary: String, buttons: [CardTableMenuItem], sendsLink: (() -> Void)? = nil)
     /// The seal doesn't take: it lifts off, the flap stays shut, and this says why (nil when the flow shows it).
     case refused(String?)
 }
@@ -87,7 +90,7 @@ extension CardTableModel {
             sealHeld = true
             wake()
         case .gone:
-            sendingSetup?.onDone()
+            if let sendsLink = sendingSetup?.sendsLink { sendsLink() } else { sendingSetup?.onDone() }
         case .goingIn, .closing, .sealing, .addressing, nil:
             break
         }
@@ -165,10 +168,11 @@ extension CardTableModel {
 
     private func sealAnswered(_ answer: CardTableSealAnswer) {
         switch answer {
-        case let .sent(words, primary, buttons):
+        case let .sent(words, primary, buttons, sendsLink):
             goneWords = words
             gonePrimary = primary
             goneButtons = buttons
+            sendingSetup?.sendsLink = sendsLink
             step = .front
             addressedAt = 0
             // Sealed the whole way by hand: from now on this device offers "Quick seal" (cards-next 3.5).
@@ -275,10 +279,37 @@ extension CardTableModel {
         if sealedForChristmas, landed(CardTableAddress.gold) { haptics.tap(.medium) }
         let last = sealedForChristmas ? CardTableAddress.gold.1 : CardTableAddress.postmark.1
         if addressedAt >= last + 0.9 {
-            springs.drop.t = 1
+            // A card by link stays, addressed, until its link is sent (`linkSent`).
+            if sendingSetup?.sendsLink == nil { springs.drop.t = 1 }
             sending = .gone
         }
         return true
+    }
+
+    // MARK: A card by link
+
+    /// "Done", quiet, while the card waits for its link to be sent.
+    var quietDone: CardTableMenuItem {
+        CardTableMenuItem(title: "Done", identifier: Self.quietDoneIdentifier) { [weak self] in
+            self?.sendingSetup?.onDone()
+        }
+    }
+
+    private static var quietDoneIdentifier: String {
+        "cardTableSendDone"
+    }
+
+    /// The share sheet sent the link: the card is on its way now. Its envelope leaves the table, "Done" takes the button,
+    /// and the link can be sent again.
+    func linkSent() {
+        guard sending == .gone, let sendsLink = sendingSetup?.sendsLink else { return }
+        sendingSetup?.sendsLink = nil
+        goneWords = "On its way.\nThey can open it right away."
+        gonePrimary = "Done"
+        let again = CardTableMenuItem(title: "Send it again", identifier: "cardTableSendLinkAgain", action: sendsLink)
+        goneButtons = goneButtons.map { $0.identifier == Self.quietDoneIdentifier ? again : $0 }
+        if !reduceMotion { springs.drop.t = 1 }
+        wake()
     }
 
     // MARK: The finger

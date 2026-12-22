@@ -46,6 +46,8 @@ public struct FanInboxView: View {
             content
         }
         .background(Theme.Color.appBg)
+        // Half folded, the Duo's note and its Send keep to one side of the fold.
+        .readableColumnBesideFold()
         .offlineBanner(isOffline: !NetworkMonitor.shared.isOnline)
         .hidesTabBar()
     }

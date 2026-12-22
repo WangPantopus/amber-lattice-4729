@@ -83,13 +83,13 @@ struct LocalOfferDetailView: View {
         .sheet(item: $viewModel.checkout, onDismiss: { Task { await viewModel.reread() } }, content: { target in
             CounterPaySheet(target: target)
         })
-        .sheet(item: $viewModel.booking) { start in
+        .sheet(item: $viewModel.booking, onDismiss: { viewModel.bookingClosed() }, content: { start in
             // The business's own booking flow; the coupon rides along (`BookingCoupon`) and comes off at payment.
-            ServiceBookingFlow(start: start) { viewModel.bookingClosed() }
+            ServiceBookingFlow(start: start) { viewModel.booking = nil }
                 // Its steps (a calendar, times, details, payment) in a page-sized sheet on an iPad, not a tall narrow
                 // card; phones keep their sheet.
                 .presentationSizingPageOnIPad()
-        }
+        })
         .onChange(of: DeepLinkRouter.shared.pending) { _, link in
             // What a link opens would be under the storefront: it makes way.
             if link != nil { viewModel.storefront = nil }

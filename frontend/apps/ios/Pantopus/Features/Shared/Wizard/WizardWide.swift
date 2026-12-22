@@ -16,6 +16,14 @@ import SwiftUI
 public protocol WizardStepNaming: WizardModel {
     /// Every step's short name, in order; the current one is `chrome.progressLabel`'s.
     var stepNames: [String] { get }
+    /// The steps passed without doing them ("Skip for now"), counted from 1: the list doesn't tick them.
+    var skippedSteps: Set<Int> { get }
+}
+
+public extension WizardStepNaming {
+    var skippedSteps: Set<Int> {
+        []
+    }
 }
 
 /// The widths of a wizard's wide layout in an area this wide: zero for a part that doesn't fit.
@@ -93,10 +101,12 @@ struct LivePreviewColumn: View {
     }
 }
 
-/// The steps listed down the left of a wizard on a big screen, the current one marked and those before it ticked.
+/// The steps listed down the left of a wizard on a big screen, the current one marked and those before it ticked, but
+/// for the ones that were skipped.
 struct WizardShellStepRail: View {
     let names: [String]
     let current: Int?
+    let skipped: Set<Int>
     let accent: Color
 
     var body: some View {
@@ -105,7 +115,8 @@ struct WizardShellStepRail: View {
                 ForEach(Array(names.enumerated()), id: \.offset) { index, name in
                     let number = index + 1
                     let isCurrent = number == current
-                    let isDone = current.map { number < $0 } ?? false
+                    let isPassed = current.map { number < $0 } ?? false
+                    let isDone = isPassed && !skipped.contains(number)
                     HStack(spacing: Spacing.s3) {
                         ZStack {
                             Circle()
@@ -132,7 +143,7 @@ struct WizardShellStepRail: View {
                     // "Step 2, Details": a finished row's tick has no number to read.
                     .accessibilityElement(children: .ignore)
                     .accessibilityLabel("Step \(number), \(name)")
-                    .accessibilityValue(isDone ? "Completed" : "")
+                    .accessibilityValue(isDone ? "Completed" : isPassed ? "Skipped" : "")
                     .accessibilityAddTraits(isCurrent ? .isSelected : [])
                 }
             }

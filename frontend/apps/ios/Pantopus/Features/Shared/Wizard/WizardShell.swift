@@ -146,6 +146,7 @@ public struct WizardShell<Content: View>: View {
                 WizardShellStepRail(
                     names: listedStepNames,
                     current: model.chrome.progressLabel.steps?.current,
+                    skipped: (model as? any WizardStepNaming)?.skippedSteps ?? [],
                     accent: identity.accent
                 )
                 .frame(width: layout.rail)
@@ -336,6 +337,7 @@ private struct WizardTopBar: View {
             Button(action: onLeading) {
                 Icon(leadingIcon, size: 22, color: Theme.Color.appText)
                     .frame(width: 44, height: 44)
+                    .pointerHighlight()
             }
             .accessibilityLabel(leadingA11y)
             .accessibilityIdentifier("wizardLeadingButton")

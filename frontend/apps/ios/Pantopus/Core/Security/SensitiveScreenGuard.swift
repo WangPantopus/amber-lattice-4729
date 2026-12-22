@@ -69,6 +69,7 @@ public struct SensitiveScreenGuard<Content: View>: View {
             if hasPassed {
                 content()
                     .allowsHitTesting(phase == .authenticated)
+                    .keysRest(while: phase != .authenticated)
                     .accessibilityHidden(phase != .authenticated)
             }
             if phase != .authenticated {
