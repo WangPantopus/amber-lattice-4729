@@ -249,7 +249,7 @@ struct BusinessMapView: View {
                 }
                 .frame(minWidth: 44, minHeight: 44)
                 .contentShape(Rectangle())
-                .pointerHighlight()
+                .pointerHighlightsWords()
             }
             .buttonStyle(.plain)
             .accessibilityLabel("Back to all businesses")

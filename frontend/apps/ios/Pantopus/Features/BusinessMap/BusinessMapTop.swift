@@ -28,8 +28,8 @@ struct BusinessMapTopLine: View {
                         .frame(width: Spacing.s12, height: Spacing.s12)
                         .background(Circle().fill(.regularMaterial))
                         .shadow(color: .black.opacity(0.12), radius: 5, x: 0, y: 2)
-                        .pointerLift(cornerRadius: Radii.pill)
                         .contentShape(Circle())
+                        .pointerLift(cornerRadius: Radii.pill)
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel("Back")
@@ -70,7 +70,7 @@ struct BusinessMapTopLine: View {
                     Icon(.x, size: 16, strokeWidth: 2.2, color: Theme.Color.appTextSecondary)
                         .frame(width: 44, height: 44)
                         .contentShape(Rectangle())
-                        .pointerHighlight()
+                        .pointerHighlight(cornerRadius: Radii.pill)
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel("Clear the search")
@@ -139,8 +139,8 @@ struct BusinessMapChips: View {
                 .background(Capsule().fill(on ? Theme.Color.primarySolid : Theme.Color.appSurface))
                 .overlay(Capsule().stroke(on ? Theme.Color.primarySolid : Theme.Color.appBorder, lineWidth: 1))
                 .shadow(color: .black.opacity(0.08), radius: 3, y: 1)
-                .pointerLift(cornerRadius: Radii.pill)
                 .contentShape(Capsule())
+                .pointerLift(cornerRadius: Radii.pill)
         }
         .buttonStyle(.plain)
         .accessibilityAddTraits(on ? [.isButton, .isSelected] : .isButton)

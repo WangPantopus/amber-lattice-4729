@@ -90,8 +90,8 @@ struct BusinessHoursTabRow: View {
             .padding(Spacing.s3)
             .frame(minHeight: 44)
             .background(Theme.Color.appSurface, in: RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
-            .pointerCardHover()
             .contentShape(Rectangle())
+            .pointerCardHover(cornerRadius: Radii.lg)
         }
         .buttonStyle(.plain)
         .padding(.horizontal, Spacing.s4)

@@ -52,10 +52,14 @@ struct BusinessMapSuggestOverlay: View {
                     .pulseFont(sized: 11, weight: .bold)
                     .foregroundStyle(Theme.Color.appTextMuted)
                 Spacer()
-                Button { model.clearRecents() } label: { Text("Clear").pointerHighlight(outset: Spacing.s1) }
-                    .pulseFont(sized: 12, weight: .semibold)
-                    .foregroundStyle(Theme.Color.primaryTint)
-                    .buttonStyle(.plain)
+                Button { model.clearRecents() } label: {
+                    Text("Clear")
+                        .pulseFont(sized: 12, weight: .semibold)
+                        .foregroundStyle(Theme.Color.primaryTint)
+                        .pointerHighlightsWords()
+                        .hitArea(horizontal: 12, vertical: 14)
+                }
+                .buttonStyle(.plain)
             }
             .padding(.horizontal, Spacing.s4)
             .padding(.top, Spacing.s3)
@@ -94,7 +98,6 @@ struct BusinessMapSuggestOverlay: View {
             ForEach(model.items) { item in
                 Button { onPickItem(item) } label: {
                     suggestRow(item, query: query)
-                        .pointerRowHover()
                 }
                 .buttonStyle(.plain)
                 .accessibilityIdentifier("businessMap.suggest.row")
@@ -168,6 +171,7 @@ struct BusinessMapSuggestOverlay: View {
         .padding(.horizontal, Spacing.s3)
         .padding(.vertical, Spacing.s2)
         .contentShape(Rectangle())
+        .pointerRowHover()
     }
 
     private struct RowMeta {
@@ -243,6 +247,7 @@ struct BusinessMapAddressPill: View {
                     .frame(width: 24, height: 24)
                     .background(Circle().fill(Theme.Color.primary50))
                     .pointerLift(cornerRadius: Radii.pill)
+                    .hitArea(horizontal: 10, vertical: 10)
             }
             .buttonStyle(.plain)
             .accessibilityLabel("Clear \(address.label)")

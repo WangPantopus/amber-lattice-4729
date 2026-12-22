@@ -230,8 +230,8 @@ struct BusinessMapListingCard: View {
                         .overlay(
                             RoundedRectangle(cornerRadius: Radii.lg, style: .continuous).stroke(Theme.Color.primarySolid, lineWidth: 2)
                         )
-                        .pointerLift()
                         .contentShape(Rectangle())
+                        .pointerLift(cornerRadius: Radii.lg)
                 }
                 .buttonStyle(.plain)
                 .accessibilityIdentifier("businessMap.card.claim")

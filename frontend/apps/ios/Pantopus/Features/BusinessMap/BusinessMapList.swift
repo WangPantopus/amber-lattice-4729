@@ -245,9 +245,9 @@ struct BusinessMapListContent: View {
             Text("Missing a local business? Suggest it")
                 .pulseFont(sized: 13, weight: .semibold)
                 .foregroundStyle(Theme.Color.primaryTint)
+                .pointerHighlightsWords()
                 .frame(maxWidth: .infinity, minHeight: 44, alignment: .center)
                 .contentShape(Rectangle())
-                .pointerRowHover(cornerRadius: Radii.md)
         }
         .buttonStyle(.plain)
         .padding(.horizontal, Spacing.s4)
@@ -261,9 +261,9 @@ struct BusinessMapListContent: View {
             Text("Couldn\u{2019}t load more businesses \u{00B7} Try again")
                 .pulseFont(sized: 13, weight: .semibold)
                 .foregroundStyle(Theme.Color.primaryTint)
+                .pointerHighlightsWords()
                 .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
                 .contentShape(Rectangle())
-                .pointerRowHover(cornerRadius: Radii.md)
         }
         .buttonStyle(.plain)
         .padding(.horizontal, Spacing.s4)

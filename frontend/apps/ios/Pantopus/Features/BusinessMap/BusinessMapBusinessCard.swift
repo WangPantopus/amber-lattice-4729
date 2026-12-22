@@ -422,8 +422,8 @@ extension BusinessMapBusinessCard {
                 .padding(10)
                 .background(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous).fill(Theme.Color.appSurface))
                 .overlay(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous).stroke(Theme.Color.appBorder, lineWidth: 1))
-                .pointerCardHover()
                 .contentShape(Rectangle())
+                .pointerCardHover(cornerRadius: Radii.lg)
             }
             .buttonStyle(.plain)
             .disabled(openingMoment)

@@ -137,8 +137,8 @@ struct BusinessMoneyOverview: View {
             .padding(.vertical, Spacing.s3)
             .frame(maxWidth: .infinity, minHeight: 68)
             .background(Theme.Color.businessBg, in: RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
-            .pointerLift()
             .contentShape(Rectangle())
+            .pointerLift(cornerRadius: Radii.lg)
         }
         .buttonStyle(.plain)
         .accessibilityElement(children: .combine)

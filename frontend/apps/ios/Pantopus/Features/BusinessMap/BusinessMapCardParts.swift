@@ -95,8 +95,8 @@ struct BusinessMapButtonRow: View {
                     RoundedRectangle(cornerRadius: Radii.lg, style: .continuous)
                         .stroke(filled ? Color.clear : Theme.Color.appBorderStrong, lineWidth: 1)
                 )
-                .pointerLift()
                 .contentShape(Rectangle())
+                .pointerLift(cornerRadius: Radii.lg)
         }
         .buttonStyle(.plain)
         .accessibilityLabel(button.spoken)

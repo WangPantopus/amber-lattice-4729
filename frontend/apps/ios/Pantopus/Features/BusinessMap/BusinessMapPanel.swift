@@ -89,8 +89,8 @@ struct BusinessMapPanel<Accessory: View, Content: View, Header: View>: View {
                         .fill(.regularMaterial)
                 )
                 .shadow(color: .black.opacity(0.14), radius: 6, y: 2)
-                .pointerLift()
                 .contentShape(Rectangle())
+                .pointerLift(cornerRadius: Radii.lg)
         }
         .buttonStyle(.plain)
         .accessibilityLabel("Show the list, \(line)")

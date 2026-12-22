@@ -122,8 +122,8 @@ struct OrderBookShopView: View {
                     .padding(.horizontal, Spacing.s3)
                     .frame(minHeight: 44)
                     .background(Theme.Color.primary50, in: RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
-                    .pointerLift()
                     .contentShape(Rectangle())
+                    .pointerLift(cornerRadius: Radii.lg)
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel("Business map")
@@ -227,8 +227,8 @@ struct OrderBookShopView: View {
             }
             .padding(Spacing.s3)
             .background(Theme.Color.magicBg, in: RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
-            .pointerCardHover()
             .contentShape(Rectangle())
+            .pointerCardHover(cornerRadius: Radii.lg)
         }
         .buttonStyle(.plain)
         .accessibilityIdentifier("orderBookShop.dispatch")
