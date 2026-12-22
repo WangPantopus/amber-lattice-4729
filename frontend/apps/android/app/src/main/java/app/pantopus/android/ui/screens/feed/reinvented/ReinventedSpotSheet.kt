@@ -289,7 +289,7 @@ private fun ReinventedMapItem.spotSummary(): SpotSummary =
         }
         is ReinventedMapItem.Mark -> {
             val post = mark.post
-            val who = post.author?.authorDisplayName ?: post.author?.name ?: post.creator?.name ?: "Neighbor"
+            val who = post.author?.authorDisplayName ?: post.author?.name ?: post.creator?.name ?: "Someone"
             val snippet = listOfNotNull(post.title?.takeIf { it.isNotBlank() }, post.content?.takeIf { it.isNotBlank() }).firstOrNull()
             SpotSummary(
                 badge = if (mark.headsUp) "Heads-up" else "Post",
