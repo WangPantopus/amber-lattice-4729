@@ -25,10 +25,7 @@ struct LocalOffersShelf: View {
             header
             if !collapsed {
                 // Two across where the Mailbox has a big screen to itself, a phone's width each.
-                LazyVGrid(
-                    columns: WideLayout.gridColumns(phone: 1, minimum: 280, spacing: Spacing.s2, alignment: .top),
-                    spacing: Spacing.s2
-                ) {
+                MailCardGrid(minimum: 280, spacing: Spacing.s2) {
                     ForEach(shelf.items) { item in
                         LocalOfferRow(item: item) { onOpen(item) }
                     }

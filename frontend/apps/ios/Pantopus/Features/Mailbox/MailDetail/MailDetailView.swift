@@ -113,6 +113,7 @@ public struct MailDetailView: View {
                     MailPaper.tableNight.ignoresSafeArea()
                 } else {
                     loaded(content)
+                        .mailReadingPlace(viewModel.readingPlace)
                 }
             case let .error(message):
                 errorLayout(message)
@@ -608,33 +609,35 @@ private struct LoadingLayout: View {
                     onBack: showsBack ? { @Sendable in Task { @MainActor in onBack() } } : nil
                 )
             )
-            // On an iPad page wide enough the letter opens in its main column beside a side panel: the skeleton keeps
-            // that shape, so the page doesn't jump from one column to two when it loads.
-            MailPadPanelPage { panelWidth in
-                HStack(alignment: .top, spacing: WideLayout.gap) {
-                    VStack(alignment: .leading, spacing: Spacing.s3) {
-                        Shimmer(height: 100, cornerRadius: Radii.lg)
-                        Shimmer(height: 260, cornerRadius: Radii.lg)
+            // On a big-screen page wide enough the letter opens in its main column beside a side panel: the skeleton
+            // keeps that shape, so the page doesn't jump from one column to two when it loads.
+            MailPadPanelPage { panel in
+                if let panel {
+                    HStack(alignment: .top, spacing: panel.gap) {
+                        VStack(alignment: .leading, spacing: Spacing.s3) {
+                            Shimmer(height: 100, cornerRadius: Radii.lg)
+                            Shimmer(height: 260, cornerRadius: Radii.lg)
+                        }
+                        .frame(maxWidth: .infinity)
+                        VStack(alignment: .leading, spacing: Spacing.s3) {
+                            Shimmer(height: 80, cornerRadius: Radii.lg)
+                            Shimmer(height: 120, cornerRadius: Radii.lg)
+                        }
+                        .frame(width: panel.width)
                     }
-                    .frame(maxWidth: .infinity)
-                    VStack(alignment: .leading, spacing: Spacing.s3) {
-                        Shimmer(height: 80, cornerRadius: Radii.lg)
-                        Shimmer(height: 120, cornerRadius: Radii.lg)
+                    .padding(.horizontal, panel.margin)
+                    .padding(.vertical, Spacing.s4)
+                    .frame(maxHeight: .infinity, alignment: .top)
+                } else {
+                    VStack(spacing: Spacing.s0) {
+                        VStack(alignment: .leading, spacing: Spacing.s3) {
+                            Shimmer(height: 100, cornerRadius: Radii.lg)
+                            Shimmer(height: 80, cornerRadius: Radii.lg)
+                            Shimmer(height: 160, cornerRadius: Radii.lg)
+                        }
+                        .padding(Spacing.s4)
+                        Spacer()
                     }
-                    .frame(width: panelWidth)
-                }
-                .padding(.horizontal, WideLayout.margin)
-                .padding(.vertical, Spacing.s4)
-                .frame(maxHeight: .infinity, alignment: .top)
-            } narrow: {
-                VStack(spacing: Spacing.s0) {
-                    VStack(alignment: .leading, spacing: Spacing.s3) {
-                        Shimmer(height: 100, cornerRadius: Radii.lg)
-                        Shimmer(height: 80, cornerRadius: Radii.lg)
-                        Shimmer(height: 160, cornerRadius: Radii.lg)
-                    }
-                    .padding(Spacing.s4)
-                    Spacer()
                 }
             }
         }
@@ -781,6 +784,8 @@ private struct ToastBanner: View {
             .clipShape(RoundedRectangle(cornerRadius: Radii.pill))
             // Dark under white words in dark mode too (appText is near white there).
             .environment(\.colorScheme, .light)
+            // Half folded like a book, the Duo shows it beside the fold rather than across it.
+            .besideFoldKeepingSize()
             .accessibilityLabel(message)
     }
 }

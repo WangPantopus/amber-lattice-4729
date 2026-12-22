@@ -44,15 +44,9 @@ enum MailPadLayout {
     /// A screen of phone-wide cards (Community mail, Earn's offers, Mail tasks) on an iPad window: as many across as
     /// fit, three at most, so a big window adds margin rather than a fourth narrow card. Its side margins included.
     static let cardScreenWidth: CGFloat = 3 * 340 + 2 * Spacing.s3 + 2 * Spacing.s4
-    /// The narrowest page that holds a main column beside a side panel (`MailPadPanelPage`): where a piece's own page
-    /// (`MailItemDetailShell`) opens its panel, so its loading picture has the same columns.
+    /// The narrowest page that holds a main column beside a side panel (`MailPadPanelPage`): where two columns start.
     @MainActor static var panelPageWidth: CGFloat {
         WideLayout.minimumScreenWidth
-    }
-
-    /// A side panel's width: a phone's content width, a little more on a big page.
-    static func panelWidth(in width: CGFloat) -> CGFloat {
-        width >= 1000 ? 340 : 300
     }
 
     /// A page in two columns (an offer's ticket beside its actions, Earn's balance beside its history): its content at
@@ -94,28 +88,107 @@ struct MailSheetColumns<Content: View>: View {
     }
 }
 
-/// A page with a side panel on an iPad page wide enough (`wide`, handed the panel's width), and the phone's layout
-/// (`narrow`) everywhere else: phones, the iPhone Duo (a panel at the side would run across its fold), narrow panes and
-/// windows, and the largest text sizes. Read in layout, so the first pass already picks one.
-struct MailPadPanelPage<Wide: View, Narrow: View>: View {
-    /// The narrowest page that holds the main column beside the panel.
-    var minimumWidth: CGFloat = MailPadLayout.panelPageWidth
-    @ViewBuilder let wide: (_ panelWidth: CGFloat) -> Wide
-    @ViewBuilder let narrow: () -> Narrow
+/// Where the side panel stands beside a piece of mail (`MailPadPanelPage`).
+struct MailPanelPlace: Equatable {
+    /// The panel's width, without its margins: a phone's content width, a little more on a big page. Past the iPhone
+    /// Duo's fold it is all the room there.
+    let width: CGFloat
+    /// The Duo's fold where it runs down the page with room on both sides: the piece ends at it and the panel starts past
+    /// it. 0 elsewhere.
+    let fold: CGFloat
+    /// Between the piece and the panel: that fold, or the gap two columns have anywhere.
+    let gap: CGFloat
+    /// The page's margin each side of the two.
+    let margin: CGFloat
+
+    @MainActor init(in page: CGFloat, hinge: PlaceHinge?) {
+        margin = WideLayout.margin(in: page)
+        if let hinge, let sides = WideLayout.columns(width: page, hinge: hinge), sides.leadingWidth == hinge.minX {
+            fold = sides.trailingX - sides.leadingWidth
+            width = sides.trailingWidth - margin
+        } else {
+            fold = 0
+            width = page >= 1000 ? 340 : 300
+        }
+        gap = max(fold, WideLayout.gap)
+    }
+}
+
+/// A page of mail with a side panel on a big-screen page wide enough, an iPad's or the open iPhone Duo's held sideways:
+/// `page` is handed the panel's place, or nil where it keeps one column (phones, the closed Duo, narrow panes and windows,
+/// the largest text sizes). Read in layout, so the first pass already picks one. A page keeps one tree for both, each part
+/// in its own slot, so that turning an iPad, folding the Duo or opening the menu beside it keeps the place in it.
+struct MailPadPanelPage<Page: View>: View {
+    /// False where the page has nothing for a panel.
+    var hasPanel = true
+    @ViewBuilder let page: (_ panel: MailPanelPlace?) -> Page
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    @Environment(\.readableColumnWidth) private var columnWidth
+    /// The Duo's fold where it runs down the page.
+    @State private var hinge: PlaceHinge?
 
     var body: some View {
-        if WideLayout.isPad, !dynamicTypeSize.isAccessibilitySize {
+        // The Duo keeps the GeometryReader folded too, so folding to a page without the panel keeps the same tree.
+        if WideLayout.mayBeBigScreen {
+            let minimum = MailPadLayout.panelPageWidth
+            let allowed = hasPanel && WideLayout.isBigScreen && !dynamicTypeSize.isAccessibilitySize
             GeometryReader { proxy in
-                if proxy.size.width >= minimumWidth {
-                    wide(MailPadLayout.panelWidth(in: proxy.size.width))
-                } else {
-                    narrow()
+                page(allowed && proxy.size.width >= minimum ? MailPanelPlace(in: proxy.size.width, hinge: hinge) : nil)
+            }
+            .readsPlaceHinge($hinge)
+            // On the open Duo, whose column has the fold in it, the page asks for the screen's width from the width that
+            // holds the piece beside its panel. An iPad's column holds both already.
+            .readableColumnWidens(
+                from: hasPanel
+                    ? WideLayout.columnsWidenFrom(minimum, columnWidth: columnWidth, dynamicTypeSize: dynamicTypeSize)
+                    : .infinity
+            )
+        } else {
+            page(nil)
+        }
+    }
+}
+
+/// A piece of mail and what can be done with it in one scroll view: one under the other, or the second in the page's side
+/// panel (`MailPadPanelPage`). Each keeps its slot, so the page keeps its place between the two.
+struct MailPanelColumns<Piece: View, Aside: View>: View {
+    let panel: MailPanelPlace?
+    var spacing: CGFloat = Spacing.s4
+    /// The widest the piece gets beside the panel, centered in the room it has there.
+    var pieceWidth: CGFloat = .infinity
+    /// Over the panel, where the piece keeps as much over its first line.
+    var panelTop: CGFloat = 0
+    @ViewBuilder let piece: () -> Piece
+    @ViewBuilder let aside: () -> Aside
+
+    var body: some View {
+        if WideLayout.mayBeBigScreen {
+            layout {
+                VStack(alignment: .leading, spacing: spacing) {
+                    piece()
                 }
+                .frame(maxWidth: panel == nil ? .infinity : pieceWidth, alignment: .leading)
+                .frame(maxWidth: .infinity)
+                VStack(alignment: .leading, spacing: spacing) {
+                    aside()
+                }
+                // Its own height: a line in it would otherwise stretch to the piece's beside it.
+                .fixedSize(horizontal: false, vertical: true)
+                .padding(.top, panel == nil ? 0 : panelTop)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .frame(width: panel?.width)
             }
         } else {
-            narrow()
+            VStack(alignment: .leading, spacing: spacing) {
+                piece()
+                aside()
+            }
         }
+    }
+
+    private var layout: AnyLayout {
+        guard let panel else { return AnyLayout(VStackLayout(alignment: .leading, spacing: spacing)) }
+        return AnyLayout(HStackLayout(alignment: .top, spacing: panel.gap))
     }
 }
 

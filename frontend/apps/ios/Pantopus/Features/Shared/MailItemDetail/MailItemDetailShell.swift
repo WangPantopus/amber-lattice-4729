@@ -91,15 +91,11 @@ public struct MailItemDetailShell<
     private let senderContent: Sender
     private let actionsContent: Actions
     private let wideLayout: MailItemWideLayout
-    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
-    @Environment(\.readableColumnWidth) private var columnWidth
     /// Measured height of the sticky actions shelf; the scroll content leaves at least this much room below the last
     /// card so it can scroll clear of the shelf.
     @State private var actionsShelfHeight: CGFloat = 0
     /// The scroll view's size: a booklet sizes its pages to the part above the shelf.
     @State private var scrollSize: CGSize = .zero
-    /// The Duo's fold where it runs down the page.
-    @State private var hinge: PlaceHinge?
 
     public init(
         topBar: MailTopBarConfig,
@@ -124,72 +120,35 @@ public struct MailItemDetailShell<
     }
 
     public var body: some View {
-        // The Duo keeps the GeometryReader folded too, so folding to a page without the panel keeps the same tree.
-        if WideLayout.mayBeBigScreen {
-            // Read in layout, so the first pass already picks one column or the panel.
-            GeometryReader { proxy in
-                if showsSidePanel(width: proxy.size.width) {
-                    paneled(width: proxy.size.width)
-                } else {
-                    oneColumn
-                }
-            }
-            .readsPlaceHinge($hinge)
-            // On the open Duo, whose column has the fold in it, the page asks for the screen's width from the width that
-            // holds the piece beside its panel. An iPad's column holds both already.
-            .readableColumnWidens(
-                from: hasSidePanel ? WideLayout.columnsWidenFrom(
-                    Self.sidePanelMinimumWidth,
-                    columnWidth: columnWidth,
-                    dynamicTypeSize: dynamicTypeSize
-                ) : .infinity
-            )
-        } else {
-            oneColumn
+        MailPadPanelPage(hasPanel: hasSidePanel) { panel in
+            page(panel: panel)
         }
     }
 
-    /// The page as on a phone: one column, the actions pinned at the bottom.
-    private var oneColumn: some View {
+    /// One column with the actions pinned at the bottom, as on a phone, or the piece beside its panel, each scrolling
+    /// on its own, on the open iPhone Duo one each side of its fold. The piece is the same view in both, so a turned iPad
+    /// keeps the place in a letter half read, and a video in it.
+    private func page(panel: MailPanelPlace?) -> some View {
         ZStack(alignment: .bottom) {
             VStack(spacing: Spacing.s0) {
                 MailItemDetailTopBar(config: topBar)
-                ScrollView {
-                    VStack(alignment: .leading, spacing: Spacing.s3) {
-                        heroContent
-                            .accessibilityElement(children: .contain)
-                            .accessibilityIdentifier("mailItemDetail_hero")
-                        if let aiElf {
-                            AIElfStripView(content: aiElf)
-                                .accessibilityIdentifier("mailItemDetail_aiElf")
+                if WideLayout.mayBeBigScreen {
+                    HStack(alignment: .top, spacing: Spacing.s0) {
+                        piece(beside: panel)
+                        if let panel {
+                            sidePanel(panel)
+                                .frame(width: panel.gap + panel.width + panel.margin)
+                                .accessibilityElement(children: .contain)
+                                .accessibilityIdentifier("mailItemDetail_sidePanel")
                         }
-                        keyFactsSection
-                        bodySection
-                        if let attachments {
-                            AttachmentsRowView(content: attachments)
-                                .accessibilityIdentifier("mailItemDetail_attachments")
-                        }
-                        senderSection
-                        Spacer(minLength: actionsBottomInset)
                     }
-                    .padding(.horizontal, Spacing.s4)
-                    .padding(.top, Spacing.s3)
-                    .padding(.bottom, Spacing.s10)
-                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .environment(\.mailItemSidePanel, panel != nil)
+                } else {
+                    piece(beside: nil)
                 }
-                .background(Theme.Color.appBg)
-                .onGeometryChange(for: CGSize.self) { proxy in
-                    proxy.size
-                } action: { size in
-                    scrollSize = size
-                }
-                .environment(
-                    \.mailItemReadingArea,
-                    MailItemReadingArea(size: scrollSize, coveredBottom: actionsShelfHeight)
-                )
             }
             // A letter that gets the page draws its actions at its end instead (`MailItemWideLayout.letterBeside`).
-            if wideLayout != .letterBeside {
+            if panel == nil, wideLayout != .letterBeside {
                 actionsShelf
                     .onGeometryChange(for: CGFloat.self) { proxy in
                         proxy.size.height
@@ -202,99 +161,90 @@ public struct MailItemDetailShell<
         .accessibilityIdentifier("mailItemDetailShell")
     }
 
-    // MARK: - iPad side panel
-
-    /// The narrowest page that holds the piece's column beside the panel: the width that holds two columns anywhere.
-    private static var sidePanelMinimumWidth: CGFloat {
-        WideLayout.minimumScreenWidth
+    /// The page's main column: all of the page, or the hero and body with the rest in the panel beside it.
+    private func piece(beside panel: MailPanelPlace?) -> some View {
+        let besidePanel = panel != nil
+        return ScrollView {
+            VStack(alignment: .leading, spacing: Spacing.s3) {
+                if !(besidePanel && wideLayout == .letterBeside) {
+                    heroSection
+                }
+                if !besidePanel {
+                    if let aiElf {
+                        AIElfStripView(content: aiElf)
+                            .accessibilityIdentifier("mailItemDetail_aiElf")
+                    }
+                    keyFactsSection
+                }
+                bodySection
+                    .marksReadingPiece()
+                if !besidePanel {
+                    if let attachments {
+                        AttachmentsRowView(content: attachments)
+                            .accessibilityIdentifier("mailItemDetail_attachments")
+                    }
+                    senderSection
+                    Spacer(minLength: actionsBottomInset)
+                }
+            }
+            .padding(.leading, panel?.margin ?? Spacing.s4)
+            .padding(.trailing, besidePanel ? Spacing.s0 : Spacing.s4)
+            .padding(.top, Spacing.s3)
+            .padding(.bottom, Spacing.s10)
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .background(Theme.Color.appBg)
+        .onGeometryChange(for: CGSize.self) { proxy in
+            proxy.size
+        } action: { size in
+            scrollSize = size
+        }
+        .environment(
+            \.mailItemReadingArea,
+            MailItemReadingArea(size: scrollSize, coveredBottom: besidePanel ? 0 : actionsShelfHeight)
+        )
+        .keepsReadingPlace()
     }
 
-    /// The room between the piece and a panel past the Duo's fold: the fold itself, so no line of a letter crosses it.
-    private func foldGap(in width: CGFloat) -> CGFloat {
-        TransactionalDetailPanel.foldGap(in: width, hinge: hinge)
-    }
+    // MARK: - Side panel
 
-    /// The panel's width, its margins included: a phone's content width, a little more on a big page; past the Duo's fold
-    /// where it runs down the page, as beside a task or a bill.
-    private func panelWidth(in width: CGFloat) -> CGFloat {
-        if foldGap(in: width) > 0 { return TransactionalDetailPanel.panel(in: width, hinge: hinge) }
-        return width >= 1000 ? 380 : 340
-    }
-
-    /// Whether the page lays the piece beside the panel: an iPad page wide enough, short of the largest text sizes,
-    /// with something for the panel.
-    private func showsSidePanel(width: CGFloat) -> Bool {
-        WideLayout.isBigScreen && hasSidePanel && width >= Self.sidePanelMinimumWidth
-    }
-
-    /// Whether the page lays the piece beside the panel where it is wide enough: short of the largest text sizes, with
-    /// something for the panel.
+    /// Whether the page has something for the panel (`MailPadPanelPage` says where there is room for it).
     private var hasSidePanel: Bool {
-        guard wideLayout != .oneColumn, !dynamicTypeSize.isAccessibilitySize else { return false }
+        guard wideLayout != .oneColumn else { return false }
         return wideLayout == .letterBeside || Actions.self != EmptyView.self || aiElf != nil || attachments != nil
             || KeyFacts.self != EmptyView.self || Sender.self != EmptyView.self
     }
 
-    /// The piece in the main column and the panel beside it, each scrolling on its own.
-    private func paneled(width: CGFloat) -> some View {
-        VStack(spacing: Spacing.s0) {
-            MailItemDetailTopBar(config: topBar)
-            HStack(alignment: .top, spacing: Spacing.s0) {
-                ScrollView {
-                    VStack(alignment: .leading, spacing: Spacing.s3) {
-                        if wideLayout != .letterBeside {
-                            heroSection
-                        }
-                        bodySection
-                    }
-                    .padding(.leading, WideLayout.margin)
-                    .padding(.top, Spacing.s3)
-                    .padding(.bottom, Spacing.s10)
-                    .frame(maxWidth: .infinity, alignment: .leading)
+    /// The actions first, then what the page knows about the piece, with the panel's gap free before it, beside the piece.
+    private func sidePanel(_ panel: MailPanelPlace) -> some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: Spacing.s3) {
+                if wideLayout == .letterBeside {
+                    heroSection
                 }
-                .onGeometryChange(for: CGSize.self) { proxy in
-                    proxy.size
-                } action: { size in
-                    scrollSize = size
+                if Actions.self != EmptyView.self {
+                    actionsContent
+                        .accessibilityElement(children: .contain)
+                        .accessibilityIdentifier("mailItemDetail_actions")
                 }
-                .environment(\.mailItemReadingArea, MailItemReadingArea(size: scrollSize, coveredBottom: 0))
-                // Always there, with no width off the fold: the panel keeps its place when the Duo folds.
-                Color.clear.frame(width: foldGap(in: width), height: 0)
-                ScrollView {
-                    VStack(alignment: .leading, spacing: Spacing.s3) {
-                        if wideLayout == .letterBeside {
-                            heroSection
-                        }
-                        if Actions.self != EmptyView.self {
-                            actionsContent
-                                .accessibilityElement(children: .contain)
-                                .accessibilityIdentifier("mailItemDetail_actions")
-                        }
-                        if let aiElf {
-                            AIElfStripView(content: aiElf)
-                                .accessibilityIdentifier("mailItemDetail_aiElf")
-                        }
-                        keyFactsSection
-                        if let attachments {
-                            AttachmentsRowView(content: attachments)
-                                .accessibilityIdentifier("mailItemDetail_attachments")
-                        }
-                        senderSection
-                    }
-                    .padding(.horizontal, WideLayout.margin)
-                    .padding(.top, Spacing.s3)
-                    .padding(.bottom, Spacing.s10)
-                    .frame(maxWidth: .infinity, alignment: .leading)
+                if let aiElf {
+                    AIElfStripView(content: aiElf)
+                        .accessibilityIdentifier("mailItemDetail_aiElf")
                 }
-                .scrollBounceBehavior(.basedOnSize)
-                .frame(width: panelWidth(in: width))
-                .accessibilityElement(children: .contain)
-                .accessibilityIdentifier("mailItemDetail_sidePanel")
+                keyFactsSection
+                if let attachments {
+                    AttachmentsRowView(content: attachments)
+                        .accessibilityIdentifier("mailItemDetail_attachments")
+                }
+                senderSection
             }
-            .environment(\.mailItemSidePanel, true)
+            .padding(.leading, panel.gap)
+            .padding(.trailing, panel.margin)
+            .padding(.top, Spacing.s3)
+            .padding(.bottom, Spacing.s10)
+            .frame(maxWidth: .infinity, alignment: .leading)
         }
-        .background(Theme.Color.appBg)
-        .accessibilityIdentifier("mailItemDetailShell")
+        .scrollBounceBehavior(.basedOnSize)
     }
 
     private var heroSection: some View {

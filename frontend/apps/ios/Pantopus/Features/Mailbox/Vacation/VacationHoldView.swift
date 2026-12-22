@@ -808,6 +808,8 @@ private struct ToastBanner: View {
             .clipShape(RoundedRectangle(cornerRadius: Radii.pill))
             // Dark under white words in dark mode too (appText is near white there).
             .environment(\.colorScheme, .light)
+            // Half folded like a book, the Duo shows it beside the fold rather than across it.
+            .besideFoldKeepingSize()
             .accessibilityLabel(message)
     }
 }

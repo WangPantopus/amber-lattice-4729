@@ -34,14 +34,30 @@ extension MailPartyView {
             .accessibilityAddTraits(.isHeader)
     }
 
-    var skeleton: some View {
+    /// The parties and the mail to start one from: cards, as many across as the loaded ones.
+    var discoverSkeleton: some View {
         VStack(alignment: .leading, spacing: Spacing.s3) {
             Shimmer(width: 160, height: 14, cornerRadius: Radii.xs)
-            ForEach(0..<3, id: \.self) { _ in
+            MailLoadingGrid(count: 3, minimum: 288) {
                 Shimmer(height: 84, cornerRadius: Radii.lg)
             }
         }
         .padding(.horizontal, Spacing.s4)
         .frame(maxWidth: .infinity, alignment: .leading)
+        .mailWidensAtFold()
+    }
+
+    /// The piece, and beside it on a big screen what to do with it.
+    var sessionSkeleton: some View {
+        MailLoadingColumns(spacing: Spacing.s3) {
+            Shimmer(width: 160, height: 14, cornerRadius: Radii.xs)
+            Shimmer(height: 84, cornerRadius: Radii.lg)
+        } trailing: {
+            Shimmer(height: 84, cornerRadius: Radii.lg)
+            Shimmer(height: 84, cornerRadius: Radii.lg)
+        }
+        .wideColumnsMargins(Spacing.s4)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .wideColumnsScreen()
     }
 }

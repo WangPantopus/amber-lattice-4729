@@ -151,13 +151,14 @@ public struct MailTaskListView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: Spacing.s3) {
                 Shimmer(width: 160, height: 20)
-                Shimmer(height: 92, cornerRadius: Radii.xl)
-                Shimmer(height: 92, cornerRadius: Radii.xl)
-                Shimmer(height: 92, cornerRadius: Radii.xl)
+                MailLoadingGrid(count: 3) {
+                    Shimmer(height: 92, cornerRadius: Radii.xl)
+                }
             }
             .padding(.horizontal, Spacing.s4)
             .padding(.top, Spacing.s4)
         }
+        .mailCardGridWidens()
         .accessibilityIdentifier("mailTaskList_loading")
     }
 
@@ -199,15 +200,12 @@ public struct MailTaskListView: View {
         .mailCardGridWidens()
     }
 
-    /// The tasks one under another; on an iPad, as many across as fit at a phone card's width.
+    /// The tasks one under another; on a big screen, as many across as fit at a phone card's width.
     @ViewBuilder
     private func taskCards(_ rows: [MailTaskRow]) -> some View {
         if WideLayout.mayBeBigScreen {
             if !rows.isEmpty {
-                LazyVGrid(
-                    columns: WideLayout.gridColumns(phone: 1, minimum: 340, spacing: Spacing.s3, alignment: .top),
-                    spacing: Spacing.s3
-                ) {
+                MailCardGrid {
                     ForEach(rows) { row in
                         taskCard(row)
                     }
@@ -549,6 +547,8 @@ public struct MailTaskListView: View {
                 // Dark under white words in dark mode too (appText is near white there).
                 .environment(\.colorScheme, .light)
                 .padding(.bottom, Spacing.s10)
+                // Half folded like a book, the Duo shows it beside the fold rather than across it.
+                .besideFoldKeepingSize()
                 .transition(.opacity)
                 .task {
                     try? await Task.sleep(nanoseconds: 1_800_000_000)

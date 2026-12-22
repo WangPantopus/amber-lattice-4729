@@ -4,8 +4,8 @@
 //
 //  The Mailbox stays at the mail it showed when it is laid out anew: the open
 //  iPhone Duo turned, folded or unfolded, an iPad turned, a window dragged
-//  wider or narrower, a piece opened beside it and closed again. So does a
-//  piece's own page.
+//  wider or narrower, a piece opened beside it and closed again. A piece's
+//  own page has `MailReadingPlace`.
 //
 
 import SwiftUI
@@ -196,14 +196,14 @@ struct MailRowInView: ViewModifier {
     }
 }
 
-/// A piece's page draws again when the Mail tab's layout changes (folding, turning the open Duo): it opens where the
-/// last one was scrolled to. Its only scroll view is the page's own.
+/// On a phone, a piece's page drawn again opens where the last one was scrolled to. A big screen's page keeps the words
+/// being read instead (`MailReadingPlace`).
 struct MailPageScrollPlace: ViewModifier {
     let offset: CGFloat
     let onChange: (CGFloat) -> Void
 
     func body(content: Content) -> some View {
-        if #available(iOS 18.0, *) {
+        if #available(iOS 18.0, *), !WideLayout.mayBeBigScreen {
             content.modifier(KeptScrollOffset(offset: offset, onChange: onChange))
         } else {
             content
@@ -213,7 +213,7 @@ struct MailPageScrollPlace: ViewModifier {
 
 /// Keeps the scroll offset of the scroll view within, outside it, and scrolls a new one there.
 @available(iOS 18.0, *)
-private struct KeptScrollOffset: ViewModifier {
+struct KeptScrollOffset: ViewModifier {
     let offset: CGFloat
     let onChange: (CGFloat) -> Void
     @State private var position = ScrollPosition(edge: .top)

@@ -74,11 +74,7 @@ struct EarnOffersTab: View {
                 sectionOverline("Offers for you")
                 if WideLayout.mayBeBigScreen {
                     // On a big screen, as many offers across as fit at a phone card's width.
-                    LazyVGrid(
-                        columns: WideLayout.gridColumns(phone: 1, minimum: 340, spacing: Spacing.s3, alignment: .top),
-                        alignment: .leading,
-                        spacing: Spacing.s3
-                    ) {
+                    MailCardGrid {
                         offerCards(offers)
                     }
                 } else {
@@ -226,14 +222,15 @@ struct EarnOffersTab: View {
         ScrollView {
             VStack(alignment: .leading, spacing: Spacing.s4) {
                 Shimmer(height: 168, cornerRadius: Radii.xl + 2)
-                Shimmer(height: 132, cornerRadius: Radii.xl)
-                Shimmer(height: 132, cornerRadius: Radii.xl)
-                Shimmer(height: 132, cornerRadius: Radii.xl)
+                MailLoadingGrid(count: 3, spacing: WideLayout.isBigScreen ? Spacing.s3 : Spacing.s4) {
+                    Shimmer(height: 132, cornerRadius: Radii.xl)
+                }
             }
             .padding(.horizontal, Spacing.s4)
             .padding(.top, Spacing.s3)
             .padding(.bottom, Spacing.s8)
         }
+        .mailCardGridWidens()
         .accessibilityIdentifier("earnOffersLoading")
     }
 }

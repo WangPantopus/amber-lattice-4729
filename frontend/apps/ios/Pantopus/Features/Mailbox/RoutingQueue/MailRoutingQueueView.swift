@@ -98,15 +98,19 @@ struct MailRoutingQueueView: View {
     }
 
     private var loadingSkeleton: some View {
-        VStack(alignment: .leading, spacing: Spacing.s4) {
+        MailLoadingColumns {
             Shimmer(width: 200, height: 22, cornerRadius: Radii.xs)
             Shimmer(height: 76, cornerRadius: Radii.lg)
             Shimmer(height: 64, cornerRadius: Radii.lg)
+        } trailing: {
             ForEach(0..<3, id: \.self) { _ in
                 Shimmer(height: 62, cornerRadius: Radii.lg)
             }
         }
-        .padding(.horizontal, Spacing.s4)
+        .mailPadFormWidth(contentWidth)
+        .wideColumnsMargins()
+        // As the loaded queue: its two columns across an iPad window wide enough.
+        .wideColumnsScreen()
         .accessibilityIdentifier("mailRoutingQueueLoading")
     }
 
@@ -127,6 +131,11 @@ struct MailRoutingQueueView: View {
         .padding(.top, Spacing.s10)
         .frame(maxWidth: .infinity)
         .accessibilityIdentifier("mailRoutingQueueError")
+    }
+
+    /// A form's width on an iPad, centered; wider where the piece sits beside its choices.
+    private var contentWidth: CGFloat {
+        WideLayout.splits(width: pageWidth, dynamicTypeSize: dynamicTypeSize) ? Self.twoColumnsWidth : MailPadLayout.formWidth
     }
 
     // MARK: - Loaded
@@ -169,12 +178,10 @@ struct MailRoutingQueueView: View {
             // Under the piece, read after the choices.
             RoutingQueueUpNext(viewModel: viewModel)
         }
-        // A form's width on an iPad, centered; wider where the piece sits beside its choices.
-        .mailPadFormWidth(WideLayout.splits(width: pageWidth, dynamicTypeSize: dynamicTypeSize)
-            ? Self.twoColumnsWidth : MailPadLayout.formWidth)
+        .mailPadFormWidth(contentWidth)
         .wideColumnsMargins()
         .frame(maxWidth: .infinity, alignment: .leading)
-        // The two columns across an iPad window wide enough (the loading and empty states keep the reading column).
+        // The two columns across an iPad window wide enough (the empty state keeps the reading column).
         .wideColumnsScreen()
     }
 
