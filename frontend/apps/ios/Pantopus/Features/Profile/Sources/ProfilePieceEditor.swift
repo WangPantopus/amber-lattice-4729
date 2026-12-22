@@ -33,6 +33,8 @@ struct ProfilePieceEditor: View {
     @State private var confirmingRemove = false
     @State private var proving: ProfilePieceEditorModel.Link?
     @State private var addingCredit = false
+    /// Photos dropped in are still loading: Save waits for them.
+    @State private var isAddingDrops = false
     /// The form's width inside the reading column: where it holds two columns the preview stands beside it.
     @State private var editorWidth: CGFloat = 0
     @FocusState private var linkFocused: Bool
@@ -85,9 +87,7 @@ struct ProfilePieceEditor: View {
         .navigationBarBackButtonHidden(true)
         .toolbar {
             ToolbarItem(placement: .cancellationAction) {
-                Button {
-                    if model.isDirty { confirmingDiscard = true } else { onFinished(.cancelled) }
-                } label: {
+                Button(action: close) {
                     Icon(.x, size: 20, strokeWidth: 2.25, color: Theme.Color.appText).frame(width: 44, height: 44)
                 }
                 .accessibilityLabel("Close")
@@ -97,10 +97,17 @@ struct ProfilePieceEditor: View {
                     Button("Save draft") {
                         Task { if await model.save(draft: true) { onFinished(.saved) } }
                     }
-                    .disabled(!model.canSave)
+                    .disabled(!canSave)
                 }
             }
         }
+        .closesOnEscape(enabled: !model.saving, perform: close)
+        .addsDroppedPhotos(
+            limit: room,
+            enabled: !model.loading && !model.loadFailed && !model.saving,
+            isAdding: $isAddingDrops,
+            add: attach
+        )
         .navigationDestination(item: $proving) { link in
             ProfileLinkProofView(model: model, link: link)
                 .profileColumn()
@@ -151,15 +158,30 @@ struct ProfilePieceEditor: View {
         ProfilePieceEditorModel.attachmentsMost - model.count
     }
 
+    private var canSave: Bool {
+        model.canSave && !isAddingDrops
+    }
+
+    private func close() {
+        if model.isDirty { confirmingDiscard = true } else { onFinished(.cancelled) }
+    }
+
     // MARK: The bottom bar (the form is in the extension below)
 
     private var bottomBar: some View {
         PrimaryButton(
             title: model.isNew || model.isDraft ? "Add to Work" : "Save changes",
             isLoading: model.saving,
-            isEnabled: model.canSave
+            isEnabled: canSave
         ) {
             if await model.save(draft: false) { onFinished(.saved) }
+        }
+        .sendsOnCommandReturn(
+            model.isNew || model.isDraft ? "Add to Work" : "Save changes",
+            enabled: canSave,
+            isSending: model.saving
+        ) {
+            Task { if await model.save(draft: false) { onFinished(.saved) } }
         }
         // The screen takes a wide iPad window's width: the button keeps a phone bar's width in its middle.
         .padBottomActionWidth()
@@ -208,6 +230,7 @@ struct ProfilePieceEditor: View {
                         Button("Add", action: addLink)
                             .scaledFont(15, weight: .semibold)
                             .frame(minWidth: 44, minHeight: 44)
+                            .pointerHighlightsWords()
                     }
                 }
                 ForEach(model.links) { link in
@@ -228,6 +251,7 @@ struct ProfilePieceEditor: View {
             .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).stroke(Theme.Color.appBorder, lineWidth: 1))
         }
         .buttonStyle(.plain)
+        .pointerLift(cornerRadius: 12)
         .disabled(room <= 0)
         .accessibilityLabel("Add \(title.lowercased())")
     }
@@ -256,6 +280,21 @@ struct ProfilePieceEditor: View {
                 picture: picture
             )
         }
+    }
+
+    /// Photos dropped here from another app or window.
+    private func attach(_ dropped: [PulseComposePhoto], someFailed: Bool) {
+        for photo in dropped {
+            let ext = photo.filename.map { ($0 as NSString).pathExtension } ?? "jpg"
+            model.attach(
+                kind: "photo",
+                data: photo.data,
+                filename: "photo-\(UUID().uuidString.prefix(8)).\(ext)",
+                mimeType: photo.mimeType ?? "image/jpeg",
+                picture: UIImage(data: photo.data)
+            )
+        }
+        if someFailed { model.problem = "Couldn't read some photos. Try them again." }
     }
 
     private func attachDocument(_ url: URL) {
@@ -308,6 +347,7 @@ extension ProfilePieceEditor {
                                 .background(Theme.Color.businessBg, in: Capsule())
                             }
                             .buttonStyle(.plain)
+                            .pointerLift(cornerRadius: Radii.pill)
                             .accessibilityLabel("\(skill). Remove")
                         }
                     }

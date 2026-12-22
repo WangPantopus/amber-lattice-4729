@@ -92,6 +92,8 @@ struct AssistantMemoryPane: View {
         }
         .readableColumn()
         .background(Theme.Color.appBg)
+        .sendsOnCommandReturn("Save", enabled: canSave, isSending: isSaving) { Task { await save() } }
+        .mailClosesOnEscape("Cancel", dropsWords: draft != nil, perform: cancel)
         .onChange(of: draft) { _, _ in error = nil }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("memory.pane")
@@ -99,13 +101,10 @@ struct AssistantMemoryPane: View {
 
     private var bar: some View {
         HStack(spacing: Spacing.s3) {
-            Button("Cancel") {
-                draft = nil
-                error = nil
-                onClose()
-            }
-            .foregroundStyle(Theme.Color.primaryInk)
-            .accessibilityIdentifier("memory.editor.cancel")
+            Button("Cancel", action: cancel)
+                .foregroundStyle(Theme.Color.primaryInk)
+                .pointerHighlightsWords()
+                .accessibilityIdentifier("memory.editor.cancel")
             Spacer(minLength: Spacing.s0)
             Text("Edit")
                 .fontWeight(.semibold)
@@ -117,6 +116,7 @@ struct AssistantMemoryPane: View {
             }
             .fontWeight(.semibold)
             .foregroundStyle(canSave ? Theme.Color.primaryInk : Theme.Color.appTextMuted)
+            .pointerHighlightsWords()
             .disabled(!canSave)
             .accessibilityIdentifier("memory.editor.save")
         }
@@ -133,6 +133,12 @@ struct AssistantMemoryPane: View {
 
     private var canSave: Bool {
         !isSaving && !isBusy && trimmed.count >= 3 && trimmed.count <= 280 && trimmed != row.fact
+    }
+
+    private func cancel() {
+        draft = nil
+        error = nil
+        onClose()
     }
 
     private func save() async {

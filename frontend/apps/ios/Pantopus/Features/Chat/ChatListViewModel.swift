@@ -527,6 +527,7 @@ public final class ChatListViewModel {
             topicKinds: original.topicKinds,
             topics: original.topics,
             gigId: original.gigId,
+            windowRoomId: original.windowRoomId,
             storageKey: original.storageKey,
             isMuted: original.isMuted,
             // A newer message took the row's last line: the Moment it named was the older one's

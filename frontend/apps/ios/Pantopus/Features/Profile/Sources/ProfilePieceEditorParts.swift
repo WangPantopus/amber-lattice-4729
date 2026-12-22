@@ -129,6 +129,7 @@ struct ProfileWhenWhere: View {
                     Icon(.chevronDown, size: 16, color: Theme.Color.appTextSecondary)
                 }
                 .profileEditorBox()
+                .pointerCardHover(cornerRadius: 12)
                 .contentShape(Rectangle())
             }
             .accessibilityLabel("When, \(whenText)")
@@ -213,6 +214,7 @@ struct ProfileEditorAttachments: View {
                 Icon(.x, size: 12, strokeWidth: 2.5, color: Theme.Color.appSurface)
                     .frame(width: 22, height: 22)
                     .background(Theme.Color.appText, in: Circle())
+                    .pointerLift(cornerRadius: Radii.pill)
                     .frame(width: 44, height: 44)
                     .contentShape(Rectangle())
             }
@@ -254,11 +256,13 @@ struct ProfileEditorLinkCard: View {
                         .padding(.horizontal, 14)
                         .frame(minHeight: 44)
                         .background(Theme.Color.appSurfaceSunken, in: Capsule())
+                        .pointerLift(cornerRadius: Radii.pill)
                 }
                 Spacer(minLength: 0)
                 Button("Take off", role: .destructive, action: onRemove)
                     .scaledFont(14)
                     .frame(minHeight: 44)
+                    .pointerHighlightsWords()
             }
         }
         .padding(Spacing.s3)

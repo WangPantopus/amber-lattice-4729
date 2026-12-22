@@ -185,6 +185,7 @@ public struct KnownBusinessesView: View {
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
+                .pointerHighlight(cornerRadius: Radii.md)
                 .accessibilityLabel("Hide me from \(business.businessName)")
                 .accessibilityIdentifier("knownBusinesses.hide.\(business.businessUserId)")
             }
@@ -290,12 +291,14 @@ struct HideFromBusinessSheet: View {
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
+                .pointerHighlight(cornerRadius: Radii.md)
                 .disabled(isHiding)
                 .accessibilityIdentifier("hideBusiness.cancel")
             }
             .padding(Spacing.s5)
         }
         .background(Theme.Color.appSurface)
+        .closesOnEscape("Not now", enabled: !isHiding, perform: onCancel)
         .accessibilityIdentifier("hideBusiness.sheet")
     }
 

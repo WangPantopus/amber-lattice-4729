@@ -129,6 +129,7 @@ struct ProfileHandshakeScanner: View {
                 Task { await model.read(code: code) }
             }
             .frame(minWidth: 44, minHeight: 44)
+            .pointerHighlightsWords()
             .accessibilityIdentifier("profileHandshakePasteRead")
         }
         .padding(Spacing.s4)

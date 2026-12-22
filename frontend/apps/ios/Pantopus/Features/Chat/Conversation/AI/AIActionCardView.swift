@@ -225,6 +225,7 @@ struct AIActionCardView: View {
                     .foregroundStyle(Theme.Color.appTextSecondary)
                     .buttonStyle(.plain)
                     .frame(minHeight: 32)
+                    .pointerHighlightsWords()
                     .accessibilityIdentifier("chatAIActionNotNow")
             }
         }
@@ -395,6 +396,7 @@ private struct AIActionDoneRow: View {
                         .frame(minHeight: 32)
                     }
                     .buttonStyle(.plain)
+                    .pointerHighlightsWords()
                     .accessibilityIdentifier("chatAIActionOpen")
                 }
             }
@@ -474,5 +476,6 @@ struct AILinkButtons: View {
         .frame(minHeight: 34)
         .background(Theme.Color.primary50)
         .clipShape(Capsule())
+        .pointerLift(cornerRadius: Radii.pill)
     }
 }

@@ -57,6 +57,7 @@ struct ChatEmojiPickerSheet<DismissGesture: Gesture>: View {
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
+                .pointerHighlight(cornerRadius: Radii.pill)
                 .accessibilityLabel("Hide emoji")
                 .accessibilityIdentifier("chatEmojiDismiss")
             }
@@ -74,6 +75,7 @@ struct ChatEmojiPickerSheet<DismissGesture: Gesture>: View {
                                 .frame(maxWidth: .infinity, minHeight: 44)
                         }
                         .buttonStyle(.plain)
+                        .pointerHighlight(cornerRadius: Radii.md)
                         .accessibilityLabel(symbol)
                     }
                 }

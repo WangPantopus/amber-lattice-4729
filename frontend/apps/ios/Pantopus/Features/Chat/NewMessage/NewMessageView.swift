@@ -55,6 +55,7 @@ public struct NewMessageView: View {
         .wideColumnsScreen()
         .background(Theme.Color.appBg)
         .offlineBanner(isOffline: !NetworkMonitor.shared.isOnline)
+        .mailClosesOnEscape(cancelTitle) { viewModel.tapCancel() }
         .task { await viewModel.load() }
         .onDisappear { viewModel.stopSearch() }
         .accessibilityIdentifier("newMessage")
@@ -72,6 +73,7 @@ public struct NewMessageView: View {
                     .frame(height: 36)
             }
             .buttonStyle(.plain)
+            .pointerHighlightsWords()
             .accessibilityLabel(cancelTitle)
             .accessibilityIdentifier("newMessageCancel")
             Spacer(minLength: Spacing.s0)
@@ -124,7 +126,7 @@ public struct NewMessageView: View {
             if hasText {
                 Button { viewModel.clearSearch() } label: {
                     Icon(.x, size: 14, color: Theme.Color.appTextMuted)
-                        .hitArea(horizontal: 8, vertical: 8)
+                        .pointerHighlightsIcon()
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel("Clear search")
@@ -224,6 +226,7 @@ public struct NewMessageView: View {
                 .clipShape(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
             }
             .buttonStyle(.plain)
+            .pointerLift(cornerRadius: Radii.lg)
             .accessibilityIdentifier("newMessageInvite")
             .systemShareSheet(isPresented: $isInviting) { inviteItems?() ?? [] }
             Spacer()
@@ -275,6 +278,7 @@ public struct NewMessageView: View {
                     ForEach(Array(section.rows.enumerated()), id: \.element.id) { index, row in
                         contactCard {
                             NewMessageContactRowView(row: row, minHeight: 68) { viewModel.tap(row: row) }
+                                .pointerRowHover()
                         }
                         .padding(.bottom, 10)
                         .placeColumn(index.isMultiple(of: 2) ? .leading : .trailing, order: index)
@@ -414,6 +418,7 @@ private struct InviteBusinessLink: View {
                     .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
+            .pointerHighlightsWords()
             .accessibilityIdentifier("newMessageInviteBusiness")
         }
     }
@@ -449,6 +454,7 @@ extension NewMessageView {
                     .clipShape(Capsule())
             }
             .buttonStyle(.plain)
+            .pointerLift(cornerRadius: Radii.pill)
             .accessibilityIdentifier("newMessageRetry")
             Spacer()
         }

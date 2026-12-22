@@ -88,6 +88,7 @@ struct ProfileDoorsBlock: View {
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
+                .pointerHighlightsWords()
                 .accessibilityLabel("Change your doors")
                 .accessibilityIdentifier("profileDoorsChange")
             }
@@ -328,14 +329,13 @@ struct ProfileDoorsEditor: View {
         .navigationBarBackButtonHidden(true)
         .toolbar {
             ToolbarItem(placement: .cancellationAction) {
-                Button {
-                    if model.isDirty { confirmingDiscard = true } else { onFinished() }
-                } label: {
+                Button(action: close) {
                     Icon(.x, size: 20, strokeWidth: 2.25, color: Theme.Color.appText).frame(width: 44, height: 44)
                 }
                 .accessibilityLabel("Close")
             }
         }
+        .closesOnEscape(enabled: !model.saving, perform: close)
         .alert("Leave without saving your doors?", isPresented: $confirmingDiscard) {
             Button("Leave without saving", role: .destructive) { onFinished() }
             Button("Keep changing", role: .cancel) {}
@@ -385,26 +385,30 @@ struct ProfileDoorsEditor: View {
             if let problem = model.problem {
                 Text(problem).scaledFont(14).foregroundStyle(Theme.Color.error).fixedSize(horizontal: false, vertical: true)
             }
-            PrimaryButton(
-                title: model.saving ? "Saving…" : "Save doors",
-                isLoading: model.saving,
-                isEnabled: !model.loading && !model.loadFailed
-            ) {
-                focusedEnd = nil
-                let result = await model.save()
-                if result.saved {
-                    onFinished()
-                } else if let key = result.unfinished {
-                    focusedEnd = key
-                }
-            }
-            .accessibilityIdentifier("profileDoorsSave")
+            let canSave = !model.loading && !model.loadFailed
+            PrimaryButton(title: model.saving ? "Saving…" : "Save doors", isLoading: model.saving, isEnabled: canSave) { await save() }
+                .sendsOnCommandReturn("Save doors", enabled: canSave, isSending: model.saving) { Task { await save() } }
+                .accessibilityIdentifier("profileDoorsSave")
         }
         .padBottomActionWidth()
         .besideFold()
         .padding(.horizontal, Spacing.s4)
         .padding(.vertical, Spacing.s3)
         .background(Theme.Color.appBg)
+    }
+
+    private func save() async {
+        focusedEnd = nil
+        let result = await model.save()
+        if result.saved {
+            onFinished()
+        } else if let key = result.unfinished {
+            focusedEnd = key
+        }
+    }
+
+    private func close() {
+        if model.isDirty { confirmingDiscard = true } else { onFinished() }
     }
 
     private func doorCard(_ kind: ProfileDoorsEditorModel.Kind) -> some View {

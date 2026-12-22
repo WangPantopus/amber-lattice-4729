@@ -23,6 +23,7 @@ struct ChatConversationDetailsSheet: View {
 
     @State private var blockConfirmPresented = false
     @State private var blockFailedPresented = false
+    @Environment(\.isInPanel) private var isInPanel
 
     var body: some View {
         VStack(alignment: .leading, spacing: Spacing.s2) {
@@ -67,6 +68,8 @@ struct ChatConversationDetailsSheet: View {
             ChatReportUserSheet(viewModel: viewModel, firstName: firstName)
                 .presentationDetentsFittingContentOnIPad([.medium, .large])
         }
+        // A block on its way keeps the details: only they say when that failed.
+        .closesOnEscape(enabled: !isInPanel && !viewModel.isBlocking, perform: close)
         .accessibilityIdentifier("chatConversationDetails")
     }
 
@@ -83,12 +86,14 @@ struct ChatConversationDetailsSheet: View {
                     .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
+            .pointerHighlight(cornerRadius: Radii.pill)
             .accessibilityLabel("Close")
             .accessibilityIdentifier("chatDetailsClose")
         }
     }
 
-    /// Closes the details: the sheet on a phone, the panel beside the conversation on an iPad.
+    /// Closes the details: the sheet on a phone, the panel beside the conversation on an iPad (its Esc is the
+    /// conversation's, `ChatEscape`).
     private func close() {
         viewModel.isShowingDetails = false
     }
@@ -116,6 +121,7 @@ struct ChatConversationDetailsSheet: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+        .pointerRowHoverPastEdges()
         .accessibilityIdentifier("chat.menu.sendCard")
     }
 
@@ -190,6 +196,7 @@ struct ChatConversationDetailsSheet: View {
                 .frame(minHeight: 44)
             }
             .buttonStyle(.plain)
+            .pointerRowHoverPastEdges()
             .accessibilityIdentifier("chatDetailsReport")
             Button {
                 blockConfirmPresented = true
@@ -210,6 +217,7 @@ struct ChatConversationDetailsSheet: View {
                 .frame(minHeight: 44)
             }
             .buttonStyle(.plain)
+            .pointerRowHoverPastEdges()
             .disabled(viewModel.isBlocking)
             .accessibilityIdentifier("chatDetailsBlock")
         }
@@ -284,6 +292,12 @@ struct ChatReportUserSheet: View {
         } message: {
             Text("Something went wrong on our end. Please try again.")
         }
+        .sendsOnCommandReturn("Submit report", enabled: !submitted && selectedReason != nil, isSending: viewModel.isReporting) {
+            Task { await submit() }
+        }
+        // The thread keeps what was typed, so closing drops nothing. A report on its way keeps the form: only it says
+        // when that failed.
+        .mailClosesOnEscape(dropsWords: viewModel.isReporting) { dismiss() }
         .accessibilityIdentifier("chatReportUserSheet")
     }
 
@@ -299,6 +313,7 @@ struct ChatReportUserSheet: View {
                     .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
+            .pointerHighlight(cornerRadius: Radii.pill)
             .accessibilityLabel("Close")
             .accessibilityIdentifier("chatReportClose")
         }
@@ -365,6 +380,7 @@ struct ChatReportUserSheet: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+        .pointerRowHoverPastEdges()
         .accessibilityAddTraits(selectedReason == code ? .isSelected : [])
         .accessibilityIdentifier("chatReportReason_\(code)")
     }
@@ -387,6 +403,7 @@ struct ChatReportUserSheet: View {
             .clipShape(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
         }
         .buttonStyle(.plain)
+        .pointerLift(cornerRadius: Radii.lg)
         .disabled(selectedReason == nil || viewModel.isReporting)
         .accessibilityIdentifier("chatReportSubmit")
     }

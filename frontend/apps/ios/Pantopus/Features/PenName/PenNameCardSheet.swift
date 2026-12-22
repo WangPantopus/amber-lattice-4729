@@ -242,6 +242,7 @@ struct PenNameCardSheet: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+        .pointerLift(cornerRadius: Radii.md)
         .accessibilityIdentifier(identifier)
     }
 }

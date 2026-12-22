@@ -128,7 +128,7 @@ struct ProfileLinkProofView: View {
             }
             .accessibilityIdentifier("profileLinkSignIn")
             if let terms = site.terms, let url = URL(string: terms.url), url.scheme == "https" {
-                Link(terms.text, destination: url).scaledFont(13).frame(minHeight: 44)
+                Link(terms.text, destination: url).scaledFont(13).frame(minHeight: 44).pointerHighlightsWords()
             }
         }
     }
@@ -149,6 +149,7 @@ struct ProfileLinkProofView: View {
                 }
                 .scaledFont(14, weight: .semibold)
                 .frame(minWidth: 44, minHeight: 44)
+                .pointerHighlightsWords()
             }
             .padding(Spacing.s3)
             .background(Theme.Color.appSurfaceSunken, in: RoundedRectangle(cornerRadius: 12, style: .continuous))

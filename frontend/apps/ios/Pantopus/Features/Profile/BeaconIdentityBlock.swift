@@ -323,6 +323,7 @@ struct BeaconHeaderPrimaryButton: View {
             .pantopusShadow(isProminent ? .primary : .sm)
         }
         .buttonStyle(.plain)
+        .pointerLift(cornerRadius: Radii.md)
         .accessibilityLabel(title)
         .accessibilityAddTraits(.isButton)
     }
@@ -369,6 +370,7 @@ struct BeaconHeaderGhostButton: View {
             .clipShape(RoundedRectangle(cornerRadius: Radii.md, style: .continuous))
         }
         .buttonStyle(.plain)
+        .pointerLift(cornerRadius: Radii.md)
         .accessibilityLabel(accessibilityLabel)
         .accessibilityAddTraits(.isButton)
     }

@@ -343,6 +343,7 @@ private struct LegalContactFooter: View {
             card
         }
         .buttonStyle(.plain)
+        .pointerCardHover(cornerRadius: Radii.lg)
         .accessibilityIdentifier("legalContactFooter")
         .accessibilityLabel("\(label) \(email)")
     }

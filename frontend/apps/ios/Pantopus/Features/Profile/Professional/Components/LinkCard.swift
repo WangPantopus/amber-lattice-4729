@@ -129,6 +129,7 @@ struct AddLinkRow: View {
             )
         }
         .buttonStyle(.plain)
+        .pointerLift(cornerRadius: Radii.md)
         .accessibilityLabel("Add link")
         .accessibilityIdentifier("proAddLinkRow")
     }

@@ -29,6 +29,7 @@ struct SettingsTopBar: View {
                     .frame(width: 36, height: 36)
             }
             .buttonStyle(.plain)
+            .pointerHighlight(cornerRadius: Radii.pill)
             .accessibilityLabel("Back")
             .accessibilityIdentifier("settingsTopBarBack")
             Spacer()
@@ -49,6 +50,7 @@ struct SettingsTopBar: View {
                         .frame(minWidth: 36, minHeight: 36)
                 }
                 .buttonStyle(.plain)
+                .pointerHighlightsWords()
                 .disabled(!trailing.isEnabled)
                 .accessibilityIdentifier("settingsTopBarAction")
             } else {

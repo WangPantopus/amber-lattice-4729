@@ -317,6 +317,7 @@ public struct DevicesView: View {
                 )
             }
             .buttonStyle(.plain)
+            .pointerRowHoverPastEdges()
             .disabled(viewModel.isSigningOutOthers || viewModel.isLockingDown)
             .accessibilityIdentifier("settings.devices.signOutOthers")
 
@@ -332,6 +333,7 @@ public struct DevicesView: View {
                 )
             }
             .buttonStyle(.plain)
+            .pointerRowHoverPastEdges()
             .disabled(viewModel.isSigningOutOthers || viewModel.isLockingDown)
             .accessibilityIdentifier("settings.devices.lockdown")
         } header: {
@@ -498,6 +500,7 @@ private struct DeviceRow: View {
                         .frame(width: 36, height: 36)
                 }
                 .buttonStyle(.plain)
+                .pointerHighlight(cornerRadius: Radii.pill)
                 .accessibilityLabel("Remove \(DevicesViewModel.displayName(for: device))")
                 .accessibilityIdentifier("settings.devices.device.\(device.id).remove")
             }

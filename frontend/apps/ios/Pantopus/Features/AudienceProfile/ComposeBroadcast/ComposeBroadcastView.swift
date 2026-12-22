@@ -23,6 +23,7 @@ public struct ComposeBroadcastView: View {
     @State private var showsPhotosPicker = false
     @State private var photoSelections: [PhotosPickerItem] = []
     @State private var scheduleDraftDate = Date()
+    @State private var isAddingDrops = false
 
     private let onClose: @MainActor () -> Void
 
@@ -53,6 +54,16 @@ public struct ComposeBroadcastView: View {
         .onChange(of: photoSelections) { _, newValue in
             handlePicked(newValue)
         }
+        .addsDroppedPhotos(
+            limit: viewModel.remainingMediaSlots,
+            enabled: !viewModel.isSending,
+            isAdding: $isAddingDrops
+        ) { photos, someFailed in
+            viewModel.attachMedia(photos.map(ComposeMediaPreview.init(dropped:)))
+            if someFailed { viewModel.photosWereUnreadable() }
+        }
+        // "Save draft" keeps nothing once the page closes, so Esc asks what is written, not what is unsaved.
+        .mailClosesOnEscape(dropsWords: !viewModel.draft.isEmpty || viewModel.isSending, perform: onClose)
         .sheet(isPresented: $showsAudienceSheet) { audienceSheet }
         .sheet(isPresented: $showsScheduleSheet) { scheduleSheet }
         .sheet(isPresented: $showsPlacePicker) {
@@ -86,6 +97,7 @@ public struct ComposeBroadcastView: View {
                     .frame(width: 44, height: 44)
             }
             .buttonStyle(.plain)
+            .pointerHighlight(cornerRadius: Radii.pill)
             .accessibilityLabel("Close")
             .accessibilityIdentifier("composeBroadcastClose")
 
@@ -114,6 +126,7 @@ public struct ComposeBroadcastView: View {
                 }
             )
             .buttonStyle(.plain)
+            .pointerHighlightsWords()
             .disabled(!viewModel.isDirty)
             .accessibilityLabel("Save draft")
             .accessibilityIdentifier("composeBroadcastSaveTop")
@@ -248,6 +261,7 @@ public struct ComposeBroadcastView: View {
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
+                .pointerHighlight(cornerRadius: Radii.pill)
                 .accessibilityLabel("Remove location")
                 .accessibilityIdentifier("composeBroadcastClearLocationButton")
             }
@@ -261,6 +275,7 @@ public struct ComposeBroadcastView: View {
                 .stroke(Theme.Color.appBorder, lineWidth: 1)
         )
         .clipShape(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
+        .pointerCardHover(cornerRadius: Radii.lg)
     }
 
     private var locationSubtitle: String {
@@ -307,6 +322,7 @@ public struct ComposeBroadcastView: View {
             .clipShape(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
         }
         .buttonStyle(.plain)
+        .pointerCardHover(cornerRadius: Radii.lg)
         .accessibilityLabel(scheduleTitle)
         .accessibilityHint("Choose when to send this broadcast")
         .accessibilityIdentifier("composeBroadcastScheduleRow")
@@ -378,6 +394,7 @@ public struct ComposeBroadcastView: View {
                         .foregroundStyle(Theme.Color.primaryInk)
                 }
                 .buttonStyle(.plain)
+                .pointerHighlightsWords()
                 .accessibilityIdentifier("composeBroadcastRecentRetry")
             }
             .padding(Spacing.s3)
@@ -547,6 +564,11 @@ public struct ComposeBroadcastView: View {
 
     // MARK: - Sticky actions
 
+    /// Photos dropped in go with it: Send waits for them.
+    private var canSend: Bool {
+        viewModel.canSend && !isAddingDrops
+    }
+
     private var stickyActions: some View {
         HStack(spacing: Spacing.s2) {
             Button(
@@ -566,6 +588,7 @@ public struct ComposeBroadcastView: View {
                 }
             )
             .buttonStyle(.plain)
+            .pointerLift(cornerRadius: Radii.lg)
             .disabled(!viewModel.isDirty)
             .accessibilityIdentifier("composeBroadcastSaveDraft")
 
@@ -584,12 +607,19 @@ public struct ComposeBroadcastView: View {
                     }
                     .frame(maxWidth: .infinity)
                     .frame(height: 44)
-                    .background(viewModel.canSend ? Theme.Color.primarySolid : Theme.Color.appBorderStrong)
+                    .background(canSend ? Theme.Color.primarySolid : Theme.Color.appBorderStrong)
                     .clipShape(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
                 }
             )
             .buttonStyle(.plain)
-            .disabled(!viewModel.canSend)
+            .pointerLift(cornerRadius: Radii.lg)
+            .disabled(!canSend)
+            // Off while the time is picked, too: a ⌘↩ still held as that sheet goes doesn't send the update.
+            .sendsOnCommandReturn(
+                viewModel.primaryActionTitle,
+                enabled: canSend,
+                isSending: viewModel.isSending || showsScheduleSheet
+            ) { Task { await viewModel.send() } }
             .accessibilityLabel(viewModel.primaryActionTitle)
             .accessibilityIdentifier("composeBroadcastSend")
         }
@@ -638,6 +668,7 @@ public struct ComposeBroadcastView: View {
                 .font(.system(size: 12.5, weight: .semibold))
                 .foregroundStyle(Theme.Color.error)
                 .buttonStyle(.plain)
+                .pointerHighlightsWords()
                 .accessibilityIdentifier("composeBroadcastErrorDismiss")
         }
         .padding(Spacing.s3)
@@ -670,6 +701,7 @@ public struct ComposeBroadcastView: View {
             Spacer(minLength: Spacing.s0)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
+        .dismissesOnEscape()
         .presentationDetentsFittingContentOnIPad([.medium], dragIndicator: .visible)
         .accessibilityIdentifier("composeBroadcastAudienceSheet")
     }
@@ -706,6 +738,7 @@ public struct ComposeBroadcastView: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+        .pointerRowHover()
         .accessibilityLabel("\(audience.title)\(isSelected ? ", selected" : "")")
         .accessibilityIdentifier("composeBroadcastAudienceOption_\(audience.rawValue)")
     }
@@ -742,6 +775,11 @@ public struct ComposeBroadcastView: View {
                         .clipShape(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
                 }
                 .buttonStyle(.plain)
+                .pointerLift(cornerRadius: Radii.lg)
+                .sendsOnCommandReturn("Schedule") {
+                    viewModel.schedule(at: scheduleDraftDate)
+                    showsScheduleSheet = false
+                }
                 .accessibilityIdentifier("composeBroadcastConfirmSchedule")
 
                 Button {
@@ -755,11 +793,13 @@ public struct ComposeBroadcastView: View {
                         .frame(height: 44)
                 }
                 .buttonStyle(.plain)
+                .pointerHighlight(cornerRadius: Radii.md)
                 .accessibilityIdentifier("composeBroadcastSendNow")
             }
         }
         .padding(Spacing.s4)
         .frame(maxWidth: .infinity, alignment: .leading)
+        .dismissesOnEscape()
         .presentationDetentsFittingContentOnIPad([.large], dragIndicator: .visible)
         .accessibilityIdentifier("composeBroadcastScheduleSheet")
     }
@@ -804,6 +844,20 @@ public struct ComposeBroadcastView: View {
                 photoSelections = []
             }
         }
+    }
+}
+
+private extension ComposeMediaPreview {
+    /// A photo dropped in, with where it was taken as the place picker's anchor, as a picked one has.
+    init(dropped photo: PulseComposePhoto) {
+        self.init(
+            kind: .image,
+            caption: "Photo attached",
+            data: photo.data,
+            mimeType: photo.mimeType ?? "image/jpeg",
+            capturedLatitude: photo.capturedLatitude,
+            capturedLongitude: photo.capturedLongitude
+        )
     }
 }
 

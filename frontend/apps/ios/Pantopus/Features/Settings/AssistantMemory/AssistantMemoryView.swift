@@ -101,7 +101,17 @@ struct AssistantMemoryView: View {
             ListBesideDetail(
                 // Deleted here or on another device: nothing is left to edit.
                 opened: Binding(get: { openedRow?.id }, set: { viewModel.openedId = $0 }),
-                list: { beside in list(beside: beside) },
+                list: { beside in
+                    ScrollViewReader { proxy in
+                        list(beside: beside)
+                            // Beside the open fact ↑ ↓ ↩ go through the ones a tap opens there.
+                            .listArrowKeys(
+                                beside ? viewModel.rows.filter(\.editable).map(\.id) : [],
+                                openRow: viewModel.openedId,
+                                proxy: proxy
+                            ) { viewModel.openedId = $0 }
+                    }
+                },
                 detail: { _ in pane },
                 placeholder: { besideNote }
             )
@@ -246,6 +256,7 @@ struct AssistantMemoryView: View {
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
+                .pointerRowHoverPastEdges()
                 .disabled(viewModel.isForgettingAll)
                 .accessibilityIdentifier("memory.forgetAll")
             }
@@ -265,7 +276,12 @@ struct AssistantMemoryView: View {
             Button {
                 viewModel.openedId = row.id
             } label: {
-                label.contentShape(Rectangle())
+                label
+                    // Drawn a little around the words; the row keeps its size.
+                    .padding(6)
+                    .listRowEffects(id: row.id, cornerRadius: Radii.md)
+                    .padding(-6)
+                    .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
             .listRowBackground(viewModel.openedId == row.id ? Theme.Color.primary50 : Theme.Color.appSurface)
@@ -374,15 +390,14 @@ private struct AssistantMemoryEditor: View {
                 AssistantMemoryFields(text: $text, count: trimmed.count, error: error, focused: $focused)
             }
             .background(Theme.Color.appBg)
+            .sendsOnCommandReturn("Save", enabled: canSave, isSending: isSaving) { Task { await save() } }
+            .mailClosesOnEscape("Cancel", dropsWords: text != row.fact, perform: cancel)
             .navigationTitle("Edit")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button("Cancel") {
-                        onCancel()
-                        dismiss()
-                    }
-                    .accessibilityIdentifier("memory.editor.cancel")
+                    Button("Cancel", action: cancel)
+                        .accessibilityIdentifier("memory.editor.cancel")
                 }
                 ToolbarItem(placement: .confirmationAction) {
                     Button(isSaving ? "Saving\u{2026}" : "Save") {
@@ -397,6 +412,11 @@ private struct AssistantMemoryEditor: View {
         .presentationDetentsFittingContentOnIPad([.medium, .large])
         .onAppear { focused = true }
         .onChange(of: text) { _, _ in error = nil }
+    }
+
+    private func cancel() {
+        onCancel()
+        dismiss()
     }
 
     private func save() async {
