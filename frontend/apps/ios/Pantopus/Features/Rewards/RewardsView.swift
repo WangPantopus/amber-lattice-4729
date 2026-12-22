@@ -62,8 +62,18 @@ struct RewardsView: View {
         }
     }
 
-    private var besideNote: some View {
-        BesideListNote(
+    /// A reward to use now, with a button that opens its business; else what a tap does and how many cards there are.
+    private var besideNote: BesideListNote {
+        if let ready = model.cards.first(where: { $0.program.isActive && $0.progress.rewards > 0 }) {
+            return BesideListNote(
+                icon: .gift,
+                title: ready.progress.rewards == 1 ? "A reward is ready" : "\(ready.progress.rewards) rewards are ready",
+                line: "\(ready.program.rewardText)\(ready.progress.rewards == 1 ? "" : " each")\n\(ready.business.name)",
+                action: BesideListNote.Action(title: "Open business", identifier: "rewards.openReady") { opened = ready.business.id },
+                identifier: "rewards.besidePlaceholder"
+            )
+        }
+        return BesideListNote(
             icon: .ribbon,
             line: "Pick a card to see its business here.",
             counts: [

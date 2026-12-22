@@ -32,6 +32,14 @@ final class MyOrdersViewModel {
         orders.filter(\.status.isOpen)
     }
 
+    /// The one to follow now: ready to pick up, else the soonest to be, else the newest.
+    var next: StorefrontOrderDTO? {
+        let timed = active.compactMap { order in
+            StorefrontTime.date(order.readyByAt ?? order.scheduledForAt).map { (order: order, at: $0) }
+        }
+        return active.first { $0.status == .ready } ?? timed.min { $0.at < $1.at }?.order ?? active.first
+    }
+
     var past: [StorefrontOrderDTO] {
         orders.filter { !$0.status.isOpen }
     }
@@ -149,15 +157,38 @@ struct MyOrdersView: View {
             } detail: { id in
                 OrderTrackerView(orderId: id, onBack: closeOpened)
             } placeholder: {
-                BesideListNote(
-                    icon: .shoppingBag,
-                    line: "Pick an order to follow it here.",
-                    // As under the list's own heading; past orders come in pages, so they aren't counted.
-                    counts: viewModel.active.isEmpty ? [] : [.init(label: "On their way", value: viewModel.active.count)],
-                    identifier: "myOrders.besidePlaceholder"
-                )
+                besideNote
             }
         }
+    }
+
+    /// The order to follow now, in its row's words, with a button that opens it: its pickup code stays behind the tap.
+    /// With none on its way, what a tap does.
+    private var besideNote: BesideListNote {
+        guard let next = viewModel.next else {
+            return BesideListNote(
+                icon: .shoppingBag,
+                line: "Pick an order to follow it here.",
+                identifier: "myOrders.besidePlaceholder"
+            )
+        }
+        let count = viewModel.active.count
+        return BesideListNote(
+            icon: .shoppingBag,
+            title: Self.words(next),
+            line: [next.business.name, Self.inShort(next)].filter { !$0.isEmpty }.joined(separator: "\n"),
+            // As under the list's own heading; past orders come in pages, so they aren't counted.
+            counts: count > 1 ? [.init(label: "On their way", value: count)] : [],
+            action: BesideListNote.Action(title: "Follow this order", identifier: "myOrders.openNext") { opened = next.id },
+            identifier: "myOrders.besidePlaceholder"
+        )
+    }
+
+    /// "2× Iced Latte, 1× Sourdough loaf and 3 more".
+    private static func inShort(_ order: StorefrontOrderDTO) -> String {
+        let more = order.items.count - 2
+        let items = order.items.prefix(2).map { "\($0.quantity)\u{00D7} \($0.name)" }.joined(separator: ", ")
+        return more > 0 ? "\(items) and \(more) more" : items
     }
 
     private func closeOpened() {
