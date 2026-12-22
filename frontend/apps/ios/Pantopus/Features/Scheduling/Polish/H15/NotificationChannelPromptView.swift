@@ -40,8 +40,18 @@ struct NotificationChannelPromptView: View {
             ctaDock
         }
         .background(Theme.Color.appSurface)
-        .closesOnEscape(enabled: showsCloseButton) { viewModel.dismiss() }
+        .closesOnEscape(enabled: showsCloseButton && !holdsDigits) { viewModel.dismiss() }
+        .keepsTypedWords(holdsDigits)
         .accessibilityIdentifier("scheduling.notificationPrompt.\(content.id)")
+    }
+
+    /// On a big screen neither Esc nor a tap beside the card drops a number or a code being typed; the ✕ does.
+    private var holdsDigits: Bool {
+        guard WideLayout.isBigScreen, showsCloseButton else { return false }
+        switch viewModel.frame {
+        case .emailVerify, .smsVerify: return !viewModel.code.isEmpty || !viewModel.phone.isEmpty
+        default: return false
+        }
     }
 
     // MARK: - Header

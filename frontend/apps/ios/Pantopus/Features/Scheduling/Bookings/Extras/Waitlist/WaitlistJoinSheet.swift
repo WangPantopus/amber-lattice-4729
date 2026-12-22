@@ -43,7 +43,15 @@ struct WaitlistJoinSheet: View {
         }
         .background(Theme.Color.appSurface)
         .presentationDetentsFittingContentOnIPad([.large], dragIndicator: .hidden)
+        .dismissesOnEscape(enabled: !holdsWords && !viewModel.isJoining)
+        .keepsTypedWords(holdsWords)
         .accessibilityIdentifier("scheduling.waitlistJoin")
+    }
+
+    /// Typed and not sent yet.
+    private var holdsWords: Bool {
+        !viewModel.didJoin && !viewModel.alreadyJoined
+            && !(viewModel.name.isEmpty && viewModel.phone.isEmpty && viewModel.preferredTime.isEmpty)
     }
 
     // MARK: Form (Frame 1)
@@ -52,7 +60,7 @@ struct WaitlistJoinSheet: View {
         @Bindable var viewModel = viewModel
         return ScrollView {
             VStack(alignment: .leading, spacing: Spacing.s3) {
-                fullyBookedPill
+                fullyBookedPill.closesSheetAtCorner()
                 Text(viewModel.windowLabel)
                     .font(.system(size: 16.5, weight: .bold))
                     .foregroundStyle(Theme.Color.appText)

@@ -450,6 +450,8 @@ struct AutoSheetHeader: View {
     /// iPad so Close sits in its top-right corner, as the other Automations bars do. Sheet-only screens keep the bar
     /// at the sheet's width.
     var spansWindow = false
+    /// False while the sheet holds changes that would go with it: Esc rests then, the ✕ still closes.
+    var escCloses = true
     let onClose: () -> Void
 
     var body: some View {
@@ -484,7 +486,7 @@ struct AutoSheetHeader: View {
         .padding(.bottom, Spacing.s2)
         .modifier(AutoSheetHeaderSpan(spans: spansWindow))
         // Esc on an iPad's keyboard does what Close does.
-        .closesOnEscape { onClose() }
+        .closesOnEscape(enabled: escCloses) { onClose() }
     }
 }
 

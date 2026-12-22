@@ -320,6 +320,8 @@ struct BizStepper: View {
 struct BizSheetHeader: View {
     let title: String
     var subhead: String?
+    /// False while the sheet holds changes that would go with it: Esc rests then, the ✕ still closes.
+    var escCloses = true
     let onClose: () -> Void
 
     var body: some View {
@@ -351,7 +353,7 @@ struct BizSheetHeader: View {
         .padding(.horizontal, Spacing.s4)
         .padding(.top, Spacing.s2)
         .padding(.bottom, Spacing.s2)
-        .closesOnEscape(perform: onClose)
+        .closesOnEscape(enabled: escCloses, perform: onClose)
     }
 }
 
