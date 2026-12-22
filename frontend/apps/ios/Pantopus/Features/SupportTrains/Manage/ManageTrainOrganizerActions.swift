@@ -403,11 +403,12 @@ public extension ManageTrainViewModel {
 
     // MARK: Slots
 
-    func startAddSlot() {
+    /// - Parameter day: chosen on the calendar, at this device's midnight.
+    func startAddSlot(on day: Date? = nil) {
         slotEditor = ManageSlotEditorState(
             slotId: nil,
             // Today where the train is, not the phone's or UTC's day (B4).
-            slotDate: trainToday,
+            slotDate: day ?? trainToday,
             slotLabel: "Dinner",
             supportMode: "meal",
             startTime: Self.defaultClock(hour: 17),

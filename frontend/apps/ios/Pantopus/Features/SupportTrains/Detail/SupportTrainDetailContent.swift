@@ -309,6 +309,8 @@ public struct ReserveSheetContext: Equatable, Sendable, Hashable {
     /// The days to come that someone has taken, and the ones the helper has ("2026-10-11"), for the sheet's calendar.
     public let coveredDates: [String]
     public let ownDates: [String]
+    /// Today where the train is ("2026-10-11").
+    public let today: String?
 
     public init(
         enabledModes: [SupportTrainContributionMode],
@@ -316,7 +318,8 @@ public struct ReserveSheetContext: Equatable, Sendable, Hashable {
         contactlessPreferred: Bool,
         timeZoneId: String? = nil,
         coveredDates: [String] = [],
-        ownDates: [String] = []
+        ownDates: [String] = [],
+        today: String? = nil
     ) {
         self.enabledModes = enabledModes
         self.restrictionChips = restrictionChips
@@ -324,6 +327,7 @@ public struct ReserveSheetContext: Equatable, Sendable, Hashable {
         self.timeZoneId = timeZoneId
         self.coveredDates = coveredDates
         self.ownDates = ownDates
+        self.today = today
     }
 }
 

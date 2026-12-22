@@ -154,19 +154,14 @@ extension ManageTrainViewModel {
 
     /// Today where the train is, as a date at local midnight (for the date editor and counts).
     nonisolated static func trainTodayDate(_ dto: SupportTrainDetailDTO) -> Date {
-        let parts = dto.trainToday.split(separator: "-").compactMap { Int($0) }
-        guard parts.count == 3,
-              let date = Calendar.current.date(from: DateComponents(year: parts[0], month: parts[1], day: parts[2]))
-        else { return Calendar.current.startOfDay(for: Date()) }
-        return date
+        TrainDay.date(dto.trainToday).map(TrainDay.local) ?? Calendar.current.startOfDay(for: Date())
     }
 
     private nonisolated static func daysLeft(slots: [SupportTrainSlotDTO], today local: Date) -> Int {
         let calendar = utcCalendar()
         let dates = slots.compactMap { parseDate($0.slotDate) }
         guard let latest = dates.max() else { return 0 }
-        let parts = Calendar.current.dateComponents([.year, .month, .day], from: local)
-        let today = calendar.date(from: parts) ?? calendar.startOfDay(for: Date())
+        let today = TrainDay.day(ofLocal: local)
         let days = calendar.dateComponents([.day], from: today, to: calendar.startOfDay(for: latest)).day ?? 0
         return max(0, days)
     }
