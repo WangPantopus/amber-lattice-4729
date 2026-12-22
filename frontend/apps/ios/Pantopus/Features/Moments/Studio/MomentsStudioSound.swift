@@ -365,6 +365,7 @@ struct MomentsSoundRecordRow: View {
                     Icon(.trash, size: 16, strokeWidth: 2.2, color: Theme.Color.appTextSecondary)
                         .frame(width: 38, height: 38)
                         .contentShape(Rectangle())
+                        .pointerHighlight(cornerRadius: Radii.md)
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel("Take the sound off")
@@ -392,6 +393,7 @@ struct MomentsSoundRecordRow: View {
             .background(Capsule().fill(on ? Theme.Color.primarySolid : Theme.Color.appSurfaceRaised))
             .overlay(Capsule().stroke(Theme.Color.appBorder, lineWidth: on ? 0 : 1))
             .contentShape(Capsule())
+            .pointerLift(cornerRadius: Radii.pill)
         }
         .buttonStyle(.plain)
         .accessibilityIdentifier("moments.studio.sound.\(kind.rawValue)")
@@ -423,6 +425,7 @@ struct MomentsSoundWindChip: View {
             .background(Capsule().fill(Theme.Color.appSurfaceRaised))
             .overlay(Capsule().stroke(Theme.Color.appBorder, lineWidth: 1))
             .contentShape(Capsule())
+            .pointerLift(cornerRadius: Radii.pill)
         }
         .buttonStyle(.plain)
         .disabled(cleaning)

@@ -218,6 +218,7 @@ struct ReinventedLensPlaces: View {
                 }
                 .frame(minHeight: 44)
                 .contentShape(Rectangle())
+                .pointerTextRowHover()
             }
             .buttonStyle(.plain)
             .accessibilityIdentifier("reinventedPulse.lens.place")
@@ -248,6 +249,7 @@ struct ReinventedLensPlaces: View {
                 .padding(.horizontal, 10)
                 .frame(height: 30)
                 .overlay(Capsule().stroke(Theme.Color.appBorder, lineWidth: 1))
+                .pointerHighlight(cornerRadius: Radii.pill)
                 .frame(minWidth: 44, minHeight: 44)
                 .contentShape(Rectangle())
         }
@@ -275,6 +277,7 @@ struct ReinventedPlacePill: View {
                     .frame(width: 28, height: 28)
                     .frame(width: 36, height: 44)
                     .contentShape(Rectangle())
+                    .pointerHighlight(cornerRadius: Radii.md)
             }
             .buttonStyle(.plain)
             .frame(width: 30, height: 32)

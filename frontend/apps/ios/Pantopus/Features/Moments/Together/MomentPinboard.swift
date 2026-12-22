@@ -280,6 +280,7 @@ struct MomentPinboardView: View {
                                 .foregroundStyle(.white)
                                 .frame(maxWidth: .infinity, minHeight: 44)
                                 .background(Capsule().fill(Theme.Color.primarySolid))
+                                .pointerLift(cornerRadius: Radii.pill)
                         }
                         .buttonStyle(.plain)
                         .accessibilityIdentifier("together.pinboard.add")
@@ -356,11 +357,10 @@ struct MomentPinboardView: View {
     }
 
     private func pieces(_ pieces: [PinboardDTO.Piece]) -> some View {
-        // Two across on every iPhone (288–408 pt inside the sheet's margins); as many as fit in the page-sized sheet on
-        // an iPad and on the open Duo.
-        LazyVGrid(columns: [GridItem(.adaptive(minimum: 136), spacing: Spacing.s2)], spacing: Spacing.s2) {
+        // Two across on every iPhone; as many as fit at 180 pt in the page-sized sheet on an iPad and on the open Duo.
+        LazyVGrid(columns: WideLayout.gridColumns(phone: 2, minimum: 180, spacing: Spacing.s2), spacing: Spacing.s2) {
             ForEach(pieces) { piece in
-                Button { open(piece) } label: { tile(piece) }
+                Button { open(piece) } label: { tile(piece).pointerCardHover(cornerRadius: Radii.md) }
                     .buttonStyle(.plain)
                     .accessibilityLabel("\(piece.author?.name ?? "Someone")’s piece")
                     .accessibilityHint("Plays the piece")
@@ -463,6 +463,7 @@ struct MomentPinboardChip: View {
                 .background(Capsule().fill(Color.black.opacity(0.45)))
                 .overlay(Capsule().stroke(Color.white.opacity(0.35), lineWidth: 1))
                 .contentShape(Capsule())
+                .pointerHighlight(cornerRadius: Radii.pill)
             }
             .buttonStyle(.plain)
             .accessibilityHint("Opens the pinboard's pieces")

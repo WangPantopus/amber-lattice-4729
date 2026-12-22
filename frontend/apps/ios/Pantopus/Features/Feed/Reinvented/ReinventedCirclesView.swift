@@ -104,7 +104,7 @@ struct ReinventedCirclesView: View {
             if !model.circles.isEmpty {
                 LazyVGrid(columns: Self.columns, spacing: Spacing.s2) {
                     ForEach(model.circles) { circle in
-                        Button { path.append(.circle(circle.id)) } label: { circleRow(circle) }
+                        Button { path.append(.circle(circle.id)) } label: { circleRow(circle).pointerCardHover(cornerRadius: Radii.lg) }
                             .buttonStyle(.plain)
                             .accessibilityIdentifier("reinventedCircles.circle")
                     }
@@ -118,6 +118,7 @@ struct ReinventedCirclesView: View {
                     .padding(.horizontal, Spacing.s4)
                     .frame(height: 44)
                     .background(Capsule().fill(Theme.Color.primarySolid))
+                    .pointerLift(cornerRadius: Radii.pill)
             }
             .buttonStyle(.plain)
             .padding(.top, Spacing.s2)
@@ -343,6 +344,7 @@ struct ReinventedCirclePeoplePicker: View {
             }
             .frame(minHeight: 40)
             .contentShape(Rectangle())
+            .pointerTextRowHover()
         }
         .buttonStyle(.plain)
         .disabled(full)
@@ -378,6 +380,7 @@ struct ReinventedCirclePicked: View {
                     .padding(.horizontal, Spacing.s3)
                     .frame(height: 32)
                     .background(Capsule().fill(Theme.Color.primary50))
+                    .pointerLift(cornerRadius: Radii.pill)
             }
             .buttonStyle(.plain)
             .accessibilityLabel("Take \(name) off")
@@ -459,6 +462,7 @@ struct ReinventedCircleButton: View {
                 .background(Capsule().fill(strong ? Theme.Color.primarySolid : Theme.Color.appSurface))
                 .overlay(Capsule().stroke(strong ? Color.clear : Theme.Color.appBorder, lineWidth: 1))
                 .contentShape(Capsule())
+                .pointerLift(cornerRadius: Radii.pill)
         }
         .buttonStyle(.plain)
         .disabled(busy)

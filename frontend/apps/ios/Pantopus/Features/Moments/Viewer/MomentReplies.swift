@@ -145,6 +145,7 @@ struct MomentRepliesChip: View {
             .background(Capsule().fill(Color.black.opacity(0.45)))
             .overlay(Capsule().stroke(Color.white.opacity(0.35), lineWidth: 1))
             .contentShape(Capsule())
+            .pointerHighlight(cornerRadius: Radii.pill)
         }
         .buttonStyle(.plain)
         .accessibilityHint("Opens the replies everyone who sees this Moment can read")
@@ -215,6 +216,7 @@ struct MomentPinControls: View {
             .background(Capsule().fill(Color.black.opacity(0.45)))
             .overlay(Capsule().stroke(Color.white.opacity(0.35), lineWidth: 1))
             .contentShape(Capsule())
+            .pointerHighlight(cornerRadius: Radii.pill)
         }
         .buttonStyle(.plain)
         .accessibilityIdentifier(id)

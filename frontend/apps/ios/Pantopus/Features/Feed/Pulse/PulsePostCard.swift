@@ -418,12 +418,14 @@ public struct PulsePostCard: View {
                 penNameCard = PenNameCardTarget(penNameId: madeUp.penNameId, reportPostId: madeUp.isYou ? nil : content.id)
             } label: {
                 identity.contentShape(Rectangle())
+                    .pointerHighlight(cornerRadius: Radii.md)
             }
             .buttonStyle(.plain)
             .accessibilityIdentifier("pulsePostAuthor_\(content.id)")
         } else if let onOpenAuthor {
             Button(action: onOpenAuthor) {
                 identity.contentShape(Rectangle())
+                    .pointerHighlight(cornerRadius: Radii.md)
             }
             .buttonStyle(.plain)
             .accessibilityIdentifier("pulsePostAuthor_\(content.id)")
@@ -458,6 +460,7 @@ public struct PulsePostCard: View {
                     Icon(.x, size: 15, color: Theme.Color.appTextMuted)
                         .frame(width: 28, height: 28)
                         .hitArea(horizontal: 8, vertical: 8)
+                        .pointerHighlight(cornerRadius: Radii.md)
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel("Dismiss this suggestion")
@@ -468,6 +471,7 @@ public struct PulsePostCard: View {
                 Icon(.moreHorizontal, size: 16, color: Theme.Color.appTextMuted)
                     .frame(width: 28, height: 28)
                     .hitArea(horizontal: 8, vertical: 8)
+                    .pointerHighlight(cornerRadius: Radii.md)
             }
             .buttonStyle(.plain)
             .accessibilityLabel("Post options")
@@ -476,7 +480,113 @@ public struct PulsePostCard: View {
         }
     }
 
-    private func attendeeStrip(_ strip: PulseAttendeeStrip) -> some View {
+    private var reactionStrip: some View {
+        HStack(alignment: .center, spacing: 14) {
+            // An Event's Going button sits in its attendee strip.
+            if let signals = content.reaction.signals {
+                PulseSignalPill(base: signals, isPicking: $showsReactionPicker)
+            } else if content.reaction.kind == .emoji {
+                reactionPill
+            }
+            // October 13's badge while the Pulse redesign, whose status words
+            // replace it, is off (launch cut #11).
+            if !LaunchFeatures.pulseRedesign, content.actions.isSolved {
+                solvedBadge
+            }
+            Spacer()
+            if let onToggleSave {
+                Button(action: onToggleSave) {
+                    Icon(
+                        .bookmark,
+                        size: 12,
+                        color: content.actions.isSaved ? Theme.Color.primaryInk : Theme.Color.appTextSecondary
+                    )
+                    .frame(width: 24, height: 24)
+                    .hitArea(horizontal: 8, vertical: 10)
+                    .pointerHighlight(cornerRadius: Radii.md)
+                }
+                .buttonStyle(.plain)
+                .opacity(content.actions.pending.contains(.save) ? 0.5 : 1)
+                .accessibilityLabel(content.actions.isSaved ? "Remove from Saved" : "Save post")
+                .accessibilityValue(content.actions.pending.contains(.save) ? "Saving" : "")
+                .accessibilityIdentifier("pulsePostSave_\(content.id)")
+            }
+            if let onToggleRepost {
+                Button(action: onToggleRepost) {
+                    HStack(spacing: Spacing.s1) {
+                        Icon(
+                            .arrowsRepeat,
+                            size: 12,
+                            color: content.actions.isReposted ? Theme.Color.success : Theme.Color.appTextSecondary
+                        )
+                        if content.actions.shareCount > 0 {
+                            Text("\(content.actions.shareCount)")
+                                .font(.system(size: 11.5))
+                                .foregroundStyle(
+                                    content.actions.isReposted
+                                        ? Theme.Color.success
+                                        : Theme.Color.appTextSecondary
+                                )
+                        }
+                    }
+                    .frame(minWidth: 24, minHeight: 24)
+                    .hitArea(horizontal: 8, vertical: 10)
+                    .pointerHighlight(cornerRadius: Radii.md)
+                }
+                .buttonStyle(.plain)
+                .opacity(content.actions.pending.contains(.repost) ? 0.5 : 1)
+                .accessibilityLabel(content.actions.isReposted ? "Undo repost" : "Repost")
+                .accessibilityValue(content.actions.pending.contains(.repost) ? "Saving" : "")
+                .accessibilityIdentifier("pulsePostRepost_\(content.id)")
+                .modifier(PulseCardRepostChooserHost(chooser: repostChooser, postId: content.id))
+            }
+            replyAffordance
+        }
+        .padding(.top, Spacing.s2)
+    }
+
+    /// The chip's word: a story's topic, else the post's kind.
+    private var kindLabel: String {
+        content.story?.topic ?? content.chipLabel
+    }
+
+    private var a11yLabel: String {
+        var parts = [content.story?.outlet ?? content.authorName]
+        if showsKind { parts.append(kindLabel) }
+        if let repostedBy = content.repostedBy { parts.insert(repostedBy, at: 0) }
+        if content.isCurator { parts.append("Pantopus curator") }
+        if content.isVisitor { parts.append("Visitor") }
+        if let topic = content.pulseTopic { parts.append(topic.label) }
+        if let status = content.status { parts.append(status.text) }
+        if let title = content.title, !title.isEmpty { parts.append(title) }
+        if !content.body.isEmpty { parts.append(content.body) }
+        if let source = content.source { parts.append(source.label) }
+        if let when = content.event?.when { parts.append(when) }
+        if let place = content.event?.place { parts.append(place) }
+        if !content.media.isEmpty {
+            parts.append("\(content.media.count) attached \(content.media.count == 1 ? "photo" : "photos")")
+        }
+        if let quoted = content.quoted { parts.append(quoted.spoken) }
+        parts += reactionsSpoken
+        if let conversation = content.conversation {
+            parts.append("\(conversation.line(replyCount: content.commentCount)): \(conversation.latestText)")
+        }
+        // A part that already ends a sentence keeps its own mark (as on Android): VoiceOver never hears "7..".
+        return parts.reduce("") { label, part in
+            guard let last = label.last else { return part }
+            return label + (".?!".contains(last) ? " " : ". ") + part
+        }
+    }
+}
+
+/// An Event's attendees, the header's lines and the VoiceOver actions sit in an extension so the card's body stays within
+/// SwiftLint's type length.
+private extension PulsePostCard {
+    /// Cycling tint palette for the Event attendee mini-avatars (decorative;
+    /// the live feed has no per-attendee identity, fixtures echo the design).
+    static let attendeeTints: [FeedAvatarTint] = [.orange, .sky, .violet, .green]
+
+    func attendeeStrip(_ strip: PulseAttendeeStrip) -> some View {
         VStack(spacing: Spacing.s0) {
             Rectangle()
                 .fill(Theme.Color.appBorderSubtle)
@@ -518,6 +628,7 @@ public struct PulsePostCard: View {
                         .frame(height: 26)
                         .background(Theme.Color.magicBg)
                         .clipShape(Capsule())
+                        .pointerLift(cornerRadius: Radii.pill)
                         .hitArea(vertical: 9)
                     }
                     .buttonStyle(.plain)
@@ -531,109 +642,6 @@ public struct PulsePostCard: View {
         }
     }
 
-    private var reactionStrip: some View {
-        HStack(alignment: .center, spacing: 14) {
-            // An Event's Going button sits in its attendee strip.
-            if let signals = content.reaction.signals {
-                PulseSignalPill(base: signals, isPicking: $showsReactionPicker)
-            } else if content.reaction.kind == .emoji {
-                reactionPill
-            }
-            // October 13's badge while the Pulse redesign, whose status words
-            // replace it, is off (launch cut #11).
-            if !LaunchFeatures.pulseRedesign, content.actions.isSolved {
-                solvedBadge
-            }
-            Spacer()
-            if let onToggleSave {
-                Button(action: onToggleSave) {
-                    Icon(
-                        .bookmark,
-                        size: 12,
-                        color: content.actions.isSaved ? Theme.Color.primaryInk : Theme.Color.appTextSecondary
-                    )
-                    .frame(width: 24, height: 24)
-                    .hitArea(horizontal: 8, vertical: 10)
-                }
-                .buttonStyle(.plain)
-                .opacity(content.actions.pending.contains(.save) ? 0.5 : 1)
-                .accessibilityLabel(content.actions.isSaved ? "Remove from Saved" : "Save post")
-                .accessibilityValue(content.actions.pending.contains(.save) ? "Saving" : "")
-                .accessibilityIdentifier("pulsePostSave_\(content.id)")
-            }
-            if let onToggleRepost {
-                Button(action: onToggleRepost) {
-                    HStack(spacing: Spacing.s1) {
-                        Icon(
-                            .arrowsRepeat,
-                            size: 12,
-                            color: content.actions.isReposted ? Theme.Color.success : Theme.Color.appTextSecondary
-                        )
-                        if content.actions.shareCount > 0 {
-                            Text("\(content.actions.shareCount)")
-                                .font(.system(size: 11.5))
-                                .foregroundStyle(
-                                    content.actions.isReposted
-                                        ? Theme.Color.success
-                                        : Theme.Color.appTextSecondary
-                                )
-                        }
-                    }
-                    .frame(minWidth: 24, minHeight: 24)
-                    .hitArea(horizontal: 8, vertical: 10)
-                }
-                .buttonStyle(.plain)
-                .opacity(content.actions.pending.contains(.repost) ? 0.5 : 1)
-                .accessibilityLabel(content.actions.isReposted ? "Undo repost" : "Repost")
-                .accessibilityValue(content.actions.pending.contains(.repost) ? "Saving" : "")
-                .accessibilityIdentifier("pulsePostRepost_\(content.id)")
-                .modifier(PulseCardRepostChooserHost(chooser: repostChooser, postId: content.id))
-            }
-            replyAffordance
-        }
-        .padding(.top, Spacing.s2)
-    }
-
-    /// Cycling tint palette for the Event attendee mini-avatars (decorative;
-    /// the live feed has no per-attendee identity, fixtures echo the design).
-    private static let attendeeTints: [FeedAvatarTint] = [.orange, .sky, .violet, .green]
-
-    /// The chip's word: a story's topic, else the post's kind.
-    private var kindLabel: String {
-        content.story?.topic ?? content.chipLabel
-    }
-
-    private var a11yLabel: String {
-        var parts = [content.story?.outlet ?? content.authorName]
-        if showsKind { parts.append(kindLabel) }
-        if let repostedBy = content.repostedBy { parts.insert(repostedBy, at: 0) }
-        if content.isCurator { parts.append("Pantopus curator") }
-        if content.isVisitor { parts.append("Visitor") }
-        if let topic = content.pulseTopic { parts.append(topic.label) }
-        if let status = content.status { parts.append(status.text) }
-        if let title = content.title, !title.isEmpty { parts.append(title) }
-        if !content.body.isEmpty { parts.append(content.body) }
-        if let source = content.source { parts.append(source.label) }
-        if let when = content.event?.when { parts.append(when) }
-        if let place = content.event?.place { parts.append(place) }
-        if !content.media.isEmpty {
-            parts.append("\(content.media.count) attached \(content.media.count == 1 ? "photo" : "photos")")
-        }
-        if let quoted = content.quoted { parts.append(quoted.spoken) }
-        parts += reactionsSpoken
-        if let conversation = content.conversation {
-            parts.append("\(conversation.line(replyCount: content.commentCount)): \(conversation.latestText)")
-        }
-        // A part that already ends a sentence keeps its own mark (as on Android): VoiceOver never hears "7..".
-        return parts.reduce("") { label, part in
-            guard let last = label.last else { return part }
-            return label + (".?!".contains(last) ? " " : ". ") + part
-        }
-    }
-}
-
-/// The card's VoiceOver actions sit in an extension so the card's body stays within SwiftLint's type length.
-private extension PulsePostCard {
     @ViewBuilder var headerMetadata: some View {
         if content.madeUp != nil {
             ViewThatFits(in: .horizontal) {
@@ -728,6 +736,7 @@ private extension PulsePostCard {
         return Button(action: openReactionPicker) {
             reactionPillLabel(reactions, active: active)
                 .hitArea(horizontal: 6, vertical: 12)
+                .pointerHighlight(cornerRadius: Radii.md)
         }
         .buttonStyle(.plain)
         .opacity(content.actions.pending.contains(.reaction) ? 0.5 : 1)
@@ -793,6 +802,7 @@ private extension PulsePostCard {
                 label
                     .frame(minHeight: 24)
                     .hitArea(horizontal: 8, vertical: 10)
+                    .pointerHighlight(cornerRadius: Radii.md)
             }
             .buttonStyle(.plain)
             .accessibilityLabel(spoken)

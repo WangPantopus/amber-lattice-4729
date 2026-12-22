@@ -292,6 +292,7 @@ struct MomentsStudioWriteChip: View {
                             .font(.system(size: 14, weight: .semibold))
                             .foregroundStyle(.white)
                             .frame(minHeight: 28)
+                            .pointerHighlight(cornerRadius: Radii.md)
                             .accessibilityIdentifier("moments.studio.writeAI.undo")
                     }
                 }
@@ -342,6 +343,7 @@ struct MomentsStudioWriteChip: View {
             }
             .frame(minHeight: 28)
             .contentShape(Rectangle())
+            .pointerHighlight(cornerRadius: Radii.md)
         }
         .buttonStyle(.plain)
         .disabled(phase == .writing)

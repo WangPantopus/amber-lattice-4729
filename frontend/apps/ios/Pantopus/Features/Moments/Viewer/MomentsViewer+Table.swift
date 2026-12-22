@@ -267,6 +267,7 @@ extension MomentsViewer {
                     .frame(width: 80, height: 80)
                     .background(Circle().fill(Color.white))
                     .contentShape(Circle())
+                    .pointerLift(cornerRadius: Radii.pill)
             }
             .buttonStyle(.plain)
             .accessibilityLabel(session.paused ? "Play" : "Pause")
@@ -303,6 +304,7 @@ extension MomentsViewer {
                                 }
                                 .frame(width: 72)
                                 .contentShape(Rectangle())
+                                .pointerHighlight(cornerRadius: Radii.md)
                             }
                             .buttonStyle(.plain)
                             .accessibilityLabel(ring.mine ? "Your Moments" : ring.author.name)
@@ -380,6 +382,7 @@ extension MomentsViewer {
                 .frame(width: size, height: size)
                 .background(Circle().fill(Color.white.opacity(0.12)))
                 .contentShape(Circle())
+                .pointerHighlight(cornerRadius: Radii.pill)
         }
         .buttonStyle(.plain)
         .accessibilityLabel(label)
@@ -444,6 +447,7 @@ struct MomentsTableReplyBar: View {
                         .frame(width: 48, height: 48)
                         .background(Circle().fill(Theme.Color.primarySolid))
                         .contentShape(Circle())
+                        .pointerLift(cornerRadius: Radii.pill)
                 }
                 .buttonStyle(.plain)
                 .disabled(text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
@@ -464,6 +468,7 @@ struct MomentsTableReplyBar: View {
                     .frame(width: 48, height: 48)
                     .background(Circle().fill(Color.white.opacity(0.12)))
                     .contentShape(Circle())
+                    .pointerHighlight(cornerRadius: Radii.pill)
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel(signal.map { "Your signal \($0.title). Change" } ?? reaction

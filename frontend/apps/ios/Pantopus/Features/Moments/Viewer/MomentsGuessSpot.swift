@@ -126,6 +126,7 @@ struct MomentGuessPill: View {
                 .padding(.horizontal, 12)
                 .padding(.vertical, 7)
                 .background(Capsule().fill(Theme.Color.primarySolid))
+                .pointerLift(cornerRadius: Radii.pill)
                 .hitArea(horizontal: 4, vertical: 8)
             }
             .buttonStyle(.plain)
@@ -275,6 +276,7 @@ struct MomentGuessSheet: View {
                     .foregroundStyle(.white)
                     .frame(maxWidth: .infinity, minHeight: 50)
                     .background(RoundedRectangle(cornerRadius: Radii.lg).fill(Theme.Color.primarySolid))
+                    .pointerLift(cornerRadius: Radii.lg)
             }
             .buttonStyle(.plain)
             .disabled(answer == nil && (pin == nil || sending))

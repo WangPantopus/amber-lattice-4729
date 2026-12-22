@@ -379,7 +379,7 @@ struct ReinventedPulseMap: View {
             // PHASE-6 L: one pin per group, its picture first; a group's count at its top right, a tap zooms in.
             ForEach(model.groups) { group in
                 Annotation("", coordinate: group.lead.coordinate, anchor: .bottom) {
-                    pin(group)
+                    pin(group).pointerHighlight(cornerRadius: Radii.md)
                 }
             }
             if !model.atlas {

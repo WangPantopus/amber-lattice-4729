@@ -91,6 +91,7 @@ struct PulseConversationReplyView: View {
                         .pulseFont(.button)
                         .frame(minHeight: 44)
                         .buttonStyle(.plain)
+                        .pointerHighlight(cornerRadius: Radii.md)
                         .foregroundStyle(Theme.Color.appText)
                         .accessibilityLabel("Open \(authorName)'s profile")
                 } else {
@@ -107,6 +108,7 @@ struct PulseConversationReplyView: View {
             Button(action: onMenu) {
                 Icon(.moreHorizontal, size: 18, color: Theme.Color.appTextSecondary)
                     .frame(width: 44, height: 44)
+                    .pointerHighlight(cornerRadius: Radii.md)
             }
             .buttonStyle(.plain)
             .accessibilityLabel("Reply options")
@@ -119,18 +121,21 @@ struct PulseConversationReplyView: View {
         PlanFlowLayout(spacing: Spacing.s3) {
             Button("Reply", action: onReply)
                 .frame(minHeight: 44)
+                .pointerHighlight(cornerRadius: Radii.md)
                 .disabled(!canReply)
                 .accessibilityLabel("Reply to \(authorName)")
                 .accessibilityIdentifier("pulseReplyReply_\(reply.id)")
             if !isOwn, reply.canThank || reply.thankedByViewer {
                 Button(reply.thankedByViewer ? "Thanked" : "Thank", action: onThank)
                     .frame(minHeight: 44)
+                    .pointerHighlight(cornerRadius: Radii.md)
                     .disabled(reply.thankedByViewer || isPending)
                     .accessibilityIdentifier("pulseReplyThank_\(reply.id)")
             }
             if canMarkHelpful {
                 Button(reply.helpful ? "Unmark Helpful" : "Mark Helpful", action: onHelpful)
                     .frame(minHeight: 44)
+                    .pointerHighlight(cornerRadius: Radii.md)
                     .disabled(isPending)
                     .accessibilityIdentifier("pulseReplyHelpful_\(reply.id)")
             }

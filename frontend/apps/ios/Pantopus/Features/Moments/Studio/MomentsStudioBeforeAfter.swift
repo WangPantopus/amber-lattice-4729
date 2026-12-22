@@ -197,6 +197,7 @@ struct MomentsStudioBeforeAfterRow: View {
         .frame(height: 38)
         .background(Capsule().fill(Theme.Color.appSurfaceRaised))
         .overlay(Capsule().stroke(Theme.Color.appBorder, lineWidth: 1))
+        .pointerLift(cornerRadius: Radii.pill)
         .contentShape(Capsule())
     }
 }

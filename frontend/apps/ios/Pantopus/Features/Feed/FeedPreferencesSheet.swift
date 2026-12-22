@@ -220,6 +220,7 @@ public struct FeedPreferencesSheet: View {
             Button(action: onClose) {
                 Icon(.x, size: 18, color: Theme.Color.appTextSecondary)
                     .frame(width: 32, height: 32)
+                    .pointerHighlight(cornerRadius: Radii.md)
             }
             .buttonStyle(.plain)
             .accessibilityLabel("Close preferences")
@@ -319,6 +320,7 @@ public struct FeedPreferencesSheet: View {
                     .frame(height: 40)
                     .background(Theme.Color.primarySolid)
                     .clipShape(Capsule())
+                    .pointerLift(cornerRadius: Radii.pill)
             }
             .buttonStyle(.plain)
             .accessibilityIdentifier("pulsePreferencesRetry")
@@ -399,6 +401,7 @@ public struct FeedPreferencesSheet: View {
                     .foregroundStyle(Theme.Color.primaryInk)
                     .padding(.horizontal, Spacing.s2)
                     .frame(minHeight: 44)
+                    .pointerHighlight(cornerRadius: Radii.md)
             }
             .buttonStyle(.plain)
             .disabled(viewModel.isSaving)
