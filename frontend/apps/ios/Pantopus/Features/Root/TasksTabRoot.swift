@@ -88,7 +88,8 @@ public struct TasksTabRoot: View {
         NavigationStack(path: navigationPathBinding) {
             GigsFeedView(
                 onOpenGig: { gigId in
-                    path.append(.gigDetail(gigId: gigId))
+                    // A second ↩ reaches the feed while the page slides in; a second tap doesn't.
+                    if path.last != .gigDetail(gigId: gigId) { path.append(.gigDetail(gigId: gigId)) }
                 },
                 onCompose: { category in
                     path.append(.composeGig(category: category.rawValue))

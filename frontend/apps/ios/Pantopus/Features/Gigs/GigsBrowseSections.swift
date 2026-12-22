@@ -94,9 +94,9 @@ struct GigsBrowseSectionsView: View {
     /// The tasks line by line, as the sections show them.
     private var keyLines: [[String]] {
         lines(of: content.bestMatches.map(\.id), in: Self.bestMatches)
-            + lines(of: content.urgentRail.map(\.id), in: Self.urgent, inOneColumn: content.urgentRail.count)
+            + railLines(of: content.urgentRail.map(\.id), in: Self.urgent)
             + lines(of: content.newToday.map(\.id), in: Self.newToday)
-            + lines(of: content.highPayingRail.map(\.id), in: Self.highPaying, inOneColumn: content.highPayingRail.count)
+            + railLines(of: content.highPayingRail.map(\.id), in: Self.highPaying)
             + lines(of: content.quickJobs.map(\.id), in: Self.quickJobs)
     }
 
@@ -107,6 +107,12 @@ struct GigsBrowseSectionsView: View {
     ) -> [[String]] {
         let shown = GigsSectionLines.shown(of: gigIds.count, across: across, inOneColumn: inOneColumn)
         return gigIds.prefix(shown).map { Self.key(of: $0, in: section) }.inLines(of: across)
+    }
+
+    /// A rail's cards: in lines like the others in its grid, one line of them all while it is a strip (the closed Duo).
+    private func railLines(of gigIds: [String], in section: String) -> [[String]] {
+        guard WideLayout.isBigScreen else { return [gigIds.map { Self.key(of: $0, in: section) }] }
+        return lines(of: gigIds, in: section, inOneColumn: gigIds.count)
     }
 
     /// A task's own in this section: it can stand in two.
@@ -184,25 +190,25 @@ struct GigsBrowseSectionsView: View {
             sectionHeader(title, onSeeAll: onSeeAll)
             if WideLayout.isBigScreen {
                 GigsSectionGrid(available: cards.count, inOneColumn: cards.count, tells: $across) { shown in
-                    ForEach(cards.prefix(shown)) { card in
-                        let key = Self.key(of: card.id, in: identifier)
-                        GigRailCard(content: card, fillsColumn: true) { onOpenGig(card.id) }
-                            .listKeyHighlight(key, cornerRadius: 14)
-                            .id(key)
-                    }
+                    ForEach(cards.prefix(shown)) { railCard($0, in: identifier, fillsColumn: true) }
                 }
             } else {
                 ScrollView(.horizontal, showsIndicators: false) {
                     HStack(spacing: Spacing.s2) {
-                        ForEach(cards) { card in
-                            GigRailCard(content: card) { onOpenGig(card.id) }
-                        }
+                        ForEach(cards) { railCard($0, in: identifier, fillsColumn: false) }
                     }
                     .padding(.horizontal, Spacing.s1)
                 }
             }
         }
         .accessibilityIdentifier(identifier)
+    }
+
+    private func railCard(_ card: GigRailCardContent, in section: String, fillsColumn: Bool) -> some View {
+        let key = Self.key(of: card.id, in: section)
+        return GigRailCard(content: card, fillsColumn: fillsColumn) { onOpenGig(card.id) }
+            .listKeyHighlight(key, cornerRadius: 14)
+            .id(key)
     }
 
     // MARK: - Clusters
