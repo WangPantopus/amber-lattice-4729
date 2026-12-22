@@ -34,6 +34,8 @@ final class HomeTaskRecurrenceViewModel {
     private let scope: String
     private let newRequestId: () -> String
     private var visible = false
+    /// The three fields as they were last read; what differs was picked here and isn't saved.
+    private var asRead: [String]?
     private var reloadQueued = false
     private var observedReceipt: HomeTaskRecurrenceReceipt?
     private static var active = Set<String>()
@@ -90,13 +92,18 @@ final class HomeTaskRecurrenceViewModel {
         )
     }
 
-    func activate(ifCurrent revision: Int) async {
-        guard revision == activationRevision, !Task.isCancelled else { return }
-        visible = true
-        await load()
+    private var fields: [String] {
+        [frequency.rawValue, interval, timezone]
     }
 
-    func load() async {
+    func activate(ifCurrent revision: Int, keepsPicked: Bool = false) async {
+        guard revision == activationRevision, !Task.isCancelled else { return }
+        visible = true
+        await load(keepsPicked: keepsPicked)
+    }
+
+    /// `keepsPicked`: beside its task the schedule is read again without being asked (a turn, the task marked done).
+    func load(keepsPicked: Bool = false) async {
         guard isActive, !Task.isCancelled else { return }
         if busy { reloadQueued = true
             return
@@ -109,6 +116,7 @@ final class HomeTaskRecurrenceViewModel {
         pending = nil
         error = nil
         canDismiss = false
+        let picked = keepsPicked && asRead != nil && asRead != fields ? (frequency, interval, timezone) : nil
         do {
             let (task, state) = try await currentSource(revision)
             let saved = try readSaved()
@@ -117,6 +125,7 @@ final class HomeTaskRecurrenceViewModel {
             self.state = state
             pending = saved
             applyFields()
+            if let picked, pending == nil { (frequency, interval, timezone) = picked }
         } catch { record(error, revision: revision) }
         if revision == activationRevision { loading = false }
     }
@@ -248,6 +257,7 @@ final class HomeTaskRecurrenceViewModel {
         frequency = command?.frequency ?? state?.configuration?.frequency ?? .weekly
         interval = String(command?.interval ?? state?.configuration?.interval ?? 1)
         timezone = command?.timezone ?? state?.configuration?.timezone ?? TimeZone.current.identifier
+        asRead = fields
     }
 
     private func record(_ failure: any Error, revision: Int) {

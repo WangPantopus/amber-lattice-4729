@@ -10,6 +10,8 @@ import SwiftUI
 
 struct UploadDocumentPreview: View {
     let viewModel: UploadDocumentFormViewModel
+    /// Opens the document over the whole screen; the form holds that cover (`PickedFilePage.onOpen`).
+    let onOpen: () -> Void
 
     var body: some View {
         HomeFormPreview(title: "Your document", identifier: "uploadDocumentPreview") {
@@ -19,7 +21,10 @@ struct UploadDocumentPreview: View {
                         data: data,
                         mimeType: file.mimeType,
                         filename: file.filename,
-                        unavailable: "There's no preview of this file. It can still be uploaded."
+                        unavailable: "There's no preview of this file. It can still be uploaded.",
+                        // A letter page as wide as the column, not a narrow one between two margins.
+                        tallest: 640,
+                        onOpen: onOpen
                     )
                 }
                 filing(file)

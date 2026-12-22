@@ -1,63 +1,107 @@
 import SwiftUI
 
+/// One request to join the Home: who asks, the access they have, and the decision. A sheet of its own on phones; beside the
+/// queue on a big screen, where the facts and the decision stand side by side once there is room for both.
 struct HomeResidencyReviewView: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.scenePhase) private var scenePhase
+    @Environment(\.isOpenedBesideList) private var isOpenedBesideList
+    @Environment(\.besideList) private var besideList
     @State var model: HomeResidencyReviewViewModel
+    /// The decision the queue beside was last told of: reading the review again says it anew.
+    @Binding var toldOf: String?
     @State private var visible = false
+    /// The pane's width beside the queue.
+    @State private var width: CGFloat = 0
     @FocusState private var reasonFocused: Bool
 
+    init(model: HomeResidencyReviewViewModel, toldOf: Binding<String?> = .constant(nil)) {
+        _model = State(initialValue: model)
+        _toldOf = toldOf
+    }
+
     var body: some View {
-        NavigationStack {
-            Form {
-                if !model.isCurrent {
-                    Text("Your account changed. Close this and open it again to continue.")
-                } else {
-                    Text("Check who’s asking to join and the access they have now, then approve or reject.")
-                    if model.isWorking { ProgressView("Loading…").accessibilityIdentifier("homeResidencyReview.loading") }
-                    if let error = model.error {
-                        Text(error).foregroundStyle(Theme.Color.error).accessibilityIdentifier("homeResidencyReview.error")
-                    }
-                    if let review = model.review {
-                        currentClaim(review)
-                        currentMembership(review)
-                        if let pending = model.pending {
-                            recovery(pending)
-                        } else if model.showsDecisionForm {
-                            controls
-                        } else if !model.isWorking {
-                            Text(model.unavailableDecisionMessage)
-                                .accessibilityIdentifier("homeResidencyReview.noPendingClaim")
-                        }
-                    } else if model.opened, model.error == nil, !model.isWorking {
-                        Text("Nothing to finish here. Choose a request to review.")
-                            .accessibilityIdentifier("homeResidencyReview.empty")
-                    }
-                }
+        if isOpenedBesideList {
+            whileOnScreen(pane)
+        } else {
+            NavigationStack {
+                whileOnScreen(sheetForm)
             }
-            .navigationTitle("Residency review")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    Button("Close") { model.suspend()
-                        dismiss()
-                    }.accessibilityIdentifier("homeResidencyReview.close")
-                }
-                ToolbarItem(placement: .confirmationAction) {
-                    if reasonFocused {
-                        Button("Done") { reasonFocused = false }.accessibilityIdentifier("homeResidencyReview.keyboardDone")
-                    } else {
-                        Button("Reload") { Task { await model.open() } }
-                            .disabled(model.isWorking || !model.isCurrent)
-                            .accessibilityLabel("Reload")
-                            .accessibilityIdentifier("homeResidencyReview.reload")
-                    }
-                }
+        }
+    }
+
+    private var sheetForm: some View {
+        Form {
+            facts
+            decision
+        }
+        .navigationTitle("Residency review")
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            ToolbarItem(placement: .cancellationAction) {
+                Button("Close") { model.suspend()
+                    dismiss()
+                }.accessibilityIdentifier("homeResidencyReview.close")
             }
+            ToolbarItem(placement: .confirmationAction) { reloadOrDone }
+        }
+    }
+
+    /// Beside the queue: its own bar, and the decision past the facts from the width that holds both.
+    private var pane: some View {
+        let splits = width >= ListBesideDetailWidth.minimumDetailWithPanel
+        return VStack(spacing: Spacing.s0) {
+            HStack(spacing: Spacing.s3) {
+                Text("Residency review")
+                    .scaledFont(16, weight: .semibold)
+                    .foregroundStyle(Theme.Color.appText)
+                    .lineLimit(1)
+                    .accessibilityAddTraits(.isHeader)
+                Spacer(minLength: Spacing.s0)
+                reloadOrDone
+                    .frame(minHeight: 44)
+            }
+            .padding(.horizontal, Spacing.s5)
+            .frame(minHeight: 52)
+            .background(Theme.Color.appSurface)
+            .overlay(alignment: .bottom) {
+                Rectangle().fill(Theme.Color.appBorder).frame(height: 1)
+            }
+            HStack(spacing: Spacing.s0) {
+                if splits {
+                    Form { facts }
+                    Rectangle().fill(Theme.Color.appBorderSubtle).frame(width: 1)
+                }
+                // The decision's fields stay in this form through a turn, and with them the cursor.
+                Form {
+                    if !splits { facts }
+                    decision
+                }
+                // One column in a wide pane keeps a reading width.
+                .contentMargins(.horizontal, !splits && width > 712 ? (width - 672) / 2 : nil, for: .scrollContent)
+            }
+            .frame(minWidth: 0, maxWidth: .infinity, alignment: .leading)
+            .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
+        }
+        .onChange(of: model.receipt == nil ? nil : model.pending?.requestId) { _, decided in
+            // Decided: the request leaves the queue; this page keeps saying so until Done.
+            guard let decided, decided != toldOf else { return }
+            toldOf = decided
+            besideList?.itemChanged()
+        }
+        // Another request, a tab or Back asks before it throws the reason away.
+        .hasUnsavedChanges(!model.reason.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+    }
+
+    /// The read when it shows, and nothing of it kept once it doesn't.
+    private func whileOnScreen(_ page: some View) -> some View {
+        page
             .accessibilityElement(children: .contain)
             .accessibilityIdentifier("homeResidencyReview")
             .task { visible = true
-                await model.open()
+                guard isOpenedBesideList else { return await model.open() }
+                await model.openAfterPrevious(goingOnFrom: toldOf)
+                if model.isCurrent, model.review != nil, model.pending == nil { toldOf = nil }
             }
             .onDisappear { visible = false
                 retire()
@@ -67,6 +111,50 @@ struct HomeResidencyReviewView: View {
                 if phase == .active { Task { await model.open() } } else { retire() }
             }
             .onChange(of: model.isCurrent) { _, current in if !current { retire() } }
+    }
+
+    @ViewBuilder private var reloadOrDone: some View {
+        if reasonFocused {
+            Button("Done") { reasonFocused = false }.accessibilityIdentifier("homeResidencyReview.keyboardDone")
+        } else {
+            Button("Reload") { Task { await model.open() } }
+                .disabled(model.isWorking || !model.isCurrent)
+                .accessibilityLabel("Reload")
+                .accessibilityIdentifier("homeResidencyReview.reload")
+        }
+    }
+
+    @ViewBuilder private var facts: some View {
+        if !model.isCurrent {
+            Text("Your account changed. Close this and open it again to continue.")
+        } else {
+            Text("Check who’s asking to join and the access they have now, then approve or reject.")
+            if model.isWorking || model.isGoingOn {
+                ProgressView("Loading…").accessibilityIdentifier("homeResidencyReview.loading")
+            }
+            if let error = model.error {
+                Text(error).foregroundStyle(Theme.Color.error).accessibilityIdentifier("homeResidencyReview.error")
+            }
+            if let review = model.review, !model.isGoingOn {
+                currentClaim(review)
+                currentMembership(review)
+            } else if model.opened, model.error == nil, !model.isWorking, !model.isGoingOn {
+                Text("Nothing to finish here. Choose a request to review.")
+                    .accessibilityIdentifier("homeResidencyReview.empty")
+            }
+        }
+    }
+
+    @ViewBuilder private var decision: some View {
+        if model.isCurrent, model.review != nil, !model.isGoingOn {
+            if let pending = model.pending {
+                recovery(pending)
+            } else if model.showsDecisionForm {
+                controls
+            } else if !model.isWorking {
+                Text(model.unavailableDecisionMessage)
+                    .accessibilityIdentifier("homeResidencyReview.noPendingClaim")
+            }
         }
     }
 
@@ -154,7 +242,13 @@ struct HomeResidencyReviewView: View {
             }
             if model.canAcknowledge {
                 Button(pending.receipt != nil ? "Done" : "Start over") {
-                    Task { await model.acknowledge() }
+                    // A decision left over from another request: this one is reviewed next.
+                    let isDone = pending.receipt != nil && !model.isRecoveringAnotherClaim
+                    Task {
+                        await model.acknowledge()
+                        // Beside the queue the next request takes its place.
+                        if isDone, model.pending == nil, model.error == nil { besideList?.close() }
+                    }
                 }
                 .accessibilityIdentifier("homeResidencyReview.acknowledge")
             }
