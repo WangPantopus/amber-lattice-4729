@@ -106,6 +106,9 @@ class ReinventedPulseViewModel
         /** Where the phone is, when it already knows: the list asks around it, else around the person's home. */
         private var here: ReinventedPoint? = null
 
+        /** Where the phone was for the first page on screen: its next pages name the same point, or the list starts over. */
+        private var listedFrom: ReinventedPoint? = null
+
         init {
             viewModelScope.launch {
                 moments.changes.collect {
@@ -349,13 +352,14 @@ class ReinventedPulseViewModel
             // location off in the system) every page waited for one again.
             if (here == null && cursor == null) here = place()
             _state.update { it.copy(here = here) }
-            if (start.reach == EXPLORE) return readExplore(cursor, revision)
+            val from = if (cursor == null) here else listedFrom
+            if (start.reach == EXPLORE) return readExplore(cursor, from, revision)
             val answer =
                 repository.list(
                     reach = start.reach,
                     miles = start.miles.takeIf { start.reach == AROUND },
                     chip = start.chip,
-                    at = here.takeIf { start.reach == AROUND },
+                    at = from.takeIf { start.reach == AROUND },
                     cursor = cursor,
                     circle = start.circleId.takeIf { start.reach == CLOSE },
                     filters = filters,
@@ -367,16 +371,17 @@ class ReinventedPulseViewModel
                 return read(cursor = null)
             }
             when (answer) {
-                is NetworkResult.Success -> show(answer.data, appending = cursor != null, revision = revision)
+                is NetworkResult.Success -> show(answer.data, appending = cursor != null, revision = revision, from = from)
                 is NetworkResult.Failure ->
                     // The next page belongs to a list that has changed: the first page again.
                     if (cursor != null && answer.error.cursorOver) read(cursor = null) else failed(cursor)
             }
         }
 
-        /** A first page came: where the list then stands. Read again after that, it keeps its place. */
-        private fun takePlace(): ReinventedPlace {
+        /** A first page read [from] there came: where the list then stands. Read again after that, it keeps its place. */
+        private fun takePlace(from: ReinventedPoint?): ReinventedPlace {
             readAt = SystemClock.elapsedRealtime()
+            listedFrom = from
             return place.also { place = ReinventedPlace.Same }
         }
 
@@ -400,9 +405,10 @@ class ReinventedPulseViewModel
         /** Explore (CONTRACT 6f): the picked ten on the first page, then newest with variety, pausing at "Keep exploring?". */
         private suspend fun readExplore(
             cursor: String?,
+            from: ReinventedPoint?,
             revision: Int,
         ) {
-            when (val answer = repository.explore(here, cursor)) {
+            when (val answer = repository.explore(from, cursor)) {
                 is NetworkResult.Success -> {
                     val page = answer.data
                     val keep = { item: ReinventedListItemDto ->
@@ -413,7 +419,7 @@ class ReinventedPulseViewModel
                     val appending = cursor != null
                     // One row per item, a first page's too: two rows with one key stop the list.
                     val items = (if (appending) _state.value.items + fresh else fresh).distinctBy { it.type + it.id }
-                    val stands = if (appending) null else takePlace()
+                    val stands = if (appending) null else takePlace(from)
                     _state.update { now ->
                         now.copy(
                             answer = if (stands == null) now.answer else now.answer + 1,
@@ -443,11 +449,12 @@ class ReinventedPulseViewModel
             page: ReinventedListResponse,
             appending: Boolean,
             revision: Int,
+            from: ReinventedPoint?,
         ) {
             // Only the two kinds this app draws: a Moment, or a post.
             val fresh = page.items.filter { (it.type == MOMENT && it.moment != null) || (it.type == POST && it.post != null) }
             val items = (if (appending) _state.value.items + fresh else fresh).distinctBy { it.type + it.id }
-            val stands = if (appending) null else takePlace()
+            val stands = if (appending) null else takePlace(from)
             _state.update { now ->
                 now.copy(
                     answer = if (stands == null) now.answer else now.answer + 1,
