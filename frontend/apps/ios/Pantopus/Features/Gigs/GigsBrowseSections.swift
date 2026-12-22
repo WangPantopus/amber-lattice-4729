@@ -25,6 +25,8 @@ struct GigsBrowseSectionsView: View {
 
     /// How many cards stand side by side on a big screen, the same in every section, for the keys.
     @State private var across = 1
+    /// ↩ has just opened a task, whose page is still sliding in.
+    @State private var isOpeningByKey = false
 
     var body: some View {
         ScrollView {
@@ -78,12 +80,21 @@ struct GigsBrowseSectionsView: View {
         }
         .refreshable { await onRefresh() }
         .accessibilityIdentifier("gigsBrowseFeed")
-        .listKeys(lines: { _ in keyLines }, open: { key in
-            if let gigId = key.split(separator: "/", maxSplits: 1).last { onOpenGig(String(gigId)) }
-        })
+        .listKeys(lines: { _ in keyLines }, open: openByKey)
     }
 
     // MARK: - Keys
+
+    /// A second ↩ still reaches this page while the task's slides in, as a second tap doesn't, and would open it twice.
+    private func openByKey(_ key: String) {
+        guard !isOpeningByKey, let gigId = key.split(separator: "/", maxSplits: 1).last else { return }
+        isOpeningByKey = true
+        onOpenGig(String(gigId))
+        Task {
+            try? await Task.sleep(for: .seconds(1))
+            isOpeningByKey = false
+        }
+    }
 
     private static let bestMatches = "gigsBrowse.bestMatches"
     private static let urgent = "gigsBrowse.urgent"
