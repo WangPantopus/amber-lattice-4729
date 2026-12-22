@@ -49,7 +49,7 @@ struct GigSavedSearchesSection: View {
             .accessibilityElement(children: .ignore)
             .accessibilityLabel("Loading your saved searches")
         case .empty:
-            Text("None yet. Tap \u{201C}Save this search\u{201D} and we'll alert you when a new task matches.")
+            Text("None yet. Pick what you look for, then \u{201C}Save this search\u{201D}: we'll alert you when a new task matches.")
                 .scaledFont(13.5)
                 .foregroundStyle(Theme.Color.appTextSecondary)
                 .fixedSize(horizontal: false, vertical: true)
