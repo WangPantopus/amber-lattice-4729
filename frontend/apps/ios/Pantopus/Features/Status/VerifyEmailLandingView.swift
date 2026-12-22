@@ -238,8 +238,9 @@ struct VerifyEmailLandingView: View {
         .frame(maxWidth: .infinity)
         return Group {
             if WideLayout.mayBeBigScreen {
-                // In the middle of the page, off the crease of a Duo half folded like a laptop.
-                result.centeredClearOfFold(minHeight: isWide ? room.height : 0)
+                // In the middle of the page, off the crease of a Duo half folded like a laptop; its own height, so no
+                // text is cut short to fit the page's.
+                result.fixedSize(horizontal: false, vertical: true).centeredClearOfFold(minHeight: isWide ? room.height : 0)
             } else {
                 result
             }

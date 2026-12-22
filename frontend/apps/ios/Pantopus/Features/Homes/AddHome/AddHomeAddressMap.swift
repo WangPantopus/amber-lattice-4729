@@ -15,8 +15,8 @@ struct AddHomeResultsMap: View {
     let viewModel: AddHomeWizardViewModel
     let onPick: (GeoSuggestion) -> Void
     @Environment(\.wideColumnsSplit) private var isBeside
-    /// The addresses found last. The search empties its list at every key, so they stay on the map until the next ones
-    /// come, or it would go and come back with each letter.
+    /// The addresses found last. The search empties its list at every key, and so does a pick, so they are kept until the
+    /// next ones come, or the map would go and come back with each letter.
     @State private var lastFound: [GeoSuggestion] = []
 
     var body: some View {
@@ -25,36 +25,43 @@ struct AddHomeResultsMap: View {
                 .onChange(of: viewModel.searchResults, initial: true) { _, results in
                     if !results.isEmpty { lastFound = results }
                 }
-                // Nothing found, or the search is cleared: the next one starts without the old pins.
-                .onChange(of: viewModel.isFindingAddress) { _, isFinding in
-                    if !isFinding, viewModel.searchResults.isEmpty { lastFound = [] }
+                .onChange(of: isCleared) { _, isCleared in
+                    if isCleared { lastFound = [] }
                 }
         }
     }
 
-    @ViewBuilder private var map: some View {
-        let isSearching = viewModel.searchResults.isEmpty && viewModel.isFindingAddress
-        let places = (isSearching ? lastFound : viewModel.searchResults).compactMap(Self.place(for:))
-        let area = viewModel.searchArea
-        if places.isEmpty, area == nil {
-            AddHomeMapPlaceholder()
-        } else {
-            PlacesBesideMap(
-                places: places,
-                center: area.map { CLLocationCoordinate2D(latitude: $0.latitude, longitude: $0.longitude) },
-                showsNames: true,
-                tint: Theme.Color.homeSolid
-            ) { id in
-                if let result = viewModel.searchResults.first(where: { $0.suggestionId == id }) { onPick(result) }
-            }
-            .frame(height: AddHomeMapPlaceholder.height)
-            .accessibilityIdentifier("addHomeMap")
-        }
+    /// Nothing found, picked or on its way: the next search starts without the old pins.
+    private var isCleared: Bool {
+        viewModel.searchResults.isEmpty && !viewModel.isFindingAddress && viewModel.selectedHomeID == nil
     }
 
-    private static func place(for result: GeoSuggestion) -> PlacesBesideMap.Place? {
+    /// Those found; the last ones while the next search runs; then the picked one alone.
+    private var shown: [GeoSuggestion] {
+        if !viewModel.searchResults.isEmpty { return viewModel.searchResults }
+        return viewModel.isFindingAddress ? lastFound : lastFound.filter { $0.suggestionId == viewModel.selectedHomeID }
+    }
+
+    private var map: some View {
+        PlacesBesideMap(
+            places: shown.compactMap(Self.place(for:)),
+            subject: viewModel.homeSearchQuery,
+            selectedId: viewModel.selectedHomeID,
+            center: viewModel.searchArea.map { CLLocationCoordinate2D(latitude: $0.latitude, longitude: $0.longitude) },
+            emptyNote: AddHomeMap.note,
+            showsNames: true,
+            tint: Theme.Color.homeSolid,
+            onTap: { id in
+                if let result = viewModel.searchResults.first(where: { $0.suggestionId == id }) { onPick(result) }
+            },
+            card: {}
+        )
+        .frame(height: AddHomeMap.height)
+    }
+
+    private static func place(for result: GeoSuggestion) -> PinnedPlace? {
         guard let latitude = result.latitude, let longitude = result.longitude else { return nil }
-        return PlacesBesideMap.Place(
+        return PinnedPlace(
             id: result.suggestionId,
             name: result.primaryText,
             latitude: latitude,
@@ -64,57 +71,41 @@ struct AddHomeResultsMap: View {
     }
 }
 
-/// The checked address, beside its step; nothing for an address the check couldn't place.
+/// The checked address, beside its step. The map's place stays empty, without words, while the check runs and for an
+/// address it couldn't place.
 struct AddHomeCheckedMap: View {
     let address: AddHomeGeocodedAddress?
+    let isChecking: Bool
     @Environment(\.wideColumnsSplit) private var isBeside
 
     var body: some View {
         if isBeside {
-            if let address, let latitude = address.latitude, let longitude = address.longitude {
-                PlacesBesideMap(
-                    places: [
-                        PlacesBesideMap.Place(
-                            id: "home",
-                            name: address.street,
-                            latitude: latitude,
-                            longitude: longitude,
-                            icon: .home
-                        )
-                    ],
-                    selectedId: "home",
-                    showsNames: true,
-                    tint: Theme.Color.homeSolid
-                ) { _ in }
-                    .frame(height: AddHomeMapPlaceholder.height)
-                    .accessibilityElement()
-                    .accessibilityLabel("Map showing \(address.street)")
-                    .accessibilityIdentifier("addHomeMap")
-            } else {
-                AddHomeMapPlaceholder()
-            }
+            PlacesBesideMap(
+                places: place.map { [$0] } ?? [],
+                subject: address?.street ?? "",
+                selectedId: place?.id,
+                emptyNote: address == nil && !isChecking ? AddHomeMap.note : nil,
+                showsNames: true,
+                tint: Theme.Color.homeSolid,
+                onTap: { _ in },
+                card: {}
+            )
+            .frame(height: AddHomeMap.height)
+            .accessibilityElement()
+            .accessibilityLabel(place.map { "Map showing \($0.name)" } ?? "")
+            .accessibilityIdentifier("addHomeMap")
+            .accessibilityHidden(place == nil)
         }
+    }
+
+    private var place: PinnedPlace? {
+        guard let address, let latitude = address.latitude, let longitude = address.longitude else { return nil }
+        return PinnedPlace(id: "home", name: address.street, latitude: latitude, longitude: longitude, icon: .home)
     }
 }
 
-/// The map's place before there is an address to show.
-private struct AddHomeMapPlaceholder: View {
+private enum AddHomeMap {
     /// About what shows beside the step without scrolling on an iPad held sideways and on the open Duo.
     static let height: CGFloat = 380
-
-    var body: some View {
-        VStack(spacing: Spacing.s3) {
-            Icon(.mapPin, size: 28, color: Theme.Color.appTextMuted)
-            Text("Your home shows on a map here once we find its address.")
-                .pantopusTextStyle(.small)
-                .foregroundStyle(Theme.Color.appTextSecondary)
-                .multilineTextAlignment(.center)
-        }
-        .padding(Spacing.s6)
-        .frame(maxWidth: .infinity)
-        .frame(height: Self.height)
-        .background(Theme.Color.appSurfaceSunken, in: RoundedRectangle(cornerRadius: Radii.xl, style: .continuous))
-        .accessibilityElement(children: .combine)
-        .accessibilityIdentifier("addHomeMapPlaceholder")
-    }
+    static let note = "Your home shows on a map here once we find its address."
 }

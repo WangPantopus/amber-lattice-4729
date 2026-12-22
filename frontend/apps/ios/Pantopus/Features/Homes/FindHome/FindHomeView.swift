@@ -229,7 +229,7 @@ public struct FindHomeView: View {
 
     private var shimmerFrame: some View {
         ScrollView {
-            VStack(spacing: Spacing.s2) {
+            homesGrid {
                 ForEach(0..<5, id: \.self) { _ in
                     HStack(spacing: Spacing.s3) {
                         Shimmer(width: 40, height: 40, cornerRadius: Radii.md)
@@ -251,11 +251,19 @@ public struct FindHomeView: View {
         .accessibilityIdentifier("findHomeLoading")
     }
 
+    /// One column on a phone, as many as fit beside the invite code on an iPad.
+    private func homesGrid(@ViewBuilder _ rows: () -> some View) -> some View {
+        LazyVGrid(
+            columns: WideLayout.gridColumns(phone: 1, minimum: 320, spacing: Spacing.s2),
+            spacing: Spacing.s2,
+            content: rows
+        )
+    }
+
     private func resultsList(_ homes: [DiscoveredHomeDTO]) -> some View {
         ScrollView {
             LazyVStack(spacing: Spacing.s2) {
-                // One column on a phone, as many as fit beside the invite code on an iPad.
-                LazyVGrid(columns: WideLayout.gridColumns(phone: 1, minimum: 320, spacing: Spacing.s2), spacing: Spacing.s2) {
+                homesGrid {
                     ForEach(homes) { home in
                         FindHomeResultRow(home: home) { viewModel.selectHome(home) }
                     }

@@ -287,6 +287,11 @@ public final class PlacePickerViewModel {
         return (latitude, longitude)
     }
 
+    /// What the listed places are of, for the same map: the words searched, or the chip they are around.
+    var listSubject: String {
+        hasActiveQuery ? "\(activeAnchor.rawValue) \(trimmedQuery)" : activeAnchor.rawValue
+    }
+
     /// The places listed now, as the map beside the list pins them.
     var listedPlaces: [GeoPlace] {
         switch state {

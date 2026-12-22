@@ -2745,8 +2745,7 @@ extension GigDetailViewModel {
             longitude: coordinate.longitude,
             isApproximate: approximate,
             footnote: footnote,
-            category: category,
-            address: gig.pickupAddress.flatMap { $0.isEmpty ? nil : $0 }
+            category: category
         ))
     }
 
