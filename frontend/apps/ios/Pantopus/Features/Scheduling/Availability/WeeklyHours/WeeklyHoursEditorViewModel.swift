@@ -50,6 +50,8 @@ final class WeeklyHoursEditorViewModel {
     var timezoneId: String = SchedulingTime.deviceTimeZoneIdentifier
     var lockTimezone: Bool = true
     var days: [DayHours] = []
+    /// How many changed days and holidays the schedule has, as the page that sets them lists them.
+    private(set) var overrideCount = 0
 
     // UI flags
     var showTimezoneSheet = false
@@ -139,6 +141,7 @@ final class WeeklyHoursEditorViewModel {
             loadedName = scheduleName
             loadedTimezone = timezoneId
             days = Self.buildDays(from: response.rules.filter { $0.scheduleId == scheduleId })
+            overrideCount = response.overrides.count { $0.scheduleId == scheduleId }
             baselineSignature = signature()
             phase = .ready
         } catch let error as SchedulingError {
@@ -262,7 +265,7 @@ final class WeeklyHoursEditorViewModel {
     }
 
     func makeDateOverridesViewModel() -> DateOverridesViewModel {
-        DateOverridesViewModel(scheduleId: scheduleId, client: client)
+        DateOverridesViewModel(scheduleId: scheduleId, client: client) { [weak self] in self?.overrideCount = $0 }
     }
 
     func makeBlockOffViewModel() -> BlockOffTimeViewModel {
