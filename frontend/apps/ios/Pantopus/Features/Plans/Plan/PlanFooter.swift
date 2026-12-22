@@ -36,7 +36,7 @@ struct PlanFooter: View {
             .padding(.top, Spacing.s3)
             .padding(.bottom, Spacing.s2)
             .frame(maxWidth: .infinity)
-            .background(Theme.Color.appSurface.ignoresSafeArea(edges: .bottom))
+            .background(Theme.Color.appSurface)
             .overlay(alignment: .top) { Divider().overlay(Theme.Color.appBorder) }
         }
     }
