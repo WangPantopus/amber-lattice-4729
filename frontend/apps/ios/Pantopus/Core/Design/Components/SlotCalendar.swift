@@ -125,7 +125,7 @@ public struct SlotCalendar: View {
 
     @ViewBuilder
     private func cell(for day: SlotCalendarDay) -> some View {
-        let style = CellStyle.of(day.state)
+        let style = SlotCalendarCellStyle.of(day.state)
         let tappable = day.state == .open || day.state == .mine
         let cellView = ZStack {
             cellBackground(for: day.state, style: style)
@@ -149,7 +149,7 @@ public struct SlotCalendar: View {
     }
 
     @ViewBuilder
-    private func cellBackground(for state: SlotCalendarState, style: CellStyle) -> some View {
+    private func cellBackground(for state: SlotCalendarState, style: SlotCalendarCellStyle) -> some View {
         switch state {
         case .open:
             // Dashed primary300 border, surface bg
@@ -177,7 +177,7 @@ public struct SlotCalendar: View {
     private var legend: some View {
         HStack(spacing: Spacing.s2) {
             ForEach(SlotCalendarState.allCases.filter { $0 != .unscheduled }, id: \.self) { state in
-                LegendChip(state: state)
+                SlotCalendarLegendChip(state: state)
             }
         }
         .padding(.top, Spacing.s1)
@@ -186,7 +186,8 @@ public struct SlotCalendar: View {
 
 // MARK: - Cell styling helpers
 
-private struct CellStyle {
+/// How a day in a state looks, here and on the month calendar of a train's sheets (`TrainMonthCalendar`).
+struct SlotCalendarCellStyle {
     let background: Color
     let foreground: Color
     let border: Color
@@ -196,10 +197,10 @@ private struct CellStyle {
     let shadowRadius: CGFloat
     let shadowYOffset: CGFloat
 
-    static func of(_ state: SlotCalendarState) -> CellStyle {
+    static func of(_ state: SlotCalendarState) -> SlotCalendarCellStyle {
         switch state {
         case .past, .unscheduled:
-            CellStyle(
+            SlotCalendarCellStyle(
                 background: Theme.Color.appSurface,
                 foreground: Theme.Color.appTextMuted,
                 border: .clear,
@@ -210,7 +211,7 @@ private struct CellStyle {
                 shadowYOffset: 0
             )
         case .today:
-            CellStyle(
+            SlotCalendarCellStyle(
                 background: Theme.Color.primary600,
                 foreground: Theme.Color.appTextInverse,
                 border: Theme.Color.primary600,
@@ -221,7 +222,7 @@ private struct CellStyle {
                 shadowYOffset: 2
             )
         case .filled:
-            CellStyle(
+            SlotCalendarCellStyle(
                 background: Theme.Color.homeBg,
                 foreground: Theme.Color.home,
                 border: Theme.Color.home,
@@ -232,7 +233,7 @@ private struct CellStyle {
                 shadowYOffset: 0
             )
         case .open:
-            CellStyle(
+            SlotCalendarCellStyle(
                 background: Theme.Color.appSurface,
                 foreground: Theme.Color.appText,
                 border: Theme.Color.primary300,
@@ -243,7 +244,7 @@ private struct CellStyle {
                 shadowYOffset: 0
             )
         case .mine:
-            CellStyle(
+            SlotCalendarCellStyle(
                 background: Theme.Color.primary50,
                 foreground: Theme.Color.primary700,
                 border: Theme.Color.primary600,
@@ -259,7 +260,7 @@ private struct CellStyle {
 
 // MARK: - Legend chip
 
-private struct LegendChip: View {
+struct SlotCalendarLegendChip: View {
     let state: SlotCalendarState
 
     var body: some View {
@@ -275,7 +276,7 @@ private struct LegendChip: View {
 
     @ViewBuilder
     private var swatch: some View {
-        let style = CellStyle.of(state)
+        let style = SlotCalendarCellStyle.of(state)
         switch state {
         case .open:
             RoundedRectangle(cornerRadius: Radii.xs, style: .continuous)
