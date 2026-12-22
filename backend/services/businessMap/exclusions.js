@@ -11,6 +11,7 @@
 // shared sync_changed channel), and every id is followed through the live catalog file's aliases so claims,
 // suppressions and overrides outlive monthly rebuilds.
 
+const crypto = require('node:crypto');
 const logger = require('../../utils/logger');
 const { encodeGeohash, decodeGeohashBbox } = require('../../utils/geohash');
 const catalog = require('../businessCatalog');
@@ -39,7 +40,6 @@ const SUBMISSION_SELECT = [
 //   where: Map(id → { geohash6, group, pinnable }), taken: [{ name, street, lat, lng }] }
 let state = null;
 let loading = null;
-let version = 0;
 let syncSubscribed = false;
 
 async function readAll(build) {
@@ -185,8 +185,14 @@ async function load() {
   for (const [id, place] of submissions) {
     if (suppressed.has(id) || claimed.has(id)) taken.push({ name: place.name, street: place.street, lat: place.lat, lng: place.lng });
   }
-  version += 1;
-  return { version, at: Date.now(), release: catalog.status().release, claimed, byBusiness, suppressed, overrides, submissions, where, taken };
+  const says = { claimed, byBusiness, suppressed, overrides, submissions, where, taken };
+  return { version: versionOf(says), at: Date.now(), release: catalog.status().release, ...says };
+}
+
+/** The same for the same content, on every server and after a reload that found nothing new: what the caches' keys carry. */
+function versionOf(says) {
+  const content = Object.values(says).map((part) => [...part].map((entry) => JSON.stringify(entry)).sort());
+  return crypto.createHash('sha256').update(JSON.stringify(content)).digest('base64url').slice(0, 16);
 }
 
 /**

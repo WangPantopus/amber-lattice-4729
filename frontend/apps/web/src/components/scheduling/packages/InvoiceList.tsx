@@ -10,7 +10,7 @@
 // read defensively (see invoiceHelpers) and degrade gracefully — never faked.
 
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { useRouter } from "next/navigation";
+import { useOwnerRouter } from "@/components/scheduling/OwnerLink";
 import clsx from "clsx";
 import { Lock, Receipt, Search, X } from "lucide-react";
 import * as api from "@pantopus/api";
@@ -48,7 +48,7 @@ import PaidFeatureGate from "@/components/scheduling/packages/PaidFeatureGate";
 const BASE = "/app/scheduling/invoices";
 
 export default function InvoiceList({ owner }: { owner: SchedulingOwnerRef }) {
-  const router = useRouter();
+  const router = useOwnerRouter();
   const pillar = pillarForOwner(owner.ownerType);
 
   // "denied": the server refused the list (403): this person may not see the business's money.
