@@ -44,8 +44,10 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onGloballyPositioned
@@ -258,13 +260,19 @@ internal fun ReinventedSheet(
         if (raise == null) {
             list(space.padding(bottom = belowAt(settled)))
         } else {
+            // It ends where the screen's own part does: today's tab bar under that lets what lies behind it shine through.
+            val ends = with(density) { (full - REINVENTED_SHEET_PEEK).toPx() }
             CompositionLocalProvider(
                 LocalReinventedSheetRaise provides raise,
                 LocalReinventedSheetBelow provides belowAt(ReinventedHeight.Middle),
-            ) { list(space.liftsWhereNothingScrolls(raise)) }
+            ) { list(space.drawnAbove { ends - sheet.topNow() }.liftsWhereNothingScrolls(raise)) }
         }
     }
 }
+
+/** Draws nothing lower than [bottom], in pixels from its own top. */
+private fun Modifier.drawnAbove(bottom: () -> Float): Modifier =
+    drawWithContent { clipRect(bottom = bottom().coerceIn(0f, size.height)) { this@drawWithContent.drawContent() } }
 
 /** The grabber and the line: dragged, it moves the sheet; tapped, it opens it one rest further (full goes back to half). */
 @Composable
@@ -366,6 +374,14 @@ internal fun BoxScope.ReinventedSheetAdd(
             },
     )
 }
+
+/** What stands over the map fades as the sheet rises over it, as + does: from half on, gone at the top. */
+internal fun Modifier.fadesUnder(sheet: AnchoredDraggableState<ReinventedHeight>): Modifier =
+    graphicsLayer {
+        val top = sheet.anchors.positionOf(ReinventedHeight.List)
+        val span = sheet.anchors.positionOf(ReinventedHeight.Middle) - top
+        alpha = if (span >= 1f) ((sheet.topNow() - top) / span).coerceIn(0f, 1f) else 1f
+    }
 
 /** The sheet's line: "23 here · Tonight", or the person's own count in My Atlas. */
 internal fun reinventedSheetLine(

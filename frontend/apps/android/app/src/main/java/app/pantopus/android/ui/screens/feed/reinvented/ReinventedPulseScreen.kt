@@ -906,8 +906,11 @@ private fun BoxScope.ReinventedOverMap(
     }
     // + is ADD_SIZE high, with its own bottom padding under it: its edge stands 12 dp over the sheet's.
     ReinventedSheetAdd(sheet, header, full, ADD_SIZE, parts.add, half)
-    // The rail, the pill and the lens's suggestions, over the map (the full sheet covers the map: none then).
-    if (settled != ReinventedHeight.List || sheet.targetValue != ReinventedHeight.List) overMap(header)
+    // The rail, the pill and the lens's suggestions, over the map (the full sheet covers the map: none then, and on the way
+    // there they fade as + does, so a finger that holds the list up never reads it through them).
+    if (settled != ReinventedHeight.List || sheet.targetValue != ReinventedHeight.List) {
+        Box(Modifier.matchParentSize().fadesUnder(sheet)) { overMap(header) }
+    }
 }
 
 /** + : asks "Moment or Post?" ([ReinventedCreateChooser]), then opens the Studio or the Pulse composer. */
