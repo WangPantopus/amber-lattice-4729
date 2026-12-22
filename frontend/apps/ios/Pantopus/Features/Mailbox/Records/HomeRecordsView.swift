@@ -201,6 +201,8 @@ public struct HomeRecordsView: View {
             onScan: { Task { await viewModel.runAutoDetect() } },
             onReview: { Task { await viewModel.openSuggestions() } }
         )
+        // Over cards as many across as fit: its button stays beside its words rather than at a big window's far edge.
+        .mailPadFormWidth(MailPadLayout.barWidth, alignment: .leading)
     }
 
     private var roomChips: some View {
@@ -226,6 +228,7 @@ public struct HomeRecordsView: View {
                 .background(active ? Theme.Color.homeSolid : Theme.Color.appSurfaceSunken)
                 .clipShape(Capsule())
                 .pointerLift(cornerRadius: Radii.pill)
+                .mailTapReach(vertical: 7)
         })
         .buttonStyle(.plain)
         .accessibilityIdentifier("homeRecords_room_\(room ?? "all")")
@@ -352,12 +355,13 @@ public struct HomeRecordsView: View {
                 Text(message)
                     .font(.system(size: 13))
                     .foregroundStyle(Theme.Color.appTextMuted)
-                Button("Try again") {
+                Button {
                     Task { await viewModel.retryAssetDetail() }
+                } label: {
+                    Text("Try again").mailWordHighlight(vertical: 6)
                 }
                 .font(.system(size: 13, weight: .semibold))
                 .foregroundStyle(Theme.Color.primaryInk)
-                .mailWordHighlight(vertical: 6)
                 .accessibilityIdentifier("homeRecords_assetMail_retry")
             }
         }
@@ -509,12 +513,13 @@ public struct HomeRecordsView: View {
                         .font(.system(size: 13, weight: .semibold))
                         .foregroundStyle(Theme.Color.appTextInverse)
                     Spacer(minLength: Spacing.s2)
-                    Button("Undo") {
+                    Button {
                         Task { await viewModel.undoLastLink() }
+                    } label: {
+                        Text("Undo").mailWordHighlight(vertical: 6)
                     }
                     .font(.system(size: 13, weight: .bold))
                     .foregroundStyle(Theme.Color.appTextInverse)
-                    .mailWordHighlight(vertical: 6)
                     .accessibilityIdentifier("homeRecords_undoLink")
                 }
                 .padding(.horizontal, Spacing.s4)

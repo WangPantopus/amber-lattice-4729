@@ -262,6 +262,7 @@ private struct StepperButton: View {
                 )
                 .clipShape(Circle())
                 .pointerLift(cornerRadius: Radii.pill)
+                .mailTapReach(horizontal: 10, vertical: 10)
         })
         .buttonStyle(.plain)
     }

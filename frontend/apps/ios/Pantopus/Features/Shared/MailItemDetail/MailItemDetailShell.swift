@@ -513,6 +513,7 @@ public struct AIElfStripView: View {
                                 .foregroundStyle(Theme.Color.primaryInkStrong)
                         }
                         .pointerHighlightsWords()
+                        .mailTapReach(horizontal: 8, vertical: 15)
                     }
                     .buttonStyle(.plain)
                     .accessibilityIdentifier("mailItemDetail_aiElfRedo")

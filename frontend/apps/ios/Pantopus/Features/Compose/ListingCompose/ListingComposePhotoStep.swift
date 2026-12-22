@@ -76,6 +76,7 @@ private struct ListingComposeCameraStep: View {
                 }
                 .foregroundStyle(Theme.Color.appTextSecondary)
                 .pointerHighlight(cornerRadius: Radii.sm)
+                .hitArea(horizontal: WideLayout.isBigScreen ? 8 : 0, vertical: WideLayout.isBigScreen ? 13 : 0)
             }
             .buttonStyle(.plain)
             .accessibilityIdentifier("listingComposeSkipManual")

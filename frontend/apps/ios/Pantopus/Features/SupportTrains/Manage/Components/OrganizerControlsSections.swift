@@ -34,6 +34,9 @@ struct ManageSectionHeader: View {
                     Text(actionTitle)
                         .font(.system(size: 12, weight: .semibold))
                         .foregroundStyle(Theme.Color.primaryInk)
+                        .pointerHighlightsWords()
+                        // Letters alone are low for a finger; nothing moves.
+                        .hitArea(horizontal: WideLayout.isBigScreen ? 8 : 0, vertical: WideLayout.isBigScreen ? 14 : 0)
                 }
                 .buttonStyle(.plain)
                 .accessibilityIdentifier(actionIdentifier ?? "manageTrainSectionAction")

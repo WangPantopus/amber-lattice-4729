@@ -486,6 +486,7 @@ public struct CeremonialMailWizardView: View {
             } label: {
                 voiceChip(label: "Record a postscript", icon: .send, accent: false)
                     .pointerLift(cornerRadius: Radii.pill)
+                    .mailTapReach(vertical: 4)
             }
             .buttonStyle(.plain)
             .accessibilityIdentifier("ceremonialVoiceRecord")
@@ -500,18 +501,20 @@ public struct CeremonialMailWizardView: View {
         case .uploaded:
             HStack {
                 voiceChip(label: "Voice postscript ready", icon: .check, accent: true)
-                Button("Remove") { viewModel.clearVoicePostscript() }
-                    .font(.system(size: 12, weight: .semibold))
-                    .foregroundStyle(Theme.Color.appTextSecondary)
-                    .mailWordHighlight(vertical: 6)
+                Button { viewModel.clearVoicePostscript() } label: {
+                    Text("Remove").mailWordHighlight(vertical: 6)
+                }
+                .font(.system(size: 12, weight: .semibold))
+                .foregroundStyle(Theme.Color.appTextSecondary)
             }
         case let .error(message):
             VStack(alignment: .leading, spacing: Spacing.s1) {
                 voiceChip(label: message, icon: .alertCircle, accent: false)
-                Button("Try again") { viewModel.clearVoicePostscript() }
-                    .font(.system(size: 12, weight: .semibold))
-                    .foregroundStyle(Theme.Color.primaryInk)
-                    .mailWordHighlight(vertical: 6)
+                Button { viewModel.clearVoicePostscript() } label: {
+                    Text("Try again").mailWordHighlight(vertical: 6)
+                }
+                .font(.system(size: 12, weight: .semibold))
+                .foregroundStyle(Theme.Color.primaryInk)
             }
         }
     }

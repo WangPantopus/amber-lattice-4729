@@ -518,6 +518,7 @@ public struct MailTaskListView: View {
                 .background(selected ? priority.background : Theme.Color.appSurfaceSunken)
                 .clipShape(RoundedRectangle(cornerRadius: Radii.md, style: .continuous))
                 .pointerLift(cornerRadius: Radii.md)
+                .mailTapReach(vertical: 6)
         })
         .buttonStyle(.plain)
         .accessibilityIdentifier("mailTaskList_priority_\(priority.rawValue)")
