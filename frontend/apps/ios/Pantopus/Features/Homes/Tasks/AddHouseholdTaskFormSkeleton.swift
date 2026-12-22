@@ -9,7 +9,48 @@ import SwiftUI
 /// loaded geometry so the form snaps in without a layout jump.
 @MainActor
 struct AddHouseholdTaskFormSkeleton: View {
+    /// A task is added, not edited. A big screen's page says so from the start, and has the form's own X.
+    let isNew: Bool
+    let onClose: @MainActor () -> Void
+
     var body: some View {
+        Group {
+            // Nothing here is typed or scrolled, so a fold may draw it anew.
+            if WideLayout.isBigScreen { form } else { page }
+        }
+        .background(Theme.Color.appBg)
+        .accessibilityIdentifier("addHouseholdTaskFormSkeleton")
+    }
+
+    /// The form's own frame: the groups stand where its fields will, beside them the task's row (a new one's among the
+    /// open tasks).
+    private var form: some View {
+        FormShell(
+            title: isNew ? "Add task" : "Edit task",
+            rightActionLabel: "Save",
+            isValid: false,
+            isDirty: false,
+            onClose: onClose,
+            onCommit: {},
+            content: {
+                HomeFormLoadingGroup()
+                HomeFormLoadingGroup(fields: 1)
+                HomeFormLoadingGroup()
+                HomeFormLoadingGroup(fields: 1)
+            }
+        )
+        .livePreview {
+            HomeFormPreview(title: "How it shows in Tasks", identifier: "addHouseholdTaskPreviewLoading") {
+                VStack(spacing: Spacing.s2) {
+                    ForEach(0..<(isNew ? 3 : 1), id: \.self) { _ in
+                        Shimmer(height: 76, cornerRadius: Radii.lg)
+                    }
+                }
+            }
+        }
+    }
+
+    private var page: some View {
         VStack(alignment: .leading, spacing: Spacing.s5) {
             ZStack {
                 Text("Edit task")
@@ -40,8 +81,6 @@ struct AddHouseholdTaskFormSkeleton: View {
             }
             Spacer()
         }
-        .background(Theme.Color.appBg)
-        .accessibilityIdentifier("addHouseholdTaskFormSkeleton")
     }
 }
 

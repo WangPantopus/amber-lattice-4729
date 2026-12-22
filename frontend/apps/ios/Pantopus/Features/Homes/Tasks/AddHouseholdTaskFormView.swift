@@ -49,7 +49,7 @@ public struct AddHouseholdTaskFormView: View {
         Group {
             switch viewModel.state {
             case .loading:
-                AddHouseholdTaskFormSkeleton()
+                AddHouseholdTaskFormSkeleton(isNew: !viewModel.isEditing, onClose: onClose)
             case .editing:
                 editor
             case let .error(message):
