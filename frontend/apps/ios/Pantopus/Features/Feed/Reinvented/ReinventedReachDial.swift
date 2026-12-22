@@ -205,8 +205,12 @@ struct ReinventedReachDial: View {
     @ViewBuilder
     private func destination(_ route: ReinventedCircleRoute) -> some View {
         switch route {
-        case .circles: ReinventedCirclesView(path: $path)
-        case .new: ReinventedNewCircleView(path: $path)
+        case .circles: ReinventedCirclesPage(path: $path)
+        case .new:
+            ReinventedNewCircleView { made in
+                if path.last == .new { path.removeLast() }
+                path.append(.circle(made))
+            }
         case let .circle(id): ReinventedCircleDetail(circleId: id, path: $path)
         case let .magazine(id):
             ReinventedMagazineView(circleId: id) { link in

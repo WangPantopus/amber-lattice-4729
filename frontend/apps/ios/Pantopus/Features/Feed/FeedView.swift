@@ -333,16 +333,7 @@ public struct FeedView: View {
             }
         }
         .onAppear { Analytics.track(.screenPulseFeedViewed(intent: viewModel.activeIntent.rawValue)) }
-        .confirmationDialog(
-            "Filter by intent",
-            isPresented: $showsIntentPicker,
-            titleVisibility: .visible
-        ) {
-            ForEach(PulseIntent.filterCases, id: \.rawValue) { intent in
-                Button(intent.label) { selectIntent(intent) }
-            }
-            Button("Cancel", role: .cancel) {}
-        }
+        .modifier(intentPicker(at: .screen))
         .modifier(FeedPostActionSurfaces(
             viewModel: viewModel,
             shareTarget: $shareTarget,
@@ -754,6 +745,7 @@ public struct FeedView: View {
                 .buttonStyle(.plain)
                 .accessibilityLabel("Filter posts")
                 .accessibilityIdentifier("pulseFilterButton")
+                .dialogsOpenHere { $0.modifier(intentPicker(at: .button(FeedIntentPicker.button))) }
             }
             preferencesButton
         }
@@ -1520,6 +1512,11 @@ public struct FeedView: View {
         .padding(Spacing.s5)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .accessibilityIdentifier("pulseFeedError")
+    }
+
+    /// The filter button's list: from the screen on phones, from the button itself on a big screen.
+    private func intentPicker(at place: DialogPlace) -> FeedIntentPicker {
+        FeedIntentPicker(isShown: $showsIntentPicker, place: place) { selectIntent($0) }
     }
 
     @MainActor
