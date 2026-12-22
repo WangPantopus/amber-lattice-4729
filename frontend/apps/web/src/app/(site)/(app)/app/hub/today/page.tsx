@@ -41,7 +41,7 @@ import TodayDetail, {
 } from '@/components/place/detail/TodayDetail';
 import { detailAddress } from '@/components/place/detail/sections';
 import AddressCalendarCard, { type PickupCardAsk } from '@/components/place/detail/AddressCalendarCard';
-import { NeedsYouSlot, TodayNeedsYouCard, TodayPickupQuestion, generalGarbageDate, generalSchedule, pickupKindsLine, webPathForNeed, type NeedsYouRow } from '@/components/hub/TodayHouse';
+import { NeedsYouPlace, TodayNeedsYouCard, TodayPickupQuestion, generalGarbageDate, generalSchedule, pickupKindsLine, webPathForNeed, type NeedsYouRow } from '@/components/hub/TodayHouse';
 import TodayQuickStrip from '@/components/hub/TodayQuickStrip';
 import { useCommerceNeedsRows } from '@/components/hub/commerceNeeds';
 import { useTodayHouse } from '@/lib/todayHouse';
@@ -423,9 +423,10 @@ export default function HubTodayPage() {
     ...needsRows,
     ...(pickupKinds.length > 0 ? [{ key: 'pickup', testId: 'today.house.pickupRow', type: 'pickup', title: 'Pickup is tomorrow', subtitle: pickupKindsLine(pickupKinds), onOpen: showPickups }] : []),
   ] : [];
+  const briefingAnswered = query.data !== undefined || query.isError;
   // What waits with businesses (navigation simplification): rows above the others, only while there is any. Read once
   // Today's briefing has answered, so its own reads go first; also with no briefing to show (no place yet, a failed read).
-  const commerceRows = useCommerceNeedsRows(hasToken && (query.data !== undefined || query.isError));
+  const { rows: commerceRows, reading: commerceReading } = useCommerceNeedsRows(hasToken && briefingAnswered);
   const firstNeed = needsRows.find((row) => row.onOpen) ?? null;
   const presses: SkyHousePresses | null = houseOn ? {
     mail: { label: 'You have mail. Opens Mail.', onPress: () => router.push('/app/mailbox/personal') },
@@ -513,11 +514,16 @@ export default function HubTodayPage() {
     } finally { setRefreshing(false); }
   };
 
-  // "Needs you", right under the house and the quick buttons (spec 2.1). For a person with a home the line's height is held
-  // until the answer is in, so a quiet day moves nothing.
-  const needsYou = needsOn
-    ? needs.isFetched || needs.data ? <TodayNeedsYouCard live={commerceRows} rows={houseRows} quiet={!!calendarHomeId} /> : calendarHomeId ? <NeedsYouSlot /> : null
-    : commerceRows.length + needsRows.length > 0 ? <TodayNeedsYouCard live={commerceRows} rows={needsRows} quiet={false} /> : null;
+  // "Needs you", right under the house and the quick buttons (spec 2.1). It says "Nothing needs you today" only once every
+  // read has answered.
+  const needsReading = !mounted || (hasToken && (!briefingAnswered || commerceReading || ((needsOn || dispatchOn) && !needs.isFetched && !needs.data)));
+  const cardRows = needsOn ? houseRows : needsRows;
+  const quietLine = needsOn && !!calendarHomeId && !needsReading;
+  const needsYou = (
+    <NeedsYouPlace reading={needsReading} home={needsOn && !!calendarHomeId}>
+      {commerceRows.length + cardRows.length > 0 || quietLine ? <TodayNeedsYouCard live={commerceRows} rows={cardRows} quiet={quietLine} /> : null}
+    </NeedsYouPlace>
+  );
 
   // With the house's mail row up, the mail signal would say the same thing twice.
   const signals = (briefing?.signals ?? []).filter((signal) => !(mailWaiting > 0 && signal.kind === 'mail'));

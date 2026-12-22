@@ -11,12 +11,13 @@
 // and turn the reminder on; the web cannot set one, so it asks only whether that is the day.
 // ============================================================
 
-import { useState } from 'react';
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import type { LucideIcon } from 'lucide-react';
 import {
   AlarmClock, CalendarCheck, Check, ChevronRight, Home, ListChecks, Mail, MessageSquare, MessageSquareQuote, Receipt, ShoppingBag, Sparkles, Store, Trash2, UserPlus, Users,
 } from 'lucide-react';
 import type { PlaceCalendarEvent, PickupCollection } from '@pantopus/types';
+import { useHydrated } from '@/hooks/useHydrated';
 
 type Weekday = PickupCollection['weekdays'][number];
 const DAYS: Weekday[] = ['SU', 'MO', 'TU', 'WE', 'TH', 'FR', 'SA'];
@@ -158,9 +159,62 @@ const OTHER = { icon: Sparkles, tile: 'bg-violet-100 text-violet-700 dark:bg-vio
 const DISPATCH = { icon: MessageSquareQuote, tile: 'bg-primary-50 text-primary-700 dark:bg-primary-900/30 dark:text-primary-300' };
 const FIRST_ROWS = 3;
 
-/** The quiet line's height, held while what needs the person is read. */
-export function NeedsYouSlot() {
-  return <div aria-hidden="true" className="h-[57px] animate-pulse rounded-2xl bg-surface-muted" />;
+/** The height "Needs you" came to last time on this device, at this width of the window ("390:359"). */
+const HEIGHT_KEY = 'pantopus_today_needs_height';
+const PLACE_ID = 'today-needs-you';
+/** The quiet line's own height. */
+const QUIET_HEIGHT = 57;
+/** A read that hangs holds the place no longer than this. */
+const LONGEST_WAIT_MS = 8000;
+
+function lastHeight(): number | null {
+  try {
+    const [width, height] = (localStorage.getItem(HEIGHT_KEY) ?? '').split(':').map(Number);
+    return width === window.innerWidth && Number.isFinite(height) ? height : null;
+  } catch {
+    return null;
+  }
+}
+
+// The server draws the page without knowing this device: its HTML takes the height from here before the first paint.
+const HOLD_SCRIPT = `(function(){try{var v=(localStorage.getItem('${HEIGHT_KEY}')||'').split(':'),e=document.getElementById('${PLACE_ID}');if(e&&+v[0]===innerWidth&&+v[1]>0){e.hidden=false;e.style.minHeight=+v[1]+'px'}}catch(_){}})()`;
+
+/**
+ * Where "Needs you" goes, right under the picture. Its rows come from several reads, after the page has drawn: until all are
+ * in ([reading]), the place is as tall as it came to last time, so what is under it stays where it is.
+ * [home]: a person with a home has at least the quiet line here.
+ */
+export function NeedsYouPlace({ reading, home, children }: { reading: boolean; home: boolean; children: ReactNode }) {
+  const box = useRef<HTMLDivElement>(null);
+  const kept = useRef('');
+  const hydrated = useHydrated();
+  const last = useMemo(() => (hydrated ? lastHeight() : null), [hydrated]);
+  const [waited, setWaited] = useState(false);
+  useEffect(() => {
+    const timer = setTimeout(() => setWaited(true), LONGEST_WAIT_MS);
+    return () => clearTimeout(timer);
+  }, []);
+  useEffect(() => {
+    if (reading || !box.current) return;
+    const now = `${window.innerWidth}:${box.current.offsetHeight}`;
+    if (now === kept.current) return;
+    kept.current = now;
+    try {
+      localStorage.setItem(HEIGHT_KEY, now);
+    } catch {
+      // Not kept: next time the place starts at the quiet line's height.
+    }
+  });
+  const height = reading && !waited ? last ?? (home ? QUIET_HEIGHT : 0) : 0;
+  return (
+    <>
+      <div ref={box} id={PLACE_ID} hidden={!children && !height} suppressHydrationWarning style={height ? { minHeight: height } : undefined}
+        className={children ? undefined : 'animate-pulse rounded-2xl bg-surface-muted'}>
+        {children}
+      </div>
+      {hydrated ? null : <script dangerouslySetInnerHTML={{ __html: HOLD_SCRIPT }} />}
+    </>
+  );
 }
 
 /**

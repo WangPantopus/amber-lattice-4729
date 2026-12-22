@@ -14,18 +14,20 @@ const plural = (count: number, one: string, many: string) => `${count} ${count =
 /** More ready pickups than this share one row. */
 const PICKUP_ROWS = 2;
 
-export function useCommerceNeedsRows(enabled: boolean): NeedsYouRow[] {
+/** The rows, and whether more of them may still come (`reading`). */
+export function useCommerceNeedsRows(enabled: boolean): { rows: NeedsYouRow[]; reading: boolean } {
   const router = useRouter();
   const summary = useActiveSummary(enabled);
-  const { list } = useMyBusinessList(enabled);
-  const pending = useBusinessesPending(list, enabled);
-  if (!enabled) return [];
-  const rows: NeedsYouRow[] = pending.map(({ business, pending: count }) => ({
+  const mine = useMyBusinessList(enabled);
+  const pending = useBusinessesPending(mine.list, enabled);
+  if (!enabled) return { rows: [], reading: false };
+  const reading = !(summary.settled && mine.answered && pending.answered);
+  const rows: NeedsYouRow[] = pending.waiting.map(({ business, pending: count }) => ({
     key: `business-orders:${business.id}`, testId: 'needsYou.row.business_orders', type: 'business_orders',
     title: `${business.name} · ${plural(count, 'new order', 'new orders')} waiting`, subtitle: 'Open its orders',
     onOpen: () => router.push(`/app/businesses/${business.id}/dashboard?tab=orders`),
   }));
-  if (!summary.settled) return rows;
+  if (!summary.settled) return { rows, reading };
   const ready = summary.readyOrders;
   if (ready.length > PICKUP_ROWS) {
     rows.push({
@@ -63,5 +65,5 @@ export function useCommerceNeedsRows(enabled: boolean): NeedsYouRow[] {
       onOpen: () => router.push(activityHref('bookings')),
     });
   }
-  return rows;
+  return { rows, reading };
 }
