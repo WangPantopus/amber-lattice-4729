@@ -26,6 +26,7 @@ public struct TokenAcceptView: View {
             topBar
             content
         }
+        .closesOnEscape { viewModel.close() }
         .background(Theme.Color.appBg)
         .task { visible = true
             await viewModel.load()
@@ -137,12 +138,15 @@ public struct TokenAcceptView: View {
                             .placeColumn(.leading, order: 4)
                     }
                 }
-                .padding(Spacing.s4)
+                .wideColumnsMargins()
+                .padding(.vertical, Spacing.s4)
                 // The stack's last spacing and its closing spacer.
                 .padding(.bottom, Spacing.s4 + Spacing.s8)
             }
             stickyCTAs(offer: offer, submitting: submitting)
         }
+        // On an iPad window that holds two columns the invitation takes the window's whole width.
+        .wideColumnsScreen()
         .accessibilityIdentifier("tokenAcceptOffer")
     }
 
@@ -332,13 +336,21 @@ public struct TokenAcceptView: View {
 
     private var loadingFrame: some View {
         ScrollView {
-            VStack(spacing: Spacing.s3) {
+            // The answer's own places: the invitation on the left, the role and what comes with it on the right.
+            WideColumns {
                 Shimmer(height: 130, cornerRadius: 14)
+                    .placeColumn(.leading, order: 0)
                 Shimmer(height: 80, cornerRadius: Radii.lg)
+                    .padding(.top, Spacing.s3)
+                    .placeColumn(.trailing, order: 1, trimsTop: Spacing.s3)
                 Shimmer(height: 120, cornerRadius: Radii.lg)
+                    .padding(.top, Spacing.s3)
+                    .placeColumn(.trailing, order: 2)
             }
-            .padding(Spacing.s4)
+            .wideColumnsMargins()
+            .padding(.vertical, Spacing.s4)
         }
+        .wideColumnsScreen()
         .accessibilityIdentifier("tokenAcceptLoading")
     }
 

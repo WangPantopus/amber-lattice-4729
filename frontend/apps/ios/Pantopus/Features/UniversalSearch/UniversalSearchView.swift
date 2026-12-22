@@ -26,7 +26,9 @@ public struct UniversalSearchView: View {
     /// The field takes the keyboard when search opens, not again on the way
     /// back from a result (founder report 2026-10-29).
     @State private var focusedOnOpen = false
-    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    @Environment(\.dynamicTypeSize) private var typeSize
+    /// The room the chips scroll in, for their margin.
+    @State private var stripWidth: CGFloat = 0
 
     init(
         viewModel: UniversalSearchViewModel = UniversalSearchViewModel(),
@@ -47,6 +49,11 @@ public struct UniversalSearchView: View {
             tabStrip
             phaseBody
         }
+        // On a big screen that holds two columns the page takes the window's whole width, in every state: its chips and
+        // its rows stay where they are from one letter to the next.
+        .readableColumnWidens(
+            from: WideLayout.isBigScreen && !typeSize.isAccessibilitySize ? WideLayout.minimumScreenWidth : .infinity
+        )
         .background(Theme.Color.appBg)
         .offlineBanner(isOffline: !NetworkMonitor.shared.isOnline)
         .toolbar(.hidden, for: .navigationBar)
@@ -150,9 +157,11 @@ public struct UniversalSearchView: View {
                     tabChip(tab)
                 }
             }
-            .padding(.horizontal, Spacing.s4)
+            // The results' own margin. By the strip's width: in here `wideColumnsMargins()` would measure the chips.
+            .padding(.horizontal, WideLayout.splits(width: stripWidth, dynamicTypeSize: typeSize) ? WideLayout.margin : Spacing.s4)
             .padding(.vertical, Spacing.s3)
         }
+        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { stripWidth = $0 }
         .background(Theme.Color.appSurface)
         .accessibilityIdentifier("universalSearchTabs")
     }
@@ -177,34 +186,6 @@ public struct UniversalSearchView: View {
         .accessibilityLabel(tab.title)
         .accessibilityAddTraits(isActive ? [.isButton, .isSelected] : .isButton)
         .accessibilityIdentifier("universalSearchTab_\(tab.rawValue)")
-    }
-
-    /// Launch cuts #4 / #1 / #6: the field prompt names only the sources
-    /// still searched ("Search people…" with all three hidden).
-    private static var searchPrompt: String {
-        let names = [
-            LaunchFeatures.openGigs ? "tasks" : nil,
-            "people",
-            LaunchFeatures.beacon ? "Beacons" : nil,
-            LaunchFeatures.businessDirectory ? "businesses" : nil
-        ].compactMap { $0 }
-        return "Search \(names.joined(separator: ", "))…"
-    }
-
-    /// Launch cuts #4 / #1 / #6: the idle copy names only the sources still
-    /// searched ("Find people and homes nearby." with all three hidden).
-    private static var idleSubcopy: String {
-        let names = [
-            LaunchFeatures.openGigs ? "tasks" : nil,
-            "people",
-            LaunchFeatures.beacon ? "Beacons" : nil,
-            LaunchFeatures.businessDirectory ? "businesses" : nil,
-            "homes"
-        ].compactMap { $0 }
-        let list = names.count > 2
-            ? names.dropLast().joined(separator: ", ") + ", and " + names[names.count - 1]
-            : names.joined(separator: " and ")
-        return "Find \(list) nearby."
     }
 
     // MARK: - Phase body
@@ -247,6 +228,7 @@ public struct UniversalSearchView: View {
                 UniversalSearchBrowseNearbyCard(onTap: onBrowseNearbyBusinesses)
                     .padding(.horizontal, Spacing.s4)
                     .padding(.top, Spacing.s3)
+                    .readableWidth()
             }
             EmptyState(icon: .search, headline: headline, subcopy: subcopy)
         }
@@ -256,9 +238,9 @@ public struct UniversalSearchView: View {
 
     private var shimmerSection: some View {
         ScrollView {
-            // Two across where they fit.
-            FittingColumns(minimum: 288, spacing: Spacing.s3) {
-                ForEach(0..<6, id: \.self) { _ in
+            // In the results' own places.
+            WideColumns {
+                ForEach(0..<6, id: \.self) { index in
                     HStack(spacing: Spacing.s3) {
                         Shimmer(width: 40, height: 40, cornerRadius: Radii.lg)
                         VStack(alignment: .leading, spacing: Spacing.s1) {
@@ -270,9 +252,16 @@ public struct UniversalSearchView: View {
                     .padding(Spacing.s3)
                     .background(Theme.Color.appSurface)
                     .clipShape(RoundedRectangle(cornerRadius: Radii.xl, style: .continuous))
+                    .padding(.top, index == 0 ? 0 : Spacing.s3)
+                    .placeColumn(
+                        index.isMultiple(of: 2) ? .leading : .trailing,
+                        order: index,
+                        trimsTop: index == 1 ? Spacing.s3 : 0
+                    )
                 }
             }
-            .padding(Spacing.s4)
+            .wideColumnsMargins()
+            .padding(.vertical, Spacing.s4)
         }
         .background(Theme.Color.appBg)
         .accessibilityIdentifier("universalSearchShimmer")
@@ -284,14 +273,19 @@ public struct UniversalSearchView: View {
                 if viewModel.activeTab == .businesses {
                     UniversalSearchBrowseNearbyCard(onTap: onBrowseNearbyBusinesses)
                         .padding(.top, Spacing.s3)
+                        .readableWidth()
+                        .frame(maxWidth: .infinity)
                 }
                 items
                 ForEach(viewModel.failedSources, id: \.self) { kind in
                     UniversalSearchNotice(kind: kind) { await viewModel.refresh() }
+                        .readableWidth()
+                        .frame(maxWidth: .infinity)
                 }
-                if sections.count > 1 {
+                if sections.count > 1 || sections.first?.results.count == 1 {
                     // Where the window holds two columns, the groups (Tasks, People, Businesses…) sit side by side, each
-                    // column in the written order; one column (phones, narrow windows) is the list as before.
+                    // column in the written order; one column (phones, narrow windows) is the list as before. One
+                    // result alone keeps the reading width, under the field and off the Duo's fold.
                     WideColumns {
                         ForEach(Array(sections.enumerated()), id: \.element.id) { index, section in
                             resultsGroup(section)
@@ -299,13 +293,13 @@ public struct UniversalSearchView: View {
                         }
                     }
                 } else {
-                    // One group (a tab page, or one kind found) keeps the page's whole width.
+                    // One group of several (a tab page, or one kind found): its rows run down both columns (its card).
                     ForEach(sections) { section in
-                        resultsGroup(section)
+                        resultsGroup(section, isOnly: true)
                     }
                 }
             }
-            .padding(.horizontal, Spacing.s4)
+            .wideColumnsMargins()
             .padding(.bottom, Spacing.s10)
             // While the field has the keyboard, a tap on the results only
             // closes it (founder request 2026-10-29); tap again to open one.
@@ -327,12 +321,12 @@ public struct UniversalSearchView: View {
     }
 
     /// A group of results: its header in All, then its card.
-    private func resultsGroup(_ section: UniversalSearchSection) -> some View {
+    private func resultsGroup(_ section: UniversalSearchSection, isOnly: Bool = false) -> some View {
         VStack(alignment: .leading, spacing: Spacing.s0) {
             if viewModel.showsSectionHeaders {
                 UniversalSearchSectionHeader(section: section)
             }
-            UniversalSearchResultsCard(section: section) { open($0) }
+            UniversalSearchResultsCard(section: section, isOnlyGroup: isOnly) { open($0) }
         }
     }
 
@@ -366,17 +360,19 @@ public struct UniversalSearchView: View {
 // MARK: - Arrow keys
 
 private extension UniversalSearchView {
-    /// What the arrow keys go through, line by line: the "Items" tab's cards, or the results, whose groups lie in two
-    /// columns where the window holds them. The strip of items over them in "All" has its tab for that.
+    /// What the arrow keys go through, line by line, as it lies on the page: the "Items" tab's cards; one group's rows, in
+    /// turn across two columns where the window holds them; or the groups, one column each. The strip of items over them
+    /// in "All" has its tab for that.
     func resultLines(_ sections: [UniversalSearchSection], width: CGFloat) -> [[String]] {
+        let split = WideLayout.splits(width: width, dynamicTypeSize: typeSize)
         if viewModel.activeTab == .items {
-            let asCards = !dynamicTypeSize.isAccessibilitySize
-            let columns = WideLayout.gridColumnCount(width: width - 2 * Spacing.s4, phone: 1, minimum: 190, spacing: Spacing.s3)
-            return viewModel.items.shown.map(\.id).inLines(of: asCards ? columns : 1)
+            let room = width - 2 * (split ? WideLayout.margin : Spacing.s4)
+            let columns = WideLayout.gridColumnCount(width: room, phone: 1, minimum: 190, spacing: Spacing.s3)
+            return viewModel.items.shown.map(\.id).inLines(of: typeSize.isAccessibilitySize ? 1 : columns)
         }
         let groups = sections.map { $0.results.map(\.rowId) }
-        guard groups.count > 1, WideLayout.splits(width: width, margin: Spacing.s4, dynamicTypeSize: dynamicTypeSize) else {
-            return groups.flatMap { $0.inLines(of: 1) }
+        guard groups.count > 1, split else {
+            return groups.flatMap { $0.inLines(of: split ? 2 : 1) }
         }
         let left = groups.enumerated().filter { $0.offset.isMultiple(of: 2) }.flatMap(\.element)
         let right = groups.enumerated().filter { !$0.offset.isMultiple(of: 2) }.flatMap(\.element)
@@ -391,6 +387,38 @@ private extension UniversalSearchView {
         } else if let result = sections.flatMap(\.results).first(where: { $0.rowId == id }) {
             open(result.destination)
         }
+    }
+}
+
+// MARK: - Words
+
+private extension UniversalSearchView {
+    /// Launch cuts #4 / #1 / #6: the field prompt names only the sources
+    /// still searched ("Search people…" with all three hidden).
+    static var searchPrompt: String {
+        let names = [
+            LaunchFeatures.openGigs ? "tasks" : nil,
+            "people",
+            LaunchFeatures.beacon ? "Beacons" : nil,
+            LaunchFeatures.businessDirectory ? "businesses" : nil
+        ].compactMap { $0 }
+        return "Search \(names.joined(separator: ", "))…"
+    }
+
+    /// Launch cuts #4 / #1 / #6: the idle copy names only the sources still
+    /// searched ("Find people and homes nearby." with all three hidden).
+    static var idleSubcopy: String {
+        let names = [
+            LaunchFeatures.openGigs ? "tasks" : nil,
+            "people",
+            LaunchFeatures.beacon ? "Beacons" : nil,
+            LaunchFeatures.businessDirectory ? "businesses" : nil,
+            "homes"
+        ].compactMap { $0 }
+        let list = names.count > 2
+            ? names.dropLast().joined(separator: ", ") + ", and " + names[names.count - 1]
+            : names.joined(separator: " and ")
+        return "Find \(list) nearby."
     }
 }
 
