@@ -49,7 +49,7 @@ struct PlaceDetailHeader: View {
             }
             Spacer(minLength: 0)
             if let onAsk {
-                AskPantopusButton(accessibilityIdentifier: "placeDetail.askPantopus", action: onAsk) {
+                AskPantopusButton(accessibilityIdentifier: "placeDetail.askPantopus", isDisc: true, action: onAsk) {
                     AskPantopusGlyph(size: 18)
                         .frame(width: 34, height: 34)
                         .background(Theme.Color.appSurface)

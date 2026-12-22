@@ -106,7 +106,7 @@ struct PlansMapTopBar: View {
     }
 
     private func askButton(_ action: @escaping @MainActor () -> Void) -> some View {
-        AskPantopusButton(accessibilityIdentifier: "plansAskPantopus", action: action) {
+        AskPantopusButton(accessibilityIdentifier: "plansAskPantopus", isDisc: true, action: action) {
             AskPantopusGlyph()
                 .frame(width: 48, height: 48)
                 .background(Circle().fill(.regularMaterial))
