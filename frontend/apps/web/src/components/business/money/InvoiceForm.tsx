@@ -11,6 +11,8 @@ import { useDialogFocusTrap } from '@/lib/useDialogFocusTrap';
 import QRCode from '@/components/ui/QRCode';
 import { apiError, parseDollars } from '@/components/money/money';
 import LineItemRows, { emptyLine, type LineDraft } from '@/components/money/LineItemRows';
+import { copyWithWord } from './copyWithWord';
+import PayoutsFirst from './PayoutsFirst';
 import RecipientPicker, { RecipientAvatar } from './RecipientPicker';
 
 /** What the form opens with. */
@@ -57,14 +59,16 @@ function Form({ businessId, hub, start, pending, onClose, onMade, onSetUpPayouts
   start: InvoiceStart;
   pending: MutableRefObject<{ draft: string; id: string } | null>;
 }) {
-  const dialogRef = useDialogFocusTrap<HTMLDivElement>(onClose);
+  const [creating, setCreating] = useState(false);
+  // While it goes out nothing closes it: a link made after that would be emailed with nobody told.
+  const leave = () => { if (!creating) onClose(); };
+  const dialogRef = useDialogFocusTrap<HTMLDivElement>(leave);
   // The recipient is picked from people the crew already knows; their id is what's sent.
   const [recipient, setRecipient] = useState<InvoiceRecipient | null>(start.recipient ?? null);
   const [recipientQuery, setRecipientQuery] = useState('');
   const [memo, setMemo] = useState('');
   const [dueDate, setDueDate] = useState('');
   const [lineItems, setLineItems] = useState<LineDraft[]>(() => start.lines ?? [emptyLine()]);
-  const [creating, setCreating] = useState(false);
   // Wave A: who it is for (someone you know, or a payment link anyone signed in can pay), tips and a tax line.
   const [mode, setMode] = useState<'named' | 'link'>(start.mode);
   const [tipsOn, setTipsOn] = useState(false);
@@ -173,7 +177,7 @@ function Form({ businessId, hub, start, pending, onClose, onMade, onSetUpPayouts
       <div ref={dialogRef} role="dialog" aria-modal="true" aria-labelledby="invoice-form-title" tabIndex={-1} className="w-full max-w-lg mx-4 bg-app-surface rounded-xl shadow-2xl border border-app-border max-h-[90vh] flex flex-col overflow-hidden">
         <div className="flex items-center justify-between px-5 py-4 border-b border-app-border-subtle">
           <h3 id="invoice-form-title" className="text-base font-semibold text-app-text">{madeLink ? 'Payment link ready' : mode === 'link' ? 'New payment link' : 'New Invoice'}</h3>
-          <button aria-label="Close" onClick={onClose} className="p-1 text-app-text-muted hover:text-app-text-secondary"><X className="w-5 h-5" /></button>
+          <button aria-label="Close" onClick={leave} disabled={creating} className="p-1 text-app-text-muted hover:text-app-text-secondary disabled:opacity-40"><X className="w-5 h-5" /></button>
         </div>
 
         {madeLink ? (
@@ -182,7 +186,7 @@ function Form({ businessId, hub, start, pending, onClose, onMade, onSetUpPayouts
             <p className="break-all text-sm text-app-text">{madeLink.url}</p>
             {madeLink.emailText && <p className="text-sm text-app-text-secondary">{madeLink.emailText}</p>}
             <div className="flex gap-2">
-              <button onClick={() => navigator.clipboard?.writeText(madeLink.url).then(() => toast.success('Link copied'))}
+              <button onClick={() => void copyWithWord(madeLink.url, 'Link copied')}
                 className="h-10 flex-1 rounded-lg bg-violet-600 text-sm font-semibold text-white hover:bg-violet-700">Copy link</button>
               {typeof navigator !== 'undefined' && 'share' in navigator && (
                 <button onClick={() => void navigator.share({ url: madeLink.url }).catch(() => {})}
@@ -194,18 +198,7 @@ function Form({ businessId, hub, start, pending, onClose, onMade, onSetUpPayouts
           </div>
         ) : payoutsMissing ? (
           <div className="flex-1 overflow-y-auto p-6 text-center" data-testid="invoice-payouts-first">
-            <p className="text-base font-semibold text-app-text">Set up payouts first</p>
-            <p className="mt-2 text-sm text-app-text-secondary">
-              Customers pay by card, and Stripe pays the business. Finish Stripe&apos;s sign-up before you send an invoice or a payment link.
-            </p>
-            {onSetUpPayouts ? (
-              <button type="button" onClick={onSetUpPayouts}
-                className="mt-5 h-10 w-full rounded-lg bg-violet-600 text-sm font-semibold text-white hover:bg-violet-700">
-                Set up payouts
-              </button>
-            ) : (
-              <p className="mt-4 text-sm font-medium text-app-text">Ask the business owner to set up payouts.</p>
-            )}
+            <PayoutsFirst before="you send an invoice or a payment link" onSetUpPayouts={onSetUpPayouts} />
             <button type="button" onClick={onClose} className="mt-3 text-sm font-medium text-violet-600 hover:underline">Not now</button>
           </div>
         ) : (<>
@@ -304,7 +297,7 @@ function Form({ businessId, hub, start, pending, onClose, onMade, onSetUpPayouts
         </div>
 
         <div className="flex items-center justify-end gap-2 px-5 py-4 border-t border-app-border-subtle">
-          <button onClick={onClose} className="px-4 py-2 text-sm text-app-text-secondary hover:bg-app-hover rounded-lg transition">Cancel</button>
+          <button onClick={leave} disabled={creating} className="px-4 py-2 text-sm text-app-text-secondary hover:bg-app-hover rounded-lg transition disabled:opacity-40">Cancel</button>
           <button onClick={handleCreate} disabled={creating}
             className="px-5 py-2 text-sm font-semibold bg-violet-600 text-white rounded-lg hover:bg-violet-700 disabled:opacity-50 transition">
             {creating ? (mode === 'link' ? 'Making…' : 'Sending...') : mode === 'link' ? 'Make link' : 'Send Invoice'}

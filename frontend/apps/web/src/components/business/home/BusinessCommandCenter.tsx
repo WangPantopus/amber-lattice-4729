@@ -1,6 +1,6 @@
 'use client';
 
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import dynamic from 'next/dynamic';
 import { useRouter } from 'next/navigation';
 import { Ban, ChevronRight, ClipboardList, Inbox, QrCode, Receipt, Sparkles, type LucideIcon } from 'lucide-react';
@@ -32,7 +32,7 @@ const counted = (n: number, one: string, many: string) => `${n} ${n === 1 ? one 
  * (Customer inbox without Money), Mark sold out, Send invoice or quote (Quotes for someone who only answers them) and
  * Post a Moment. iOS: BusinessCommandCenter.swift; Android: BusinessHome.kt.
  */
-export default function BusinessCommandCenter({ businessId, businessName, waiting, opens, can, isOwner, hub, moneyOn }: {
+export default function BusinessCommandCenter({ businessId, businessName, waiting, opens, can, isOwner, hub, moneyOn, moneyKnown }: {
   businessId: string;
   businessName: string;
   waiting: BusinessWaiting;
@@ -44,10 +44,15 @@ export default function BusinessCommandCenter({ businessId, businessName, waitin
   hub: businessMoney.MoneyHub | null;
   /** Money is one place (its switches are on); otherwise the workspace keeps its Invoices tab. */
   moneyOn: boolean;
+  /** Its switches were read, or couldn't be. */
+  moneyKnown: boolean;
 }) {
   const router = useRouter();
   const [sheet, setSheet] = useState<Sheet>(null);
   const [invoice, setInvoice] = useState<InvoiceStart | null>(null);
+  // Opened once, the form stays, also while it is closed: it knows the request a repeat of the same bill belongs to.
+  const [formUsed, setFormUsed] = useState(false);
+  const bill = (start: InvoiceStart) => { setFormUsed(true); setInvoice(start); };
   const [query, setQuery] = useState('');
   const [quoteFor, setQuoteFor] = useState<{ id: string; name: string } | null>(null);
   const { canShare, meId } = useCanShareMoment(businessId);
@@ -71,17 +76,25 @@ export default function BusinessCommandCenter({ businessId, businessName, waitin
 
   const tiles = [
     opens(moneyTab)
-      ? { key: 'payment', icon: QrCode, title: 'Take payment', line: 'Counter QR or pay link', open: payLinks ? () => setSheet('counter') : () => go(moneyTab) }
+      ? { key: 'payment', icon: QrCode, title: 'Take payment', line: 'Counter QR or pay link', money: true, open: payLinks ? () => setSheet('counter') : () => go(moneyTab) }
       : opens('inbox') && { key: 'inbox', icon: Inbox, title: 'Customer inbox', line: 'Answer customers', open: () => go('inbox') },
     opens('catalog') && (can('catalog.edit') || can('orders.manage')) && { key: 'sold-out', icon: Ban, title: 'Mark sold out', line: 'One-tap stock update', open: () => go('catalog') },
     can('finance.manage')
       ? {
-        key: 'invoice', icon: Receipt, title: 'Send invoice or quote', line: 'Bill a customer',
-        open: maySendInvoice && maySendQuote ? () => setSheet('which') : maySendInvoice ? () => setInvoice({ mode: 'named' }) : maySendQuote ? () => setSheet('which') : () => go(moneyTab),
+        key: 'invoice', icon: Receipt, title: 'Send invoice or quote', line: 'Bill a customer', money: true,
+        open: maySendInvoice && maySendQuote ? () => setSheet('which') : maySendInvoice ? () => bill({ mode: 'named' }) : maySendQuote ? () => setSheet('which') : () => go(moneyTab),
       }
       : opens('quotes') && can('quotes.manage') && { key: 'quotes', icon: ClipboardList, title: 'Quotes', line: 'Answer quote requests', open: () => go('quotes') },
     canShare && { key: 'moment', icon: Sparkles, title: 'Post a Moment', line: 'Link an item to buy', live: liveMoments, open: () => setSheet('moment') },
-  ].filter(Boolean) as { key: string; icon: LucideIcon; title: string; line: string; live?: number; open: () => void }[];
+  ].filter(Boolean) as { key: string; icon: LucideIcon; title: string; line: string; live?: number; money?: boolean; open: () => void }[];
+  // What the first and the third tile open depends on the money switches: pressed before those were read, they open then.
+  const [pressed, setPressed] = useState<string | null>(null);
+  const due = pressed && moneyKnown ? tiles.find((tile) => tile.key === pressed) ?? null : null;
+  useEffect(() => {
+    if (!due) return;
+    setPressed(null);
+    due.open();
+  }, [due]);
 
   if (lines.length === 0 && tiles.length === 0) return null;
   return (
@@ -103,8 +116,8 @@ export default function BusinessCommandCenter({ businessId, businessName, waitin
       {tiles.length > 0 && (
         <div role="group" aria-label="Quick actions" className="grid grid-cols-2 gap-3 sm:grid-cols-4">
           {tiles.map((tile) => (
-            <button key={tile.key} type="button" onClick={tile.open} data-testid={`quick-${tile.key}`}
-              className="relative flex min-h-[92px] flex-col items-start rounded-xl border border-app bg-surface p-3.5 text-left transition hover:border-violet-300 hover:bg-surface-raised">
+            <button key={tile.key} type="button" onClick={tile.money && !moneyKnown ? () => setPressed(tile.key) : tile.open} aria-busy={pressed === tile.key} data-testid={`quick-${tile.key}`}
+              className="relative flex min-h-[92px] flex-col items-start rounded-xl border border-app bg-surface p-3.5 text-left transition hover:border-violet-300 hover:bg-surface-raised aria-busy:animate-pulse">
               <tile.icon className="h-5 w-5 text-violet-600 dark:text-violet-300" aria-hidden />
               <span className="mt-1.5 text-sm font-bold leading-snug text-app">{tile.title}</span>
               <span className="mt-0.5 text-xs text-app-secondary">{tile.line}</span>
@@ -116,16 +129,17 @@ export default function BusinessCommandCenter({ businessId, businessName, waitin
 
       {payLinks && (
         <CounterQrPanel businessId={businessId} businessName={businessName} open={sheet === 'counter'} canManage={can('finance.manage')} onClose={close}
-          onPayLink={can('finance.manage') ? () => { close(); setInvoice({ mode: 'link' }); } : undefined} />
+          onPayLink={can('finance.manage') ? () => { close(); bill({ mode: 'link' }); } : undefined}
+          payoutsReady={hub?.payouts_ready === true} onSetUpPayouts={isOwner ? () => { close(); go('money', '&section=payouts'); } : undefined} />
       )}
-      {invoice && (
+      {formUsed && (
         <InvoiceForm start={invoice} businessId={businessId} hub={hub} onClose={() => setInvoice(null)} onMade={() => {}}
           onSetUpPayouts={isOwner ? () => { setInvoice(null); go('money', '&section=payouts'); } : undefined} />
       )}
       <BottomSheet open={sheet === 'which'} onClose={close} title="Send an invoice or a quote">
         <div className="space-y-2">
           <WhichRow icon={Receipt} title="Send an invoice" line="They pay it by card" testId="send-invoice"
-            onClick={() => { close(); if (maySendInvoice) setInvoice({ mode: 'named' }); else go(moneyTab); }} />
+            onClick={() => { close(); if (maySendInvoice) bill({ mode: 'named' }); else go(moneyTab); }} />
           <WhichRow icon={ClipboardList} title="Send a quote" line="A price they can accept before you start" testId="send-quote"
             onClick={() => { setQuery(''); setSheet('quote'); }} />
         </div>

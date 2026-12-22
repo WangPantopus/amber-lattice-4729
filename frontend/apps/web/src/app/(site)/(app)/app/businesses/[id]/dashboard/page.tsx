@@ -45,6 +45,7 @@ import { useBusinessOrdersLive } from '@/components/business/orders/useOrderQueu
 import { toast } from '@/components/ui/toast-store';
 import type { Lane } from '@/components/business/catalog/importWords';
 import type { PosReturn } from '@/components/business/catalog/PosPanel';
+import type { CommerceSettings } from '@pantopus/api/endpoints/storefrontOrders';
 
 // Wave D: the counter's queue, read by whoever opens it.
 const OrdersTab = dynamic(() => import('@/components/business/tabs/OrdersTab'), { ssr: false });
@@ -83,7 +84,7 @@ export default function BusinessDashboardPage() {
     onboarding,
     foundingOffer,
     features,
-    commerceSettings,
+    commerceSettings: readSettings,
     pendingOrders,
     posConnections,
     loading,
@@ -92,6 +93,10 @@ export default function BusinessDashboardPage() {
   } = useBusinessData(businessId);
 
   const can = (permission: string) => access.hasAccess && (access.isOwner || access.permissions.includes(permission));
+  // The ordering settings as Orders knows them by now (a pause, a switch), until the business itself is read again.
+  const [newer, setNewer] = useState<{ than: CommerceSettings | null; settings: CommerceSettings } | null>(null);
+  const takeSettings = useCallback((settings: CommerceSettings) => setNewer({ than: readSettings, settings }), [readSettings]);
+  const commerceSettings = newer && newer.than === readSettings ? newer.settings : readSettings;
 
   // The sidebar draws the same tabs, for the same roles (components/business/workspaceTabs).
   const businessFile = useFeatureFlag('business_file', { enabled: access.hasAccess });
@@ -125,7 +130,7 @@ export default function BusinessDashboardPage() {
   }, [onboarding, businessId, queryClient]);
   // The menu's line under the business's name: what was read here, no read of its own.
   useKeepBusinessState(businessId, business && profile && !loading ? {
-    orders: commerceSettings?.ordering_enabled ? (commerceSettings.paused ? 'paused' : 'open') : null,
+    ordering: commerceSettings,
     page: profile.is_published && business.username ? `/b/${business.username}` : null,
   } : null);
   const customerAccess: CustomerAccess = { isOwner: access.isOwner, role_base: access.role_base, can, notesOn: insightsV2.on };
@@ -394,7 +399,7 @@ export default function BusinessDashboardPage() {
         )}
         {tabAllowed && tab === 'overview' && business && (
           <BusinessCommandCenter businessId={businessId} businessName={business.name || 'your business'} waiting={waiting} opens={opens} can={can} isOwner={access.isOwner}
-            hub={moneyHub.data ?? null} moneyOn={money} />
+            hub={moneyHub.data ?? null} moneyOn={money} moneyKnown={!moneyHub.isPending} />
         )}
         {tabAllowed && tab === 'overview' && business && profile && (
           <ClaimBanner
@@ -421,6 +426,7 @@ export default function BusinessDashboardPage() {
             liveHomePending={insightsV2.pending}
             mailOffers={tabs.some((t) => t.key === 'mail')}
             canImport={commerceSettings !== null && can('catalog.edit')}
+            orderingOn={commerceSettings?.ordering_enabled === true}
           />
         )}
         {tabAllowed && tab === 'file' && <BusinessFileTab businessId={businessId} />}
@@ -472,7 +478,7 @@ export default function BusinessDashboardPage() {
         {tabAllowed && tab === 'activity' && <ActivityTab businessId={businessId} />}
         {tabAllowed && tab === 'inbox' && <InboxTab businessId={businessId} />}
         {tabAllowed && tab === 'orders' && (
-          <OrdersTab businessId={businessId} username={profile?.is_published ? business?.username : null} settings={commerceSettings} live={orders} isOwner={access.isOwner} payoutsHref={payoutsHref}
+          <OrdersTab businessId={businessId} username={profile?.is_published ? business?.username : null} settings={commerceSettings} onSettings={takeSettings} live={orders} isOwner={access.isOwner} payoutsHref={payoutsHref}
             openOrderId={searchParams.get('order')} onOrderClosed={() => router.replace(businessTabHref(businessId, 'orders'))} />
         )}
         {tabAllowed && tab === 'quotes' && <QuotesTab businessId={businessId} canReply={can('inbox.reply')} canQuote={can('quotes.manage')} />}

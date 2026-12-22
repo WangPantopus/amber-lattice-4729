@@ -42,6 +42,8 @@ interface OverviewTabProps {
   mailOffers?: boolean;
   /** Wave D: this person may bring the catalog in (and the server can read one). */
   canImport?: boolean;
+  /** It takes orders: This week says how many were done, also none. */
+  orderingOn?: boolean;
 }
 
 export default function OverviewTab({
@@ -60,6 +62,7 @@ export default function OverviewTab({
   liveHomePending = false,
   mailOffers = false,
   canImport = false,
+  orderingOn = false,
 }: OverviewTabProps) {
   const router = useRouter();
   const dashPath = `/app/businesses/${businessId}/dashboard`;
@@ -195,7 +198,7 @@ export default function OverviewTab({
 
       {/* Onboarding Checklist (backend-driven) */}
       {showChecklist && (
-        <SetupFold businessId={businessId} title="Getting started" done={onboarding!.completed_count} total={onboarding!.total_count} onDismiss={dismissChecklist}>
+        <SetupFold key={businessId} businessId={businessId} title="Getting started" done={onboarding!.completed_count} total={onboarding!.total_count} onDismiss={dismissChecklist}>
           <div className="space-y-1.5">
             {onboarding!.checklist.map((item) => {
               const targetTab = actionToTab(item.action);
@@ -228,7 +231,7 @@ export default function OverviewTab({
 
       {/* Legacy setup progress (fallback when no backend onboarding) */}
       {showLegacyChecklist && (
-        <SetupFold businessId={businessId} title="Getting started" done={checksDone} total={checks.length}>
+        <SetupFold key={businessId} businessId={businessId} title="Getting started" done={checksDone} total={checks.length}>
           <div className="space-y-1.5">
             {checks.map((c, i) => (
               <div key={i} className="flex items-center gap-2 text-sm">
@@ -277,6 +280,7 @@ export default function OverviewTab({
           data={weekData}
           loading={!weekData}
           can={can}
+          orderingOn={orderingOn}
           business={business}
           go={(href) => router.push(href)}
           mailOffers={mailOffers}
@@ -384,8 +388,9 @@ export default function OverviewTab({
  * days, and the quick actions. Revenue only for a member with finance.view (the server sends it to no one else);
  * otherwise the business's rating.
  */
-function LiveWeek({ businessId, data, loading, can, business, go, mailOffers = false }: {
+function LiveWeek({ businessId, data, loading, can, business, go, mailOffers = false, orderingOn }: {
   mailOffers?: boolean;
+  orderingOn: boolean;
   businessId: string;
   data: api.BusinessInsights | null;
   loading: boolean;
@@ -414,7 +419,7 @@ function LiveWeek({ businessId, data, loading, can, business, go, mailOffers = f
   const actionButton = 'inline-flex items-center gap-1.5 rounded-lg border border-app-border bg-app-surface px-3 py-2 text-sm font-medium text-app-text hover:bg-app-hover';
   // This week's work: orders where the business takes them, else its bookings once there are some.
   const services = data?.services;
-  const takesOrders = services?.orders_completed != null && (services.orders_completed > 0 || services.order_acceptance_rate != null);
+  const takesOrders = services?.orders_completed != null && (services.orders_completed > 0 || services.order_acceptance_rate != null || orderingOn);
   const done = takesOrders
     ? { label: 'Orders done', value: services?.orders_completed ?? 0, href: can('orders.manage') ? tab('orders') : null, opens: 'Open Orders' }
     : (services?.bookings_completed ?? 0) > 0

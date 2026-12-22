@@ -1,11 +1,22 @@
 'use client';
 
-import { useEffect, useId, useState, type ReactNode } from 'react';
+import { useId, useState, type ReactNode } from 'react';
 import { ChevronDown } from 'lucide-react';
+
+const keyFor = (businessId: string) => `pantopus_onboarding_folded_${businessId}`;
+
+function leftFolded(businessId: string): boolean {
+  try {
+    return localStorage.getItem(keyFor(businessId)) === 'true';
+  } catch {
+    return false;
+  }
+}
 
 /**
  * The setup list on a business's Home, which folds to one line ("Getting started · 6 of 8") and stays the way it was
- * left on this device. A finished list is not drawn at all, as before.
+ * left on this device, from its first moment on screen (give it the business as its key). A finished list is not drawn at
+ * all, as before.
  */
 export default function SetupFold({ businessId, title, done, total, onDismiss, children }: {
   businessId: string;
@@ -16,15 +27,11 @@ export default function SetupFold({ businessId, title, done, total, onDismiss, c
   onDismiss?: () => void;
   children: ReactNode;
 }) {
-  const key = `pantopus_onboarding_folded_${businessId}`;
-  const [folded, setFolded] = useState(false);
+  const [folded, setFolded] = useState(() => leftFolded(businessId));
   const listId = useId();
-  useEffect(() => {
-    try { setFolded(localStorage.getItem(key) === 'true'); } catch { setFolded(false); }
-  }, [key]);
   const toggle = () => {
     setFolded(!folded);
-    try { localStorage.setItem(key, String(!folded)); } catch { /* it opens again next time */ }
+    try { localStorage.setItem(keyFor(businessId), String(!folded)); } catch { /* it opens again next time */ }
   };
   return (
     <section aria-label={title} className="rounded-xl border border-app bg-surface" data-testid="setup-fold">

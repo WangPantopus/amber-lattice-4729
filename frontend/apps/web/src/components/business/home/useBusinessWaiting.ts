@@ -5,6 +5,9 @@ import { useQuery } from '@tanstack/react-query';
 import * as api from '@pantopus/api';
 import { dispatchKeys, useDispatchOn } from '@/lib/dispatch';
 
+/** Read again after a request has been answered (Approve, Decline). */
+export const BOOKING_REQUESTS_KEY = ['business-booking-requests'] as const;
+
 /** True once the page has drawn and the browser has a moment free: for reads that must never hold up what is on screen. */
 function useAfterDrawn(drawn: boolean): boolean {
   const [free, setFree] = useState(false);
@@ -30,7 +33,7 @@ export function useBusinessWaiting(businessId: string, { drawn, bookings, quotes
   const free = useAfterDrawn(drawn);
   const dispatchOn = useDispatchOn(free && quotes);
   const requests = useQuery({
-    queryKey: ['business-booking-requests', businessId],
+    queryKey: [...BOOKING_REQUESTS_KEY, businessId],
     queryFn: () => api.scheduling.listBookings({ status: 'pending' }, { ownerType: 'business', ownerId: businessId }),
     enabled: free && bookings,
     staleTime: 30_000,
