@@ -135,49 +135,9 @@ struct MailPartyView: View {
         }
     }
 
-    @ViewBuilder
+    /// The parties happening now, then the mail to start one from: one under another on phones, as many across as fit on a
+    /// big screen. Not one list beside the other: a single party left half the page empty beside a dozen letters.
     private func discoverBody(
-        sessions: [MailPartySessionCard],
-        startable: [MailPartyStartableItem]
-    ) -> some View {
-        if WideLayout.mayBeBigScreen, !sessions.isEmpty, !startable.isEmpty {
-            // Where the window holds two columns: the parties happening now in one, the mail to start one from in the
-            // other. With only one of them the page keeps its one column in the reading width.
-            ScrollView {
-                WideColumns {
-                    VStack(alignment: .leading, spacing: Spacing.s4) {
-                        sectionHeader("HAPPENING NOW")
-                        VStack(spacing: Spacing.s2) {
-                            ForEach(sessions) { session in
-                                sessionCard(session)
-                            }
-                        }
-                    }
-                    .placeColumn(.leading, order: 0)
-                    VStack(alignment: .leading, spacing: Spacing.s4) {
-                        sectionHeader("START A PARTY")
-                        VStack(spacing: Spacing.s2) {
-                            ForEach(startable) { item in
-                                startableRow(item)
-                            }
-                        }
-                    }
-                    .padding(.top, Spacing.s4)
-                    .placeColumn(.trailing, order: 1, trimsTop: Spacing.s4)
-                }
-                .wideColumnsMargins(Spacing.s4)
-                .padding(.bottom, Spacing.s10)
-            }
-            .refreshable { await viewModel.refresh() }
-            // Only this two-column page takes a big window's width; the one-column page keeps the reading column.
-            .wideColumnsScreen()
-            .accessibilityIdentifier("mailParty_discoverList")
-        } else {
-            phoneDiscoverBody(sessions: sessions, startable: startable)
-        }
-    }
-
-    private func phoneDiscoverBody(
         sessions: [MailPartySessionCard],
         startable: [MailPartyStartableItem]
     ) -> some View {
@@ -185,8 +145,7 @@ struct MailPartyView: View {
             VStack(alignment: .leading, spacing: Spacing.s4) {
                 if !sessions.isEmpty {
                     sectionHeader("HAPPENING NOW")
-                    // One across on phones; on a big screen as many as fit at a phone card's width.
-                    MailCardGrid(minimum: 288, spacing: Spacing.s2) {
+                    MailCardGrid(spacing: Spacing.s2) {
                         ForEach(sessions) { session in
                             sessionCard(session)
                         }
@@ -194,7 +153,7 @@ struct MailPartyView: View {
                 }
                 if !startable.isEmpty {
                     sectionHeader("START A PARTY")
-                    MailCardGrid(minimum: 288, spacing: Spacing.s2) {
+                    MailCardGrid(spacing: Spacing.s2) {
                         ForEach(startable) { item in
                             startableRow(item)
                         }
@@ -206,7 +165,7 @@ struct MailPartyView: View {
             .frame(maxWidth: .infinity, alignment: .leading)
         }
         .refreshable { await viewModel.refresh() }
-        .mailWidensAtFold()
+        .mailCardGridWidens()
         .accessibilityIdentifier("mailParty_discoverList")
     }
 
@@ -243,7 +202,8 @@ struct MailPartyView: View {
             .opacity(viewModel.canStart ? 1 : 0.5)
         }
         .padding(Spacing.s3)
-        .frame(maxWidth: .infinity, alignment: .leading)
+        // As tall as the one beside it on a big screen, as the rows below are.
+        .frame(maxWidth: .infinity, maxHeight: WideLayout.isBigScreen ? .infinity : nil, alignment: .topLeading)
         .background(Theme.Color.appSurface)
         .clipShape(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
         .overlay(
@@ -266,7 +226,7 @@ struct MailPartyView: View {
                 Text(item.title)
                     .font(.system(size: 13, weight: .semibold))
                     .foregroundStyle(Theme.Color.appText)
-                    .lineLimit(1)
+                    .lineLimit(WideLayout.isBigScreen ? 2 : 1)
                 Text(item.senderDisplay)
                     .font(.system(size: 11))
                     .foregroundStyle(Theme.Color.appTextSecondary)
@@ -281,7 +241,7 @@ struct MailPartyView: View {
             .accessibilityIdentifier("mailParty_start.\(item.id)")
         }
         .padding(Spacing.s3)
-        .frame(maxWidth: .infinity, minHeight: 56, alignment: .leading)
+        .frame(maxWidth: .infinity, minHeight: 56, maxHeight: WideLayout.isBigScreen ? .infinity : nil, alignment: .leading)
         .background(Theme.Color.appSurface)
         .clipShape(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
         .overlay(
