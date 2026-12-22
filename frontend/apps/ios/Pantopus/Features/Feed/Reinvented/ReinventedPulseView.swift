@@ -88,8 +88,9 @@ struct ReinventedPulseView: View {
             ))
             // The list follows what the map shows (PHASE-6 B): when the map rests, the sheet moves, or Atlas closes.
             .onChange(of: map.rests) { _, _ in follow(in: geo, sideBySide: sideBySide, moved: true) }
+            .onChange(of: model.load) { was, _ in answered(after: was, in: geo, sideBySide: sideBySide) }
             .onChange(of: height) { _, _ in follow(in: geo, sideBySide: sideBySide) }
-            .onChange(of: phase) { _, now in if now == .active { follow(in: geo, sideBySide: sideBySide) } } // location may be on
+            .onChange(of: phase) { _, now in if now == .active { lookAgain(in: geo, sideBySide: sideBySide) } }
             .onChange(of: inAtlas) { _, _ in follow(in: geo, sideBySide: sideBySide) }
             .onChange(of: model.reach) { _, reach in
                 // Close circle or Explore: the place searched goes (a search from there comes back to Around me).
@@ -151,7 +152,6 @@ struct ReinventedPulseView: View {
         .alert(linkNote ?? "", isPresented: Binding(get: { linkNote != nil }, set: { if !$0 { linkNote = nil } })) {
             Button("OK", role: .cancel) {}
         }
-        .onChange(of: model.load) { _, _ in checkOpenStart() }
         // The Studio closed (`ReinventedStudioCover`, on the Pulse tab's root): what it posted may be in the list.
         .onChange(of: ReinventedStudioPresenter.shared.closings) { _, _ in
             Task { await model.refresh() }

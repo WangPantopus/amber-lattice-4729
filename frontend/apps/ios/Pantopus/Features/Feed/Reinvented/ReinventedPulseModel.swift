@@ -136,7 +136,7 @@ final class ReinventedPulseModel {
     /// The map came to rest (or the sheet moved to another rest): the list follows the new area 250 ms later, dropping a
     /// read in flight; the old rows stay, dimmed, until the new ones come. An area seen this visit shows at once. The
     /// sheet open (nil): the map's rows stay as they are until everything within reach takes their place (`openWhole`).
-    func follow(_ next: ReinventedMapBox?) {
+    func follow(_ next: ReinventedMapBox?, toTop: Bool = false) {
         // An area worked out while the screen had no size yet (a division by nothing) is no area: followed, the read was
         // refused as an invalid map area (I-M2).
         if let next, ![next.south, next.west, next.north, next.east].allSatisfy(\.isFinite) { return }
@@ -160,11 +160,11 @@ final class ReinventedPulseModel {
         following = Task { [weak self] in
             try? await Task.sleep(for: .milliseconds(250))
             guard !Task.isCancelled else { return }
-            await self?.turn(to: next)
+            await self?.turn(to: next, toTop: toTop)
         }
     }
 
-    private func turn(to next: ReinventedMapBox?) async {
+    private func turn(to next: ReinventedMapBox?, toTop: Bool) async {
         // The first area: the whole reach's first page, still out with nothing shown, names the town for the pill (an
         // area's answer names none). It is given up to a second to land before the area's read takes its place.
         var waits = 0
@@ -173,6 +173,7 @@ final class ReinventedPulseModel {
             waits += 1
         }
         guard !Task.isCancelled else { return }
+        if toTop { place.startsAtTop = true }
         if next == nil, load == .loaded, !items.isEmpty {
             // What the map showed is read no more; it only stays drawn.
             unread = unread || counting || couldNotRefresh || place.arriving > 0 || place.shown?.box != box
@@ -432,7 +433,7 @@ extension ReinventedPulseModel {
     /// Nothing is within reach: the open list stays what the map shows, and a read of it that opening stopped is asked again.
     func staysOnMap() async {
         opening = false
-        if unread { await refresh() }
+        if unread { await refresh() } else { place.startsAtTop = false }
     }
 
     /// Read again (Try again, a pull, other filters) while the whole list is on its way: it is asked for once more.
@@ -442,9 +443,8 @@ extension ReinventedPulseModel {
         unread = true
         if toTop { place.startsAtTop = true }
         _ = startRead(firstPage: true)
-        let task = Task { await openWhole() }
-        following = task
-        await task.value
+        following = Task { await openWhole() }
+        await following?.value
     }
 
     /// Without a place opened (the row at Around me's end) or closed.

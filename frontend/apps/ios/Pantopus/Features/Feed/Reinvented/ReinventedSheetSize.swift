@@ -41,12 +41,15 @@ extension ReinventedPulseView {
         if next == .full, from != .full { ReinventedListOpened.note(hand == .list ? .swipe : .header) }
     }
 
-    /// Pulse came up with its list open, and the first answer has nothing of the person's own area: no place to read around,
-    /// or nothing within reach. That filled the screen (2026-12-22). It goes to small, where the map shows what there is,
-    /// unless a hand has moved the sheet by now. The size kept stays.
-    func checkOpenStart() {
-        guard cameOpen, model.load == .loaded || model.load == .needsPlace else { return }
+    /// An answer has come. When Pulse came up with its list open and the first one has nothing of the person's own area (no
+    /// place to read around, or nothing within reach), that filled the screen (2026-12-22): the list goes to small, where the
+    /// map shows what there is, unless a hand has moved the sheet by now. The size kept stays.
+    func answered(after was: ReinventedPulseModel.Load, in geo: GeometryProxy, sideBySide: Bool) {
+        guard model.load == .loaded || model.load == .needsPlace else { return }
+        if cameOpen, height == .full, !inAtlas, model.reach == "around", model.isLocallyEmpty { setHeight(.half) }
         cameOpen = false
-        if height == .full, !inAtlas, model.reach == "around", model.isLocallyEmpty { setHeight(.half) }
+        // Open, with no place to read around and no row on the screen yet (opened at once, or back from Close circle): the
+        // list is what the map shows.
+        if height == .full, was == .loading, model.load == .needsPlace { follow(in: geo, sideBySide: sideBySide) }
     }
 }

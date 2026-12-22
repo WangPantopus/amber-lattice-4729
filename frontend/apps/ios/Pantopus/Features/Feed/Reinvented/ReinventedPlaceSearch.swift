@@ -353,10 +353,9 @@ extension ReinventedPulseView {
         map.goToPhone()
     }
 
-    /// "See what's near me" is about to fly the map to where they are: an open list steps down to show it, and the list
-    /// there starts at its top, whatever was first on the screen.
+    /// "See what's near me" is about to fly the map to where they are: an open list steps down to show it.
     func goNearMe() {
-        model.place.startsAtTop = true
+        map.start.fresh = true
         if !wide, height == .full { setHeight(.half) }
     }
 
@@ -370,6 +369,8 @@ extension ReinventedPulseView {
         // half (Pulse can open with the list open, 2026-12-21).
         if let part = open ?? half { searched.lastOpen = part }
         searched.halfOpen = half
+        let toTop = moved && map.start.fresh && !map.position.positionedByUser
+        if moved { map.start.fresh = false }
         guard !inAtlas, model.reach == "around", map.shownRegion != nil else {
             model.follow(nil)
             return
@@ -379,20 +380,26 @@ extension ReinventedPulseView {
         // reach's whole list.
         guard let open else {
             // The map came to rest under the open list (location allowed meanwhile, "Zoom out"): a list of a part of it goes
-            // along, to what will show at half. So does "Where should Pulse look?", opened before the map had come to rest.
+            // along, to what will show at half. And "Where should Pulse look?" is answered by the map (`answered`).
             let asks = model.load == .needsPlace
             let stays = model.box != nil && !model.opening && ReinventedSearchedPlace.ownPlace == nil
-            if moved, asks || model.box != nil, let half,
+            if asks || moved && model.box != nil, let half,
                let shown = openArea(in: geo, sideBySide: sideBySide, pins: true, rest: .half) {
                 searched.rested(open: half, shown: shown)
-                if asks || stays { return model.follow(shown) }
+                if asks || stays { return model.follow(shown, toTop: toTop) }
             }
-            return model.follow(searched.place == nil ? searched.kept : searched.box)
+            return model.follow(searched.place == nil ? searched.kept : searched.box, toTop: toTop)
         }
         // Every pin whose picture shows is in the list, its spot under the sheet's edge too.
         let shown = openArea(in: geo, sideBySide: sideBySide, pins: true) ?? open
-        model.follow(shown)
+        model.follow(shown, toTop: toTop)
         searched.rested(open: open, shown: shown)
+    }
+
+    /// The app is in front again, and location may have been allowed in Settings: the open list may have a place to go by now.
+    /// A map nobody has moved by hand flies there by itself, and the list goes along (`centerIfNeeded`).
+    func lookAgain(in geo: GeometryProxy, sideBySide: Bool) {
+        if map.position.positionedByUser { follow(in: geo, sideBySide: sideBySide) }
     }
 
     /// "Back to where I am", at the top of a full list that kept another part of the map (2026-12-04); nil anywhere
