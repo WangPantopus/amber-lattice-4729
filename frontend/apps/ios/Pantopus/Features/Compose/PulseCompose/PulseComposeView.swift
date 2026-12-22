@@ -210,7 +210,7 @@ public struct PulseComposeView: View {
             }
             Task {
                 // Hold the success toast briefly so the user sees it.
-                try? await Task.sleep(nanoseconds: 700_000_000)
+                if viewModel.toast != nil { try? await Task.sleep(nanoseconds: 700_000_000) }
                 onPosted(postId)
                 // A host that owns dismissal closes the composer in onPosted; calling
                 // onCancel as well would pop the screen beneath it too.

@@ -282,6 +282,7 @@ struct MomentsStudioBar: View {
             // A post (CONTRACT 6d): a detail it still needs opens the drawer at it, with the reason.
             if let blocker = model.studioKindBlocker {
                 model.error = blocker.message
+                model.countStudioBlocker()
                 if blocker.inDrawer { openDrawer() }
                 return
             }
@@ -310,7 +311,7 @@ struct MomentsStudioBar: View {
         model.drawInStudioCutouts()
         Task {
             if model.studioPostKind != nil {
-                if await model.postStudioKind() { onPosted() }
+                if await model.postStudioKind() { onPosted() } else { model.countStudioRefusal() }
             } else if await model.post() {
                 onPosted()
             } else if !model.studioStamps.isEmpty {
