@@ -2189,6 +2189,12 @@ public final class ChatConversationViewModel {
         )
     }
 
+    /// Nothing asked yet, in any thread: a question that waits for another thread's joins the conversation that one starts.
+    private var isFirstQuestionEver: Bool {
+        aiConversationId == nil && aiConversationStore.conversationId(forUserId: currentUserId) == nil
+            && !aiConversationStore.didStartFresh(forUserId: currentUserId)
+    }
+
     /// `sentAgain`: the question a reply couldn't answer before the identity
     /// check, sent once the check passed. It is already in the thread, so it
     /// isn't shown a second time, and it carries no files.
@@ -2212,9 +2218,7 @@ public final class ChatConversationViewModel {
             : text
         // Every message of a thread opened from a screen (or a link or Siri naming one) says which.
         let context = aiTopic?.context ?? aiLaunchContext
-        // The person's first question ever: one that waits for another thread's joins the conversation that one starts.
-        let isFirstEver = aiConversationId == nil && aiConversationStore.conversationId(forUserId: currentUserId) == nil
-            && !aiConversationStore.didStartFresh(forUserId: currentUserId)
+        let isFirstEver = isFirstQuestionEver
         // The stream is consumed in a stored Task so the composer's stop
         // button (A15.3) can cancel it mid-generation via
         // `cancelAIStream()`; partial text already rendered is kept.
