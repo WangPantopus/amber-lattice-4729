@@ -122,7 +122,7 @@ struct UsernameShareSheet: View {
         .background(Theme.Color.appBg)
         // As a swipe down: it closes and shares nothing.
         .mailClosesOnEscape(dropsWords: !model.text.isEmpty || model.isSaving) { dismiss() }
-        .interactiveDismissDisabled(model.isSaving)
+        .keepsTypedWords(!model.text.isEmpty, isBusy: model.isSaving)
         .presentationDetentsFittingContentOnIPad([.large])
     }
 }

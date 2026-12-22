@@ -325,13 +325,21 @@ struct CancelRefundSheet: View {
         .task { await viewModel.readCancelText() }
         .opensSupportMail()
         .dismissesOnEscape(enabled: closesOnEsc)
+        .keepsTypedWords(holdsWords && !isDone)
         .accessibilityIdentifier("scheduling.cancelSheet")
     }
 
     /// Esc closes the sheet as a swipe does, while nothing is typed or being sent. Once it is done, Done has the key.
     private var closesOnEsc: Bool {
-        let isDone = viewModel.alreadyCancelled || viewModel.succeeded || viewModel.quoteDone != nil
-        return !isDone && viewModel.note.isEmpty && viewModel.otherDetail.isEmpty && !viewModel.submitting && viewModel.quoteBusyKey == nil
+        !isDone && !holdsWords && !viewModel.submitting && viewModel.quoteBusyKey == nil
+    }
+
+    private var isDone: Bool {
+        viewModel.alreadyCancelled || viewModel.succeeded || viewModel.quoteDone != nil
+    }
+
+    private var holdsWords: Bool {
+        !viewModel.note.isEmpty || !viewModel.otherDetail.isEmpty
     }
 
     // MARK: - Form
@@ -356,6 +364,7 @@ struct CancelRefundSheet: View {
                                 .accessibilityIdentifier("scheduling.cancel.refundText")
                         }
                     }
+                    .closesSheetAtCorner()
                     // Refund-failed banner sits directly under the header (E5 frame 7).
                     if viewModel.refundFailed, let error = viewModel.error { inlineError(error) }
                     reasonSection($viewModel.reason, otherDetail: $viewModel.otherDetail)

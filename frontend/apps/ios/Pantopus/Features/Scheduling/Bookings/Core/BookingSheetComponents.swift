@@ -21,6 +21,42 @@ struct SheetTitle: View {
     }
 }
 
+extension View {
+    /// A sheet's title with a ✕ at its end, on a big screen only: a card there draws no handle, and it stays open while words
+    /// are typed in it (`keepsTypedWords`), so it needs a way out of its own. On a phone the title is as it was and the
+    /// sheet is pulled down.
+    @ViewBuilder func closesSheetAtCorner() -> some View {
+        if WideLayout.isBigScreen {
+            HStack(alignment: .top, spacing: Spacing.s3) {
+                // One line of title stands level with the ✕.
+                frame(maxWidth: .infinity, minHeight: BookingSheetCloseButton.side, alignment: .leading)
+                BookingSheetCloseButton()
+            }
+        } else {
+            self
+        }
+    }
+}
+
+/// The ✕ in the corner of a booking's card, as the team's sheets have it (`BizSheetHeader`).
+struct BookingSheetCloseButton: View {
+    static let side: CGFloat = 28
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        Button { dismiss() } label: {
+            Icon(.x, size: 16, color: Theme.Color.appTextStrong)
+                .frame(width: Self.side, height: Self.side)
+                .background(Theme.Color.appSurfaceSunken, in: Circle())
+                .pointerLift(cornerRadius: Radii.pill)
+                .hitArea(horizontal: Spacing.s2, vertical: Spacing.s2)
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("Close")
+        .accessibilityIdentifier("scheduling.sheet.close")
+    }
+}
+
 /// Requester / attendee summary card with a verified pillar avatar.
 struct BookingRequesterCard: View {
     let booking: BookingDTO

@@ -31,9 +31,14 @@ struct MemberWorkingHoursSheet: View {
         self.onClose = onClose
     }
 
+    /// On a big screen neither Esc nor a tap beside the card drops changed hours; the ✕ does.
+    private var holdsChanges: Bool {
+        WideLayout.isBigScreen && !model.isUntouched
+    }
+
     var body: some View {
         VStack(spacing: Spacing.s0) {
-            BizSheetHeader(title: model.title, onClose: onClose)
+            BizSheetHeader(title: model.title, escCloses: !holdsChanges, onClose: onClose)
             content
             if !model.isReadOnly, case .ready = model.phase {
                 BizSheetFooter {
@@ -56,6 +61,7 @@ struct MemberWorkingHoursSheet: View {
         .background(Theme.Color.appBg)
         // A page's width on an iPad, so the week drawn sits beside its hours; no taller than what it holds.
         .presentationSizingPageFittedOnIPad([.large], dragIndicator: .visible)
+        .keepsTypedWords(holdsChanges)
         .task { await model.load() }
         .sheet(isPresented: $model.showTimezoneSheet) {
             TimezoneSelectorSheet(

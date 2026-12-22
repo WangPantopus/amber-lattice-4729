@@ -298,6 +298,7 @@ struct ChatReportUserSheet: View {
         // The thread keeps what was typed, so closing drops nothing. A report on its way keeps the form: only it says
         // when that failed.
         .mailClosesOnEscape(dropsWords: viewModel.isReporting) { dismiss() }
+        .keepsTypedWords(viewModel.isReporting)
         .accessibilityIdentifier("chatReportUserSheet")
     }
 

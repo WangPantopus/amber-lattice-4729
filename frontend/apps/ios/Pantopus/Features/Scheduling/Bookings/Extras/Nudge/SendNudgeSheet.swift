@@ -32,6 +32,7 @@ struct SendNudgeSheet: View {
         .presentationDetentsFittingContentOnIPad([.large], dragIndicator: .hidden)
         .sendsOnCommandReturn(enabled: viewModel.canSend && !viewModel.didSend) { Task { await viewModel.send() } }
         .dismissesOnEscape(enabled: viewModel.message.isEmpty && !viewModel.isSending)
+        .keepsTypedWords(!viewModel.message.isEmpty && !viewModel.didSend)
         .accessibilityIdentifier("scheduling.sendNudge")
         .task(id: viewModel.didSend) {
             guard viewModel.didSend else { return }
@@ -45,7 +46,7 @@ struct SendNudgeSheet: View {
             ExtrasSheetGrabber()
             ScrollView {
                 VStack(alignment: .leading, spacing: Spacing.s4) {
-                    header
+                    header.closesSheetAtCorner()
                     composer
                     audienceSection
                     channels

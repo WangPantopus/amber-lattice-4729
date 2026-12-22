@@ -214,6 +214,7 @@ struct ProfileWriteLineView: View {
         .navigationTitle(model.write?.text ?? "Write a line about \(model.firstName)")
         .navigationBarTitleDisplayMode(.inline)
         .task { await writer.load(username: model.username) }
+        .keepsTypedWords(!writer.text.isEmpty)
         .accessibilityIdentifier("profileWriteLine")
     }
 
