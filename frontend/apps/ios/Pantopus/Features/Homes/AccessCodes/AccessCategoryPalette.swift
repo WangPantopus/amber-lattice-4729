@@ -209,6 +209,7 @@ private struct CategoryTile: View {
                         lineWidth: isSelected ? 2 : 1
                     )
             )
+            .pointerCardHover(cornerRadius: Radii.md)
         }
         .buttonStyle(.plain)
         .accessibilityIdentifier("\(EditAccessCodeA11y.categoryOption)_\(category.rawValue)")

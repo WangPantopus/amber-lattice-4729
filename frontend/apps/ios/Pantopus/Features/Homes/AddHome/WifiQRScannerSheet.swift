@@ -87,6 +87,8 @@ struct WifiQRScannerSheet: View {
             Button(action: onClose) {
                 Icon(.x, size: 22, strokeWidth: 2, color: Theme.Color.appText)
                     .frame(width: 36, height: 36)
+                    .pointerClickArea()
+                    .pointerHighlight(cornerRadius: Radii.md)
             }
             .buttonStyle(.plain)
             .accessibilityLabel("Close scanner")

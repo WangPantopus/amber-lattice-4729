@@ -262,6 +262,8 @@ struct TodayAdvisorySummary: View {
                         .font(.system(size: 13.5, weight: .semibold))
                         .foregroundStyle(Theme.Color.primaryInk)
                         .frame(minHeight: 44)
+                        .pointerClickArea()
+                        .pointerHighlightsWords()
                 }
                 .accessibilityIdentifier("today.advisory.share")
             }

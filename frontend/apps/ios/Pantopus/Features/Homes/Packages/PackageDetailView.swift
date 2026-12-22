@@ -253,6 +253,7 @@ private struct LoadedShell: View {
                                     .fontWeight(.semibold)
                                     .foregroundStyle(Theme.Color.error)
                             }
+                            .pointerHighlight(outset: Spacing.s2)
                         }
                         .accessibilityIdentifier("packageDetail_remove")
                         .disabled(saving)
@@ -303,6 +304,7 @@ private struct PackageCtaStack: View {
                         .pantopusTextStyle(.small)
                         .fontWeight(.semibold)
                         .foregroundStyle(Theme.Color.appTextSecondary)
+                        .pointerHighlight(outset: Spacing.s2)
                 }
                 .accessibilityIdentifier("packageDetail_markMissing")
                 .disabled(saving)

@@ -208,6 +208,7 @@ struct LivePhotoTileView: View {
             }
         }
         .contentShape(Rectangle())
+        .pointerCardHover(cornerRadius: 0, when: onTap != nil)
         .onTapGesture { onTap?() }
         .holdsLivePhoto(before18: pressAndHold, onChange: pressChanged)
         .onChange(of: isPressing) { _, pressing in pressChanged(pressing) }
@@ -447,6 +448,7 @@ struct PostMediaTileView: View {
                 onFailure: onFailure
             )
             .contentShape(Rectangle())
+            .pointerCardHover(cornerRadius: 0, when: onTap != nil)
             .onTapGesture { onTap?() }
             .accessibilityElement()
             .accessibilityLabel("Photo")
@@ -461,6 +463,7 @@ struct PostMediaTileView: View {
                 .foregroundStyle(Theme.Color.appText)
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .background(Theme.Color.appSurfaceSunken)
+                .pointerCardHover(cornerRadius: 0)
             }
             .buttonStyle(.plain)
             .accessibilityLabel("Open PDF")
@@ -476,6 +479,7 @@ struct PostMediaTileView: View {
                 playDisc
             }
             .contentShape(Rectangle())
+            .pointerCardHover(cornerRadius: 0, when: onTap != nil)
             .onTapGesture { onTap?() }
             .accessibilityElement()
             .accessibilityLabel("Video")

@@ -201,6 +201,7 @@ struct NeighborhoodView: View {
             .frame(height: 48)
             .background(Theme.Color.primarySolid)
             .clipShape(RoundedRectangle(cornerRadius: Radii.md))
+            .pointerLift(cornerRadius: Radii.md)
         }
         .accessibilityIdentifier("nearbyInvite")
     }

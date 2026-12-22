@@ -329,6 +329,7 @@ private struct ExemptionCheckCard: View {
                                 Icon(.externalLink, size: 12, strokeWidth: 2, color: Theme.Color.primaryInk)
                             }
                             .foregroundStyle(Theme.Color.primaryInk)
+                            .pointerHighlight(outset: Spacing.s2)
                         }
                         .padding(.top, 2)
                         .accessibilityIdentifier("place.money.exemption.stateProgramLink")

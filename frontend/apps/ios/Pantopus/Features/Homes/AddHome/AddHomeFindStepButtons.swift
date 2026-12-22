@@ -26,6 +26,7 @@ struct UseCurrentLocationPill: View {
                 RoundedRectangle(cornerRadius: Radii.pill, style: .continuous)
                     .stroke(Theme.Color.primary100, lineWidth: 1)
             )
+            .pointerHighlight(cornerRadius: Radii.pill)
         }
         .buttonStyle(.plain)
         .accessibilityLabel("Use current location")
@@ -46,6 +47,7 @@ struct ManualAddressButton: View {
                     .foregroundStyle(Theme.Color.primaryInk)
             }
             .padding(.vertical, Spacing.s1)
+            .pointerHighlight(outset: Spacing.s2)
         }
         .buttonStyle(.plain)
         .accessibilityIdentifier("addHome_addAddressManually")

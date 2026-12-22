@@ -52,6 +52,8 @@ struct SetupTopBar: View {
             Button { onLeading?() } label: {
                 Icon(leading == .back ? .chevronLeft : .x, size: 22, color: Theme.Color.appText)
                     .frame(width: 36, height: 36)
+                    .pointerClickArea()
+                    .pointerHighlight(cornerRadius: Radii.md)
             }
             .accessibilityIdentifier(leading == .back ? "schedulingTopBarBack" : "schedulingTopBarClose")
             .accessibilityLabel(leading == .back ? "Back" : "Close")
@@ -62,6 +64,8 @@ struct SetupTopBar: View {
         if let trailingIcon {
             Button { onTrailing?() } label: {
                 Icon(trailingIcon, size: 22, color: Theme.Color.appText).frame(width: 36, height: 36)
+                    .pointerClickArea()
+                    .pointerHighlight(cornerRadius: Radii.md)
             }
             .accessibilityIdentifier("schedulingTopBarTrailing")
             .accessibilityLabel(trailingLabel ?? "More options")
@@ -252,6 +256,7 @@ struct SetupMiniToggle: View {
             Circle().fill(Theme.Color.appSurface).frame(width: 14, height: 14).pantopusShadow(.sm).padding(.horizontal, 2)
         }
         .animation(.easeInOut(duration: 0.15), value: isOn)
+        .pointerLift(cornerRadius: Radii.pill)
         .accessibilityAddTraits(isOn ? [.isSelected] : [])
     }
 }
@@ -277,6 +282,7 @@ struct SetupSectionHeader: View {
                         Icon(.chevronRight, size: 13, color: Theme.Color.primaryInk)
                     }
                     .foregroundStyle(Theme.Color.primaryInk)
+                    .pointerHighlight(outset: Spacing.s2)
                 }
             }
         }

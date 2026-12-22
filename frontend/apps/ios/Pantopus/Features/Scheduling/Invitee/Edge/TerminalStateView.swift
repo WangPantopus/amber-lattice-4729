@@ -190,6 +190,7 @@ private struct TerminalCodeInput: View {
                         .frame(width: 42, height: 42)
                         .background(Theme.Color.primary50)
                         .clipShape(RoundedRectangle(cornerRadius: Radii.md, style: .continuous))
+                        .pointerHighlight(cornerRadius: Radii.md)
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel("Submit code")
@@ -284,6 +285,7 @@ private struct TerminalSecondaryButton: View {
                     .stroke(Theme.Color.appBorderStrong, lineWidth: 1)
             )
             .clipShape(RoundedRectangle(cornerRadius: Radii.md, style: .continuous))
+            .pointerHighlight(cornerRadius: Radii.md)
         }
         .buttonStyle(.plain)
         .accessibilityIdentifier("scheduling.terminalState.secondary.\(label)")

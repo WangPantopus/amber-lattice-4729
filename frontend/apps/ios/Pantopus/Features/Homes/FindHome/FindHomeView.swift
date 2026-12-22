@@ -109,6 +109,8 @@ public struct FindHomeView: View {
             Button(action: onBack) {
                 Icon(.chevronLeft, size: 22, color: Theme.Color.appText)
                     .frame(width: 44, height: 44)
+                    .pointerClickArea()
+                    .pointerHighlight()
             }
             .buttonStyle(.plain)
             .accessibilityLabel("Back")
@@ -156,6 +158,7 @@ public struct FindHomeView: View {
                         Icon(.x, size: 16, color: Theme.Color.appTextSecondary)
                             .frame(width: 32, height: 32)
                             .contentShape(Rectangle())
+                            .pointerHighlight(cornerRadius: Radii.md)
                     }
                     .buttonStyle(.plain)
                     .accessibilityLabel("Clear search")
@@ -324,6 +327,7 @@ public struct FindHomeView: View {
                         .frame(height: 44)
                         .background(Theme.Color.primarySolid)
                         .clipShape(RoundedRectangle(cornerRadius: Radii.md, style: .continuous))
+                        .pointerLift(cornerRadius: Radii.md)
                 }
                 .buttonStyle(.plain)
                 .accessibilityIdentifier("findHomeRetry")
@@ -391,6 +395,7 @@ public struct FindHomeView: View {
                 }
                 .frame(minHeight: 44)
                 .contentShape(Rectangle())
+                .pointerRowHover(outset: Spacing.s2)
             }
             .buttonStyle(.plain)
             .allowsHitTesting(!inviteBeside)
@@ -436,6 +441,7 @@ public struct FindHomeView: View {
                                     : Theme.Color.appSurfaceSunken
                             )
                             .clipShape(RoundedRectangle(cornerRadius: Radii.md, style: .continuous))
+                            .pointerLift(cornerRadius: Radii.md)
                     }
                     .buttonStyle(.plain)
                     .disabled(!inviteSubmitEnabled)
@@ -540,6 +546,7 @@ private struct FindHomeResultRow: View {
                 RoundedRectangle(cornerRadius: Radii.md, style: .continuous)
                     .stroke(Theme.Color.appBorder, lineWidth: 1)
             }
+            .pointerCardHover(cornerRadius: Radii.md)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)

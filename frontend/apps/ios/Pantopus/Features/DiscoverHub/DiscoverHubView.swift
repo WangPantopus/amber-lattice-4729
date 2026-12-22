@@ -289,6 +289,7 @@ struct DiscoverCompactMapPreview: View {
                 }
             }
             .contentShape(Rectangle())
+            .pointerCardHover(cornerRadius: 0)
             .onTapGesture(perform: onOpenMap)
             .accessibilityElement(children: .ignore)
             .accessibilityLabel("Open Explore Map")

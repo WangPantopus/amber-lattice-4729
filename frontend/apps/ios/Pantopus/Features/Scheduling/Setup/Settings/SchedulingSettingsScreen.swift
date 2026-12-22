@@ -308,6 +308,8 @@ struct SettingsTopBar52: View {
             Button(action: onBack) {
                 Icon(.chevronLeft, size: 22, color: Theme.Color.appText)
                     .frame(width: 36, height: 36)
+                    .pointerClickArea()
+                    .pointerHighlight(cornerRadius: Radii.md)
             }
             .accessibilityIdentifier("settingsTopBarBack")
             .accessibilityLabel("Back")
@@ -568,6 +570,8 @@ private struct SettingsErrorView: View {
                 .padding(.horizontal, Spacing.s4)
                 .padding(.vertical, 10)
                 .overlay(Capsule().stroke(Theme.Color.appBorder, lineWidth: 1))
+                .pointerClickArea()
+                .pointerHighlight(cornerRadius: Radii.pill)
             }
             Spacer()
         }

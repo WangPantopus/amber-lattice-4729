@@ -245,6 +245,7 @@ public struct HomeCalendarView: View {
                 .background(Theme.Color.homeSolid)
                 .clipShape(Circle())
                 .pantopusShadow(.primary)
+                .pointerLift(cornerRadius: Radii.pill)
         }
         .buttonStyle(.plain)
         .padding(Spacing.s4)
@@ -394,6 +395,7 @@ private struct FilteredEmpty: View {
                     Capsule().stroke(Theme.Color.home.opacity(0.3), lineWidth: 1)
                 )
                 .clipShape(Capsule())
+                .pointerHighlight(cornerRadius: Radii.pill)
             }
             .buttonStyle(.plain)
             .padding(.top, Spacing.s3)

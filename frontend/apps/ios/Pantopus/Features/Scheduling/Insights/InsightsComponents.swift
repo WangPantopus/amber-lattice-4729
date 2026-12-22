@@ -36,6 +36,8 @@ struct InsightsTopBar<Trailing: View>: View {
         HStack(spacing: Spacing.s0) {
             Button(action: onBack) {
                 Icon(.chevronLeft, size: 21, color: Theme.Color.appText).frame(width: 36, height: 36)
+                    .pointerClickArea()
+                    .pointerHighlight(cornerRadius: Radii.md)
             }
             .accessibilityLabel("Back")
             Text(title)
@@ -495,6 +497,8 @@ struct InsightsErrorView: View {
                 .padding(.horizontal, Spacing.s4)
                 .padding(.vertical, 10)
                 .overlay(Capsule().stroke(Theme.Color.appBorder, lineWidth: 1))
+                .pointerClickArea()
+                .pointerHighlight(cornerRadius: Radii.pill)
             }
             .accessibilityIdentifier("scheduling.insights.retry")
             Spacer()

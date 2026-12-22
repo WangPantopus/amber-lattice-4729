@@ -349,6 +349,7 @@ struct PlanStepper: View {
             Icon(.plus, size: 16, color: Theme.Color.appText)
                 .frame(width: 40, height: 40)
                 .background(RoundedRectangle(cornerRadius: 9, style: .continuous).fill(Theme.Color.appSurfaceSunken))
+                .pointerLift(cornerRadius: 9)
         }
         .buttonStyle(PlanPressReportingStyle { pressed in
             holding?.cancel()

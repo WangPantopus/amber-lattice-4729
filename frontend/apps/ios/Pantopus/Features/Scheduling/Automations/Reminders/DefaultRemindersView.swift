@@ -236,7 +236,10 @@ struct DefaultRemindersView: View {
                 Button {
                     if let url = URL(string: UIApplication.openSettingsURLString) { openURL(url) }
                 } label: {
-                    Text("Enable").font(.system(size: 11.5, weight: .bold)).foregroundStyle(model.accent)
+                    Text("Enable")
+                        .font(.system(size: 11.5, weight: .bold))
+                        .foregroundStyle(model.accent)
+                        .pointerHighlight(outset: Spacing.s2)
                 }
                 .accessibilityIdentifier("reminderEnablePush")
             )

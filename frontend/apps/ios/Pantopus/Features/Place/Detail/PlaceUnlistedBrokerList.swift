@@ -88,6 +88,7 @@ private struct UnlistedBrokerCard: View {
                             Icon(.externalLink, size: 13, strokeWidth: 2, color: Theme.Color.primaryInk)
                         }
                         .foregroundStyle(Theme.Color.primaryInk)
+                        .pointerHighlight(outset: Spacing.s2)
                     }
                     .accessibilityIdentifier("place.unlisted.broker.\(broker.id).optOut")
                 }

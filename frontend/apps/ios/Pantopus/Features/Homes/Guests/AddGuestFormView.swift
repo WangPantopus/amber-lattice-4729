@@ -222,6 +222,7 @@ private struct GuestDateRangeSheet: View {
                     .frame(maxWidth: .infinity, minHeight: 48)
                     .background(Theme.Color.primarySolid)
                     .clipShape(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
+                    .pointerLift(cornerRadius: Radii.lg)
             }
             .padding(Spacing.s4)
             .accessibilityIdentifier("customRange_done")

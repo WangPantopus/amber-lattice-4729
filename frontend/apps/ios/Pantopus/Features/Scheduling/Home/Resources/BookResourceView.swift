@@ -124,6 +124,7 @@ struct BookResourceView: View {
             HStack {
                 Button { viewModel.stepDay(-1) } label: {
                     Icon(.chevronLeft, size: 18, color: viewModel.canStepBack ? Theme.Color.appTextStrong : Theme.Color.appTextMuted)
+                        .pointerHighlight(outset: Spacing.s2)
                 }
                 .disabled(!viewModel.canStepBack)
                 .accessibilityLabel("Previous day")
@@ -134,6 +135,7 @@ struct BookResourceView: View {
                 Spacer()
                 Button { viewModel.stepDay(1) } label: {
                     Icon(.chevronRight, size: 18, color: Theme.Color.appTextStrong)
+                        .pointerHighlight(outset: Spacing.s2)
                 }
                 .accessibilityLabel("Next day")
             }

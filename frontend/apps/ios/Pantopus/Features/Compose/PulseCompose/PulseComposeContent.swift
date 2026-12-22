@@ -492,6 +492,7 @@ public struct PulseComposeContent: View {
                     .frame(maxWidth: .infinity, alignment: .leading)
                 Button(action: actions.onDismissPrecheckNudge) {
                     Icon(.x, size: 14, strokeWidth: 2, color: Theme.Color.appTextSecondary)
+                        .pointerHighlight(outset: Spacing.s2)
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel("Dismiss suggestion")
@@ -631,6 +632,7 @@ public struct PulseComposeContent: View {
                     .stroke(active ? .clear : Theme.Color.appBorder, lineWidth: 1)
             )
             .clipShape(RoundedRectangle(cornerRadius: Radii.pill, style: .continuous))
+            .pointerControl(filled: active, cornerRadius: Radii.pill)
         }
         .buttonStyle(.plain)
         .disabled(locked)
@@ -673,6 +675,7 @@ public struct PulseComposeContent: View {
                     .stroke(active ? accent.fg : Theme.Color.appBorder, lineWidth: active ? 1.5 : 1)
             )
             .clipShape(RoundedRectangle(cornerRadius: Radii.md, style: .continuous))
+            .pointerHighlight(cornerRadius: Radii.md)
         }
         .buttonStyle(.plain)
         .accessibilityLabel("\(identity.label) identity")
@@ -989,6 +992,7 @@ public struct PulseComposeContent: View {
                             .frame(maxWidth: .infinity, minHeight: 36)
                             .background(state.lostFoundKind == kind ? Theme.Color.primary600 : Theme.Color.appSurface)
                             .foregroundStyle(state.lostFoundKind == kind ? Theme.Color.appTextInverse : Theme.Color.appText)
+                            .pointerControl(filled: state.lostFoundKind == kind, cornerRadius: Radii.md)
                     }
                     .buttonStyle(.plain)
                     .accessibilityLabel("\(kind.rawValue.capitalized) item")
@@ -1035,6 +1039,7 @@ public struct PulseComposeContent: View {
                             RoundedRectangle(cornerRadius: Radii.md, style: .continuous)
                                 .stroke(Theme.Color.appBorder, lineWidth: 1)
                         )
+                        .pointerHighlight(cornerRadius: Radii.md)
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel("Last seen date, not set")
@@ -1292,6 +1297,7 @@ public struct PulseComposeContent: View {
                     )
                     .padding(2)
             }
+            .pointerCardHover(cornerRadius: Radii.md)
         }
         .buttonStyle(.plain)
         .accessibilityLabel("Remove attachment")
@@ -1333,6 +1339,7 @@ public struct PulseComposeContent: View {
                         .foregroundStyle(Theme.Color.primaryInk)
                         .frame(minHeight: 32)
                         .contentShape(Rectangle())
+                        .pointerHighlightsWords()
                 }
                 .buttonStyle(.plain)
                 .padding(.leading, Spacing.s5)
@@ -1377,6 +1384,7 @@ public struct PulseComposeContent: View {
             }
             .frame(minHeight: 44)
             .contentShape(Rectangle())
+            .pointerRowHover(outset: Spacing.s2)
         }
         .buttonStyle(.plain)
         .accessibilityLabel("Add location")
@@ -1404,6 +1412,7 @@ public struct PulseComposeContent: View {
                     Spacer(minLength: Spacing.s2)
                 }
                 .contentShape(Rectangle())
+                .pointerRowHover(outset: Spacing.s1)
             }
             .buttonStyle(.plain)
             .accessibilityLabel("Change location, \(tag.name)")
@@ -1412,6 +1421,7 @@ public struct PulseComposeContent: View {
                 Icon(.x, size: 16, strokeWidth: 2, color: Theme.Color.appTextSecondary)
                     .frame(width: 44, height: 44)
                     .contentShape(Rectangle())
+                    .pointerHighlight(cornerRadius: Radii.md)
             }
             .buttonStyle(.plain)
             .accessibilityLabel("Remove location")
@@ -1472,6 +1482,8 @@ public struct PulseComposeContent: View {
             }
             .padding(.horizontal, Spacing.s2)
             .frame(minHeight: 44)
+            .pointerClickArea()
+            .pointerRowHover()
         }
         .buttonStyle(.plain)
         .accessibilityLabel(caption.map { "\(option.label), \($0)" } ?? option.label)
@@ -1584,6 +1596,7 @@ public struct PulseComposeContent: View {
                         .stroke(isActive ? .clear : Theme.Color.appBorder, lineWidth: 1)
                 )
                 .clipShape(RoundedRectangle(cornerRadius: Radii.pill, style: .continuous))
+                .pointerControl(filled: isActive, cornerRadius: Radii.pill)
         }
         return Group {
             if isLocked {

@@ -145,7 +145,12 @@ struct PlanPlacePicker: View {
         .frame(maxHeight: mapBeside ? .infinity : nil)
         .clipShape(RoundedRectangle(cornerRadius: Radii.xl, style: .continuous))
         .overlay(alignment: .bottomTrailing) { if center != nil { PlanPlaceMapPickChip() } }
-        .overlay { Color.clear.contentShape(Rectangle()).onTapGesture { if center != nil { pickingOnMap = true } } }
+        .overlay {
+            Color.clear
+                .contentShape(Rectangle())
+                .pointerCardHover(cornerRadius: Radii.xl, when: center != nil)
+                .onTapGesture { if center != nil { pickingOnMap = true } }
+        }
         .accessibilityElement()
         .accessibilityLabel(chosen.map { "Map showing \($0.name)" } ?? "Map near you")
         .accessibilityAddTraits(center != nil ? .isButton : [])

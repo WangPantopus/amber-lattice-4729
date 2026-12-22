@@ -539,6 +539,7 @@ extension PlaceLaunchView {
                             Text("Explore Beacon without an address")
                                 .font(.system(size: 13.5, weight: .medium))
                                 .foregroundStyle(Theme.Color.appTextMuted)
+                                .pointerHighlight(outset: Spacing.s2)
                         }
                         .frame(maxWidth: .infinity)
                         .padding(.top, 4)

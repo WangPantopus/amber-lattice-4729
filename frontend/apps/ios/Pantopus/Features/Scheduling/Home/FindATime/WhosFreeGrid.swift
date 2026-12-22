@@ -82,6 +82,9 @@ struct WhosFreeGrid: View {
                 }
             }
             .contentShape(Rectangle())
+            // Only an hour that is free opens anything.
+            .contentShape(.hoverEffect, RoundedRectangle(cornerRadius: Radii.sm, style: .continuous))
+            .hoverEffect(.highlight, isEnabled: state == .free)
             .onTapGesture(coordinateSpace: .named(space)) { location in
                 if state == .free {
                     onTapFree(member, bucketIndex, location)

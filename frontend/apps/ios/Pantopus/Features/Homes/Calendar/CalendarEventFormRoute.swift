@@ -144,6 +144,8 @@ private struct LoadingShell: View {
                 } label: {
                     Icon(.x, size: 22, color: Theme.Color.appText)
                         .frame(width: 44, height: 44)
+                        .pointerClickArea()
+                        .pointerHighlight()
                 }
                 .accessibilityLabel("Close")
                 Spacer()
@@ -185,6 +187,8 @@ private struct ErrorShell: View {
                 } label: {
                     Icon(.x, size: 22, color: Theme.Color.appText)
                         .frame(width: 44, height: 44)
+                        .pointerClickArea()
+                        .pointerHighlight()
                 }
                 .accessibilityLabel("Close")
                 Spacer()

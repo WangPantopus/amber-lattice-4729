@@ -249,6 +249,7 @@ private struct StoryMapHero: View {
             }
             // The whole map opens wide in the reader; on a card the tap opens the story.
             .contentShape(Rectangle())
+            .pointerCardHover(cornerRadius: Radii.xl, when: !compact)
             .onTapGesture { if !compact { onExpand() } }
             .accessibilityElement(children: .contain)
     }

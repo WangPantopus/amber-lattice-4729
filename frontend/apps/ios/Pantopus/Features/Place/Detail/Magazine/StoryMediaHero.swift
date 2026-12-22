@@ -117,6 +117,7 @@ struct StoryMediaHero: View {
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .clipped()
             .contentShape(Rectangle())
+            .pointerCardHover(cornerRadius: Radii.xl, when: link != nil)
             .onTapGesture { if let link { onOpenLink?(link) } }
             .accessibilityElement(children: .ignore)
             .accessibilityLabel(words.isEmpty ? "Photo" : words)
