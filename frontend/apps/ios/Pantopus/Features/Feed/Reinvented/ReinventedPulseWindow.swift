@@ -217,8 +217,6 @@ struct ReinventedPulseWindowArea: Equatable {
 @Observable
 @MainActor
 final class ReinventedPulseWindowPlace {
-    static let shared = ReinventedPulseWindowPlace()
-
     /// The window's frame at rest in the Pulse view's own space; nil while the phone's sheet shows the list.
     private(set) var frame: CGRect?
 
@@ -250,6 +248,41 @@ final class ReinventedPulseWindowPlace {
         var viewer = "device"
         if case let .signedIn(user) = AuthManager.shared.state { viewer = user.id }
         return "pantopus.pulse.window.\(wide ? "wide" : "tall").\(viewer)"
+    }
+}
+
+/// What one window's Pulse keeps for itself where an iPad shows Pulse in two (`ReinventedMapModel.inWindow`): where its
+/// list window rests, and the place searched in its lens.
+@Observable
+@MainActor
+final class ReinventedPulseInWindow {
+    let list = ReinventedPulseWindowPlace()
+    var searched = ReinventedSearchedPlace.shared
+}
+
+extension ReinventedMapModel {
+    var listWindow: ReinventedPulseWindowPlace {
+        inWindow.list
+    }
+
+    var searched: ReinventedSearchedPlace {
+        inWindow.searched
+    }
+}
+
+/// Tells the map which app window it is in, and opens the composer in the window Post was chosen in.
+struct ReinventedPulseOwnWindow: ViewModifier {
+    let map: ReinventedMapModel
+    let onPost: () -> Void
+    @Environment(\.appSceneID) private var sceneID
+
+    func body(content: Content) -> some View {
+        content
+            .onChange(of: sceneID, initial: true) { _, id in map.inWindow.searched = .of(window: id) }
+            // Post was chosen (a long press on +, or "Post · stays" in the Studio): today's composer, on the Pulse stack.
+            .onChange(of: ReinventedCreateSwitch.shared.postOpenings) { _, _ in
+                if AppScenes.shared.takesLinks(in: sceneID) { onPost() }
+            }
     }
 }
 
