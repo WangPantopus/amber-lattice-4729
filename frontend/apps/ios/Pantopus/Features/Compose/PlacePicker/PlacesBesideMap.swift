@@ -70,7 +70,8 @@ struct PlacesBesideMap: View {
             .contentShape(Circle())
     }
 
-    /// Every place with room around it, never closer than a few streets; around `center` while there are none.
+    /// Every place with room around it, never closer than a few streets; around `center` while there are none. A search
+    /// can find one name on both sides of an ocean: a span over the globe's own is an error in MapKit, so it is capped.
     static func camera(around places: [Place], center: CLLocationCoordinate2D?) -> MapCameraPosition {
         guard let first = places.first else {
             return center.map { .region(MKCoordinateRegion(center: $0, latitudinalMeters: 3000, longitudinalMeters: 3000)) }
@@ -82,8 +83,8 @@ struct PlacesBesideMap: View {
         return .region(MKCoordinateRegion(
             center: CLLocationCoordinate2D(latitude: (south + north) / 2, longitude: (west + east) / 2),
             span: MKCoordinateSpan(
-                latitudeDelta: max(0.006, (north - south) * 1.4),
-                longitudeDelta: max(0.006, (east - west) * 1.4)
+                latitudeDelta: min(120, max(0.006, (north - south) * 1.4)),
+                longitudeDelta: min(300, max(0.006, (east - west) * 1.4))
             )
         ))
     }

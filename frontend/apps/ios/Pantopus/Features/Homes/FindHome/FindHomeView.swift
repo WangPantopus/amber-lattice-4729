@@ -56,11 +56,15 @@ public struct FindHomeView: View {
         .frame(minWidth: 0, maxWidth: .infinity)
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
         .readsPlaceHinge($hinge)
-        .readableColumnWidens(from: WideLayout.isBigScreen ? Self.besideWidth : .infinity)
+        .readableColumnWidens(from: allowsBeside ? Self.besideWidth : .infinity)
         .background(Theme.Color.appBg)
         .navigationBarBackButtonHidden(true)
         .offlineBanner(isOffline: !NetworkMonitor.shared.isOnline)
         .onChange(of: viewModel.pendingEvent) { _, event in handle(event) }
+        // Typed beside the results, the code stays open and on screen when a fold or a turn puts it under them.
+        .onChange(of: viewModel.inviteCode) { _, code in
+            if inviteBeside, !code.isEmpty { viewModel.isInviteSectionExpanded = true }
+        }
         .onAppear {
             guard !focusedOnOpen else { return }
             focusedOnOpen = true
@@ -83,8 +87,13 @@ public struct FindHomeView: View {
     /// Room for the results at a phone's width and the invite code beside them.
     private static let besideWidth: CGFloat = 720
 
+    /// Not at the accessibility text sizes: one column there, at the reading width.
+    private var allowsBeside: Bool {
+        WideLayout.isBigScreen && !dynamicTypeSize.isAccessibilitySize
+    }
+
     private var inviteBeside: Bool {
-        WideLayout.isBigScreen && !dynamicTypeSize.isAccessibilitySize && width >= Self.besideWidth
+        allowsBeside && width >= Self.besideWidth
     }
 
     /// From the Duo's fold to the edge where the fold runs down the screen; nil under the results.

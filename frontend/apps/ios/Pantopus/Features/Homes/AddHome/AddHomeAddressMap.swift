@@ -15,35 +15,52 @@ struct AddHomeResultsMap: View {
     let viewModel: AddHomeWizardViewModel
     let onPick: (GeoSuggestion) -> Void
     @Environment(\.wideColumnsSplit) private var isBeside
+    /// The addresses found last. The search empties its list at every key, so they stay on the map until the next ones
+    /// come, or it would go and come back with each letter.
+    @State private var lastFound: [GeoSuggestion] = []
 
     var body: some View {
         if isBeside {
-            let found = viewModel.searchResults.filter { $0.latitude != nil && $0.longitude != nil }
-            let area = viewModel.searchArea
-            if found.isEmpty, area == nil {
-                AddHomeMapPlaceholder()
-            } else {
-                PlacesBesideMap(
-                    places: found.compactMap { result in
-                        guard let latitude = result.latitude, let longitude = result.longitude else { return nil }
-                        return PlacesBesideMap.Place(
-                            id: result.suggestionId,
-                            name: result.primaryText,
-                            latitude: latitude,
-                            longitude: longitude,
-                            icon: .home
-                        )
-                    },
-                    center: area.map { CLLocationCoordinate2D(latitude: $0.latitude, longitude: $0.longitude) },
-                    showsNames: true,
-                    tint: Theme.Color.homeSolid
-                ) { id in
-                    if let result = viewModel.searchResults.first(where: { $0.suggestionId == id }) { onPick(result) }
+            map
+                .onChange(of: viewModel.searchResults, initial: true) { _, results in
+                    if !results.isEmpty { lastFound = results }
                 }
-                .frame(height: AddHomeMapPlaceholder.height)
-                .accessibilityIdentifier("addHomeMap")
-            }
+                // Nothing found, or the search is cleared: the next one starts without the old pins.
+                .onChange(of: viewModel.isFindingAddress) { _, isFinding in
+                    if !isFinding, viewModel.searchResults.isEmpty { lastFound = [] }
+                }
         }
+    }
+
+    @ViewBuilder private var map: some View {
+        let isSearching = viewModel.searchResults.isEmpty && viewModel.isFindingAddress
+        let places = (isSearching ? lastFound : viewModel.searchResults).compactMap(Self.place(for:))
+        let area = viewModel.searchArea
+        if places.isEmpty, area == nil {
+            AddHomeMapPlaceholder()
+        } else {
+            PlacesBesideMap(
+                places: places,
+                center: area.map { CLLocationCoordinate2D(latitude: $0.latitude, longitude: $0.longitude) },
+                showsNames: true,
+                tint: Theme.Color.homeSolid
+            ) { id in
+                if let result = viewModel.searchResults.first(where: { $0.suggestionId == id }) { onPick(result) }
+            }
+            .frame(height: AddHomeMapPlaceholder.height)
+            .accessibilityIdentifier("addHomeMap")
+        }
+    }
+
+    private static func place(for result: GeoSuggestion) -> PlacesBesideMap.Place? {
+        guard let latitude = result.latitude, let longitude = result.longitude else { return nil }
+        return PlacesBesideMap.Place(
+            id: result.suggestionId,
+            name: result.primaryText,
+            latitude: latitude,
+            longitude: longitude,
+            icon: .home
+        )
     }
 }
 
