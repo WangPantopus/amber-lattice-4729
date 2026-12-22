@@ -968,12 +968,16 @@ function homeOf(userId) {
   return home;
 }
 
+// Wider than this (degrees; a state and more) the middle of the map is nowhere near the person: no distance is told.
+const VAGUE_DEGREES = 5;
+
 /** What "nearby" is counted from: the person's home while the map shows it, else the middle of what it shows. */
 async function hereIn(box, userId) {
   if (!box) return null;
   const home = await pulseSuggest.withDeadline(homeOf(userId), 200, null);
   if (home && home.lat >= box.south && home.lat <= box.north && home.lng >= box.west && home.lng <= box.east) return home;
-  return { lat: (box.south + box.north) / 2, lng: (box.west + box.east) / 2 };
+  const vague = box.north - box.south > VAGUE_DEGREES || box.east - box.west > VAGUE_DEGREES;
+  return { lat: (box.south + box.north) / 2, lng: (box.west + box.east) / 2, vague };
 }
 
 const suggestSchema = Joi.object({

@@ -398,7 +398,7 @@ async function suggestPeople(user, q, intent, limit = 2) {
   }
 }
 
-/** Unified 5-type autocomplete for the Pulse search lens. `center`: what "nearby" is counted from. */
+/** Unified 5-type autocomplete for the Pulse search lens. `center`: what "nearby" is counted from (`vague`: only in order). */
 async function suggest(user, { q = '', box = null, time = 'live', center = null } = {}) {
   const trimmed = String(q || '').replace(/\s+/g, ' ').trim().slice(0, 100);
   if (trimmed.length < 2) {
@@ -430,12 +430,13 @@ async function suggest(user, { q = '', box = null, time = 'live', center = null 
   const places = hasLocalContent
     ? rawPlaces.filter((p) => p.is_address || p.distance_m == null || p.distance_m <= 150_000 || p.title.toLowerCase() === qLower)
     : rawPlaces;
+  const told = (rows) => (center?.vague ? rows.map((row) => ({ ...row, distance_m: null })) : rows);
 
   return {
     intent,
     starters: [],
-    places,
-    businesses,
+    places: told(places),
+    businesses: told(businesses),
     posts,
     plans,
     people,
