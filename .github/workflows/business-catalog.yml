@@ -128,7 +128,8 @@ jobs:
     name: Build, check and publish
     if: github.event_name != 'pull_request'
     runs-on: ubuntu-24.04
-    timeout-minutes: 300
+    # GitHub ends a job after six hours. The whole country took four on December 22, without the address checks.
+    timeout-minutes: 350
     env:
       # Only master publishes: staging and production servers follow the same bucket.
       BUSINESS_CATALOG_BUCKET: ${{ github.ref == 'refs/heads/master' && (github.event_name == 'schedule' || inputs.publish) && vars.BUSINESS_CATALOG_BUCKET || '' }}
