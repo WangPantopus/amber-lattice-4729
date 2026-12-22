@@ -411,6 +411,7 @@ public struct EarnView: View {
                         Text(action)
                             .font(.system(size: 11.5, weight: .semibold))
                             .foregroundStyle(Theme.Color.primaryInk)
+                            .mailWordHighlight(vertical: 4)
                     }
                     .buttonStyle(.plain)
                     .accessibilityIdentifier("earnSectionAction-\(overline)")
@@ -488,6 +489,7 @@ private struct EarnTopBar: View {
                 Icon(.chevronLeft, size: 22, color: Theme.Color.appText)
                     .frame(width: 44, height: 44)
                     .contentShape(Rectangle())
+                    .pointerHighlight(cornerRadius: Radii.pill)
             }
             .buttonStyle(.plain)
             .accessibilityLabel("Back")
@@ -507,6 +509,7 @@ private struct EarnTopBar: View {
                 Icon(.helpCircle, size: 22, color: Theme.Color.appText)
                     .frame(width: 44, height: 44)
                     .contentShape(Rectangle())
+                    .pointerHighlight(cornerRadius: Radii.pill)
             }
             .buttonStyle(.plain)
             .accessibilityLabel("Earn help")
@@ -551,6 +554,7 @@ private struct CashOutCTA: View {
             .background(Theme.Color.primarySolid)
             .clipShape(RoundedRectangle(cornerRadius: Radii.lg + 2, style: .continuous))
             .pantopusShadow(.primary)
+            .pointerLift(cornerRadius: Radii.lg + 2)
         }
         .buttonStyle(.plain)
         .accessibilityLabel("Cash out $\(amount)")
@@ -576,6 +580,7 @@ private struct BrowseCTA: View {
                 .background(Theme.Color.primarySolid)
                 .clipShape(RoundedRectangle(cornerRadius: Radii.lg + 2, style: .continuous))
                 .pantopusShadow(.primary)
+                .pointerLift(cornerRadius: Radii.lg + 2)
             }
             .buttonStyle(.plain)
             .accessibilityIdentifier("earnBrowseTasksButton")

@@ -188,6 +188,7 @@ private struct LoadingShell: View {
                 .padding(.horizontal, Spacing.s4)
             }
         )
+        .headerBeside()
     }
 }
 
@@ -268,6 +269,8 @@ private struct LoadedShell: View {
                 )
             }
         )
+        // On a big screen: the package and its buttons in a panel, its details beside it.
+        .headerBeside()
     }
 }
 

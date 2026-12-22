@@ -13,7 +13,7 @@
  *   5. Optional street addresses, cities & ZIPs (`geoProvider.autocomplete`, cached via `geoCache`).
  *
  * Privacy invariants (CONTRACT.md §4):
- *   - Never returns `is_individual`, registry-only (`has_place_listing !== 1`), closed, non-commercial,
+ *   - Never returns `is_individual`, registry-only (unless pinned from a public permit), closed, non-commercial,
  *     or suppressed listings.
  *   - Home-like catalog listings (`serves_area: true`) and private-address Pantopus businesses never
  *     expose a street address or exact pin (`lat: null, lng: null, distance_m: null` for home-like listings).
@@ -33,6 +33,7 @@ const businessGroups = require('../businessCatalog/groups');
 const geoProvider = require('../geo');
 const exclusions = require('./exclusions');
 const osmFallback = require('./osmFallback');
+const { submissionToCatalogPlace } = require('./submissions');
 const { openState } = require('./hours');
 
 const MAX_LIMIT = 15;
@@ -415,8 +416,7 @@ function fuzzyNearbyCatalog(rawQuery, center, { groups, ex, limit = 8 }) {
         hours: row.hours_json ? (() => { try { return JSON.parse(row.hours_json); } catch { return null; } })() : null,
         confidence: row.confidence ?? 0.5,
         open_status: 'open',
-        has_place_listing: true,
-        is_individual: false,
+        on_map: true,
       },
       group,
       tScore,
@@ -453,14 +453,21 @@ async function searchCatalogSuggestions({
   }).catch(() => []));
   const batches = await Promise.all(searches);
 
+  // What the catalog's own words can't find: approved suggestions, and listings an admin renamed.
+  const says = (name) => textScore(name, null, null, qFold, qWords) > 0;
+  batches.push([...(ex.submissions?.values() || [])].filter((sub) => says(sub.name))
+    .map((sub) => ({ ...submissionToCatalogPlace(sub), category_group: sub.category_group })));
+  const renamed = [...(ex.overrides || [])].filter(([, ov]) => ov.name && says(ov.name)).slice(0, 5);
+  batches.push(await Promise.all(renamed.map(([id]) => catalog.byId(id).catch(() => null))));
+
   for (const list of batches) {
     for (const place of list) {
       if (!place || !place.pantopus_id || seen.has(place.pantopus_id)) continue;
-      if (place.is_individual || place.has_place_listing === false || place.open_status === 'closed') continue;
+      if (!place.on_map || place.open_status === 'closed') continue;
       if (exclusions.hides(ex, place.pantopus_id)) continue;
       const ov = ex.overrides?.get(place.pantopus_id);
       const eff = ov ? exclusions.applyOverrideToPlace(place, ov) : place;
-      const group = businessGroups.groupOf([eff.category, ...(eff.categories || [])]);
+      const group = eff.category_group || businessGroups.groupOf([eff.category, ...(eff.categories || [])]);
       if (!group) continue;
       if (groups && !groups.includes(group)) continue;
 

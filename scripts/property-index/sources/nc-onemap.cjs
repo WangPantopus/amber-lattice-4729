@@ -6,7 +6,9 @@
 // valuation type says, so an assessment is only ever labeled one. The Eastern Band of Cherokee Indians' lands have their
 // own file and aren't read here: their data is theirs. Owner and mailing columns are never decoded. A few counties' newest
 // files have lost their street numbers (and sometimes values), while an older file of OneMap's still has them: those parcels
-// read the older file's columns wherever the newest is blank, by parcel number.
+// read the older file's columns wherever the newest is blank, by parcel number. Where the newest file gives a lost column another way, that is
+// read instead: acres from a parcel's shape, a total from its land and building, a use's name or code from the last file that had both.
+// Most files give a property no ZIP or town: it is looked up by those of the nearest address on the state's own list (lib/nc-addresses.cjs).
 
 const fs = require('node:fs');
 const path = require('node:path');
@@ -19,13 +21,14 @@ const { year, isoDate, zipCode, realUnit, onRecord } = require('../lib/addresses
 const { positive, put, word } = require('../lib/values.cjs');
 const { mapLot } = require('../lib/held.cjs');
 const { condoBuildings } = require('../lib/condos.cjs');
+const { addressList, fillPlaces } = require('../lib/nc-addresses.cjs');
 const { log } = require('../lib/log.cjs');
 
 const BUCKET = 'https://dit-cgia-gis-data.s3.amazonaws.com';
 const BUILDINGS = 'https://services1.arcgis.com/YBWrN5qiESVpqi92/arcgis/rest/services/NC_Risk_Building_Footprints/FeatureServer/0';
 const BUILDING_COLUMNS = ['PID', 'OCCUP_TYPE', 'YEAR_BUILT', 'YRBUILTSRC', 'HTD_SQ_FT', 'HTDSQFTSRC', 'NUM_STORY', 'FOUND_TYPE', 'BUILD_TYPE'];
 const COUNTY_SOURCED = new Set(['1000', '2000', '2010']);
-const COLUMNS = ['PARNO', 'ALTPARNO', 'GISACRES', 'IMPROVVAL', 'LANDVAL', 'PARVAL', 'PARVALTYPE', 'SITEADD', 'SUNIT', 'SCITY', 'SZIP', 'STRUCTYEAR', 'SALEDATE', 'SUBDIVISIO', 'PARUSEDESC', 'PARUSECODE', 'REVISEYEAR'];
+const COLUMNS = ['PARNO', 'ALTPARNO', 'GISACRES', 'IMPROVVAL', 'LANDVAL', 'PARVAL', 'PARVALTYPE', 'SITEADD', 'SUNIT', 'SCITY', 'SZIP', 'STRUCTYEAR', 'SALEDATE', 'SUBDIVISIO', 'PARUSEDESC', 'PARUSECODE', 'REVISEYEAR', 'ST_AREA(SH'];
 
 // The state's counties in FIPS order: the file names, and each one's code is its place times two, minus one.
 const COUNTY_FILES = [
@@ -138,7 +141,8 @@ function fromRow(row, fips, county, buildings) {
   put(facts, 'county_use_code', word(row.PARUSECODE));
   const valueType = String(row.PARVALTYPE ?? '').trim().toUpperCase();
   put(facts, valueType.startsWith('MARKET') || valueType.startsWith('APPRAIS') ? 'market_value' : 'assessed_value', positive(row.PARVAL));
-  if (positive(row.PARVAL)) put(facts, 'value_year', positive(row.REVISEYEAR));
+  // Usually a year, but Caswell's is a whole date ("20221207") and Washington's too ("2006 DEC 13").
+  if (positive(row.PARVAL)) put(facts, 'value_year', positive(/^(?:19|20)\d\d/.exec(String(row.REVISEYEAR ?? '').trim())?.[0]));
   const sold = isoDate(row.SALEDATE);
   if (sold && sold > '1800') facts.sale_date = sold;
   return { id: `pp:${kind}:${fips}:${parcel}`, kind, home_type: homeType, address: { ...parsed, city: String(word(row.SCITY) || '').toUpperCase(), zip: zipCode(row.SZIP) }, facts, ...mapLot(facts, 'lot_acres') };
@@ -175,8 +179,23 @@ function tableOf(zip, name) {
   return member;
 }
 
+/** Each row's parcel as a point, from the shapefile the table belongs to: a 100-byte header, then every row's length, type (1 is a point) and x and y. */
+function pointsOf(zip, member) {
+  const bytes = execFileSync('unzip', ['-p', zip, member.replace(/\.dbf$/i, '.shp')], { maxBuffer: 2 ** 31 - 1 });
+  const points = [];
+  for (let at = 100; at < bytes.length; at += 8 + bytes.readUInt32BE(at + 4) * 2) points.push(bytes.readInt32LE(at + 8) === 1 ? [bytes.readDoubleLE(at + 12), bytes.readDoubleLE(at + 20)] : null);
+  return points;
+}
+
 const parcelOf = (row) => word(row.PARNO) || word(row.ALTPARNO);
-const OPTIONAL = { optional: ['ALTPARNO'] };
+const OPTIONAL = { optional: ['ALTPARNO', 'ST_AREA(SH'] };
+// Granville's December 2026 file has no acres. Its shapes' own areas, in square feet, are within 1% of the acres its April file gave on 96% of parcels.
+const NO_ACRES = new Set(['granville']);
+// Craven's November 2026 file has no totals, and use code 0 on every parcel. In its May file the total is the land plus the building on every
+// parcel but one, and each use has one code.
+const NO_TOTALS = new Set(['craven']);
+// Haywood's December 2026 file names no uses, and Craven's gives no codes: their May files pair the two.
+const USES_IN_OLDER_FILE = new Set(['craven', 'haywood']);
 // Fewer of its parcels than this with a street number and an older file isn't one that still has them.
 const OLDER_FILE_SHARE = 0.3;
 // No file OneMap holds for these has street numbers, back to 2015 (checked November 2026): they need the county's own file.
@@ -203,6 +222,41 @@ async function olderRows(work, name, older) {
   return null;
 }
 
+/** Each use code's name and each name's code, from a county's newest older file that has both. A code with two names, or a name with two codes, is left out. */
+async function olderUses(work, name, older) {
+  const [names, codes] = [new Map(), new Map()];
+  const pair = (map, key, value) => map.set(key, map.has(key) && map.get(key) !== value ? null : value);
+  for (const { key, date } of older) {
+    const zip = path.join(work, 'nc-onemap', `${name}-uses.zip`);
+    download(`${BUCKET}/${key}`, zip);
+    for await (const { PARUSEDESC: use, PARUSECODE: code } of dbfRows(zip, tableOf(zip, name), ['PARUSEDESC', 'PARUSECODE'])) {
+      if (!use || !code || code === '0') continue;
+      pair(names, code, use);
+      pair(codes, use, code);
+    }
+    fs.rmSync(zip, { force: true });
+    if (names.size) {
+      log(`${name}: ${names.size} use codes and their names in its ${date} file`);
+      break;
+    }
+  }
+  return { names, codes };
+}
+
+/** A row of the newest file, with what it says another way put back in its own column. */
+function mended(row, fips, name, uses) {
+  // Beaufort's November 2026 file puts the county's own code in front of every number ("37013_").
+  for (const column of ['PARNO', 'ALTPARNO']) if (row[column]?.startsWith(`${fips}_`)) row[column] = row[column].slice(fips.length + 1).trim();
+  if (NO_ACRES.has(name) && !positive(row.GISACRES) && positive(row['ST_AREA(SH'])) row.GISACRES = (row['ST_AREA(SH'] / 43560).toFixed(4);
+  if (NO_TOTALS.has(name) && !positive(row.PARVAL)) row.PARVAL = String((positive(row.LANDVAL) || 0) + (positive(row.IMPROVVAL) || 0));
+  if (uses) {
+    if (row.PARUSECODE === '0') row.PARUSECODE = '';
+    if (!row.PARUSEDESC) row.PARUSEDESC = uses.names.get(row.PARUSECODE) || '';
+    else if (!row.PARUSECODE) row.PARUSECODE = uses.codes.get(row.PARUSEDESC) || '';
+  }
+  return row;
+}
+
 const filled = (row) => Object.fromEntries(Object.entries(row).filter(([, value]) => String(value ?? '').trim()));
 
 /** The bucket's county files and the building layer's code lists, which every county's entry reads. */
@@ -223,7 +277,7 @@ const fipsOfFile = (name) => {
 };
 
 /** One county's entry from its newest file (or an older one that still has street numbers). Null when no parcel has a street number. */
-async function countyEntry(work, lists, name, { key, date, older }, useDescriptions) {
+async function countyEntry(work, lists, name, { key, date, older }, { useDescriptions = null, addresses = null } = {}) {
   const fips = fipsOfFile(name);
   const buildings = await buildingsOf(work, fips, lists);
   const zip = path.join(work, 'nc-onemap', `${name}.zip`);
@@ -233,10 +287,17 @@ async function countyEntry(work, lists, name, { key, date, older }, useDescripti
   const seen = new Set();
   const county = `${name.replace(/-/g, ' ').replace(/(^|\s)\S/g, (first) => first.toUpperCase()).replace(/^Mc(\w)/, (_, next) => `Mc${next.toUpperCase()}`)} County`;
   let noAddress = 0;
+  const uses = USES_IN_OLDER_FILE.has(name) ? await olderUses(work, name, older) : null;
+  const points = addresses ? pointsOf(zip, member) : null;
+  const nearby = new Map();
   const read = async (earlier) => {
     const columns = useDescriptions ? [...COLUMNS, 'PARUSEDSC2'] : COLUMNS;
     const options = useDescriptions ? { optional: [...OPTIONAL.optional, 'PARUSEDSC2'] } : OPTIONAL;
-    for await (const row of dbfRows(zip, member, columns, options)) {
+    let at = -1;
+    for await (const line of dbfRows(zip, member, columns, { ...options, includeDeleted: true })) {
+      at += 1;
+      if (!line) continue;
+      const row = mended(line, fips, name, uses);
       // Lenoir's November export moved the primary description into its secondary column.
       // Older files used that column for a different classification. Only use words the county confirms for this primary code.
       if (useDescriptions && !row.PARUSEDESC) {
@@ -248,13 +309,17 @@ async function countyEntry(work, lists, name, { key, date, older }, useDescripti
           row.PARUSECODE = '';
         }
       }
-      const record = fromRow(earlier ? { ...earlier.get(parcelOf(row)), ...filled(row) } : row, fips, county, buildings);
+      const whole = earlier ? { ...earlier.get(parcelOf(row)), ...filled(row) } : row;
+      if (addresses) whole.SITEADD = addresses.street(whole.SITEADD);
+      const record = fromRow(whole, fips, county, buildings);
       if (!record) noAddress += 1;
       else if (!seen.has(record.id)) {
         seen.add(record.id);
         byCounty.push(record);
+        if (addresses) nearby.set(record.id, addresses.placeOf(record.address, points[at]));
       }
     }
+    if (points && points.length !== at + 1) throw new Error(`${county}'s parcel points no longer match its table`);
   };
   await read(null);
   if (!byCounty.length && !NEVER_NUMBERED.has(name)) {
@@ -269,6 +334,7 @@ async function countyEntry(work, lists, name, { key, date, older }, useDescripti
   // A county whose file has no street numbers has nothing to look up.
   if (!byCounty.length) return null;
   for (const building of condoBuildings(byCounty, { fips, county })) byCounty.push(building);
+  fillPlaces(byCounty, nearby);
   return {
     fips, state: 'NC', name: county, publisher: 'NC OneMap', dataset: 'county parcels and building layer', method: 'state', source: 'nc-onemap', title: 'State records', as_of: date, stale_after_days: 400, records: byCounty,
   };
@@ -285,7 +351,7 @@ async function* build({ work, compare = null }) {
       continue;
     }
     if ((OWN_CONNECTOR.has(fips) && !compare) || (only.length && !only.includes(fips))) continue;
-    const entry = await countyEntry(work, lists, name, file);
+    const entry = await countyEntry(work, lists, name, file, { addresses: compare ? null : addressList(work, name) });
     if (entry) yield entry;
   }
 }
@@ -295,7 +361,7 @@ async function countyParcels(work, fips, useDescriptions) {
   const { files, lists } = await stateFiles();
   const name = [...files.keys()].find((file) => fipsOfFile(file) === fips);
   if (!name) throw new Error(`OneMap no longer lists a file for ${fips}`);
-  const entry = await countyEntry(work, lists, name, files.get(name), useDescriptions);
+  const entry = await countyEntry(work, lists, name, files.get(name), { useDescriptions });
   if (!entry) throw new Error(`${fips}'s OneMap parcels have no street numbers`);
   return entry;
 }

@@ -136,6 +136,7 @@ struct LocalOfferDetailView: View {
                 }
                 .frame(minHeight: 44)
                 .contentShape(Rectangle())
+                .mailWordHighlight()
             }
             .buttonStyle(.plain)
             .accessibilityLabel("Back to Mailbox")
@@ -292,6 +293,7 @@ private extension LocalOfferDetailView {
                         RoundedRectangle(cornerRadius: Radii.lg, style: .continuous)
                             .stroke(Theme.Color.appBorder, lineWidth: 1)
                     )
+                    .pointerHighlight()
             }
             .accessibilityIdentifier("localOfferDetail.cta")
         }
@@ -395,6 +397,7 @@ private extension LocalOfferDetailView {
                 }
                 .frame(minHeight: 44)
                 .contentShape(Rectangle())
+                .mailRowHover()
             }
             .buttonStyle(.plain)
             .accessibilityIdentifier("localOfferDetail.finePrint")
@@ -428,6 +431,7 @@ private extension LocalOfferDetailView {
                     .foregroundStyle(Theme.Color.appTextSecondary)
                     .frame(maxWidth: .infinity, minHeight: 44)
                     .contentShape(Rectangle())
+                    .pointerRowHover(cornerRadius: Radii.md)
             }
             .buttonStyle(.plain)
             .disabled(viewModel.isStopping)
@@ -441,6 +445,7 @@ private extension LocalOfferDetailView {
                         .foregroundStyle(Theme.Color.primaryInk)
                         .frame(maxWidth: .infinity, minHeight: 44)
                         .contentShape(Rectangle())
+                        .pointerRowHover(cornerRadius: Radii.md)
                 }
                 .buttonStyle(.plain)
                 .accessibilityIdentifier("localOfferDetail.settings")

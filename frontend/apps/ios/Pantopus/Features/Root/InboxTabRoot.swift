@@ -24,6 +24,8 @@ public struct InboxTabRoot: View {
     /// when something changed.
     @State private var chatListModel = ChatListViewModel()
     @State private var router = DeepLinkRouter.shared
+    /// The window these tabs are in: a link opens in the one the person is using.
+    @Environment(RootTabModel.self) private var rootTabs: RootTabModel?
     /// P6.6 — "Invite to Pantopus" opens the system share sheet with the
     /// store link prefilled.
     @State private var systemSheet: SystemSheetRequest?
@@ -53,14 +55,14 @@ public struct InboxTabRoot: View {
                 }
             }
         }
-        .onChange(of: router.pending) { _, pending in
+        .onChange(of: router.pending(in: rootTabs?.sceneID)) { _, pending in
             consumeDeepLinkIfNeeded(pending: pending)
         }
         .onAppear {
-            consumeDeepLinkIfNeeded(pending: router.pending)
+            consumeDeepLinkIfNeeded(pending: router.pending(in: rootTabs?.sceneID))
         }
         .task {
-            consumeDeepLinkIfNeeded(pending: router.pending)
+            consumeDeepLinkIfNeeded(pending: router.pending(in: rootTabs?.sceneID))
         }
         .sheet(item: $systemSheet) { request in request.makeView() }
         .alert("Couldn't open profile. Please try again.", isPresented: $profileUnavailable) {}
@@ -70,6 +72,7 @@ public struct InboxTabRoot: View {
         .onChange(of: currentUserId) { _, userId in
             conversationModels.retain(routes: [], userId: userId)
         }
+        .takesMessagesKeys($path, sideBySide: isSideBySide)
     }
 
     private var navigationPathBinding: Binding<NavigationPath> {
@@ -207,7 +210,7 @@ public struct InboxTabRoot: View {
                 viewModel: conversationModel(for: dest),
                 mode: dest.kind,
                 onUseAIDraft: { draft in
-                    path.append(draftRoute(for: draft))
+                    if let composer = draft.opens { rootTabs?.assistantDraft = composer } else { path.append(draftRoute(for: draft)) }
                 },
                 onContentLoaded: { completeConversationArrival(dest) },
                 onOpenProfile: { userId in

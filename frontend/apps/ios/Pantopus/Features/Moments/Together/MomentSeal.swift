@@ -191,9 +191,9 @@ struct RelicsNearSection: View {
         .task { await model.read() }
         .sheet(item: $model.opened) { moment in
             MomentRelicOpened(moment: moment)
-                // Page-sized on an iPad, where its picture and details sit side by side (`WideColumns` needs two phone columns).
-                .presentationSizingPageOnIPad()
-                .presentationDragIndicator(.visible)
+                // Page-wide on an iPad, where its picture and details sit side by side (`WideColumns` needs two phone columns), and as
+                // tall as they are.
+                .presentationSizingPageFittedOnIPad([.large], dragIndicator: .visible)
         }
         .accessibilityIdentifier("reinventedPulse.relics")
     }

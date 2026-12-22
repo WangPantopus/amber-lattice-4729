@@ -6,12 +6,14 @@
 const { parse, sortKey } = require('../../../backend/services/propertyRecords/addressKey');
 const { resolve } = require('../../../backend/services/propertyRecords/identity');
 
+const published = ({ facts }) => (facts.address_on_record ? parse(facts.address_on_record) : null);
+
 /**
  * The extra records: each home its own line finds nothing for, or finds another record for, filed again at that line. With
  * `onlyWrong`, only a home whose own line finds another home's record (the worst answer); a line that finds nothing or a building
- * is left as it is.
+ * is left as it is. `read` gives a record's own line as the app reads it, where the county publishes none.
  */
-function alsoAtOwnLine(records, { onlyWrong = false } = {}) {
+function alsoAtOwnLine(records, { onlyWrong = false, read = published } = {}) {
   const byKey = new Map();
   for (const record of records) {
     const key = sortKey(record.address);
@@ -21,7 +23,7 @@ function alsoAtOwnLine(records, { onlyWrong = false } = {}) {
   const twins = [];
   for (const record of records) {
     if ((record.kind !== 'property' && record.kind !== 'unit') || record.restricted) continue;
-    const own = record.facts.address_on_record ? parse(record.facts.address_on_record) : null;
+    const own = read(record);
     if (!own) continue;
     const answer = resolve({ ...own, zip: record.address.zip, city: record.address.city }, byKey.get(sortKey(own)) || []);
     // Found, or already asked which home: nothing to add.

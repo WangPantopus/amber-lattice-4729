@@ -46,7 +46,7 @@ struct HomeRecordPictureBlock: View {
                         aboveView(above)
                     }
                 }
-                .frame(height: 230)
+                .homeRecordPhotoHeight(230)
                 .clipShape(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
                 if let caption = picture.caption, !caption.isEmpty, shows == .above {
                     Text(caption)

@@ -8,9 +8,10 @@
  *    active team or holding one of its active seats, is refused as a payer. A failed check refuses too.
  *  - feeBasisFor: who brought the customer, which sets the rate (spec section 3A; founder decision W1). Pantopus
  *    brought them when the sale comes from a Pantopus lead (a task or Crew Day), or when the customer's record says
- *    Pantopus brought them and this is their first paid purchase; a customer Pantopus surfaced with no record yet
- *    (`discovered`) counts too. Everything else is the business's own. A failed read answers 'own', so nobody is
- *    charged a newcomer's rate on a guess (as isNewToBusiness).
+ *    Pantopus brought them and this is their first paid purchase (how a Crew Day arranged by hand counts: its households
+ *    are marked on that record, crewDayHouseholds); a customer Pantopus surfaced with no record yet (`discovered`) counts
+ *    too. Everything else is the business's own. A failed read answers 'own', so nobody is charged a newcomer's rate on a
+ *    guess (as isNewToBusiness).
  *  - payoutAccountReady: a business takes card payments only into its own Stripe payout account, once Stripe has
  *    enabled both its charges and its payouts (founder decision W4): money never lands in a business wallet nobody
  *    can open.

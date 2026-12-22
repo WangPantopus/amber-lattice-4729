@@ -162,8 +162,8 @@ public struct PlansTabRoot: View {
                 hostRequest = nil
             }
         }
-        .onChange(of: plans.pending) { _, _ in consumePlansHandOff() }
-        .onChange(of: plans.pendingHost) { _, _ in consumePlansHandOff() }
+        .onChange(of: AppScenes.shared.waiting(plans.pending, in: rootTabs.sceneID)) { _, _ in consumePlansHandOff() }
+        .onChange(of: AppScenes.shared.waiting(plans.pendingHost, in: rootTabs.sceneID)) { _, _ in consumePlansHandOff() }
         .onChange(of: plansFlags.plans) { _, isOn in
             // Plans switched off: nothing of Plans is left open (the bar drops this tab).
             if !isOn {
@@ -378,12 +378,12 @@ public struct PlansTabRoot: View {
     private func consumePlansHandOff() {
         guard rootTabs.selected == .plans, plansFlags.plans else { return }
         // Not under the composer: it waits until the composer is gone. Nor before the first screen is showing.
-        if let route = plans.pending, hostRequest == nil, rootHasShown {
+        if let route = AppScenes.shared.waiting(plans.pending, in: rootTabs.sceneID), hostRequest == nil, rootHasShown {
             plans.pending = nil
             showList()
             openLinked(route)
         }
-        if let request = plans.pendingHost {
+        if let request = AppScenes.shared.waiting(plans.pendingHost, in: rootTabs.sceneID) {
             plans.pendingHost = nil
             hostRequest = request
         }

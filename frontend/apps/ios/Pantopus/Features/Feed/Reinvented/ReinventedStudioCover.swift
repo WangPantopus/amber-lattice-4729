@@ -61,17 +61,18 @@ final class ReinventedViewerPresenter {
 struct ReinventedStudioCover: ViewModifier {
     @State private var presenter = ReinventedStudioPresenter.shared
     @State private var viewer = ReinventedViewerPresenter.shared
+    @Environment(\.appSceneID) private var sceneID
     @Environment(\.colorScheme) private var colorScheme
 
     func body(content: Content) -> some View {
         content
-            .fullScreenCover(item: Binding(get: { presenter.composing }, set: { presenter.composing = $0 })) { request in
+            .fullScreenCover(item: AppScenes.shared.oneWindow($presenter.composing, "pulse.studio", in: sceneID)) { request in
                 MomentsComposerChoice(request: request) { presenter.close() }
             }
             // A second cover on its own (clear) view: two on one view would let only one of them present.
             .background {
                 Color.clear
-                    .fullScreenCover(item: Binding(get: { viewer.watching }, set: { if $0 == nil { viewer.close() } })) { session in
+                    .fullScreenCover(item: AppScenes.shared.oneWindow(watching, "pulse.viewer", in: sceneID)) { session in
                         MomentsViewer(
                             session: session,
                             systemScheme: colorScheme,
@@ -84,6 +85,10 @@ struct ReinventedStudioCover: ViewModifier {
                         )
                     }
             }
+    }
+
+    private var watching: Binding<MomentsWatchSession?> {
+        Binding(get: { viewer.watching }, set: { if $0 == nil { viewer.close() } })
     }
 }
 
@@ -135,6 +140,24 @@ struct ReinventedAuthorChanges: ViewModifier {
         guard let left = leftAt else { return }
         leftAt = nil
         if Date().timeIntervalSince(left) >= Self.longAway { Task { await refresh() } }
+    }
+}
+
+/// Hands over the Moment a link or another screen named (`MomentsNavigator.pending`), in the window the person is using.
+struct ReinventedLinkedMomentWaits: ViewModifier {
+    let play: (String) -> Void
+    @Environment(\.appSceneID) private var sceneID
+
+    private var waiting: String? {
+        AppScenes.shared.waiting(MomentsNavigator.shared.pending, in: sceneID)
+    }
+
+    func body(content: Content) -> some View {
+        content.onChange(of: waiting, initial: true) { _, _ in
+            guard let id = waiting else { return }
+            MomentsNavigator.shared.pending = nil
+            play(id)
+        }
     }
 }
 

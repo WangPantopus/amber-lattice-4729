@@ -4,7 +4,8 @@
 // `scripts/business-catalog/lib/validateAddresses.cjs` (docs/product/business-catalog-v2/02-data-and-api-contracts.md §2.2).
 //
 // Schema: state, zip5, house_num, street_norm, lat, lng, quality, use
-// Uses backend/utils/businessTieRule.js#normalizeStreet so street keys match the business catalog 100%.
+// `street_norm` is `pre|name|suffix|post` as backend/services/propertyRecords/compactKey.js makes it: the catalog reads a
+// listing's street with the same function, so the two join.
 //
 // Streams normalized building/property rows per county straight to a temp NDJSON file (O(1) JS heap even for
 // 15M-address states like CA/TX) and lets DuckDB deduplicate per `(zip5, house_num, street_norm)` and write
@@ -14,7 +15,8 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { spawnSync } = require('node:child_process');
 const { QUALITIES } = require('../../../backend/services/propertyRecords/registryFormat');
-const { normalizeStreet } = require('../../../backend/utils/businessTieRule');
+const { zip5 } = require('../../../backend/services/propertyRecords/addressKey');
+const { keyOf } = require('../../../backend/services/propertyRecords/compactKey');
 
 const QUALITY_RANK = new Map(QUALITIES.map((q, i) => [q, i]));
 const USE_LABEL = { c: 'commercial', r: 'residential', m: 'mixed' };
@@ -25,25 +27,6 @@ function qualityRank(q) {
 
 function useLabel(code) {
   return USE_LABEL[code] || 'unknown';
-}
-
-/**
- * Extracts `{ zip5, house_num, street_norm }` from a street string + ZIP using the exact shared normalizer
- * (`backend/utils/businessTieRule.js#normalizeStreet`), or null if unreadable / PO box / missing house number.
- */
-function parseNormalizedStreetKey(street, zipcode) {
-  const key = normalizeStreet(street, zipcode);
-  if (!key) return null;
-  const bar = key.lastIndexOf('|');
-  if (bar < 0) return null;
-  const left = key.slice(0, bar);
-  const zip5 = key.slice(bar + 1);
-  const sp = left.indexOf(' ');
-  if (sp <= 0 || !zip5) return null;
-  const house_num = left.slice(0, sp);
-  const street_norm = left.slice(sp + 1).trim();
-  if (!house_num || !street_norm) return null;
-  return { zip5, house_num, street_norm };
 }
 
 /**
@@ -62,40 +45,37 @@ function createCompactStateCollector(state, workDir) {
     // Deduplicate inside one county first (cheap, bounded to a single county) to keep NDJSON small.
     const countyBest = new Map();
     for (const record of records) {
-      if (!record || record.kind === 'unit') continue;
+      if (!record) continue;
       if (!Array.isArray(record.point) || record.point.length < 2) continue;
       const lng = Number(record.point[0]);
       const lat = Number(record.point[1]);
       if (!Number.isFinite(lat) || !Number.isFinite(lng)) continue;
       const a = record.address;
       if (!a || !a.number || !a.name || !a.zip) continue;
-      const line = [a.number, a.pre, a.name, a.suffix, a.post].filter(Boolean).join(' ');
-      const parsed = parseNormalizedStreetKey(line, a.zip);
-      if (!parsed) continue;
+      const parsed = { zip5: zip5(a.zip), ...keyOf(a, state) };
+      if (!parsed.zip5) continue;
       const key = `${parsed.zip5}|${parsed.house_num}|${parsed.street_norm}`;
       const q = record.q || 'unknown';
       const use = useLabel(record.use);
+      // A strip of suites may only be on record suite by suite. A unit says its building's street address exists; the
+      // building's own record gives the point when there is one.
+      const rank = qualityRank(q) + (record.kind === 'unit' ? QUALITIES.length + 1 : 0);
       const prev = countyBest.get(key);
       if (!prev) {
-        countyBest.set(key, { state, ...parsed, lat, lng, quality: q, use });
+        countyBest.set(key, { rank, row: { state, ...parsed, lat, lng, quality: q, use } });
         continue;
       }
-      let mergedUse = prev.use;
-      if (prev.use === 'unknown' && use !== 'unknown') mergedUse = use;
-      else if ((prev.use === 'residential' && use === 'commercial') || (prev.use === 'commercial' && use === 'residential')) {
-        mergedUse = 'mixed';
-      }
-      if (qualityRank(q) < qualityRank(prev.quality)) {
-        countyBest.set(key, { state, ...parsed, lat, lng, quality: q, use: mergedUse });
-      } else if (mergedUse !== prev.use) {
-        prev.use = mergedUse;
-      }
+      let mergedUse = prev.row.use;
+      if (mergedUse === 'unknown') mergedUse = use;
+      else if (use !== 'unknown' && use !== mergedUse) mergedUse = 'mixed';
+      if (rank < prev.rank) countyBest.set(key, { rank, row: { state, ...parsed, lat, lng, quality: q, use: mergedUse } });
+      else prev.row.use = mergedUse;
     }
     if (countyBest.size === 0) return;
     const fd = fs.openSync(ndjson, 'a');
     try {
       let chunk = '';
-      for (const row of countyBest.values()) {
+      for (const { row } of countyBest.values()) {
         chunk += `${JSON.stringify(row)}\n`;
         writtenRaw += 1;
         if (chunk.length >= 256 * 1024) {
@@ -181,4 +161,4 @@ function createCompactStateCollector(state, workDir) {
   return { addRecords, writeParquet, size: () => writtenRaw };
 }
 
-module.exports = { createCompactStateCollector, parseNormalizedStreetKey, qualityRank, useLabel };
+module.exports = { createCompactStateCollector, qualityRank, useLabel };

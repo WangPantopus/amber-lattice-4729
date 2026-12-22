@@ -26,7 +26,8 @@ const { pipeline } = require('node:stream/promises');
 const { Readable } = require('node:stream');
 const { lines } = require('../lib/lines.cjs');
 const { STATES } = require('../lib/states.cjs');
-const { normalizePhone, normalizeStreet } = require('../../../backend/utils/businessTieRule.js');
+const { normalizePhone } = require('../../../backend/utils/businessTieRule.js');
+const { compactKey } = require('../../../backend/services/propertyRecords/compactKey');
 
 const DEFAULT_RELEASE = '2024-12';
 const WDC_BASE = (release) => `https://data.dws.informatik.uni-mannheim.de/structureddata/${release}/quads/classspecific/LocalBusiness`;
@@ -87,21 +88,6 @@ function normalizeState(raw) {
   if (!raw) return null;
   const clean = String(raw).trim().toUpperCase().replace(/^US-/, '').replace(/\./g, '');
   return STATE_BY_NAME.get(clean) || null;
-}
-
-/** Parse `{ zip5, house_num, street_norm }` via shared businessTieRule.js#normalizeStreet. */
-function parseStreetKey(street, zip5) {
-  const key = normalizeStreet(street, zip5);
-  if (!key) return null;
-  const bar = key.lastIndexOf('|');
-  if (bar < 0) return null;
-  const left = key.slice(0, bar);
-  const zip = key.slice(bar + 1);
-  const sp = left.indexOf(' ');
-  if (sp <= 0 || !zip) return null;
-  const house_num = left.slice(0, sp);
-  const street_norm = left.slice(sp + 1).trim();
-  return house_num && street_norm ? { zip5: zip, house_num, street_norm } : null;
 }
 
 /** Unescape an N-Quads string literal body (`\"`, `\\`, `\n`, `\r`, `\t`, `\uXXXX`, `\UXXXXXXXX`). */
@@ -265,7 +251,7 @@ function extractPageRecords(graphUrl, nodes, releaseDate, domainFilter) {
       const zip5 = zipMatch[1];
       const street = String(addr.streetAddress || '').replace(/\s+/g, ' ').trim();
       if (!street || street.length > 200) continue;
-      const parsed = parseStreetKey(street, zip5);
+      const parsed = compactKey(street, zip5, state);
       if (!parsed) continue;
       const city = addr.addressLocality ? String(addr.addressLocality).replace(/\s+/g, ' ').trim().slice(0, 100) : null;
       out.push({
@@ -586,7 +572,6 @@ module.exports = {
   normalizeUrl,
   domainOfUrl,
   normalizeState,
-  parseStreetKey,
   parseNQuadLine,
   streamNQuads,
   shardsForDomains,

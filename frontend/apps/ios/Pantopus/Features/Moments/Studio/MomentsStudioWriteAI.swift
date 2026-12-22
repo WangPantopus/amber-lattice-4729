@@ -290,6 +290,7 @@ extension MomentsComposerModel {
 struct MomentsStudioWriteChip: View {
     let model: MomentsComposerModel
     @State private var writeAI = MomentsStudioWriteAI.shared
+    @Environment(\.appSceneID) private var sceneID
 
     var body: some View {
         // Always drawn (zero height without a chip), so "Post this?" can show and the read below runs.
@@ -330,7 +331,7 @@ struct MomentsStudioWriteChip: View {
         .padding(.bottom, model.offersStudioWrite ? Spacing.s3 : 0)
         // The person's Pantopus AI choice, read once a run while the switch is on (nothing is sent with it off).
         .task { await MomentsStudioAI.shared.read() }
-        .alert("Post this?", isPresented: $writeAI.asking) {
+        .alert("Post this?", isPresented: AppScenes.shared.oneWindow($writeAI.asking, "moments.writeAI", in: sceneID)) {
             Button("Keep editing", role: .cancel) { writeAI.keepEditing() }
             Button("Post") { writeAI.confirm(model) }
         } message: {

@@ -136,6 +136,7 @@ private struct HostCard: View {
                         .frame(width: 32, height: 32)
                         .background(Theme.Color.appSurfaceSunken)
                         .clipShape(Circle())
+                        .pointerLift(cornerRadius: Radii.pill)
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel("Message host")

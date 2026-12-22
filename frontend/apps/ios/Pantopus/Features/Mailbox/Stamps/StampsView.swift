@@ -171,6 +171,7 @@ private struct StampsRealWalletBody: View {
                     .frame(maxWidth: .infinity)
                     .padding(.vertical, 14)
                     .background(MailPaper.wax, in: RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
+                    .pointerLift()
             }
             .buttonStyle(.plain)
             // Not stretched across an iPad window.
@@ -283,6 +284,7 @@ private struct StampsModeHeader: View {
                     .padding(.vertical, 6)
                     .background(Theme.Color.appSurfaceSunken)
                     .clipShape(Capsule())
+                    .pointerLift(cornerRadius: Radii.pill)
             }
             .buttonStyle(.plain)
             .accessibilityLabel("Show \(mode.toggleLabel.lowercased())")
@@ -331,6 +333,7 @@ private struct StampsNav: View {
                     .padding(.horizontal, Spacing.s1)
                     .frame(minHeight: 44)
                     .contentShape(Rectangle())
+                    .mailWordHighlight()
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel("Back to Mailbox")
@@ -573,6 +576,7 @@ private struct StampsDock: View {
                 .background(Theme.Color.primarySolid)
                 .clipShape(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
                 .shadow(color: Theme.Color.primary600.opacity(0.3), radius: 8, x: 0, y: 4)
+                .pointerLift()
             }
             .buttonStyle(.plain)
             .accessibilityIdentifier("stampsBuyMore")
@@ -686,6 +690,7 @@ private struct StampsEmptyBody: View {
                 .background(Theme.Color.primarySolid)
                 .clipShape(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
                 .shadow(color: Theme.Color.primary600.opacity(0.3), radius: 8, x: 0, y: 4)
+                .pointerLift()
             }
             .buttonStyle(.plain)
             .accessibilityIdentifier("stampsEmptyBuy")
@@ -753,6 +758,7 @@ private struct StarterBookCard: View {
                             .padding(.vertical, 5)
                             .background(StampInk.local.color)
                             .clipShape(Capsule())
+                            .pointerLift(cornerRadius: Radii.pill)
                     }
                     .buttonStyle(.plain)
                     .accessibilityIdentifier("stampsStarterGetBook")
@@ -810,6 +816,7 @@ private struct StampsErrorBody: View {
                     .padding(.vertical, Spacing.s3)
                     .background(Theme.Color.primarySolid)
                     .clipShape(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
+                    .pointerLift()
             }
             .buttonStyle(.plain)
             .accessibilityIdentifier("stampsRetry")
@@ -1148,6 +1155,7 @@ private struct ThemeRow: View {
             )
             .clipShape(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
             .opacity(theme.isUnlocked ? 1 : 0.5)
+            .pointerCardHover()
         }
         .buttonStyle(.plain)
         .disabled(!theme.isUnlocked || isBusy)

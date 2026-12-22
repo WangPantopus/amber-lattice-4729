@@ -75,6 +75,7 @@ struct ChatConversationDetailsSheet: View {
             Text("Conversation details")
                 .font(.system(size: 18, weight: .bold))
                 .foregroundStyle(Theme.Color.appText)
+                .titlesPanel()
             Spacer(minLength: Spacing.s0)
             Button { close() } label: {
                 Icon(.x, size: 16, strokeWidth: 2.5, color: Theme.Color.appTextSecondary)

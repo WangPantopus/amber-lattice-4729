@@ -56,14 +56,17 @@ enum ReinventedCreateKind: String, CaseIterable, Identifiable {
 struct ReinventedCreateChoiceSheet: ViewModifier {
     @State private var create = ReinventedCreateSwitch.shared
     @Environment(RootTabModel.self) private var rootTabs: RootTabModel?
+    @Environment(\.appSceneID) private var sceneID
     /// A row below Moment and Post was picked: it opens once the sheet has gone.
     @State private var other: CreateOrAskTile?
 
     func body(content: Content) -> some View {
         content
-            .sheet(isPresented: Binding(get: { create.choosing }, set: { create.choosing = $0 }), onDismiss: openPicked) {
+            .sheet(isPresented: AppScenes.shared.oneWindow($create.choosing, "pulse.create", in: sceneID), onDismiss: openPicked) {
                 ReinventedCreateChooser(more: moreRows, onMore: pickMore) { create.choose($0) }
             }
+            // ⌘N asks what + asks. ⌘F stays with Filters (`ReinventedPulseFilters`).
+            .offersKeys(create: AppCommandAction(title: "New Moment or Post") { create.ask() })
     }
 
     private func pickMore(_ tile: CreateOrAskTile) {
