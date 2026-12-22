@@ -125,6 +125,8 @@ extension PulsePostDetailViewModel {
             if revision == composerRevision {
                 composerText = ""
                 replyTarget = nil
+            } else {
+                UnsentReplies.shared.went(body, from: self)
             }
             await refreshConversationAfterMutation(ownReplyId: result.comment.id)
             PulsePostsRefresh.notifyPostsDidChange()

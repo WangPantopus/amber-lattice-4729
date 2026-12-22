@@ -11,7 +11,7 @@
 //   - Bills to pay first, above the tabs; then Needs attention: waiting for a yes.
 //   - Pending pill: INFO blue (handled by shared BookingStatusPill primitive).
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { Calendar, AlertCircle, RotateCcw } from "lucide-react";
@@ -339,7 +339,8 @@ function SkeletonRow() {
   );
 }
 
-export default function MyBookingsList() {
+/** `nothing`: what the hub shows in place of the plain line while nothing was ever booked. */
+export default function MyBookingsList({ nothing }: { nothing?: ReactNode } = {}) {
   const owner = useSchedulingOwner();
   const tz = useMemo(() => viewerTimezone(), []);
   const [tab, setTab] = useState<Tab>("upcoming");
@@ -443,6 +444,8 @@ export default function MyBookingsList() {
           <SkeletonRow />
           <SkeletonRow />
         </div>
+      ) : nothing && bookings.length === 0 ? (
+        nothing
       ) : active.length === 0 ? (
         tab === "upcoming" ? (
           <EmptyState

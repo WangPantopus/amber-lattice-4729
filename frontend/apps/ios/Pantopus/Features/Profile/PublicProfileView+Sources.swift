@@ -38,8 +38,7 @@ extension PublicProfileView {
         preview: ProfileAudience?
     ) -> some View {
         let ownLeading: ProfileTopBar.Leading = opensMenu ? .menu : onClose != nil ? .close : .back
-        let leading: ProfileTopBar.Leading? = preview != nil ? nil : (isOwner ? ownLeading : .back)
-        let back: @MainActor () -> Void = isOwner ? (onClose ?? onBack) : onBack
+        let leading: ProfileTopBar.Leading? = preview != nil ? nil : (isOwner ? ownLeading : stateLeading)
         let share: (@MainActor () -> Void)? = preview != nil ? nil : (isOwner ? openOwnShare : shareTheirProfile)
         let more: (@MainActor () -> Void)? = isOwner || preview != nil ? nil : openOverflow
         let refresh: @MainActor () async -> Void = isOwner ? refreshOwnPage : refreshProfile
@@ -58,7 +57,7 @@ extension PublicProfileView {
             avatarColor: payload.header.avatarColor,
             context: context,
             leading: leading,
-            onBack: back,
+            onBack: leave,
             onShare: share,
             onMore: more,
             moreLabel: "More: follow, block or report",
