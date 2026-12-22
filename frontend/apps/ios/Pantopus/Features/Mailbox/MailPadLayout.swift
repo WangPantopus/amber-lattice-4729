@@ -55,6 +55,30 @@ enum MailPadLayout {
     /// A page in two columns (an offer's ticket beside its actions, Earn's balance beside its history): its content at
     /// most, so a big window adds margin rather than stretching the two.
     static let twoColumnsWidth: CGFloat = 1040
+    /// The narrowest column of two in a sheet (`MailSheetColumns`): the smallest iPhone's content width, zoomed, where
+    /// every section already fits.
+    static let sheetColumn: CGFloat = 288
+}
+
+/// A sheet's sections in two columns where its card holds them: Apple's page-wide card on an iPad (about 770 pt,
+/// `presentationSizingPageFittedOnIPad`) and the open Duo's sheet (about 650 pt, its fold in the gap between the two).
+/// Phones, the closed Duo, narrow windows and the largest text sizes keep one column in the written order. It adds no
+/// spacing: each section pads its own top, and names its column with `placeColumn(_:order:)`.
+struct MailSheetColumns<Content: View>: View {
+    @ViewBuilder let content: () -> Content
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+
+    var body: some View {
+        PlaceColumnsLayout(
+            splits: WideLayout.isBigScreen && !dynamicTypeSize.isAccessibilitySize,
+            gap: WideLayout.gap,
+            minimumColumn: MailPadLayout.sheetColumn,
+            oneColumnWhenOneSided: true,
+            oneSidedWidth: MailPadLayout.formWidth
+        ) {
+            content()
+        }
+    }
 }
 
 /// A page with a side panel on an iPad page wide enough (`wide`, handed the panel's width), and the phone's layout

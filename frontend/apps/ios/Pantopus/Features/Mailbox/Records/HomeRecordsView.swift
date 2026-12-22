@@ -425,7 +425,11 @@ public struct HomeRecordsView: View {
                     )
                 } else {
                     ScrollView {
-                        VStack(spacing: Spacing.s2) {
+                        // One under the other on a phone, two across where the card holds them.
+                        LazyVGrid(
+                            columns: WideLayout.gridColumns(phone: 1, minimum: MailPadLayout.sheetColumn, spacing: Spacing.s2),
+                            spacing: Spacing.s2
+                        ) {
                             ForEach(viewModel.suggestions) { suggestion in
                                 suggestionRow(suggestion)
                             }
@@ -444,11 +448,12 @@ public struct HomeRecordsView: View {
                 }
             }
         }
-        // A card sized to its suggestions on an iPad; the phone's full sheet as before. The navigation stack doesn't pass
-        // its content's height on, so it says it: the title bar and about 64 pt a row, never shorter than the note.
-        .frame(idealHeight: max(400, CGFloat(viewModel.suggestions.count) * 64 + 100))
+        // A page-wide card sized to its suggestions on an iPad; the phone's full sheet as before. The navigation stack
+        // doesn't pass its content's height on, so it says it: the title bar and about 64 pt a row, two suggestions
+        // across, never shorter than the note.
+        .frame(idealHeight: max(400, CGFloat((viewModel.suggestions.count + 1) / 2) * 64 + 100))
         .closesOnEscape("Done") { viewModel.dismissSuggestions() }
-        .presentationDetentsFittingContentOnIPad([.large])
+        .presentationSizingPageFittedOnIPad([.large])
         .accessibilityIdentifier("homeRecords_suggestions")
     }
 
