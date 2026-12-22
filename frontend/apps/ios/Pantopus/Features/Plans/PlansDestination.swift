@@ -106,8 +106,10 @@ struct PlansDestination: View {
         return nil
     }
 
+    /// Takes this screen off the stack, wherever it is by now, and nothing else: a save can end after another page was
+    /// opened beside the plan, or after the person went back.
     private func pop() {
-        if !path.isEmpty { path.removeLast() }
+        if let index = path.lastIndex(of: route) { path.remove(at: index) }
     }
 }
 

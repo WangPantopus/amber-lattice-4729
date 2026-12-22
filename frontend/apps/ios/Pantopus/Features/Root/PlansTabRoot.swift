@@ -278,16 +278,23 @@ public struct PlansTabRoot: View {
 
     /// Made wide with a plan's page over it: the page moves beside the plan. A form being filled in stays where it is.
     private func movePagesBeside() {
-        guard !pages.isOpen, let plan = plansPath.lastIndex(where: \.isPlan) else { return }
+        guard !pages.isOpen, let plan = plansPath.lastIndex(where: { $0.openedPlan != nil }) else { return }
         let over = plansPath[(plan + 1)...]
         guard !over.isEmpty, over.allSatisfy(\.movesBeside) else { return }
         let column = Array(plansPath[...plan])
         pages.show(Array(over), beside: column)
+        // The list may still be put away from the last time the screen was wide: the page opens beside its plan.
+        listStowed = false
         replacePath(with: column)
     }
 
     /// A screen a link asked for. One of a plan's own pages opens beside its plan where there is room for both.
     private func openLinked(_ route: PlansRoute) {
+        if case let .plan(id, .chat) = route {
+            // Its chat is open: it stays as it is.
+            if case let .planChat(chat)? = pages.path.last ?? plansPath.last, chat.planId == id { return }
+            if plansPath.first == route { pages.chatAsked = id }
+        }
         pages.close()
         guard pages.hasRoom, let planId = route.planOfPage else {
             plansPath = [route]

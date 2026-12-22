@@ -80,12 +80,11 @@ struct PlanScreen: View {
             if intent == .chat { openChat() }
         }
         .keepsPlanCurrent(viewModel)
+        .opensChatAskedAgain(for: viewModel.planId, isRead: viewModel.plan != nil, open: openChat)
         .onDisappear { viewModel.suspend() }
         .onChange(of: scenePhase) { _, phase in sceneChanged(phase) }
         .sheet(isPresented: $showsAsk) { askSheet }
-        .sheet(isPresented: $showsCancel) {
-            PlanCancelSheet(viewModel: viewModel) { showsCancel = false }
-        }
+        .sheet(isPresented: $showsCancel) { PlanCancelSheet(viewModel: viewModel) { showsCancel = false } }
         .sheet(
             isPresented: $showsInvite,
             onDismiss: { Task { await viewModel.load() } },
@@ -277,7 +276,7 @@ struct PlanScreen: View {
 
     /// One of the plan's own pages: beside the plan where the screen has room for both, else over it.
     private func open(_ page: PlansRoute) {
-        if let pages, pages.hasRoom { pages.open(page, beside: path) } else { path.append(page) }
+        if let pages, pages.hasRoom { pages.open(page, beside: path) } else if path.last != page { path.append(page) }
     }
 
     private func openOther(_ card: PlanCardDTO) {

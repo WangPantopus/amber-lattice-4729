@@ -69,9 +69,14 @@ struct PlanPayHereRow: View {
                 .accessibilityIdentifier("planPayAtBusiness")
             }
         }
-        .task(id: card) {
-            mine = try? await APIClient.shared.request(PlansEndpoints.myCheck(planId: card.id))
-        }
+        .task(id: card) { await read() }
+        // Paid beside the plan, which stays on screen and whose card doesn't change with it.
+        .refreshesOnStoreChange(affects: { PlansStoreReads.affects($0) }, perform: read)
+    }
+
+    private func read() async {
+        let fresh: PlanMyCheckResponse? = try? await APIClient.shared.request(PlansEndpoints.myCheck(planId: card.id))
+        if let fresh { mine = fresh }
     }
 }
 
@@ -122,10 +127,14 @@ struct PlanChecksEntryCard: View {
         .accessibilityElement(children: .combine)
         .accessibilityHint("Opens the guest list with checks")
         .accessibilityIdentifier("planChecksEntry")
-        .task(id: card) {
-            let list: PlanChecksListDTO? = try? await APIClient.shared.request(PlansEndpoints.checks(planId: card.id))
-            totals = list?.totals
-        }
+        .task(id: card) { await read() }
+        // The guest list open beside the plan says when they change.
+        .refreshesOnStoreChange(affects: { PlansStoreReads.affects($0) }, perform: read)
+    }
+
+    private func read() async {
+        let list: PlanChecksListDTO? = try? await APIClient.shared.request(PlansEndpoints.checks(planId: card.id))
+        if let list { totals = list.totals }
     }
 
     private func lines(_ totals: PlanChecksTotalsDTO) -> some View {

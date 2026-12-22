@@ -26,7 +26,10 @@ final class PlansPagesBeside {
     var path: [PlansRoute] = []
     /// The tab has room for a page beside the column.
     var hasRoom = false
-    /// What the column showed when the page opened.
+    /// The plan whose chat is asked for again ("Message guests" on Today) while the plan is open without it: its screen
+    /// opens the chat (`opensChatAskedAgain`).
+    var chatAsked: String?
+    /// What the column shows with the page.
     @ObservationIgnored private var column: [PlansRoute] = []
 
     var isOpen: Bool {
@@ -54,9 +57,39 @@ final class PlansPagesBeside {
         if isOpen { path = [] }
     }
 
-    /// The page goes with what it was opened from: another plan, or the list, in the column brings the map back.
+    /// The page goes with what it was opened from: another plan, or the list, in the column brings the map back. One being
+    /// filled in stays beside the list and beside its own plan, until its Back, so nothing typed goes with a tap there.
     func columnChanged(to column: [PlansRoute]) {
-        if column != self.column { close() }
+        if column.isEmpty { chatAsked = nil }
+        guard isOpen, column != self.column else { return }
+        if let form = path.first, !form.movesBeside, let plan = form.planOfPage, column.allSatisfy({ $0.openedPlan == plan }) {
+            self.column = column
+        } else {
+            close()
+        }
+    }
+}
+
+extension View {
+    /// Opens the plan's chat when it is asked for again (`PlansPagesBeside.chatAsked`), once the plan is read: its
+    /// screen opens the chat by itself only the first time.
+    func opensChatAskedAgain(for planId: String, isRead: Bool, open: @escaping @MainActor () -> Void) -> some View {
+        modifier(PlanChatAskedAgain(planId: planId, isRead: isRead, open: open))
+    }
+}
+
+private struct PlanChatAskedAgain: ViewModifier {
+    let planId: String
+    let isRead: Bool
+    let open: @MainActor () -> Void
+    @Environment(PlansPagesBeside.self) private var pages: PlansPagesBeside?
+
+    func body(content: Content) -> some View {
+        content.onChange(of: isRead && pages?.chatAsked == planId, initial: true) { _, asked in
+            guard asked else { return }
+            pages?.chatAsked = nil
+            open()
+        }
     }
 }
 

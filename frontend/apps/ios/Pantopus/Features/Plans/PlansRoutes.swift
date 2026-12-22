@@ -49,9 +49,10 @@ extension PlansRoute {
         }
     }
 
-    var isPlan: Bool {
-        if case .plan = self { return true }
-        return false
+    /// The plan this route is the page of.
+    var openedPlan: String? {
+        if case let .plan(id, _) = self { return id }
+        return nil
     }
 
     /// The plan one of its own pages belongs to: a link to the page opens it beside that plan on a wide screen
