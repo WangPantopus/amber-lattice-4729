@@ -238,7 +238,9 @@ struct PlansPageBeside: View {
                 .readableColumn()
                 .toolbar(.hidden, for: .navigationBar)
                 // From below the page's own bar, whose Back takes every tap on it.
-                .overlay(alignment: .leading) { if !beside { edgePull.padding(.top, Spacing.s16) } }
+                .overlayPreferenceValue(PlanListIsCovered.self, alignment: .leading) { isCovered in
+                    if !beside, !isCovered { edgePull.padding(.top, Spacing.s16) }
+                }
                 .swipesBackFromEdge()
                 .navigationDestination(for: PlansRoute.self) { route in
                     PlansDestination(route: route, path: path, onHost: onHost)

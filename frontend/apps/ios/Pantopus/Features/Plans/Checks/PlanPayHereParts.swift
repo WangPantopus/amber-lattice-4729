@@ -99,7 +99,13 @@ struct PlanChecksEntryCard: View {
     let card: PlanCardDTO
 
     @Environment(\.planOpenRoute) private var openRoute
+    @Environment(PlansPagesBeside.self) private var pages: PlansPagesBeside?
     @State private var totals: PlanChecksTotalsDTO?
+
+    /// The guest list open beside the plan, if it is.
+    private var listBeside: PlansPagesBeside.Page.ID? {
+        pages?.stack.last { $0.route == .checks(planId: card.id) }?.id
+    }
 
     var body: some View {
         Button { openRoute?(.checks(planId: card.id)) } label: {
@@ -128,7 +134,8 @@ struct PlanChecksEntryCard: View {
         .accessibilityHint("Opens the guest list with checks")
         .accessibilityIdentifier("planChecksEntry")
         .task(id: card) { await read() }
-        // The guest list open beside the plan says when they change.
+        // The guest list beside the plan opens with today's totals, then says when they change.
+        .onChange(of: listBeside) { _, opened in if opened != nil { Task { await read() } } }
         .refreshesOnStoreChange(affects: { PlansStoreReads.affects($0) }, perform: read)
     }
 

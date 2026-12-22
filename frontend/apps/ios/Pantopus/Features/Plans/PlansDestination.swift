@@ -23,14 +23,19 @@ struct PlansDestination: View {
                     // plan's own screen is left.
                     .onDisappear { if !path.contains(route) { PlanBringHostClaim.shared.left(planId: id) } }
             case let .requests(planId):
-                PlanRequestsScreen(planId: planId, onOpenProfile: { path.append(.profile(userId: $0)) }, onBack: { pop() })
+                PlanListBesideProfile(planId: planId, path: $path) { openProfile, personLeft in
+                    PlanRequestsScreen(planId: planId, onOpenProfile: openProfile, onPersonLeft: personLeft) { pop() }
+                }
             case let .whosComing(planId):
-                PlanWhosComingScreen(
-                    planId: planId,
-                    onOpenProfile: { path.append(.profile(userId: $0)) },
-                    onOpenRequests: { path.append(.requests(planId: planId)) },
-                    onBack: { pop() }
-                )
+                PlanListBesideProfile(planId: planId, path: $path) { openProfile, personLeft in
+                    PlanWhosComingScreen(
+                        planId: planId,
+                        onOpenProfile: openProfile,
+                        onPersonLeft: personLeft,
+                        onOpenRequests: { path.append(.requests(planId: planId)) },
+                        onBack: { pop() }
+                    )
+                }
             case let .bringList(planId):
                 PlanBringListRoute(planId: planId) { pop() }
             case let .change(planId):
@@ -38,14 +43,7 @@ struct PlansDestination: View {
             case let .pickDate(planId):
                 PlanPickDateScreen(planId: planId) { pop() }
             case let .profile(userId):
-                PublicProfileView(
-                    userId: userId,
-                    onBack: { pop() },
-                    onOpenMessages: { profile in path.append(.chat(.directMessage(with: profile))) },
-                    onOpenProfile: { otherId in path.append(.profile(userId: otherId)) },
-                    onOpenPost: { postId in path.append(.post(postId: postId)) }
-                )
-                .toolbar(.hidden, for: .navigationBar)
+                PlanPersonProfile(userId: userId, path: $path) { pop() }
             case let .post(postId):
                 PulsePostDetailView(
                     postId: postId,
