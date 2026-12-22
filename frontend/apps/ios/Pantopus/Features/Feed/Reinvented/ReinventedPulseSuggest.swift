@@ -217,7 +217,7 @@ extension ReinventedPulseView {
     }
 
     /// A face or a name in the list: the person's profile on the Pulse tab's stack (by its link without one), a
-    /// business's page by its link, as today's Pulse opens them (`RouteStack.open(_:sideBySide:)`).
+    /// business's page by its link, as today's Pulse opens them (`PulseTabRoot.openAuthor`).
     func openAuthor(_ link: PulseAuthorLink) {
         switch link {
         case let .person(userId):
