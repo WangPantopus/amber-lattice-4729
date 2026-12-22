@@ -151,6 +151,8 @@ function readBack(account: string | null): Back | null {
 // The size the person last chose for the list by hand, small or open, kept on this device for them (Pulse step 1, A2). A size
 // the app chose (a pin, a search, Back, a post) is never kept, nor is the list lowered out of the way.
 const SIZE_KEY = 'pantopus.pulse.size.';
+/** How long the list waits out of sight to know whose size to open at. */
+const SIZE_WAIT_MS = 1500;
 function keptSize(account: string | null): Rest | null {
   if (!account) return null;
   try {
@@ -272,6 +274,12 @@ export default function ReinventedPulse() {
     setRest(keptSize(account) ?? 'half');
     setSized(true);
   }, [sized, account, me.isError]);
+  // Not for long: with no answer (a slow network, or none) it comes up small, with its loading tiles and its +.
+  useEffect(() => {
+    if (sized) return undefined;
+    const t = window.setTimeout(() => setSized(true), SIZE_WAIT_MS);
+    return () => window.clearTimeout(t);
+  }, [sized]);
   const onHand = useCallback(
     (to: Rest, by: 'swipe' | 'header') => {
       if (!account || to === 'peek') return;
