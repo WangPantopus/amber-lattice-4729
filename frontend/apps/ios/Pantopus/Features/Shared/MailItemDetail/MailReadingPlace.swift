@@ -83,7 +83,8 @@ private struct ReadingPiece: ViewModifier {
     @Environment(\.mailReadingScroll) private var scroll
     @Environment(\.mailItemSidePanel) private var isBesidePanel
     @Namespace private var piece
-    @State private var isDrawn = false
+    /// How it lay when last measured. In a box of its own, so scrolling draws nothing again.
+    @State private var measured = Measured()
     /// The line a new layout goes to, until it is there.
     @State private var goal: Goal?
 
@@ -103,6 +104,10 @@ private struct ReadingPiece: ViewModifier {
         func isAsWide(as other: Lay) -> Bool {
             size.width == other.size.width && isBesidePanel == other.isBesidePanel
         }
+    }
+
+    private final class Measured {
+        var lay: Lay?
     }
 
     private struct Goal: Equatable {
@@ -135,19 +140,20 @@ private struct ReadingPiece: ViewModifier {
                     let frame = proxy.frame(in: .scrollView(axis: .vertical))
                     let view = proxy.bounds(of: .scrollView(axis: .vertical))?.height ?? 0
                     return Lay(size: frame.size, isBesidePanel: isBeside, viewHeight: view, top: frame.minY)
-                } action: { old, new in
+                } action: { new in
+                    let old = measured.lay
+                    measured.lay = new
                     if let goal {
                         go(to: goal.line, in: new)
-                    } else if isDrawn, new.isAsWide(as: old) {
+                    } else if let old, new.isAsWide(as: old) {
                         // Scrolled, or grown (a picture that came): the page stays by itself.
                         scroll.place.line = new.line
                     } else {
                         // A new page comes at its top; its keeper scrolls it down for a place above the piece. The
                         // piece's start stays in view where it was.
-                        let top = isDrawn ? new.top : new.top - scroll.place.offset
+                        let top = old == nil ? new.top - scroll.place.offset : new.top
                         let start = top < 0 ? new.viewHeight / 3 / max(1, new.size.height) : nil
                         if let line = scroll.place.line ?? start { go(to: line, in: new) }
-                        isDrawn = true
                     }
                 }
                 // The first time can come before the new page is laid out whole.
