@@ -2464,6 +2464,9 @@ public struct HubTabRoot: View {
                     Task { @MainActor in push(.homeRecord(homeId: id)) }
                 }
             )
+            // Another Home picked in the sidebar takes this one's place in the stack: its own identity, or SwiftUI keeps
+            // the first Home's view model and shows its facts.
+            .id(homeId)
         case let .homeRecord(homeId):
             HomeRecordView(
                 source: .home(homeId: homeId),
@@ -4309,7 +4312,9 @@ public struct HubTabRoot: View {
             // The old "Orders & receipts" is the hub's Receipts segment on "All", the list it was.
             activityHub(segment: .receipts, receiptsStart: .all, push: push)
         case let .activityHub(segment):
+            // "Active now" picked in the sidebar over the hub's own row: the segment it names.
             activityHub(segment: segment, push: push)
+                .id(segment)
 
         // MARK: - B1.6 batch-2 routing seam
         // Placeholder destinations. Each screen prompt (B2–B5) swaps the one
