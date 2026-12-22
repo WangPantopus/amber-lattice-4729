@@ -12,7 +12,8 @@ Android 16 it asks to be kept at the top of the lock screen, with the time in th
 - **The step and the time, nothing private.** Anyone near the phone can read it: never what was ordered, what it cost, an
   address or an order number.
 - **It never replaces a notice.** Someone who swiped a card away still hears that their order is ready.
-- **It goes when it should:** 20 minutes after the last step, at once when the app is open or opened, or the person signs out.
+- **It goes when it should:** 20 minutes after the last step, and at once when the app is open or opened, a task is cancelled
+  or its helper let go, or the person signs out, there or everywhere.
 - **What is going on comes first.** Of several cards on an iPhone, one that is over lies under one that isn't.
 - **It says so when it may be old.** With no word by the time something should have happened, the iPhone's card says it may
   be out of date; Android's leaves.
@@ -35,7 +36,8 @@ Android 16 it asks to be kept at the top of the lock screen, with the time in th
 | `order` | its buyer | `{step, title, line, time}`; steps `sent`, `accepted`, `preparing`, `ready`, `picked_up`, `ended` | the server's (`orderViews.liveCard`) |
 | `task` | its owner and its helper | `{phase, etaMinutes, workerName}` | the apps' own |
 
-- **iPhone push:** `apns-push-type: liveactivity`, topic `<bundle>.push-type.liveactivity`, the same Apple key.
+- **iPhone push:** `apns-push-type: liveactivity`, topic `<bundle>.push-type.liveactivity`, the same Apple key. An end always
+  carries a `content-state`, even when the card only has to go: iOS throws one without it away, and the card stays up.
 - **Android push:** data only, `type: live_card`, with `kind`, `subject_id`, `event` (`update` or `end`), `at`, `stale_at`,
   `recipient_user_id` and `state` as one JSON string. Only a phone with a registered card gets one, so older apps never do.
 - **Table `LiveCard`:** which card is on which phone. Service role only. A row goes when its card ends, at sign-out, with the
@@ -44,8 +46,8 @@ Android 16 it asks to be kept at the top of the lock screen, with the time in th
 Where it is: iOS `Core/LiveActivity/` and `PantopusWidgets/OrderActivityWidget.swift`; Android `core/notifications/`
 (`OrderCardNotifier`, `LiveCardLink`, `LiveCards`, `GigActiveNotifier`).
 
-**A new kind:** add it to `KINDS` in `liveCards.js` (read it, say where it stands for this person), add the kind to the table's
-check, call `follow()` where it moves, and draw it in both apps. An app that doesn't know a step draws its words alone.
+**A new kind:** add it to `KINDS` in `liveCards.js` (read it, say where it stands for this person, and `bare`, the least its card can be), add the kind
+to the table's check, call `follow()` where it moves, and draw it in both apps. An app that doesn't know a step draws its words alone.
 
 ## What it doesn't do yet
 

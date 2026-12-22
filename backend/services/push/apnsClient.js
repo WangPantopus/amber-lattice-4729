@@ -264,7 +264,7 @@ async function sendMany(tokens, message) {
 /**
  * The JSON of one step of a live card (an iPhone's Live Activity). `state` is the card's ContentState, key for key; the
  * times are epoch seconds, which is what ActivityKit reads. Apple keeps the update with the latest `timestamp`.
- * With an end, `dismissAt` is when the finished card leaves the Lock Screen, and without a `state` it keeps what it said.
+ * With an end, `dismissAt` is when the finished card leaves the Lock Screen. An end needs a `state` too: iOS throws away one without.
  * Of several cards an iPhone puts the one with the highest score on top: one that is going on, before one that is over.
  */
 function buildCardPayload({ state, timestamp, staleAt = null, over = false, dismissAt = null }, event = over ? 'end' : 'update') {
@@ -273,7 +273,7 @@ function buildCardPayload({ state, timestamp, staleAt = null, over = false, dism
       timestamp,
       event,
       'relevance-score': over ? 0 : 1,
-      ...(state ? { 'content-state': state } : {}),
+      'content-state': state,
       ...(staleAt ? { 'stale-date': staleAt } : {}),
       ...(event === 'end' && dismissAt ? { 'dismissal-date': dismissAt } : {}),
     },
@@ -290,7 +290,7 @@ async function sendCard(token, card) {
   const push = (event) => sendOne(getSession(), token, JSON.stringify(buildCardPayload(card, event)), getProviderToken(),
     { topic: `${bundleId}.push-type.liveactivity`, pushType: 'liveactivity' });
   // An end keeps the score of the last update, so a finished card that stays a while hears that it is over before it ends.
-  if (card.over && card.state) await push('update');
+  if (card.over && card.dismissAt > card.timestamp) await push('update');
   const { action, status, reason } = await push(card.over ? 'end' : 'update');
   if (action === 'retry') logger.warn('APNs live card send failed', { status, reason: reason || null });
   return action;
