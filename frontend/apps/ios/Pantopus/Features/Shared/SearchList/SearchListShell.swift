@@ -78,6 +78,7 @@ public struct SearchListShell<Result: Hashable & Sendable, Row: View>: View {
     /// doesn't see an empty-result flash on every keystroke.
     @State private var debouncedQuery: String = ""
     @FocusState private var fieldFocused: Bool
+    @Environment(\.keysRest) private var keysRest
     /// The field takes the keyboard when the search opens, not again on the
     /// way back from a result (it came back by itself, founder report 2026-10-29).
     @State private var focusedOnOpen = false
@@ -324,7 +325,8 @@ public struct SearchListShell<Result: Hashable & Sendable, Row: View>: View {
 
     /// ↓ in the field.
     private func goToResults() -> KeyPress.Result {
-        guard openFromKeys != nil, WideLayout.isBigScreen, phase == .results, let first = results.first else { return .ignored }
+        guard openFromKeys != nil, WideLayout.isBigScreen, phase == .results, let first = results.first,
+              TextEditingState.arrowMayLeaveField(keysRest: keysRest) else { return .ignored }
         fieldFocused = false
         keys.row = first
         return .handled

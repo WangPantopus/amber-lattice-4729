@@ -29,6 +29,7 @@ struct MailListKeys<Row: Hashable>: ViewModifier {
     @Environment(\.openMailPieceId) private var openPieceId
     @Environment(\.mailListTakesKeys) private var takesKeys
     @Environment(\.appSceneID) private var sceneID
+    @Environment(\.keysRest) private var keysRest
 
     func body(content: Content) -> some View {
         if WideLayout.mayBeBigScreen {
@@ -49,8 +50,8 @@ struct MailListKeys<Row: Hashable>: ViewModifier {
 
     /// Leaves the search box for the first piece it found.
     private func goToFirst() -> KeyPress.Result {
-        guard WideLayout.isBigScreen, takesKeys, TextEditingState.shared.isEditing(in: sceneID), let first = rows().first
-        else { return .ignored }
+        guard WideLayout.isBigScreen, takesKeys, TextEditingState.shared.isEditing(in: sceneID), let first = rows().first,
+              TextEditingState.arrowMayLeaveField(keysRest: keysRest) else { return .ignored }
         Keyboard.close()
         row = first
         proxy.scrollTo(first)
