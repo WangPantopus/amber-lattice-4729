@@ -111,6 +111,13 @@ public struct BusinessInvoicesView: View {
         }
     }
 
+    /// The list's cards ask only while none is open: in a window too narrow for both, the list waits behind the opened
+    /// invoice, and that one's own card asks.
+    private var listVoidQuestion: (@MainActor (DialogPlace) -> BusinessInvoiceVoidQuestion)? {
+        guard opened == nil else { return nil }
+        return { place in voidQuestion(place) }
+    }
+
     /// Void follows the server's `finance.manage`.
     private var voidAction: (@MainActor (BusinessInvoiceRow) -> Void)? {
         guard viewModel.canManage else { return nil }
@@ -231,7 +238,7 @@ public struct BusinessInvoicesView: View {
             showsPayLinks: viewModel.showsPayLinks,
             showsExtras: viewModel.showsExtras,
             onVoid: voidAction,
-            voidQuestion: voidQuestion,
+            voidQuestion: listVoidQuestion,
             onOpenPayment: openPaymentAction
         ) { viewModel.didCopyLink() }
     }
@@ -307,6 +314,8 @@ private extension BusinessInvoicesView {
 
     func open(_ row: BusinessInvoiceRow) {
         guard !isRefunding else { return }
+        // A question left open by a card that became an opener doesn't come up at this one.
+        voidTarget = nil
         opened = row
         openedUnder = viewModel.filter
     }
