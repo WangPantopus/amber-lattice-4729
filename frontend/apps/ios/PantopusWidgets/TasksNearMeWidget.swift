@@ -290,13 +290,13 @@ private struct BigTaskRow: View {
                 if let distance = task.distance {
                     Text(distance)
                         .font(.system(size: 11.5, weight: .medium))
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(WidgetInk.secondary)
                 }
             }
             Spacer(minLength: 6)
             Text(task.price)
                 .font(.system(size: 14, weight: .bold))
-                .foregroundStyle(GigWidgetPalette.brand)
+                .foregroundStyle(WidgetInk.info)
                 .fixedSize()
         }
         .padding(.vertical, gap / 2)

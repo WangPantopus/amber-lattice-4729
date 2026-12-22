@@ -17,9 +17,11 @@ import WidgetKit
 /// iPad widgets"), so an iPhone's widget gallery, the iPhone Duo's included, offers exactly the sizes it always did.
 enum PantopusWidgetSizes {
     @MainActor static var home: [WidgetFamily] {
+        isPad ? [.systemSmall, .systemMedium, .systemLarge, .systemExtraLarge] : [.systemSmall, .systemMedium]
+    }
+
+    @MainActor static var isPad: Bool {
         UIDevice.current.userInterfaceIdiom == .pad
-            ? [.systemSmall, .systemMedium, .systemLarge, .systemExtraLarge]
-            : [.systemSmall, .systemMedium]
     }
 }
 
@@ -27,6 +29,29 @@ extension WidgetFamily {
     /// Large or Extra Large (`PantopusWidgetSizes`).
     var isBig: Bool {
         self == .systemLarge || self == .systemExtraLarge
+    }
+}
+
+/// Small words in the big sizes: the app's `info` and `appTextSecondary`, whose colours the extension doesn't have. The
+/// system's grey and the phones' blue (`GigWidgetPalette.brand`) are too faint for type this small on a light card.
+enum WidgetInk: ShapeStyle {
+    case info
+    case secondary
+
+    func resolve(in environment: EnvironmentValues) -> AnyShapeStyle {
+        let dark = environment.colorScheme == .dark
+        switch self {
+        case .info:
+            return AnyShapeStyle(
+                dark ? Color(red: 0.220, green: 0.741, blue: 0.973) : Color(red: 0.027, green: 0.349, blue: 0.522)
+            )
+        case .secondary:
+            // A tinted or clear home screen paints every colour alike; the system's grey stays quieter than the rest there.
+            guard environment.widgetRenderingMode == .fullColor else { return AnyShapeStyle(.secondary) }
+            return AnyShapeStyle(
+                dark ? Color(red: 0.604, green: 0.643, blue: 0.698) : Color(red: 0.306, green: 0.333, blue: 0.388)
+            )
+        }
     }
 }
 
@@ -76,6 +101,12 @@ struct WidgetFittingRows<Item: Identifiable, Row: View>: View {
         }
     }
 
+    /// The height that shows all of them, in columns that together are this wide: the least, or with this gap between rows.
+    func wholeHeight(width: CGFloat, gap: CGFloat? = nil) -> CGFloat {
+        let lines = lines(width)
+        return lines.reduce(0) { $0 + $1.height } + (CGFloat(lines.count) - 0.5) * (gap ?? gaps.lowerBound)
+    }
+
     /// One row across every column, as tall as its tallest item.
     private struct Line: Identifiable {
         let id: Int
@@ -84,22 +115,25 @@ struct WidgetFittingRows<Item: Identifiable, Row: View>: View {
         var isWhole = true
     }
 
+    private func lines(_ width: CGFloat) -> [Line] {
+        let column = (width - CGFloat(columns - 1) * columnSpacing) / CGFloat(columns)
+        return stride(from: 0, to: items.count, by: columns).enumerated().map { index, start in
+            let across = items[start..<min(start + columns, items.count)]
+            return Line(id: index, items: across, height: across.map { height($0, column) }.max() ?? 0)
+        }
+    }
+
     /// The lines that fit at the tightest gap. The last one's half gap below it needn't.
     private func fitting(_ size: CGSize) -> [Line] {
-        let width = (size.width - CGFloat(columns - 1) * columnSpacing) / CGFloat(columns)
-        var lines: [Line] = []
         var used = gaps.lowerBound / 2
-        for start in stride(from: 0, to: items.count, by: columns) {
-            let across = items[start..<min(start + columns, items.count)]
-            let tallest = across.map { height($0, width) }.max() ?? 0
-            guard used + tallest <= size.height else { break }
-            lines.append(Line(id: lines.count, items: across, height: tallest))
-            used += tallest + gaps.lowerBound
+        let fitting = lines(size.width).prefix { line in
+            defer { used += line.height + gaps.lowerBound }
+            return used + line.height <= size.height
         }
-        if lines.isEmpty, !items.isEmpty {
-            lines = [Line(id: 0, items: items.prefix(columns), height: size.height - gaps.lowerBound / 2, isWhole: false)]
+        if fitting.isEmpty, !items.isEmpty {
+            return [Line(id: 0, items: items.prefix(columns), height: size.height - gaps.lowerBound / 2, isWhole: false)]
         }
-        return lines
+        return Array(fitting)
     }
 
     private func gap(for lines: [Line], height: CGFloat) -> CGFloat {
