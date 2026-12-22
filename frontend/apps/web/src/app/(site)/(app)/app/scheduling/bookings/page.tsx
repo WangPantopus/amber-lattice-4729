@@ -129,7 +129,8 @@ export default function BookingsInboxPage() {
     [focus?.owner.ownerId, focusId, scope, owners],
   );
   const waitingForFocus = Boolean(focusId) && ownersLoading;
-  const [tab, setTab] = useState<Tab>("upcoming");
+  // "1 booking request" on a business's Home opens the requests, not what is already agreed.
+  const [tab, setTab] = useState<Tab>(searchParams.get("view") === "pending" ? "pending" : "upcoming");
   const [q, setQ] = useState("");
   const [debouncedQ, setDebouncedQ] = useState("");
   const [searchOpen, setSearchOpen] = useState(false);

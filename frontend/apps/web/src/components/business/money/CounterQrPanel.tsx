@@ -1,6 +1,7 @@
 'use client';
 
 import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { Link2 } from 'lucide-react';
 import { businessMoney } from '@pantopus/api';
 import QRCode from '@/components/ui/QRCode';
 import { toast } from '@/components/ui/toast-store';
@@ -8,12 +9,14 @@ import { apiError } from '@/components/money/money';
 import SidePanel from './SidePanel';
 
 /** The standing counter QR ("Pay <business>"): a card to print, its link, and whether it asks for a tip. */
-export default function CounterQrPanel({ businessId, businessName, open, canManage, onClose }: {
+export default function CounterQrPanel({ businessId, businessName, open, canManage, onClose, onPayLink }: {
   businessId: string;
   businessName: string;
   open: boolean;
   canManage: boolean;
   onClose: () => void;
+  /** Opens the payment link form instead, for whoever may make one. */
+  onPayLink?: () => void;
 }) {
   const queryClient = useQueryClient();
   const qr = useQuery({ queryKey: ['business-counter-qr', businessId], queryFn: () => businessMoney.getCounterQr(businessId), enabled: open, retry: false });
@@ -61,6 +64,13 @@ export default function CounterQrPanel({ businessId, businessName, open, canMana
             <button type="button" onClick={() => navigator.clipboard?.writeText(qr.data!.url).then(() => toast.success('Link copied'))}
               className="h-10 flex-1 rounded-lg border border-app-border text-sm font-semibold text-app-text hover:bg-app-hover">Copy link</button>
           </div>
+          {onPayLink && (
+            <button type="button" onClick={onPayLink} data-testid="counter-pay-link"
+              className="flex w-full items-center gap-3 rounded-lg border border-app-border px-4 py-3 text-left text-sm hover:bg-app-hover">
+              <Link2 className="h-5 w-5 shrink-0 text-violet-600" aria-hidden />
+              <span className="min-w-0 flex-1"><span className="block font-medium text-app-text">Send a pay link instead</span><span className="text-xs text-app-text-secondary">A set amount, by text or email, for someone who isn&apos;t here</span></span>
+            </button>
+          )}
           {qr.data.tips_available && (
             <label className="flex items-center justify-between rounded-lg border border-app-border px-4 py-3 text-left text-sm">
               <span><span className="block font-medium text-app-text">Ask for a tip</span><span className="text-xs text-app-text-secondary">18%, 20%, 25% or custom; Pantopus takes none of it</span></span>

@@ -10,6 +10,7 @@ import StatementView from '@/components/business/money/StatementView';
 import CustomersView from '@/components/business/money/CustomersView';
 import PaymentPanel from '@/components/business/money/PaymentPanel';
 import CounterQrPanel from '@/components/business/money/CounterQrPanel';
+import InvoiceForm, { type InvoiceStart } from '@/components/business/money/InvoiceForm';
 import { LINK_FOR_BOOKING } from '@/components/business/money/payLinkForBooking';
 import { canEditCustomerMeta, useCustomerActions, type CustomerAccess } from './CustomersTab';
 
@@ -49,6 +50,8 @@ export default function MoneyTab({ businessId, businessName, hub, isOwner, chatI
   };
   const [paymentId, setPaymentId] = useState<string | null>(null);
   const [counterOpen, setCounterOpen] = useState(false);
+  // Pay link and Send invoice from the overview: the same form the invoices list opens, over the page it was asked from.
+  const [form, setForm] = useState<InvoiceStart | null>(null);
   const [preset, setPreset] = useState<InvoiceRecipient | null>(null);
   const [version, setVersion] = useState(0);
   const presetUsed = useCallback(() => setPreset(null), []);
@@ -68,7 +71,8 @@ export default function MoneyTab({ businessId, businessName, hub, isOwner, chatI
         ))}
       </nav>
       {section === 'overview' && (
-        <MoneyOverview key={version} businessId={businessId} hub={hub} onOpenPayment={setPaymentId} onCounterQr={() => setCounterOpen(true)} />
+        <MoneyOverview key={version} businessId={businessId} hub={hub} onOpenPayment={setPaymentId} onCounterQr={() => setCounterOpen(true)}
+          onPayLink={() => setForm({ mode: 'link' })} onSendInvoice={() => setForm({ mode: 'named' })} />
       )}
       {section === 'invoices' && (
         <InvoicesTab key={version} businessId={businessId} canManage={hub.can_manage} hub={hub} onOpenPayment={openPayment}
@@ -89,7 +93,10 @@ export default function MoneyTab({ businessId, businessName, hub, isOwner, chatI
       {section === 'payouts' && <PaymentsTab businessId={businessId} />}
       <PaymentPanel businessId={businessId} paymentId={paymentId} canRefund={canRefund} onClose={() => setPaymentId(null)}
         onChanged={() => setVersion((v) => v + 1)} />
-      <CounterQrPanel businessId={businessId} businessName={businessName} open={counterOpen} canManage={hub.can_manage} onClose={() => setCounterOpen(false)} />
+      <CounterQrPanel businessId={businessId} businessName={businessName} open={counterOpen} canManage={hub.can_manage} onClose={() => setCounterOpen(false)}
+        onPayLink={hub.can_manage && hub.switches.pay_links ? () => { setCounterOpen(false); setForm({ mode: 'link' }); } : undefined} />
+      <InvoiceForm start={form} businessId={businessId} hub={hub} onClose={() => setForm(null)} onMade={() => setVersion((v) => v + 1)}
+        onSetUpPayouts={isOwner ? () => { setForm(null); go('payouts'); } : undefined} />
     </div>
   );
 }
