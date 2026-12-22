@@ -392,8 +392,18 @@ struct NotifMatrixRow: View {
 
     /// The channels that are on, as the marks show them.
     private var spokenChannels: String {
-        let channels = [("Push", pState), ("Email", eState)].filter { $0.1 == .on || $0.1 == .locked }.map(\.0)
-        return channels.isEmpty ? "Off" : channels.joined(separator: " and ") + " on"
+        var channels: [String] = []
+        if isOn(pState) { channels.append("Push") }
+        if isOn(eState) { channels.append("Email") }
+        if channels.isEmpty { return "Off" }
+        return "\(channels.joined(separator: " and ")) on"
+    }
+
+    private func isOn(_ state: NotifChipState) -> Bool {
+        switch state {
+        case .on, .locked: true
+        case .off, .disabled: false
+        }
     }
 
     private var identifier: String {

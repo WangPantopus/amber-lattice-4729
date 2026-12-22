@@ -93,8 +93,8 @@ enum BookingLinkActions {
         top.present(activity, animated: true)
     }
 
-    /// On an iPad the share sheet is a popover: centred over what it opens from, with no arrow (this doesn't know the
-    /// button), not pointing at its top-left corner. iPhones show it as a sheet and ignore this.
+    /// Should an iPad come here (its Share tiles open the share themselves, `systemShareSheet`): a popover centred over
+    /// what it opens from, with no arrow, not pointing at its top-left corner. iPhones show a sheet and ignore this.
     static func centerPopover(of controller: UIViewController, on view: UIView) {
         guard let popover = controller.popoverPresentationController else { return }
         popover.sourceView = view

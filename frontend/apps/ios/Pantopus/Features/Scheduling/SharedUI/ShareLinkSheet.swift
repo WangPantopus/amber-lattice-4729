@@ -37,6 +37,8 @@ public struct ShareLinkSheet: View {
     @State private var copied = false
     @State private var copiedResetTask: Task<Void, Never>?
     @State private var showQR = false
+    /// The system's share, opened from the Share tile on a big screen.
+    @State private var sharing = false
     @State private var confirmRegenerate = false
     /// Print-resolution QR render, produced once per `url` by `.task(id:)` —
     /// body evaluations must never rasterize (CoreImage work on every state
@@ -251,7 +253,10 @@ public struct ShareLinkSheet: View {
 
     private var shareTargets: some View {
         HStack(spacing: Spacing.s2) {
-            shareTile(icon: .share, label: "Share", action: onShare)
+            shareTile(icon: .share, label: "Share") {
+                if WideLayout.isBigScreen { sharing = true } else { onShare() }
+            }
+            .systemShareSheet(isPresented: $sharing) { [url] }
             shareTile(icon: .qrCode, label: "QR code") { showQR = true }
             shareTile(icon: .messageCircle, label: "Messages", action: onMessages)
             shareTile(icon: .mail, label: "Email", action: onEmail)
