@@ -215,7 +215,7 @@ function collectVisiblePostsFromMap(mapData, outsideTime, limit) {
   for (const mark of mapData?.marks || []) {
     const p = mark.post;
     if (!p) continue;
-    const author = p.creator?.name || p.author?.name || p.author_name || null;
+    const author = p.creator?.displayName || p.author?.displayName || null;
     const title = textExcerpt(p.title || p.content || 'Post', 68);
     const body = p.title && p.content ? textExcerpt(p.content, 64) : null;
     out.push({
@@ -254,7 +254,7 @@ function collectVisiblePostsFromMap(mapData, outsideTime, limit) {
 function formatPostPreviews(posts, moments, outsideTime, limit) {
   const out = [];
   for (const p of posts || []) {
-    const author = p.creator?.name || p.author?.name || p.author_name || null;
+    const author = p.creator?.displayName || p.author?.displayName || null;
     const title = textExcerpt(p.title || p.content || 'Post', 68);
     const snippet = p.title && p.content ? textExcerpt(p.content, 60) : null;
     out.push({
@@ -395,8 +395,8 @@ async function suggestPeople(user, q, intent, limit = 2) {
   }
 }
 
-/** Unified 5-type autocomplete for the Pulse search lens. */
-async function suggest(user, { q = '', box = null, time = 'live' } = {}) {
+/** Unified 5-type autocomplete for the Pulse search lens. `center`: what "nearby" is counted from. */
+async function suggest(user, { q = '', box = null, time = 'live', center = null } = {}) {
   const trimmed = String(q || '').replace(/\s+/g, ' ').trim().slice(0, 100);
   if (trimmed.length < 2) {
     return {
@@ -411,7 +411,6 @@ async function suggest(user, { q = '', box = null, time = 'live' } = {}) {
   }
   const intent = classifyIntent(trimmed);
   const topicWords = extractTopicWords(trimmed);
-  const center = box ? { lat: (box.south + box.north) / 2, lng: (box.west + box.east) / 2 } : null;
 
   const [rawPlaces, businesses, posts, plans, people] = await Promise.all([
     withDeadline(suggestPlaces(trimmed, center, intent, 3), PLACES_MS, []),
@@ -443,6 +442,7 @@ async function suggest(user, { q = '', box = null, time = 'live' } = {}) {
 module.exports = {
   suggest,
   businessesFor,
+  withDeadline,
   SOMEONE,
   classifyIntent,
   extractTopicWords,

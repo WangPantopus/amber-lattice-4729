@@ -33,13 +33,14 @@ const AI_TIMEOUT_MS = 6500;
 const MAX_POST_CANDIDATES = 8;
 const MAX_PLAN_CANDIDATES = 6;
 const MAX_BIZ_CANDIDATES = 5;
+const NEAR_M = 16_000; // about 10 miles: what is called nearby when it isn't in view
 
 const SYSTEM_PROMPT = `You answer one question about what is around for Pantopus "Ask the map" using ONLY the numbered items currently visible to this person on their map.
 
 Item types:
 - P#: posts or live Moments by people nearby, in view
 - E#: upcoming plans or events in view
-- B#: nearby businesses or places
+- B#: nearby businesses or places (one marked farther_away is the closest match and is not nearby: say it is farther away)
 
 Rules:
 - Ground every single claim strictly in the provided numbered items. Never invent businesses, events, hours, street addresses, or posts that are not in the list.
@@ -112,9 +113,10 @@ function visibleFromMap(mapData) {
 }
 
 /** The businesses in the middle of the view for an overview: the best known on Pantopus, then the closest listings. */
-async function businessesAround(user, box, center) {
+async function businessesAround(user, box) {
   const view = businessCatalog.viewOf(box);
   if (!view) return [];
+  const center = { lat: (box.south + box.north) / 2, lng: (box.west + box.east) / 2 };
   // As far as the nearest edge, so what is named is in view.
   const radiusMeters = Math.round(Math.min(40000, ((view.north - view.south) / 2) * 111320,
     ((view.east - view.west) / 2) * 111320 * Math.cos((center.lat * Math.PI) / 180)));
@@ -158,11 +160,18 @@ async function businessesAround(user, box, center) {
   ].slice(0, 3);
 }
 
+/** The ones in view or close by; without any, the best of what was found, told as farther away. */
+function nearbyOf(found, box) {
+  const near = found.filter((b) => b.distance_m == null || b.distance_m <= NEAR_M
+    || (b.lat >= box.south && b.lat <= box.north && b.lng >= box.west && b.lng <= box.east));
+  return near.length ? near : found.slice(0, 1).map((b) => ({ ...b, farther: true }));
+}
+
 /** The businesses that answer the question, or the ones around for "What's around". */
 async function gatherBusinesses(user, q, intent, topicWords, box, center) {
   try {
-    if (intent === 'overview' || (intent !== 'search' && !topicWords.length)) return await businessesAround(user, box, center);
-    return await businessesFor(user, { q, center, box, intent, topicWords, limit: MAX_BIZ_CANDIDATES, waitMs: 1800 });
+    if (intent === 'overview' || (intent !== 'search' && !topicWords.length)) return await businessesAround(user, box);
+    return nearbyOf(await businessesFor(user, { q, center, box, intent, topicWords, limit: MAX_BIZ_CANDIDATES, waitMs: 2800 }), box);
   } catch (err) {
     logger.warn('pulse.ask_businesses_failed', { error: err.message });
     return [];
@@ -206,7 +215,7 @@ function buildCandidateSet({ posts, moments, plans, businesses }) {
 
   for (const p of (posts || []).slice(0, MAX_POST_CANDIDATES)) {
     const refId = `P${refs.filter((r) => r.refId.startsWith('P')).length + 1}`;
-    const author = p.creator?.name || p.author?.name || p.author_name || SOMEONE;
+    const author = p.creator?.displayName || p.author?.displayName || SOMEONE;
     const title = textExcerpt(p.title || p.content || 'Local post', 72);
     const body = textExcerpt(p.content || p.title || '', 160);
     const loc = p.location_name || p.city || null;
@@ -275,6 +284,7 @@ function buildCandidateSet({ posts, moments, plans, businesses }) {
       username: b.username || null,
       business_user_id: b.business_user_id || null,
       listing_id: b.listing_id || null,
+      farther: Boolean(b.farther),
       llm: {
         id: refId,
         type: 'business',
@@ -282,6 +292,7 @@ function buildCandidateSet({ posts, moments, plans, businesses }) {
         category: b.category || null,
         detail: b.subtitle || null,
         open_now: b.open_now ?? null,
+        ...(b.farther ? { farther_away: true } : {}),
       },
     };
     refs.push(item);
@@ -345,7 +356,7 @@ function buildDeterministicAnswer({ q, intent, refs, fallbackTime, fallbackCount
   }
   if (biz.length) {
     const names = biz.slice(0, 2).map((b) => b.title).join(' and ');
-    parts.push(`${biz.length === 1 ? 'Nearby spot' : 'Nearby spots'}: ${names}`);
+    parts.push(`${biz[0].farther ? 'Farther away' : biz.length === 1 ? 'Nearby spot' : 'Nearby spots'}: ${names}`);
   }
   const summary = `${parts.join('. ')}.`;
   const citations = [
@@ -488,12 +499,12 @@ function filterVisibleMap(mapData, topicWords) {
 /**
  * Enhanced `POST /api/reinvented/map/ask`:
  * Backward-compatible `{ matches, more }` plus `{ intent, answer, fallback_time, fallback_count }`.
+ * `center`: what "nearby" is counted from.
  */
-async function askMapEnhanced(user, { q, box, time = 'live' }) {
+async function askMapEnhanced(user, { q, box, time = 'live', center }) {
   const cleanQ = String(q || '').replace(/\s+/g, ' ').trim().slice(0, 100);
   const intent = classifyIntent(cleanQ);
   const topicWords = extractTopicWords(cleanQ);
-  const center = { lat: (box.south + box.north) / 2, lng: (box.west + box.east) / 2 };
 
   const isBroad = intent === 'overview' || ((intent === 'weekend' || intent === 'tonight') && topicWords.length === 0);
 
@@ -534,8 +545,8 @@ async function askMapEnhanced(user, { q, box, time = 'live' }) {
 
   const [postResult, plans, businesses] = await Promise.all([
     withTimeout(postPromise, 4500, { matches: [], more: false, posts: [], moments: [], fallbackTime: null, fallbackCount: 0 }),
-    withTimeout(gatherPlans(user, intent, topicWords, box), 2000, []),
-    withTimeout(gatherBusinesses(user, cleanQ, intent, topicWords, box, center), 2000, []),
+    withTimeout(gatherPlans(user, intent, topicWords, box), 3000, []),
+    withTimeout(gatherBusinesses(user, cleanQ, intent, topicWords, box, center), 3000, []),
   ]);
 
   const { refs, byRefId } = buildCandidateSet({
