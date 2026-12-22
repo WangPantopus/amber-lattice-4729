@@ -74,6 +74,8 @@ struct NavigationDrawerView: View {
         .accessibilityHidden(!isPresented)
         .accessibilityIdentifier("navDrawer")
         .closesOnEscape("Close menu", enabled: isPresented) { dismiss() }
+        // Every way out folds the pill's drop-down, a tab picked with the keyboard too.
+        .onChange(of: isPresented) { _, open in if !open { viewModel.isSwitcherOpen = false } }
     }
 
     // MARK: Scrim
@@ -377,6 +379,7 @@ extension NavigationDrawerView {
 
     func dismiss() {
         isPresented = false
+        // The sidebar stays where it is, so its own drop-down folds here.
         viewModel.isSwitcherOpen = false
     }
 }
