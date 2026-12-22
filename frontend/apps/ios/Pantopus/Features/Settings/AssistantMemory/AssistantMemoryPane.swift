@@ -69,7 +69,8 @@ struct AssistantMemoryPane: View {
     @FocusState private var focused: Bool
 
     private var text: Binding<String> {
-        Binding(get: { draft ?? row.fact }, set: { draft = $0 == row.fact ? nil : $0 })
+        // Back at the saved words there is no draft, but while a save runs those are about to change: they stay typed.
+        Binding(get: { draft ?? row.fact }, set: { draft = $0 == row.fact && !isSaving && !isBusy ? nil : $0 })
     }
 
     private var trimmed: String {

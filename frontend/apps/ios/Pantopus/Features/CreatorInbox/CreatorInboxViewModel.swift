@@ -132,6 +132,11 @@ public final class CreatorInboxViewModel {
         return model
     }
 
+    /// Something typed in this thread beside the list waits, or is being sent. Never on a phone, which pushes threads.
+    func holdsWords(threadId: String) -> Bool {
+        threadModels[threadId].map { !$0.draft.isEmpty || $0.isSending } ?? false
+    }
+
     /// A reply failed after another thread was opened: its own thread keeps the words and the reason, and the list says so.
     private func replyFailed(threadId: String) {
         guard shownThreadId != threadId else { return }
