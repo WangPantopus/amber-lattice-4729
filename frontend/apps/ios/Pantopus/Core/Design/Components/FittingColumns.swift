@@ -9,6 +9,9 @@
 //  One layout in every case, so a field keeps its text and its cursor through a turn, a fold or a resize; and not a
 //  lazy one, so a sheet sized to its content measures all of it.
 //
+//  It doesn't know the Duo's fold. Two columns in a sheet, which stands in the middle of the open Duo, have their gap on
+//  it; three across, or a box that isn't in the middle, would put a card on the crease.
+//
 
 import SwiftUI
 
@@ -71,8 +74,9 @@ private struct FittingColumnsLayout: Layout {
     }
 
     private func rows(_ subviews: Subviews, width: CGFloat) -> Rows {
-        let fitting = width.isFinite ? Int((width + columnSpacing) / (minimum + columnSpacing)) : 1
-        let across = max(1, min(fitting, most, subviews.count))
+        // Held to `most` before it becomes a whole number, which a width without end can't.
+        let fitting = width.isFinite ? Int(min(CGFloat(most), (width + columnSpacing) / (minimum + columnSpacing))) : 1
+        let across = max(1, min(fitting, subviews.count))
         let column = max(0, (width - columnSpacing * CGFloat(across - 1)) / CGFloat(across))
         let heights = stride(from: 0, to: subviews.count, by: across).map { start in
             subviews[start..<min(start + across, subviews.count)]
