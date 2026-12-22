@@ -15,12 +15,17 @@ struct BusinessInboxRoomCard: View {
     var isOpen = false
     let onOpen: @MainActor () -> Void
 
+    /// Never on the row whose conversation is open beside it: what arrives there is read as it comes.
+    private var isUnread: Bool {
+        room.isUnread && !isOpen
+    }
+
     var body: some View {
         Button { onOpen() } label: {
             HStack(spacing: Spacing.s3) {
                 ZStack {
                     Circle()
-                        .fill(room.isUnread ? Theme.Color.businessBg : Theme.Color.appSurfaceSunken)
+                        .fill(isUnread ? Theme.Color.businessBg : Theme.Color.appSurfaceSunken)
                         .frame(width: 44, height: 44)
                     Text(initials)
                         .font(.system(size: 15, weight: .bold))
@@ -31,7 +36,7 @@ struct BusinessInboxRoomCard: View {
                 VStack(alignment: .leading, spacing: 2) {
                     HStack(spacing: Spacing.s2) {
                         Text(room.title)
-                            .font(.system(size: 14, weight: room.isUnread ? .bold : .semibold))
+                            .font(.system(size: 14, weight: isUnread ? .bold : .semibold))
                             .foregroundStyle(Theme.Color.appText)
                             .lineLimit(1)
                         Spacer(minLength: Spacing.s1)
@@ -45,12 +50,12 @@ struct BusinessInboxRoomCard: View {
                         Text(room.preview)
                             .font(.system(size: 12.5))
                             .foregroundStyle(
-                                room.isUnread ? Theme.Color.appText : Theme.Color.appTextSecondary
+                                isUnread ? Theme.Color.appText : Theme.Color.appTextSecondary
                             )
                             .lineLimit(1)
                     }
                 }
-                if room.isUnread {
+                if isUnread {
                     Text("\(room.unreadCount)")
                         .font(.system(size: 11, weight: .bold))
                         .foregroundStyle(Theme.Color.appTextInverse)

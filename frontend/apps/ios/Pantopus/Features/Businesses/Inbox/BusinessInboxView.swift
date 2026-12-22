@@ -332,16 +332,17 @@ private extension BusinessInboxView {
         if beside { openedPost = .post(id: mention.id) } else { onOpenPost(mention.id) }
     }
 
-    /// The screen a tap pushes elsewhere. A conversation there would mark what arrives as read, so it isn't there while
-    /// the inbox is behind another sub-tab.
+    /// The screen a tap pushes elsewhere, by its route in the Place and Business Mode stacks and in the Profile stack. A
+    /// conversation there would mark what arrives as read, so it isn't there while the inbox is behind another sub-tab.
     @ViewBuilder func detail(_ item: BusinessInboxOpened) -> some View {
         switch item {
         case let .room(id, name):
-            openBeside?(HubRoute.chatConversation(BusinessOrdersTabRoot.room(id, name, viewModel.businessId)))
+            let room = BusinessOrdersTabRoot.room(id, name, viewModel.businessId)
+            openBeside?(HubRoute.chatConversation(room), YouRoute.chatConversation(room))
                 .environment(\.chatConversationShowsBack, false)
                 .leavesWithItsSubTab()
         case let .post(id):
-            openBeside?(HubRoute.pulsePost(postId: id))
+            openBeside?(HubRoute.pulsePost(postId: id), YouRoute.pulsePost(postId: id))
         }
     }
 
