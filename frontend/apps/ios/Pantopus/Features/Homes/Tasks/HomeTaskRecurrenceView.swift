@@ -71,6 +71,7 @@ struct HomeTaskRecurrenceView: View {
 
     private var schedule: some View {
         Form { parts }
+            .sendsOnCommandReturn("Save repeat changes", enabled: model.canStart, isSending: model.busy) { Task { await model.start() } }
             .accessibilityIdentifier("homeTaskRecurrence")
             .onChange(of: model.state?.revision) { before, now in
                 // A change saved here; a read starts from none.

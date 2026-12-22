@@ -402,7 +402,8 @@ struct MomentPlayWriteSheet: View {
                 Button(sendWords, action: submit)
                     .font(.system(size: 15, weight: .bold))
                     .foregroundStyle(.white)
-                    .disabled(sending || text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                    .disabled(sending || isEmpty)
+                    .sendsOnCommandReturn(sendWords, enabled: !isEmpty, isSending: sending, perform: submit)
                     .accessibilityIdentifier("moments.play.write.send")
             }
             Spacer(minLength: 0)
@@ -417,8 +418,12 @@ struct MomentPlayWriteSheet: View {
         .mailClosesOnEscape(dropsWords: sending, perform: onDone)
     }
 
+    private var isEmpty: Bool {
+        text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    }
+
     private func submit() {
-        guard !sending, !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
+        guard !sending, !isEmpty else { return }
         Task {
             sending = true
             problem = await send()

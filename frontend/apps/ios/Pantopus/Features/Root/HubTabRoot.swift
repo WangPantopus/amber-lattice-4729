@@ -1129,6 +1129,7 @@ public struct HubTabRoot: View {
                     onOpenIdentity: { card in openIdentityCard(card.kind) },
                     onOpenRow: { row in openFromIdentityCenter(Self.identityCenterRoute(forRow: row.id)) }
                 )
+                .closesOnEscape("Back") { navDrawerIdentityCenter = false }
             }
         )
     }

@@ -421,17 +421,19 @@ struct MomentsStudioEdit: View {
         return hours == 1 ? "Fades in 1 hour" : "Fades in \(hours) hours"
     }
 
-    private var saveButton: some View {
-        Button {
-            writing = false
-            Task {
-                switch await model.save() {
-                case let .saved(updated): onSaved(updated)
-                case .closed: onClose()
-                case .stays: break
-                }
+    private func save() {
+        writing = false
+        Task {
+            switch await model.save() {
+            case let .saved(updated): onSaved(updated)
+            case .closed: onClose()
+            case .stays: break
             }
-        } label: {
+        }
+    }
+
+    private var saveButton: some View {
+        Button(action: save) {
             ZStack {
                 Text("Save").opacity(model.isSaving ? 0 : 1)
                 if model.isSaving { ProgressView().tint(.white) }
@@ -446,6 +448,7 @@ struct MomentsStudioEdit: View {
         }
         .buttonStyle(.plain)
         .disabled(!model.changed || model.isSaving)
+        .sendsOnCommandReturn("Save", enabled: model.changed, isSending: model.isSaving, perform: save)
         .accessibilityIdentifier("moments.edit.save")
     }
 }

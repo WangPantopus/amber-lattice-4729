@@ -59,6 +59,12 @@ struct HomeTaskGigView: View {
             model.suspend()
             dismiss()
         }
+        .sendsOnCommandReturn("Publish Gig", enabled: model.canPublish, isSending: model.busy, perform: publish)
+    }
+
+    private func publish() {
+        fieldFocused = false
+        Task { await model.publish() }
     }
 
     /// Something is filled in that isn't on its way yet: what was sent is kept, and Close doesn't lose it.
@@ -180,10 +186,8 @@ struct HomeTaskGigView: View {
             Section {
                 Toggle("I reviewed the public details, location, budget and cancellation policy.", isOn: $model.reviewed)
                     .disabled(!model.canEdit).accessibilityIdentifier("homeTaskGig.reviewed")
-                Button("Publish Gig") { fieldFocused = false
-                    Task { await model.publish() }
-                }
-                .disabled(!model.canPublish).accessibilityIdentifier("homeTaskGig.publish")
+                Button("Publish Gig", action: publish)
+                    .disabled(!model.canPublish).accessibilityIdentifier("homeTaskGig.publish")
                 Text("Publishing does not charge a card, assign a helper or complete your household task.").font(.caption)
             }
         }

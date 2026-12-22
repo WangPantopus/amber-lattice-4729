@@ -45,8 +45,10 @@ struct MemberWorkingHoursSheet: View {
                         BizPrimaryButton(
                             title: model.isSaving ? "Saving" : "Save hours",
                             isSaving: model.isSaving,
-                            isDisabled: !model.formValid
-                        ) { Task { if await model.save() { onClose() } } }
+                            isDisabled: !model.formValid,
+                            action: save
+                        )
+                        .sendsOnCommandReturn("Save hours", enabled: model.formValid, isSending: model.isSaving, perform: save)
                     }
                 }
             }
@@ -66,6 +68,10 @@ struct MemberWorkingHoursSheet: View {
             .frame(idealHeight: 560)
             .presentationDetentsFittingContentOnIPad([.large], dragIndicator: .visible)
         }
+    }
+
+    private func save() {
+        Task { if await model.save() { onClose() } }
     }
 
     @ViewBuilder

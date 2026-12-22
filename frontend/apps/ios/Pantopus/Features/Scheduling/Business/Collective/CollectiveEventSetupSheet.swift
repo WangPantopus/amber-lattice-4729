@@ -26,8 +26,10 @@ struct CollectiveEventSetupSheet: View {
                 BizSheetFooter {
                     BizPrimaryButton(
                         title: model.isSaving ? "Saving" : "Save",
-                        isSaving: model.isSaving
-                    ) { Task { if await model.save() { onClose() } } }
+                        isSaving: model.isSaving,
+                        action: save
+                    )
+                    .sendsOnCommandReturn("Save", isSending: model.isSaving, perform: save)
                 }
             }
         }
@@ -35,6 +37,10 @@ struct CollectiveEventSetupSheet: View {
         // A page's width on an iPad, so the members stand beside the rules; as tall as what it holds.
         .presentationSizingPageFittedOnIPad([.large], dragIndicator: .visible)
         .task { await model.load() }
+    }
+
+    private func save() {
+        Task { if await model.save() { onClose() } }
     }
 
     @ViewBuilder

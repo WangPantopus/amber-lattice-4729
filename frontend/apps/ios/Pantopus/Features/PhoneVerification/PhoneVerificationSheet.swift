@@ -76,11 +76,11 @@ struct PhoneVerificationSheet: View {
                     kind: .primary,
                     isLoading: model.isWorking,
                     isEnabled: model.canSend && wait == 0
-                ) {
-                    Keyboard.close()
-                    await model.send(by: .sms)
-                }
-                .accessibilityIdentifier("phoneVerify.text")
+                ) { await textCode() }
+                    .sendsOnCommandReturn("Text me a code", enabled: model.canSend && wait == 0, isSending: model.isWorking) {
+                        Task { await textCode() }
+                    }
+                    .accessibilityIdentifier("phoneVerify.text")
                 callButton(wait: wait)
             }
         }
@@ -88,6 +88,11 @@ struct PhoneVerificationSheet: View {
             .scaledFont(12)
             .foregroundStyle(Theme.Color.appTextSecondary)
             .fixedSize(horizontal: false, vertical: true)
+    }
+
+    private func textCode() async {
+        Keyboard.close()
+        await model.send(by: .sms)
     }
 
     // MARK: - The code
