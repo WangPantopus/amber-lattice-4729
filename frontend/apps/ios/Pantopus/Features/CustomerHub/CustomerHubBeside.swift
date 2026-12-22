@@ -3,11 +3,35 @@
 //  Pantopus
 //
 //  "Orders, bookings & rewards" on a big screen: what a row of its Active and Receipts segments opens stands beside the
-//  list. A pickup order's pass, a request, an invoice, a booking and a quote's conversation do; a plan opens in the Plans
-//  tab and packages are a list of their own, as before. Phones, the closed Duo and narrow windows push, or change tab.
+//  list. A pickup order's pass, a request, an invoice, a booking and a quote's conversation do (its business's page while
+//  it has none); a plan opens in the Plans tab and packages are a list of their own, as before. Phones, the closed Duo and
+//  narrow windows push, or change tab.
 //
 
 import SwiftUI
+
+extension Notification.Name {
+    /// A booking or a request changed on its page beside a list of the hub. (A bill, a quote and an order say so
+    /// themselves.)
+    static let customerHubItemChanged = Notification.Name("app.pantopus.customerHub.itemChanged")
+}
+
+extension View {
+    /// Something of the hub's was paid, answered, moved, cancelled or picked up: a list's rows may be old.
+    func onCustomerHubChanged(_ follow: @escaping @MainActor () -> Void) -> some View {
+        onMoneyChanged { follow() }
+            .onReceive(NotificationCenter.default.publisher(for: .quoteCardChanged)) { _ in follow() }
+            .onReceive(NotificationCenter.default.publisher(for: .storefrontOrdersChanged)) { _ in follow() }
+            .onReceive(NotificationCenter.default.publisher(for: .customerHubItemChanged)) { _ in follow() }
+    }
+
+    /// For a business's page beside a list of the hub: a booking made there is heard by the hub's lists.
+    func tellsHubOfBookings() -> some View {
+        onReceive(NotificationCenter.default.publisher(for: .bookingsChanged)) { _ in
+            NotificationCenter.default.post(name: .customerHubItemChanged, object: nil)
+        }
+    }
+}
 
 /// What a row opens beside the list.
 enum CustomerHubOpening {
@@ -17,6 +41,8 @@ enum CustomerHubOpening {
     case booking(id: String)
     /// A quote, in its conversation.
     case quote(roomId: String)
+    /// A quote without a conversation: its business's page.
+    case business(username: String)
 }
 
 /// What each row opened. A bill just paid leaves the rows, and its page stays open.
@@ -42,7 +68,8 @@ extension CustomerHubViewModel {
         if item.kind == "booking" { return .booking(id: item.itemId) }
         guard let link = item.deepLink else { return nil }
         if let invoice = Self.rest(of: link, after: "/app/invoice/") { return .invoice(id: invoice) }
-        return Self.rest(of: link, after: "/app/chat/").map { .quote(roomId: $0) }
+        if let room = Self.rest(of: link, after: "/app/chat/") { return .quote(roomId: room) }
+        return Self.rest(of: link, after: "/b/").map { .business(username: $0) }
     }
 
     private static func rest(of text: String, after prefix: String) -> String? {
@@ -66,26 +93,58 @@ extension ListOfRowsView where DataSource == CustomerHubViewModel {
             case let .invoice(id): openBeside(HubRoute.invoiceDetail(invoiceId: id))
             case let .booking(id): AnyView(CustomerBookingBeside(bookingId: id, viewModel: viewModel).id(id))
             case let .quote(roomId): AnyView(CustomerQuoteBeside(roomId: roomId, openBeside: openBeside).id(roomId))
+            case let .business(username):
+                openBeside(HubRoute.businessProfile(businessId: username)).map { AnyView($0.tellsHubOfBookings()) }
             }
             return screen.map { AnyView($0.modifier(MovesItsRow(viewModel: viewModel))) }
         }
     }
 }
 
-/// Paid, accepted or picked up in the opened item: its row follows, and the item stays open. Only then are the rows read
-/// again: that starts over from the first page, so going from one item to the next leaves the list where it is. (A request
-/// and a booking tell the list themselves.)
+/// Paid, accepted or picked up in the opened item, or elsewhere in the hub: the rows follow, and the item stays open. Only
+/// then are they read again (and when a quote's card is first drawn, which says so too): that starts over from the first
+/// page, so going from one item to the next leaves the list where it is.
 private struct MovesItsRow: ViewModifier {
     let viewModel: CustomerHubViewModel
     @Environment(\.besideList) private var besideList
 
     func body(content: Content) -> some View {
         content
-            .onMoneyChanged { besideList?.itemChanged() }
-            .onReceive(NotificationCenter.default.publisher(for: .quoteCardChanged)) { _ in besideList?.itemChanged() }
-            .onReceive(NotificationCenter.default.publisher(for: .storefrontOrdersChanged)) { _ in besideList?.itemChanged() }
+            // A booking and a request tell their own list only: the hub's others hear it too.
+            .environment(\.besideList, besideList.map { list in
+                BesideList(close: list.close) {
+                    NotificationCenter.default.post(name: .customerHubItemChanged, object: nil)
+                }
+            })
+            .onCustomerHubChanged { besideList?.itemChanged() }
             .onAppear { viewModel.itemsOpen += 1 }
             .onDisappear { viewModel.itemsOpen -= 1 }
+    }
+}
+
+extension CustomerHubViewModel {
+    func manageToken(ofBooking id: String) async throws -> String {
+        try await api.request(ServiceBookingEndpoints.manageMine(bookingId: id), as: MyBookingManageResponse.self).manageToken
+    }
+
+    static func bookingProblem(_ error: any Error) -> String {
+        MoneyErrorBody.message(for: error, fallback: "Couldn't open this booking. Try again.")
+    }
+
+    /// Whether the booking's row still says what its page has just read: not one moved, paid or cancelled on the web since.
+    func rowSays(_ page: ManageBookingResponse) -> Bool {
+        let key = "booking:\(page.booking.id)"
+        guard let row = items.first(where: { $0.key == key }) ?? comingUp.first(where: { $0.key == key }) else { return true }
+        if let shown = row.startsAt.flatMap(SchedulingTime.parseUTC),
+           let now = page.booking.startAt.flatMap(SchedulingTime.parseUTC), shown != now { return false }
+        let waitsToBePaid = page.money?.payNow != nil
+        return switch row.status {
+        case "to_pay": waitsToBePaid
+        case "requested": page.booking.status == "pending" && !waitsToBePaid
+        // A new time is suggested: the page doesn't say so.
+        case "new_time": ["pending", "confirmed"].contains(page.booking.status)
+        default: row.status == page.booking.status
+        }
     }
 }
 
@@ -93,20 +152,18 @@ private struct MovesItsRow: ViewModifier {
 private struct CustomerBookingBeside: View {
     let bookingId: String
     let viewModel: CustomerHubViewModel
-    @State private var token: String?
+    @State private var page: InviteeManageBookingViewModel?
     @State private var problem: String?
-    /// The page tells its list on its first read too, when nothing has changed yet: that one isn't passed on.
+    /// The page tells its list on its first read too, when nothing was done yet: passed on only when the row is older.
     @State private var isRead = false
     @Environment(\.besideList) private var besideList
 
     var body: some View {
         ZStack {
-            if let token {
-                SchedulingRouter.destination(for: .inviteeManageBooking(token: token), owner: .personal) {
-                    viewModel.onOpenScheduling($0)
-                }
-                .readableColumn()
-                .environment(\.besideList, afterFirstRead)
+            if let page {
+                InviteeManageBookingView(viewModel: page)
+                    .readableColumn()
+                    .environment(\.besideList, afterFirstRead(of: page))
             } else if let problem {
                 EmptyState(
                     icon: .alertCircle,
@@ -120,13 +177,15 @@ private struct CustomerBookingBeside: View {
                 OpeningBeside()
             }
         }
-        .task { if token == nil { await read() } }
+        .task { if page == nil { await read() } }
     }
 
-    private var afterFirstRead: BesideList? {
+    private func afterFirstRead(of page: InviteeManageBookingViewModel) -> BesideList? {
         besideList.map { list in
             BesideList(close: list.close) {
-                if isRead { list.itemChanged() } else { isRead = true }
+                let rowIsOlder = page.response.map { !viewModel.rowSays($0) } ?? false
+                if isRead || rowIsOlder { list.itemChanged() }
+                isRead = true
             }
         }
     }
@@ -134,7 +193,11 @@ private struct CustomerBookingBeside: View {
     private func read() async {
         problem = nil
         do {
-            token = try await viewModel.manageToken(ofBooking: bookingId)
+            page = try await InviteeManageBookingViewModel(
+                token: viewModel.manageToken(ofBooking: bookingId),
+                push: viewModel.onOpenScheduling,
+                client: SchedulingClient.shared
+            )
         } catch {
             guard !Task.isCancelled else { return }
             problem = CustomerHubViewModel.bookingProblem(error)
@@ -176,6 +239,8 @@ private struct OpeningBeside: View {
         }
         .padding(Spacing.s4)
         .readableColumn()
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("Opening")
         .accessibilityIdentifier("customerHub.opening")
     }
 }

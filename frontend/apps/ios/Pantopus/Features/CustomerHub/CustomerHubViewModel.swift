@@ -86,6 +86,7 @@ public final class CustomerHubViewModel: ListOfRowsDataSource {
     /// The receipt on screen.
     var paper: URL?
     var writing: BusinessReviewModel?
+    /// The items open beside the list on a big screen.
     var itemsOpen = 0
 
     private var filter: CustomerHubFilter
@@ -101,7 +102,7 @@ public final class CustomerHubViewModel: ListOfRowsDataSource {
     /// Which read is the latest, so an older one that answers late changes nothing.
     private var readNumber = 0
     private var isOpening = false
-    private let api: APIClient
+    let api: APIClient
     private let onOpenLink: @MainActor (String) -> Void
     private let onOpenBooking: @MainActor (String) -> Void
     private let onOpenPackages: @MainActor () -> Void
@@ -442,14 +443,6 @@ extension CustomerHubViewModel {
         } catch {
             toast = ToastMessage(text: Self.bookingProblem(error), kind: .error)
         }
-    }
-
-    func manageToken(ofBooking id: String) async throws -> String {
-        try await api.request(ServiceBookingEndpoints.manageMine(bookingId: id), as: MyBookingManageResponse.self).manageToken
-    }
-
-    static func bookingProblem(_ error: any Error) -> String {
-        MoneyErrorBody.message(for: error, fallback: "Couldn't open this booking. Try again.")
     }
 
     /// Reads the PDF and shows it, under a name that makes sense when it is shared or saved.
