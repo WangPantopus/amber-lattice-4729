@@ -30,6 +30,7 @@ struct CatalogImportSheet: View {
     @State private var width: CGFloat = 0
     @Environment(\.dynamicTypeSize) private var typeSize
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.appSceneID) private var sceneID
     /// Closes the sheet; true when the catalog changed.
     private let onClose: @MainActor (Bool) -> Void
     private let onOpenLocations: (@MainActor () -> Void)?
@@ -219,11 +220,12 @@ private extension CatalogImportSheet {
         model.phase == .choosing ? "Read" : "Publish"
     }
 
-    /// The button of the way in that is open, then the review's Publish.
+    /// The button of the way in that is open, then the review's Publish. Not while an item of the review is being typed in:
+    /// there the key would read as "done with this one" and put the whole catalog on the page.
     var goesOnByKey: Bool {
         switch model.phase {
         case .choosing: lane == .website ? hasWebsite : lane == .photos && canReadPhotos
-        case .reviewing: model.canPublish
+        case .reviewing: model.canPublish && !TextEditingState.shared.isEditing(in: sceneID)
         case .reading, .publishing, .published: false
         }
     }

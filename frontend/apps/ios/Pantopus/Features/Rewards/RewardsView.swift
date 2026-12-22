@@ -71,7 +71,9 @@ struct RewardsView: View {
                 icon: .gift,
                 title: ready.progress.rewards == 1 ? "A reward is ready" : "\(ready.progress.rewards) rewards are ready",
                 line: "\(ready.program.rewardText)\(ready.progress.rewards == 1 ? "" : " each")\n\(ready.business.name)",
-                action: BesideListNote.Action(title: "Open business", identifier: "rewards.openReady") { opened = ready.business.id },
+                action: BesideListNote.Action(title: "Open business", identifier: "rewards.openReady") {
+                    open(ready.business, from: ready.id, beside: true)
+                },
                 identifier: "rewards.besidePlaceholder"
             )
         }
