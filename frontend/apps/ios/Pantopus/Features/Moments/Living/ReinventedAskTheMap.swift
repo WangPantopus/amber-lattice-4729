@@ -92,7 +92,13 @@ final class ReinventedMapAsk {
     private(set) var error: String?
     @ObservationIgnored private var task: Task<Void, Never>?
     /// A question about another time than the map shows, until the map has answered for that time.
-    @ObservationIgnored private(set) var waiting: (time: String, ask: @MainActor () -> Void)?
+    @ObservationIgnored private var waiting: (time: String, ask: @MainActor () -> Void)?
+
+    /// The question waiting, once: the map answered for `time`, and one about another time is out of date.
+    func takeWaiting(for time: String) -> (@MainActor () -> Void)? {
+        defer { waiting = nil }
+        return waiting?.time == time ? waiting?.ask : nil
+    }
 
     func clear() {
         task?.cancel()
@@ -131,6 +137,9 @@ final class ReinventedMapAsk {
             if !q.isEmpty { error = "Ask with at least two letters." }
             return
         }
+        // Asked while the map is on its way to another time: this one waits for it instead.
+        if let time = waiting?.time, time == map.time { return ask(text, on: map, at: time) }
+        waiting = nil
         guard let region = living.region else {
             error = "The map is still loading. Try again in a moment."
             return

@@ -166,7 +166,7 @@ final class ReinventedLivingMap {
 
     /// The map's answer came (a 200): what it says about floating (`on`), the sun over the box's middle, and the beams.
     func answered(floats on: Bool, region: MKCoordinateRegion, time: String) {
-        let waiting = ask.waiting
+        let waiting = ask.takeWaiting(for: time)
         if time != self.time { ask.clear() }
         self.region = region
         self.time = time
@@ -181,7 +181,7 @@ final class ReinventedLivingMap {
         readBeams(region: region, live: ["live", "all"].contains(time))
         ReinventedTownSound.shared.moved(region: region, time: time, on: self)
         // Asked about this time while the map still showed another.
-        if let waiting, waiting.time == time { waiting.ask() }
+        waiting?()
     }
 
     private func readBeams(region: MKCoordinateRegion, live: Bool) {
