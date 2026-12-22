@@ -129,17 +129,31 @@ struct ProfileCreditAdder: View {
     @State private var working = false
     @State private var problem: String?
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.dynamicTypeSize) private var typeSize
+    @State private var width: CGFloat = 0
+    @State private var hinge: PlaceHinge?
+
+    /// The people and the one picked fit beside each other.
+    private var beside: Bool {
+        WideLayout.isBigScreen && !typeSize.isAccessibilitySize && width >= ListBesideDetailWidth.minimumScreenWidth
+    }
 
     var body: some View {
-        ScrollView {
-            if let pick {
-                details(pick)
+        Group {
+            if WideLayout.mayBeBigScreen {
+                sides
             } else {
-                chooser
+                ScrollView {
+                    if let pick {
+                        details(pick)
+                    } else {
+                        chooser
+                    }
+                }
             }
         }
         .background(Theme.Color.appBg)
-        .navigationTitle(pick == nil ? "Who was on it?" : "What they did")
+        .navigationTitle(pick == nil || beside ? "Who was on it?" : "What they did")
         .navigationBarTitleDisplayMode(.inline)
         .task {
             let answer: RelationshipsListResponse? = try? await APIClient.shared.request(
@@ -147,6 +161,38 @@ struct ProfileCreditAdder: View {
             )
             connections = (answer?.relationships ?? []).compactMap(\.otherUser)
         }
+    }
+
+    /// An iPad or a Duo: the people with the one picked beside them where both fit, else one at a time as on a phone.
+    /// Each keeps its place as the window narrows, widens or folds, so what is typed and scrolled to stays.
+    private var sides: some View {
+        HStack(spacing: Spacing.s0) {
+            if beside || pick == nil {
+                ScrollView { chooser }
+                    .frame(width: beside ? ListBesideDetailWidth.list(in: width, hinge: hinge) : nil)
+            }
+            if beside {
+                Color.clear.frame(width: ListBesideDetailWidth.foldGap(in: width, hinge: hinge))
+                Divider()
+            }
+            if let pick {
+                ScrollView { details(pick) }
+            } else if beside {
+                Text("Pick someone, then say what they did.")
+                    .scaledFont(15)
+                    .foregroundStyle(Theme.Color.appTextSecondary)
+                    .multilineTextAlignment(.center)
+                    .padding(Spacing.s4)
+                    .centeredClearOfFold()
+            }
+        }
+        .frame(minWidth: 0, maxWidth: .infinity, alignment: .leading)
+        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
+        .readsPlaceHinge($hinge)
+        // The two take the sheet's whole width, not the profile's column.
+        .readableColumnWidens(
+            from: WideLayout.isBigScreen && !typeSize.isAccessibilitySize ? ListBesideDetailWidth.minimumScreenWidth : .infinity
+        )
     }
 
     private var credited: Set<String> {
@@ -163,7 +209,12 @@ struct ProfileCreditAdder: View {
             if !suggested.isEmpty {
                 section("Suggested") {
                     ForEach(suggested) { person in
-                        personRow(name: person.name, detail: person.why, portrait: person.portraitURL) {
+                        personRow(
+                            name: person.name,
+                            detail: person.why,
+                            portrait: person.portraitURL,
+                            picked: pick?.userId == person.userId
+                        ) {
                             choose(Pick(
                                 userId: person.userId,
                                 name: person.name,
@@ -179,7 +230,12 @@ struct ProfileCreditAdder: View {
             if !mine.isEmpty {
                 section("Your connections") {
                     ForEach(mine) { person in
-                        personRow(name: Self.name(of: person), detail: nil, portrait: person.profilePictureURL) {
+                        personRow(
+                            name: Self.name(of: person),
+                            detail: nil,
+                            portrait: person.profilePictureURL,
+                            picked: pick?.userId == person.id
+                        ) {
                             choose(Pick(
                                 userId: person.id,
                                 name: Self.name(of: person),
@@ -219,7 +275,11 @@ struct ProfileCreditAdder: View {
     }
 
     private func choose(_ pick: Pick) {
+        // Beside what they did, the list stays up: the one already picked keeps what was typed, and nobody else is
+        // picked while a person is being added.
+        guard !working, pick != self.pick else { return }
         self.pick = pick
+        problem = nil
         role = pick.role ?? ""
         relation = pick.relation ?? "with"
     }
@@ -230,9 +290,11 @@ struct ProfileCreditAdder: View {
                 ProfileCreditAvatar(name: pick.name, url: pick.portraitURL.flatMap(URL.init(string:)), typed: pick.userId == nil)
                 Text(pick.name).scaledFont(17, weight: .semibold).foregroundStyle(Theme.Color.appText)
                 Spacer(minLength: 0)
-                Button("Change") { self.pick = nil }
-                    .scaledFont(15)
-                    .frame(minHeight: 44)
+                if !beside {
+                    Button("Change") { self.pick = nil }
+                        .scaledFont(15)
+                        .frame(minHeight: 44)
+                }
             }
             VStack(alignment: .leading, spacing: Spacing.s2) {
                 Text("What they did").scaledFont(15, weight: .semibold).foregroundStyle(Theme.Color.appText)
@@ -297,6 +359,7 @@ struct ProfileCreditAdder: View {
         detail: String?,
         portrait: String?,
         typed: Bool = false,
+        picked: Bool = false,
         action: @escaping () -> Void
     ) -> some View {
         Button(action: action) {
@@ -315,8 +378,14 @@ struct ProfileCreditAdder: View {
                 Icon(.chevronRight, size: 16, color: Theme.Color.appTextMuted)
             }
             .padding(Spacing.s3)
+            .background {
+                if picked {
+                    RoundedRectangle(cornerRadius: 12, style: .continuous).fill(Theme.Color.primary50).padding(Spacing.s1)
+                }
+            }
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+        .accessibilityAddTraits(picked ? .isSelected : [])
     }
 }

@@ -189,21 +189,24 @@ struct ProfileLinkCode: View {
                     .foregroundStyle(Theme.Color.primaryInk)
                     .frame(minHeight: 44)
             }
-            Spacer()
-            if let image = Self.code(url.absoluteString) {
-                Image(decorative: image, scale: 1)
-                    .interpolation(.none)
-                    .resizable()
-                    .scaledToFit()
-                    .frame(maxWidth: 280)
-                    .padding(Spacing.s4)
-                    .background(Color.white, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
-                    .accessibilityLabel("Code for \(name)'s profile link")
+            VStack(spacing: Spacing.s5) {
+                if let image = Self.code(url.absoluteString) {
+                    Image(decorative: image, scale: 1)
+                        .interpolation(.none)
+                        .resizable()
+                        .scaledToFit()
+                        // Held up across a table: larger on a big screen.
+                        .frame(maxWidth: WideLayout.isBigScreen ? 440 : 280)
+                        .padding(Spacing.s4)
+                        .background(Color.white, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
+                        .accessibilityLabel("Code for \(name)'s profile link")
+                }
+                Text(ProfileShareSheet.shown(url))
+                    .scaledFont(17, weight: .semibold)
+                    .foregroundStyle(Theme.Color.appText)
             }
-            Text(ProfileShareSheet.shown(url))
-                .scaledFont(17, weight: .semibold)
-                .foregroundStyle(Theme.Color.appText)
-            Spacer()
+            // On the half-folded Duo, on one side of the fold: a code across the crease doesn't scan.
+            .centeredClearOfFold()
         }
         .padding(Spacing.s5)
         .background(Theme.Color.appBg)
@@ -224,5 +227,22 @@ struct ProfileShareLinkEditing: Identifiable {
 
     var id: String {
         link?.id ?? "new"
+    }
+}
+
+/// "Who sees what" in Share your profile (board 15): while the server sends each part's `choices` (this app names
+/// `distances`).
+struct ProfileShareWhoSeesWhatRow: View {
+    let onOpen: () -> Void
+
+    var body: some View {
+        ProfileBlockCard(padded: false) {
+            ProfileTileRow(
+                title: "Who sees what",
+                detail: "Choose how far each part travels, from your connections to anyone with the link.",
+                action: onOpen
+            )
+        }
+        .accessibilityIdentifier("profileShareWhoSeesWhat")
     }
 }

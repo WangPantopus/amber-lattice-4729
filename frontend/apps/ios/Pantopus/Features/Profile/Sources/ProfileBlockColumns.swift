@@ -82,6 +82,56 @@ private struct ProfileBlockBesideKey: LayoutValueKey {
     static let defaultValue = false
 }
 
+/// A list's cards inside a stack: two across where two phone-wide columns fit, dealt in turn (left, right, left), so
+/// reading goes row by row. With one card, or no room for two, one under the other, `spacing` apart, as on a phone.
+/// The columns ask the profile's column for the sheet's width themselves (`WideColumns`).
+struct ProfileCardColumns<Item, ID: Hashable, Card: View>: View {
+    let items: [Item]
+    let id: KeyPath<Item, ID>
+    /// The gap the stack around it leaves between cards.
+    var spacing: CGFloat = Spacing.s3
+    @ViewBuilder let card: (Item) -> Card
+
+    var body: some View {
+        if WideLayout.mayBeBigScreen, items.count > 1 {
+            WideColumns {
+                ForEach(Array(items.enumerated()), id: (\EnumeratedSequence<[Item]>.Element.element).appending(path: id)) { index, item in
+                    let top = index == 0 ? 0 : spacing
+                    card(item)
+                        .padding(.top, top)
+                        .placeColumn(index.isMultiple(of: 2) ? .leading : .trailing, order: index, trimsTop: top)
+                }
+            }
+        } else {
+            ForEach(items, id: id) { card($0) }
+        }
+    }
+}
+
+/// The two halves of a page inside a stack: beside each other where two phone-wide columns fit (on the open Duo, one
+/// each side of the fold), else one under the other, `spacing` apart, as on a phone.
+struct ProfileHalves<Leading: View, Trailing: View>: View {
+    /// The gap the stack around it leaves between its parts.
+    var spacing: CGFloat = Spacing.s4
+    @ViewBuilder let leading: () -> Leading
+    @ViewBuilder let trailing: () -> Trailing
+
+    var body: some View {
+        if WideLayout.mayBeBigScreen {
+            WideColumns {
+                VStack(alignment: .leading, spacing: spacing) { leading() }
+                    .placeColumn(.leading, order: 0)
+                VStack(alignment: .leading, spacing: spacing) { trailing() }
+                    .padding(.top, spacing)
+                    .placeColumn(.trailing, order: 1, trimsTop: spacing)
+            }
+        } else {
+            leading()
+            trailing()
+        }
+    }
+}
+
 extension View {
     /// In `ProfileBlockColumns`: this goes in the column beside the block just before it, without taking a turn (the
     /// month opened from the Record chart). In one column it is the next block.
