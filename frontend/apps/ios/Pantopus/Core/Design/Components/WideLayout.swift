@@ -111,6 +111,21 @@ enum WideLayout {
     static func splits(width: CGFloat, dynamicTypeSize: DynamicTypeSize) -> Bool {
         isBigScreen && !dynamicTypeSize.isAccessibilitySize && width >= minimumScreenWidth
     }
+
+    /// The window width (`minimum`, or the one that holds two columns) from which a layout with two sides asks the
+    /// reading column around it (`columnWidth`) for the whole window; `.infinity` for no ask. On the open Duo at every
+    /// text size: the column grows with the text (751 pt and more above the default), wide enough for two, but only the
+    /// window's whole width has the fold between them. An iPad's 840 pt column holds two already, and its screens say
+    /// themselves whether they take the window (`wideColumnsScreen()`).
+    static func columnsWidenFrom(
+        _ minimum: CGFloat? = nil,
+        columnWidth: CGFloat,
+        dynamicTypeSize: DynamicTypeSize
+    ) -> CGFloat {
+        guard isBigScreen, !dynamicTypeSize.isAccessibilitySize else { return .infinity }
+        let minimum = minimum ?? minimumScreenWidth
+        return !isPad || columnWidth < minimum ? minimum : .infinity
+    }
 }
 
 private struct WideColumnsSplitKey: EnvironmentKey {
@@ -166,19 +181,14 @@ struct WideColumns<Content: View>: View {
         .environment(\.placeColumnsSplit, splits)
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
         .readsPlaceHinge($hinge)
-        // Where the reading column is too narrow for two columns (the open Duo's 672 pt), the sections ask it for the
-        // screen's width, from the width that holds two. An iPad's 840 pt column holds two already, and its screens
-        // say themselves whether they take the window's width (`wideColumnsScreen()`).
-        .readableColumnWidens(
-            from: allowed && columnWidth < WideLayout.minimumScreenWidth ? WideLayout.minimumScreenWidth : .infinity
-        )
+        .readableColumnWidens(from: WideLayout.columnsWidenFrom(columnWidth: columnWidth, dynamicTypeSize: dynamicTypeSize))
     }
 }
 
 extension View {
     /// For a screen whose sections are in `WideColumns`: on an iPad window wide enough for two columns, the reading
     /// column leaves it the window's whole width (its two columns are the readable widths). Elsewhere the screen keeps
-    /// the reading column. On the open Duo, whose column is narrower than two, `WideColumns` asks for the width
+    /// the reading column. On the open Duo, whose column has the fold in it, `WideColumns` asks for the width
     /// itself, so a screen that still draws its phone stack there keeps the column.
     @MainActor func wideColumnsScreen() -> some View {
         readableColumnWidens(from: WideLayout.isPad ? WideLayout.minimumScreenWidth : .infinity)

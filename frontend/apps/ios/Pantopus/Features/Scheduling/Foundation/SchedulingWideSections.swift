@@ -59,8 +59,6 @@ private struct KeepsWideColumnsWidth: ViewModifier {
 
     func body(content: Content) -> some View {
         // The rule `WideColumns` asks by.
-        let asks = WideLayout.isBigScreen && !dynamicTypeSize.isAccessibilitySize
-            && columnWidth < WideLayout.minimumScreenWidth
-        content.readableColumnWidens(from: asks ? WideLayout.minimumScreenWidth : .infinity)
+        content.readableColumnWidens(from: WideLayout.columnsWidenFrom(columnWidth: columnWidth, dynamicTypeSize: dynamicTypeSize))
     }
 }

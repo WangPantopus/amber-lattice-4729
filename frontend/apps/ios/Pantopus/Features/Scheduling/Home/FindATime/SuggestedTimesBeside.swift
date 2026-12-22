@@ -39,9 +39,7 @@ struct SuggestedTimesSplit<ListContent: View, Panel: View>: View {
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
         .readsPlaceHinge($hinge)
         // As `WideColumns`: an iPad's reading column holds the two already; the open Duo's is asked to widen.
-        .readableColumnWidens(
-            from: allowed && columnWidth < WideLayout.minimumScreenWidth ? WideLayout.minimumScreenWidth : .infinity
-        )
+        .readableColumnWidens(from: WideLayout.columnsWidenFrom(columnWidth: columnWidth, dynamicTypeSize: dynamicTypeSize))
     }
 }
 
