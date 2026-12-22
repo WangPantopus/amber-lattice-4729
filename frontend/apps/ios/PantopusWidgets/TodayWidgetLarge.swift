@@ -238,7 +238,7 @@ private struct TodayWidgetFact: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 2) {
             Text(title)
-                .font(.system(size: 10.5 * type, weight: .semibold))
+                .font(.system(size: 11 * type, weight: .semibold))
                 .foregroundStyle(.secondary)
                 .lineLimit(1)
             Text(value)
