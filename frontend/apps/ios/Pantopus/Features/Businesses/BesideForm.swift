@@ -93,6 +93,21 @@ extension View {
     ) -> some View {
         modifier(AsksBeforeDiscarding(form: form, replacesBack: replacesBack, leave: leave))
     }
+
+    /// On the `ListBesideDetail` of a shared list or search, whose open item is `open`: words typed in that item and not sent
+    /// yet, like a question to who posted a task, are asked about before another row, "Back to the list", the list's own Back
+    /// or a pick in the side menu throws them away. The item says that it holds some with `hasUnsavedChanges(_:)`. On an iPad
+    /// or a Duo only: on other iPhones nothing opens beside a list. `leave` goes back from a list that draws its own Back,
+    /// which asks `open.canLeave()` first; nil for one with the navigation bar's.
+    ///
+    /// In this file because the compiler makes each file its own helper for copying a `Binding<BesideForm<some Hashable>>`:
+    /// another file, which can't see `Way`, made a different one under the same name, and every shared list crashed.
+    func asksBeforeTypedWordsGo(
+        from open: Binding<BesideForm<some Hashable>>,
+        leave: (@MainActor () -> Void)? = nil
+    ) -> some View {
+        modifier(AsksBeforeTypedWordsGo(open: open, leave: leave))
+    }
 }
 
 private struct AsksBeforeDiscarding<Item: Hashable>: ViewModifier {
@@ -136,5 +151,23 @@ private struct AsksBeforeDiscarding<Item: Hashable>: ViewModifier {
 
     private var asks: Binding<Bool> {
         Binding(get: { form.asked != nil }, set: { if !$0 { form.asked = nil } })
+    }
+}
+
+private struct AsksBeforeTypedWordsGo<Item: Hashable>: ViewModifier {
+    @Binding var open: BesideForm<Item>
+    let leave: (@MainActor () -> Void)?
+    @Environment(\.dismiss) private var dismiss
+
+    func body(content: Content) -> some View {
+        if WideLayout.mayBeBigScreen {
+            content
+                .asksBeforeDiscarding($open, replacesBack: leave == nil) {
+                    if let leave { leave() } else { dismiss() }
+                }
+                .swipeBackDisabled(open.hasChanges)
+        } else {
+            content
+        }
     }
 }
