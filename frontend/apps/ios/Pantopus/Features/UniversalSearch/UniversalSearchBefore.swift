@@ -11,16 +11,25 @@ import SwiftUI
 /// The searches a person made on this device, kept for their account only and gone when they sign out.
 @MainActor
 struct UniversalSearchRecents {
-    private static let keyPrefix = "pantopus.universalSearch.recents"
+    /// The search they were made in.
+    enum Place: String, CaseIterable {
+        case everything = "universalSearch"
+        case tasks = "gigSearch"
+
+        var keyPrefix: String {
+            "pantopus.\(rawValue).recents"
+        }
+    }
+
     private let store: RecentQueriesStore?
 
     /// Nothing is kept where the page never shows it (an iPhone), or for nobody.
-    init() {
+    init(of place: Place = .everything) {
         guard WideLayout.mayBeBigScreen, case let .signedIn(user) = AuthManager.shared.state, !user.id.isEmpty else {
             store = nil
             return
         }
-        store = RecentQueriesStore(userDefaultsKey: "\(Self.keyPrefix).\(user.id)")
+        store = RecentQueriesStore(userDefaultsKey: "\(place.keyPrefix).\(user.id)")
     }
 
     func load() -> [String] {
@@ -40,7 +49,8 @@ struct UniversalSearchRecents {
     }
 
     static func signedOut(defaults: UserDefaults = .standard) {
-        for key in defaults.dictionaryRepresentation().keys where key.hasPrefix(keyPrefix) {
+        let prefixes = Place.allCases.map(\.keyPrefix)
+        for key in defaults.dictionaryRepresentation().keys where prefixes.contains(where: key.hasPrefix) {
             defaults.removeObject(forKey: key)
         }
     }
