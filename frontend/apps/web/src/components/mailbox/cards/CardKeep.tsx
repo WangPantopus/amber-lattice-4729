@@ -34,9 +34,8 @@ export type KeptCard = {
   photoFrom?: PrintSource | null;
 };
 
-/** A phone or tablet in the hand saves through its own share sheet; a computer keeps the file. */
-const inTheHand = () => window.matchMedia?.('(hover: none)').matches === true;
-/** An iPhone or iPad (which calls itself a Mac). */
+/** An iPhone or iPad (which calls itself a Mac): its own list is where "Save Image" and "Print" are. Android's list has
+ *  only apps to send to, and its browsers save a file and print a page as a computer's do. */
 const isApplePhone = () => /iP(hone|ad|od)/.test(navigator.userAgent) || (/Mac/.test(navigator.userAgent) && navigator.maxTouchPoints > 1);
 
 /** The sheet of paper, folded once and once more. */
@@ -118,7 +117,7 @@ export default function CardKeep({ kept, until = null, onClose }: {
 
   const save = async () => {
     if (!picture) return;
-    if (inTheHand() && navigator.canShare?.({ files: [picture.file] })) {
+    if (apple && navigator.canShare?.({ files: [picture.file] })) {
       try { await navigator.share({ files: [picture.file] }); return; } catch (error) { if ((error as Error | null)?.name === 'AbortError') return; }
     }
     const link = Object.assign(document.createElement('a'), { href: picture.url, download: picture.file.name });

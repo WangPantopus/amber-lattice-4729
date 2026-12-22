@@ -120,7 +120,7 @@
   padding: 0.75rem 0 max(0.75rem, env(safe-area-inset-bottom, 0px)); display: flex; flex-direction: column; gap: 0.5rem;
 }
 /* In the table's own dark, so it reads as the table's edge on a brown or a red one too. */
-.makerBar::before { content: ''; position: absolute; inset: 0 -1.25rem; z-index: -1; background: linear-gradient(to top, color-mix(in srgb, var(--edge, #0c0e18) 72%, rgba(8, 6, 10, 0.86)) 55%, transparent); pointer-events: none; }
+.makerBar::before { content: ''; position: absolute; inset: 0 -1.25rem; z-index: -1; background: linear-gradient(to top, rgba(16, 12, 15, 0.92) 55%, rgba(16, 12, 15, 0)); background: linear-gradient(to top, color-mix(in srgb, var(--edge, #0c0e18) 72%, rgba(8, 6, 10, 0.86)) 55%, transparent); pointer-events: none; }
 .problem { margin: 0; padding: 0.5rem 0.75rem; border-radius: 0.5rem; background: #fdf3e3; color: #8b1d1d; font-size: 0.9375rem; font-weight: 600; line-height: 1.35; text-align: center; }
 .page button.link { border: 0; padding: 0; background: none; font: inherit; font-weight: 600; cursor: pointer; }
 .made { width: 100%; box-sizing: border-box; padding: 0.875rem 1rem; border: 1px solid var(--glass-line); border-radius: 0.875rem; background: var(--glass); text-align: left; }
