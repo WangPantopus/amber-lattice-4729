@@ -147,8 +147,12 @@ private struct TopBarSpansWindow: ViewModifier {
         content
             .padding(.leading, -reach.leading)
             .padding(.trailing, -reach.trailing)
-            // Measured outside the reach, so reaching never changes the frame it comes from.
-            .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { frame = $0 }
+            // Measured outside the reach, so reaching doesn't change the frame it comes from, but for a pixel's rounding: a
+            // column that ends on half a point (beside the half-folded Duo's fold) came back a third of a point off, was
+            // measured again, and so on without an end, and the app stood still. Only an edge that really moved counts.
+            .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { measured in
+                if abs(measured.minX - frame.minX) >= 1 || abs(measured.maxX - frame.maxX) >= 1 { frame = measured }
+            }
     }
 
     /// How far the bar reaches out on each side: to the space's edges while the bar runs (nearly) the column's width
@@ -161,7 +165,8 @@ private struct TopBarSpansWindow: ViewModifier {
         let inColumn = frame.minX >= column.minX - 1 && frame.maxX <= column.maxX + 1
             && frame.minX - column.minX <= slack && column.maxX - frame.maxX <= slack
         guard inColumn else { return (0, 0) }
-        return (frame.minX - insets.space.minX, insets.space.maxX - frame.maxX)
+        // Whole points, up: never a hairline short of the edge.
+        return ((frame.minX - insets.space.minX).rounded(.up), (insets.space.maxX - frame.maxX).rounded(.up))
     }
 }
 
