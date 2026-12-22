@@ -1,0 +1,163 @@
+//
+//  ReinventedListPlace.swift
+//  Pantopus
+//
+//  Where the new Pulse's list stands (founder, 2026-12-21): which rows are on the screen, and whether the list is still.
+//  New rows take the old ones' place without moving what is read: when the map moved and its new list still holds the
+//  row first on the screen, and when the list opens and everything within reach takes the place of what the map showed.
+//  That row stays exactly where it was, so nothing jumps under the reader.
+//
+
+import CoreLocation
+import SwiftUI
+import UIKit
+
+@MainActor
+final class ReinventedListPlace {
+    /// A line on the screen: the model's rows it shows (two Moments side by side are one line), how far under the list's
+    /// top edge it starts (negative when it is scrolled partly past), and how tall it is.
+    struct Spot: Equatable {
+        let rows: [String]
+        let y: CGFloat
+        let height: CGFloat
+    }
+
+    /// Where the person was as the first page of the rows shown was read: their later pages are measured from there too.
+    var point: CLLocationCoordinate2D?
+    /// The server no longer knows a next page's place in the list; and when the list was last read again for that.
+    var pageRefused = false
+    var readAgain = Date.distantPast
+    /// How many reads have another area's rows ready and wait for the list to be still (the last one's, and any it cancels).
+    var arriving = 0
+    /// Whose rows are drawn: which list, and for which part of the map.
+    var shown: (list: String, box: ReinventedMapBox?)?
+    /// With other rows, the line that stays where it was, by its row in the new list; nil: the list starts at its top.
+    var landing: Spot?
+    /// Rows to go to when the next list's first page is here, the first of them it holds, and how many more pages may be
+    /// read to find one: a pin tapped with the sheet lowered, "Without a place" opened.
+    var sought: (rows: [String], pages: Int)?
+    var seeking: Task<Void, Never>?
+    private var checking: Task<Void, Never>?
+    /// The landing whose rows the list last glided in.
+    private(set) var glided: Int?
+
+    private weak var list: UIScrollView?
+    private let marks = NSHashTable<ReinventedLineMark.Mark>.weakObjects()
+
+    func found(_ list: UIScrollView) {
+        self.list = list
+    }
+
+    /// Another list altogether: nothing is looked for in it.
+    func seeksNothing() {
+        seeking?.cancel()
+        sought = nil
+    }
+
+    fileprivate func drawn(_ mark: ReinventedLineMark.Mark) {
+        marks.add(mark)
+    }
+
+    /// The lines on the screen, from the top.
+    var onScreen: [Spot] {
+        guard let list else { return [] }
+        let top = list.contentOffset.y + list.adjustedContentInset.top
+        return marks.allObjects
+            .filter { $0.isDescendant(of: list) }
+            .map { mark in
+                let frame = mark.convert(mark.bounds, to: list)
+                return Spot(rows: mark.rows, y: frame.minY - top, height: frame.height)
+            }
+            .filter { $0.y + $0.height > 1 && $0.y < list.bounds.height }
+            .sorted { $0.y < $1.y }
+    }
+
+    /// Where in a line, and in the list, `scrollTo` lines the two up so that the line starts at `spot.y`: one step, with
+    /// no frame drawn anywhere else.
+    func anchor(keeping spot: Spot) -> UnitPoint {
+        guard let list else { return .top }
+        let open = list.bounds.height - list.adjustedContentInset.top - list.adjustedContentInset.bottom
+        let room = open - spot.height
+        // A line exactly as tall as the list has no such point: a hair's breadth off is one.
+        return UnitPoint(x: 0, y: spot.y / (abs(room) < 0.5 ? 0.5 : room))
+    }
+
+    /// Right after `scrollTo` took a line there: rows above that were never drawn are only guessed at, and now and then the
+    /// line came to stand a row's height off. Off by the same twice, it is moved once to where it belongs.
+    func check(_ spot: Spot) {
+        checking?.cancel()
+        checking = Task { await putRight(spot) }
+    }
+
+    /// The list goes somewhere else now; gliding to a row, among the rows of that landing.
+    func leavesOff(gliding landing: Int? = nil) {
+        checking?.cancel()
+        glided = landing ?? glided
+    }
+
+    private func putRight(_ spot: Spot) async {
+        var last: CGFloat = 0
+        for _ in 0..<8 {
+            try? await Task.sleep(for: .milliseconds(17))
+            guard !Task.isCancelled, isStill, let list, let row = spot.rows.first,
+                  let mark = marks.allObjects.first(where: { $0.rows.contains(row) && $0.isDescendant(of: list) }) else { return }
+            let top = list.contentOffset.y + list.adjustedContentInset.top
+            let off = mark.convert(mark.bounds, to: list).minY - top - spot.y
+            if abs(off) > 0.5, abs(off - last) < 0.5 {
+                let end = list.contentSize.height + list.adjustedContentInset.bottom - list.bounds.height
+                list.contentOffset.y = max(min(list.contentOffset.y + off, end), -list.adjustedContentInset.top)
+                return
+            }
+            last = off
+        }
+    }
+
+    /// No finger on the list, and it has stopped.
+    var isStill: Bool {
+        guard let list else { return true }
+        return !list.isTracking && !list.isDragging && !list.isDecelerating
+    }
+
+    /// A finger is on the list.
+    var isHeld: Bool {
+        list.map { $0.isTracking || $0.isDragging } ?? false
+    }
+
+    /// Scrolled to its very end.
+    private var isAtEnd: Bool {
+        guard let list else { return false }
+        return list.contentOffset.y + list.bounds.height + 1 >= list.contentSize.height + list.adjustedContentInset.bottom
+    }
+
+    /// Until the list is still, or it is at its end and `over` says no more of it will come.
+    func rest(orWhen over: () -> Bool = { false }) async {
+        while !isStill, !Task.isCancelled, !(isAtEnd && over()) {
+            try? await Task.sleep(for: .milliseconds(40))
+        }
+    }
+}
+
+/// Behind one line of the list, as large as it: an empty view that says where the line is when it is asked, and the model's
+/// rows it shows. Read through SwiftUI instead (every line's frame in a named space), the list lost its place: after a
+/// post's page had shown the keyboard, closing the search moved it by thousands of points (iOS 27).
+struct ReinventedLineMark: UIViewRepresentable {
+    let rows: [String]
+    let place: ReinventedListPlace
+
+    final class Mark: UIView {
+        var rows: [String] = []
+    }
+
+    func makeUIView(context _: Context) -> Mark {
+        let mark = Mark()
+        mark.isUserInteractionEnabled = false
+        mark.isAccessibilityElement = false
+        mark.rows = rows
+        place.drawn(mark)
+        return mark
+    }
+
+    func updateUIView(_ mark: Mark, context _: Context) {
+        mark.rows = rows
+    }
+}

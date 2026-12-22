@@ -4,14 +4,20 @@
 //
 //  "Pulse, reinvented" phase 6 (PHASE-6 §2 A3, A4, D): on a phone the list is a sheet over the map with three rests:
 //  peek (a grabber and one line, 64 pt high), half (about 45% of the height) and full (up to under the top). It moves
-//  only when its header is dragged or tapped (peek to half, half to full, full back to half); scrolling the list never
-//  moves it, and it never closes by itself. A fling goes to the rest its speed points at, on the system's own spring,
-//  carrying the finger's speed. The "+" rides 12 pt above the sheet's top edge and steps into the header at full.
-//  While the sheet moves, nothing under it is laid out again: the list keeps its rows and only its offset changes.
+//  when its header is dragged or tapped (peek to half, half to full, full back to half), and in the new Pulse a drag up
+//  on the list raises it too, before the list scrolls (`opensWithList`; founder, 2026-12-21); it never closes by itself.
+//  A fling goes to the rest its speed points at, on the system's own spring, carrying the finger's speed. The "+" rides
+//  12 pt above the sheet's top edge and steps into the header at full. While the sheet moves, nothing under it is laid
+//  out again: the list keeps its rows and only its offset changes.
 //  Only drawn while `pulse_reinvented` is on.
 //
 
 import SwiftUI
+
+/// What the person moved the sheet by: its header (dragged, tapped, or VoiceOver's action), or a swipe up on the list.
+enum ReinventedSheetHand {
+    case header, list
+}
 
 struct ReinventedPulseSheet<Content: View, Add: View, Accessory: View>: View {
     @Binding var rest: ReinventedPulseView.Height
@@ -26,12 +32,19 @@ struct ReinventedPulseSheet<Content: View, Add: View, Accessory: View>: View {
     let accessory: Accessory
     /// The list, or My Atlas.
     let content: Content
+    /// A drag up on the list raises the sheet with the finger before the list scrolls (`ReinventedSheetPull`). Off: only
+    /// the header moves it (the business map).
+    var opensWithList = false
+    /// The person chose a rest by hand, from the one it was at; never told of a rest the app chose. Nil: nobody asks.
+    var onHand: ((_ from: ReinventedPulseView.Height, _ to: ReinventedPulseView.Height, _ by: ReinventedSheetHand) -> Void)?
     /// The "+" (the Studio), floating over the sheet's top edge, or in the header at full.
     let add: (_ small: Bool) -> Add
 
     /// The finger's travel since the drag began; zero at rest.
     @State private var dragged: CGFloat = 0
     @State private var dragging = false
+    /// Drags on the list, listened to only with `opensWithList`.
+    @State private var pull = ReinventedSheetPull()
 
     static var peekHeight: CGFloat {
         64
@@ -48,6 +61,7 @@ struct ReinventedPulseSheet<Content: View, Add: View, Accessory: View>: View {
         VStack(spacing: Spacing.s0) {
             header(atFull: top <= fullTop + 40)
             content
+                .environment(\.reinventedSheetPull, opensWithList ? pull : nil)
                 // The part of the sheet below the screen at this rest stays reachable by scrolling. It changes only at
                 // a rest, never while the sheet moves.
                 .safeAreaPadding(.bottom, restTop(rest) - fullTop)
@@ -77,10 +91,11 @@ struct ReinventedPulseSheet<Content: View, Add: View, Accessory: View>: View {
         }
         .offset(y: top - fullTop)
         .frame(maxHeight: .infinity, alignment: .bottom)
+        .onChange(of: [height, fullTop], initial: true) { _, _ in listenToList() }
         .accessibilityIdentifier("reinventedPulse.sheet")
     }
 
-    // MARK: - The header, the only handle
+    // MARK: - The header, a handle of its own
 
     private func header(atFull: Bool) -> some View {
         HStack(spacing: Spacing.s2) {
@@ -106,8 +121,8 @@ struct ReinventedPulseSheet<Content: View, Add: View, Accessory: View>: View {
             .accessibilityAddTraits(.isButton)
             .accessibilityAdjustableAction { direction in
                 switch direction {
-                case .increment: settle(on: higher(than: rest), speed: 0)
-                case .decrement: settle(on: lower(than: rest), speed: 0)
+                case .increment: choose(higher(than: rest))
+                case .decrement: choose(lower(than: rest))
                 @unknown default: break
                 }
             }
@@ -145,27 +160,39 @@ struct ReinventedPulseSheet<Content: View, Add: View, Accessory: View>: View {
                 dragging = false
                 let from = restTop(rest) + value.translation.height
                 let projected = restTop(rest) + value.predictedEndTranslation.height
-                let next = ReinventedPulseView.Height.phone.min {
-                    abs(restTop($0) - projected) < abs(restTop($1) - projected)
-                } ?? rest
-                settle(on: next, speed: value.velocity.height, from: from)
+                choose(moves.nearest(to: projected, of: ReinventedPulseView.Height.phone), speed: value.velocity.height, from: from)
             }
     }
 
     /// A tap on the header: peek to half, half to full, full back to half.
     private func tap() {
-        settle(on: rest == .peek ? .half : rest == .half ? .full : .half, speed: 0)
+        choose(rest == .peek ? .half : rest == .half ? .full : .half)
     }
 
-    /// To a rest on the system's spring (response 0.35, damping 0.86), carrying the finger's speed.
-    private func settle(on next: ReinventedPulseView.Height, speed: CGFloat, from: CGFloat? = nil) {
-        let start = from ?? shownTop
-        let distance = restTop(next) - start
-        let velocity = abs(distance) > 1 ? max(min(Double(speed / distance), 12), -12) : 0
-        withAnimation(.interpolatingSpring(duration: 0.35, bounce: 0.14, initialVelocity: velocity)) {
-            rest = next
-            dragged = 0
+    /// The header's hand chose a rest.
+    private func choose(_ next: ReinventedPulseView.Height, speed: CGFloat = 0, from: CGFloat? = nil) {
+        onHand?(rest, next, .header)
+        moves.settle(on: next, speed: speed, from: from ?? shownTop)
+    }
+
+    // MARK: - The list, raising it
+
+    /// What `pull` is given holds the sheet's two values, never the sheet: that holds `pull`, and the two would keep each
+    /// other for good.
+    private func listenToList() {
+        guard opensWithList else { return }
+        let (moves, onHand) = (moves, onHand)
+        pull.room = { moves.top(of: moves.rest.wrappedValue) - moves.fullTop }
+        pull.raised = { moves.dragged.wrappedValue = -$0 }
+        pull.released = { raised, speed in
+            let began = moves.rest.wrappedValue
+            let next = moves.letGo(raised: raised, speed: speed)
+            if next != began { onHand?(began, next, .list) }
         }
+    }
+
+    private var moves: ReinventedSheetMoves {
+        ReinventedSheetMoves(rest: $rest, dragged: $dragged, height: height, fullTop: fullTop)
     }
 
     // MARK: - Rests
@@ -187,7 +214,7 @@ struct ReinventedPulseSheet<Content: View, Add: View, Accessory: View>: View {
     }
 
     private func restTop(_ height: ReinventedPulseView.Height) -> CGFloat {
-        Self.top(of: height, in: self.height, fullTop: fullTop)
+        moves.top(of: height)
     }
 
     /// Where the sheet's top rests, in a height: what the map shows ends there (PHASE-6 B).
@@ -212,6 +239,46 @@ struct ReinventedPulseSheet<Content: View, Add: View, Accessory: View>: View {
         case .peek: "The map, with the list lowered"
         case .half: "Half the screen"
         case .full: "The whole screen"
+        }
+    }
+}
+
+/// The sheet's rests and how it goes from one to another, for its header's drag and for the list's (`ReinventedSheetPull`).
+@MainActor
+private struct ReinventedSheetMoves {
+    let rest: Binding<ReinventedPulseView.Height>
+    /// The finger's travel since the drag began.
+    let dragged: Binding<CGFloat>
+    let height: CGFloat
+    let fullTop: CGFloat
+
+    func top(of rest: ReinventedPulseView.Height) -> CGFloat {
+        ReinventedPulseSheet<EmptyView, EmptyView, EmptyView>.top(of: rest, in: height, fullTop: fullTop)
+    }
+
+    func nearest(to point: CGFloat, of rests: [ReinventedPulseView.Height]) -> ReinventedPulseView.Height {
+        rests.min { abs(top(of: $0) - point) < abs(top(of: $1) - point) } ?? rest.wrappedValue
+    }
+
+    /// The finger left the list: the header's rule, the nearest rest or where a fling points, but never lower than the
+    /// rest the drag began at. Raised all the way it is open, and the list goes on gliding by itself. Answers the rest.
+    func letGo(raised: CGFloat, speed: CGFloat) -> ReinventedPulseView.Height {
+        let began = top(of: rest.wrappedValue)
+        let from = began - raised
+        let higher = ReinventedPulseView.Height.phone.filter { top(of: $0) <= began + 0.5 }
+        // A fling's reach, as `DragGesture` predicts it: a quarter of a second at its speed.
+        let next = from <= fullTop + 0.5 ? .full : nearest(to: from + speed / 4, of: higher)
+        settle(on: next, speed: speed, from: from)
+        return next
+    }
+
+    /// To a rest on the system's spring (response 0.35, damping 0.86), carrying the finger's speed.
+    func settle(on next: ReinventedPulseView.Height, speed: CGFloat, from: CGFloat) {
+        let distance = top(of: next) - from
+        let velocity = abs(distance) > 1 ? max(min(Double(speed / distance), 12), -12) : 0
+        withAnimation(.interpolatingSpring(duration: 0.35, bounce: 0.14, initialVelocity: velocity)) {
+            rest.wrappedValue = next
+            dragged.wrappedValue = 0
         }
     }
 }

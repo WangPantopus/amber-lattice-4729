@@ -129,7 +129,7 @@ final class ReinventedMapModel {
         items.first { if case let .mark(mark) = $0 { mark.post.id == id } else { false } }
     }
 
-    /// A row tapped while the list follows the map (PHASE-6 B): its pin lights and flies into `open`'s middle (true: it moves).
+    /// A pin lights and flies into `open`'s middle, as one the rising sheet would cover does (true: it moves).
     @discardableResult
     func light(_ pin: Item?, in open: ReinventedMapBox? = nil) -> Bool {
         guard let pin else { return false }
