@@ -356,24 +356,50 @@ private struct TranslationHeaderRow: View {
 
 // MARK: - Loading / error bodies
 
+/// Gray cards in the loaded page's shape: the letter, and the panel beside it where the page has one.
 private struct TranslationLoadingBody: View {
     var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: Spacing.s4) {
-                Shimmer(width: 180, height: 20, cornerRadius: Radii.sm)
-                Shimmer(height: 64, cornerRadius: Radii.xl)
-                Shimmer(height: 44, cornerRadius: Radii.lg)
-                Shimmer(height: 200, cornerRadius: Radii.xl)
-                Shimmer(height: 120, cornerRadius: Radii.xl)
-                Shimmer(height: 96, cornerRadius: Radii.xl)
-                Shimmer(height: 56, cornerRadius: Radii.lg)
+        MailPadPanelPage { panelWidth in
+            ScrollView {
+                HStack(alignment: .top, spacing: WideLayout.gap) {
+                    VStack(alignment: .leading, spacing: Spacing.s4) {
+                        letter
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    VStack(alignment: .leading, spacing: Spacing.s4) {
+                        aside
+                    }
+                    .frame(width: panelWidth)
+                }
+                .padding(.horizontal, WideLayout.margin)
+                .padding(.top, Spacing.s3)
             }
-            .padding(.horizontal, Spacing.s4)
-            .padding(.top, Spacing.s3)
-            .frame(maxWidth: .infinity, alignment: .leading)
+        } narrow: {
+            ScrollView {
+                VStack(alignment: .leading, spacing: Spacing.s4) {
+                    letter
+                    aside
+                }
+                .padding(.horizontal, Spacing.s4)
+                .padding(.top, Spacing.s3)
+                .frame(maxWidth: .infinity, alignment: .leading)
+            }
         }
         .background(Theme.Color.appBg)
         .accessibilityIdentifier("translation_loading")
+    }
+
+    @ViewBuilder private var letter: some View {
+        Shimmer(width: 180, height: 20, cornerRadius: Radii.sm)
+        Shimmer(height: 64, cornerRadius: Radii.xl)
+        Shimmer(height: 44, cornerRadius: Radii.lg)
+        Shimmer(height: 200, cornerRadius: Radii.xl)
+    }
+
+    @ViewBuilder private var aside: some View {
+        Shimmer(height: 120, cornerRadius: Radii.xl)
+        Shimmer(height: 96, cornerRadius: Radii.xl)
+        Shimmer(height: 56, cornerRadius: Radii.lg)
     }
 }
 

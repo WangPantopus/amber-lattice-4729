@@ -455,13 +455,14 @@ public struct EarnView: View {
 
     private var loadingShell: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: Spacing.s4) {
+            MailLoadingColumns {
                 Shimmer(height: 188, cornerRadius: Radii.xl + 2)
                 Shimmer(height: 92, cornerRadius: Radii.xl)
                 Shimmer(height: 150, cornerRadius: Radii.xl)
+            } trailing: {
                 Shimmer(height: 180, cornerRadius: Radii.xl)
             }
-            .padding(.horizontal, Spacing.s4)
+            .wideColumnsMargins(Spacing.s4)
             .padding(.top, Spacing.s3)
             .padding(.bottom, Spacing.s8)
         }

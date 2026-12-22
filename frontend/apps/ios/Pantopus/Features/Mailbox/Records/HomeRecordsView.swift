@@ -230,24 +230,23 @@ public struct HomeRecordsView: View {
 
     private var skeleton: some View {
         ScrollView {
-            VStack(spacing: Spacing.s3) {
-                ForEach(0..<5, id: \.self) { _ in
-                    HStack(spacing: Spacing.s3) {
-                        Shimmer(width: 42, height: 42, cornerRadius: Radii.md)
-                        VStack(alignment: .leading, spacing: 5) {
-                            Shimmer(width: 150, height: 11, cornerRadius: Radii.xs)
-                            Shimmer(width: 90, height: 9, cornerRadius: Radii.xs)
-                            Shimmer(width: 120, height: 9, cornerRadius: Radii.xs)
-                        }
-                        Spacer(minLength: Spacing.s2)
+            MailLoadingGrid(count: 5) {
+                HStack(spacing: Spacing.s3) {
+                    Shimmer(width: 42, height: 42, cornerRadius: Radii.md)
+                    VStack(alignment: .leading, spacing: 5) {
+                        Shimmer(width: 150, height: 11, cornerRadius: Radii.xs)
+                        Shimmer(width: 90, height: 9, cornerRadius: Radii.xs)
+                        Shimmer(width: 120, height: 9, cornerRadius: Radii.xs)
                     }
-                    .padding(Spacing.s3)
-                    .background(Theme.Color.appSurface)
-                    .clipShape(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
+                    Spacer(minLength: Spacing.s2)
                 }
+                .padding(Spacing.s3)
+                .background(Theme.Color.appSurface)
+                .clipShape(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
             }
             .padding(.horizontal, Spacing.s4)
         }
+        .mailCardGridWidens()
         .accessibilityIdentifier("homeRecords_loading")
     }
 

@@ -191,9 +191,12 @@ public struct UnboxingView: View {
                 Spacer()
                 Shimmer(width: 64, height: 14)
             }
-            Shimmer(height: 220, cornerRadius: Radii.xl)
-            Shimmer(height: 132, cornerRadius: Radii.xl)
-            Shimmer(height: 150, cornerRadius: Radii.xl)
+            MailLoadingColumns {
+                Shimmer(height: 220, cornerRadius: Radii.xl)
+            } trailing: {
+                Shimmer(height: 132, cornerRadius: Radii.xl)
+                Shimmer(height: 150, cornerRadius: Radii.xl)
+            }
         }
         .accessibilityIdentifier("unboxing_loading")
     }

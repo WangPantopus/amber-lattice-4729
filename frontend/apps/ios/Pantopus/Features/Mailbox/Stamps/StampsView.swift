@@ -854,10 +854,8 @@ private struct StampCollectionSection: View {
     }
 
     private var loading: some View {
-        VStack(alignment: .leading, spacing: Spacing.s2) {
-            ForEach(0..<3, id: \.self) { _ in
-                Shimmer(width: nil, height: 54, cornerRadius: Radii.md)
-            }
+        MailLoadingGrid(count: 3, minimum: 260, spacing: Spacing.s2) {
+            Shimmer(width: nil, height: 54, cornerRadius: Radii.md)
         }
         .accessibilityIdentifier("stamps_collection_loading")
     }
@@ -1025,7 +1023,7 @@ private struct StampsThemesBody: View {
         ScrollView {
             VStack(spacing: Spacing.s3) {
                 Shimmer(width: nil, height: 140, cornerRadius: Radii.xl)
-                ForEach(0..<4, id: \.self) { _ in
+                MailLoadingGrid(count: 4, minimum: 300) {
                     Shimmer(width: nil, height: 64, cornerRadius: Radii.lg)
                 }
             }

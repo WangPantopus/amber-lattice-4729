@@ -224,16 +224,15 @@ public struct CommunityMailView: View {
 
     private var skeleton: some View {
         ScrollView {
-            VStack(spacing: Spacing.s3) {
-                ForEach(0..<4, id: \.self) { _ in
-                    FeedSkeletonCard(withTitle: true)
-                        .padding(Spacing.s3)
-                        .background(Theme.Color.appSurface)
-                        .clipShape(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
-                }
+            MailLoadingGrid(count: 4) {
+                FeedSkeletonCard(withTitle: true)
+                    .padding(Spacing.s3)
+                    .background(Theme.Color.appSurface)
+                    .clipShape(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
             }
             .padding(.horizontal, Spacing.s4)
         }
+        .mailCardGridWidens()
         .accessibilityIdentifier("communityMail_loading")
     }
 

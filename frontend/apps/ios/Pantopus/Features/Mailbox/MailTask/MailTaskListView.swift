@@ -151,13 +151,14 @@ public struct MailTaskListView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: Spacing.s3) {
                 Shimmer(width: 160, height: 20)
-                Shimmer(height: 92, cornerRadius: Radii.xl)
-                Shimmer(height: 92, cornerRadius: Radii.xl)
-                Shimmer(height: 92, cornerRadius: Radii.xl)
+                MailLoadingGrid(count: 3) {
+                    Shimmer(height: 92, cornerRadius: Radii.xl)
+                }
             }
             .padding(.horizontal, Spacing.s4)
             .padding(.top, Spacing.s4)
         }
+        .mailCardGridWidens()
         .accessibilityIdentifier("mailTaskList_loading")
     }
 

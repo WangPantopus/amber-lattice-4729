@@ -44,8 +44,10 @@ enum MailPadLayout {
     /// A screen of phone-wide cards (Community mail, Earn's offers, Mail tasks) on an iPad window: as many across as
     /// fit, three at most, so a big window adds margin rather than a fourth narrow card. Its side margins included.
     static let cardScreenWidth: CGFloat = 3 * 340 + 2 * Spacing.s3 + 2 * Spacing.s4
-    /// The narrowest page that holds a main column beside a side panel (`MailPadPanelPage`).
-    static let panelPageWidth: CGFloat = 760
+    /// The narrowest page that holds a main column beside a side panel (`MailPadPanelPage`): where two columns start.
+    @MainActor static var panelPageWidth: CGFloat {
+        WideLayout.minimumScreenWidth
+    }
 
     /// A side panel's width: a phone's content width, a little more on a big page.
     static func panelWidth(in width: CGFloat) -> CGFloat {

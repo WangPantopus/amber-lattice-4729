@@ -108,7 +108,7 @@ struct MailPartyView: View {
     private var discoverFrame: some View {
         switch viewModel.discover {
         case .loading:
-            skeleton
+            discoverSkeleton
                 .accessibilityIdentifier("mailParty_discoverLoading")
         case .empty:
             EmptyState(
@@ -300,7 +300,7 @@ struct MailPartyView: View {
         if let live = viewModel.live {
             switch live {
             case .loading:
-                skeleton
+                sessionSkeleton
                     .accessibilityIdentifier("mailParty_sessionLoading")
             case let .empty(session):
                 liveBody(session, rosterIsEmpty: true)

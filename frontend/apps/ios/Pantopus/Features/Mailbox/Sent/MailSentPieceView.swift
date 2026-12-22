@@ -45,9 +45,12 @@ struct MailSentPieceView: View {
             // On an iPad page wide enough the card keeps the main column and what can be done with it, its trail
             // and Take it back sit in a panel beside it.
             MailPadPanelPage { panelWidth in
-                if case let .loaded(piece) = viewModel.state {
-                    paneled(piece, panelWidth: panelWidth)
-                } else {
+                switch viewModel.state {
+                case let .loaded(piece):
+                    paneled(panelWidth: panelWidth) { pieceItself(piece) } aside: { pieceAside(piece) }
+                case .loading:
+                    paneled(panelWidth: panelWidth) { loadingPiece } aside: { loadingAside }
+                case .error, .gone:
                     oneColumn
                 }
             } narrow: {
@@ -94,16 +97,20 @@ struct MailSentPieceView: View {
         .refreshable { await viewModel.load() }
     }
 
-    private func paneled(_ piece: MailSentPiece, panelWidth: CGFloat) -> some View {
+    private func paneled(
+        panelWidth: CGFloat,
+        @ViewBuilder main: () -> some View,
+        @ViewBuilder aside: () -> some View
+    ) -> some View {
         ScrollView {
             HStack(alignment: .top, spacing: WideLayout.gap) {
                 VStack(alignment: .leading, spacing: 18) {
-                    pieceItself(piece)
+                    main()
                 }
                 .frame(maxWidth: 560)
                 .frame(maxWidth: .infinity)
                 VStack(alignment: .leading, spacing: 18) {
-                    pieceAside(piece)
+                    aside()
                 }
                 // Its own height: the trail's line would otherwise stretch to the card's beside it.
                 .fixedSize(horizontal: false, vertical: true)
@@ -141,15 +148,7 @@ struct MailSentPieceView: View {
     private var content: some View {
         switch viewModel.state {
         case .loading:
-            VStack(alignment: .leading, spacing: Spacing.s3) {
-                Shimmer(width: 240, height: 28)
-                Shimmer(width: 200, height: 14)
-                Shimmer(height: 150, cornerRadius: Radii.sm)
-                Shimmer(height: 360, cornerRadius: Radii.sm)
-            }
-            .padding(.top, Spacing.s2)
-            .accessibilityElement(children: .ignore)
-            .accessibilityLabel("Loading your mail")
+            loadingPiece
         case let .error(message):
             ErrorState(headline: "Couldn't load your mail", message: message) {
                 await viewModel.retry()
@@ -171,6 +170,28 @@ struct MailSentPieceView: View {
         case let .loaded(piece):
             loaded(piece)
         }
+    }
+
+    private var loadingPiece: some View {
+        VStack(alignment: .leading, spacing: Spacing.s3) {
+            Shimmer(width: 240, height: 28)
+            Shimmer(width: 200, height: 14)
+            Shimmer(height: 150, cornerRadius: Radii.sm)
+            Shimmer(height: 360, cornerRadius: Radii.sm)
+        }
+        .padding(.top, Spacing.s2)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("Loading your mail")
+    }
+
+    /// The panel beside it on an iPad: what can be done with it, then its trail.
+    private var loadingAside: some View {
+        VStack(spacing: 10) {
+            Shimmer(height: 48, cornerRadius: Radii.lg)
+            Shimmer(height: 48, cornerRadius: Radii.lg)
+            Shimmer(height: 150, cornerRadius: Radii.lg)
+        }
+        .accessibilityHidden(true)
     }
 
     private func loaded(_ piece: MailSentPiece) -> some View {

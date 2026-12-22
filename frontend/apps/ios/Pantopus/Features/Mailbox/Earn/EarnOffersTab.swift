@@ -226,14 +226,15 @@ struct EarnOffersTab: View {
         ScrollView {
             VStack(alignment: .leading, spacing: Spacing.s4) {
                 Shimmer(height: 168, cornerRadius: Radii.xl + 2)
-                Shimmer(height: 132, cornerRadius: Radii.xl)
-                Shimmer(height: 132, cornerRadius: Radii.xl)
-                Shimmer(height: 132, cornerRadius: Radii.xl)
+                MailLoadingGrid(count: 3, spacing: WideLayout.isBigScreen ? Spacing.s3 : Spacing.s4) {
+                    Shimmer(height: 132, cornerRadius: Radii.xl)
+                }
             }
             .padding(.horizontal, Spacing.s4)
             .padding(.top, Spacing.s3)
             .padding(.bottom, Spacing.s8)
         }
+        .mailCardGridWidens()
         .accessibilityIdentifier("earnOffersLoading")
     }
 }

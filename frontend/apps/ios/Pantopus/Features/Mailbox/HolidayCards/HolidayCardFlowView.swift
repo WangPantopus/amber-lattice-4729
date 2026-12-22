@@ -275,6 +275,8 @@ struct HolidayCardFlowView: View {
         if showsSent {
             return HolidayCardPad.hasTwoColumns(width: width, typeSize: dynamicTypeSize) ? .twoColumns : .phone
         }
+        // Loading: Pick a card is what opens most often, a page.
+        if case .loading = viewModel.state { return HolidayCardPad.isPage(width: width) || openDuo ? .page : .phone }
         guard viewModel.cards?.open == true, viewModel.today == nil else { return .phone }
         switch viewModel.step {
         case .pick:
@@ -429,7 +431,14 @@ struct HolidayCardFlowView: View {
             VStack(alignment: .leading, spacing: Spacing.s3) {
                 Shimmer(height: 48, cornerRadius: Radii.lg)
                 Shimmer(width: 220, height: 14)
-                Shimmer(height: 180, cornerRadius: Radii.lg)
+                if padRoom == .page {
+                    // A row of cards and the next, as many across as the page's.
+                    MailLoadingGrid(count: 5, minimum: HolidayCardPad.shelfCard, spacing: HolidayCardPad.gap) {
+                        Shimmer(height: 220, cornerRadius: Radii.sm)
+                    }
+                } else {
+                    Shimmer(height: 180, cornerRadius: Radii.lg)
+                }
             }
             .accessibilityElement(children: .ignore)
             .accessibilityLabel("Loading the Christmas cards")
