@@ -80,15 +80,14 @@ struct PulseComposePreview: View {
         let author = Self.author(penName: penName)
         let intent = PulseIntent.from(postType: request.postType)
         let isEmpty = request.content.isEmpty && request.title == nil
-        // A place the person picked is on the card; a made-up name's post names none.
-        let place = penName == nil ? state.selectedPlaceTag?.name : nil
+        let place = Self.place(for: request, state: state)
         var card = PulsePostCardContent(
             id: "composePreview",
             authorName: author.name,
             authorInitials: Self.initials(author.name),
             authorVerified: false,
             authorAvatarURL: author.avatar,
-            meta: ["Just now", place ?? state.postingTargetLabel].compactMap(\.self).joined(separator: " · "),
+            meta: ["Just now", place].compactMap(\.self).joined(separator: " · "),
             intent: intent,
             title: request.title,
             body: isEmpty ? "What you write shows here." : request.content,
@@ -119,6 +118,18 @@ struct PulseComposePreview: View {
         if !card.media.isEmpty { parts.append("\(card.media.count) attached \(card.media.count == 1 ? "photo" : "photos")") }
         if let quoted = card.quoted { parts.append(quoted.spoken) }
         return parts.filter { !$0.isEmpty }.joined(separator: ". ")
+    }
+
+    /// The place other people will read on the post, by the server's rule (`placeLabelForOthers`,
+    /// `backend/services/feedService.js`): the place the person picked, but a Home post says where the home is, a
+    /// made-up name's post drops the picked place, and a street address gives way to its area.
+    private static func place(for request: PostCreateRequest, state: PulseComposeContentState) -> String? {
+        guard request.postAs != "home", state.postAs?.chosen == nil, let picked = state.selectedPlaceTag?.name else {
+            return state.postingTargetLabel
+        }
+        // A house number and then a word ("4014 Tacoma Court"), as the server reads one.
+        let isStreetAddress = picked.range(of: #"^\s*\d+[A-Za-z]?(-\d+)?\s+\S"#, options: .regularExpression) != nil
+        return isStreetAddress ? state.skyArea : picked
     }
 
     /// The made-up name while it is chosen, else the signed-in person: Pulse names them whichever identity posts.
