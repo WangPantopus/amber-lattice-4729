@@ -188,7 +188,7 @@ struct BusinessCustomersTabRoot: View {
                     )
                 ])
             case .loyalty:
-                links(loyaltyLinks)
+                BusinessLoyaltyPage(businessId: context.businessId, links: loyaltyLinks) { context.push($0) }
             case .insights:
                 BusinessInsightsView(
                     businessId: context.businessId,
@@ -239,51 +239,55 @@ struct BusinessCustomersTabRoot: View {
     }
 
     private func links(_ rows: [BusinessLink]) -> some View {
-        ScrollView {
-            VStack(spacing: Spacing.s2) {
-                ForEach(rows) { row in
-                    Button { context.push(row.route) } label: {
-                        HStack(spacing: Spacing.s3) {
-                            Icon(row.icon, size: 18, strokeWidth: 2.2, color: Theme.Color.business)
-                                .frame(width: 36, height: 36)
-                                .background(Theme.Color.businessBg, in: RoundedRectangle(cornerRadius: Radii.md, style: .continuous))
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text(row.title)
-                                    .scaledFont(15, weight: .semibold)
-                                    .foregroundStyle(Theme.Color.appText)
-                                Text(row.line)
-                                    .scaledFont(12.5)
-                                    .foregroundStyle(Theme.Color.appTextSecondary)
-                            }
-                            Spacer(minLength: Spacing.s2)
-                            Icon(.chevronRight, size: 15, color: Theme.Color.appTextMuted)
-                        }
-                        .padding(Spacing.s3)
-                        .background(Theme.Color.appSurface, in: RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
-                        .overlay(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous).stroke(Theme.Color.appBorder, lineWidth: 1))
-                        .contentShape(Rectangle())
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityElement(children: .combine)
-                    .accessibilityAddTraits(.isButton)
-                    .accessibilityIdentifier("business.customers.\(row.identifier)")
-                }
-            }
-            .padding(Spacing.s4)
-        }
+        BusinessLinkList(links: rows, identifierPrefix: "business.customers") { context.push($0) }
     }
 }
 
-/// A row that opens one of the business's screens.
-struct BusinessLink: Identifiable {
-    let icon: PantopusIcon
-    let title: String
-    let line: String
-    let identifier: String
-    let route: HubRoute
+/// Loyalty & Offers: its links, and on a big screen how the punch card and the mail stand now, on their tiles.
+private struct BusinessLoyaltyPage: View {
+    let businessId: String
+    let links: [BusinessLink]
+    let onOpen: @MainActor (HubRoute) -> Void
+    /// By link identifier; a link whose answer isn't in, or couldn't be read, says nothing.
+    @State private var standing: [String: String] = [:]
 
-    var id: String {
-        identifier
+    var body: some View {
+        BusinessLinkList(links: withStanding, identifierPrefix: "business.customers", onOpen: onOpen)
+            // Phones draw rows without it, so they don't ask.
+            .task(id: WideLayout.isBigScreen) { if WideLayout.isBigScreen { await read() } }
+    }
+
+    private var withStanding: [BusinessLink] {
+        links.map { link in
+            var link = link
+            link.standing = standing[link.identifier]
+            return link
+        }
+    }
+
+    private func read() async {
+        let shown = Set(links.map(\.identifier))
+        async let card = shown.contains("punchCard") ? readPunchCard() : nil
+        async let mail = shown.contains("mailOffers") ? readMail() : nil
+        if let card = await card { standing["punchCard"] = card }
+        if let mail = await mail { standing["mailOffers"] = mail }
+    }
+
+    private func readPunchCard() async -> String? {
+        let answer: LoyaltyOverviewDTO? = try? await StorefrontAPI.send(LoyaltyEndpoints.program(businessId: businessId))
+        guard let answer else { return nil }
+        guard let program = answer.program else { return "Not set up yet" }
+        guard program.isActive else { return "Off" }
+        let people = answer.stats?.enrolled ?? 0
+        return people > 0 ? "On \u{00B7} \(BusinessInsightsFormat.count(people, "customer"))" : "On"
+    }
+
+    /// The newest one, and where it is.
+    private func readMail() async -> String? {
+        let answer: MailCampaignListResponse? = try? await APIClient.shared.request(MailCampaignsEndpoints.list(businessId: businessId))
+        guard let answer else { return nil }
+        guard let newest = answer.campaigns.first else { return "No mail sent yet" }
+        return "\(newest.name) \u{00B7} \(MailOffersFormat.statusLabel(newest.status))"
     }
 }
 
@@ -368,42 +372,11 @@ struct BusinessSetupHubView: View {
     }
 
     var body: some View {
-        ScrollView {
-            VStack(spacing: Spacing.s2) {
-                ForEach(rows) { row in
-                    Button { push(row.route) } label: {
-                        HStack(spacing: Spacing.s3) {
-                            Icon(row.icon, size: 18, strokeWidth: 2.2, color: Theme.Color.business)
-                                .frame(width: 36, height: 36)
-                                .background(Theme.Color.businessBg, in: RoundedRectangle(cornerRadius: Radii.md, style: .continuous))
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text(row.title)
-                                    .scaledFont(15, weight: .semibold)
-                                    .foregroundStyle(Theme.Color.appText)
-                                Text(row.line)
-                                    .scaledFont(12.5)
-                                    .foregroundStyle(Theme.Color.appTextSecondary)
-                            }
-                            Spacer(minLength: Spacing.s2)
-                            Icon(.chevronRight, size: 15, color: Theme.Color.appTextMuted)
-                        }
-                        .padding(Spacing.s3)
-                        .background(Theme.Color.appSurface, in: RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
-                        .overlay(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous).stroke(Theme.Color.appBorder, lineWidth: 1))
-                        .contentShape(Rectangle())
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityElement(children: .combine)
-                    .accessibilityAddTraits(.isButton)
-                    .accessibilityIdentifier("business.setup.\(row.identifier)")
-                }
-            }
-            .padding(Spacing.s4)
-        }
-        .background(Theme.Color.appBg)
-        .navigationTitle(kind.title)
-        .navigationBarTitleDisplayMode(.inline)
-        .accessibilityIdentifier("business.setup.\(kind.rawValue)")
+        BusinessLinkList(links: rows, identifierPrefix: "business.setup", onOpen: push)
+            .background(Theme.Color.appBg)
+            .navigationTitle(kind.title)
+            .navigationBarTitleDisplayMode(.inline)
+            .accessibilityIdentifier("business.setup.\(kind.rawValue)")
     }
 }
 
