@@ -103,7 +103,8 @@ struct HolidayCardFlowView: View {
                     .padding(.horizontal, column.margin)
                     .padding(.top, Spacing.s3)
                     .padding(.bottom, Spacing.s8)
-                    .frame(maxWidth: .infinity)
+                    .frame(maxWidth: pageBesideFold ?? .infinity)
+                    .frame(maxWidth: .infinity, alignment: .leading)
                     .id(Self.top)
                 }
                 .scrollDismissesKeyboard(.interactively)
@@ -319,6 +320,14 @@ struct HolidayCardFlowView: View {
         case .twoColumns: (width: HolidayCardPad.twoColumnsWidth, margin: HolidayCardPad.twoColumnsMargin(in: width))
         case .desk: (width: HolidayCardWriteDesk.widest, margin: HolidayCardPad.twoColumnsMargin(in: width))
         }
+    }
+
+    /// The page left of the crease while the Duo is half folded like a book, for a step that is one column there (at the
+    /// largest text sizes), which would lie across it; nil everywhere else. The bars at the bottom keep beside the crease
+    /// by themselves (`besideFold()`).
+    private var pageBesideFold: CGFloat? {
+        guard padRoom == .phone, let fold, fold.isHalfFolded, fold.minX >= PlaceColumnsSplit.minimumColumn else { return nil }
+        return fold.minX
     }
 
     /// An iPad with the round's switch on (cards on big screens, founder 2026-11-29): the flow fills the window, the
