@@ -78,12 +78,12 @@ struct NeighborMessageInboxView: View {
             )
             .readableColumn()
         } placeholder: {
-            Text("Pick a message to read it here.")
-                .font(.system(size: 15))
-                .foregroundStyle(Theme.Color.appTextSecondary)
-                .multilineTextAlignment(.center)
-                .padding(Spacing.s6)
-                .accessibilityIdentifier("neighborInbox.besidePlaceholder")
+            BesideListNote(
+                icon: .inbox,
+                title: "Messages",
+                line: "Pick a message to read it here.",
+                identifier: "neighborInbox.besidePlaceholder"
+            )
         }
     }
 

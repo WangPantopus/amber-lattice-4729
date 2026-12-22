@@ -253,11 +253,8 @@ struct PlanPastPeopleScreen: View {
                 if model.namesPhase == .loaded { sendBar }
             }
         } else {
-            Text("Pick a plan to see who came.")
-                .planFont(.small)
-                .foregroundStyle(Theme.Color.appTextSecondary)
+            BesideListNote(icon: .users, title: "Past plans", line: "Pick a plan to see who came.", identifier: "planPastPickOne")
                 .centeredClearOfFold()
-                .accessibilityIdentifier("planPastPickOne")
         }
     }
 

@@ -91,18 +91,11 @@ struct PlansMapWaiting: View {
     let isAsking: Bool
 
     var body: some View {
-        VStack(spacing: Spacing.s3) {
-            Icon(.map, size: 30, strokeWidth: 1.8, color: Theme.Color.primaryInk)
-                .frame(width: 72, height: 72)
-                .background(Theme.Color.primary50)
-                .clipShape(Circle())
-                .accessibilityHidden(true)
-            Text("Choose where to look, and the map opens here.")
-                .planFont(.small)
-                .foregroundStyle(Theme.Color.appTextSecondary)
-                .multilineTextAlignment(.center)
-        }
-        .padding(.horizontal, Spacing.s6)
+        BesideListNote(
+            icon: .map,
+            line: "Choose where to look, and the map opens here.",
+            identifier: "plansMapWaiting"
+        )
         .opacity(isAsking ? 1 : 0)
         .accessibilityHidden(!isAsking)
         .centeredClearOfFold()
