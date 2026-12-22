@@ -223,10 +223,12 @@ struct ZipMismatchBanner: View {
 struct GeocodeConfirmationBlock: View {
     let address: AddHomeGeocodedAddress
     var postalNotice: AddHomePostalNotice?
+    /// Off where the address is on a real map just above.
+    var drawsMap = true
 
     var body: some View {
         VStack(alignment: .leading, spacing: Spacing.s2) {
-            GeocodeMapStrip(address: address)
+            if drawsMap { GeocodeMapStrip(address: address) }
             if let postalNotice {
                 AddHomePostalNoticeRow(notice: postalNotice)
             } else {
