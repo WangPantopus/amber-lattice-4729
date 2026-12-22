@@ -27,6 +27,8 @@ import SwiftUI
 /// The selected tab was tapped again: its stack goes back to its root.
 struct RootTabReselection: Equatable {
     let tab: RootTab
+    /// "Discard changes?" was asked for this tap, and the answer was yes: nothing else asks again.
+    var agreed = false
     let id = UUID()
 }
 
@@ -185,6 +187,8 @@ struct RootTabBar: View {
         .id(tabs.count)
         .padding(.horizontal, 2)
         .padding(.top, 6)
+        // On a wide screen the tabs keep together in its middle, as the floating bar's do.
+        .frame(maxWidth: Self.capsuleMaxWidth(tabs: tabs.count))
         .frame(maxWidth: .infinity)
         .frame(height: Self.height, alignment: .top)
         .background(Theme.Color.appSurface.ignoresSafeArea(edges: .bottom))

@@ -36,7 +36,7 @@ struct PlanPrivatePreviewScreen: View {
                 .padding(.top, Spacing.s1)
                 .padding(.bottom, Spacing.s6)
             }
-            .readableColumnWidens(from: PlaceColumnsSplit.minimumScreenWidth)
+            .placeColumnsWiden()
             footer
         }
         .background(Theme.Color.appBg)

@@ -2,11 +2,9 @@
 //  PlanPlacePicker.swift
 //  Pantopus
 //
-//  Public places near the host, with search and a map (board H6).
-//  Pickup games also offer the public place the host is at (board H4).
+//  Public places near the host, with search and a map (board H6); pickup games also offer the one the host is at (H4).
 //  The list comes ordered for the plan (its kind, a pickup game's sport),
-//  each place saying whether it's open for the plan's time; "Suggest
-//  places" (PlanPlaceSuggestions) has Pantopus pick from it.
+//  each place saying whether it's open for the plan's time; "Suggest places" (PlanPlaceSuggestions) has Pantopus pick from it.
 //
 
 import MapKit
@@ -64,6 +62,7 @@ struct PlanPlacePicker: View {
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel("Close")
+                .closesOnEscape(enabled: query.isEmpty && (chosen == nil || chosen == model.place), perform: onClose)
             }
             .padding(.horizontal, Spacing.s3)
             .padding(.vertical, Spacing.s1)
@@ -256,6 +255,7 @@ struct PlanPlacePicker: View {
         }
         .planButton(.primary)
         .disabled(chosen == nil)
+        .padBottomActionWidth()
         .padding(.horizontal, Spacing.s4)
         .padding(.vertical, Spacing.s3)
         .background(Theme.Color.appSurface)

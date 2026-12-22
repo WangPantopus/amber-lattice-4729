@@ -214,6 +214,7 @@ struct PlaceSwitcherSheet: View {
             }
             .buttonStyle(.plain)
             .accessibilityLabel("Close")
+            .closesOnEscape { viewModel.onClose() }
         }
         .padding(.horizontal, 18)
         .padding(.top, 12)

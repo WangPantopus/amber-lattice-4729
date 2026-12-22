@@ -122,6 +122,7 @@ extension NavigationDrawerView {
             .frame(maxWidth: .infinity, alignment: .leading)
             .background(isCurrent ? Theme.Color.businessBg : Color.clear)
             .clipShape(RoundedRectangle(cornerRadius: Radii.md))
+            .pointerRowHover(cornerRadius: Radii.md)
             .padding(.horizontal, Spacing.s2)
             .contentShape(Rectangle())
         }

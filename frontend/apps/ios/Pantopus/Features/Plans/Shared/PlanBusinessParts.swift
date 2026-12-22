@@ -241,6 +241,8 @@ struct PlanFoldView: View {
     let moreTimes: PlanMoreTimesDTO
     let window: PlansWindow
     let isOpen: Bool
+    /// The plan an iPad's arrow keys are on.
+    var highlighted: String?
     let onToggle: () -> Void
     let onOpen: (PlanMoreTimeDTO) -> Void
 
@@ -249,6 +251,8 @@ struct PlanFoldView: View {
             if isOpen {
                 ForEach(moreTimes.items) { item in
                     line(item)
+                        .arrowKeyHighlight(highlighted == item.id)
+                        .id(item.id)
                 }
             }
             Button(action: onToggle) {
@@ -261,6 +265,7 @@ struct PlanFoldView: View {
                 }
                 .frame(minHeight: 36, alignment: .leading)
                 .contentShape(Rectangle())
+                .pointerHighlight()
             }
             .buttonStyle(.plain)
             .padding(.leading, 44 + Spacing.s3)
@@ -283,6 +288,7 @@ struct PlanFoldView: View {
                 .frame(minHeight: 44)
             }
             .contentShape(Rectangle())
+            .pointerRowHover()
         }
         .buttonStyle(.plain)
         .padding(.leading, 44 + Spacing.s3)

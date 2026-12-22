@@ -74,7 +74,8 @@ struct MagazineTopicsSheet: View {
             }
         }
         .task { await model.loadPreferences() }
-        .modifier(MagazineTopicsCardHeight(contentHeight: contentHeight))
+        .dismissesOnEscape()
+        .modifier(MagazineTopicsCardHeight(contentHeight: contentHeight, topics: model.mutableTopics.count))
         .presentationDetentsFittingContentOnIPad([.medium, .large], dragIndicator: .visible)
         .accessibilityIdentifier("aroundYouTopicsSheet")
     }
@@ -122,13 +123,20 @@ struct MagazineTopicsSheet: View {
 /// (`presentationDetentsFittingContentOnIPad`) is given the height of the note and the topics; it scrolls past that.
 /// Phones keep their detents.
 private struct MagazineTopicsCardHeight: ViewModifier {
+    /// Zero until the note and the topics are measured.
     let contentHeight: CGFloat
+    let topics: Int
     @Environment(\.sheetIsFittedCard) private var isFittedCard
 
     /// The navigation bar over the topics, and a little room under them.
     private static let barRoom: CGFloat = 72
 
     func body(content: Content) -> some View {
-        content.frame(idealHeight: isFittedCard ? max(320, contentHeight + Self.barRoom) : nil)
+        content.frame(idealHeight: isFittedCard ? max(320, height + Self.barRoom) : nil)
+    }
+
+    /// The first frame goes by the count: the note in its margins (92 pt), then 56 pt a topic with its gap.
+    private var height: CGFloat {
+        contentHeight > 0 ? contentHeight : 92 + 56 * CGFloat(topics)
     }
 }
