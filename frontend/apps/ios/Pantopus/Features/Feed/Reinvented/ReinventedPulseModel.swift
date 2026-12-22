@@ -75,7 +75,7 @@ final class ReinventedPulseModel {
     var followsPlace = false
     @ObservationIgnored var followSearch: ReinventedPlaceSearch?
     let cards: ProfilePostCardsModel
-    let passing = ReinventedPassing()
+    let over = ReinventedPulseOver()
 
     /// Read by the list as drawn (`rows`, in `ReinventedPulseRows.swift`), as the three values under it are.
     @ObservationIgnored private(set) var items: [ReinventedListItemDTO] = []
