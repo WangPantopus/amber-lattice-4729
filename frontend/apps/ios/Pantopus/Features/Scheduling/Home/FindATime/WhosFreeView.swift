@@ -57,6 +57,12 @@ struct WhosFreeView: View {
                 from: WideLayout.isBigScreen && !dynamicTypeSize.isAccessibilitySize ? WideLayout.minimumScreenWidth : .infinity
             )
             .task { await viewModel.load() }
+            // Past midnight the whole week starts on another day. An iPad that was asleep hears of it on waking.
+            .onReceive(NotificationCenter.default.publisher(for: UIApplication.significantTimeChangeNotification)) { _ in
+                guard showsWholeWeek else { return }
+                selection = nil
+                Task { await viewModel.refresh() }
+            }
             .accessibilityIdentifier("scheduling.whosFree")
             .alert("Added to calendar", isPresented: actionMessagePresented) {
                 Button("OK", role: .cancel) {}
@@ -163,7 +169,8 @@ struct WhosFreeView: View {
                     .font(.system(size: 10.5))
                     .foregroundStyle(Theme.Color.appTextSecondary)
             }
-            .frame(maxWidth: .infinity)
+            // Under the whole week it starts at the left, off the Duo's fold.
+            .frame(maxWidth: .infinity, alignment: showsWholeWeek ? .leading : .center)
         }
     }
 
@@ -265,7 +272,8 @@ struct WhosFreeView: View {
                 Text("No overlapping free time this \(viewModel.viewMode == .day ? "day" : "week")")
                     .font(.system(size: 12, weight: .bold))
                     .foregroundStyle(Theme.Color.info)
-                Text("Everyone's booked up. Try next week to find a shared opening.")
+                // The whole week has no other week to try.
+                Text(showsWholeWeek ? "Everyone's booked up." : "Everyone's booked up. Try next week to find a shared opening.")
                     .pantopusTextStyle(.caption)
                     .foregroundStyle(Theme.Color.appTextStrong)
             }
@@ -401,7 +409,7 @@ struct WhosFreeView: View {
         Text("Building this week's availability")
             .font(.system(size: 12.5, weight: .bold))
             .foregroundStyle(Theme.Color.appText)
-            .frame(maxWidth: .infinity)
+            .frame(maxWidth: .infinity, alignment: showsWholeWeek ? .leading : .center)
             .padding(.top, Spacing.s2)
     }
 

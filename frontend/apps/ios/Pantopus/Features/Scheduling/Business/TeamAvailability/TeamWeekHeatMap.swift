@@ -107,7 +107,7 @@ private struct TeamWeekHeatMap: View {
         var fill: Color {
             switch self {
             case .none: Theme.Color.appSurfaceSunken
-            case .some: Theme.Color.businessBg
+            case .some: Theme.Color.business.opacity(0.15)
             case .half: Theme.Color.business.opacity(0.35)
             case .everyone: Theme.Color.businessSolid
             }
@@ -116,7 +116,7 @@ private struct TeamWeekHeatMap: View {
         var ink: Color {
             switch self {
             case .none: Theme.Color.appTextMuted
-            case .some: Theme.Color.businessDark
+            case .some: Theme.Color.business
             case .half: Theme.Color.appText
             case .everyone: Theme.Color.appTextInverse
             }

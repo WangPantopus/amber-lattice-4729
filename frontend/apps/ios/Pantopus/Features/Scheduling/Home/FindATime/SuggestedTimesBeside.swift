@@ -79,7 +79,7 @@ struct SuggestedTimeCard: View {
     }
 }
 
-/// Each member, free or busy at a suggested time.
+/// Each member, free or not at a suggested time.
 struct SuggestedTimeMembers: View {
     let slot: SuggestedSlot
 
@@ -97,7 +97,8 @@ struct SuggestedTimeMembers: View {
                         .foregroundStyle(free ? Theme.Color.appText : Theme.Color.appTextSecondary)
                         .lineLimit(1)
                     Spacer(minLength: Spacing.s2)
-                    Text(free ? "Free" : "Busy")
+                    // Not "Busy": it may be someone who has set no hours.
+                    Text(free ? "Free" : "Not free")
                         .font(.system(size: 11, weight: .bold))
                         .foregroundStyle(free ? Theme.Color.homeDark : Theme.Color.appTextSecondary)
                         .padding(.horizontal, Spacing.s2)

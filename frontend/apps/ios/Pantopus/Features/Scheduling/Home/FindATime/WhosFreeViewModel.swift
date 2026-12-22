@@ -51,7 +51,7 @@ final class WhosFreeViewModel {
     struct WeekDay: Identifiable, Hashable {
         /// Days from today.
         let offset: Int
-        /// Its first moment, in the home's time zone.
+        /// Its first moment, in `tz`.
         let start: Date
         /// "Today", "Tomorrow", "Tue, Dec 23".
         let title: String
@@ -91,10 +91,19 @@ final class WhosFreeViewModel {
     var actionError: String?
 
     private var showsWholeWeek = false
-    /// The last answer, to draw the whole week from when a phone-wide Week becomes wide.
-    private var loaded: (occupants: OccupantsResponse, free: MemberFreeResponse)?
+    /// The phone's grid was on Day before the whole week showed: it comes back to that.
+    private var comesBackToDay = false
+    /// The last answer and the day it starts on, to draw the whole week from when a phone-wide Week becomes wide.
+    private var loaded: Answer?
     /// Counts the loads, so an answer for a day or week no longer shown is dropped.
     private var loadCount = 0
+
+    private struct Answer {
+        /// The first moment of the day it was read on: its "Today".
+        let today: Date
+        let occupants: OccupantsResponse
+        let free: MemberFreeResponse
+    }
 
     init(
         homeId: String,
@@ -110,9 +119,11 @@ final class WhosFreeViewModel {
 
     // MARK: - Derived
 
-    /// True when no member has a single free block in the window.
+    /// True when no member has a single free block in what is shown.
     var hasNoFreeTime: Bool {
-        !rows.isEmpty && rows.allSatisfy { row in row.cells.allSatisfy { $0 != .free } }
+        // The whole week is its seven days: the server's answer runs a day past them.
+        let shown = showsWholeWeek ? week.flatMap(\.rows) : rows
+        return !shown.isEmpty && shown.allSatisfy { row in row.cells.allSatisfy { $0 != .free } }
     }
 
     /// The first member who hasn't shared free/busy (all-unknown row) — drives the
@@ -131,14 +142,14 @@ final class WhosFreeViewModel {
         phase = .loading
         loadCount += 1
         let load = loadCount
-        let calendar = tzCalendar
-        let startOfDay = calendar.startOfDay(for: Date())
+        let startOfDay = today
         let days = viewMode == .day ? 1 : 7
-        let end = calendar.date(byAdding: .day, value: days, to: startOfDay) ?? startOfDay
+        let end = tzCalendar.date(byAdding: .day, value: days, to: startOfDay) ?? startOfDay
         do {
             let occupants: OccupantsResponse = try await client.request(
                 HomesEndpoints.listOccupants(homeId: homeId)
             )
+            guard load == loadCount else { return }
             let free: MemberFreeResponse = try await client.request(
                 SchedulingEndpoints.whosFree(
                     owner: owner,
@@ -151,8 +162,10 @@ final class WhosFreeViewModel {
                 )
             )
             guard load == loadCount else { return }
-            loaded = (occupants, free)
+            let answer = Answer(today: startOfDay, occupants: occupants, free: free)
+            loaded = answer
             buildGrid(occupants: occupants, free: free)
+            if showsWholeWeek { buildWeek(from: answer) }
             phase = .ready
         } catch {
             guard load == loadCount else { return }
@@ -175,29 +188,41 @@ final class WhosFreeViewModel {
         Task { await load() }
     }
 
-    /// A big screen shows the whole week, day by day; anything narrower goes back to the phone's Week.
+    /// A big screen shows the whole week, day by day; anything narrower goes back to the phone's grid, as it was.
     func showWholeWeek(_ shows: Bool) {
         guard shows != showsWholeWeek else { return }
         showsWholeWeek = shows
-        guard shows else { return }
-        guard viewMode == .week else {
-            viewMode = .week
-            // Before the first load there is nothing to load again: it asks for the week itself.
-            if loadCount > 0 { Task { await load() } }
+        guard shows else {
+            if comesBackToDay { read(.day) }
             return
         }
-        if let loaded { buildWeek(occupants: loaded.occupants, free: loaded.free) }
+        comesBackToDay = viewMode == .day
+        if comesBackToDay {
+            read(.week)
+        } else if phase != .loading {
+            // The Week it showed, unless that was read on an earlier day. One being read draws itself when it comes.
+            if let loaded, loaded.today == today { buildWeek(from: loaded) } else { read(.week) }
+        }
     }
 
-    private func buildWeek(occupants: OccupantsResponse, free: MemberFreeResponse) {
+    private func read(_ mode: ViewMode) {
+        viewMode = mode
+        // Before the first load there is nothing to load again: it asks for this itself.
+        guard loadCount > 0 else { return }
+        phase = .loading
+        Task { await load() }
+    }
+
+    private func buildWeek(from answer: Answer) {
         let calendar = tzCalendar
-        let today = calendar.startOfDay(for: Date())
-        let members = occupants.occupants.filter(\.isActive).map(FindATimeMember.init(occupant:))
-        let sharedIds = Set(free.members)
+        let today = answer.today
+        let members = answer.occupants.occupants.filter(\.isActive).map(FindATimeMember.init(occupant:))
+        let sharedIds = Set(answer.free.members)
         // Each member's free slots by the day they start on.
-        let slotsByDay = free.freeByMember.mapValues { slots in
+        let slotsByDay = answer.free.freeByMember.mapValues { slots in
             Dictionary(grouping: slots) { slot -> Int? in
-                SchedulingTime.parseUTC(slot.start).flatMap { calendar.dateComponents([.day], from: today, to: $0).day }
+                guard let start = SchedulingTime.parseUTC(slot.start) else { return nil }
+                return calendar.dateComponents([.day], from: today, to: calendar.startOfDay(for: start)).day
             }
         }
         week = (0..<7).map { offset in
@@ -249,7 +274,6 @@ final class WhosFreeViewModel {
             }
             return Self.row(member, slots: free.freeByMember[member.id] ?? [], tz: tz)
         }
-        if showsWholeWeek { buildWeek(occupants: occupants, free: free) }
     }
 
     /// The set of local hours a member is free, derived from their free slots.
@@ -283,9 +307,8 @@ final class WhosFreeViewModel {
     /// "Find a time here" — seed a single-member find-a-time anchored on the
     /// tapped day and open F5.
     func findATimeHere(member: FindATimeMember, day: WeekDay? = nil) {
-        let calendar = tzCalendar
-        let startOfDay = day?.start ?? calendar.startOfDay(for: Date())
-        let to = calendar.date(byAdding: .day, value: viewMode == .day || day != nil ? 0 : 6, to: startOfDay) ?? startOfDay
+        let startOfDay = day?.start ?? today
+        let to = tzCalendar.date(byAdding: .day, value: viewMode == .day || day != nil ? 0 : 6, to: startOfDay) ?? startOfDay
         FindATimeDraftStore.draft = FindATimeDraft(
             homeId: homeId,
             title: "Family time",
@@ -307,7 +330,7 @@ final class WhosFreeViewModel {
         isActing = true
         actionError = nil
         let calendar = tzCalendar
-        let startOfDay = day?.start ?? calendar.startOfDay(for: Date())
+        let startOfDay = day?.start ?? today
         let hour = Self.bucketHours[bucketIndex]
         // The hour on the clock, also on a day the clocks change.
         guard let start = calendar.date(bySettingHour: hour, minute: 0, second: 0, of: startOfDay),
@@ -339,6 +362,11 @@ final class WhosFreeViewModel {
     }
 
     // MARK: - Helpers
+
+    /// Today's first moment, in `tz`.
+    private var today: Date {
+        tzCalendar.startOfDay(for: Date())
+    }
 
     private var tzCalendar: Calendar {
         var calendar = Calendar(identifier: .gregorian)
