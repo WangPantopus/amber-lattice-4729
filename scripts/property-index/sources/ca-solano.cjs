@@ -3,7 +3,8 @@
 // monthly and maintained under the county's guidance. Its disclaimer says the user takes the data as is, that the county makes no warranty of any
 // kind and disclaims liability, and that the data isn't survey grade; it states no license and no limit on use. Year built, living area,
 // bedrooms, baths, rooms, stories, acres and assessed land and improvement values. The layer holds no owner names; the homeowner exemption
-// column is never asked for. Parcels carry no site ZIP, so the county's ZIPs come from the Census.
+// column is never asked for. Parcels carry no site ZIP: each is looked up by the ZIP and town of its
+// address in Pantopus's own address registry (lib/address-places.cjs), beside the Census's ZIPs for the county.
 
 const path = require('node:path');
 const { parse } = require('../../../backend/services/propertyRecords/addressKey');
@@ -11,6 +12,7 @@ const { layerRows, cached } = require('../lib/services.cjs');
 const { year, isoDate, onRecord } = require('../lib/addresses.cjs');
 const { positive, put, word } = require('../lib/values.cjs');
 const { zipsByCounty } = require('../lib/zcta.cjs');
+const { placeRecords } = require('../lib/address-places.cjs');
 const { condoBuildings } = require('../lib/condos.cjs');
 const { log } = require('../lib/log.cjs');
 
@@ -87,17 +89,22 @@ function fromRow(row) {
 
 async function* build({ work, today }) {
   const records = new Map();
+  const points = new Map();
   let noAddress = 0;
   let repeated = 0;
-  for await (const row of cached(path.join(work, 'ca-solano', 'parcels.jsonl.gz'), () => layerRows(LAYER, COLUMNS, { oid: 'objectid' }))) {
+  for await (const row of cached(path.join(work, 'ca-solano', 'parcels.jsonl.gz'), () => layerRows(LAYER, COLUMNS, { oid: 'objectid', centroids: '4326' }))) {
     const record = fromRow(row);
     if (!record) noAddress += 1;
     else if (records.has(record.id)) repeated += 1;
-    else records.set(record.id, record);
+    else {
+      records.set(record.id, record);
+      points.set(record.id, row.centroid);
+    }
   }
   const list = [...records.values()];
   log(`${COUNTY}: ${list.length} parcels, ${noAddress} without a street number, ${repeated} repeated`);
   for (const building of condoBuildings(list, { fips: FIPS, county: COUNTY })) list.push(building);
+  placeRecords(list, ({ id }) => points.get(id), { work, fips: FIPS, state: 'CA', name: COUNTY });
   yield {
     fips: FIPS, state: 'CA', name: COUNTY, publisher: 'Solano County', dataset: 'public parcels with Assessor characteristics', method: 'county', source: 'ca-solano', as_of: isoDate(today.getTime()), stale_after_days: 450, extra_zips: zipsByCounty(work, ['06']).get(FIPS) || [], records: list,
   };

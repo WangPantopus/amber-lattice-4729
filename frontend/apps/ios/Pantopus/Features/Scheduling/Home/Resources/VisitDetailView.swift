@@ -377,7 +377,7 @@ struct VisitDetailView: View {
             .frame(maxWidth: 200)
         }
         .padding(Spacing.s6)
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .centeredClearOfFold()
     }
 
     private var removedBody: some View {
@@ -394,7 +394,7 @@ struct VisitDetailView: View {
                 .frame(maxWidth: 200)
         }
         .padding(Spacing.s6)
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .centeredClearOfFold()
     }
 
     private var timeColor: Color {

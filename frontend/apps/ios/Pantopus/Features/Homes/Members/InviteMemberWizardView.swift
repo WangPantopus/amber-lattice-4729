@@ -85,7 +85,6 @@ struct InviteMemberWizardView: View {
             }
         }
         .onChange(of: model.sharingChecked) { _, checked in if !checked { sharing = nil } }
-        .sheet(item: $sharing) { item in HomeInvitationSenderActivity(url: item.url) }
         .confirmationDialog(
             confirmation?.requestId == nil ? confirmationTitle : "Discard this attempt?",
             isPresented: Binding(get: { confirmation != nil }, set: { if !$0 { confirmation = nil } }),
@@ -219,16 +218,21 @@ struct InviteMemberWizardView: View {
                     Text(completedMessage(original.action))
                     if original.action != .withdraw {
                         Text(outcome.deliveryMessage).accessibilityIdentifier("homeInvitationSenderDelivery")
-                        control("Get invitation link", "homeInvitationSenderCheckSharing") {
-                            await model.checkSharing(requestId: original.requestId)
-                        }
-                        if model.shareURL != nil {
-                            control("Share invitation link", "homeInvitationSenderShare") {
-                                if let url = await model.prepareShare(requestId: original.requestId, lifetime: model.generation) {
-                                    sharing = Sharing(url: url)
+                        // One stack for the two, so the share keeps its place while the link is checked again and its own
+                        // button goes and comes back.
+                        VStack(alignment: .leading, spacing: Spacing.s3) {
+                            control("Get invitation link", "homeInvitationSenderCheckSharing") {
+                                await model.checkSharing(requestId: original.requestId)
+                            }
+                            if model.shareURL != nil {
+                                control("Share invitation link", "homeInvitationSenderShare") {
+                                    if let url = await model.prepareShare(requestId: original.requestId, lifetime: model.generation) {
+                                        sharing = Sharing(url: url)
+                                    }
                                 }
                             }
                         }
+                        .systemShareSheet(item: $sharing) { [$0.url] }
                     }
                 } else {
                     Text(
@@ -310,13 +314,4 @@ private extension InviteMemberWizardView {
         if key.hasPrefix("access_request:") { return "Approved from a request to join" }
         return "Relationship: " + HomeInvitationSenderValidation.presetLabel(key)
     }
-}
-
-private struct HomeInvitationSenderActivity: UIViewControllerRepresentable {
-    let url: URL
-    func makeUIViewController(context _: Context) -> UIActivityViewController {
-        UIActivityViewController(activityItems: [url], applicationActivities: nil)
-    }
-
-    func updateUIViewController(_: UIActivityViewController, context _: Context) {}
 }

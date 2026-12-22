@@ -77,7 +77,7 @@ final class ReinventedMapAsk {
     /// The account signed out (or another signed in): nothing of the last one's stays here for the next.
     func signedOut() {
         clear()
-        ReinventedSearchedPlace.shared.signedOut() // the place searched in the lens goes too
+        ReinventedSearchedPlace.signedOut() // the places searched in the lens go too
     }
 
     private(set) var lit: Lit?

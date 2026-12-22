@@ -164,6 +164,10 @@ public final class BeaconProfileViewModel {
     /// Transient toast surface for action feedback.
     public var toastMessage: String?
 
+    /// Where the reader is in the broadcasts, kept through a turn or a fold. A new one with each load, which opens the
+    /// page at its top.
+    public private(set) var scrollPlace = ScrollPlace()
+
     /// Drives the visitor follow handshake sheet.
     public var showFollowHandshake: Bool = false
     /// Pre-selects a paid tier when unlocking a locked broadcast.
@@ -192,6 +196,7 @@ public final class BeaconProfileViewModel {
     public private(set) var loadedPersonaId: String = ""
 
     public func load() async {
+        scrollPlace = ScrollPlace()
         state = .loading
         await fetch()
     }
