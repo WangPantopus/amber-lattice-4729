@@ -83,7 +83,9 @@ export function readList(
     circle?: string | null;
     /** PHASE-5 B (CONTRACT 10a): `kinds`, `when`, `from`, `state`, `since`; with any of them the chip isn't sent. */
     filters?: Record<string, string> | null;
-    /** PHASE-6 B (CONTRACT 11a): the open part of the map; the list is then what the map shows there (Around me only). */
+    /** PHASE-6 B (CONTRACT 11a): the open part of the map; the list is then what the map shows there (Around me only), in the
+     * whole list's own order and under its headings (Pulse step 1, `order=place`): by distance from the reader's place, not
+     * from the middle of the map. A server from before that ignores it. */
     box?: Box | null;
     /** CONTRACT 11b: posts and Moments without a place follow, under "Without a place". */
     noPlace?: boolean;
@@ -99,10 +101,11 @@ export function readList(
     params.west = byBox.west;
     params.north = byBox.north;
     params.east = byBox.east;
+    params.order = 'place';
   } else if (reach === 'around') params.miles = miles;
   if (noPlace && reach === 'around') params.no_place = 1;
   if (cursor) params.cursor = cursor;
-  if (point && reach === 'around' && !byBox) {
+  if (point && reach === 'around') {
     params.latitude = Math.round(point.latitude * 1e5) / 1e5;
     params.longitude = Math.round(point.longitude * 1e5) / 1e5;
   }
