@@ -31,6 +31,8 @@ final class ProfileHandshakeModel {
     /// Holding the two phones together, as far as this one can.
     let touch = ProfileHandshakeTouch()
     @ObservationIgnored private var polling: Task<Void, Never>?
+    /// The copies of the sheet on screen (`sheetDisappeared()`).
+    @ObservationIgnored private var sheets = 0
 
     init(withUserId: String?) {
         self.withUserId = withUserId
@@ -149,9 +151,20 @@ final class ProfileHandshakeModel {
         }
     }
 
+    func sheetAppeared() {
+        sheets += 1
+    }
+
+    /// Making an iPad window narrow or wide again draws the sheet anew, and the new copy can come before or after the
+    /// old one goes. The handshake ends only once no copy is left.
+    func sheetDisappeared() {
+        sheets -= 1
+        Task { if sheets == 0 { close() } }
+    }
+
     /// The sheet went away ("Not now", Done, or swiped down): no more reading, and an unfinished one stops for
     /// both phones.
-    func close() {
+    private func close() {
         polling?.cancel()
         touch.stop()
         if let offer, offer.state != .made, offer.state != .ended { stopUnfinished(offer.id) }

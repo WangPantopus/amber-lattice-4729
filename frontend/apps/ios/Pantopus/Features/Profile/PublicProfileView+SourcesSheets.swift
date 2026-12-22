@@ -159,12 +159,11 @@ struct SourcesSheets: ViewModifier {
         }
     }
 
-    /// "Shake hands" (boards 18 and 19): the whole height on a phone (a sheet's default), page-sized on an iPad.
+    /// "Shake hands" (boards 18 and 19): the whole height on a phone (a sheet's default), a card a page wide on an iPad.
     @ViewBuilder private var handshake: some View {
         if let model = page.handshake {
             ProfileHandshakeSheet(model: model) { page.closeHandshake() }
-                .presentationDragIndicator(.visible)
-                .presentationSizingPageOnIPad()
+                .presentationSizingPageFittedOnIPad([.large], dragIndicator: .visible)
                 .interactiveDismissDisabled(model.offer?.state == .waitingForThem || model.offer?.state == .waitingForYou)
         }
     }
