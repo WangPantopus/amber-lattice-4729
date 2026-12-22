@@ -252,6 +252,9 @@ public struct WizardShell<Content: View>: View {
         .padding(.horizontal, Spacing.s4)
         .padding(.vertical, Spacing.s2)
         .background(Theme.Color.appSurface)
+        // On a big screen it runs the window's width under the top bar, on every step: a step's own width differs from
+        // the next one's (one column or two), and the line would change with it.
+        .topBarSpansWindow()
     }
 
     private func stickyCTA(chrome: WizardChrome) -> some View {
