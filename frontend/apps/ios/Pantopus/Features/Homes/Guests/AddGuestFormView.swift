@@ -237,7 +237,7 @@ private struct GuestDateRangeSheet: View {
         .background(Theme.Color.appSurface)
         .onAppear { openedWith = openedWith ?? [start, end] }
         .keepsTypedWords(holdsPicks)
-        .dismissesOnEscape()
+        .closesOnEscape("Cancel", enabled: !holdsPicks, perform: onCancel)
         .presentationDetentsFittingContentOnIPad(dynamicTypeSize.isAccessibilitySize ? [.large] : [.medium, .large])
     }
 
