@@ -60,9 +60,12 @@ struct AccessCodesSearchView: View {
             onCancel: { viewModel.cancel() }
         )
         // Nothing on the code's page changes it: Edit pushes, and the codes are read again on the way back.
-        .opensBeside(placeholder: "Pick a code to see it here.", onItemChanged: {}, { code in
-            AnyView(AccessCodePage(viewModel: viewModel, codeId: code.id))
-        })
+        .opensBeside(
+            placeholder: "Pick a code to see it here.",
+            searchFailed: viewModel.errorMessage != nil,
+            onItemChanged: {},
+            { code in AnyView(AccessCodePage(viewModel: viewModel, codeId: code.id)) }
+        )
         .toolbar(.hidden, for: .navigationBar)
         .accessibilityIdentifier("accessCodesSearch")
         .sensitiveScreen()
