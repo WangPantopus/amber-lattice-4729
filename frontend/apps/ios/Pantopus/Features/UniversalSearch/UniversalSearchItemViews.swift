@@ -179,8 +179,6 @@ private struct UniversalSearchItemCard: View {
 struct UniversalSearchItemList: View {
     let items: UniversalSearchItems
     let hasMore: Bool
-    /// How many cards lie side by side, for the arrow keys.
-    @Binding var columnCount: Int
     let onOpen: @MainActor (BusinessItemSearchResponse.Item) -> Void
     let onMore: @MainActor () async -> Void
     @Environment(\.dynamicTypeSize) private var typeSize
@@ -218,20 +216,15 @@ struct UniversalSearchItemList: View {
     }
 
     private var cards: some View {
-        VStack(spacing: Spacing.s3) {
+        LazyVStack(spacing: Spacing.s3) {
             LazyVGrid(columns: Self.columns, spacing: Spacing.s3) {
                 ForEach(items.shown) { item in
                     Button { onOpen(item) } label: { UniversalSearchItemCard(item: item, fillsColumn: true) }
                         .buttonStyle(.plain)
-                        .listKeyHighlight(item.id, cornerRadius: Radii.xl)
                         .accessibilityIdentifier("universalSearchItem_\(item.id)")
-                        .onAppear { asksForMore(after: item) }
                 }
             }
-            .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width in
-                columnCount = WideLayout.gridColumnCount(width: width, phone: 1, minimum: Self.cardWidth, spacing: Spacing.s3)
-            }
-            if hasMore { Shimmer(height: 52, cornerRadius: Radii.lg) }
+            if hasMore { loadingMore }
         }
         .padding(.top, Spacing.s3)
         .frame(maxWidth: isShort ? underField : .infinity)
@@ -239,11 +232,6 @@ struct UniversalSearchItemList: View {
         // Half folded like a book, the cards keep to one side of the Duo's fold.
         .besideFold()
         .accessibilityIdentifier("universalSearchItemList")
-    }
-
-    /// As the last one shows, so ↓ goes on into the next page.
-    private func asksForMore(after item: BusinessItemSearchResponse.Item) {
-        if hasMore, item.id == items.shown.last?.id { Task { await onMore() } }
     }
 
     private var loadingMore: some View {
@@ -255,13 +243,9 @@ struct UniversalSearchItemList: View {
     private var rows: some View {
         LazyVStack(spacing: Spacing.s0) {
             ForEach(Array(items.shown.enumerated()), id: \.element.id) { index, item in
-                VStack(spacing: Spacing.s0) {
-                    BusinessItemRow(item: item) { onOpen(item) }
-                        .listKeyHighlight(item.id, cornerRadius: 0)
-                        .onAppear { asksForMore(after: item) }
-                    if index < items.shown.count - 1 {
-                        Rectangle().fill(Theme.Color.appBorderSubtle).frame(height: 1).padding(.leading, Spacing.s4)
-                    }
+                BusinessItemRow(item: item) { onOpen(item) }
+                if index < items.shown.count - 1 {
+                    Rectangle().fill(Theme.Color.appBorderSubtle).frame(height: 1).padding(.leading, Spacing.s4)
                 }
             }
             if hasMore { loadingMore.padding(Spacing.s4) }

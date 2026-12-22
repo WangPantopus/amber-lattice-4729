@@ -158,11 +158,6 @@ public struct UniversalSearchResult: Sendable, Hashable, Identifiable {
     public let imageURL: URL?
     public let destination: UniversalSearchDestination
 
-    /// Its row among every kind's: a person and their business can share an id.
-    var rowId: String {
-        "\(kind.rawValue)_\(id)"
-    }
-
     public init(
         id: String,
         kind: UniversalSearchKind,

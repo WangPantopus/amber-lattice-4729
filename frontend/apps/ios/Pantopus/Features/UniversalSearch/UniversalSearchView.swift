@@ -29,8 +29,6 @@ public struct UniversalSearchView: View {
     @Environment(\.dynamicTypeSize) private var typeSize
     /// The room the chips scroll in, for their margin.
     @State private var stripWidth: CGFloat = 0
-    /// How many of the "Items" tab's cards lie side by side.
-    @State private var itemColumns = 1
 
     init(
         viewModel: UniversalSearchViewModel = UniversalSearchViewModel(),
@@ -245,7 +243,7 @@ public struct UniversalSearchView: View {
 
     private func resultsSection(_ sections: [UniversalSearchSection]) -> some View {
         ScrollView {
-            ListKeySections {
+            LazyVStack(alignment: .leading, spacing: Spacing.s0) {
                 if viewModel.activeTab == .businesses {
                     UniversalSearchBrowseNearbyCard(onTap: onBrowseNearbyBusinesses)
                         .padding(.top, Spacing.s3)
@@ -284,16 +282,6 @@ public struct UniversalSearchView: View {
         .scrollDismissesKeyboard(.immediately)
         .background(Theme.Color.appBg)
         .accessibilityIdentifier("universalSearchResults")
-        .listKeys(lines: { resultLines(sections, width: $0) }, open: { openRow($0, in: sections) })
-    }
-
-    private func open(_ destination: UniversalSearchDestination) {
-        fieldFocused = false
-        // A business found here: its page views say Search (Wave F).
-        if case let .business(businessId) = destination {
-            BusinessPageOpenSource.mark(.search, businessKey: businessId)
-        }
-        onOpen(destination)
     }
 
     /// A group of results: its header in All, then its card.
@@ -302,7 +290,14 @@ public struct UniversalSearchView: View {
             if viewModel.showsSectionHeaders {
                 UniversalSearchSectionHeader(section: section)
             }
-            UniversalSearchResultsCard(section: section, isOnlyGroup: isOnly) { open($0) }
+            UniversalSearchResultsCard(section: section, isOnlyGroup: isOnly) { destination in
+                fieldFocused = false
+                // A business found here: its page views say Search (Wave F).
+                if case let .business(businessId) = destination {
+                    BusinessPageOpenSource.mark(.search, businessKey: businessId)
+                }
+                onOpen(destination)
+            }
         }
     }
 
@@ -315,12 +310,7 @@ public struct UniversalSearchView: View {
             case .all:
                 UniversalSearchItemStrip(items: viewModel.items, onOpen: open) { viewModel.selectTab(.items) }
             case .items:
-                UniversalSearchItemList(
-                    items: viewModel.items,
-                    hasMore: viewModel.itemsHaveMore,
-                    columnCount: $itemColumns,
-                    onOpen: open
-                ) {
+                UniversalSearchItemList(items: viewModel.items, hasMore: viewModel.itemsHaveMore, onOpen: open) {
                     await viewModel.loadMoreItems()
                 }
             default:
@@ -335,37 +325,6 @@ public struct UniversalSearchView: View {
         BusinessPageOpenSource.mark(.globalSearch, businessKey: item.business.id)
         StorefrontOpening.want(.item(item.id), businessId: item.business.id)
         onOpen(.business(businessId: item.business.id))
-    }
-}
-
-// MARK: - Arrow keys
-
-private extension UniversalSearchView {
-    /// What the arrow keys go through, line by line, as it lies on the page: the "Items" tab's cards; one group's rows, in
-    /// turn across two columns where the window holds them; or the groups, one column each. The strip of items over them
-    /// in "All" has its tab for that.
-    func resultLines(_ sections: [UniversalSearchSection], width: CGFloat) -> [[String]] {
-        if viewModel.activeTab == .items {
-            return viewModel.items.shown.map(\.id).inLines(of: showsItemCards ? itemColumns : 1)
-        }
-        let split = WideLayout.splits(width: width, dynamicTypeSize: typeSize)
-        let groups = sections.map { $0.results.map(\.rowId) }
-        guard groups.count > 1, split else {
-            return groups.flatMap { $0.inLines(of: split ? 2 : 1) }
-        }
-        let left = groups.enumerated().filter { $0.offset.isMultiple(of: 2) }.flatMap(\.element)
-        let right = groups.enumerated().filter { !$0.offset.isMultiple(of: 2) }.flatMap(\.element)
-        return (0..<max(left.count, right.count)).map { line in
-            [left, right].compactMap { line < $0.count ? $0[line] : nil }
-        }
-    }
-
-    func openRow(_ id: String, in sections: [UniversalSearchSection]) {
-        if let item = viewModel.items.shown.first(where: { $0.id == id }) {
-            open(item)
-        } else if let result = sections.flatMap(\.results).first(where: { $0.rowId == id }) {
-            open(result.destination)
-        }
     }
 }
 

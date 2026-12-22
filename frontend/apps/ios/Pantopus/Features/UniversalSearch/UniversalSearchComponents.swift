@@ -50,18 +50,16 @@ struct UniversalSearchResultsCard: View {
         Group {
             if isOnlyGroup, section.results.count > 1, WideLayout.mayBeBigScreen {
                 WideColumns {
-                    ForEach(Array(section.results.enumerated()), id: \.element.rowId) { index, result in
+                    ForEach(Array(section.results.enumerated()), id: \.element.id) { index, result in
                         UniversalSearchColumnRow(index: index) { row(result) }
                             .placeColumn(index.isMultiple(of: 2) ? .leading : .trailing, order: index)
                     }
                 }
             } else {
                 VStack(spacing: Spacing.s0) {
-                    ForEach(Array(section.results.enumerated()), id: \.element.rowId) { index, result in
-                        VStack(spacing: Spacing.s0) {
-                            if index > 0 { UniversalSearchHairline() }
-                            row(result)
-                        }
+                    ForEach(Array(section.results.enumerated()), id: \.element.id) { index, result in
+                        if index > 0 { UniversalSearchHairline() }
+                        row(result)
                     }
                 }
             }
@@ -80,8 +78,7 @@ struct UniversalSearchResultsCard: View {
             UniversalSearchRow(result: result)
         }
         .buttonStyle(.plain)
-        .accessibilityIdentifier("universalSearchRow_\(result.rowId)")
-        .listKeyHighlight(result.rowId, cornerRadius: 0)
+        .accessibilityIdentifier("universalSearchRow_\(result.kind.rawValue)_\(result.id)")
     }
 }
 
