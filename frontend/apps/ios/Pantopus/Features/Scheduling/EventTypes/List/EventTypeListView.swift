@@ -59,6 +59,10 @@ struct EventTypeListView: View {
         .navigationBarBackButtonHidden(true)
         .toolbar(.hidden, for: .navigationBar)
         .task { await viewModel.load() }
+        // Command-N, as the top bar's + while it can be tapped.
+        .offersKeys(create: viewModel.canEdit && !viewModel.isReordering && viewModel.menuTarget == nil
+            ? AppCommandAction(title: "New Event Type") { viewModel.createNew() }
+            : nil)
         .offlineBanner(isOffline: !NetworkMonitor.shared.isOnline)
         .accessibilityIdentifier("scheduling.eventTypes.list")
         // Resolve overflow-button anchors whenever the preference changes.

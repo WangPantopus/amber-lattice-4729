@@ -34,6 +34,7 @@ struct SchedulingPackagesListView: View {
         .background(Theme.Color.appBg)
         .navigationBarBackButtonHidden(true)
         .task { await model.load() }
+        .offersKeys(create: model.phase == .comingSoon ? nil : AppCommandAction(title: "New Package") { model.createPackage() })
         .offlineBanner(isOffline: !NetworkMonitor.shared.isOnline)
         .accessibilityIdentifier("scheduling.packages.list")
     }

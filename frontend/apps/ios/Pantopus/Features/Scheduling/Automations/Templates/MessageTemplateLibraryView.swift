@@ -17,6 +17,8 @@ struct MessageTemplateLibraryView: View {
     /// The search box has the keyboard: a tap on the templates only closes
     /// it (founder request 2026-10-29).
     @FocusState private var searchFocused: Bool
+    /// Command-F opened the search box, which then takes the keyboard.
+    @State private var typesInSearch = false
     @Environment(\.dismiss) private var dismiss
 
     init(
@@ -62,8 +64,25 @@ struct MessageTemplateLibraryView: View {
         } message: { template in
             Text("\u{201C}\(template.name)\u{201D} will be removed. This can't be undone.")
         }
+        .offersKeys(search: AppCommandAction(title: "Search Templates") { search() }, create: createKey)
         .offlineBanner(isOffline: !NetworkMonitor.shared.isOnline)
         .accessibilityIdentifier("scheduling.templates.library")
+    }
+
+    /// Command-F: the search box, with the keyboard in it.
+    private func search() {
+        if model.searchActive {
+            searchFocused = true
+        } else {
+            typesInSearch = true
+            withAnimation { model.searchActive = true }
+        }
+    }
+
+    /// Command-N: what the + does, while it is there.
+    private var createKey: AppCommandAction? {
+        guard case .loaded = model.phase else { return nil }
+        return AppCommandAction(title: "New Template") { model.createNew() }
     }
 
     private var searchField: some View {
@@ -84,6 +103,10 @@ struct MessageTemplateLibraryView: View {
         .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).stroke(Theme.Color.appBorder, lineWidth: 1))
         .padding(.horizontal, Spacing.s3)
         .padding(.vertical, Spacing.s2)
+        .onAppear {
+            if typesInSearch { searchFocused = true }
+            typesInSearch = false
+        }
     }
 
     @ViewBuilder

@@ -18,6 +18,8 @@ struct BookingsInboxView: View {
     /// The search box has the keyboard: a tap on the bookings only closes it
     /// (founder request 2026-10-29).
     @FocusState private var searchFocused: Bool
+    /// Command-F opened the search box, which then takes the keyboard.
+    @State private var typesInSearch = false
     /// The booking the arrow keys are on.
     @State private var keyedId: String?
     /// Business Mode's Orders · Bookings (2026-12-20): the tab's header replaces Back and the title; Search and
@@ -50,6 +52,14 @@ struct BookingsInboxView: View {
             },
             placeholder: { SchedulingPickNote(icon: .calendarCheck, text: "Pick a booking") }
         )
+        .offersKeys(search: AppCommandAction(title: "Search Bookings") {
+            if viewModel.searchVisible {
+                searchFocused = true
+            } else {
+                typesInSearch = true
+                viewModel.toggleSearch()
+            }
+        })
         .accessibilityIdentifier("scheduling.bookingsInbox")
     }
 
@@ -212,6 +222,10 @@ struct BookingsInboxView: View {
         .clipShape(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
         .padding(.horizontal, Spacing.s4)
         .padding(.top, Spacing.s2)
+        .onAppear {
+            if typesInSearch { searchFocused = true }
+            typesInSearch = false
+        }
     }
 
     private func actionBanner(_ message: String) -> some View {

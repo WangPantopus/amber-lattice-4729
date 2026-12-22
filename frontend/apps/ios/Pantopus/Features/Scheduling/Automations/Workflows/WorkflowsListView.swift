@@ -58,6 +58,7 @@ struct WorkflowsListView: View {
         }
         .onAppear { if case .loaded = model.phase { Task { await model.refresh() } } }
         .refreshable { await model.refresh() }
+        .offersKeys(create: AppCommandAction(title: "New Workflow") { model.createWorkflow() })
         .sheet(isPresented: $model.showRemindersSheet, onDismiss: { model.remindersSheetDismissed() }, content: {
             DefaultRemindersView(owner: model.owner) { model.showRemindersSheet = false }
                 .presentationDetentsFittingContentOnIPad([.large], dragIndicator: .visible)
