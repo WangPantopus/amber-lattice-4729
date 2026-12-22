@@ -18,9 +18,9 @@ struct MomentPinboardKeptPiece: View {
     var body: some View {
         let big = WideLayout.isBigScreen
         ScrollView {
-            // Where the sheet holds two phone-wide columns (a page sheet on an iPad), the picture on the left and who
-            // added it on the right; elsewhere one column, as before.
-            WideColumns {
+            // Where the sheet has two halves (an iPad's page sheet, the open Duo's), the picture on the left and who added
+            // it on the right; elsewhere one column, as before.
+            MomentSheetSides {
                 VStack(alignment: .leading, spacing: Spacing.s3) {
                     Text(prompt.isEmpty ? "Pinboard · stays" : "Pinboard · \(prompt)")
                         .pulseFont(12.5, weight: .bold)

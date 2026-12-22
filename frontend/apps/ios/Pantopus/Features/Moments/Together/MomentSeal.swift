@@ -191,7 +191,7 @@ struct RelicsNearSection: View {
         .task { await model.read() }
         .sheet(item: $model.opened) { moment in
             MomentRelicOpened(moment: moment)
-                // Page-wide on an iPad, where its picture and details sit side by side (`WideColumns` needs two phone columns), and as
+                // Page-wide on an iPad, where its picture and details sit side by side (`MomentSheetSides`), and as
                 // tall as they are.
                 .presentationSizingPageFittedOnIPad([.large], dragIndicator: .visible)
         }
@@ -236,9 +236,9 @@ struct MomentRelicOpened: View {
 
     var body: some View {
         ScrollView {
-            // Where the sheet holds two phone-wide columns (a page sheet on an iPad), the picture on the left and the
-            // words on the right; elsewhere one column, as before.
-            WideColumns {
+            // Where the sheet has two halves (an iPad's page sheet, the open Duo's), the picture on the left and the words
+            // on the right; elsewhere one column, as before.
+            MomentSheetSides {
                 VStack(alignment: .leading, spacing: Spacing.s3) {
                     Label {
                         Text("Opened where it was left")

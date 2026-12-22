@@ -72,8 +72,9 @@ struct ReinventedReachDial: View {
                 .pulseFont(20, weight: .bold)
                 .foregroundStyle(Theme.Color.appText)
                 .accessibilityAddTraits(.isHeader)
-            // Page-wide on an iPad, the circles stand beside the other two; in one column, the same order and gaps as ever.
-            WideColumns {
+            // Page-wide on an iPad and in the open Duo's sheet, the circles stand beside the other two, so half its height shows
+            // every choice; in one column, the same order and gaps as ever.
+            MomentSheetSides {
                 VStack(alignment: .leading, spacing: Spacing.s3) {
                     option(
                         "close",
