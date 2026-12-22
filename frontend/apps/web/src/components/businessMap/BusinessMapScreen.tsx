@@ -51,6 +51,8 @@ const COUNTRY: { center: Point; zoom: number } = { center: { latitude: 39.5, lon
 const HOME_ZOOM = 14;
 /** A row chosen in the list flies to at least this zoom, where its pin has its icon. */
 const ROW_ZOOM = 16;
+/** At this zoom or closer, the map shows a town and what is around it. */
+const TOWN_ZOOM = 8;
 const LIST_PAGE = 30;
 /** The search box moved this far (a share of the box) or the zoom this much: "Search this area". */
 const MOVED_SHARE = 0.25;
@@ -204,33 +206,6 @@ function BusinessMap({ account, opening }: { account: string; opening: MapOpenin
     else delete el.dataset.moving;
   }, []);
 
-  // ── What is asked for ──
-  const [groups, setGroups] = useState<BusinessMapGroup[]>(view.groups);
-  const [filters, setFilters] = useState<Filters>(view.filters);
-  const [typed, setTyped] = useState(view.find);
-  const [suggestOpen, setSuggestOpen] = useState(false);
-  const [activeSuggest, setActiveSuggest] = useState(-1);
-  const [liveSuggestions, setLiveSuggestions] = useState<BusinessSuggestion[]>([]);
-  const [recents, setRecents] = useState<RecentSearch[]>(() => readRecents(account));
-  /** Street address or city/ZIP chosen from autocomplete: flies map there with a clearable pin & pill. */
-  const [searchedAddress, setSearchedAddress] = useState<{ label: string; shortLabel: string; latitude: number; longitude: number; isAddress: boolean } | null>(null);
-  const searchWrap = useRef<HTMLDivElement>(null);
-  const searchInput = useRef<HTMLInputElement>(null);
-  const lastExpandedKey = useRef<string>('');
-  /** The words searched, and the part of the map they were searched in. */
-  const [searched, setSearched] = useState<{ q: string; box: Box | null } | null>(view.find ? { q: view.find, box: null } : null);
-  const [chosen, setChosen] = useState<Chosen | null>(view.chosen);
-  /** Wave D: with words searched, things to buy or book nearby instead of the businesses. */
-  const [asItems, setAsItems] = useState(false);
-  /** A listing chosen from the list, kept so its pin is drawn even where the map's last read didn't hold it. */
-  const [chosenPin, setChosenPin] = useState<MapListing | null>(null);
-  const [chatWith, setChatWith] = useState<{ id: string; name: string } | null>(null);
-  const [missingModalOpen, setMissingModalOpen] = useState(false);
-  const [map, setMap] = useState<MapState | null>(null);
-  const [fly, setFly] = useState<FlyTarget | null>(null);
-  const engine = useRef<MapEngine | null>(null);
-  const scroller = useRef<HTMLDivElement>(null);
-
   // The map opens on the place, or around where the list found the words; else where it was left, at home, where the list
   // looks, or on the country.
   const start = useMemo(
@@ -246,6 +221,36 @@ function BusinessMap({ account, opening }: { account: string; opening: MapOpenin
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [],
   );
+
+  // ── What is asked for ──
+  const [groups, setGroups] = useState<BusinessMapGroup[]>(view.groups);
+  const [filters, setFilters] = useState<Filters>(view.filters);
+  const [typed, setTyped] = useState(view.find);
+  const [suggestOpen, setSuggestOpen] = useState(false);
+  const [activeSuggest, setActiveSuggest] = useState(-1);
+  const [liveSuggestions, setLiveSuggestions] = useState<BusinessSuggestion[]>([]);
+  const [recents, setRecents] = useState<RecentSearch[]>(() => readRecents(account));
+  /** Street address or city/ZIP chosen from autocomplete: flies map there with a clearable pin & pill. */
+  const [searchedAddress, setSearchedAddress] = useState<{ label: string; shortLabel: string; latitude: number; longitude: number; isAddress: boolean } | null>(null);
+  const searchWrap = useRef<HTMLDivElement>(null);
+  const searchInput = useRef<HTMLInputElement>(null);
+  const lastExpandedKey = useRef<string>('');
+  /** Words the map was opened on with no place known: they wait in the box until it is on a town, not searching the whole country. */
+  const [waitingWords, setWaitingWords] = useState(opening?.words && start.zoom < TOWN_ZOOM ? opening.words : null);
+  /** The words searched, and the part of the map they were searched in. */
+  const [searched, setSearched] = useState<{ q: string; box: Box | null } | null>(view.find && !waitingWords ? { q: view.find, box: null } : null);
+  const [chosen, setChosen] = useState<Chosen | null>(view.chosen);
+  /** Wave D: with words searched, things to buy or book nearby instead of the businesses. */
+  const [asItems, setAsItems] = useState(false);
+  /** A listing chosen from the list, kept so its pin is drawn even where the map's last read didn't hold it. */
+  const [chosenPin, setChosenPin] = useState<MapListing | null>(null);
+  const [chatWith, setChatWith] = useState<{ id: string; name: string } | null>(null);
+  const [missingModalOpen, setMissingModalOpen] = useState(false);
+  const [map, setMap] = useState<MapState | null>(null);
+  const [fly, setFly] = useState<FlyTarget | null>(null);
+  const engine = useRef<MapEngine | null>(null);
+  const scroller = useRef<HTMLDivElement>(null);
+
   // A home that arrives after the map was made on the country (a first visit): the map goes there once.
   const wentHome = useRef(start !== COUNTRY);
   useEffect(() => {
@@ -305,6 +310,13 @@ function BusinessMap({ account, opening }: { account: string; opening: MapOpenin
   useEffect(() => {
     if (searched && !searched.box && map) setSearched({ q: searched.q, box: map.open });
   }, [searched, map]);
+  // The words that waited are searched on the first town the map comes to, unless the box says something else by then.
+  const stillWaiting = !searched && waitingWords && typed.trim() === waitingWords ? waitingWords : '';
+  useEffect(() => {
+    if (!waitingWords || !map || map.zoom < TOWN_ZOOM) return;
+    setWaitingWords(null);
+    if (stillWaiting) setSearched({ q: stillWaiting, box: map.open });
+  }, [waitingWords, stillWaiting, map]);
   const listing = !!listBox && (!!words || mode === 'pins');
   // The box alone says where (CONTRACT §7): the businesses on Pantopus and the listings both from the part in view, nearest
   // its middle first. Distances are worked out here, from the home or the device.
@@ -891,7 +903,7 @@ function BusinessMap({ account, opening }: { account: string; opening: MapOpenin
             />
           </div>
           {/* Back to Order, book & shop's list, with the words searched here and its chips (its Map button opens this map). */}
-          <button type="button" className="bm-list" onClick={() => router.push(doorwayListHref(words, { intent: view.intent, openNow: filters.open_now }))} data-testid="business-map-list">
+          <button type="button" className="bm-list" onClick={() => router.push(doorwayListHref(words || stillWaiting, { intent: view.intent, openNow: filters.open_now }))} data-testid="business-map-list">
             <List size={18} aria-hidden />
             List
           </button>

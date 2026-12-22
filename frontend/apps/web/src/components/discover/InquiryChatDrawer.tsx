@@ -64,6 +64,8 @@ export default function InquiryChatDrawer({
       // A panel the conversation opened (Chat details, a photo, Report, Block's question) is over the drawer: the keys are its.
       if (Array.from(document.querySelectorAll('[aria-modal="true"]')).some((dialog) => dialog !== drawerRef.current)) return;
       if (e.key === 'Escape') {
+        // Taken: the business's card on the map under this must not close with the same press.
+        e.preventDefault();
         onClose();
         return;
       }
