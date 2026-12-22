@@ -1748,6 +1748,9 @@ async function getListFeed({
   let connectionsPinned = surface === 'connections' && (!hasCursor || initialCursorPinned === true);
   let reachedUpper = hasCursor ? { at: cursorCreatedAt, id: cursorId } : null;
   const reachedAtById = new Map();
+  // Place: how far each post's shown point is, by id. An answer never says it for a post under a made-up name
+  // (penName/present.js), and the new Pulse's bands need it (services/pulse/list.js).
+  const metersById = new Map();
 
   // The posts every round reads: shown (with includeEnded, ended but not removed), in this viewer's scope, and of the
   // asked type, topic and tags.
@@ -1871,6 +1874,7 @@ async function getListFeed({
         if (!point) return false;
         const dist = haversineMeters(centerLat, centerLng, point.latitude, point.longitude);
         p.distance_meters = Math.round(dist);
+        metersById.set(p.id, p.distance_meters);
         return dist <= radiusMeters && (minRadiusMeters == null || dist > minRadiusMeters);
       });
     }
@@ -1963,7 +1967,7 @@ async function getListFeed({
       hasMore,
     },
     ...(surface === 'connections' && !connectionGraph.connectionIds.length ? { emptyGraph: true } : {}),
-    ...(withReachedAt ? { reachedAt: reachedAtById } : {}),
+    ...(withReachedAt ? { reachedAt: reachedAtById, metersAway: metersById } : {}),
   };
 }
 
@@ -2456,15 +2460,19 @@ async function getMapFeed(opts) {
  * Combined Place + Connections map feed for Pulse, reinvented: shares one mute/hide filter read,
  * one postScopeAccess read, deduplicates overlapping rows before enrichment, and runs a single
  * enrichFeedPosts pass. Returns `{ posts, capped }` where `capped` is true when either surface
- * reached `limit`.
+ * reached `limit`. `withReposts` adds `reposts`: by post id, the reposts by the viewer and their connections, which lift
+ * a post in the lists (`reachedTime`) and are named in its "reposted" line (`repostedByLines`).
  */
 async function getCombinedMapFeed(opts) {
-  const { includePlace = true, includeConnections = true, allowWide = false } = opts;
-  if (!includePlace && !includeConnections) return { posts: [], capped: false };
+  const { includePlace = true, includeConnections = true, allowWide = false, withReposts = false } = opts;
+  if (!includePlace && !includeConnections) return { posts: [], capped: false, ...(withReposts ? { reposts: new Map() } : {}) };
   const queryLimit = Math.max(Number(opts.limit) || 50, 1);
   const filtersRead = settle(getMuteAndHideFilters(opts.userId));
   const scopeAccessRead = postScopeAccess(opts.userId);
   const placeBox = allowWide ? {} : capPlaceBox(opts);
+  // Whose reposts count is read beside the posts; caught here too, as a failed posts read leaves it with nobody waiting.
+  const graphRead = withReposts ? connectionsGraph(opts.userId, filtersRead) : null;
+  graphRead?.catch(() => {});
 
   const [placeShown, connShown] = await Promise.all([
     includePlace
@@ -2493,9 +2501,34 @@ async function getCombinedMapFeed(opts) {
       merged.push(entry.post);
     }
   }
-  if (!merged.length) return { posts: [], capped };
-  const enriched = await enrichFeedPosts(merged, opts.userId);
-  return { posts: enriched, capped };
+  if (!merged.length) return { posts: [], capped, ...(withReposts ? { reposts: new Map() } : {}) };
+  const [enriched, reposts] = await Promise.all([
+    enrichFeedPosts(merged, opts.userId),
+    withReposts ? repostsOf(merged.map((post) => post.id), (await graphRead).reposterIds) : null,
+  ]);
+  return { posts: enriched, capped, ...(withReposts ? { reposts } : {}) };
+}
+
+/**
+ * The reposts of these posts by `reposterIds`, by post id. Read on their own, not taken from the Connections half above:
+ * that half leaves out posts the Place half holds (its own politics choice, its cap, a failed read). Fails as a list's
+ * read does, so no page is ordered without them.
+ */
+async function repostsOf(postIds, reposterIds) {
+  const reads = await Promise.all(idBatches(postIds).flatMap((posts) => idGroups(reposterIds).map((people) => supabaseAdmin
+    .from('PostShare').select('post_id, user_id, created_at')
+    .eq('share_type', 'repost').in('post_id', posts).in('user_id', people))));
+  const byPost = new Map();
+  for (const { data, error } of reads) {
+    if (error) throw new Error(`Failed to load reposts: ${error.message}`);
+    for (const share of data || []) byPost.set(share.post_id, [...(byPost.get(share.post_id) || []), share]);
+  }
+  return byPost;
+}
+
+/** When a post reached this viewer's lists: when it was written, or its latest repost in `reposts` (getCombinedMapFeed). */
+function reachedTime(post, reposts) {
+  return reachedAt({ created_at: post.created_at, connection_reposts: reposts?.get(post.id) }, true)?.at || post.created_at;
 }
 
 /**
@@ -2690,6 +2723,8 @@ module.exports = {
   // Lists that order posts by when each reached them (a repost at the time it was reposted)
   reachedRows,
   reachedAt,
+  reachedTime,
+  repostedByLines,
   withConnectionReposts,
   CURSOR_MAX_ID,
   VIEWER_REPOST_NAME,
