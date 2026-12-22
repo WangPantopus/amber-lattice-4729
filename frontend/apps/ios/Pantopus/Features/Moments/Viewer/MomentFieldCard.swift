@@ -172,8 +172,15 @@ struct MomentFieldCardView: View {
         .background(Color(white: 0.11).ignoresSafeArea())
         .environment(\.colorScheme, .dark)
         .presentationDetentsFittingContentOnIPad([.medium, .large], dragIndicator: .visible)
+        // On a big screen a tap beside the sheet doesn't drop them; Cancel does.
+        .keepsTypedWords(holdsCorrection)
         .onAppear { typing = true }
-        .mailClosesOnEscape("Cancel") { fixing = false }
+        .mailClosesOnEscape("Cancel", dropsWords: holdsCorrection) { fixing = false }
+    }
+
+    /// Typed, and not sent yet.
+    private var holdsCorrection: Bool {
+        name != (card?.myCorrection?.name ?? "") || note != (card?.myCorrection?.note ?? "")
     }
 
     private var correctionForm: some View {
@@ -183,23 +190,30 @@ struct MomentFieldCardView: View {
             input("How you know (optional)", text: $note, limit: 140, id: "note")
             HStack(spacing: Spacing.s2) {
                 button("Cancel") { fixing = false }
-                button("Send") {
-                    let named = name.trimmingCharacters(in: .whitespacesAndNewlines)
-                    let how = note.trimmingCharacters(in: .whitespacesAndNewlines)
-                    guard !named.isEmpty else { return }
-                    Task {
-                        await run {
-                            try await StudioPlayAPI.send(
-                                StudioPlayEndpoints.correctCard(postId: moment.id, dot: dot.id, name: named, note: how.isEmpty ? nil : how),
-                                as: FieldCardEnvelope.self
-                            ).card
-                        }
-                        if problem == nil { fixing = false }
-                    }
-                }
-                .disabled(name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-                .accessibilityIdentifier("moments.viewer.fieldCard.send")
+                button("Send", action: sendCorrection)
+                    .disabled(isUnnamed)
+                    .sendsOnCommandReturn(enabled: !isUnnamed, isSending: busy, perform: sendCorrection)
+                    .accessibilityIdentifier("moments.viewer.fieldCard.send")
             }
+        }
+    }
+
+    private var isUnnamed: Bool {
+        name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    }
+
+    private func sendCorrection() {
+        let named = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        let how = note.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !named.isEmpty else { return }
+        Task {
+            await run {
+                try await StudioPlayAPI.send(
+                    StudioPlayEndpoints.correctCard(postId: moment.id, dot: dot.id, name: named, note: how.isEmpty ? nil : how),
+                    as: FieldCardEnvelope.self
+                ).card
+            }
+            if problem == nil { fixing = false }
         }
     }
 
