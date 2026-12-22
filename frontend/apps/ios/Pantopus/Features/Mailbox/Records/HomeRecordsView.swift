@@ -211,16 +211,16 @@ public struct HomeRecordsView: View {
         )
     }
 
+    /// All in sight on a big screen, on more lines where they need them; a phone's row scrolls sideways.
     private var roomChips: some View {
-        ScrollView(.horizontal, showsIndicators: false) {
-            HStack(spacing: Spacing.s2) {
-                roomChip(label: "All", room: nil)
-                ForEach(viewModel.rooms, id: \.self) { room in
-                    roomChip(label: room, room: room)
-                }
+        BizChipRow(spacing: WideLayout.isBigScreen ? Spacing.s3 : Spacing.s2) {
+            roomChip(label: "All", room: nil)
+            ForEach(viewModel.rooms, id: \.self) { room in
+                roomChip(label: room, room: room)
             }
         }
-        .frame(height: 40)
+        .padding(.vertical, WideLayout.isBigScreen ? 7 : 0)
+        .frame(height: WideLayout.isBigScreen ? nil : 40)
     }
 
     private func roomChip(label: String, room: String?) -> some View {
@@ -234,7 +234,7 @@ public struct HomeRecordsView: View {
                 .background(active ? Theme.Color.homeSolid : Theme.Color.appSurfaceSunken)
                 .clipShape(Capsule())
                 .pointerLift(cornerRadius: Radii.pill)
-                .mailTapReach(vertical: 7)
+                .mailTapReach(vertical: 9)
         })
         .buttonStyle(.plain)
         .accessibilityIdentifier("homeRecords_room_\(room ?? "all")")
