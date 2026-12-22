@@ -72,8 +72,8 @@ async function askPool(kind, file, params, ex, deadline) {
  */
 async function pinsFromCellCache(map, restParams, ex, deadline) {
   const { view, groups = null, now = new Date() } = restParams;
-  const cells5 = catalog.cellsCovering(view, 5);
-  if (!cells5.length || cells5.length > MAX_CACHED_PIN_CELLS) return null;
+  const cells5 = catalog.cellsCovering(view, 5, MAX_CACHED_PIN_CELLS);
+  if (!cells5?.length) return null;
 
   let cellResults = new Array(cells5.length);
   let missing = null;
@@ -154,8 +154,8 @@ async function pinsFromCellCache(map, restParams, ex, deadline) {
  */
 async function searchFromCellsCache(map, restParams, extra, ex, deadline) {
   const { q = '', view, center, groups = null, page = 1, pageSize = 20, now = new Date() } = restParams;
-  const cells5 = catalog.cellsCovering(view, 5).sort();
-  if (!cells5.length || cells5.length > MAX_CACHED_PIN_CELLS) return null;
+  const cells5 = catalog.cellsCovering(view, 5, MAX_CACHED_PIN_CELLS)?.sort();
+  if (!cells5?.length) return null;
   const { stems, street } = searchMod.wordsOf(q);
   const key = cache.searchCellsKey(map.release, ex.version, street ? ['@street', ...stems] : stems, cells5, groups);
   let res = cache.search.get(key);

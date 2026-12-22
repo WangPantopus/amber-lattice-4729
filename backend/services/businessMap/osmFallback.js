@@ -55,6 +55,7 @@ const GRID_DEG = 0.002;
 // The map cells the venues index is kept in (~4.9 km), and how many of them one read takes, the nearest first.
 const CELL_PRECISION = 5;
 const MOST_CELLS = 49;
+const NEAR_CELLS_DEG = 0.5;
 const MAX_REMEMBERED = 200_000;
 const MAX_COMPARED_CELLS = 2_000;
 
@@ -365,10 +366,19 @@ function recordSuccess() {
   circuitOpenUntil = 0;
 }
 
-/** The cells of a view, nearest `center` first, MOST_CELLS at most. */
+/** The cells of a view, nearest `center` first, MOST_CELLS at most. Only those around it are listed: a country has 750,000. */
 function cellsOf(view, center) {
-  const cells = catalog.cellsCovering(view, CELL_PRECISION);
-  const from = center || { lat: (view.south + view.north) / 2, lng: (view.west + view.east) / 2 };
+  const within = (x, least, most) => Math.min(most, Math.max(least, x));
+  const from = {
+    lat: within(center ? center.lat : (view.south + view.north) / 2, view.south, view.north),
+    lng: within(center ? center.lng : (view.west + view.east) / 2, view.west, view.east),
+  };
+  const cells = catalog.cellsCovering({
+    south: Math.max(view.south, from.lat - NEAR_CELLS_DEG),
+    north: Math.min(view.north, from.lat + NEAR_CELLS_DEG),
+    west: Math.max(view.west, from.lng - NEAR_CELLS_DEG),
+    east: Math.min(view.east, from.lng + NEAR_CELLS_DEG),
+  }, CELL_PRECISION);
   const away = new Map(cells.map((cell) => {
     const box = decodeGeohashBbox(cell);
     return [cell, metres(from.lat, from.lng, (box.minLat + box.maxLat) / 2, (box.minLng + box.maxLng) / 2)];
