@@ -334,6 +334,50 @@ export async function giveCreatorCode(userId: string, code: string): Promise<{ a
   return post('/api/admin/creators', { user_id: userId, code });
 }
 
+// ── Households of a Crew Day arranged by hand (platform admins) ──
+
+/** Someone Pantopus brought to the crew. The words are the server's: where their invoice stands and what Pantopus keeps. */
+export interface CrewDayHousehold {
+  user_id: string;
+  name: string | null;
+  username: string | null;
+  /** Marked here and not paid yet. Someone Pantopus brought another way, or who has paid, stays as they are. */
+  can_take_back: boolean;
+  text: string;
+}
+
+export interface CrewDay {
+  crew: { id: string; name: string | null; username: string | null };
+  /** What Pantopus keeps of a marked household's first invoice, as the crew's own send form will show it. */
+  rate: { fee_pct: number; text: string };
+  households: CrewDayHousehold[];
+}
+
+/** What came of one line typed: who it matched, and whether they were marked. */
+export interface CrewDayMark {
+  typed: string;
+  outcome: 'marked' | 'already' | 'no_account' | 'several' | 'not_a_person' | 'team' | 'hidden' | 'blocked' | 'paid_before' | 'quoted';
+  text: string;
+  name: string | null;
+}
+
+const crewDayPath = (crew: string) => `/api/admin/crew-days/${encodeURIComponent(crew)}`;
+
+/** A crew by its exact business username, with everyone Pantopus brought it. */
+export async function getCrewDay(crew: string): Promise<CrewDay> {
+  return get(crewDayPath(crew));
+}
+
+/** Marks people (exact email addresses or usernames, sent in the body) as brought by Pantopus to this crew. */
+export async function markCrewDayHouseholds(crew: string, people: string[]): Promise<CrewDay & { results: CrewDayMark[] }> {
+  return post(`${crewDayPath(crew)}/households`, { people });
+}
+
+/** Takes a mark back, until they have paid the crew. */
+export async function unmarkCrewDayHousehold(crew: string, userId: string): Promise<CrewDay> {
+  return del(`${crewDayPath(crew)}/households/${encodeURIComponent(userId)}`);
+}
+
 // ── Funnel summary (platform admins) ───────────────────────────
 
 /** Book sizes (5, 20, 50) to how many; null when the books couldn't be read. */
