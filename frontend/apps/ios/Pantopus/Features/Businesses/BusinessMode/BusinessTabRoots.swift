@@ -106,33 +106,43 @@ struct BusinessCatalogTabRoot: View {
         }
     }
 
-    /// Locations & hours, and the booking setup for whoever runs bookings.
-    private var hours: some View {
-        VStack(spacing: Spacing.s0) {
-            if NavigationDrawerDestination.businessBookingSetup.isAvailableAtLaunch,
-               NavigationDrawerDestination.businessBookingSetup.isAllowed(by: context.access) {
-                Button {
-                    context.push(.scheduling(.hub(owner: .business(id: context.businessId))))
-                } label: {
-                    HStack(spacing: Spacing.s3) {
-                        Icon(.calendarClock, size: 18, color: Theme.Color.business)
-                        Text("Booking setup")
-                            .scaledFont(15, weight: .semibold)
-                            .foregroundStyle(Theme.Color.appText)
-                        Spacer(minLength: Spacing.s2)
-                        Icon(.chevronRight, size: 15, color: Theme.Color.appTextMuted)
-                    }
-                    .padding(Spacing.s3)
-                    .background(Theme.Color.appSurface, in: RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
-                    .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                .padding(.horizontal, Spacing.s4)
-                .padding(.top, Spacing.s3)
-                .accessibilityIdentifier("business.catalog.bookingSetup")
+    /// Locations & hours, and the booking setup for whoever runs bookings: over the list, in its column where the open
+    /// location has the other side of a big screen.
+    @ViewBuilder private var hours: some View {
+        if WideLayout.mayBeBigScreen {
+            BusinessLocationsView(businessId: context.businessId, header: bookingSetup)
+        } else {
+            VStack(spacing: Spacing.s0) {
+                bookingSetup
+                BusinessLocationsView(businessId: context.businessId)
             }
-            BusinessLocationsView(businessId: context.businessId)
         }
+    }
+
+    private var bookingSetup: AnyView? {
+        guard NavigationDrawerDestination.businessBookingSetup.isAvailableAtLaunch,
+              NavigationDrawerDestination.businessBookingSetup.isAllowed(by: context.access) else { return nil }
+        return AnyView(
+            Button {
+                context.push(.scheduling(.hub(owner: .business(id: context.businessId))))
+            } label: {
+                HStack(spacing: Spacing.s3) {
+                    Icon(.calendarClock, size: 18, color: Theme.Color.business)
+                    Text("Booking setup")
+                        .scaledFont(15, weight: .semibold)
+                        .foregroundStyle(Theme.Color.appText)
+                    Spacer(minLength: Spacing.s2)
+                    Icon(.chevronRight, size: 15, color: Theme.Color.appTextMuted)
+                }
+                .padding(Spacing.s3)
+                .background(Theme.Color.appSurface, in: RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .padding(.horizontal, Spacing.s4)
+            .padding(.top, Spacing.s3)
+            .accessibilityIdentifier("business.catalog.bookingSetup")
+        )
     }
 }
 
