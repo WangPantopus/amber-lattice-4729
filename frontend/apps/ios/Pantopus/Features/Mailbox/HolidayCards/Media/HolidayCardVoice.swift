@@ -87,6 +87,7 @@ final class HolidayCardVoiceRecorder {
         } catch {
             refused = "Couldn’t start recording just now. Try again in a moment."
             try? FileManager.default.removeItem(at: url)
+            MomentsVoiceAudio.giveBack() // it may have been switched to recording already
         }
     }
 
@@ -168,8 +169,9 @@ private final class GreetingTake {
     deinit {
         observers.forEach { NotificationCenter.default.removeObserver($0) }
         recorder.stop()
-        try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
         try? FileManager.default.removeItem(at: recorder.url)
+        // Not while another window still records or plays.
+        Task { @MainActor in MomentsVoiceAudio.giveBack() }
     }
 }
 
@@ -232,8 +234,11 @@ final class HolidayCardGreetingPlayer: NSObject, AVAudioPlayerDelegate {
     }
 
     private func start(_ player: AVAudioPlayer) {
-        try? AVAudioSession.sharedInstance().setCategory(.playback, mode: .spokenAudio)
-        try? AVAudioSession.sharedInstance().setActive(true)
+        // Switching the phone's sound would end what is being recorded in another window.
+        if !MomentsVoiceAudio.isRecording {
+            try? AVAudioSession.sharedInstance().setCategory(.playback, mode: .spokenAudio)
+            try? AVAudioSession.sharedInstance().setActive(true)
+        }
         state = player.play() ? .playing : .failed
     }
 

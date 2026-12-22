@@ -19,7 +19,8 @@
 //  - Mail: the Christmas card flow; the photo goes on the card at "Write on
 //    the back" (`ShareInCardPhoto`).
 //
-//  Only the account that shared it opens it, and only within the hour.
+//  Only the account that shared it opens it, and only within the hour, or
+//  once the Studio it was told to wait for has closed.
 //
 
 import AVFoundation
@@ -86,13 +87,13 @@ final class ShareInCoordinator {
     /// window that asked.
     func arrive(account: String?, tabs: RootTabModel, places: ShareInPlaces, show: (ShareInArrival) -> Void) -> Bool {
         guard let account else { return false }
-        guard let payload = ShareInbox.latest(skipping: opened) else {
-            // The hour of one that waited passed, or another account signed in: nothing waits any more.
+        guard let payload = ShareInbox.latest(skipping: opened, keeping: waiting) else {
+            // Another account signed in: nothing waits any more.
             waiting = []
             ShareInbox.sweep(keeping: opened)
             return false
         }
-        ShareInbox.sweep(keeping: opened.union([payload.id]))
+        ShareInbox.sweep(keeping: opened.union(waiting).union([payload.id]))
         // Shared while another account was signed in: never this account's to open.
         guard payload.account == account else {
             ShareInbox.remove(id: payload.id)
