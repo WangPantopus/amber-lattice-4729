@@ -165,7 +165,7 @@ struct ReviewReplyComposer: View {
                     .padding(.horizontal, Spacing.s3)
                     .padding(.vertical, 6)
                     .background(
-                        trimmedDraft.isEmpty ? Theme.Color.appTextMuted : Theme.Color.business,
+                        trimmedDraft.isEmpty ? Theme.Color.appTextMuted : sendFill,
                         in: RoundedRectangle(cornerRadius: Radii.md, style: .continuous)
                     )
                     .pointerLift(cornerRadius: Radii.md)
@@ -178,6 +178,11 @@ struct ReviewReplyComposer: View {
         .padding(.top, 3)
         // Several cards can have a reply open: the key is the one's being typed in.
         .sendsOnCommandReturn(enabled: fieldFocused && !trimmedDraft.isEmpty, perform: submit)
+    }
+
+    /// White words read on this one in the dark too.
+    private var sendFill: Color {
+        WideLayout.isBigScreen ? Theme.Color.businessSolid : Theme.Color.business
     }
 
     private var trimmedDraft: String {

@@ -32,6 +32,8 @@ public final class BusinessInboxViewModel {
     }
 
     let businessId: String
+    /// Written in "Reply as business" and not posted, by its post: on a big screen a tap beside the card closes it.
+    @ObservationIgnored var unsentReplies: [String: String] = [:]
     private let client: APIClient
     private let accountSession: Int
     private let logger = Logger(label: "app.pantopus.ios.BusinessInbox")
