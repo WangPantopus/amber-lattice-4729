@@ -336,6 +336,7 @@ struct PlanTypePicker: View {
             .background(RoundedRectangle(cornerRadius: Radii.xl2, style: .continuous).fill(Theme.Color.appSurface))
             .overlay(RoundedRectangle(cornerRadius: Radii.xl2, style: .continuous).stroke(Theme.Color.appBorder, lineWidth: 1))
             .contentShape(Rectangle())
+            .pointerCardHover(cornerRadius: Radii.xl2)
         }
         .buttonStyle(.plain)
         .accessibilityElement(children: .combine)

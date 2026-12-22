@@ -11,6 +11,32 @@
 import CoreLocation
 import SwiftUI
 
+/// The top of "Where?" and of its map: the title in the middle, Close at the end.
+struct PlanPlaceHeader: View {
+    let title: String
+    /// False while closing would drop something typed or picked: Esc does nothing then.
+    var escapeCloses = true
+    let onClose: () -> Void
+
+    var body: some View {
+        HStack {
+            Color.clear.frame(width: 44, height: 44)
+            Text(title).planFont(.h4).foregroundStyle(Theme.Color.appText).frame(maxWidth: .infinity)
+            Button(action: onClose) {
+                Icon(.x, size: 20, color: Theme.Color.appText)
+                    .frame(width: 44, height: 44)
+                    .background(Circle().fill(Theme.Color.appSurfaceSunken))
+                    .pointerLift(cornerRadius: Radii.pill)
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("Close")
+            .closesOnEscape(enabled: escapeCloses, perform: onClose)
+        }
+        .padding(.horizontal, Spacing.s3)
+        .padding(.vertical, Spacing.s1)
+    }
+}
+
 struct PlanPlaceRow: View {
     let place: PlanPlaceOptionDTO
     let kind: PlanKind
@@ -56,6 +82,7 @@ struct PlanPlaceRow: View {
                 .padding(.vertical, 11)
             }
             .contentShape(Rectangle())
+            .planRowInCard()
         }
         .buttonStyle(.plain)
         .accessibilityElement(children: .combine)

@@ -48,6 +48,7 @@ struct PlanPinCard: View {
                             .foregroundStyle(Theme.Color.appText)
                             .multilineTextAlignment(.leading)
                             .frame(maxWidth: .infinity, alignment: .leading)
+                            .planRowInCard()
                     }
                     .buttonStyle(.plain)
                     .accessibilityHint("Opens the plan")

@@ -167,6 +167,7 @@ struct PlanPastPeopleEntry: View {
                         }
                     }
                     .contentShape(Rectangle())
+                    .pointerCardHover(cornerRadius: Radii.xl2)
                 }
                 .buttonStyle(.plain)
                 .accessibilityElement(children: .combine)
@@ -442,6 +443,7 @@ private struct PlanPastNames: View {
             }
             .padding(.vertical, 10)
             .contentShape(Rectangle())
+            .planRowInCard()
             .opacity(person.canInvite ? 1 : 0.5)
         }
         .buttonStyle(.plain)

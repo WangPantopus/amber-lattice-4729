@@ -121,6 +121,7 @@ struct StoryTalkSection: View {
             .frame(minHeight: 44)
             .overlay(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous).strokeBorder(ink.border, lineWidth: 1))
             .contentShape(Rectangle())
+            .pointerHighlight(cornerRadius: Radii.lg)
         }
         .buttonStyle(.plain)
         .disabled(content == nil)
@@ -136,6 +137,7 @@ struct StoryTalkSection: View {
                 .frame(minHeight: 44)
                 .background(ink.primaryFill, in: RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
                 .contentShape(Rectangle())
+                .pointerLift(cornerRadius: Radii.lg)
         }
         .buttonStyle(.plain)
         .disabled(content == nil)
@@ -172,6 +174,7 @@ struct StoryTalkSection: View {
                     .background(mine ? ink.primaryTintStrong : ink.surfaceRaised, in: Capsule())
                     .overlay(Capsule().strokeBorder(mine ? ink.primary : ink.border, lineWidth: 1))
                     .contentShape(Capsule())
+                    .pointerLift(cornerRadius: Radii.pill)
                 }
                 .buttonStyle(.plain)
                 .disabled(content == nil)
@@ -203,6 +206,7 @@ struct StoryTalkSection: View {
                                 .scaledFont(13, weight: .semibold, relativeTo: .footnote)
                                 .foregroundStyle(ink.primary)
                                 .frame(minHeight: 44)
+                                .pointerHighlightsWords()
                         }
                         .buttonStyle(.plain)
                         .accessibilityIdentifier("storyMoreReplies")
@@ -224,6 +228,7 @@ struct StoryTalkSection: View {
             }
             .scaledFont(13, weight: .semibold, relativeTo: .footnote)
             .foregroundStyle(ink.primary)
+            .pointerHighlightsWords()
         } else {
             VStack(alignment: .leading, spacing: Spacing.s2) {
                 Shimmer(height: 12, cornerRadius: Radii.xs).padding(.trailing, Spacing.s16)
@@ -279,6 +284,7 @@ private extension StoryTalkSection {
                         Icon(.x, size: 12, color: ink.textSecondary)
                             .frame(width: 44, height: 32)
                             .contentShape(Rectangle())
+                            .pointerHighlight()
                     }
                     .buttonStyle(.plain)
                     .accessibilityLabel("Cancel reply")
@@ -325,6 +331,7 @@ private extension StoryTalkSection {
                         canSend ? ink.primaryFill : ink.primaryFill.opacity(0.45),
                         in: RoundedRectangle(cornerRadius: Radii.lg, style: .continuous)
                     )
+                    .pointerLift(cornerRadius: Radii.lg)
                 }
                 .buttonStyle(.plain)
                 .disabled(!canSend)

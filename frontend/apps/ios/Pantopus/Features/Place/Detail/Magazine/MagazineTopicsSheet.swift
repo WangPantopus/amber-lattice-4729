@@ -109,6 +109,7 @@ struct MagazineTopicsSheet: View {
             )
             .overlay(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous).strokeBorder(Theme.Color.appBorder, lineWidth: 1))
             .contentShape(Rectangle())
+            .pointerCardHover(cornerRadius: Radii.lg)
         }
         .buttonStyle(.plain)
         .accessibilityLabel(topic.label)

@@ -87,6 +87,7 @@ struct PlaceReadingSheet: View {
                     Icon(.x, size: 18, strokeWidth: 2.25, color: Theme.Color.appTextSecondary)
                         .frame(width: 44, height: 44)
                         .contentShape(Rectangle())
+                        .pointerHighlight()
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel("Close")
@@ -187,6 +188,7 @@ struct PlaceReadingSheet: View {
                 .foregroundStyle(Theme.Color.primaryInk)
                 .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
                 .contentShape(Rectangle())
+                .pointerTextRowHover()
             }
             .buttonStyle(.plain)
             .padding(.top, Spacing.s4)
@@ -251,6 +253,7 @@ struct PlaceReadingSheet: View {
                 }
                 .frame(maxWidth: .infinity, minHeight: 28, alignment: .leading)
                 .contentShape(Rectangle())
+                .pointerTextRowHover()
             }
             .buttonStyle(.plain)
             .accessibilityAddTraits(open ? [.isButton, .isSelected] : .isButton)

@@ -79,6 +79,7 @@ struct PlanSeriesHostCard: View {
                 if card.isPrivate { PlanPrivateChip() }
             }
             .contentShape(Rectangle())
+            .planRowInCard()
         }
         .buttonStyle(.plain)
         .accessibilityElement(children: .combine)

@@ -370,6 +370,7 @@ struct PlanHostCard: View {
                 PlanCardBox(padding: 14) {
                     PlanBusinessHostRow(business: business, showsChevron: true)
                 }
+                .pointerCardHover(cornerRadius: Radii.xl2)
             }
             .buttonStyle(.plain)
             .accessibilityHint("Opens the business's page")
@@ -381,6 +382,7 @@ struct PlanHostCard: View {
                 PlanCardBox(padding: 14) {
                     PlanHostRow(host: card.host, kind: card.kind, showsChevron: card.host.userId != nil)
                 }
+                .placeCardHover(opens: card.host.userId != nil, isCard: true, cornerRadius: Radii.xl2)
             }
             .buttonStyle(.plain)
             .disabled(card.host.userId == nil)

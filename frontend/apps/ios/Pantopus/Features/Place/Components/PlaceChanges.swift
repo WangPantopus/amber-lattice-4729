@@ -119,6 +119,7 @@ struct PlaceChangesSheet: View {
                                 }
                                 .padding(.vertical, 12)
                                 .contentShape(Rectangle())
+                                .pointerTextRowHover()
                             }
                             .buttonStyle(.plain)
                             .accessibilityElement(children: .combine)

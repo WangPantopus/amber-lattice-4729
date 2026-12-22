@@ -136,6 +136,7 @@ private struct ComposeRecipientCard: View {
                 Button("Change", action: onChange)
                     .font(.system(size: 14, weight: .semibold))
                     .foregroundStyle(Theme.Color.primaryInk)
+                    .pointerHighlightsWords()
                     .buttonStyle(.plain)
             }
             TextField("Apt or unit (optional)", text: $unit)
@@ -221,6 +222,7 @@ private struct TemplateRow: View {
                     )
             )
             .shadow(color: .black.opacity(0.04), radius: 3, x: 0, y: 1)
+            .pointerCardHover(cornerRadius: Radii.xl)
         }
         .buttonStyle(.plain)
         .accessibilityAddTraits(selected ? [.isButton, .isSelected] : .isButton)
@@ -418,6 +420,7 @@ private struct SendBar: View {
                 .frame(height: 52)
                 .background(enabled ? Theme.Color.primarySolid : Theme.Color.appBorderStrong)
                 .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+                .pointerLift(cornerRadius: 12)
             }
             .buttonStyle(.plain)
             .disabled(!enabled)
@@ -473,6 +476,7 @@ private struct SentConfirmation: View {
                         .frame(height: 44)
                         .background(Theme.Color.primarySolid)
                         .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+                        .pointerLift(cornerRadius: 12)
                 }
                 .buttonStyle(.plain)
                 .padding(.top, 20)

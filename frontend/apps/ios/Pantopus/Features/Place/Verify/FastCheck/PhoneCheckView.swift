@@ -174,6 +174,7 @@ struct PhoneCheckView: View {
                 .foregroundStyle(Theme.Color.appText)
                 .frame(minHeight: 44)
                 .contentShape(Rectangle())
+                .pointerHighlightsWords()
         }
         .buttonStyle(.plain)
         .accessibilityIdentifier("phoneCheck.otherName")
@@ -199,6 +200,7 @@ struct PhoneCheckView: View {
                         .foregroundStyle(Theme.Color.appText)
                         .frame(minHeight: 44)
                         .contentShape(Rectangle())
+                        .pointerHighlightsWords()
                 }
                 .buttonStyle(.plain)
                 .accessibilityIdentifier("phoneCheck.changeNumber")
@@ -238,6 +240,7 @@ struct PhoneCheckView: View {
                             .foregroundStyle(Theme.Color.primaryInk)
                             .frame(minHeight: 44)
                             .contentShape(Rectangle())
+                            .pointerHighlightsWords()
                     }
                     .buttonStyle(.plain)
                     .disabled(viewModel.isWorking)
@@ -321,6 +324,7 @@ struct FastCheckTopBar: View {
                     Icon(.chevronLeft, size: 22, color: Theme.Color.appText)
                         .frame(width: 44, height: 44)
                         .contentShape(Rectangle())
+                        .pointerHighlight()
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel("Back")

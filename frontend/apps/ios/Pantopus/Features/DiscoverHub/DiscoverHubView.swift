@@ -1024,6 +1024,7 @@ private struct DiscoverHubEmptyBody: View {
                     .background(Theme.Color.appSurface)
                     .overlay(Capsule().stroke(Theme.Color.appBorder, lineWidth: 1))
                     .clipShape(Capsule())
+                    .pointerLift(cornerRadius: Radii.pill)
                 }
                 .buttonStyle(.plain)
                 .accessibilityIdentifier("discoverHubBrowsePulse")
@@ -1056,6 +1057,7 @@ private struct DiscoverHubErrorBody: View {
                     .frame(minHeight: 44)
                     .background(Theme.Color.primarySolid)
                     .clipShape(Capsule())
+                    .pointerLift(cornerRadius: Radii.pill)
             }
             .buttonStyle(.plain)
             .accessibilityIdentifier("discoverHubRetry")

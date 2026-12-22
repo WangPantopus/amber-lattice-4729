@@ -54,11 +54,13 @@ struct PlanPhotosCard: View {
                     LazyVGrid(columns: columns, spacing: Spacing.s2) {
                         ForEach(pictures) { photo in
                             // A page left open past the links' time reads the grid again as tiles come on screen.
-                            Button { openFresh(photo) } label: { PlanPhotoTile(photo: photo, current: current) }
-                                .buttonStyle(.plain)
-                                .accessibilityLabel(photo.byName.map { "Photo from \($0)" } ?? "Photo")
-                                .accessibilityHint("Opens it")
-                                .accessibilityIdentifier("planPhoto")
+                            Button { openFresh(photo) } label: {
+                                PlanPhotoTile(photo: photo, current: current).pointerLift(cornerRadius: Radii.md)
+                            }
+                            .buttonStyle(.plain)
+                            .accessibilityLabel(photo.byName.map { "Photo from \($0)" } ?? "Photo")
+                            .accessibilityHint("Opens it")
+                            .accessibilityIdentifier("planPhoto")
                         }
                     }
                 }
@@ -400,6 +402,7 @@ private struct PlanPhotoStrip: View {
                                         .strokeBorder(isShown ? Theme.Color.primary600 : Color.clear, lineWidth: 2.5)
                                 )
                                 .opacity(isShown ? 1 : 0.7)
+                                .pointerLift(cornerRadius: Radii.md)
                         }
                         .buttonStyle(.plain)
                         .accessibilityLabel(photo.byName.map { "Photo from \($0)" } ?? "Photo")

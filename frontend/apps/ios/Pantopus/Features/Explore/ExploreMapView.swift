@@ -136,6 +136,7 @@ public struct ExploreMapView: View {
                         Text("Undo")
                             .font(.system(size: 13.5, weight: .bold))
                             .foregroundStyle(Theme.Color.primary300)
+                            .pointerHighlightsWords()
                     }
                     .buttonStyle(.plain)
                 }
@@ -510,6 +511,7 @@ public struct ExploreMapView: View {
                         .foregroundStyle(Theme.Color.appTextStrong)
                     Icon(.chevronDown, size: 12, strokeWidth: 2.4, color: Theme.Color.appTextStrong)
                 }
+                .pointerHighlightsWords()
             }
             .buttonStyle(.plain)
             .accessibilityIdentifier("exploreSheetSort")
@@ -605,6 +607,7 @@ public struct ExploreMapView: View {
                     .frame(height: 44)
                     .background(Theme.Color.primarySolid)
                     .clipShape(Capsule())
+                    .pointerLift(cornerRadius: Radii.pill)
             }
             .buttonStyle(.plain)
             .accessibilityIdentifier("exploreRetry")

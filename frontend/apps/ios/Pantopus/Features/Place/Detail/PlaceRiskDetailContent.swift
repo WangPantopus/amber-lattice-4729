@@ -401,6 +401,7 @@ private struct EmergencyChecklist: View {
                     .foregroundStyle(Theme.Color.appText)
                     .frame(maxWidth: .infinity, alignment: .leading)
             }
+            .pointerTextRowHover()
         }
         .buttonStyle(.plain)
         .accessibilityValue(checked.contains(item) ? "Ready" : "Not ready")

@@ -132,6 +132,7 @@ struct PlanPrivatePreviewScreen: View {
             .padding(.vertical, 10)
             .frame(minHeight: 52)
             .contentShape(Rectangle())
+            .planRowInCard()
         }
         .buttonStyle(.plain)
         .disabled(full || model.isPosting)

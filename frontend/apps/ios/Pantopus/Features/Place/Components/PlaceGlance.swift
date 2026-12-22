@@ -264,7 +264,7 @@ struct PlaceEvidenceRow: View {
         Group {
             // A row that opens the page, or goes to its card beside the list, is a button; else it's plain text.
             if let onOpen {
-                Button(action: onOpen) { content }
+                Button(action: onOpen) { content.pointerTextRowHover() }
                     .buttonStyle(.plain)
                     .accessibilityHint(openHint)
             } else {

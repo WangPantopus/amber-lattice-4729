@@ -90,6 +90,7 @@ struct BusinessUpcomingPlansSection: View {
                 .padding(.vertical, 11)
             }
             .contentShape(Rectangle())
+            .planRowInCard()
         }
         .buttonStyle(.plain)
         .accessibilityElement(children: .ignore)

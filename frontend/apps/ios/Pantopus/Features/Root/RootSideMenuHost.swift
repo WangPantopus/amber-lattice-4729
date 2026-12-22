@@ -92,11 +92,14 @@ extension RootTabModel {
 
 private extension HubRoute {
     /// The screen as its row in the menu opens it. "Orders, bookings & rewards" and "Pay & Wallet" are each one row, on
-    /// whichever part a link, "Active now" or Today opened them.
+    /// whichever part a link, "Active now" or Today opened them; so are the map of businesses on a place, and a search
+    /// that came with its words.
     var asItsRowOpens: HubRoute {
         switch self {
         case .activityHub, .customerHub, .myOrders, .rewards: .activityHub(segment: nil)
         case .receivedInvoices: .wallet
+        case .businessMapAt: .businessMap
+        case .universalSearchFor: .universalSearch
         default: self
         }
     }

@@ -211,6 +211,7 @@ struct PlaceSwitcherSheet: View {
                     .frame(width: 30, height: 30)
                     .background(Theme.Color.appSurfaceSunken)
                     .clipShape(Circle())
+                    .pointerLift(cornerRadius: Radii.pill)
             }
             .buttonStyle(.plain)
             .accessibilityLabel("Close")
@@ -299,6 +300,7 @@ struct PlaceSwitcherSheet: View {
             }
             .padding(.vertical, 13)
             .padding(.horizontal, 14)
+            .pointerRowHover(cornerRadius: 14)
         }
         .buttonStyle(.plain)
         .accessibilityIdentifier("place.switcher.add")
@@ -311,6 +313,7 @@ struct PlaceSwitcherSheet: View {
                 .foregroundStyle(Theme.Color.primaryInk)
                 .frame(maxWidth: .infinity, minHeight: 44)
                 .contentShape(Rectangle())
+                .pointerRowHover(cornerRadius: Radii.md)
         }
         .buttonStyle(.plain)
         .padding(.top, Spacing.s1)
@@ -372,6 +375,7 @@ struct PlaceSwitcherRowView: View {
                 .foregroundStyle(Theme.Color.primaryInk)
                 .frame(minHeight: 44)
                 .contentShape(Rectangle())
+                .pointerHighlightsWords()
         }
         .buttonStyle(.plain)
         .padding(.leading, detailInset)
@@ -416,6 +420,7 @@ struct PlaceSwitcherRowView: View {
             .padding(.bottom, showsDefaultLine ? 4 : 13)
             .padding(.horizontal, 14)
             .contentShape(Rectangle())
+            .pointerRowHover(cornerRadius: 14)
         }
         .buttonStyle(.plain)
         .accessibilityAddTraits(isActive ? .isSelected : [])

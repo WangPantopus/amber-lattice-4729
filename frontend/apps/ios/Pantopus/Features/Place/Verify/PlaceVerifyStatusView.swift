@@ -197,6 +197,7 @@ struct PlaceVerifyStatusView: View {
                 PlaceChevron()
             }
         }
+        .pointerCardHover(cornerRadius: Radii.xl)
     }
 
     private var reassurance: some View {
