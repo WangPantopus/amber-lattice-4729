@@ -50,6 +50,7 @@ import app.pantopus.android.data.living.LivingSuggestPlanDto
 import app.pantopus.android.data.living.LivingSuggestPostDto
 import app.pantopus.android.data.living.LivingSuggestResponse
 import app.pantopus.android.data.pulse.ReinventedBox
+import app.pantopus.android.data.pulse.ReinventedPoint
 import app.pantopus.android.ui.screens.businessmap.metresBetween
 import app.pantopus.android.ui.screens.businessmap.milesWords
 import app.pantopus.android.ui.theme.PantopusColors

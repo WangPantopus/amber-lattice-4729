@@ -10,7 +10,8 @@
  *   - is within 300 m under the same name, unless it is a chain's: two of those can stand that close.
  * Listings the map itself doesn't show count too. One that closed is closed; and one that serves an area from a home stays
  * without a point, so for those (kept at their ZIP's middle) the same name in the same ZIP is enough, or within 12 km when
- * a ZIP isn't known.
+ * a ZIP isn't known. A chain's branch without a street number is kept that way too and is nobody's home: it says nothing
+ * about the chain's other branches.
  */
 
 const catalog = require('../businessCatalog');
@@ -21,6 +22,11 @@ const NEAR_M = 120;
 const BESIDE_M = 300;
 const HOME_M = 12000;
 const M_PER_DEGREE = 111320;
+// Where the home-like listings around are few, ZIPs are wide: they are read from farther out.
+const HOMES_FEW = 3000;
+const HOME_FARTHER_M = [24000, 48000];
+// Home-like listings a reading thread remembers, by map cell: the cells around one are almost those around the next.
+const HOMES_KEPT = 60_000;
 
 function metres(a, b) {
   const x = (a.lng - b.lng) * Math.cos(a.lat * (Math.PI / 180));
@@ -58,6 +64,52 @@ function into(map, key, value) {
   if (list) list.push(value); else map.set(key, [value]);
 }
 
+/** A name's telling words in one, as told() has them. */
+const joinedName = (name) => foldName(name).replace(/ /g, '');
+
+const homes = new Map(); // `${file}|${geohash-5 cell}` → { names: Map(joined name → its home-like listings there), n }
+let homesKept = 0;
+
+function homesIn(handle, cell) {
+  const key = `${handle.file}|${cell}`;
+  let known = homes.get(key);
+  if (known) {
+    homes.delete(key);
+  } else {
+    known = { names: new Map(), n: 1 };
+    for (const { name, brand, zipcode, lat, lng } of catalog.homeLikeIn(handle, cell)) {
+      into(known.names, joinedName(name), { brand, zipcode, lat, lng });
+      known.n += 1;
+    }
+    homesKept += known.n;
+  }
+  homes.set(key, known);
+  for (const [oldest, { n }] of homes) {
+    if (homesKept <= HOMES_KEPT || oldest === key) break;
+    homes.delete(oldest);
+    homesKept -= n;
+  }
+  return known;
+}
+
+/** The home-like listings around a map cell, as homesIn has each cell's. */
+function homesAround(handle, box, cos) {
+  const around = new Map();
+  let n = 0;
+  for (const m of [HOME_M, ...HOME_FARTHER_M]) {
+    const view = catalog.viewOf({ south: box.minLat - m / M_PER_DEGREE, north: box.maxLat + m / M_PER_DEGREE,
+      west: box.minLng - m / (M_PER_DEGREE * cos), east: box.maxLng + m / (M_PER_DEGREE * cos) });
+    for (const cell of catalog.cellsCovering(view, 5)) {
+      if (around.has(cell)) continue;
+      const there = homesIn(handle, cell);
+      around.set(cell, there.names);
+      n += there.n;
+    }
+    if (n > HOMES_FEW) break;
+  }
+  return [...around.values()];
+}
+
 /**
  * @param {object} handle  an open catalog file
  * @param {string} cell    a geohash-5 cell
@@ -66,8 +118,6 @@ function into(map, key, value) {
  */
 function twinsIn(handle, cell, stores) {
   const box = decodeGeohashBbox(cell);
-  const h = box.maxLat - box.minLat;
-  const w = box.maxLng - box.minLng;
   const cos = Math.cos(((box.minLat + box.maxLat) / 2) * (Math.PI / 180));
   // Squares of NEAR_M: everything that near is in a storefront's own or one beside it.
   const dLat = NEAR_M / M_PER_DEGREE;
@@ -85,14 +135,13 @@ function twinsIn(handle, cell, stores) {
     if (at) into(streets, at, place);
     if (!row.brand) into(starts, place.start, place);
   }
-  const homes = new Map();
-  const around = catalog.viewOf({ south: box.minLat - h, north: box.maxLat + h, west: box.minLng - w, east: box.maxLng + w });
-  for (const row of catalog.everyPlaceIn(handle, around, { homeLike: true })) into(homes, foldName(row.name).replace(/ /g, ''), row);
+  const around = homesAround(handle, box, cos);
 
   const has = (raw) => {
     const store = told(raw);
-    if ((homes.get(store.joined) || []).some((row) => (row.zipcode && raw.zipcode ? row.zipcode === raw.zipcode
-      : metres(row, raw) <= HOME_M))) return true;
+    const isOneOf = (row) => (row.zipcode && raw.zipcode ? row.zipcode === raw.zipcode : metres(row, raw) <= HOME_M)
+      && !(row.brand && catalog.isChain(handle, row.brand));
+    if (around.some((there) => (there.get(store.joined) || []).some(isOneOf))) return true;
     const agrees = (place) => mayAgree(store, place) && namesAgree(store.name, place.name);
     if ((streets.get(streetKey(raw.street)) || []).some(agrees)) return true;
     if ((starts.get(store.start) || []).some((place) => sameStart(store, place) && metres(place, store) <= BESIDE_M)) return true;

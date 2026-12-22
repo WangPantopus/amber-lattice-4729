@@ -282,9 +282,9 @@ async function listingsFrom(handle, { q = '', view, center, groups = null, page 
 // ---------------------------------------------------------------- nearest a point
 
 // About 40 miles is around here. Past it a handful of matches is enough, and the box goes on growing until it has them
-// or holds the whole country.
+// or holds everything: Hawaii and Guam are far from everywhere.
 const NEAR_M = 64000;
-const FAR_M = 5000000;
+const FAR_M = 20000000;
 const FAR_WANT = 12;
 // Rows one box around the point may hold when the word index can't answer for the typed words.
 const NEAR_SCAN_MOST = 40000;
@@ -345,13 +345,17 @@ async function nearestMatching(handle, { q, center, groups, openNow, typing, wan
   // A typed address is looked for in names first ("24 Hour Fitness"), then in the streets of places people go to.
   for (const byStreet of street ? [false, true] : [false]) {
     let best = { rows: [], half: 0 };
-    for (let half = 250; half <= FAR_M; half *= 2) {
+    for (let half = 250; ; half = Math.min(half * 2, FAR_M)) {
       const read = await catalog.listRowsAsync(handle, boxAround(center, half), { stems, street: byStreet, groups,
         most: READ_MOST, withHours: openNow, scanMost: NEAR_SCAN_MOST });
       if (read.more) break;
-      best = { rows: read.rows, half };
+      // The index takes a common word whole ("auto"), where reading them one by one found "Autohaus" as well.
+      const has = new Set(read.byWords ? read.rows.map((r) => r.row.pantopus_id) : []);
+      const closer = read.byWords ? best.rows.filter((r) => !has.has(r.row.pantopus_id)) : [];
+      best = { rows: [...read.rows, ...closer], half };
       const enough = half < NEAR_M ? want : Math.min(want, FAR_WANT);
-      if (read.rows.filter((r) => metres(center.lat, center.lng, r.row.lat, r.row.lng) <= half).length >= enough) break;
+      if (best.rows.filter((r) => metres(center.lat, center.lng, r.row.lat, r.row.lng) <= half).length >= enough) break;
+      if (half === FAR_M) break;
       // The index answers for a wide box as quickly as for a small one.
       if (read.byWords && half < 8000) half = 8000;
     }
@@ -403,7 +407,10 @@ async function listingsAnywhere({ q, groups = null, openNow = false, want = NEAR
   }
   for (const place of await catalog.search({ q, limit: Math.min(50, want * 2), placeOnly: true })) {
     if (!place.on_map || place.open_status === 'closed') continue;
-    const asNow = exclusions.applyOverrideToPlace(place, ex.overrides?.get(place.pantopus_id));
+    const ov = ex.overrides?.get(place.pantopus_id);
+    const asNow = exclusions.applyOverrideToPlace(place, ov);
+    // One that was renamed isn't found by the name it had.
+    if (ov && !searchWords.matches(asNow, terms)) continue;
     add({ ...asNow, is_home_like: asNow.home_like ? 1 : 0 }, businessGroups.groupOf([asNow.category, ...(asNow.categories || [])]));
   }
   return { q, meant: q, listings: [...found.values()].slice(0, want) };

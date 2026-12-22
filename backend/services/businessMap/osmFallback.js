@@ -464,6 +464,7 @@ async function readBounded(view, mode, { center = null, wanted = null, waitMs = 
 function applyOverrideToOsm(listing, ov) {
   if (!ov) return listing;
   const servesArea = ov.serves_area === true;
+  const at = { lat: ov.lat != null ? ov.lat : listing.lat, lng: ov.lng != null ? ov.lng : listing.lng };
   return {
     ...listing,
     text: null,
@@ -472,8 +473,9 @@ function applyOverrideToOsm(listing, ov) {
     city: ov.city ?? listing.city,
     state: ov.state ?? listing.state,
     zipcode: ov.zipcode ?? listing.zipcode,
-    lat: ov.lat != null ? ov.lat : listing.lat,
-    lng: ov.lng != null ? ov.lng : listing.lng,
+    // One that serves an area is put at its area's point (exclusions.js); `at` is its own, to tell the same shop by.
+    ...(servesArea ? exclusions.areaPoint(at.lat, at.lng) : at),
+    at,
     serves_area: servesArea,
     phone_e164: ov.phone_e164 ?? null,
     website: ov.website ?? null,
@@ -494,7 +496,10 @@ function takenNear(ex, view) {
 function addedSince(ex, store) {
   const cell = encodeGeohash(store.lat, store.lng, CELL_PRECISION);
   const near = [
-    ...(exclusions.indexSubmissions(ex).get(cell) || []).map((sub) => exclusions.applyOverrideToRow(sub, ex.overrides?.get(sub.pantopus_id))),
+    ...(exclusions.indexSubmissions(ex).get(cell) || []).map((sub) => {
+      const ov = ex.overrides?.get(sub.pantopus_id);
+      return { name: ov?.name || sub.name, lat: ov?.lat ?? sub.lat, lng: ov?.lng ?? sub.lng };
+    }),
     ...(exclusions.indexOverrides(ex).get(cell) || []).filter((ov) => ov.lat != null && !parseOsmListingId(ov.pantopus_id))
       .map((ov) => (ov.name ? ov : { ...ov, name: catalog.rawById(ov.pantopus_id)?.row.name })),
   ];
@@ -514,7 +519,8 @@ function shown(stores, { view, groups: wantedGroups, ex, keep = null }) {
     if (effective.lat < view.south || effective.lat > view.north || effective.lng < view.west || effective.lng > view.east) continue;
     if (wantedGroups && !wantedGroups.includes(effective.group)) continue;
     if (keep && !keep(effective)) continue;
-    if (ex && (sameInGrid(taken, effective) || addedSince(ex, effective))) continue;
+    const own = ov ? { name: effective.name, ...effective.at } : store;
+    if (ex && (sameInGrid(taken, own) || addedSince(ex, own))) continue;
     out.push(effective);
   }
   return out;
@@ -555,16 +561,16 @@ async function fallbackPinsForMap({
  * among the catalog's own.
  * @param {{ view, center, terms: string[][], street?: boolean, groups?: string[]|null, ex, waitMs?: number }} want
  *   `terms`: searchWords; `waitMs`: readBounded
- * @returns {Promise<{ rows: Array<{ row: object, group: string }>, complete: boolean }>}
+ * @returns {Promise<{ rows: Array<{ row: object, group: string }>, complete: boolean, pending: boolean }>}  readBounded
  */
 async function rowsForLists({ view, center = null, terms = [], street = false, groups: wantedGroups = null, ex = null, waitMs = 0 }) {
-  if (!view) return { rows: [], complete: true };
+  if (!view) return { rows: [], complete: true, pending: false };
   const keep = terms.length
     ? (store) => searchWords.matches(store.text ? store : { ...store, is_home_like: store.serves_area ? 1 : 0 }, terms, { street, text: store.text })
     : null;
   // One that was corrected may hold the words now.
   const wanted = keep && ((store) => keep(store) || Boolean(ex?.overrides?.has(store.id)));
-  const { stores, complete } = await readBounded(view, 'search', { center, wanted, waitMs });
+  const { stores, complete, pending } = await readBounded(view, 'search', { center, wanted, waitMs });
   return {
     rows: shown(stores, { view, groups: wantedGroups, ex, keep }).map((store) => ({
       row: {
@@ -585,6 +591,7 @@ async function rowsForLists({ view, center = null, terms = [], street = false, g
       group: store.group,
     })),
     complete,
+    pending,
   };
 }
 

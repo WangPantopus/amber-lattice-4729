@@ -12,6 +12,7 @@ import app.pantopus.android.data.api.models.businessdiscovery.BusinessMapListing
 import app.pantopus.android.data.api.models.businessdiscovery.BusinessMapMarker
 import app.pantopus.android.data.api.models.businessdiscovery.BusinessMapNear
 import app.pantopus.android.data.api.models.businessdiscovery.BusinessMapResponse
+import app.pantopus.android.data.api.models.businessdiscovery.BusinessMapSearchResponse
 import app.pantopus.android.data.api.models.businessdiscovery.BusinessSearchListing
 import app.pantopus.android.data.api.models.businessdiscovery.BusinessSuggestionDto
 import app.pantopus.android.data.api.models.businessdiscovery.ItemSearchHitDto
@@ -1190,49 +1191,72 @@ class BusinessMapViewModel
             listJob =
                 viewModelScope.launch {
                     if (page == 1) delay(READ_DEBOUNCE_MS)
-                    when (val answer = repository.searchMap(box, q, filters, page)) {
-                        is NetworkResult.Success -> {
-                            val data = answer.data
-                            val pantopus = if (page == 1) data.results.map { it.asPantopus(_state.value.markers) } else emptyList()
-                            // The chips apply to the listings on the server (CONTRACT 7).
-                            val listings = data.listings.map { it.asPin() }
-                            _state.update {
-                                val rows =
-                                    if (page == 1) {
-                                        pantopus.map { b -> BusinessPin.OnPantopus(b) } + listings
-                                    } else {
-                                        (it.list.rows + listings).distinctBy { row -> row.key }
-                                    }
-                                it.copy(
-                                    list =
-                                        BusinessMapList(
-                                            rows = rows,
-                                            listingsTotal = data.listingsTotal,
-                                            page = data.listingsPage,
-                                            hasMore = data.listingsHasMore,
-                                            read = true,
-                                            closest =
-                                                if (page == 1) {
-                                                    closestWords(data.expandedSearch, data.expandedNear)
-                                                } else {
-                                                    it.list.closest
-                                                },
-                                        ),
-                                )
-                            }
-                            if (page == 1 && data.expandedSearch) flyToClosest(data.expandedNear, listings)
-                        }
-                        is NetworkResult.Failure -> {
-                            // The switch may have gone off for this person: read it again (the menu follows its answer).
-                            if (answer.error is NetworkError.NotFound) feature.refresh()
-                            // What was listed before answers another place, other words or other chips: only a next page keeps it.
-                            _state.update {
-                                val kept = if (page == 1) BusinessMapList() else it.list
-                                it.copy(list = kept.copy(loading = false, failed = true, read = true))
-                            }
-                        }
+                    var asks = 1
+                    var pending = askList(box, q, filters, page, first = true)
+                    // As the map's: a first page that came before all the shops here were read is asked for again, quietly.
+                    while (pending && page == 1 && asks < MOST_MAP_ASKS) {
+                        delay(PENDING_MS)
+                        pending = askList(box, q, filters, page, first = false)
+                        asks += 1
                     }
                 }
+        }
+
+        /** Reads a page of the list and shows what came. True when the server is still reading some of the shops here. */
+        private suspend fun askList(
+            box: ReinventedBox,
+            q: String?,
+            filters: BusinessMapFilters,
+            page: Int,
+            first: Boolean,
+        ): Boolean =
+            when (val answer = repository.searchMap(box, q, filters, page)) {
+                is NetworkResult.Success -> {
+                    showList(answer.data, page, first)
+                    answer.data.listingsPending
+                }
+                is NetworkResult.Failure -> {
+                    // The switch may have gone off for this person: read it again (the menu follows its answer).
+                    if (answer.error is NetworkError.NotFound) feature.refresh()
+                    // What was listed before answers another place, other words or other chips: only a next page keeps it.
+                    if (first) {
+                        _state.update {
+                            val kept = if (page == 1) BusinessMapList() else it.list
+                            it.copy(list = kept.copy(loading = false, failed = true, read = true))
+                        }
+                    }
+                    false
+                }
+            }
+
+        private fun showList(
+            data: BusinessMapSearchResponse,
+            page: Int,
+            first: Boolean,
+        ) {
+            val pantopus = if (page == 1) data.results.map { it.asPantopus(_state.value.markers) } else emptyList()
+            // The chips apply to the listings on the server (CONTRACT 7).
+            val listings = data.listings.map { it.asPin() }
+            _state.update {
+                val rows =
+                    if (page == 1) {
+                        pantopus.map { b -> BusinessPin.OnPantopus(b) } + listings
+                    } else {
+                        (it.list.rows + listings).distinctBy { row -> row.key }
+                    }
+                it.copy(
+                    list =
+                        BusinessMapList(
+                            rows = rows,
+                            listingsTotal = data.listingsTotal,
+                            page = data.listingsPage,
+                            hasMore = data.listingsHasMore,
+                            read = true,
+                            closest = if (page == 1) closestWords(data.expandedSearch, data.expandedNear) else it.list.closest,
+                        ),
+                )
+            }
+            if (page == 1 && first && data.expandedSearch) flyToClosest(data.expandedNear, listings)
         }
 
         /**

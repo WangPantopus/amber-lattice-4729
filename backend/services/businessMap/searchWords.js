@@ -166,6 +166,11 @@ const SPELLINGS = [
   ['aw', 'a and w'],
   ['dq', 'dairy queen'],
   ['kfc', 'kentucky fried chicken'],
+  ['1', 'one'], ['2', 'two'], ['3', 'three'], ['4', 'four'], ['5', 'five'],
+  ['6', 'six'], ['7', 'seven'], ['8', 'eight'], ['9', 'nine'], ['10', 'ten'],
+  ['1st', '1 st', 'first'], ['2nd', '2 nd', 'second'], ['3rd', '3 rd', 'third'], ['4th', '4 th', 'fourth'],
+  ['5th', '5 th', 'fifth'], ['6th', '6 th', 'sixth'], ['7th', '7 th', 'seventh'], ['8th', '8 th', 'eighth'],
+  ['9th', '9 th', 'ninth'], ['10th', '10 th', 'tenth'],
   ['ave', 'avenue', 'av'],
   ['blvd', 'boulevard'],
   ['rd', 'road'],
@@ -512,22 +517,22 @@ const holds = (hay, terms) => terms.every((forms) => has(hay, forms));
 /** Several texts as one folded text to look in, a space at each end. */
 const hayOf = (...texts) => ` ${fold(texts.filter(Boolean).join(' '))} `;
 
-/** A listing's folded text: what it is, the town it is in, and the street of a place people go to. */
+/** A listing's folded text: what it is, the town it is in, and where a place people go to is (`at`, null for the others). */
 const textOf = (row) => ({
   own: hayOf(row.name, row.brand, row.category),
   town: hayOf(row.city, row.zipcode),
-  at: row.is_home_like === 1 ? '' : hayOf(row.street, row.city, row.zipcode),
+  at: row.is_home_like === 1 ? null : hayOf(row.street, row.city, row.zipcode),
 });
 
 /**
  * Does a listing match, as the catalog's own tests have it (businessCatalog/index.js, stemTests)? Every term is in its
- * name, brand or kind; with two terms or more one may be its town or ZIP instead ("pizza camas"); and for a typed address
- * (`street`) a term may be in the street of a place people go to. `text`: its textOf, when it is at hand.
+ * name, brand or kind; with two terms or more all but one may be its town or ZIP instead ("pizza camas"); and for a typed
+ * address (`street`) every term may be in the street or town of a place people go to. `text`: its textOf, when at hand.
  */
 function matches(row, terms, { street = false, text = null } = {}) {
   if (!terms.length) return true;
   const { own, town, at } = text || textOf(row);
-  if (street) return terms.every((forms) => has(own, forms) || has(at, forms));
+  if (street && at !== null) return terms.every((forms) => has(own, forms) || has(at, forms));
   if (terms.length < 2) return holds(own, terms);
   return terms.every((forms) => has(own, forms) || has(town, forms)) && terms.some((forms) => has(own, forms));
 }

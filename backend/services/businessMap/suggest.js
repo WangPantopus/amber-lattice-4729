@@ -241,8 +241,8 @@ const listingSuggestion = ({ listing: l, score }) => ({
 });
 
 /** The listings, and the words that found them when it wasn't the typed ones. */
-async function listingSuggestions({ q, center, view, groups, openNow, now, limit }) {
-  const found = await reads.listingsMatching({ q, center, groups, openNow, typing: true, loose: true, want: 30, now });
+async function listingSuggestions({ q, center, view, groups, openNow, patient, now, limit }) {
+  const found = await reads.listingsMatching({ q, center, groups, openNow, typing: true, loose: true, want: 30, patient, now });
   const reread = found.q === q ? null : readTyped(found.q, { typing: true });
   const readings = [...new Set([q, found.meant])].map((text) => readTyped(text, { typing: true }));
   const rows = bestFirst(found.listings, { readings, view }).slice(0, limit).map(listingSuggestion);
@@ -255,7 +255,7 @@ async function listingSuggestions({ q, center, view, groups, openNow, now, limit
  * whose own listing isn't shown beside them.
  */
 async function listingsFor({ q, center = null, businesses = [], limit = 20, now = new Date() }) {
-  const found = await reads.listingsMatching({ q, center, loose: true, want: Math.max(30, limit), now });
+  const found = await reads.listingsMatching({ q, center, loose: true, want: Math.max(30, limit), patient: true, now });
   return bestFirst(besides(found.listings, businesses), { readings: [...new Set([q, found.meant])].map((text) => readTyped(text)) }).slice(0, limit)
     .map(({ listing }) => shown(listing));
 }
@@ -263,15 +263,16 @@ async function listingsFor({ q, center = null, businesses = [], limit = 20, now 
 /**
  * Businesses as places to tag, for the place picker (GET /api/geo/places/search): the ones on Pantopus and the listings
  * that hold the words, each with a point of its own, `withinM` at most from the center. The storefronts only
- * OpenStreetMap has are left out: the picker's venues are OpenStreetMap's. `complete` is false when some came too late.
+ * OpenStreetMap has are left out: the picker's venues are OpenStreetMap's. `complete` is false when some came too late or
+ * couldn't be read.
  */
 async function placesToTag({ q, center, withinM, limit = 8, waitMs = 1000, now = new Date() }) {
-  const started = Date.now();
-  const [businesses, found] = await Promise.all([
-    withDeadline(businessesByText({ q, center, radiusMeters: withinM, typing: true, limit }), waitMs, [], 'pantopus'),
-    withDeadline(reads.listingsMatching({ q, center, typing: true, loose: true, want: 30, now }), waitMs, { listings: [], meant: q }, 'listings'),
+  const ready = await Promise.all([
+    withDeadline(businessesByText({ q, center, radiusMeters: withinM, typing: true, limit }), waitMs, null, 'pantopus'),
+    withDeadline(reads.listingsMatching({ q, center, typing: true, loose: true, want: 30, now }), waitMs, null, 'listings'),
   ]);
-  const complete = Date.now() - started < waitMs;
+  const complete = ready.every(Boolean);
+  const [businesses, found] = [ready[0] || [], ready[1] || { listings: [], meant: q }];
   const readings = [...new Set([q, found.meant])].map((text) => readTyped(text, { typing: true }));
   const listings = bestFirst(besides(found.listings, businesses), { readings }).map(({ listing }) => listing)
     .filter((l) => Number.isFinite(l.lat) && l.rank_m <= withinM && !l.id.startsWith('osm:')).slice(0, limit);
@@ -393,11 +394,12 @@ async function searchAddressSuggestions({ q, center, streets = false, limit = 4 
   }
 }
 
-/** Businesses once each, one on Pantopus before its listings, best first. */
+/** Businesses once each, one on Pantopus before its listings, best first. Two on Pantopus are two, whatever their names. */
 function onceEach(items) {
   const kept = [];
   for (const item of [...items].sort((a, b) => Number(b.on_pantopus) - Number(a.on_pantopus) || b._score - a._score)) {
-    if (!kept.some((other) => other.id === item.id || sameBusiness(other._place, item._place))) kept.push(item);
+    if (!kept.some((other) => other.id === item.id
+      || (!item.on_pantopus && sameBusiness(other._place, item._place)))) kept.push(item);
   }
   return kept.sort((a, b) => b._score - a._score);
 }
@@ -405,6 +407,9 @@ function onceEach(items) {
 function stripScore({ _score, _place, _held, _town, _respelled, ...rest }) {
   return rest;
 }
+
+/** The same with `rank_m`, how far for the order and for our own words about it; `distance_m` stays null when nobody is told. */
+const withRank = (row) => ({ ...stripScore(row), rank_m: row._place?.far ?? row.distance_m ?? null });
 
 function withDeadline(promise, ms, fallback, what) {
   let timer;
@@ -419,7 +424,8 @@ function withDeadline(promise, ms, fallback, what) {
 
 /**
  * Unified instant typeahead suggestions across businesses, catalog listings, categories, and addresses/places.
- * `waitMs`: the answer is what is ready by then.
+ * `waitMs`: the answer is what is ready by then. `ranked`: with `rank_m` (withRank), which isn't for sending. `patient`:
+ * asked once, not letter by letter (reads.js, listingsNear).
  */
 async function suggest({
   q = '',
@@ -433,6 +439,8 @@ async function suggest({
   catalogOn = false,
   limit = DEFAULT_LIMIT,
   waitMs = 1400,
+  ranked = false,
+  patient = false,
   now = new Date(),
 } = {}) {
   const until = Date.now() + waitMs;
@@ -452,7 +460,7 @@ async function suggest({
     pantopus(false),
     // The chips (CONTRACT.md §3): a listing is never on Pantopus and never verified.
     catalogOn && !onPantopus && !verified
-      ? withDeadline(listingSuggestions({ q: raw, center, view, groups, openNow, now, limit: 15 }), listingsMs,
+      ? withDeadline(listingSuggestions({ q: raw, center, view, groups, openNow, patient, now, limit: 15 }), listingsMs,
         { rows: [] }, 'listings')
       : { rows: [] },
     includeAddresses
@@ -495,7 +503,7 @@ async function suggest({
 
   return {
     query: raw,
-    suggestions: merged.slice(0, want).map(stripScore),
+    suggestions: merged.slice(0, want).map(ranked ? withRank : stripScore),
   };
 }
 

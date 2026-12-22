@@ -376,6 +376,9 @@ function BusinessMap({ account, opening }: { account: string; opening: MapOpenin
     enabled: listing,
     placeholderData: keepPreviousData,
     staleTime: 2 * 60_000,
+    // As the map's own, while the first page is all there is.
+    refetchInterval: ({ state }) =>
+      state.data?.pages.length === 1 && state.data.pages[0].listings_pending && state.dataUpdateCount < 3 ? 1_500 : false,
     retry: 1,
   });
 
@@ -698,7 +701,8 @@ function BusinessMap({ account, opening }: { account: string; opening: MapOpenin
   const foundTotal = Math.max(listingsTotal, words ? 0 : answer?.listings_total ?? 0) + pantopusTotal;
   // Asking again for the shops that were still being read says nothing: what is shown stands.
   const askingAgain = mapRead.isFetching && !mapRead.isPlaceholderData && !!answer?.listings_pending;
-  const waiting = (listing && list.isFetching && !list.isFetchingNextPage) || (mapRead.isFetching && !askingAgain);
+  const listingAgain = list.isFetching && !list.isPlaceholderData && !!list.data?.pages[0].listings_pending;
+  const waiting = (listing && list.isFetching && !list.isFetchingNextPage && !listingAgain) || (mapRead.isFetching && !askingAgain);
   // The map's own read failed, and there are no words whose list could still answer.
   const mapFailed = mapRead.isError && !answer && !listing;
   /** The words that wait, while the map isn't on a town. */

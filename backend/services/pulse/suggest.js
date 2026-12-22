@@ -106,9 +106,10 @@ async function suggestPlaces(q, center, intent, limit = 3) {
 
 /**
  * The businesses and listings that answer what was typed or asked, as the business map suggests them (Ask the map uses it
- * too). A question is asked by its own words, and when nothing holds them all by the kind of business it names.
+ * too). A question is asked by its own words, and when nothing holds them all by the kind of business it names. `rank_m`:
+ * how far each is, for our own use; one that serves an area doesn't say.
  */
-async function businessesFor(user, { q, center, box, intent, topicWords, limit, waitMs }) {
+async function businessesFor(user, { q, center, box, intent, topicWords, limit, waitMs, patient = false }) {
   const asked = ['question', 'weekend', 'tonight'].includes(intent) ? topicWords.slice(0, 5).join(' ') : q.trim();
   if (asked.length < 2) return [];
   const until = Date.now() + waitMs;
@@ -120,6 +121,8 @@ async function businessesFor(user, { q, center, box, intent, topicWords, limit, 
       view: box ? businessCatalog.viewOf(box) : null,
       limit: limit + 2,
       catalogOn,
+      ranked: true,
+      patient,
       waitMs: Math.max(0, until - Date.now()),
     });
     return suggestions.filter((s) => s.kind === 'business' || s.kind === 'listing').slice(0, limit);

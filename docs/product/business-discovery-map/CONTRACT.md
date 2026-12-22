@@ -253,6 +253,8 @@ home-like, so **Home services** shows few pins (0.9%) and most of its businesses
   the nearest one's town and point (the point is null when that one keeps its address private or serves an area). The apps
   show "No matches right here — showing closest near <town>" and move the map there.
 - Paging: `listings_page` (from 1) and `page_size` (at most 50, shared with `results`).
+- `listings_pending: true` (only when so) is §5's: some of the shops only OpenStreetMap has are still being read here. The
+  apps ask for the first page again after a moment, twice at most, until somebody scrolls on.
 - With a box and no `lat`/`lon`, the box's middle is the centre and its half-diagonal the radius for `results`. The box,
   `groups` and `listings_page` are read only with `listings=1` and the switch on; `groups` filter `results` too.
 - The chips of §3 apply as on the map: `open_now=true` keeps only listings known to be open (and Pantopus businesses

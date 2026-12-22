@@ -1016,24 +1016,35 @@ function rowsInView(handle, view, { groups: wanted = null, most = Infinity, with
 }
 
 /**
- * Every business with a place in a view, the ones the map doesn't show included (closed, serving an area from a home):
- * name, brand, street, ZIP and point, for telling whether the catalog has a business at all (businessMap/osmTwins.js).
- * `homeLike`: only those that serve an area, whose point is their ZIP's middle.
+ * Every business with a place in a view, the closed ones included: name, brand, street, ZIP and point, for telling
+ * whether the catalog has a business at all (businessMap/osmTwins.js). Those that serve an area from a home are homeLikeIn.
  */
-function* everyPlaceIn(handle, view, { homeLike = false } = {}) {
+function* everyPlaceIn(handle, view) {
   const statement = prepared(handle, `SELECT name, brand, street, zipcode, lat, lng FROM places
     WHERE ${IN_CELL} AND geohash6 IS NOT NULL AND ${onMapSql(handle)}
-      AND is_home_like = ${homeLike ? 1 : 0} AND lat BETWEEN ? AND ? AND lng BETWEEN ? AND ?`);
-  yield* eachInCells(statement, cellsCovering(view, homeLike ? 5 : 6), [view.south, view.north, view.west, view.east]);
+      AND is_home_like = 0 AND lat BETWEEN ? AND ? AND lng BETWEEN ? AND ?`);
+  yield* eachInCells(statement, cellsCovering(view, 6), [view.south, view.north, view.west, view.east]);
+}
+
+/** The businesses of a map cell that serve an area, closed ones included; their point is their ZIP's middle. */
+function homeLikeIn(handle, cell) {
+  return prepared(handle, `SELECT name, brand, zipcode, lat, lng FROM places
+    WHERE ${IN_CELL} AND geohash6 IS NOT NULL AND ${onMapSql(handle)} AND is_home_like = 1`).all(cell, `${cell}~`);
 }
 
 const LIST_COLUMNS = (handle) => `${MAP_COLUMNS(handle)}, street, city, state, zipcode, is_home_like`;
 
+/** A column's words as fold() has them (format.js), as far as SQL can say it; `apart`: the marks that stand between words. */
+const wordsSql = (column, apart) => [...apart].reduce((sql, mark) => `replace(${sql}, '${mark}', ' ')`,
+  `replace(replace(replace(lower(coalesce(${column}, '')), '.', ''), '''', ''), 'ñ', 'n')`);
+const TOWN_SQL = `' ' || ${wordsSql('city', '-')} || ' ' || coalesce(zipcode, '') || ' '`;
+const STREET_SQL = `' ' || ${wordsSql('street', '-,#/')} || ${TOWN_SQL}`;
+
 /**
  * The search's words as tests on a listing (businessMap/searchWords.js, `matches`, says the same in JavaScript). A stem is
  * one term, its forms with '|' between them, and holds when any of them does ('bbq |barbecue'): in the folded name, brand
- * and kind, or, with two stems or more, for one of them in its town or ZIP ("pizza camas"). `street`: a typed address,
- * which may be in the street of a place people go to; never in a home-like listing's.
+ * and kind, or, with two stems or more, for all but one of them in its town or ZIP ("pizza camas"). `street`: a typed
+ * address, which may be in the street of a place people go to; a home-like listing is asked for its name and town only.
  */
 function stemTests(stems, { street = false } = {}) {
   const forms = stems.map((stem) => String(stem).split('|').map((form) => ` ${form}`));
@@ -1042,14 +1053,11 @@ function stemTests(stems, { street = false } = {}) {
   if (stems.length < 2 && !street) {
     return { sql: own.map((test) => ` AND (${test})`).join(''), args: forms.flat() };
   }
-  const town = "' ' || replace(replace(lower(coalesce(city, '')), '.', ''), '''', '') || ' ' || coalesce(zipcode, '') || ' '";
-  const at = street
-    ? `CASE WHEN is_home_like = 1 THEN '' ELSE ' ' || replace(lower(coalesce(street, '')), '.', '') || ${town} END`
-    : town;
+  const at = street ? `CASE WHEN is_home_like = 1 THEN ${TOWN_SQL} ELSE ${STREET_SQL} END` : TOWN_SQL;
   return {
-    sql: forms.map((list, i) => ` AND (${own[i]} OR ${inText(at, list)})`).join('')
-      + (street ? '' : ` AND (${own.join(' OR ')})`),
-    args: [...forms.flatMap((list) => [...list, ...list]), ...(street ? [] : forms.flat())],
+    sql: `${forms.map((list, i) => ` AND (${own[i]} OR ${inText(at, list)})`).join('')} AND (${
+      street ? 'is_home_like = 0 OR ' : ''}${own.join(' OR ')})`,
+    args: [...forms.flatMap((list) => [...list, ...list]), ...forms.flat()],
   };
 }
 
@@ -1091,6 +1099,32 @@ function inCellOrder(handle) {
     }
   }
   return handle.cellOrder;
+}
+
+// A brand on this many listings is a chain's: the field also holds one business's own name, a home-based one's too. So
+// many of the listings with its words are looked at.
+const CHAIN_LISTINGS = 10;
+const CHAIN_LOOKS = 600;
+
+/** Is this brand a chain's? Kept with the file once looked up. */
+function isChain(handle, brand) {
+  if (!handle.chains) handle.chains = new Map();
+  let chain = handle.chains.get(brand);
+  if (chain === undefined) {
+    const words = quoted(fold(brand).split(' ').filter(Boolean));
+    let same = 0;
+    if (words.length) {
+      const looks = prepared(handle, `SELECT p.brand FROM places_fts JOIN places p ON p.rid = places_fts.rowid
+        WHERE places_fts MATCH ? LIMIT ${CHAIN_LOOKS}`);
+      for (const row of looks.iterate(`{name brand} : (${words.join(' AND ')})`)) {
+        if (row.brand === brand) same += 1;
+        if (same >= CHAIN_LISTINGS) break;
+      }
+    }
+    chain = same >= CHAIN_LISTINGS;
+    handle.chains.set(brand, chain);
+  }
+  return chain;
 }
 
 /** The rows of some map cells as ranges of row ids, in order. */
@@ -1590,7 +1624,7 @@ module.exports = {
   status, search, byPhone, byNumber, byDomain, byId,
   // The business map (services/businessMap).
   mapHandle, withReader, rowsInView, rowsInViewAsync, rowsInCellAsync, listRows, listRowsAsync, listRowsInCellsAsync,
-  foldedNames, rowsInCells, everyPlaceIn, onMap, storefrontsAt,
+  foldedNames, rowsInCells, everyPlaceIn, homeLikeIn, isChain, onMap, storefrontsAt,
   countsPlan, countsInPrefixes, countsInView, countsByRows, countsByRowsAsync, roughCount, resolveIds,
   rawById, rawByIdInHandle, viewOf, groupOfRow,
   cellsCovering, coveringPrecision, pinnable,

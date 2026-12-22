@@ -56,6 +56,11 @@ jest.mock('../../services/geo/venues', () => ({
   searchVenues: jest.fn(),
 }));
 
+// The businesses around come from the database and the search file, which route tests don't have
+jest.mock('../../services/businessMap/suggest', () => ({
+  placesToTag: jest.fn(async () => ({ places: [], complete: true })),
+}));
+
 const geoProvider = require('../../services/geo');
 const venues = require('../../services/geo/venues');
 const { geoCache } = require('../../utils/geoCache');

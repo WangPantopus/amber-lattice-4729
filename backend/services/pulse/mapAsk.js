@@ -162,7 +162,7 @@ async function businessesAround(user, box) {
 
 /** The ones in view or close by; without any, the best of what was found, told as farther away. */
 function nearbyOf(found, box) {
-  const near = found.filter((b) => b.distance_m == null || b.distance_m <= NEAR_M
+  const near = found.filter((b) => b.rank_m == null || b.rank_m <= NEAR_M
     || (b.lat >= box.south && b.lat <= box.north && b.lng >= box.west && b.lng <= box.east));
   return near.length ? near : found.slice(0, 1).map((b) => ({ ...b, farther: true }));
 }
@@ -171,7 +171,7 @@ function nearbyOf(found, box) {
 async function gatherBusinesses(user, q, intent, topicWords, box, center) {
   try {
     if (intent === 'overview' || (intent !== 'search' && !topicWords.length)) return await businessesAround(user, box);
-    return nearbyOf(await businessesFor(user, { q, center, box, intent, topicWords, limit: MAX_BIZ_CANDIDATES, waitMs: 2800 }), box);
+    return nearbyOf(await businessesFor(user, { q, center, box, intent, topicWords, limit: MAX_BIZ_CANDIDATES, waitMs: 2800, patient: true }), box);
   } catch (err) {
     logger.warn('pulse.ask_businesses_failed', { error: err.message });
     return [];

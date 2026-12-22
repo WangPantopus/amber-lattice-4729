@@ -171,6 +171,8 @@ data class BusinessMapSearchResponse(
     @Json(name = "listings_total") val listingsTotal: Int = 0,
     @Json(name = "listings_page") val listingsPage: Int = 1,
     @Json(name = "listings_has_more") val listingsHasMore: Boolean = false,
+    /** Some of the shops here are still being read, as the map's answer says it. */
+    @Json(name = "listings_pending") val listingsPending: Boolean = false,
     /** Nothing where the person looked matched, so these are the closest that do. */
     @Json(name = "expanded_search") val expandedSearch: Boolean = false,
     @Json(name = "expanded_near") val expandedNear: BusinessMapNear? = null,

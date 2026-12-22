@@ -35,13 +35,15 @@ const ofListing = (listing) => ({
 
 /**
  * Are these two the same business: the same name at the same place? One that says no place (a private address, a listing
- * that serves an area) is held against the other by its town and how far away it is.
+ * that serves an area) is held against the other by its town and how far away it is; when one doesn't say its town, as
+ * many of OpenStreetMap's don't, by how far away alone.
  */
 function sameBusiness(a, b) {
   if (a.lat !== null && b.lat !== null) return metres(a.lat, a.lng, b.lat, b.lng) <= SAME_PLACE_M && namesAgree(a.name, b.name);
-  const apart = a.far === null || b.far === null ? 0 : Math.abs(a.far - b.far);
-  return apart <= (a.hidden || b.hidden ? SAME_TOWN_M : SAME_PLACE_M)
-    && Boolean(a.city) && fold(a.city) === fold(b.city) && namesAgree(a.name, b.name);
+  const measured = a.far !== null && b.far !== null;
+  if (measured && Math.abs(a.far - b.far) > (a.hidden || b.hidden ? SAME_TOWN_M : SAME_PLACE_M)) return false;
+  const sameTown = a.city && b.city ? fold(a.city) === fold(b.city) : measured;
+  return sameTown && namesAgree(a.name, b.name);
 }
 
 /** The listings that are none of these businesses on Pantopus. */
@@ -69,7 +71,7 @@ const shown = ({ id, name, group, category, city, lat, lng, serves_area, open_no
 async function closestMatches({ q, center, businesses = [], listingsToo = true, limit, groups = null, openNow = false, now = new Date() }) {
   const placed = businesses.filter((row) => row.distance_meters !== null && row.distance_meters !== undefined);
   const found = listingsToo
-    ? await reads.listingsMatching({ q, center, groups, openNow, loose: true, want: limit, now })
+    ? await reads.listingsMatching({ q, center, groups, openNow, loose: true, want: limit, patient: true, now })
     : { listings: [] };
   // A business on Pantopus has the words as they are typed: then no listing is found by others.
   const meant = found.listings.filter((listing) => !listing.guess && !(placed.length && listing.respelled));

@@ -1182,6 +1182,8 @@ export interface BusinessMapSearchResponse extends DiscoverySearchResponse {
   listings_total?: number;
   listings_page?: number;
   listings_has_more?: boolean;
+  /** The first look at a place, as on the map: some of its shops are still being read. Ask again in a moment. */
+  listings_pending?: boolean;
   /** Nothing where they looked holds the words, on Pantopus or not: these are the closest that do, nearest first. */
   expanded_search?: boolean;
   /** The nearest one's town, and its point (null when it keeps its address private or serves an area). */
