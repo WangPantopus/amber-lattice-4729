@@ -8,7 +8,8 @@
 //  The list has the whole page until a person is tapped, then narrows to a
 //  phone-wide column, and has the page back when the profile is closed. Where
 //  the two don't fit (a phone, the open iPhone Duo, a narrow iPad window) the
-//  profile is pushed over the list as before.
+//  profile is pushed over the list as before. A page made narrow with a
+//  profile open keeps it as it is, over the list, until its Back.
 //
 
 import SwiftUI
@@ -25,7 +26,10 @@ struct PlanListBesideProfile<People: View>: View {
 
     @State private var person: String?
     @State private var width: CGFloat = 0
+    /// How far a swipe from the left edge has moved the profile off the list it covers.
+    @State private var swipe: CGFloat = 0
     @Environment(\.dynamicTypeSize) private var typeSize
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         if WideLayout.mayBeBigScreen {
@@ -39,31 +43,58 @@ struct PlanListBesideProfile<People: View>: View {
         let list = ListBesideDetailWidth.list(in: width, hinge: nil)
         return people { id in if hasRoom { person = id } else { push(id) } }
             .environment(\.planPersonBeside, person)
-            .frame(width: person == nil ? nil : list)
+            .frame(width: person != nil && hasRoom ? list : nil)
+            .disabled(isCovered)
+            .accessibilityHidden(isCovered)
             .frame(minWidth: 0, maxWidth: .infinity, alignment: .leading)
+            // In one place, beside the list or over it, so a turn or a narrower window makes nothing in it anew.
             .overlay(alignment: .trailing) {
                 if let person {
-                    PlanPersonProfile(userId: person, path: $path, closes: true) { self.person = nil }
+                    PlanPersonProfile(userId: person, path: $path, closes: hasRoom) { close() }
                         .id(person)
-                        .frame(width: max(0, width - list))
+                        .frame(width: hasRoom ? max(0, width - list) : width)
                         .background(Theme.Color.appBg)
                         .overlay(alignment: .leading) {
-                            Rectangle().fill(Theme.Color.appBorder).frame(width: 1).ignoresSafeArea()
+                            if hasRoom {
+                                Rectangle().fill(Theme.Color.appBorder).frame(width: 1).ignoresSafeArea()
+                            } else {
+                                // From below its bar, whose Back takes every tap on it.
+                                edgePull.padding(.top, Spacing.s16)
+                            }
                         }
+                        .offset(x: hasRoom ? 0 : swipe)
                         .accessibilityElement(children: .contain)
-                        .accessibilityAction(.escape) { self.person = nil }
+                        .accessibilityAction(.escape) { close() }
                         .accessibilityIdentifier("planPersonBeside")
+                        .transition(hasRoom ? .identity : .move(edge: .trailing))
                 }
             }
             .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
-            // Too narrow for both now: the profile goes on over the list, where its Back is.
-            .onChange(of: hasRoom) { _, hasRoom in
-                guard !hasRoom, let open = person else { return }
-                person = nil
-                push(open)
-            }
+            // Over the list, a swipe back takes the profile away and leaves the list.
+            .swipeBackDisabled(isCovered, onlyStepsBack: true)
+            .preference(key: PlanListIsCovered.self, value: isCovered)
             // The list's cards and the profile take the page's whole width, not the reading column's.
             .readableColumnWidens(from: allowed ? ListBesideDetailWidth.minimumScreenWidth : .infinity)
+    }
+
+    private var edgePull: some View {
+        PlansListEdgePull { moved in
+            swipe = moved
+        } onEnd: { completes in
+            if completes { close() } else { withAnimation(leaving) { swipe = 0 } }
+        }
+    }
+
+    /// Over the list it leaves as a pushed screen does; beside it, the list simply has the page back.
+    private func close() {
+        withAnimation(leaving) {
+            person = nil
+            swipe = 0
+        }
+    }
+
+    private var leaving: Animation? {
+        hasRoom || reduceMotion ? nil : PlansListStow.animation
     }
 
     private var allowed: Bool {
@@ -74,8 +105,63 @@ struct PlanListBesideProfile<People: View>: View {
         allowed && width >= ListBesideDetailWidth.minimumScreenWidth
     }
 
+    /// The profile is over the list: the page was made too narrow for both while it was open.
+    private var isCovered: Bool {
+        person != nil && !hasRoom
+    }
+
     private func push(_ id: String) {
         path.append(.profile(userId: id))
+    }
+}
+
+/// A profile covers this page's list, so a swipe from the left edge is the profile's.
+struct PlanListIsCovered: PreferenceKey {
+    static let defaultValue = false
+
+    static func reduce(value: inout Bool, nextValue: () -> Bool) {
+        value = value || nextValue()
+    }
+}
+
+extension View {
+    /// On the list: the person whose profile opens or closes beside it stays in view while its cards go into fewer or
+    /// more columns. `card` gives the id of their card or row.
+    @ViewBuilder func keepsOpenPersonInView(
+        columns: Int,
+        card: @escaping @MainActor (_ person: String) -> String?
+    ) -> some View {
+        if WideLayout.mayBeBigScreen {
+            modifier(PlanOpenPersonInView(columns: columns, card: card))
+        } else {
+            self
+        }
+    }
+}
+
+private struct PlanOpenPersonInView: ViewModifier {
+    let columns: Int
+    let card: @MainActor (String) -> String?
+    @Environment(\.planPersonBeside) private var person
+
+    func body(content: Content) -> some View {
+        ScrollViewReader { proxy in
+            content
+                .onChange(of: columns) { show(person, proxy) }
+                .onChange(of: person) { closed, person in
+                    guard person == nil else { return }
+                    Task {
+                        // The list has its columns back a layout later.
+                        try? await Task.sleep(nanoseconds: 50_000_000)
+                        show(closed, proxy)
+                    }
+                }
+        }
+    }
+
+    /// Moves the list only as far as their card needs.
+    private func show(_ person: String?, _ proxy: ScrollViewProxy) {
+        if let person, let id = card(person) { proxy.scrollTo(id) }
     }
 }
 

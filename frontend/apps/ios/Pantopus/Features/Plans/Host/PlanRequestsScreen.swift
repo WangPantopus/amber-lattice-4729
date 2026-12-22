@@ -157,6 +157,7 @@ struct PlanRequestsScreen: View {
                 .padding(.top, Spacing.s1)
                 .padding(.bottom, Spacing.s6)
             }
+            .keepsOpenPersonInView(columns: columns, card: cardId)
             .refreshable { await viewModel.load() }
         }
         .readsPlanPageColumns($columns)
@@ -282,8 +283,14 @@ struct PlanRequestsScreen: View {
                     onOpenProfile: viewModel.plan?.card.isBusiness == true ? nil : onOpenProfile,
                     isBusiness: viewModel.plan?.card.isBusiness == true
                 )
+                .id(request.id)
             }
         }
+    }
+
+    private func cardId(of person: String) -> String? {
+        guard let requests = viewModel.requests else { return nil }
+        return (requests.pending + requests.waitlisted).first { $0.user.userId == person }?.id
     }
 
     private func accept(_ request: PlanRequestViewDTO) {

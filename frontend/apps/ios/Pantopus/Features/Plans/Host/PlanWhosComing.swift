@@ -163,6 +163,7 @@ struct PlanWhosComingScreen: View {
             .padding(.top, Spacing.s2)
             .padding(.bottom, Spacing.s6)
         }
+        .keepsOpenPersonInView(columns: columns, card: rowId)
         .refreshable { await model.load() }
         .safeAreaInset(edge: .bottom, spacing: 0) { footer }
     }
@@ -185,6 +186,7 @@ struct PlanWhosComingScreen: View {
                         if index >= across { Divider().overlay(Theme.Color.appBorder).padding(.leading, 66) }
                         personRow(row)
                     }
+                    .id(row.id)
                 }
             }
         }
@@ -257,7 +259,7 @@ struct PlanWhosComingScreen: View {
         Group {
             if let userId = accountId(row) {
                 let isOpen = personBeside == userId
-                Button { onOpenProfile(userId) } label: { content.background { if isOpen { Theme.Color.primary100 } } }
+                Button { onOpenProfile(userId) } label: { content.background { if isOpen { openHighlight } } }
                     .buttonStyle(.plain)
                     .accessibilityAddTraits(isOpen ? .isSelected : [])
             } else {
@@ -276,9 +278,18 @@ struct PlanWhosComingScreen: View {
         .accessibilityIdentifier("planWhoRow")
     }
 
+    /// Behind the person whose profile is open, inside the card's round corners.
+    private var openHighlight: some View {
+        RoundedRectangle(cornerRadius: Radii.lg, style: .continuous).fill(Theme.Color.primary100).padding(Spacing.s1)
+    }
+
     /// The account behind a row, for its profile; a guest without an account has none.
     private func accountId(_ row: PlanWhoRow) -> String? {
         model.list?.invites.first { $0.id == row.inviteId }?.person?.userId
+    }
+
+    private func rowId(of person: String) -> String? {
+        model.sections.flatMap(\.rows).first { accountId($0) == person }?.id
     }
 
     @ViewBuilder private func removeButton(_ row: PlanWhoRow) -> some View {
