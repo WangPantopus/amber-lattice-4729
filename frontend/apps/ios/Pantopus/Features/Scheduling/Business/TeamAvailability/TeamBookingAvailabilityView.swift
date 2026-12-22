@@ -32,6 +32,7 @@ struct TeamBookingAvailabilityView: View {
             BizTopBar(title: "Booking availability", trailing: assignmentAction) { dismiss() }
             content
         }
+        .wideColumnsScreen()
         .background(Theme.Color.appBg)
         .navigationBarBackButtonHidden(true)
         .task { await model.load() }
@@ -147,7 +148,7 @@ struct TeamBookingAvailabilityView: View {
 
                 Color.clear.frame(height: Spacing.s6)
             }
-            .padding(.horizontal, Spacing.s3)
+            .wideColumnsMargins(Spacing.s3)
             .padding(.top, Spacing.s3)
         }
     }
@@ -213,12 +214,14 @@ struct TeamBookingAvailabilityView: View {
 
     private var loadingBody: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: Spacing.s3) {
+            // In the page's two columns where the screen holds them; elsewhere one column in this order.
+            WideColumns {
                 BizNote(
                     tone: .info,
                     icon: .info,
                     text: "Customers can book while you're open. Someone with hours of their own is booked only when those are free too."
                 )
+                .schedulingSection(.trailing, order: 0)
                 VStack(alignment: .leading, spacing: Spacing.s2) {
                     BizOverline(text: "Team")
                     BizCard {
@@ -230,8 +233,11 @@ struct TeamBookingAvailabilityView: View {
                         }
                     }
                 }
+                .schedulingSection(.leading, order: 1, spacing: Spacing.s3)
+                SchedulingSplitOnly { Shimmer(height: 260, cornerRadius: Radii.xl).padding(.top, Spacing.s3) }
+                    .schedulingSection(.trailing, order: 2, isFirst: true)
             }
-            .padding(.horizontal, Spacing.s3)
+            .wideColumnsMargins(Spacing.s3)
             .padding(.top, Spacing.s3)
         }
     }

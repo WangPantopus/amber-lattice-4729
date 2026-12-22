@@ -95,7 +95,7 @@ public struct BusinessPaymentsView: View {
                 Text("Business payout account")
                     .font(.system(size: 16, weight: .semibold))
                     .foregroundStyle(Theme.Color.appText)
-                Text("Where this business's invoice payments go.")
+                Text("Where this business's payments go.")
                     .font(.system(size: 13))
                     .foregroundStyle(Theme.Color.appTextSecondary)
             }
@@ -253,6 +253,7 @@ public struct BusinessPaymentsView: View {
                 .background(Theme.Color.errorSolid)
                 .clipShape(RoundedRectangle(cornerRadius: Radii.md, style: .continuous))
                 .padding(Spacing.s4)
+                .besideFoldKeepingSize()
                 .accessibilityIdentifier("businessPayments.actionToast")
                 .onTapGesture { viewModel.clearAction() }
                 .task {

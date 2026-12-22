@@ -80,8 +80,7 @@ struct ReinventedPulsePanel<Header: View, Accessory: View, Content: View, Add: V
     @State private var stretching = false
     /// The header's last tap, for the double tap that sends the window home (counted by hand: no recogniser waits).
     @State private var lastTap: Date?
-    /// How the iPhone Duo is held, read as the Moments tab reads it (today's `MomentsDuoScreen`, unedited): the
-    /// window rests off the fold while it is open.
+    /// How the iPhone Duo is held (`MomentsDuoScreen`): the window rests off the fold while it is open.
     @State private var duo = MomentsDuoScreen()
     /// Put away at the right edge (else the left).
     @State private var awayRight = false
@@ -220,6 +219,7 @@ struct ReinventedPulsePanel<Header: View, Accessory: View, Content: View, Add: V
                 .opacity(folded ? 0 : 1)
                 .allowsHitTesting(!folded)
                 .accessibilityHidden(folded)
+                .keysRest(while: folded)
                 // Laid out at its rest height only: while the bottom handle is dragged the window's edge moves over it,
                 // and the list is laid out again once, when it is let go.
                 .frame(

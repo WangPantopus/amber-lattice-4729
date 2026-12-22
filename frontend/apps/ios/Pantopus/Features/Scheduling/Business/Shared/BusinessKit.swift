@@ -333,6 +333,7 @@ struct BizSheetHeader: View {
                     Icon(.x, size: 16, color: Theme.Color.appTextStrong)
                 }
                 .frame(width: 28, height: 28)
+                .pointerLift(cornerRadius: Radii.pill)
             }
             .buttonStyle(.plain)
             .accessibilityLabel("Close")
@@ -340,6 +341,7 @@ struct BizSheetHeader: View {
         .padding(.horizontal, Spacing.s4)
         .padding(.top, Spacing.s2)
         .padding(.bottom, Spacing.s2)
+        .closesOnEscape(perform: onClose)
     }
 }
 
@@ -382,7 +384,7 @@ struct BizSheetFooter<Content: View>: View {
         VStack(spacing: Spacing.s0) {
             Rectangle().fill(Theme.Color.appBorder).frame(height: 1)
             content
-                .padding(.horizontal, Spacing.s4)
+                .dockedAction(margin: Spacing.s4)
                 .padding(.top, Spacing.s3)
                 .padding(.bottom, Spacing.s5)
         }

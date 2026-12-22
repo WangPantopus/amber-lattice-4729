@@ -101,6 +101,7 @@ struct PayWalletToPayCard: View {
                         Text(model.owed.count > 3 ? "See all \(model.owed.count)" : "See all")
                             .font(.system(size: 11.5, weight: .semibold))
                             .foregroundStyle(Theme.Color.primaryInk)
+                            .hitArea(horizontal: 8, vertical: 15)
                     }
                     .buttonStyle(.plain)
                     .accessibilityIdentifier("payWallet.toPay.seeAll")
@@ -124,7 +125,7 @@ struct PayWalletToPayCard: View {
     private func row(_ invoice: BusinessInvoiceDTO) -> some View {
         Button { onOpenInvoice(invoice.id) } label: {
             HStack(spacing: Spacing.s3) {
-                Icon(.receiptText, size: 18, strokeWidth: 2, color: Theme.Color.warningStrong)
+                Icon(.receiptText, size: 18, strokeWidth: 2, color: Theme.Color.warning)
                 VStack(alignment: .leading, spacing: 2) {
                     Text(invoice.toPayTitle)
                         .scaledFont(14, weight: .semibold)
@@ -231,15 +232,23 @@ struct PayWalletPersonPicker: View {
                 } header: {
                     Text("Your connections")
                 }
+            }
+            .searchable(text: $search, prompt: "Search your connections")
+            .refreshable { await load() }
+            // Under the list, so it is seen whichever person was tapped.
+            .safeAreaInset(edge: .bottom, spacing: Spacing.s0) {
                 if let problem {
                     Text(problem)
                         .scaledFont(13)
                         .foregroundStyle(Theme.Color.error)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(.horizontal, Spacing.s4)
+                        .padding(.vertical, Spacing.s3)
+                        .background(Theme.Color.errorBg)
                         .accessibilityIdentifier("payWallet.picker.problem")
                 }
             }
-            .searchable(text: $search, prompt: "Search your connections")
-            .refreshable { await load() }
             // Page-sized on an iPad: the list in a reading column, not the sheet's whole width.
             .readableColumn()
             .navigationTitle(mode == .pay ? "Pay someone" : "Request money")
@@ -334,7 +343,22 @@ struct PayQRScannerSheet: View {
 
     @State private var authorization = AVCaptureDevice.authorizationStatus(for: .video)
     @State private var isLocked = false
-    @State private var notOurs = false
+    /// Why the code just read opens nothing.
+    @State private var refusal: Refusal?
+
+    private enum Refusal {
+        /// Another site's, or no link at all.
+        case notOurs
+        /// A screen this version of the app doesn't have.
+        case notYet
+
+        var words: String {
+            switch self {
+            case .notOurs: "This isn't a Pantopus code. Try a business's counter QR."
+            case .notYet: "That part of Pantopus isn't in the app yet."
+            }
+        }
+    }
 
     private var isLive: Bool {
         #if targetEnvironment(simulator)
@@ -364,31 +388,27 @@ struct PayQRScannerSheet: View {
                     .accessibilityElement(children: .combine)
                     .accessibilityIdentifier("payWallet.scanner.unavailable")
                 }
-                VStack {
+                VStack(spacing: Spacing.s3) {
                     Spacer()
-                    Text(notOurs
-                        ? "This isn't a Pantopus code. Try a business's counter QR."
-                        : "Point your camera at a business's counter QR or a Pantopus code.")
-                        .font(.system(size: 12.5))
-                        .multilineTextAlignment(.center)
-                        .foregroundStyle(Theme.Color.appTextInverse)
-                        .padding(Spacing.s3)
-                        .frame(maxWidth: .infinity)
-                        .background(Color.black.opacity(0.55))
-                        .accessibilityIdentifier("payWallet.scanner.hint")
-                    if notOurs {
-                        Button("Scan again") {
-                            notOurs = false
+                    if isLive || refusal != nil {
+                        Text(refusal?.words ?? "Point your camera at a business's counter QR or a Pantopus code.")
+                            .font(.system(size: 12.5))
+                            .multilineTextAlignment(.center)
+                            .foregroundStyle(Theme.Color.appTextInverse)
+                            .padding(Spacing.s3)
+                            .frame(maxWidth: .infinity)
+                            .background(Color.black.opacity(0.55))
+                            .accessibilityIdentifier("payWallet.scanner.hint")
+                    }
+                    if refusal != nil {
+                        action("Scan again", identifier: "payWallet.scanner.again") {
+                            refusal = nil
                             isLocked = false
                         }
-                        .font(.system(size: 14, weight: .semibold))
-                        .foregroundStyle(Theme.Color.appTextInverse)
-                        .padding(.horizontal, Spacing.s5)
-                        .padding(.vertical, Spacing.s3)
-                        .background(Theme.Color.primarySolid)
-                        .clipShape(RoundedRectangle(cornerRadius: Radii.md, style: .continuous))
-                        .padding(.bottom, Spacing.s5)
-                        .accessibilityIdentifier("payWallet.scanner.again")
+                    } else if cameraIsOff {
+                        action("Open Settings", identifier: "payWallet.scanner.settings") {
+                            if let url = URL(string: UIApplication.openSettingsURLString) { UIApplication.shared.open(url) }
+                        }
                     }
                 }
             }
@@ -424,6 +444,26 @@ struct PayQRScannerSheet: View {
         .background(Theme.Color.appSurface)
     }
 
+    /// The one button at the bottom of the camera.
+    private func action(_ title: String, identifier: String, perform: @escaping () -> Void) -> some View {
+        Button(action: perform) {
+            Text(title)
+                .font(.system(size: 14, weight: .semibold))
+                .foregroundStyle(Theme.Color.appTextInverse)
+                .padding(.horizontal, Spacing.s5)
+                .frame(minHeight: 44)
+                .background(Theme.Color.primarySolid, in: RoundedRectangle(cornerRadius: Radii.md, style: .continuous))
+        }
+        .buttonStyle(.plain)
+        .padding(.bottom, Spacing.s5)
+        .accessibilityIdentifier(identifier)
+    }
+
+    /// The person said no to the camera: only the phone's Settings can turn it on.
+    private var cameraIsOff: Bool {
+        authorization == .denied
+    }
+
     private var unavailableText: String {
         switch authorization {
         case .denied, .restricted: "Camera access is off. Turn it on in Settings to scan a QR code."
@@ -435,12 +475,20 @@ struct PayQRScannerSheet: View {
         guard !isLocked else { return }
         isLocked = true
         let text = payload.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard let url = URL(string: text), url.scheme != nil else {
-            notOurs = true
+        // Only our own addresses open: another site's page can end in the same words as one of ours.
+        guard let url = URL(string: text), CheckoutLinks.isOurs(url) else {
+            refusal = .notOurs
             return
         }
-        if case .unknown = DeepLinkRouter.shared.resolve(url: url) {
-            notOurs = true
+        let destination = DeepLinkRouter.shared.resolve(url: url)
+        if case .unknown = destination {
+            // A person's own address or a page only the web has: it opens there.
+            guard ExternalLink.isWeb(url) else {
+                refusal = .notOurs
+                return
+            }
+        } else if !destination.isAvailableAtLaunch, !CheckoutLinks.isCheckout(destination) {
+            refusal = .notYet
             return
         }
         onOpen(url)

@@ -8,6 +8,7 @@
 //  follows the map at each rest; with one, it stays on the area searched until "Search this area".
 //
 
+import CoreLocation
 import Foundation
 import Observation
 
@@ -36,8 +37,14 @@ final class BusinessMapListModel {
     private(set) var items: [BusinessItemSearchResponse.Item] = []
     private(set) var itemsTotal = 0
 
+    /// The words a door opened the map with, while it shows half the country and has nowhere to go: they wait in the box
+    /// and are searched on the first town it comes to, as on web.
+    private var waitsForTown: String?
+
     /// A search made before the map had an area to search: it goes out with the map's first one.
     @ObservationIgnored private var waitsForArea = false
+    /// Where the map is on its way to: the waiting search goes out once it rests there, not on the way.
+    @ObservationIgnored private var arrival: CLLocationCoordinate2D?
     @ObservationIgnored private var page = 1
     @ObservationIgnored private var filters = BusinessMapEndpoints.Filters()
     @ObservationIgnored private var readTask: Task<Void, Never>?
@@ -49,6 +56,11 @@ final class BusinessMapListModel {
 
     var isSearching: Bool {
         searched != nil
+    }
+
+    /// The words waiting for a town, while the box still says them.
+    var waitingWords: String? {
+        waitsForTown == text ? waitsForTown : nil
     }
 
     /// Nothing at all in the list.
@@ -90,6 +102,7 @@ final class BusinessMapListModel {
     func search(in box: ReinventedMapBox?) {
         let words = text.trimmingCharacters(in: .whitespacesAndNewlines)
         searched = words.isEmpty ? nil : words
+        waitsForTown = nil
         // What was listed before isn't this search's answer, even while it is being asked.
         forget()
         guard let box = box ?? self.box else {
@@ -100,9 +113,29 @@ final class BusinessMapListModel {
         read(box: box, page: 1)
     }
 
-    /// The map came to rest: a search that was waiting for its area goes out.
-    func mapRested(on box: ReinventedMapBox) {
+    /// What is typed, looked for where the map is going, once it is there.
+    func search(onArrivalAt point: CLLocationCoordinate2D) {
+        searched = text
+        forget()
+        loading = true
+        waitsForArea = true
+        arrival = point
+    }
+
+    /// What is typed, looked for now if the map is on a town, else on the first one it comes to.
+    func searchOnATown(in box: ReinventedMapBox?) {
+        if let box, box.showsATown { search(in: box) } else { waitsForTown = text }
+    }
+
+    /// The map came to rest: a search that was waiting for its area goes out. `byHand`, the person moved it there.
+    func mapRested(on box: ReinventedMapBox, byHand: Bool) {
+        if let words = waitsForTown {
+            // Something else was typed or searched meanwhile: that stands.
+            if text != words || searched != nil { waitsForTown = nil } else if box.showsATown { search(in: box) }
+        }
         guard waitsForArea else { return }
+        // Not on the country the map opens with, which holds the place too, nor on the way there.
+        if let arrival, !(box.showsATown && (byHand || box.holds(arrival))) { return }
         read(box: box, page: 1)
     }
 
@@ -154,8 +187,9 @@ final class BusinessMapListModel {
         loading = true
         failed = false
         waitsForArea = false
+        arrival = nil
         let query = searched
-        let filters = filters
+        let filters = asked(in: box)
         if findsItems, let query {
             readItems(query, box: box, page: page)
             return
@@ -180,6 +214,14 @@ final class BusinessMapListModel {
                 }
             }
         }
+    }
+
+    /// The chips, for an area. Zoomed out there is nothing to list ("Zoom in to see businesses"), and the server would go
+    /// through every place of half the country: without words it is asked only for who is on Pantopus, as on web.
+    private func asked(in box: ReinventedMapBox) -> BusinessMapEndpoints.Filters {
+        var asked = filters
+        if searched == nil, !box.showsATown { asked.onPantopus = true }
+        return asked
     }
 
     /// What people sell around the middle of the map, as far as its corners.
@@ -252,6 +294,11 @@ final class BusinessMapListModel {
 }
 
 private extension ReinventedMapBox {
+    /// A town and what is around it, rather than a state or the country.
+    var showsATown: Bool {
+        north - south <= 1 && (0...1).contains(east - west)
+    }
+
     /// From the middle to a corner, in miles.
     var reachMiles: Double {
         let up = (north - south) / 2 * 69

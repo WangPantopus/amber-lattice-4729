@@ -20,28 +20,35 @@ struct SuggestedTimesSplit<ListContent: View, Panel: View>: View {
     @State private var width: CGFloat = 0
     @State private var hinge: PlaceHinge?
 
+    /// Two columns inside the page's margins, as `WideColumns` lays a page of sections out.
+    private var split: PlaceColumnsSplit? {
+        guard WideLayout.splits(width: width, dynamicTypeSize: dynamicTypeSize) else { return nil }
+        let margin = WideLayout.margin(in: width)
+        let fold = hinge.map { PlaceHinge(minX: $0.minX - margin, maxX: $0.maxX - margin) }
+        return WideLayout.columns(width: width - 2 * margin, hinge: fold)
+    }
+
     var body: some View {
-        let allowed = WideLayout.isBigScreen && !dynamicTypeSize.isAccessibilitySize
-        let split = allowed ? WideLayout.columns(width: width, hinge: hinge) : nil
+        let split = split
         HStack(alignment: .top, spacing: split.map { $0.trailingX - $0.leadingWidth } ?? Spacing.s0) {
             list(split != nil)
                 .frame(width: split?.leadingWidth)
             if let split {
                 ScrollView {
-                    panel().padding(Spacing.s3)
+                    panel().padding(.vertical, Spacing.s3)
                 }
                 .frame(width: split.trailingWidth)
             }
         }
+        .padding(.horizontal, split == nil ? Spacing.s0 : WideLayout.margin(in: width))
         // Zero, not the two fixed widths, is the least it can be: `width` is the room given, so the two follow a window
         // that gets narrower.
         .frame(minWidth: 0, maxWidth: .infinity, alignment: .leading)
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
         .readsPlaceHinge($hinge)
-        // As `WideColumns`: an iPad's reading column holds the two already; the open Duo's is asked to widen.
-        .readableColumnWidens(
-            from: allowed && columnWidth < WideLayout.minimumScreenWidth ? WideLayout.minimumScreenWidth : .infinity
-        )
+        // The rule `WideColumns` asks by: the open Duo's reading column holds only one of the two; on an iPad the screen
+        // asks (`wideColumnsScreen()`).
+        .readableColumnWidens(from: WideLayout.columnsWidenFrom(columnWidth: columnWidth, dynamicTypeSize: dynamicTypeSize))
     }
 }
 
@@ -75,6 +82,7 @@ struct SuggestedTimeCard: View {
             }
             SuggestedTimeMembers(slot: slot)
             FindATimePrimaryButton(title: "Book it", icon: .check, isLoading: isBooking) { await onBook() }
+                .padBottomActionWidth()
         }
     }
 }

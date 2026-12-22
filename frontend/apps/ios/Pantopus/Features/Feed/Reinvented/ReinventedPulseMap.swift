@@ -130,7 +130,7 @@ final class ReinventedMapModel {
         items.first { if case let .mark(mark) = $0 { mark.post.id == id } else { false } }
     }
 
-    /// A row tapped while the list follows the map (PHASE-6 B): its pin lights and flies into `open`'s middle (true: it moves).
+    /// A pin lights and flies into `open`'s middle, as one the rising sheet would cover does (true: it moves).
     @discardableResult
     func light(_ pin: Item?, in open: ReinventedMapBox? = nil) -> Bool {
         guard let pin else { return false }
@@ -379,7 +379,8 @@ struct ReinventedPulseMap: View {
             // PHASE-6 L: one pin per group, its picture first; a group's count at its top right, a tap zooms in.
             ForEach(model.groups) { group in
                 Annotation("", coordinate: group.lead.coordinate, anchor: .bottom) {
-                    pin(group).pointerHighlight(cornerRadius: Radii.md)
+                    ReinventedGroupPin(model: model, group: group, onOpen: onOpen)
+                        .pointerHighlight(cornerRadius: Radii.md)
                 }
             }
             if !model.atlas {
@@ -427,25 +428,6 @@ struct ReinventedPulseMap: View {
             }
         }
         .accessibilityIdentifier("reinventedPulse.map")
-    }
-
-    @ViewBuilder
-    private func pin(_ group: ReinventedPinGroup) -> some View {
-        let lit = model.focused == group.id || group.lead.matches(spotlight: model.spotlightId)
-        let drawn = ReinventedMapPin(lead: group, focused: lit, pictures: model.picturing.contains(group.id))
-        if group.count > 1 {
-            drawn
-                .scaleEffect(group.clusterScale, anchor: .bottom)
-                .overlay(alignment: .topTrailing) { ReinventedPinCount(count: group.count).offset(x: 4, y: -4) }
-                .onTapGesture { if !model.zoom(into: group) { onOpen(group.lead, group.members) } }
-                .accessibilityElement(children: .ignore)
-                .accessibilityLabel("\(group.count) here")
-                .accessibilityHint("Zooms in")
-                .accessibilityAddTraits(.isButton)
-                .accessibilityIdentifier("reinventedPulse.group.\(group.id)")
-        } else {
-            drawn.onTapGesture { onOpen(group.lead, group.members) }
-        }
     }
 }
 

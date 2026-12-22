@@ -1477,15 +1477,18 @@ public struct TransactionalDetailShell: View {
 
 /// The widths of a task, listing or invoice page's side panel.
 enum TransactionalDetailPanel {
-    /// The narrowest page that holds the item beside the panel.
-    static let minimumWidth: CGFloat = 760
+    /// The narrowest page that holds the item beside the panel: the width that holds two columns anywhere.
+    @MainActor static var minimumWidth: CGFloat {
+        WideLayout.minimumScreenWidth
+    }
 
     /// The item's widest beside the panel: Apple's reading width, centred in the rest of a wide window.
     static let itemReadingWidth: CGFloat = 672
 
     /// The panel: a phone's width, a little more on a big window; past the Duo's fold where it runs down the page.
+    /// Whichever side the Duo's tab strip is on: 455 or 371 pt are left of the fold, and the item reads in both.
     static func panel(in width: CGFloat, hinge: PlaceHinge?) -> CGFloat {
-        if let hinge, hinge.minX >= 380, width - hinge.maxX >= 320 {
+        if let hinge, hinge.minX >= 360, width - hinge.maxX >= 320 {
             return width - hinge.maxX
         }
         return width >= 1100 ? 400 : 360

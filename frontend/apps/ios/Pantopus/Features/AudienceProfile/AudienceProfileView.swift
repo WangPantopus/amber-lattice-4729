@@ -1327,9 +1327,6 @@ public struct AudienceProfileView: View {
             threadsFilterStrip(chips: loaded.threadsFilterChips)
             threadsListBody(loaded: loaded)
         }
-        // The page is wider than a list on a big screen (for the other tabs' two columns): the threads and their
-        // filters keep a column of the reading width in its middle.
-        .readableWidth()
         .accessibilityIdentifier("audienceProfileThreadsList")
     }
 
@@ -1388,20 +1385,41 @@ public struct AudienceProfileView: View {
             VStack(spacing: Spacing.s2) {
                 if loaded.threads.isEmpty {
                     emptyThreadsState
+                        .besideFold()
                 } else {
                     let visible = viewModel.visibleThreads
                     if visible.isEmpty {
                         emptyFilteredThreadsState
+                            .besideFold()
                     } else {
                         viewAllMessagesCTA
-                        ForEach(visible) { thread in
-                            threadRow(thread)
-                        }
+                            .padBottomActionWidth()
+                            .besideFold()
+                        threadCards(visible)
                     }
                 }
                 Spacer(minLength: Spacing.s6)
             }
-            .padding(Spacing.s4)
+            .padding(.vertical, Spacing.s4)
+            .wideColumnsMargins()
+        }
+    }
+
+    /// The threads' cards: two across on a big screen that holds them, row by row, the newest first; one under the other
+    /// elsewhere. A tap opens the Creator inbox, which has its list beside the open thread.
+    @ViewBuilder
+    private func threadCards(_ threads: [ThreadRowContent]) -> some View {
+        if WideLayout.mayBeBigScreen {
+            WideColumns {
+                ForEach(Array(threads.enumerated()), id: \.element.id) { index, thread in
+                    threadRow(thread)
+                        .padding(.bottom, Spacing.s2)
+                        .placeColumn(index.isMultiple(of: 2) ? .leading : .trailing, order: index)
+                }
+            }
+            .accessibilityElement(children: .contain)
+        } else {
+            ForEach(threads) { threadRow($0) }
         }
     }
 

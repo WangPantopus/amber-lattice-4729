@@ -29,6 +29,8 @@ struct BookingDetailView: View {
             content
                 .notBesideList()
         }
+        // On the whole window, or the whole pane beside the list, loading too.
+        .wideColumnsScreen()
         .background(Theme.Color.appBg)
         .navigationBarBackButtonHidden(true)
         .toolbar(.hidden, for: .navigationBar)
@@ -147,7 +149,7 @@ struct BookingDetailView: View {
                         timelineCard.schedulingSection(.trailing, order: 8, spacing: Spacing.s3)
                     }
                 }
-                .padding(.horizontal, Spacing.s4)
+                .wideColumnsMargins()
                 .padding(.top, Spacing.s4)
                 .padding(.bottom, viewModel.hasDock ? 110 : Spacing.s8)
             }
@@ -183,7 +185,8 @@ struct BookingDetailView: View {
                 .strokeBorder(Theme.Color.warningLight, lineWidth: 1)
         )
         .clipShape(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
-        .padding(.horizontal, Spacing.s4)
+        // As wide as the buttons under it.
+        .dockedAction(margin: Spacing.s4)
         .padding(.bottom, Spacing.s3)
         .accessibilityIdentifier("scheduling.bookingDetail.conflictBanner")
     }
@@ -293,10 +296,7 @@ struct BookingDetailView: View {
 
     private func dockBar(@ViewBuilder _ content: () -> some View) -> some View {
         HStack(spacing: Spacing.s2) { content() }
-            // On an iPad the buttons keep a button's width; half folded like a book, they sit beside the Duo's fold.
-            .padBottomActionWidth()
-            .besideFold()
-            .padding(.horizontal, Spacing.s4)
+            .dockedAction(margin: Spacing.s4)
             .padding(.top, Spacing.s3)
             .padding(.bottom, Spacing.s5)
             .background(Theme.Color.appSurface)
@@ -361,15 +361,20 @@ struct BookingDetailView: View {
 extension BookingDetailView {
     private var loadingView: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: Spacing.s3) {
-                Shimmer(width: 200, height: 20)
-                Shimmer(width: 150, height: 12)
-                Shimmer(width: 90, height: 22, cornerRadius: Radii.pill)
-                ForEach(0..<3, id: \.self) { _ in
+            // In the booking's two columns where they fit; elsewhere one column in this order.
+            WideColumns {
+                Shimmer(width: 200, height: 20).schedulingSection(.leading, order: 0)
+                Shimmer(width: 150, height: 12).schedulingSection(.leading, order: 1, spacing: Spacing.s3)
+                Shimmer(width: 90, height: 22, cornerRadius: Radii.pill).schedulingSection(.leading, order: 2, spacing: Spacing.s3)
+                ForEach(0..<3, id: \.self) { index in
                     Shimmer(height: 72, cornerRadius: Radii.xl)
+                        .schedulingSection(index < 2 ? .leading : .trailing, order: 3 + index, spacing: Spacing.s3)
                 }
+                SchedulingSplitOnly { Shimmer(height: 140, cornerRadius: Radii.xl).padding(.top, Spacing.s3) }
+                    .schedulingSection(.trailing, order: 6, isFirst: true)
             }
-            .padding(Spacing.s4)
+            .wideColumnsMargins()
+            .padding(.vertical, Spacing.s4)
         }
         .accessibilityLabel("Loading booking")
     }

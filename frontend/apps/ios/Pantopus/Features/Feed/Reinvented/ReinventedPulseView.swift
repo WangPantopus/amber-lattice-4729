@@ -25,7 +25,8 @@ struct ReinventedPulseView: View {
     @State var model = ReinventedPulseModel()
     @State var map = ReinventedMapModel()
     @State private var strip = ReinventedStripModel()
-    @State var height: Height = .half
+    /// Opens at the size the person last chose by hand (`ReinventedSheetSize`); half at first.
+    @State var height: Height = ReinventedSheetSize.kept
     @State private var showsFilters = false
     @State var lensOpen = false
     private let filterStore = ReinventedPulseFilterStore.shared
@@ -98,7 +99,9 @@ struct ReinventedPulseView: View {
             // The list window let go in a new place (PHASE-6 §8 M): asked again for the part it leaves open.
             .onChange(of: map.listWindow.frame) { _, _ in follow(in: geo, sideBySide: sideBySide) }
             .onChange(of: sideBySide, initial: true) { _, now in wide = now }
+            .modifier(ReinventedOpenedRemembered(open: height == .full && !sideBySide))
         }
+        .modifier(ReinventedKeyboardAside(on: !wide && !inAtlas))
         // The tab keeps its pages to a reading column: where the map fits beside the list, Pulse takes the width.
         .readableColumnWidens(from: ReinventedPulseColumns.widensFrom)
         .task {
@@ -114,7 +117,7 @@ struct ReinventedPulseView: View {
         }
         .task { await strip.read() }
         // A post made in the composer: the list it is in opens (Close circle or Around me) and says where it went.
-        .modifier(ReinventedPostedNote(pulse: model, map: map))
+        .modifier(ReinventedPostedNote(pulse: model, map: map, busy: lensOpen || postWindow.isOpen))
         .modifier(ReinventedMomentPostingHost(
             model: model,
             map: map,
@@ -187,6 +190,7 @@ struct ReinventedPulseView: View {
 
     /// The filters on (or the When moved): the list and the map read again with them.
     private func applyFilters() {
+        model.filtersChanged()
         map.apply(filters: filterStore.params(time: map.time, forList: false))
         Task { await model.apply(filters: filterStore.params(time: map.time, forList: true)) }
     }
@@ -248,8 +252,7 @@ struct ReinventedPulseView: View {
     }
 
     func open(_ moment: MomentDTO, alone: Bool = false) {
-        // Following the map, a row's Moment is flown to on the map behind it too (PHASE-6 B).
-        if model.box != nil, map.light(map.pin(ofMoment: moment.id), in: model.box) { model.flying(toRow: "moment-\(moment.id)") }
+        lightPin(map.pin(ofMoment: moment.id))
         if RetakePrompt.shared.opens(moment) { return }
         if ConvergencePrompt.shared.opens(moment) { return }
         if PinboardPrompt.shared.opens(moment, in: postWindow) { return }
@@ -271,17 +274,18 @@ struct ReinventedPulseView: View {
 
     /// A pin or a card on the map: a ring plays its Moments, a mark opens its post, a ticket its plan in Plans, a group at
     /// one spot its Moments as one run (`ReinventedPinGroup.run`). While the list follows the map (PHASE-6 B), a first tap
-    /// lights the pin and scrolls the list to its row (raising the sheet from its peek); a tap on the lit pin opens it.
+    /// lights the pin and scrolls the list to its row, looked for a few pages on (raising the sheet from its peek); a tap
+    /// on the lit pin opens it. A ticket has no row: it opens at once.
     private func open(_ item: ReinventedMapModel.Item, group: [ReinventedMapModel.Item], half: ReinventedMapBox?) {
         postWindow.noteTap() // the same tap reaches the map: it never closes the post's window (PHASE-6 §8 O)
         if !inAtlas, ReinventedSpotSheetModifier.needsSpotSheet(group) {
             spotGroup = ReinventedSpotGroup(items: group)
             return
         }
-        if model.box != nil, map.focused != item.id, let row = rowId(of: item) {
+        let rows = rowIds(of: item)
+        if model.box != nil, map.focused != item.id, !rows.isEmpty {
             map.focused = item.id
-            model.scrollTarget = row
-            if height == .peek { raise(for: item, row: row, into: half) }
+            if height == .peek { raise(for: item, rows: rows, into: half) } else { model.find(rows) }
             return
         }
         if !inAtlas, let run = ReinventedPinGroup.run(of: group, isMine: { model.isMine($0) }) { return playRun(run) }
@@ -315,7 +319,9 @@ extension ReinventedPulseView {
             line: sheetLine,
             lineDimmed: !inAtlas && model.box != nil && model.counting,
             accessory: retryButton,
-            content: panelContent
+            content: panelContent,
+            opensWithList: true,
+            onHand: choseByHand
         ) { small in
             addButton(small: small)
         }
@@ -414,21 +420,15 @@ extension ReinventedPulseView {
         withAnimation(.snappy(duration: 0.2)) { lensOpen = true }
     }
 
-    /// The list's row for a pin, when the list holds it.
-    private func rowId(of item: ReinventedMapModel.Item) -> String? {
-        let ids = Set(model.rows.map(\.id))
-        let candidates: [String] = switch item {
-        case let .ring(ring): ring.moments.map { "moment-\($0.id)" }
-        case let .mark(mark): ["post-\(mark.post.id)"]
-        case let .kept(kept): ["moment-\(kept.moment.id)"]
-        case .ticket: []
-        }
-        return candidates.first(where: ids.contains)
+    /// A row opens on the first tap, and its pin lights where it is (founder, 2026-12-21): the map stays put, so the list
+    /// that follows it does too.
+    private func lightPin(_ pin: ReinventedMapModel.Item?) {
+        if !inAtlas { map.focused = pin?.id }
     }
 
-    /// A post opened from the list: following the map, its pin is flown to as well.
+    /// A post opened from the list.
     func openPost(_ id: String) {
-        if model.box != nil, map.light(map.pin(ofPost: id), in: model.box) { model.flying(toRow: "post-\(id)") }
+        lightPin(map.pin(ofPost: id))
         if postWindow.open(post: id) { return } // 700 pt wide or more: its own window over the map (PHASE-6 §8 O)
         onOpenPost(id)
     }
@@ -456,6 +456,7 @@ extension ReinventedPulseView {
                 onAskCitation: openAskCitation,
                 onSwitchAllTime: switchAskToAllTime
             )
+            .keysRest(while: postWindow.watching != nil) // the arrow keys are the playing Moment's
             .onChange(of: ReinventedMapAsk.shared.lit?.answer?.headline) { _, headline in
                 if headline != nil, height == .peek { setHeight(.half) }
             }

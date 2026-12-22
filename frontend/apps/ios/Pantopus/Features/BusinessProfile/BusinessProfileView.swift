@@ -86,26 +86,7 @@ public struct BusinessProfileView: View {
             savedAffordanceOverlay
         }
         .offlineBanner(isOffline: !NetworkMonitor.shared.isOnline)
-        .confirmationDialog(
-            "More",
-            isPresented: Binding(
-                get: { viewModel.showOverflow },
-                set: { viewModel.showOverflow = $0 }
-            ),
-            titleVisibility: .hidden
-        ) {
-            if let ownedBusinessId {
-                Button("Edit business page") { onEdit(ownedBusinessId) }
-            }
-            if let pending = loadedSavedPlace {
-                Button(savedPlaceIsSaved(pending) ? "Remove saved place" : "Save business") {
-                    savedStore.toggle(pending)
-                }
-            }
-            Button("Share business") { shareBusiness() }
-            Button("Report", role: .destructive) { showsReportSheet = true }
-            Button("Cancel", role: .cancel) {}
-        }
+        .modifier(moreMenu(.screen))
         .accessibilityIdentifier("businessProfile")
         // Taps that count for the business's funnel (Wave F); the owner's preview sets none.
         .environment(\.businessPageTap, BusinessPageTap { viewModel.beacon($0) })
@@ -305,7 +286,8 @@ public struct BusinessProfileView: View {
                 endorsements: endorsing.summary,
                 onRetryReviews: retryReviews,
                 shop: shopping.actions(for: payload, viewModel: viewModel),
-                onOpenBag: shopping.bagAction(for: payload)
+                onOpenBag: shopping.bagAction(for: payload),
+                moreMenu: moreMenu
             )
         case .notFound:
             NotFoundLayout(onBack: onBack) { Task { await viewModel.refresh() } }
@@ -316,6 +298,20 @@ public struct BusinessProfileView: View {
 
     private func presentOverflow() {
         viewModel.showOverflow = true
+    }
+
+    /// The ••• button's choices, on the screen or at the button.
+    private func moreMenu(_ place: DialogPlace) -> BusinessPageMenu {
+        let saved = loadedSavedPlace
+        return BusinessPageMenu(
+            isOpen: Binding(get: { viewModel.showOverflow }, set: { viewModel.showOverflow = $0 }),
+            place: place,
+            onEdit: ownedBusinessId.map { id in { onEdit(id) } },
+            onToggleSaved: saved.map { pending in { savedStore.toggle(pending) } },
+            isSaved: saved.map(savedPlaceIsSaved) ?? false,
+            onShare: shareBusiness,
+            onReport: openReport
+        )
     }
 
     private func openReport() {
@@ -440,6 +436,8 @@ struct BusinessProfileLoadedView: View {
     var shop = StorefrontActions()
     /// "View bag"; nil (the owner preview, the business's own team) draws no bar.
     var onOpenBag: (@MainActor () -> Void)?
+    /// What the ••• button opens at itself on a big screen; phones open it from the screen.
+    var moreMenu: (@MainActor (DialogPlace) -> BusinessPageMenu)?
     @State private var bags = StorefrontBags.shared
     /// The status bar's height. The banner runs under it, so the floating Back, Share and More buttons sit on the
     /// banner instead of on the logo (no status bar above the screen, as on the iPhone Duo's side strip: 0).
@@ -493,6 +491,7 @@ struct BusinessProfileLoadedView: View {
                 onBack: onBack,
                 onShare: onShare,
                 onMore: onMore,
+                moreMenu: moreMenu,
                 showsSave: content.savedPlace != nil,
                 isSaved: isSaved,
                 onToggleSavedPlace: onToggleSavedPlace
@@ -590,46 +589,50 @@ private struct BusinessProfileSections: View {
                 )
             }
 
-            if WideLayout.isPad {
-                padColumns
+            // Picked by device, which a fold doesn't change, so the page keeps its place.
+            if WideLayout.mayBeBigScreen {
+                wideColumns
             } else {
-                punchCardSection
-                storefrontSection
-                aboutSection
-                hoursSection
-                serviceAreaSection
-                otherLocationsSection
-                servicesSection
-                recentWorkSection
-                endorsementsSection
-                reviewsSection
+                whatTheySell
+                whoTheyAre
+                whatTheyDo
             }
             footer
         }
     }
 
-    /// On an iPad window wide enough: who they are and where they work (About, Hours, Service area) in one column,
-    /// what they do and what people say (Services, Recent work, Reviews) beside it. A narrower window keeps one
-    /// column, in the phone's order.
-    private var padColumns: some View {
+    /// Where the page is wide enough, on an iPad and the open Duo: who they are and where they work beside what they
+    /// sell, what they do and what people say. Narrower, one column in the phone's order.
+    private var wideColumns: some View {
         WideColumns {
-            VStack(alignment: .leading, spacing: Spacing.s0) {
-                aboutSection
-                hoursSection
-                serviceAreaSection
-                otherLocationsSection
-            }
-            .placeColumn(.leading, order: 0)
-            VStack(alignment: .leading, spacing: Spacing.s0) {
-                punchCardSection
-                storefrontSection
-                servicesSection
-                recentWorkSection
-                endorsementsSection
-                reviewsSection
-            }
-            .placeColumn(.trailing, order: 1)
+            VStack(alignment: .leading, spacing: Spacing.s0) { whatTheySell }
+                .placeColumn(.trailing, order: 0)
+            VStack(alignment: .leading, spacing: Spacing.s0) { whoTheyAre }
+                .placeColumn(.leading, order: 1)
+            VStack(alignment: .leading, spacing: Spacing.s0) { whatTheyDo }
+                .placeColumn(.trailing, order: 2)
         }
+        // VoiceOver reads both columns before what stands under them.
+        .accessibilityElement(children: .contain)
+    }
+
+    @ViewBuilder private var whatTheySell: some View {
+        punchCardSection
+        storefrontSection
+    }
+
+    @ViewBuilder private var whoTheyAre: some View {
+        aboutSection
+        hoursSection
+        serviceAreaSection
+        otherLocationsSection
+    }
+
+    @ViewBuilder private var whatTheyDo: some View {
+        servicesSection
+        recentWorkSection
+        endorsementsSection
+        reviewsSection
     }
 
     // About
@@ -1145,6 +1148,7 @@ private struct FloatingControls: View {
     let onBack: @MainActor () -> Void
     let onShare: @MainActor () -> Void
     let onMore: @MainActor () -> Void
+    let moreMenu: (@MainActor (DialogPlace) -> BusinessPageMenu)?
     let showsSave: Bool
     let isSaved: Bool
     let onToggleSavedPlace: @MainActor () -> Void
@@ -1160,6 +1164,7 @@ private struct FloatingControls: View {
                 }
                 control(.share, label: "Share", action: onShare)
                 control(.moreHorizontal, label: "More actions", action: onMore)
+                    .dialogsOpenHere { if let moreMenu { $0.modifier(moreMenu(.button("more"))) } }
             }
         }
         .padding(.horizontal, Spacing.s3)

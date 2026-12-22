@@ -35,7 +35,7 @@ struct TodayTabExtras {
     /// Opens an agenda task over Today, so Back comes back here (as on
     /// Android). Without it the task opens in the Place tab.
     var onOpenTask: ((_ homeId: String, _ taskId: String) -> Void)?
-    /// Needs you (AI phase 3): under the sky, above "Coming up at home".
+    /// Needs you (AI phase 3): right under the house and the quick strip, above the hours ahead (spec 2.1).
     var needsYou: TodayNeedsYouModel?
     /// What the tab says first about the place (a claim's status, "Saved place"): first in the leading column.
     var lead: AnyView?
@@ -136,7 +136,7 @@ struct PlaceTodayDetailContent: View {
                 .sheet(item: $governments) { sheet in
                     BallotGovernmentsView(governments: sheet.governments, address: intel.place.line1) { governments = nil }
                         .presentationDragIndicator(.hidden)
-                        .presentationSizingPageOnIPad()
+                        .presentationSizingPageFittedOnIPad()
                 }
         }
     }
@@ -164,10 +164,6 @@ struct PlaceTodayDetailContent: View {
                 if tab != nil, DispatchFlags.shared.isOn {
                     DispatchNeedEntry(homeId: vm.calendarHomeId)
                         .padding(.top, houseOn ? 0 : Spacing.s3)
-                }
-                // With the house on Today the card sits under the picture instead (`houseUnderPicture`).
-                if let needsYou = tab?.needsYou, !houseOn {
-                    TodayNeedsYouCard(model: needsYou, hiddenTaskIds: agendaTaskIds, onOpenTask: tab?.onOpenTask)
                 }
                 // Christmas 1 to 45 days away while cards are open (TABCARD): the tab's countdown, above the agenda.
                 if tab != nil, let days = ChristmasCountdownCard.days(open: HolidayCardDoors.shared.isOpen) {
@@ -350,9 +346,7 @@ extension PlaceTodayDetailContent {
                     house: skyHouse
                 )
                 .padding(.top, 12)
-                // Ask Pantopus, Order & Book, Pay and Post right under the house (spec 2.1, 2026-12-20).
-                if let tab { TodayQuickStrip(onAsk: tab.onAsk) }
-                if houseOn { houseUnderPicture(proxy: proxy) }
+                underSky(proxy: proxy, picture: true)
                 // On Today the strip leaves out the band of an alert the advisory card above already draws (spec 2.1's
                 // de-dupe); any other alert keeps its band, and every hour, the rain line and the spoken summary stay.
                 TodayHourlyStrip(
@@ -367,10 +361,22 @@ extension PlaceTodayDetailContent {
             } else {
                 PlaceDetailSectionLabel(text: "Weather")
                 vm.fallbackCard(weather)
-                if let tab { TodayQuickStrip(onAsk: tab.onAsk) }
+                underSky(proxy: proxy, picture: false)
             }
-        } else if let tab {
+        } else {
+            underSky(proxy: proxy, picture: false)
+        }
+    }
+
+    /// Right under the house, above the hours ahead (spec 2.1, 2026-12-20): Ask Pantopus, Order & Book, Pay and Post,
+    /// the house's question while it applies, then "Needs you", whichever way Today is drawn and also while the weather
+    /// couldn't be read. Place's own Today page has none of them.
+    @ViewBuilder
+    private func underSky(proxy: ScrollViewProxy, picture: Bool) -> some View {
+        if let tab {
             TodayQuickStrip(onAsk: tab.onAsk)
+            if picture, houseOn { houseQuestion(proxy: proxy) }
+            if let needsYou = tab.needsYou { needsYouCard(needsYou, proxy: proxy) }
         }
     }
 
@@ -526,7 +532,7 @@ extension PlaceTodayDetailContent {
         house.things = SkyHouseThings(mailbox: LaunchFeatures.mailbox, flagUp: unopenedMail > 0, note: first != nil, lantern: plan != nil)
         house.onMail = { rootTabs.selected = .mail }
         house.noteWords = words.hasSuffix(".") ? String(words.dropLast()) : words
-        house.onNote = { if let first { TodayNeedsYouCard.open(first, onOpenTask: tab?.onOpenTask) } }
+        house.onNote = { if let first { TodayNeedsYouCard.open(first, from: rootTabs, onOpenTask: tab?.onOpenTask) } }
         house.lanternTitle = plan?.title ?? ""
         house.onLantern = {
             guard let plan else { return }
@@ -553,9 +559,9 @@ extension PlaceTodayDetailContent {
         return TodayHousePickup(card.data)
     }
 
-    /// Under the picture, above the hourly strip: the question while it applies, then "Needs you" in words.
+    /// Under the picture: the question while it applies.
     @ViewBuilder
-    func houseUnderPicture(proxy: ScrollViewProxy) -> some View {
+    func houseQuestion(proxy: ScrollViewProxy) -> some View {
         if let pickup = cityPickup {
             TodayHouseQuestion(
                 pickup: pickup,
@@ -566,7 +572,14 @@ extension PlaceTodayDetailContent {
             )
             .padding(.top, 12)
         }
-        if let needsYou = tab?.needsYou {
+    }
+
+    /// "Needs you": in the house's words where the house is, else as it was.
+    @ViewBuilder
+    func needsYouCard(_ needsYou: TodayNeedsYouModel, proxy: ScrollViewProxy) -> some View {
+        if !houseOn {
+            TodayNeedsYouCard(model: needsYou, hiddenTaskIds: agendaTaskIds, onOpenTask: tab?.onOpenTask)
+        } else {
             TodayNeedsYouCard(
                 model: needsYou,
                 hiddenTaskIds: agendaTaskIds,

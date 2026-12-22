@@ -163,7 +163,8 @@ extension MomentsViewer {
         // A coupon is clipped from the person's own offers, in their home's mail. Its own people see the page.
         case "coupon" where !model.isMine && LaunchFeatures.mailbox && action.href?.hasPrefix("/app/mailbox") == true:
             model.close()
-            MailboxRootViewModel.pendingShowOffers = true
+            // In the window in use, which opens the link below.
+            MailboxRootViewModel.pendingShowOffers = MailboxAsk(sceneID: AppScenes.current?.session.persistentIdentifier)
             NotificationCenter.default.post(name: .mailboxShowOffers, object: nil)
             DeepLinkRouter.shared.handle(path: "/mailbox")
         default:

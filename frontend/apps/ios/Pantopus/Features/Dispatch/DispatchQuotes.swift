@@ -67,10 +67,23 @@ enum DispatchAccessKind: String, CaseIterable, Identifiable {
     }
 }
 
-/// The quotes that arrived, side by side when they fit, else in a row to scroll.
+/// The quotes that arrived, side by side when they fit, else in a row to scroll; on a big screen all of them at once.
 struct DispatchQuotesSection: View {
     let quotes: [DispatchQuoteDTO]
+    /// How wide they may be on a big screen; nil on a phone.
+    var room: CGFloat?
     let onPick: @MainActor (DispatchQuoteDTO) -> Void
+
+    /// The narrowest card on a big screen: one of two is as wide as on a phone, one of three has room for the business's
+    /// name beside its picture, so a third goes under the first two before that. They grow with the text.
+    @ScaledMetric private var narrowestOfTwo: CGFloat = 164
+    @ScaledMetric private var narrowestOfThree: CGFloat = 200
+    /// Each business's lines are this tall: on a big screen the prices under them stand level.
+    @State private var nameHeights: [String: CGFloat] = [:]
+
+    private var tallestName: CGFloat? {
+        room == nil ? nil : quotes.compactMap { nameHeights[$0.id] }.max()
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: Spacing.s2) {
@@ -78,22 +91,22 @@ struct DispatchQuotesSection: View {
                 .scaledFont(16, weight: .semibold)
                 .foregroundStyle(Theme.Color.appText)
                 .accessibilityAddTraits(.isHeader)
-            if quotes.count <= 2 {
+            if let room {
+                DispatchCardRows(
+                    items: quotes,
+                    room: room,
+                    narrowest: quotes.count > 2 ? narrowestOfThree : narrowestOfTwo,
+                    most: 3
+                ) { card($0) }
+            } else if quotes.count <= 2 {
                 // Two fit side by side on a phone; their words wrap.
                 HStack(alignment: .top, spacing: Spacing.s2) {
                     ForEach(quotes) { card($0).frame(maxWidth: .infinity) }
                 }
             } else {
-                // Side by side where they all fit at a readable width (three need 676 pt: the iPad's 840 pt column);
-                // else a row to scroll, as on a phone and in the open Duo's 672 pt column.
-                ViewThatFits(in: .horizontal) {
+                ScrollView(.horizontal, showsIndicators: false) {
                     HStack(alignment: .top, spacing: Spacing.s2) {
-                        ForEach(quotes) { card($0).frame(minWidth: 220, idealWidth: 220, maxWidth: .infinity) }
-                    }
-                    ScrollView(.horizontal, showsIndicators: false) {
-                        HStack(alignment: .top, spacing: Spacing.s2) {
-                            ForEach(quotes) { card($0).frame(width: 250) }
-                        }
+                        ForEach(quotes) { card($0).frame(width: 250) }
                     }
                 }
             }
@@ -114,6 +127,10 @@ struct DispatchQuotesSection: View {
                     reviewCount: quote.reviewCount,
                     licensed: quote.licenseVerified
                 )
+                .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height in
+                    if room != nil { nameHeights[quote.id] = height }
+                }
+                .frame(minHeight: tallestName, alignment: .top)
             }
             Text(quote.totalText ?? quote.quoteCard?.totalText ?? "")
                 .scaledFont(22, weight: .bold)
@@ -132,11 +149,18 @@ struct DispatchQuotesSection: View {
                 }
                 .foregroundStyle(Theme.Color.appText)
             }
+            if room != nil, let lines = quote.quoteCard?.linesText {
+                // What it is for: compared here, without opening each.
+                Text(lines)
+                    .scaledFont(13)
+                    .foregroundStyle(Theme.Color.appText)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
             if let notes = quote.scopeNotes, !notes.isEmpty {
                 Text(notes)
                     .scaledFont(13)
                     .foregroundStyle(Theme.Color.appTextSecondary)
-                    .lineLimit(4)
+                    .lineLimit(room == nil ? 4 : 12)
             }
             Spacer(minLength: 0)
             PrimaryButton(title: "Choose") { onPick(quote) }
@@ -154,7 +178,8 @@ struct DispatchQuotesSection: View {
     }
 }
 
-/// Picking one quote: its terms, then how they get in, then Book (and the deposit by card where it asks one).
+/// Picking one quote: its terms, then how they get in, then Book (and the deposit by card where it asks one). On a wide
+/// sheet the terms stay in view beside it.
 struct DispatchApproveSheet: View {
     let quote: DispatchQuoteDTO
     let model: DispatchDetailModel
@@ -163,48 +188,35 @@ struct DispatchApproveSheet: View {
     @State private var note = ""
     @State private var problem: String?
     @State private var noteRefused = false
+    /// What the sheet holds is this tall: an iPad's card is as tall. Its usual height until it is measured.
+    @State private var height: CGFloat = 440
     @FocusState private var typing: Bool
 
     var body: some View {
         NavigationStack {
             ScrollViewReader { proxy in
-                ScrollView {
-                    VStack(alignment: .leading, spacing: Spacing.s4) {
-                        DispatchPanel(identifier: "dispatch.approve.terms") {
-                            if let business = quote.business {
-                                DispatchBusinessLine(
-                                    business: business,
-                                    rating: quote.rating,
-                                    reviewCount: quote.reviewCount,
-                                    licensed: quote.licenseVerified
-                                )
-                            }
-                            if let card = quote.quoteCard {
-                                QuoteSummary(card: card, isFull: true)
-                            } else {
-                                if let total = quote.totalText { QuoteAmountRow(label: "Price", text: total, isTotal: true) }
-                                if quote.hasDeposit, let deposit = quote.depositText { QuoteAmountRow(label: "Deposit now", text: deposit) }
-                                if let when = quote.proposedWindow?.shown { QuoteAmountRow(label: "When", text: when) }
-                            }
-                            if let notes = quote.scopeNotes, !notes.isEmpty {
-                                Text(notes)
-                                    .scaledFont(14)
-                                    .foregroundStyle(Theme.Color.appText)
-                                    .fixedSize(horizontal: false, vertical: true)
-                            }
-                            DispatchNote(
-                                text: "You're agreeing to exactly these terms. If they change anything, you'll be asked again.",
-                                icon: .shieldCheck
-                            )
-                        }
-                        accessPanel
-                        if let problem {
-                            DispatchNote(text: problem, icon: .alertCircle, tint: Theme.Color.error)
-                                .accessibilityIdentifier("dispatch.approve.problem")
-                        }
-                        Color.clear.frame(height: 1).id("approve.end")
+                QuoteFormBeside(identifier: "dispatch.approve", contentHeight: $height) { isBeside in
+                    if !isBeside { terms }
+                    accessPanel
+                    if let problem {
+                        DispatchNote(text: problem, icon: .alertCircle, tint: Theme.Color.error)
+                            .accessibilityIdentifier("dispatch.approve.problem")
                     }
-                    .padding(Spacing.s4)
+                    Color.clear.frame(height: 1).id("approve.end")
+                } result: {
+                    LivePreviewHeading(text: "The quote you're booking")
+                    terms
+                } bar: {
+                    PrimaryButton(title: bookTitle, isLoading: model.working == "approve" || model.working == "deposit") { await book() }
+                        .accessibilityIdentifier("dispatch.approve.book")
+                        .padBottomActionWidth()
+                        .padding(.horizontal, Spacing.s4)
+                        .padding(.vertical, Spacing.s2)
+                        .background(alignment: .top) {
+                            Theme.Color.appSurface
+                                .overlay(alignment: .top) { Divider() }
+                                .ignoresSafeArea(edges: .bottom)
+                        }
                 }
                 // The note's field opens under the choice: bring it into view and start typing.
                 .onChange(of: kind) { _, picked in
@@ -213,7 +225,6 @@ struct DispatchApproveSheet: View {
                     typing = true
                 }
             }
-            .scrollDismissesKeyboard(.interactively)
             .background(Theme.Color.appBg)
             .navigationTitle("Book this quote")
             .navigationBarTitleDisplayMode(.inline)
@@ -223,22 +234,42 @@ struct DispatchApproveSheet: View {
                         .accessibilityIdentifier("dispatch.approve.cancel")
                 }
             }
-            .safeAreaInset(edge: .bottom, spacing: 0) {
-                PrimaryButton(title: bookTitle, isLoading: model.working == "approve" || model.working == "deposit") { await book() }
-                    .accessibilityIdentifier("dispatch.approve.book")
-                    .padding(.horizontal, Spacing.s4)
-                    .padding(.vertical, Spacing.s2)
-                    .background(alignment: .top) {
-                        Theme.Color.appSurface
-                            .overlay(alignment: .top) { Divider() }
-                            .ignoresSafeArea(edges: .bottom)
-                    }
-            }
         }
-        .presentationDragIndicator(.visible)
-        .presentationSizingPageOnIPad()
+        .quoteCardHeight(height)
+        // Page-wide on an iPad and only as tall as its two parts. Phones keep their sheet.
+        .presentationSizingPageFittedOnIPad([.large], dragIndicator: .visible)
         .interactiveDismissDisabled(model.working != nil)
         .accessibilityIdentifier("dispatch.approve")
+    }
+
+    private var terms: some View {
+        DispatchPanel(identifier: "dispatch.approve.terms") {
+            if let business = quote.business {
+                DispatchBusinessLine(
+                    business: business,
+                    rating: quote.rating,
+                    reviewCount: quote.reviewCount,
+                    licensed: quote.licenseVerified
+                )
+            }
+            if let card = quote.quoteCard {
+                QuoteSummary(card: card, isFull: true)
+            } else {
+                if let total = quote.totalText { QuoteAmountRow(label: "Price", text: total, isTotal: true) }
+                if quote.hasDeposit, let deposit = quote.depositText { QuoteAmountRow(label: "Deposit now", text: deposit) }
+                if let when = quote.proposedWindow?.shown { QuoteAmountRow(label: "When", text: when) }
+            }
+            if let notes = quote.scopeNotes, !notes.isEmpty {
+                Text(notes)
+                    .scaledFont(14)
+                    .foregroundStyle(Theme.Color.appText)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            DispatchNote(
+                text: "You're agreeing to exactly these terms. If they change anything, you'll be asked again.",
+                icon: .shieldCheck
+            )
+        }
     }
 
     private var bookTitle: String {

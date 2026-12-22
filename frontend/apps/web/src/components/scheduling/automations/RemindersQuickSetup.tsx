@@ -184,7 +184,7 @@ function RemindersQuickSetupForOwner({ owner }: { owner: SchedulingOwnerRef }) {
   }
 
   return (
-    <div className="mx-auto max-w-2xl space-y-4 pb-24">
+    <div className="mx-auto max-w-2xl space-y-4 pb-4">
       <header>
         <p
           className={clsx(
@@ -352,30 +352,28 @@ function RemindersQuickSetupForOwner({ owner }: { owner: SchedulingOwnerRef }) {
         .
       </p>
 
-      {/* Sticky save bar */}
-      <div className="fixed inset-x-0 bottom-[var(--fab-lift,0px)] z-10 border-t border-app-border bg-app-surface/95 backdrop-blur lg:left-60">
-        <div className="mx-auto flex max-w-2xl items-center justify-between gap-3 px-4 py-3">
-          {saved && !dirty ? (
-            <span className="inline-flex items-center gap-1.5 text-[12.5px] font-semibold text-app-success">
-              <Check className="h-4 w-4" strokeWidth={3} aria-hidden />
-              Reminders saved
-            </span>
-          ) : (
-            <span className="text-[12.5px] text-app-text-secondary">
-              {selected.length === 0
-                ? "No reminders — attendees still get their confirmation."
-                : `${selected.length} reminder${selected.length > 1 ? "s" : ""} selected`}
-            </span>
-          )}
-          <button
-            type="button"
-            onClick={() => void save()}
-            disabled={saving || !dirty}
-            className="inline-flex items-center justify-center gap-1.5 rounded-lg bg-primary-600 px-5 py-2 text-sm font-semibold text-white shadow-sm transition hover:bg-primary-700 disabled:cursor-not-allowed disabled:opacity-50"
-          >
-            {saving ? "Saving…" : "Save"}
-          </button>
-        </div>
+      {/* Sticky save bar, as the hub's: flush on the phone's tab bar, with room for the round + at its right end. */}
+      <div className="sticky bottom-[min(54px,var(--fab-lift,0px))] z-10 -mx-4 flex items-center justify-between gap-3 border-t border-app-border bg-app-surface/95 py-3 pl-4 pr-20 backdrop-blur min-[1360px]:pr-4">
+        {saved && !dirty ? (
+          <span className="inline-flex items-center gap-1.5 text-[12.5px] font-semibold text-app-success">
+            <Check className="h-4 w-4" strokeWidth={3} aria-hidden />
+            Reminders saved
+          </span>
+        ) : (
+          <span className="text-[12.5px] text-app-text-secondary">
+            {selected.length === 0
+              ? "No reminders — attendees still get their confirmation."
+              : `${selected.length} reminder${selected.length > 1 ? "s" : ""} selected`}
+          </span>
+        )}
+        <button
+          type="button"
+          onClick={() => void save()}
+          disabled={saving || !dirty}
+          className="inline-flex items-center justify-center gap-1.5 rounded-lg bg-primary-600 px-5 py-2 text-sm font-semibold text-white shadow-sm transition hover:bg-primary-700 disabled:cursor-not-allowed disabled:opacity-50"
+        >
+          {saving ? "Saving…" : "Save"}
+        </button>
       </div>
     </div>
   );

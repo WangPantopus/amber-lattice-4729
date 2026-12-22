@@ -2,23 +2,22 @@
 //  ComposeBroadcastPreview.swift
 //  Pantopus
 //
-//  The broadcast being written, as its card will look on the Beacon's page, beside the composer on a big screen wide
-//  enough for two columns. The page's own card (`PublicProfileBroadcastCard`) draws it from the draft. Phones and
-//  narrow windows draw nothing here: the composer is as before.
+//  The broadcast being written, as its card will look on the Beacon's page: beside the composer on a big screen wide
+//  enough for two columns, under it on one that isn't (the open iPhone Duo and an iPad mini held upright). The page's
+//  own card (`PublicProfileBroadcastCard`) draws it from the draft. Phones draw nothing here: the composer is as before.
 //
 
 import SwiftUI
 
 struct ComposeBroadcastPreview: View {
     let draft: ComposeBroadcastDraft
-    @Environment(\.wideColumnsSplit) private var split
     /// The picked photos as files the card can load, by attachment, written off the main thread when they change.
     @State private var stills: [String: URL] = [:]
     /// Where those files are: this composer's own folder, kept while it is open (one column or two) and gone with it.
     @State private var files: ComposeBroadcastPreviewFiles?
 
     var body: some View {
-        if split {
+        if WideLayout.isBigScreen {
             VStack(alignment: .leading, spacing: Spacing.s2) {
                 Text("PREVIEW")
                     .font(.system(size: 10.5, weight: .bold))
@@ -29,7 +28,8 @@ struct ComposeBroadcastPreview: View {
                 PublicProfileBroadcastCard(post: post) {}
                     // A picture of the broadcast, not one: nothing on it opens.
                     .allowsHitTesting(false)
-                    .accessibilityElement(children: .combine)
+                    .accessibilityElement(children: .ignore)
+                    .accessibilityLabel("Preview, not sent. \(post.body)")
                 Text("How your broadcast will look on your Beacon. It changes as you write.")
                     .font(.system(size: 11))
                     .foregroundStyle(Theme.Color.appTextSecondary)

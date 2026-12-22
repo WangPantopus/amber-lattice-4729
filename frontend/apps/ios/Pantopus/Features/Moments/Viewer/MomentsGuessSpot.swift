@@ -189,7 +189,7 @@ struct MomentGuessSheet: View {
 
     /// The sheet holds two phone-wide halves edge to edge (`WideColumns`' two columns, less their margins).
     private var showsMoment: Bool {
-        pictureURL != nil && WideLayout.splits(width: width + 2 * WideLayout.margin, dynamicTypeSize: dynamicTypeSize)
+        pictureURL != nil && WideLayout.splits(width: width + 2 * Spacing.s4, dynamicTypeSize: dynamicTypeSize)
     }
 
     var body: some View {

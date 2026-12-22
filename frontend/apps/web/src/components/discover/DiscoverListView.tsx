@@ -152,7 +152,7 @@ export default function DiscoverListView({
   // The things the words match come first, then the businesses (spec 2.1b); all of them are in the Items nearby tab. None
   // on top while a filter is on that says nothing about a thing (Verified only, a category): they may not fit it.
   const itemsFit = !onlyBusinessesFit(filters) && filters.categories.length === 0;
-  const thing = useFirstItems({ words: debouncedQuery, point: center, radiusMiles: filters.radiusMiles }, showBusinessUI && !homeLoading && itemsFit);
+  const thing = useFirstItems({ words: debouncedQuery, point: center, radiusMiles: filters.radiusMiles }, showBusinessUI && !homeLoading && !noLocation && itemsFit);
   const firstItems = thing.items.filter((item) => itemFitsIntent(item, intent) && (!filters.openNow || item.business.open_now === true)).slice(0, FIRST_ITEMS);
   const reading = showLoading || (thing.waiting && !error);
   // With no business on Pantopus to show either, places that couldn't be read are a failure, never "No results found".

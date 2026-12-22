@@ -27,6 +27,9 @@ public struct WizardShell<Content: View>: View {
     @State private var showsDiscard = false
     /// What the wizard shows beside its step on a big screen (`livePreview(_:)`), nil for none.
     private var preview: (@MainActor () -> AnyView)?
+    private var previewContentWidth = WizardWideLayout.previewContentWidth
+    /// What the wizard's main button shares (`mainButtonShares(item:items:)`), nil for none.
+    private var share: WizardShare?
     /// The middle area's width and the Duo's fold across it, for the wide layout.
     @State private var areaWidth: CGFloat = 0
     @State private var hinge: PlaceHinge?
@@ -45,10 +48,25 @@ public struct WizardShell<Content: View>: View {
 
     /// On a big screen wide enough, `preview` shows beside the step (what is being made, as it will look), and a wizard
     /// that names its steps (`WizardStepNaming`) lists them down the left. Phones, the closed Duo and narrow windows
-    /// keep the step alone, as before.
-    public func livePreview(_ preview: @escaping @MainActor () -> some View) -> Self {
+    /// keep the step alone, as before. The preview is as wide as a card or a post in its column; a page that is read
+    /// (a document) passes a larger `contentWidth`, or `.infinity` for the whole column.
+    public func livePreview(contentWidth: CGFloat? = nil, _ preview: @escaping @MainActor () -> some View) -> Self {
         var copy = self
+        if let contentWidth { copy.previewContentWidth = contentWidth }
         copy.preview = { AnyView(preview()) }
+        return copy
+    }
+
+    /// The system share sheet a step's main button opens ("Share link"), while `item` is set: on an iPad it points at
+    /// that button, on iPhones it is the sheet it always was (`systemShareSheet(item:)`). For a wizard's whole life, not
+    /// only on the step that shares.
+    func mainButtonShares<Item: Identifiable>(item: Binding<Item?>, items: @escaping @MainActor (Item) -> [Any]) -> Self {
+        let isPresented = Binding<Bool>(
+            get: { item.wrappedValue != nil },
+            set: { if !$0 { item.wrappedValue = nil } }
+        )
+        var copy = self
+        copy.share = WizardShare(isPresented: isPresented) { item.wrappedValue.map(items) ?? [] }
         return copy
     }
 
@@ -72,6 +90,8 @@ public struct WizardShell<Content: View>: View {
             stickyCTA(chrome: chrome)
         }
         .background(Theme.Color.appBg)
+        // Half folded like a book, a step with nothing beside it keeps to one page instead of running across the crease.
+        .readableColumnBesideFoldWhereAlone()
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("wizardShell")
         .wizardCloseConfirm(
@@ -122,8 +142,13 @@ public struct WizardShell<Content: View>: View {
     /// The steps' names where this step is one of them: a step outside the count (a success screen, a recovery
     /// screen, a mode with fewer steps) shows the step alone, so the list never shows every step as not started.
     private var listedStepNames: [String]? {
-        guard let stepNames, stepNames.count == model.chrome.progressLabel.steps?.total else { return nil }
-        return stepNames
+        guard let stepNames else { return nil }
+        let isListed = model.chrome.progressLabel.steps.map { $0.total == stepNames.count } ?? (uncountedStep != nil)
+        return isListed ? stepNames : nil
+    }
+
+    private var uncountedStep: Int? {
+        (model as? any WizardStepNaming)?.uncountedStep
     }
 
     /// Something may show beside the step: on a big screen, below the accessibility text sizes.
@@ -152,7 +177,7 @@ public struct WizardShell<Content: View>: View {
             if showsRail, let listedStepNames {
                 WizardShellStepRail(
                     names: listedStepNames,
-                    current: model.chrome.progressLabel.steps?.current,
+                    current: model.chrome.progressLabel.steps?.current ?? uncountedStep,
                     skipped: (model as? any WizardStepNaming)?.skippedSteps ?? [],
                     accent: identity.accent
                 )
@@ -162,11 +187,17 @@ public struct WizardShell<Content: View>: View {
             // Beside a preview the step takes its share; beside the steps' list alone it keeps a reading width,
             // centered in the room left. Elsewhere it takes the column, as every wizard's step does.
             stepScroll
+                .environment(\.livePreviewIsShown, showsPreview)
                 .frame(width: showsPreview ? layout.step : nil)
                 .frame(maxWidth: showsRail && !showsPreview ? WizardWideLayout.stepReadingWidth : nil)
                 .frame(maxWidth: .infinity)
             if showsPreview, let preview {
-                LivePreviewColumn(layout: layout, identifier: "wizardLivePreview", preview: preview)
+                LivePreviewColumn(
+                    layout: layout,
+                    identifier: "wizardLivePreview",
+                    contentWidth: previewContentWidth,
+                    preview: preview
+                )
             }
         }
         // Takes the room it is offered, not the room its parts add up to: they get their widths from this one, so measured
@@ -265,6 +296,7 @@ public struct WizardShell<Content: View>: View {
                     await MainActor.run { model.primaryTapped() }
                 }
                 .accessibilityIdentifier(chrome.primaryCTAIdentifier)
+                .modifier(WizardShareSheet(share: share))
             }
             .padBottomActionWidth()
             // Half folded like a book, on one side of the iPhone Duo's fold; the bar itself stays full width.

@@ -45,7 +45,6 @@ struct HubComposedNote: View {
         .padding(.vertical, 9)
         .background(theme.accentBg)
         .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
-        .padding(.horizontal, Spacing.s4)
         .padding(.bottom, Spacing.s3)
     }
 
@@ -101,7 +100,6 @@ struct HubLinkCard: View {
         }
         .padding(14)
         .setupCard(radius: Radii.xl)
-        .padding(.horizontal, Spacing.s4)
         .padding(.top, 14)
     }
 
@@ -192,6 +190,12 @@ private struct HubLinkPreview: View {
     let paused: Bool
     /// Real next open times; `[]` shows "No open times yet", nil shows none.
     let times: [String]?
+    @State private var width: CGFloat = 0
+
+    /// The miniature's size: half as large again in a card wider than a phone's, instead of a small page in a wide band.
+    private var scale: CGFloat {
+        WideLayout.isBigScreen && width >= 440 ? 1.5 : 1
+    }
 
     private var theme: SchedulingIdentityTheme {
         owner.theme
@@ -208,8 +212,9 @@ private struct HubLinkPreview: View {
                 .padding(Spacing.s2)
             if paused { pausedOverlay }
         }
-        .frame(height: 140)
+        .frame(height: 140 * scale)
         .clipShape(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
+        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
     }
 
     private var livePreviewBadge: some View {
@@ -228,24 +233,24 @@ private struct HubLinkPreview: View {
         VStack(spacing: Spacing.s0) {
             ZStack(alignment: .bottomLeading) {
                 LinearGradient(colors: [theme.accent, theme.accent.opacity(0.8)], startPoint: .topLeading, endPoint: .bottomTrailing)
-                    .frame(height: 30)
+                    .frame(height: 30 * scale)
                 Text(setupInitials(name))
-                    .font(.system(size: 9, weight: .bold))
+                    .font(.system(size: 9 * scale, weight: .bold))
                     .foregroundStyle(Theme.Color.appTextInverse)
-                    .frame(width: 26, height: 26)
+                    .frame(width: 26 * scale, height: 26 * scale)
                     .background(theme.accent)
                     .clipShape(Circle())
                     .overlay(Circle().stroke(Theme.Color.appSurface, lineWidth: 2))
-                    .offset(x: 12, y: 12)
+                    .offset(x: 12 * scale, y: 12 * scale)
             }
             VStack(alignment: .leading, spacing: 1) {
-                Text(name).font(.system(size: 10, weight: .bold)).foregroundStyle(Theme.Color.appText).lineLimit(1)
-                Text(role).font(.system(size: 8)).foregroundStyle(Theme.Color.appTextSecondary).lineLimit(1)
+                Text(name).font(.system(size: 10 * scale, weight: .bold)).foregroundStyle(Theme.Color.appText).lineLimit(1)
+                Text(role).font(.system(size: 8 * scale)).foregroundStyle(Theme.Color.appTextSecondary).lineLimit(1)
                 if let times, !times.isEmpty {
                     HStack(spacing: Spacing.s1) {
                         ForEach(times, id: \.self) { t in
                             Text(t)
-                                .font(.system(size: 8, weight: .bold))
+                                .font(.system(size: 8 * scale, weight: .bold))
                                 .foregroundStyle(paused ? Theme.Color.appTextMuted : theme.accent)
                                 .lineLimit(1)
                                 .minimumScaleFactor(0.8)
@@ -262,16 +267,16 @@ private struct HubLinkPreview: View {
                     .padding(.top, 6)
                 } else if times != nil {
                     Text("No open times yet")
-                        .font(.system(size: 8, weight: .semibold))
+                        .font(.system(size: 8 * scale, weight: .semibold))
                         .foregroundStyle(Theme.Color.appTextMuted)
                         .padding(.top, 6)
                 }
             }
-            .padding(.horizontal, Spacing.s3)
-            .padding(.top, 14)
-            .padding(.bottom, 10)
+            .padding(.horizontal, Spacing.s3 * scale)
+            .padding(.top, 14 * scale)
+            .padding(.bottom, 10 * scale)
         }
-        .frame(width: 188)
+        .frame(width: 188 * scale)
         .background(Theme.Color.appSurface)
         .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
         .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).stroke(Theme.Color.appBorder, lineWidth: 1))
@@ -321,7 +326,6 @@ struct HubPauseRow: View {
         .padding(.horizontal, 14)
         .padding(.vertical, 13)
         .setupCard(radius: Radii.lg)
-        .padding(.horizontal, Spacing.s4)
         .padding(.top, Spacing.s3)
     }
 }
@@ -357,7 +361,6 @@ struct HubPausedBanner: View {
         .background(Theme.Color.warningBg)
         .clipShape(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
         .overlay(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous).stroke(Theme.Color.warningLight, lineWidth: 1))
-        .padding(.horizontal, Spacing.s4)
         .padding(.top, Spacing.s3)
     }
 }
@@ -386,7 +389,6 @@ struct HubReadOnlyStatus: View {
         .padding(.horizontal, 14)
         .padding(.vertical, 13)
         .setupCard(radius: Radii.lg)
-        .padding(.horizontal, Spacing.s4)
         .padding(.top, Spacing.s3)
     }
 }
@@ -405,7 +407,6 @@ struct HubAgendaDateHeader: View {
             }
             Spacer(minLength: Spacing.s0)
         }
-        .padding(.horizontal, Spacing.s4)
         .padding(.top, Spacing.s3)
         .padding(.bottom, Spacing.s2)
     }
@@ -474,7 +475,6 @@ struct HubBookingRowCard: View {
         }
         .padding(Spacing.s3)
         .setupCard(radius: Radii.lg)
-        .padding(.horizontal, Spacing.s4)
     }
 }
 
@@ -534,7 +534,6 @@ struct HubManageRows: View {
             }
         }
         .setupCard(radius: Radii.lg)
-        .padding(.horizontal, Spacing.s4)
         .padding(.top, Spacing.s2)
     }
 }
@@ -583,6 +582,7 @@ struct HubEmptyState: View {
                 .schedulingSection(.trailing, order: 1, spacing: 18)
             placeholders.schedulingSection(.leading, order: 2, spacing: 22)
         }
+        .wideColumnsMargins()
         .padding(.bottom, Spacing.s10)
     }
 
@@ -614,7 +614,7 @@ struct HubEmptyState: View {
                 .lineSpacing(3)
                 .frame(maxWidth: 280)
         }
-        .padding(.horizontal, Spacing.s6)
+        .padding(.horizontal, Spacing.s2)
         .padding(.top, 34)
     }
 
@@ -639,7 +639,6 @@ struct HubEmptyState: View {
             }
         }
         .opacity(0.5)
-        .padding(.horizontal, Spacing.s4)
     }
 
     // swiftlint:disable:next large_tuple

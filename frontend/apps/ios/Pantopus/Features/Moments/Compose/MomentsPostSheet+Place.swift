@@ -12,7 +12,25 @@
 import SwiftUI
 
 extension MomentsPostSheet {
-    func placeFinder(anchor: MediaCaptureLocation) -> some View {
+    /// The short list of names, or the place picker it can open. On an iPad the names are a card, and the picker is as
+    /// wide as a page, for its map beside the list. Lists have no height of their own, so both are given one there (phones
+    /// keep their detents).
+    var placeSheet: some View {
+        Group {
+            if model.findsPlace, let anchor = model.placePickerAnchor {
+                placeFinder(anchor: anchor)
+                    .frame(idealHeight: 620)
+                    .presentationSizingPageFittedOnIPad([.large])
+            } else {
+                MomentsPlacePicker(model: model) { model.picksPlace = false }
+                    .frame(idealHeight: MomentsSheetHeight.list)
+                    .presentationDetentsFittingContentOnIPad([.medium])
+            }
+        }
+        .presentationBackground(Theme.Color.appSurface)
+    }
+
+    private func placeFinder(anchor: MediaCaptureLocation) -> some View {
         let reach = model.pickWithinM
         return PlacePickerSheet(
             currentTag: model.pickedVenue.map {

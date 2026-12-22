@@ -598,7 +598,9 @@ extension SupportTrainDetailViewModel {
                 restrictionChips: ((dto.dietaryRestrictions ?? []) + (dto.dietaryPreferences ?? []))
                     .map(Self.dietaryLabel),
                 contactlessPreferred: dto.contactlessPreferred ?? false,
-                timeZoneId: zoneId
+                timeZoneId: zoneId,
+                coveredDates: slots.filter { $0.isCovered && !isPast($0, today) }.compactMap(\.slotDate),
+                ownDates: slots.filter { mineSlotIds.contains($0.id) && !isPast($0, today) }.compactMap(\.slotDate)
             ),
             viewerRole: role,
             exactAddress: dto.address?.address?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty == false

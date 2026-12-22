@@ -1198,7 +1198,7 @@ struct HolidayCardWriteStep: View {
                 showBack = true
                 viewModel.message = help.use(text, message: viewModel.message)
             }
-            .presentationDetentsFittingContentOnIPad([.medium, .large])
+            .presentationSizingPageFittedOnIPad([.medium, .large])
             .presentationBackground(MailPaper.cardPaper(nil))
         }
     }

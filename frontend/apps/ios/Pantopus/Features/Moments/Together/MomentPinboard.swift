@@ -195,9 +195,9 @@ final class PinboardPrompt {
         overBoard = nil
     }
 
-    /// That piece's sheet has gone (`onDismiss`).
+    /// That piece's sheet has gone (`onDismiss`): not when it only went to another window, where it still shows.
     func overBoardGone() {
-        piece = nil
+        if overBoard == nil { piece = nil }
     }
 
     /// A Moment of a pinboard opens the board (switch on), in that Pulse's own window over the map on a screen wide enough
