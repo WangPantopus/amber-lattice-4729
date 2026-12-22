@@ -45,6 +45,7 @@ import app.pantopus.android.core.LaunchFeatures
 import app.pantopus.android.data.api.models.transactions.TransactionDto
 import app.pantopus.android.ui.components.EmptyState
 import app.pantopus.android.ui.components.StatusChip
+import app.pantopus.android.ui.components.staysInSight
 import app.pantopus.android.ui.screens.scheduling._shared.SchedulingRoutes
 import app.pantopus.android.ui.screens.shared.content_detail.ContentDetailTopBar
 import app.pantopus.android.ui.theme.PantopusColors
@@ -102,6 +103,10 @@ class ActivityHubViewModel
             job = viewModelScope.launch { _summary.value = reader.read(before = _summary.value, past = true) }
         }
     }
+
+/** A pickup order's receipt is on the order itself; the list has the rest. */
+private const val NO_RECEIPTS_WORDS =
+    "Bills, bookings and quotes you pay leave their receipt here. For a pickup order, open it under Orders."
 
 /** What the hub's segments open, beyond the screens they hold. */
 data class ActivityHubRoutes(
@@ -215,7 +220,7 @@ fun ActivityHubScreen(
                                 EmptyState(
                                     icon = PantopusIcon.ReceiptText,
                                     headline = OrdersTab.Receipts.emptyTitle,
-                                    subcopy = "What you pay a business or a person lands here, with its receipt.",
+                                    subcopy = NO_RECEIPTS_WORDS,
                                     modifier = Modifier.padding(top = Spacing.s5),
                                 )
                                 FirstSteps(routes)
@@ -257,6 +262,7 @@ private fun SegmentChips(
             Box(
                 modifier =
                     Modifier
+                        .staysInSight(on)
                         .heightIn(min = 44.dp)
                         .clickable(role = Role.Tab) { onPick(segment) }
                         .semantics { selected = on }

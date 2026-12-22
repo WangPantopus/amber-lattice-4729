@@ -223,7 +223,7 @@ private fun SwitchCue(
 
 /**
  * "● Open for orders · Live page ↗": green while it takes orders, amber while it paused them, no word on orders for one
- * that takes none; "Not published" while its page isn't live.
+ * that takes none; "Not published" alone while its page isn't live: nobody can order from it then.
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -235,7 +235,7 @@ private fun BusinessStateLine(
         horizontalArrangement = Arrangement.spacedBy(6.dp),
         modifier = Modifier.fillMaxWidth().padding(start = start, end = Spacing.s3, bottom = 2.dp),
     ) {
-        state.orders?.let { orders ->
+        state.orders?.takeIf { state.published != false }?.let { orders ->
             val open = orders == BusinessOrdersNow.Open
             Row(
                 verticalAlignment = Alignment.CenterVertically,

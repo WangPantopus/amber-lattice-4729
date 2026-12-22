@@ -51,6 +51,7 @@ import androidx.compose.ui.unit.sp
 import app.pantopus.android.ui.components.LocalHostedInTab
 import app.pantopus.android.ui.components.NavigationMenuButton
 import app.pantopus.android.ui.components.Shimmer
+import app.pantopus.android.ui.components.staysInSight
 import app.pantopus.android.ui.screens.root.tabLabelFontScale
 import app.pantopus.android.ui.theme.PantopusColors
 import app.pantopus.android.ui.theme.PantopusIcon
@@ -134,7 +135,10 @@ fun BusinessTabScaffold(
                             .selectableGroup(),
                     horizontalArrangement = Arrangement.spacedBy(Spacing.s2),
                 ) {
-                    subs.forEach { sub -> SubChip(sub, sub == selected, counts[sub] ?: 0) { onSelect(sub) } }
+                    subs.forEach { sub ->
+                        val on = sub == selected
+                        SubChip(sub, on, counts[sub] ?: 0, Modifier.staysInSight(on, counts)) { onSelect(sub) }
+                    }
                 }
             }
         }
@@ -173,11 +177,12 @@ private fun SubChip(
     on: Boolean,
     /** What waits there; zero shows nothing. */
     count: Int,
+    modifier: Modifier,
     onClick: () -> Unit,
 ) {
     Box(
         modifier =
-            Modifier
+            modifier
                 .heightIn(min = 40.dp)
                 .clip(RoundedCornerShape(Radii.pill))
                 .background(if (on) PantopusColors.business else PantopusColors.appSurface)
