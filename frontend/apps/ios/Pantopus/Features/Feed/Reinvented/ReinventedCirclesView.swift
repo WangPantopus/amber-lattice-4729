@@ -45,7 +45,9 @@ struct ReinventedCircleFaces: View {
 }
 
 struct ReinventedCirclesView: View {
-    @Binding var path: [ReinventedCircleRoute]
+    /// What is open beside the list (`ReinventedCirclesPage`): its row is tinted.
+    let opened: ReinventedCircleRoute?
+    let onOpen: (ReinventedCircleRoute) -> Void
     private let model = ReinventedCirclesModel.shared
 
     var body: some View {
@@ -69,8 +71,6 @@ struct ReinventedCirclesView: View {
             .padding(Spacing.s4)
         }
         .background(Theme.Color.appBg)
-        .navigationTitle("Your circles")
-        .navigationBarTitleDisplayMode(.inline)
         .task { await model.read() }
         .accessibilityIdentifier("reinventedCircles")
     }
@@ -104,14 +104,18 @@ struct ReinventedCirclesView: View {
             if !model.circles.isEmpty {
                 LazyVGrid(columns: Self.columns, spacing: Spacing.s2) {
                     ForEach(model.circles) { circle in
-                        Button { path.append(.circle(circle.id)) } label: { circleRow(circle).pointerCardHover(cornerRadius: Radii.lg) }
-                            .buttonStyle(.plain)
-                            .accessibilityIdentifier("reinventedCircles.circle")
+                        let isOpen = opened == .circle(circle.id)
+                        Button { onOpen(.circle(circle.id)) } label: {
+                            circleRow(circle, isOpen: isOpen).pointerCardHover(cornerRadius: Radii.lg)
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityAddTraits(isOpen ? .isSelected : [])
+                        .accessibilityIdentifier("reinventedCircles.circle")
                     }
                 }
             }
             if model.circles.isEmpty, model.reading == .read { ReinventedCircleNote("No circles yet.") }
-            Button { path.append(.new) } label: {
+            Button { onOpen(.new) } label: {
                 Label { Text("New circle") } icon: { Icon(.plus, size: 16, strokeWidth: 2.4, color: .white) }
                     .pulseFont(15, weight: .semibold)
                     .foregroundStyle(.white)
@@ -126,7 +130,7 @@ struct ReinventedCirclesView: View {
         }
     }
 
-    private func circleRow(_ circle: ReinventedCircleDTO) -> some View {
+    private func circleRow(_ circle: ReinventedCircleDTO, isOpen: Bool) -> some View {
         HStack(spacing: Spacing.s3) {
             ReinventedCircleFaces(people: circle.members.filter(\.isIn).map(\.person))
             VStack(alignment: .leading, spacing: 2) {
@@ -141,8 +145,8 @@ struct ReinventedCirclesView: View {
             Icon(.chevronRight, size: 16, color: Theme.Color.appTextSecondary)
         }
         .padding(Spacing.s3)
-        .background(RoundedRectangle(cornerRadius: Radii.lg).fill(Theme.Color.appSurface))
-        .overlay(RoundedRectangle(cornerRadius: Radii.lg).stroke(Theme.Color.appBorder, lineWidth: 1))
+        .background(RoundedRectangle(cornerRadius: Radii.lg).fill(isOpen ? Theme.Color.primary50 : Theme.Color.appSurface))
+        .overlay(RoundedRectangle(cornerRadius: Radii.lg).stroke(isOpen ? Theme.Color.primarySolid : Theme.Color.appBorder, lineWidth: 1))
         .contentShape(Rectangle())
         .accessibilityElement(children: .combine)
     }
@@ -163,8 +167,6 @@ struct ReinventedCirclesView: View {
 struct ReinventedCircleInviteRow: View {
     let circle: ReinventedCircleDTO
     @State private var keep = false
-    /// This invite was the one answered (I-M7): the model's one problem line is its, not every invite's.
-    @State private var answered = false
     private let model = ReinventedCirclesModel.shared
 
     var body: some View {
@@ -190,17 +192,15 @@ struct ReinventedCircleInviteRow: View {
             HStack(spacing: Spacing.s2) {
                 Spacer(minLength: 0)
                 ReinventedCircleButton("No thanks", busy: model.busy) {
-                    answered = true
-                    Task { await model.send(ReinventedCirclesEndpoints.leave(circle.id)) }
+                    Task { await model.send(ReinventedCirclesEndpoints.leave(circle.id), of: circle.id) }
                 }
                 .accessibilityIdentifier("reinventedCircles.invite.no")
                 ReinventedCircleButton("Join", strong: true, busy: model.busy) {
-                    answered = true
-                    Task { await model.send(ReinventedCirclesEndpoints.join(circle.id, keepFaded: keep)) }
+                    Task { await model.send(ReinventedCirclesEndpoints.join(circle.id, keepFaded: keep), of: circle.id) }
                 }
                 .accessibilityIdentifier("reinventedCircles.invite.join")
             }
-            if answered, let problem = model.problem { ReinventedCircleProblem(problem) }
+            if let problem = model.problem(of: circle.id) { ReinventedCircleProblem(problem) }
         }
         .padding(Spacing.s3)
         .background(RoundedRectangle(cornerRadius: Radii.lg).fill(Theme.Color.primary50))
@@ -211,7 +211,8 @@ struct ReinventedCircleInviteRow: View {
 
 /// "New circle": its name, and who's in it (1 to 7 connections, invited).
 struct ReinventedNewCircleView: View {
-    @Binding var path: [ReinventedCircleRoute]
+    /// The circle was made: its page shows in this one's place.
+    let onMade: (String) -> Void
     @State private var name = ""
     @State private var people: [String] = []
     private let model = ReinventedCirclesModel.shared
@@ -238,7 +239,7 @@ struct ReinventedNewCircleView: View {
             .padding(Spacing.s4)
         }
         .background(Theme.Color.appBg)
-        .navigationTitle("New circle")
+        .navigationTitleUnlessBesideList("New circle")
         .navigationBarTitleDisplayMode(.inline)
         .onAppear { model.problem = nil }
     }
@@ -269,7 +270,7 @@ struct ReinventedNewCircleView: View {
 
     private var making: some View {
         VStack(alignment: .leading, spacing: Spacing.s3) {
-            if let problem = model.problem { ReinventedCircleProblem(problem) }
+            if let problem = model.problem(of: nil) { ReinventedCircleProblem(problem) }
             HStack(spacing: Spacing.s2) {
                 Spacer(minLength: 0)
                 ReinventedCircleButton(model.busy ? "Making…" : "Make the circle", strong: true, busy: model.busy) {
@@ -283,8 +284,7 @@ struct ReinventedNewCircleView: View {
 
     private func make() async {
         guard let made = await model.make(name: name.trimmingCharacters(in: .whitespaces), people: people) else { return }
-        if path.last == .new { path.removeLast() }
-        path.append(.circle(made.id))
+        onMade(made.id)
     }
 }
 

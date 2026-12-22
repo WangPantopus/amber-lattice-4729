@@ -16,6 +16,7 @@ struct MomentPinboardKeptPiece: View {
     let onClose: () -> Void
 
     var body: some View {
+        let big = WideLayout.isBigScreen
         ScrollView {
             // Where the sheet holds two phone-wide columns (a page sheet on an iPad), the picture on the left and who
             // added it on the right; elsewhere one column, as before.
@@ -27,10 +28,12 @@ struct MomentPinboardKeptPiece: View {
                         .lineLimit(2)
                     Color.clear
                         .frame(maxWidth: .infinity)
-                        .frame(height: 420)
+                        .frame(height: big ? 520 : 420)
+                        .background(big ? Color.black : Color.clear)
                         .overlay {
+                            // Whole on a big screen, as on the board (`MomentPinboard`); on phones it fills its card, as before.
                             AsyncImage(url: piece.picture) { image in
-                                image.resizable().scaledToFill()
+                                image.resizable().aspectRatio(contentMode: big ? .fit : .fill)
                             } placeholder: {
                                 Theme.Color.appSurfaceRaised
                             }
