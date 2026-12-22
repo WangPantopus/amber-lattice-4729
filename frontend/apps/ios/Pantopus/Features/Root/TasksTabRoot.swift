@@ -165,12 +165,14 @@ public struct TasksTabRoot: View {
         guard let pending else { return }
         switch pending {
         case let .gig(id):
-            path.replaceNavigationPath(NavigationPath())
+            // The stack itself, not `path`: a task open beside the list stays there under the linked one, with what is
+            // typed in it, where taking it off would ask "Discard changes?" over the new page.
+            stack.replaceNavigationPath(NavigationPath())
             // `/gigs/new` is the web composer's path: open the native composer.
             if id == "new" {
-                path.append(.composeGig(category: GigsCategory.all.rawValue))
+                stack.append(.composeGig(category: GigsCategory.all.rawValue))
             } else {
-                path.append(.gigDetail(gigId: id))
+                stack.append(.gigDetail(gigId: id))
             }
             _ = router.consume()
         default:
