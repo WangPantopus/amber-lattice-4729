@@ -144,7 +144,7 @@ private struct LocalOfferRow: View {
                         Text(item.business.name)
                             .font(.system(size: 13, weight: item.unread ? .bold : .semibold))
                             .foregroundStyle(Theme.Color.appText)
-                            .lineLimit(1)
+                            .lineLimit(Self.lines)
                         if item.business.verified {
                             Icon(.badgeCheck, size: 13, strokeWidth: 2.2, color: Theme.Color.success)
                         }
@@ -152,8 +152,9 @@ private struct LocalOfferRow: View {
                     Text(detail)
                         .font(.system(size: 12))
                         .foregroundStyle(Theme.Color.appTextSecondary)
-                        .lineLimit(1)
+                        .lineLimit(Self.lines)
                 }
+                .multilineTextAlignment(.leading)
                 Spacer(minLength: Spacing.s1)
                 VStack(alignment: .trailing, spacing: 3) {
                     if let pill = item.offerPill {
@@ -178,6 +179,8 @@ private struct LocalOfferRow: View {
             .padding(.vertical, 10)
             .padding(.trailing, Spacing.s3)
             .padding(.leading, Spacing.s2)
+            // As tall as the one beside it on a big screen.
+            .frame(maxHeight: WideLayout.isBigScreen ? .infinity : nil)
             .background(Theme.Color.appBg)
             .clipShape(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
             .overlay(
@@ -192,6 +195,11 @@ private struct LocalOfferRow: View {
         .accessibilityLabel(spoken)
         .accessibilityAddTraits(.isButton)
         .accessibilityIdentifier("localOffer.\(item.deliveryId)")
+    }
+
+    /// A name and an offer take two lines on a big screen before they are cut; one on phones.
+    private static var lines: Int {
+        WideLayout.isBigScreen ? 2 : 1
     }
 
     /// "25% off your next visit · ★ 4.8".

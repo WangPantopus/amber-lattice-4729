@@ -389,7 +389,7 @@ public struct HomeRecordsView: View {
                     Text(row.subject)
                         .font(.system(size: 13, weight: .semibold))
                         .foregroundStyle(Theme.Color.appText)
-                        .lineLimit(1)
+                        .lineLimit(WideLayout.isBigScreen ? 2 : 1)
                     if let caption = mailCaption(row) {
                         Text(caption)
                             .font(.system(size: 11))
@@ -397,6 +397,7 @@ public struct HomeRecordsView: View {
                             .lineLimit(1)
                     }
                 }
+                .multilineTextAlignment(.leading)
                 Spacer(minLength: Spacing.s2)
                 Icon(.chevronRight, size: 14, color: Theme.Color.appBorderStrong)
             }
