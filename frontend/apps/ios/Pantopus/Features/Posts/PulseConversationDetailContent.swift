@@ -15,6 +15,8 @@ struct PulseConversationDetailContent: View {
     let onBack: () -> Void
     let onOpenProfile: (String) -> Void
     let onMenu: (PulseReplyDTO) -> Void
+    /// The dialogs of a reply's ⋯ on a big screen (`PulseConversationReplyView.menuDialogs`).
+    var menuDialogs: ((PulseReplyDTO) -> AnyView)?
     let onOfferRequests: () -> Void
     let onPrivateMessage: () -> Void
     let onFollowSettings: @MainActor () -> Void
@@ -204,7 +206,8 @@ struct PulseConversationDetailContent: View {
             },
             onHelpful: { reply in Task { await viewModel.markConversationReplyHelpful(reply) } },
             onThank: { reply in Task { await viewModel.thankConversationReply(reply) } },
-            onMenu: onMenu
+            onMenu: onMenu,
+            menuDialogs: menuDialogs
         )
     }
 
