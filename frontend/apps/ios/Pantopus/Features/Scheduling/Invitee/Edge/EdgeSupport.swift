@@ -173,7 +173,7 @@ enum EdgeShare {
             top = presented
         }
         let activity = UIActivityViewController(activityItems: items, applicationActivities: nil)
-        activity.popoverPresentationController?.sourceView = top.view
+        BookingLinkActions.centerPopover(of: activity, on: top.view)
         top.present(activity, animated: true)
     }
 }

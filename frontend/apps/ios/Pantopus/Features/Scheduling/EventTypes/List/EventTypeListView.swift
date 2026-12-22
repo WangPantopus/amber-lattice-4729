@@ -38,6 +38,8 @@ struct EventTypeListView: View {
     @State private var viewModel: EventTypeListViewModel
     /// Resolved CGRect of the tapped overflow button (coordinate space: root VStack).
     @State private var menuAnchorRect: CGRect = .zero
+    /// The row whose overflow menu opened last: a share from that menu points at its "…" button.
+    @State private var menuRowID: String?
 
     init(viewModel: EventTypeListViewModel) {
         _viewModel = State(wrappedValue: viewModel)
@@ -66,7 +68,16 @@ struct EventTypeListView: View {
                     .onChange(of: viewModel.menuTarget) { _, target in
                         guard let target, let anchor = anchors[target.id] else { return }
                         menuAnchorRect = proxy[anchor]
+                        menuRowID = target.id
                     }
+                // The share sheet opened from a row's menu, from that row's "…" button: on an iPad a popover pointing
+                // at it, following the button when the window turns or resizes.
+                let shareRect = menuRowID.flatMap { anchors[$0] }.map { proxy[$0] } ?? menuAnchorRect
+                Color.clear
+                    .frame(width: shareRect.width, height: shareRect.height)
+                    .allowsHitTesting(false)
+                    .systemShareSheet(item: $viewModel.shareItem) { [$0.link] }
+                    .position(x: shareRect.midX, y: shareRect.midY)
                 // Custom floating popover (design `OverflowMenu`).
                 if let target = viewModel.menuTarget {
                     EventTypeOverflowMenu(
@@ -99,9 +110,6 @@ struct EventTypeListView: View {
             Button("OK", role: .cancel) {}
         } message: {
             Text(viewModel.actionError ?? "")
-        }
-        .sheet(item: $viewModel.shareItem) { item in
-            SystemShareSheet(items: [item.link])
         }
         .overlay(alignment: .bottom) { copiedToast }
         .onChange(of: viewModel.showCopiedToast) { _, shown in
