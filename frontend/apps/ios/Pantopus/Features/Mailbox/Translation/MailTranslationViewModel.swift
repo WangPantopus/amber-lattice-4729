@@ -139,16 +139,18 @@ public final class MailTranslationViewModel {
             toast = "Nothing to read aloud yet."
             return
         }
-        // Switching the phone's sound would end what is being recorded in another window.
-        if !MomentsVoiceAudio.isRecording {
-            do {
-                let session = AVAudioSession.sharedInstance()
-                try session.setCategory(.playback, mode: .spokenAudio, options: [.duckOthers])
-                try session.setActive(true)
-            } catch {
-                toast = "Couldn't play audio on this device."
-                return
-            }
+        // Playing would end what is being recorded in another window, and be heard in it.
+        guard !MomentsVoiceAudio.isRecording else {
+            toast = "Something is being recorded. Listen once that’s done."
+            return
+        }
+        do {
+            let session = AVAudioSession.sharedInstance()
+            try session.setCategory(.playback, mode: .spokenAudio, options: [.duckOthers])
+            try session.setActive(true)
+        } catch {
+            toast = "Couldn't play audio on this device."
+            return
         }
         let utterance = AVSpeechUtterance(string: text)
         utterance.voice = Self.voice(forLanguageCode: languageCode)
