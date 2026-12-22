@@ -18,6 +18,8 @@ final class DispatchQuoteTarget: Identifiable {
     let businessId: String
     /// "For a request in Camas, WA": what the sheet says it is for.
     let forText: String
+    /// The job as it was asked, for the form to show while it is priced; what the request's page shows this business.
+    let job: DispatchScopeDTO?
     /// One home of a Crew Day.
     let isCrewDay: Bool
     private var pending: (body: DispatchRespondBody, id: String)?
@@ -32,6 +34,7 @@ final class DispatchQuoteTarget: Identifiable {
         businessId = business
         let area = dispatch.areaLabel.map { " in \($0)" } ?? ""
         forText = "For a request\(area)"
+        job = dispatch.scope
         isCrewDay = (dispatch.help?.crewDay ?? invite.help?.crewDay) != nil
     }
 

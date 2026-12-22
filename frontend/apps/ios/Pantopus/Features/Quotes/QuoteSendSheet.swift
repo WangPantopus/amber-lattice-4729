@@ -6,7 +6,9 @@
 //  opens with one line, what and how much, and "Send quote"; a deposit, a
 //  time, a note, another date or sales tax are one tap each. "Customer pays"
 //  and "You get" are the server's, as on the invoice sheet. A wide sheet shows
-//  the quote as the customer will read it beside the form.
+//  the quote as the customer will read it beside the form, and over it the job
+//  a request asks for, so it is priced with its words and photos in view. With
+//  a time, a big screen says what is already on the calendar that day.
 //
 
 import SwiftUI
@@ -19,6 +21,14 @@ struct QuoteSendSheet: View {
     let onOpenPayouts: @MainActor () -> Void
     /// Answering a quote request (Track A dispatch): the quote went to whoever asked.
     var onAnswered: (@MainActor (DispatchRespondResponse) -> Void)?
+    /// What else is on the day picked for the job.
+    @State private var calendar = QuoteDayVisits()
+
+    /// The day picked for the job, to look at on a big screen; nil without one.
+    private var day: QuoteDayVisits.Day? {
+        guard WideLayout.isBigScreen, viewModel.has(.when) else { return nil }
+        return QuoteDayVisits.Day(businessId: viewModel.businessId, of: viewModel.startAt, in: viewModel.timeZone)
+    }
 
     var body: some View {
         NavigationStack {
@@ -41,6 +51,7 @@ struct QuoteSendSheet: View {
         .presentationSizingPageOnIPad()
         .accessibilityIdentifier("quoteSheet")
         .task { await viewModel.load() }
+        .task(id: day) { if let day { await calendar.read(day) } }
         .onChange(of: viewModel.previewInput, initial: true) { _, _ in viewModel.schedulePreview() }
     }
 
@@ -71,9 +82,14 @@ struct QuoteSendSheet: View {
                 lines
                 extras
                 chips
-                if !isBeside { money }
+                if !isBeside {
+                    money
+                    // The sheet covers the job's page: on a big screen with one column it is here to look back at.
+                    if WideLayout.isBigScreen { job }
+                }
             }
         } result: {
+            job
             LivePreviewHeading(text: "What they see")
             if isLoading {
                 Shimmer(height: 150, cornerRadius: Radii.lg)
@@ -84,6 +100,15 @@ struct QuoteSendSheet: View {
             }
         } bar: {
             if !isLoading { bar }
+        }
+    }
+
+    /// What they asked for: the job of a request, as its page shows it. Many photos stand three on a line, so what they
+    /// will see and what it pays stay near.
+    @ViewBuilder private var job: some View {
+        if let job = viewModel.dispatch?.job {
+            LivePreviewHeading(text: "What they asked for")
+            DispatchJobPanel(scope: job, isMine: false, hasHeading: false, photoSize: job.photos.count > 2 ? 104 : 150)
         }
     }
 
@@ -243,6 +268,16 @@ struct QuoteSendSheet: View {
                 timeZone: viewModel.timeZone,
                 identifier: "quoteSheet"
             )
+            if let day, !calendar.couldNotRead(day) {
+                QuoteDayList(
+                    calendar: calendar,
+                    day: day,
+                    startAt: viewModel.startAt,
+                    duration: viewModel.duration,
+                    timeZone: viewModel.timeZone,
+                    identifier: "quoteSheet"
+                )
+            }
         }
     }
 

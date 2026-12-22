@@ -47,12 +47,14 @@ struct DispatchWaitingPanel: View {
 struct DispatchJobPanel: View {
     let scope: DispatchScopeDTO
     let isMine: Bool
+    /// Over its words; without it where a heading stands over the card.
+    var hasHeading = true
     /// The photos' tiles are at least this wide on a big screen: larger where a business reads the job to price it.
     var photoSize: CGFloat = 92
 
     var body: some View {
         DispatchPanel(identifier: "dispatch.detail.job") {
-            DispatchHeading(text: isMine ? "What you asked for" : "What they asked for")
+            if hasHeading { DispatchHeading(text: isMine ? "What you asked for" : "What they asked for") }
             if let summary = scope.summary, !summary.isEmpty {
                 Text(summary)
                     .scaledFont(14.5)
