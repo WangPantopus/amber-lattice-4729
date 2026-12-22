@@ -83,7 +83,7 @@ function pinSummary(pin: Pin, now: number): { kind: string; headsUp?: boolean; w
     return {
       kind: kindOf(p),
       headsUp: pin.mark.heads_up,
-      who: p.author?.displayName || p.creator?.name || 'Neighbor',
+      who: p.author?.displayName || p.creator?.name || 'Someone',
       body: p.title || p.content || p.location_name || 'Post',
       when: relativeTime(p.created_at, now),
     };
