@@ -16,6 +16,8 @@ import UIKit
 
 /// Words for a greeting's length.
 enum HolidayCardGreetingWords {
+    static let recordingElsewhere = "Something is being recorded. Play this once that’s done."
+
     /// "0:18", from the server's milliseconds.
     static func length(_ ms: Int?) -> String {
         let seconds = max(1, Int((Double(ms ?? 0) / 1000).rounded()))
@@ -87,6 +89,7 @@ final class HolidayCardVoiceRecorder {
         } catch {
             refused = "Couldn’t start recording just now. Try again in a moment."
             try? FileManager.default.removeItem(at: url)
+            MomentsVoiceAudio.giveBack() // it may have been switched to recording already
         }
     }
 
@@ -168,8 +171,9 @@ private final class GreetingTake {
     deinit {
         observers.forEach { NotificationCenter.default.removeObserver($0) }
         recorder.stop()
-        try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
         try? FileManager.default.removeItem(at: recorder.url)
+        // Not while another window still records or plays.
+        Task { @MainActor in MomentsVoiceAudio.giveBack() }
     }
 }
 
@@ -178,6 +182,8 @@ private final class GreetingTake {
 final class HolidayCardGreetingPlayer: NSObject, AVAudioPlayerDelegate {
     enum State: Equatable {
         case idle, loading, playing, failed
+        /// Something is being recorded, perhaps in another window: it says so and doesn't play.
+        case recordingElsewhere
     }
 
     private(set) var state: State = .idle
@@ -232,9 +238,19 @@ final class HolidayCardGreetingPlayer: NSObject, AVAudioPlayerDelegate {
     }
 
     private func start(_ player: AVAudioPlayer) {
+        // Playing would end the recording, and be heard in it.
+        guard !MomentsVoiceAudio.isRecording else { return sayRecording() }
         try? AVAudioSession.sharedInstance().setCategory(.playback, mode: .spokenAudio)
         try? AVAudioSession.sharedInstance().setActive(true)
         state = player.play() ? .playing : .failed
+    }
+
+    private func sayRecording() {
+        state = .recordingElsewhere
+        Task {
+            try? await Task.sleep(for: .seconds(4))
+            if state == .recordingElsewhere { state = .idle }
+        }
     }
 
     nonisolated func audioPlayerDidFinishPlaying(_: AVAudioPlayer, successfully _: Bool) {
