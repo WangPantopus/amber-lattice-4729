@@ -21,7 +21,7 @@ public struct PackagesListView: View {
 
     public var body: some View {
         ListOfRowsView(dataSource: viewModel)
-            .opensBeside(placeholder: "Pick a package to see it here.") { row in
+            .opensBeside(placeholder: "Pick a package to see it here.", icon: .package) { row in
                 AnyView(OpenedBesideList { list in
                     PackageDetailView(
                         homeId: viewModel.homeId,

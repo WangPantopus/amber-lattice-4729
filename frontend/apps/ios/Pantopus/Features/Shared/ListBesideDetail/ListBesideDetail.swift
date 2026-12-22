@@ -26,6 +26,7 @@ import SwiftUI
 struct ListBesideDetail<Item: Hashable, ListContent: View, Detail: View, Placeholder: View>: View {
     @Binding private var opened: Item?
     private let hasRows: Bool
+    private let isNew: Bool
     private let onItemChanged: (@MainActor () -> Void)?
     private let list: (_ beside: Bool) -> ListContent
     private let detail: (Item) -> Detail
@@ -39,6 +40,8 @@ struct ListBesideDetail<Item: Hashable, ListContent: View, Detail: View, Placeho
     ///   - opened: the item open beside the list; set it from a row's tap where `list` is told `beside`.
     ///   - hasRows: false once the list says it has none, or couldn't read them: the side beside it stays blank then, not
     ///     "Pick a …" next to "No polls yet". True while it reads them, so the note doesn't blink on every tab change.
+    ///   - isNew: the list has never had a row: with nothing to open, it keeps the screen to itself, in the reading
+    ///     column, instead of a blank side beside "No polls yet". Its first row brings the two sides, and they stay.
     ///   - onItemChanged: the opened item changed, or closed itself (`\.besideList`): read the list's rows again.
     ///   - list: the list; `beside` says whether a tap opens beside it (set `opened`) or pushes as before.
     ///   - detail: the opened item. It is told `\.isOpenedBesideList` so a screen hides its own Back, and given
@@ -47,6 +50,7 @@ struct ListBesideDetail<Item: Hashable, ListContent: View, Detail: View, Placeho
     init(
         opened: Binding<Item?>,
         hasRows: Bool = true,
+        isNew: Bool = false,
         onItemChanged: (@MainActor () -> Void)? = nil,
         @ViewBuilder list: @escaping (_ beside: Bool) -> ListContent,
         @ViewBuilder detail: @escaping (Item) -> Detail,
@@ -54,6 +58,7 @@ struct ListBesideDetail<Item: Hashable, ListContent: View, Detail: View, Placeho
     ) {
         _opened = opened
         self.hasRows = hasRows
+        self.isNew = isNew
         self.onItemChanged = onItemChanged
         self.list = list
         self.detail = detail
@@ -61,7 +66,7 @@ struct ListBesideDetail<Item: Hashable, ListContent: View, Detail: View, Placeho
     }
 
     var body: some View {
-        let allowed = WideLayout.isBigScreen && !dynamicTypeSize.isAccessibilitySize
+        let allowed = WideLayout.isBigScreen && !dynamicTypeSize.isAccessibilitySize && !(isNew && opened == nil)
         let beside = allowed && width >= ListBesideDetailWidth.minimumScreenWidth
         // Narrowed with an item open: the item keeps the whole width, the list waits behind it.
         let collapsed = !beside && opened != nil

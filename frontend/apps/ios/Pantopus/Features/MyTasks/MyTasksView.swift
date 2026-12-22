@@ -30,7 +30,7 @@ public struct MyTasksView: View {
                 viewModel.rebook(gig)
             }
         }
-        .opensBeside(openBeside, placeholder: "Pick a task to see it here.") { row in
+        .opensBeside(openBeside, placeholder: "Pick a task to see it here.", icon: .clipboardList) { row in
             [HubRoute.gigDetail(gigId: row.id), YouRoute.gigDetail(gigId: row.id)]
         }
         .accessibilityIdentifier("my-tasks")
