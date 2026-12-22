@@ -180,16 +180,16 @@ private fun quickActions(
     // Someone who only sees the money has just the counter code to show, and that only while pay links are on.
     val takesPayment = BusinessSub.Money in money && (access?.business("finance.manage") == true || access?.payLinksOn == true)
     val inbox =
-        BusinessQuickAction(PantopusIcon.MessageCircle, "Customer inbox", "Chats and mentions", "businessHome.quick.inbox") {
+        BusinessQuickAction(PantopusIcon.MessageCircle, "Customer inbox", "Answer customers", "businessHome.quick.inbox") {
             routes.onOpenTab(BusinessTab.Orders, BusinessSub.Inbox)
         }.takeIf { BusinessSub.Inbox in orders }
     val pay =
-        BusinessQuickAction(PantopusIcon.QrCode, "Take payment", "Counter QR or a pay link", "businessHome.quick.pay") {
+        BusinessQuickAction(PantopusIcon.QrCode, "Take payment", "Counter QR or pay link", "businessHome.quick.pay") {
             // The Money hub's own sheet; with nothing to do there, or while the hub is off, the tab as before.
             if (takesPayment) onSheet(HomeSheet.TakePayment) else routes.onOpenTab(BusinessTab.Money, null)
         }.takeIf { money.isNotEmpty() }
     val soldOut =
-        BusinessQuickAction(PantopusIcon.Zap, "Mark sold out", "One tap on any item", "businessHome.quick.soldOut") {
+        BusinessQuickAction(PantopusIcon.Zap, "Mark sold out", "One-tap stock update", "businessHome.quick.soldOut") {
             routes.onOpenTab(BusinessTab.Catalog, BusinessSub.Items)
         }.takeIf { setsStock && BusinessSub.Items in BusinessTab.Catalog.subs(access) }
     val moment =
@@ -217,7 +217,7 @@ private fun billAction(
         money.isNotEmpty() && BusinessSub.Money !in money -> send { routes.onOpenTab(BusinessTab.Money, BusinessSub.Invoices) }
         mayInvoice && money.isNotEmpty() -> send { onSheet(if (mayQuote) HomeSheet.InvoiceOrQuote else HomeSheet.Invoice) }
         BusinessSub.Quotes in orders ->
-            BusinessQuickAction(PantopusIcon.FileText, "Quotes", "Answer what people asked", "businessHome.quick.quotes") {
+            BusinessQuickAction(PantopusIcon.FileText, "Quotes", "Answer quote requests", "businessHome.quick.quotes") {
                 routes.onOpenTab(BusinessTab.Orders, BusinessSub.Quotes)
             }
         else -> null
