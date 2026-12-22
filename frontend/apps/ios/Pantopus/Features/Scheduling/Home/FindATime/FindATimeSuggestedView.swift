@@ -122,7 +122,7 @@ struct FindATimeSuggestedView: View {
                     .padding(.vertical, 5)
                     .background(Theme.Color.appSurfaceSunken)
                     .clipShape(Capsule())
-                    .pointerCardHover(cornerRadius: Radii.pill)
+                    .pointerLift(cornerRadius: Radii.pill)
                 }
                 .buttonStyle(.plain)
                 .accessibilityIdentifier("scheduling.findATimeSuggested.timezone")

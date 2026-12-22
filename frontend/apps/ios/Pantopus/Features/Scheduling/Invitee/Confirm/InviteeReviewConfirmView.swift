@@ -250,8 +250,7 @@ struct InviteeReviewConfirmView: View {
                 title: "Add your details to continue",
                 message: "Head back to enter your name and email."
             )
-            .contentShape(Rectangle())
-            .pointerHighlight(cornerRadius: Radii.md)
+            .pointerCardHover(cornerRadius: Radii.lg)
         }
         .buttonStyle(.plain)
     }

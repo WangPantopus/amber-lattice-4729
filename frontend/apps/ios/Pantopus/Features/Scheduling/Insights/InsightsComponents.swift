@@ -87,7 +87,7 @@ struct InsightsPeriodChip: View {
             .background(Theme.Color.appSurface)
             .overlay(Capsule().stroke(Theme.Color.appBorder, lineWidth: 1))
             .clipShape(Capsule())
-            .pointerCardHover(cornerRadius: Radii.pill)
+            .pointerLift(cornerRadius: Radii.pill)
         }
         .buttonStyle(.plain)
         .accessibilityLabel("Period: \(label)")
