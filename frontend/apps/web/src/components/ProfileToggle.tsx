@@ -258,7 +258,9 @@ export default function ProfileToggle({
           className={`mx-auto w-10 h-10 flex items-center justify-center rounded-lg transition hover-bg-app ${compactBgColor}`}
           title={currentLabel}
         >
-          <CurrentIcon className={`w-5 h-5 ${compactIconColor}`} />
+          {/* In a <span>, as in the open button: a press opens the menu, and the icon under it must still be there at the
+              release, or the browser sends no click. */}
+          <span className="flex items-center justify-center"><CurrentIcon className={`w-5 h-5 ${compactIconColor}`} /></span>
         </button>
       ) : (
         // Who you are acting as, with an explicit "Switch ⌄" (navigation simplification, spec 2.2 / NAV-4).
