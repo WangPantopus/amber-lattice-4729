@@ -103,7 +103,9 @@ final class PlanPastPeopleModel {
 
     /// Someone is taken out of a plan's people, or the invitations are on their way: closing now would drop that.
     var holdsChoice: Bool {
-        isSending || (done == nil && (!skipped.isEmpty || takenOut.values.contains { !$0.isEmpty }))
+        // `skipped` is the chosen plan's: back at the plans, or opened again, it counts for nothing.
+        let takesSomeoneOut = chosenPlan != nil && !skipped.isEmpty
+        return isSending || (done == nil && (takesSomeoneOut || takenOut.values.contains { !$0.isEmpty }))
     }
 
     func isChosen(_ person: PlanPastPersonDTO) -> Bool {
