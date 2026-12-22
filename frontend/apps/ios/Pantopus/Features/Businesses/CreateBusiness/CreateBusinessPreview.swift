@@ -16,7 +16,8 @@ struct CreateBusinessPreview: View {
         BusinessPagePreview(
             title: "Your page so far",
             page: viewModel.pageSoFar,
-            logo: viewModel.logoPick == nil ? nil : logo
+            logo: viewModel.logoPick == nil ? nil : logo,
+            stage: viewModel.currentStep
         )
         .task(id: viewModel.logoPick?.fileName) { logo = await Self.thumbnail(viewModel.logoPick?.data) }
     }
