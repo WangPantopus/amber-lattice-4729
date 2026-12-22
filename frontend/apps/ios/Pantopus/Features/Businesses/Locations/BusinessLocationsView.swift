@@ -85,13 +85,12 @@ public struct BusinessLocationsView: View {
     @ViewBuilder private var placeholder: some View {
         if BusinessLocationsMap.shows(viewModel.locations) {
             BusinessLocationsMap(locations: viewModel.locations) { form.show(.saved($0)) }
-        } else {
-            Text(viewModel.locations.isEmpty ? "" : "Pick a location to change its address and hours.")
-                .scaledFont(15)
-                .foregroundStyle(Theme.Color.appTextSecondary)
-                .multilineTextAlignment(.center)
-                .padding(Spacing.s6)
-                .accessibilityIdentifier("businessLocations.besidePlaceholder")
+        } else if !viewModel.locations.isEmpty {
+            BesideListNote(
+                icon: .mapPin,
+                line: BusinessLocationsMap.hintText,
+                identifier: "businessLocations.besidePlaceholder"
+            )
         }
     }
 }

@@ -190,12 +190,11 @@ public struct BusinessCatalogView: View {
     @ViewBuilder private var placeholder: some View {
         switch viewModel.state {
         case .loaded:
-            Text("Pick an item to change it, or add a new one.")
-                .scaledFont(15)
-                .foregroundStyle(Theme.Color.appTextSecondary)
-                .multilineTextAlignment(.center)
-                .padding(Spacing.s6)
-                .accessibilityIdentifier("businessCatalog.besidePlaceholder")
+            BesideListNote(
+                icon: .tag,
+                line: "Pick an item to change it, or add a new one.",
+                identifier: "businessCatalog.besidePlaceholder"
+            )
         case .empty where viewModel.importTemplates != nil:
             nothingYet(beside: true)
         case .empty, .loading, .error:
