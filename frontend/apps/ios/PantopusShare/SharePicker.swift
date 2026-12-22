@@ -74,7 +74,8 @@ struct SharePicker: View {
             }
             HStack {
                 Button("Cancel", action: onCancel)
-                    .keyboardShortcut(.cancelAction)
+                    // Not once a card is tapped: Cancel drops what was shared, and Esc there means Done.
+                    .keyboardShortcut(model.sending == nil ? KeyboardShortcut.cancelAction : nil)
                     .font(.system(size: 16))
                     .foregroundStyle(ShareColor.fill)
                     .accessibilityIdentifier("shareIn.cancel")
@@ -192,6 +193,7 @@ struct SharePicker: View {
                     .background(ShareColor.fill, in: Capsule())
             }
             .buttonStyle(.plain)
+            .keyboardShortcut(model.waitsForApp ? KeyboardShortcut.cancelAction : nil)
             .padding(.top, 8)
             .accessibilityIdentifier("shareIn.messageButton")
         }
