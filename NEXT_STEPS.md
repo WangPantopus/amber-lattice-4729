@@ -37,7 +37,7 @@ Checked on December 21 against GitHub, the code and the live servers. The sectio
 
 - December 26, 1:17 AM Pacific: the monthly business catalog build runs from `master` ("Business catalog, second version").
 - December 26: thank-you cards open by themselves. Christmas cards stop sending when December 31 ends, and the year-round photo card opens January 1.
-- January 1: Camas garbage on New Year's Day still waits on your call to Camas Sanitation (section 2).
+- December 31, before the evening: promote `dev` to `master`. Until then production tells Camas homes with Friday garbage to put their bins out that night, and the city doesn't collect on January 1 (section 2).
 - January 9: the month's county record builds start again from `master`, so repaired sources need promoting first ("County home records").
 - January 28: Google Play's Location permissions declaration ("Google Play: Child Safety Standards notice").
 - January 31: security fixes end for Next.js 15, which the website runs on ("Upgrades due").
@@ -85,7 +85,7 @@ Checked on December 21 against GitHub, the code and the live servers. The sectio
 - [x] Launch checklist decisions D1, D2, D4, D5, D7 and D8 as recommended: the API at `api.pantopus.com` (staging `staging-api.pantopus.com`); new store listings named "Pantopus Home"; Stripe test mode during the pilot; a live Lob key and a real return address before production; no error monitoring in the pilot; one server carries staging and production. D6: staging already sends its email through Postmark (set up October 7), so production follows unless you say otherwise.
 - [x] A homeowner whose ownership claim is pending can verify their address by postcard while the claim waits; they become a verified resident and ownership stays pending. Admin identity attestation was not chosen.
 - [x] Support Train gift funds stay off for the first launch and get built later, only if that can be done without money mistakes (section 5).
-- [x] Holiday pickup moves: the founder confirmed the Vancouver, Washougal and Camas rules from the official sources (PR 1693 marks those rows official). Camas garbage on New Year's Day 2027 stays unconfirmed, and never pushes, until the founder's call to Camas Sanitation (section 2).
+- [x] Holiday pickup moves: the founder confirmed the Vancouver, Washougal and Camas rules from the official sources (PR 1693 marks those rows official). Camas garbage on New Year's Day 2027 needs no call: the city's 2027 calendar collects it on Saturday, January 2 (section 2).
 
 **Made by the founder on October 8.**
 
@@ -611,7 +611,7 @@ The ordered steps, with exact values and checks, are in the [launch checklist](d
   - [x] October 7: you approved the store listing text, screenshots, privacy answers (Play: everything collected, not shared; crash data stays declared) and the account-deletion page. The files are where the release lanes read them (PR 1763), with the 1024 × 500 feature graphic Google Play requires; the deletion page is merged (PR 1744) and has been live since the October 17 production web release. Entering the privacy answers and submitting stay your steps.
 - [ ] Confirm the Camas, Vancouver and Washougal pickup schedules and their holiday rules by hand for Thanksgiving (November 26), Christmas (December 25) and New Year's Day (January 1). Mark each official or unconfirmed. PR 1552 added draft holiday rows for the three cities; all stay unconfirmed and never push until you confirm them (FOUNDER.md).
   - [x] October 6: the founder confirmed the Vancouver, Washougal and Camas rules from the official sources; PR 1693 marks those rows official (Veterans Day moves Camas city garbage only).
-  - [ ] Camas garbage on New Year's Day 2027: waiting on the founder's call to Camas Sanitation.
+  - [ ] Camas garbage on New Year's Day 2027: no call needed. The city's [2027 garbage calendar](https://www.cityofcamas.us/sites/default/files/fileattachments/public_works/page/8520/2027_sanitation_calendar_brochure_style.pdf) collects Friday, January 1 on Saturday, January 2, and Thanksgiving's Thursday and Friday a day later each; migration `20261222015100` marks all three official. Yours: promote `dev` to `master` before the evening of December 31.
 - [ ] Talk to ten first-time homeowners and ten meal-train organizers before and during the build. Ask the homeowners whether they would add their home to a Crew Day on their street, and what they would type into a box that answers questions about their home. Their questions become the agent's first test set.
 - [ ] Five strangers, ten seconds on the app's first screen: "What does this do, and why would you type your address?"
 - [x] Review and merge PR 1499 (the September 26 drafts and marketing draft): merged October 5 in batch 358, commit `f391ac5ee`.
