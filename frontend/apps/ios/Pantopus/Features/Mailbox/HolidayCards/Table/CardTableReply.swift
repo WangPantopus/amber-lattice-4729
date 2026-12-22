@@ -84,32 +84,19 @@ struct CardTableReplySheet: View {
         GeometryReader { geo in
             ZStack(alignment: .top) {
                 HolidayCardTableCloth(table: content.table)
-                // Half folded like a book (the open Duo held sideways): the card on the left page, the reply on the right,
-                // as Pass it on lays them; nothing crosses the fold.
-                if case let .sideways(hingeX, true) = CardTableFoldReader.fold(geo, insets: EdgeInsets()) {
-                    HStack(spacing: 0) {
-                        card(width: Self.cardWidth(page: hingeX, height: geo.size.height))
-                            .frame(width: hingeX, height: geo.size.height)
-                        desk
-                            .frame(width: max(0, geo.size.width - hingeX))
+                // The reply's column stays in one place whichever way the room is laid out, so folding the Duo or
+                // turning an iPad across the two-column width keeps the keyboard and where the page is scrolled.
+                let room = ReplyRoom(geo: geo, dynamicTypeSize: dynamicTypeSize)
+                HStack(alignment: room.isBook ? .center : .top, spacing: room.gap) {
+                    if let cardWidth = room.cardWidth {
+                        card(width: cardWidth)
+                            .padding(.top, room.isBook ? 0 : Spacing.s16)
+                            .frame(width: room.cardPage, height: room.isBook ? geo.size.height : nil)
                     }
-                } else if WideLayout.splits(width: geo.size.width, dynamicTypeSize: dynamicTypeSize) {
-                    // A window wide enough for two columns: the card they sent beside the reply being written.
-                    // Level with the sheet's top and sized by the window, so the keyboard coming up leaves it where it is.
-                    HStack(alignment: .top, spacing: Spacing.s10) {
-                        // The card takes what the reply's column leaves, so the two always fit the window.
-                        card(width: Self.cardWidth(
-                            page: geo.size.width - Spacing.s10 - (Self.deskWidth + 2 * Spacing.s4),
-                            height: AppWindow.height ?? geo.size.height
-                        ))
-                        .padding(.top, 64)
-                        desk
-                            .frame(width: Self.deskWidth + 2 * Spacing.s4)
-                    }
-                    .frame(width: geo.size.width, height: geo.size.height)
-                } else {
                     desk
+                        .frame(width: room.deskWidth)
                 }
+                .frame(width: geo.size.width, height: geo.size.height, alignment: room.cardWidth == nil ? .top : .center)
                 HStack {
                     CardTableRoundButton(
                         icon: .x,
@@ -170,6 +157,42 @@ struct CardTableReplySheet: View {
 
     /// The reply's column at most.
     private static let deskWidth: CGFloat = 460
+
+    /// How the reply lays out in the room it has: half folded like a book (the open Duo held sideways), the card they
+    /// sent on the left page and the reply on the right, as Pass it on lays them, with nothing across the fold; in a
+    /// window wide enough for two columns, the card beside the reply, sized by the window so the keyboard leaves it
+    /// where it is; elsewhere the reply alone, as on a phone.
+    private struct ReplyRoom {
+        var cardWidth: CGFloat?
+        /// The card's page: the left page in the book, its own width beside the reply.
+        var cardPage: CGFloat?
+        /// The reply column's width; nil for the whole width.
+        var deskWidth: CGFloat?
+        var gap: CGFloat = 0
+        var isBook = false
+
+        @MainActor
+        init(geo: GeometryProxy, dynamicTypeSize: DynamicTypeSize) {
+            let size = geo.size
+            if case let .sideways(hingeX, true) = CardTableFoldReader.fold(geo, insets: EdgeInsets()) {
+                isBook = true
+                cardWidth = CardTableReplySheet.cardWidth(page: hingeX, height: size.height)
+                cardPage = hingeX
+                deskWidth = max(0, size.width - hingeX)
+            } else if WideLayout.splits(width: size.width, dynamicTypeSize: dynamicTypeSize) {
+                let desk = CardTableReplySheet.deskWidth + 2 * Spacing.s4
+                // The card takes what the reply's column leaves, so the two always fit the window.
+                let width = CardTableReplySheet.cardWidth(
+                    page: size.width - Spacing.s10 - desk,
+                    height: AppWindow.height ?? size.height
+                )
+                cardWidth = width
+                cardPage = width
+                deskWidth = desk
+                gap = Spacing.s10
+            }
+        }
+    }
 
     /// The card on a page this wide: under the Close strip and inside the page's margins, 360 at most.
     private static func cardWidth(page: CGFloat, height: CGFloat) -> CGFloat {

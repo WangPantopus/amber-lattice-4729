@@ -560,6 +560,27 @@ public extension BookingPageManagementViewModel {
     #endif
 }
 
+// MARK: - Live preview (big screens)
+
+extension BookingPageManagementViewModel {
+    /// What the page lists for booking, with the switches as they are now.
+    var previewServices: [BookingPageLivePreview.Service] {
+        let visible = Set(serviceRows.filter(\.isVisible).map(\.id))
+        return eventTypes.filter { visible.contains($0.id) }.map { event in
+            .init(
+                id: event.id,
+                name: event.name,
+                minutes: event.defaultDuration ?? event.durations.first ?? 30,
+                locationMode: event.locationMode
+            )
+        }
+    }
+
+    var previewAvatarURL: String? {
+        page?.avatarURL
+    }
+}
+
 // MARK: - Helpers
 
 private extension String {

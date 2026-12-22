@@ -158,7 +158,7 @@ public struct PulseTabRoot: View {
     private var navigationLayout: some View {
         Group {
             if isSideBySide {
-                PulseSplitView(path: $path) {
+                PulseSplitView(path: $path, map: mapBeside) {
                     feedPage
                 } destination: { route in
                     destination(for: route)
@@ -166,6 +166,7 @@ public struct PulseTabRoot: View {
                 .onChange(of: path.routes, initial: true) { _, routes in
                     routesBeside = routes
                 }
+                .onChange(of: feedViewMode) { _, mode in if mode == .map { uncoverMapBeside() } }
             } else {
                 NavigationStack(path: navigationPathBinding) {
                     feedPage
@@ -512,6 +513,23 @@ private final class PulseDetailModels {
         return model
     }
 
+    /// Whether something still being written is open on these routes: a post, a reply or a message.
+    func holdsUnsent(in routes: [PulseRoute]) -> Bool {
+        routes.contains { route in
+            switch route {
+            case .compose, .quote, .editPost: true
+            case let .post(postId): Self.isWritten(models[postId]?.composerText) || models[postId]?.selectedReplyAttachment != nil
+            case let .chatConversation(chat):
+                Self.isWritten(conversations[chat]?.composerText) || conversations[chat]?.queuedAttachments.isEmpty == false
+            case .publicProfile, .myPosts: false
+            }
+        }
+    }
+
+    private static func isWritten(_ text: String?) -> Bool {
+        text?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty == false
+    }
+
     /// The tab was picked, or another one was.
     func tabSelected(_ isSelected: Bool) {
         selectedSince = isSelected ? Date() : nil
@@ -548,9 +566,21 @@ private final class PulseDetailModels {
         .environment(RootTabModel())
 }
 
-// MARK: - Guidance cards
+// MARK: - The feed's map beside it, and its guidance cards
 
 private extension PulseTabRoot {
+    /// The feed's map for the column beside it, while Map is picked; a pin's post opens there as a card's does.
+    var mapBeside: AnyView? {
+        guard feedViewMode == .map else { return nil }
+        return AnyView(FeedMapBeside(feed: feed, map: feedMap) { path.open(.post(postId: $0), sideBySide: true) })
+    }
+
+    /// Map picked beside the feed: the map takes the place of what was open there, as another card's post does. What is
+    /// being written stays, and the map shows once it closes.
+    func uncoverMapBeside() {
+        if !detailModels.holdsUnsent(in: path.routes) { path.replace(with: []) }
+    }
+
     var feedPage: some View {
         feedPageContent
             // The Pulse tab's card and its pointers, once the feed has loaded.

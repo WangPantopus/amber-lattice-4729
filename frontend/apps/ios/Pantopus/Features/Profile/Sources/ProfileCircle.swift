@@ -84,6 +84,10 @@ struct ProfileCircleScreen: View {
                     .accessibilityHidden(true)
                 }
             }
+            // A page-sized sheet on an iPad: the circle and what a person shares side by side where they fit, else
+            // the profile's column.
+            .padSectionScreen()
+            .profileColumn()
             .background(Theme.Color.appBg)
             .navigationTitle("Work circle")
             .navigationBarTitleDisplayMode(.inline)
@@ -97,7 +101,9 @@ struct ProfileCircleScreen: View {
     }
 
     private func content(_ circle: ProfileCircleDTO) -> some View {
-        VStack(alignment: .leading, spacing: Spacing.s4) {
+        // On a wide iPad: the circle on the left, and beside it what a tapped person shares with them, the hiring
+        // line and the note. A phone and the iPhone Duo keep the one stack, 16 pt between parts.
+        PadSectionStack {
             VStack(alignment: .leading, spacing: Spacing.s2) {
                 Text("Who \(firstName) works with")
                     .scaledFont(22, weight: .bold)
@@ -109,22 +115,31 @@ struct ProfileCircleScreen: View {
                     .foregroundStyle(Theme.Color.appTextStrong)
                     .fixedSize(horizontal: false, vertical: true)
             }
+            .padSectionColumn(.leading, order: 0)
             // At the largest sizes the drawing can't hold its names: each group becomes a list instead.
-            if typeSize.isAccessibilitySize {
-                list(circle)
-            } else {
-                ProfileCircleDiagram(
-                    circle: circle,
-                    centreName: model.content?.header.name,
-                    centrePortrait: model.content?.header.portraitURL,
-                    chosen: model.circleChosen
-                ) { person in Task { await model.choose(person) } }
+            Group {
+                if typeSize.isAccessibilitySize {
+                    list(circle)
+                } else {
+                    ProfileCircleDiagram(
+                        circle: circle,
+                        centreName: model.content?.header.name,
+                        centrePortrait: model.content?.header.portraitURL,
+                        chosen: model.circleChosen
+                    ) { person in Task { await model.choose(person) } }
+                }
             }
+            .padding(.top, Spacing.s4)
+            .padSectionColumn(.leading, order: 1, trimsTop: Spacing.s4)
             if let person = model.circleChosen {
                 shared(with: person)
+                    .padding(.top, Spacing.s4)
+                    .padSectionColumn(.trailing, order: 2, trimsTop: Spacing.s4)
             }
             if let hired = circle.hiredBy {
                 ProfileBlockCard { ProfileInkLineView(line: hired.sourceLine(at: 0)) }
+                    .padding(.top, Spacing.s4)
+                    .padSectionColumn(.trailing, order: 3, trimsTop: Spacing.s4)
             }
             Text("People are here only for pieces they confirmed, or for names \(firstName) typed.")
                 .scaledFont(13)
@@ -133,6 +148,8 @@ struct ProfileCircleScreen: View {
                 .padding(Spacing.s3)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .background(Theme.Color.infoBg, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                .padding(.top, Spacing.s4)
+                .padSectionColumn(.trailing, order: 4, trimsTop: Spacing.s4)
         }
         .padding(Spacing.s4)
     }

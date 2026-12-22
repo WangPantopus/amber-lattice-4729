@@ -34,10 +34,15 @@ struct ReinventedPulseList: View {
     var plansHere = 0
     /// "Back to where I am" (2026-12-04): the full list kept a part of the map away from the person's own place.
     var onBackToOwnPlace: (() -> Void)?
+    /// Tapping a citation chip on the grounded Ask-the-Map answer card.
+    var onAskCitation: ((PulseAskCitation) -> Void)?
+    /// 1-tap recovery when Ask-the-Map found matches in All time.
+    var onSwitchAllTime: (() -> Void)?
 
     /// Where the phone is, for "380 ft away" beside a Moment with a row to itself.
     @State private var here: CLLocation?
     @Environment(\.dynamicTypeSize) private var textSize
+    private let mapAsk = ReinventedMapAsk.shared
 
     var body: some View {
         switch model.load {
@@ -62,6 +67,15 @@ struct ReinventedPulseList: View {
             .padding(.top, Spacing.s5)
         case .loaded:
             VStack(spacing: 0) {
+                if let lit = mapAsk.lit, let answer = lit.answer, let onAskCitation {
+                    ReinventedPulseAnswerCard(
+                        answer: answer,
+                        fallbackTime: lit.fallbackTime,
+                        fallbackCount: lit.fallbackCount,
+                        onCitation: onAskCitation,
+                        onSwitchAllTime: onSwitchAllTime
+                    ) { mapAsk.clear() }
+                }
                 // "Back to where I am" (2026-12-04) stays over the list: as a row at its top it was added above the
                 // first row on screen and stayed scrolled out of sight.
                 if model.reach == "around", let onBackToOwnPlace {
@@ -332,6 +346,7 @@ struct ReinventedPulseList: View {
                 ),
                 onReply: reply
             )
+            .opensInOwnWindow(card.windowLink)
             // Something is placed on the first photo: its tile is marked, and today's viewer draws it there.
             .environment(\.postMediaCover, model.cover(of: postId))
             if let travel = model.travel(of: postId) {

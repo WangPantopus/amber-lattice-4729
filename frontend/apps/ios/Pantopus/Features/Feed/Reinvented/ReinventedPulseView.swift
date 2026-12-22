@@ -38,7 +38,7 @@ struct ReinventedPulseView: View {
     /// Co-located posts/mixed pins at one spot (e.g. sharing an approximate-area cell): pick any item from the stack.
     @State private var spotGroup: ReinventedSpotGroup?
     /// "This Moment has ended." after a link to one that can't be played.
-    @State private var linkNote: String?
+    @State var linkNote: String?
     /// 660 pt wide or more (PHASE-6 E): the list floats as a panel at the left, folded away to a peek when asked.
     @State private var folded = false
     /// 700 pt wide or more (PHASE-6 §8 O): a Moment opened here plays in its own window over the map.
@@ -132,7 +132,9 @@ struct ReinventedPulseView: View {
         .modifier(ReinventedSpotSheetModifier(spotGroup: $spotGroup, model: model, onWatchMoments: playRun, onPick: openSingle))
         .sheet(item: $keptItem) { moment in
             ReinventedKeptItem(moment: moment, onClose: { keptItem = nil }, onAuthor: keptAuthor(moment))
-                .presentationDetentsFittingContentOnIPad([.large], dragIndicator: .visible)
+                // Page-sized on an iPad, where its picture and details sit side by side (`WideColumns` needs two phone columns).
+                .presentationSizingPageOnIPad()
+                .presentationDragIndicator(.visible)
         }
         .sheet(item: $atlasItem) { moment in
             ReinventedAtlasItem(moment: moment, model: atlas) { atlasItem = nil }
@@ -247,7 +249,7 @@ struct ReinventedPulseView: View {
         watch(MomentsWatchRequest(rings: rings, start: 0, newOnly: false))
     }
 
-    private func open(_ moment: MomentDTO, alone: Bool = false) {
+    func open(_ moment: MomentDTO, alone: Bool = false) {
         // Following the map, a row's Moment is flown to on the map behind it too (PHASE-6 B).
         if model.box != nil, map.light(map.pin(ofMoment: moment.id), in: model.box) { model.flying(toRow: "moment-\(moment.id)") }
         if RetakePrompt.shared.opens(moment) { return }
@@ -380,6 +382,7 @@ extension ReinventedPulseView {
                         show(atlas: true, at: sideBySide ? .half : .full)
                     },
                     onPlace: placePicker,
+                    pickers: lensPickers,
                     placesOnly: model.reach == "explore"
                 )
                 .padding(.horizontal, Spacing.s3)
@@ -425,7 +428,7 @@ extension ReinventedPulseView {
     }
 
     /// A post opened from the list: following the map, its pin is flown to as well.
-    private func openPost(_ id: String) {
+    func openPost(_ id: String) {
         if model.box != nil, map.light(map.pin(ofPost: id), in: model.box) { model.flying(toRow: "post-\(id)") }
         if postWindow.open(post: id) { return } // 700 pt wide or more: its own window over the map (PHASE-6 §8 O)
         onOpenPost(id)
@@ -450,8 +453,20 @@ extension ReinventedPulseView {
                 onOpenAuthor: openAuthor,
                 nearMeMap: map,
                 plansHere: plansHere,
-                onBackToOwnPlace: backToOwnPlace
+                onBackToOwnPlace: backToOwnPlace,
+                onAskCitation: openAskCitation,
+                onSwitchAllTime: switchAskToAllTime
             )
+            .onChange(of: ReinventedMapAsk.shared.lit?.answer?.headline) { _, headline in
+                if headline != nil, height == .peek { setHeight(.half) }
+            }
+            // On a big screen every answer brings the list back, one under the last one's headline too: it is drawn at
+            // the list's top.
+            .onChange(of: ReinventedMapAsk.shared.answers) { _, _ in
+                guard WideLayout.isBigScreen else { return }
+                if height == .peek { setHeight(.half) }
+                if folded { withAnimation(.interpolatingSpring(duration: 0.35, bounce: 0.14)) { folded = false } }
+            }
         }
     }
 
@@ -461,17 +476,6 @@ extension ReinventedPulseView {
         return {
             keptItem = nil
             openAuthor(link)
-        }
-    }
-
-    /// A face or a name in the list: the person's profile on the Pulse tab's stack (by its link without one), a
-    /// business's page by its link, as today's Pulse opens them (`RouteStack.open(_:sideBySide:)`).
-    private func openAuthor(_ link: PulseAuthorLink) {
-        switch link {
-        case let .person(userId):
-            if let onRoute { onRoute(.publicProfile(userId: userId)) } else { DeepLinkRouter.shared.handle(path: "/u/\(userId)") }
-        case let .business(businessId):
-            DeepLinkRouter.shared.handle(path: "/business/\(businessId)")
         }
     }
 

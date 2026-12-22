@@ -325,11 +325,6 @@ struct DateOverridesView: View {
         .pantopusShadow(.sm)
     }
 
-    /// The custom-hours block list: one labelled time-range button per block
-    /// (clock · "10:00 AM – 2:00 PM" · chevron), each opening a picker sheet,
-    /// under a "+ Add a block" affordance. Design `PickerBlock` (AVAIL-08) —
-    /// a day can hold several windows, and each block persists as its own
-    /// override row for that date (mirrors the web `DateOverrideEditor`).
     /// Whether `block`'s picker is open.
     private func editing(_ block: TimeRange) -> Binding<Bool> {
         Binding(
@@ -338,6 +333,11 @@ struct DateOverridesView: View {
         )
     }
 
+    /// The custom-hours block list: one labelled time-range button per block
+    /// (clock · "10:00 AM – 2:00 PM" · chevron), each opening a picker sheet,
+    /// under a "+ Add a block" affordance. Design `PickerBlock` (AVAIL-08) —
+    /// a day can hold several windows, and each block persists as its own
+    /// override row for that date (mirrors the web `DateOverrideEditor`).
     private var customHoursBlocks: some View {
         VStack(alignment: .leading, spacing: Spacing.s2) {
             ForEach(viewModel.customBlocks) { block in

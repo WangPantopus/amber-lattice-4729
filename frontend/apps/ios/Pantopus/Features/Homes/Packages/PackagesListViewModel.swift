@@ -138,7 +138,7 @@ public final class PackagesListViewModel: ListOfRowsDataSource {
     /// without re-fetching.
     private var packages: [PackageDTO]?
 
-    private let homeId: String
+    let homeId: String
     private let api: APIClient
     private let currentUserId: String?
     private let memberLookup: @Sendable (String) -> String?

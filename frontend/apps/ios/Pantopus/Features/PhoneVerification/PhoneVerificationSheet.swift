@@ -14,6 +14,8 @@ struct PhoneVerificationSheet: View {
     /// What it is for, under the title.
     private let reason: String
     @Environment(\.dismiss) private var dismiss
+    /// The bar, the words, the code's boxes and their three buttons: an iPad's card can't read it through the stack.
+    @ScaledMetric(relativeTo: .body) private var formHeight: CGFloat = 440
 
     init(model: PhoneVerificationModel, reason: String) {
         _model = State(initialValue: model)
@@ -45,6 +47,7 @@ struct PhoneVerificationSheet: View {
                 }
             }
         }
+        .frame(idealHeight: formHeight)
         .interactiveDismissDisabled(model.isWorking)
         .presentationDetentsFittingContentOnIPad([.medium, .large], dragIndicator: .visible)
         .dismissesKeyboardOnTapOutside()

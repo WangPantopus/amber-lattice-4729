@@ -6,15 +6,16 @@
 //  frame of the Business owner dashboard (same idiom as the existing
 //  owner ↔ preview toggle) that lists catalog items in `sort_order` with
 //  move-up / move-down reorder, opens the item editor sheet on tap, and
-//  archives an item behind a confirm that names it.
+//  archives an item behind a confirm that names it. On a big screen the
+//  editor opens beside the list.
 //
 //  Android twin: `ui/screens/businesses/catalog/BusinessCatalogScreen.kt`.
 //
 
 import SwiftUI
 
-/// Which editor the sheet is showing.
-enum BusinessCatalogEditorTarget: Identifiable {
+/// Which editor is open. An item stays the same one after it is saved and read again.
+enum BusinessCatalogEditorTarget: Identifiable, Hashable {
     case create
     case edit(BusinessCatalogItemRow)
 
@@ -24,6 +25,14 @@ enum BusinessCatalogEditorTarget: Identifiable {
         case let .edit(row): row.id
         }
     }
+
+    static func == (lhs: Self, rhs: Self) -> Bool {
+        lhs.id == rhs.id
+    }
+
+    func hash(into hasher: inout Hasher) {
+        hasher.combine(id)
+    }
 }
 
 /// Owner catalog manager frame.
@@ -31,6 +40,10 @@ enum BusinessCatalogEditorTarget: Identifiable {
 public struct BusinessCatalogView: View {
     @State private var viewModel: BusinessCatalogViewModel
     @State private var editorTarget: BusinessCatalogEditorTarget?
+    /// The item open beside the list, on a big screen. Elsewhere it opens in a sheet (`editorTarget`).
+    @State private var form = BesideForm<BusinessCatalogEditorTarget>()
+    /// Why the item open beside the list wasn't saved. (`mutationError` is the list's too: a move, an archive.)
+    @State private var besideError: String?
     @State private var showsCategories = false
     @State private var pendingDelete: BusinessCatalogItemRow?
     @State private var isImporting = false
@@ -67,45 +80,32 @@ public struct BusinessCatalogView: View {
     }
 
     public var body: some View {
-        VStack(spacing: Spacing.s0) {
-            let categories = ContentDetailTopBarAction(icon: .folderPlus, accessibilityLabel: "Manage categories") {
-                Task { @MainActor in showsCategories = true }
-            }
-            if embedded {
-                EmbeddedTopAction(action: categories)
-            } else {
-                ContentDetailTopBar(title: "Catalog", onBack: onBack, action: categories)
-            }
-            stateBody(for: viewModel.state)
+        ListBesideDetail(opened: $form.opened) { beside in
+            catalog(beside: beside)
+        } detail: { target in
+            editor(
+                target,
+                listed: viewModel.state.items.first { $0.id == target.id },
+                error: besideError
+            ) { form.close() } onSave: { await saveBeside($0, to: target) }
+                .readableColumn()
+        } placeholder: {
+            placeholder
         }
-        .background(Theme.Color.appBg)
-        .overlay(alignment: .bottom) { dock }
         .overlay(alignment: .bottom) { toastOverlay }
         .accessibilityIdentifier("businessCatalog")
         .task { await viewModel.load() }
+        .asksBeforeDiscarding($form, leave: onBack)
+        .onChange(of: form.item) { _, _ in besideError = nil }
+        .onChange(of: viewModel.state) { _, state in closeIfGone(state) }
         .sheet(item: $editorTarget) { target in
-            BusinessCatalogItemEditorView(
-                target: target,
-                categories: viewModel.state.categories,
-                isSaving: viewModel.isMutating,
-                errorMessage: viewModel.mutationError,
-                businessId: viewModel.businessId,
-                offersOrdering: viewModel.importTemplates != nil,
-                onCancel: { editorTarget = nil },
-                onSave: { draft in
-                    let ok: Bool = switch target {
-                    case .create:
-                        await viewModel.createItem(draft)
-                    case let .edit(row):
-                        await viewModel.updateItem(id: row.id, draft: draft)
-                    }
-                    if ok { editorTarget = nil }
-                }
-            )
+            editor(target, error: viewModel.mutationError) { editorTarget = nil } onSave: { draft in
+                let ok = await save(draft, to: target)
+                if ok { editorTarget = nil }
+                return ok
+            }
             // A long editor: a page-sized sheet on an iPad; phones keep their sheet.
             .presentationSizingPageOnIPad()
-            // A sheet isn't in the screen's reading column: its bar stays inside the sheet.
-            .environment(\.readableColumnInsets, .zero)
         }
         .sheet(isPresented: $showsCategories) {
             BusinessCatalogCategoriesView(
@@ -142,9 +142,8 @@ public struct BusinessCatalogView: View {
             presenting: pendingDelete
         ) { row in
             Button("Archive", role: .destructive) {
-                let id = row.id
                 pendingDelete = nil
-                Task { await viewModel.deleteItem(id: id) }
+                archive(row.id)
             }
             Button("Cancel", role: .cancel) { pendingDelete = nil }
         } message: { row in
@@ -152,10 +151,45 @@ public struct BusinessCatalogView: View {
         }
     }
 
+    private func catalog(beside: Bool) -> some View {
+        VStack(spacing: Spacing.s0) {
+            let categories = ContentDetailTopBarAction(icon: .folderPlus, accessibilityLabel: "Manage categories") {
+                Task { @MainActor in showsCategories = true }
+            }
+            if embedded {
+                EmbeddedTopAction(action: categories)
+            } else {
+                ContentDetailTopBar(title: "Catalog", onBack: { if form.canLeave() { onBack() } }, action: categories)
+            }
+            stateBody(for: viewModel.state, beside: beside)
+        }
+        .background(Theme.Color.appBg)
+        .overlay(alignment: .bottom) { dock(beside: beside) }
+        // The keyboard is the open form's: Add item stays where it was.
+        .ignoresSafeArea(beside ? .keyboard : [], edges: .bottom)
+    }
+
+    /// Beside the list while nothing is open.
+    @ViewBuilder private var placeholder: some View {
+        switch viewModel.state {
+        case .loaded:
+            Text("Pick an item to change it, or add a new one.")
+                .scaledFont(15)
+                .foregroundStyle(Theme.Color.appTextSecondary)
+                .multilineTextAlignment(.center)
+                .padding(Spacing.s6)
+                .accessibilityIdentifier("businessCatalog.besidePlaceholder")
+        case .empty where viewModel.importTemplates != nil:
+            nothingYet(beside: true)
+        case .empty, .loading, .error:
+            EmptyView()
+        }
+    }
+
     // MARK: - States
 
     @ViewBuilder
-    private func stateBody(for state: BusinessCatalogState) -> some View {
+    private func stateBody(for state: BusinessCatalogState, beside: Bool) -> some View {
         switch state {
         case .loading:
             loadingLayout
@@ -164,21 +198,16 @@ public struct BusinessCatalogView: View {
                 importCard
                     .padding(.horizontal, Spacing.s4)
                     .padding(.top, Spacing.s3)
-                EmptyState(
-                    icon: .tag,
-                    headline: "No catalog items yet",
-                    subcopy: "Add the services or products you sell so people can see what you offer and what it costs.",
-                    cta: EmptyState.CTA(title: "Add item") {
-                        await MainActor.run { editorTarget = .create }
-                    },
-                    tint: Theme.Color.businessBg,
-                    accent: Theme.Color.business
-                )
-                .frame(maxHeight: .infinity)
-                .accessibilityIdentifier("businessCatalog.empty")
+                if beside, viewModel.importTemplates != nil {
+                    // Importing on this side, adding the first one by hand on the other (`placeholder`).
+                    Spacer(minLength: Spacing.s0)
+                } else {
+                    nothingYet(beside: beside)
+                        .frame(maxHeight: .infinity)
+                }
             }
         case let .loaded(content):
-            list(content)
+            list(content, beside: beside)
         case let .error(message):
             EmptyState(
                 icon: .alertCircle,
@@ -195,6 +224,20 @@ public struct BusinessCatalogView: View {
         }
     }
 
+    private func nothingYet(beside: Bool) -> some View {
+        EmptyState(
+            icon: .tag,
+            headline: "No catalog items yet",
+            subcopy: "Add the services or products you sell so people can see what you offer and what it costs.",
+            cta: EmptyState.CTA(title: "Add item") {
+                await MainActor.run { open(.create, beside: beside) }
+            },
+            tint: Theme.Color.businessBg,
+            accent: Theme.Color.business
+        )
+        .accessibilityIdentifier("businessCatalog.empty")
+    }
+
     private var loadingLayout: some View {
         ScrollView {
             VStack(spacing: Spacing.s2) {
@@ -208,7 +251,7 @@ public struct BusinessCatalogView: View {
         .accessibilityIdentifier("businessCatalog.loading")
     }
 
-    private func list(_ content: BusinessCatalogContent) -> some View {
+    private func list(_ content: BusinessCatalogContent, beside: Bool) -> some View {
         ScrollView {
             VStack(spacing: Spacing.s2) {
                 importCard
@@ -219,10 +262,11 @@ public struct BusinessCatalogView: View {
                         onStock: { inStock in Task { await viewModel.setInStock(inStock, itemId: row.id) } },
                         canMoveUp: index > 0 && !viewModel.isMutating,
                         canMoveDown: index < content.items.count - 1 && !viewModel.isMutating,
-                        onEdit: { editorTarget = .edit(row) },
+                        onEdit: { open(.edit(row), beside: beside) },
                         onMoveUp: { Task { await viewModel.move(itemId: row.id, direction: .up) } },
                         onMoveDown: { Task { await viewModel.move(itemId: row.id, direction: .down) } },
-                        onDelete: { pendingDelete = row }
+                        onDelete: { pendingDelete = row },
+                        isOpen: beside && form.item?.id == row.id
                     )
                 }
             }
@@ -243,8 +287,8 @@ public struct BusinessCatalogView: View {
 
     // MARK: - Dock
 
-    private var dock: some View {
-        Button { editorTarget = .create } label: {
+    private func dock(beside: Bool) -> some View {
+        Button { open(.create, beside: beside) } label: {
             HStack(spacing: Spacing.s1) {
                 Icon(.plus, size: 16, strokeWidth: 2.4, color: Theme.Color.appTextInverse)
                 Text("Add item")
@@ -274,6 +318,7 @@ public struct BusinessCatalogView: View {
     @ViewBuilder private var toastOverlay: some View {
         if let toast = viewModel.toast {
             ToastView(message: toast)
+                .besideFold()
                 .padding(.bottom, 96)
                 .dismissToast(after: toast, minimum: 2) {
                     viewModel.toast = nil
@@ -284,159 +329,72 @@ public struct BusinessCatalogView: View {
     }
 }
 
-// MARK: - Item card
+// MARK: - The editor
 
-/// One catalog row: reorder chevrons · name + badges + meta · price ·
-/// archive. Mirrors RN's `catalogCard`.
-@MainActor
-struct BusinessCatalogItemCard: View {
-    let row: BusinessCatalogItemRow
-    var isChangingStock = false
-    /// Sold out or back in stock, on an item people can order (Wave D).
-    var onStock: @MainActor (Bool) -> Void = { _ in }
-    let canMoveUp: Bool
-    let canMoveDown: Bool
-    let onEdit: @MainActor () -> Void
-    let onMoveUp: @MainActor () -> Void
-    let onMoveDown: @MainActor () -> Void
-    let onDelete: @MainActor () -> Void
-
-    var body: some View {
-        HStack(alignment: .center, spacing: Spacing.s2) {
-            reorderColumn
-            if row.isOrderable {
-                VStack(alignment: .leading, spacing: Spacing.s1) {
-                    Button(action: onEdit) { detail }
-                        .buttonStyle(.plain)
-                    stock
-                }
-            } else {
-                Button(action: onEdit) { detail }
-                    .buttonStyle(.plain)
-            }
-            Button(action: onDelete) {
-                Icon(.trash2, size: 18, strokeWidth: 2, color: Theme.Color.error)
-                    .frame(width: 32, height: 32)
-                    .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            .accessibilityLabel("Archive \(row.name)")
-            .accessibilityIdentifier("businessCatalog.delete.\(row.id)")
+private extension BusinessCatalogView {
+    /// An item's tap and Add item: beside the list where both fit, else in a sheet.
+    func open(_ target: BusinessCatalogEditorTarget, beside: Bool) {
+        if beside {
+            form.show(target)
+        } else {
+            editorTarget = target
         }
-        .padding(.horizontal, Spacing.s3)
-        .padding(.vertical, 10)
-        .background(Theme.Color.appSurface)
-        .clipShape(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
-        .overlay(
-            RoundedRectangle(cornerRadius: Radii.lg, style: .continuous)
-                .stroke(Theme.Color.appBorder, lineWidth: 1)
+    }
+
+    func editor(
+        _ target: BusinessCatalogEditorTarget,
+        listed: BusinessCatalogItemRow? = nil,
+        error: String?,
+        onCancel: @escaping @MainActor () -> Void,
+        onSave: @escaping @MainActor (BusinessCatalogItemDraft) async -> Bool
+    ) -> some View {
+        BusinessCatalogItemEditorView(
+            target: target,
+            listed: listed,
+            categories: viewModel.state.categories,
+            isSaving: viewModel.isMutating,
+            errorMessage: error,
+            businessId: viewModel.businessId,
+            offersOrdering: viewModel.importTemplates != nil,
+            onCancel: onCancel,
+            onSave: onSave
         )
-        .accessibilityIdentifier("businessCatalog.item.\(row.id)")
     }
 
-    /// One switch, and where the item comes from when a till keeps it.
-    private var stock: some View {
-        HStack(spacing: Spacing.s2) {
-            Toggle(isOn: Binding(get: { row.inStock }, set: { onStock($0) })) {
-                Text([
-                    row.inStock ? "In stock" : "Sold out",
-                    row.stockQuantity.map { "\($0) left" },
-                    CatalogSource.words(row.externalProvider)
-                ]
-                .compactMap { $0 }
-                .joined(separator: " \u{00B7} "))
-                    .scaledFont(12, weight: .semibold)
-                    .foregroundStyle(row.inStock ? Theme.Color.success : Theme.Color.error)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-            .toggleStyle(.switch)
-            .controlSize(.mini)
-            .tint(Theme.Color.successSolid)
-            .disabled(isChangingStock)
-            .accessibilityLabel("\(row.name) in stock")
-            .accessibilityIdentifier("businessCatalog.stock.\(row.id)")
+    func save(_ draft: BusinessCatalogItemDraft, to target: BusinessCatalogEditorTarget) async -> Bool {
+        switch target {
+        case .create: await viewModel.createItem(draft)
+        case let .edit(row): await viewModel.updateItem(id: row.id, draft: draft)
         }
     }
 
-    private var reorderColumn: some View {
-        VStack(spacing: Spacing.s1) {
-            Button(action: onMoveUp) {
-                Icon(
-                    .chevronUp,
-                    size: 16,
-                    strokeWidth: 2.2,
-                    color: canMoveUp ? Theme.Color.appTextSecondary : Theme.Color.appTextMuted
-                )
-                .frame(width: 26, height: 20)
-                .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            .disabled(!canMoveUp)
-            .accessibilityLabel("Move \(row.name) up")
-            .accessibilityIdentifier("businessCatalog.moveUp.\(row.id)")
+    /// Beside the list, a saved item stays open and a new one, once added, closes: it is in the list.
+    func saveBeside(_ draft: BusinessCatalogItemDraft, to target: BusinessCatalogEditorTarget) async -> Bool {
+        besideError = nil
+        let ok = await save(draft, to: target)
+        // Another one was opened meanwhile.
+        guard form.item == target else { return ok }
+        if !ok {
+            besideError = viewModel.mutationError
+        } else if target == .create {
+            form.close()
+        }
+        return ok
+    }
 
-            Button(action: onMoveDown) {
-                Icon(
-                    .chevronDown,
-                    size: 16,
-                    strokeWidth: 2.2,
-                    color: canMoveDown ? Theme.Color.appTextSecondary : Theme.Color.appTextMuted
-                )
-                .frame(width: 26, height: 20)
-                .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            .disabled(!canMoveDown)
-            .accessibilityLabel("Move \(row.name) down")
-            .accessibilityIdentifier("businessCatalog.moveDown.\(row.id)")
+    func archive(_ id: String) {
+        Task {
+            await viewModel.deleteItem(id: id)
+            if form.item?.id == id, !viewModel.state.items.contains(where: { $0.id == id }) { form.close() }
         }
     }
 
-    private var detail: some View {
-        HStack(alignment: .center, spacing: Spacing.s2) {
-            VStack(alignment: .leading, spacing: 2) {
-                HStack(spacing: Spacing.s1) {
-                    Text(row.name)
-                        .font(.system(size: 13.5, weight: .semibold))
-                        .tracking(-0.1)
-                        .foregroundStyle(Theme.Color.appText)
-                        .lineLimit(1)
-                    if row.kind == .donation { badge("Donation", tint: Theme.Color.business, bg: Theme.Color.businessBg) }
-                    if row.isFeatured {
-                        Icon(.star, size: 12, strokeWidth: 2.2, color: Theme.Color.warning)
-                    }
-                    if row.taxDeductible { badge("Tax-deductible", tint: Theme.Color.success, bg: Theme.Color.successBg) }
-                    if row.status == .draft { badge("Draft", tint: Theme.Color.warning, bg: Theme.Color.warningBg) }
-                }
-                Text(row.metaLabel)
-                    .font(.system(size: 11))
-                    .foregroundStyle(Theme.Color.appTextSecondary)
-                if let categoryName = row.categoryName, !categoryName.isEmpty {
-                    Text(categoryName)
-                        .font(.system(size: 10.5))
-                        .foregroundStyle(Theme.Color.appTextMuted)
-                }
-            }
-            Spacer(minLength: Spacing.s2)
-            if let priceLabel = row.priceLabel {
-                Text(priceLabel)
-                    .font(.system(size: 12.5, weight: .bold))
-                    .foregroundStyle(row.kind == .donation ? Theme.Color.appTextSecondary : Theme.Color.appText)
-            }
+    /// An item archived somewhere else closes beside the list too, unless something typed in it isn't saved.
+    func closeIfGone(_ state: BusinessCatalogState) {
+        guard case let .edit(open)? = form.item, !form.hasChanges else { return }
+        switch state {
+        case .loading, .error: return
+        case .empty, .loaded: if !state.items.contains(where: { $0.id == open.id }) { form.close() }
         }
-        .contentShape(Rectangle())
-        .accessibilityElement(children: .combine)
-        .accessibilityLabel("\(row.name), \(row.metaLabel)\(row.priceLabel.map { ", \($0)" } ?? "")")
-        .accessibilityHint("Opens the item editor")
-    }
-
-    private func badge(_ text: String, tint: Color, bg: Color) -> some View {
-        Text(text)
-            .font(.system(size: 9.5, weight: .semibold))
-            .foregroundStyle(tint)
-            .padding(.horizontal, 6)
-            .padding(.vertical, 1)
-            .background(bg)
-            .clipShape(RoundedRectangle(cornerRadius: Radii.xs, style: .continuous))
     }
 }

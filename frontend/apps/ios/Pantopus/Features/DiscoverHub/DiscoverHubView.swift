@@ -524,8 +524,28 @@ private struct DiscoverHubRailsBody: View {
     }
 }
 
-/// A rail of cards: a phone's sideways scroller, or on a big screen every card in a grid across the width, the cards at
-/// their own size (`WideLayout`'s rule: where two phone-wide columns fit).
+private extension EnvironmentValues {
+    /// The cards are in a grid, whose columns give them their width.
+    @Entry var discoverCardsFillColumns = false
+}
+
+/// A rail card's width: its own in a sideways scroller, its column's in a grid.
+private struct DiscoverCardWidth: ViewModifier {
+    let width: CGFloat
+    let alignment: Alignment
+    @Environment(\.discoverCardsFillColumns) private var fills
+
+    func body(content: Content) -> some View {
+        if fills {
+            content.frame(maxWidth: .infinity, alignment: alignment)
+        } else {
+            content.frame(width: width, alignment: alignment)
+        }
+    }
+}
+
+/// A rail of cards: a phone's sideways scroller, or on a big screen every card in a grid across the width, as many as
+/// fit at their own size, a little wider to fill it (`WideLayout`'s rule: where two phone-wide columns fit).
 private struct DiscoverRail<Items: RandomAccessCollection, Card: View>: View where Items.Element: Identifiable {
     let items: Items
     let cardWidth: CGFloat
@@ -538,12 +558,13 @@ private struct DiscoverRail<Items: RandomAccessCollection, Card: View>: View whe
         Group {
             if WideLayout.splits(width: width, dynamicTypeSize: typeSize) {
                 LazyVGrid(
-                    columns: [GridItem(.adaptive(minimum: cardWidth, maximum: cardWidth), spacing: Spacing.s3, alignment: .top)],
+                    columns: [GridItem(.adaptive(minimum: cardWidth), spacing: Spacing.s3, alignment: .top)],
                     alignment: .leading,
                     spacing: Spacing.s3
                 ) {
                     ForEach(items) { card($0) }
                 }
+                .environment(\.discoverCardsFillColumns, true)
                 .padding(.horizontal, Spacing.s4)
                 .padding(.vertical, Spacing.s1)
                 .padding(.bottom, bottomPadding)
@@ -644,7 +665,7 @@ private struct DiscoverTaskRailCard: View {
                 Spacer(minLength: Spacing.s0)
             }
             .padding(Spacing.s3)
-            .frame(width: 208, alignment: .leading)
+            .modifier(DiscoverCardWidth(width: 208, alignment: .leading))
             .background(Theme.Color.appSurface)
             .overlay(
                 RoundedRectangle(cornerRadius: Radii.lg, style: .continuous)
@@ -702,7 +723,7 @@ private struct DiscoverMarketplaceRailCard: View {
                 }
                 .padding(Spacing.s2)
             }
-            .frame(width: 148)
+            .modifier(DiscoverCardWidth(width: 148, alignment: .center))
             .background(Theme.Color.appSurface)
             .overlay(
                 RoundedRectangle(cornerRadius: Radii.lg, style: .continuous)
@@ -756,7 +777,7 @@ private struct DiscoverPostRailCard: View {
             }
             .padding(.horizontal, Spacing.s3)
             .padding(.vertical, Spacing.s3)
-            .frame(width: 264, alignment: .topLeading)
+            .modifier(DiscoverCardWidth(width: 264, alignment: .topLeading))
             .background(Theme.Color.appSurface)
             .overlay(
                 RoundedRectangle(cornerRadius: Radii.lg, style: .continuous)

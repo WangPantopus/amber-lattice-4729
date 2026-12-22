@@ -120,20 +120,24 @@ struct ConnectedCalendarsView: View {
 
     private var loaded: some View {
         ScrollView {
-            VStack(spacing: Spacing.s5) {
-                pillarOverline
+            // Where the screen holds two phone-wide columns: the providers to connect on the left, the calendars
+            // already connected on the right; elsewhere one column in this order.
+            WideColumns {
+                pillarOverline.schedulingSection(.leading, order: 0, spacing: Spacing.s5, alignment: .center)
                 if viewModel.isComingSoon {
                     // Design `FramePlaceholder` carries the calm coming-soon card
                     // ALONE — the helper line and the per-provider connect rows
                     // belong to `FrameNone`. The two are distinct states and must
                     // not be stacked (mirrors Android's `ComingSoonState`).
-                    comingSoonHero
+                    comingSoonHero.schedulingSection(.leading, order: 1, spacing: Spacing.s5, alignment: .center)
                 } else {
-                    connectedAccounts
+                    if !viewModel.calendars.isEmpty {
+                        connectedAccounts.schedulingSection(.trailing, order: 1, spacing: Spacing.s5, alignment: .center)
+                    }
                     // Design FrameNone/FrameConnecting: the conflict-check helper sits
                     // above the provider connect rows (not in the coming-soon hero).
-                    helper
-                    providerRows
+                    helper.schedulingSection(.leading, order: 2, spacing: Spacing.s5, alignment: .center)
+                    providerRows.schedulingSection(.leading, order: 3, spacing: Spacing.s5, alignment: .center)
                 }
             }
             .padding(.vertical, Spacing.s4)

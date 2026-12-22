@@ -127,7 +127,9 @@ public struct PlansTabRoot: View {
         }
         .sheet(isPresented: $showsAreaPicker) {
             PlansAreaPicker(viewModel: map) { showsAreaPicker = false }
-                .presentationDetents([.medium, .large])
+                // The card's height on an iPad: a navigation stack has none of its own.
+                .frame(idealHeight: 300)
+                .presentationDetentsFittingContentOnIPad([.medium, .large])
                 .presentationBackground(Theme.Color.appSurface)
         }
         .askPantopus($askTopic)

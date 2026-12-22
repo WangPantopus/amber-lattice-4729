@@ -426,15 +426,26 @@ struct ConfettiBurst: View {
 struct ICSShareItem: Identifiable {
     let id = UUID()
     let data: Data
+
+    /// The `.ics` written to a temp file, as the share sheet takes it (the raw data if the write fails): for
+    /// `ICSShareSheet`, or for `systemShareSheet(item:)` on the button it opens from (a popover pointing at it on an
+    /// iPad).
+    var activityItems: [Any] {
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent("invite.ics")
+        do {
+            try data.write(to: url, options: .atomic)
+            return [url]
+        } catch {
+            return [data]
+        }
+    }
 }
 
 struct ICSShareSheet: UIViewControllerRepresentable {
     let item: ICSShareItem
 
     func makeUIViewController(context _: Context) -> UIActivityViewController {
-        let url = FileManager.default.temporaryDirectory.appendingPathComponent("invite.ics")
-        try? item.data.write(to: url)
-        return UIActivityViewController(activityItems: [url], applicationActivities: nil)
+        UIActivityViewController(activityItems: item.activityItems, applicationActivities: nil)
     }
 
     func updateUIViewController(_: UIActivityViewController, context _: Context) {}

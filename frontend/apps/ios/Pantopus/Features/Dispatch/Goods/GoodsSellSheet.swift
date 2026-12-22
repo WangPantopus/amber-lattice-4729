@@ -49,6 +49,7 @@ struct GoodsSellSheet: View {
             }
         }
         .presentationDragIndicator(.visible)
+        .presentationSizingPageOnIPad()
         .accessibilityIdentifier("goods.sell")
         .task { await model.loadOptions() }
     }

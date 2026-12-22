@@ -11,6 +11,8 @@ import SwiftUI
 
 struct PenNameSettingsCard: View {
     @State private var showsSetup = false
+    /// The setup's card on an iPad: its bar, the name in use, the picture, the field and the button.
+    @ScaledMetric(relativeTo: .body) private var setupHeight: CGFloat = 640
     private var store: PenNameStore {
         .shared
     }
@@ -28,6 +30,10 @@ struct PenNameSettingsCard: View {
         .task { await store.load(force: true) }
         .sheet(isPresented: $showsSetup) {
             PenNameSetupView(replacing: store.penName != nil)
+                // A short form: a card sized to it on an iPad, the whole height on a phone as before. Its stack doesn't
+                // pass the form's height on, so the card is given it.
+                .frame(idealHeight: setupHeight)
+                .presentationDetentsFittingContentOnIPad([.large])
         }
     }
 

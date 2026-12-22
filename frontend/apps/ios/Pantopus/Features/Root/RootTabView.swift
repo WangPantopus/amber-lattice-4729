@@ -1190,8 +1190,7 @@ private struct CreateOrAskHost: ViewModifier {
         content
             .sheet(isPresented: $model.showsCreateSheet, onDismiss: openPicked) {
                 CreateOrAskSheet(business: business) { model.pendingCreate = $0 }
-                    .presentationDetents([.medium, .large])
-                    .presentationDragIndicator(.visible)
+                    .presentationDetentsFittingContentOnIPad([.medium, .large], dragIndicator: .visible)
             }
             .fullScreenCover(isPresented: $model.composingPost) {
                 PulseComposeFlowView(

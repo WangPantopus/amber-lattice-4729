@@ -62,6 +62,7 @@ public struct GroupedListView<DataSource: GroupedListDataSource>: View {
                 .buttonStyle(.plain)
                 .accessibilityLabel("Back")
                 .accessibilityIdentifier("groupedListBackButton")
+                .backHiddenBesideList()
             } else {
                 Spacer().frame(width: 44, height: 44)
             }

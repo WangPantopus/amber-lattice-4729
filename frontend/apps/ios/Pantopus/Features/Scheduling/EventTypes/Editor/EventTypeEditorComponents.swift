@@ -253,6 +253,8 @@ struct PillarFieldGroup<Content: View>: View {
         )
         .pantopusShadow(.sm)
         .padding(.horizontal, Spacing.s4)
+        // In the editor's form on a big screen, groups flow into two columns (`FormShell`), as `FormFieldGroup`s do.
+        .formColumnGroup()
     }
 
     @ViewBuilder
