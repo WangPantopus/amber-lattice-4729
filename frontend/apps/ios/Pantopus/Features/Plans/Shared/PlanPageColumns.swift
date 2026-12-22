@@ -35,6 +35,11 @@ enum PlanPageWidth {
         max(1, Int((page - 2 * margin + gap) / (column + gap)))
     }
 
+    /// The narrowest page that holds this many columns at the default text size.
+    static func page(holding columns: Int) -> CGFloat {
+        CGFloat(columns) * (column + gap) - gap + 2 * margin
+    }
+
     /// The columns for this many cards or rows on a page that holds `columns`: no empty column beside a few, and never
     /// one card across a page for two.
     static func columns(_ columns: Int, for count: Int) -> Int {
@@ -171,24 +176,26 @@ extension View {
     ) -> some View {
         let above = order == 0 ? 0 : spacing
         return PlanSectionLayout(above: above, spacing: spacing) { self }
-            .modifier(PlanSectionStaysInView(stays: staysInView && WideLayout.mayBeBigScreen, above: above))
+            .modifier(PlanSectionStaysInView(stays: staysInView, above: above))
             .placeColumn(column, order: order, trimsTop: above)
     }
 }
 
-/// Moves a page's last section down with the scrolling, as far as the page's end: under the other sections (one column)
-/// it ends where the page does, so it doesn't move.
-private struct PlanSectionStaysInView: ViewModifier {
-    /// The sections' own space (`PlanPageSections`).
+/// Moves a page's last section, or its side column, down with the scrolling, as far as the page's end: under the other
+/// sections (one column) the last one ends where the page does, so it doesn't move.
+struct PlanSectionStaysInView: ViewModifier {
+    /// The sections' own space (`PlanPageSections`, `PlanSideColumn`).
     static let page = "planPageSections"
     let stays: Bool
     /// The gap inside the section, over its first part.
-    let above: CGFloat
+    var above: CGFloat = 0
+    /// False while it stands over the rest of the page, not beside it.
+    var isBeside = true
 
     func body(content: Content) -> some View {
-        if stays {
-            content.visualEffect { [above] content, proxy in
-                content.offset(y: Self.offset(proxy, above: above))
+        if stays, WideLayout.mayBeBigScreen {
+            content.visualEffect { [above, isBeside] content, proxy in
+                content.offset(y: isBeside ? Self.offset(proxy, above: above) : 0)
             }
         } else {
             content
