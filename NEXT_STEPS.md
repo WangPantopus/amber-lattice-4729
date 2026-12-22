@@ -2244,6 +2244,7 @@ These are yours:
 - [ ] **Try it on staging** with the website on a phone: swipe up in the list, open a post with one tap, post something and see it come first.
 - [ ] **Promote `dev` to `master`** when it looks right. The website changes for everyone with it.
 - [ ] **New store builds, after that promotion,** carry the iPhone and Android parts. Apps already in the stores keep working as they do now.
+- [ ] **A minute on a real Android phone:** move the map a little and see that the list keeps its place, then tap a pin and see its post come up. The emulator can't move the map.
 - [ ] **Look at the admin Funnel page** about two weeks after the new builds are out: how many of the Moments and Posts that people begin get posted, and where the others stop.
 
 **Decide.** None of this is built.
@@ -2251,10 +2252,10 @@ These are yours:
 - [ ] **Step 2, one way to post:** Post opens a short writing screen like a Moment's, set to stay, instead of the full form. It changes your November 29 choice.
 - [ ] **Step 3, a reason to come back:** a question from someone you know waits at the top until it's answered, "Mark solved" comes to the phones, and a card offers only the reactions that fit. It changes the order our public page prints, and your five words of November 26.
 
-**Found on the way, older than this work, not changed:**
+**Found on the way, not from this work and not changed:**
 
 - [ ] **The website asks for the location by itself on a first visit.** Until the switch's answer is known, a new device shows the older Pulse for a moment, and that one asks at once. On November 30 you decided that Pulse asks only on a tap.
-- [ ] **On the iPhone, the page is cut off at the right after a place search.** With the searched place in the top line, Pulse is wider than the phone.
+- [ ] **On the iPhone, the page is cut off at the right after a place search,** so + and Reply are out of reach. The shopping bag that joined the top row on December 20 made the row too wide ([#6276](https://github.com/WangPantopus/amber-lattice-4729/pull/6276)). Today's store version doesn't have it; the next one will, unless this is fixed first.
 
 ## Big screens: iPad and the iPhone Duo (added December 21)
 

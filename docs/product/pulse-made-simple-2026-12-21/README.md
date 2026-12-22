@@ -77,10 +77,11 @@ These came out of the same research and wait for the founder's yes: a writing sc
 
 By using the apps on one local server and database with made-up people: one with a home and about a hundred posts nearby, a neighbor who posts for connections and for people nearby, and one with the switch off, for whom nothing changed.
 
-- **Web:** Chrome from 360 to 1,440 px wide with a finger's real touch events, and Safari on an iPhone simulator. The new website also ran on production's server code (`master`): the small list has no headings there, and everything else works.
+- **Web:** Chrome from 360 to 1,440 px wide with a finger's real touch events, and Safari on an iPhone simulator.
 - **iPhone app:** a simulator (iOS 27) and an iPad, upright and sideways, with the largest text, Reduce Motion, a slow network and restarts.
-- **Android app:** ANDROID-PLACEHOLDER
-- **Together on `dev`:** JOINT-PLACEHOLDER
+- **Android app:** emulators with Android 13 and 17, at phone and tablet width, with restarts.
+- **All three together, on December 22:** a question asked on the iPhone led its author's list, and stood first under "Your street" on the website and on Android. Its answer showed on all three, "solved" on the website and Android, and the author read "Omar has the same question". A Spot posted from Android went the same way. The business map's sheet still moved by its header only.
+- **On production's server code (`master`):** the new website and both new apps work. The small list keeps its old order there, without headings.
 - **What others can read:** a post made at home was read by another person through both lists, both maps, its page and the older feed. Only its author gets the exact spot, and no list says how far away anything is.
 
-**Not checked:** real phones, real pushes, and the staging and production sites in use. A place picked far from where a Studio post then goes was checked on the iPhone by reading the code only.
+**Not checked:** real phones, real pushes, and the staging and production sites in use. On Android, moving the map by hand (without a Google Maps key it doesn't move in an emulator) and an album photo that carries its own place (the photo picker hides it). On the iPhone, a place picked far from where a Studio post then goes was checked in the code only.

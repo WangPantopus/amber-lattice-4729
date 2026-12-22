@@ -202,8 +202,9 @@ address.
 
 **The place name a Studio post sends** (the new Pulse's "+ Ask / Kind"; founder,
 2026-12-21, on the web, iPhone and Android). A place the person picked goes by its
-name. Otherwise it is the automatic name of the spot the post is pinned at (an album
-photo's own place, never where the phone is now), but **only the town**
+name. Otherwise it is the automatic name of the spot the post is pinned at (for an
+album photo that tells the app its own place, that place and not where the phone is
+now), but **only the town**
 
 - at home, when they show only the area, and under a made-up name;
 - when that automatic name is a street's: someone who never set a Home may be
