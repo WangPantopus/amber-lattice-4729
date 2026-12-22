@@ -97,6 +97,12 @@ final class ReinventedAtlasModel {
     }
 }
 
+/// One line of a day's photos, by its first one's id.
+private struct PhotoLine: Identifiable {
+    let id: String
+    let photos: [MomentDTO]
+}
+
 /// My Atlas by date, in the list's place.
 struct ReinventedAtlasView: View {
     let model: ReinventedAtlasModel
@@ -111,7 +117,7 @@ struct ReinventedAtlasView: View {
     /// The strands the reader is in, each theirs to take back (CONTRACT 8c, the follower's side).
     @State private var strandsMine = ReinventedStrandsMineModel()
     @State private var keys = ReinventedListKeys()
-    /// The grid's width, for the keys' lines; read only where a big screen is possible.
+    /// The width the photos have, for their lines; read only where a big screen is possible.
     @State private var gridWidth: CGFloat = 0
 
     /// 3 across on phones, in the list window (326 to 380 pt) and in a 320 pt iPad window; more where the Atlas spans a
@@ -120,13 +126,21 @@ struct ReinventedAtlasView: View {
         WideLayout.gridColumns(phone: 3, minimum: 90, spacing: 6)
     }
 
-    /// The photos line by line as the grid lays them, each day starting a new line.
+    /// How many photos stand in a line, as `columns` has them; three until the width is known.
+    private var across: Int {
+        gridWidth > 0 ? WideLayout.gridColumnCount(width: gridWidth, phone: 3, minimum: 90, spacing: 6) : 3
+    }
+
+    /// The photos line by line as they lie on the page, each day starting a new line.
     private var keyLines: [ReinventedKeyLine] {
         guard WideLayout.isBigScreen else { return [] }
-        let across = WideLayout.gridColumnCount(width: gridWidth, phone: 3, minimum: 90, spacing: 6)
         return model.days.flatMap { day in
-            day.moments.map(\.id).inLines(of: across).map { ReinventedKeyLine(id: $0[0], rows: $0, section: day.day) }
+            photoLines(of: day.moments).map { ReinventedKeyLine(id: $0.id, rows: $0.photos.map(\.id)) }
         }
+    }
+
+    private func photoLines(of moments: [MomentDTO]) -> [PhotoLine] {
+        moments.inLines(of: across).map { PhotoLine(id: $0[0].id, photos: $0) }
     }
 
     var body: some View {
@@ -212,11 +226,16 @@ struct ReinventedAtlasView: View {
                     .pulseFont(15, weight: .bold)
                     .foregroundStyle(Theme.Color.appText)
                     .accessibilityAddTraits(.isHeader)
-                LazyVGrid(columns: columns, spacing: 6) {
-                    ForEach(day.moments) { moment in
-                        card(moment)
-                            .reinventedKeyLine(moment.id, keys)
-                            .task { await model.loadMoreIfNeeded(after: moment) }
+                if WideLayout.mayBeBigScreen {
+                    // Each line is a row of this one lazy stack: the arrow keys find a line there before it is laid out,
+                    // which a photo in a day's own lazy grid is not.
+                    ForEach(photoLines(of: day.moments)) { line in
+                        lineOfPhotos(line)
+                            .padding(.top, line.id == day.moments.first?.id ? 0 : 6 - Spacing.s3)
+                    }
+                } else {
+                    LazyVGrid(columns: columns, spacing: 6) {
+                        ForEach(day.moments) { photo($0) }
                     }
                 }
             }
@@ -227,6 +246,22 @@ struct ReinventedAtlasView: View {
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { if WideLayout.mayBeBigScreen { gridWidth = $0 } }
         .padding(.horizontal, Spacing.s4)
         .padding(.bottom, Spacing.s6)
+    }
+
+    /// As `columns` lays a line: the last one's photos are as wide as the others'.
+    private func lineOfPhotos(_ line: PhotoLine) -> some View {
+        HStack(alignment: .top, spacing: 6) {
+            ForEach(line.photos) { photo($0).frame(maxWidth: .infinity) }
+            ForEach(line.photos.count..<max(across, line.photos.count), id: \.self) { _ in
+                Color.clear.frame(maxWidth: .infinity, maxHeight: 1)
+            }
+        }
+    }
+
+    private func photo(_ moment: MomentDTO) -> some View {
+        card(moment)
+            .reinventedKeyLine(moment.id, keys)
+            .task { await model.loadMoreIfNeeded(after: moment) }
     }
 
     private func card(_ moment: MomentDTO) -> some View {
