@@ -8,6 +8,8 @@
 //  spot can be checked before posting. The place as others will read it sits
 //  at the bottom, a button there brings the pin back to the middle, and the
 //  back button at the top left returns to the Post screen just as it was.
+//  On the Duo half folded, like a book or on a table, the pin stands in the
+//  middle of one half, never on the fold.
 //
 
 import MapKit
@@ -34,7 +36,14 @@ struct MomentsPostFullMap: View {
     let me: MomentAuthorDTO?
     let place: Place
     @State private var position: MapCameraPosition
+    /// How the Duo is held: as the Post screen read it, until this one reads its own.
+    @State private var ownScreen: MomentsDuoScreen?
+    @Environment(\.momentsDuoScreen) private var openerScreen
     @Environment(\.dismiss) private var dismiss
+
+    private var duo: MomentsDuoScreen {
+        ownScreen ?? openerScreen
+    }
 
     init(
         pin: CLLocationCoordinate2D,
@@ -48,7 +57,9 @@ struct MomentsPostFullMap: View {
         self.disc = disc
         self.me = me
         self.place = place
-        _position = State(initialValue: .region(Self.home(pin: pin, showArea: showArea, disc: disc)))
+        _position = State(initialValue: .region(
+            MomentsPostMap.region(around: pin, showArea: showArea, disc: disc, height: Self.wholeHeight, wide: true)
+        ))
     }
 
     var body: some View {
@@ -62,6 +73,8 @@ struct MomentsPostFullMap: View {
                 MapCompass()
                 MapScaleView()
             }
+            // Half folded, the map runs on under the fold; what it frames stays in one half.
+            .safeAreaPadding(duo.foldedMapMargins)
             .ignoresSafeArea()
             VStack(alignment: .leading, spacing: 0) {
                 backButton
@@ -79,18 +92,25 @@ struct MomentsPostFullMap: View {
                 .padding(.bottom, Spacing.s3)
             }
         }
+        .readsMomentsDuoScreen(Binding(get: { duo }, set: { ownScreen = $0 }))
+        // In the middle of its half from the start; folded or opened out while the map is up, the pin goes to the middle
+        // again, unless the person moved the map.
+        .onChange(of: duo.foldedMapMargins, initial: true) { _, _ in
+            if !position.positionedByUser { position = .region(home) }
+        }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("moments.post.fullMap")
     }
 
     /// Where the map opens, and where the recenter button brings it back to.
-    private static func home(
-        pin: CLLocationCoordinate2D,
-        showArea: Bool,
-        disc: (center: CLLocationCoordinate2D, radiusM: Double)?
-    ) -> MKCoordinateRegion {
-        MomentsPostMap.region(around: pin, showArea: showArea, disc: disc, height: 800, wide: true)
+    private var home: MKCoordinateRegion {
+        let margins = duo.foldedMapMargins
+        let height = margins == EdgeInsets() ? Self.wholeHeight : duo.size.height - margins.bottom
+        return MomentsPostMap.region(around: pin, showArea: showArea, disc: disc, height: height, wide: true)
     }
+
+    /// A whole screen's height, as the pin's place on the map counts it.
+    private static let wholeHeight: CGFloat = 800
 
     private var backButton: some View {
         Button { dismiss() } label: {
@@ -111,7 +131,7 @@ struct MomentsPostFullMap: View {
     private var recenterButton: some View {
         Button {
             withAnimation(.smooth(duration: 0.4)) {
-                position = .region(Self.home(pin: pin, showArea: showArea, disc: disc))
+                position = .region(home)
             }
         } label: {
             Icon(.locateFixed, size: 18, strokeWidth: 2.2, color: Theme.Color.appText)
@@ -147,5 +167,25 @@ struct MomentsPostFullMap: View {
         .shadow(color: .black.opacity(0.14), radius: 10, x: 0, y: 4)
         .accessibilityElement(children: .combine)
         .accessibilityIdentifier("moments.post.fullMap.place")
+    }
+}
+
+private extension MomentsDuoScreen {
+    /// Half folded, how far from the screen's edges a map that fills it keeps what it frames: in the larger half like a
+    /// book, where `besideFold()` puts the controls too, and in the half that stands on a table. Nothing in any other pose.
+    var foldedMapMargins: EdgeInsets {
+        guard let fold else { return EdgeInsets() }
+        switch pose {
+        case .wide(book: true):
+            let before = fold.minX - insets.leading
+            let after = size.width - insets.trailing - fold.maxX
+            return after > before
+                ? EdgeInsets(top: 0, leading: fold.maxX, bottom: 0, trailing: 0)
+                : EdgeInsets(top: 0, leading: 0, bottom: 0, trailing: size.width - fold.minX)
+        case .table:
+            return EdgeInsets(top: 0, leading: 0, bottom: size.height - fold.minY, trailing: 0)
+        case .phone, .closed, .wide, .upright:
+            return EdgeInsets()
+        }
     }
 }
