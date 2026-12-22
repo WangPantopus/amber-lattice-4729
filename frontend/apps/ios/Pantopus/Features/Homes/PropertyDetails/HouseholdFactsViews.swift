@@ -327,6 +327,7 @@ struct HouseholdFactEditorSheet: View {
             }
         }
         // Not over something changed.
+        .keepsTypedWords(saving || !changes.isEmpty)
         .closesOnEscape(enabled: changes.isEmpty && !saving) { dismiss() }
         .sendsOnCommandReturn("Save", enabled: !changes.isEmpty, isSending: saving, perform: saveChanges)
     }

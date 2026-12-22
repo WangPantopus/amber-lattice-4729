@@ -83,6 +83,7 @@ struct HomeTaskMediaView: View {
             } message: { Text("The private file will be removed. Its history remains.") }
         }
         // Not over a file that is chosen and not saved yet.
+        .keepsTypedWords(model.pendingUpload != nil || model.busy)
         .closesOnEscape(enabled: model.pendingUpload == nil && !model.busy) { dismiss() }
     }
 

@@ -123,7 +123,14 @@ public struct DeliveryProofSheetView: View {
         .sendsOnCommandReturn("Mark as Delivered", enabled: canSubmit && !submitted, isSending: submitting) {
             Task { await submit() }
         }
-        .closesOnEscape(enabled: !submitting && (submitted || (photos.isEmpty && !isLoading && note.isEmpty)), perform: onDismiss)
+        .keepsTypedWords(!closesFreely)
+        .closesOnEscape(enabled: closesFreely, perform: onDismiss)
+    }
+
+    /// Delivered, or no photo, no word and nothing on its way: Esc closes the sheet, and so does a tap beside it on a big
+    /// screen.
+    private var closesFreely: Bool {
+        !submitting && (submitted || (photos.isEmpty && !isLoading && note.isEmpty))
     }
 
     // MARK: - State 1: ENTRY

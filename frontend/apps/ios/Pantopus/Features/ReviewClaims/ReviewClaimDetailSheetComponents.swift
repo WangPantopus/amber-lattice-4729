@@ -37,6 +37,7 @@ struct ChallengeComposerSheet: View {
         .cardIdealHeight(600)
         .onAppear { if openedWith == nil { openedWith = question } }
         .sendsOnCommandReturn("Save Request", enabled: canSend, isSending: isSubmitting, perform: onSend)
+        .keepsTypedWords(isSubmitting || question != openedWith)
         .closesOnEscape("Back", enabled: !isSubmitting && question == openedWith, perform: onBack)
     }
 
@@ -353,6 +354,8 @@ struct ReviewClaimNoteCaptureSheet: View {
         }
         // The card's height on an iPad (the stack may not pass its content's height through); phones keep their detents.
         .cardIdealHeight(420)
+        // Not for its words: the claim's page keeps the note when the sheet is closed by a tap beside it. Cancel empties it.
+        .keepsTypedWords(isSubmitting)
         .closesOnEscape(enabled: !isSubmitting && note.isEmpty, perform: onCancel)
     }
 
