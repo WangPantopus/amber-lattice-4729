@@ -202,9 +202,9 @@ async function propertyTaxCheck(recordRow) {
     card.notes = [...card.notes, appeal.note];
     card.action = { label: `Official page: ${appeal.source.name}`, url: appeal.source.url };
   }
-  // The packet to file it oneself, where the county is switched on for it. It is on the web, so a phone opens the page there.
-  const packet = appeal && propertyRecordsRouter.appealPacketFor(copy.jurisdiction)
-    ? appealPacket.card({ state: recordStateCode(stored.state) }, appealPacketLink(stored.id)) : null;
+  // The packet to file it oneself, where the county is switched on for it and this home has what its state's boards go by. It
+  // is on the web, so a phone opens the page there.
+  const packet = appeal ? await appealPacket.card(stored, appealPacketLink(stored.id)) : null;
   return { on, cards: packet ? [card, packet] : [card] };
 }
 
