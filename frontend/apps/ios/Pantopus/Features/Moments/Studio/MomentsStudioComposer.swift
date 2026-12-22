@@ -45,6 +45,11 @@ struct MomentsComposerChoice: View {
         }
         // The file handed to this composer waits for its gate: the sweep the composer runs as it opens leaves it.
         .onAppear { MomentsDraftFiles.awaitsComposer(request.shared?.file) }
+        .restsWithItsWindow {
+            request.model.camera.rest()
+        } wakes: {
+            if request.model.wantsCamera { Task { await request.model.camera.wake() } }
+        }
         // Today's composer starts a photo from the album or another app whole (`placeWholeByDefault`); the Studio shows
         // every photo whole on its first screen already.
         .onChange(of: request.studio && reinvented.isOn, initial: true) { _, studio in
@@ -84,6 +89,8 @@ struct MomentsComposerChoice: View {
 
     /// Today's composer takes the draft: what only the Studio makes goes, or is drawn into the picture.
     private func leaveStudio() {
+        // What phase 3 chose in the Studio, or opened it for, goes with it.
+        TogetherStudio.shared.release(request.model)
         // Today's composer knows nothing of a made-up name: going back, the Moment is the person's own again.
         request.model.postsUnderMadeUpName = false
         // Nor stamps: today's server refuses them while the switch is off.
@@ -240,9 +247,12 @@ struct MomentsStudioComposer: View {
             transaction.disablesAnimations = true
             withTransaction(transaction) { ownScreen = screen }
         }))
-        // The Studio closed, or handed its draft back to today's composer: what phase 3 chose in it, or opened it for,
-        // goes then, and not whenever the picture's screen leaves for the camera, Text or Draw.
-        .onDisappear { TogetherStudio.shared.release(model) }
+        // The Studio closed: what phase 3 chose in it, or opened it for, goes then, and not whenever the picture's screen
+        // leaves for the camera, Text or Draw. Nor when only its window went: the next one shows the same Moment, and one
+        // sealed for later would have gone out for everyone to see.
+        .onDisappear {
+            if ReinventedStudioPresenter.shared.composing?.model !== model { TogetherStudio.shared.release(model) }
+        }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("moments.compose")
     }

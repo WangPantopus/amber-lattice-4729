@@ -226,7 +226,7 @@ public struct PulseComposeFlowView: View {
                 ReinventedPostMomentBar {
                     // Never while the post is going out; and over more than a Moment takes, the form's own question
                     // first: the tap closed the composer as ✕ does, without the question ✕ asks.
-                    guard !current.isSending else { return }
+                    guard !current.isSending, ReinventedStudioPresenter.shared.hasRoomOrShowsIt() else { return }
                     if current.momentLeavesBehind { asksMomentSwitch = true } else { switchToMoment() }
                 }
             }
@@ -246,10 +246,7 @@ public struct PulseComposeFlowView: View {
     /// "Moment" on the bar: the composer closes and the Studio opens with the first picture and the words.
     private func switchToMoment() {
         // A Moment is being made in another window: the words stay here, and the person is told.
-        guard !ReinventedStudioPresenter.shared.isInAnotherWindow else {
-            ReinventedStudioPresenter.shared.saysWhere = true
-            return
-        }
+        guard ReinventedStudioPresenter.shared.hasRoomOrShowsIt() else { return }
         let held = current.heldForStudio
         current.dropPostLayers()
         onCancel()
