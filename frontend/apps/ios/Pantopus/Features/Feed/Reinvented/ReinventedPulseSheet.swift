@@ -68,6 +68,9 @@ struct ReinventedPulseSheet<Content: View, Add: View, Accessory: View>: View {
                 // a rest, never while the sheet moves.
                 .safeAreaPadding(.bottom, restTop(fitted ?? rest) - fullTop)
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+                // A row that scrolls sideways ends with the sheet. Where the tab bar stands beside it (the iPhone Duo closed,
+                // the app in one half of it open) such a row ran on into the bar's room, over the map.
+                .clipShape(ReinventedSheetSides())
                 // Keep list rows hidden at peek so nothing bleeds visibly behind the translucent tab bar.
                 .opacity(visibility)
                 .allowsHitTesting(visibility > 0.05)
@@ -248,6 +251,13 @@ struct ReinventedPulseSheet<Content: View, Add: View, Accessory: View>: View {
         case .half: "Half the screen"
         case .full: "The whole screen"
         }
+    }
+}
+
+/// Between the sheet's two sides, with no top or bottom of its own: under the tab bar below it the list shows as before.
+private struct ReinventedSheetSides: Shape {
+    func path(in rect: CGRect) -> Path {
+        Path(rect.insetBy(dx: 0, dy: -10000))
     }
 }
 
