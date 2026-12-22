@@ -151,8 +151,13 @@ final class ClaimOwnershipWizardViewModel: WizardModel {
         canAct && attemptedUploadSlots.isEmpty
     }
 
-    /// A dropped photo is still coming in: it is the one to send, so sending waits for it.
+    /// A photo that was dropped, or chosen from the library, is still coming in: it is the one to send, so sending waits
+    /// for it.
     var isLoadingDrop = false
+    var isLoadingPick = false
+    private var isLoadingPhoto: Bool {
+        isLoadingDrop || isLoadingPick
+    }
 
     var needsUploadRecovery: Bool {
         canAct && !attemptedUploadSlots.isEmpty && currentStep != .success
@@ -311,12 +316,12 @@ final class ClaimOwnershipWizardViewModel: WizardModel {
                 // back to — the leading control closes the wizard.
                 leading: verificationType.steps.first == .upload ? .close : .back,
                 primaryCTALabel: isBillCheck ? "Use this photo" : (verificationType == .residency ? "Submit" : "Submit claim"),
-                primaryCTAEnabled: canSubmit && !isSubmitting && !isLoadingDrop,
+                primaryCTAEnabled: canSubmit && !isSubmitting && !isLoadingPhoto,
                 secondaryCTA: isBillCheck && anySlotHasFile && !isSubmitting
                     ? WizardSecondaryCTA(label: "Retake", identifier: "billCheck_retake") : nil,
                 isSubmitting: isSubmitting,
                 footerHint: isSubmitting ? "Waiting for upload to finish" : nil,
-                dirty: anySlotHasFile || !note.isEmpty || isLoadingDrop,
+                dirty: anySlotHasFile || !note.isEmpty || isLoadingPhoto,
                 showsProgressBar: true
             )
         case .success:

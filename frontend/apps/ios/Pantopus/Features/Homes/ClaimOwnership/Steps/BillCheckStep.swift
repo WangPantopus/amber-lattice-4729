@@ -54,6 +54,7 @@ struct BillCheckStep: View {
         }
         .photosPicker(isPresented: $showsLibrary, selection: $libraryItem, matching: .images)
         .onChange(of: libraryItem) { _, item in
+            viewModel.isLoadingPick = item != nil
             guard let item else { return }
             Task {
                 if let data = try? await item.loadTransferable(type: Data.self), let image = UIImage(data: data) { use(image) }

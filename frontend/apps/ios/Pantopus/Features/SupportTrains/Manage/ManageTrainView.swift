@@ -719,7 +719,7 @@ public struct ManageTrainView: View {
         .focused($focusedCardField, equals: .reminder)
         .sendsOnCommandReturn(
             "Send to Chat",
-            enabled: focusedCardField == .reminder && hasReminder,
+            enabled: focusedCardField == .reminder && hasReminder && viewModel.sheetMode == .hidden,
             isSending: viewModel.isSubmitting
         ) {
             Task { await viewModel.sendNudge() }
