@@ -11,6 +11,11 @@ final class ChatOutbox {
 
     private(set) var messages: [ChatOutboxMessage] = []
     private(set) var restoreFailure: String?
+    /// The saved drafts a composer took up, as they were then. The composer they came from, in another window or tab on
+    /// the same chat, may still show them.
+    private var takenUpDrafts: [String: [ChatComposerDraft]] = [:]
+    /// Those of them that have been sent: as they were taken up, and as they went out.
+    private(set) var sentDrafts: [String: [ChatComposerDraft]] = [:]
     private var account: String?
     private var scope = ""
     private var version = 0
@@ -92,6 +97,8 @@ final class ChatOutbox {
         }
         workers.removeAll()
         messages.removeAll()
+        takenUpDrafts.removeAll()
+        sentDrafts.removeAll()
         account = nil
         restoreFailure = nil
         publish(.changed)
@@ -119,6 +126,7 @@ final class ChatOutbox {
         guard lifetime == started else { throw CancellationError() }
         messages.append(message)
         messages.sort { $0.queuedAt < $1.queuedAt }
+        if let draft, let takenUp = takenUpDrafts.removeValue(forKey: draft.id) { sentDrafts[draft.id] = takenUp + [draft] }
         publish(.changed)
         pump()
     }
@@ -130,6 +138,7 @@ final class ChatOutbox {
         guard restoreFailure == nil else { throw ChatLocalStorageError.unavailable }
         let restored = try await storage.loadDraft(scope: scope, thread: thread, version: version)
         guard lifetime == started else { throw CancellationError() }
+        if let draft = restored?.0 { takenUpDrafts[draft.id, default: []].append(draft) }
         return restored
     }
 

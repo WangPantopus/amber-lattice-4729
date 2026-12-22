@@ -435,8 +435,15 @@
 }
 .bm-empty-actions {
   display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
   gap: 8px;
   margin-top: 8px;
+}
+.bm-empty-actions > .bm-action {
+  flex: none;
+  padding: 0 14px;
 }
 .bm-sources,
 .bm-sources-inline {
@@ -552,7 +559,7 @@
   place-items: center;
   min-width: 0;
   height: 44px;
-  padding: 0 10px;
+  padding: 0 8px;
   border: 1px solid #cbd5dd;
   border-radius: 10px;
   background: var(--rp-paper);
@@ -562,10 +569,14 @@
   text-decoration: none;
   white-space: nowrap;
 }
+/* The filled one gives way first: its words go on two lines rather than run out of a button beside it. */
 .bm-action[data-first] {
   border-color: var(--bm-brand);
   background: var(--bm-brand);
   color: #fff;
+  white-space: normal;
+  text-align: center;
+  line-height: 1.2;
 }
 .bm-action:disabled {
   opacity: 0.5;

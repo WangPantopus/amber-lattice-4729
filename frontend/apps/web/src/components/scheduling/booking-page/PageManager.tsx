@@ -9,7 +9,7 @@
 // pillar accent only on overlines/dots.
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import Link from "next/link";
+import Link from "@/components/scheduling/OwnerLink";
 import {
   CalendarClock,
   CalendarPlus,
@@ -376,7 +376,7 @@ export default function PageManager() {
               Set up booking link
             </button>
             <Link
-              href="/app/scheduling/setup"
+              href={pillar === "personal" ? "/app/scheduling/setup" : `/app/scheduling/setup/onboarding?pillar=${pillar}`}
               className="rounded-lg border border-app-border px-5 py-2.5 text-sm font-semibold text-app-text hover:bg-app-hover"
             >
               Guided setup

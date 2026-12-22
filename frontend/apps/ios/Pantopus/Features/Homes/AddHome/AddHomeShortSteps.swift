@@ -55,6 +55,15 @@ struct AddHomeShortFindStep: View {
     var body: some View {
         AddHomeShortLabel(text: "Your home")
         HeadlineBlock("Find your home", subtitle: "Type your street address and pick it from the list.")
+        WideColumns {
+            address.placeColumn(.leading, order: 1)
+            AddHomeCheckedMap(address: viewModel.geocodedAddress, isChecking: viewModel.isCheckingAddress)
+                .placeColumn(.trailing, order: 2)
+        }
+        .accessibilityElement(children: .contain)
+    }
+
+    private var address: some View {
         VStack(alignment: .leading, spacing: Spacing.s3) {
             searchedAddress
             if let mismatch = viewModel.zipMismatch {
@@ -183,15 +192,32 @@ struct AddHomeShortFindStep: View {
 
 struct AddHomeShortRoleStep: View {
     @Bindable var viewModel: AddHomeWizardViewModel
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    /// The step's width, for the cards' row.
+    @State private var width: CGFloat = 0
+    /// The half-folded Duo's crease where it runs through the cards.
+    @State private var fold: CGRect?
 
     var body: some View {
-        AddHomeShortLabel(text: viewModel.form.address.street)
-        HeadlineBlock("How do you live here?", subtitle: "Pick the one that fits. It sets which tools you get.")
-        VStack(spacing: Spacing.s2) {
-            ForEach(AddHomeRole.allCases, id: \.self) { role in
-                row(role)
-            }
+        // One column on every screen, all of it in the leading one of two: so on the half-folded Duo it keeps to one side
+        // of the crease.
+        WideColumns {
+            AddHomeShortLabel(text: viewModel.form.address.street)
+                .placeColumn(.leading, order: 0)
+            HeadlineBlock("How do you live here?", subtitle: "Pick the one that fits. It sets which tools you get.")
+                .padding(.top, Spacing.s5)
+                .placeColumn(.leading, order: 1)
+            roles
+                .padding(.top, Spacing.s5)
+                .placeColumn(.leading, order: 2)
+            countyNote
+                .padding(.top, Spacing.s5)
+                .placeColumn(.leading, order: 3)
         }
+        .accessibilityElement(children: .contain)
+    }
+
+    private var countyNote: some View {
         HStack(alignment: .top, spacing: Spacing.s2) {
             Icon(.info, size: 16, color: Theme.Color.appTextSecondary)
                 .accessibilityHidden(true)
@@ -208,7 +234,25 @@ struct AddHomeShortRoleStep: View {
         .accessibilityIdentifier("addHome_short_countyNote")
     }
 
-    private func row(_ role: AddHomeRole) -> some View {
+    /// One under the other on phones, in a narrow window and where the half-folded Duo's crease runs down through them;
+    /// side by side on a big screen where each card gets about 190 pt, below the accessibility text sizes.
+    private var roles: some View {
+        let isCreased = fold.map { $0.height > $0.width } ?? false
+        let across = WideLayout.isBigScreen && !dynamicTypeSize.isAccessibilitySize && width >= 600 && !isCreased
+        let layout = across
+            ? AnyLayout(HStackLayout(alignment: .top, spacing: Spacing.s2)) : AnyLayout(VStackLayout(spacing: Spacing.s2))
+        return layout {
+            ForEach(AddHomeRole.allCases, id: \.self) { role in
+                row(role, fillsHeight: across)
+            }
+        }
+        // The cards side by side are as tall as the tallest.
+        .fixedSize(horizontal: false, vertical: across)
+        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
+        .readsActiveFold($fold)
+    }
+
+    private func row(_ role: AddHomeRole, fillsHeight: Bool) -> some View {
         let selected = viewModel.form.role == role
         return Button { viewModel.selectRole(role) } label: {
             HStack(alignment: .top, spacing: Spacing.s3) {
@@ -234,6 +278,7 @@ struct AddHomeShortRoleStep: View {
                 Spacer(minLength: 0)
             }
             .padding(Spacing.s3)
+            .frame(maxHeight: fillsHeight ? .infinity : nil, alignment: .top)
             .background(selected ? Theme.Color.infoBg : Theme.Color.appSurface)
             .clipShape(RoundedRectangle(cornerRadius: Radii.md, style: .continuous))
             .overlay(

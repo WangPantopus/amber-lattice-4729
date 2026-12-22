@@ -162,25 +162,29 @@ struct ProfileRoleEditor: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: Spacing.s5) {
-                label("What was it?", counter: "\(model.title.count) of \(ProfileRoleEditorModel.titleMost)") {
-                    TextField("Apprentice carpenter", text: $model.title)
-                        .submitLabel(.done)
-                        .onChange(of: model.title) { _, value in
-                            if value.count > ProfileRoleEditorModel.titleMost {
-                                model.title = String(value.prefix(ProfileRoleEditorModel.titleMost))
+                // What and where, with when beside them on a big screen.
+                ProfileHalves(spacing: Spacing.s5) {
+                    label("What was it?", counter: "\(model.title.count) of \(ProfileRoleEditorModel.titleMost)") {
+                        TextField("Apprentice carpenter", text: $model.title)
+                            .submitLabel(.done)
+                            .onChange(of: model.title) { _, value in
+                                if value.count > ProfileRoleEditorModel.titleMost {
+                                    model.title = String(value.prefix(ProfileRoleEditorModel.titleMost))
+                                }
                             }
-                        }
-                        .profileEditorBox()
-                }
-                label("You") {
-                    Picker("You", selection: $model.relation) {
-                        Text("Worked there").tag("worked")
-                        Text("Learned there").tag("learned")
+                            .profileEditorBox()
                     }
-                    .pickerStyle(.segmented)
+                    label("You") {
+                        Picker("You", selection: $model.relation) {
+                            Text("Worked there").tag("worked")
+                            Text("Learned there").tag("learned")
+                        }
+                        .pickerStyle(.segmented)
+                    }
+                    ProfileRolePlace(model: model)
+                } trailing: {
+                    ProfileRoleMonths(model: model)
                 }
-                ProfileRolePlace(model: model)
-                ProfileRoleMonths(model: model)
                 if let problem = model.problem {
                     Text(problem)
                         .scaledFont(14)
@@ -189,6 +193,7 @@ struct ProfileRoleEditor: View {
                 }
                 if !model.isNew {
                     PantopusButton(title: "Remove", kind: .destructive) { confirmingRemove = true }
+                        .padBottomActionWidth()
                 }
             }
             .padding(Spacing.s4)
@@ -199,6 +204,7 @@ struct ProfileRoleEditor: View {
             PrimaryButton(title: model.isNew ? "Add" : "Save changes", isLoading: model.saving, isEnabled: model.canSave) {
                 if await model.save() { onFinished() }
             }
+            .padBottomActionWidth()
             .padding(.horizontal, Spacing.s4)
             .padding(.vertical, Spacing.s3)
             .background(Theme.Color.appBg)

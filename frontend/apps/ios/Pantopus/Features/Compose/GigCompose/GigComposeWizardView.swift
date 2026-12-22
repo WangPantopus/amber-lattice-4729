@@ -20,9 +20,11 @@ import SwiftUI
 /// wizard and routes to the new gig's detail via `onOpenGigDetail`.
 public struct GigComposeWizardView: View {
     @State private var viewModel: GigComposeViewModel
-    // V2 — the A12.8 4-step form shape; stale 6-step V1 snapshots fail
-    // decoding and are discarded.
+    /// V2 — the A12.8 4-step form shape; stale 6-step V1 snapshots fail
+    /// decoding and are discarded.
     @SceneStorage("composeGigWizardFormV2") private var storedForm: String = ""
+    /// Whose form it is: the next person to sign in here starts with an empty one.
+    @SceneStorage("composeGigWizardFormOwner") private var storedFormOwner: String = ""
     @State private var hasRestored = false
     @Environment(\.dismiss) private var dismiss
 
@@ -119,8 +121,10 @@ public struct GigComposeWizardView: View {
     private func restoreIfNeeded() {
         guard !hasRestored else { return }
         hasRestored = true
-        if let data = storedForm.data(using: .utf8),
-           let snapshot = try? JSONDecoder().decode(GigComposeFormState.self, from: data) {
+        if storedFormOwner != ScreenStore.accountKey {
+            storedForm = ""
+        } else if let data = storedForm.data(using: .utf8),
+                  let snapshot = try? JSONDecoder().decode(GigComposeFormState.self, from: data) {
             viewModel.restore(from: snapshot)
         }
         // Apply the route's preselected category last — `restore(from:)`
@@ -139,6 +143,7 @@ public struct GigComposeWizardView: View {
               let json = String(data: data, encoding: .utf8)
         else { return }
         storedForm = json
+        storedFormOwner = ScreenStore.accountKey
     }
 
     private func handle(_ event: GigComposeOutboundEvent?) {

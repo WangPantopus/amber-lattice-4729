@@ -13,8 +13,8 @@ import { headline, shortStatus, STATUS_TONE } from '@/components/storefront/orde
 import { CLOSED, ORDERS_KEY, useOrderStatusEvents } from '@/components/storefront/useOrders';
 import { HEADING, Spinner } from './transactions';
 
-// "My orders" (Wave D), moved here unchanged: the Orders segment of "Orders, bookings & rewards", and the orders on their
-// way on its Active segment.
+// "My orders" (Wave D), moved here unchanged: the Orders segment of "Orders, bookings & rewards", and the open orders on its
+// Active segment.
 
 export function OrderRow({ order }: { order: BuyerOrder }) {
   const router = useRouter();
@@ -70,7 +70,7 @@ export function useMyOrdersList(enabled = true) {
   return { list, orders, active: orders.filter((order) => !CLOSED.has(order.status)), past: orders.filter((order) => CLOSED.has(order.status)) };
 }
 
-/** Everything a person ordered from businesses on Pantopus: what is on its way first, then what is done. */
+/** Everything a person ordered from businesses on Pantopus: what is in progress first, then what is done. */
 export default function OrdersList({ empty }: { empty: ReactNode }) {
   const { list, orders, active, past } = useMyOrdersList();
   if (list.isPending) return <Spinner tone="violet" />;
@@ -88,7 +88,7 @@ export default function OrdersList({ empty }: { empty: ReactNode }) {
   if (orders.length === 0) return <div data-testid="my-orders-empty">{empty}</div>;
   return (
     <>
-      {active.length > 0 && <section className="mb-6"><h2 className={HEADING}>On the way</h2><ul className="space-y-2">{active.map((order) => <OrderRow key={order.id} order={order} />)}</ul></section>}
+      {active.length > 0 && <section className="mb-6"><h2 className={HEADING}>In progress</h2><ul className="space-y-2">{active.map((order) => <OrderRow key={order.id} order={order} />)}</ul></section>}
       {past.length > 0 && <section><h2 className={HEADING}>{active.length > 0 ? 'Earlier' : 'Your orders'}</h2><ul className="space-y-2">{past.map((order) => <OrderRow key={order.id} order={order} />)}</ul></section>}
       {list.hasNextPage && (
         <button type="button" disabled={list.isFetchingNextPage} onClick={() => void list.fetchNextPage()} className="mt-3 h-11 w-full rounded-xl border border-app-border text-sm font-semibold text-app-text hover:bg-app-hover disabled:opacity-60">

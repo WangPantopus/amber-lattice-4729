@@ -11,6 +11,7 @@ import { IdentityIcons } from '@/lib/icons';
 import { launchFeatures } from '@/lib/featureFlags';
 import type { BusinessOption, HomeOption, ProfessionalOption } from './ProfileToggle';
 import { useBusinessPendingOrders } from './nav/ownerBusinesses';
+import ContextAvatar from './nav/ContextAvatar';
 
 /** A business's new orders waiting for a yes, beside its name (navigation simplification, spec 2.2); nothing for none. */
 function PendingBadge({ businessId }: { businessId: string }) {
@@ -22,6 +23,9 @@ function PendingBadge({ businessId }: { businessId: string }) {
     </span>
   );
 }
+
+/** The person's seat in a business, by its name and its role; a seat named after its role says it once. */
+const seatText = (name: string, role?: string) => (role && role.trim().toLowerCase() !== name.trim().toLowerCase() ? `${name} · ${role}` : name);
 
 // Above the phone's side drawer it also opens from (AppShell: its backdrop z-[998], the drawer z-[999]),
 // as other layers over drawers are; toasts (z-[9999]) stay above it.
@@ -47,6 +51,7 @@ export default function ProfileMenu({
   professional,
   activeHomeId,
   activeBusinessId,
+  person,
   isHomeMode,
   isBusinessMode,
   isProfessionalMode,
@@ -65,6 +70,7 @@ export default function ProfileMenu({
   professional: ProfessionalOption | null;
   activeHomeId?: string | null;
   activeBusinessId?: string | null;
+  person: { name: string; photoUrl: string | null };
   isHomeMode: boolean;
   isBusinessMode: boolean;
   isProfessionalMode: boolean;
@@ -129,9 +135,7 @@ export default function ProfileMenu({
                 !isHomeMode && !isBusinessMode && !isProfessionalMode ? 'bg-blue-50 dark:bg-primary-900/30' : ''
               }`}
             >
-              <div className="w-8 h-8 rounded-lg bg-blue-100 flex items-center justify-center">
-                <IdentityIcons.personal className="w-4 h-4 text-blue-600" />
-              </div>
+              <ContextAvatar kind="personal" name={person.name} url={person.photoUrl} />
               <div className="min-w-0 flex-1">
                 <div className="text-sm font-medium text-app">Personal</div>
                 <div className="text-xs text-app-muted">Your profile & tasks</div>
@@ -253,14 +257,12 @@ export default function ProfileMenu({
                     activeBusinessId === b.id ? 'bg-violet-50 dark:bg-violet-900/30' : ''
                   }`}
                 >
-                  <div className="w-8 h-8 rounded-lg bg-violet-100 flex items-center justify-center">
-                    <IdentityIcons.business className="w-4 h-4 text-violet-600" />
-                  </div>
+                  <ContextAvatar kind="business" name={b.label} url={b.logoUrl} />
                   <div className="min-w-0 flex-1">
                     <div className="text-sm font-medium text-app truncate">{b.label}</div>
                     <div className="text-xs text-app-muted truncate capitalize">
                       {b.seatDisplayName
-                        ? `${b.seatDisplayName} · ${b.seatRole || b.role}`
+                        ? seatText(b.seatDisplayName, b.seatRole || b.role)
                         : `${(b.type || 'business').replace(/_/g, ' ')} · ${b.role}`}
                     </div>
                   </div>
