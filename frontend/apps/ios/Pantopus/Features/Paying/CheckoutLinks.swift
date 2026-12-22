@@ -36,18 +36,26 @@ enum CheckoutLinks {
         OpenURLAction { open($0) ? .handled : .systemAction }
     }
 
-    static func present(_ destination: DeepLinkRouter.Destination, onClosed: (@MainActor () -> Void)? = nil) {
+    /// Opens over the window `sceneID` (`\.appSceneID`), or the one in use, and stays there.
+    static func present(
+        _ destination: DeepLinkRouter.Destination,
+        in sceneID: String? = nil,
+        onClosed: (@MainActor () -> Void)? = nil
+    ) {
+        let checkout = CheckoutWindow.shared.checkout(in: sceneID)
         let shown = Shown()
-        let close: @MainActor () -> Void = {
-            if let controller = shown.controller { CheckoutWindow.shared.close(controller) }
+        let close: @MainActor () -> Void = { [weak checkout] in
+            if let controller = shown.controller { checkout?.close(controller) }
             shown.releaseCoupon()
             onClosed?()
         }
         guard let screen = screen(for: destination, shown: shown, onClose: close) else { return }
         // A payment is never swiped away half done; each of these has its own Close.
-        let controller = UIHostingController(rootView: screen.dismissesKeyboardOnTapOutside())
+        let controller = UIHostingController(
+            rootView: screen.dismissesKeyboardOnTapOutside().environment(\.appSceneID, checkout?.sceneID)
+        )
         shown.controller = controller
-        if !CheckoutWindow.shared.show(controller, leave: close) { close() }
+        if checkout?.show(controller, leave: close) != true { close() }
     }
 
     /// The screen a Close belongs to, and the coupon riding along with its booking.
@@ -239,9 +247,7 @@ enum PaymentProblemChat {
 
     /// The receipt is closed by now, so this is said over whatever is on screen.
     private static func sayItDidNotOpen(_ message: String, problem: PaidScreenDTO.Problem) {
-        let scenes = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
-        let window = scenes.flatMap(\.windows).first { $0.isKeyWindow } ?? scenes.first?.windows.first
-        guard var top = window?.rootViewController else { return }
+        guard var top = AppScenes.currentWindow?.rootViewController else { return }
         while let next = top.presentedViewController, !next.isBeingDismissed {
             top = next
         }

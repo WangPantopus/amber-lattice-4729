@@ -7,12 +7,61 @@
 //  receipt of a payment. In a window of its own nothing else closes it, and what is under it stays as it was. Below the
 //  app lock and the password prompt, which still cover it.
 //
+//  An iPad can have more than one app window. Each has a checkout of its own: what is half filled in or half paid in one
+//  stays while a link or a notification opens in the other.
+//
 
 import UIKit
 
+/// The checkouts of the app's windows.
 @MainActor
 final class CheckoutWindow {
     static let shared = CheckoutWindow()
+
+    /// By the window (`\.appSceneID`) they are over.
+    private var checkouts: [String: Checkout] = [:]
+
+    private init() {
+        // A window that has closed takes its checkout with it.
+        _ = NotificationCenter.default.addObserver(forName: UIScene.didDisconnectNotification, object: nil, queue: .main) { note in
+            MainActor.assumeIsolated {
+                guard let closed = (note.object as? UIScene)?.session.persistentIdentifier else { return }
+                CheckoutWindow.shared.checkouts.removeValue(forKey: closed)?.windowClosed()
+            }
+        }
+    }
+
+    /// The checkout of the window `sceneID`, or of the one in use. Nil before the app has a scene to show it in.
+    func checkout(in sceneID: String?) -> Checkout? {
+        guard let scene = sceneID.flatMap(AppScenes.scene(withID:)) ?? AppScenes.current else { return nil }
+        let id = scene.session.persistentIdentifier
+        if let checkout = checkouts[id] { return checkout }
+        let checkout = Checkout(over: scene)
+        checkouts[id] = checkout
+        return checkout
+    }
+
+    /// Another screen was asked for in the window `sceneID` (a tapped notification), which would open unseen under that
+    /// window's checkout. Another window's stays.
+    func stepAside(in sceneID: String?) {
+        // The only window's, whether or not the view that asks knows its window yet.
+        let checkout = AppScenes.windowScenes.count > 1 ? sceneID.flatMap { checkouts[$0] } : checkouts.values.first
+        checkout?.stepAside()
+    }
+
+    /// Signing out: nothing of the person's stays over the sign-in screen, in any window.
+    func closeAll() {
+        checkouts.values.forEach { $0.putAwayAtOnce() }
+        checkouts = [:]
+    }
+}
+
+/// The checkout over one of the app's windows.
+@MainActor
+final class Checkout {
+    /// The window it is over (`\.appSceneID`).
+    let sceneID: String
+    private weak var scene: UIWindowScene?
 
     private var window: UIWindow?
     /// The app's window, which types and presents again once the checkout is put away.
@@ -26,9 +75,12 @@ final class CheckoutWindow {
 
     private static let level = UIWindow.Level(rawValue: UIWindow.Level.normal.rawValue + 1)
 
-    private init() {}
+    fileprivate init(over scene: UIWindowScene) {
+        self.scene = scene
+        sceneID = scene.session.persistentIdentifier
+    }
 
-    /// Shows `screen` over everything, sliding up as a cover does. False before the app has a scene to show it in.
+    /// Shows `screen` over everything in its window, sliding up as a cover does. False when that window has closed.
     func show(_ screen: UIViewController, leave: @escaping @MainActor () -> Void) -> Bool {
         guard let host = host() else { return false }
         self.leave = leave
@@ -71,15 +123,20 @@ final class CheckoutWindow {
         }
     }
 
-    /// Another screen was asked for (a tapped notification), which would open unseen under this one. Something open over
-    /// the checkout, Stripe's sheet above all, is finished first.
-    func stepAside() {
+    /// Closes for another screen asked for in this window. Something open over the checkout, Stripe's sheet above all, is
+    /// finished first.
+    fileprivate func stepAside() {
         guard let screen = window?.rootViewController?.presentedViewController, screen.presentedViewController == nil else { return }
         leave?()
     }
 
-    /// Signing out: nothing of the person's stays over the sign-in screen.
-    func closeAll() {
+    /// Its window has closed. The screen lets go of what it held, a booking's coupon above all, as its own Close does.
+    fileprivate func windowClosed() {
+        below = nil
+        stepAside()
+    }
+
+    fileprivate func putAwayAtOnce() {
         guard window != nil else { return }
         below?.makeKey()
         window?.isHidden = true
@@ -98,9 +155,8 @@ final class CheckoutWindow {
             }
             return top
         }
-        let scenes = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
-        guard let scene = scenes.first(where: { $0.activationState == .foregroundActive }) ?? scenes.first else { return nil }
-        below = scene.windows.first { $0.isKeyWindow } ?? scene.windows.first
+        guard let scene else { return nil }
+        below = scene.keyWindow ?? scene.windows.first
         let root = UIViewController()
         root.view.backgroundColor = .clear
         let made = UIWindow(windowScene: scene)
