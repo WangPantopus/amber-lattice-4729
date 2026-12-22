@@ -67,9 +67,10 @@ public struct AddHomeWizardView: View {
         self.onOpenHomeToVerify = onOpenHomeToVerify
     }
 
-    public var body: some View {
-        WizardShell(model: viewModel, scrollResetID: "\(viewModel.currentStep.rawValue):\(viewModel.errorMessage != nil)") {
-            if let error = viewModel.errorMessage {
+    /// What went wrong and the ways on from it, on one side of the half-folded Duo's crease.
+    @ViewBuilder private var errorAndWaysOn: some View {
+        if let error = viewModel.errorMessage {
+            VStack(alignment: .leading, spacing: Spacing.s5) {
                 AddHomeErrorBanner(message: error)
                 if viewModel.currentStep == .confirm {
                     Button("Try again", action: viewModel.retryCheckAddress)
@@ -86,6 +87,14 @@ public struct AddHomeWizardView: View {
                     }
                 }
             }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .besideFold()
+        }
+    }
+
+    public var body: some View {
+        WizardShell(model: viewModel, scrollResetID: "\(viewModel.currentStep.rawValue):\(viewModel.errorMessage != nil)") {
+            errorAndWaysOn
             if viewModel.showsCreationRecovery {
                 AddHomeCreationRecoveryView(viewModel: viewModel)
             } else {
@@ -379,16 +388,21 @@ private struct AddHomeConfirmStep: View {
     @Bindable var viewModel: AddHomeWizardViewModel
 
     var body: some View {
-        HeadlineBlock("Confirm the property")
-        SubcopyBlock(
-            "Review the address and Home details. Property information may be unavailable."
-        )
-        // A big screen: the address on its map, and the Home's details beside it.
+        // A big screen: the address on its map, and the Home's details beside it. The heading leads the left side, off
+        // the half-folded Duo's crease.
         WideColumns {
+            VStack(alignment: .leading, spacing: Spacing.s5) {
+                HeadlineBlock("Confirm the property")
+                SubcopyBlock(
+                    "Review the address and Home details. Property information may be unavailable."
+                )
+            }
+            .placeColumn(.leading, order: 0)
             AddHomeCheckedAddress(viewModel: viewModel)
-                .placeColumn(.leading, order: 0)
+                .padding(.top, Spacing.s5)
+                .placeColumn(.leading, order: 1)
             AddHomeDetailsColumn(viewModel: viewModel)
-                .placeColumn(.trailing, order: 1)
+                .placeColumn(.trailing, order: 2)
         }
         .accessibilityElement(children: .contain)
     }
@@ -399,14 +413,21 @@ private struct AddHomeCheckedAddress: View {
     let viewModel: AddHomeWizardViewModel
     @Environment(\.wideColumnsSplit) private var isBeside
 
+    private var hasPlace: Bool {
+        viewModel.geocodedAddress?.latitude != nil && viewModel.geocodedAddress?.longitude != nil
+    }
+
     var body: some View {
         VStack(alignment: .leading, spacing: Spacing.s3) {
-            AddHomeCheckedMap(
-                address: viewModel.geocodedAddress,
-                isChecking: viewModel.isCheckingAddress,
-                found: viewModel.foundPlace,
-                height: 260
-            )
+            // Not an empty box where the address has no place: the drawn strip stands there then.
+            if viewModel.isCheckingAddress || hasPlace {
+                AddHomeCheckedMap(
+                    address: viewModel.geocodedAddress,
+                    isChecking: viewModel.isCheckingAddress,
+                    found: viewModel.foundPlace,
+                    height: 260
+                )
+            }
             if let mismatch = viewModel.zipMismatch {
                 ZipMismatchBanner(mismatch: mismatch) {
                     viewModel.applyGeocodedZip()
@@ -415,7 +436,7 @@ private struct AddHomeCheckedAddress: View {
                 GeocodeConfirmationBlock(
                     address: geocodedAddress,
                     postalNotice: viewModel.postalNotice,
-                    drawsMap: !isBeside
+                    drawsMap: !isBeside || !hasPlace
                 )
             }
             AddressConfirmationFields(
@@ -459,12 +480,15 @@ private struct RoleStep: View {
     @Bindable var viewModel: AddHomeWizardViewModel
 
     var body: some View {
-        HeadlineBlock("What's your role?")
-        SubcopyBlock("This determines what verification we'll ask for next.")
-        if viewModel.lateDetailsAdded {
-            AddedDetailsLine { viewModel.reviewAddedDetails() }
-        }
         WideColumns {
+            VStack(alignment: .leading, spacing: Spacing.s5) {
+                HeadlineBlock("What's your role?")
+                SubcopyBlock("This determines what verification we'll ask for next.")
+                if viewModel.lateDetailsAdded {
+                    AddedDetailsLine { viewModel.reviewAddedDetails() }
+                }
+            }
+            .placeColumn(.leading, order: 0)
             VStack(spacing: Spacing.s2) {
                 ForEach(AddHomeRole.allCases, id: \.self) { role in
                     RoleRow(role: role, isSelected: viewModel.form.role == role) {
@@ -472,9 +496,10 @@ private struct RoleStep: View {
                     }
                 }
             }
-            .placeColumn(.leading, order: 0)
+            .padding(.top, Spacing.s5)
+            .placeColumn(.leading, order: 1)
             AddHomeAccessSetupColumn(viewModel: viewModel)
-                .placeColumn(.trailing, order: 1)
+                .placeColumn(.trailing, order: 2)
         }
         .accessibilityElement(children: .contain)
     }
@@ -530,23 +555,27 @@ private struct ReviewStep: View {
     @Bindable var viewModel: AddHomeWizardViewModel
 
     var body: some View {
-        HeadlineBlock("Review and submit")
-        SubcopyBlock("Make sure everything below looks right before submitting.")
-        if viewModel.lateDetailsAdded, !viewModel.isClaimingExistingHome {
-            AddedDetailsLine { viewModel.reviewAddedDetails() }
-        }
         // A big screen: what will be saved, and the Home on its map beside it.
         WideColumns {
+            VStack(alignment: .leading, spacing: Spacing.s5) {
+                HeadlineBlock("Review and submit")
+                SubcopyBlock("Make sure everything below looks right before submitting.")
+                if viewModel.lateDetailsAdded, !viewModel.isClaimingExistingHome {
+                    AddedDetailsLine { viewModel.reviewAddedDetails() }
+                }
+            }
+            .placeColumn(.leading, order: 0)
             ReviewSummaryBlock(summaryRows)
-                .placeColumn(.leading, order: 0)
+                .padding(.top, Spacing.s5)
+                .placeColumn(.leading, order: 1)
             SubcopyBlock(viewModel.isClaimingExistingHome
                 ? "Submitting saves a residency request. It does not request mail or grant household access."
                 : "Saving starts your private Home setup. Residency and ownership require verification.")
                 .padding(.top, Spacing.s5)
-                .placeColumn(.leading, order: 1)
+                .placeColumn(.leading, order: 2)
             if let address = viewModel.geocodedAddress, address.latitude != nil, address.longitude != nil {
                 AddHomeCheckedMap(address: address, isChecking: false)
-                    .placeColumn(.trailing, order: 2)
+                    .placeColumn(.trailing, order: 3)
             }
         }
         .accessibilityElement(children: .contain)
