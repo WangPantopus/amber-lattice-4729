@@ -49,11 +49,11 @@ struct ReinventedReachDial: View {
                 .navigationDestination(for: ReinventedCircleRoute.self) { route in destination(route).readableColumn() }
                 .toolbar(.hidden, for: .navigationBar)
         }
-        // On an iPad window, a card as tall as a list sheet: the choices fit, and the circles' pages scroll in it (a
-        // navigation stack has no height of its own). Phones and the Duo keep half height for the choices and full
-        // height for the circles' pages.
+        // On an iPad window, a page-wide card as tall as a list sheet: the choices fit, and the circles' pages lay out
+        // their columns and scroll in it (a navigation stack has no height of its own). Phones and the Duo keep half
+        // height for the choices and full height for the circles' pages.
         .frame(idealHeight: MomentsSheetHeight.list)
-        .presentationDetentsFittingContentOnIPad([.medium, .large], selection: $detent)
+        .presentationSizingPageFittedOnIPad([.medium, .large], selection: $detent)
         .onChange(of: path) { _, pages in if !pages.isEmpty { detent = .large } }
         .task(id: reach == "close") { if reach == "close" { await circles.read() } }
         .onDisappear {

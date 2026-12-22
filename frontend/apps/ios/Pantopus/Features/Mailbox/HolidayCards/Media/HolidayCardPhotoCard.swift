@@ -172,6 +172,29 @@ enum CardPhotoCrop {
     }
 }
 
+extension HolidayCardPhotoCardSpec.Shape {
+    var title: String {
+        switch id {
+        case "portrait": "Portrait"
+        case "square": "Square"
+        case "landscape": "Landscape"
+        default: id.capitalized
+        }
+    }
+}
+
+/// The photo's place: a rectangle, Winter Arch's rounded top, or a style's mask, over the window inside the cut.
+struct PhotoPlaceShape: Shape {
+    let window: CGRect
+    let frame: CardPhotoFrame
+    let style: CardPhotoStyle?
+    let u: CGFloat
+
+    func path(in _: CGRect) -> Path {
+        CardPhotoFrontLayout.outline(window, frame: frame, style: style, u: u)
+    }
+}
+
 /// "Make a photo card" under the Pick a card heading: one quiet cream-paper pill with a small frame.
 struct HolidayCardPhotoCardPill: View {
     /// "photo card", or the server's name for the year-round one.
@@ -191,6 +214,7 @@ struct HolidayCardPhotoCardPill: View {
             .background(MailPaper.cardNote, in: Capsule())
             .overlay(Capsule().strokeBorder(MailPaper.cardRowEdge, lineWidth: 1))
             .contentShape(Capsule())
+            .pointerLift(cornerRadius: Radii.pill)
         }
         .buttonStyle(.plain)
         .frame(maxWidth: .infinity, alignment: .leading)

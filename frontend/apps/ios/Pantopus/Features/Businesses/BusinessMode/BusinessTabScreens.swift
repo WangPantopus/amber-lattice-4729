@@ -193,6 +193,7 @@ struct BusinessSubTabHub<Content: View>: View {
                         .opacity(sub == current ? 1 : 0)
                         .allowsHitTesting(sub == current)
                         .accessibilityHidden(sub != current)
+                        .environment(\.isHiddenSubTab, sub != current)
                 }
             } else {
                 EmptyState(

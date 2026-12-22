@@ -25,7 +25,7 @@ struct CandidateRow: View {
             if isSelectable {
                 Button(
                     action: { onTap() },
-                    label: { rowContent }
+                    label: { rowContent.pointerCardHover() }
                 )
                 .buttonStyle(.plain)
             } else {

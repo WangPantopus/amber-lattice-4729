@@ -366,6 +366,7 @@ struct CertifiedDetailLayout: View {
             )
             .clipShape(RoundedRectangle(cornerRadius: 14))
             .opacity(ackInFlight ? 0.6 : 1)
+            .pointerLift(cornerRadius: 14)
         }
         .buttonStyle(.plain)
         .disabled(ackInFlight || content.isArchived)
@@ -429,6 +430,7 @@ struct CertifiedDetailLayout: View {
             )
             .clipShape(RoundedRectangle(cornerRadius: Radii.lg))
             .opacity(proofInFlight ? 0.6 : 1)
+            .pointerLift()
         }
         .buttonStyle(.plain)
         .disabled(proofInFlight || proofSaved)
@@ -457,6 +459,7 @@ struct CertifiedDetailLayout: View {
                     .stroke(Theme.Color.appBorder, lineWidth: 1)
             )
             .clipShape(RoundedRectangle(cornerRadius: Radii.lg))
+            .pointerLift()
         }
         .buttonStyle(.plain)
         .accessibilityLabel(label)
@@ -676,6 +679,7 @@ private struct ExtractedTaskCard: View {
                     .stroke(Theme.Color.categoryTask.opacity(0.35), lineWidth: 1)
             )
             .clipShape(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
+            .pointerCardHover()
         }
         .buttonStyle(.plain)
         .accessibilityIdentifier("mailDetail_viewExtractedTask")

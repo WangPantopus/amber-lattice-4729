@@ -11,6 +11,7 @@ import AccountDeleteModal from '@/components/profile/AccountDeleteModal';
 import StepUpPasswordModal from '@/components/settings/StepUpPasswordModal';
 import StorageDataSection from '@/components/settings/StorageDataSection';
 import ErrorState from '@/components/ui/ErrorState';
+import { activityHref } from '@/lib/activityHub';
 import { ACCOUNT_DELETED_NOTICE_KEY, hardNavigate } from '@/lib/session-refresh';
 import { signOut } from '@/lib/signOut';
 import { setMe, useMe } from '@/lib/me';
@@ -311,17 +312,17 @@ export default function SettingsPage() {
                 <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 5l7 7-7 7" />
               </svg>
             </button>
-            {/* What you pay businesses: invoices, bookings, quotes and receipts. */}
+            {/* Everything you have with businesses: orders, bookings, bills, quotes, receipts and rewards. */}
             <button
-              onClick={() => router.push('/app/invoices')}
+              onClick={() => router.push(activityHref())}
               data-testid="settings-invoices"
               className="mt-2 w-full flex items-center justify-between px-4 py-3 border border-app rounded-lg hover-bg-app transition group"
             >
               <div className="flex items-center gap-3">
                 <span className="text-xl">🧾</span>
                 <div className="text-left">
-                  <span className="font-medium text-app group-hover:text-primary-600 block">Orders &amp; payments</span>
-                  <span className="text-xs text-app-secondary">Invoices, bookings, quotes and receipts</span>
+                  <span className="font-medium text-app group-hover:text-primary-600 block">Orders, bookings &amp; rewards</span>
+                  <span className="text-xs text-app-secondary">What you ordered, booked and pay, and your receipts</span>
                 </div>
               </div>
               <svg className="w-5 h-5 text-app-muted group-hover:text-primary-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">

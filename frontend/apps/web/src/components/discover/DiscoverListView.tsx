@@ -1,7 +1,6 @@
 'use client';
 
 import { RefObject, useEffect, useState } from 'react';
-import { useRouter } from 'next/navigation';
 import { Search, Map, List, AlertTriangle } from 'lucide-react';
 import type { DiscoverySearchResult, ItemSearchResult } from '@pantopus/api';
 import SearchInput from '@/components/SearchInput';
@@ -23,6 +22,7 @@ import ItemResults, { ItemResult, ResultKinds } from '@/components/storefront/It
 import { useBusinessMapOn } from '@/components/businessMap/useBusinessMapOn';
 import { DOORWAY_INTENTS, fitsIntent, type DoorwayIntent } from './doorwayIntents';
 import DoorwayShortcuts from './DoorwayShortcuts';
+import NearbyPlaces, { placesReach, useNearbyPlaces } from './NearbyPlaces';
 
 interface DiscoverListViewProps {
   // Search
@@ -32,11 +32,16 @@ interface DiscoverListViewProps {
   setQuery: (q: string) => void;
   scope: SearchScope;
   setScope: (s: SearchScope) => void;
+  /** "Order, book & shop" (navigation simplification, spec 2.1b): one intent at a time over the businesses. */
+  intent: DoorwayIntent | null;
+  setIntent: (intent: DoorwayIntent | null) => void;
 
   // View mode
   isListView: boolean;
   isMapView: boolean;
   setViewMode: (v: 'list' | 'map') => void;
+  /** Opens the business map on what the list shows, wide enough for what is this many miles away; as it was left without. */
+  openBusinessMap: (miles: number | null) => void;
 
   // Trust Lens
   sort: DiscoverySort;
@@ -91,9 +96,12 @@ export default function DiscoverListView({
   setQuery,
   scope,
   setScope,
+  intent,
+  setIntent,
   isListView,
   isMapView,
   setViewMode,
+  openBusinessMap,
   sort,
   setSort,
   filters,
@@ -128,17 +136,19 @@ export default function DiscoverListView({
   // Wave D: with words searched, things to buy or book nearby. A server that searches items says on every business it
   // found which of its items matched; one that doesn't is older.
   const [asItems, setAsItems] = useState(false);
-  // "Order, Book & Shop" (navigation simplification, spec 2.1b): one intent at a time over the businesses; "Open now" is the
-  // filter panel's own (the server filters by it).
-  const router = useRouter();
   const businessMapOn = useBusinessMapOn();
-  const [intent, setIntent] = useState<DoorwayIntent | null>(null);
+  // "Open now" is the filter panel's own (the server filters by it).
   const pickIntent = (next: DoorwayIntent) => {
     if (next === 'open') { setFilters({ ...filters, openNow: !filters.openNow }); return; }
-    setIntent((was) => (was === next ? null : next));
+    setIntent(intent === next ? null : next);
   };
   const shownResults = results.filter((result) => fitsIntent(result, intent));
   const intentLabel = DOORWAY_INTENTS.find((option) => option.key === intent)?.label ?? '';
+  const nearby = useNearbyPlaces({ on: businessMapOn && showBusinessUI && !homeLoading, center, words: debouncedQuery, intent, filters });
+  const { places } = nearby;
+  // With no business on Pantopus to show either, places that couldn't be read are a failure, never "No results found".
+  const nearbyFailed = !error && !showLoading && results.length === 0 && places.length === 0 && nearby.failed;
+  const failure = error ?? (nearbyFailed ? "Couldn't load businesses nearby. Try again." : null);
   const itemsKnown = showBusinessUI && query.trim().length >= 2 && !showLoading && !error && results.some((result) => Array.isArray(result.matched_items));
   const showItems = asItems && itemsKnown;
   // The words that found things nearby keep their Items tab while another tab is open. They are the words the things
@@ -228,8 +238,8 @@ export default function DiscoverListView({
               <button
                 role="tab"
                 aria-selected={isMapView}
-                // While the business map is on, Map opens it (the whole-window map), as Order, book & shop's own door does.
-                onClick={() => (businessMapOn ? router.push('/app/discover') : setViewMode('map'))}
+                // While the business map is on, Map opens it (the whole-window map); its List button comes back here.
+                onClick={() => (businessMapOn ? openBusinessMap(words ? Math.max(1, placesReach(places), ...shownResults.map((result) => result.distance_miles)) : null) : setViewMode('map'))}
                 className="px-3 py-1.5 text-xs font-semibold rounded-md transition text-app-secondary hover:text-app-strong"
               >
                 <Map className="w-3.5 h-3.5 inline-block" aria-hidden="true" /> Map
@@ -284,7 +294,7 @@ export default function DiscoverListView({
           {banner && <WorkedNearbyBanner />}
 
           <DiscoveryErrorBoundary section="Search Results">
-            <div className="flex gap-6">
+            <div className="flex flex-col gap-4 md:flex-row md:gap-6">
               {/* Filter panel (sidebar on desktop, collapsible on mobile) */}
               <div className="w-full md:w-64 md:flex-shrink-0">
                 <DiscoveryFilterPanel
@@ -316,14 +326,14 @@ export default function DiscoverListView({
                 )}
 
                 {/* Error state */}
-                {error && !showLoading && (
+                {failure && !showLoading && (
                   <div className="bg-amber-50 border border-amber-200 rounded-xl px-5 py-4 mb-4">
                     <div className="flex items-start gap-3">
                       <AlertTriangle className="w-5 h-5 text-amber-600 flex-shrink-0" aria-hidden="true" />
                       <div>
-                        <p className="text-sm text-amber-800 font-medium">{error}</p>
+                        <p className="text-sm text-amber-800 font-medium">{failure}</p>
                         <button
-                          onClick={() => fetchBusinesses(1, true)}
+                          onClick={() => (error ? fetchBusinesses(1, true) : nearby.retry())}
                           className="mt-2 px-3 py-1.5 text-xs font-semibold text-amber-700 bg-amber-100 hover:bg-amber-200 rounded-lg transition"
                         >
                           Retry Search
@@ -333,8 +343,8 @@ export default function DiscoverListView({
                   </div>
                 )}
 
-                {/* Loading skeletons */}
-                {showLoading && (
+                {/* Loading skeletons (while there may still be places nearby, "No results" waits for them) */}
+                {(showLoading || (nearby.reading && !error && results.length === 0)) && (
                   <div className="space-y-3">
                     {Array.from({ length: 6 }).map((_, i) => (
                       <BusinessResultCardSkeleton key={i} />
@@ -357,7 +367,7 @@ export default function DiscoverListView({
                 )}
 
                 {/* Empty state */}
-                {!showLoading && !error && results.length === 0 && (
+                {!showLoading && !failure && results.length === 0 && !nearby.reading && places.length === 0 && (
                   <EmptyState
                     category={filters.categories.length === 1 ? filters.categories[0] : undefined}
                     scope={scope}
@@ -378,11 +388,14 @@ export default function DiscoverListView({
                 <div ref={sentinelRef} className="h-px" />
 
                 {/* End of results */}
-                {!hasMore && !showLoading && results.length > 0 && (
+                {!hasMore && !showLoading && results.length > 0 && places.length === 0 && (
                   <p className="text-center text-xs text-app-muted py-6">
                     You&apos;ve seen all {totalCount} results
                   </p>
                 )}
+
+                {/* The nearest places not on Pantopus, after all that are */}
+                {!hasMore && !showLoading && <NearbyPlaces places={places} words={debouncedQuery} intent={intent} openNow={filters.openNow} />}
                 </div>
               </div>
             </div>

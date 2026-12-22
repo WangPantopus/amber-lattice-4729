@@ -210,7 +210,7 @@ public struct InboxTabRoot: View {
                 viewModel: conversationModel(for: dest),
                 mode: dest.kind,
                 onUseAIDraft: { draft in
-                    path.append(draftRoute(for: draft))
+                    if let composer = draft.opens { rootTabs?.assistantDraft = composer } else { path.append(draftRoute(for: draft)) }
                 },
                 onContentLoaded: { completeConversationArrival(dest) },
                 onOpenProfile: { userId in

@@ -116,6 +116,8 @@ const DEFAULT_ID_KEY = {
   cambridge_food: 'licence',
   boston_food: 'licence',
   pgh_food: 'licence',
+  clark_food: 'licence',
+  or_olcc_liquor: 'licence',
 };
 
 const COMPACT_REG_SOURCES = new Set([
@@ -123,7 +125,7 @@ const COMPACT_REG_SOURCES = new Set([
   'la_businesses', 'sf_businesses', 'seattle_biz', 'de_biz', 'co_tradenames',
   'denver_biz', 'kcmo_biz', 'brla_biz', 'dc_bbl',
   'fdic_banks', 'ncua_cu', 'usda_snap', 'sec_adv', 'usda_fsis',
-  'nola_biz', 'buffalo_biz', 'cambridge_food', 'boston_food',
+  'nola_biz', 'buffalo_biz', 'cambridge_food', 'boston_food', 'clark_food',
 ]);
 
 const COMPACT_LIC_SOURCES = new Set(['co_dora', 'ct_dcp', 'de_prof', 'or_bcd', 'wa_cpa', 'ct_auto']);
@@ -246,6 +248,11 @@ function sanitizeRecord(sourceKey, fields, today) {
   const sourceNum = sourceId.replace(/[\s-]/g, '').toUpperCase();
   if (sourceNum.length >= 4 && sourceNum.length <= 24 && !sourceNum.includes(':')) numSet.add(sourceNum);
 
+  // A permit of a kind that may put a storefront on the map (lib/storefronts.cjs checks the rest).
+  const permit = fields.permit && !isIndividual && fields.is_home_like !== true ? fields.permit : null;
+  const pin = permit ? config.pinFor(sourceKey, permit.types || []) : null;
+  const [permitLat, permitLng] = pin ? [permit.lat, permit.lng].map((value) => Number(value) || null) : [null, null];
+
   return {
     source: sourceKey,
     source_id: sourceId,
@@ -273,6 +280,10 @@ function sanitizeRecord(sourceKey, fields, today) {
     tie_ubi: identifiers.ubi || null,
     tie_npi: identifiers.npi || null,
     tie_usdot: identifiers.usdot || null,
+    permit_category: pin ? pin.category : null,
+    permit_proof: pin ? pin.proof : null,
+    permit_lat: permitLat && permitLng ? permitLat : null,
+    permit_lng: permitLat && permitLng ? permitLng : null,
     numbers: [...numSet],
   };
 }
@@ -309,6 +320,9 @@ function selectSources({ states, givenFiles = {}, allowUnverifiedTerms = false, 
   return selected;
 }
 
+// Raised when a column is added: a file kept from earlier the same day doesn't have it.
+const LAYOUT = 2;
+
 const PARQUET_COLUMNS = `{
   source: 'VARCHAR', source_id: 'VARCHAR', kind: 'VARCHAR', name: 'VARCHAR', category: 'VARCHAR',
   street: 'VARCHAR', city: 'VARCHAR', state: 'VARCHAR', postcode: 'VARCHAR', phone: 'VARCHAR',
@@ -317,17 +331,18 @@ const PARQUET_COLUMNS = `{
   individual_credential: 'BOOLEAN', not_commercial_kind: 'VARCHAR', licence: 'VARCHAR',
   identifiers_json: 'VARCHAR', facts_json: 'VARCHAR',
   tie_ein: 'VARCHAR', tie_ubi: 'VARCHAR', tie_npi: 'VARCHAR', tie_usdot: 'VARCHAR',
+  permit_category: 'VARCHAR', permit_proof: 'VARCHAR', permit_lat: 'DOUBLE', permit_lng: 'DOUBLE',
   numbers: 'VARCHAR[]'
 }`;
 
 /**
  * Fetches and converts one registry source into a sanitized Parquet file under
- * `<rawDir>/<key>/<today>/<us|us-DC-RI>.parquet` unless already cached there.
+ * `<rawDir>/<key>/<today>/<us|us-DC-RI>.v<LAYOUT>.parquet` unless already cached there.
  */
 async function fetchOneRegistry({ key, meta, reader, given, states, rawDir, workDir, today, log }) {
   const dir = path.join(rawDir, key, today);
   const tag = meta.national ? (states ? `us-${states.join('-')}` : 'us') : meta.state.toLowerCase();
-  const file = path.join(dir, `${tag}.parquet`);
+  const file = path.join(dir, `${tag}.v${LAYOUT}.parquet`);
   if (fs.existsSync(file)) {
     log(`${key}: using ${path.relative(rawDir, file)}`);
     return { key, file, date: today, label: meta.label, kind: meta.kind, cached: true };
@@ -421,7 +436,8 @@ async function fetchOneRegistry({ key, meta, reader, given, states, rawDir, work
             NULL::BOOLEAN AS is_individual, NULL::BOOLEAN AS is_home_like, NULL::BOOLEAN AS individual_credential,
             NULL::VARCHAR AS not_commercial_kind, NULL::VARCHAR AS licence, NULL::VARCHAR AS identifiers_json,
             NULL::VARCHAR AS facts_json, NULL::VARCHAR AS tie_ein, NULL::VARCHAR AS tie_ubi,
-            NULL::VARCHAR AS tie_npi, NULL::VARCHAR AS tie_usdot, []::VARCHAR[] AS numbers
+            NULL::VARCHAR AS tie_npi, NULL::VARCHAR AS tie_usdot, NULL::VARCHAR AS permit_category,
+            NULL::VARCHAR AS permit_proof, NULL::DOUBLE AS permit_lat, NULL::DOUBLE AS permit_lng, []::VARCHAR[] AS numbers
           WHERE false
         ) TO ${literal(partial)} (FORMAT PARQUET, COMPRESSION ZSTD)`);
       } else {

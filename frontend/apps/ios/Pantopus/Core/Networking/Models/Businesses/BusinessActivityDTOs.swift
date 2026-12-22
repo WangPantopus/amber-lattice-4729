@@ -32,6 +32,7 @@ public struct BusinessActivityEntryDTO: Decodable, Sendable, Identifiable {
     public let detail: String?
 
     public struct Actor: Decodable, Sendable {
+        public let id: String?
         public let name: String?
     }
 

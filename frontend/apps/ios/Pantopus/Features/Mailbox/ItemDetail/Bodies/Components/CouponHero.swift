@@ -244,6 +244,7 @@ private struct CodeCapsule: View {
                     }
                     .padding(.horizontal, Spacing.s3)
                     .frame(minHeight: 44)
+                    .pointerHighlight()
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel("Copy coupon code \(code)")

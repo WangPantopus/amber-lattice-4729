@@ -193,12 +193,14 @@ struct PayLinkCheckoutView: View {
             Text("Add a tip")
                 .font(.system(size: 12, weight: .semibold))
                 .foregroundStyle(Theme.Color.appTextSecondary)
-            LazyVGrid(columns: [GridItem(.flexible(), spacing: Spacing.s2), GridItem(.flexible())], spacing: Spacing.s2) {
-                ForEach(quote.tipChoices) { choice in
-                    tipButton(choice.label, detail: choice.tipText, selection: .preset(key: choice.key))
+            if WideLayout.isBigScreen {
+                // All the choices in one row where each keeps a phone button's width, else two across as on a phone.
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: Spacing.s2) { tipButtons(quote, minWidth: 110) }
+                    tipGrid(quote)
                 }
-                tipButton("Custom", detail: "Your amount", selection: .custom)
-                if quote.noTip != nil { tipButton("No tip", detail: " ", selection: .noTip) }
+            } else {
+                tipGrid(quote)
             }
             if viewModel.showsCustomTip { customTip }
             if let note = quote.tipNote { quiet(note) }
@@ -206,7 +208,22 @@ struct PayLinkCheckoutView: View {
         .disabled(viewModel.isPaying)
     }
 
-    private func tipButton(_ title: String, detail: String, selection: InvoiceTipSelection) -> some View {
+    private func tipGrid(_ quote: InvoicePayQuoteDTO) -> some View {
+        LazyVGrid(columns: [GridItem(.flexible(), spacing: Spacing.s2), GridItem(.flexible())], spacing: Spacing.s2) {
+            tipButtons(quote)
+        }
+    }
+
+    @ViewBuilder
+    private func tipButtons(_ quote: InvoicePayQuoteDTO, minWidth: CGFloat? = nil) -> some View {
+        ForEach(quote.tipChoices) { choice in
+            tipButton(choice.label, detail: choice.tipText, selection: .preset(key: choice.key), minWidth: minWidth)
+        }
+        tipButton("Custom", detail: "Your amount", selection: .custom, minWidth: minWidth)
+        if quote.noTip != nil { tipButton("No tip", detail: " ", selection: .noTip, minWidth: minWidth) }
+    }
+
+    private func tipButton(_ title: String, detail: String, selection: InvoiceTipSelection, minWidth: CGFloat?) -> some View {
         // Custom stays lit while its field is open, priced or not; Pay waits for the price.
         let isOn = selection == .custom ? viewModel.showsCustomTip : viewModel.tip == selection
         return Button {
@@ -222,7 +239,7 @@ struct PayLinkCheckoutView: View {
                     .monospacedDigit()
                     .foregroundStyle(Theme.Color.appTextSecondary)
             }
-            .frame(maxWidth: .infinity, minHeight: 60)
+            .frame(minWidth: minWidth, maxWidth: .infinity, minHeight: 60)
             .background(isOn ? Theme.Color.primary50 : Theme.Color.appSurface)
             .clipShape(RoundedRectangle(cornerRadius: Radii.md, style: .continuous))
             .overlay(
@@ -285,9 +302,11 @@ struct PayLinkCheckoutView: View {
         case .noTip: "none"
         }
     }
+}
 
-    // MARK: - Pieces
+// MARK: - Pieces
 
+extension PayLinkCheckoutView {
     private var confirming: some View {
         VStack(spacing: Spacing.s3) {
             Icon(.clock, size: 44, color: Theme.Color.warningStrong)

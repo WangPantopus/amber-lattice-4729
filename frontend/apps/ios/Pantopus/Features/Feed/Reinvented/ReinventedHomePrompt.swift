@@ -46,10 +46,11 @@ final class ReinventedHomePrompt {
 /// The offer over the signed-in tabs: "Set my Home" or "Not now".
 struct ReinventedHomePromptModifier: ViewModifier {
     @State private var prompt = ReinventedHomePrompt.shared
+    @Environment(\.appSceneID) private var sceneID
     let onSetHome: () -> Void
 
     func body(content: Content) -> some View {
-        content.alert(ReinventedHomePrompt.words, isPresented: $prompt.isPresented) {
+        content.alert(ReinventedHomePrompt.words, isPresented: AppScenes.shared.oneWindow($prompt.isPresented, "pulse.home", in: sceneID)) {
             Button("Set my Home", action: onSetHome)
             Button("Not now", role: .cancel) {}
         }

@@ -260,6 +260,8 @@ struct ProfileSourcesPage<Actions: View, OwnerTop: View, OwnerBottom: View>: Vie
                     }
                 }
             }
+            // Beside a list the sky ends at the page's own top, or it runs up under the list's bar and its title.
+            .modifier(ProfilePageStaysUnderListBar())
         }
         // On a window wide enough for two columns (an iPad, the open Duo held sideways) the page takes the whole width
         // (the header and tabs keep the profile's reading width inside it); else the profile's column.
@@ -376,6 +378,7 @@ extension ProfileSourcesPage {
                 barButton(leading == .back ? .chevronLeft : .x, size: 24, solid: solid, action: onBack)
                     .accessibilityLabel(leading == .back ? "Back" : "Close")
                     .accessibilityIdentifier("publicProfileBack")
+                    .backHiddenBesideList(when: leading == .back)
             } else {
                 Color.clear.frame(width: 44, height: 44)
             }
@@ -442,6 +445,22 @@ extension ProfileSourcesPage {
             }
         }
         .buttonStyle(.plain)
+    }
+}
+
+/// Beside a list, cuts the page at its own top: only the top, and only there (a page never moves in or out of a list).
+private struct ProfilePageStaysUnderListBar: ViewModifier {
+    @Environment(\.isOpenedBesideList) private var isOpenedBesideList
+
+    func body(content: Content) -> some View {
+        if isOpenedBesideList { content.clipShape(TopEdge()) } else { content }
+    }
+
+    private struct TopEdge: Shape {
+        func path(in rect: CGRect) -> Path {
+            let room: CGFloat = 2000
+            return Path(CGRect(x: rect.minX - room, y: rect.minY, width: rect.width + 2 * room, height: rect.height + room))
+        }
     }
 }
 

@@ -65,6 +65,10 @@ const listSchema = Joi.object({
   east: Joi.number().min(-180).max(180),
   // Posts and Moments without a place after the placed ones (CONTRACT 11b).
   no_place: Joi.boolean().truthy('1').falsy('0'),
+  // With the map's box: `place` lists what is there in Around me's own order (founder, 2026-12-21). `first`: the reader's own
+  // new post or Moment leads. A value this server doesn't know asks for nothing, and never fails the list.
+  order: Joi.string().allow(''),
+  first: Joi.string().allow(''),
 }).and('latitude', 'longitude');
 
 const BOX_SIDES = ['south', 'west', 'north', 'east'];

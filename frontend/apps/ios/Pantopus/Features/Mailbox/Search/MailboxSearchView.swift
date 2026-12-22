@@ -17,6 +17,17 @@ struct MailboxSearchView: View {
     }
 
     var body: some View {
+        if WideLayout.mayBeBigScreen {
+            // From an iPad's keyboard: ↑ ↓ ↩ go through the matches once the search box is left (↩ in it, too).
+            ScrollViewReader { proxy in
+                search.modifier(MailListKeys(proxy: proxy, rows: { viewModel.results }, pieceId: { $0.id }, open: viewModel.open))
+            }
+        } else {
+            search
+        }
+    }
+
+    private var search: some View {
         SearchListShell(
             placeholder: "Search mail",
             query: Binding(
@@ -44,6 +55,7 @@ struct MailboxSearchView: View {
                 .accessibilityAddTraits(.isButton)
                 .mailOpenSelection(id: mail.id)
                 .accessibilityIdentifier("mailboxSearchResult.\(mail.id)")
+                .mailRowEffects(id: mail.id)
                 .padding(.horizontal, Spacing.s4)
                 .padding(.vertical, Spacing.s2)
                 if mail.id == viewModel.results.last?.id, viewModel.hasMore {
@@ -86,6 +98,7 @@ struct MailSearchPageControls: View {
                 Button(isLoading ? "Loading…" : failure == nil ? "Show more" : "Try again", action: action)
                     .font(.system(size: 14, weight: .semibold))
                     .frame(minHeight: 44)
+                    .mailWordHighlight()
                     .disabled(isLoading)
             }
         }

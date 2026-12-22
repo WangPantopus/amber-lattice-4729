@@ -14,6 +14,7 @@ struct PunchCardSetupView: View {
     @Environment(\.dynamicTypeSize) private var typeSize
     /// The screen's width, for the side-by-side layout on a wide window.
     @State private var width: CGFloat = 0
+    @State private var asksToDiscard = false
     private let onBack: @MainActor () -> Void
 
     init(businessId: String, onBack: @escaping @MainActor () -> Void) {
@@ -23,7 +24,7 @@ struct PunchCardSetupView: View {
 
     var body: some View {
         VStack(spacing: Spacing.s0) {
-            ContentDetailTopBar(title: "Punch card", onBack: onBack, action: nil)
+            ContentDetailTopBar(title: "Punch card", onBack: { if holdsChanges { asksToDiscard = true } else { onBack() } }, action: nil)
             content
         }
         .background(Theme.Color.appBg)
@@ -41,7 +42,14 @@ struct PunchCardSetupView: View {
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
         // On a window that holds two columns the screen takes the window's whole width: the card beside its settings.
         .wideColumnsScreen()
+        .swipeBackDisabled(holdsChanges)
+        .discardQuestion(isPresented: $asksToDiscard, discard: onBack)
         .accessibilityIdentifier("punchCardSetup")
+    }
+
+    /// On a big screen the menu is one tap away: it, and Back, ask before changes are dropped. A phone is as before.
+    private var holdsChanges: Bool {
+        WideLayout.isBigScreen && model.isDirty
     }
 
     @ViewBuilder private var content: some View {

@@ -274,3 +274,22 @@ struct TerminalStateBanner: View {
         }
     }
 }
+
+// MARK: - Section header
+
+struct OverlineSection<Content: View>: View {
+    let title: String
+    @ViewBuilder let content: () -> Content
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: Spacing.s2) {
+            Text(title)
+                .scaledFont(11, weight: .semibold)
+                .tracking(0.06 * 11) // overline tracking +0.06em
+                .textCase(.uppercase)
+                .foregroundStyle(Theme.Color.appTextSecondary)
+                .accessibilityAddTraits(.isHeader)
+            content()
+        }
+    }
+}

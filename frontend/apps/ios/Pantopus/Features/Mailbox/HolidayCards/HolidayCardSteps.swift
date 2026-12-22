@@ -170,6 +170,7 @@ struct HolidayCardToStep: View {
                 }
                 .frame(maxWidth: .infinity, minHeight: 44, alignment: lineAlignment)
                 .contentShape(Rectangle())
+                .mailRowHover()
             }
             .buttonStyle(.plain)
             .disabled(many && viewModel.listIsFull)
@@ -197,6 +198,7 @@ struct HolidayCardToStep: View {
                     }
                     .frame(maxWidth: .infinity, minHeight: 44, alignment: lineAlignment)
                     .contentShape(Rectangle())
+                    .mailRowHover()
                 }
                 .buttonStyle(.plain)
                 .accessibilityElement(children: .combine)
@@ -299,6 +301,7 @@ struct HolidayCardToStep: View {
             .padding(.vertical, Spacing.s2)
             .frame(minHeight: 56)
             .contentShape(Rectangle())
+            .mailPaperHover()
         }
         .buttonStyle(.plain)
         .disabled(many && viewModel.listIsFull && !listed)
@@ -306,8 +309,10 @@ struct HolidayCardToStep: View {
         .accessibilityAddTraits(listed ? [.isButton, .isSelected] : .isButton)
         .accessibilityIdentifier("sendCardPerson.\(person.userId)")
     }
+}
 
-    private var byEmail: some View {
+private extension HolidayCardToStep {
+    var byEmail: some View {
         VStack(alignment: .leading, spacing: Spacing.s2) {
             if viewModel.improved, !onDesk, let design = viewModel.design {
                 chosenCard(design)
@@ -334,6 +339,7 @@ struct HolidayCardToStep: View {
                             .foregroundStyle(linkInk)
                             .frame(minHeight: 44)
                             .contentShape(Rectangle())
+                            .mailWordHighlight()
                     }
                     .buttonStyle(.plain)
                     .accessibilityIdentifier("sendCardChooseContact")
@@ -452,6 +458,7 @@ extension HolidayCardToStep {
                     .foregroundStyle(linkInk)
                     .frame(minWidth: 44, minHeight: 44)
                     .contentShape(Rectangle())
+                    .mailWordHighlight()
             }
             .buttonStyle(.plain)
             .accessibilityLabel("Change the card")
@@ -494,6 +501,7 @@ extension HolidayCardToStep {
                         .foregroundStyle(linkInk)
                         .frame(minWidth: 44, minHeight: 44)
                         .contentShape(Rectangle())
+                        .mailWordHighlight()
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel("Change the card")
@@ -740,6 +748,7 @@ struct HolidayCardTile: View {
                     }
                 }
                 .shadow(color: MailPaper.cardShadow.opacity(selected ? 0.25 : 0.22), radius: selected ? 7 : 5, x: 0, y: 4)
+                .pointerLift(cornerRadius: 3)
             Text(design.caption)
                 .font(.system(size: 13, weight: strongCaption ? .semibold : .medium))
                 .foregroundStyle(captionInk)
@@ -840,6 +849,7 @@ struct HolidayCardPickBar: View {
                             .frame(width: 40)
                             .clipShape(RoundedRectangle(cornerRadius: 2, style: .continuous))
                             .shadow(color: MailPaper.cardShadow.opacity(0.22), radius: 3, x: 0, y: 2)
+                            .pointerLift(cornerRadius: 2)
                     }
                     .buttonStyle(.plain)
                     .accessibilityHidden(true)
@@ -946,6 +956,12 @@ struct HolidayCardWriteStep: View {
                     controls(count: count, empty: empty)
                 }
             }
+        }
+        // A photo dragged here from another app goes on the card as a picked one does.
+        .acceptsDroppedPhotos(limit: 1, enabled: takesMedia && cards.takesPhoto && !viewModel.isPhotoCard) { photos in
+            guard let photo = photos.first else { return }
+            Keyboard.close()
+            if needsStamp { viewModel.openStampsForMedia() } else { viewModel.attachments.add(photo.data) }
         }
         .sheet(isPresented: $signing) {
             CardTableSignPad(
@@ -1099,10 +1115,6 @@ struct HolidayCardWriteStep: View {
                 .accessibilityAddTraits(.isHeader)
                 .accessibilityIdentifier("sendCardPersonalize")
         }
-        // The card's own photo and greeting (memories plan steps 4 and 7): one person's card only (a list too with
-        // `improved`, cards-next Wave 2), while the server takes them.
-        let takesMedia = viewModel.improved || viewModel.recipient?.entries == nil
-        let needsStamp = cards.mediaStamp == .buy || viewModel.mediaNeedsAnyStamp
         let attachments = viewModel.attachments
         if attachments.photo != nil || attachments.voice != nil || attachments.recorder.recording
             || (takesMedia && (cards.takesPhoto || cards.takesVoice)) {
@@ -1145,6 +1157,17 @@ struct HolidayCardWriteStep: View {
             }
         }
         .padding(.top, turns ? Spacing.s2 : Spacing.s6)
+    }
+
+    /// The card's own photo and greeting (memories plan steps 4 and 7): one person's card only (a list too with
+    /// `improved`, cards-next Wave 2), while the server takes them.
+    private var takesMedia: Bool {
+        viewModel.improved || viewModel.recipient?.entries == nil
+    }
+
+    /// Adding either opens the stamp books instead.
+    private var needsStamp: Bool {
+        cards.mediaStamp == .buy || viewModel.mediaNeedsAnyStamp
     }
 
     /// "Help me write it": three notes from Pantopus AI to pick from; the one picked lands on the back, face up.
