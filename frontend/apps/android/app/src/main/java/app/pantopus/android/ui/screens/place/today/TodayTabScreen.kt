@@ -10,6 +10,8 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -649,7 +651,7 @@ private fun christmasCountdown(
     return { ChristmasCountdownCard(days = days, onSend = onSend, modifier = Modifier.padding(top = 12.dp)) }
 }
 
-/** Around you's edition line under Today's title, and its Topics button (`CONTRACT.md` §4). */
+/** Around you's edition line under Today's header, and its Topics button (`CONTRACT.md` §4). */
 internal data class TodayEditionUi(
     /** "Vancouver, WA · Tue, Dec 2". */
     val line: String,
@@ -667,45 +669,62 @@ private fun TodayHeader(
     /** At home | Around you, only where there is something around to show (null: no switch). */
     half: TodayHalf? = null,
     onHalf: (TodayHalf) -> Unit = {},
-    /** Around you's magazine is showing: its edition line and Topics take the date and address's place. */
+    /** Around you's magazine is showing: its edition line and Topics stand under the switch, not the date and address. */
     edition: TodayEditionUi? = null,
 ) {
-    Column(modifier = Modifier.padding(top = 10.dp, bottom = 10.dp)) {
-        TodayTitleRow(placeNow, state, onOpenMenu, edition)
+    Column(modifier = Modifier.padding(top = 10.dp, bottom = if (edition == null) 10.dp else 2.dp)) {
+        TodayTitleRow(placeNow, state, onOpenMenu, showsPlace = edition == null)
         if (half != null) {
             TodayHalfSwitch(half, onHalf, Modifier.padding(start = 16.dp, end = 16.dp, top = 8.dp))
         }
+        edition?.let { TodayEditionRow(it) }
     }
 }
 
+/**
+ * Around you's place and date, and Topics, in a row of their own under the switch, as on iPhone: beside 🔍, + and the
+ * chat button the line was cut after the town. The switch stays where it is in both halves.
+ */
+@Composable
+private fun TodayEditionRow(edition: TodayEditionUi) {
+    Row(
+        modifier = Modifier.fillMaxWidth().padding(start = 16.dp, end = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        // Two lines at large text on a small phone, so the date is never lost.
+        TodayAddressText(edition.line, Modifier.weight(1f).testTag("aroundYouEdition"), maxLines = 2)
+        TopicsButton(edition)
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun TodayTitleRow(
     placeNow: ZonedDateTime,
     state: TodayTabUiState,
     onOpenMenu: (() -> Unit)?,
-    edition: TodayEditionUi? = null,
+    /** The date and the address; Around you's edition line says both itself. */
+    showsPlace: Boolean,
 ) {
     // ☰ first, the chat button last (founder decisions 2026-10-20 and 2026-11-08).
     Row(modifier = Modifier.padding(start = 4.dp, end = 6.dp)) {
         onOpenMenu?.let { NavigationMenuButton(onClick = it, testTag = "today.menu", modifier = Modifier.offset(y = (-10).dp)) }
         Column(modifier = Modifier.weight(1f).padding(start = if (onOpenMenu != null) 2.dp else 14.dp)) {
-            Row(verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            // The date stands beside the title; where large text leaves it no room there, whole on the next line.
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text("Today", fontSize = 22.sp, fontWeight = FontWeight.Bold, letterSpacing = (-0.4).sp, color = PantopusColors.appText)
-                // The date beside the title (the f1-today-tab design); it turns over at midnight. The magazine's edition
-                // line carries the date instead.
-                if (edition == null) {
+                // The date beside the title (the f1-today-tab design); it turns over at midnight.
+                if (showsPlace) {
                     Text(
                         placeNow.format(DateTimeFormatter.ofPattern("EEE, MMM d", Locale.getDefault())),
                         fontSize = 14.sp,
                         fontWeight = FontWeight.SemiBold,
                         color = PantopusColors.appTextMuted,
-                        modifier = Modifier.padding(bottom = 3.dp),
+                        modifier = Modifier.align(Alignment.Bottom).padding(bottom = 3.dp),
                     )
                 }
             }
-            if (edition != null) {
-                TodayAddressText(edition.line, Modifier.testTag("aroundYouEdition"))
-            } else {
+            if (showsPlace) {
                 (state as? TodayTabUiState.Loaded)?.let { loaded ->
                     // A city kept before an address shows its name ("Vancouver, WA") where an address would.
                     val area = loaded.area
@@ -717,7 +736,6 @@ private fun TodayTitleRow(
                 }
             }
         }
-        edition?.let { TopicsButton(it, Modifier.offset(y = TOPICS_BUTTON_LIFT)) }
         // 🔍 Order, book & shop and + Create or ask, beside the chat button (nav simplification spec 2.1): no extra height.
         if (onOpenMenu != null) {
             ShopSearchButton(testTag = "today.shop", modifier = Modifier.offset(y = (-10).dp), size = 40.dp)
@@ -762,9 +780,6 @@ private fun TopicsButton(
     }
 }
 
-/** The Topics button sits a touch above the title's baseline, level with the chat button. */
-private val TOPICS_BUTTON_LIFT = (-2).dp
-
 /** The 2-pane split starts at this width (tablets, unfolded foldables, a wide window); narrower, stories open pushed. */
 internal val TWO_PANE_MIN_WIDTH = 640.dp
 
@@ -795,13 +810,14 @@ private fun TodayAddressLine(place: PlaceAddressRef) = TodayAddressText(placeDet
 private fun TodayAddressText(
     text: String,
     modifier: Modifier = Modifier,
+    maxLines: Int = 1,
 ) {
     Text(
         text,
         fontSize = 13.sp,
         fontWeight = FontWeight.Medium,
         color = PantopusColors.appTextMuted,
-        maxLines = 1,
+        maxLines = maxLines,
         overflow = TextOverflow.Ellipsis,
         modifier = modifier,
     )
