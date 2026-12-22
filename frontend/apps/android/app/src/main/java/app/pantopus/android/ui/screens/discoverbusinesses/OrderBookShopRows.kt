@@ -405,7 +405,12 @@ private fun WhereToLook(
             ctaTitle = if (state.locating) "Finding you…" else "Use my location",
             onCta = useMyLocation,
         )
-        GhostButton(title = "Add your home", onClick = onAddHome, modifier = Modifier.testTag("orderBookShop.addHome"))
+        GhostButton(
+            title = "Add your home",
+            onClick = onAddHome,
+            // The empty state above keeps its button inside this space; this one lines up with it.
+            modifier = Modifier.padding(horizontal = Spacing.s6).testTag("orderBookShop.addHome"),
+        )
         state.noLocation?.let { reason ->
             Text(
                 reason.words,
