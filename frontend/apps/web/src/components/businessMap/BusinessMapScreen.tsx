@@ -47,12 +47,13 @@ const FLOAT_PX = 1024;
 const TOP_WIDE_PX = 64;
 const TOP_PHONE_PX = 112;
 /** Where the map opens with nothing kept and no home: the country, in bubbles. */
-const COUNTRY: { center: Point; zoom: number } = { center: { latitude: 39.5, longitude: -98.35 }, zoom: 4 };
+const COUNTRY: { center: Point; zoom: number; known: boolean } = { center: { latitude: 39.5, longitude: -98.35 }, zoom: 4, known: false };
 const HOME_ZOOM = 14;
 /** A row chosen in the list flies to at least this zoom, where its pin has its icon. */
 const ROW_ZOOM = 16;
-/** At this zoom or closer, the map shows a town and what is around it. */
-const TOWN_ZOOM = 8;
+/** A part of the map this many degrees across, or less, is a town and what is around it: small enough to search words in. */
+const TOWN_DEGREES = 2;
+const isTown = (box: Box) => box.north - box.south <= TOWN_DEGREES && box.east - box.west <= TOWN_DEGREES;
 const LIST_PAGE = 30;
 /** The search box moved this far (a share of the box) or the zoom this much: "Search this area". */
 const MOVED_SHARE = 0.25;
@@ -210,11 +211,11 @@ function BusinessMap({ account, opening }: { account: string; opening: MapOpenin
   // looks, or on the country.
   const start = useMemo(
     () => {
-      const at = (point: { lat: number; lng: number }, zoom: number) => ({ center: { latitude: point.lat, longitude: point.lng }, zoom });
+      const at = (point: { lat: number; lng: number }, zoom: number) => ({ center: { latitude: point.lat, longitude: point.lng }, zoom, known: true });
       const looked = opening && client.getQueryData<{ lat: number; lng: number }>(queryKeys.discoverCenter());
       if (opening?.at) return at(opening.at, ROW_ZOOM);
       if (looked && opening.words) return at(looked, opening.miles ? zoomHolding(opening.miles, looked.lat) : HOME_ZOOM);
-      if (view.left) return { center: view.left.center, zoom: view.left.zoom };
+      if (view.left) return { center: view.left.center, zoom: view.left.zoom, known: false };
       return home || looked ? at((home || looked)!, HOME_ZOOM) : COUNTRY;
     },
     // Only the first answer counts: the map is made once.
@@ -235,10 +236,11 @@ function BusinessMap({ account, opening }: { account: string; opening: MapOpenin
   const searchWrap = useRef<HTMLDivElement>(null);
   const searchInput = useRef<HTMLInputElement>(null);
   const lastExpandedKey = useRef<string>('');
-  /** Words the map was opened on with no place known: they wait in the box until it is on a town, not searching the whole country. */
-  const [waitingWords, setWaitingWords] = useState(opening?.words && start.zoom < TOWN_ZOOM ? opening.words : null);
+  /** Words the map opens on with no place known for them: they wait in the search box until the map is on a town, so the whole country isn't searched. */
+  const [waitingWords, setWaitingWords] = useState(start.known ? '' : view.find);
   /** The words searched, and the part of the map they were searched in. */
   const [searched, setSearched] = useState<{ q: string; box: Box | null } | null>(view.find && !waitingWords ? { q: view.find, box: null } : null);
+  const stillWaiting = !searched && typed.trim() === waitingWords ? waitingWords : '';
   const [chosen, setChosen] = useState<Chosen | null>(view.chosen);
   /** Wave D: with words searched, things to buy or book nearby instead of the businesses. */
   const [asItems, setAsItems] = useState(false);
@@ -272,8 +274,8 @@ function BusinessMap({ account, opening }: { account: string; opening: MapOpenin
   // Kept on the device, so a reload opens the same view, chips, words and card.
   useEffect(() => {
     if (!map) return;
-    keep(account, { center: map.openCenter, zoom: map.zoom, groups, filters, find: searched?.q ?? '', chosen, intent: view.intent });
-  }, [account, map, groups, filters, searched, chosen, view]);
+    keep(account, { center: map.openCenter, zoom: map.zoom, groups, filters, find: searched?.q ?? stillWaiting, chosen, intent: view.intent });
+  }, [account, map, groups, filters, searched, stillWaiting, chosen, view]);
 
   // ── The map's read: listings (pins, or count bubbles) and the businesses on Pantopus in the whole view ──
   const groupsParam = groups.length ? [...groups].sort().join(',') : undefined;
@@ -310,11 +312,10 @@ function BusinessMap({ account, opening }: { account: string; opening: MapOpenin
   useEffect(() => {
     if (searched && !searched.box && map) setSearched({ q: searched.q, box: map.open });
   }, [searched, map]);
-  // The words that waited are searched on the first town the map comes to, unless the box says something else by then.
-  const stillWaiting = !searched && waitingWords && typed.trim() === waitingWords ? waitingWords : '';
+  // The words that waited are searched on the first town the map comes to, unless the search box says something else by then.
   useEffect(() => {
-    if (!waitingWords || !map || map.zoom < TOWN_ZOOM) return;
-    setWaitingWords(null);
+    if (!waitingWords || !map || !isTown(map.open)) return;
+    setWaitingWords('');
     if (stillWaiting) setSearched({ q: stillWaiting, box: map.open });
   }, [waitingWords, stillWaiting, map]);
   const listing = !!listBox && (!!words || mode === 'pins');
@@ -629,7 +630,8 @@ function BusinessMap({ account, opening }: { account: string; opening: MapOpenin
   const mapFailed = mapRead.isError && !answer && !listing;
   let line: string;
   let sub: string | null = null;
-  if (!answer && !mapRead.isError) line = 'Finding businesses…';
+  if (stillWaiting && map) line = `Zoom in to look for “${stillWaiting}”`;
+  else if (!answer && !mapRead.isError) line = 'Finding businesses…';
   else if (mapFailed || (list.isError && !list.data)) line = 'Couldn’t load businesses';
   else if (!words && mode === 'zoom_in') line = 'Zoom in to see businesses';
   else if (!words && mode === 'cells') {
@@ -654,6 +656,7 @@ function BusinessMap({ account, opening }: { account: string; opening: MapOpenin
   const attribution = answer?.attribution ?? null;
 
   const rowsFor = () => {
+    if (stillWaiting && map) return <Empty title={`Zoom in to look for “${stillWaiting}”`} body="Move in on a town, or search a city or an address." />;
     if (!words && mode === 'zoom_in')
       return (
         <Empty title="Zoom in to see businesses" body="Move in on a town, or search for a kind of business or a name." />
