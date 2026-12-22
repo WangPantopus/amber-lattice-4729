@@ -25,8 +25,6 @@ public struct WizardShell<Content: View>: View {
 
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @State private var showsDiscard = false
-    /// When Command-Return was last pressed (`pressPrimary`).
-    @State private var lastPrimaryKey = Date.distantPast
     /// What the wizard shows beside its step on a big screen (`livePreview(_:)`), nil for none.
     private var preview: (@MainActor () -> AnyView)?
     /// The middle area's width and the Duo's fold across it, for the wide layout.
@@ -91,13 +89,13 @@ public struct WizardShell<Content: View>: View {
         // wizard's swipe from the left edge both stay off.
         .interactiveDismissDisabled(chrome.dirty || chrome.leading == .back)
         .swipeBackDisabled(chrome.dirty || chrome.leading == .back)
-        // From an iPad's keyboard: Escape is the X, its question included, and Command-Return the step's own button.
-        .closesOnEscape(enabled: chrome.leading == .close, perform: handleLeading)
-        .sendsOnCommandReturn(
-            chrome.primaryCTALabel,
-            enabled: chrome.primaryCTAEnabled && !chrome.isSubmitting,
-            perform: pressPrimary
-        )
+        // From an iPad's keyboard: Escape is the X, its question included, and Command-Return the step's own button. Held,
+        // it takes one step, never one nobody has seen; Escape waits while a step sends.
+        .closesOnEscape(enabled: chrome.leading == .close && !chrome.isSubmitting, perform: handleLeading)
+        .sendsOnCommandReturn(chrome.primaryCTALabel, enabled: chrome.primaryCTAEnabled, isSending: chrome.isSubmitting) {
+            dismissKeyboard()
+            model.primaryTapped()
+        }
     }
 
     /// The step's own scrolling content.
@@ -309,17 +307,6 @@ public struct WizardShell<Content: View>: View {
         dynamicTypeSize.isAccessibilitySize
             ? AnyLayout(VStackLayout(spacing: Spacing.s3))
             : AnyLayout(HStackLayout(spacing: Spacing.s3))
-    }
-
-    /// Command-Return: the step's button. The key repeats while it is held down, which would run through steps nobody has
-    /// seen, so a press right after the last one does nothing.
-    private func pressPrimary() {
-        let now = Date()
-        let sinceLast = now.timeIntervalSince(lastPrimaryKey)
-        lastPrimaryKey = now
-        guard sinceLast > 0.7 else { return }
-        dismissKeyboard()
-        model.primaryTapped()
     }
 
     private func handleLeading() {
