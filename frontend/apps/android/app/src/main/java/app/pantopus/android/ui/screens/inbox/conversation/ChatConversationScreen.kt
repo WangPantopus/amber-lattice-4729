@@ -5439,6 +5439,8 @@ private fun AiDraftCard(
     onUse: (ChatAIDraftCard) -> Unit,
     actions: ChatAIReplyActions,
 ) {
+    // An old thread's Christmas card: sending is over for the year, so it opens nothing.
+    val closed = draft.opens is AIComposerDraft.ChristmasCard && actions.christmasOver
     val accent =
         when (draft.type) {
             "listing", "pickup_schedule" -> PantopusColors.success
@@ -5503,7 +5505,7 @@ private fun AiDraftCard(
             )
             Text(text = label.uppercase(), fontSize = 10.sp, fontWeight = FontWeight.Bold, color = accent)
             Spacer(modifier = Modifier.weight(1f))
-            if (draft.valid) {
+            if (draft.valid && !closed) {
                 Text(text = "Draft ready", fontSize = 10.sp, fontWeight = FontWeight.SemiBold, color = PantopusColors.success)
             }
         }
@@ -5550,8 +5552,7 @@ private fun AiDraftCard(
         draft.priceLabel?.let {
             Text(text = it, fontSize = 12.sp, fontWeight = FontWeight.Bold, color = accent)
         }
-        if (draft.opens is AIComposerDraft.ChristmasCard && actions.christmasOver) {
-            // An old thread's card: Christmas sending is over, so it opens nothing.
+        if (closed) {
             Text(
                 text = "Christmas cards are done for this year.",
                 fontSize = 11.5.sp,
