@@ -337,7 +337,7 @@ final class BookingsInboxViewModel {
     }
 
     /// Set by the screen while a booking opens beside the list (a big screen) instead of being pushed.
-    @ObservationIgnored var opensBeside = false
+    var opensBeside = false
     /// Whose the open booking is: the list's, the person's, or answered.
     @ObservationIgnored var openedUse = OpenedUse.theirs
     /// How often the person has used an open booking.

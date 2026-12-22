@@ -45,6 +45,18 @@ extension BookingsInboxViewModel {
             && searchText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
     }
 
+    /// Where the open request stands among the waiting ones, and its neighbors. Nil outside the queue, for one that waits
+    /// alone, and once it is answered.
+    var queuePlace: BookingQueuePlace? {
+        guard isQueue, bookings.count > 1, let place = bookings.firstIndex(where: { $0.id == opened?.id }) else { return nil }
+        return BookingQueuePlace(
+            number: place + 1,
+            count: bookings.count,
+            previous: place > 0 ? bookings[place - 1] : nil,
+            next: place + 1 < bookings.count ? bookings[place + 1] : nil
+        )
+    }
+
     /// Said by the screen: a booking opens beside the list, or is pushed over it.
     func showsBeside(_ beside: Bool) {
         opensBeside = beside
@@ -196,6 +208,49 @@ extension BookingsInboxView {
                 viewModel.openDetail(next)
             }
         )
+    }
+}
+
+/// Where a request stands among those that wait, and the ones above and below it in the list.
+struct BookingQueuePlace {
+    let number: Int
+    let count: Int
+    let previous: BookingDTO?
+    let next: BookingDTO?
+}
+
+/// "2 of 4" with the request above it in the list and the one below, at the top of a request in the queue.
+struct BookingQueueSteps: View {
+    let inbox: BookingsInboxViewModel
+
+    var body: some View {
+        if let place = inbox.queuePlace {
+            HStack(spacing: Spacing.s1) {
+                Text("\(place.number) of \(place.count)")
+                    .font(.system(size: 13, weight: .semibold))
+                    .monospacedDigit()
+                    .foregroundStyle(Theme.Color.appTextSecondary)
+                    .accessibilityLabel("Request \(place.number) of \(place.count)")
+                step(.chevronUp, label: "Previous request", to: place.previous)
+                step(.chevronDown, label: "Next request", to: place.next)
+            }
+            .padding(.leading, Spacing.s2)
+        }
+    }
+
+    private func step(_ icon: PantopusIcon, label: String, to request: BookingDTO?) -> some View {
+        Button {
+            if let request { inbox.openDetail(request) }
+        } label: {
+            Icon(icon, size: 18, color: request == nil ? Theme.Color.appTextMuted.opacity(0.5) : Theme.Color.appText)
+                .frame(width: 34, height: 34)
+                .contentShape(Rectangle())
+                .pointerHighlight()
+        }
+        .buttonStyle(.plain)
+        .disabled(request == nil)
+        .accessibilityLabel(label)
+        .accessibilityIdentifier("scheduling.bookingDetail.\(icon == .chevronUp ? "previous" : "next")Request")
     }
 }
 

@@ -84,6 +84,7 @@ struct BookingDetailView: View {
             .buttonStyle(.plain)
             .accessibilityLabel("Back")
             .backHiddenBesideList()
+            if let inbox { BookingQueueSteps(inbox: inbox) }
             Spacer()
             if viewModel.booking != nil {
                 SchedulingStatusPill(viewModel.status)
