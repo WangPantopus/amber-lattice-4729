@@ -54,6 +54,10 @@ data class PilotEventBody(
     val meta: Map<String, String>,
 )
 
+/** What the new Pulse's + makes, and where it is made: today's composer or the Studio. */
+private val MADE = setOf("post", "moment")
+private val FORMS = setOf("form", "studio")
+
 /** Existing authenticated Hub transport; no disk queue or event retry. */
 @Singleton
 class PilotEvents
@@ -64,10 +68,26 @@ class PilotEvents
         private val tokens: TokenStorage,
         private val moshi: Moshi,
     ) {
-        enum class Event(val wire: String) {
+        /**
+         * [values]: the only words an event may carry, by key; null for the first three, whose keys are checked below. The
+         * new Pulse's five (2026-12-21) say how its list was opened and what became of a post or Moment made from its +:
+         * never its words, ids or places.
+         */
+        enum class Event(
+            val wire: String,
+            val values: Map<String, Set<String>>? = null,
+        ) {
             SessionOpen("session_open"),
             ReminderAction("reminder_action"),
             SuggestionDecision("suggestion_decision"),
+            PulseListOpened("pulse_list_opened", mapOf("trigger" to setOf("swipe", "header", "remembered"))),
+            PulsePostStarted("pulse_post_started", mapOf("kind" to MADE, "trigger" to setOf("chooser", "hold", "switch", "several"))),
+            PulsePostRefused(
+                "pulse_post_refused",
+                mapOf("kind" to MADE, "action" to FORMS, "decision" to setOf("kind", "place", "title", "words", "details", "server")),
+            ),
+            PulsePostLeft("pulse_post_left", mapOf("kind" to MADE, "action" to setOf("where", "what_for") + FORMS)),
+            PulsePostSent("pulse_post_sent", mapOf("kind" to MADE, "action" to FORMS)),
         }
 
         private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
@@ -76,10 +96,14 @@ class PilotEvents
         private var pendingActor: String? = null
         private var pushType: String? = null
         private var flush: Job? = null
+
+        /** What was counted once in this visit already ([recordOnce]). */
+        private val once = mutableSetOf<Triple<String, Event, Map<String, String>>>()
         private val actor: String? get() = (auth.state.value as? AuthRepository.State.SignedIn)?.user?.id
 
         fun enterForeground(now: Long = SystemClock.elapsedRealtime()) {
             if (window.enterForeground(now)) {
+                once.clear()
                 pendingOpen = true
                 pendingActor = actor
             } else if (!pendingOpen) {
@@ -120,6 +144,15 @@ class PilotEvents
         ) {
             val expectedActor = actor ?: return
             scope.launch { send(event, meta, expectedActor) }
+        }
+
+        /** As [record], once in a visit for each [meta] (a visit ends after 30 minutes away, as a session does). */
+        fun recordOnce(
+            event: Event,
+            meta: Map<String, String>,
+        ) {
+            val person = actor ?: return
+            if (once.add(Triple(person, event, meta))) record(event, meta)
         }
 
         suspend fun send(
@@ -196,8 +229,10 @@ class PilotEvents
                 event: Event,
                 meta: Map<String, String>,
             ): PilotEventBody {
+                val own = event.values
                 val safe =
                     meta.filter { (key, value) ->
+                        if (own != null) return@filter value in own[key].orEmpty()
                         value.length <= 40 &&
                             when (key) {
                                 "platform" -> value in setOf("ios", "android")
