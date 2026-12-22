@@ -539,7 +539,7 @@ private struct NotifErrorView: View {
             }
             Spacer()
         }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .centeredClearOfFold()
         .padding(.horizontal, Spacing.s8)
         .background(Theme.Color.appBg)
     }

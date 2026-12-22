@@ -26,6 +26,12 @@ import Observation
 public final class ViewAsViewModel {
     public private(set) var state: ViewAsState
     public private(set) var selected: ViewerAudience
+    /// What each audience sees, as far as it has been read: all of them once `loadOthers()` ran.
+    private(set) var previews: [ViewerAudience: ViewAsState] = [:]
+    /// The person tapped an audience; until then the one marked is only the starting one.
+    private(set) var hasPicked = false
+    /// No Beacon, so nobody follows it.
+    private var hasNoBeacon = false
 
     private let api: APIClient
     private let isLive: Bool
@@ -50,9 +56,8 @@ public final class ViewAsViewModel {
         api = .shared
         self.selected = selected
         isLive = false
-        state = startLoaded
-            ? .loaded(ViewAsLoaded(selected: selected, render: ViewAsSampleData.render(for: selected)))
-            : .loading
+        state = startLoaded ? Self.sample(selected) : .loading
+        if startLoaded { previews[selected] = state }
     }
 
     /// Resolve the initial render.
@@ -68,6 +73,7 @@ public final class ViewAsViewModel {
     public func select(_ viewer: ViewerAudience) {
         guard viewer != selected else { return }
         selected = viewer
+        hasPicked = true
         if isLive {
             Task { @MainActor in await fetchLive(showLoading: false) }
         } else if case .loaded = state {
@@ -78,27 +84,104 @@ public final class ViewAsViewModel {
     // MARK: - Sample path
 
     private func resolveSample() {
-        state = .loaded(
-            ViewAsLoaded(selected: selected, render: ViewAsSampleData.render(for: selected))
-        )
+        state = Self.sample(selected)
+        previews[selected] = state
+    }
+
+    private static func sample(_ audience: ViewerAudience) -> ViewAsState {
+        .loaded(ViewAsLoaded(selected: audience, render: ViewAsSampleData.render(for: audience)))
+    }
+
+    // MARK: - Side by side (big screens)
+
+    /// The previews shown beside each other. The Beacon's joins once it is known that the person has
+    /// one, or when they pick it.
+    var audiencesBeside: [ViewerAudience] {
+        ViewerAudience.allCases.filter {
+            $0 != .personaAudience || $0 == selected || (previews[$0] != nil && !hasNoBeacon)
+        }
+    }
+
+    /// The chosen preview couldn't be read and there is no other: the page says so once.
+    var nothingLoaded: Bool {
+        guard case .failed = state else { return false }
+        return !previews.values.contains { if case .loaded = $0 { true } else { false } }
+    }
+
+    /// The line above "Manage privacy": the chosen preview's, else any that loaded.
+    var footerText: String? {
+        for audience in [selected] + ViewerAudience.allCases {
+            if case let .loaded(loaded) = previews[audience] { return loaded.render.footerText }
+        }
+        return nil
+    }
+
+    /// Reads what every other audience sees, again each time the page comes back: the privacy settings may have
+    /// changed. A preview already shown stays up until its new one arrives.
+    func loadOthers() async {
+        for audience in ViewerAudience.allCases where audience != selected {
+            if case .failed = previews[audience] { previews[audience] = .loading }
+        }
+        await withTaskGroup(of: Void.self) { group in
+            for audience in ViewerAudience.allCases where audience != selected {
+                group.addTask { await self.refresh(audience) }
+            }
+        }
+    }
+
+    /// Try again when none of them could be read.
+    func reloadAll() async {
+        previews[selected] = .loading
+        async let chosen: Void = load()
+        await loadOthers()
+        await chosen
+    }
+
+    /// Try again on one preview.
+    func reload(_ audience: ViewerAudience) async {
+        previews[audience] = .loading
+        await refresh(audience)
+    }
+
+    private func refresh(_ audience: ViewerAudience) async {
+        guard isLive else {
+            previews[audience] = Self.sample(audience)
+            return
+        }
+        guard let answer = await read(audience), audience == selected else { return }
+        state = answer
     }
 
     // MARK: - Live path
 
     private func fetchLive(showLoading: Bool) async {
         if showLoading { state = .loading }
-        let params = Self.backendParams(for: selected)
+        let audience = selected
+        // An answer for an audience no longer chosen isn't shown under the one that is.
+        guard let answer = await read(audience), audience == selected else { return }
+        state = answer
+    }
+
+    /// Reads one audience's preview and keeps it; nil when the page went away meanwhile.
+    private func read(_ audience: ViewerAudience) async -> ViewAsState? {
+        let params = Self.backendParams(for: audience)
+        let answer: ViewAsState
         do {
             let response: ViewAsResponse = try await api.request(
                 IdentityCenterEndpoints.viewAs(surface: params.surface, viewer: params.viewer)
             )
-            let render = Self.makeRender(from: response, audience: selected)
-            state = .loaded(ViewAsLoaded(selected: selected, render: render))
+            let render = Self.makeRender(from: response, audience: audience)
+            answer = .loaded(ViewAsLoaded(selected: audience, render: render))
+            if audience == .personaAudience { hasNoBeacon = false }
         } catch {
+            if Task.isCancelled { return nil }
+            if audience == .personaAudience, case APIError.notFound = error { hasNoBeacon = true }
             // Never the sample render: its person ("Dana Okafor", ID verified)
             // would read as the user's own profile.
-            state = .failed
+            answer = .failed
         }
+        previews[audience] = answer
+        return answer
     }
 
     /// Map the iOS audience onto the backend `surface` + `viewer` query.

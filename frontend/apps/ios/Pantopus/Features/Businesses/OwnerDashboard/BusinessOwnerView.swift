@@ -1464,14 +1464,24 @@ private struct OwnerLoadingLayout: View {
                     }
                     .padding(.horizontal, Spacing.s4)
                     .offset(y: -34)
-                    Shimmer(height: 64, cornerRadius: Radii.lg).padding(.horizontal, Spacing.s4)
-                    Shimmer(height: 104, cornerRadius: Radii.lg).padding(.horizontal, Spacing.s4)
-                    Shimmer(height: 120, cornerRadius: Radii.lg).padding(.horizontal, Spacing.s4)
+                    // In the dashboard's two columns where they fit; elsewhere one, as on a phone.
+                    WideColumns {
+                        Shimmer(height: 64, cornerRadius: Radii.lg)
+                            .placeColumn(.leading, order: 0)
+                        Shimmer(height: 104, cornerRadius: Radii.lg)
+                            .padding(.top, Spacing.s4)
+                            .placeColumn(.leading, order: 1, trimsTop: Spacing.s4)
+                        Shimmer(height: 120, cornerRadius: Radii.lg)
+                            .padding(.top, Spacing.s4)
+                            .placeColumn(.trailing, order: 2, trimsTop: Spacing.s4)
+                    }
+                    .wideColumnsMargins()
                 }
                 .padding(.bottom, Spacing.s4)
             }
         }
         .background(Theme.Color.appBg)
+        .wideColumnsScreen()
         .accessibilityIdentifier("businessOwner.loading")
     }
 }

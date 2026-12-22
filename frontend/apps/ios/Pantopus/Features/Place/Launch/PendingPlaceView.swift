@@ -19,22 +19,24 @@ struct PendingPlaceView: View {
                         actions(draft).placeColumn(.leading, order: 0)
                         preview.placeSection(.trailing, order: 1)
                     }
-                    .accessibilityElement(children: .contain)
+                    .modifier(PlaceSectionsReadTogether())
                     .wideColumnsScreen()
+                    // Half folded like a book, the iPhone Duo has one on each side of its fold.
+                    .placeKeepsBesideFoldInOneColumn()
                 } else {
                     VStack(alignment: .leading, spacing: Spacing.s4) {
                         title
                         Text("This preview expired or was cleared. You can look up the address again from Explore.")
                         Button("Continue", action: onDone)
                     }
+                    // One column: the larger page, not across the fold.
+                    .readableColumnBesideFold()
                 }
             }
             .padding(Spacing.s4)
             .frame(maxWidth: .infinity, alignment: .leading)
         }
         .background(Theme.Color.appBg)
-        // Half folded like a book, the iPhone Duo's larger page, as the address step before it.
-        .readableColumnBesideFold()
         .navigationTitle("Address preview")
         .accessibilityIdentifier("place.arrival")
         .task { await viewModel.loadPreview() }

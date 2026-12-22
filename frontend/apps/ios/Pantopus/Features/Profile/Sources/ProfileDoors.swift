@@ -321,7 +321,8 @@ struct ProfileDoorsEditor: View {
                     .scaledFont(15)
                     .foregroundStyle(Theme.Color.appTextSecondary)
                     .fixedSize(horizontal: false, vertical: true)
-                    ForEach(model.ordered) { kind in
+                    // Two across on a big screen, row by row in their order.
+                    ProfileCardColumns(items: model.ordered, id: \.id) { kind in
                         doorCard(kind)
                     }
                 }
@@ -375,6 +376,7 @@ struct ProfileDoorsEditor: View {
             }
             .accessibilityIdentifier("profileDoorsSave")
         }
+        .padBottomActionWidth()
         .padding(.horizontal, Spacing.s4)
         .padding(.vertical, Spacing.s3)
         .background(Theme.Color.appBg)

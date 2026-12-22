@@ -18,11 +18,24 @@ struct MailComposerAudienceStep: View {
         if viewModel.isNote {
             MailComposerNoteAudienceCard(viewModel: viewModel)
         } else {
-            areaCard
-            if showsSegments { segmentCard }
-            MailComposerReachCard(viewModel: viewModel)
-            if let estimate = viewModel.estimate, !estimate.belowFloor, !viewModel.isEstimating {
-                MailComposerPaperCard(estimate: estimate, showsBudget: false)
+            // On a wide sheet: the area and who in it on the left, how many homes that is and what paper would cost on
+            // the right, so the answer stays in view as the ring moves. Elsewhere one column, in this order.
+            WideColumns {
+                areaCard
+                    .placeColumn(.leading, order: 0)
+                if showsSegments {
+                    segmentCard
+                        .padding(.top, Spacing.s3)
+                        .placeColumn(.leading, order: 1, trimsTop: Spacing.s3)
+                }
+                MailComposerReachCard(viewModel: viewModel)
+                    .padding(.top, Spacing.s3)
+                    .placeColumn(.trailing, order: 2, trimsTop: Spacing.s3)
+                if let estimate = viewModel.estimate, !estimate.belowFloor, !viewModel.isEstimating {
+                    MailComposerPaperCard(estimate: estimate, showsBudget: false)
+                        .padding(.top, Spacing.s3)
+                        .placeColumn(.trailing, order: 3, trimsTop: Spacing.s3)
+                }
             }
         }
     }

@@ -64,6 +64,8 @@ public struct FeedView: View {
     private let heldViewMode: Binding<FeedViewMode>?
     /// In the Pulse split the map goes in the column beside the feed (`FeedMapBeside`): Map keeps the list here.
     @Environment(\.pulseMapBeside) private var mapBeside
+    /// The post page of the tab root this feed is pushed in, to show beside it on a big screen; nil in the Pulse tab.
+    @Environment(\.openBeside) private var openBeside
     @State private var isSearchVisible = false
     @State private var showsIntentPicker = false
     /// Sports starter tapped in the empty state — presents the compose
@@ -177,6 +179,42 @@ public struct FeedView: View {
     }
 
     public var body: some View {
+        if WideLayout.mayBeBigScreen, let openBeside {
+            FeedBesidePost(
+                feed: viewModel,
+                map: mapViewModel,
+                mapPicked: viewMode == .map,
+                openBeside: openBeside,
+                onOpenPost: onOpenPost,
+                onBack: onBack
+            ) { onOpenPost, onBack in
+                FeedView(
+                    viewModel: viewModel,
+                    mapViewModel: mapViewModel,
+                    contextBarViewModel: contextBarViewModel,
+                    viewMode: heldViewMode ?? $ownViewMode,
+                    onOpenPost: onOpenPost,
+                    onOpenAuthor: onOpenAuthor,
+                    onCompose: onCompose,
+                    onEmptyCTA: onEmptyCTA,
+                    onFollowing: onFollowing,
+                    onBack: onBack,
+                    topMenu: topMenu,
+                    topCard: topCard,
+                    onRefresh: onRefresh,
+                    mapSwitchOnTop: mapSwitchOnTop,
+                    scrollToTop: scrollToTop,
+                    asksPantopus: asksPantopus,
+                    onOpenSaved: onOpenSaved,
+                    onQuote: onQuote
+                )
+            }
+        } else {
+            page
+        }
+    }
+
+    private var page: some View {
         ZStack(alignment: .bottomTrailing) {
             // The list or the map fills the screen; the header floats over
             // its top and slides away as it scrolls (founder request 2026-10-22),
@@ -698,16 +736,20 @@ public struct FeedView: View {
             }
             askButton
             searchButton
-            Button {
-                showsIntentPicker = true
-            } label: {
-                Icon(.filter, size: 18, color: Theme.Color.appText)
-                    .frame(width: 36, height: 36)
-                    .hitArea(horizontal: 4, vertical: 4)
+            // Beside a post the row is narrower than a phone's: the title needs this button's room, and the chips below
+            // offer the same list.
+            if !(mapBeside && viewModel.surface.supportsMapMode) {
+                Button {
+                    showsIntentPicker = true
+                } label: {
+                    Icon(.filter, size: 18, color: Theme.Color.appText)
+                        .frame(width: 36, height: 36)
+                        .hitArea(horizontal: 4, vertical: 4)
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Filter posts")
+                .accessibilityIdentifier("pulseFilterButton")
             }
-            .buttonStyle(.plain)
-            .accessibilityLabel("Filter posts")
-            .accessibilityIdentifier("pulseFilterButton")
             preferencesButton
         }
         .padding(.horizontal, Spacing.s4)

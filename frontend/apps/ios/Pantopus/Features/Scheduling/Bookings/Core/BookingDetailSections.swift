@@ -9,6 +9,17 @@
 
 import SwiftUI
 
+/// One node in the booking status timeline.
+struct BookingTimelineStep: Identifiable, Hashable {
+    var id: String {
+        label
+    }
+
+    let label: String
+    let time: String?
+    let done: Bool
+}
+
 extension BookingDetailView {
     // MARK: - Status banners
 

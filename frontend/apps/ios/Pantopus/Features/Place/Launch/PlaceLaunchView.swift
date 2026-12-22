@@ -109,6 +109,11 @@ struct PlaceLaunchView: View {
     /// "This home's record" over the lookup result.
     @State private var record: HomeRecordLookup?
     @FocusState private var addressFocused: Bool
+    @Environment(\.readableColumnWidth) private var columnWidth
+
+    /// The narrowest screen that holds the form and its example side by side inside the page's margins.
+    private static let twoColumns = PlaceColumnsSplit.minimumWidth + 2 * margin
+    private static let margin: CGFloat = 24
 
     var body: some View {
         ZStack {
@@ -116,6 +121,9 @@ struct PlaceLaunchView: View {
             switch viewModel.step {
             case .hero:
                 hero
+                    // An iPad's reading column holds both; the open iPhone Duo's is too narrow, so there they ask for the
+                    // screen's width, one each side of its fold.
+                    .readableColumnWidens(from: columnWidth < Self.twoColumns ? Self.twoColumns : .infinity)
             case let .preview(preview):
                 PlacePreviewBody(
                     preview: preview,
@@ -145,10 +153,12 @@ struct PlaceLaunchView: View {
                 ) {
                     viewModel.backToHero()
                 }
+                // One column: half folded like a book it keeps to one page, not across the crease.
+                .readableColumnBesideFold()
             }
         }
-        // Half folded like a book, the funnel keeps to one page instead of running its buttons across the crease.
-        .readableColumnBesideFold()
+        // Half folded like a book, the form and its example, and the facts, have a side of the fold each.
+        .placeKeepsBesideFoldInOneColumn()
         .homeRecordCover($record, onLink: openRecordLink)
         // The guidance reminder "Add your address" (Place's first-run root): its button puts the cursor in the box.
         .guidanceAction(.nextAddAddress, active: embedded != nil) {
@@ -213,6 +223,7 @@ struct PlaceLaunchView: View {
                     }
                     .buttonStyle(.plain)
                     .accessibilityLabel("Menu")
+                    .menuButtonHint()
                     .accessibilityIdentifier("place.menu")
                     .guidanceAnchor(.tipMenu)
                     Spacer()
@@ -240,7 +251,7 @@ struct PlaceLaunchView: View {
 
             ScrollView(showsIndicators: false) {
                 heroBody
-                    .padding(.horizontal, 24)
+                    .padding(.horizontal, Self.margin)
                     .padding(.top, embedded == nil ? Spacing.s8 : Spacing.s4)
                     .padding(.bottom, Spacing.s6)
             }
@@ -518,8 +529,6 @@ extension PlaceLaunchView {
                     }
                 }
             }
-            // Under the privacy line in one column, as before; level with the form's top beside it.
-            .modifier(PlaceColumnGap(oneColumn: 16 + Spacing.s2, twoColumns: 0))
             .placeColumn(.trailing, order: 1)
         }
     }
@@ -533,6 +542,11 @@ private struct PlaceLaunchExample<Content: View>: View {
     @Environment(\.placeColumnsSplit) private var split
 
     var body: some View {
-        if split || !hidesInOneColumn { content() }
+        if split || !hidesInOneColumn {
+            content()
+                // Under the privacy line in one column, as before; level with the form's top beside it. Hidden with the
+                // example, so the suggestions keep the end they had.
+                .padding(.top, split ? 0 : 16 + Spacing.s2)
+        }
     }
 }

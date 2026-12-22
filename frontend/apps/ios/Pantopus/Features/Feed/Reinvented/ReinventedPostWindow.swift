@@ -24,6 +24,8 @@ import SwiftUI
 final class ReinventedPostWindowModel {
     /// 700 pt wide or more: what is opened shows in the window. Set by the window's host from the screen's width.
     fileprivate(set) var wide = false
+    /// The window's hosts on screen now: none while another page of the tab covers Pulse, or another tab shows.
+    @ObservationIgnored fileprivate var hosts = 0
     private(set) var watching: MomentsWatchSession?
     private(set) var post: String?
     /// The post showing, read here too, so the window knows its pictures before it draws them beside the post.
@@ -67,9 +69,10 @@ final class ReinventedPostWindowModel {
         return true
     }
 
-    /// A pinboard in the window when the screen is wide (`PinboardPrompt.opens`); false on the phone's shape (its sheet).
+    /// A pinboard in the window when the screen is wide (`PinboardPrompt.opens`); false on the phone's shape, and while
+    /// another page covers Pulse (a link can come then, and the window is out of sight): its sheet.
     func open(board startId: String) -> Bool {
-        guard wide else { return false }
+        guard wide, hosts > 0 else { return false }
         clear()
         board = startId
         return true
@@ -218,9 +221,8 @@ struct ReinventedPostWindowHost: View {
         .animation(reduceMotion ? nil : .spring(response: 0.35, dampingFraction: 0.86), value: model.showing)
         .readsMomentsDuoScreen($duo)
         .onChange(of: wide, initial: true) { _, wide in model.became(wide: wide) }
-        // A pinboard opened from the list, and its pieces, show in this window while it is on screen.
-        .onAppear { PinboardPrompt.shared.window = model }
-        .onDisappear { if PinboardPrompt.shared.window === model { PinboardPrompt.shared.window = nil } }
+        .onAppear { model.hosts += 1 }
+        .onDisappear { model.hosts -= 1 }
         .onChange(of: model.showing) { old, new in
             if old != nil, new == nil { map.reread() }
         }
@@ -281,7 +283,7 @@ struct ReinventedPostWindowHost: View {
                         }
                     }
                 } else if let board = model.board {
-                    MomentPinboardView(id: board) { opened in leave { PinboardPrompt.shared.addPiece(to: opened) } }
+                    MomentPinboardView(id: board, window: model) { opened in leave { PinboardPrompt.shared.addPiece(to: opened) } }
                         .id(board)
                 } else if let kept = model.kept {
                     ReinventedKeptItem(moment: kept, onClose: { model.close() }, onAuthor: keptAuthor(kept))
@@ -292,7 +294,8 @@ struct ReinventedPostWindowHost: View {
             .background(Theme.Color.appBg)
         }
         .modifier(chrome(size: frame))
-        .background { closeKey }
+        // Escape (an iPad with a keyboard) closes a post's window; a playing Moment's keys are the viewer's (`MomentsViewerKeys`).
+        .closesOnEscape { model.close() }
     }
 
     /// The window's shape, shadow, top bar handle and name.

@@ -3,7 +3,8 @@
 //  Pantopus
 //
 //  Everything the import found, on one screen (Wave D): what to keep, each price to correct in place, how customers
-//  will get each one, and the button that puts it live. Then what went live, and the one thing still to set up.
+//  will get each one, and the button that puts it live. Then what went live, and the one thing still to set up. The
+//  rest of an item is edited in `CatalogImportLineEditor`: beside the list on a wide sheet, in a card elsewhere.
 //
 
 import SwiftUI
@@ -11,22 +12,26 @@ import SwiftUI
 @MainActor
 struct CatalogImportReview: View {
     @Bindable var model: CatalogImportModel
+    /// The item in a card over the list.
     @State private var editing: String?
+    /// The item open beside the list, on a wide sheet.
+    @State private var opened: String?
 
     var body: some View {
-        ScrollView {
-            LazyVStack(alignment: .leading, spacing: Spacing.s4) {
-                heading
-                ForEach(Array(model.sections.enumerated()), id: \.offset) { _, section in
-                    self.section(section.id, name: section.name)
-                }
-                toggles
+        ListBesideDetail(opened: $opened, hasRows: !model.lines.isEmpty) { beside in
+            list(beside: beside)
+        } detail: { id in
+            if let index = model.lines.firstIndex(where: { $0.id == id }) {
+                CatalogImportLineFields(line: $model.lines[index], categories: model.job?.categories ?? [])
             }
-            .padding(Spacing.s4)
-            .frame(maxWidth: 720)
-            .frame(maxWidth: .infinity)
+        } placeholder: {
+            Text("Pick an item to change its name, what it is or where it goes.")
+                .scaledFont(15)
+                .foregroundStyle(Theme.Color.appTextSecondary)
+                .multilineTextAlignment(.center)
+                .padding(Spacing.s6)
+                .accessibilityIdentifier("catalogImport.besidePlaceholder")
         }
-        .scrollDismissesKeyboard(.interactively)
         .onReceive(NotificationCenter.default.publisher(for: UITextField.textDidBeginEditingNotification)) { note in
             // A price is typed over, not into: a tap left of its digits would put the cursor in front of them.
             guard let field = note.object as? UITextField, field.keyboardType == .decimalPad else { return }
@@ -47,6 +52,23 @@ struct CatalogImportReview: View {
 
     private struct EditedLine: Identifiable {
         let id: String
+    }
+
+    /// `beside`: a tap on an item opens it beside the list.
+    private func list(beside: Bool) -> some View {
+        ScrollView {
+            LazyVStack(alignment: .leading, spacing: Spacing.s4) {
+                heading
+                ForEach(Array(model.sections.enumerated()), id: \.offset) { _, section in
+                    self.section(section.id, name: section.name, beside: beside)
+                }
+                toggles
+            }
+            .padding(Spacing.s4)
+            .frame(maxWidth: 720)
+            .frame(maxWidth: .infinity)
+        }
+        .scrollDismissesKeyboard(.interactively)
     }
 
     private var heading: some View {
@@ -73,7 +95,7 @@ struct CatalogImportReview: View {
 
     // MARK: - A category
 
-    private func section(_ id: String?, name: String) -> some View {
+    private func section(_ id: String?, name: String, beside: Bool) -> some View {
         let lines = model.lines(in: id)
         let allKept = lines.allSatisfy(\.isKept)
         return VStack(alignment: .leading, spacing: Spacing.s2) {
@@ -91,14 +113,17 @@ struct CatalogImportReview: View {
             VStack(spacing: Spacing.s0) {
                 ForEach(lines) { line in
                     if let index = model.lines.firstIndex(where: { $0.id == line.id }) {
-                        CatalogImportRow(line: $model.lines[index]) { editing = line.id }
+                        CatalogImportRow(line: $model.lines[index], isOpen: beside && opened == line.id) {
+                            if beside { opened = line.id } else { editing = line.id }
+                        }
                     }
                     if line.id != lines.last?.id {
                         Rectangle().fill(Theme.Color.appBorderSubtle).frame(height: 1).padding(.leading, 48)
                     }
                 }
             }
-            .background(Theme.Color.appSurface, in: RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
+            .background(Theme.Color.appSurface)
+            .clipShape(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
             .overlay(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous).stroke(Theme.Color.appBorder, lineWidth: 1))
         }
     }
@@ -160,6 +185,7 @@ struct CatalogImportReview: View {
                     .foregroundStyle(Theme.Color.appTextSecondary)
             }
         }
+        .padBottomActionWidth()
         .padding(Spacing.s4)
         .frame(maxWidth: 720)
         .frame(maxWidth: .infinity)
@@ -173,6 +199,8 @@ struct CatalogImportReview: View {
 @MainActor
 struct CatalogImportRow: View {
     @Binding var line: CatalogImportLine
+    /// Its fields are open beside the list.
+    var isOpen = false
     let onEdit: @MainActor () -> Void
     @FocusState private var typing: Bool
     @Environment(\.dynamicTypeSize) private var typeSize
@@ -198,6 +226,7 @@ struct CatalogImportRow: View {
                 Button { onEdit() } label: { words.contentShape(Rectangle()) }
                     .buttonStyle(.plain)
                     .accessibilityHint("Edits this item")
+                    .accessibilityAddTraits(isOpen ? .isSelected : [])
                     .accessibilityIdentifier("catalogImport.edit.\(line.id)")
             }
             if !typeSize.isAccessibilitySize { Spacer(minLength: Spacing.s0) }
@@ -206,6 +235,7 @@ struct CatalogImportRow: View {
         .padding(.horizontal, Spacing.s3)
         .padding(.vertical, 10)
         .opacity(line.isKept ? 1 : 0.5)
+        .background(isOpen ? Theme.Color.businessBg : Color.clear)
     }
 
     private var words: some View {
@@ -318,92 +348,6 @@ struct CatalogImportModePill: View {
     }
 }
 
-/// The rest of a line: its name, what it is, how long it takes, where it goes.
-@MainActor
-struct CatalogImportLineEditor: View {
-    @Binding var line: CatalogImportLine
-    let categories: [CatalogImportCategoryDTO]
-    @Environment(\.dismiss) private var dismiss
-
-    /// The iPad card's height for this form at the default text size.
-    @ScaledMetric(relativeTo: .body) private var cardHeight: CGFloat = 620
-
-    var body: some View {
-        NavigationStack {
-            ScrollView {
-                VStack(alignment: .leading, spacing: Spacing.s4) {
-                    PantopusTextField("Name", text: $line.name, placeholder: "Country sourdough", identifier: "catalogImport.editor.name")
-                    label("What is it?")
-                    ChipPicker(
-                        options: BusinessCatalogKind.allCases.filter { $0 != .donation || line.kind == .donation }.map {
-                            ChipPicker.Option(id: $0.rawValue, label: $0.label, icon: $0.icon)
-                        },
-                        selection: Binding<String?>(
-                            get: { line.kind.rawValue },
-                            set: { line.kind = BusinessCatalogKind.from($0) }
-                        ),
-                        style: .tinted,
-                        identifier: "catalogImport.editor.kind"
-                    )
-                    PantopusTextField(
-                        "Price",
-                        text: $line.price,
-                        placeholder: "9.00",
-                        state: CatalogPrice.error(line.price, label: "price").map { .error($0) } ?? .default,
-                        keyboardType: .decimalPad,
-                        identifier: "catalogImport.editor.price",
-                        leadingText: "$"
-                    )
-                    if [.service, .classSession, .rental].contains(line.kind) {
-                        PantopusTextField(
-                            "How long it takes (minutes)",
-                            text: $line.minutes,
-                            placeholder: "60",
-                            keyboardType: .numberPad,
-                            identifier: "catalogImport.editor.minutes"
-                        )
-                    }
-                    if !categories.isEmpty {
-                        label("Category")
-                        ChipPicker(
-                            options: categories.map { ChipPicker.Option(id: $0.tempId, label: $0.name) },
-                            selection: $line.categoryId,
-                            style: .tinted,
-                            identifier: "catalogImport.editor.category"
-                        )
-                    }
-                    if let detail = line.detail, !detail.isEmpty {
-                        Text(detail)
-                            .scaledFont(13.5)
-                            .foregroundStyle(Theme.Color.appTextSecondary)
-                            .fixedSize(horizontal: false, vertical: true)
-                    }
-                }
-                .padding(Spacing.s4)
-            }
-            .background(Theme.Color.appBg)
-            .navigationTitle("Edit item")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .confirmationAction) {
-                    Button("Done") { dismiss() }
-                        .accessibilityIdentifier("catalogImport.editor.done")
-                }
-            }
-        }
-        .dismissesKeyboardOnTapOutside()
-        .accessibilityIdentifier("catalogImport.editor")
-        .frame(idealHeight: cardHeight)
-        .presentationDetentsFittingContentOnIPad([.large])
-    }
-
-    private func label(_ text: String) -> some View {
-        Text(text)
-            .pantopusTextStyle(.caption)
-            .foregroundStyle(Theme.Color.appTextSecondary)
-    }
-}
-
 // MARK: - Live
 
 @MainActor
@@ -415,6 +359,8 @@ struct CatalogImportDone: View {
     let result: CatalogImportPublishedDTO
     let onDone: @MainActor () -> Void
     let onFix: @MainActor (Fix) -> Void
+    /// The page-sized sheet's height: on a big screen the news sits in its middle, not over a blank half.
+    @State private var height: CGFloat = 0
 
     private var live: Int {
         result.createdCount + result.updatedCount
@@ -455,8 +401,9 @@ struct CatalogImportDone: View {
             }
             .padding(Spacing.s4)
             .frame(maxWidth: 560)
-            .frame(maxWidth: .infinity)
+            .frame(maxWidth: .infinity, minHeight: WideLayout.isBigScreen ? height : nil)
         }
+        .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height = $0 }
         .accessibilityIdentifier("catalogImport.published")
     }
 

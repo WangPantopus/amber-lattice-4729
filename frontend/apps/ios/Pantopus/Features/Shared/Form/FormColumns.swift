@@ -60,6 +60,7 @@ enum FormColumns {
 /// A form's content: one stack, or its runs of field groups in two balanced columns where they fit.
 struct FormColumnsLayout: Layout {
     let spacing: CGFloat
+    var minimumColumn = FormColumns.minimumColumn
     var hinge: PlaceHinge?
 
     /// How each run of field groups was split, kept while its groups and the columns stay: a group that grows as the
@@ -88,7 +89,7 @@ struct FormColumnsLayout: Layout {
             width: width,
             hinge: hinge,
             gap: 0,
-            minimumColumn: hinge == nil ? FormColumns.minimumColumn : PlaceColumnsSplit.minimumColumn
+            minimumColumn: hinge == nil ? minimumColumn : min(minimumColumn, PlaceColumnsSplit.minimumColumn)
         )
     }
 
@@ -222,6 +223,8 @@ struct FormColumnsLayout: Layout {
 /// for the other, so the fields keep their identity (and what is typed) across a turn or a fold.
 struct FormColumnsStack<Content: View>: View {
     let spacing: CGFloat
+    /// The narrowest column of two, for groups that fit in less than a phone's width.
+    var minimumColumn = FormColumns.minimumColumn
     @ViewBuilder let content: () -> Content
 
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
@@ -231,7 +234,7 @@ struct FormColumnsStack<Content: View>: View {
     var body: some View {
         let allowed = WideLayout.isBigScreen && !dynamicTypeSize.isAccessibilitySize
         let layout = allowed
-            ? AnyLayout(FormColumnsLayout(spacing: spacing, hinge: hinge))
+            ? AnyLayout(FormColumnsLayout(spacing: spacing, minimumColumn: minimumColumn, hinge: hinge))
             : AnyLayout(VStackLayout(alignment: .leading, spacing: spacing))
         if #available(iOS 18.0, *) {
             Group(subviews: content()) { subviews in
@@ -248,8 +251,8 @@ struct FormColumnsStack<Content: View>: View {
                 // Where the reading column can't hold two columns (the open Duo's), a form with two field groups side
                 // by side to show asks it for the screen's width from the width that holds two.
                 .readableColumnWidens(
-                    from: allowed && Self.hasGroupRun(subviews) && columnWidth < FormColumns.minimumWidth
-                        ? FormColumns.minimumWidth : .infinity
+                    from: allowed && Self.hasGroupRun(subviews) && columnWidth < 2 * minimumColumn
+                        ? 2 * minimumColumn : .infinity
                 )
             }
             .readsPlaceHinge($hinge)

@@ -156,6 +156,7 @@ private struct PlanChangeDealSheet: View {
                     .accessibilityIdentifier("planChangeDealSave")
                     .sendsOnCommandReturn("Save", enabled: canSave, perform: onSave)
             }
+            .padBottomActionWidth()
             .padding(.horizontal, Spacing.s4)
             .padding(.vertical, Spacing.s3)
             .background(Theme.Color.appSurface)

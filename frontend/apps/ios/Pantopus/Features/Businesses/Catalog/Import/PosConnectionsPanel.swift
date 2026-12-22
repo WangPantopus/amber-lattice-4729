@@ -32,9 +32,9 @@ struct PosConnectionsPanel: View {
                 StorefrontNotice(icon: .wifiOff, text: message, tone: .error)
                 GhostButton(title: "Try again") { await model.load() }
             case .loaded:
-                // One card a row on every iPhone; two across in the import sheet on an iPad and the open Duo (its
-                // 640 pt cap leaves about 608 pt) and on wider screens. No grid without providers: an empty grid still
-                // adds the stack's spacing.
+                // One card a row on every iPhone, and in a wide import sheet, where it is one of two columns; two across
+                // where there is room (about 608 pt in the import sheet on an upright iPad and the open Duo). No grid
+                // without providers: an empty grid still adds the stack's spacing.
                 if !model.providers.isEmpty {
                     LazyVGrid(
                         columns: [GridItem(.adaptive(minimum: 280), spacing: Spacing.s3, alignment: .top)],

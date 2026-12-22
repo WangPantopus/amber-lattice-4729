@@ -204,6 +204,7 @@ struct PlanPickDateScreen: View {
                         }
                         .padding(.vertical, 10)
                         .contentShape(Rectangle())
+                        .planRowInCard()
                     }
                     .buttonStyle(.plain)
                     .accessibilityElement(children: .combine)

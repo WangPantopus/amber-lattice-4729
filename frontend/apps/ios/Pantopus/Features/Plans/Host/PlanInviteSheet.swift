@@ -431,8 +431,10 @@ extension PlanInviteSheet {
             .disabled(viewModel.chosenCount == 0 || viewModel.isSending)
             .accessibilityIdentifier("planInviteSend")
             .sendsOnCommandReturn(enabled: viewModel.chosenCount > 0 && !viewModel.isSending) { Task { await viewModel.send() } }
-            .padBottomActionWidth()
         }
+        // On a big screen a phone's button, on one page of the Duo while it is half folded, not on the fold.
+        .padBottomActionWidth()
+        .besideFold()
         .padding(.horizontal, Spacing.s4)
         .padding(.top, Spacing.s3)
         .padding(.bottom, Spacing.s2)

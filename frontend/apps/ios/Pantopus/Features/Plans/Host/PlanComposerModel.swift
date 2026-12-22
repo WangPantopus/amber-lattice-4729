@@ -208,7 +208,12 @@ final class PlanComposerModel {
     }
 
     func loadPreviewArea() async {
-        guard let point = placePoint else { return }
+        guard let point = placePoint else {
+            // No place yet, or not any more: no area either.
+            previewArea = nil
+            previewAreaPlace = nil
+            return
+        }
         // Another place's area never stands in for this one's.
         let place = "\(point.latitude),\(point.longitude)"
         if previewAreaPlace != place {

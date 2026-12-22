@@ -153,7 +153,7 @@ struct CancelBookingSheet: View {
             onConfirm: { _ in },
             onKeep: {}
         )
-        .presentationDetents([.medium, .large])
+        .presentationDetentsFittingContentOnIPad([.medium, .large])
     }
 }
 #endif

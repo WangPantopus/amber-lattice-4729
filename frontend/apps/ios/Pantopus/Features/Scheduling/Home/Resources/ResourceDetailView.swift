@@ -320,7 +320,7 @@ struct ResourceDetailView: View {
             .frame(maxWidth: 200)
         }
         .padding(Spacing.s6)
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .centeredClearOfFold()
     }
 
     private var actionErrorPresented: Binding<Bool> {

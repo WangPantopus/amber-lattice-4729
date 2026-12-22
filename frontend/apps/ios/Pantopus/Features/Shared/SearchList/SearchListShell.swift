@@ -51,8 +51,11 @@ public struct SearchListShell<Result: Hashable & Sendable, Row: View>: View {
     /// The result at the top of the list, kept by a caller whose search
     /// outlives this screen: the rebuilt list opens there, not at its top.
     private let topResult: Binding<Result?>?
-    /// The results' columns on an iPad and the Duo (`WideLayout.gridColumns`), nil for one list.
+    /// The results' columns on an iPad and the Duo (`WideLayout.gridColumns`), nil for one list. `row` then gives one
+    /// view for each result, with its own margins; the narrowest column holds those too.
     private let resultColumns: [GridItem]?
+    /// Under the results, across all their columns ("Show more").
+    private let resultsFooter: AnyView?
     /// `topResult` as this screen was made, before its own first layout
     /// moves it: where the rebuilt list goes back to.
     @State private var returnTopResult: Result?
@@ -88,12 +91,14 @@ public struct SearchListShell<Result: Hashable & Sendable, Row: View>: View {
         focusesOnOpen: Bool = true,
         topResult: Binding<Result?>? = nil,
         resultColumns: [GridItem]? = nil,
+        resultsFooter: AnyView? = nil,
         @ViewBuilder row: @escaping (Result) -> Row,
         onCancel: @escaping () -> Void
     ) {
         self.focusesOnOpen = focusesOnOpen
         self.topResult = topResult
         self.resultColumns = resultColumns
+        self.resultsFooter = resultsFooter
         _returnTopResult = State(initialValue: topResult?.wrappedValue)
         self.placeholder = placeholder
         _query = query
@@ -297,22 +302,12 @@ public struct SearchListShell<Result: Hashable & Sendable, Row: View>: View {
 
     private var shimmerSection: some View {
         ScrollView {
-            SearchResultRows(columns: resultColumns, gap: Spacing.s3) {
+            SearchResultRows(columns: resultColumns) {
                 ForEach(0..<6, id: \.self) { _ in
-                    HStack(spacing: Spacing.s3) {
-                        Shimmer(width: 40, height: 40, cornerRadius: Radii.pill)
-                        VStack(alignment: .leading, spacing: Spacing.s1) {
-                            Shimmer(width: 180, height: 14)
-                            Shimmer(width: 120, height: 12)
-                        }
-                        Spacer()
-                    }
-                    .padding(Spacing.s3)
-                    .background(Theme.Color.appSurface)
-                    .clipShape(RoundedRectangle(cornerRadius: Radii.md))
+                    SearchResultShimmerRow()
                 }
             }
-            .padding(Spacing.s4)
+            .padding(.vertical, Spacing.s4 - Spacing.s3 / 2)
         }
         .background(Theme.Color.appBg)
         .accessibilityIdentifier("searchListShimmer")
@@ -321,13 +316,18 @@ public struct SearchListShell<Result: Hashable & Sendable, Row: View>: View {
     private func resultsSection(opensBeside: Bool) -> some View {
         ScrollViewReader { proxy in
             ScrollView {
-                SearchResultRows(columns: resultColumns) {
-                    ForEach(results, id: \.self) { result in
-                        row(result)
-                            .environment(\.searchResultOpener, opensBeside ? opener(ownResult: result) : nil)
+                VStack(spacing: Spacing.s0) {
+                    SearchResultRows(columns: resultColumns) {
+                        ForEach(results, id: \.self) { result in
+                            row(result)
+                                .environment(\.searchResultOpener, opensBeside ? opener(ownResult: result) : nil)
+                        }
+                    }
+                    .scrollTargetLayout(isEnabled: topResult != nil)
+                    if let resultsFooter {
+                        resultsFooter
                     }
                 }
-                .scrollTargetLayout(isEnabled: topResult != nil)
                 // While the field has the keyboard, a tap on the results only
                 // closes it (founder request 2026-10-29); tap again to open one.
                 .closesKeyboardFirst(fieldFocused)

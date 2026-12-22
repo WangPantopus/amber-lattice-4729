@@ -66,6 +66,7 @@ struct ReinventedPulsePanel<Header: View, Accessory: View, Content: View, Add: V
     let add: Add
     /// The rail of round buttons at the map's right edge.
     let rail: Rail
+    let place: ReinventedPulseWindowPlace
     /// A swipe in from the screen's right edge: Filters as a card at the right (PHASE-6 §8 N).
     let onFilters: () -> Void
 
@@ -84,7 +85,6 @@ struct ReinventedPulsePanel<Header: View, Accessory: View, Content: View, Add: V
     @State private var duo = MomentsDuoScreen()
     /// Put away at the right edge (else the left).
     @State private var awayRight = false
-    private let place = ReinventedPulseWindowPlace.shared
     /// Made with the panel, so it hears the keyboard's first show.
     private let keyboard = ReinventedPulseKeyboard.shared
 
@@ -116,7 +116,7 @@ struct ReinventedPulsePanel<Header: View, Accessory: View, Content: View, Add: V
         .onChange(of: folded) { _, _ in report(in: self.area) }
         .onDisappear { place.rested(nil) }
         // ⌘L on an iPad with a keyboard: the list in and out.
-        .pulseShortcut("Show or put away the list", KeyboardShortcut("l")) { folded ? bringIn() : putAway(right: awayRight) }
+        .unseenShortcut("Show or put away the list", KeyboardShortcut("l")) { folded ? bringIn() : putAway(right: awayRight) }
     }
 
     // MARK: - Where it is

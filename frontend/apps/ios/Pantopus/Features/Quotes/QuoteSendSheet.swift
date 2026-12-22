@@ -92,7 +92,7 @@ struct QuoteSendSheet: View {
                 }
             }
             .padding(Spacing.s4)
-            .frame(maxWidth: WideLayout.splits(width: width, dynamicTypeSize: typeSize) ? .infinity : 640)
+            .frame(maxWidth: WideLayout.splits(width: width, margin: Spacing.s4, dynamicTypeSize: typeSize) ? .infinity : 640)
             .frame(maxWidth: .infinity)
         }
         .scrollDismissesKeyboard(.interactively)

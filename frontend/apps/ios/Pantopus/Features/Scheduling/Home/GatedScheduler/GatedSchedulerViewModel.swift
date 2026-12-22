@@ -41,6 +41,16 @@ final class GatedSchedulerViewModel {
     /// The assignment id currently being accepted / declined.
     private(set) var actioningId: String?
 
+    // MARK: - Big screens
+
+    /// The month a big screen shows beside the agenda, in place of the strip.
+    private(set) var month: HomeCalendarMonth?
+    /// The agenda beside the month: the whole schedule from today on by day,
+    /// the member's own slots included, or the day picked in the month.
+    private(set) var days: [HomeAgendaSection] = []
+    /// The day picked in the month, ISO yyyy-MM-dd.
+    private(set) var selectedDay: String?
+
     // MARK: - Dependencies
 
     private let homeId: String
@@ -54,8 +64,12 @@ final class GatedSchedulerViewModel {
     private let defaults: UserDefaults
 
     private var events: [CalendarEventDTO] = []
+    /// Every event as it came, the answered ones too, for the month and its days.
+    private var schedule: [CalendarEventDTO] = []
     private var members: [String: HomeMember] = [:]
     private var weekAnchorIso: String
+    /// A day of the month on show. The month and the week strip follow each other.
+    private var monthDay: Date
 
     init(
         homeId: String,
@@ -76,6 +90,8 @@ final class GatedSchedulerViewModel {
         var cal = calendar
         cal.timeZone = timeZone
         weekAnchorIso = HomeAgendaBuilder.weekAnchorIso(for: now(), calendar: cal)
+        monthDay = now()
+        month = HomeCalendarMonth.containing(now(), counts: [:], now: now(), calendar: cal)
         requested = defaults.bool(forKey: "scheduling.gated.\(homeId).requested")
     }
 
@@ -92,6 +108,7 @@ final class GatedSchedulerViewModel {
 
             let response = try await eventsTask
             events = response.events
+            schedule = response.events
             let occupants = await (try? occupantsTask.occupants) ?? []
             if !occupants.isEmpty {
                 members = Self.memberLookup(from: occupants, currentUserId: resolvedUserId)
@@ -117,6 +134,8 @@ final class GatedSchedulerViewModel {
         let days = direction == .next ? 7 : -7
         guard let shifted = cal.date(byAdding: .day, value: days, to: anchor) else { return }
         weekAnchorIso = HomeAgendaBuilder.weekAnchorIso(for: shifted, calendar: cal)
+        // The strip shows no picked day: one picked in the month would stand alone beside another month.
+        selectedDay = nil
         monthStrip = HomeAgendaBuilder.weekStrip(
             events: events,
             anchorIso: weekAnchorIso,
@@ -125,6 +144,44 @@ final class GatedSchedulerViewModel {
             calendar: cal,
             timeZone: timeZone
         )
+        // The month most of the week is in.
+        monthDay = cal.date(byAdding: .day, value: 3, to: shifted) ?? shifted
+        rebuildMonth()
+    }
+
+    // MARK: - The month beside the agenda (big screens)
+
+    /// Shows one day of the schedule alone; the same day again shows it all.
+    func selectDay(isoDate: String) {
+        selectedDay = selectedDay == isoDate ? nil : isoDate
+        var cal = calendar
+        cal.timeZone = timeZone
+        if selectedDay != nil, let date = HomeAgendaBuilder.parseIso(isoDate, calendar: cal) { showMonth(of: date, calendar: cal) }
+        rebuild()
+    }
+
+    func shiftMonth(_ direction: HomeCalendarViewModel.WeekShift) {
+        var cal = calendar
+        cal.timeZone = timeZone
+        guard let first = cal.dateInterval(of: .month, for: monthDay)?.start,
+              let shifted = cal.date(byAdding: .month, value: direction == .next ? 1 : -1, to: first) else { return }
+        // The strip goes to this week in today's month, else to the first week that starts in the month.
+        let isThisMonth = cal.isDate(shifted, equalTo: now(), toGranularity: .month)
+        showMonth(of: isThisMonth ? now() : cal.date(byAdding: .day, value: 6, to: shifted) ?? shifted, calendar: cal)
+        rebuild()
+    }
+
+    func jumpToToday() {
+        selectedDay = nil
+        var cal = calendar
+        cal.timeZone = timeZone
+        showMonth(of: now(), calendar: cal)
+        rebuild()
+    }
+
+    private func showMonth(of date: Date, calendar cal: Calendar) {
+        monthDay = date
+        weekAnchorIso = HomeAgendaBuilder.weekAnchorIso(for: date, calendar: cal)
     }
 
     // MARK: - Access request
@@ -223,6 +280,27 @@ final class GatedSchedulerViewModel {
                 ? []
                 : [HomeAgendaSection(id: "rest", header: "Rest of the schedule", items: restItems)]
         }
+        rebuildMonth()
+    }
+
+    private func rebuildMonth() {
+        var cal = calendar
+        cal.timeZone = timeZone
+        let nowDate = now()
+        month = HomeCalendarMonth.containing(
+            monthDay,
+            counts: HomeAgendaBuilder.countsByDay(schedule, calendar: cal),
+            now: nowDate,
+            calendar: cal
+        )
+        days = HomeAgendaBuilder.sections(
+            events: schedule,
+            members: members,
+            now: nowDate,
+            calendar: cal,
+            timeZone: timeZone,
+            selectedIsoDate: selectedDay
+        )
     }
 
     private func isMine(_ dto: CalendarEventDTO) -> Bool {

@@ -87,6 +87,7 @@ final class ReinventedMapModel {
     /// Counts the map's rests, so the list can follow the area (PHASE-6 B) at once, before the map's own read.
     private(set) var rests = 0
 
+    let inWindow = ReinventedPulseInWindow()
     @ObservationIgnored private var region: MKCoordinateRegion?
     @ObservationIgnored private var reading: Task<Void, Never>?
     /// The one more try a failed read gets has been used (`readAgainOnce`); a read that lands gives it back.

@@ -16,12 +16,12 @@ struct ProfileHandshakeSheet: View {
     @State var model: ProfileHandshakeModel
     let onClose: () -> Void
 
-    @Environment(\.dynamicTypeSize) private var typeSize
     @Environment(\.scenePhase) private var scenePhase
     /// The large code, asked for on a phone that can be held to another one.
     @State private var wantsLarge = false
     /// The card's height on an iPad: one for every step, so it doesn't jump while two people are shaking hands, and tall
-    /// enough for "Scan their code" under the large code where all of it is one column (an iPad mini held upright).
+    /// enough for "Scan their code" under the code where all of it is one column (an iPad mini held upright). It grows with
+    /// the text and never gets shorter, because the code doesn't.
     @ScaledMetric(relativeTo: .body) private var cardHeight: CGFloat = 680
 
     var body: some View {
@@ -46,7 +46,7 @@ struct ProfileHandshakeSheet: View {
                 ProfileHandshakeScanner(model: model)
             }
         }
-        .frame(idealHeight: cardHeight)
+        .frame(idealHeight: max(cardHeight, 680))
         .task { if case .starting = model.phase { await model.open() } }
         .onChange(of: shownCode, initial: true) { _, code in model.holdTogether(showing: code) }
         .onAppear { model.sheetAppeared() }
@@ -167,9 +167,7 @@ struct ProfileHandshakeSheet: View {
             .accessibilityAddTraits(.isHeader)
         words("Each of you confirms on your own phone. Pantopus keeps that you met, the day and the city, and nothing else.")
         if let code = offer.code {
-            ProfileHandshakeCode(code: code)
-                .frame(maxWidth: typeSize.isAccessibilitySize ? .infinity : WideLayout.isBigScreen ? 340 : 280)
-                .frame(maxWidth: .infinity)
+            ProfileLargeHandshakeCode(code: code)
         }
     }
 
@@ -388,5 +386,19 @@ struct ProfileMetView: View {
 
     private var theirName: String {
         met.them?.name?.split(separator: " ").first.map(String.init) ?? "Their"
+    }
+}
+
+/// The code to show the other person: larger where what to do next is beside it, a phone's size where that is under it,
+/// so "Scan their code" stays in view.
+private struct ProfileLargeHandshakeCode: View {
+    let code: String
+    @Environment(\.dynamicTypeSize) private var typeSize
+    @Environment(\.wideColumnsSplit) private var split
+
+    var body: some View {
+        ProfileHandshakeCode(code: code)
+            .frame(maxWidth: typeSize.isAccessibilitySize ? .infinity : split ? 340 : 280)
+            .frame(maxWidth: .infinity)
     }
 }

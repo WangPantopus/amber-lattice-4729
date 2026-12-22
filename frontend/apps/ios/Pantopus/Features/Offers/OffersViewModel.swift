@@ -268,6 +268,8 @@ public final class OffersViewModel: ListOfRowsDataSource {
 
     private var received: [BidDTO] = []
     private var sent: [BidDTO] = []
+    /// Each offer's task, kept once read: a task open beside the list stays when its offer leaves the rows.
+    @ObservationIgnored private var gigIds: [String: String] = [:]
     private var loadedAtLeastOnce = false
 
     init(
@@ -303,6 +305,11 @@ public final class OffersViewModel: ListOfRowsDataSource {
     /// `loadMoreIfNeeded` is a no-op for now.
     public func loadMoreIfNeeded() async {}
 
+    /// The task an offer's row opens; nil for an offer that names none.
+    func gigId(ofOffer id: String) -> String? {
+        gigIds[id]
+    }
+
     // MARK: - Fetching
 
     private func fetchAll() async {
@@ -315,6 +322,9 @@ public final class OffersViewModel: ListOfRowsDataSource {
         case let (.success(r), .success(s)):
             received = r
             sent = s
+            for offer in r + s {
+                gigIds[offer.id] = offer.gigId ?? offer.gig?.id
+            }
             loadedAtLeastOnce = true
             rebuild()
         case let (.failure(error), _), let (_, .failure(error)):

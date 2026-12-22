@@ -23,6 +23,10 @@
 //  another plan: opening one asks "Discard changes?" first, and so does a tap
 //  on the map while such a page is still over its plan in the column.
 //
+//  A page with a person's profile open beside its list needs more room than is
+//  left beside the plan on most iPads: for as long as the person is open the
+//  plan steps aside, and it is back when they are closed.
+//
 
 import SwiftUI
 
@@ -41,8 +45,12 @@ final class PlansPagesBeside {
 
     /// The last one shows. Under it are only pages with changes that aren't saved.
     private(set) var stack: [Page] = []
-    /// The tab has room for a page beside the column.
-    var hasRoom = false
+    /// The tab has room for a page beside the column. Without it no page keeps the plan aside: one with a person still
+    /// open asks again once there is room.
+    var hasRoom = false {
+        didSet { if !hasRoom { aside = nil } }
+    }
+
     /// The plan in the column; nil while the list is there.
     private(set) var columnPlan: String?
     /// The plan whose chat is asked for again ("Message guests" on Today) while the plan is open without it: its screen
@@ -50,6 +58,8 @@ final class PlansPagesBeside {
     var chatAsked: String?
     /// Counts up when the chat is asked for while it is open: a profile opened from it closes, and the chat shows.
     private(set) var chatCalls = 0
+    /// The page that has the plan's room too, a person open beside its list (`PlanPageRoom`).
+    private var aside: Page.ID?
     /// The pages that said they hold changes that aren't saved (`tellsPlanPages(unsaved:)`).
     @ObservationIgnored private var unsaved: Set<Page.ID> = []
     /// So did the page on top of the column's own stack, pushed there before the screen got wide.
@@ -58,6 +68,11 @@ final class PlansPagesBeside {
 
     var isOpen: Bool {
         !stack.isEmpty
+    }
+
+    /// The plan is out of the way of the page that shows, which has the whole tab.
+    var isPlanAside: Bool {
+        hasRoom && aside != nil && aside == stack.last?.id
     }
 
     /// A page of `plan` opens here rather than over the plan in the column: beside it, or over its pages that cover it.
@@ -100,6 +115,12 @@ final class PlansPagesBeside {
         stack.contains { $0.plan != plan && isUnsaved($0) } || (!keepsColumn && hasRoom && columnUnsaved)
     }
 
+    /// A page beside the plan holds changes that aren't saved. Not one of your posts being edited over it: the tab, tapped
+    /// again, asks about that one by itself, and only where something was changed.
+    var holdsUnsavedPage: Bool {
+        stack.contains { unsaved.contains($0.id) }
+    }
+
     /// The chat of `plan` is what shows, whatever was opened from it: back to its messages.
     func callChat() {
         chatCalls += 1
@@ -135,6 +156,10 @@ private extension PlansPagesBeside {
         if isUnsaved { unsaved.insert(id) } else { unsaved.remove(id) }
     }
 
+    func tell(_ id: Page.ID, needsPlansRoom: Bool) {
+        if needsPlansRoom { aside = id } else if aside == id { aside = nil }
+    }
+
     func tellColumn(unsaved isUnsaved: Bool) {
         columnUnsaved = isUnsaved
     }
@@ -164,9 +189,19 @@ enum PlanPageNextTo {
     case itsPlan, theList
 }
 
+/// How wide a page beside the plan is, and with the plan out of the way.
+struct PlanPageRoom {
+    let beside: CGFloat
+    let alone: CGFloat
+    /// Has the plan step aside, or come back.
+    var takesPlansRoom: @MainActor (Bool) -> Void = { _ in }
+}
+
 extension EnvironmentValues {
     /// Nil where the page is over the plan (pushed, or covering it): phones always.
     @Entry var planPageNextTo: PlanPageNextTo?
+    /// Nil where the page isn't beside anything.
+    @Entry var planPageRoom: PlanPageRoom?
     /// Takes whether the page holds changes that aren't saved. Nil where nothing asks about them.
     @Entry fileprivate var planPageUnsaved: (@MainActor (Bool) -> Void)?
 }
@@ -225,12 +260,16 @@ struct PlansPageBeside: View {
     /// A value, so it is still drawn while it slides away.
     let page: PlansPagesBeside.Page
     let pages: PlansPagesBeside
-    /// The plan is beside it; false: it covers the plan.
-    let beside: Bool
+    /// Its room beside the plan; nil: it covers the plan.
+    let room: PlanPageRoom?
     let onHost: (PlansHostStart?) -> Void
     /// How far a swipe from the left edge has moved it off the plan it covers.
     @State private var swipe: CGFloat = 0
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    private var beside: Bool {
+        room != nil
+    }
 
     var body: some View {
         NavigationStack(path: pushed) {
@@ -249,6 +288,9 @@ struct PlansPageBeside: View {
         }
         .environment(\.plansListBesideMap, beside)
         .environment(\.planPageNextTo, nextTo)
+        .environment(\.planPageRoom, room.map { room in
+            PlanPageRoom(beside: room.beside, alone: room.alone) { pages.tell(page.id, needsPlansRoom: $0) }
+        })
         .environment(\.planPageUnsaved) { pages.tell(page.id, unsaved: $0) }
         .environment(pages)
         .background(Theme.Color.appBg.ignoresSafeArea())

@@ -302,8 +302,7 @@ private struct BlockDatePickerSheet: View {
             Spacer(minLength: 0)
         }
         .background(Theme.Color.appBg)
-        .presentationDetents([.medium, .large])
-        .presentationDragIndicator(.visible)
+        .presentationDetentsFittingContentOnIPad([.medium, .large], dragIndicator: .visible)
     }
 }
 
@@ -335,7 +334,6 @@ private struct BlockTimePickerSheet: View {
             Spacer(minLength: 0)
         }
         .background(Theme.Color.appBg)
-        .presentationDetents([.height(320)])
-        .presentationDragIndicator(.visible)
+        .presentationDetentsFittingContentOnIPad([.height(320)], dragIndicator: .visible)
     }
 }

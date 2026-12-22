@@ -128,11 +128,11 @@ struct ReinventedPulseList: View {
             LazyVStack(alignment: .leading, spacing: Spacing.s3) {
                 Color.clear.frame(height: 0).id(Self.top)
                 // "See what's near me" (2026-11-30): no Home and no location shared yet; the location is asked on a tap.
-                if let nearMeMap, ReinventedNearMeChip.offered(reach: model.reach) {
+                if let nearMeMap, ReinventedNearMeChip.offered(reach: model.reach, searched: nearMeMap.searched.place) {
                     ReinventedNearMeChip(map: nearMeMap).padding(.horizontal, Spacing.s3)
                 }
                 // The place searched in the lens, at the top of its list (2026-11-29).
-                if model.reach == "around", let place = ReinventedSearchedPlace.shared.place {
+                if model.reach == "around", let place = nearMeMap?.searched.place {
                     ReinventedPlacePill(place: place, onClear: onClearPlace).padding(.horizontal, Spacing.s3)
                 }
                 // "Alive right now" is Moments: with only other kinds picked (Posts, the original Pulse), it steps aside,

@@ -10,6 +10,17 @@
 
 import SwiftUI
 
+/// Shown only where the screen's sections are in two columns; nothing in one. For the loading cards that hold the place
+/// of the column a phone doesn't have, so a page doesn't go from one column to two when it arrives.
+struct SchedulingSplitOnly<Content: View>: View {
+    @ViewBuilder let content: () -> Content
+    @Environment(\.wideColumnsSplit) private var split
+
+    var body: some View {
+        if split { content() }
+    }
+}
+
 extension View {
     /// For a screen whose `WideColumns` come and go (a list that can be empty under its Active / Archived switch). The
     /// open Duo's reading column is narrower than two columns and takes the window's width only while they are there;

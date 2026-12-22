@@ -105,6 +105,7 @@ struct ReinventedMomentPostingHost: ViewModifier {
     let topOffset: CGFloat
 
     @State private var uploads = MomentsUploader.shared
+    @Environment(\.appSceneID) private var sceneID
 
     func body(content: Content) -> some View {
         content
@@ -145,7 +146,7 @@ struct ReinventedMomentPostingHost: ViewModifier {
     /// the list's sheet), as the list last followed it: the sheet's at half when it steps down from full here.
     @discardableResult
     private func prepareForSpot(rereadIfTimeChanged: Bool, stepDownSheet: Bool = true) -> ReinventedMapBox? {
-        let searched = ReinventedSearchedPlace.shared
+        let searched = map.searched
         let open = stepDownSheet && height == .full ? searched.halfOpen ?? searched.lastOpen : searched.lastOpen
         firstLook.moved()
         if rereadIfTimeChanged {
@@ -176,10 +177,8 @@ struct ReinventedMomentPostingHost: ViewModifier {
     }
 
     private func handleFinished() {
-        let spot = uploads.liveSpot
-        uploads.liveSpot = nil
-        let momentId = uploads.liveMomentId
-        uploads.liveMomentId = nil
+        // One window goes to it: the one in use. The others only read again.
+        let (spot, momentId) = uploads.takeLive(in: sceneID)
         // Only a Moment that went live at a spot moves the map, the time, My Atlas or Explore. One held for review,
         // shared later, without a place or in while the app was closed has no new pin: the lists are only read again.
         let destination: MKCoordinateRegion? = if let spot {

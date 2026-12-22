@@ -61,7 +61,7 @@ struct ReinventedPulseRail: View {
                 }
                 railButton(.locateFixed, label: "Back to where I am", id: "myPlace", lit: false) {
                     map.lookMoved()
-                    ReinventedSearchedPlace.shared.clear()
+                    map.searched.clear()
                     card = nil
                     map.goToPhone()
                 }

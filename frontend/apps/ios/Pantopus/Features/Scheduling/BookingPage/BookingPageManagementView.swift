@@ -105,7 +105,7 @@ public struct BookingPageManagementView: View {
         .livePreview { BookingMgmtLivePreview(viewModel: viewModel) }
         .overlay(alignment: .bottom) {
             if viewModel.showSavedToast {
-                BookingMgmtSavedToast().padding(.bottom, Spacing.s16)
+                BookingMgmtSavedToast().padding(.bottom, Spacing.s16).besideFold()
             }
         }
     }
@@ -311,14 +311,15 @@ private struct BookingMgmtLivePreview: View {
         BookingPageLivePreview(
             accent: viewModel.theme.accent,
             accentBg: viewModel.theme.accentBg,
-            name: viewModel.titleText.isEmpty ? "Host" : viewModel.titleText,
+            // As the page shows them once saved: without the spaces around them, and only spaces is nothing.
+            name: viewModel.titleText.trimmedOrNil ?? "Host",
             avatarURL: viewModel.previewAvatarURL,
-            tagline: viewModel.taglineText,
-            intro: viewModel.introText,
+            tagline: viewModel.taglineText.trimmedOrNil,
+            intro: viewModel.introText.trimmedOrNil,
             link: viewModel.displaySlugURL,
             services: isPaused ? [] : viewModel.previewServices,
             facts: [LivePreviewFact(icon: statusIcon, text: viewModel.statusCopy)],
-            afterBooking: viewModel.confirmationText.isEmpty ? nil : viewModel.confirmationText,
+            afterBooking: viewModel.confirmationText.trimmedOrNil,
             placeholder: isPaused ? "This page isn't taking bookings right now." : "No services are visible yet."
         )
     }
@@ -681,7 +682,7 @@ private struct ManagementErrorView: View {
                 .frame(maxWidth: 240)
         }
         .padding(Spacing.s6)
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .centeredClearOfFold()
         .background(Theme.Color.appBg)
         .accessibilityIdentifier("bookingPageManagement.error")
     }

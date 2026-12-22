@@ -112,7 +112,7 @@ struct PaidSurfaceGate<Content: View>: View {
                     .padding(.horizontal, Spacing.s8)
                 Spacer(minLength: 0)
             }
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .centeredClearOfFold()
             .background(Theme.Color.appBg)
         }
         .background(Theme.Color.appBg)
@@ -147,7 +147,7 @@ struct PaymentsNotApplicableView: View {
                     .padding(.horizontal, Spacing.s8)
                 Spacer(minLength: 0)
             }
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .centeredClearOfFold()
             .background(Theme.Color.appBg)
         }
         .background(Theme.Color.appBg)
@@ -210,7 +210,7 @@ struct PaymentsErrorView: View {
             .buttonStyle(.plain)
             Spacer()
         }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .centeredClearOfFold()
         .padding(.horizontal, Spacing.s8)
         .background(Theme.Color.appBg)
         .accessibilityIdentifier("scheduling.payments.error")

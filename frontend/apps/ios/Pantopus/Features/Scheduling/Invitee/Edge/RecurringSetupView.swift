@@ -659,6 +659,7 @@ struct RecurringSetupView: View {
             Spacer(minLength: 0)
         }
         .padding(.horizontal, Spacing.s5)
+        .centeredClearOfFold()
         .safeAreaInset(edge: .bottom) {
             EdgeDock { PrimaryButton(title: "Done") { dismiss() } }
         }

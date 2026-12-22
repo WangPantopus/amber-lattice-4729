@@ -15,6 +15,7 @@ import SwiftUI
 /// use protected reviewed sender commands; membership actions remain separate.
 public struct MembersListView: View {
     @State private var viewModel: MembersListViewModel
+    @Environment(\.openBeside) private var openBeside
     @State private var invitationTarget: HomeInvitationSenderTarget?
     @State private var invitationResult: String?
     @State private var showingResidencyReview = false
@@ -76,6 +77,10 @@ public struct MembersListView: View {
                     .accessibilityIdentifier("membersListRemovalResult")
             }
             ListOfRowsView(dataSource: viewModel)
+                .opensBeside(openBeside, placeholder: "Pick someone to see their profile here.") { row in
+                    guard let userId = viewModel.profile(ofRow: row.id) else { return [] }
+                    return [HubRoute.publicProfile(userId: userId), YouRoute.publicProfile(userId: userId)]
+                }
         }
         .offlineBanner(isOffline: !NetworkMonitor.shared.isOnline)
         .accessibilityElement(children: .contain)

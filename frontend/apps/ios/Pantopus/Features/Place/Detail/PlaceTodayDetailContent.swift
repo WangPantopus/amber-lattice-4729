@@ -136,7 +136,7 @@ struct PlaceTodayDetailContent: View {
                 .sheet(item: $governments) { sheet in
                     BallotGovernmentsView(governments: sheet.governments, address: intel.place.line1) { governments = nil }
                         .presentationDragIndicator(.hidden)
-                        .presentationSizingPageOnIPad()
+                        .presentationSizingPageFittedOnIPad()
                 }
         }
     }
@@ -145,7 +145,7 @@ struct PlaceTodayDetailContent: View {
     /// day for…" and the full conditions) beside the day at home (Needs you, the agenda, plans, the ballot,
     /// setup and Ask).
     private func todaySections(proxy: ScrollViewProxy) -> some View {
-        PlaceColumns {
+        PlaceColumns(groupsOnPhones: true) {
             if let lead = tab?.lead {
                 lead.placeColumn(.leading, order: 0)
             }
@@ -158,7 +158,7 @@ struct PlaceTodayDetailContent: View {
                     TodayLocalBriefsCard(magazine: localBriefs, dayBrief: tab?.dayBrief)
                 }
             }
-            .placeColumn(.leading, order: 1)
+            .placeColumn(.leading, order: 1, trimsTop: outsideTop)
             VStack(alignment: .leading, spacing: 0) {
                 // "What do you need?" (Track A dispatch), only while it is on for the person.
                 if tab != nil, DispatchFlags.shared.isOn {
@@ -180,8 +180,7 @@ struct PlaceTodayDetailContent: View {
                     PlansTodayCards(gapAbove: true, model: plansToday)
                 }
             }
-            // Level with the sky when it starts the column.
-            .placeColumn(.trailing, order: 2, trimsTop: Spacing.s3)
+            .placeColumn(.trailing, order: 2, trimsTop: homeTop)
             VStack(alignment: .leading, spacing: 0) {
                 airTile(proxy: proxy)
                 goodDay
@@ -205,6 +204,21 @@ struct PlaceTodayDetailContent: View {
                     .placeColumn(.trailing, order: 7)
             }
         }
+    }
+
+    /// The space above whatever starts the day outside, left out where it starts its column, so both columns start
+    /// level: the advisories, the sky, or the Weather heading while there is no reading.
+    private var outsideTop: CGFloat {
+        if vm.section(.alerts, in: intel) != nil, !activeAlerts.isEmpty { return Spacing.s1 }
+        guard let weather = vm.section(.weather, in: intel) else { return Spacing.s3 }
+        let ready = weather.weather != nil && (weather.status == .ready || weather.status == .stale)
+        return ready ? Spacing.s3 : PlaceDetailSectionLabel.topSpace
+    }
+
+    /// The space above whatever starts the day at home: "What do you need?", else a section's heading.
+    private var homeTop: CGFloat {
+        if tab != nil, DispatchFlags.shared.isOn { return houseOn ? 0 : Spacing.s3 }
+        return Spacing.s6
     }
 
     /// The household tasks "Coming up at home" shows (its week, or its "Next" row after an

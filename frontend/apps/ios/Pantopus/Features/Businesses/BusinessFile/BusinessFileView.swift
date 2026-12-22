@@ -81,11 +81,19 @@ public struct BusinessFileView: View {
         case .loading:
             VStack(alignment: .leading, spacing: Spacing.s3) {
                 Shimmer(height: 64, cornerRadius: Radii.lg)
-                Shimmer(height: 220, cornerRadius: Radii.xl)
-                Shimmer(height: 160, cornerRadius: Radii.xl)
-                Shimmer(height: 160, cornerRadius: Radii.xl)
+                WideColumns {
+                    Shimmer(height: 220, cornerRadius: Radii.xl)
+                        .placeColumn(.leading, order: 0)
+                    ForEach(1..<3, id: \.self) { index in
+                        Shimmer(height: 160, cornerRadius: Radii.xl)
+                            .padding(.top, Spacing.s3)
+                            .placeColumn(.trailing, order: index, trimsTop: Spacing.s3)
+                    }
+                }
             }
-            .padding(Spacing.s4)
+            .padding(.vertical, Spacing.s4)
+            .wideColumnsMargins()
+            .wideColumnsScreen()
             .accessibilityLabel("Loading your business file")
         case .empty:
             EmptyState(
@@ -122,48 +130,74 @@ public struct BusinessFileView: View {
                     subtitle: "Confirm what's right, fix what's wrong, hide what you don't want on your page."
                         + (left > 0 ? " \(left) of \(file.lines.count) lines still need a look." : "")
                 )
-                if !official.isEmpty {
-                    BusinessFileOfficialCard(
-                        lines: official,
-                        isWorking: viewModel.workingKey != nil,
-                        onConfirm: { Task { await viewModel.confirmOfficial(official) } },
-                        onAnswer: { answering = $0 },
-                        onRemoveAnswer: { line in Task { await viewModel.removeAnswer(line) } }
-                    )
+                // On a big screen wide enough for two columns: what the state says and how fixing works on the left, the
+                // lines to go through beside them. Elsewhere one column, in this order.
+                WideColumns {
+                    if !official.isEmpty {
+                        BusinessFileOfficialCard(
+                            lines: official,
+                            isWorking: viewModel.workingKey != nil,
+                            onConfirm: { Task { await viewModel.confirmOfficial(official) } },
+                            onAnswer: { answering = $0 },
+                            onRemoveAnswer: { line in Task { await viewModel.removeAnswer(line) } }
+                        )
+                        .placeColumn(.leading, order: 0)
+                    }
+                    ForEach(Array(others.enumerated()), id: \.element.id) { index, line in
+                        // The gap under the card above it; the first card of all has the page's own.
+                        let gap = official.isEmpty && index == 0 ? Spacing.s0 : Spacing.s4
+                        card(for: line)
+                            .padding(.top, gap)
+                            // With no licence card the lines share both columns.
+                            .placeColumn(
+                                official.isEmpty && index.isMultiple(of: 2) ? .leading : .trailing,
+                                order: 1 + index,
+                                trimsTop: gap
+                            )
+                    }
+                    howFixingWorks
+                        .padding(.top, Spacing.s4)
+                        .placeColumn(.leading, order: 1 + others.count, trimsTop: Spacing.s4)
                 }
-                ForEach(others) { line in
-                    BusinessFileLineCard(
-                        line: line,
-                        isWorking: viewModel.workingKey == line.key,
-                        canAddInEditor: onEditPage != nil && BusinessFileViewModel.isAddedInEditor(line),
-                        onConfirm: { Task { await viewModel.confirm(line) } },
-                        onFix: {
-                            if BusinessFileViewModel.isAddedInEditor(line), let onEditPage {
-                                onEditPage()
-                            } else {
-                                fixing = line
-                            }
-                        },
-                        onHide: { Task { await viewModel.hide(line) } },
-                        onUnhide: { Task { await viewModel.unhide(line) } }
-                    )
-                }
-                HStack(alignment: .top, spacing: Spacing.s2) {
-                    Icon(.info, size: 16, color: Theme.Color.appTextSecondary).accessibilityHidden(true)
-                    Text("Fixing a line changes what your page says, and it's shown as your answer. It doesn't change "
-                        + "the state's record. Licence, bond and insurance lines always show what the state says; you "
-                        + "can add your own answer under one.")
-                        .scaledFont(16)
-                        .foregroundStyle(Theme.Color.appTextSecondary)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-                .accessibilityElement(children: .combine)
             }
-            .padding(Spacing.s4)
-            .padding(.bottom, Spacing.s8)
+            .padding(.top, Spacing.s4)
+            .padding(.bottom, Spacing.s4 + Spacing.s8)
+            .wideColumnsMargins()
         }
+        .wideColumnsScreen()
         .disabled(viewModel.workingKey != nil)
         .accessibilityIdentifier("businessFile.loaded")
+    }
+
+    private func card(for line: BusinessFileLine) -> some View {
+        BusinessFileLineCard(
+            line: line,
+            isWorking: viewModel.workingKey == line.key,
+            canAddInEditor: onEditPage != nil && BusinessFileViewModel.isAddedInEditor(line),
+            onConfirm: { Task { await viewModel.confirm(line) } },
+            onFix: {
+                if BusinessFileViewModel.isAddedInEditor(line), let onEditPage {
+                    onEditPage()
+                } else {
+                    fixing = line
+                }
+            },
+            onHide: { Task { await viewModel.hide(line) } },
+            onUnhide: { Task { await viewModel.unhide(line) } }
+        )
+    }
+
+    private var howFixingWorks: some View {
+        HStack(alignment: .top, spacing: Spacing.s2) {
+            Icon(.info, size: 16, color: Theme.Color.appTextSecondary).accessibilityHidden(true)
+            Text("Fixing a line changes what your page says, and it's shown as your answer. It doesn't change "
+                + "the state's record. Licence, bond and insurance lines always show what the state says; you "
+                + "can add your own answer under one.")
+                .scaledFont(16)
+                .foregroundStyle(Theme.Color.appTextSecondary)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        .accessibilityElement(children: .combine)
     }
 }
 

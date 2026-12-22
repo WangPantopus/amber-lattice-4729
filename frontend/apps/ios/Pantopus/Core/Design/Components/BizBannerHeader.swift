@@ -63,8 +63,8 @@ public struct BizStatusBadge: Hashable, Sendable {
 /// - Parameters:
 ///   - identity: Banner / logo / verified tint. Defaults to `.business`.
 ///   - name: Business display name.
-///   - handle: `@handle` (rendered in the sky link color).
-///   - locality: Neighbourhood / city, shown with a map-pin glyph.
+///   - handle: `@handle` (rendered in the sky link color); nil on a page still being made, before one is chosen.
+///   - locality: Neighbourhood / city, shown with a map-pin glyph; nil on a page still being made, before it has one.
 ///   - logoInitials: Logo monogram. Falls back to initials derived from `name`.
 ///   - logoIcon: Optional glyph rendered in the logo instead of initials.
 ///   - verified: Shows the logo verified disc + "· Verified" chip suffix.
@@ -76,11 +76,13 @@ public struct BizStatusBadge: Hashable, Sendable {
 public struct BizBannerHeader: View {
     private let identity: IdentityPillar
     private let name: String
-    private let handle: String
-    private let locality: String
+    private let handle: String?
+    private let locality: String?
     private let logoInitials: String?
     private let logoIcon: PantopusIcon?
     private let logoImageURL: URL?
+    /// A logo picked and not uploaded yet (a page still being made).
+    private let logoImage: UIImage?
     private let bannerImageURL: URL?
     private let verified: Bool
     private let status: BizStatusBadge?
@@ -92,11 +94,12 @@ public struct BizBannerHeader: View {
     public init(
         identity: IdentityPillar = .business,
         name: String,
-        handle: String,
-        locality: String,
+        handle: String?,
+        locality: String?,
         logoInitials: String? = nil,
         logoIcon: PantopusIcon? = nil,
         logoImageURL: URL? = nil,
+        logoImage: UIImage? = nil,
         bannerImageURL: URL? = nil,
         verified: Bool = true,
         status: BizStatusBadge? = nil,
@@ -110,6 +113,7 @@ public struct BizBannerHeader: View {
         self.logoInitials = logoInitials
         self.logoIcon = logoIcon
         self.logoImageURL = logoImageURL
+        self.logoImage = logoImage
         self.bannerImageURL = bannerImageURL
         self.verified = verified
         self.status = status
@@ -185,6 +189,15 @@ public struct BizBannerHeader: View {
                     BusinessHeaderImage(url: logoImageURL)
                         .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
                 }
+                .overlay {
+                    if let logoImage {
+                        Image(uiImage: logoImage)
+                            .resizable()
+                            .scaledToFill()
+                            .frame(width: 68, height: 68)
+                            .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
+                    }
+                }
                 .overlay(
                     RoundedRectangle(cornerRadius: 18, style: .continuous)
                         .stroke(Theme.Color.appSurface, lineWidth: 3)
@@ -209,19 +222,27 @@ public struct BizBannerHeader: View {
         }
     }
 
-    private var metaRow: some View {
-        HStack(spacing: Spacing.s2) {
-            Text(handle)
-                .font(.system(size: 12, weight: .semibold))
-                .foregroundStyle(Theme.Color.primaryInkStrong)
-            Circle()
-                .fill(Theme.Color.appTextMuted)
-                .frame(width: 3, height: 3)
-            HStack(spacing: 3) {
-                Icon(.mapPin, size: 11, strokeWidth: 2, color: Theme.Color.appTextSecondary)
-                Text(locality)
-                    .pantopusTextStyle(.caption)
-                    .foregroundStyle(Theme.Color.appTextSecondary)
+    @ViewBuilder private var metaRow: some View {
+        if handle != nil || locality != nil {
+            HStack(spacing: Spacing.s2) {
+                if let handle {
+                    Text(handle)
+                        .font(.system(size: 12, weight: .semibold))
+                        .foregroundStyle(Theme.Color.primaryInkStrong)
+                }
+                if handle != nil, locality != nil {
+                    Circle()
+                        .fill(Theme.Color.appTextMuted)
+                        .frame(width: 3, height: 3)
+                }
+                if let locality {
+                    HStack(spacing: 3) {
+                        Icon(.mapPin, size: 11, strokeWidth: 2, color: Theme.Color.appTextSecondary)
+                        Text(locality)
+                            .pantopusTextStyle(.caption)
+                            .foregroundStyle(Theme.Color.appTextSecondary)
+                    }
+                }
             }
         }
     }
@@ -289,7 +310,7 @@ public struct BizBannerHeader: View {
     private var accessibilityLabel: String {
         var label = "\(name), \(identity.displayName)"
         if verified { label += ", verified" }
-        label += ", \(locality)"
+        if let locality { label += ", \(locality)" }
         if let status { label += ", \(status.label)" }
         return label
     }

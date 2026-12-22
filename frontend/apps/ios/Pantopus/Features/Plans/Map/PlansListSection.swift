@@ -62,15 +62,14 @@ struct PlansListSection: View {
                     .hiddenUnderPlansTabBar()
                     .id(card.id)
                 }
-                // A venue's later plans fold under its soonest one (board P3), "Your plans" too: the plan you're
-                // in comes from your own plans, which don't carry the fold, so it is read from the list's row.
-                if let more = card.moreTimes ?? viewModel.cards.first(where: { $0.id == card.id })?.moreTimes,
-                   !more.items.isEmpty {
+                // A venue's later plans fold under its soonest one (board P3), "Your plans" too.
+                if let more = viewModel.laterPlans(of: card) {
                     PlanFoldView(
                         planId: card.id,
                         moreTimes: more,
                         window: viewModel.window,
                         isOpen: openFolds.contains(card.id),
+                        highlighted: highlighted,
                         onToggle: {
                             if openFolds.contains(card.id) { openFolds.remove(card.id) } else { openFolds.insert(card.id) }
                         },
@@ -85,5 +84,14 @@ struct PlansListSection: View {
     /// The Change screen for a repeating plan's "Change"; the plan itself where there is no such route.
     private func openChange(_ card: PlanCardDTO) {
         if let openChange = actions.openChange { openChange(card.id) } else { actions.openPlan(card, card.id, .view) }
+    }
+}
+
+extension PlansMapViewModel {
+    /// The later plans at a card's place, if there are any. The plan you're in comes from your own plans, which don't carry
+    /// them, so they are read from the list's row.
+    func laterPlans(of card: PlanCardDTO) -> PlanMoreTimesDTO? {
+        guard let more = card.moreTimes ?? cards.first(where: { $0.id == card.id })?.moreTimes, !more.items.isEmpty else { return nil }
+        return more
     }
 }

@@ -191,7 +191,8 @@ struct NavigationDrawerView: View {
         }
         .buttonStyle(.plain)
         .padding(.horizontal, Spacing.s3)
-        .padding(.top, Spacing.s12)
+        // The menu that slides over clears the status bar here; the sidebar starts under it.
+        .padding(.top, pinned ? Spacing.s2 : Spacing.s12)
         .padding(.bottom, Spacing.s3)
         .accessibilityIdentifier("navDrawer.contextPill")
         .accessibilityLabel("\(viewModel.headerTitle), \(viewModel.headerSubtitle)")

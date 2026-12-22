@@ -146,6 +146,7 @@ public struct WizardShell<Content: View>: View {
                 WizardShellStepRail(
                     names: listedStepNames,
                     current: model.chrome.progressLabel.steps?.current,
+                    skipped: (model as? any WizardStepNaming)?.skippedSteps ?? [],
                     accent: identity.accent
                 )
                 .frame(width: layout.rail)

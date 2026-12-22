@@ -129,11 +129,8 @@ struct MomentsMapView: View {
         .onChange(of: viewModel.recenterRequest) { _, _ in recenter() }
         .onChange(of: viewModel.placeRequest) { _, place in showPlace(place) }
         .onChange(of: uploads.finished) { _, _ in
-            // "Your Moment is live" while the map shows somewhere else: go to the new ring.
-            if let spot = uploads.liveSpot {
-                uploads.liveSpot = nil
-                bringIntoView(spot)
-            }
+            // "Your Moment is live" while the map shows somewhere else: go to the new ring, in the window in use.
+            if let spot = uploads.takeLive(in: sceneID).spot { bringIntoView(spot) }
             Task {
                 // The real ring first, then the posting ring makes way: nothing jumps.
                 await viewModel.load()

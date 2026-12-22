@@ -54,6 +54,7 @@ struct ReinventedPulseView: View {
             let sideBySide = ReinventedPulseColumns.listWindowFits(width: geo.size.width)
             ZStack(alignment: .top) {
                 ReinventedPulseMap(model: map) { open($0, group: $1, half: openArea(in: geo, sideBySide: sideBySide, rest: .half)) }
+                    .modifier(ReinventedSpotSheetModifier(spotGroup: $spotGroup, model: model, onWatchMoments: playRun, onPick: openSingle))
                     .ignoresSafeArea()
                     .reinventedPostWindowTaps(postWindow)
                 ReinventedPostWindowDim(model: postWindow)
@@ -68,7 +69,7 @@ struct ReinventedPulseView: View {
                     wide: ReinventedPulseColumns.fits(width: geo.size.width),
                     size: geo.size,
                     // Where the list window rests (PHASE-6 §8 M); nil while it is put away.
-                    besides: folded ? nil : ReinventedPulseWindowPlace.shared.frame,
+                    besides: folded ? nil : map.listWindow.frame,
                     onRoute: onRoute,
                     onOpenPost: onOpenPost,
                     map: map,
@@ -82,7 +83,7 @@ struct ReinventedPulseView: View {
                 inAtlas: inAtlas,
                 lensOpen: lensOpen,
                 top: topHeight,
-                leading: sideBySide ? ReinventedPulseWindowPlace.shared.frame?.maxX ?? 0 : 0
+                leading: sideBySide ? map.listWindow.frame?.maxX ?? 0 : 0
             ))
             // The list follows what the map shows (PHASE-6 B): when the map rests, the sheet moves, or Atlas closes.
             .onChange(of: map.rests) { _, _ in follow(in: geo, sideBySide: sideBySide) }
@@ -90,12 +91,12 @@ struct ReinventedPulseView: View {
             .onChange(of: inAtlas) { _, _ in follow(in: geo, sideBySide: sideBySide) }
             .onChange(of: model.reach) { _, reach in
                 // Close circle or Explore: the place searched goes (a search from there comes back to Around me).
-                if reach != "around" { ReinventedSearchedPlace.shared.clear() }
+                if reach != "around" { map.searched.clear() }
                 follow(in: geo, sideBySide: sideBySide)
             }
             .onChange(of: folded) { _, _ in follow(in: geo, sideBySide: sideBySide) }
             // The list window let go in a new place (PHASE-6 §8 M): asked again for the part it leaves open.
-            .onChange(of: ReinventedPulseWindowPlace.shared.frame) { _, _ in follow(in: geo, sideBySide: sideBySide) }
+            .onChange(of: map.listWindow.frame) { _, _ in follow(in: geo, sideBySide: sideBySide) }
             .onChange(of: sideBySide, initial: true) { _, now in wide = now }
         }
         // The tab keeps its pages to a reading column: where the map fits beside the list, Pulse takes the width.
@@ -129,12 +130,11 @@ struct ReinventedPulseView: View {
         .sheet(isPresented: Binding(get: { showsFilters && !wide }, set: { showsFilters = $0 })) {
             ReinventedPulseFiltersSheet(map: map) { showsFilters = false }
         }
-        .modifier(ReinventedSpotSheetModifier(spotGroup: $spotGroup, model: model, onWatchMoments: playRun, onPick: openSingle))
         .sheet(item: $keptItem) { moment in
             ReinventedKeptItem(moment: moment, onClose: { keptItem = nil }, onAuthor: keptAuthor(moment))
-                // Page-wide on an iPad, where its picture and details sit side by side (`WideColumns` needs two phone columns), and as
-                // tall as they are.
-                .presentationSizingPageFittedOnIPad([.large], dragIndicator: .visible)
+                // From 700 pt a kept Moment opens in the window over the map instead: this is a narrower iPad window's, a card as
+                // tall as it is.
+                .presentationDetentsFittingContentOnIPad([.large], dragIndicator: .visible)
         }
         .sheet(item: $atlasItem) { moment in
             ReinventedAtlasItem(moment: moment, model: atlas) { atlasItem = nil }
@@ -152,10 +152,7 @@ struct ReinventedPulseView: View {
         .onChange(of: ReinventedStudioPresenter.shared.closings) { _, _ in
             Task { await model.refresh() }
         }
-        // Post was chosen (a long press on +, or "Post · stays" in the Studio): today's composer, on the Pulse stack.
-        .onChange(of: ReinventedCreateSwitch.shared.postOpenings) { _, _ in
-            onRoute?(.compose(intent: PulseIntent.all.rawValue))
-        }
+        .modifier(ReinventedPulseOwnWindow(map: map) { onRoute?(.compose(intent: PulseIntent.all.rawValue)) })
         // The viewer closed: what was watched is seen now, so the map reads again (its rings turn grey, and a group's
         // picture moves on to its next unseen one: PHASE-6 L).
         .onChange(of: ReinventedViewerPresenter.shared.closings) { _, _ in map.reread() }
@@ -255,7 +252,7 @@ struct ReinventedPulseView: View {
         if model.box != nil, map.light(map.pin(ofMoment: moment.id), in: model.box) { model.flying(toRow: "moment-\(moment.id)") }
         if RetakePrompt.shared.opens(moment) { return }
         if ConvergencePrompt.shared.opens(moment) { return }
-        if PinboardPrompt.shared.opens(moment) { return }
+        if PinboardPrompt.shared.opens(moment, in: postWindow) { return }
         // Ended for everyone, it is here only because it was kept (LEAD-9 13:3x): the viewer would say "ended".
         if let end = moment.expiresAtDate, end <= Date() {
             if !postWindow.open(kept: moment) { keptItem = moment }
@@ -339,7 +336,8 @@ extension ReinventedPulseView {
             accessory: retryButton,
             content: panelContent,
             add: addButton,
-            rail: rail
+            rail: rail,
+            place: map.listWindow
         ) { if filtering { showsFilters = true } }
             .pulseFiltersCard($showsFilters, map: map, top: topHeight + 4, height: geo.size.height, enabled: filtering)
     }
@@ -389,6 +387,7 @@ extension ReinventedPulseView {
             } else {
                 ReinventedPulseTopLine(
                     model: model,
+                    placeSearched: map.searched.place,
                     inAtlas: inAtlas,
                     filtering: filtering,
                     lensOpen: $lensOpen,

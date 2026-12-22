@@ -41,7 +41,7 @@ public struct OneOffLinkGeneratorView: View {
         .swipeBackDisabled()
         .task { await viewModel.load() }
         .overlay(alignment: .top) {
-            if showCopied { OneOffCopiedToast().padding(.top, Spacing.s12) }
+            if showCopied { OneOffCopiedToast().padding(.top, Spacing.s12).besideFold() }
         }
         .accessibilityIdentifier("oneOffLinkGenerator.screen")
     }
@@ -792,7 +792,7 @@ private struct OneOffErrorView: View {
                 .frame(maxWidth: 240)
         }
         .padding(Spacing.s6)
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .centeredClearOfFold()
         .accessibilityIdentifier("oneOffLinkGenerator.error")
     }
 }

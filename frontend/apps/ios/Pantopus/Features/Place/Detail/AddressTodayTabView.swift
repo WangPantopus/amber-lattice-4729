@@ -493,7 +493,7 @@ extension AddressTodayTabView {
                 .placeColumn(.leading, order: 2)
         }
         .padding(.horizontal, Spacing.s4)
-        .readableColumnWidens(from: PlaceColumnsSplit.minimumScreenWidth)
+        .placeColumnsWiden()
     }
 }
 
@@ -727,7 +727,7 @@ private struct AddressTodayLoaded: View {
             .padding(.horizontal, 16)
             .padding(.bottom, Spacing.s10)
         }
-        .readableColumnWidens(from: PlaceColumnsSplit.minimumScreenWidth)
+        .placeColumnsWiden()
         // The home-screen widget shows what Today just showed for this place.
         .task(id: WidgetSource(intel: intel, fallback: viewModel.fallbackCalendar)) {
             // Not for an area: the widget shows a Home or a saved address.
@@ -798,22 +798,22 @@ private struct AddressTodayLoaded: View {
 private struct TodaySkeleton: View {
     var body: some View {
         ScrollView {
-            PlaceColumns {
+            PlaceColumns(groupsOnPhones: true) {
                 VStack(alignment: .leading, spacing: 10) {
                     PlaceSkeleton(width: 96, height: 11)
                         .padding(.top, 26)
                     PlaceSkeleton(widthFraction: 1, height: 96, radius: 16)
                     PlaceSkeleton(widthFraction: 1, height: 96, radius: 16)
                 }
-                .placeColumn(.leading, order: 0)
+                .placeColumn(.leading, order: 0, trimsTop: 26)
                 // Level with the first card beside it in two columns.
                 PlaceSkeleton(widthFraction: 1, height: 96, radius: 16)
-                    .modifier(PlaceColumnGap(oneColumn: 10, twoColumns: 47))
+                    .modifier(PlaceColumnGap(oneColumn: 10, twoColumns: 21))
                     .placeColumn(.trailing, order: 1)
             }
             .padding(.horizontal, 16)
         }
-        .readableColumnWidens(from: PlaceColumnsSplit.minimumScreenWidth)
+        .placeColumnsWiden()
         .accessibilityLabel("Loading section details")
     }
 }

@@ -256,7 +256,7 @@ struct PlanPastPeopleScreen: View {
             Text("Pick a plan to see who came.")
                 .planFont(.small)
                 .foregroundStyle(Theme.Color.appTextSecondary)
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .centeredClearOfFold()
                 .accessibilityIdentifier("planPastPickOne")
         }
     }
@@ -357,6 +357,7 @@ struct PlanPastPeopleScreen: View {
                 .sendsOnCommandReturn(enabled: model.chosenCount > 0 && !model.isSending) { Task { await model.send(onSent: onSent) } }
             }
         }
+        .padBottomActionWidth()
         .padding(.horizontal, Spacing.s4)
         .padding(.top, Spacing.s3)
         .padding(.bottom, Spacing.s2)

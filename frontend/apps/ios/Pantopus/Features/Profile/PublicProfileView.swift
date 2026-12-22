@@ -836,6 +836,8 @@ public struct PublicProfileView: View {
                 }
             }
         )
+        // On a big screen wide enough: who it is beside the posts.
+        .headerBeside()
     }
 
     /// Glyph paired with the Connect control's current label.

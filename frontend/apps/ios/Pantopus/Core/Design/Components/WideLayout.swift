@@ -106,9 +106,10 @@ enum WideLayout {
         return Array(repeating: GridItem(.flexible(), spacing: spacing, alignment: alignment), count: max(1, phone))
     }
 
-    /// Whether a screen this wide, on this screen at this text size, lays its sections out in two columns.
-    static func splits(width: CGFloat, dynamicTypeSize: DynamicTypeSize) -> Bool {
-        isBigScreen && !dynamicTypeSize.isAccessibilitySize && width >= minimumScreenWidth
+    /// Whether a screen this wide, on this screen at this text size, lays its sections out in two columns. `margin`:
+    /// what the screen keeps each side of them; a page-sized sheet with a phone's 16 pt margins holds two from 772 pt.
+    static func splits(width: CGFloat, margin: CGFloat = Spacing.s5, dynamicTypeSize: DynamicTypeSize) -> Bool {
+        isBigScreen && !dynamicTypeSize.isAccessibilitySize && width >= 2 * minimumColumn + gap + 2 * margin
     }
 }
 

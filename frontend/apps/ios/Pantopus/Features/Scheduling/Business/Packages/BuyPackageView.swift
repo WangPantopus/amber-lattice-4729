@@ -278,7 +278,7 @@ struct BuyPackageView: View {
                 .padding(.horizontal, Spacing.s4)
                 .padding(.bottom, Spacing.s6)
         }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .centeredClearOfFold()
         .background(Theme.Color.appBg)
     }
 

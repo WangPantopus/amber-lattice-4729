@@ -31,6 +31,7 @@ struct ExtrasDialog<Content: View>: View {
                 .onTapGesture { if isDismissable { onDismiss() } }
             card
                 .padding(.horizontal, Spacing.s5)
+                .centeredClearOfFold()
         }
         .transition(.opacity)
     }

@@ -64,13 +64,15 @@ public struct PlansTabRoot: View {
         GeometryReader { proxy in
             let beside = isSideBySide(width: proxy.size.width)
             let (column, besideColumn) = columnEdges(in: proxy.size.width)
-            let stowed = beside && listStowed
+            // A page with a person open beside its list has the plan's room too.
+            let aside = beside && pages.isPlanAside
+            let stowed = beside && listStowed || aside
             // The map starts at the column's edge (never under it: Apple's Maps mark and Legal link stay in sight)
             // and widens as the column slides away, following a swipe.
             ZStack(alignment: .topLeading) {
                 if beside {
                     PlansMapBeside(viewModel: map, selectedId: planBesideMap, onOpen: openFromMap)
-                        .safeAreaPadding(.leading, max(0, besideColumn + columnOffset(column: besideColumn, stowed: stowed)))
+                        .safeAreaPadding(.leading, max(0, besideColumn + columnOffset(column: besideColumn, stowed: listStowed)))
                         // Kept where it is under a plan's page, and shown again when the page closes.
                         .allowsHitTesting(!pages.isOpen)
                         .accessibilityHidden(pages.isOpen)
@@ -108,7 +110,7 @@ public struct PlansTabRoot: View {
                 .allowsHitTesting(!stowed && (beside || !pages.isOpen))
                 .keysRest(while: stowed || (!beside && pages.isOpen))
                 .accessibilityHidden(stowed || (!beside && pages.isOpen))
-                if stowed {
+                if stowed, !aside {
                     PlansListStowedControls(onShowList: showList)
                         .opacity(listSwipe > 0 ? 0 : 1)
                         .transition(.opacity)
@@ -123,10 +125,14 @@ public struct PlansTabRoot: View {
                 }
                 // By its place in the stack, so a page that slides away stays over the one it uncovers.
                 ForEach(Array(pages.stack.enumerated()), id: \.element.id) { place, page in
-                    PlansPageBeside(page: page, pages: pages, beside: beside) { hostRequest = PlansHostRequest(start: $0) }
-                        .padding(.leading, beside ? besideColumn : 0)
+                    PlansPageBeside(
+                        page: page,
+                        pages: pages,
+                        room: beside ? PlanPageRoom(beside: proxy.size.width - besideColumn, alone: proxy.size.width) : nil
+                    ) { hostRequest = PlansHostRequest(start: $0) }
+                        .padding(.leading, beside && !aside ? besideColumn : 0)
                         // Nothing of the map shows in the room kept clear beside the Duo's fold.
-                        .background { if beside { Theme.Color.appBg.padding(.leading, column).ignoresSafeArea() } }
+                        .background { if beside { Theme.Color.appBg.padding(.leading, aside ? 0 : column).ignoresSafeArea() } }
                         .transition(beside ? .identity : .move(edge: .trailing))
                         .zIndex(Double(place + 1))
                 }
@@ -175,6 +181,9 @@ public struct PlansTabRoot: View {
                 showsAreaPicker = false
                 askTopic = nil
             }
+        }
+        .onChange(of: rootTabs.reselection?.id) { _, _ in
+            if let again = rootTabs.reselection, again.tab == .plans { closePages(agreed: again.agreed) }
         }
         .onChange(of: rootTabs.selected) { _, selected in
             // Another tab (a link's, Messages): the plan a new account opened on stays here as any plan would.
@@ -397,5 +406,17 @@ public struct PlansTabRoot: View {
             plans.pendingHost = nil
             hostRequest = request
         }
+    }
+}
+
+private extension PlansTabRoot {
+    /// The tab tapped again goes back to its first screen, so the pages opened beside it go too. `agreed`: the person was
+    /// just asked about what isn't saved in this tab, and isn't asked twice.
+    func closePages(agreed: Bool) {
+        guard pages.isOpen else { return }
+        let close: @MainActor () -> Void = {
+            withAnimation(pages.hasRoom ? nil : PlansListStow.animation) { pages.close() }
+        }
+        if !agreed, pages.holdsUnsavedPage { rootTabs.heldSidebarPick = HeldSidebarPick(run: close) } else { close() }
     }
 }

@@ -92,18 +92,6 @@ extension CGPoint {
     }
 }
 
-/// The window's key (an iPad with a keyboard); a playing Moment's are the viewer's own (`MomentsViewerKeys`).
-extension ReinventedPostWindowHost {
-    /// Escape closes a post's window.
-    var closeKey: some View {
-        Button("Close") { model.close() }
-            .keyboardShortcut(.escape, modifiers: [])
-            .opacity(0)
-            .frame(width: 1, height: 1)
-            .accessibilityHidden(true)
-    }
-}
-
 extension ReinventedPostWindowHost {
     /// A kept Moment's name in the window: the window closes and the profile opens on the Pulse tab's stack, as a post's
     /// author does from here (a business's page by its link). None for the Pantopus account or a made-up name.

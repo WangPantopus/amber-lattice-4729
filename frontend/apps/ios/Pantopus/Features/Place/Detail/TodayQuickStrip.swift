@@ -16,15 +16,11 @@ struct TodayQuickStrip: View {
 
     var body: some View {
         Group {
-            if twoColumns {
-                // Beside another column the row can't run on to the screen's edge: two rows of two where four don't fit.
+            if twoColumns || WideLayout.isBigScreen {
+                // Beside another column, Ask or the side menu the row can't run on to the screen's edge: two rows of
+                // two where four don't fit.
                 ViewThatFits(in: .horizontal) {
-                    HStack(spacing: Spacing.s2) {
-                        ask()
-                        orderAndBook()
-                        pay()
-                        post()
-                    }
+                    row
                     VStack(spacing: Spacing.s2) {
                         HStack(spacing: Spacing.s2) {
                             ask(fills: true)
@@ -35,18 +31,14 @@ struct TodayQuickStrip: View {
                             post(fills: true)
                         }
                     }
+                    // The largest text sizes: a row that scrolls inside its column, no word cut.
+                    ScrollView(.horizontal, showsIndicators: false) { row }
                 }
                 .padding(.vertical, 2)
                 .frame(maxWidth: .infinity, alignment: .leading)
             } else {
                 ScrollView(.horizontal, showsIndicators: false) {
-                    HStack(spacing: Spacing.s2) {
-                        ask()
-                        orderAndBook()
-                        pay()
-                        post()
-                    }
-                    .padding(.vertical, 2)
+                    row.padding(.vertical, 2)
                 }
                 .scrollClipDisabled()
             }
@@ -54,6 +46,15 @@ struct TodayQuickStrip: View {
         .padding(.top, Spacing.s3)
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("today.quickStrip")
+    }
+
+    private var row: some View {
+        HStack(spacing: Spacing.s2) {
+            ask()
+            orderAndBook()
+            pay()
+            post()
+        }
     }
 
     private func ask(fills: Bool = false) -> some View {

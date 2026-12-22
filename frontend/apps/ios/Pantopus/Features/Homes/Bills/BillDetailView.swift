@@ -139,6 +139,7 @@ final class BillDetailViewModel {
 
 struct BillDetailView: View {
     @State private var viewModel: BillDetailViewModel
+    @Environment(\.besideList) private var besideList
     private let onBack: @Sendable () -> Void
     private let onEdit: @Sendable () -> Void
 
@@ -149,11 +150,7 @@ struct BillDetailView: View {
         onEdit: @escaping @Sendable () -> Void = {},
         onChanged: @escaping @Sendable () -> Void = {}
     ) {
-        _viewModel = State(initialValue: BillDetailViewModel(
-            homeId: homeId,
-            billId: billId,
-            onChanged: onChanged
-        ) {
+        _viewModel = State(initialValue: BillDetailViewModel(homeId: homeId, billId: billId, onChanged: onChanged) {
             Task { @MainActor in onBack() }
         })
         self.onBack = onBack
@@ -178,10 +175,7 @@ struct BillDetailView: View {
                     onRemove: removeBill
                 )
             case let .error(message):
-                ErrorShell(
-                    message: message,
-                    onBack: onBack
-                ) {
+                ErrorShell(message: message, onBack: onBack) {
                     Task { await viewModel.load() }
                 }
             }
@@ -193,7 +187,10 @@ struct BillDetailView: View {
     }
 
     private func markPaid() {
-        Task { await viewModel.markPaid() }
+        Task {
+            await viewModel.markPaid()
+            if viewModel.saveError == nil { besideList?.itemChanged() }
+        }
     }
 
     private func removeBill() {

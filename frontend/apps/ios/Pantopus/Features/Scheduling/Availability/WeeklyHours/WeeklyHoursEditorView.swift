@@ -21,7 +21,6 @@ struct WeeklyHoursEditorView: View {
         _viewModel = State(wrappedValue: viewModel)
     }
 
-    /// View-local target for the time-range picker sheet (which day + range).
     private var isReady: Bool {
         if case .ready = viewModel.phase { return true }
         return false

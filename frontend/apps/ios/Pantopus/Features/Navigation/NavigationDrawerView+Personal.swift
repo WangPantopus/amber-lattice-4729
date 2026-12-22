@@ -161,24 +161,30 @@ extension NavigationDrawerView {
         destination: NavigationDrawerDestination,
         identifier: String
     ) -> some View {
-        Button {
+        // Its screen is on view: lit in the sidebar, as the rows above are.
+        let isLit = pinned && litRow == destination
+        return Button {
             dismiss()
             onSelect(destination)
         } label: {
             HStack(spacing: Spacing.s2) {
-                Icon(icon, size: 18, strokeWidth: 2, color: Theme.Color.appTextSecondary)
+                Icon(icon, size: 18, strokeWidth: 2, color: isLit ? Theme.Color.primaryInk : Theme.Color.appTextSecondary)
                 Text(title)
-                    .font(.system(size: 14.5, weight: .semibold))
-                    .foregroundStyle(Theme.Color.appText)
+                    .font(.system(size: 14.5, weight: isLit ? .bold : .semibold))
+                    .foregroundStyle(isLit ? Theme.Color.primaryInkStrong : Theme.Color.appText)
                     .lineLimit(1)
             }
             .frame(maxWidth: .infinity, minHeight: 46)
-            .background(Theme.Color.appSurfaceSunken, in: RoundedRectangle(cornerRadius: Radii.md, style: .continuous))
+            .background(
+                isLit ? Theme.Color.primary50 : Theme.Color.appSurfaceSunken,
+                in: RoundedRectangle(cornerRadius: Radii.md, style: .continuous)
+            )
             .contentShape(Rectangle())
             .pointerRowHover(cornerRadius: Radii.md)
         }
         .buttonStyle(.plain)
         .accessibilityIdentifier(identifier)
+        .accessibilityAddTraits(isLit ? .isSelected : [])
     }
 
     // MARK: ← Back to Personal

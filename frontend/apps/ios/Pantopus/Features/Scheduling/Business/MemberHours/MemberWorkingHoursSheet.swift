@@ -381,7 +381,7 @@ struct MemberWorkingHoursSheet: View {
             }
             Spacer()
         }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .centeredClearOfFold()
         .padding(.horizontal, Spacing.s8)
     }
 

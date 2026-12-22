@@ -403,7 +403,7 @@ struct InviteeManageBookingView: View {
             .padding(.horizontal, Spacing.s4)
             .padding(.bottom, Spacing.s4)
         }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .centeredClearOfFold()
         .padding(.horizontal, Spacing.s5)
     }
 

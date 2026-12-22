@@ -55,11 +55,26 @@ struct NavigationMenuButton: View {
             }
             .buttonStyle(.plain)
             .accessibilityLabel("Menu")
-            .accessibilityHint(rootTabs.sidebarFits ? (rootTabs.sidebarFolded ? "Shows the menu" : "Hides the menu") : "")
+            .accessibilityHint(rootTabs.menuHint)
             .accessibilityIdentifier(accessibilityIdentifier)
             // Every tab's first screen carries this button: the guidance pointer "Menu" rings it.
             .guidanceAnchor(.tipMenu)
         }
+    }
+}
+
+extension View {
+    /// What ☰ does where the menu is a sidebar, on a menu button a screen draws itself. Before sign-in there's no menu.
+    func menuButtonHint() -> some View {
+        modifier(MenuButtonHint())
+    }
+}
+
+private struct MenuButtonHint: ViewModifier {
+    @Environment(RootTabModel.self) private var rootTabs: RootTabModel?
+
+    func body(content: Content) -> some View {
+        content.accessibilityHint(rootTabs?.menuHint ?? "")
     }
 }
 

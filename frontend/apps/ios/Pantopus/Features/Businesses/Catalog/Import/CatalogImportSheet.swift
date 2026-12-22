@@ -23,6 +23,9 @@ struct CatalogImportSheet: View {
     @State private var showsCamera = false
     @State private var picksFile: FileKind?
     @State private var asksToLeave = false
+    /// The sheet's width, for the ways in beside what the chosen one needs.
+    @State private var width: CGFloat = 0
+    @Environment(\.dynamicTypeSize) private var typeSize
     @Environment(\.dismiss) private var dismiss
     /// Closes the sheet; true when the catalog changed.
     private let onClose: @MainActor (Bool) -> Void
@@ -172,15 +175,28 @@ private extension CatalogImportSheet {
                         .accessibilityIdentifier("catalogImport.failure")
                     if !suggested(failure).isEmpty { suggestions(failure) }
                 }
-                tiles
-                laneBody
+                // On a wide sheet the ways in stay on the left and what the chosen one needs is beside them; elsewhere it
+                // is under them. It keeps its place either way, so a turn keeps what was typed or picked in it.
+                WideColumns {
+                    tiles
+                        .placeColumn(.leading, order: 0)
+                    laneBody
+                        .padding(.top, Spacing.s4)
+                        .placeColumn(.trailing, order: 1, trimsTop: Spacing.s4)
+                }
             }
             .padding(Spacing.s4)
-            .frame(maxWidth: 640)
+            .frame(maxWidth: isWide ? .infinity : 640)
             .frame(maxWidth: .infinity)
         }
         .scrollDismissesKeyboard(.interactively)
+        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
         .accessibilityIdentifier("catalogImport.lanes")
+    }
+
+    /// A sheet wide enough for two columns (the shared rule).
+    private var isWide: Bool {
+        WideLayout.splits(width: width, margin: Spacing.s4, dynamicTypeSize: typeSize)
     }
 
     private func suggested(_ failure: CatalogImportModel.Failure) -> [CatalogImportLane] {

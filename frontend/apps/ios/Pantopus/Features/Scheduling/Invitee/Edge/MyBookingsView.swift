@@ -55,6 +55,7 @@ struct MyBookingsView: View {
             if let toast = viewModel.toastMessage {
                 ToastView(message: ToastMessage(text: toast, kind: .neutral))
                     .padding(.bottom, Spacing.s16)
+                    .besideFold()
                     .transition(.move(edge: .bottom).combined(with: .opacity))
                     .dismissToast(after: toast, minimum: 2) {
                         viewModel.toastMessage = nil

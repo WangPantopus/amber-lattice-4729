@@ -44,16 +44,6 @@ struct OpenBeside {
     }
 }
 
-/// Closes the item open beside a list.
-struct CloseOpenedBeside {
-    let close: @MainActor () -> Void
-
-    @MainActor
-    func callAsFunction() {
-        close()
-    }
-}
-
 extension EnvironmentValues {
     /// The tab root's screens for a list to open beside itself: a `HubRoute`'s in the Place and Business Mode stacks, a
     /// `YouRoute`'s in the Profile stack. Nil where a list has no root to ask (another tab's stack, the Mail tab with its
@@ -61,9 +51,6 @@ extension EnvironmentValues {
     /// second column at all. A sheet or cover with a stack of its own inherits it: put `.environment(\.openBeside, nil)`
     /// on that stack, or what the item pushes lands under the cover.
     @Entry var openBeside: OpenBeside?
-
-    /// Closes the item open beside a list: `ListBesideDetail` sets it on the opened item.
-    @Entry var closeOpenedBeside: CloseOpenedBeside?
 }
 
 extension ListOfRowsView {
@@ -102,8 +89,8 @@ final class BesidePlace<Route: Hashable> {
     let route: Route
     /// The list's route; nil for a list that is the stack's root.
     fileprivate let list: Route?
-    /// Closes the screen beside its list.
-    fileprivate var close: CloseOpenedBeside?
+    /// The list the screen is beside: closes the screen, and reads its rows again.
+    fileprivate var besideList: BesideList?
     /// The screen itself, which alone keeps this: gone once another row is opened or the list is left.
     fileprivate weak var screen: BesideScreen<Route>?
     /// The change being made now took the screen off, so the rest of it ("back until My homes") sees the stack without
@@ -146,7 +133,7 @@ final class BesidePlace<Route: Hashable> {
         Task { @MainActor [weak self] in self?.isOff = false }
         guard closing, !isClosed, screen != nil else { return }
         isClosed = true
-        close?()
+        besideList?.close()
     }
 }
 
@@ -252,7 +239,7 @@ struct OpenedBesideScreen<Route: Hashable, Screen: View>: View {
     @State private var opened: BesideScreen<Route>
     private let places: BesidePlaces<Route>
     private let screen: (BesidePlace<Route>) -> Screen
-    @Environment(\.closeOpenedBeside) private var close
+    @Environment(\.besideList) private var besideList
 
     /// `list`: the route of the list it opens from, nil for the stack's root. `places`: the root's. `screen` builds it as
     /// the root pushes it, on a copy of the root that is told the place given.
@@ -276,7 +263,7 @@ struct OpenedBesideScreen<Route: Hashable, Screen: View>: View {
             // It doesn't grow out of its row, and a post keeps its pull to refresh, as beside the feed (`PulseSplitView`).
             .environment(\.itemZoomNamespace, nil)
             .onAppear {
-                opened.place.close = close
+                opened.place.besideList = besideList
                 places.add(opened.place)
             }
     }

@@ -217,7 +217,7 @@ struct NoShowReportView: View {
                 .frame(maxWidth: 280)
             Spacer()
         }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .centeredClearOfFold()
         .padding(.horizontal, Spacing.s6)
         .background(Theme.Color.appBg)
         .accessibilityElement(children: .combine)

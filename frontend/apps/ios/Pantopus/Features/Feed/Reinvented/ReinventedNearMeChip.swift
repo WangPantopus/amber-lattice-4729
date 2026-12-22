@@ -23,9 +23,9 @@ struct ReinventedNearMeChip: View {
 
     /// Offered on Around me to a person with no Home (as this phone last read it) whose location isn't shared yet, and
     /// no place searched in the lens.
-    static func offered(reach: String) -> Bool {
+    static func offered(reach: String, searched: ReinventedSearchedPlace.Place?) -> Bool {
         reach == "around" && RootTabOrder.knownNoHome() && !DeviceLocationProvider.shared.isAuthorized
-            && ReinventedSearchedPlace.shared.place == nil
+            && searched == nil
     }
 
     var body: some View {
@@ -64,7 +64,7 @@ struct ReinventedNearMeChip: View {
         }
         found = true
         map.lookMoved()
-        if let open = ReinventedSearchedPlace.shared.lastOpen, map.shownRegion != nil {
+        if let open = map.searched.lastOpen, map.shownRegion != nil {
             map.flyTown(to: coordinate, into: open)
         } else {
             map.fly(ReinventedMapModel.townRegion(around: coordinate), seconds: 0.5)
@@ -122,7 +122,7 @@ extension ReinventedMapModel {
     func goToPhone() {
         let location = DeviceLocationProvider.shared
         if location.isAuthorized, let here = location.lastKnown() {
-            flyTown(to: here, into: ReinventedSearchedPlace.shared.lastOpen)
+            flyTown(to: here, into: searched.lastOpen)
             return
         }
         Task {
@@ -134,7 +134,7 @@ extension ReinventedMapModel {
             lookMoved()
             if let here {
                 let coordinate = CLLocationCoordinate2D(latitude: here.latitude, longitude: here.longitude)
-                flyTown(to: coordinate, into: ReinventedSearchedPlace.shared.lastOpen)
+                flyTown(to: coordinate, into: searched.lastOpen)
             } else {
                 // Allowed, but no fix yet: the map follows the phone once it has one and stays where it is until then
                 // (never `.automatic`, which frames the map's own pins: `ReinventedMapStart`).

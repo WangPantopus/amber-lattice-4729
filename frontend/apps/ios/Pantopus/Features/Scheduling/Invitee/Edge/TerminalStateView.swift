@@ -53,7 +53,7 @@ struct TerminalStateView: View {
             Shimmer(width: 180, height: 18)
             Shimmer(width: 220, height: 12)
         }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .centeredClearOfFold()
         .accessibilityLabel("Loading")
     }
 
@@ -78,7 +78,7 @@ struct TerminalStateView: View {
             Spacer(minLength: 0)
         }
         .padding(.horizontal, Spacing.s5)
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .centeredClearOfFold()
         .safeAreaInset(edge: .bottom) { dock(kind: kind) }
         .accessibilityElement(children: .contain)
         .accessibilityLabel("\(copy.title). \(copy.body)")

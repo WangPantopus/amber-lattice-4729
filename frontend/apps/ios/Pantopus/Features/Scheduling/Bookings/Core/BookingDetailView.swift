@@ -15,6 +15,8 @@ import SwiftUI
 struct BookingDetailView: View {
     @State var viewModel: BookingDetailViewModel
     @Environment(\.dismiss) private var dismiss
+    /// Beside its list, where a row read since would show that this page is old.
+    @Environment(\.isOpenedBesideList) private var isBesideList
 
     init(viewModel: BookingDetailViewModel) {
         _viewModel = State(wrappedValue: viewModel)
@@ -30,7 +32,10 @@ struct BookingDetailView: View {
         .background(Theme.Color.appBg)
         .navigationBarBackButtonHidden(true)
         .toolbar(.hidden, for: .navigationBar)
-        .task(id: viewModel.actorId) { await viewModel.load() }
+        .task(id: viewModel.actorId) {
+            if isBesideList { await viewModel.reread() } else { await viewModel.load() }
+        }
+        .onMoneyChanged { if isBesideList { await viewModel.reread() } }
         .refreshesBookingsOnClose()
         .tellsListBeside(booking: viewModel.detail)
         .offlineBanner(isOffline: !NetworkMonitor.shared.isOnline)

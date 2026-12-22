@@ -182,6 +182,8 @@ struct PlanChatScreen: View {
                 onOpenProfile: { profileUserId = $0 }
             )
             .toolbar(.hidden, for: .navigationBar)
+            .readableColumn()
+            .modifier(PlanChatEscape { profileUserId = nil })
             .navigationDestination(item: $directMessage) { dest in
                 ChatConversationView(
                     viewModel: ChatConversationViewModel(
@@ -195,7 +197,25 @@ struct PlanChatScreen: View {
                 ) { directMessage = nil }
                     .toolbar(.hidden, for: .navigationBar)
                     .hidesTabBar(!besideMap)
+                    .readableColumn()
+                    .modifier(PlanChatEscape { directMessage = nil })
             }
+        }
+    }
+}
+
+/// VoiceOver's two-finger scrub on a screen opened from the chat goes back to what is under it. Beside a plan it would
+/// close the whole page otherwise (`PlansPageBeside`); on a phone the stack does it by itself.
+private struct PlanChatEscape: ViewModifier {
+    let close: () -> Void
+
+    func body(content: Content) -> some View {
+        if WideLayout.mayBeBigScreen {
+            content
+                .accessibilityElement(children: .contain)
+                .accessibilityAction(.escape) { close() }
+        } else {
+            content
         }
     }
 }

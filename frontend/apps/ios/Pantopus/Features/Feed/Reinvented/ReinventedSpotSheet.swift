@@ -3,9 +3,11 @@
 //  Pantopus
 //
 //  Sheet for co-located pins at one spot (e.g., regular Posts or mixed Posts + Moments sharing an approximate-area
-//  cell or venue that can never split by zooming in), so every item in the stack is one tap away.
+//  cell or venue that can never split by zooming in), so every item in the stack is one tap away. On an iPad and the
+//  open iPhone Duo it is a popover that points at the pin, with the map in view around it.
 //
 
+import MapKit
 import SwiftUI
 
 struct ReinventedSpotGroup: Identifiable {
@@ -13,6 +15,7 @@ struct ReinventedSpotGroup: Identifiable {
     let items: [ReinventedMapModel.Item]
 }
 
+/// Goes on the map itself: the popover is placed in the map's own points.
 struct ReinventedSpotSheetModifier: ViewModifier {
     @Binding var spotGroup: ReinventedSpotGroup?
     let model: ReinventedPulseModel
@@ -23,26 +26,60 @@ struct ReinventedSpotSheetModifier: ViewModifier {
     @State private var pendingRun: [MomentRingDTO]?
 
     func body(content: Content) -> some View {
-        content.sheet(item: $spotGroup, onDismiss: performPending) { group in
-            ReinventedSpotSheet(
-                group: group,
-                momentRun: Self.playableMoments(in: group.items) { model.isMine($0) },
-                onWatchMoments: { run in
-                    pendingRun = run
-                    spotGroup = nil
-                },
-                onPick: { item in
-                    pendingPick = item
-                    spotGroup = nil
-                },
-                onClose: {
-                    spotGroup = nil
+        if WideLayout.mayBeBigScreen {
+            MapReader { proxy in
+                content.popover(item: open(atPin: true), attachmentAnchor: .rect(pin(on: proxy))) { group in
+                    list(group, atPin: true)
+                        .frame(idealWidth: 380)
+                        .presentationBackground(Theme.Color.appBg)
+                        // In an iPad window narrowed to a phone's width, the system shows it as a sheet.
+                        .presentationDetentsFittingContentOnIPad([.medium, .large], dragIndicator: .visible)
+                        // Gone, as the sheet's `onDismiss`: what was picked opens now.
+                        .onDisappear(perform: performPending)
                 }
-            )
-            // On an iPad a card; its navigation stack gives it no height of its own, so it is given one.
-            .frame(idealHeight: 480)
-            .presentationDetentsFittingContentOnIPad([.medium, .large], dragIndicator: .visible)
+            }
+            .sheet(item: open(atPin: false), onDismiss: performPending) { sheet($0) }
+        } else {
+            content.sheet(item: $spotGroup, onDismiss: performPending) { sheet($0) }
         }
+    }
+
+    /// The popover on a big screen, the sheet on the closed Duo: folding or opening it moves the open list over.
+    private func open(atPin: Bool) -> Binding<ReinventedSpotGroup?> {
+        Binding(
+            get: { WideLayout.isBigScreen == atPin ? spotGroup : nil },
+            set: { group in if group == nil, WideLayout.isBigScreen == atPin { spotGroup = nil } }
+        )
+    }
+
+    /// The tapped pin on the map (48 to 64 points across, its foot on the spot).
+    private func pin(on proxy: MapProxy) -> Anchor<CGRect>.Source {
+        guard let lead = spotGroup?.items.first, let foot = proxy.convert(lead.coordinate, to: .local) else { return .bounds }
+        return .rect(CGRect(x: foot.x - 28, y: foot.y - 56, width: 56, height: 56))
+    }
+
+    private func sheet(_ group: ReinventedSpotGroup) -> some View {
+        list(group, atPin: false)
+            .presentationDetentsFittingContentOnIPad([.medium, .large], dragIndicator: .visible)
+    }
+
+    private func list(_ group: ReinventedSpotGroup, atPin: Bool) -> some View {
+        ReinventedSpotSheet(
+            group: group,
+            momentRun: Self.playableMoments(in: group.items) { model.isMine($0) },
+            atPin: atPin,
+            onWatchMoments: { run in
+                pendingRun = run
+                spotGroup = nil
+            },
+            onPick: { item in
+                pendingPick = item
+                spotGroup = nil
+            },
+            onClose: {
+                spotGroup = nil
+            }
+        )
     }
 
     private func performPending() {
@@ -101,58 +138,96 @@ struct ReinventedSpotSheetModifier: ViewModifier {
 struct ReinventedSpotSheet: View {
     let group: ReinventedSpotGroup
     let momentRun: [MomentRingDTO]?
+    /// In a popover at the pin: as tall as its rows, under a title of its own (a navigation bar gives it no height).
+    var atPin = false
     let onWatchMoments: ([MomentRingDTO]) -> Void
     let onPick: (ReinventedMapModel.Item) -> Void
     let onClose: () -> Void
 
     var body: some View {
-        NavigationStack {
-            ScrollView {
-                VStack(alignment: .leading, spacing: Spacing.s3) {
-                    if let run = momentRun, run.count > 1 {
-                        let totalMoments = run.reduce(0) { $0 + $1.moments.count }
-                        Button {
-                            onWatchMoments(run)
-                        } label: {
-                            HStack(spacing: Spacing.s2) {
-                                Icon(.play, size: 14, strokeWidth: 2.4, color: .white)
-                                Text("Watch all \(totalMoments) Moments")
-                                    .pulseFont(14, weight: .semibold)
-                                    .foregroundStyle(.white)
+        if atPin {
+            VStack(spacing: Spacing.s0) {
+                titleRow
+                rows
+            }
+        } else {
+            NavigationStack {
+                rows
+                    .background(Theme.Color.appBg)
+                    .navigationTitle(title)
+                    .navigationBarTitleDisplayMode(.inline)
+                    .toolbar {
+                        ToolbarItem(placement: .topBarTrailing) {
+                            Button { onClose() } label: {
+                                Icon(.x, size: 18, strokeWidth: 2.2, color: Theme.Color.appText)
                             }
-                            .frame(maxWidth: .infinity)
-                            .padding(.vertical, 10)
-                            .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(Theme.Color.primarySolid))
+                            .accessibilityLabel("Close")
                         }
-                        .buttonStyle(.plain)
-                        .accessibilityIdentifier("reinventedPulse.spotSheet.watchAll")
                     }
-                    ForEach(group.items) { item in
-                        Button {
-                            onPick(item)
-                        } label: {
-                            ReinventedSpotRow(item: item)
+            }
+        }
+    }
+
+    private var title: String {
+        "\(group.items.count) at this spot"
+    }
+
+    private var titleRow: some View {
+        HStack(spacing: Spacing.s2) {
+            Text(title)
+                .pulseFont(sized: 17, weight: .semibold)
+                .foregroundStyle(Theme.Color.appText)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .accessibilityAddTraits(.isHeader)
+            Button(action: onClose) {
+                Icon(.x, size: 18, strokeWidth: 2.2, color: Theme.Color.appText)
+                    .frame(width: 44, height: 44)
+                    .contentShape(Rectangle())
+                    .pointerHighlight(cornerRadius: Radii.pill)
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("Close")
+        }
+        .padding(.leading, Spacing.s4)
+        .padding(.trailing, Spacing.s1)
+        .padding(.top, Spacing.s1)
+    }
+
+    private var rows: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: Spacing.s3) {
+                if let run = momentRun, run.count > 1 {
+                    let totalMoments = run.reduce(0) { $0 + $1.moments.count }
+                    Button {
+                        onWatchMoments(run)
+                    } label: {
+                        HStack(spacing: Spacing.s2) {
+                            Icon(.play, size: 14, strokeWidth: 2.4, color: .white)
+                            Text("Watch all \(totalMoments) Moments")
+                                .pulseFont(14, weight: .semibold)
+                                .foregroundStyle(.white)
                         }
-                        .buttonStyle(.plain)
-                        .accessibilityIdentifier("reinventedPulse.spotSheet.row.\(item.id)")
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 10)
+                        .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(Theme.Color.primarySolid))
                     }
+                    .buttonStyle(.plain)
+                    .accessibilityIdentifier("reinventedPulse.spotSheet.watchAll")
                 }
-                .padding(.horizontal, Spacing.s4)
-                .padding(.vertical, Spacing.s3)
-                .accessibilityElement(children: .contain)
-                .accessibilityIdentifier("reinventedPulse.spotSheet")
-            }
-            .background(Theme.Color.appBg)
-            .navigationTitle("\(group.items.count) at this spot")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .topBarTrailing) {
-                    Button { onClose() } label: {
-                        Icon(.x, size: 18, strokeWidth: 2.2, color: Theme.Color.appText)
+                ForEach(group.items) { item in
+                    Button {
+                        onPick(item)
+                    } label: {
+                        ReinventedSpotRow(item: item)
                     }
-                    .accessibilityLabel("Close")
+                    .buttonStyle(.plain)
+                    .accessibilityIdentifier("reinventedPulse.spotSheet.row.\(item.id)")
                 }
             }
+            .padding(.horizontal, Spacing.s4)
+            .padding(.vertical, Spacing.s3)
+            .accessibilityElement(children: .contain)
+            .accessibilityIdentifier("reinventedPulse.spotSheet")
         }
     }
 }
@@ -192,6 +267,7 @@ private struct ReinventedSpotRow: View {
         }
         .padding(Spacing.s3)
         .background(RoundedRectangle(cornerRadius: 14, style: .continuous).fill(Theme.Color.appSurface))
+        .pointerRowHover(cornerRadius: 14)
     }
 
     private var isHeadsUp: Bool {

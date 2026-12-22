@@ -279,9 +279,18 @@ struct MomentRelicOpened: View {
             AsyncImage(url: moment.kind == .video ? moment.poster ?? moment.media : moment.media) { image in
                 image.resizable().scaledToFit()
             } placeholder: {
-                Theme.Color.appSurfaceSunken.frame(height: 320)
+                waiting
             }
             .clipShape(RoundedRectangle(cornerRadius: Radii.lg))
+        }
+    }
+
+    /// Until the picture is here: its own shape on a big screen, so the card doesn't grow when it comes.
+    @ViewBuilder private var waiting: some View {
+        if WideLayout.isBigScreen, let across = moment.width, let down = moment.height, across > 0, down > 0 {
+            Theme.Color.appSurfaceSunken.aspectRatio(CGFloat(across / down), contentMode: .fit)
+        } else {
+            Theme.Color.appSurfaceSunken.frame(height: 320)
         }
     }
 }

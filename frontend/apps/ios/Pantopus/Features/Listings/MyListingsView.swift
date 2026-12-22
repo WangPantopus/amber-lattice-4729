@@ -12,6 +12,7 @@ import SwiftUI
 /// `GET /api/listings/me` wrapped in the List-of-Rows archetype.
 struct MyListingsView: View {
     @State private var viewModel: MyListingsViewModel
+    @Environment(\.openBeside) private var openBeside
 
     init(viewModel: MyListingsViewModel = MyListingsViewModel()) {
         _viewModel = State(initialValue: viewModel)
@@ -19,6 +20,9 @@ struct MyListingsView: View {
 
     var body: some View {
         ListOfRowsView(dataSource: viewModel)
+            .opensBeside(openBeside, placeholder: "Pick a listing to see it here.") { row in
+                [HubRoute.listingDetail(listingId: row.id), YouRoute.listingDetail(listingId: row.id)]
+            }
             .offlineBanner(isOffline: !NetworkMonitor.shared.isOnline)
             .onAppear { Analytics.track(.screenMyListingsViewed) }
     }

@@ -43,7 +43,7 @@ struct DefaultRemindersView: View {
         }
         .background(Theme.Color.appBg)
         .navigationBarBackButtonHidden(true)
-        .overlay(alignment: .bottom) { savedToast }
+        .overlay(alignment: .bottom) { savedToast.besideFold() }
         .task { await model.load() }
         .accessibilityIdentifier("scheduling.reminders")
     }

@@ -14,6 +14,7 @@ import SwiftUI
 
 public struct MyTasksView: View {
     @State private var viewModel: MyTasksViewModel
+    @Environment(\.openBeside) private var openBeside
 
     public init(viewModel: MyTasksViewModel) {
         _viewModel = State(initialValue: viewModel)
@@ -28,6 +29,9 @@ public struct MyTasksView: View {
             RebookRailView { gig in
                 viewModel.rebook(gig)
             }
+        }
+        .opensBeside(openBeside, placeholder: "Pick a task to see it here.") { row in
+            [HubRoute.gigDetail(gigId: row.id), YouRoute.gigDetail(gigId: row.id)]
         }
         .accessibilityIdentifier("my-tasks")
         .onDisappear { viewModel.retire() }

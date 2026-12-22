@@ -869,7 +869,7 @@ extension RootTabView {
             model: model,
             sidebar: { sideMenu(asSidebar: true) },
             menu: { sideMenu(asSidebar: false) },
-            readSidebar: readSidebar
+            readSidebar: { readSidebar(appearing: $0) }
         )
     }
 
@@ -941,7 +941,8 @@ extension RootTabView {
     }
 
     /// The sidebar has no opening to read on: it reads when it comes into view, and when the app comes back.
-    private func readSidebar() {
+    /// `appearing`: the sidebar has just come into view, and reads what the person may open there by itself.
+    private func readSidebar(appearing: Bool = false) {
         // While the launch reads the rest itself: Business Mode comes back on its read of the businesses. A read that
         // failed then is made again here once the launch has stopped waiting for it (`businessesKnown`).
         guard drawerModel.homesLoaded || drawerModel.businessesLoaded || model.businessesKnown else {
@@ -951,7 +952,7 @@ extension RootTabView {
         }
         readMenu()
         ToPayCountStore.shared.refresh()
-        Task { await drawerModel.loadAccess() }
+        if !appearing { Task { await drawerModel.loadAccess() } }
         Task { await RewardsOffer.shared.refresh(account: signedInUserID) }
     }
 
@@ -1218,7 +1219,7 @@ private struct CreateOrAskHost: ViewModifier {
         content
             .sheet(isPresented: $model.showsCreateSheet, onDismiss: openPicked) {
                 CreateOrAskSheet(business: business) { model.pendingCreate = $0 }
-                    .presentationDetentsFittingContentOnIPad([.medium, .large], dragIndicator: .visible)
+                    .presentationDetentsFittingContentOnIPad(CreateOrAskSheet.detents, dragIndicator: .visible)
             }
             .fullScreenCover(isPresented: $model.composingPost) {
                 PulseComposeFlowView(
@@ -1402,12 +1403,12 @@ extension RootTabView {
             model.selected = tab
             return
         }
-        model.tapAgain(tab) {
+        model.tapAgain(tab) { agreed in
             if tab == .place, model.placeAtRoot { model.placeReselectedAtRoot = UUID() }
             if tab == .today { model.todayReselected = UUID() }
             if tab == RootTab.pulseHome { model.pulseHomeReselected = UUID() }
             if tab == .profile { model.profileReselected = UUID() }
-            model.reselection = RootTabReselection(tab: tab)
+            model.reselection = RootTabReselection(tab: tab, agreed: agreed)
         }
     }
 
@@ -1416,8 +1417,8 @@ extension RootTabView {
     func openProfileTab() {
         model.showsNavigationMenu = false
         if model.selected == .profile {
-            model.tapAgain(.profile) {
-                model.reselection = RootTabReselection(tab: .profile)
+            model.tapAgain(.profile) { agreed in
+                model.reselection = RootTabReselection(tab: .profile, agreed: agreed)
                 model.profileReselected = UUID()
             }
         } else {
@@ -1504,7 +1505,7 @@ public struct TodayTabRoot: View {
             }
         }
         .id(generation)
-        .sheet(item: $systemSheet) { request in request.makeView() }
+        .systemSheet($systemSheet)
         .onChange(of: router.pending(in: rootTabs.sceneID)) { _, pending in
             consumeDeepLinkIfNeeded(pending: pending)
         }

@@ -7,7 +7,9 @@
 //  through the same section cards the claimed dashboard uses, then the
 //  one locked (Band B) descriptor and a sticky "Create a free account"
 //  wall. Older backends that send only `free` still render the three
-//  legacy tiles. A6 region body lives here too.
+//  legacy tiles. A6 region body lives here too. On a big screen the wall is
+//  one line under the facts' two columns, or a card beside them where the
+//  window has room for all three (`PlaceSaveWall`).
 //
 
 import SwiftUI
@@ -29,8 +31,13 @@ struct PlacePreviewBody: View {
     /// The looked-up address, for "Ask Pantopus: what does this mean for me?" (the reading, SPEC 5.2).
     var readingAddress: String?
     @State private var reading: PlaceReadingRequest?
+    /// The room this page is offered.
+    @State private var width: CGFloat = 0
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
+        // On a big screen the wall waits for the page's width, so it never starts as a phone's bar.
+        let place = width == 0 && WideLayout.mayBeBigScreen ? nil : PlaceSaveWall.Place(width: width, typeSize: typeSize)
         VStack(spacing: 0) {
             header
             ScrollViewReader { proxy in
@@ -45,12 +52,21 @@ struct PlacePreviewBody: View {
                         onRetry: onRetry,
                         retrying: retrying
                     )
+                    .padding(.trailing, place == .beside ? PlaceSaveWall.cardWidth + PlaceColumnsSplit.gap : 0)
                     .padding(.horizontal, 16)
-                    .padding(.bottom, 120)
+                    .padding(.bottom, place == .beside ? Spacing.s8 : 120)
+                }
+            }
+            .overlay(alignment: place == .beside ? .topTrailing : .bottom) {
+                if let place {
+                    PlaceSaveWall(place: place, signedInEntry: signedInEntry, onContinue: onCreateAccount)
                 }
             }
         }
-        .overlay(alignment: .bottom) { wall }
+        .frame(minWidth: 0, maxWidth: .infinity)
+        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
+        // The facts' two columns, and the wall beside them, take the window; the address before them stays in the column.
+        .placeColumnsWiden()
         .sheet(item: $reading) { request in
             PlaceReadingSheet(
                 request: request,
@@ -105,27 +121,6 @@ struct PlacePreviewBody: View {
         .padding(.vertical, 8)
         // On an iPad the header runs the window's width: Back in its top-left corner, Sign in in its top-right.
         .topBarSpansWindow()
-    }
-
-    private var wall: some View {
-        VStack(spacing: 10) {
-            Text("Save this address. It opens fresh every day.")
-                .font(.system(size: 14.5, weight: .semibold))
-                .multilineTextAlignment(.center)
-                .foregroundStyle(Theme.Color.appText)
-            PrimaryButton(title: signedInEntry ? "Continue" : "Save it, free") { onCreateAccount() }
-                .accessibilityIdentifier("place.preview.continue")
-            Text(signedInEntry
-                ? "Saving a place does not create or verify a Home."
-                : "Your preview stays on this device for up to 24 hours while you sign in.")
-                .font(Theme.Font.caption).foregroundStyle(Theme.Color.appTextMuted)
-        }
-        .padding(.horizontal, 16)
-        .padding(.top, 14)
-        .padding(.bottom, Spacing.s6)
-        .frame(maxWidth: .infinity)
-        .background(.bar)
-        .overlay(alignment: .top) { Rectangle().fill(Theme.Color.appBorder).frame(height: 1) }
     }
 }
 
@@ -186,7 +181,7 @@ struct PlacePreviewContent: View {
             ) { ballotGovernments = nil }
                 .presentationDragIndicator(.hidden)
                 // The governments' story is long and animated: page-sized on an iPad, not a tall narrow form.
-                .presentationSizingPageOnIPad()
+                .presentationSizingPageFittedOnIPad()
         }
     }
 

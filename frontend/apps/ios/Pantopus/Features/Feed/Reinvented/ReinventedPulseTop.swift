@@ -11,6 +11,7 @@ import SwiftUI
 
 struct ReinventedPulseTopLine: View {
     let model: ReinventedPulseModel
+    let placeSearched: ReinventedSearchedPlace.Place?
     let inAtlas: Bool
     /// Filters and When apply (not in My Atlas or Explore).
     let filtering: Bool
@@ -26,7 +27,7 @@ struct ReinventedPulseTopLine: View {
 
     /// The place searched in the lens, while Around me shows it.
     private var searched: ReinventedSearchedPlace.Place? {
-        inAtlas || model.reach != "around" ? nil : ReinventedSearchedPlace.shared.place
+        inAtlas || model.reach != "around" ? nil : placeSearched
     }
 
     var body: some View {

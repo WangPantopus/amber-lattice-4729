@@ -73,12 +73,15 @@ struct PayLinkCheckoutView: View {
         case let .ready(preview):
             asked(preview)
         case let .paid(screen):
+            // On a big screen the receipt shown to the staff is one centred card, its button as wide under it.
             PaidScreenView(paid: screen) { problem in
                 close()
                 PaymentProblemChat.open(problem)
             }
+            .padBottomActionWidth()
             PrimaryButton(title: "Done") { close() }
                 .accessibilityIdentifier("payLink.done")
+                .padBottomActionWidth()
         case .confirming:
             confirming
         }

@@ -14,6 +14,8 @@ import SwiftUI
 struct MailCampaignDashboardView: View {
     @State private var viewModel: MailCampaignDashboardViewModel
     @State private var confirmsEnd = false
+    /// The list it is open beside, on a big screen.
+    @Environment(\.besideList) private var besideList
 
     private let campaignName: String
     private let canManage: Bool
@@ -74,12 +76,18 @@ struct MailCampaignDashboardView: View {
             titleVisibility: .visible
         ) {
             Button("End & refund unused", role: .destructive) {
-                Task { await viewModel.perform("end") }
+                Task { await perform("end") }
             }
             Button("Keep it running", role: .cancel) {}
         } message: {
             Text("Delivery stops now and can\u{2019}t be started again. Every unspent dollar goes back to your card.")
         }
+    }
+
+    /// Pause, resume or end, then the list beside it shows the new status.
+    private func perform(_ action: String) async {
+        await viewModel.perform(action)
+        besideList?.itemChanged()
     }
 
     // MARK: - States
@@ -192,13 +200,13 @@ struct MailCampaignDashboardView: View {
         VStack(spacing: Spacing.s2) {
             if campaign.canPause {
                 GhostButton(title: "Pause", isLoading: viewModel.acting == "pause", isEnabled: viewModel.acting == nil) {
-                    await viewModel.perform("pause")
+                    await perform("pause")
                 }
                 .accessibilityIdentifier("mailOffers.dashboard.pause")
             }
             if campaign.canResume {
                 PrimaryButton(title: "Resume", isLoading: viewModel.acting == "resume", isEnabled: viewModel.acting == nil) {
-                    await viewModel.perform("resume")
+                    await perform("resume")
                 }
                 .accessibilityIdentifier("mailOffers.dashboard.resume")
             }

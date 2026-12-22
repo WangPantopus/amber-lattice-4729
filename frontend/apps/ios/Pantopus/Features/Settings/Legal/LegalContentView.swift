@@ -67,6 +67,7 @@ struct LegalLongFormView: View {
             tocOpen: tocOpen,
             showBackToTop: showBackToTop,
             onShare: openShare,
+            shareSheet: shareSheet,
             onBack: onBack
         ) {
             withAnimation(Motion.screenTransition) { tocOpen.toggle() }
@@ -75,11 +76,11 @@ struct LegalLongFormView: View {
             // Mirror the design threshold: the fab appears past `scrollTop > 220`.
             showBackToTop = offset > 220
         }
-        .sheet(isPresented: $showsShareSheet) {
-            if let shareURL {
-                SystemShareSheet(items: [shareURL])
-            }
-        }
+    }
+
+    /// Behind the bar's Share: on an iPad the share sheet is a popover pointing at it.
+    private var shareSheet: @MainActor @Sendable () -> AnyView {
+        { AnyView(Color.clear.systemShareSheet(isPresented: $showsShareSheet) { shareURL.map { [$0] } ?? [] }) }
     }
 
     /// The document's public web page, which Share hands out.
@@ -106,6 +107,8 @@ struct LegalScaffold: View {
     let showBackToTop: Bool
     /// Opens the share sheet for the document's public page; `nil` hides Share.
     var onShare: (@MainActor () -> Void)?
+    /// The share sheet itself, drawn behind the Share button it opens from.
+    var shareSheet: (@MainActor @Sendable () -> AnyView)?
     let onBack: @MainActor () -> Void
     let onToggleTOC: () -> Void
 
@@ -217,7 +220,7 @@ struct LegalScaffold: View {
     /// Top-bar Share, present only when there's a public page to share.
     private var shareAction: ContentDetailTopBarAction? {
         guard onShare != nil else { return nil }
-        return ContentDetailTopBarAction(icon: .share, accessibilityLabel: "Share") {
+        return ContentDetailTopBarAction(icon: .share, accessibilityLabel: "Share", dialogs: shareSheet) {
             Task { @MainActor in onShare?() }
         }
     }

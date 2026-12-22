@@ -52,6 +52,8 @@ struct PlanNavBar: View {
             }
             .frame(maxWidth: .infinity)
             .lineLimit(1)
+            // In the middle of one page, not across the fold, while the iPhone Duo is half folded like a book.
+            .besideFold()
             if let trailingButton {
                 Button(action: trailingButton.action) {
                     Icon(trailingButton.icon, size: 20, color: Theme.Color.appText)

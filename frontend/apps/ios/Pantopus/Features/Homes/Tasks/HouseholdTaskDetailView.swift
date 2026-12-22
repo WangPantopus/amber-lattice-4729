@@ -1,8 +1,17 @@
 import SwiftUI
 
+extension EnvironmentValues {
+    /// The status the task's row shows, for a task open beside its list (`HouseholdTasksListView`).
+    @Entry var householdTaskRowStatus: String?
+}
+
 /// Task browsing is independent of the editable creation form.
 struct HouseholdTaskDetailView: View {
     @Environment(\.scenePhase) private var scenePhase
+    @Environment(\.besideList) private var besideList
+    @Environment(\.householdTaskRowStatus) private var rowStatus
+    /// `listedFacts` as last read: reading the task again takes it off the screen meanwhile.
+    @State private var knownFacts: [String?]?
     @State private var viewModel: HouseholdTaskDetailViewModel
     @State private var isVisible = false
     @State private var mountOwner: UUID?
@@ -110,7 +119,7 @@ struct HouseholdTaskDetailView: View {
                 }
             }
         }
-        .navigationTitle("Task")
+        .navigationTitleUnlessBesideList("Task")
         .navigationBarTitleDisplayMode(.inline)
         .accessibilityIdentifier("householdTaskDetail")
         .sheet(item: $attachmentPresentation) { presentation in
@@ -130,6 +139,15 @@ struct HouseholdTaskDetailView: View {
                 // A long page in a sheet: Apple's page-sized sheet on an iPad, so more of it shows; phones as before.
                 .presentationSizingPageOnIPad()
         })
+        .onChange(of: listedFacts) { _, facts in
+            guard let facts else { return }
+            if let knownFacts, knownFacts != facts { besideList?.itemChanged() }
+            knownFacts = facts
+        }
+        .onChange(of: rowStatus) { _, status in
+            // Checked off in its row, or put back: the page reads it again.
+            if let status, let task = viewModel.task, task.status != status { resumeCurrentScreen() }
+        }
         .onAppear { isVisible = true
             attachIfNeeded()
         }
@@ -186,6 +204,13 @@ struct HouseholdTaskDetailView: View {
     private struct RecurrencePresentation: Identifiable {
         let id = UUID()
         let model: HomeTaskRecurrenceViewModel
+    }
+
+    /// What the household's list shows of this task: a change here (done, a new repeat) reads the rows beside it again.
+    private var listedFacts: [String?]? {
+        viewModel.task.map { task in
+            [task.title, task.status, task.priority, task.dueAt, task.assignedTo, task.recurrenceRule, task.automaticRecurrence?.label]
+        }
     }
 
     private func resumeCurrentScreen() {

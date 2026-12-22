@@ -21,15 +21,6 @@ struct PlanDetailsForm: View {
     var onBringList: () -> Void = {}
 
     @State private var showsPlacePicker = false
-    @Environment(\.dynamicTypeSize) private var typeSize
-    /// The screen's width, for whether the preview fits beside the form (`WideLayout`).
-    @State private var width: CGFloat = 0
-
-    /// On a big screen the plan's preview (what others see) sits beside the form and follows what is typed; on a
-    /// phone, a narrow window and at the accessibility sizes the form is alone, as before, and Preview shows it.
-    private var previewBeside: Bool {
-        WideLayout.splits(width: width, dynamicTypeSize: typeSize)
-    }
 
     var body: some View {
         VStack(spacing: 0) {
@@ -39,18 +30,9 @@ struct PlanDetailsForm: View {
                 trailing: step,
                 onLeading: onBack
             )
-            HStack(alignment: .top, spacing: 0) {
-                form
-                    .frame(maxWidth: previewBeside ? PlanDetailsPreviewColumn.formWidth : .infinity)
-                if previewBeside { PlanDetailsPreviewColumn(model: model) }
-            }
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
-            footer
+            PlanFormBesidePreview(model: model) { form } footer: { footer }
         }
         .background(Theme.Color.appBg)
-        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
-        // From the width where the preview fits beside the form, the reading column leaves this screen the window.
-        .wideColumnsScreen()
         .sheet(isPresented: $showsPlacePicker) {
             PlanPlacePicker(model: model, offersHereNow: model.kind == .pickupGame) { showsPlacePicker = false }
         }
@@ -347,13 +329,11 @@ struct PlanDetailsForm: View {
                 .disabled(model.problem != nil)
                 .accessibilityIdentifier("planPreviewButton")
         }
-        // A phone's button under the form and its preview, not one across the window.
+        // A phone's button under the form, not one across the window.
         .padBottomActionWidth()
         .besideFold()
         .padding(.horizontal, Spacing.s4)
         .padding(.vertical, Spacing.s3)
-        .background(Theme.Color.appSurface)
-        .overlay(alignment: .top) { Divider().overlay(Theme.Color.appBorder) }
     }
 }
 

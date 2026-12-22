@@ -73,7 +73,7 @@ public struct WaitingRoomView: View {
         }
         .background(Theme.Color.appBg)
         .navigationBarBackButtonHidden(true)
-        .toolbar(.hidden, for: .navigationBar)
+        .navigationBarHiddenUnlessBesideList()
         .accessibilityIdentifier("waitingRoom")
         .refreshesOnStoreChange(
             affects: {
