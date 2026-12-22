@@ -4,7 +4,8 @@
 //
 //  The verified-neighbor inbox list. Each row is an anonymized heads-up ("a
 //  verified neighbor nearby") with an unread dot; tapping opens the D2
-//  detail. Empty / error / loading follow the Place state rule.
+//  detail, beside the list on a big screen (`ListBesideDetail`). Empty /
+//  error / loading follow the Place state rule.
 //
 
 import SwiftUI
@@ -13,6 +14,8 @@ struct NeighborMessageInboxView: View {
     @State var viewModel: NeighborMessageInboxViewModel
     var onBack: () -> Void
     var onOpenMessage: (String) -> Void
+    /// The message open beside the list on a big screen.
+    @State private var opened: String?
 
     var body: some View {
         VStack(spacing: 0) {
@@ -47,26 +50,49 @@ struct NeighborMessageInboxView: View {
         case let .error(message):
             ErrorState(message: message) { await viewModel.load() }
         case let .loaded(messages):
-            ScrollView {
-                VStack(spacing: 8) {
-                    ForEach(messages) { message in
-                        Button { onOpenMessage(message.id) } label: {
-                            InboxRow(message: message)
+            // The list and the open message side by side where both fit (an iPad, the open Duo held sideways); the
+            // list alone elsewhere, a tap pushing the message as before.
+            ListBesideDetail(opened: $opened) { beside in
+                ScrollView {
+                    VStack(spacing: 8) {
+                        ForEach(messages) { message in
+                            Button {
+                                if beside { opened = message.id } else { onOpenMessage(message.id) }
+                            } label: {
+                                InboxRow(message: message, isOpen: beside && opened == message.id)
+                            }
+                            .buttonStyle(.plain)
+                            .accessibilityAddTraits(beside && opened == message.id ? .isSelected : [])
                         }
-                        .buttonStyle(.plain)
                     }
+                    .padding(.horizontal, 16)
+                    .padding(.top, 12)
+                    .padding(.bottom, 40)
                 }
-                .padding(.horizontal, 16)
-                .padding(.top, 12)
-                .padding(.bottom, 40)
+                .refreshable { await viewModel.refresh() }
+            } detail: { messageId in
+                NeighborMessageReceivedView(
+                    viewModel: NeighborMessageReceivedViewModel(messageId: messageId),
+                    onBack: { opened = nil },
+                    // Read now: its unread dot goes, as it does on coming back to the list from a pushed message.
+                    onRead: { Task { await viewModel.refresh() } }
+                )
+            } placeholder: {
+                Text("Pick a message to read it here.")
+                    .font(.system(size: 15))
+                    .foregroundStyle(Theme.Color.appTextSecondary)
+                    .multilineTextAlignment(.center)
+                    .padding(Spacing.s6)
+                    .accessibilityIdentifier("neighborInbox.besidePlaceholder")
             }
-            .refreshable { await viewModel.refresh() }
         }
     }
 }
 
 private struct InboxRow: View {
     let message: ReceivedNeighborMessage
+    /// Open beside the list: outlined, as Messages marks the open conversation.
+    var isOpen = false
 
     private var unread: Bool {
         message.readAt == nil
@@ -108,6 +134,12 @@ private struct InboxRow: View {
         .padding(14)
         .frame(maxWidth: .infinity, alignment: .leading)
         .placeCard()
+        .overlay {
+            if isOpen {
+                RoundedRectangle(cornerRadius: Radii.xl, style: .continuous)
+                    .strokeBorder(Theme.Color.primary600, lineWidth: 1.5)
+            }
+        }
     }
 }
 
