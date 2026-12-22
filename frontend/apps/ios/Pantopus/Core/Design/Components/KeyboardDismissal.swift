@@ -167,7 +167,7 @@ final class TextEditingState {
     }
 
     private func refresh() {
-        let editing = FirstResponder.current is UITextInput
+        let editing = FirstResponder.textBox != nil
         if editing != isEditing { isEditing = editing }
         let scenes = Set(boxes.allObjects.filter(\.isFirstResponder).compactMap {
             $0.window?.windowScene?.session.persistentIdentifier
@@ -380,13 +380,11 @@ final class FocusedTextKeeper {
     }
 
     private func revealTypedText() {
-        guard let box = FirstResponder.current as? UIView, let input = box as? UITextInput, box.window != nil else {
-            return
-        }
+        guard let box = FirstResponder.textBox, box.window != nil else { return }
         // A one-line field shows whole; in a longer text view, the line being typed.
         var target = box.bounds
-        if box is UITextView, let selection = input.selectedTextRange {
-            target = input.caretRect(for: selection.end).insetBy(dx: 0, dy: -Spacing.s3)
+        if let text = box as? UITextView, let selection = text.selectedTextRange {
+            target = text.caretRect(for: selection.end).insetBy(dx: 0, dy: -Spacing.s3)
         }
         var view = box.superview
         while let current = view {
@@ -411,6 +409,13 @@ enum FirstResponder {
         found = nil
         UIApplication.shared.sendAction(#selector(UIResponder.pantopusReportFirstResponder), to: nil, from: nil, for: nil)
         return found
+    }
+
+    /// The text box being typed in. A PDF's page and a web page also take the keyboard, to select text in: with a PDF
+    /// open, turning the iPad or the iPhone Duo scrolled it to its end.
+    static var textBox: UIView? {
+        let responder = current
+        return responder as? UITextField ?? responder as? UITextView
     }
 }
 

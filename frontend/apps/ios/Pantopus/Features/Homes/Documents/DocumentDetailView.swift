@@ -689,7 +689,7 @@ private struct PDFPreview: UIViewRepresentable {
     }
 
     func makeUIView(context _: Context) -> PDFView {
-        let view = SteadyPDFView()
+        let view = PDFView()
         view.autoScales = true
         view.displayMode = .singlePageContinuous
         view.displayDirection = .vertical
