@@ -139,7 +139,6 @@ struct ScheduleVisitView: View {
                             Spacer()
                             SelectionCheck(isOn: viewModel.whoIsHome.contains(member.id))
                         }
-                        .contentShape(Rectangle())
                         .marginRowPointer()
                     }
                     .buttonStyle(.plain)

@@ -101,6 +101,7 @@ public struct TimezoneSelectorSheet: View {
             if !query.isEmpty {
                 Button { query = "" } label: {
                     Icon(.x, size: 16, color: Theme.Color.appTextMuted)
+                        .hitArea(horizontal: 8, vertical: 8)
                         .iconPointer()
                 }
                 .buttonStyle(.plain)

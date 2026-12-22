@@ -175,7 +175,7 @@ struct ExtrasChipButton: View {
             .frame(height: 30)
             .overlay(Capsule().strokeBorder(Theme.Color.appBorder, lineWidth: 1))
             .clipShape(Capsule())
-            .contentShape(Rectangle())
+            .clickTakesAll()
             .pointerHighlight(cornerRadius: Radii.pill)
         }
         .buttonStyle(.plain)

@@ -217,9 +217,8 @@ struct PolicyBlockedView: View {
                     .font(.system(size: 12.5, weight: .bold))
                     .foregroundStyle(Theme.Color.primaryInk)
             }
+            .pointerHighlightsWords()
             .frame(maxWidth: .infinity)
-            .contentShape(Rectangle())
-            .pointerHighlight()
         }
         .buttonStyle(.plain)
         .asks(cancelQuestion, from: .button)
@@ -231,9 +230,8 @@ struct PolicyBlockedView: View {
             Text("See full cancellation policy")
                 .font(.system(size: 12, weight: .semibold))
                 .foregroundStyle(Theme.Color.appTextSecondary)
+                .pointerHighlightsWords()
                 .frame(maxWidth: .infinity)
-                .contentShape(Rectangle())
-                .pointerHighlight()
         }
         .buttonStyle(.plain)
         .padding(.top, Spacing.s2)

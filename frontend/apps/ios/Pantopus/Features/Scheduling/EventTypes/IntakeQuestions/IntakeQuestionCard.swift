@@ -60,7 +60,7 @@ struct IntakeQuestionRow: View {
                 Button(action: onDelete) {
                     Icon(.trash2, size: 15, color: Theme.Color.appTextMuted)
                         .frame(width: 30, height: 30)
-                        .contentShape(Rectangle())
+                        .clickTakesAll()
                         .pointerHighlight(cornerRadius: Radii.md)
                 }
                 .buttonStyle(.plain)
@@ -75,7 +75,7 @@ struct IntakeQuestionRow: View {
                 } label: {
                     Icon(.gripVertical, size: 16, color: Theme.Color.appTextMuted)
                         .frame(width: 30, height: 30)
-                        .contentShape(Rectangle())
+                        .clickTakesAll()
                         .pointerHighlight(cornerRadius: Radii.md)
                 }
                 .accessibilityLabel("Reorder \(displayLabel)")
@@ -241,7 +241,7 @@ struct IntakeQuestionEditGroup: View {
                 }
                 .frame(height: 40)
                 .padding(.horizontal, 6)
-                .contentShape(Rectangle())
+                .clickTakesAll()
                 .pointerHighlight()
             }
             .buttonStyle(.plain)
@@ -308,7 +308,8 @@ struct IntakeTypeSelector: View {
                 .frame(maxWidth: .infinity)
                 .frame(height: 30)
                 .background(selectedBackground(on))
-                .pointerCardHover(cornerRadius: Radii.sm)
+                .clickTakesAll()
+                .pointerCardHover(cornerRadius: 7)
         }
         .buttonStyle(.plain)
         .accessibilityLabel(type.label)

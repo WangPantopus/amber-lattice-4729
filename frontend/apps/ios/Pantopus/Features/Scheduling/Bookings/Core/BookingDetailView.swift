@@ -83,7 +83,7 @@ struct BookingDetailView: View {
                 Button { dismiss() } label: {
                     Icon(.chevronLeft, size: 21, color: Theme.Color.appText)
                         .frame(width: 34, height: 34)
-                        .contentShape(Rectangle())
+                        .clickTakesAll()
                         .pointerHighlight(cornerRadius: Radii.md)
                 }
                 .buttonStyle(.plain)
@@ -106,7 +106,7 @@ struct BookingDetailView: View {
                 } label: {
                     Icon(.moreVertical, size: 19, color: Theme.Color.appTextSecondary)
                         .frame(width: 34, height: 34)
-                        .contentShape(Rectangle())
+                        .clickTakesAll()
                         .pointerHighlight(cornerRadius: Radii.md)
                 }
                 .accessibilityLabel("More actions")
@@ -358,7 +358,7 @@ extension BookingDetailView {
                 RoundedRectangle(cornerRadius: Radii.lg, style: .continuous)
                     .strokeBorder(Theme.Color.errorLight, lineWidth: 1)
             )
-            .contentShape(Rectangle())
+            .clickTakesAll()
             .pointerHighlight(cornerRadius: Radii.lg)
         }
         .buttonStyle(.plain)

@@ -60,7 +60,7 @@ struct AutoTopBar: View {
             Button { onLeading?() } label: {
                 Icon(leading == .back ? .chevronLeft : .x, size: 21, color: Theme.Color.appText)
                     .frame(width: 40, height: 40)
-                    .contentShape(Rectangle())
+                    .clickTakesAll()
                     .pointerHighlight()
             }
             .accessibilityIdentifier(leading == .back ? "automationsTopBarBack" : "automationsTopBarClose")
@@ -298,7 +298,7 @@ struct AutoUnderlineTabs: View {
                                 .fill(on ? accent : Color.clear)
                                 .frame(height: 2)
                         }
-                        .contentShape(Rectangle())
+                        .clickTakesAll()
                         .pointerHighlight()
                 }
                 .buttonStyle(.plain)
@@ -339,7 +339,7 @@ struct AutoSegmented: View {
                         .background(on ? Theme.Color.appSurface : Color.clear)
                         .clipShape(RoundedRectangle(cornerRadius: 7, style: .continuous))
                         .pantopusShadow(on ? .sm : .init(color: .clear, opacity: 0, radius: 0, x: 0, y: 0))
-                        .contentShape(Rectangle())
+                        .clickTakesAll()
                         .pointerCardHover(cornerRadius: 7)
                 }
                 .buttonStyle(.plain)
