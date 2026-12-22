@@ -18,8 +18,20 @@ struct TransferOwnershipPreview: View {
             caption: "Nothing changes until you confirm.",
             identifier: "transferOwnershipPreview"
         ) {
-            owners
-            HomeFormNextSteps(steps: steps)
+            // Only once the owners are read: until then a co-owner's approval would be missing from both cards.
+            switch viewModel.loadState {
+            case .loaded:
+                owners
+                HomeFormNextSteps(steps: steps)
+            case .loading:
+                Shimmer(height: 180, cornerRadius: Radii.lg)
+                Shimmer(height: 180, cornerRadius: Radii.lg)
+            case .error:
+                Text("This shows once your home's owners load.")
+                    .pantopusTextStyle(.small)
+                    .foregroundStyle(Theme.Color.appTextSecondary)
+                    .homeFormPreviewCard()
+            }
         }
     }
 

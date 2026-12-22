@@ -45,7 +45,8 @@ struct InviteOwnerPreview: View {
                         .pantopusTextStyle(.body)
                         .fontWeight(.semibold)
                         .foregroundStyle(email.isEmpty ? Theme.Color.appTextMuted : Theme.Color.appText)
-                    Text("Invited to co-own · \(viewModel.grantPercent)% share")
+                    // No share: the form's split is worked out on the phone and the invitation doesn't carry it.
+                    Text("Invited to co-own")
                         .pantopusTextStyle(.caption)
                         .foregroundStyle(Theme.Color.appTextSecondary)
                 }
