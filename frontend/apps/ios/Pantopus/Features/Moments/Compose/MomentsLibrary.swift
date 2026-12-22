@@ -326,7 +326,7 @@ struct MomentsLibraryScreen: View {
             }
         default:
             if !loaded {
-                ProgressView().tint(.white)
+                ProgressView().tint(.white).centeredClearOfFold()
             } else if let assets, !assets.isEmpty {
                 grid(assets)
                     // A new album starts at its top.

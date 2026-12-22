@@ -104,8 +104,8 @@ extension MomentsDuoScreen {
     }
 
     /// The library's photos on the open Duo held sideways: as many as fit up to its fold (four), and as many of that size
-    /// past it (three), so that none lies on the fold and none changes size when the Duo is half folded or the picked
-    /// ones take the half past it. Nil on any other screen.
+    /// past it (three), so that none lies on the fold and all keep their size when the picked ones take the half past it.
+    /// Lying flat too, so nothing moves as it is half folded. Nil on any other screen.
     @MainActor var libraryColumns: [GridItem]? {
         guard pose.isWide, let fold else { return nil }
         let gap: CGFloat = 2
