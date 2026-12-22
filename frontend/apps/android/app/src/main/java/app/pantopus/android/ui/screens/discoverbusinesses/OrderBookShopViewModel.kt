@@ -49,8 +49,8 @@ data class OrderBookShopState(
     val near: ReinventedPoint? = null,
     /** "Use my location" is reading the phone's place. */
     val locating: Boolean = false,
-    /** Location is off for the app, or no fix came. */
-    val locationOff: Boolean = false,
+    /** Why "Use my location" found nowhere. */
+    val noLocation: NoLocation? = null,
     /** What local businesses sell that fits the words (two letters or more). */
     val items: List<ItemSearchHitDto> = emptyList(),
     val hasMoreItems: Boolean = false,
@@ -62,6 +62,8 @@ data class OrderBookShopState(
     /** The nearest places not on Pantopus yet, while the business map is on for the person. */
     val places: List<BusinessSearchListing> = emptyList(),
     val readingPlaces: Boolean = false,
+    /** They couldn't be read, and none from before are on screen. */
+    val placesFailed: Boolean = false,
     /** When the rows on screen were read (wall clock), and whether reading the same search again failed since. */
     val readAt: Long = 0L,
     val refreshFailed: Boolean = false,
@@ -88,9 +90,22 @@ data class OrderBookShopState(
     /** The map opened where this page looks, for these [words]. */
     fun mapOpening(words: String) = BusinessMapOpening.Nearby(words, near, filters.openNow)
 
-    /** There are results, none of them for the intent picked. */
-    val noneFit: Boolean
-        get() = intent != null && shownItems.isEmpty() && shownBusinesses.isEmpty() && (items.isNotEmpty() || businesses.isNotEmpty())
+    private val showsAny: Boolean get() = shownItems.isNotEmpty() || shownBusinesses.isNotEmpty()
+
+    /** There are results, none of them for the intent picked: without it there would be some. */
+    val noneFit: Boolean get() = intent != null && !showsAny && copy(intent = null).showsAny
+
+    /** Not a row of any kind. */
+    val showsNothing: Boolean get() = !showsAny && places.isEmpty()
+
+    /** What is here isn't known: the businesses couldn't be read or, with nothing else to show, the nearby places. */
+    val unread: Boolean get() = failed || (placesFailed && showsNothing && !noneFit)
+}
+
+/** Why "Use my location" found nowhere, as the page says it. */
+enum class NoLocation(val words: String) {
+    Refused("Location is off for Pantopus. You can add your home instead."),
+    NotFound("We couldn't find where you are. Try again, or add your home."),
 }
 
 /** One search of the businesses and of what they sell. */
@@ -200,6 +215,9 @@ class OrderBookShopViewModel
 
         /** The phone was asked for its place already: it isn't asked again with every letter. */
         private var looked = false
+
+        /** Where it was before it is asked again: that stands when no new place comes, as indoors. */
+        private var lastNear: ReinventedPoint? = null
         private var hadHome: Boolean? = null
 
         /** The search the rows on screen answer; reading the same one again and failing keeps them. */
@@ -269,6 +287,7 @@ class OrderBookShopViewModel
 
         /** The same search around where the person is now. */
         private fun lookAfresh() {
+            lastNear = near ?: lastNear
             near = null
             looked = false
             hadHome = null
@@ -278,10 +297,11 @@ class OrderBookShopViewModel
         /** "Use my location", once the system allows it. */
         fun useMyLocation() {
             if (_state.value.locating) return
-            _state.update { it.copy(locating = true, locationOff = false) }
+            _state.update { it.copy(locating = true, noLocation = null) }
             viewModelScope.launch {
                 val place = things.placeToLook(ASKED_FIX_MS)
-                _state.update { it.copy(locating = false, locationOff = place == null, needsPlace = place == null) }
+                val nowhere = NoLocation.NotFound.takeIf { place == null }
+                _state.update { it.copy(locating = false, noLocation = nowhere, needsPlace = place == null) }
                 if (place != null) {
                     near = place
                     read()
@@ -289,7 +309,7 @@ class OrderBookShopViewModel
             }
         }
 
-        fun locationRefused() = _state.update { it.copy(locating = false, locationOff = true) }
+        fun locationRefused() = _state.update { it.copy(locating = false, noLocation = NoLocation.Refused) }
 
         // The reads
 
@@ -322,8 +342,9 @@ class OrderBookShopViewModel
         /** True when there is now a place to look around. Asked of the phone once a visit, without a question to the person. */
         private suspend fun lookFromHere(): Boolean {
             if (near == null && !looked) {
+                near = things.placeToLook() ?: lastNear
+                // Only once it answered: the next letter typed meanwhile starts this read over.
                 looked = true
-                near = things.placeToLook()
             }
             return near != null
         }
@@ -400,16 +421,16 @@ class OrderBookShopViewModel
         }
 
         private fun readPlaces(again: Boolean = false) {
+            placesJob?.cancel()
             val ask = _state.value.placesAsk()?.takeIf { map.on.value }
             if (ask != null && ask == placesAnswered && !again) {
                 // Back to the search these places answer, maybe before the one after it was read.
                 _state.update { it.copy(readingPlaces = false) }
                 return
             }
-            placesJob?.cancel()
             if (ask == null) {
                 placesAnswered = null
-                _state.update { it.copy(places = emptyList(), readingPlaces = false) }
+                _state.update { it.copy(places = emptyList(), placesFailed = false, readingPlaces = false) }
                 return
             }
             _state.update { it.copy(readingPlaces = true) }
@@ -422,11 +443,15 @@ class OrderBookShopViewModel
                         found = places(ask) ?: found
                     }
                     // Places are extra: a read that failed leaves them out, or as they were for the same search.
+                    val kept = _state.value.places.takeIf { placesAnswered == ask }
+                    placesAnswered = ask.takeIf { found != null || kept != null }
                     _state.update {
-                        val kept = it.places.takeIf { placesAnswered == ask }.orEmpty()
-                        it.copy(places = found ?: kept, readingPlaces = false)
+                        it.copy(
+                            places = found ?: kept.orEmpty(),
+                            placesFailed = found == null && kept.isNullOrEmpty(),
+                            readingPlaces = false,
+                        )
                     }
-                    if (found != null) placesAnswered = ask
                 }
         }
 

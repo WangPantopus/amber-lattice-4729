@@ -177,7 +177,7 @@ internal fun BusinessSheetBody(
     val list = state.list
     val searching = state.searched != null
     when {
-        !searching && state.mapFailed && !state.lists -> LoadFailed(modifier, viewModel)
+        !searching && state.mapFailed && !state.mode.lists -> LoadFailed(modifier, viewModel)
         !searching && state.mode == BusinessMapMode.ZoomIn ->
             Notice(
                 modifier,

@@ -206,9 +206,6 @@ data class BusinessMapState(
     val distanceOrigin: BusinessOrigin?
         get() = searchedAddress?.let { BusinessOrigin(it.point, home = false) } ?: origin
 
-    /** The list follows the map, which shows a town and its surroundings at most: nobody asks for the whole country's list. */
-    val lists: Boolean get() = mode.lists && zoom >= BusinessMapViewModel.TOWN_ZOOM
-
     /** The peek deck: one card per business on the map, Pantopus businesses first, the list's order (nearest first). */
     val deck: List<BusinessPin>
         get() = list.rows.filter { it.point != null }.take(DECK_MAX)
@@ -449,9 +446,9 @@ class BusinessMapViewModel
          * The words the map was opened on are looked for in the first town it rests on. With no place known it opens on
          * the whole country, which is no place to look: they wait in the search box, unless it says something else by then.
          */
-        private fun lookForOpeningWords(zoom: Float) {
+        private fun lookForOpeningWords(box: ReinventedBox) {
             val words = _state.value.waiting ?: return
-            val onTown = zoom >= TOWN_ZOOM
+            val onTown = !box.isWide
             _state.update {
                 val unlooked = it.searched == words && it.searchedBox == null
                 when {
@@ -469,7 +466,7 @@ class BusinessMapViewModel
             box: ReinventedBox,
             zoom: Float,
         ) {
-            lookForOpeningWords(zoom)
+            lookForOpeningWords(box)
             val before = _state.value
             if (before.box == box && before.zoom == zoom && before.mode != BusinessMapMode.Unknown) return
             // A search asked for before the map first rested had nowhere to look: it looks here.
@@ -488,7 +485,7 @@ class BusinessMapViewModel
             keepListUntil = 0L
             readMap(followList = follow)
             // While the last answer was pins the list is read beside the map; out of a wide view it follows the answer.
-            val listFollows = follow && _state.value.searched == null && _state.value.lists
+            val listFollows = follow && _state.value.searched == null && before.mode.lists
             if (searchWaits || listFollows) readList(page = 1)
         }
 
@@ -758,7 +755,7 @@ class BusinessMapViewModel
         /** ✕ in the search box: the map's own answer and the box's list again. */
         fun clearSearch() {
             suggestJob?.cancel()
-            val lists = _state.value.lists
+            val lists = _state.value.mode.lists
             _state.update {
                 it.copy(
                     typed = "",
@@ -789,7 +786,7 @@ class BusinessMapViewModel
         private fun setFilters(filters: BusinessMapFilters) {
             _state.update { it.copy(filters = filters) }
             readMap()
-            if (_state.value.searched != null || _state.value.lists) readList(page = 1)
+            if (_state.value.searched != null || _state.value.mode.lists) readList(page = 1)
         }
 
         /** The list's end came into view: its next page. */
@@ -801,7 +798,7 @@ class BusinessMapViewModel
 
         fun retry() {
             readMap()
-            if (_state.value.searched != null || _state.value.lists) readList(page = 1)
+            if (_state.value.searched != null || _state.value.mode.lists) readList(page = 1)
         }
 
         /** A bubble: the map flies in. */
@@ -1134,8 +1131,9 @@ class BusinessMapViewModel
             val state = _state.value
             val box = (if (state.searched != null) state.searchedBox else state.box) ?: return
             val q = state.searched
-            val filters = state.filters
-            if (page == 1) listReadFor = if (q == null) box to filters else null
+            // A wide view lists only the businesses on Pantopus: for the rest the server would read every place in it.
+            val filters = if (q == null && box.isWide) state.filters.copy(onPantopus = true) else state.filters
+            if (page == 1) listReadFor = if (q == null) box to state.filters else null
             listJob?.cancel()
             _state.update { it.copy(list = it.list.copy(loading = true, failed = false)) }
             listJob =
@@ -1217,9 +1215,6 @@ class BusinessMapViewModel
             const val ADDRESS_ZOOM = 16f
             const val AREA_ZOOM = 13f
 
-            /** From here in, a phone's map shows one town and what is around it. */
-            const val TOWN_ZOOM = 10f
-
             /** From about here the server answers pins (CONTRACT 5's starting point); a bubble never flies past it. */
             const val PINS_ZOOM = 14f
             private const val CELL_ZOOM_STEP = 2.5f
@@ -1278,6 +1273,10 @@ internal fun metresBetween(
     return EARTH_DIAMETER_M * asin(sqrt(h))
 }
 
+/** More than a town and what is around it: nobody looks through every place in such a view. */
+private val ReinventedBox.isWide: Boolean get() = north - south > WIDE_DEGREES || east - west > WIDE_DEGREES
+
+private const val WIDE_DEGREES = 1.0
 private const val EARTH_DIAMETER_M = 12_742_000.0
 private const val METRES_IN_A_MILE = 1_609.344
 private const val WHOLE_MILES_FROM = 10

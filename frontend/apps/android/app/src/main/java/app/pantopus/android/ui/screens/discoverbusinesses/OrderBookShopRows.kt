@@ -70,7 +70,7 @@ internal fun LazyListScope.shopResults(
     if (askLocalPros != null) item(key = "dispatch") { AskLocalProsCard(askLocalPros) }
     val items = state.shownItems
     val businesses = state.shownBusinesses
-    val nothing = items.isEmpty() && businesses.isEmpty() && state.places.isEmpty()
+    val nothing = state.showsNothing
     when {
         state.loading || (nothing && state.readingPlaces && !state.failed && !state.needsPlace) ->
             items(SKELETON_ROWS, key = { "skeleton$it" }) { RowSkeleton() }
@@ -87,9 +87,9 @@ internal fun LazyListScope.shopResults(
             itemRows(items, state, viewModel, routes)
             if (state.noneFit) item(key = "noneFit") { NoneFit(state.intent, onShowAll = { viewModel.pick(null) }) }
             businessRows(businesses, state, viewModel, routes)
-            if (state.failed) item(key = "failed") { CouldNotSearch(hasRows = !nothing, onRetry = viewModel::refresh) }
+            if (state.unread) item(key = "failed") { CouldNotSearch(hasRows = !nothing, onRetry = viewModel::refresh) }
             placeRows(state, routes)
-            if (nothing && !state.failed && !state.noneFit) {
+            if (nothing && !state.unread && !state.noneFit) {
                 item(key = "empty") { NothingHere(state, viewModel::clearFilters, routes.onInviteBusiness) }
             }
             item(key = "globalSearch") { SearchEverything(state, routes) }
@@ -405,9 +405,9 @@ private fun WhereToLook(
             onCta = useMyLocation,
         )
         GhostButton(title = "Add your home", onClick = onAddHome, modifier = Modifier.testTag("orderBookShop.addHome"))
-        if (state.locationOff) {
+        state.noLocation?.let { reason ->
             Text(
-                "Location is off for Pantopus. You can add your home instead.",
+                reason.words,
                 color = PantopusColors.appTextSecondary,
                 fontSize = 13.sp,
                 textAlign = TextAlign.Center,
@@ -447,10 +447,12 @@ private fun NothingHere(
     )
 }
 
-/** A saved category as people read it: "home_services" is "Home services", never the code. */
+/** A saved category as people read it: a code as words ("lawn_care" is "Lawn care"), an owner's own words as typed. */
 private fun categoryWords(saved: String): String =
     BusinessCategory.labelForLegacySlug(saved)
-        ?: saved.replace('_', ' ').replace('-', ' ').trim().replaceFirstChar { it.uppercase() }
+        ?: if (CATEGORY_CODE.matches(saved)) saved.replace('_', ' ').replaceFirstChar { it.uppercase() } else saved
+
+private val CATEGORY_CODE = Regex("[a-z]+(_[a-z]+)*")
 
 private fun BusinessDiscoveryItem.forLogo(): PantopusBusiness =
     PantopusBusiness(

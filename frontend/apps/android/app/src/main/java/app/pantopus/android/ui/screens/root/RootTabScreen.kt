@@ -3470,6 +3470,8 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
         // A personal link or push from outside the app leaves Business Mode first, as `← Back to Personal` does (spec
         // 3.1, lead ruling 2026-12-20); a business link opens in Business Mode below. A tap inside the app stays put.
         if (DeepLinkRouter.pendingFromOutside && pendingDeepLink?.leavesBusinessMode() == true) bizLinks.leave?.invoke()
+        // What a link opens comes up in front, never behind an open side menu.
+        if (pendingDeepLink != null && navDrawerState.isOpen) navDrawerScope.launch { navDrawerState.close() }
         // Launch cut (2026-09-27): a link into a feature hidden for the first
         // launch opens the existing not-yet-available placeholder instead.
         val cutLink = pendingDeepLink?.takeUnless(DeepLinkRouter::isLaunchAvailable)
@@ -4200,7 +4202,8 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
     val bizAccess = switcherState.contextAccess
     // What the person may open there decides the tabs; read whenever a business is picked or kept from last time, and
     // again once the phone is back online if that read failed.
-    LaunchedEffect(bizContext?.id, online) { if (bizContext != null) switcher.loadAccess() }
+    LaunchedEffect(bizContext?.id) { if (bizContext != null) switcher.loadAccess() }
+    LaunchedEffect(online) { if (online && bizContext != null && switcherState.contextAccessFailed) switcher.loadAccess() }
     // No longer on that business's team: back to Personal.
     LaunchedEffect(bizContext?.id, bizAccess) {
         if (bizContext != null && bizAccess != null && !bizAccess.hasAccess) {
