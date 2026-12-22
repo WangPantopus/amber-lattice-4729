@@ -64,7 +64,7 @@ struct QuoteBillSheet: View {
             }
         }
         .quoteCardHeight(height)
-        .interactiveDismissDisabled(viewModel.isSending)
+        .keepsTypedWords(!viewModel.hasNothingTyped, isBusy: viewModel.isSending)
         // A few rows: page-wide on an iPad and only as tall as they are. Phones keep their sheet.
         .presentationSizingPageFittedOnIPad([.large], dragIndicator: .visible)
         .accessibilityIdentifier("quoteBill")

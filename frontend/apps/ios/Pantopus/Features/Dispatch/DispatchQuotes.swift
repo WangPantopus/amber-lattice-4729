@@ -313,7 +313,7 @@ struct DispatchApproveSheet: View {
         .quoteCardHeight(height)
         // Page-wide on an iPad and only as tall as its two parts. Phones keep their sheet.
         .presentationSizingPageFittedOnIPad([.large], dragIndicator: .visible)
-        .interactiveDismissDisabled(model.working != nil)
+        .keepsTypedWords(!note.isEmpty, isBusy: model.working != nil)
         .accessibilityIdentifier("dispatch.approve")
     }
 

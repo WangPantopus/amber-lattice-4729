@@ -99,7 +99,7 @@ struct StorefrontSettingsSheet: View {
                 }
             }
         }
-        .interactiveDismissDisabled(isSaving)
+        .keepsTypedWords(!isUntouched, isBusy: isSaving)
         .dismissesKeyboardOnTapOutside()
         .accessibilityIdentifier("storefrontSettings")
         // Cancel drops a change without asking, so Esc is Cancel only while everything is as it was.

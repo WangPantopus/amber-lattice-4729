@@ -54,6 +54,7 @@ struct GoodsSellSheet: View {
         .quoteCardHeight(height)
         // Page-wide on an iPad and only as tall as the step. Phones keep their sheet.
         .presentationSizingPageFittedOnIPad([.large], dragIndicator: .visible)
+        .keepsTypedWords(!model.photos.photos.isEmpty || !model.title.isEmpty || !model.details.isEmpty, isBusy: model.isWorking)
         .accessibilityIdentifier("goods.sell")
         .task { await model.loadOptions() }
     }

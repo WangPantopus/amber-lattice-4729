@@ -686,6 +686,7 @@ private struct BusinessFileFixSheet: View {
         .frame(idealHeight: line.key == "description" ? descriptionHeight : cardHeight)
         // Cancel drops what was typed without asking, so Esc is Cancel only while nothing was.
         .closesOnEscape("Cancel", enabled: value == line.ownerValue ?? line.value ?? "", perform: onCancel)
+        .keepsTypedWords(value != line.ownerValue ?? line.value ?? "")
         .sendsOnCommandReturn("Save", enabled: !isBlank) { onSave(value) }
     }
 }
@@ -770,6 +771,7 @@ private struct BusinessFileAnswerSheet: View {
         }
         .frame(idealHeight: cardHeight)
         .closesOnEscape("Cancel", enabled: text == line.response?.text ?? "", perform: onCancel)
+        .keepsTypedWords(text != line.response?.text ?? "", isBusy: isSaving)
         .sendsOnCommandReturn("Save", enabled: !trimmed.isEmpty, isSending: isSaving) { onSave(trimmed) }
     }
 }
