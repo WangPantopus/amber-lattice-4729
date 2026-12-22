@@ -73,6 +73,8 @@ public struct BookingPageZeroStateView: View {
             .buttonStyle(.plain)
             .accessibilityIdentifier("bookingPageZeroState.secondaryCTA")
         }
+        // On a big screen the note keeps its own height, so the second button stands right under it.
+        .fixedSize(horizontal: false, vertical: WideLayout.isBigScreen)
         .centeredClearOfFold()
         .accessibilityIdentifier("bookingPageZeroState.hero")
     }
