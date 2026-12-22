@@ -534,6 +534,7 @@ private struct PhotoTile: View {
                                 .foregroundStyle(Theme.Color.appTextSecondary)
                         }
                     )
+                    .contentShape(Rectangle())
                     .pointerHighlight(cornerRadius: Radii.md)
             }
             .buttonStyle(.plain)
@@ -577,6 +578,7 @@ private struct ReceiptGroup: View {
                             label: {
                                 Icon(.x, size: 18, color: Theme.Color.appTextSecondary)
                                     .frame(width: 32, height: 32)
+                                    .contentShape(Rectangle())
                                     .pointerHighlight(cornerRadius: Radii.md)
                             }
                         )

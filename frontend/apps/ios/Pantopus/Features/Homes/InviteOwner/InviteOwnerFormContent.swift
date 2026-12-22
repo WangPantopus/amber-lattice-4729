@@ -353,6 +353,7 @@ private struct OwnershipConflictBlock: View {
                         Icon(.download, size: 12, color: Theme.Color.error)
                     }
                     .frame(minHeight: 44)
+                    .contentShape(Rectangle())
                     .pointerHighlightsWords()
                 }
                 .buttonStyle(.plain)
@@ -368,6 +369,7 @@ private struct OwnershipConflictBlock: View {
                         Icon(.arrowRight, size: 12, color: Theme.Color.error)
                     }
                     .frame(minHeight: 44)
+                    .contentShape(Rectangle())
                     .pointerHighlightsWords()
                 }
                 .buttonStyle(.plain)

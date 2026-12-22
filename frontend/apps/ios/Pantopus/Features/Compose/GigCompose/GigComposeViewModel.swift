@@ -561,10 +561,13 @@ extension GigComposeViewModel {
 
     // MARK: - P15.5 Photo uploads
 
+    /// Photos dropped from another app are still coming in: they aren't in `attachments` yet.
+    var isLoadingDrop = false
+
     /// True while any photo upload is still in flight — gates the
     /// Continue / Post CTAs so a half-uploaded gig can't ship.
     var hasUploadsInFlight: Bool {
-        attachments.contains { $0.status == .uploading }
+        isLoadingDrop || attachments.contains { $0.status == .uploading }
     }
 
     /// Add a picked photo and immediately upload it in the background.
@@ -1316,7 +1319,7 @@ extension GigComposeViewModel {
     }
 
     private var dirtyForCloseConfirm: Bool {
-        currentStep != .success && form.hasAnyData
+        currentStep != .success && (form.hasAnyData || isLoadingDrop || !attachments.isEmpty)
     }
 
     // MARK: - Helpers

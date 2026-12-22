@@ -29,6 +29,7 @@ struct WaitingRoomTopBar: View {
                 Button(action: onBack) {
                     Icon(.chevronLeft, size: 20, strokeWidth: 2.2, color: Theme.Color.appText)
                         .frame(width: 36, height: 36)
+                        .contentShape(Rectangle())
                         .pointerHighlight()
                 }
                 .buttonStyle(.plain)
@@ -38,6 +39,7 @@ struct WaitingRoomTopBar: View {
                 Button(action: onBell) {
                     Icon(.bell, size: 18, strokeWidth: 2.2, color: Theme.Color.appTextSecondary)
                         .frame(width: 36, height: 36)
+                        .contentShape(Rectangle())
                         .pointerHighlight()
                 }
                 .buttonStyle(.plain)

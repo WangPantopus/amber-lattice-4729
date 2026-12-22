@@ -1903,6 +1903,7 @@ private struct SheetButton: View {
                         .stroke(style == .ghost ? Theme.Color.appBorder : Color.clear, lineWidth: 1)
                 )
                 .clipShape(RoundedRectangle(cornerRadius: Radii.md, style: .continuous))
+                .contentShape(Rectangle())
                 .pointerControl(filled: style != .ghost, cornerRadius: Radii.md)
         }
         .buttonStyle(.plain)

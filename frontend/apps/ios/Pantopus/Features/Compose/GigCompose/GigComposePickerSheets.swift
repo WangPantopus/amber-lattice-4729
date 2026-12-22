@@ -407,6 +407,7 @@ private struct DeadlineCalendar: View {
                     RoundedRectangle(cornerRadius: Radii.md, style: .continuous)
                         .stroke(Theme.Color.appBorder, lineWidth: 1)
                 )
+                .contentShape(Rectangle())
                 .pointerHighlight(cornerRadius: Radii.md)
         }
         .buttonStyle(.plain)
@@ -435,6 +436,7 @@ private struct DeadlineCalendar: View {
                             lineWidth: 1.5
                         )
                     )
+                    .contentShape(Rectangle())
                     .pointerControl(filled: isSelected, cornerRadius: Radii.pill)
                     .frame(maxWidth: .infinity)
             }

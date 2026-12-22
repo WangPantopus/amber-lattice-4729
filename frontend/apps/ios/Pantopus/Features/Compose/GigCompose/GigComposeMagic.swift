@@ -510,6 +510,7 @@ private struct MagicDescribeCard: View {
                     RoundedRectangle(cornerRadius: Radii.sm, style: .continuous)
                         .stroke(Theme.Color.appBorder, lineWidth: 1)
                 )
+                .contentShape(Rectangle())
                 .pointerHighlight(cornerRadius: Radii.sm)
         }
         .buttonStyle(.plain)
@@ -714,6 +715,7 @@ private struct ModulePromptRow: View {
             }
             .padding(.horizontal, Spacing.s3)
             .padding(.vertical, 10)
+            .contentShape(Rectangle())
             .pointerRowHover()
         }
         .buttonStyle(.plain)

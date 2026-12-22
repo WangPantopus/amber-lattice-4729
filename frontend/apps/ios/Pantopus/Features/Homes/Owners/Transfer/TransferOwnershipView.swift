@@ -54,9 +54,12 @@ public struct TransferOwnershipView: View {
         // Only as far as the confirmation, which a tap and Face ID answer; that one is drawn over the page, not in a sheet.
         .sendsOnCommandReturn(
             "Transfer Ownership",
-            enabled: viewModel.isReadyToCommit && viewModel.sheetPhase == .hidden,
-            perform: viewModel.presentConfirmSheet
-        )
+            enabled: viewModel.isReadyToCommit && viewModel.sheetPhase == .hidden
+        ) {
+            // Or typing would go on in the field behind the card.
+            Keyboard.close()
+            viewModel.presentConfirmSheet()
+        }
         .closesOnEscape("Cancel", enabled: viewModel.sheetPhase == .visible, perform: viewModel.dismissConfirmSheet)
         .task { await viewModel.load() }
         .pantopusAnimation(.componentState, value: viewModel.sheetPhase)

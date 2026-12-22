@@ -56,6 +56,7 @@ public struct SavedPlacesView: View {
                 Button { viewModel.back() } label: {
                     Icon(.chevronLeft, size: 25, strokeWidth: 2.2, color: Theme.Color.appText)
                         .frame(width: 40, height: 40)
+                        .contentShape(Rectangle())
                         .pointerHighlight()
                 }
                 .buttonStyle(.plain)
@@ -245,12 +246,12 @@ public struct SavedPlacesView: View {
             .buttonStyle(.plain)
             .padding(.top, Spacing.s1)
             .accessibilityIdentifier("savedPlaces.savePlaceBtn")
-            Button("Explore nearby") { viewModel.explore() }
-                .font(.system(size: 14, weight: .semibold))
-                .foregroundStyle(Theme.Color.primaryInk)
-                .frame(minHeight: 44)
-                .pointerHighlightsWords()
-                .accessibilityIdentifier("savedPlaces.exploreNearbyBtn")
+            Button { viewModel.explore() } label: {
+                Text("Explore nearby").frame(minHeight: 44).contentShape(Rectangle()).pointerHighlightsWords()
+            }
+            .font(.system(size: 14, weight: .semibold))
+            .foregroundStyle(Theme.Color.primaryInk)
+            .accessibilityIdentifier("savedPlaces.exploreNearbyBtn")
         }
         .padding(.horizontal, Spacing.s6)
         .centeredClearOfFold()

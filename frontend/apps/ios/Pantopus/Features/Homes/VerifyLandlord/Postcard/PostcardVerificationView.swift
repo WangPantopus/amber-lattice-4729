@@ -202,6 +202,7 @@ private struct PostcardTopBar: View {
                 Button(action: onBack) {
                     Icon(.arrowLeft, size: 22, color: Theme.Color.appText)
                         .frame(width: 44, height: 44)
+                        .contentShape(Rectangle())
                         .pointerHighlight()
                 }
                 .accessibilityLabel("Back")
@@ -596,6 +597,7 @@ private struct DeliveredSecondaryRow: View {
                 }
                 .padding(.horizontal, Spacing.s1)
                 .padding(.vertical, Spacing.s1)
+                .contentShape(Rectangle())
                 .pointerHighlight(cornerRadius: Radii.sm)
             }
             .accessibilityIdentifier("postcardResendCTA")

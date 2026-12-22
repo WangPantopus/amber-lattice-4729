@@ -157,6 +157,7 @@ struct HomeVerificationFrame: View {
                     RoundedRectangle(cornerRadius: Radii.lg, style: .continuous)
                         .stroke(Theme.Color.appBorderStrong, lineWidth: 1)
                 )
+                .contentShape(Rectangle())
                 .pointerHighlight()
         }
         .buttonStyle(.plain)

@@ -138,7 +138,7 @@ public struct PlacePickerSheet: View {
                     .padding(.horizontal, Spacing.s4)
                     .padding(.bottom, Spacing.s6)
                 }
-                .listKeys(shownPlaces) { onSelect(PostPlaceTag(place: $0)) }
+                .listKeys(shownPlaces, marked: mapBeside ? pinnedId : nil) { onSelect(PostPlaceTag(place: $0)) }
                 .onChange(of: pinnedId) { _, id in
                     guard let id else { return }
                     withAnimation(.easeInOut(duration: 0.25)) { proxy.scrollTo(id, anchor: .center) }

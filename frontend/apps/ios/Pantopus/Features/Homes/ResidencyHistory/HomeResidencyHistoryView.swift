@@ -24,16 +24,12 @@ struct HomeResidencyHistoryView: View {
                 Text("Only your recorded decisions for this Home. Current reviewer permission is required.").pantopusTextStyle(.body)
                 content
                 if model.isCurrent {
-                    Button("Reload recent decisions") { Task { await model.refresh() } }
-                        .frame(minHeight: 44)
-                        .pointerHighlightsWords()
+                    textButton("Reload recent decisions") { Task { await model.refresh() } }
                         .accessibilityIdentifier("homeResidencyHistory.refresh")
                 } else {
                     Text("Close history and reopen it under the intended account.")
                 }
-                Button("Close", action: close)
-                    .frame(minHeight: 44)
-                    .pointerHighlightsWords()
+                textButton("Close", action: close)
                     .accessibilityIdentifier("homeResidencyHistory.close")
             }.padding(Spacing.s5).frame(maxWidth: .infinity, alignment: .leading)
         }
@@ -71,6 +67,12 @@ struct HomeResidencyHistoryView: View {
         if case let .list(page) = model.state { page.items } else { [] }
     }
 
+    private func textButton(_ title: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Text(title).frame(minHeight: 44).contentShape(Rectangle()).pointerHighlightsWords()
+        }
+    }
+
     @ViewBuilder private var content: some View {
         switch model.state {
         case .loading:
@@ -78,8 +80,7 @@ struct HomeResidencyHistoryView: View {
         case let .failure(error):
             Text(error.localizedDescription).foregroundStyle(Theme.Color.error).accessibilityIdentifier("homeResidencyHistory.error")
             if model.isCurrent, error == .unavailable {
-                Button("Retry this read") { Task { await model.retry() } }.frame(minHeight: 44)
-                    .pointerHighlightsWords()
+                textButton("Retry this read") { Task { await model.retry() } }
                     .accessibilityIdentifier("homeResidencyHistory.retry")
             }
         case let .list(page):
@@ -99,6 +100,7 @@ struct HomeResidencyHistoryView: View {
                             .frame(maxWidth: .infinity, alignment: .leading)
                             .padding(Spacing.s3)
                             .listKeyHighlight(item.id, cornerRadius: Radii.md)
+                            .contentShape(Rectangle())
                             .pointerRowHover(cornerRadius: Radii.md)
                         }
                         .buttonStyle(.plain)
@@ -108,9 +110,7 @@ struct HomeResidencyHistoryView: View {
                     }
                 }
                 if page.nextCursor != nil {
-                    Button("Load older decisions") { Task { await model.loadMore() } }
-                        .frame(minHeight: 44)
-                        .pointerHighlightsWords()
+                    textButton("Load older decisions") { Task { await model.loadMore() } }
                         .accessibilityIdentifier("homeResidencyHistory.more")
                 }
             }

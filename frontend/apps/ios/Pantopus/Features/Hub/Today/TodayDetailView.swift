@@ -179,6 +179,7 @@ private struct TodayTopBar: View {
             Button(action: onBack) {
                 Icon(.chevronLeft, size: 22, color: Theme.Color.appText)
                     .frame(width: 44, height: 44)
+                    .contentShape(Rectangle())
                     .pointerHighlight()
             }
             .buttonStyle(.plain)
@@ -207,6 +208,7 @@ private struct TodayTopBar: View {
             Button(action: onShare) {
                 Icon(.share, size: 22, color: Theme.Color.appText)
                     .frame(width: 44, height: 44)
+                    .contentShape(Rectangle())
                     .pointerHighlight()
             }
             .buttonStyle(.plain)
@@ -217,6 +219,7 @@ private struct TodayTopBar: View {
                 Button(action: onMore) {
                     Icon(.moreHorizontal, size: 22, color: Theme.Color.appText)
                         .frame(width: 44, height: 44)
+                        .contentShape(Rectangle())
                         .pointerHighlight()
                 }
                 .buttonStyle(.plain)

@@ -76,6 +76,7 @@ public struct MarketplaceView: View {
                 Button(action: onBack) {
                     Icon(.chevronLeft, size: 22, color: Theme.Color.appText)
                         .frame(width: 36, height: 36)
+                        .contentShape(Rectangle())
                         .pointerHighlight()
                 }
                 .buttonStyle(.plain)

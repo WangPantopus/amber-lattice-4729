@@ -28,10 +28,10 @@ struct HomeResidencyQueueView: View {
 
     @ViewBuilder private var reloadButton: some View {
         if model.isCurrent {
-            Button("Reload current requests") { Task { await model.refresh() } }
-                .frame(minHeight: 44)
-                .pointerHighlightsWords()
-                .accessibilityIdentifier("homeResidencyQueue.reload")
+            Button { Task { await model.refresh() } } label: {
+                Text("Reload current requests").frame(minHeight: 44).contentShape(Rectangle()).pointerHighlightsWords()
+            }
+            .accessibilityIdentifier("homeResidencyQueue.reload")
         }
     }
 

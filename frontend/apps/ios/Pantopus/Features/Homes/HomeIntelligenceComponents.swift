@@ -75,6 +75,7 @@ struct HealthScoreRingCard: View {
                     .fontWeight(.semibold)
                     .foregroundStyle(Theme.Color.primaryInk)
                     .frame(minHeight: 44)
+                    .contentShape(Rectangle())
                     .pointerHighlightsWords()
             }
             .buttonStyle(.plain)
@@ -132,6 +133,7 @@ struct HealthScoreRingCard: View {
                 RoundedRectangle(cornerRadius: Radii.md, style: .continuous)
                     .stroke(Theme.Color.appBorder, lineWidth: 1)
             )
+            .contentShape(Rectangle())
             .pointerHighlight(cornerRadius: Radii.md)
         }
         .buttonStyle(.plain)
@@ -181,6 +183,7 @@ struct HealthScoreRingCard: View {
                     .padding(.horizontal, Spacing.s4)
                     .frame(minHeight: 44)
                     .overlay(Capsule().stroke(tint.opacity(0.4), lineWidth: 1))
+                    .contentShape(Rectangle())
                     .pointerHighlight(cornerRadius: Radii.pill)
                 }
                 .buttonStyle(.plain)
@@ -287,6 +290,7 @@ struct SeasonalChecklistCard: View {
                     .fontWeight(.semibold)
                     .foregroundStyle(Theme.Color.primaryInk)
                     .frame(minHeight: 44)
+                    .contentShape(Rectangle())
                     .pointerHighlightsWords()
             }
             .buttonStyle(.plain)
@@ -406,6 +410,7 @@ struct SeasonalChecklistCard: View {
             Button { if !done { onComplete(item.id) } } label: {
                 Icon(Self.statusIcon(item.status), size: 22, color: Self.statusTint(item.status))
                     .frame(width: 44, height: 44)
+                    .contentShape(Rectangle())
                     .pointerHighlight()
             }
             .buttonStyle(.plain)
@@ -432,6 +437,7 @@ struct SeasonalChecklistCard: View {
                 Button { onSkip(item.id) } label: {
                     Icon(.x, size: 16, color: Theme.Color.appTextSecondary)
                         .frame(width: 44, height: 44)
+                        .contentShape(Rectangle())
                         .pointerHighlight()
                 }
                 .buttonStyle(.plain)
@@ -546,6 +552,7 @@ struct PropertyValueCard: View {
                             .fontWeight(.semibold)
                             .foregroundStyle(Theme.Color.primaryInk)
                             .frame(minHeight: 44)
+                            .contentShape(Rectangle())
                             .pointerHighlightsWords()
                     }
                     .buttonStyle(.plain)
@@ -829,6 +836,7 @@ struct BillTrendsCard: View {
                         .fontWeight(.semibold)
                         .foregroundStyle(Theme.Color.primaryInk)
                         .frame(minHeight: 44)
+                        .contentShape(Rectangle())
                         .pointerHighlightsWords()
                 }
                 .buttonStyle(.plain)
@@ -840,10 +848,10 @@ struct BillTrendsCard: View {
                 VStack(alignment: .leading, spacing: Spacing.s2) {
                     Text("Current bill information is unavailable. Retry to check the current format and amounts.")
                         .pantopusTextStyle(.caption)
-                    Button("Retry", action: onRetry)
-                        .frame(minHeight: 44)
-                        .pointerHighlightsWords()
-                        .accessibilityIdentifier("homeDashboard_billTrendsRetry")
+                    Button(action: onRetry) {
+                        Text("Retry").frame(minHeight: 44).contentShape(Rectangle()).pointerHighlightsWords()
+                    }
+                    .accessibilityIdentifier("homeDashboard_billTrendsRetry")
                 }
             } else {
                 if trends.billsByType.isEmpty {

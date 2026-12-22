@@ -144,6 +144,7 @@ struct ViewAsTopBar: View {
                 Button(action: onBack) {
                     Icon(.chevronLeft, size: 20, strokeWidth: 2.2, color: Theme.Color.appText)
                         .frame(width: 36, height: 36)
+                        .contentShape(Rectangle())
                         .pointerHighlight()
                 }
                 .buttonStyle(.plain)

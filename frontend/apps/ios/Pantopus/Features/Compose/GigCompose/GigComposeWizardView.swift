@@ -84,7 +84,7 @@ public struct GigComposeWizardView: View {
         // persona switching (silent no-op for business-less users).
         .task { await viewModel.loadIdentitiesIfNeeded() }
         .accessibilityIdentifier("composeGigWizard")
-        .acceptsDroppedPhotos(limit: photoRoom, enabled: photoRoom > 0) { photos in
+        .acceptsDroppedPhotos(limit: photoRoom, enabled: photoRoom > 0, isLoading: $bindable.isLoadingDrop) { photos in
             for photo in photos {
                 viewModel.addPhotoData(photo.data)
             }
@@ -954,6 +954,7 @@ private struct ItemsModuleFields: View {
                                 RoundedRectangle(cornerRadius: Radii.sm, style: .continuous)
                                     .stroke(Theme.Color.appBorder, lineWidth: 1)
                             )
+                            .contentShape(Rectangle())
                             .pointerHighlight(cornerRadius: Radii.sm)
                     }
                     .buttonStyle(.plain)
@@ -1237,6 +1238,7 @@ private struct PhotoSlotsRow: View {
                             .stroke(Theme.Color.appBorder, style: StrokeStyle(lineWidth: 1, dash: [4]))
                             .frame(width: 64, height: 64)
                             .overlay(Icon(.plus, size: 22, color: Theme.Color.appTextSecondary))
+                            .contentShape(Rectangle())
                             .pointerHighlight(cornerRadius: Radii.md)
                     }
                     .buttonStyle(.plain)

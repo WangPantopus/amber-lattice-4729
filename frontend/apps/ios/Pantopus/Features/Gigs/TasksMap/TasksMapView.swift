@@ -503,7 +503,7 @@ public struct TasksMapView: View {
             }
         }
         .accessibilityIdentifier("tasksMap.fullList")
-        .listKeys(items) { item in
+        .listKeys(items, marked: marksSelection ? viewModel.selectedId : nil) { item in
             viewModel.select(item.id)
             onOpenTask(item.id)
         }

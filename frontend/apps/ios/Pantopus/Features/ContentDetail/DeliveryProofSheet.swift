@@ -121,7 +121,7 @@ public struct DeliveryProofSheetView: View {
         .sendsOnCommandReturn("Mark as Delivered", enabled: canSubmit && !submitted, isSending: submitting) {
             Task { await submit() }
         }
-        .closesOnEscape(enabled: !submitting && (submitted || (photos.isEmpty && !isLoadingDrop && note.isEmpty)), perform: onDismiss)
+        .closesOnEscape(enabled: !submitting && (submitted || (photos.isEmpty && !isLoading && note.isEmpty)), perform: onDismiss)
     }
 
     // MARK: - State 1: ENTRY
@@ -469,7 +469,12 @@ extension DeliveryProofSheetView {
     }
 
     private var canSubmit: Bool {
-        !photos.isEmpty && !isLoadingDrop
+        !photos.isEmpty && !isLoading
+    }
+
+    /// A photo chosen or dropped is still coming in.
+    private var isLoading: Bool {
+        pickerItem != nil || isLoadingDrop
     }
 
     /// How many more photos it takes; none while it is sent, or once it was.
@@ -498,8 +503,8 @@ extension DeliveryProofSheetView {
         guard let newItem else { return }
         Task {
             if let data = try? await newItem.loadTransferable(type: Data.self), !data.isEmpty {
-                let filename = "proof-\(UUID().uuidString.prefix(6)).jpg"
-                photos.append(DeliveryProofPhoto(data: data, filename: filename, mimeType: "image/jpeg"))
+                let file = MultipartFile.photo(data, name: "proof-\(UUID().uuidString.prefix(6))")
+                photos.append(DeliveryProofPhoto(data: data, filename: file.filename, mimeType: file.mimeType))
             }
             pickerItem = nil
         }
