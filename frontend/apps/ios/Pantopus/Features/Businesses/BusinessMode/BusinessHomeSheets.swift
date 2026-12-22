@@ -192,7 +192,10 @@ private struct BusinessHomeQuoteSheet: View {
                     noOne: "No one found. You can send a quote to your customers, people you\u{2019}ve invoiced, booked or worked "
                         + "for, people who messaged your business, and your connections."
                 )
+                // One question, in a column in the middle of the page the quote itself needs.
+                .frame(maxWidth: 560)
                 .padding(Spacing.s4)
+                .frame(maxWidth: .infinity)
             }
             .background(Theme.Color.appBg)
             .navigationTitle("Who is the quote for?")
@@ -205,6 +208,8 @@ private struct BusinessHomeQuoteSheet: View {
             }
         }
         .presentationDragIndicator(.visible)
+        // The quote opens in this same sheet: its size from the start, so the sheet doesn't jump under the finger.
+        .presentationSizingPageOnIPad()
         .accessibilityIdentifier("business.home.quotePerson")
         .task { await people.load() }
         .onChange(of: people.recipientQuery) { _, _ in people.searchRecipients() }
