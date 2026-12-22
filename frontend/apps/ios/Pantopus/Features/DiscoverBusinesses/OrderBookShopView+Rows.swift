@@ -254,11 +254,11 @@ extension OrderBookShopView {
         } else if let away = listing.distanceM {
             whereText = BusinessMapWords.distance(meters: away)
         }
-        let open = listing.openNow == true ? "Open now" : nil
+        let hours = listing.openNow == true ? "Open now" : nil
         return Button { open(listing) } label: {
             row(
                 title: listing.name,
-                subtitle: [listing.category.map(BusinessMapWords.kindLabel), whereText, open]
+                subtitle: [listing.category.map(BusinessMapWords.kindLabel), whereText, hours]
                     .compactMap { $0 }.joined(separator: " \u{00B7} "),
                 pill: pill(nil)
             )
