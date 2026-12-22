@@ -216,8 +216,15 @@ enum MomentsSoundRefusalAlert {
 struct MomentsStudioSoundSheet: View {
     let model: MomentsComposerModel
     let onDone: () -> Void
-    @State private var recorder = MomentsSoundRecorder()
-    @State private var recordingKind: MomentsSoundRecorder.Kind?
+
+    /// Held outside this view (`MomentsStudioBegun`), so a fold in the middle of a recording keeps it going.
+    private var recorder: MomentsSoundRecorder {
+        model.marking.begun.recorder
+    }
+
+    private var recordingKind: Binding<MomentsSoundRecorder.Kind?> {
+        Bindable(model.marking).begun.recordingKind
+    }
 
     var body: some View {
         ScrollView {
@@ -228,7 +235,7 @@ struct MomentsStudioSoundSheet: View {
                     .fixedSize(horizontal: false, vertical: true)
                 head("Your voice", "Up to a minute, with your words lit as you say them")
                 MomentsSoundRecordRow(
-                    recorder: recorder, kind: .voice, kept: model.studioVoice, recordingKind: $recordingKind
+                    recorder: recorder, kind: .voice, kept: model.studioVoice, recordingKind: recordingKind
                 ) { [picture = model.draft] take in
                     // Hearing the words takes a while: a take that arrives once the Studio holds another picture isn't
                     // that picture's voice, and goes.
@@ -239,7 +246,7 @@ struct MomentsStudioSoundSheet: View {
                     words
                 }
                 head("Place sound", "Three seconds of where you are")
-                MomentsSoundRecordRow(recorder: recorder, kind: .place, kept: model.studioPlace, recordingKind: $recordingKind) {
+                MomentsSoundRecordRow(recorder: recorder, kind: .place, kept: model.studioPlace, recordingKind: recordingKind) {
                     model.setStudioPlace($0)
                 }
                 if case let .failed(words) = recorder.state {
@@ -263,11 +270,8 @@ struct MomentsStudioSoundSheet: View {
         // Beside the canvas on a big screen, the panel's X waits the same way (`MomentsStudioToolPanel`).
         .studioPanelClosable(recorder.state != .hearing)
         .studioToolHolds(recorder.state == .recording)
-        // Closed (a swipe down included): a recording in progress is let go, and what was playing stops.
-        .onDisappear {
-            recorder.cancel()
-            MomentSoundPlayer.shared.stop()
-        }
+        // Closed: what was playing stops. A recording in progress is let go by `studioToolClosed`.
+        .onDisappear { MomentSoundPlayer.shared.stop() }
     }
 
     private var words: some View {

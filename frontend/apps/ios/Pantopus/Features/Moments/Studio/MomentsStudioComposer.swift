@@ -154,6 +154,8 @@ struct MomentsStudioComposer: View {
                 if duo.pose == .phone || duo.pose == .closed || duo.pose.isWide {
                     MomentsStudioStage(model: model, onPosted: posted)
                         .environment(\.colorScheme, .dark)
+                        // The Studio closed, or the Duo was turned upright, with a tool still open beside the picture.
+                        .onDisappear(perform: model.studioToolClosed)
                 } else {
                     MomentsPostStage(model: model, onPosted: posted)
                 }
