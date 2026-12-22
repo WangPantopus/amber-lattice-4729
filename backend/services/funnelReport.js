@@ -41,6 +41,7 @@
 const supabaseAdmin = require('../config/supabaseAdmin');
 const logger = require('../utils/logger');
 const { FUNNEL_EVENT_TYPES, PULSE_EVENT_VALUES } = require('./funnelEvents');
+const { OCCASIONS: CARD_OCCASIONS } = require('./cardOccasions');
 const { currentOccupancy, resolveHomeRole, NON_RESIDENT_ROLES } = require('../utils/homeAccessPolicy');
 
 const MAX_ROWS = 50000;
@@ -294,7 +295,8 @@ const utcDay = (value) => new Date(value).toISOString().slice(0, 10);
  * Counts and distinct counts only; nobody is listed. `joined`: claims by an account made after the card was sealed.
  * `joiners_who_sent`: those joiners who sent a card of their own within 7 days of taking theirs, counted on the day
  * they took it. `loop`: joiners who sent their own per sender. Stamp books come from MailStampPurchase (bought in the
- * window, refunds apart, at list price), as creatorLinks.salesReport reads them.
+ * window, refunds apart, at list price), as creatorLinks.salesReport reads them. `occasions`: the same counts for each
+ * other day's cards alone (services/cardOccasions), for the whole window; they are in the totals too.
  */
 function summarizeCards(rows, purchases = [], { since, now = Date.now(), prices = {} } = {}) {
   const total = emptyCardCounts();
@@ -307,6 +309,7 @@ function summarizeCards(rows, purchases = [], { since, now = Date.now(), prices 
     if (!days.has(key)) days.set(key, emptyCardCounts());
     return days.get(key);
   };
+  const byOccasion = new Map(CARD_OCCASIONS.map((occasion) => [occasion.kind, emptyCardCounts()]));
   const cardRows = (rows || []).filter((row) => CARD_EVENTS.includes(row.event_type) && Number.isFinite(Date.parse(row.created_at)));
   const sentBy = new Map();
   for (const row of cardRows) {
@@ -317,7 +320,8 @@ function summarizeCards(rows, purchases = [], { since, now = Date.now(), prices 
   }
   for (const row of cardRows) {
     const meta = row.meta && typeof row.meta === 'object' ? row.meta : {};
-    for (const c of [total, dayOf(row.created_at)]) {
+    const occasion = byOccasion.get(meta.occasion);
+    for (const c of [total, dayOf(row.created_at), ...(occasion ? [occasion] : [])]) {
       const step = CARD_STEPS[row.event_type];
       if (step && row.anon_id) c.steps[step].add(String(row.anon_id));
       switch (row.event_type) {
@@ -366,6 +370,7 @@ function summarizeCards(rows, purchases = [], { since, now = Date.now(), prices 
   }
   return {
     ...finishCardCounts(total),
+    occasions: CARD_OCCASIONS.map(({ kind, plural }) => ({ kind, name: plural, ...finishCardCounts(byOccasion.get(kind)) })),
     days: [...days.entries()].sort(([a], [b]) => a.localeCompare(b)).map(([day, c]) => ({ day, ...finishCardCounts(c) })),
   };
 }

@@ -58,7 +58,7 @@ fun PantopusButton(
     val (background, foreground, borderColor) =
         when (kind) {
             PantopusButtonKind.Primary ->
-                Triple(PantopusColors.primary600, PantopusColors.appTextInverse, Color.Transparent)
+                Triple(actionAccent(), PantopusColors.appTextInverse, Color.Transparent)
             PantopusButtonKind.Ghost ->
                 Triple(PantopusColors.appSurface, PantopusColors.appText, PantopusColors.appBorder)
             PantopusButtonKind.Destructive ->
@@ -73,7 +73,8 @@ fun PantopusButton(
                 .heightIn(min = 44.dp)
                 .alpha(if (isEnabled) 1f else 0.5f)
                 .pantopusShadow(
-                    if (kind == PantopusButtonKind.Primary) {
+                    // The primary shadow is blue; Business Mode's violet button takes the plain one.
+                    if (kind == PantopusButtonKind.Primary && !LocalHostedInTab.current) {
                         PantopusElevations.primary
                     } else {
                         PantopusElevations.sm

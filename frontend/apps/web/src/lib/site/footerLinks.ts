@@ -60,7 +60,7 @@ export const EXPLORE_COLUMN: FooterColumn = {
     { href: '/businesses', label: 'Businesses' },
     { href: '/businesses/explore', label: 'Find a business' },
     { href: '/tax-check', label: 'Property tax check' },
-    { href: '/cards', label: 'Christmas cards' },
+    { href: '/cards', label: 'Cards to send' },
     { href: '/#how-it-works', label: 'How it works' },
     // The homepage's Plans section, until Plans has its own page in the Pantopus column.
     ...(PILLAR_PAGES.some((page) => page.path === '/plans') ? [] : [{ href: '/#plans', label: 'Plans' }]),

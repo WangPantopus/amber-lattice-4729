@@ -11,7 +11,8 @@
 // - The other stats have no server read yet; each names where it comes from, and changing one changes every section.
 
 import { getSeasonalSpotlight, type SeasonalSpotlight } from '@/app/_components/seasonalSpotlight';
-import type { PublicCardDesigns } from '@/lib/publicShare';
+import { launchFeatures } from '@/lib/featureFlags';
+import { openOccasions, type PublicCardDesigns } from '@/lib/publicShare';
 import { fetchBizJson } from './business';
 import { fetchBusinessFees, type BusinessFees } from './businessFees';
 
@@ -32,6 +33,8 @@ export interface HomePageData {
     mailDeliveryTime: string;
   };
   spotlight: SeasonalSpotlight;
+  /** The other days' card pages that are open now, by their page's name ("birthday" is /cards/birthday). */
+  cardPages: string[];
 }
 
 /** The business catalog's size, as the businesses page and the business lookup say it. */
@@ -82,5 +85,6 @@ export async function getHomePageData(now: Date = new Date()): Promise<HomePageD
       mailDeliveryTime: MAIL_DELIVERY_TIME,
     },
     spotlight: getSeasonalSpotlight(now),
+    cardPages: launchFeatures.cardTable ? openOccasions(cards.data).map((occasion) => occasion.slug) : [],
   };
 }

@@ -3,6 +3,7 @@
 package app.pantopus.android.ui.screens.feed.reinvented
 
 import android.content.Context
+import android.net.Uri
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -35,9 +36,12 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import app.pantopus.android.core.routing.DeepLinkRouter
 import app.pantopus.android.data.api.net.NetworkResult
+import app.pantopus.android.data.auth.AuthRepository
 import app.pantopus.android.data.living.LivingAskAnswerCardDto
 import app.pantopus.android.data.living.LivingAskCitationDto
+import app.pantopus.android.data.living.LivingFollowedPlaceDto
 import app.pantopus.android.data.living.LivingRepository
 import app.pantopus.android.data.living.LivingSuggestBusinessDto
 import app.pantopus.android.data.living.LivingSuggestPersonDto
@@ -46,6 +50,8 @@ import app.pantopus.android.data.living.LivingSuggestPlanDto
 import app.pantopus.android.data.living.LivingSuggestPostDto
 import app.pantopus.android.data.living.LivingSuggestResponse
 import app.pantopus.android.data.pulse.ReinventedBox
+import app.pantopus.android.data.pulse.ReinventedPoint
+import app.pantopus.android.ui.screens.businessmap.metresBetween
 import app.pantopus.android.ui.screens.businessmap.milesWords
 import app.pantopus.android.ui.theme.PantopusColors
 import app.pantopus.android.ui.theme.PantopusIcon
@@ -103,6 +109,7 @@ class ReinventedPulseSuggestViewModel
     @Inject
     constructor(
         private val repository: LivingRepository,
+        private val auth: AuthRepository,
         @ApplicationContext private val context: Context,
     ) : ViewModel() {
         private val _state = MutableStateFlow(ReinventedPulseSuggestState(recents = readRecents()))
@@ -160,8 +167,11 @@ class ReinventedPulseSuggestViewModel
 
         private fun prefs() = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
 
+        /** Where the signed-in person's recent asks are kept: never another account's. */
+        private fun recentsKey(): String? = (auth.state.value as? AuthRepository.State.SignedIn)?.user?.id?.let { "$KEY_RECENTS:$it" }
+
         private fun readRecents(): List<String> {
-            val raw = prefs().getString(KEY_RECENTS, null) ?: return emptyList()
+            val raw = recentsKey()?.let { prefs().getString(it, null) } ?: return emptyList()
             return runCatching {
                 val arr = JSONArray(raw)
                 (0 until arr.length()).mapNotNull { arr.optString(it).takeIf { s -> s.length >= MIN_QUERY } }.take(MAX_RECENTS)
@@ -169,12 +179,18 @@ class ReinventedPulseSuggestViewModel
         }
 
         private fun saveRecents(items: List<String>) {
+            val key = recentsKey() ?: return
             val arr = JSONArray()
             items.take(MAX_RECENTS).forEach { arr.put(it) }
-            prefs().edit().putString(KEY_RECENTS, arr.toString()).apply()
+            prefs().edit().putString(key, arr.toString()).apply()
         }
 
         companion object {
+            /** Sign-out: nothing the last account asked stays on the phone. */
+            fun forgetAccounts(context: Context) {
+                context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit().clear().apply()
+            }
+
             private const val PREFS_NAME = "pantopus_pulse_suggest"
             private const val KEY_RECENTS = "recent_asks"
             private const val MAX_RECENTS = 4
@@ -409,9 +425,10 @@ internal fun ReinventedPulseStarterChips(
 internal fun ReinventedPulseSuggestGroups(
     response: LivingSuggestResponse,
     pickers: ReinventedPulseLensPickers,
+    follow: PulsePlaceFollow,
 ) {
     if (response.places.isNotEmpty()) {
-        PlacesSuggestGroup(response.places, pickers.onPickPlace)
+        PlacesSuggestGroup(response.places, pickers.onPickPlace, follow)
     }
     if (response.businesses.isNotEmpty()) {
         GroupHeading("BUSINESSES NEARBY")
@@ -476,10 +493,34 @@ internal fun ReinventedPulseSuggestGroups(
     }
 }
 
+/** What a town's row needs for its Follow: the places followed already, and what a tap does. */
+internal class PulsePlaceFollow(
+    private val followed: List<LivingFollowedPlaceDto>,
+    val saving: Boolean,
+    /** What went wrong with the last one, for under the rows. */
+    val error: String?,
+    val onFollow: (String, Double, Double) -> Unit,
+) {
+    /** Followed when one of that name is where this one is: there is a Vancouver on each side of the border. */
+    fun follows(place: LivingSuggestPlaceDto): Boolean {
+        val here = ReinventedPoint(place.lat ?: return false, place.lng ?: return false)
+        val names = setOf(place.title.take(MAX_PLACE_NAME), place.label.take(MAX_PLACE_NAME))
+        return followed.any { it.label in names && metresBetween(ReinventedPoint(it.latitude, it.longitude), here) < SAME_PLACE_M }
+    }
+}
+
+/** The longest name a followed place may have (CONTRACT 9c). */
+internal const val MAX_PLACE_NAME = 60
+
+/** A followed place's point is rounded to about a kilometre. */
+private const val SAME_PLACE_M = 5_000.0
+
+/** Towns, places and street addresses. A town or a place can be followed from its row; a street address never. */
 @Composable
 private fun PlacesSuggestGroup(
     places: List<LivingSuggestPlaceDto>,
     onPickPlace: ((ReinventedSearchedPlace) -> Unit)?,
+    follow: PulsePlaceFollow,
 ) {
     GroupHeading("PLACES & ADDRESSES")
     places.forEach { place ->
@@ -487,17 +528,73 @@ private fun PlacesSuggestGroup(
         val lng = place.lng
         if (lat != null && lng != null) {
             val label = place.label.ifBlank { place.title }
-            SuggestItemRow(
-                icon = if (place.isAddress) PantopusIcon.Navigation else PantopusIcon.MapPin,
-                title = place.title,
-                subtitle = place.subtitle,
-                trailing = place.distanceM?.let { milesWords(it) },
-                tag = "reinventedPulse.lens.place",
-                onClick = { onPickPlace?.invoke(ReinventedSearchedPlace(label, lat, lng, isAddress = place.isAddress)) },
-            )
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                SuggestItemRow(
+                    icon = if (place.isAddress) PantopusIcon.Navigation else PantopusIcon.MapPin,
+                    title = place.title,
+                    subtitle = place.subtitle,
+                    trailing = place.distanceM?.let { milesWords(it) },
+                    tag = "reinventedPulse.lens.place",
+                    onClick = { onPickPlace?.invoke(ReinventedSearchedPlace(label, lat, lng, isAddress = place.isAddress)) },
+                    modifier = Modifier.weight(1f),
+                )
+                if (!place.isAddress) {
+                    FollowChip(place.title, followed = follow.follows(place), enabled = !follow.saving) {
+                        follow.onFollow(place.title, lat, lng)
+                    }
+                }
+            }
         }
     }
+    follow.error?.let {
+        Text(
+            it,
+            fontSize = 12.sp,
+            fontWeight = FontWeight.SemiBold,
+            color = PantopusColors.error,
+            modifier = Modifier.padding(horizontal = 14.dp, vertical = 4.dp),
+        )
+    }
     HorizontalDivider(color = PantopusColors.appBorder.copy(alpha = 0.6f))
+}
+
+/** Follow on a town's row: what people there share with everyone comes into Explore. */
+@Composable
+private fun FollowChip(
+    name: String,
+    followed: Boolean,
+    enabled: Boolean,
+    onFollow: () -> Unit,
+) {
+    val words = if (followed) "Following" else "Follow"
+    Box(
+        contentAlignment = Alignment.Center,
+        modifier =
+            Modifier
+                .heightIn(min = 44.dp)
+                .clickable(role = Role.Button, enabled = enabled && !followed, onClick = onFollow)
+                .padding(end = 14.dp)
+                .semantics { contentDescription = "$words $name" }
+                .testTag("reinventedPulse.lens.follow"),
+    ) {
+        Text(
+            words,
+            fontSize = 12.sp,
+            fontWeight = FontWeight.Bold,
+            color = if (enabled && !followed) PantopusColors.primary600 else PantopusColors.appTextSecondary,
+            modifier = Modifier.border(1.dp, PantopusColors.appBorder, CircleShape).padding(horizontal = 10.dp, vertical = 6.dp),
+        )
+    }
+}
+
+/** A listing's card, on the business map: the one address it has on every app (`DeepLinkRouter`, `discover`). */
+internal fun openPulseListing(
+    id: String,
+    lat: Double?,
+    lng: Double?,
+) {
+    val there = if (lat != null && lng != null) "&at=$lat,$lng" else ""
+    DeepLinkRouter.handle("/app/discover?view=map&place=${Uri.encode(id)}$there")
 }
 
 @Composable
@@ -520,10 +617,11 @@ private fun SuggestItemRow(
     trailing: String?,
     tag: String,
     onClick: () -> Unit,
+    modifier: Modifier = Modifier,
 ) {
     Row(
         modifier =
-            Modifier
+            modifier
                 .fillMaxWidth()
                 .heightIn(min = 44.dp)
                 .clickable(role = Role.Button, onClick = onClick)

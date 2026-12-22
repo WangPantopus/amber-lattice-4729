@@ -7,6 +7,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.interaction.DragInteraction
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -19,6 +20,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
@@ -42,6 +44,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -79,6 +82,7 @@ import app.pantopus.android.ui.theme.PantopusIcon
 import app.pantopus.android.ui.theme.PantopusIconImage
 import app.pantopus.android.ui.theme.Radii
 import app.pantopus.android.ui.theme.Spacing
+import kotlinx.coroutines.flow.first
 import kotlin.math.roundToInt
 
 /**
@@ -130,6 +134,8 @@ fun GroupedListScreen(
     /** An explicit pull reads now; background refreshes leave the indicator off. */
     refreshing: Boolean = false,
     onRefresh: (() -> Unit)? = null,
+    /** The id of a group to open the page at (Settings' "Delete account"); null opens it at the top, as always. */
+    startAtGroup: String? = null,
 ) {
     val pullState = rememberPullRefreshState(refreshing = refreshing, onRefresh = { onRefresh?.invoke() })
     val showsRefreshNotice = refreshNotice != null && state is GroupedListUiState.Loaded
@@ -164,6 +170,7 @@ fun GroupedListScreen(
                         contentDimmed = contentDimmed,
                         header = header,
                         top = top,
+                        startAtGroup = startAtGroup,
                     )
             }
             if (onRefresh != null) {
@@ -256,6 +263,7 @@ internal fun LoadingFrame(top: Dp = 0.dp) {
 }
 
 @Composable
+@Suppress("LongParameterList") // What the page draws, and where it opens.
 internal fun LoadedFrame(
     groups: List<GroupedListGroup>,
     callbacks: GroupedListCallbacks,
@@ -265,9 +273,14 @@ internal fun LoadedFrame(
     header: (@Composable () -> Unit)? = null,
     /** The bar drawn over the top of the list: the first group starts below it. */
     top: Dp = 0.dp,
+    /** The group the page opens at; null: the top. */
+    startAtGroup: String? = null,
 ) {
     val listState = rememberLazyListState()
     ScrollAwayHeaderPage(listState)
+    if (startAtGroup != null) {
+        StartAtGroup(listState, groups, startAtGroup, itemsAbove = listOfNotNull(header, banner).size)
+    }
     val optimistic = remember { mutableStateMapOf<String, RowControl>() }
     LaunchedEffect(groups) {
         // The view-model is the source of truth the moment it emits a
@@ -404,6 +417,36 @@ internal fun LoadedFrame(
             }
         }
     }
+}
+
+/**
+ * Opens the page at [group], and keeps it there while late rows arrive above it, until the person scrolls. Coming back to
+ * the page (from a screen it opened) leaves it where it was.
+ */
+@Composable
+private fun StartAtGroup(
+    listState: LazyListState,
+    groups: List<GroupedListGroup>,
+    group: String,
+    itemsAbove: Int,
+) {
+    var scrolled by rememberSaveable { mutableStateOf(false) }
+    LaunchedEffect(listState) {
+        listState.interactionSource.interactions.first { it is DragInteraction.Start }
+        scrolled = true
+    }
+    LaunchedEffect(groups, itemsAbove) {
+        val above = groups.takeWhile { it.id != group }
+        if (scrolled || above.size == groups.size) return@LaunchedEffect
+        listState.scrollToItem(itemsAbove + above.sumOf(::listItemsOf))
+    }
+}
+
+/** How many list items [LoadedFrame] draws for [group]: its overline, card and helper line, and each red row on its own. */
+private fun listItemsOf(group: GroupedListGroup): Int {
+    val red = group.rows.count { it.destructive }
+    val card = if (group.rows.size > red || group.fuzz != null) 2 + (if (group.helper != null) 1 else 0) else 0
+    return card + red
 }
 
 @Composable

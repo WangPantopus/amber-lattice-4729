@@ -2,7 +2,8 @@
 //  BusinessMapView+Suggest.swift
 //  Pantopus
 //
-//  Suggestion tap handling, address locating, and expanded-search camera glide for `BusinessMapView`.
+//  The search of `BusinessMapView`: its suggestions, locating an address, and going to the closest match of one that
+//  found nothing in view.
 //
 
 import MapKit
@@ -24,14 +25,12 @@ extension BusinessMapView {
         openedAsAsked = true
         switch opening {
         case let .place(found, around):
-            let pin = BusinessMapListing(found).map(BusinessMapItem.listing)
-            if let pin {
-                map.chosen = pin
-                map.openAt(pin.coordinate)
-            }
-            card = .listing(BusinessMapListingRef(found))
             await map.start()
-            if pin == nil { _ = map.fly(around: around?.point, wide: false) }
+            // It is at the place's pin already. One that only serves an area has none: around where the list looked.
+            if found.point == nil { _ = map.fly(around: around?.point, wide: false) }
+        case .link:
+            // At its pin too; where the link doesn't say where that is, its card takes the map there once read.
+            await map.start()
         case let .nearby(words, filters, around):
             apply(filters)
             await map.start()
@@ -41,7 +40,10 @@ extension BusinessMapView {
             guard !words.isEmpty else { return }
             list.text = words
             // With no place known there is nowhere to go: the words wait in the box until the map is on a town.
-            if let target { list.search(onArrivalAt: target) } else { list.searchOnATown(in: map.box) }
+            guard let target else { return list.searchOnATown(in: map.box) }
+            list.search(onArrivalAt: target)
+            try? await Task.sleep(for: .seconds(2))
+            if !Task.isCancelled { list.stopWaiting(at: map.box) }
         }
     }
 
@@ -129,38 +131,22 @@ extension BusinessMapView {
             return
         }
         if s.kind == "listing", let listingId = s.listingId {
-            list.text = s.title
-            suggest.recordRecent(label: s.title, kind: "query")
+            endSearch(for: s.title)
             let ref = BusinessMapListingRef(suggestion: s, listingId: listingId)
-            if let coord = ref.coordinate {
-                let pin = BusinessMapListing(
-                    id: listingId,
-                    name: s.title,
-                    group: s.group,
-                    category: s.category,
-                    lat: coord.latitude,
-                    lng: coord.longitude,
-                    openNow: s.openNow
-                )
-                let mapItem = BusinessMapItem.listing(pin)
-                map.show(search: [mapItem])
-                map.chosen = mapItem
-            }
+            // One that serves an area has no pin: its card alone.
+            if let pin = ref.pin { map.pick(pin) } else { map.chosen = nil }
             withAnimation(.snappy(duration: 0.2)) { card = .listing(ref) }
             raiseList()
-            if let coord = ref.coordinate { map.flyToSpot(coord) }
             return
         }
         if s.kind == "business", let businessId = s.businessUserId {
-            list.text = s.title
-            suggest.recordRecent(label: s.title, kind: "query")
             if let existing = map.markers.first(where: { $0.businessUserId == businessId }) {
+                endSearch(for: s.title)
                 let mapItem = BusinessMapItem.business(existing)
-                map.chosen = mapItem
-                // The list first: the map goes to the part it leaves.
+                map.pick(mapItem)
                 open(mapItem)
-                map.flyToSpot(mapItem.coordinate)
             } else if let lat = s.lat, let lng = s.lng {
+                endSearch(for: s.title)
                 let marker = BusinessMapMarker(
                     businessUserId: businessId,
                     username: s.username,
@@ -173,14 +159,21 @@ extension BusinessMapView {
                     group: s.group
                 )
                 let mapItem = BusinessMapItem.business(marker)
-                map.show(search: [mapItem])
-                map.chosen = mapItem
+                map.pick(mapItem)
                 open(mapItem)
-                map.flyToSpot(mapItem.coordinate)
             } else {
+                suggest.recordRecent(label: s.title, kind: "query")
                 actions.openBusiness(businessId)
             }
         }
+    }
+
+    /// A suggestion picked ends the search before it: its card opens, with everything around it on the map.
+    private func endSearch(for title: String) {
+        list.clearSearch(in: map.box)
+        list.text = title
+        list.pickedName = title
+        suggest.recordRecent(label: title, kind: "query")
     }
 
     func pickRecent(_ item: BusinessMapRecentSearch) {
@@ -215,14 +208,94 @@ extension BusinessMapView {
         if height == .full { withAnimation(.interpolatingSpring(duration: 0.35, bounce: 0.14)) { height = .half } }
     }
 
-    func flyToExpandedResult() {
-        guard list.expandedSearch else { return }
-        if let first = list.listings.first(where: { !$0.servesArea && $0.lat != nil && $0.lng != nil }),
-           let lat = first.lat, let lng = first.lng {
-            map.fly(MKCoordinateRegion(
-                center: CLLocationCoordinate2D(latitude: lat, longitude: lng),
-                span: BusinessMapModel.townSpan
-            ))
+    func search() {
+        suggest.close()
+        widenedTo = nil
+        Keyboard.close()
+        let trimmed = list.text.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !trimmed.isEmpty { suggest.recordRecent(label: trimmed, kind: "query") }
+        card = nil
+        map.chosen = nil
+        // First, so the search is for the part of the map the list leaves.
+        raiseList()
+        searchedAtRest = map.rests
+        list.search(in: map.box)
+    }
+
+    func clearSearch() {
+        suggest.close()
+        list.clearSearch(in: map.box)
+        map.show(search: nil)
+    }
+
+    /// A search that widened: the map flies to the closest match, into the part left open, unless a finger has moved it
+    /// since the search began.
+    func flyToClosest(in geo: GeometryProxy, beside sides: BusinessMapSides?) {
+        guard let line = list.closestLine else { return }
+        raiseList()
+        AccessibilityNotification.Announcement(line).post()
+        guard map.rests == searchedAtRest || !list.movedAway(from: map.restedBox) else { return }
+        guard geo.size.height > 0, let closest = closestMatch else { return }
+        let part = openPart(in: geo, beside: sides)
+        widenedTo = closest
+        map.fly(to: closest, span: BusinessMapModel.townSpan, openTop: part.top, openBottom: part.bottom)
+    }
+
+    /// Before the map's first frame: at the place it opens on, drawn in the middle of the part left open.
+    func aim(in geo: GeometryProxy, beside sides: BusinessMapSides?) {
+        let inset = geo.safeAreaInsets
+        // Beside the list the map's width counts, which runs on under the window's own margins.
+        map.mapSize = sides == nil ? geo.size : CGSize(
+            width: geo.size.width + inset.leading + inset.trailing,
+            height: geo.size.height + inset.top + inset.bottom
+        )
+        map.openPart = openPart(in: geo, beside: sides)
+        map.sides = sides
+        glide(to: map.chosen?.coordinate, in: geo, beside: sides)
+        aimed = true
+    }
+
+    /// The chosen pin glides into the middle of the part of the map left open (above the sheet or the deck, or beside the
+    /// list).
+    func glide(to point: CLLocationCoordinate2D?, in geo: GeometryProxy, beside sides: BusinessMapSides?) {
+        guard let point, geo.size.height > 0 else { return }
+        let part = openPart(in: geo, beside: sides)
+        map.glide(to: point, openTop: part.top, openBottom: part.bottom)
+    }
+
+    /// The map came to a place just picked, opened or searched for. A flight set off before the map's own first frame can
+    /// end with the pin at the sheet's edge, under the sources line: it glides on into the part left open.
+    func keepInSight(in geo: GeometryProxy, beside sides: BusinessMapSides?) {
+        guard let point = map.arrivedAt, let region = map.region,
+              geo.size.height > 0, !map.position.positionedByUser else { return }
+        let part = openPart(in: geo, beside: sides)
+        let edge = (part.bottom - part.top) / 4
+        let down = 0.5 - (point.latitude - region.center.latitude) / region.span.latitudeDelta
+        guard down < Double(part.top + edge) || down > Double(part.bottom - edge) else { return }
+        map.glide(to: point, openTop: part.top, openBottom: part.bottom)
+    }
+
+    /// Where a widened search's closest match is. It may have no point to show (its address is private): then the first
+    /// in the same town that has one.
+    var closestMatch: CLLocationCoordinate2D? {
+        if let lat = list.expandedNear?.lat, let lng = list.expandedNear?.lng {
+            return CLLocationCoordinate2D(latitude: lat, longitude: lng)
+        }
+        let town = list.expandedNear?.city
+        let shown = list.listings.lazy.filter { town == nil || $0.city == town }.compactMap(BusinessMapListing.init).first
+        return shown.map { CLLocationCoordinate2D(latitude: $0.lat, longitude: $0.lng) }
+    }
+
+    /// The map came to rest. At a widened search's closest match, where it flew by itself, "Search this area" waits for
+    /// the person's own next move; a finger on the map before it got there ends that.
+    func restAtClosest() {
+        guard let closest = widenedTo else { return }
+        if map.position.positionedByUser {
+            widenedTo = nil
+        } else if let box = map.restedBox, box.holds(closest) {
+            widenedTo = nil
+            searchedAtRest = map.rests
+            list.widened(to: box)
         }
     }
 }

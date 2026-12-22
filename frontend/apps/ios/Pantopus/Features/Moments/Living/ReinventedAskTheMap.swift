@@ -36,7 +36,9 @@ private struct ReinventedMapAskAnswer: Decodable {
     let fallbackCount: Int
 
     private enum CodingKeys: String, CodingKey {
-        case matches, more, intent, answer, fallbackTime, fallbackCount
+        case matches, more, intent, answer
+        case fallbackTime = "fallback_time"
+        case fallbackCount = "fallback_count"
     }
 
     init(from decoder: any Decoder) throws {
@@ -64,8 +66,10 @@ private extension ReinventedEndpoints {
 final class ReinventedMapAsk {
     struct Lit {
         let q: String
-        /// The map's pin ids (`ring-…`, `mark-…`, `kept-…`, `ticket-…`) that matched, with the words each matched.
-        let pins: [String: [String]]
+        /// The map's pin ids (`ring-…`, `mark-…`, `kept-…`, `ticket-…`) that matched, with the words each matched: found
+        /// again among the map's pins each time it is read.
+        fileprivate(set) var pins: [String: [String]]
+        fileprivate let matches: [ReinventedMapAskAnswer.Match]
         let more: Bool
         let intent: String?
         let answer: PulseAskAnswer?
@@ -83,6 +87,7 @@ final class ReinventedMapAsk {
     func signedOut() {
         clear()
         ReinventedSearchedPlace.signedOut() // the places searched in the lens go too
+        ReinventedPulseSuggestModel.signedOut() // and the words asked lately
     }
 
     private(set) var lit: Lit?
@@ -90,19 +95,25 @@ final class ReinventedMapAsk {
     private(set) var answers = 0
     private(set) var asking = false
     private(set) var error: String?
+    /// The When the last question was asked for, answered or on its way.
+    @ObservationIgnored private var askedFor: String?
     @ObservationIgnored private var task: Task<Void, Never>?
-    /// A question about another time than the map shows, until the map has answered for that time.
-    @ObservationIgnored private var waiting: (time: String, ask: @MainActor () -> Void)?
 
-    /// The question waiting, once: the map answered for `time`, and one about another time is out of date.
-    func takeWaiting(for time: String) -> (@MainActor () -> Void)? {
-        defer { waiting = nil }
-        return waiting?.time == time ? waiting?.ask : nil
+    /// The map shows another When: what it was asked goes, unless it was asked for that When (the answer card's "Show
+    /// 3 earlier matches in All time" asks as the map turns to it).
+    func whenChanged(to time: String) {
+        if time != askedFor { clear() }
+    }
+
+    /// The map was read again: the matches light their pins among those it holds now.
+    func relight(_ items: [ReinventedMapModel.Item]) {
+        guard let lit else { return }
+        let pins = Self.pins(lit.matches, items: items)
+        if pins != lit.pins { self.lit?.pins = pins }
     }
 
     func clear() {
         task?.cancel()
-        waiting = nil
         asking = false
         if lit != nil { lit = nil }
         if error != nil { error = nil }
@@ -118,42 +129,30 @@ final class ReinventedMapAsk {
         lit?.pins[id]
     }
 
-    /// Asks the same about another time: the map goes there first. Its answer clears what was asked about the time before, so a
-    /// question asked at once lost its own answer.
-    func ask(_ text: String, on map: ReinventedMapModel, at time: String) {
-        guard map.inWindow.living.time != time else { return ask(text, on: map) }
-        waiting = (time, { [weak self, weak map] in
-            if let map { self?.ask(text, on: map) }
-        })
-        if map.time == time { map.reread() } else { map.pick(time: time) }
-    }
-
-    /// Asks for the map's box and time as last answered, and lights the pins of `map` that match.
+    /// Asks for the box the map last answered and the When it is on, and lights its pins that match.
     func ask(_ text: String, on map: ReinventedMapModel) {
-        let (living, items) = (map.inWindow.living, map.items)
         let q = String(text.trimmingCharacters(in: .whitespacesAndNewlines).prefix(100))
         // Said, not passed over (I-M5): Search on one letter, or before the map had answered once, did nothing at all.
         guard q.count >= 2 else {
             if !q.isEmpty { error = "Ask with at least two letters." }
             return
         }
-        // Asked while the map is on its way to another time: this one waits for it instead.
-        if let time = waiting?.time, time == map.time { return ask(text, on: map, at: time) }
-        waiting = nil
-        guard let region = living.region else {
+        guard let region = map.inWindow.living.region else {
             error = "The map is still loading. Try again in a moment."
             return
         }
         let box = ReinventedMapBox(region) // inside the world, as the map's own read
+        let time = map.time
         let body = ReinventedMapAskBody(
             q: q,
             south: box.south,
             west: box.west,
             north: box.north,
             east: box.east,
-            time: living.time
+            time: time
         )
         task?.cancel()
+        askedFor = time
         asking = true
         error = nil
         task = Task { [weak self] in
@@ -162,7 +161,8 @@ final class ReinventedMapAsk {
                 guard !Task.isCancelled, let self else { return }
                 lit = Lit(
                     q: q,
-                    pins: Self.pins(answer.matches, items: items),
+                    pins: Self.pins(answer.matches, items: map.items),
+                    matches: answer.matches,
                     more: answer.more,
                     intent: answer.intent,
                     answer: answer.answer,

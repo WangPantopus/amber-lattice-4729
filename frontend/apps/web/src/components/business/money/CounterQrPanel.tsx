@@ -6,6 +6,7 @@ import { businessMoney } from '@pantopus/api';
 import QRCode from '@/components/ui/QRCode';
 import { toast } from '@/components/ui/toast-store';
 import { apiError } from '@/components/money/money';
+import { printQrCard } from '@/components/money/printQrCard';
 import { copyWithWord } from './copyWithWord';
 import PayoutsFirst from './PayoutsFirst';
 import SidePanel from './SidePanel';
@@ -33,21 +34,12 @@ export default function CounterQrPanel({ businessId, businessName, open, canMana
     } catch (e) { toast.error(apiError(e).message); }
   };
   const verified = qr.data?.verified === true;
-  const print = () => {
-    const svg = document.getElementById('counter-qr-card')?.innerHTML || '';
-    const w = window.open('', '_blank', 'width=480,height=640');
-    if (!w) return;
-    // The business's name is never written as markup: the page is written without it, and the name is set as text.
-    w.document.write(`<!doctype html><title>Pay</title><body style="font-family:system-ui;text-align:center;padding:40px">
-      <h1 id="pay-name" style="font-size:28px;margin:0 0 8px">Pay</h1><p style="color:#555;margin:0 0 24px">Scan with your phone camera to pay or leave a verified review</p>${svg}
-      <p style="color:#555;margin-top:24px">Apple Pay · Google Pay · Card · ${verified ? 'Verified on Pantopus' : 'via Pantopus'}</p></body>`);
-    w.document.close();
-    w.document.title = `Pay ${businessName}`;
-    const heading = w.document.getElementById('pay-name');
-    if (heading) heading.textContent = `Pay ${businessName}`;
-    w.focus();
-    w.print();
-  };
+  const print = () => printQrCard({
+    codeId: 'counter-qr-card',
+    title: `Pay ${businessName}`,
+    above: ['Scan with your phone camera to pay or leave a verified review'],
+    below: [`Apple Pay · Google Pay · Card · ${verified ? 'Verified on Pantopus' : 'via Pantopus'}`],
+  });
   const publicPageUrl = qr.data?.url ? qr.data.url.replace(/\/pay\/b\//, '/b/') : null;
   const copyTrustBadge = () => {
     if (!publicPageUrl || !verified) return;

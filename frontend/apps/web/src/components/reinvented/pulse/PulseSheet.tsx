@@ -41,6 +41,9 @@ const WIN_TOP = 4;
 /** Clear of the rail and the map's zoom buttons at the right when they cannot be measured: as measured on the map (round 19:
  *  the window's right edge 12 px left of the zoom buttons, 104 px from the board's right). */
 const WIN_RIGHT_CLEAR = 104;
+/** More than this isn't their clearance: before the map's stylesheet is in, its buttons stand at the map's left, and a window
+ *  kept clear of them there would be off the screen. */
+const MOST_CLEAR = 400;
 /** The zoom buttons' clearance as last measured, kept on the device, for the first draw before the map has drawn them. */
 const ZOOM_CLEAR_KEY = 'pantopus.pulse.zoomclear';
 let zoomClear = 0;
@@ -48,7 +51,7 @@ function keptZoomClear(): number {
   if (zoomClear) return zoomClear;
   try {
     const v = Number(window.localStorage.getItem(ZOOM_CLEAR_KEY));
-    if (Number.isFinite(v) && v > 0 && v < 400) zoomClear = v;
+    if (Number.isFinite(v) && v > 0 && v < MOST_CLEAR) zoomClear = v;
   } catch {
     /* storage blocked: the fallback stands */
   }
@@ -180,13 +183,16 @@ export default function PulseSheet({
     if (wide) {
       el.style.transform = '';
       el.style.removeProperty('--rp-sheet-below');
+      delete el.dataset.half;
       return;
     }
+    // What the sheet leaves of the map once it is small, for the map behind an open one (PulseMap).
+    if (listOpens) el.dataset.half = `${offsets().half}`;
     if (hold) return;
     const d = offsets()[restRef.current];
     place(d, true);
     el.style.setProperty('--rp-sheet-below', `${d}px`);
-  }, [offsets, place, wide, hold]);
+  }, [offsets, place, wide, hold, listOpens]);
 
   useLayoutEffect(() => {
     const el = sheet.current?.parentElement;
@@ -263,18 +269,20 @@ export default function PulseSheet({
   /** How far from the board's right edge the window keeps clear: the rail and the map's zoom buttons, with a margin. Before
    *  the map has drawn its zoom buttons (just after a reload), the clearance last measured with them stands in, so a window
    *  resting at the right is drawn in its place from the start (round 19: 48 px too far right, over them, for seconds). */
-  const rightClear = useCallback((): number => {
+  const clearOf = useCallback((q: string): number => {
     const board = sheet.current?.parentElement;
-    if (!board) return WIN_RIGHT_CLEAR;
-    const b = board.getBoundingClientRect();
-    const measure = (q: string) => {
-      const r = board.querySelector<HTMLElement>(q)?.getBoundingClientRect();
-      return r && r.width > 0 ? Math.max(WIN_MARGIN, b.right - r.left + WIN_MARGIN) : 0;
-    };
-    const zoom = Math.max(measure('.leaflet-top.leaflet-right'), measure('.mapboxgl-ctrl-top-right'));
-    if (zoom) keepZoomClear(zoom);
-    return Math.max(measure('.rp-rail'), zoom || keptZoomClear() || WIN_RIGHT_CLEAR);
+    const r = board?.querySelector<HTMLElement>(q)?.getBoundingClientRect();
+    if (!board || !r || r.width <= 0) return 0;
+    const clear = Math.max(WIN_MARGIN, board.getBoundingClientRect().right - r.left + WIN_MARGIN);
+    return clear < MOST_CLEAR ? clear : 0;
   }, []);
+  /** The zoom buttons' own; 0 until they are drawn where they belong. */
+  const zoomClearNow = useCallback(() => Math.max(clearOf('.leaflet-top.leaflet-right'), clearOf('.mapboxgl-ctrl-top-right')), [clearOf]);
+  const rightClear = useCallback((): number => {
+    const zoom = zoomClearNow();
+    if (zoom) keepZoomClear(zoom);
+    return Math.max(clearOf('.rp-rail'), zoom || keptZoomClear() || WIN_RIGHT_CLEAR);
+  }, [clearOf, zoomClearNow]);
   /** Kept on the board: its header never leaves it and at least 120 px of it stays in view. */
   const kept = useCallback(
     (w: Win): Win => {
@@ -393,10 +401,9 @@ export default function PulseSheet({
       tries = 0;
     const settleClear = window.setInterval(() => {
       const now = rightClear();
-      const drawn = !!board?.querySelector('.leaflet-top.leaflet-right, .mapboxgl-ctrl-top-right');
       if (now !== clear && win.current) placeWin(win.current, false);
       clear = now;
-      if (drawn || ++tries > 40) window.clearInterval(settleClear);
+      if (zoomClearNow() || ++tries > 40) window.clearInterval(settleClear);
     }, 250);
     return () => {
       watch.disconnect();

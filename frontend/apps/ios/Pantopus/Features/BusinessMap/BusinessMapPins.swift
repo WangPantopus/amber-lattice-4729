@@ -91,7 +91,7 @@ struct BusinessMapListingPin: View {
         // The dot alone, which is what takes the tap; the name beside it stays put.
         .pointerLift(cornerRadius: Radii.pill)
         .overlay(alignment: .leading) {
-            if showsName || chosen {
+            if showsName || chosen, !listing.name.isEmpty {
                 Text(listing.name)
                     .font(.system(size: 12, weight: .semibold))
                     .foregroundStyle(Theme.Color.appText)

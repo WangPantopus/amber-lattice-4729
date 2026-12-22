@@ -39,6 +39,9 @@ class BusinessDiscoveryRepository
         /**
          * `GET /api/businesses/search`. T5.4.2 — Discover businesses
          * passes the selected chip id as `categories` (omitted on "all").
+         * [near] is for a person without a home (the server searches around a
+         * home by itself). [groups] narrows the catalog's places, and the
+         * businesses on Pantopus with them.
          */
         @Suppress("LongParameterList")
         suspend fun search(
@@ -51,6 +54,8 @@ class BusinessDiscoveryRepository
             openNow: Boolean? = null,
             ratingMin: Double? = null,
             listings: Boolean = false,
+            near: ReinventedPoint? = null,
+            groups: Set<String> = emptySet(),
         ): NetworkResult<BusinessDiscoverySearchResponse> =
             safeApiCall {
                 val query =
@@ -64,6 +69,11 @@ class BusinessDiscoveryRepository
                         if (openNow == true) put("open_now", "true")
                         ratingMin?.let { put("rating_min", it.toString()) }
                         if (listings) put("listings", "1")
+                        near?.let {
+                            put("lat", it.latitude.toString())
+                            put("lon", it.longitude.toString())
+                        }
+                        if (groups.isNotEmpty()) put("groups", groups.joinToString(","))
                     }
                 api.search(query)
             }
@@ -157,19 +167,25 @@ class BusinessDiscoveryRepository
                 )
             }
 
-        /** One listing's card (CONTRACT 6). */
-        suspend fun listing(id: String): NetworkResult<BusinessListingResponse> = safeApiCall { api.listing(id) }
+        /** One listing's card (CONTRACT 6); [at] is where it stands, when known. */
+        suspend fun listing(
+            id: String,
+            at: ReinventedPoint? = null,
+        ): NetworkResult<BusinessListingResponse> = safeApiCall { api.listing(id, at?.latitude, at?.longitude) }
 
         /** A report on a listing (CONTRACT 8): `closed`, `wrong_place`, `not_a_business`, `duplicate`, `remove_my_listing`, `other`. */
         suspend fun report(
             id: String,
             kind: String,
             note: String?,
+            at: ReinventedPoint? = null,
         ): NetworkResult<Unit> =
             safeApiCall {
                 api.reportListing(
                     id,
                     BusinessListingReportRequest(kind, note?.trim()?.takeIf { it.isNotEmpty() }),
+                    lat = at?.latitude,
+                    lng = at?.longitude,
                 )
             }
 

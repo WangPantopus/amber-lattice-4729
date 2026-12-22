@@ -297,7 +297,7 @@ object GuidanceCatalog {
                 listOf(
                     GuidanceLine(GuidanceIcon.Users, "People near you can see it and reply."),
                     GuidanceLine(GuidanceIcon.Bell, "The bell at the top tells you when someone replies."),
-                    GuidanceLine(GuidanceIcon.ListIcon, "Find your posts again in the menu, under “My Pulse”."),
+                    GuidanceLine(GuidanceIcon.ListIcon, "Find your posts again on your Profile, under Posts."),
                 ),
             button = GOT_IT,
         )

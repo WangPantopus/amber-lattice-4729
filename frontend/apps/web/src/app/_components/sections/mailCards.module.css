@@ -791,6 +791,17 @@
   gap: 10px;
 }
 
+.writeOne {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  align-self: center;
+  color: #fff1d6;
+  font-weight: 600;
+  text-decoration: underline;
+  text-underline-offset: 0.22em;
+}
+
 .btnGold,
 .btnLight,
 .btnGhost {

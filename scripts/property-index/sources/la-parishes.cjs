@@ -1,0 +1,153 @@
+'use strict';
+// Louisiana parishes from their own public map layers (read December 22, 2026). Addresses, lots and, in three, what stands there: values, buildings and sales are looked up one home at
+// a time on each assessor's site, or sold.
+//   Orleans (New Orleans): the city's parcels, which the Assessor keeps, "for general informational purposes only"
+//   Jefferson (Metairie, Kenner, Marrero): the parish's address points and the platted lot each is tied to. Many homes stand on two lots or more, and the parish doesn't say
+//     which, so no lot size is given. No terms but that the lots are "for planning purposes"; the lots' own numbers are the map's, not the Assessor's, so none is given
+//   St. Tammany (Slidell, Covington, Mandeville): the Assessor's parcels and the parish's 911 addresses, no terms stated
+//   Calcasieu (Lake Charles, Sulphur): the Police Jury's open data parcels and addresses, no terms stated
+//   Bossier (Bossier City): the parish's parcels on the City of Bossier City's account; the parish calls its information public domain
+//   Washington (Bogalusa, Franklinton): the parish's parcels from its 911 district, no terms stated
+// St. Tammany's and Calcasieu's addresses don't say which parcel they're on, so each is matched to the parcel it stands on. Owner and occupant columns are never asked for.
+
+const path = require('node:path');
+const { severalLayers, homeRecord } = require('../lib/one-layer.cjs');
+const { parcelRecords } = require('../lib/parcel-addresses.cjs');
+const { addressPoints, addressesByParcel, addressesByPlace } = require('../lib/address-lists.cjs');
+const { censusZones } = require('../lib/zip-zones.cjs');
+const { mapped } = require('../lib/mapped-layer.cjs');
+const { put, word } = require('../lib/values.cjs');
+
+const ASSESSOR = 'https://services5.arcgis.com/Ph2T7y7nG3DrfrQ1/arcgis/rest/services/';
+const CALCASIEU = 'https://lak-dc-arcgis2.cppj.net/arcgis/rest/services/HubLayers/';
+const JEFFERSON = 'https://eweb.jeffparish.net/arcgis/rest/services/';
+const SQFT_PER_SQUARE_METER = 10.7639;
+
+const [HOUSE, TOWNHOUSE, MOBILE, DUPLEX, APARTMENT, CONDO] = [
+  [['property', 'house'], 'House'], [['property', 'townhouse'], 'Townhouse'], [['property', 'mobile_home'], 'Manufactured home'], [['building', 'multi_unit'], 'Duplex'], [['building', 'apartment'], 'Apartments'],
+  [['building', 'condo'], 'Condominium'],
+];
+const TAMMANY = { homes: { HOUSE, TOWNHOUSE, DUPLEX, APARTMENT, CONDO }, unsure: /^(|SLIDELL|VERIFY|MHP|GUESTHOUSE)$/, lots: /^(LOT|OXLOT|PROPOSED)$/ };
+const LAKE = {
+  homes: { RES: [['property', null], 'Residential'], MH: MOBILE, 'TEMP MH': MOBILE, TOWNHOME: TOWNHOUSE, DUPLEX, APT: APARTMENT, APTS: APARTMENT, COMPLEX: APARTMENT, 'MULTI-FAM': APARTMENT },
+  unsure: /^(|MHP|RV|RV PARK|CAMP|CABIN|2ND DWELLING|ACC BLDG\/APT)$/, lots: /^$a/,
+};
+
+/** What stands on a parcel, by what its addresses are listed as: its homes, then what the list doesn't say, then an empty lot, then anything else (a shed, a shop, a pump). */
+function standing(all, { homes, unsure, lots }) {
+  const rank = ({ use }) => (homes[use] ? 0 : unsure.test(use) ? 1 : lots.test(use) ? 2 : 3);
+  const best = Math.min(...all.map(rank));
+  const here = all.filter((address) => rank(address) === best);
+  const said = here.every(({ use }) => use === here[0].use) ? homes[here[0].use] : [['property', null], null];
+  const [[kind, home], words] = [said, [['property', null], null], [['parcel', null], 'Vacant land'], [['other', null], null]][best];
+  return { here, words, kind: (unit) => (home === 'condo' && unit ? ['unit', 'condo'] : [kind, home]) };
+}
+
+/** Each parcel's addresses, by the parcel each stands on, in `read` */
+const placed = (fips, points, columns, parcels, field, read) => async (work) => {
+  const dir = path.join(work, 'la-parishes', fips);
+  const listed = await addressPoints(path.join(dir, 'points.jsonl.gz'), points, columns);
+  addresses = await addressesByPlace(path.join(dir, 'shapes.jsonl.gz'), parcels, { field, points: listed, read });
+};
+
+let addresses = null;
+const pieces = new Map();
+module.exports = severalLayers('la-parishes', [
+  {
+    fips: '22071', state: 'LA', name: 'Orleans Parish', publisher: 'City of New Orleans', dataset: 'parcels',
+    layer: 'https://maps.nola.gov/server/rest/services/Assessor/Landbase_Layers/MapServer/0',
+    columns: ['GEOPIN', 'ACRES', 'SITUS_NUMBER', 'SITUS_DIR', 'SITUS_STREET', 'SITUS_TYPE'],
+    read: { outlines: true },
+    zones: () => censusZones('701'),
+    least: 135000,
+    key: (row) => row.GEOPIN,
+    record: (row, { today }) => homeRecord({
+      fips: '22071', county: 'Orleans Parish', number: row.GEOPIN, line: [row.SITUS_NUMBER, row.SITUS_DIR, row.SITUS_STREET, row.SITUS_TYPE].map(word).filter(Boolean).join(' '), kind: () => ['property', null], drawnAcres: row.ACRES,
+    }, today),
+    facts: { lot_acres: 'ACRES' },
+  },
+  {
+    fips: '22051', state: 'LA', name: 'Jefferson Parish', publisher: 'Jefferson Parish', dataset: 'address points and platted lots',
+    layer: `${JEFFERSON}Cadastre/Cadastre/MapServer/1`,
+    columns: ['GDO_GID', 'SUBDIVISION', 'SQUARE', 'LOT'],
+    // Its firewall turns away a filter in brackets.
+    read: { where: null },
+    least: 100000,
+    before: async (work) => {
+      addresses = await addressesByParcel(path.join(work, 'la-parishes', '22051', 'addresses.jsonl.gz'), `${JEFFERSON}CODE/geoPortal/MapServer/5`, {
+        columns: ['ADDRESS', 'PREDIR', 'STREET_NAME', 'ST_TYPE', 'SUFDIR', 'SUITE', 'ZIP', 'ACTIVITY_DIMEN', 'PARCEL_GID'], parcel: (row) => row.PARCEL_GID, least: 100000, read: { where: null, pageSize: 1000 },
+        address: (row) => ({ line: [row.ADDRESS, row.PREDIR, row.STREET_NAME, row.ST_TYPE, row.SUFDIR].map(word).filter(Boolean).join(' '), unit: row.SUITE, zip: row.ZIP, use: String(row.ACTIVITY_DIMEN || '').trim()[0] || '' }),
+      });
+    },
+    key: (row) => row.GDO_GID,
+    record: (row, { today }) => {
+      const all = addresses.get(String(row.GDO_GID).trim());
+      if (!all) return null;
+      // The first figure of the parish's activity code: 1 is homes, 9 and none don't say.
+      const { here, kind, words } = standing(all, { homes: { 1: [['property', null], 'Residential'] }, unsure: /^9?$/, lots: /^$a/ });
+      const records = parcelRecords({ fips: '22051', county: 'Jefferson Parish', number: row.GDO_GID, kind, words, shared: true }, here, today);
+      for (const { facts } of records) {
+        delete facts.parcel_number;
+        put(facts, 'subdivision', word(row.SUBDIVISION));
+        put(facts, 'legal_description', [['LOT', row.LOT], ['SQUARE', row.SQUARE]].filter(([, value]) => word(value)).map(([name, value]) => `${name} ${word(value)}`).join(' ') || null);
+      }
+      return records;
+    },
+    facts: { subdivision: 'SUBDIVISION', legal_description: ['LOT', 'SQUARE'] },
+  },
+  {
+    fips: '22103', state: 'LA', name: 'St. Tammany Parish', publisher: 'St. Tammany Parish Assessor', dataset: 'parcels and 911 addresses',
+    layer: `${ASSESSOR}parcel_polygons_v2025/FeatureServer/0`,
+    columns: ['assmnt_num', 'ASSESSED_ACREAGE', 'CALCULATED_ACREAGE'],
+    least: 70000,
+    before: placed('22103', `${ASSESSOR}address_points_911_v2025/FeatureServer/0`, {
+      columns: ['ADDRESS', 'UNIT_NUM', 'CITY_L', 'ZIP_CODE', 'MAP_CLASS'], line: (row) => row.ADDRESS, unit: (row) => row.UNIT_NUM, city: (row) => row.CITY_L, zip: (row) => row.ZIP_CODE, use: (row) => String(row.MAP_CLASS || '').trim(),
+    }, `${ASSESSOR}parcel_polygons_v2025/FeatureServer/0`, 'assmnt_num'),
+    key: (row) => row.assmnt_num,
+    record: (row, { today, pieces: drawn }) => {
+      const all = addresses.get(String(row.assmnt_num).trim());
+      if (!all) return null;
+      const { here, kind, words } = standing(all, TAMMANY);
+      return parcelRecords({
+        fips: '22103', county: 'St. Tammany Parish', number: row.assmnt_num, kind, words, acres: drawn === 1 ? row.ASSESSED_ACREAGE : null, drawnAcres: drawn === 1 ? row.CALCULATED_ACREAGE : null,
+      }, here, today);
+    },
+    facts: { lot_acres: ['ASSESSED_ACREAGE', 'CALCULATED_ACREAGE'] },
+  },
+  {
+    fips: '22019', state: 'LA', name: 'Calcasieu Parish', publisher: 'Calcasieu Parish Police Jury', dataset: 'parcels and addresses',
+    layer: `${CALCASIEU}Parcels/FeatureServer/0`,
+    // Its area is in square meters.
+    columns: ['PIN', 'ASSESSMENT', 'Shape__Area'],
+    read: { oid: 'OBJECTID_12' },
+    least: 55000,
+    before: placed('22019', `${CALCASIEU}Addresses/FeatureServer/0`, {
+      columns: ['FULL_ADDRE', 'UNIT', 'CITY', 'ZIPCODE', 'TYPE'], line: (row) => row.FULL_ADDRE, unit: (row) => row.UNIT, city: (row) => row.CITY, zip: (row) => row.ZIPCODE, use: (row) => String(row.TYPE || '').trim(),
+    }, `${CALCASIEU}Parcels/FeatureServer/0`, 'PIN', { oid: 'OBJECTID_12' }),
+    key: (row) => {
+      // How many pieces each assessment is drawn in: a lot's size is given only where it's one.
+      if (word(row.ASSESSMENT)) pieces.set(row.ASSESSMENT, (pieces.get(row.ASSESSMENT) || 0) + 1);
+      return row.PIN;
+    },
+    record: (row, { today }) => {
+      const all = addresses.get(String(row.PIN).trim());
+      if (!all) return null;
+      const { here, kind, words } = standing(all, LAKE);
+      return parcelRecords({
+        fips: '22019', county: 'Calcasieu Parish', number: word(row.ASSESSMENT) || row.PIN, id: String(row.PIN).replace(/\s+/g, ''), kind, words, drawnSqft: pieces.get(row.ASSESSMENT) === 1 ? row.Shape__Area * SQFT_PER_SQUARE_METER : null,
+      }, here, today);
+    },
+    facts: { lot_sqft: 'Shape__Area' },
+  },
+  mapped({
+    fips: '22015', state: 'LA', name: 'Bossier Parish', publisher: 'Bossier Parish and the City of Bossier City', dataset: 'parcels',
+    layer: 'https://services1.arcgis.com/jh7pbmmfSzUSNziy/arcgis/rest/services/parcels/FeatureServer/0', read: { oid: 'FID' }, zones: () => censusZones('710', '711'), least: 38000,
+    // StreetNumb, StreetName and Suffix are often where the owner's mail goes: PhysicalAd is the property's own address.
+    number: 'Assessment', line: 'PhysicalAd', acres: 'Acreage',
+  }),
+  mapped({
+    fips: '22117', state: 'LA', name: 'Washington Parish', publisher: 'Washington Parish Communications District', dataset: 'parcels of March 2024',
+    layer: 'https://services7.arcgis.com/yE0LOKocwREqepjx/arcgis/rest/services/Parcels_Public_view_March_2024/FeatureServer/0', zones: () => censusZones('704'), least: 16000, slow: true,
+    number: 'PARCEL_ID', line: ['PHYSICAL_A', 'PHYSICAL_S'], drawnAcres: 'ACREAGE',
+  }),
+]);

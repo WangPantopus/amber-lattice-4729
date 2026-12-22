@@ -14,6 +14,14 @@ export type MadeCard = {
   at: number;
   /** Its link was shared from here, or only copied (which may never have been pasted). */
   handedOn?: 'shared' | 'copied';
+  /** A card for another day (cardOccasions): the server's name for it ("New Year card"), its kind, when it opens (ISO) and the
+   *  day that is ("2027-01-16"). */
+  kind?: string;
+  name?: string;
+  opensAt?: string;
+  opensDay?: string;
+  /** "We've moved": the new address is on it (never the address itself). */
+  address?: boolean;
 };
 
 const KEY = 'pantopus:cards-made-here';
@@ -28,11 +36,13 @@ const isMade = (x: unknown): x is MadeCard => {
     && typeof m!.to === 'string' && Number.isFinite(m!.at);
 };
 
+/** When its link stops working: its 90 days are counted from the day it opens. */
+const lastsUntil = (m: MadeCard) => Math.max(m.at, Date.parse(m.opensAt ?? '') || 0) + WAITS_MS;
 /** Newest first; one past its 90 days is gone. */
 export function cardsMadeHere(): MadeCard[] {
   try {
     const kept: unknown = JSON.parse(window.localStorage.getItem(KEY) || '[]');
-    return Array.isArray(kept) ? kept.filter(isMade).filter((m) => Date.now() - m.at < WAITS_MS).sort((a, b) => b.at - a.at) : [];
+    return Array.isArray(kept) ? kept.filter(isMade).filter((m) => Date.now() < lastsUntil(m)).sort((a, b) => b.at - a.at) : [];
   } catch {
     return [];
   }

@@ -19,8 +19,8 @@ const router = express.Router();
 const supabaseAdmin = require('../config/supabaseAdmin');
 const verifyToken = require('../middleware/verifyToken');
 const optionalAuth = require('../middleware/optionalAuth');
-const { isFeatureEnabled } = require('../services/featureFlagService');
 const businessGroups = require('../services/businessCatalog/groups');
+const { businessMapOn } = require('../services/businessMap/on');
 const storefrontItems = require('../services/storefrontItems');
 const publicSearch = require('../services/businessDiscovery/publicSearch');
 const logger = require('../utils/logger');
@@ -358,18 +358,6 @@ function formatSearchResult(row, kThreshold) {
 // the caller is read and the answer is today's.
 const readCallerForListings = (req, res, next) => (req.query.listings === '1' ? optionalAuth(req, res, next) : next());
 
-/** Is the business map on for this signed-in caller? Anything but a clear yes is off. */
-async function businessMapOn(user) {
-  if (!user?.id) return false;
-  try {
-    // Optional sign-in carries no role: by id, the flag service reads it (for the internal-team setting).
-    return (await isFeatureEnabled('business_map', user.role === undefined ? user.id : user)) === true;
-  } catch (err) {
-    logger.warn('business_map.flag_failed', { error: err.message });
-    return false;
-  }
-}
-
 router.get('/map', readCallerForListings, async (req, res) => {
   const startTime = process.hrtime.bigint();
   try {
@@ -444,6 +432,7 @@ router.get('/map', readCallerForListings, async (req, res) => {
     const businessIds = (rows || []).map(r => r.business_user_id);
     let verifiedSet = new Set();
     let homeBasedSet = new Set();
+    let outsideDates = new Set();
     if (businessIds.length > 0) {
       const { readByIds } = require('../services/businessMoney/shared');
       let verifiedRows;
@@ -453,7 +442,7 @@ router.get('/map', readCallerForListings, async (req, res) => {
         let homeRows;
         [verifiedRows, homeRows] = await Promise.all([
           readByIds(businessIds, (ids) => supabaseAdmin.from('BusinessProfile')
-            .select('business_user_id, verification_status').in('business_user_id', ids)),
+            .select('business_user_id, verification_status, business_type, active_from, active_until').in('business_user_id', ids)),
           listingsOn ? readByIds(businessIds, (ids) => supabaseAdmin.from('BusinessLocation')
             .select('business_user_id').eq('is_active', true).eq('is_primary', true).in('location_type', [...HIDDEN_ADDRESS_TYPES])
             .not('show_exact_location', 'is', true).in('business_user_id', ids)) : [],
@@ -467,10 +456,12 @@ router.get('/map', readCallerForListings, async (req, res) => {
       verifiedSet = new Set(verifiedRows
         .filter(r => PANTOPUS_VERIFIED_STATUSES.has(r.verification_status))
         .map(r => r.business_user_id));
+      const now = new Date();
+      outsideDates = new Set(verifiedRows.filter(r => !publicSearch.insideActiveWindow(r, now)).map(r => r.business_user_id));
     }
 
-    // Compute pin tier and verified flag for each marker
-    let markers = (rows || []).map(row => {
+    // Compute pin tier and verified flag for each marker (a pop-up outside its dates has none)
+    let markers = (rows || []).filter(row => !outsideDates.has(row.business_user_id)).map(row => {
       const gigs = parseInt(row.completed_gigs, 10) || 0;
       let pinTier = 'small';
       if (gigs >= 10) pinTier = 'large';
@@ -526,11 +517,10 @@ router.get('/map', readCallerForListings, async (req, res) => {
         const view = require('../services/businessCatalog').viewOf({ south, west, north, east });
         const maxAdd = businessMap.MAX_PINS - listings.listings.length;
         if (view && maxAdd > 0 && businessMap.zoomOf(view, req.query.zoom) >= businessMap.PINS_ZOOM) {
-          const osmPins = await osmFallback.fallbackPinsForMap({
+          const { pins: osmPins, pending } = await osmFallback.fallbackPinsForMap({
             view,
             groups: mapGroups,
             openNow,
-            existingPins: listings.listings,
             markers,
             ex,
             maxAdd,
@@ -542,6 +532,8 @@ router.get('/map', readCallerForListings, async (req, res) => {
               listings_total: (listings.listings_total || 0) + osmPins.length,
             };
           }
+          // The first look at a place: some of its shops are still being read. The apps ask again in a moment.
+          if (pending) listings = { ...listings, listings_pending: true };
         }
       }
     }
@@ -592,7 +584,7 @@ router.get('/map', readCallerForListings, async (req, res) => {
 
     if (listingsOn) {
       const businessMap = require('../services/businessMap/map');
-      res.set('Cache-Control', 'private, max-age=30, stale-while-revalidate=120');
+      res.set('Cache-Control', listings?.listings_pending ? 'no-store' : 'private, max-age=30, stale-while-revalidate=120');
       return res.json({
         markers, count: markers.length, nearest_activity_center,
         ...(listings || {
@@ -709,6 +701,7 @@ router.get('/suggest', verifyToken, suggestLimiter, async (req, res) => {
 router.get('/search', verifyToken, async (req, res) => {
   try {
     const userId = req.user.id;
+    const queryWords = require('../services/businessMap/searchWords').typedText(req.query.q);
 
     // 1. Parse params
     let radiusMiles = parseFloat(req.query.radius_miles) || SEARCH_DEFAULT_RADIUS_MILES;
@@ -762,6 +755,11 @@ router.get('/search', verifyToken, async (req, res) => {
       const halfDiagonalMiles = Math.hypot((box.north - box.south) * 69 / 2,
         (box.east - box.west) * 69 * Math.cos(centerLat * Math.PI / 180) / 2);
       radiusMiles = Math.min(Math.max(halfDiagonalMiles, 0.5), SEARCH_MAX_RADIUS_MILES);
+    } else if (box && !req.query.radius_miles) {
+      // Around a point in it: as far as its farthest side, so a business there and its unclaimed listing are told as one.
+      const reach = Math.max((box.north - centerLat) * 69, (centerLat - box.south) * 69,
+        (box.east - centerLon) * 69 * Math.cos(centerLat * Math.PI / 180), (centerLon - box.west) * 69 * Math.cos(centerLat * Math.PI / 180));
+      radiusMiles = Math.min(Math.max(reach, radiusMiles), SEARCH_MAX_RADIUS_MILES);
     }
 
     // If no explicit center, resolve from viewer's home
@@ -787,51 +785,88 @@ router.get('/search', verifyToken, async (req, res) => {
       lat: centerLat,
       lon: centerLon,
       radiusMeters: box ? Math.round(radiusMiles * MILES_TO_METERS) : radiusMeters,
+      box,
       viewerHomeId,
       categories,
       ratingMin,
       // A Verified filter keeps few of them, so it reads as many of the nearest as one read answers.
       candidateLimit: req.query.verified_only === 'true' || (listingsOn && req.query.verified === 'true') ? 1000 : 200,
       entityTypes,
-      q: req.query.q,
+      q: queryWords,
     });
-    let results = found.rows;
-    const matchedItems = found.matchedItems;
+    let matchedItems = found.matchedItems;
 
     // 4. Apply JS-side filters
-    if (openNow) {
-      results = results.filter(r => r.is_open_now === true);
-    }
-    if (workedNearby) {
-      results = results.filter(r => (parseInt(r.neighbor_count, 10) || 0) >= searchKThresholdFor(r));
-    }
-    if (acceptsGigs) {
-      results = results.filter(r => r.accepts_gigs === true);
-    }
-    if (newOnly) {
-      results = results.filter(r => isNewBusiness(r.completed_gigs, r.profile_created_at));
-    }
     const verifiedOnly = req.query.verified_only === 'true';
-    if (verifiedOnly) {
-      results = results.filter(r => PANTOPUS_VERIFIED_STATUSES.has(r.verification_status));
-    }
-    if (foundingOnly) {
-      results = results.filter(r => r.founding_badge === true);
-    }
-    if (mapGroups) {
-      results = results.filter(r => mapGroups.includes(businessGroups.groupOf(r.categories) || 'other'));
-    }
     // The map's Verified chip: the same tick its markers carry (Pantopus verified the business).
-    if (listingsOn && req.query.verified === 'true') {
-      results = results.filter(r => PANTOPUS_VERIFIED_STATUSES.has(r.verification_status));
+    const verifiedChip = listingsOn && req.query.verified === 'true';
+    const now = new Date();
+    const keep = (r) => (!openNow || r.is_open_now === true)
+      && (!workedNearby || (parseInt(r.neighbor_count, 10) || 0) >= searchKThresholdFor(r))
+      && (!acceptsGigs || r.accepts_gigs === true)
+      && (!newOnly || isNewBusiness(r.completed_gigs, r.profile_created_at))
+      && (!(verifiedOnly || verifiedChip) || PANTOPUS_VERIFIED_STATUSES.has(r.verification_status))
+      && (!foundingOnly || r.founding_badge === true)
+      && (!mapGroups || mapGroups.includes(businessGroups.groupOf(r.categories) || 'other'))
+      // Pop-up businesses outside their active window
+      && publicSearch.insideActiveWindow(r, now);
+    let results = found.rows.filter(keep);
+
+    // The listings beside them (the catalog's, and the storefronts it doesn't have). With words that nothing in view
+    // holds, neither a business on Pantopus nor a listing, the answer is the closest that do, and says so.
+    let listingsPart = {};
+    let expanded = null;
+    if (listingsOn) {
+      const { besides, closestMatches } = require('../services/businessMap/closest');
+      const onPantopus = req.query.on_pantopus === 'true';
+      const center = { lat: centerLat, lng: centerLon };
+      try {
+        const { listingsForSearch } = require('../services/businessMap/reads');
+        const halfLat = radiusMiles / 69;
+        const halfLng = radiusMiles / (69 * Math.max(0.1, Math.cos(centerLat * Math.PI / 180)));
+        const view = box || require('../services/businessCatalog').viewOf({
+          south: centerLat - halfLat, north: centerLat + halfLat, west: centerLon - halfLng, east: centerLon + halfLng,
+        });
+        const inView = await listingsForSearch({
+          q: queryWords, view, center, groups: mapGroups,
+          page: req.query.listings_page, pageSize, openNow, onPantopus, verified: verifiedChip,
+        });
+        // A business on Pantopus and its unclaimed listing are one.
+        const listings = besides(inView.listings, results);
+        listingsPart = { ...inView, listings, listings_total: inView.listings_total - (inView.listings.length - listings.length) };
+        // While some of the shops in view are still being read, one of them may be it: asked again in a moment.
+        if (queryWords.length >= 2 && page === 1 && inView.listings_page === 1 && !results.length && !inView.listings_total
+          && !inView.listings_pending) {
+          expanded = await closestMatches({
+            q: queryWords, center, businesses: (await found.further()).filter(keep), listingsToo: !onPantopus && !verifiedChip,
+            limit: pageSize, groups: mapGroups, openNow, now,
+          });
+        }
+      } catch (err) {
+        logger.warn('business_map.search_listings_failed', { error: err.message });
+        if (!results.length) {
+          return res.status(503).json({ error: "We couldn't search the businesses here. Please try again.", code: 'LISTINGS_UNAVAILABLE' });
+        }
+        listingsPart = { listings: [], listings_total: 0, listings_page: 1, listings_has_more: false };
+      }
+    }
+    if (expanded?.near) {
+      results = expanded.businesses;
+      listingsPart = {
+        listings: expanded.listings, listings_total: expanded.listings.length, listings_page: 1, listings_has_more: false,
+      };
+      const itemText = storefrontItems.searchText(queryWords);
+      if (itemText && results.length) {
+        matchedItems = await storefrontItems.matchedItemsFor(results.map(r => r.business_user_id), itemText).catch(() => null);
+      }
+    } else {
+      expanded = null;
     }
 
-    // Filter out pop-up businesses outside their active window
-    const now = new Date();
-    results = results.filter(r => publicSearch.insideActiveWindow(r, now));
-
-    // 5–6. Scores, the Trust Lens order and the reserved new-business slot (publicSearch.rankRows).
-    results = publicSearch.rankRows(results, { matchedItems, sort, newOnly });
+    // 5–6. Scores, the Trust Lens order and the reserved new-business slot (publicSearch.rankRows). The closest ones are
+    // in that order whatever was asked for.
+    const order = expanded ? 'distance' : sort;
+    results = publicSearch.rankRows(results, { matchedItems, sort: order, newOnly });
 
     // 7. Paginate
     const totalCount = results.length;
@@ -927,99 +962,7 @@ router.get('/search', verifyToken, async (req, res) => {
       distance: 'Closest',
       rating: 'Best rated',
       fastest_response: 'Fastest response',
-    }[sort] || 'Most hired nearby';
-
-    let listingsPart = {};
-    let expandedSearch = false;
-    const queryWords = String(req.query.q || '').trim();
-    if (listingsOn) {
-      try {
-        const { listingsForSearch } = require('../services/businessMap/reads');
-        const halfLat = radiusMiles / 69;
-        const halfLng = radiusMiles / (69 * Math.max(0.1, Math.cos(centerLat * Math.PI / 180)));
-        const view = box || require('../services/businessCatalog').viewOf({
-          south: centerLat - halfLat, north: centerLat + halfLat, west: centerLon - halfLng, east: centerLon + halfLng,
-        });
-        listingsPart = await listingsForSearch({
-          q: queryWords, view, center: { lat: centerLat, lng: centerLon }, groups: mapGroups,
-          page: req.query.listings_page, pageSize: req.query.page_size,
-          openNow, onPantopus: req.query.on_pantopus === 'true', verified: req.query.verified === 'true',
-        });
-
-        // Read-time OSM storefront fallback for search (Step 3; strict ODbL isolation, 100 ms fail-open).
-        const listingsPageNo = Math.max(1, Number(req.query.listings_page) || 1);
-        if (view && listingsPageNo === 1 && req.query.on_pantopus !== 'true' && req.query.verified !== 'true') {
-          const osmFallback = require('../services/businessMap/osmFallback');
-          const exclusions = require('../services/businessMap/exclusions');
-          const cat = require('../services/businessCatalog');
-          const { namesAgree } = require('../utils/businessTieRule');
-          const ex = await exclusions.current().catch(() => null);
-          const mapH = listingsPart.listings_has_more ? cat.mapHandle() : null;
-          const isCatalogDup = mapH ? (store) => {
-            const box150 = cat.viewOf({
-              south: store.lat - 0.0014, north: store.lat + 0.0014,
-              west: store.lng - 0.0018, east: store.lng + 0.0018,
-            });
-            if (!box150) return false;
-            const near = cat.rowsInView(mapH.handle, box150, { most: 40 });
-            return near.rows.some((r) => namesAgree(store.name, r.row.name));
-          } : null;
-          const addStores = () => osmFallback.fallbackListingsForSearch({
-            q: queryWords,
-            view,
-            center: { lat: centerLat, lng: centerLon },
-            groups: mapGroups,
-            openNow,
-            existingListings: listingsPart.listings || [],
-            pantopusResults: formattedResults,
-            ex,
-            isCatalogDup,
-            maxAdd: pageSize,
-          });
-          // It gives way to other requests between its checks, so the file they read stays open until it is done.
-          const osmExtra = await (mapH ? cat.withReader(mapH.handle, addStores) : addStores());
-          if (osmExtra.length) {
-            const merged = [...(listingsPart.listings || []), ...osmExtra]
-              .sort((a, b) => (a.distance_m ?? Infinity) - (b.distance_m ?? Infinity))
-              .slice(0, pageSize);
-            listingsPart = {
-              ...listingsPart,
-              listings: merged,
-              listings_total: (listingsPart.listings_total || 0) + osmExtra.length,
-              listings_has_more: Boolean(listingsPart.listings_has_more)
-                || ((listingsPart.listings || []).length + osmExtra.length > pageSize),
-            };
-          }
-
-          // When a named search finds nothing inside the panned viewport / tight box, expand outward via
-          // the catalog's FTS5 index so nearby matches (e.g. 1.7 mi outside the frame) still answer.
-          if (queryWords.length >= 2 && formattedResults.length === 0 && (listingsPart.listings || []).length === 0) {
-            const { expandedCatalogSearch } = require('../services/businessMap/suggest');
-            const widened = await expandedCatalogSearch({
-              q: queryWords,
-              center: { lat: centerLat, lng: centerLon },
-              groups: mapGroups,
-              openNow,
-              onPantopus: req.query.on_pantopus === 'true',
-              verified: req.query.verified === 'true',
-              pageSize,
-              ex,
-              now,
-            });
-            if (widened.listings.length > 0) {
-              listingsPart = widened;
-              expandedSearch = true;
-            }
-          }
-        }
-      } catch (err) {
-        logger.warn('business_map.search_listings_failed', { error: err.message });
-        if (!formattedResults.length) {
-          return res.status(503).json({ error: "We couldn't search the businesses here. Please try again.", code: 'LISTINGS_UNAVAILABLE' });
-        }
-        listingsPart = { listings: [], listings_total: 0, listings_page: 1, listings_has_more: false };
-      }
-    }
+    }[order] || 'Most hired nearby';
 
     res.json({
       results: formattedResults,
@@ -1045,7 +988,7 @@ router.get('/search', verifyToken, async (req, res) => {
         founding_only: foundingOnly,
       },
       banner: workedNearby ? 'Showing businesses with verified local work history' : null,
-      ...(expandedSearch ? { expanded_search: true } : {}),
+      ...(expanded ? { expanded_search: true, expanded_near: expanded.near } : {}),
       ...listingsPart,
     });
   } catch (err) {

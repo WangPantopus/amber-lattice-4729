@@ -3,7 +3,9 @@
 // register allows, one release per county, from sources/address/. .github/workflows/address-registry.yml runs it and
 // publishes the result to private storage (publish.cjs --prefix index/registry).
 //
-//   node scripts/property-index/build-registry.cjs --out <dir> --work <dir> [--sources nad,overture] [--states WA,OR] [--phase split|merge]
+//   node scripts/property-index/build-registry.cjs --out <dir> --work <dir> [--sources nad,overture] [--states WA,OR] [--phase split|merge] [--compact]
+//
+// --compact sets each state's rows aside for the business catalog's own file of them (lib/exportCompact.cjs writes it after).
 //
 // The repository is public, so its job logs are too: this prints counts only. No packages but the DuckDB command-line
 // tool for Overture's Parquet files.
@@ -238,16 +240,17 @@ async function merge(opts) {
     fs.writeFileSync(path.join(opts.out, 'releases', fips, release, 'ids.json.gz'), zlib.gzipSync(JSON.stringify(sample)));
     if (compactByState) {
       if (!compactByState.has(state)) compactByState.set(state, createCompactStateCollector(state, opts.work));
-      compactByState.get(state).addRecords(records);
+      const collector = compactByState.get(state);
+      try {
+        if (collector) collector.addRecords(records);
+      } catch (err) {
+        // The catalog does without this state's file; the registry goes on.
+        log(`compact ${state}: stopped at ${fips} (${err.code || err.name})`);
+        collector.stop();
+        compactByState.set(state, null);
+      }
     }
     coverage.push({ fips, state, name: entry.name, records: report.records, bytes: report.bytes, ...counts, sources: Object.keys(sources).length });
-  }
-  if (compactByState) {
-    for (const [st, collector] of compactByState) {
-      const compactPath = path.join(opts.out, 'registry-compact', `${st}.parquet`);
-      const written = collector.writeParquet(compactPath);
-      log(`compact ${st}: ${written} addresses -> registry-compact/${st}.parquet (${(fs.statSync(compactPath).size / 1e6).toFixed(1)} MB)`);
-    }
   }
   fs.writeFileSync(path.join(opts.out, 'coverage.json'), JSON.stringify(coverage));
   const total = coverage.reduce((sum, county) => sum + county.records, 0);

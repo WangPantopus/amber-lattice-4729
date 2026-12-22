@@ -270,6 +270,7 @@ final class ReinventedMapModel {
             regroup()
             MomentsGuessSpots.shared.spots = map.guessSpots
             inWindow.living.answered(floats: map.floats, region: targetRegion, time: time) // phase 4: floating, sun, beams
+            ask.relight(items)
         case 404:
             ReinventedServer.shared.markBehind()
         case 403:

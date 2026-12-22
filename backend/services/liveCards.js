@@ -30,8 +30,10 @@ const iso = (ms) => new Date(ms).toISOString();
 const seconds = (ms) => Math.floor(ms / 1000);
 
 // ── The two kinds ────────────────────────────────────────────
+// `bare`: the least an iPhone card can be. iOS throws away an end that carries no contents, and the card would stay up.
 
 const order = {
+  bare: { step: 'ended', title: '' },
   async read(id) {
     const { data, error } = await supabaseAdmin.from('BusinessOrder').select('*').eq('id', id).maybeSingle();
     if (error) throw new Error(error.message);
@@ -54,6 +56,7 @@ function taskPhase(gig) {
 }
 
 const task = {
+  bare: { phase: 'assigned' },
   async read(id) {
     const { data, error } = await supabaseAdmin.from('Gig')
       .select('id, user_id, accepted_by, status, worker_ack_status, worker_ack_eta_minutes, owner_confirmed_at').eq('id', id).maybeSingle();
@@ -92,7 +95,7 @@ const keyOf = (card) => crypto.createHash('sha256').update(JSON.stringify([card.
 async function send(row, card, at) {
   if (row.platform === 'ios') {
     return apnsClient.sendCard(row.token, {
-      state: card.state, over: card.over, timestamp: seconds(at),
+      state: card.state || KINDS[row.kind].bare, over: card.over, timestamp: seconds(at),
       staleAt: card.stale_at && !card.over ? seconds(Date.parse(card.stale_at)) : null,
       dismissAt: card.over ? seconds(card.state ? at + FINISHED_MS : at) : null,
     });

@@ -351,6 +351,37 @@ export interface CrewDay {
   /** What Pantopus keeps of a marked household's first invoice, as the crew's own send form will show it. */
   rate: { fee_pct: number; text: string };
   households: CrewDayHousehold[];
+  /** What the crew still needs before a payment link works; null when it can be paid. */
+  links_missing: string | null;
+  /** Its streets' payment links, newest first. */
+  links: CrewDayLink[];
+}
+
+/** One link every house on a street can pay, with no account. The words are the server's. */
+export interface CrewDayLink {
+  id: string;
+  url: string;
+  what: string;
+  price_text: string;
+  where: string | null;
+  /** Houses can pay it now. */
+  open: boolean;
+  state_text: string;
+  keeps_text: string;
+  paid_text: string;
+  /** The houses that have paid, in the order they did. */
+  paid: { id: string; who: string; on: string | null; text: string }[];
+}
+
+export interface NewCrewDayLink {
+  what: string;
+  price_cents: number;
+  /** Sales tax the crew collects on each house. */
+  tax_cents: number;
+  /** The street and the day, as houses will read them. */
+  where: string;
+  /** YYYY-MM-DD, or null for no last day. */
+  last_day: string | null;
 }
 
 /** What came of one line typed: who it matched, and whether they were marked. */
@@ -376,6 +407,16 @@ export async function markCrewDayHouseholds(crew: string, people: string[]): Pro
 /** Takes a mark back, until they have paid the crew. */
 export async function unmarkCrewDayHousehold(crew: string, userId: string): Promise<CrewDay> {
   return del(`${crewDayPath(crew)}/households/${encodeURIComponent(userId)}`);
+}
+
+/** Makes a payment link for the crew's street. A refusal's `field` names what to put right. */
+export async function makeCrewDayLink(crew: string, link: NewCrewDayLink): Promise<CrewDay> {
+  return post(`${crewDayPath(crew)}/links`, link);
+}
+
+/** Stops a link. A payment already started on it can still finish. */
+export async function stopCrewDayLink(crew: string, linkId: string): Promise<CrewDay> {
+  return del(`${crewDayPath(crew)}/links/${encodeURIComponent(linkId)}`);
 }
 
 // ── Funnel summary (platform admins) ───────────────────────────
@@ -426,6 +467,12 @@ export interface FunnelCardCounts {
   loop: number | null;
 }
 
+/** One other day's cards ("New Year cards"), in the window's totals too. */
+export interface FunnelCardOccasion extends FunnelCardCounts {
+  kind: string;
+  name: string;
+}
+
 /** Around you for the last 7 or 30 days: distinct people who opened it, opens, and what its posts got. */
 export interface FunnelAroundYouCounts {
   people: number;
@@ -473,7 +520,7 @@ export interface FunnelSummary {
   plans: { events: Record<string, number>; rates: Record<string, number | null> };
   activation: { cohort_users: number; activated_users: number; matured_users: number; activated_matured_users: number;
     pending_users: number; matured_rate: number | null; truncated: boolean };
-  cards: FunnelCardCounts & { days: (FunnelCardCounts & { day: string })[] };
+  cards: FunnelCardCounts & { days: (FunnelCardCounts & { day: string })[]; occasions?: FunnelCardOccasion[] };
   /** Null when it couldn't be read; absent from older servers. */
   around_you?: { last_7_days: FunnelAroundYouCounts; last_30_days: FunnelAroundYouCounts } | null;
   /** Absent from older servers. */

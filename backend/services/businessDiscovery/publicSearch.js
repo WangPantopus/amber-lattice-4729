@@ -5,9 +5,9 @@
  * server (backend/mcp): the published businesses near a point, kept by what was typed and the filters asked for, in
  * the organic order. Nothing a business pays for changes that order.
  *
- * Who is found: find_businesses_nearby, which reads only published business accounts with an active primary
- * location, measures a business that keeps its address private to the point it shows (to the nearest 100 m) and
- * returns no street address for it.
+ * Who is found: find_businesses_nearby, or with words typed find_businesses_by_text (textSearch.js). Both read only
+ * published business accounts with an active primary location, measure a business that keeps its address private to the
+ * point it shows (to the nearest 100 m) and return no street address for it.
  *
  * Two steps, so a caller can fit its own filters between them: findCandidates (who is near and matches what was
  * typed) and rankRows (score and order what is left). searchBusinesses is both, for a caller with no filters of its
@@ -17,16 +17,27 @@
 const supabaseAdmin = require('../../config/supabaseAdmin');
 const logger = require('../../utils/logger');
 const storefrontItems = require('../storefrontItems');
-const { PANTOPUS_VERIFIED_STATUSES, HIDDEN_ADDRESS_TYPES } = require('../../utils/businessConstants');
+const { PANTOPUS_VERIFIED_STATUSES } = require('../../utils/businessConstants');
 const { isNewBusiness, computeCompositeScore } = require('../../utils/discoveryScoring');
-const { ilikeContains } = require('../../utils/escapeIlike');
-const parsePostGISPoint = require('../../utils/parsePostGISPoint');
+const { haversineMeters } = require('../../utils/geo');
 const { fold } = require('../businessCatalog/format');
+const { businessesByText } = require('./textSearch');
 
-// How much a business that sells what was searched for rises in the relevance order (Wave D).
+// How much a business that sells what was searched for rises in the relevance order (Wave D), and one whose name it is.
 const ITEM_MATCH_LIFT = 1.15;
+const NAME_MATCH_LIFT = 1.3;
 // In the relevance order the best new business is fourth at the latest.
 const RESERVED_NEW_SLOT = 3;
+
+/**
+ * How far a map's box reaches from a point, in metres: to its farthest corner, and a hundredth more (the database measures
+ * on an earth that is no perfect ball). Null for one so wide it has no end.
+ */
+function reachOf(box, lat, lon) {
+  if (Math.max(box.east - lon, lon - box.west) >= 90) return null;
+  const corners = [box.south, box.north].flatMap((y) => [[y, box.west], [y, box.east]]);
+  return Math.ceil(1.01 * Math.max(...corners.map(([y, x]) => haversineMeters(lat, lon, y, x))));
+}
 
 /** A pop-up business is shown only inside its own dates. */
 function insideActiveWindow(row, now) {
@@ -36,7 +47,22 @@ function insideActiveWindow(row, now) {
   return true;
 }
 
-/** Does the business's own text (name, username, description, categories) carry every word typed? */
+/** find_businesses_nearby's rows with the dates of the pop-ups among them, which it doesn't say. */
+async function withPopUpDates(rows) {
+  const ids = rows.filter((r) => r.business_type === 'pop_up_temporary').map((r) => r.business_user_id);
+  if (!ids.length) return rows;
+  const { data, error } = await supabaseAdmin.from('BusinessProfile')
+    .select('business_user_id, active_from, active_until').in('business_user_id', ids);
+  if (error) {
+    logger.warn('business search: pop-up dates not read', { error: error.message });
+    return rows;
+  }
+  const dates = new Map((data || []).map((d) => [d.business_user_id, d]));
+  return rows.map((r) => ({ ...r, ...dates.get(r.business_user_id) }));
+}
+
+/** Does the business's own text (name, username, description, categories) carry every word typed? For when the database
+ * can't be asked which ones do. */
 function textMatches(row, q) {
   const rawHay = [
     row.name,
@@ -57,106 +83,6 @@ function textMatches(row, q) {
   if (foldedWords.length && foldedWords.every((w) => foldedHay.includes(w))) return true;
   const compactQ = foldedQ.replace(/\s+/g, '');
   return compactQ.length >= 3 && foldedHay.replace(/\s+/g, '').includes(compactQ);
-}
-
-function haversineMeters(lat1, lng1, lat2, lng2) {
-  const rad = Math.PI / 180;
-  const a = Math.sin(((lat2 - lat1) * rad) / 2) ** 2
-    + Math.cos(lat1 * rad) * Math.cos(lat2 * rad) * Math.sin(((lng2 - lng1) * rad) / 2) ** 2;
-  return Math.round(6371000 * 2 * Math.asin(Math.min(1, Math.sqrt(a))));
-}
-
-/**
- * Supplement when `find_businesses_nearby` hit `candidateLimit` before JS text filtering: query Postgres
- * by name/username first and keep published primary locations within `radiusMeters` so matching Pantopus
- * businesses in dense cities are never silently truncated.
- */
-async function supplementTextMatches({
-  q, lat, lon, radiusMeters, categories, ratingMin, entityTypes, existingIds,
-}) {
-  const trimmed = String(q || '').trim();
-  if (trimmed.length < 2) return [];
-  const firstToken = fold(trimmed).split(' ').filter(Boolean)[0] || trimmed;
-  const fullTerm = ilikeContains(trimmed);
-  const tokenTerm = ilikeContains(firstToken);
-  try {
-    const { data: users, error } = await supabaseAdmin
-      .from('User')
-      .select('id, username, name, profile_picture_url, average_rating, review_count')
-      .eq('account_type', 'business')
-      .or(`name.ilike.${fullTerm},username.ilike.${fullTerm},name.ilike.${tokenTerm},username.ilike.${tokenTerm}`)
-      .limit(60);
-    if (error || !users || !users.length) return [];
-    const missingIds = users.map((u) => u.id).filter((id) => !existingIds.has(id));
-    if (!missingIds.length) return [];
-    const [{ data: profiles }, { data: locations }] = await Promise.all([
-      supabaseAdmin
-        .from('BusinessProfile')
-        .select('business_user_id, categories, description, business_type, logo_file_id, avg_response_minutes, created_at, profile_completeness, verification_status, founding_badge, active_from, active_until, is_published')
-        .in('business_user_id', missingIds)
-        .eq('is_published', true),
-      supabaseAdmin
-        .from('BusinessLocation')
-        .select('id, business_user_id, address, city, state, timezone, location, display_location, location_type, show_exact_location')
-        .in('business_user_id', missingIds)
-        .eq('is_active', true)
-        .eq('is_primary', true),
-    ]);
-    const profMap = new Map((profiles || []).map((p) => [p.business_user_id, p]));
-    const locMap = new Map((locations || []).map((l) => [l.business_user_id, l]));
-    const catNorm = (c) => String(c || '').toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_+|_+$/g, '');
-    const wantedCats = categories && categories.length ? new Set(categories.map(catNorm)) : null;
-
-    const added = [];
-    for (const u of users) {
-      if (!missingIds.includes(u.id)) continue;
-      const p = profMap.get(u.id);
-      const loc = locMap.get(u.id);
-      if (!p || !loc) continue;
-      if (ratingMin != null && (parseFloat(u.average_rating) || 0) < ratingMin) continue;
-      if (entityTypes && entityTypes.length && !entityTypes.includes(p.business_type)) continue;
-      if (wantedCats && !(p.categories || []).some((c) => wantedCats.has(catNorm(c)))) continue;
-      const addressPrivate = HIDDEN_ADDRESS_TYPES.has(loc.location_type) && loc.show_exact_location !== true;
-      const pt = parsePostGISPoint(addressPrivate ? (loc.display_location || loc.location) : loc.location);
-      if (!pt) continue;
-      const rawDist = haversineMeters(lat, lon, pt.latitude, pt.longitude);
-      if (rawDist > radiusMeters) continue;
-      const dist = addressPrivate ? Math.round(rawDist / 100) * 100 : rawDist;
-      added.push({
-        business_user_id: u.id,
-        username: u.username,
-        name: u.name,
-        profile_picture_url: u.profile_picture_url,
-        average_rating: u.average_rating,
-        review_count: u.review_count,
-        categories: p.categories || [],
-        description: p.description,
-        business_type: p.business_type,
-        logo_file_id: p.logo_file_id,
-        avg_response_minutes: p.avg_response_minutes,
-        profile_created_at: p.created_at,
-        location_id: loc.id,
-        primary_address: addressPrivate ? null : loc.address,
-        primary_city: loc.city,
-        primary_state: loc.state,
-        location_timezone: loc.timezone,
-        distance_meters: dist,
-        neighbor_count: 0,
-        completed_gigs: 0,
-        profile_completeness: p.profile_completeness || 0,
-        is_open_now: null,
-        accepts_gigs: false,
-        verification_status: p.verification_status,
-        founding_badge: p.founding_badge,
-        active_from: p.active_from,
-        active_until: p.active_until,
-      });
-    }
-    return added;
-  } catch (err) {
-    logger.warn('business search: SQL text supplement failed (non-critical)', { error: err.message });
-    return [];
-  }
 }
 
 /** Put the rows in the order asked for (the Trust Lens). Sorts in place. */
@@ -192,55 +118,80 @@ function sortRows(rows, sort) {
 
 /**
  * Step one: the published businesses near a point that what was typed finds, by their own text or by an item they
- * sell. Rows are find_businesses_nearby's, nearest first, untouched.
+ * sell, nearest first. Rows are find_businesses_nearby's; with words typed, find_businesses_by_text's beside them, whose
+ * `matched_by` says what was found and whose shown point is null for a private address.
  *
  * @param {object} args
  * @param {number} args.lat            centre latitude
  * @param {number} args.lon            centre longitude
  * @param {number} args.radiusMeters   radius, in metres
+ * @param {{ south: number, west: number, north: number, east: number }|null} [args.box]  the part of a map looked at:
+ *   typed words are looked for in all of it, however far out it is, and nowhere else
  * @param {string|null} [args.viewerHomeId]  the asking person's home, for the counts the SQL personalises; null for a public read
  * @param {string[]|null} [args.categories]
  * @param {number|null} [args.ratingMin]
  * @param {string[]|null} [args.entityTypes]
  * @param {number} [args.candidateLimit=200]  how many of the nearest businesses are read
  * @param {string} [args.q]            what was typed, as given (items are matched by it when it is 2–80 characters)
- * @returns {Promise<{ rows: object[], matchedItems: Map<string, object[]>|null }>} `matchedItems` is business id →
- *   its matching item cards (storefrontItems.card), or null when nothing was typed or the catalog could not be read.
+ * @returns {Promise<{ rows: object[], matchedItems: Map<string, object[]>|null, further: () => Promise<object[]> }>} `matchedItems` is
+ *   business id → its matching item cards (storefrontItems.card), or null when nothing was typed or the catalog could not
+ *   be read. `further`: reads the businesses outside the radius (or the box) that hold the typed words.
  * @throws when the businesses cannot be read
  */
 async function findCandidates({
-  lat, lon, radiusMeters, viewerHomeId = null, categories = null, ratingMin = null, entityTypes = null,
+  lat, lon, radiusMeters, box = null, viewerHomeId = null, categories = null, ratingMin = null, entityTypes = null,
   candidateLimit = 200, q = '',
 }) {
-  const { data: candidates, error: searchErr } = await supabaseAdmin.rpc(
-    'find_businesses_nearby',
-    {
-      p_center_lat: lat,
-      p_center_lon: lon,
-      p_radius_meters: radiusMeters,
-      p_viewer_home_id: viewerHomeId,
-      p_categories: categories,
-      p_rating_min: ratingMin,
-      p_limit: candidateLimit,
-      p_entity_types: entityTypes,
-    },
-  );
+  const typed = String(q || '').trim();
+  const readNearby = async () => {
+    const { data, error } = await supabaseAdmin.rpc(
+      'find_businesses_nearby',
+      {
+        p_center_lat: lat,
+        p_center_lon: lon,
+        p_radius_meters: radiusMeters,
+        p_viewer_home_id: viewerHomeId,
+        p_categories: categories,
+        p_rating_min: ratingMin,
+        p_limit: candidateLimit,
+        p_entity_types: entityTypes,
+      },
+    );
+    if (error) {
+      logger.error('Error calling find_businesses_nearby', { error: error.message });
+      throw new Error(error.message);
+    }
+    return withPopUpDates(data || []);
+  };
+  // The words are looked for in every business in the radius, not only in the nearest ones; those bring the counts that
+  // are the viewer's own. Words that no business in the radius holds are read as somebody may have mistyped them only
+  // when none holds them further away either.
+  const readByText = async () => {
+    const where = { q: typed, center: { lat, lng: lon }, limit: candidateLimit, categories, ratingMin, entityTypes };
+    const reach = box ? reachOf(box, lat, lon) : radiusMeters;
+    // One that keeps its address private shows no point, so its distance alone says whether it is in the box.
+    const isInside = (r) => r.distance_meters !== null && (reach === null || r.distance_meters <= reach)
+      && (!box || r.shown_lat === null
+        || (r.shown_lat >= box.south && r.shown_lat <= box.north && r.shown_lng >= box.west && r.shown_lng <= box.east));
+    const inside = (await businessesByText({ ...where, radiusMeters: reach, loose: false })).filter(isInside);
+    const outside = (all) => all.filter((r) => !isInside(r));
+    if (inside.length) return { inside, further: async () => outside(await businessesByText(where)) };
+    const anywhere = await businessesByText(where);
+    return { inside: anywhere.filter(isInside), further: async () => outside(anywhere) };
+  };
+  const [nearby, byText] = await Promise.all([
+    readNearby(),
+    typed.length < 2 ? null : readByText().catch((err) => {
+      logger.warn('business search: text read failed, using the nearest businesses', { error: err.message });
+      return null;
+    }),
+  ]);
 
-  if (searchErr) {
-    logger.error('Error calling find_businesses_nearby', { error: searchErr.message });
-    throw new Error(searchErr.message);
-  }
-
-  let rows = candidates || [];
-  const words = (q || '').toString().trim().toLowerCase();
-
-  // If the proximity RPC hit its row cap before text filtering, pull SQL-filtered matches in radius too.
-  if (words.length >= 2 && rows.length >= candidateLimit) {
-    const existingIds = new Set(rows.map((r) => r.business_user_id));
-    const extra = await supplementTextMatches({
-      q: words, lat, lon, radiusMeters, categories, ratingMin, entityTypes, existingIds,
-    });
-    if (extra.length) rows = [...rows, ...extra];
+  let rows = nearby;
+  if (byText) {
+    const near = new Map(nearby.map((r) => [r.business_user_id, r]));
+    rows = byText.inside.map((r) => ({ neighbor_count: 0, ...r, ...near.get(r.business_user_id) }))
+      .sort((a, b) => (a.distance_meters || 0) - (b.distance_meters || 0));
   }
 
   // What these businesses sell that matches what was typed (Wave D): a business is found by its items too. Unread,
@@ -255,11 +206,12 @@ async function findCandidates({
     }
   }
 
-  if (words) {
+  if (typed && !byText) {
+    const words = typed.toLowerCase();
     rows = rows.filter((r) => matchedItems?.has(String(r.business_user_id)) || textMatches(r, words));
   }
 
-  return { rows, matchedItems };
+  return { rows, matchedItems, further: byText?.further || (async () => []) };
 }
 
 /**
@@ -273,11 +225,15 @@ async function findCandidates({
  * @returns {object[]} a new array, in order
  */
 function rankRows(rows, { matchedItems = null, sort = 'relevance', newOnly = false } = {}) {
-  // A business that sells what was searched for is a better answer to it: a small lift in the organic order, the
-  // same for every business (nothing paid moves a result).
+  // A business with the searched name, or that sells what was searched for, is a better answer to it: a small lift in
+  // the organic order, the same for every business (nothing paid moves a result).
+  const liftOf = (r) => {
+    if (r.matched_by === 'name') return NAME_MATCH_LIFT;
+    return matchedItems?.has(String(r.business_user_id)) ? ITEM_MATCH_LIFT : 1;
+  };
   const results = rows.map((r) => ({
     ...r,
-    _compositeScore: computeCompositeScore(r) * (matchedItems?.has(String(r.business_user_id)) ? ITEM_MATCH_LIFT : 1),
+    _compositeScore: computeCompositeScore(r) * liftOf(r),
     _isNew: isNewBusiness(r.completed_gigs, r.profile_created_at),
   }));
 

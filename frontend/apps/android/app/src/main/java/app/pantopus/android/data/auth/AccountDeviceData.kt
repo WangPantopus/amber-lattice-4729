@@ -3,6 +3,8 @@ package app.pantopus.android.data.auth
 import android.content.Context
 import androidx.datastore.preferences.core.edit
 import app.pantopus.android.core.network.HomeDocumentTemporaryFiles
+import app.pantopus.android.core.notifications.LiveCards
+import app.pantopus.android.data.businessdiscovery.BusinessMapFeature
 import app.pantopus.android.data.chats.ChatBadgeCoordinator
 import app.pantopus.android.data.chats.ChatConversationPreferences
 import app.pantopus.android.data.chats.ChatOutbox
@@ -16,12 +18,14 @@ import app.pantopus.android.data.moments.MomentsRepository
 import app.pantopus.android.data.orders.StorefrontBagStore
 import app.pantopus.android.data.plans.PlansRepository
 import app.pantopus.android.data.posts.PostCameraPhotos
+import app.pantopus.android.data.pulse.ReinventedOwnNewStore
 import app.pantopus.android.data.saved_places.TodayAreaStore
 import app.pantopus.android.data.store.ScreenStore
 import app.pantopus.android.data.widget.TodayWidgetStore
 import app.pantopus.android.data.widget.WidgetSnapshotStore
 import app.pantopus.android.ui.screens.audience_profile.broadcast_detail.BroadcastDetailSeedCache
 import app.pantopus.android.ui.screens.feed.reinvented.ReinventedHomePromptOffers
+import app.pantopus.android.ui.screens.feed.reinvented.ReinventedPulseSuggestViewModel
 import app.pantopus.android.ui.screens.inbox.conversation.ChatMediaUrl
 import app.pantopus.android.ui.screens.moments.components.MomentSignalStore
 import app.pantopus.android.ui.screens.place.detail.homeTodayPreferences
@@ -61,12 +65,16 @@ class AccountDeviceData
         private val momentsPosting: MomentsPosting,
         private val momentSignals: MomentSignalStore,
         private val postcards: PostcardWidgetStore,
+        private val liveCards: LiveCards,
+        private val ownNew: ReinventedOwnNewStore,
     ) {
         /** Never throws: a part that fails is logged and the rest is still cleared. */
         @OptIn(ExperimentalCoilApi::class)
         suspend fun clear() {
             // First, so a reply still in flight can't write the last account's data back (generation number).
             ReinventedHomePromptOffers.clearAccount()
+            liveCards.clearAccount()
+            ownNew.clearAccount()
             momentSignals.clearAccount()
             postcards.clearAccount()
             chatOutbox.clear()
@@ -108,6 +116,11 @@ class AccountDeviceData
                 // And what it was about to order.
                 runCatching { StorefrontBagStore.forgetAccounts(context) }
                     .onFailure { Timber.w(it, "Sign-out could not remove the bags") }
+                // And what it searched for lately, in Pulse and on the business map.
+                runCatching {
+                    ReinventedPulseSuggestViewModel.forgetAccounts(context)
+                    BusinessMapFeature.forgetRecents(context)
+                }.onFailure { Timber.w(it, "Sign-out could not remove the recent searches") }
                 // And the mail enclosures it opened.
                 runCatching { MailEnclosureFiles.remove(context.cacheDir) }
                     .onFailure { Timber.w(it, "Sign-out could not remove the opened mail enclosures") }

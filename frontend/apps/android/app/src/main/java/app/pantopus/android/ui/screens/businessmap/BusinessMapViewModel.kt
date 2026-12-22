@@ -1,5 +1,6 @@
 package app.pantopus.android.ui.screens.businessmap
 
+import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import app.pantopus.android.data.api.models.businessdiscovery.BusinessDiscoveryItem
@@ -9,10 +10,14 @@ import app.pantopus.android.data.api.models.businessdiscovery.BusinessLiveMoment
 import app.pantopus.android.data.api.models.businessdiscovery.BusinessMapCell
 import app.pantopus.android.data.api.models.businessdiscovery.BusinessMapListing
 import app.pantopus.android.data.api.models.businessdiscovery.BusinessMapMarker
+import app.pantopus.android.data.api.models.businessdiscovery.BusinessMapNear
+import app.pantopus.android.data.api.models.businessdiscovery.BusinessMapResponse
+import app.pantopus.android.data.api.models.businessdiscovery.BusinessMapSearchResponse
 import app.pantopus.android.data.api.models.businessdiscovery.BusinessSearchListing
 import app.pantopus.android.data.api.models.businessdiscovery.BusinessSuggestionDto
 import app.pantopus.android.data.api.models.businessdiscovery.ItemSearchHitDto
 import app.pantopus.android.data.api.models.businessdiscovery.MatchedItemDto
+import app.pantopus.android.data.api.models.businessdiscovery.closestWords
 import app.pantopus.android.data.api.models.businesses.BusinessDetailResponse
 import app.pantopus.android.data.api.models.businesses.BusinessPublicResponse
 import app.pantopus.android.data.api.models.geo.GeoResolveRequest
@@ -125,6 +130,8 @@ data class BusinessMapList(
     val failed: Boolean = false,
     /** A read has answered for the box (or the query) on screen. */
     val read: Boolean = false,
+    /** A search that found nothing where it looked: "No matches right here — showing closest near Camas", over the rows. */
+    val closest: String? = null,
 )
 
 /** Wave D: the things that fit the search, in place of the businesses while "Items nearby" is on. */
@@ -144,7 +151,8 @@ sealed interface BusinessCard {
 
     data class Loading(override val pin: BusinessPin) : BusinessCard
 
-    data class Failed(override val pin: BusinessPin) : BusinessCard
+    /** Its read failed; [gone] when the server says there is no such listing (any more), so asking again is no use. */
+    data class Failed(override val pin: BusinessPin, val gone: Boolean = false) : BusinessCard
 
     data class Listing(override val pin: BusinessPin, val detail: BusinessListingDetail, val attribution: String?) : BusinessCard
 
@@ -156,12 +164,14 @@ sealed interface BusinessCard {
     ) : BusinessCard
 }
 
-/** Where distances are measured from: the home first, else the phone. */
-data class BusinessOrigin(val point: ReinventedPoint, val home: Boolean)
+/** Where distances are measured from: a [searched] address while there is one, else the home, else the phone. */
+data class BusinessOrigin(val point: ReinventedPoint, val home: Boolean, val searched: Boolean = false)
 
 data class BusinessMapState(
     /** Where the map opens: the phone's place or the home; null until known (it opens on the country). */
     val center: ReinventedPoint? = null,
+    /** How close it opens there: a few streets, or the town when it opens on words to look for. */
+    val openZoom: Float = BusinessMapViewModel.OPEN_ZOOM,
     val origin: BusinessOrigin? = null,
     val box: ReinventedBox? = null,
     val zoom: Float = 0f,
@@ -175,10 +185,16 @@ data class BusinessMapState(
     val mapFailed: Boolean = false,
     /** The words in the search box. */
     val typed: String = "",
+    /** Words the map was opened on, until it rests on a town to look for them in. */
+    val waiting: String? = null,
     /** The search that is on: its words, and the box it looked in. */
     val searched: String? = null,
     val searchedBox: ReinventedBox? = null,
-    /** The map moved away from [searchedBox]: "Search this area" shows. */
+    /** Where the map came to rest after flying to a widened search's closest match by itself. */
+    val widenedBox: ReinventedBox? = null,
+    /** The search is asked for beside the map's own answer, which brings the places of its businesses on Pantopus. */
+    val placesComing: Boolean = false,
+    /** The map moved away from [searchedBox] (or [widenedBox]): "Search this area" shows. */
     val searchHere: Boolean = false,
     val filters: BusinessMapFilters = BusinessMapFilters(),
     val list: BusinessMapList = BusinessMapList(),
@@ -199,20 +215,28 @@ data class BusinessMapState(
 ) {
     /** Active distance origin: located address while active, otherwise Home or device location. */
     val distanceOrigin: BusinessOrigin?
-        get() = searchedAddress?.let { BusinessOrigin(it.point, home = false) } ?: origin
+        get() = searchedAddress?.let { BusinessOrigin(it.point, home = false, searched = true) } ?: origin
 
-    /** The peek deck: one card per business on the map, Pantopus businesses first, the list's order (nearest first). */
+    /**
+     * The peek deck: one card per business on the map, Pantopus businesses first, the list's order (nearest first). A
+     * search's cards wait for [placesComing], so that no card is put in before the one in front.
+     */
     val deck: List<BusinessPin>
-        get() = list.rows.filter { it.point != null }.take(DECK_MAX)
+        get() = if (searched != null && placesComing) emptyList() else list.rows.filter { it.point != null }.take(DECK_MAX)
 
-    /** The pins the map draws: the search's while one is on, otherwise the map's own answer. */
+    /** The pins the map draws: the search's while one is on, otherwise the map's own answer, and always the open card's. */
     val pins: List<BusinessPin>
-        get() =
-            if (searched != null) {
-                list.rows.filter { it.point != null }
-            } else {
-                markers.mapNotNull { it.asPin() } + listings.map { it.asPin() }
-            }
+        get() {
+            val shown =
+                if (searched != null) {
+                    list.rows.filter { it.point != null }
+                } else {
+                    markers.mapNotNull { it.asPin() } + listings.map { it.asPin() }
+                }
+            // One opened from another screen, or picked before the map has read where it stands.
+            val open = card?.pin?.takeIf { it.point != null && shown.none { pin -> pin.key == it.key } }
+            return if (open == null) shown else shown + open
+        }
 
     /** "214 businesses here · 9 on Pantopus", or what the map says instead. */
     val line: String
@@ -227,6 +251,7 @@ data class BusinessMapState(
                 searched != null && list.read -> searchLine(searched, list)
                 searched != null -> "Searching for “$searched”…"
                 mapFailed -> "Couldn't load businesses here"
+                waiting != null && typed.trim() == waiting -> "Zoom in to look for “$waiting”"
                 mode == BusinessMapMode.ZoomIn -> "Zoom in to see businesses"
                 mode == BusinessMapMode.Cells -> countLine(listingsTotal + markers.size, inView = true)
                 mode == BusinessMapMode.Pins -> pinsLine(listingsTotal + markers.size, markers.size, filters.onPantopus)
@@ -242,7 +267,11 @@ private fun searchLine(
 ): String {
     val pantopus = list.rows.count { it is BusinessPin.OnPantopus }
     val total = list.listingsTotal + pantopus
-    return if (total == 0) "No “$q” here" else "${count(total)} for “$q”"
+    return when {
+        total == 0 -> "No “$q” here"
+        list.closest != null -> "${count(total)} farther away for “$q”"
+        else -> "${count(total)} for “$q”"
+    }
 }
 
 private fun countLine(
@@ -293,10 +322,26 @@ internal fun BusinessMapMarker.asPantopus(): PantopusBusiness =
 
 private fun BusinessMapMarker.asPin(): BusinessPin? = asPantopus().takeIf { it.point != null }?.let { BusinessPin.OnPantopus(it) }
 
+/**
+ * The search's answer has no places: its businesses on Pantopus still without one take it from the map's [markers] (a
+ * widened search's, after the flight).
+ */
+private fun List<BusinessPin>.placedBy(markers: List<BusinessMapMarker>): List<BusinessPin> {
+    val known = markers.associateBy { it.businessUserId }
+    return map { row ->
+        val onMap = (row as? BusinessPin.OnPantopus)?.takeIf { it.point == null }?.let { known[it.business.id] }?.asPantopus()
+        if (row is BusinessPin.OnPantopus && onMap != null) {
+            row.copy(business = row.business.copy(verified = onMap.verified, group = onMap.group, point = onMap.point))
+        } else {
+            row
+        }
+    }
+}
+
 private fun BusinessMapListing.asPin(): BusinessPin.Listing =
     BusinessPin.Listing(id = id, name = name, group = group, category = category, point = ReinventedPoint(lat, lng), openNow = openNow)
 
-private fun BusinessSearchListing.asPin(): BusinessPin.Listing =
+internal fun BusinessSearchListing.asPin(): BusinessPin.Listing =
     BusinessPin.Listing(
         id = id,
         name = name,
@@ -309,9 +354,53 @@ private fun BusinessSearchListing.asPin(): BusinessPin.Listing =
         distanceM = distanceM,
     )
 
+/** The listing with what its card's read says of it: one opened from a link came with only its id, and maybe its place. */
+private fun BusinessPin.Listing.knownFrom(detail: BusinessListingDetail): BusinessPin.Listing {
+    val there = if (detail.lat != null && detail.lng != null) ReinventedPoint(detail.lat, detail.lng) else point
+    return copy(
+        name = name.ifBlank { detail.name },
+        group = group ?: detail.group,
+        category = category ?: detail.category,
+        point = there.takeUnless { detail.servesArea },
+        openNow = openNow ?: detail.openNow,
+        city = city ?: detail.city,
+        servesArea = detail.servesArea,
+    )
+}
+
+/** This place's card, for the map to open on from another screen, which looked [around] there (null: around the home). */
+internal fun BusinessSearchListing.asOpening(around: ReinventedPoint? = null): BusinessMapOpening.Place =
+    BusinessMapOpening.Place(
+        id = id,
+        name = name,
+        group = group,
+        category = category,
+        city = city,
+        point = asPin().point,
+        around = around,
+    )
+
+/** The pin of a place another screen opened, until its card is read. */
+private fun BusinessMapOpening.Place.asPin(): BusinessPin.Listing =
+    BusinessPin.Listing(
+        id = id,
+        name = name,
+        group = group,
+        category = category,
+        point = point,
+        openNow = null,
+        city = city,
+        servesArea = point == null,
+    )
+
+/** The pin of a place a link names, until its card is read: its name, and maybe where it stands, come with that. */
+private fun BusinessMapOpening.Link.asPin(): BusinessPin.Listing =
+    BusinessPin.Listing(id = id, name = "", group = null, category = null, point = point, openNow = null)
+
 /**
  * The business map (founder, 2026-12-09; CONTRACT 1, 5 to 8): reads the map's answer each time the map rests, and the
  * list under it; a search looks in the box on screen until "Search this area" moves it. A pin or a row opens its card.
+ * Another screen or a link can ask it to open on a place's card, or on words to look for ([BusinessMapOpening]).
  */
 @HiltViewModel
 @Suppress("TooManyFunctions", "LargeClass")
@@ -328,6 +417,8 @@ class BusinessMapViewModel
         /** Wave F §4.1: a card opened and its buttons tapped, counted for the business without saying who. */
         private val beacons: BusinessBeacons? = null,
         private val geoApi: GeoApi? = null,
+        /** What another screen asked it to open on ([BusinessMapOpening]). */
+        savedState: SavedStateHandle? = null,
     ) : ViewModel() {
         private val _state = MutableStateFlow(BusinessMapState())
         val state: StateFlow<BusinessMapState> = _state.asStateFlow()
@@ -360,24 +451,42 @@ class BusinessMapViewModel
         /** The box and filters the list (without a search) was last asked for. */
         private var listReadFor: Pair<ReinventedBox, BusinessMapFilters>? = null
 
+        /** Where the map is flying by itself: a widened search's closest match. */
+        private var widenedTo: ReinventedPoint? = null
+
+        /** The suggestion whose card is open: its name stays in the search box until the card closes. */
+        private var picked: String? = null
+
         init {
             val savedRecents = feature.readRecents()
             val fix = location.cachedCoordinate()?.let { ReinventedPoint(it.latitude, it.longitude) }
-            if (fix != null || savedRecents.isNotEmpty()) {
-                _state.update { it.copy(center = fix ?: it.center, recents = savedRecents) }
+            val asked = savedState?.let { BusinessMapOpening.from(it) }
+            // A page that looked around the home opens the map there too, wherever the phone is.
+            val homeFirst = asked is BusinessMapOpening.Nearby || (asked is BusinessMapOpening.Place && asked.point == null)
+            // A link that doesn't say where its place is: the card's read does, and the map waits for that.
+            val cardFirst = asked is BusinessMapOpening.Link && asked.point == null
+            _state.update { it.copy(center = fix.takeUnless { homeFirst || cardFirst }, recents = savedRecents) }
+            when (asked) {
+                is BusinessMapOpening.Nearby -> openNearby(asked)
+                is BusinessMapOpening.Place -> openAt(asked.asPin(), asked.point ?: asked.around)
+                is BusinessMapOpening.Link -> openAt(asked.asPin(), asked.point)
+                null -> Unit
             }
             // As Pulse finds its start: the phone's fix and the home at once; the map goes to the fix as soon as it comes,
             // else to the home; neither holds the map for long. Distances are from the home when there is one.
             viewModelScope.launch {
                 val home = async { places.home()?.let { ReinventedPoint(it.latitude, it.longitude) } }
+                val early = if (homeFirst) withTimeoutOrNull(HOME_WAIT_MS) { home.await() } else null
+                if (early != null) _state.update { it.copy(center = it.center ?: early) }
                 val device =
                     fix ?: if (places.hasLocationPermission()) {
                         location.requestCurrent(START_FIX_MS)?.let { ReinventedPoint(it.latitude, it.longitude) }
                     } else {
                         null
                     }
+                if (cardFirst) withTimeoutOrNull(HOME_WAIT_MS) { cardJob?.join() }
                 if (device != null) _state.update { it.copy(center = it.center ?: device) }
-                val homePoint = withTimeoutOrNull(HOME_WAIT_MS) { home.await() }
+                val homePoint = if (homeFirst) early else withTimeoutOrNull(HOME_WAIT_MS) { home.await() }
                 _state.update {
                     it.copy(
                         looked = true,
@@ -392,23 +501,71 @@ class BusinessMapViewModel
             }
         }
 
+        /** The card of a place another screen or a link named; the map is at [center] from its first frame when that is known. */
+        private fun openAt(
+            pin: BusinessPin.Listing,
+            center: ReinventedPoint?,
+        ) {
+            if (center != null) _state.update { it.copy(center = center) }
+            open(pin)
+        }
+
+        /** Where the page that opened the map looked, with its words and its Open now ([lookForOpeningWords] looks for them). */
+        private fun openNearby(asked: BusinessMapOpening.Nearby) {
+            val words = asked.words.take(MAX_QUERY).trim()
+            _state.update { it.copy(center = asked.around, filters = it.filters.copy(openNow = asked.openNow)) }
+            if (words.isEmpty()) return
+            _state.update {
+                it.copy(openZoom = AREA_ZOOM, typed = words, waiting = words, searched = words, list = BusinessMapList(loading = true))
+            }
+        }
+
+        /**
+         * The words the map was opened on are looked for in the first town it rests on. With no place known it opens on
+         * the whole country, which is no place to look: they wait in the search box, unless it says something else by then.
+         */
+        private fun lookForOpeningWords(box: ReinventedBox) {
+            val words = _state.value.waiting ?: return
+            val onTown = !box.isWide
+            _state.update {
+                val unlooked = it.searched == words && it.searchedBox == null
+                when {
+                    !onTown && unlooked -> it.copy(searched = null, list = BusinessMapList())
+                    !onTown -> it
+                    it.searched == null && it.typed.trim() == words ->
+                        it.copy(waiting = null, searched = words, list = BusinessMapList(loading = true))
+                    else -> it.copy(waiting = null)
+                }
+            }
+        }
+
         /** The map rests on [box] at [zoom]: its answer is read, and the list follows it unless a search is on. */
         fun moved(
             box: ReinventedBox,
             zoom: Float,
         ) {
+            lookForOpeningWords(box)
             val before = _state.value
+            val flownTo = widenedTo
+            widenedTo = null
             if (before.box == box && before.zoom == zoom && before.mode != BusinessMapMode.Unknown) return
             // A search asked for before the map first rested had nowhere to look: it looks here.
             val searchWaits = before.searched != null && before.searchedBox == null
+            // Where the map flew by itself to a widened search's closest match, "Search this area" waits for the person's
+            // own next move; a hand on the map before it got there ends that.
+            val landed = before.searched != null && flownTo != null && box.holds(flownTo)
             _state.update {
+                val widened = if (landed) box else it.widenedBox
                 it.copy(
                     box = box,
                     zoom = zoom,
                     searchedBox = if (searchWaits) box else it.searchedBox,
-                    searchHere = it.searched != null && it.searchedBox?.let { s -> farFrom(s, box) } == true,
+                    widenedBox = widened,
+                    placesComing = searchWaits || it.placesComing,
+                    searchHere = it.searched != null && leftBehind(widened ?: it.searchedBox, box),
                 )
             }
+            if (landed) forgetUnshownItems()
             // A glide the app made to a business (a deck card, a row) keeps the list as it is: it never reorders under the
             // person's thumb. Their own moves read it again.
             val follow = System.currentTimeMillis() > keepListUntil
@@ -537,17 +694,22 @@ class BusinessMapViewModel
             search()
         }
 
+        /** A suggestion picked ends the search before it: its card opens, with everything around it on the map. */
         private fun openPickedPin(
             title: String,
             pin: BusinessPin,
         ) {
             recordRecent(title)
-            _state.update { it.copy(typed = title) }
-            pin.point?.let { pt ->
-                keepListUntil = System.currentTimeMillis() + GLIDE_KEEPS_LIST_MS
-                _flights.tryEmit(BusinessFlight(pt, zoom = maxOf(_state.value.zoom, OPEN_ZOOM)))
-            }
+            if (_state.value.searched != null) clearSearch()
+            picked = title
+            _state.update { it.copy(typed = title, waiting = null) }
+            pin.point?.let { flyTo(it) }
             open(pin, glide = false)
+        }
+
+        /** The map goes to [point], as near as it opens on a place, or nearer when it is already. */
+        private fun flyTo(point: ReinventedPoint) {
+            _flights.tryEmit(BusinessFlight(point, zoom = maxOf(_state.value.zoom, OPEN_ZOOM)))
         }
 
         fun pickRecent(query: String) {
@@ -574,14 +736,17 @@ class BusinessMapViewModel
             point: ReinventedPoint,
             isAddress: Boolean,
         ) {
+            if (_state.value.searched != null) clearSearch()
             val shortLabel = label.substringBefore(",").trim().ifEmpty { label }
             val located = BusinessMapSearchedAddress(label = label, shortLabel = shortLabel, point = point, isAddress = isAddress)
+            widenedTo = null
             _state.update {
                 it.copy(
                     searchedAddress = located,
                     typed = "",
                     searched = null,
                     searchedBox = null,
+                    widenedBox = null,
                     searchHere = false,
                     card = null,
                     suggestOpen = false,
@@ -604,11 +769,14 @@ class BusinessMapViewModel
                 return
             }
             suggestJob?.cancel()
+            itemsJob?.cancel()
             recordRecent(q)
+            widenedTo = null
             _state.update {
                 it.copy(
                     searched = q,
                     searchedBox = it.box,
+                    widenedBox = null,
                     searchHere = false,
                     suggestOpen = false,
                     card = null,
@@ -622,9 +790,14 @@ class BusinessMapViewModel
 
         /** Wave D: "Items nearby": the same words, but the things themselves; a second tap goes back to the businesses. */
         fun toggleItems() {
-            _state.update { it.copy(showsItems = !it.showsItems, card = null) }
+            closeCard()
+            _state.update { it.copy(showsItems = !it.showsItems) }
             val state = _state.value
             if (state.showsItems && state.searched != null && !state.items.read) readItems(page = 1)
+            // The businesses were looked for further out behind the items: now the map goes to the closest, unless a hand
+            // has moved it since.
+            val unseen = state.list.closest != null && state.widenedBox == null && !state.searchHere
+            if (!state.showsItems && unseen) readList(page = 1)
         }
 
         fun moreItems() {
@@ -634,10 +807,14 @@ class BusinessMapViewModel
 
         fun retryItems() = readItems(page = 1)
 
+        /** The items found were from where the search began, and the map has come to rest elsewhere: they are read again there. */
+        private fun forgetUnshownItems() = _state.update { if (it.showsItems) it else it.copy(items = BusinessItemList()) }
+
         private fun readItems(page: Int) {
             val state = _state.value
             val q = state.searched?.takeIf { it.length >= MIN_ITEM_QUERY }
-            val box = state.searchedBox ?: state.box
+            // After a widened search "nearby" is where the map came to rest.
+            val box = state.widenedBox ?: state.searchedBox ?: state.box
             itemsJob?.cancel()
             if (q == null || box == null) {
                 // One letter names nothing to buy.
@@ -675,8 +852,16 @@ class BusinessMapViewModel
 
         /** "Search this area": the same words in the box now on screen. */
         fun searchHere() {
+            itemsJob?.cancel()
+            widenedTo = null
             _state.update {
-                it.copy(searchedBox = it.box, searchHere = false, list = it.list.copy(loading = true), items = BusinessItemList())
+                it.copy(
+                    searchedBox = it.box,
+                    widenedBox = null,
+                    searchHere = false,
+                    list = it.list.copy(loading = true, closest = null),
+                    items = BusinessItemList(),
+                )
             }
             readList(page = 1)
             if (_state.value.showsItems) readItems(page = 1)
@@ -685,12 +870,16 @@ class BusinessMapViewModel
         /** ✕ in the search box: the map's own answer and the box's list again. */
         fun clearSearch() {
             suggestJob?.cancel()
+            listJob?.cancel()
+            itemsJob?.cancel()
+            widenedTo = null
             val lists = _state.value.mode.lists
             _state.update {
                 it.copy(
                     typed = "",
                     searched = null,
                     searchedBox = null,
+                    widenedBox = null,
                     searchHere = false,
                     suggestOpen = false,
                     suggestions = emptyList(),
@@ -716,7 +905,11 @@ class BusinessMapViewModel
         private fun setFilters(filters: BusinessMapFilters) {
             _state.update { it.copy(filters = filters) }
             readMap()
-            if (_state.value.searched != null || _state.value.mode.lists) readList(page = 1)
+            when {
+                // A widened search took the map to the closest match: the chips look there, not where there was none.
+                _state.value.widenedBox != null -> searchHere()
+                _state.value.searched != null || _state.value.mode.lists -> readList(page = 1)
+            }
         }
 
         /** The list's end came into view: its next page. */
@@ -767,7 +960,8 @@ class BusinessMapViewModel
                     _notes.tryEmit("Turn on location, or add your home, to see what's near you.")
                     return@launch
                 }
-                _flights.tryEmit(BusinessFlight(to, zoom = OPEN_ZOOM))
+                // Words still waiting for a town are looked for in the whole of it, not in a few streets.
+                _flights.tryEmit(BusinessFlight(to, zoom = if (_state.value.waiting != null) AREA_ZOOM else OPEN_ZOOM))
             }
         }
 
@@ -776,6 +970,7 @@ class BusinessMapViewModel
             pin: BusinessPin,
             glide: Boolean = false,
         ) {
+            if (pin.name != picked) forgetPicked()
             // Wave F: one map-card open for a business on Pantopus (a listing isn't one); a retry isn't another.
             if (pin is BusinessPin.OnPantopus) {
                 beacons?.send(pin.business.id, BusinessBeaconEvent.MapCardOpen, BusinessBeaconSource.BusinessMap)
@@ -806,6 +1001,11 @@ class BusinessMapViewModel
                         }
                     if (_state.value.card?.pin?.key != pin.key) return@launch
                     _state.update { it.copy(card = card) }
+                    // Opened without its place, or at another (a link says where, or not): the map goes where its card says.
+                    card.pin.point?.takeIf { there -> pin.point?.let { metresBetween(it, there) < SAME_SPOT_M } != true }?.let { there ->
+                        _state.update { it.copy(center = there) }
+                        flyTo(there)
+                    }
                     if (card is BusinessCard.OnPantopus) {
                         businesses.followsBusiness(card.pin.business.id)?.let { showFollowing(card.pin.key, it, onlyUnknown = true) }
                     }
@@ -831,7 +1031,8 @@ class BusinessMapViewModel
             pin.point?.let { glideTo(it) }
         }
 
-        private fun glideTo(point: ReinventedPoint) {
+        /** The map glides to [point] at the zoom it has, and the list stays as it is. */
+        fun glideTo(point: ReinventedPoint) {
             keepListUntil = System.currentTimeMillis() + GLIDE_KEEPS_LIST_MS
             _flights.tryEmit(BusinessFlight(point, zoom = null))
         }
@@ -839,6 +1040,14 @@ class BusinessMapViewModel
         fun closeCard() {
             cardJob?.cancel()
             _state.update { it.copy(card = null) }
+            forgetPicked()
+        }
+
+        /** The name of a picked suggestion was only its card's: with that card gone the search box is empty again. */
+        private fun forgetPicked() {
+            val title = picked ?: return
+            picked = null
+            _state.update { if (it.searched == null && it.typed == title) it.copy(typed = "") else it }
         }
 
         fun retryCard() {
@@ -930,8 +1139,9 @@ class BusinessMapViewModel
             kind: String,
             note: String?,
         ) {
+            val at = (_state.value.card?.pin as? BusinessPin.Listing)?.takeIf { it.id == listingId }?.point
             viewModelScope.launch {
-                when (val result = repository.report(listingId, kind, note)) {
+                when (val result = repository.report(listingId, kind, note, at)) {
                     is NetworkResult.Success -> _notes.tryEmit("Thanks. We'll look at it.")
                     is NetworkResult.Failure ->
                         if (result.error is NetworkError.NotFound) {
@@ -956,12 +1166,12 @@ class BusinessMapViewModel
             }
 
         private suspend fun listingCard(pin: BusinessPin.Listing): BusinessCard =
-            when (val answer = repository.listing(pin.id)) {
+            when (val answer = repository.listing(pin.id, pin.point)) {
                 is NetworkResult.Success -> {
                     val listing = answer.data.listing
                     val claimedBy = listing.claimedBy
                     if (claimedBy == null) {
-                        BusinessCard.Listing(pin, listing, answer.data.attribution)
+                        BusinessCard.Listing(pin.knownFrom(listing), listing, answer.data.attribution)
                     } else {
                         // Claimed since the map was read (CONTRACT 6): the business's own card stands for it.
                         pantopusCard(
@@ -977,13 +1187,13 @@ class BusinessMapViewModel
                                     openNow = listing.openNow,
                                     kind = listing.category,
                                     group = listing.group,
-                                    point = pin.point,
+                                    point = pin.knownFrom(listing).point,
                                 ),
                             ),
                         )
                     }
                 }
-                is NetworkResult.Failure -> BusinessCard.Failed(pin)
+                is NetworkResult.Failure -> BusinessCard.Failed(pin, gone = answer.error is NetworkError.NotFound)
             }
 
         /** A read's answer. One that failed keeps what the card had ([kept]), unless the server says it is gone. */
@@ -1016,101 +1226,179 @@ class BusinessMapViewModel
             mapJob =
                 viewModelScope.launch {
                     delay(READ_DEBOUNCE_MS)
-                    when (val answer = repository.map(box, zoom, filters)) {
-                        is NetworkResult.Success -> {
-                            val data = answer.data
-                            val mode =
-                                when (data.listingsMode) {
-                                    "pins" -> BusinessMapMode.Pins
-                                    "cells" -> BusinessMapMode.Cells
-                                    "zoom_in" -> BusinessMapMode.ZoomIn
-                                    // A server from before the map: its markers only.
-                                    else -> BusinessMapMode.Pins
-                                }
-                            _state.update {
-                                it.copy(
-                                    mode = mode,
-                                    markers = data.markers,
-                                    listings = if (mode == BusinessMapMode.Pins) data.listings else emptyList(),
-                                    cells = if (mode == BusinessMapMode.Cells) data.cells else emptyList(),
-                                    listingsTotal = data.listingsTotal,
-                                    attribution = data.attribution ?: it.attribution,
-                                    mapReading = false,
-                                    mapFailed = false,
-                                )
-                            }
-                            if (_state.value.searched == null) {
-                                if (mode.lists) {
-                                    // Came in from a wide view (or the filters changed meanwhile): the list follows now.
-                                    if (followList && listReadFor != box to filters) readList(page = 1)
-                                } else {
-                                    // A wide view has no list (the bubbles say how many): only a search still lists.
-                                    listJob?.cancel()
-                                    listReadFor = null
-                                    _state.update { s -> s.copy(list = BusinessMapList(read = true)) }
-                                }
-                            }
-                        }
-                        is NetworkResult.Failure -> _state.update { it.copy(mapReading = false, mapFailed = true) }
+                    var asks = 1
+                    var pending = askMap(box, zoom, filters, followList, first = true)
+                    // The first look at a place: some of its shops were still being read. Asked for again, quietly.
+                    while (pending && asks < MOST_MAP_ASKS) {
+                        delay(PENDING_MS)
+                        pending = askMap(box, zoom, filters, followList, first = false)
+                        asks += 1
                     }
                 }
+        }
+
+        /** Reads the map once and shows what came. True when the server is still reading some of the shops here. */
+        private suspend fun askMap(
+            box: ReinventedBox,
+            zoom: Float,
+            filters: BusinessMapFilters,
+            followList: Boolean,
+            first: Boolean,
+        ): Boolean =
+            when (val answer = repository.map(box, zoom, filters)) {
+                is NetworkResult.Success -> {
+                    showMap(answer.data, box, filters, followList)
+                    answer.data.listingsPending
+                }
+                is NetworkResult.Failure -> {
+                    if (first) _state.update { it.copy(mapReading = false, mapFailed = true, placesComing = false) }
+                    false
+                }
+            }
+
+        private fun showMap(
+            data: BusinessMapResponse,
+            box: ReinventedBox,
+            filters: BusinessMapFilters,
+            followList: Boolean,
+        ) {
+            val mode =
+                when (data.listingsMode) {
+                    "pins" -> BusinessMapMode.Pins
+                    "cells" -> BusinessMapMode.Cells
+                    "zoom_in" -> BusinessMapMode.ZoomIn
+                    // A server from before the map: its markers only.
+                    else -> BusinessMapMode.Pins
+                }
+            _state.update {
+                it.copy(
+                    mode = mode,
+                    markers = data.markers,
+                    // Opened on words, the search is asked for beside this answer and can come first.
+                    list = if (it.searched != null) it.list.copy(rows = it.list.rows.placedBy(data.markers)) else it.list,
+                    placesComing = false,
+                    listings = if (mode == BusinessMapMode.Pins) data.listings else emptyList(),
+                    cells = if (mode == BusinessMapMode.Cells) data.cells else emptyList(),
+                    listingsTotal = data.listingsTotal,
+                    attribution = data.attribution ?: it.attribution,
+                    mapReading = false,
+                    mapFailed = false,
+                )
+            }
+            if (_state.value.searched != null) return
+            if (mode.lists) {
+                // Came in from a wide view (or the filters changed meanwhile): the list follows now.
+                if (followList && listReadFor != box to filters) readList(page = 1)
+            } else {
+                // A wide view has no list (the bubbles say how many): only a search still lists.
+                listJob?.cancel()
+                listReadFor = null
+                _state.update { s -> s.copy(list = BusinessMapList(read = true)) }
+            }
         }
 
         private fun readList(page: Int) {
             val state = _state.value
             val box = (if (state.searched != null) state.searchedBox else state.box) ?: return
             val q = state.searched
-            val filters = state.filters
-            if (page == 1) listReadFor = if (q == null) box to filters else null
+            // A wide view lists only the businesses on Pantopus: for the rest the server would read every place in it.
+            val filters = if (q == null && box.isWide) state.filters.copy(onPantopus = true) else state.filters
+            if (page == 1) listReadFor = if (q == null) box to state.filters else null
             listJob?.cancel()
             _state.update { it.copy(list = it.list.copy(loading = true, failed = false)) }
             listJob =
                 viewModelScope.launch {
                     if (page == 1) delay(READ_DEBOUNCE_MS)
-                    when (val answer = repository.searchMap(box, q, filters, page)) {
-                        is NetworkResult.Success -> {
-                            val data = answer.data
-                            val pantopus = if (page == 1) data.results.map { it.asPantopus(_state.value.markers) } else emptyList()
-                            // The chips apply to the listings on the server (CONTRACT 7).
-                            val listings = data.listings.map { it.asPin() }
-                            _state.update {
-                                val rows =
-                                    if (page == 1) {
-                                        pantopus.map { b -> BusinessPin.OnPantopus(b) } + listings
-                                    } else {
-                                        (it.list.rows + listings).distinctBy { row -> row.key }
-                                    }
-                                it.copy(
-                                    list =
-                                        BusinessMapList(
-                                            rows = rows,
-                                            listingsTotal = data.listingsTotal,
-                                            page = data.listingsPage,
-                                            hasMore = data.listingsHasMore,
-                                            read = true,
-                                        ),
-                                )
-                            }
-                            if (page == 1 && data.expandedSearch) {
-                                val firstPoint =
-                                    (pantopus.map { BusinessPin.OnPantopus(it) } + listings).firstOrNull { it.point != null }?.point
-                                if (firstPoint != null) {
-                                    keepListUntil = System.currentTimeMillis() + GLIDE_KEEPS_LIST_MS
-                                    _flights.tryEmit(BusinessFlight(firstPoint, zoom = OPEN_ZOOM))
-                                }
-                            }
-                        }
-                        is NetworkResult.Failure -> {
-                            // The switch may have gone off for this person: read it again (the menu follows its answer).
-                            if (answer.error is NetworkError.NotFound) feature.refresh()
-                            // What was listed before answers another place, other words or other chips: only a next page keeps it.
-                            _state.update {
-                                val kept = if (page == 1) BusinessMapList() else it.list
-                                it.copy(list = kept.copy(loading = false, failed = true, read = true))
-                            }
-                        }
+                    var asks = 1
+                    var pending = askList(box, q, filters, page, first = true)
+                    // As the map's: a first page that came before all the shops here were read is asked for again, quietly.
+                    while (pending && page == 1 && asks < MOST_MAP_ASKS) {
+                        delay(PENDING_MS)
+                        pending = askList(box, q, filters, page, first = false)
+                        asks += 1
                     }
                 }
+        }
+
+        /** Reads a page of the list and shows what came. True when the server is still reading some of the shops here. */
+        private suspend fun askList(
+            box: ReinventedBox,
+            q: String?,
+            filters: BusinessMapFilters,
+            page: Int,
+            first: Boolean,
+        ): Boolean =
+            when (val answer = repository.searchMap(box, q, filters, page)) {
+                is NetworkResult.Success -> {
+                    showList(answer.data, page, first)
+                    answer.data.listingsPending
+                }
+                is NetworkResult.Failure -> {
+                    // The switch may have gone off for this person: read it again (the menu follows its answer).
+                    if (answer.error is NetworkError.NotFound) feature.refresh()
+                    // What was listed before answers another place, other words or other chips: only a next page keeps it.
+                    if (first) {
+                        _state.update {
+                            val kept = if (page == 1) BusinessMapList() else it.list
+                            it.copy(list = kept.copy(loading = false, failed = true, read = true))
+                        }
+                    }
+                    false
+                }
+            }
+
+        private fun showList(
+            data: BusinessMapSearchResponse,
+            page: Int,
+            first: Boolean,
+        ) {
+            val before = _state.value
+            val pantopus = if (page == 1) data.results.map { it.asPantopus(before.markers) } else emptyList()
+            // The chips apply to the listings on the server (CONTRACT 7).
+            val listings = data.listings.map { it.asPin() }
+            _state.update {
+                val rows =
+                    if (page == 1) {
+                        pantopus.map { b -> BusinessPin.OnPantopus(b) } + listings
+                    } else {
+                        (it.list.rows + listings).distinctBy { row -> row.key }
+                    }
+                it.copy(
+                    list =
+                        BusinessMapList(
+                            rows = rows,
+                            listingsTotal = data.listingsTotal,
+                            page = data.listingsPage,
+                            hasMore = data.listingsHasMore,
+                            read = true,
+                            closest = if (page == 1) closestWords(data.expandedSearch, data.expandedNear) else it.list.closest,
+                        ),
+                )
+            }
+            // The widened answer may be a later one: the shops in view were still being read before it. A map a hand has moved
+            // since the search began stays.
+            val newly = !before.searchHere && (first || before.list.closest == null)
+            if (page == 1 && newly && data.expandedSearch) flyToClosest(data.expandedNear, listings)
+        }
+
+        /**
+         * A search that widened: the map flies to the closest match. That one may have no point to show (its address is
+         * private): then to the first listing in the same town that has one. Behind "Items nearby" the map stays.
+         */
+        private fun flyToClosest(
+            near: BusinessMapNear?,
+            listings: List<BusinessPin.Listing>,
+        ) {
+            if (_state.value.showsItems) return
+            val to =
+                if (near?.lat != null && near.lng != null) {
+                    ReinventedPoint(near.lat, near.lng)
+                } else {
+                    listings.firstOrNull { it.point != null && (near?.city == null || it.city == near.city) }?.point
+                }
+            if (to == null) return
+            widenedTo = to
+            _flights.tryEmit(BusinessFlight(to, zoom = OPEN_ZOOM))
         }
 
         private fun BusinessDiscoveryItem.asPantopus(markers: List<BusinessMapMarker>): PantopusBusiness {
@@ -1149,6 +1437,10 @@ class BusinessMapViewModel
             private const val ZOOM_OUT_STEP = 2f
             private const val MIN_ZOOM = 3f
             private const val READ_DEBOUNCE_MS = 150L
+
+            /** How long the server gets to read the rest of a place's shops, and how often the map is asked in all. */
+            private const val PENDING_MS = 1_500L
+            private const val MOST_MAP_ASKS = 3
             private const val SUGGEST_DEBOUNCE_MS = 180L
             private const val MIN_SUGGEST_QUERY = 2
             private const val MAX_RECENTS = 5
@@ -1164,6 +1456,9 @@ class BusinessMapViewModel
             private const val MIN_ITEM_QUERY = 2
             private val VERIFIED = setOf("document_verified", "government_verified")
 
+            /** A place's card and its pin this near each other say the same spot. */
+            private const val SAME_SPOT_M = 50.0
+
             /** The share of the searched box's size the map must move for "Search this area" to show. */
             private const val MOVED_SHARE = 0.25
             private const val TINY = 1e-6
@@ -1173,6 +1468,13 @@ class BusinessMapViewModel
             a: Double,
             b: Double,
         ): Double = (a + b) / 2
+
+        private fun ReinventedBox.holds(point: ReinventedPoint): Boolean = point.latitude in south..north && point.longitude in west..east
+
+        private fun leftBehind(
+            looked: ReinventedBox?,
+            now: ReinventedBox,
+        ): Boolean = looked != null && farFrom(looked, now)
 
         private fun farFrom(
             from: ReinventedBox,
@@ -1201,6 +1503,10 @@ internal fun metresBetween(
     return EARTH_DIAMETER_M * asin(sqrt(h))
 }
 
+/** More than a town and what is around it: nobody looks through every place in such a view. */
+private val ReinventedBox.isWide: Boolean get() = north - south > WIDE_DEGREES || east - west > WIDE_DEGREES
+
+private const val WIDE_DEGREES = 1.0
 private const val EARTH_DIAMETER_M = 12_742_000.0
 private const val METRES_IN_A_MILE = 1_609.344
 private const val WHOLE_MILES_FROM = 10

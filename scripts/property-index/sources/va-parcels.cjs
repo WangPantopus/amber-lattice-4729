@@ -15,10 +15,12 @@ const { catalog, rows } = require('../lib/fgdb.cjs');
 const { getJson, layerRows, cached } = require('../lib/services.cjs');
 const { streetParts, year, isoDate, zipCode, onRecord } = require('../lib/addresses.cjs');
 const { put, word } = require('../lib/values.cjs');
-const { placeFinder } = require('../lib/address-places.cjs');
+const { measure, pointFinder, pointsAlone, addressFinder } = require('../lib/parcel-points.cjs');
 const { condoBuildings } = require('../lib/condos.cjs');
+const { standing } = require('../lib/one-layer.cjs');
 const { isHomeSale } = require('../lib/sales.cjs');
 const { mapLot } = require('../lib/held.cjs');
+const { legalText } = require('../lib/legal.cjs');
 const { log } = require('../lib/log.cjs');
 
 const ITEMS = 'https://www.arcgis.com/sharing/rest/content/items';
@@ -28,10 +30,10 @@ const POINTS = 'https://vginmaps.vdem.virginia.gov/arcgis/rest/services/VA_Base_
 const POINT_COLUMNS = ['ADDRNUM', 'ADDRNUMSUF', 'FULLNAME', 'UNITTYPE', 'UNITID', 'PO_NAME', 'ZIP_5', 'LAT', 'LONG'];
 
 // These keep their own connectors, which have more.
-const SERVED = new Set(['51041', '51087', '51095', '51121', '51145', '51161', '51540', '51760']);
-// Their own terms limit reuse, so the state's copy isn't used either (the founder's rule of November 8): Albemarle, Fairfax County, Orange,
+const SERVED = new Set(['51041', '51087', '51095', '51121', '51137', '51145', '51161', '51540', '51760']);
+// Their own terms limit reuse, so the state's copy isn't used either (the founder's rule of November 8): Albemarle, Fairfax County,
 // Fredericksburg and Salem. Lee's parcels carry no numbers, Martinsville's date from 2017, and Waynesboro's table comes from a data vendor.
-const LEFT_OUT = new Set(['51003', '51059', '51137', '51630', '51775', '51105', '51690', '51820']);
+const LEFT_OUT = new Set(['51003', '51059', '51630', '51775', '51105', '51690', '51820']);
 // Four towns send their own parcels, which their counties' leave out.
 const TOWNS = {
   5105544: { county: '51019', table: 'Bedford_Town', at: 'LocAddr', words: ['LandDes1'], use: 'PCDesc', lot: 'LegalAc', legal: 'legal_desc', price: 'Sale1Amt', sold: 'Sale1D' },
@@ -54,7 +56,7 @@ const LOCALITIES = {
   51005: { table: 'Alleghany_County', at: ['HSE_num', 'DIRCT', 'STRT', 'STTYP'], occ: 'OCCUP', lot: 'ACRE', land: 'TOTLD', building: ['IMPRV'], total: 'TOTPR', year: 'YRBLT', beds: 'numBR', full: 'numFBTH', half: 'numHBTH', rooms: 'numROOM', size: 'TOTA', stories: 'STOR_num', zoning: 'ZONE', price: 'SELLP', sold: ['YRSLD', 'MOSLD', 'DASLD'] },
   51007: { table: 'Amelia_County', id: 'MAPNO', at: ['PROPADDRNO', 'PROPADDRPRE', 'PROPADDRORAD'], lot: 'ACRES', land: 'LANDVAL', building: ['IMPVAL'], zoning: 'Zoning' },
   51009: { ...CARD, table: 'Amherst_County', at: 'ParcelAddr', cls: 'MLUSE', words: ['MLUSE'], use: 'MLUSE', size: 'CNS_AREA_L', stories: 'MSTOR_', building: ['MTOTB'], zoning: 'MZONE', walls: 'MEXWLL', heat: 'MHEAT', water: 'MWATER', sewer: 'MSEWER', legal: 'MDESC1', price: null },
-  51011: { table: 'Appomattox_County', at: 'ParcelAddress1', words: ['AMCLAS'], use: 'AMCLAS', lot: 'AMAACR', land: 'AMLDVL', building: ['MAINSTRUCTURESVALUE', 'OTHERSTRUCTURESVALUE'], total: 'TOTALASSESSEDVALUE', legal: 'AMDSC1', price: 'AMCAMT', sold: 'AMCDAT' },
+  51011: { table: 'Appomattox_County', at: 'ParcelAddress1', cls: 'AMCLAS', use: 'AMCLAS', lot: 'AMAACR', land: 'AMLDVL', building: ['MAINSTRUCTURESVALUE', 'OTHERSTRUCTURESVALUE'], total: 'TOTALASSESSEDVALUE', legal: 'AMDSC1', price: 'AMCAMT', sold: 'AMCDAT' },
   51019: { table: 'Bedford_County', at: 'LocAddr', lot: 'LegalAc', legal: 'legal_desc', words: ['LandDes1'], use: 'PCDesc', price: 'Sale1Amt', sold: 'Sale1D' },
   51021: { ...VIEWER, table: 'Bland_County', land: null, building: null },
   51025: { table: 'Brunswick_County', at: ['HSE__', 'DIR', 'PHYS__ADDRESS'], cls: 'CL', lot: 'ACRES', land: 'LAND', building: ['IMP'], total: 'TOTAL', legal: 'DESCRIPTION_1', price: 'CONSID', sold: 'DATE' },
@@ -189,15 +191,19 @@ function kindOf(row, columns, { built, dwelling }) {
   if (/^[12]$/.test(digit) || /^SINGLE.FAM/.test(stated)) return empty ? 'land' : 'house';
   if ((digit === '3' || /^MULTI/.test(stated)) && !empty) return 'several';
   // A farm's or an unclassed parcel's card with bedrooms is a home's.
-  return said || (dwelling && !/^[47]/.test(digit) ? 'home' : 'other');
+  if (said || (dwelling && !/^[47]/.test(digit))) return said || 'home';
+  // The table says what's built on a parcel, and nothing is on this one.
+  const bare = !built && Boolean(list(columns.building).length) && Boolean(number(row[columns.land]));
+  // 5 and 6 are farms and undeveloped land: with a building, what stands there isn't said. Nor is it by a locality that states no class for any parcel.
+  if (/^[56]$/.test(digit) || /^AGR/.test(stated)) return built ? 'home' : bare ? 'land' : 'other';
+  if (!columns.cls && !columns.words) return bare ? 'land' : 'home';
+  return 'other';
 }
 
 // What a locality says of a property it doesn't tax: a church, a school, and a home whose owner is a disabled veteran. A record never says so.
 const UNTAXED = /EXEMPT|DAV\b|VETERAN|NON-?TAX|^E?7\d|^7-/i;
 const taxed = (value) => (UNTAXED.test(String(value ?? '')) ? null : word(value));
 
-// A legal description that names people, as many of the older ones do ("... ET AL", "PLAT OF ...", "... HEIRS").
-const PEOPLE = /\bET ?(AL|UX|VIR)\b|\bTRUSTEE|\bLIFE EST|\bHEIRS?\b|\b(MR|MRS|MS|MISS)\b|\bEST(ATE)? OF\b|\bPLAT OF\b|\bC\/O\b|\bOWNER|\bDECEASED|\bWIFE\b|\bWIDOW/i;
 const list = (columns) => (Array.isArray(columns) ? columns : [columns]).filter(Boolean);
 const number = (value) => {
   const n = typeof value === 'number' ? value : Number(String(value ?? '').replace(/[$,]/g, '').trim() || NaN);
@@ -240,7 +246,7 @@ function factsOf(row, columns, kind) {
   if (columns.code !== columns.use && columns.cls !== columns.use) put(facts, 'county_use_code', taxed(code));
   put(facts, 'zoning', text(row[columns.zoning]));
   put(facts, 'subdivision', text(row[columns.sub]));
-  if (!PEOPLE.test(String(row[columns.legal] ?? ''))) put(facts, 'legal_description', word(row[columns.legal])?.slice(0, 300));
+  put(facts, 'legal_description', legalText(row[columns.legal]));
   if (home || building) {
     put(facts, 'year_built', year(Math.round(number(row[columns.year]) || 0)));
     put(facts, 'stories', inRange(row[columns.stories], 1, 4));
@@ -309,50 +315,23 @@ const LEAST_ACRES = 0.005;
 // A number on more shapes than this names no parcel (a road, a common area).
 const MOST_PIECES = 5;
 
-/** A locality's address points, on the map: [{ x, y, zip, city, number, pre, name, suffix, post, unit, building }], x and y in feet. */
+/** A locality's address points, as lib/parcel-points.cjs reads them: `on` the map, and x and y in feet. */
 async function addressPoints(dir, fips) {
   const points = [];
   const where = `FIPS='${fips}'`;
   for await (const row of cached(path.join(dir, `points-${fips}.jsonl.gz`), () => layerRows(POINTS, POINT_COLUMNS, { where, pageSize: 32000, standard: true }))) {
     const zip = zipCode(row.ZIP_5);
     if (!row.LAT || !row.LONG || !zip || !row.ADDRNUM) continue;
-    const address = streetParts({ number: row.ADDRNUM, numberSuffix: word(row.ADDRNUMSUF) || '', name: word(row.FULLNAME) || '', unit: [word(row.UNITTYPE), word(row.UNITID)].filter(Boolean).join(' ') });
+    // Virginia Beach, York and Williamsburg write a building's apartments after its number: 100, "-12" is apartment 12.
+    const after = word(row.ADDRNUMSUF) || '';
+    const apartment = /^-\d/.test(after) ? after.slice(1) : '';
+    const address = streetParts({ number: row.ADDRNUM, numberSuffix: apartment ? '' : after, name: word(row.FULLNAME) || '', unit: [word(row.UNITTYPE), word(row.UNITID) || apartment].filter(Boolean).join(' ') });
     if (!address) continue;
-    const [x, y] = toMap(row.LONG, row.LAT);
-    points.push({ ...address, zip, city: String(word(row.PO_NAME) || '').toUpperCase(), x: x / FOOT, y: y / FOOT, line: onRecord(`${row.ADDRNUM}${word(row.ADDRNUMSUF) ? ` ${word(row.ADDRNUMSUF)}` : ''} ${word(row.FULLNAME)}`) });
+    const on = toMap(row.LONG, row.LAT);
+    points.push({ ...address, zip, city: String(word(row.PO_NAME) || '').toUpperCase(), on, x: on[0] / FOOT, y: on[1] / FOOT, line: onRecord(`${row.ADDRNUM}${apartment || !after ? after : ` ${after}`} ${word(row.FULLNAME)}`) });
   }
   return points;
 }
-
-const inside = (ringsOfShape, x, y) => {
-  let within = false;
-  for (const ring of ringsOfShape) {
-    for (let i = 0, j = ring.length - 1; i < ring.length; j = i, i += 1) {
-      if ((ring[i][1] > y) !== (ring[j][1] > y) && x < ((ring[j][0] - ring[i][0]) * (y - ring[i][1])) / (ring[j][1] - ring[i][1]) + ring[i][0]) within = !within;
-    }
-  }
-  return within;
-};
-
-/** A shape's area in square meters, holes taken out, and the middle of its box. */
-function measure(ringsOfShape) {
-  let doubled = 0;
-  const box = [Infinity, Infinity, -Infinity, -Infinity];
-  for (const ring of ringsOfShape) {
-    for (let i = 0; i < ring.length; i += 1) {
-      const [x, y] = ring[i];
-      const [nextX, nextY] = ring[(i + 1) % ring.length];
-      doubled += x * nextY - nextX * y;
-      if (x < box[0]) box[0] = x;
-      if (y < box[1]) box[1] = y;
-      if (x > box[2]) box[2] = x;
-      if (y > box[3]) box[3] = y;
-    }
-  }
-  return { area: Math.abs(doubled) / 2, box };
-}
-
-const sameLine = (a, b) => a.number === b.number && a.name === b.name && ['pre', 'suffix', 'post'].every((part) => !a[part] || !b[part] || a[part] === b[part]);
 
 /**
  * A locality's parcels: its shapes' areas, middles and address points by parcel number, with its table's row. A parcel in several pieces is their sum.
@@ -375,35 +354,50 @@ function parcelsOf(shapes, columns, table, pointsIn) {
     if (held) Object.assign(held, { row: held.row || row, area: held.area + area, pieces: held.pieces + 1, here: [...held.here, ...here] });
     else parcels.set(parcel, { parcel, columns, row, area, pieces: 1, here, middle: [(box[0] + box[2]) / 2 / FOOT, (box[1] + box[3]) / 2 / FOOT] });
   }
+  pointsAlone([...parcels.values()]);
   return parcels;
 }
 
-/** The points inside a shape, from a grid of them. */
-function pointFinder(points) {
-  const squares = new Map();
-  points.forEach((point, at) => {
-    const square = `${Math.floor((point.x * FOOT) / SQUARE)},${Math.floor((point.y * FOOT) / SQUARE)}`;
-    if (squares.has(square)) squares.get(square).push(at);
-    else squares.set(square, [at]);
+/** What a parcel's account is worth and last sold for, to tell two parcels of one account from two homes; '' where nothing is said. */
+const worthOf = ({ facts }) => Object.keys(facts).filter((name) => /^(?:market|assessed)_|^sale_(?:price|date)$/.test(name)).sort().map((name) => facts[name]).join('|');
+
+/**
+ * A home on several parcels has its address on each of them, and a locality with one account for them repeats the account's values on each too (nine parcels in ten of those that share an address in Smyth, Wythe
+ * and Emporia). The parcel the address point stands on is the home's, or else the largest. The account's others are left out, and one that nothing is said of is land.
+ * @param {object[]} found  A locality's records
+ * @param {{ point: boolean, area: number }[]} sites  For each, whether its address's own point stands on it, and its area
+ */
+function oneHome(found, sites) {
+  const groups = new Map();
+  found.forEach((record, i) => {
+    if (record.kind !== 'property' || record.restricted) return;
+    const key = ['number', 'pre', 'name', 'suffix', 'post', 'unit'].map((part) => record.address[part] || '').join('|');
+    if (groups.has(key)) groups.get(key).push(i);
+    else groups.set(key, [i]);
   });
-  return (rings, box) => {
-    const here = [];
-    for (let across = Math.floor(box[0] / SQUARE); across <= Math.floor(box[2] / SQUARE); across += 1) {
-      for (let up = Math.floor(box[1] / SQUARE); up <= Math.floor(box[3] / SQUARE); up += 1) {
-        for (const at of squares.get(`${across},${up}`) || []) if (inside(rings, points[at].x * FOOT, points[at].y * FOOT)) here.push(at);
-      }
+  const repeated = new Set();
+  for (const group of groups.values()) {
+    if (group.length < 2) continue;
+    const standing = group.filter((i) => sites[i].point);
+    const [home] = [...(standing.length ? standing : group)].sort((a, b) => sites[b].area - sites[a].area);
+    const worth = worthOf(found[home]);
+    for (const i of group) {
+      if (i === home) continue;
+      const theirs = worthOf(found[i]);
+      if (worth && theirs === worth) repeated.add(i);
+      else if (!theirs && standing.length === 1) Object.assign(found[i], { id: found[i].id.replace(':property:', ':parcel:'), kind: 'parcel', home_type: null });
     }
-    return here;
-  };
+  }
+  return found.filter((record, i) => !repeated.has(i));
 }
 
 /** Each parcel's record. A town's parcels come first, so a point both cover is the town's. */
 function recordsOf(parcels, points, { fips, name }) {
-  const { listingOf, isElsewhere } = placeFinder(points);
-  const taken = new Set();
-  const count = { theirs: 0, matched: 0, points: 0, none: 0, crowded: 0, agreement: [] };
+  const { complete, standing } = addressFinder(points);
+  const count = { theirs: 0, matched: 0, points: 0, none: 0, crowded: 0, repeated: 0, agreement: [] };
   const found = [];
-  for (const { parcel, prefix = '', columns, row = {}, area, pieces, here, middle } of parcels) {
+  const sites = [];
+  for (const { parcel, prefix = '', columns, row = {}, area, pieces, here, alone, middle } of parcels) {
     if (pieces > MOST_PIECES) {
       count.crowded += 1;
       continue;
@@ -413,38 +407,20 @@ function recordsOf(parcels, points, { fips, name }) {
     const described = columns.condoUnit && columns.words.some((name) => kindInWords(row[name]) === 'condo') ? /^UNIT .*/.exec(String(row[columns.condoUnit] ?? '').trim())?.[0] : '';
     const unit = word(row[columns.unit]) || described || '';
     const own = /^[1-9]/.test(line) ? parse(line, unit) : null;
-    let address;
-    let listing;
-    let written;
-    if (own) {
-      listing = here.map((at) => points[at]).find((point) => sameLine(point, own)) || listingOf(own, middle);
-      if (!listing) continue;
-      count.theirs += 1;
-      if (sameLine(listing, own)) count.matched += 1;
-      // On the same street, the address point's direction and type stand where the locality leaves them out.
-      const whole = sameLine({ ...listing, number: own.number }, own) ? listing : own;
-      address = { ...own, pre: own.pre || whole.pre, suffix: own.suffix || whole.suffix, post: own.post || whole.post };
-      written = onRecord(line, unit);
-    } else {
-      // The point on the parcel: of several, one that names no unit first, then the lowest number.
-      const free = here.filter((at) => !taken.has(at)).sort((a, b) => Boolean(points[a].unit) - Boolean(points[b].unit) || parseInt(points[a].number, 10) - parseInt(points[b].number, 10));
-      if (!free.length) {
-        count.none += 1;
-        continue;
-      }
-      taken.add(free[0]);
-      count.points += 1;
-      listing = points[free[0]];
-      // Many units on one parcel are a building's, and no one of them is the parcel's.
-      const shared = free.filter((at) => sameLine(points[at], listing)).length > 1;
-      address = { number: listing.number, pre: listing.pre, name: listing.name, suffix: listing.suffix, post: listing.post, unit: shared ? '' : listing.unit, building: shared ? '' : listing.building };
-      written = listing.line;
+    const place = own ? complete(own, here, middle) : standing(alone);
+    if (!place) {
+      count.none += 1;
+      continue;
     }
-    const { form, ...street } = address;
+    const { address } = place;
+    count[own ? 'theirs' : 'points'] += 1;
+    if (place.matched) count.matched += 1;
+    sites.push({ point: !own || here.some((at) => points[at].number === address.number && points[at].name === address.name), area });
+    const written = own ? onRecord(line, unit) : place.line;
     const built = list(columns.building).some((part) => number(row[part])) || number(row[columns.year]);
     const type = kindOf(row, columns, { built, dwelling: number(row[columns.beds]) });
-    const [kind, homeType] = type === 'condo' ? (street.unit ? ['unit', 'condo'] : ['property', 'townhouse']) : KINDS[type];
-    const record = { id: `pp:${kind}:${fips}:${prefix}${parcel}`, kind, home_type: homeType, address: { ...street, city: isElsewhere(street, listing) ? '' : listing.city, zip: listing.zip } };
+    const [kind, homeType] = type === 'condo' ? (address.unit ? ['unit', 'condo'] : ['property', 'townhouse']) : KINDS[type];
+    const record = { id: `pp:${kind}:${fips}:${prefix}${parcel}`, kind, home_type: homeType, address };
     if (list(columns.hide).some((part) => number(row[part]) || /^Y/i.test(String(row[part] ?? '')))) {
       found.push({ ...record, facts: {}, restricted: true });
       continue;
@@ -467,7 +443,9 @@ function recordsOf(parcels, points, { fips, name }) {
     }
     found.push({ ...record, facts, ...mapped });
   }
-  return { found, count };
+  const kept = oneHome(found, sites);
+  count.repeated = found.length - kept.length;
+  return { found: kept, count };
 }
 
 /** An item's geodatabase, unpacked. */
@@ -486,7 +464,7 @@ function geodatabase(dir, item) {
   return catalog(path.join(folder, there()));
 }
 
-async function* build({ work }) {
+async function* build({ work, today }) {
   const only = (process.env.PROPERTY_INDEX_ONLY || '').split(',').filter(Boolean);
   const wanted = (fips) => /^51\d{3}$/.test(fips) && !SERVED.has(fips) && !LEFT_OUT.has(fips) && (!only.length || only.includes(fips));
   const dir = path.join(work, 'va-parcels');
@@ -531,7 +509,7 @@ async function* build({ work }) {
       log(`${name}: no address points, so its ${shapes.length} parcels have no address`);
       continue;
     }
-    const pointsIn = pointFinder(points);
+    const pointsIn = pointFinder(points, SQUARE);
     const parcels = [];
     const town = towns.get(fips);
     if (town) {
@@ -542,11 +520,12 @@ async function* build({ work }) {
     for (const parcel of parcelsOf(shapes, columns, tableOf(columns), pointsIn).values()) parcels.push(parcel);
     const { found, count } = recordsOf(parcels, points, { fips, name });
     const agreed = count.agreement.sort((a, b) => a - b)[count.agreement.length >> 1];
-    log(`${name}: ${parcels.length} parcels; ${count.theirs} with their own address (${count.matched} of them an address point's), ${count.points} with an address point's, ${count.none} with none, ${count.crowded} numbers that name no parcel${agreed ? `; their acres over the map's ${agreed.toFixed(2)}` : ''}`);
+    log(`${name}: ${parcels.length} parcels; ${count.theirs} with their own address (${count.matched} of them an address point's), ${count.points} with an address point's, ${count.none} with none, ${count.crowded} numbers that name no parcel, ${count.repeated} more parcels of a home's account left out${agreed ? `; their acres over the map's ${agreed.toFixed(2)}` : ''}`);
     if (!found.length) continue;
     for (const building of condoBuildings(found, { fips, county: name })) found.push(building);
+    const asOf = isoDate(newest || about.modified);
     yield {
-      fips, state: 'VA', name, publisher: `${name} and the Virginia Geographic Information Network`, dataset: 'the state\'s parcel map, with the locality\'s own table', method: 'state', source: 'va-parcels', title: 'State records', as_of: isoDate(newest || about.modified), stale_after_days: 450,
+      fips, state: 'VA', name, publisher: `${name} and the Virginia Geographic Information Network`, dataset: 'the state\'s parcel map, with the locality\'s own table', method: 'state', source: 'va-parcels', title: 'State records', as_of: asOf, stale_after_days: standing(found, asOf, today.toISOString().slice(0, 10)),
       held_from: { mapped_lots: { lot_acres: 'Measured from the Commonwealth of Virginia\u2019s parcel map', lot_sqft: 'Measured from the Commonwealth of Virginia\u2019s parcel map' } }, records: found,
     };
   }

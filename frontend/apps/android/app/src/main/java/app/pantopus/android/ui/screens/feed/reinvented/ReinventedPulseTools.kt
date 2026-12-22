@@ -2,8 +2,11 @@
 
 package app.pantopus.android.ui.screens.feed.reinvented
 
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.Composable
@@ -15,6 +18,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
@@ -24,6 +28,7 @@ import app.pantopus.android.data.pulse.ReinventedBox
 import app.pantopus.android.data.pulse.ReinventedPoint
 import app.pantopus.android.ui.screens.feed.living.LivingAskViewModel
 import app.pantopus.android.ui.screens.feed.living.LivingAtlasSearchViewModel
+import app.pantopus.android.ui.theme.PantopusColors
 import app.pantopus.android.ui.theme.Spacing
 import com.google.android.gms.maps.CameraUpdateFactory
 import com.google.android.gms.maps.model.LatLng
@@ -73,6 +78,7 @@ internal fun rememberPhoneTools(input: ReinventedToolsInput): ReinventedPhoneToo
     val lens = rememberReinventedLens()
     val ask: LivingAskViewModel = hiltViewModel()
     val atlasSearch: LivingAtlasSearchViewModel = hiltViewModel()
+    val pulse: ReinventedPulseViewModel = hiltViewModel()
     ReinventedAskLifetime(ask)
     val fallbackBox = input.mapState.answered ?: defaultPulseBox(input.mapState.center)
     LaunchedEffect(fallbackBox, input.mapState.time, input.mapState.items) {
@@ -103,6 +109,8 @@ internal fun rememberPhoneTools(input: ReinventedToolsInput): ReinventedPhoneToo
                 }
             },
             pickers = input.pickers,
+            // A town followed: Explore, while it shows, reads again so its items come in.
+            onFollowed = { if (pulse.state.value.reach == ReinventedPulseViewModel.EXPLORE) pulse.refresh() },
         )
     val filters by input.filtersModel.filters.collectAsStateWithLifecycle()
     val filtersOpen = rememberSaveable { mutableStateOf(false) }
@@ -184,8 +192,8 @@ internal fun ReinventedFiltersCard(
 }
 
 /**
- * Over the map under the top line ([top]): the pill (right of [left], the panel's edge on a wide window), the rail (its
- * When card over the pill) and the lens's suggestions ([lensWidth] wide, under the top line).
+ * Over the map under the top line ([top]): the pill (right of [left], the panel's edge on a wide window) and the rail (its
+ * When card over the pill); neither while the lens is open.
  */
 @Composable
 @Suppress("LongParameterList") // The tools, where they go, and the map's state.
@@ -193,32 +201,50 @@ internal fun BoxScope.ReinventedPhoneOverMap(
     tools: ReinventedPhoneTools,
     top: Dp,
     left: Dp,
-    lensWidth: Dp?,
     atlas: Boolean,
     moving: Boolean,
     mapModel: ReinventedMapViewModel,
 ) {
-    val mapState by mapModel.state.collectAsStateWithLifecycle()
+    if (tools.lens.open) return
     val railTop = top + REINVENTED_RAIL_GAP
-    if (!tools.lens.open) {
-        ReinventedRailPill(
-            ask = tools.ask,
-            // The server's own account of what it applied (CONTRACT 10a), the phone's choice until it answers.
-            filterWords = reinventedFilterLine(tools.applied, tools.filters, tools.rail.time).takeUnless { atlas },
-            onClearFilters = { tools.clearFilters(mapModel) },
-            modifier = Modifier.padding(start = left).reinventedPillPlace(railTop),
-        )
-        ReinventedRail(tools.rail, moving = moving, top = railTop, ask = tools.ask, modifier = Modifier.fillMaxWidth())
-    }
-    ReinventedLensSuggestions(
-        tools.lens,
-        tools.lensActions,
-        Modifier
-            .padding(top = top + 4.dp, start = Spacing.s4, end = Spacing.s4)
-            .then(if (lensWidth != null) Modifier.width(lensWidth) else Modifier),
-        box = mapState.answered ?: defaultPulseBox(mapState.center),
-        time = tools.rail.time,
+    ReinventedRailPill(
+        ask = tools.ask,
+        // The server's own account of what it applied (CONTRACT 10a), the phone's choice until it answers.
+        filterWords = reinventedFilterLine(tools.applied, tools.filters, tools.rail.time).takeUnless { atlas },
+        onClearFilters = { tools.clearFilters(mapModel) },
+        modifier = Modifier.padding(start = left).reinventedPillPlace(railTop),
     )
+    ReinventedRail(tools.rail, moving = moving, top = railTop, ask = tools.ask, modifier = Modifier.fillMaxWidth())
+}
+
+/**
+ * What the open lens suggests, under the top line ([top]), [width] wide on a wide window. [overList]: a search starts from
+ * the open list too (since 2026-12-21 Pulse opens with it open for whoever left it so); there the suggestions lie on the
+ * list's own color, over its header.
+ */
+@Composable
+internal fun ReinventedLensUnderTop(
+    tools: ReinventedPhoneTools,
+    top: Dp,
+    mapModel: ReinventedMapViewModel,
+    width: Dp? = null,
+    overList: Boolean = false,
+) {
+    if (!tools.lens.open) return
+    val mapState by mapModel.state.collectAsStateWithLifecycle()
+    // A touch beside the suggestions ends here, never on the header they cover.
+    val ground = Modifier.fillMaxWidth().heightIn(min = REINVENTED_SHEET_PEEK).background(PantopusColors.appBg).pointerInput(Unit) {}
+    Box(Modifier.padding(top = top).then(if (overList) ground else Modifier)) {
+        ReinventedLensSuggestions(
+            tools.lens,
+            tools.lensActions,
+            Modifier
+                .padding(start = Spacing.s4, top = 4.dp, end = Spacing.s4, bottom = Spacing.s2)
+                .then(if (width != null) Modifier.width(width) else Modifier),
+            box = mapState.answered ?: defaultPulseBox(mapState.center),
+            time = tools.rail.time,
+        )
+    }
 }
 
 internal fun defaultPulseBox(center: ReinventedPoint?): ReinventedBox? {

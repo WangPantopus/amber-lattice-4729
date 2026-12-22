@@ -90,6 +90,8 @@ final class OrderTrackerModel {
     private func show(_ new: StorefrontOrderDTO) {
         let moved = order.map { $0.status != new.status } ?? false
         state = .loaded(new)
+        // Its card on the Lock Screen says the same.
+        OrderLiveActivityController.shared.follow(new)
         if moved { NotificationCenter.default.post(name: .storefrontOrdersChanged, object: nil) }
     }
 

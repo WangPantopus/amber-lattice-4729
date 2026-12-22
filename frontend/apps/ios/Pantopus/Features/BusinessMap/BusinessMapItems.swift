@@ -145,7 +145,8 @@ enum BusinessMapItem: Identifiable, Equatable {
     var spokenName: String {
         switch self {
         case let .business(marker): "\(marker.name), on Pantopus\(marker.verified ? ", verified" : "")"
-        case let .listing(listing): "\(listing.name), listing"
+        // One opened from a link has no name until its card is read.
+        case let .listing(listing): "\(listing.name.isEmpty ? "A business" : listing.name), listing"
         }
     }
 }
@@ -270,6 +271,19 @@ enum BusinessMapWords {
         return words.prefix(1).uppercased() + words.dropFirst()
     }
 
+    /// "No matches right here — showing closest near Camas": over a widened search's rows, on the map and in "Order,
+    /// book & shop".
+    static func closestNear(_ near: BusinessMapNear?) -> String {
+        let city = near?.city?.trimmingCharacters(in: .whitespaces) ?? ""
+        return "No matches right here \u{2014} showing \(city.isEmpty ? "the closest" : "closest near \(city)")"
+    }
+
+    /// Where a listing is, in a row of a search: how far, or the town it serves.
+    static func place(of listing: BusinessMapSearchListing) -> String? {
+        if listing.servesArea { return listing.city.map { "Serves \($0)" } ?? "Serves this area" }
+        return listing.distanceM.map { distance(meters: $0) } ?? listing.city
+    }
+
     /// "0.4 mi" (a tenth of a mile under ten miles), from metres.
     static func distance(meters: Double) -> String {
         let miles = meters / 1609.344
@@ -308,37 +322,5 @@ enum BusinessMapWords {
         let withScheme = raw.lowercased().hasPrefix("http") ? raw : "https://" + raw
         guard let url = URL(string: withScheme), url.host != nil else { return nil }
         return url
-    }
-}
-
-extension BusinessMapModel {
-    /// "0.4 mi from home" / "0.4 mi away", when there is somewhere to measure from.
-    func distanceLine(to coordinate: CLLocationCoordinate2D?) -> String? {
-        guard let coordinate else { return nil }
-        if let addr = searchedAddress {
-            let meters = CLLocation(latitude: addr.latitude, longitude: addr.longitude)
-                .distance(from: CLLocation(latitude: coordinate.latitude, longitude: coordinate.longitude))
-            return BusinessMapWords.distance(meters: meters) + " from here"
-        }
-        guard let origin else { return nil }
-        let meters = CLLocation(latitude: origin.coordinate.latitude, longitude: origin.coordinate.longitude)
-            .distance(from: CLLocation(latitude: coordinate.latitude, longitude: coordinate.longitude))
-        return BusinessMapWords.distance(meters: meters) + (origin.home ? " from home" : " away")
-    }
-
-    // MARK: - The counts
-
-    /// Every business in view: the listings after the filters and the Pantopus businesses.
-    var totalHere: Int {
-        (listingsTotal ?? listings.count) + markers.count
-    }
-
-    /// In a wide view: what the count bubbles hold, and the Pantopus businesses.
-    var totalInCells: Int {
-        cells.reduce(0) { $0 + $1.count } + markers.count
-    }
-
-    var largestCell: Int {
-        cells.map(\.count).max() ?? 0
     }
 }

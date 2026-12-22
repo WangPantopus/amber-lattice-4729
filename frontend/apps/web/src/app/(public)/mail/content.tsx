@@ -179,7 +179,7 @@ export const MAIL: PillarContent = {
       </>
     ),
     links: [
-      { href: '/cards', label: 'Christmas cards', text: 'Every card, by collection. Pick one, sign it and seal it; your first seven are free.' },
+      { href: '/cards', label: 'Cards to send', text: 'For a birthday, a thank-you, a new address or Christmas. Write on the back, seal it and send its link.' },
       { href: '/place', label: 'Your place', text: 'Mail is for a home. See what is true about yours, free.', listed: true },
     ],
   },

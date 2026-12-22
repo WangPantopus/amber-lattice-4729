@@ -15,6 +15,7 @@
 
 const metrics = require('../../utils/metrics');
 const { createSingleFlight } = require('../../utils/singleFlight');
+const catalog = require('../businessCatalog');
 const sharedCache = require('./sharedCache');
 
 const CARD_TTL_MS = 15 * 60 * 1000;
@@ -153,15 +154,21 @@ const shareable = {
 /**
  * A value its store doesn't have: from the shared cache, else worked out, once however many ask for it at the same time,
  * and kept. `as` names the value where the store's key doesn't say which state it is of (a card's correction and claim).
+ *
+ * A month's file is built again when it has to be, and the servers take the new one up at different moments: a shared
+ * value goes by the file it came from, and one still being worked out when a new file comes in is answered, not kept.
  */
 function fill(surface, key, work, as = key) {
   const store = stores[surface];
   const weightOf = weigh[surface] || (() => 1);
-  return flights[surface].run(as, async () => {
-    const shared = await sharedCache.get(surface, as);
+  const file = catalog.status().built_at;
+  const name = `${file || 'none'}:${as}`;
+  return flights[surface].run(name, async () => {
+    const shared = await sharedCache.get(surface, name);
     const value = shared ? shared.value : await work();
+    if (catalog.status().built_at !== file) return value;
     store.set(key, value, { weight: weightOf(value), ttlMs: shared ? shared.leftMs : store.defaultTtlMs });
-    if (!shared && shareable[surface](value)) sharedCache.set(as, value, store.defaultTtlMs);
+    if (!shared && shareable[surface](value)) sharedCache.set(name, value, store.defaultTtlMs);
     return value;
   }, { onCoalesced: () => store.noteCoalesced() });
 }
@@ -175,15 +182,15 @@ function cardKey(release, id) {
 }
 
 function cellsKey(release, exVersion, precision, prefixes, groups) {
-  return `cells:v1:${release || 'none'}:${exVersion || 0}:${precision}:${prefixes.join(',')}:${groupsKey(groups)}`;
+  return `cells:v2:${release || 'none'}:${exVersion || 0}:${precision}:${prefixes.join(',')}:${groupsKey(groups)}`;
 }
 
 function pinsCellKey(release, exVersion, cell5, groups) {
-  return `pins:v1:${release || 'none'}:${exVersion || 0}:${cell5}:${groupsKey(groups)}`;
+  return `pins:v2:${release || 'none'}:${exVersion || 0}:${cell5}:${groupsKey(groups)}`;
 }
 
 function searchCellsKey(release, exVersion, stems, cells5, groups) {
-  return `search:v1:${release || 'none'}:${exVersion || 0}:${stems.join('+')}:${cells5.join(',')}:${groupsKey(groups)}`;
+  return `search:v2:${release || 'none'}:${exVersion || 0}:${stems.join('+')}:${cells5.join(',')}:${groupsKey(groups)}`;
 }
 
 /** Evict one listing card (across releases) or all cards when id is omitted. */

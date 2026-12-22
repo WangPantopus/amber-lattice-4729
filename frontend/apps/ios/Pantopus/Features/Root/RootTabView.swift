@@ -580,6 +580,8 @@ public struct RootTabView: View {
                 // Mail may have come while the app was away.
                 mailBadgeStore.refresh()
                 if model.showsSidebar { readSidebar() }
+                // So may an order's or a task's last word, on its card on the Lock Screen.
+                ActiveNowStore.shared.cameBack()
                 // Business Mode entered without a signal: what the person may open is read now.
                 if model.businessMode != nil, model.businessMode?.access == nil { readBusinessAccessAgain() }
             }
@@ -724,7 +726,7 @@ extension RootTabView {
              .homeMembers, .homeOwners, .homeClaimReview,
              .homeOwnersTransfer,
              .verifyLandlord, .postcardVerification, .homeRecord, .homeClaimOwnership, .homeVerifyResidency,
-             .notifications, .createBusiness, .businessProfile, .businessPage,
+             .notifications, .createBusiness, .businessProfile, .businessListing, .businessPage,
              .editBusinessPage,
              .wallet, .paymentsSettings, .securityDevices, .notificationSettings, .assistantMemory, .assistantRules,
              .businessOwner, .businessOwnerSection, .businessConversation, .viewAs, .waitingRoom, .neighborMessage,

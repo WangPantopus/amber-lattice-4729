@@ -2,8 +2,9 @@ import type { plans } from '@pantopus/api';
 import type { PublicPackage } from '@pantopus/types';
 import { cache } from 'react';
 import type { Metadata } from 'next';
-import type { CardJourneyGoal } from '@pantopus/api';
+import type { CardEnvelope, CardJourneyGoal, HolidayCards } from '@pantopus/api';
 import { ANDROID_PLAY_STORE_URL, API_BASE_URL, APP_NAME, IOS_APP_STORE_APP_ID, IOS_APP_STORE_URL, chosenUsername } from '@pantopus/utils';
+import { occasionWords } from '@/components/mailbox/cards/cardOccasions';
 
 const API_BASE = API_BASE_URL.replace(/\/+$/, '');
 
@@ -95,6 +96,15 @@ export type PublicCardDesigns = {
    */
   photo_card_everyday?: { design: string; entry: string; name: string; plural: string; caption: string; envelope: 'cream';
     opens_on: string; closes_on: string | null; open: boolean };
+  /** Whether a Christmas card can be sent now, by Pacific time. Absent (an older server): it can. */
+  open?: boolean;
+  /**
+   * Cards for other days than Christmas (server switch CARD_OCCASIONS), each made on its own page, /cards/<slug>: its
+   * pictures with the lines they carry, what a card prints (`strip`), the days it can be sent (`open` by Pacific time; none
+   * for a card for any day) and the day and hour its cards stay sealed until. `pick_days`: how many days ahead its sender
+   * may choose that day. `address`: it can carry its sender's new address. Absent: none.
+   */
+  occasions?: PublicOccasion[];
   /**
    * The pictures and collections taken out of Pantopus (founder, 2026-11-30), never among the fields above: their old
    * pages go to /cards, except a card already sent with one whose sender made it public (`?card=`), which still shows.
@@ -106,6 +116,22 @@ export type PublicCardDesigns = {
       mood?: 'reverence' | 'santa' | 'nostalgia' | null }[];
   };
 };
+
+export type PublicOccasion = {
+  kind: string; slug: string; name: string; plural: string; entry: string; envelope: CardEnvelope | null; year: number; strip: string;
+  opens_on: string | null; closes_on: string | null; sealed_day: string | null; sealed_hour?: number; pick_days?: number; address?: boolean; open: boolean;
+  designs: { id: string; number: number | null; caption: string; paper: string; table: string;
+    mood?: 'reverence' | 'santa' | 'nostalgia' | null; credit?: string | null }[];
+  /** Its front can also be the sender's own picture: the design it is then, and how one is framed. Absent while it can't. */
+  photo?: { design: string; paper: string; table: string; mood: 'reverence' | 'santa' | 'nostalgia' | null }
+    & Pick<NonNullable<HolidayCards['photo_card']>, 'frames' | 'default_frame' | 'caption_limit' | 'shapes' | 'styles'>;
+};
+
+/** The days cards can be made for now, of those this build has words for (cardOccasions); and one by its page's name. */
+export const openOccasions = (data: Pick<PublicCardDesigns, 'occasions'> | null): PublicOccasion[] =>
+  (data?.occasions ?? []).filter((occasion) => occasion.open && occasion.designs.length > 0 && Boolean(occasionWords(occasion.kind)));
+export const occasionBySlug = (data: Pick<PublicCardDesigns, 'occasions'> | null, slug: string): PublicOccasion | null =>
+  (data?.occasions ?? []).find((occasion) => occasion.slug === slug && Boolean(occasionWords(occasion.kind))) ?? null;
 
 /** A picture taken out of Pantopus (the public list's `retired`), by its old page's name; null for any other. */
 export function retiredDesign(data: Pick<PublicCardDesigns, 'retired'> | null, slug: string) {

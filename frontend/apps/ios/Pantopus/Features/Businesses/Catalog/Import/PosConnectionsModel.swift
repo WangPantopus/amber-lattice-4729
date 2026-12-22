@@ -25,6 +25,8 @@ final class PosConnectionsModel {
         case loading
         case loaded
         case failed(message: String)
+        /// An older server, which connects no registers: Business Mode leaves the sub-tab out, as the website does.
+        case notHere
     }
 
     /// What a first read that failed says when the server gave no reason.
@@ -64,7 +66,12 @@ final class PosConnectionsModel {
             state = .loaded
         } catch let failure as StorefrontFailure {
             guard state != .loaded, !Task.isCancelled else { return }
-            state = .failed(message: failure.message(or: Self.unread))
+            // Every refusal of this address has a code; only a server without the address leaves it out.
+            if let refusal = failure.refusal, refusal.status == 404, refusal.code == nil {
+                state = .notHere
+            } else {
+                state = .failed(message: failure.message(or: Self.unread))
+            }
         } catch {}
     }
 

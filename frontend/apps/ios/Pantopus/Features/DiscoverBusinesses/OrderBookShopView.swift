@@ -319,6 +319,10 @@ struct OrderBookShopView: View {
                 heading("Items")
                 resultGrid { ForEach(model.shownItems) { item in itemRow(item).listKeyHighlight(item.id) } }
             }
+            if let line = model.closestLine {
+                BusinessMapClosestLine(text: line)
+                    .modifier(OrderBookShopLine())
+            }
             if !model.shownBusinesses.isEmpty {
                 heading(model.searched.isEmpty ? "Businesses near you" : "Businesses on Pantopus")
                 resultGrid { ForEach(model.shownBusinesses) { business in businessRow(business).listKeyHighlight(business.id) } }

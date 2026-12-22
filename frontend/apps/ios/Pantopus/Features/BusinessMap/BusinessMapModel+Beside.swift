@@ -64,22 +64,28 @@ struct BusinessMapSides: Equatable {
 }
 
 extension BusinessMapModel {
-    /// The part of the map the list leaves open, in its own points; nil where the list is a sheet over it.
-    private var openPart: ClosedRange<CGFloat>? {
+    /// The part of the map the list leaves open, in its own points; nil where the list is a sheet over it. (`openPart` is
+    /// what a sheet leaves, up and down.)
+    private var openAcross: ClosedRange<CGFloat>? {
         guard mapSize.width > 0 else { return nil }
         return sides?.openPart(of: mapSize.width, putAway: listPutAway)
     }
 
     /// How far the middle of the open part stands to the right of the map's own, as a share of its width.
     var besideShift: Double {
-        guard let openPart else { return 0 }
-        return Double((openPart.lowerBound + openPart.upperBound) / 2 / mapSize.width) - 0.5
+        guard let openAcross else { return 0 }
+        return Double((openAcross.lowerBound + openAcross.upperBound) / 2 / mapSize.width) - 0.5
     }
 
     /// What shows of the area the map is on: the part beside the list, all of it where the list is a sheet.
     var openRegion: MKCoordinateRegion? {
-        guard let region, let openPart else { return region }
-        let share = Double((openPart.upperBound - openPart.lowerBound) / mapSize.width)
+        region.map(leftOpen)
+    }
+
+    /// What shows of `region` once the whole map is on it.
+    func leftOpen(of region: MKCoordinateRegion) -> MKCoordinateRegion {
+        guard let openAcross else { return region }
+        let share = Double((openAcross.upperBound - openAcross.lowerBound) / mapSize.width)
         return MKCoordinateRegion(
             center: CLLocationCoordinate2D(
                 latitude: region.center.latitude,
@@ -94,12 +100,12 @@ extension BusinessMapModel {
 
     /// The region the whole map shows once `target` fills the open part.
     func beside(_ target: MKCoordinateRegion) -> MKCoordinateRegion {
-        guard let openPart, mapSize.height > 0 else { return target }
+        guard let openAcross, mapSize.height > 0 else { return target }
         // As many degrees to a point as the target needs one way or the other. A degree of latitude is drawn taller
         // than one of longitude is wide, the more so the further north.
         let taller = max(cos(target.center.latitude * .pi / 180), 0.05)
         let perPoint = max(
-            target.span.longitudeDelta / Double(openPart.upperBound - openPart.lowerBound),
+            target.span.longitudeDelta / Double(openAcross.upperBound - openAcross.lowerBound),
             target.span.latitudeDelta / taller / Double(mapSize.height)
         )
         let longitudes = min(perPoint * Double(mapSize.width), 300)

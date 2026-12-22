@@ -266,7 +266,7 @@ export default function InvoicesTab({ businessId, canManage, hub = null, onOpenP
                   <div className="min-w-0">
                     <p className="text-sm font-semibold text-app-text truncate">
                       {who}
-                      {row.kind && kind !== 'invoice' && <span className="ml-2 rounded-full bg-violet-50 px-2 py-0.5 text-[11px] font-semibold text-violet-700">{KIND_LABEL[kind]}</span>}
+                      {row.kind && kind !== 'invoice' && <span className="ml-2 rounded-full bg-violet-50 px-2 py-0.5 text-[11px] font-semibold text-violet-700">{row.kind_text || KIND_LABEL[kind]}</span>}
                     </p>
                     <p className="text-xs text-app-text-secondary mt-0.5">
                       {new Date(inv.created_at).toLocaleDateString()}

@@ -114,6 +114,7 @@ import app.pantopus.android.ui.components.RefreshNotice
 import app.pantopus.android.ui.components.Shimmer
 import app.pantopus.android.ui.components.StatusChip
 import app.pantopus.android.ui.components.VerifiedBadge
+import app.pantopus.android.ui.components.actionAccent
 import app.pantopus.android.ui.components.firstTapClosesKeyboard
 import app.pantopus.android.ui.components.keepsKeyboard
 import app.pantopus.android.ui.screens.moments.components.momentsRing
@@ -507,11 +508,12 @@ private fun ChipStripRow(config: ChipStripConfig) {
                 .padding(horizontal = Spacing.s4, vertical = Spacing.s2),
         horizontalArrangement = Arrangement.spacedBy(Spacing.s2),
     ) {
+        val lit = actionAccent()
         config.chips.forEach { chip ->
             val active = chip.id == config.selectedId
-            val bg = if (active) PantopusColors.primary600 else PantopusColors.appSurface
+            val bg = if (active) lit else PantopusColors.appSurface
             val fg = if (active) PantopusColors.appTextInverse else PantopusColors.appTextStrong
-            val border = if (active) PantopusColors.primary600 else PantopusColors.appBorder
+            val border = if (active) lit else PantopusColors.appBorder
             Row(
                 modifier =
                     Modifier

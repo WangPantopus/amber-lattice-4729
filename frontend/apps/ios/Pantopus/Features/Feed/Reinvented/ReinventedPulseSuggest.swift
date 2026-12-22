@@ -44,6 +44,16 @@ struct PulseSuggestBusiness: Decodable, Identifiable, Equatable {
     let businessUserId: String?
     let username: String?
     let listingId: String?
+
+    private enum CodingKeys: String, CodingKey {
+        case id, kind, title, subtitle, category, lat, lng, verified, username
+        case distanceM = "distance_m"
+        case servesArea = "serves_area"
+        case openNow = "open_now"
+        case onPantopus = "on_pantopus"
+        case businessUserId = "business_user_id"
+        case listingId = "listing_id"
+    }
 }
 
 struct PulseSuggestPost: Decodable, Identifiable, Equatable {
@@ -55,6 +65,12 @@ struct PulseSuggestPost: Decodable, Identifiable, Equatable {
     let lat: Double?
     let lng: Double?
     let outsideTime: Bool?
+
+    private enum CodingKeys: String, CodingKey {
+        case id, kind, title, subtitle, lat, lng
+        case authorName = "author_name"
+        case outsideTime = "outside_time"
+    }
 }
 
 struct PulseSuggestPlan: Decodable, Identifiable, Equatable {
@@ -65,6 +81,11 @@ struct PulseSuggestPlan: Decodable, Identifiable, Equatable {
     let lat: Double?
     let lng: Double?
     let placeName: String?
+
+    private enum CodingKeys: String, CodingKey {
+        case id, kind, title, subtitle, lat, lng
+        case placeName = "place_name"
+    }
 }
 
 struct PulseSuggestPerson: Decodable, Identifiable, Equatable {
@@ -168,6 +189,13 @@ final class ReinventedPulseSuggestModel {
         UserDefaults.standard.removeObject(forKey: storageKey)
     }
 
+    /// The account signed out (or another signed in): what was asked here isn't left on this phone.
+    static func signedOut(defaults: UserDefaults = .standard) {
+        for key in defaults.dictionaryRepresentation().keys where key.hasPrefix(recentsKeyPrefix) {
+            defaults.removeObject(forKey: key)
+        }
+    }
+
     func update(query: String, region: MKCoordinateRegion?, time: String) {
         let q = String(query.trimmingCharacters(in: .whitespacesAndNewlines).prefix(100))
         activeQuery = q
@@ -234,6 +262,8 @@ extension ReinventedPulseView {
             onPickBusiness: { biz in
                 if let bizId = biz.businessUserId {
                     DeepLinkRouter.shared.handle(path: "/business/\(bizId)")
+                } else if let listingId = biz.listingId {
+                    Self.openListing(listingId, lat: biz.lat, lng: biz.lng)
                 } else if let lat = biz.lat, let lng = biz.lng {
                     placePicker?(biz.title, CLLocationCoordinate2D(latitude: lat, longitude: lng), true)
                 }
@@ -261,6 +291,8 @@ extension ReinventedPulseView {
         case "business", "listing":
             if let bizId = citation.businessUserId {
                 DeepLinkRouter.shared.handle(path: "/business/\(bizId)")
+            } else if let listingId = citation.listingId {
+                Self.openListing(listingId, lat: citation.lat, lng: citation.lng)
             } else if let lat = citation.lat, let lng = citation.lng {
                 placePicker?(citation.title, CLLocationCoordinate2D(latitude: lat, longitude: lng), true)
             }
@@ -269,8 +301,19 @@ extension ReinventedPulseView {
         }
     }
 
+    /// A listing's card, on the business map: the one address it has on every app (`DeepLinkRouter`, `discover`).
+    private static func openListing(_ id: String, lat: Double?, lng: Double?) {
+        var link = URLComponents()
+        link.path = "/app/discover"
+        link.queryItems = [URLQueryItem(name: "view", value: "map"), URLQueryItem(name: "place", value: id)]
+        if let lat, let lng { link.queryItems?.append(URLQueryItem(name: "at", value: "\(lat),\(lng)")) }
+        if let path = link.string { DeepLinkRouter.shared.handle(path: path) }
+    }
+
+    /// "Show 3 earlier matches in All time": the map turns to All time and is asked the same words there.
     func switchAskToAllTime() {
-        guard let prevQuery = map.ask.lit?.q else { return }
-        map.ask.ask(prevQuery, on: map, at: "all")
+        guard let words = map.ask.lit?.q else { return }
+        map.pick(time: "all")
+        map.ask.ask(words, on: map)
     }
 }

@@ -23,7 +23,7 @@ const reader = require('./reader');
 const identity = require('./identity');
 const { suppressionHash, addressSuppressed, parcelSuppressed } = require('./suppressions');
 const { municipalRelease } = require('./format');
-const { parse, sortKey, zip5, city: cityKey, stateCode } = require('./addressKey');
+const { parse, otherRoadNames, otherGridRoads, sortKey, zip5, city: cityKey, stateCode } = require('./addressKey');
 
 const MATCH_RANK = { exact: 0, building_only: 1, parcel_only: 2, ambiguous: 3, restricted: 4, unsupported: 5, stale: 6 };
 
@@ -70,6 +70,28 @@ async function lookup(address, { serves = router.serves } = {}) {
   if (!counties.length) return { match: 'unsupported', reason: 'no_release' };
 
   const query = { ...parsed, zip, city: cityKey(address.city) };
+  const answer = await answerAt(query, counties, stateFile);
+  if (answer.match !== 'unsupported' || answer.reason !== 'no_record') return answer;
+  return await onRoadByAnotherName(query, state, counties, stateFile) || answer;
+}
+
+/**
+ * What a numbered road's other names answer (addressKey.js otherRoadNames and otherGridRoads), when nothing is on record at the person's line. Only where no county asked has a road by the name the
+ * person used, so a house missing from a road the county has stays missing; and only when one name alone answers. Null otherwise.
+ */
+async function onRoadByAnotherName(query, state, counties, stateFile) {
+  const others = [...otherRoadNames(query.name, state).map((name) => ({ name })), ...otherGridRoads(query)];
+  if (!others.length) return null;
+  const read = counties.filter((fips) => stateFile.jurisdictions[fips].status !== 'withdrawn');
+  const roads = await Promise.all(read.map((fips) => reader.recordsNear(fips, stateFile.jurisdictions[fips].release, sortKey(query))));
+  if (roads.some((records) => records.length)) return null;
+  const answers = await Promise.all(others.map((road) => answerAt({ ...query, ...road }, counties, stateFile)));
+  const found = answers.filter(({ match, reason }) => match !== 'unsupported' || reason !== 'no_record');
+  return found.length === 1 ? found[0] : null;
+}
+
+/** What the counties a ZIP reaches say of one address, as addressKey.js reads it, with its `zip` and `city`. */
+async function answerAt(query, counties, stateFile) {
   const answers = await Promise.all(counties.map(async (fips) => {
     const county = stateFile.jurisdictions[fips];
     const facts = { jurisdiction: fips, county };
@@ -79,7 +101,7 @@ async function lookup(address, { serves = router.serves } = {}) {
     if (county.stale_after && Date.now() > Date.parse(county.stale_after) && !router.pastDateFor(fips)) return { match: 'stale', reason: 'release_past_date', ...facts };
     const suppressions = await reader.suppressions(fips);
     if (addressSuppressed(suppressions, fips, query)) return { match: 'restricted', ...facts };
-    const stored = await reader.recordsAt(fips, county.release, sortKey(parsed));
+    const stored = await reader.recordsAt(fips, county.release, sortKey(query));
     // Keep a protected candidate in identity resolution so removing it cannot select a different home.
     const candidates = suppressions?.parcel_hashes?.[fips]?.length
       ? stored.map(record => parcelSuppressed(suppressions, fips, record.facts?.parcel_number) ? { ...record, restricted: true } : record)

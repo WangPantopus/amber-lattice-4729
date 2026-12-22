@@ -1,5 +1,6 @@
 package app.pantopus.android.data.orders
 
+import app.pantopus.android.core.notifications.OrderCardNotifier
 import app.pantopus.android.data.api.models.orders.AcceptOrderRequest
 import app.pantopus.android.data.api.models.orders.BusinessOrderEventDto
 import app.pantopus.android.data.api.models.orders.BusinessOrderResponse
@@ -21,12 +22,19 @@ import app.pantopus.android.data.api.models.orders.SavedCouponDto
 import app.pantopus.android.data.api.net.NetworkResult
 import app.pantopus.android.data.api.net.safeApiCall
 import app.pantopus.android.data.api.services.StorefrontOrdersApi
+import app.pantopus.android.data.auth.TokenStorage
 import app.pantopus.android.data.realtime.SocketManager
 import com.squareup.moshi.Moshi
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asSharedFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.mapNotNull
 import kotlinx.coroutines.flow.merge
+import kotlinx.coroutines.flow.update
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.RequestBody.Companion.toRequestBody
 import org.json.JSONObject
@@ -47,6 +55,8 @@ open class StorefrontOrdersRepository
     constructor(
         private val api: StorefrontOrdersApi,
         private val socket: SocketManager,
+        private val cards: OrderCardNotifier,
+        private val tokens: TokenStorage,
         moshi: Moshi,
     ) {
         private val eventAdapter = moshi.adapter(BusinessOrderEventDto::class.java)
@@ -67,20 +77,34 @@ open class StorefrontOrdersRepository
         open suspend fun create(
             businessId: String,
             body: CreateOrderRequest,
-        ): NetworkResult<CreateOrderResponse> = safeApiCall { api.create(businessId, body) }
+        ): NetworkResult<CreateOrderResponse> = buyers({ listOf(it.order) }) { api.create(businessId, body) }
 
         /** The card sheet said yes: the server asks Stripe itself, and the order goes to the business. */
-        open suspend fun confirmAuth(orderId: String): NetworkResult<BuyerOrderDto> = safeApiCall { api.confirmAuth(orderId).order }
+        open suspend fun confirmAuth(orderId: String): NetworkResult<BuyerOrderDto> =
+            buyers({ listOf(it) }) { api.confirmAuth(orderId).order }
 
-        open suspend fun cancel(orderId: String): NetworkResult<BuyerOrderDto> = safeApiCall { api.cancel(orderId).order }
+        open suspend fun cancel(orderId: String): NetworkResult<BuyerOrderDto> = buyers({ listOf(it) }) { api.cancel(orderId).order }
 
-        open suspend fun order(orderId: String): NetworkResult<BuyerOrderDto> = safeApiCall { api.order(orderId).order }
+        open suspend fun order(orderId: String): NetworkResult<BuyerOrderDto> = buyers({ listOf(it) }) { api.order(orderId).order }
 
         /** [status]: `active` or `past`. */
         open suspend fun mine(
             status: String,
             cursor: String? = null,
-        ): NetworkResult<MyOrdersResponse> = safeApiCall { api.mine(status, cursor, PAGE) }
+        ): NetworkResult<MyOrdersResponse> =
+            buyers({ if (status == "active") it.orders.orEmpty() else emptyList() }) { api.mine(status, cursor, PAGE) }
+
+        /** What a buyer reads of their orders: each one's card on the lock screen says the same. */
+        private suspend fun <T> buyers(
+            orders: (T) -> List<BuyerOrderDto>,
+            read: suspend () -> T,
+        ): NetworkResult<T> {
+            val buyer = tokens.userId()
+            return safeApiCall { read() }.also { result ->
+                // Not one read for someone who has signed out since.
+                if (result is NetworkResult.Success && buyer != null && tokens.userId() == buyer) orders(result.data).forEach(cards::follow)
+            }
+        }
 
         /** The coupons this person saved from the business and can use in its bag; none when they can't be read. */
         open suspend fun savedCoupons(businessId: String): List<SavedCouponDto> =
@@ -104,7 +128,31 @@ open class StorefrontOrdersRepository
             businessId: String,
             status: String,
             cursor: String? = null,
-        ): NetworkResult<BusinessOrdersResponse> = safeApiCall { api.queue(businessId, status, cursor, QUEUE_PAGE) }
+        ): NetworkResult<BusinessOrdersResponse> {
+            val result = safeApiCall { api.queue(businessId, status, cursor, QUEUE_PAGE) }
+            (result as? NetworkResult.Success)?.data?.let { page ->
+                (page.counts?.placed ?: page.pendingOrdersCount)?.let { noteNewOrders(businessId, it) }
+            }
+            return result
+        }
+
+        private val _newOrders = MutableStateFlow<Map<String, Int>>(emptyMap())
+
+        /**
+         * New orders waiting, by business: the number on the Orders tab, the side menu and Today. Every read of a queue
+         * keeps it, and the queue's screen as orders arrive and are answered there, so they never disagree.
+         */
+        open val newOrders: StateFlow<Map<String, Int>> = _newOrders.asStateFlow()
+
+        open fun noteNewOrders(
+            businessId: String,
+            waiting: Int,
+        ) = _newOrders.update { it + (businessId to waiting.coerceAtLeast(0)) }
+
+        /** Signing out: the next person starts from nothing. */
+        open fun clearNewOrders() {
+            _newOrders.value = emptyMap()
+        }
 
         open suspend fun businessOrder(
             businessId: String,
@@ -150,16 +198,25 @@ open class StorefrontOrdersRepository
         open suspend fun settings(businessId: String): NetworkResult<CommerceSettingsDto> =
             safeApiCall { api.settings(businessId).commerceSettings }
 
+        private val _savedSettings = MutableSharedFlow<Pair<String, CommerceSettingsDto>>(extraBufferCapacity = 4)
+
+        /** By business id, as the server answered a change made on this phone: the side menu's line follows at once. */
+        open val savedSettings: SharedFlow<Pair<String, CommerceSettingsDto>> = _savedSettings.asSharedFlow()
+
         /** Sends only the keys in [changes]; a null value goes as an explicit null, which clears it. */
         open suspend fun updateSettings(
             businessId: String,
             changes: Map<String, Any?>,
-        ): NetworkResult<CommerceSettingsDto> =
-            safeApiCall {
-                val json = JSONObject()
-                changes.forEach { (key, value) -> json.put(key, value ?: JSONObject.NULL) }
-                api.updateSettings(businessId, json.toString().toRequestBody(JSON)).commerceSettings
-            }
+        ): NetworkResult<CommerceSettingsDto> {
+            val result =
+                safeApiCall {
+                    val json = JSONObject()
+                    changes.forEach { (key, value) -> json.put(key, value ?: JSONObject.NULL) }
+                    api.updateSettings(businessId, json.toString().toRequestBody(JSON)).commerceSettings
+                }
+            (result as? NetworkResult.Success)?.let { _savedSettings.tryEmit(businessId to it.data) }
+            return result
+        }
 
         // ---- the business's live room ----
 

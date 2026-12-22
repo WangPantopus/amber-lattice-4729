@@ -163,7 +163,9 @@ internal fun OrderSettingsSheet(
     saved: CommerceSettingsDto,
     saving: Boolean,
     error: String?,
-    viewModel: BusinessOrdersViewModel,
+    /** What differs from what is saved, by the server's names. */
+    onSave: (Map<String, Any?>) -> Unit,
+    onDismiss: () -> Unit,
 ) {
     var form by remember(saved) { mutableStateOf(OrderSettingsForm(saved)) }
     val canEdit = saved.canEdit == true
@@ -171,7 +173,7 @@ internal fun OrderSettingsSheet(
     val changes = form.changes(saved)
     OrdersSheetFrame(
         title = "Order settings",
-        onDismiss = { if (!saving) viewModel.open(null) },
+        onDismiss = { if (!saving) onDismiss() },
         tag = "businessOrders.settings",
         error = error,
     ) {
@@ -310,7 +312,7 @@ internal fun OrderSettingsSheet(
         if (canEdit) {
             CommerceButton(
                 title = "Save",
-                onClick = { viewModel.saveSettings(changes) },
+                onClick = { onSave(changes) },
                 loading = saving,
                 enabled = form.valid && changes.isNotEmpty(),
                 modifier = Modifier.fillMaxWidth().testTag("businessOrders.settings.save"),

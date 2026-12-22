@@ -56,9 +56,11 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
@@ -76,6 +78,7 @@ import app.pantopus.android.ui.components.sheetKeyboardRules
 import app.pantopus.android.ui.theme.BusinessMapPalette
 import app.pantopus.android.ui.theme.PantopusColors
 import app.pantopus.android.ui.theme.PantopusIcon
+import app.pantopus.android.ui.theme.PantopusIconImage
 import app.pantopus.android.ui.theme.Radii
 import app.pantopus.android.ui.theme.Spacing
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -256,6 +259,9 @@ private fun Rows(
     val more by rememberUpdatedState(viewModel::more)
     LaunchedEffect(lazy) { snapshotFlow { atEnd }.distinctUntilChanged().collect { if (it) more() } }
     LazyColumn(state = lazy, modifier = modifier.testTag("businessMap.list"), contentPadding = PaddingValues(bottom = 24.dp)) {
+        list.closest?.let { words ->
+            item(key = "closest") { ClosestLine(words, Modifier.padding(start = 16.dp, end = 16.dp, bottom = 8.dp)) }
+        }
         items(list.rows, key = { it.key }) { pin ->
             BusinessRow(pin, state.distanceOrigin) { viewModel.open(pin, glide = true) }
             (pin as? BusinessPin.OnPantopus)?.business?.matchedItems?.takeIf { state.searched != null }?.let { items ->
@@ -277,6 +283,29 @@ private fun Rows(
                 )
             }
         }
+    }
+}
+
+/** "No matches right here — showing closest near Camas", over a widened search's rows here and in "Order, book & shop". */
+@Composable
+internal fun ClosestLine(
+    words: String,
+    modifier: Modifier = Modifier,
+) {
+    Row(
+        modifier =
+            modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(Radii.lg))
+                .background(PantopusColors.primary50)
+                .semantics(mergeDescendants = true) { liveRegion = LiveRegionMode.Polite }
+                .padding(horizontal = 12.dp, vertical = 10.dp)
+                .testTag("businessMap.closest"),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        PantopusIconImage(icon = PantopusIcon.MapPin, contentDescription = null, size = 15.dp, tint = PantopusColors.primary700)
+        Text(words, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = PantopusColors.primary700)
     }
 }
 

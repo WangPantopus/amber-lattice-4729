@@ -211,7 +211,7 @@ private fun PayoutCard(
                 fontWeight = FontWeight.SemiBold,
             )
             Text(
-                text = "Where this business's invoice payments go.",
+                text = "Where this business's payments go.",
                 color = PantopusColors.appTextSecondary,
                 fontSize = 13.sp,
             )

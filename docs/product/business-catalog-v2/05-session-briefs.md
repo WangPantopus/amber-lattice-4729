@@ -98,7 +98,7 @@ Start a brief only after its prerequisites in [04-build-plan-and-step-specs.md](
 
 ## Brief 6 — Step 5: Pin Verified Commercial Storefronts from Public Permits & Inspections
 
-> **Gate:** Do not enable production pins until founder legal sign-off is recorded in `backend/config/publicRecordSources.js`.
+> **Gate:** Founder legal sign-off, recorded in `backend/config/publicRecordSources.js`. Given December 21; the step is built.
 >
 > **Goal:** Promote newly permitted commercial storefronts (food inspections, liquor licences, USDA SNAP, banks, commercial retail permits) to map pins using the 5-gate Commercial Storefront Firewall.
 >
@@ -122,7 +122,7 @@ Start a brief only after its prerequisites in [04-build-plan-and-step-specs.md](
 
 ## Brief 8 — Step 7: Website Verification (`schema.org` JSON-LD) for Stale / Flagged Listings
 
-> **Gate:** Step 7a (Web Data Commons bulk join) can proceed once terms are verified; **Step 7b (targeted polite fetcher)** requires founder lawyer sign-off first.
+> **Gate:** Step 7a (Web Data Commons bulk join) can proceed once terms are verified; **Step 7b (targeted polite fetcher)** requires founder lawyer sign-off first. Given December 21; the step is built.
 >
 > **Goal:** Automatically verify and repair stale single-source listings (such as Overture's frozen Microsoft records) from published `schema.org/LocalBusiness` structured data, reusing `backend/services/businessEnrichment/index.js` Stage 1 (zero LLM calls) with strict NAD + 5 km / same-city guards.
 >

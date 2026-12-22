@@ -14,7 +14,9 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Text
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
@@ -153,10 +155,10 @@ fun PickupOrdersScreen(
     onBack: () -> Unit,
     onOpenOrder: (orderId: String) -> Unit,
     onOpenBag: (businessId: String) -> Unit,
-    /** Where there is something to order: the map of businesses; null when the person has none. */
-    onFindBusinesses: (() -> Unit)? = null,
     /** Inside "Orders, bookings & rewards" (nav simplification): no top bar of its own; the hub draws it. */
     embedded: Boolean = false,
+    /** Under "No orders yet": the hub's two ways to begin. */
+    emptyActions: @Composable () -> Unit = {},
     viewModel: PickupOrdersViewModel = hiltViewModel(),
 ) {
     val ui by viewModel.ui.collectAsStateWithLifecycle()
@@ -187,16 +189,17 @@ fun PickupOrdersScreen(
                         modifier = Modifier.testTag("pickupOrders.failed"),
                     )
                 ui.active.isEmpty() && ui.past.isEmpty() ->
-                    EmptyState(
-                        icon = PantopusIcon.ShoppingBag,
-                        headline = "No orders yet",
-                        subcopy = "When you order something for pickup from a local business, it shows up here with its code.",
-                        ctaTitle = "Find something nearby".takeIf { onFindBusinesses != null },
-                        onCta = onFindBusinesses,
-                        tint = PantopusColors.businessBg,
-                        accent = PantopusColors.business,
-                        modifier = Modifier.testTag("pickupOrders.empty"),
-                    )
+                    Column(modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(Spacing.s4)) {
+                        EmptyState(
+                            icon = PantopusIcon.ShoppingBag,
+                            headline = "No orders yet",
+                            subcopy = "When you order something for pickup from a local business, it shows up here with its code.",
+                            tint = PantopusColors.businessBg,
+                            accent = PantopusColors.business,
+                            modifier = Modifier.testTag("pickupOrders.empty"),
+                        )
+                        emptyActions()
+                    }
                 else ->
                     PullToRefreshBox(
                         isRefreshing = ui.refreshing,

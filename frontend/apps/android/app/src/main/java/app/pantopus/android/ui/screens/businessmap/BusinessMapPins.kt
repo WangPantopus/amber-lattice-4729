@@ -145,7 +145,7 @@ internal fun BusinessMapPins(
     var size by remember { mutableStateOf(IntSize.Zero) }
     var drawn by remember { mutableStateOf<List<Drawn>>(emptyList()) }
     val cells = state.mode == BusinessMapMode.Cells && state.searched == null
-    val pins = remember(state.searched, state.list.rows, state.markers, state.listings) { state.pins }
+    val pins = remember(state.searched, state.list.rows, state.markers, state.listings, state.card?.pin) { state.pins }
     val addressPin = state.searchedAddress?.takeIf { it.isAddress }
     LaunchedEffect(pins, state.cells, state.markers, cells, chosen, addressPin, camera.isMoving, size) {
         if (camera.isMoving) return@LaunchedEffect
@@ -418,7 +418,8 @@ private fun ListingPin(
 ) {
     val colour = BusinessMapPalette.group(pin.group)
     val size = if (chosen) CHOSEN_PIN else LISTING_PIN
-    val words = "${pin.name}, listing${if (chosen) ", selected" else ""}"
+    // One opened from a link has no name until its card is read.
+    val words = "${pin.name.ifBlank { "A business" }}, listing${if (chosen) ", selected" else ""}"
     Row(
         modifier = Modifier.testTag("businessMap.pin.${pin.id}"),
         verticalAlignment = Alignment.CenterVertically,
@@ -453,7 +454,7 @@ private fun ListingPin(
                 }
             }
         }
-        if (zoomTier >= 2 || chosen) {
+        if ((zoomTier >= 2 || chosen) && pin.name.isNotBlank()) {
             Text(
                 pin.name,
                 fontSize = 12.sp,

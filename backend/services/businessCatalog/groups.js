@@ -54,8 +54,20 @@ const HIDDEN = new Set([
   'college_university', 'campus_building', 'school_district_office', 'kindergarten', 'education_office',
   'place_of_learning', 'school', 'college', 'university', 'public_school', 'private_school', 'fire_station',
   'police_station', 'public_safety_service', 'police', 'fire_department', 'police_department', 'library',
-  'public_library',
+  'public_library', 'public_bookcase',
 ]);
+
+// What AllThePlaces lists that is somebody's home and no business: the little free library boxes ("Public bookcase"),
+// named after whoever keeps one and placed at their address, and the houses on the National Register of Historic
+// Places, which come with no kind and no brand ("Kraus, Joseph, House").
+const HOME_KIND = 'Public bookcase';
+const HOME_NAME = /(^|[^a-z])(house|houses|residence|homestead|farm|farmstead|farmhouse|ranch|cabin|cottage|bungalow|duplex|estate|mansion)($|,| and | [(])/i;
+
+/** Is a catalog row somebody's home (above)? Treated as a person's row: never listed, pinned or found by name. */
+function atSomeonesHome({ source, category, brand, name }) {
+  if (category) return category === HOME_KIND;
+  return source === 'alltheplaces' && !brand && HOME_NAME.test(name || '');
+}
 
 // Exact codes the word rules below would put in the wrong group.
 const EXACT = {
@@ -296,4 +308,4 @@ function parseGroups(text) {
   return keys.length ? keys : null;
 }
 
-module.exports = { GROUPS, LABELS, groupOf, groupOfCode, parseGroups, codeOf };
+module.exports = { GROUPS, LABELS, groupOf, groupOfCode, parseGroups, codeOf, atSomeonesHome };

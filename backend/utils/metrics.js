@@ -220,7 +220,7 @@ new client.Gauge({
   },
 });
 
-const BIZ_ENDPOINTS = new Set(['map', 'search', 'card']);
+const BIZ_ENDPOINTS = new Set(['map', 'search', 'near', 'card']);
 const BIZ_MODES = new Set(['pins', 'cells', 'zoom_in', 'search', 'card', 'other']);
 const BIZ_OUTCOMES = new Set(['ok', 'timeout', 'rejected', 'error']);
 const BIZ_POOLS = new Set(['map', 'word_search']);

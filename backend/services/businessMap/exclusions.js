@@ -15,6 +15,7 @@ const crypto = require('node:crypto');
 const logger = require('../../utils/logger');
 const { encodeGeohash, decodeGeohashBbox } = require('../../utils/geohash');
 const catalog = require('../businessCatalog');
+const { fold } = require('../businessCatalog/format');
 const cache = require('./cache');
 const { shapeSubmission } = require('./submissions');
 const { listingsAtHomes } = require('./homesAt');
@@ -36,7 +37,7 @@ const SUBMISSION_SELECT = [
 ].join(', ');
 
 // { version, at, release, claimed: Map(id → business_user_id), byBusiness: Map(business_user_id → id),
-//   suppressed: Set(id), overrides: Map(id → Override), submissions: Map(id → Submission),
+//   suppressed: Set(id), twice: Set(id) (suppressed only as another row's double), overrides: Map(id → Override), submissions: Map(id → Submission),
 //   where: Map(id → { geohash6, group, pinnable }), taken: [{ name, street, lat, lng }] }
 let state = null;
 let loading = null;
@@ -135,7 +136,7 @@ async function load() {
       .not('attributes->claim', 'is', null)
       .order('business_user_id')),
     readAll(() => supabaseAdmin.from('BusinessListingReport')
-      .select('pantopus_id')
+      .select('pantopus_id, kind')
       .eq('status', 'accepted')
       .in('kind', HIDING_KINDS)
       .order('pantopus_id')),
@@ -163,6 +164,9 @@ async function load() {
     if (!byBusiness.has(c.business_user_id)) byBusiness.set(c.business_user_id, osmId);
   }
   const suppressed = new Set([...reports.map((r) => r.pantopus_id), ...atHomes].map(idOf));
+  // The double of a listing that stays: the business is still there.
+  const ended = new Set([...reports.filter((r) => r.kind !== 'duplicate').map((r) => r.pantopus_id), ...atHomes].map(idOf));
+  const twice = new Set([...suppressed].filter((id) => !ended.has(id)));
   const overrides = new Map();
   for (const row of overrideRows) {
     if (!row.pantopus_id) continue;
@@ -181,11 +185,11 @@ async function load() {
   }
   // Where the listings kept off the map are, and where the corrected ones were: OpenStreetMap's copy of one mustn't
   // bring it back (./osmFallback.js).
-  const taken = [...resolved.values()].filter((place) => place.pinnable).map(({ name, street, lat, lng }) => ({ name, street, lat, lng }));
+  const taken = [...resolved.values()].filter((place) => place.pinnable).map(({ id, name, street, lat, lng }) => ({ id, name, street, lat, lng }));
   for (const [id, place] of submissions) {
-    if (suppressed.has(id) || claimed.has(id)) taken.push({ name: place.name, street: place.street, lat: place.lat, lng: place.lng });
+    if (suppressed.has(id) || claimed.has(id) || overrides.has(id)) taken.push({ id, name: place.name, street: place.street, lat: place.lat, lng: place.lng });
   }
-  const says = { claimed, byBusiness, suppressed, overrides, submissions, where, taken };
+  const says = { claimed, byBusiness, suppressed, twice, overrides, submissions, where, taken };
   return { version: versionOf(says), at: Date.now(), release: catalog.status().release, ...says };
 }
 
@@ -274,7 +278,8 @@ function indexOverrides(ex) {
 
 /**
  * Spatial index of approved non-hidden neighbor submissions grouped by effective geohash-5 prefix
- * (accounting for any admin override that moved the pin). Built once per snapshot like indexOverrides().
+ * (accounting for any admin override that moved the pin). One corrected to serve an area is among them: it has no pin
+ * (map.js) and is in the lists (search.js). Built once per snapshot like indexOverrides().
  */
 function indexSubmissions(ex) {
   if (!ex) return new Map();
@@ -284,7 +289,6 @@ function indexSubmissions(ex) {
     for (const [id, sub] of ex.submissions) {
       if (hides(ex, id)) continue;
       const ov = ex.overrides?.get(id);
-      if (ov?.serves_area === true) continue;
       const g5 = ov?.geohash5 || sub.geohash5 || (sub.geohash6 ? sub.geohash6.slice(0, 5) : null);
       if (!g5) continue;
       if (!byCell5.has(g5)) byCell5.set(g5, []);
@@ -311,28 +315,49 @@ function indexedCellsIn(byCell5, view) {
     .map(({ cell }) => cell);
 }
 
-/** Overlay non-null override fields onto a raw catalog SQLite row (for map.js / search.js). */
+/** The brand of a listing somebody gave a name: none when the name no longer says it, as after a shop changed hands. */
+function brandAs(name, brand) {
+  if (!name || !brand) return brand;
+  const said = ` ${fold(name)} `;
+  return fold(brand).split(' ').every((word) => said.includes(` ${word}`)) ? brand : null;
+}
+
+/** Where a listing that serves an area is said to be: the middle of its map cell, about 5 km wide, never its own point. */
+function areaPoint(lat, lng) {
+  const box = decodeGeohashBbox(encodeGeohash(lat, lng, 5));
+  return { lat: (box.minLat + box.maxLat) / 2, lng: (box.minLng + box.maxLng) / 2 };
+}
+
+/**
+ * Overlay non-null override fields onto a raw catalog SQLite row (for map.js / search.js). The file has a listing that
+ * serves an area at its ZIP's middle; one corrected to serve an area, or given a point, is put at its area's (areaPoint):
+ * a search of a small box would find its own.
+ */
 function applyOverrideToRow(row, ov) {
   if (!ov) return row;
-  const nextLat = ov.lat != null ? ov.lat : row.lat;
-  const nextLng = ov.lng != null ? ov.lng : row.lng;
-  const nextGeohash6 = ov.geohash6 || (ov.lat != null && ov.lng != null ? encodeGeohash(nextLat, nextLng, 6) : row.geohash6);
+  const moved = ov.lat != null && ov.lng != null;
   const nextHomeLike = ov.serves_area === true ? 1 : (ov.serves_area === false ? 0 : row.is_home_like);
+  let at = { lat: ov.lat != null ? ov.lat : row.lat, lng: ov.lng != null ? ov.lng : row.lng };
+  let geohash6 = ov.geohash6 || (moved ? encodeGeohash(at.lat, at.lng, 6) : row.geohash6);
+  if (nextHomeLike === 1 && (moved || row.is_home_like !== 1) && Number.isFinite(at.lat) && Number.isFinite(at.lng)) {
+    at = areaPoint(at.lat, at.lng);
+    geohash6 = encodeGeohash(at.lat, at.lng, 6);
+  }
   return {
     ...row,
     name: ov.name || row.name,
-    street: ov.street !== null && ov.street !== undefined ? ov.street : row.street,
+    brand: brandAs(ov.name, row.brand),
+    street: nextHomeLike === 1 ? null : (ov.street !== null && ov.street !== undefined ? ov.street : row.street),
     city: ov.city !== null && ov.city !== undefined ? ov.city : row.city,
     state: ov.state !== null && ov.state !== undefined ? ov.state : row.state,
     zipcode: ov.zipcode !== null && ov.zipcode !== undefined ? ov.zipcode : row.zipcode,
-    lat: nextLat,
-    lng: nextLng,
-    geohash6: nextGeohash6,
+    ...at,
+    geohash6,
     is_home_like: nextHomeLike,
     phone_e164: ov.phone_e164 || row.phone_e164,
     phone_is_registry: ov.phone_e164 ? 0 : row.phone_is_registry,
     website: ov.website || row.website,
-    address_status: (ov.street != null || (ov.lat != null && ov.lng != null)) ? 'verified' : row.address_status,
+    address_status: (ov.street != null || moved) ? 'verified' : row.address_status,
     source_date: ov.updated_at ? String(ov.updated_at).slice(0, 10) : row.source_date,
   };
 }
@@ -344,6 +369,7 @@ function applyOverrideToPlace(place, ov) {
   return {
     ...place,
     name: ov.name || place.name,
+    brand: brandAs(ov.name, place.brand),
     street: homeLike ? null : (ov.street !== null && ov.street !== undefined ? ov.street : place.street),
     city: ov.city !== null && ov.city !== undefined ? ov.city : place.city,
     state: ov.state !== null && ov.state !== undefined ? ov.state : place.state,
@@ -364,6 +390,7 @@ module.exports = {
   indexOverrides,
   indexedCellsIn,
   indexSubmissions,
+  areaPoint,
   applyOverrideToRow,
   applyOverrideToPlace,
   shapeOverride,

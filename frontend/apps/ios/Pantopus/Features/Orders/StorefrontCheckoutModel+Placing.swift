@@ -125,6 +125,7 @@ extension StorefrontCheckoutModel {
     func finish(_ order: StorefrontOrderDTO) {
         bags.empty(businessId)
         NotificationCenter.default.post(name: .storefrontOrdersChanged, object: nil)
+        OrderLiveActivityController.shared.follow(order)
         placed = order
     }
 

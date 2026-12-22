@@ -331,7 +331,8 @@ public enum HubRoute: Hashable {
     /// The business map (founder, 2026-12-09): every business in the catalog and on Pantopus on one map, opened from
     /// the side menu's "Discover businesses" while the server switch `business_map` is on (`BusinessMapView`).
     case businessMap
-    /// The business map on what "Order, book & shop" asked for: one place's card, or what was typed there.
+    /// The business map on what was asked for: one place's card (found by a search, or by a link to it), or what was
+    /// typed in "Order, book & shop".
     case businessMapAt(BusinessMapOpening)
     /// Create business at "Is this you?" with a listing of the business map already chosen (`cat:<pantopus_id>`).
     case claimListing(candidateId: String)
@@ -1838,8 +1839,7 @@ public struct HubTabRoot: View {
         case let .person(userId): .publicProfile(userId: userId)
         case let .beacon(handle): .beaconProfile(handle: handle)
         case let .business(businessId): .businessProfile(businessId: businessId)
-        // Search looks around home, as the map does without a point.
-        case let .businessListing(listing): .businessMapAt(.place(listing, around: nil))
+        case let .businessListing(listing, around): .businessMapAt(.place(listing, around: around))
         // Home rows come from `/api/homes/discover`, which only returns
         // `public_preview` homes the viewer may not belong to. The home
         // dashboard falls back to the public profile for non-members
@@ -2057,6 +2057,14 @@ public struct HubTabRoot: View {
         case let .businessProfile(businessId):
             path.append(.businessProfile(businessId: businessId))
             _ = router.consume()
+        case let .businessListing(id, lat, lng):
+            // Its card is on the business map; while the map is off for the person, the list of businesses. Right after a
+            // first sign-in this phone doesn't know yet which: the server says.
+            _ = router.consume()
+            Task { @MainActor in
+                let onMap = await BusinessMapFlags.shared.ready()
+                path.append(onMap ? .businessMapAt(.link(id: id, lat: lat, lng: lng)) : .discoverBusinesses)
+            }
         case let .businessPage(businessId, pageSlug):
             // C4 — `pantopus://b/:username/:slug` keeps the slug so the named
             // custom page opens, matching RN's `?pageSlug=` redirect.

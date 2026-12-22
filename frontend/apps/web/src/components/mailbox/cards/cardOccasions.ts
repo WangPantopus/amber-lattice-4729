@@ -1,0 +1,275 @@
+// ============================================================
+// Cards for other days than Christmas (December 22, 2026): the website's own words for each, by the server's `kind`.
+// What the server says of one (its pictures, its days, what its cards print) comes with the list of cards
+// (lib/publicShare `occasions`); a kind with no words here has no page.
+// ============================================================
+
+import { longDay } from './cardArt';
+
+/** What changes once the day has come and nothing is left to wait for. */
+type DayWords = {
+  /** The page's title in a search result and in a shared link, and what follows it there. */
+  pageTitle: string;
+  shareTitle: string;
+  description: string;
+  /** The top of the page. */
+  heading: string;
+  lead: string;
+  /** The answer to "When does it open?". */
+  opens: string;
+};
+
+export type OccasionWords = {
+  /** While its day hasn't come; none on a card for any day, whose words are `after`. */
+  before?: DayWords;
+  after: DayWords;
+  /** Its name under its stamp on /cards. */
+  label: string;
+  /** On the Mail screen, the row that leads to its page while its day hasn't come. */
+  band?: { title: string; line: string };
+  /** The link's picture, 1200 × 630, and the card beside a line that leads here. */
+  picture: { url: string; alt: string };
+  bandPicture: string;
+  /** Beginnings for the note, not whole notes: what follows can only come from the person writing. */
+  openers: string[];
+  /** The sample "See how it opens" shows, and who it's from. */
+  sample: { note: string; from: string; address?: string };
+  /** The day on the postmark of a card nobody has sent yet; none: today. */
+  postmark?: string;
+  /** Its envelope's stamp and postmark, in /holiday-cards/table (the usual postmark says Christmas). `snow`: it falls
+   *  past the window. */
+  art: { stamp: string; postmark: string; snow?: boolean };
+  /**
+   * Sealed until its day, or until the day its sender chooses: what the switch says, on and off, what the envelope is
+   * stamped, and when it opens, mid-sentence. `day` is that day ("2027-02-14").
+   */
+  seal?: { label: string; line: string; off: string; stamp: (day: string) => string; opens: (day: string) => string };
+  /** What a card's link is shared with, in place of "I made you a {name}:"; `address`: the new address is on it. */
+  share?: (address: boolean) => string;
+  /** What its reader does to open it: on the button, and in a hint over it. */
+  open: { button: string; hint?: string };
+  /** The page once it's opened: "Happy birthday, Mom!". */
+  cheer?: (to: string | null) => string;
+  /** What its reader is offered to send back, where the server names a page for it. */
+  back?: (first: string) => string;
+  /** What people ask, answered on the page and told to search engines; null where the answer is the day's `opens`. */
+  questions: { q: string; a: string | null }[];
+};
+
+/** The colour at the edges of each kind's own page, which the browser's bars take: a street at night, a dark room, a porch at dusk, the table. */
+const PAGE_COLORS: Record<string, string> = { new_year: '#0b1030', birthday: '#241019', moved: '#3a444a', valentines: '#2e161a', thanks: '#281b10' };
+export const dayColor = (kind: string): string => PAGE_COLORS[kind] ?? '#171e2d';
+/** The hour a sealed one opens: midnight for New Year, 7 a.m. for any other (the server's cardOccasions `sealed_hour`). */
+export const cardOpensHour = (kind: string): number => (kind === 'new_year' ? 0 : 7);
+
+/** "January 16", from a calendar day. */
+export const monthDay = (day: string): string => new Date(`${day}T12:00:00`).toLocaleDateString('en-US', { month: 'long', day: 'numeric' });
+
+const SEND = 'Pick a picture, write up to 300 letters on the back, sign it and seal it. You get a link to send by text, email or any chat. We don’t contact anyone.';
+const NEEDS = { q: 'What do they need to open it?', a: 'Only the link. It opens in any browser, on a phone or a computer.' };
+const WHO = { q: 'Who can read it?', a: 'Anyone who has the link, so send it only to the person it’s for. You can take the card back from the browser you made it in.' };
+const OWN_PICTURE = { q: 'Can I put my own picture on it?', a: 'Yes. Choose the first picture, “Yours”, and place your photo in a frame. Only people with the link can see it, and it’s removed after the card’s 90 days, or as soon as you take the card back.' };
+const PRINT = { q: 'Can I print it?', a: 'Yes. Once it’s sealed, choose “Save or print”. It’s one sheet of ordinary paper, printed on one side, that folds twice into a card for an A2 envelope. Whoever you send it to can print it too.' };
+const LASTS = { q: 'How long does it last?', a: 'The link works for 90 days from the day the card can be opened. To keep the card, save it as a picture or print it.' };
+const free = (what: string) => ({ q: 'Is it free?', a: `Yes. Making ${what}, sending it and opening it are free, with no account and no app for either of you.` });
+const ANY_POSTMARK = 'postmark-any.webp';
+
+const NEW_YEAR: OccasionWords = {
+  before: {
+    pageTitle: 'Free New Year ecard that opens at midnight | Pantopus',
+    shareTitle: 'Send a New Year card that opens at midnight',
+    description: 'Write a New Year card now and send its link. It stays sealed until midnight on New Year’s Eve, wherever they are. Free, with no account and no app.',
+    heading: 'A New Year card that opens at midnight',
+    lead: 'Write it now. It stays sealed until midnight on New Year’s Eve, wherever they are.',
+    opens: 'At midnight on New Year’s Eve, by the clock where they are. Until then its page shows who it’s from and counts down, and nobody can read it. You can also send one that opens right away.',
+  },
+  after: {
+    pageTitle: 'Free New Year ecard to write and send online | Pantopus',
+    shareTitle: 'Send a New Year card',
+    description: 'Write a New Year card, sign it and send its link. It opens like a real one, in any browser. Free, with no account and no app.',
+    heading: 'A New Year card, written by you',
+    lead: 'Pick one, write on the back and seal it. You get a link to text them.',
+    opens: 'As soon as they tap the link you send.',
+  },
+  label: 'New Year',
+  band: { title: 'New Year’s is next', line: 'Write a card that opens at midnight' },
+  picture: { url: '/holiday-cards/share/new-year-link.jpg', alt: 'A sealed envelope stamped “Do not open until midnight”, over a street of lit windows and fireworks' },
+  bandPicture: 'new-year-01',
+  openers: ['This was the year we ', 'Next year I want us to ', 'I’m glad I got to ', 'Thank you for '],
+  sample: { note: 'This was the year you taught me to make your soup. Next year, let’s make it together, in the same kitchen.', from: 'Clara' },
+  postmark: '2026-12-31',
+  art: { stamp: 'stamp-fireworks.webp', postmark: 'postmark-new-year.webp', snow: true },
+  seal: {
+    label: 'Opens at midnight',
+    line: 'It stays sealed until midnight on New Year’s Eve, by the clock where they are.',
+    off: 'They can open it as soon as you send it.',
+    stamp: () => 'Do not open\nuntil midnight',
+    opens: () => 'at midnight on New Year’s Eve',
+  },
+  open: { button: 'Open your card' },
+  back: (first) => `Send ${first} one back`,
+  questions: [free('a New Year card'), { q: 'When does it open?', a: null }, { q: 'How do I send it?', a: SEND }, NEEDS, WHO, PRINT, LASTS],
+};
+
+const VALENTINES: OccasionWords = {
+  before: {
+    pageTitle: 'Free Valentine’s Day card that opens that morning | Pantopus',
+    shareTitle: 'Send a valentine that opens on the morning',
+    description: 'Write a Valentine’s Day card now and send its link. It stays sealed with a kiss until 7 a.m. on February 14, wherever they are. Free, with no account.',
+    heading: 'A valentine that opens on the morning',
+    lead: 'Write it now. It stays sealed with a kiss until 7 a.m. on February 14, wherever they are.',
+    opens: 'At 7 a.m. on Valentine’s Day, by the clock where they are. Until then its page shows who it’s from, and nobody can read it. You can also send one that opens right away.',
+  },
+  after: {
+    pageTitle: 'Free Valentine’s Day card to write and send online | Pantopus',
+    shareTitle: 'Send a valentine',
+    description: 'Write a Valentine’s Day card, sign it and seal it with a kiss. You get a link to text them, and it opens in any browser. Free, with no account.',
+    heading: 'A valentine, written by you',
+    lead: 'Pick a front and write on the back. It’s sealed with a kiss.',
+    opens: 'As soon as they tap the link you send.',
+  },
+  label: 'Valentine’s',
+  band: { title: 'Valentine’s Day is next', line: 'Write a card that opens that morning' },
+  picture: { url: '/holiday-cards/share/valentines-day-link.jpg', alt: 'A pink envelope with a heart stamp, beside a red front door with a heart on it' },
+  bandPicture: 'valentines-01',
+  openers: ['I knew it when ', 'My favorite thing you do is ', 'I’d pick you again because ', 'Remember when we '],
+  sample: { note: 'I knew it when you drove back in the rain for my umbrella and wouldn’t say why you were late. Still you.', from: 'Clara' },
+  postmark: '2027-02-13',
+  art: { stamp: 'stamp-heart.webp', postmark: ANY_POSTMARK },
+  seal: {
+    label: 'Opens on Valentine’s morning',
+    line: 'It stays sealed until 7 a.m. on February 14, by the clock where they are.',
+    off: 'They can open it as soon as you send it.',
+    stamp: () => 'Do not open until\nValentine’s Day',
+    opens: () => 'on Valentine’s morning',
+  },
+  open: { button: 'Open your valentine', hint: 'Sealed with a kiss. Press and hold it.' },
+  back: (first) => `Send ${first} one back`,
+  questions: [free('a valentine'), { q: 'When does it open?', a: null }, { q: 'How do I send it?', a: SEND }, NEEDS, WHO, PRINT, LASTS],
+};
+
+const BIRTHDAY: OccasionWords = {
+  after: {
+    pageTitle: 'Free birthday card to write and send online | Pantopus',
+    shareTitle: 'Send a birthday card they open with a candle',
+    description: 'Write a birthday card with your own photo or a picture of ours. They blow out a candle to open it, or you print it at home. Free, with no account.',
+    heading: 'A birthday card, written by you',
+    lead: 'Pick a front and write on the back. They blow out a candle to open it.',
+    opens: 'As soon as they tap the link you send, or at 7 a.m. on their birthday where they are, if you choose the day. Until then its page shows who it’s from, and nobody can read it.',
+  },
+  label: 'Birthday',
+  picture: { url: '/holiday-cards/share/birthday-link.jpg', alt: 'An envelope with a birthday cake stamp, beside a blue front door with balloons on it' },
+  bandPicture: 'birthday-01',
+  openers: ['I still laugh about ', 'You taught me ', 'Last year you ', 'This year I hope you '],
+  sample: { note: 'I still laugh about the year the cake slid off the plate and you served it anyway. Same again on Saturday?', from: 'Clara' },
+  art: { stamp: 'stamp-cake.webp', postmark: ANY_POSTMARK },
+  seal: {
+    label: 'Keep it shut until their birthday',
+    line: 'It opens at 7 a.m. that morning, by the clock where they are.',
+    off: 'They can open it as soon as you send it.',
+    stamp: (day) => `Do not open\nuntil ${monthDay(day)}`,
+    opens: (day) => `on ${longDay(day)}`,
+  },
+  open: { button: 'Blow out the candle', hint: 'Make a wish.' },
+  cheer: (to) => (to ? `Happy birthday, ${to}!` : 'Happy birthday!'),
+  back: (first) => `Thank ${first}`,
+  questions: [free('a birthday card'), { q: 'When does it open?', a: null }, { q: 'How do I send it?', a: SEND }, NEEDS, WHO, PRINT, LASTS],
+};
+
+const THANKS: OccasionWords = {
+  after: {
+    pageTitle: 'Free thank-you card to write and send online | Pantopus',
+    shareTitle: 'Send a thank-you card',
+    description: 'Write a thank-you card with your own photo or a picture of ours. Send its link, or print it at home. Free, with no account and no app.',
+    heading: 'A thank-you card, in your own words',
+    lead: 'Say what it was for. It opens with one tap.',
+    opens: 'As soon as they tap the link you send. Thanks shouldn’t wait.',
+  },
+  label: 'Thank you',
+  picture: { url: '/holiday-cards/share/thank-you-link.jpg', alt: 'An envelope with a jam jar stamp, beside a red front door with a jar of jam on the step' },
+  bandPicture: 'thanks-01',
+  openers: ['Thank you for ', 'It meant a lot that ', 'Every time I use it, ', 'I noticed when you '],
+  sample: { note: 'Thank you for driving me to every appointment and never once looking at the clock. I noticed.', from: 'Clara' },
+  art: { stamp: 'stamp-jam.webp', postmark: ANY_POSTMARK },
+  open: { button: 'Open your card' },
+  questions: [
+    free('a thank-you card'),
+    { q: 'What should I write?', a: 'What it was for, and what you did with it or how it felt. One true sentence is enough. If you’re stuck, start with “It meant a lot that…”.' },
+    { q: 'How do I send it?', a: SEND }, NEEDS, WHO, PRINT, LASTS,
+  ],
+};
+
+const MOVED: OccasionWords = {
+  after: {
+    pageTitle: 'Free “We’ve moved” card with your new address | Pantopus',
+    shareTitle: 'Tell people you’ve moved',
+    description: 'Write one card with your new address, and your own photo if you like. Send its link, or print it at home. Free, with no account and no app.',
+    heading: 'We’ve moved',
+    lead: 'Write one card, add your new address and send it to the people who should have it.',
+    opens: 'As soon as they tap the link you send.',
+  },
+  label: 'We’ve moved',
+  picture: { url: '/holiday-cards/share/weve-moved-link.jpg', alt: 'An envelope with a house stamp, beside a green front door with a key in it and moving boxes on the step' },
+  bandPicture: 'moved-01',
+  openers: ['Come see the ', 'The best thing about the new place is ', 'What I’ll miss about the old place is ', 'We finally have '],
+  sample: { note: 'We finally have a kitchen you can turn around in. Come and see it before we unpack.', from: 'Clara', address: '214 Marigold Way\nTampa, FL 33600' },
+  art: { stamp: 'stamp-house.webp', postmark: ANY_POSTMARK },
+  share: (address) => (address ? 'We’ve moved. Here’s a card with the new address:' : 'We’ve moved. Here’s a card:'),
+  open: { button: 'Turn the key' },
+  questions: [
+    free('a “We’ve moved” card'),
+    { q: 'Who sees my new address?', a: 'Anyone who opens the card. It isn’t in the message preview, or on the page before the card is opened. Leave it off if you’d rather people ask you for it.' },
+    { q: 'Can I send one card to everyone?', a: 'Yes. One link works for as many people as you like, in a group chat or one at a time. Send it only to people you’d give your address to.' },
+    { q: 'How do I send it?', a: SEND }, NEEDS, PRINT, LASTS,
+  ],
+};
+
+const WORDS: Record<string, OccasionWords> = { new_year: NEW_YEAR, valentines: VALENTINES, birthday: BIRTHDAY, thanks: THANKS, moved: MOVED };
+
+/** This build's words for a kind of card, or null when it has none. */
+export const occasionWords = (kind: string | null | undefined): OccasionWords | null => (kind && WORDS[kind]) || null;
+/** What its page says now: the words from before its day, or the ones that follow it. */
+export const dayWords = (words: OccasionWords, before: boolean): DayWords => (before && words.before) || words.after;
+
+/** The words a card's link is shared with: "A New Year card for Mom", "I made you a New Year card. It opens at midnight…". */
+export function occasionShareWords(name: string, to: string, opens: string | null, said: string | null = null): { title: string; text: string } {
+  return { title: `A ${name}${to ? ` for ${to}` : ''}`, text: said ?? `I made you a ${name}${opens ? `. It opens ${opens}` : ''}:` };
+}
+
+/** The questions with their answers, before the day or after it. */
+export const occasionAnswers = (words: OccasionWords, before: boolean, ownPicture = false): { q: string; a: string }[] => {
+  const all = words.questions.map(({ q, a }) => ({ q, a: a ?? dayWords(words, before).opens }));
+  // Right after "Is it free?", where its front can be the sender's own picture.
+  return ownPicture ? [...all.slice(0, 1), OWN_PICTURE, ...all.slice(1)] : all;
+};
+
+/** This hour of this day ("2027-02-14", 7) by this browser's clock, in ms. */
+export const dayOpensHere = (day: string, hour = 0): number => new Date(`${day}T${String(hour).padStart(2, '0')}:00:00`).getTime();
+
+const calendarDay = (at: Date, timeZone?: string) => new Intl.DateTimeFormat('en-CA', { timeZone, year: 'numeric', month: '2-digit', day: '2-digit' }).format(at);
+/** Today for what the server draws (Pacific): "2027-01-16". */
+export const todayPacific = (): string => calendarDay(new Date(), 'America/Los_Angeles');
+/** The day this many days from today, by this browser's clock. */
+export function dayFromHere(days: number): string {
+  const at = new Date();
+  at.setDate(at.getDate() + days);
+  return calendarDay(at);
+}
+
+/** When a birthday ("2027-01-16", any year) comes round after the one that is about now: at least half a year from today. */
+export function nextBirthday(day: string): string {
+  const [, month, born] = day.split('-').map(Number);
+  // February 29 is kept on the 28th: a calendar repeats the 29th only every fourth year.
+  const date = month === 2 ? Math.min(born, 28) : born;
+  let year = new Date().getFullYear();
+  while (new Date(year, month - 1, date).getTime() < Date.now() + 183 * 86_400_000) year += 1;
+  return `${year}-${String(month).padStart(2, '0')}-${String(date).padStart(2, '0')}`;
+}
+
+/** Whether this day hasn't come yet by Pacific time, for what the server draws; the browser goes by its own clock. */
+export function beforeDayPacific(day: string | null, hour = 0): boolean {
+  if (!day) return false;
+  const today = todayPacific();
+  if (today !== day) return today < day;
+  return Number(new Intl.DateTimeFormat('en-US', { timeZone: 'America/Los_Angeles', hour: 'numeric', hourCycle: 'h23' }).format(new Date())) < hour;
+}

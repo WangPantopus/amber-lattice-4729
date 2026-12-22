@@ -33,6 +33,8 @@ struct PosConnectionsPanel: View {
                     StorefrontNotice(icon: .wifiOff, text: message, tone: .error)
                     GhostButton(title: "Try again") { await model.load() }
                 }
+            case .notHere:
+                StorefrontNotice(icon: .info, text: "Connecting a register isn't available yet.")
             }
         }
         .task { await model.load() }

@@ -6,6 +6,7 @@ import android.net.Uri
 import app.pantopus.android.core.LaunchFeature
 import app.pantopus.android.core.LaunchFeatures
 import app.pantopus.android.data.auth.OAuthSessionStore
+import app.pantopus.android.data.pulse.ReinventedPoint
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -401,6 +402,12 @@ object DeepLinkRouter {
             /** `?source=`: where the link was found, for the business's own counts and the order's way in. */
             val source: String? = null,
         ) : Destination
+
+        /**
+         * `/app/discover?view=map&place=<id>&at=<lat>,<lng>` — a listing's card on the business map
+         * (business-discovery-map CONTRACT 6), by the web's own address for it (`lib/doorway.ts`). Where it is may be missing.
+         */
+        data class BusinessListing(val listingId: String, val point: ReinventedPoint? = null) : Destination
 
         /** `pantopus://order/:orderId`, `/order/:orderId` — a pickup order's pass, for its buyer (Wave D). */
         data class Order(val orderId: String) : Destination
@@ -1158,6 +1165,14 @@ object DeepLinkRouter {
         }
     }
 
+    /** A listing's card, from `?place=<id>&at=<lat>,<lng>`; null without an id. */
+    private fun businessListing(query: String): Destination? {
+        val id = Paths.queryParam(query, "place")?.takeIf { it.isNotBlank() && Paths.isSafeSegment(it) } ?: return null
+        // A link cut short can end inside a "%2C": then it only says which listing.
+        val at = URLDecoder.decode(Paths.queryParam(query, "at")?.takeIf(Paths::isSafeSegment).orEmpty(), "UTF-8").split(",")
+        return Destination.BusinessListing(URLDecoder.decode(id, "UTF-8"), ReinventedPoint.from(at.first(), at.getOrNull(1)))
+    }
+
     private fun posConnected(query: String): Destination? {
         val businessId = Paths.queryParam(query, "business_id")?.takeIf(MAIL_UUID::matches) ?: return null
         val provider = Paths.queryParam(query, "provider")?.takeIf { it == "square" || it == "shopify" } ?: return null
@@ -1316,12 +1331,16 @@ object DeepLinkRouter {
                 Paths.queryParam(queryPart, "t")?.takeIf { segments.size == 1 && it.isNotBlank() }?.let(Destination::ClaimReceipt)
                     ?: Destination.Unknown(raw)
             "book", "booking" -> bookingPage(segments, queryPart) ?: Destination.Unknown(raw)
-            // Wave D: a pickup order by its id. `/order/<receipt token>` is a guest's, and the web's.
-            "order" ->
-                segments.getOrNull(1)
-                    ?.takeIf { segments.size == 2 && MAIL_UUID.matches(it) }
-                    ?.let { Destination.Order(it.lowercase()) } ?: Destination.Unknown(raw)
-            "orders" -> if (segments.size == 1) Destination.MyOrders else Destination.Unknown(raw)
+            // Wave D: a pickup order by its id, also at the web's address for someone signed in (`/app/orders/<id>`), as on
+            // iPhone. `/order/<receipt token>` is a guest's, and the web's.
+            "order", "orders" ->
+                if (first == "orders" && segments.size == 1) {
+                    Destination.MyOrders
+                } else {
+                    segments.getOrNull(1)
+                        ?.takeIf { segments.size == 2 && MAIL_UUID.matches(it) }
+                        ?.let { Destination.Order(it.lowercase()) } ?: Destination.Unknown(raw)
+                }
             // Nav simplification: the web's one hub for orders, bookings, receipts and rewards, and its old addresses.
             "activity" -> if (segments.size == 1) Destination.ActivityHub(tabQuery) else Destination.Unknown(raw)
             "rewards" -> if (segments.size == 1) Destination.ActivityHub("rewards") else Destination.Unknown(raw)
@@ -1337,6 +1356,8 @@ object DeepLinkRouter {
             "connections" -> Destination.Connections(Paths.queryParam(queryPart, "tab"))
             "beacons", "beacon-updates", "beacon_updates" -> Destination.Beacons
             "discover-hub", "discover_hub", "discoverhub" -> Destination.DiscoverHub
+            // Only a listing's card opens here; the page's other forms stay the web's.
+            "discover" -> businessListing(queryPart).takeIf { segments.size == 1 } ?: Destination.Unknown(raw)
             "wallet" -> Destination.Wallet
             "invoice", "invoices" ->
                 if (first == "invoices" && segments.size == 1) {

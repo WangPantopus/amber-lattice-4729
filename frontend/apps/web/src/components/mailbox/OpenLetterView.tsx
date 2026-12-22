@@ -28,15 +28,20 @@ import type { EscrowClaimErrorCode, EscrowedMailView, GuestOpenCardResponse } fr
 import { BadgeCheck, Clock, Loader2, Mail, MailCheck, MailX, X, type LucideIcon } from 'lucide-react';
 import { confirmStore } from '@/components/ui/confirm-store';
 import { isMissingName } from '@/components/profile/NamePrompt';
+import { stillSignedIn } from '@/components/storefront/asMyself';
 import { launchFeatures } from '@/lib/featureFlags';
 import CardLinkScene, { cardLinkStyles as table, type CardLinkSceneFront } from './cards/CardLinkScene';
+import CardDay from './cards/CardDay';
+import CardKeep from './cards/CardKeep';
+import NewYearNight from './cards/NewYearNight';
 import { PaperFront } from './cards/CardPaper';
-import CardTable, { type TableMenuItem } from './cards/CardTable';
+import CardTable, { preloadTable, type TableMenuItem } from './cards/CardTable';
 import { firstNameOf } from './cards/cardArt';
 import { travelCameLine } from './cards/TravelPostmarks';
 import { markCardClaimPath } from './cards/cardNoticeHold';
 import { rememberCardTo } from './cards/guestCards';
 import { CardStripContext, cardKindName, cardStrip, isCreamCard } from './cards/cardKind';
+import { occasionWords } from './cards/cardOccasions';
 
 type Letter = EscrowedMailView['mail'];
 
@@ -53,8 +58,17 @@ type ClosedCode = Extract<EscrowClaimErrorCode, 'MAIL_LINK_INVALID' | 'MAIL_CLAI
 type ViewState =
   | { phase: 'loading' }
   | { phase: 'closed'; code: ClosedCode; card?: boolean; said?: string }
-  /** `improved`: the read said the card improvements of November 28 are on (absent: the page from before them). */
-  | { phase: 'ready'; letter: Letter; improved: boolean };
+  /**
+   * `improved`: the read said the card improvements of November 28 are on (absent: the page from before them). `readAt`:
+   * when it was read by this device's clock, to count down beside the server's.
+   */
+  | { phase: 'ready'; letter: Letter; improved: boolean; readAt: number };
+
+/** The reader's time zone: a card for another day opens by the clock there. */
+const timeZoneHere = (): string | undefined => {
+  try { return Intl.DateTimeFormat().resolvedOptions().timeZone || undefined; } catch { return undefined; }
+};
+const moment = (ms: number) => new Promise<void>((done) => { setTimeout(done, ms); });
 
 // A Christmas card (holiday_cards) closes in card words: the server marks its answer `card: true`.
 const closedForCard = (err: unknown): boolean => Boolean((err as { data?: { card?: unknown } } | null)?.data?.card);
@@ -109,15 +123,25 @@ function fmtDate(iso?: string | null): string {
   return new Date(iso).toLocaleDateString('en-US', { month: 'long', day: 'numeric', year: 'numeric' });
 }
 
-// Signed in or not, kept current when this or another tab signs in or out.
+// Signed in or not, kept current when this or another tab signs in or out. Asked of the server first: a sign-in ends after a
+// week away and its mark stays in the browser for a month, and with only the mark the first thing this page read of the
+// account sent a card's reader to the sign-in page instead of their card.
 function useSignedIn(): boolean | null {
   const [signedIn, setSignedIn] = useState<boolean | null>(null);
   useEffect(() => {
-    const check = () => setSignedIn(api.hasActiveSession());
+    let known = false;
+    let latest = 0;
+    const check = () => {
+      latest += 1;
+      const mine = latest;
+      const marked = api.hasActiveSession();
+      if (!marked || known) { setSignedIn(marked); return; }
+      void stillSignedIn('card_link').then((still) => { if (mine === latest) { known = still; setSignedIn(still); } });
+    };
     const storage = (event: StorageEvent) => { if (event.key === null || event.key === api.AUTH_SESSION_CHANGE_KEY) check(); };
     const unsubscribe = api.onTokenChange(check);
     window.addEventListener('storage', storage); window.addEventListener('focus', check); check();
-    return () => { unsubscribe(); window.removeEventListener('storage', storage); window.removeEventListener('focus', check); };
+    return () => { latest = -1; unsubscribe(); window.removeEventListener('storage', storage); window.removeEventListener('focus', check); };
   }, []);
   return signedIn;
 }
@@ -769,11 +793,13 @@ export function CardLinkMissing({ answered }: { answered: boolean }) {
   );
 }
 
-export default function OpenLetterView({ mailId, token, isCard = false }: {
+export default function OpenLetterView({ mailId, token, isCard = false, day = null }: {
   mailId: string;
   token: string;
   /** The server already knows it's a card on the table (launch key card_table): it starts on the table. */
   isCard?: boolean;
+  /** ...and that it's a card for another day (`birthday`, `new_year`): it starts on that day's own page (CardDay, NewYearNight). */
+  day?: string | null;
 }) {
   const router = useRouter();
   const signedIn = useSignedIn();
@@ -798,6 +824,11 @@ export default function OpenLetterView({ mailId, token, isCard = false }: {
   // Guest card opening before sign-up (POST /api/mailbox/claim/:mailId/open): full tactile CardTable right in browser.
   const [guestCard, setGuestCard] = useState<GuestOpenCardResponse | null>(null);
   const [guestTableOpen, setGuestTableOpen] = useState(false);
+  // ...and it has faded in over the card's page.
+  const [guestTableShown, setGuestTableShown] = useState(false);
+  // Saving or printing it (CardKeep). One with its sender's own picture, once they've chosen to see that.
+  const [keeping, setKeeping] = useState(false);
+  const [photoSeen, setPhotoSeen] = useState(false);
   const [guestOpenedOnce, setGuestOpenedOnce] = useState(false);
   const [openingGuest, setOpeningGuest] = useState(false);
   const [guestOpenError, setGuestOpenError] = useState<string | null>(null);
@@ -848,8 +879,8 @@ export default function OpenLetterView({ mailId, token, isCard = false }: {
       return;
     }
     setState({ phase: 'loading' });
-    api.mailCompose.getEscrowedMailPublic(mailId, token)
-      .then((res) => { if (!cancelled) setState({ phase: 'ready', letter: res.improved ? res.mail : beforeImprovements(res.mail), improved: Boolean(res.improved) }); })
+    api.mailCompose.getEscrowedMailPublic(mailId, token, timeZoneHere())
+      .then((res) => { if (!cancelled) setState({ phase: 'ready', letter: res.improved ? res.mail : beforeImprovements(res.mail), improved: Boolean(res.improved), readAt: Date.now() }); })
       .catch((err: unknown) => {
         if (cancelled) return;
         setState({ phase: 'closed', code: closedCode(err), card: closedForCard(err) || (isCard && closedCode(err) === 'UNAVAILABLE'), said: closedCode(err) === 'UNAVAILABLE' ? undefined : serverWords(err) });
@@ -887,10 +918,13 @@ export default function OpenLetterView({ mailId, token, isCard = false }: {
   // Came in by a card (Growth G6.1): kept on this device, so nothing asks this person for a home address unprompted.
   const cardArrival = state.phase === 'ready' && Boolean(state.letter.card);
   useEffect(() => { if (cardArrival) stampEntryIntent('card'); }, [cardArrival]);
+  // A card for another day is never saved, so it asks nothing of an account: reading the profile with a sign-in that has run out
+  // would send its reader to the sign-in page instead of their card.
+  const webOnly = state.phase === 'ready' && Boolean(state.letter.card?.web_only);
   useEffect(() => {
-    if (signedIn !== true || !ready || hasName !== null) return;
+    if (signedIn !== true || !ready || webOnly || hasName !== null) return;
     void readName();
-  }, [signedIn, ready, hasName]);
+  }, [signedIn, ready, webOnly, hasName]);
 
   // "Skip the envelope": the card starts out on the table; "Open it again" plays the envelope as usual.
   const [straight, setStraight] = useState(false);
@@ -921,6 +955,47 @@ export default function OpenLetterView({ mailId, token, isCard = false }: {
     }
   };
 
+  // A card for another day, opened here and nowhere else (CardDay, NewYearNight): never saved to a mailbox.
+  const reread = async () => {
+    try {
+      const res = await api.mailCompose.getEscrowedMailPublic(mailId, token, timeZoneHere());
+      setState({ phase: 'ready', letter: res.mail, improved: Boolean(res.improved), readAt: Date.now() });
+    } catch (err: unknown) {
+      const code = closedCode(err);
+      if (code !== 'UNAVAILABLE') setState({ phase: 'closed', code, card: true, said: serverWords(err) });
+    }
+  };
+  // `played`: its page has shown it being opened (the candle is out), so it comes out onto the table already open.
+  const openDay = async (played: Promise<void> | null = null) => {
+    if (openingGuest) return;
+    setGuestTableShown(false);
+    if (guestCard) { setStraight(false); setGuestReplay((n) => n + 1); setGuestTableOpen(true); return; }
+    setStraight(played !== null);
+    setOpeningGuest(true);
+    setGuestOpenError(null);
+    try {
+      let opened = await api.mailCompose.openEscrowedCardGuest(mailId, token, timeZoneHere());
+      // Asked a breath before midnight by the server's clock: a moment more.
+      for (let tries = 0; opened.card.sealed && tries < 3; tries += 1) {
+        await moment(1200);
+        opened = await api.mailCompose.openEscrowedCardGuest(mailId, token, timeZoneHere());
+      }
+      if (opened.card.sealed) await reread();
+      else {
+        // With its picture ready, so it's there as the table comes.
+        if (played) await Promise.all([played, preloadTable(opened.card.envelope, opened.card.design)]);
+        setGuestCard(opened);
+        setGuestTableOpen(true);
+        setGuestOpenedOnce(true);
+      }
+    } catch (err: unknown) {
+      const code = closedCode(err);
+      if (code !== 'UNAVAILABLE') setState({ phase: 'closed', code, card: true, said: serverWords(err) });
+      else setGuestOpenError(serverWords(err) ?? 'Couldn’t open the card just now. Check your connection and try again.');
+    }
+    setOpeningGuest(false);
+  };
+
   // "Report this card", on one made without an account: it closes for everyone with its link.
   const [reporting, setReporting] = useState(false);
   const report = async () => {
@@ -937,6 +1012,8 @@ export default function OpenLetterView({ mailId, token, isCard = false }: {
       setKeepIntent(null);
       setState({ phase: 'closed', code: 'MAIL_WITHDRAWN', card: true, said: 'Thank you. This card is closed.' });
     } catch (err: unknown) {
+      // Said on the card's page: the table, if it was reported from there, would cover it.
+      setGuestTableOpen(false);
       setGuestOpenError(serverWords(err) ?? 'Couldn’t send your report just now. Check your connection and try again.');
     }
     setReporting(false);
@@ -1011,6 +1088,7 @@ export default function OpenLetterView({ mailId, token, isCard = false }: {
   };
 
   if (state.phase === 'loading' || (taken && checkingTaken)) {
+    if (launchFeatures.cardTable && isCard && day) return day === 'new_year' ? <NewYearNight letter={null} /> : <CardDay kind={day} letter={null} />;
     if (launchFeatures.cardTable && isCard) {
       return (
         <CardLinkScene>
@@ -1093,6 +1171,55 @@ export default function OpenLetterView({ mailId, token, isCard = false }: {
   const byNumber = !letter.sentTo.includes('@');
   const byLink = Boolean(card?.by_link);
   const ownWords = byLink ? 'This is your own card. Send the link to the person it’s for.' : `You sent this ${noun}. It’s waiting for the person you wrote to.`;
+
+  if (launchFeatures.cardTable && card?.web_only) {
+    const first = firstNameOf(letter.senderName);
+    const { send } = card;
+    const sendOne = send ? () => { rememberCardTo(letter.senderName); router.push(send); } : undefined;
+    const kind = card.kind ?? '';
+    const back = sendOne ? occasionWords(kind)?.back?.(first) ?? `Send ${first} one back` : null;
+    const canKeep = Boolean(guestCard && (!guestCard.card.photo || photoSeen));
+    const onTable = guestTableOpen && guestCard ? (
+      <CardTable
+        paused={keeping}
+        onUncovered={() => setPhotoSeen(true)}
+        card={guestCard.card}
+        improved={improved}
+        note={guestCard.note}
+        fromName={guestCard.senderName}
+        toName={guestCard.toName || 'You'}
+        mailedOn={guestCard.mailedOn}
+        mediaFrom={(fileId) => ({ claim: mailId, token, fileId, tz: timeZoneHere() })}
+        startOnTable={straight}
+        over={straight}
+        onShown={() => setGuestTableShown(true)}
+        replay={guestReplay}
+        closeLabel="Close card"
+        menu={[
+          { label: 'Open it again', onSelect: () => setGuestReplay((n) => n + 1) },
+          ...(canKeep ? [{ label: 'Save or print it', onSelect: () => setKeeping(true) }] : []),
+          ...(sendOne && back ? [{ label: back, onSelect: sendOne }] : []),
+          { label: 'Report this card', onSelect: () => { void report(); } },
+        ]}
+        sendBack={sendOne && back ? { label: back, short: back.startsWith('Send ') ? 'Send one back' : back, onSelect: sendOne } : null}
+        onClose={() => setGuestTableOpen(false)}
+      />
+    ) : null;
+    const page = {
+      letter, readAt: state.readAt, opening: openingGuest, openedOnce: guestOpenedOnce, problem: guestOpenError, reporting, onSend: sendOne,
+      reminderHref: `/c/${encodeURIComponent(token)}/reminder?tz=${encodeURIComponent(timeZoneHere() ?? '')}`,
+      onReport: () => void report(), onStale: () => void reread(),
+    };
+    const photo = guestCard?.card.front && guestCard.card.photo ? guestCard.card.photo : null;
+    const keep = keeping && guestCard ? (
+      <CardKeep onClose={() => setKeeping(false)} until={letter.expiresAt ? new Date(letter.expiresAt).toLocaleDateString('en-US', { month: 'long', day: 'numeric' }) : null}
+        kept={{ card: guestCard.card, note: guestCard.note, fromName: guestCard.senderName, signature: guestCard.card.signature ?? null, mailedOn: guestCard.mailedOn,
+          address: guestCard.card.new_address ?? null, photoFrom: photo ? { claim: mailId, token, fileId: photo.file_id, tz: timeZoneHere() } : null }} />
+    ) : null;
+    if (kind === 'new_year') return <>{onTable ?? <NewYearNight {...page} onOpen={() => void openDay()} />}{keep}</>;
+    // The page stays under the table: the card comes over the candle's smoke, and closing it finds everything as it was.
+    return <><CardDay {...page} kind={kind} covered={onTable !== null} hidden={onTable !== null && guestTableShown} onKeep={canKeep ? () => setKeeping(true) : undefined} onOpen={(played) => void openDay(played)} />{onTable}{keep}</>;
+  }
 
   if (launchFeatures.cardTable && card) {
     const first = firstNameOf(letter.senderName);

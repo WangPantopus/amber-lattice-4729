@@ -755,12 +755,12 @@ export async function uploadHolidayCardMedia(kind: 'photo' | 'voice', file: File
  * `own` the uploader's upload, `sent` the sender's own card, `piece` the card they received.
  */
 export async function getHolidayCardMediaBlob(
-  where: { own: string } | { sent: string; fileId: string } | { piece: string; fileId: string } | { claim: string; token: string; fileId: string },
+  where: { own: string } | { sent: string; fileId: string } | { piece: string; fileId: string } | { claim: string; token: string; fileId: string; tz?: string },
   signal?: AbortSignal,
 ): Promise<Blob> {
   if ('claim' in where) {
     const response = await apiClient.get<Blob>(
-      `/api/mailbox/claim/${encodeURIComponent(where.claim)}/card-media/${encodeURIComponent(where.fileId)}`,
+      `/api/mailbox/claim/${encodeURIComponent(where.claim)}/card-media/${encodeURIComponent(where.fileId)}${where.tz ? `?tz=${encodeURIComponent(where.tz)}` : ''}`,
       { responseType: 'blob', signal, headers: { 'X-Card-Claim-Token': where.token } },
     );
     return response.data;
@@ -812,6 +812,8 @@ export interface HolidayCards {
     designs: HolidayCardDesign[];
     arrivals: { person: HolidayCardArrival[]; email: HolidayCardArrival[]; link: HolidayCardArrival[] };
   };
+  /** Cards for other days that can be made now (`new_year`), each on its own page, /cards/<slug>. Absent: none. */
+  occasions?: { kind: string; slug: string; name: string; sealed_day: string | null }[];
   /**
    * The year-round photo card (December 13; server switches CARD_IMPROVEMENTS and CARD_EVERYDAY), present only while
    * the reader can send one now: the sender's own photo in one of the three plain frames, any day of the year. Its
@@ -924,11 +926,14 @@ export interface HolidayCards {
 /** A photo card's frame (Wave 4.2): Heirloom Cream, Midnight Velvet, Winter Arch. */
 export type CardFrame = 'heirloom' | 'midnight' | 'arch';
 /**
- * A card that isn't a Christmas card, as its read says: a thank-you card (Wave 5) or the year-round photo card
- * (`photo-card`, December 13). A Christmas card's read has no `kind`. A kind an app doesn't know is drawn as these are
+ * A card that isn't a Christmas card, as its read says: a thank-you card (Wave 5), the year-round photo card
+ * (`photo-card`, December 13) or a card for another day (`new_year`, December 22: only on its link's page, never in a
+ * mailbox). A Christmas card's read has no `kind`. A kind an app doesn't know is drawn as these are
  * wherever they agree (its `name`, `strip` and `envelope`; no mantel, no share video).
  */
-export type CardKind = 'thank_you' | 'photo';
+export type CardKind = 'thank_you' | 'photo' | 'new_year' | 'valentines' | 'birthday' | 'thanks' | 'moved';
+/** The envelope a card lies in, where it isn't the red one: cream linen, or a valentine's blush. */
+export type CardEnvelope = 'cream' | 'blush';
 /** A photo card's shape, cropped on the device: 4:5, 1:1 or 4:3. */
 export type CardShape = 'portrait' | 'square' | 'landscape';
 

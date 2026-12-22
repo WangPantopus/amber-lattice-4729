@@ -128,8 +128,9 @@
 .sealedMark {
   position: absolute; left: 50%; top: 74%; transform: translate(-50%, -50%) rotate(-7deg); border: calc(var(--ew) * 0.007) double #ecd7a4;
   padding: calc(var(--ew) * 0.018) calc(var(--ew) * 0.03); font: 700 calc(var(--ew) * 0.04) / 1.18 var(--serif); letter-spacing: 0.11em;
-  color: #ecd7a4; text-align: center; text-transform: uppercase; border-radius: calc(var(--ew) * 0.012); white-space: nowrap;
+  color: #ecd7a4; text-align: center; text-transform: uppercase; border-radius: calc(var(--ew) * 0.012); white-space: pre;
 }
+.stage[data-envelope='cream'] .sealedMark { border-color: #a5352b; color: #a5352b; }
 
 /* The card */
 .card {
@@ -180,6 +181,31 @@
   left: calc(var(--card-x) + var(--card-w) - 1rem); top: calc(var(--card-top) + var(--card-h) * 0.58);
   width: min(14rem, calc(var(--card-x) - 1.5rem));
 }
+/* Nothing lies on the table until its pictures have come. */
+.objects { transition: opacity 0.22s ease; }
+.stage[data-loading] .objects { opacity: 0; transition: none; }
+.stage[data-over] { animation: none; transition: opacity 0.4s ease; }
+.stage[data-over][data-loading] { opacity: 0; pointer-events: none; transition: none; }
+@media (prefers-reduced-motion: reduce) { .stage[data-over] { transition: none; } }
+/* A new address ("We've moved"): a slip of the card's own paper, under the card or at its side. */
+.slip {
+  position: absolute; box-sizing: border-box; display: flex; align-items: flex-start; gap: 0.75rem; padding: 0.625rem 0.75rem 0.6875rem 0.875rem; background: #fbf5e8; color: #2b2622; border-radius: 0.125rem;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.4), 0 6px 14px rgba(0, 0, 0, 0.38); transform: rotate(-1.4deg); translate: 0 calc((1 - var(--media-seen, 0)) * 12%); transition: opacity 0.3s ease; -webkit-user-select: text; user-select: text;
+}
+/* Centred by its margins: what is centred by the box itself can't be scrolled to where it sticks out above. */
+.slip p { flex: 1; min-width: 0; margin: auto 0; }
+.slip b { display: block; margin-bottom: 0.1875rem; font: 600 0.6875rem/1.2 var(--serif); letter-spacing: 0.1em; text-transform: uppercase; color: #8b1d1d; }
+.slip span { display: block; font: 400 1.0625rem/1.27 var(--serif); white-space: pre-line; overflow-wrap: anywhere; }
+.slip[data-lines='4'], .slip[data-lines='5'] { padding-block: 0.375rem 0.4375rem; }
+.slip button { flex: none; margin: auto 0; min-width: 4rem; min-height: 2.75rem; padding: 0.25rem 0.75rem; border: 1px solid rgba(43, 38, 34, 0.3); border-radius: 0.625rem; background: none; color: #2b2622; font: 600 0.9375rem/1.2 -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Segoe UI', Roboto, sans-serif; cursor: pointer; }
+.slip button:hover { background: rgba(43, 38, 34, 0.06); }
+.slip button:focus-visible { outline: 2px solid #8b1d1d; outline-offset: 2px; }
+/* As wide as its lines need, past the card's own edges on a short phone, where the card is narrow. What still needs more
+   than the room under the card scrolls. */
+.stage[data-media='below'] .slip { --slip-w: min(calc(100% - 1.75rem), max(calc(var(--card-w) * 0.9), 20.5rem)); left: calc((100% - var(--slip-w)) / 2); width: var(--slip-w); top: calc(var(--card-top) + var(--card-h) + 0.125rem); max-height: calc(var(--media-room) - 0.125rem); overflow-y: auto; }
+.stage[data-media='beside'] .slip { flex-direction: column; align-items: stretch; left: calc(var(--card-x) + var(--card-w) + 1.25rem); width: min(19rem, calc(var(--card-x) - 2.5rem)); top: calc(var(--card-top) + var(--card-h) * 0.42); }
+.mediaAway .slip { opacity: 0; }
+@media (prefers-reduced-motion: reduce) { .slip { transition: none; translate: none; } }
 /* With the reply beside the card (a wide table), the greeting lies past the reply: the pair is 2.04 card widths across. */
 .stage[data-reply='beside'][data-media='beside'] .mediaVoice { left: calc(var(--card-x) + var(--card-w) * 2.04 - 1rem); }
 .turnShade { position: absolute; inset: 0; background: #000; opacity: 0; pointer-events: none; }
@@ -204,6 +230,11 @@
 .words {
   position: absolute; left: 24px; right: 24px; text-align: center; font: italic 1.125rem/1.3 var(--serif); color: var(--cream-soft);
   text-shadow: 0 1px 8px rgba(0, 0, 0, 0.35); transition: opacity 0.4s ease; text-wrap: balance;
+}
+/* As a card is put in, its envelope's flap lies open under this line: it gets a dark ground of its own, or it's lost in the
+   lining. No blur behind it, unlike the buttons: an iPhone then drew the blur and left the words out. */
+.words[data-flap] {
+  width: fit-content; margin: 0 auto; padding: 0.3125rem 1rem 0.375rem; border-radius: 1.25rem; background: rgba(27, 21, 18, 0.84); color: var(--cream); text-shadow: none;
 }
 .bottom {
   position: absolute; left: 0; right: 0; bottom: 0; display: flex; flex-direction: column; align-items: center; gap: 8px;
@@ -301,6 +332,12 @@
   display: inline-flex; align-items: center; justify-content: center; gap: 6px; min-height: 2.75rem; padding: 0 1.25rem; border-radius: 1.375rem;
   background: var(--glass); box-shadow: inset 0 0 0 0.5px var(--glass-line); -webkit-backdrop-filter: blur(14px); backdrop-filter: blur(14px);
   font-weight: 600; font-size: 0.9375rem; color: var(--cream); text-decoration: none;
+}
+.gone label { display: inline-flex; align-items: center; gap: 0.625rem; font-size: 0.9375rem; color: var(--cream); }
+.gone input {
+  /* An iPhone draws its own small gray box, whatever is asked for here, until its look is taken off. */
+  appearance: none; -webkit-appearance: none; display: inline-flex; align-items: center; min-height: 2.75rem; min-width: 9.5rem; padding: 0 0.75rem; box-sizing: border-box; border: 0;
+  border-radius: 0.75rem; background: var(--glass); box-shadow: inset 0 0 0 1px var(--glass-line); color: var(--cream); color-scheme: dark; font: inherit; font-weight: 600;
 }
 .stage .gone [data-strong] { background: var(--cream); color: #2a1a12; box-shadow: none; }
 .stage .gone button:disabled { opacity: 0.6; }

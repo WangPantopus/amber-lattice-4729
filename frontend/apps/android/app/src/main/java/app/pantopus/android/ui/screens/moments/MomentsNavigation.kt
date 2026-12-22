@@ -13,6 +13,8 @@ import androidx.navigation.navArgument
 import app.pantopus.android.data.ai.AIComposerDraft
 import app.pantopus.android.data.ai.AIComposerDrafts
 import app.pantopus.android.data.api.models.moments.MomentRingDto
+import app.pantopus.android.data.pulse.MADE_FROM_KEY
+import app.pantopus.android.data.pulse.MADE_FROM_PULSE
 import app.pantopus.android.ui.screens.businesses.BusinessActionRoutes
 import app.pantopus.android.ui.screens.moments.compose.MomentsComposeScreen
 import app.pantopus.android.ui.screens.moments.studio.MomentsStudioGateViewModel
@@ -35,9 +37,12 @@ object MomentsRoutes {
     /** Posting (P1 to P4): the camera first, or the Library or Text tab with `mode`. */
     const val COMPOSE =
         "moments/compose?$MODE_KEY={$MODE_KEY}&$SHARED_KEY={$SHARED_KEY}&$BUSINESS_KEY={$BUSINESS_KEY}" +
-            "&${AIComposerDrafts.KEY}={${AIComposerDrafts.KEY}}"
+            "&${AIComposerDrafts.KEY}={${AIComposerDrafts.KEY}}&$MADE_FROM_KEY={$MADE_FROM_KEY}"
 
     fun compose(mode: String = "camera"): String = "moments/compose?$MODE_KEY=$mode"
+
+    /** Posting from the new Pulse's +: Pulse then shows the new Moment (or post) first, and says so. */
+    fun composeFromPulse(): String = "${compose()}&$MADE_FROM_KEY=$MADE_FROM_PULSE"
 
     /**
      * Posting with a draft the assistant wrote ("Open in Moments" in the Pantopus AI thread): the text card with its
@@ -132,6 +137,10 @@ fun NavGraphBuilder.momentsRoutes(
                     type = NavType.StringType
                     nullable = true
                     defaultValue = null
+                },
+                navArgument(MADE_FROM_KEY) {
+                    type = NavType.StringType
+                    defaultValue = ""
                 },
             ),
     ) {

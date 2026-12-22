@@ -35,7 +35,7 @@ const plan = (planId: string) => `/api/public/plans/${encodeURIComponent(planId)
 
 // ---- Pay-links (read the link with businessMoney.getPayLink; quote it with businessMoney.quotePayLink) ----
 
-export const payLink = (token: string, data: GuestDetails & { tip_cents: number; expected_total_cents: number }) =>
+export const payLink = (token: string, data: GuestDetails & { tip_cents: number; expected_total_cents: number; /** On a Crew Day's link: which house. */ house?: string }) =>
   post<GuestPaymentSheet>(`${link(token)}/pay`, data, PUBLIC_PAGE);
 export const confirmLink = (token: string, guestReceiptToken: string) =>
   post<GuestPaid>(`${link(token)}/confirm`, { guest_receipt_token: guestReceiptToken }, PUBLIC_PAGE);

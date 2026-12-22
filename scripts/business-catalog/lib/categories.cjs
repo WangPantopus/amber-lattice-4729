@@ -28,8 +28,12 @@ const HOME_LIKE_DETAILED = [
   'mobile_car_wash', 'auto_detailing', 'mobile_mechanic', 'tree_service', 'snow_removal_service',
 ];
 
-// AllThePlaces tags (key=value) for the same kinds of business.
-const HOME_LIKE_ATP = ['craft=handyman', 'amenity=childcare', 'amenity=kindergarten'];
+// AllThePlaces tags (key=value) for the same kinds of business. A chain's own nursery school is nobody's home.
+const HOME_LIKE_ATP = [
+  'craft=handyman', 'craft=plumber', 'craft=electrician', 'craft=hvac', 'craft=roofer', 'craft=painter', 'craft=carpenter',
+  'craft=cleaning', 'craft=gardener', 'shop=pest_control', 'office=moving_company',
+];
+const CHILDCARE_ATP = ['amenity=childcare', 'amenity=kindergarten'];
 
 // Not businesses: Overture's natural and geographic features (lakes, rivers, peaks, islands), and its parks and
 // historic sites. Counted in the report, never put in the catalog.
@@ -51,6 +55,7 @@ const NOT_BUSINESS_ATP = [
 // "Alma, MI"), and Seattle's ball fields, courts and wading pools, which call themselves sports centres.
 const NOT_BUSINESS_FEEDS = [
   'national_register_of_historic_places', 'our_airports', 'gbfs', 'amtrak_ca_us',
+  'stasher', // luggage kept in other people's shops, under the shop's name and with no address
   'seattle_parks_and_recreation_baseball_fields_us', 'seattle_parks_and_recreation_basketball_courts_us',
   'seattle_parks_and_recreation_tennis_courts_us', 'seattle_parks_and_recreation_wading_pools_us',
 ];
@@ -130,13 +135,127 @@ const PRACTITIONER_CODES = [
   'office=lawyer', 'office=insurance', 'office=estate_agent', 'office=accountant', 'office=financial_advisor',
 ];
 
+// Stores with counters of their own. A listing with the store's name and a counter's word ("Fred Meyer Pharmacy",
+// "Safeway Fuel Station", "Wilsonville Toyota Service"), or with the store's name and a counter's kind, is a part of the
+// store: it has its own hours, and may close alone.
+const DEALER_CODES = ['auto_dealer', 'used_auto_dealer'];
+const STORE_CODES = [
+  'grocery_store', 'supermarket', 'shop=supermarket', 'superstore', 'department_store', 'shop=department_store',
+  'discount_store', 'warehouse_club_store', 'shop=wholesale', 'home_improvement_store', 'shop=doityourself',
+  'shop=car', ...DEALER_CODES,
+];
+const COUNTER_CODES = [
+  'pharmacy', 'drugstore', 'amenity=pharmacy', 'gas_station', 'fueling_station', 'amenity=fuel', 'jewelry_store',
+  'eyewear_store', 'optometry', 'vision_or_eye_care_clinic', 'shop=optician', 'camera_and_photography_store',
+  'tire_shop', 'oil_change_station', 'automotive_repair', 'shop=car_repair', 'auto_parts_store', 'shop=car_parts',
+  'nursery_and_gardening_store', 'check_cashing_payday_loans', 'mobile_phone_store', 'mobile_phone_repair',
+];
+const COUNTER_WORDS = [
+  'pharmacy', 'fuel(?: station| center)?', 'gas(?:oline| station)?', 'jewelers', 'service(?: center| department| dept)?',
+  'parts(?: center| department| dept)?', 'service (?:and|&) parts', 'parts (?:and|&) service', 'auto care centers?',
+  'auto center', 'garden center', 'patio & garden services',
+  'bakery', 'deli', 'floral', 'vision(?: center| & glasses)', 'optical(?: center| department)?', 'photo center',
+  'portraits', 'salon', 'house cleaning services', 'money(?: center| services)?', 'food court',
+  'tire(?: center| service center)?', 'tech(?: services)?', 'pet services', 'wireless services', 'mobile', 'car wash',
+  'grocery pickup and delivery',
+];
+// Machines that also stand by themselves, and those that nearly always stand in somebody's shop.
+const STANDING_CODES = ['amenity=vending_machine', 'ev_charging_station', 'amenity=charging_station'];
+const MACHINE_CODES = ['atm', 'amenity=atm', ...STANDING_CODES];
+const MONEY_DESK_CODES = ['money_transfer_service', 'amenity=money_transfer'];
+
+// Kinds whose code says little to a person ("Fuel", "Car"), most of them from the chains' own lists.
+const PLAIN_KINDS = {
+  atm: 'ATM', 'amenity=atm': 'ATM', 'amenity=fuel': 'Gas station', 'amenity=doctors': 'Medical office',
+  'amenity=charging_station': 'EV charging station', 'leisure=fitness_centre': 'Gym',
+  'healthcare=psychotherapist': 'Therapist', 'office=estate_agent': 'Real estate agent', 'office=it': 'IT company',
+  'shop=car': 'Car dealer', 'shop=car_repair': 'Auto repair', 'shop=car_parts': 'Auto parts store',
+  'shop=tyres': 'Tire shop', 'shop=motorcycle': 'Motorcycle dealer', 'shop=bicycle': 'Bike shop',
+  'shop=convenience': 'Convenience store', 'shop=wholesale': 'Warehouse club', 'shop=hardware': 'Hardware store',
+  'shop=doityourself': 'Home improvement store', 'shop=houseware': 'Home goods store', 'shop=paint': 'Paint store',
+  'shop=furniture': 'Furniture store', 'shop=bed': 'Mattress store', 'shop=clothes': 'Clothing store',
+  'shop=shoes': 'Shoe store', 'shop=jewelry': 'Jewelry store', 'shop=toys': 'Toy store', 'shop=gift': 'Gift shop',
+  'shop=video_games': 'Video game store', 'shop=party': 'Party supply store', 'shop=craft': 'Craft store',
+  'shop=pastry': 'Bakery', 'shop=beauty': 'Beauty salon', 'shop=hairdresser': 'Hair salon',
+  'shop=mobile_phone': 'Cell phone store', 'shop=medical_supply': 'Medical supply store', 'shop=gas': 'Gas supplier',
+  'shop=storage_rental': 'Self storage', 'shop=plant_hire': 'Equipment rental', 'shop=sports': 'Sporting goods store',
+  'shop=copyshop': 'Print and copy shop', 'shop=books': 'Bookstore', 'shop=electronics': 'Electronics store',
+  'shop=stationery': 'Stationery store', 'shop=cosmetics': 'Cosmetics store', 'shop=trade': 'Building supply store',
+  'shop=hairdresser_supply': 'Beauty supply store', 'shop=nutrition_supplements': 'Vitamins and supplements store',
+  'shop=fashion_accessories': 'Fashion accessories store', 'shop=swimming_pool': 'Pool supply store', 'shop=pet': 'Pet store',
+  'shop=carpet': 'Carpet store', 'shop=flooring': 'Flooring store', 'shop=tiles': 'Tile store', 'shop=coffee': 'Coffee shop',
+  'shop=confectionery': 'Candy store', 'shop=chocolate': 'Chocolate shop', 'shop=dairy': 'Dairy store', 'shop=water': 'Water supplier',
+  'shop=alcohol': 'Liquor store', 'shop=wine': 'Wine shop', 'shop=cannabis': 'Cannabis store', 'shop=outdoor': 'Outdoor gear store',
+  'shop=interior_decoration': 'Home decor store', 'shop=musical_instrument': 'Musical instrument store', 'shop=games': 'Game store',
+  'shop=second_hand': 'Thrift store', 'shop=agrarian': 'Farm supply store', 'shop=rental': 'Rental service', 'shop=caravan': 'RV dealer',
+  'shop=boat': 'Boat dealer', 'shop=watches': 'Watch store', 'shop=power_tools': 'Power tool store', 'shop=pyrotechnics': 'Fireworks store',
+  'shop=telecommunication': 'Internet and phone service', 'shop=money_lender': 'Loan office', 'shop=bag': 'Luggage and bag store',
+  'shop=frame': 'Framing shop', 'shop=window_blind': 'Window blind store', 'shop=pawnbroker': 'Pawn shop',
+  'office=insurance': 'Insurance agency', 'office=mortgage': 'Mortgage lender', 'office=financial': 'Financial services',
+  'office=government': 'Government office', 'craft=signmaker': 'Sign shop', 'craft=gardener': 'Lawn care', 'craft=cleaning': 'Cleaning service',
+  'amenity=kindergarten': 'Preschool', 'amenity=veterinary': 'Veterinarian', 'amenity=cinema': 'Movie theater', 'amenity=toilets': 'Restrooms',
+  'amenity=bicycle_rental': 'Bike rental', 'amenity=post_box': 'Mail drop box', 'amenity=community_centre': 'Community center',
+  'amenity=social_centre': 'Social center', 'leisure=sports_centre': 'Sports center', 'leisure=pitch': 'Sports field',
+  'leisure=slipway': 'Boat ramp', 'healthcare=physiotherapist': 'Physical therapist', 'healthcare=birthing_centre': 'Birth center',
+  'man_made=charge_point': 'EV charging station', ev_charging_station: 'EV charging station',
+};
+
 const list = (values) => values.map((v) => `'${v}'`).join(', ');
 
-/** SQL true when a source row (columns basic_category, category, categories, source) is home-like by what it does. */
+/** SQL true when a source row (columns basic_category, category, categories, source, brand_wikidata) is home-like by what it does. */
 function homeLikeSql() {
   return `(basic_category IN (${list(HOME_LIKE_BASIC)})
     OR list_has_any(categories, [${list(HOME_LIKE_DETAILED)}])
-    OR (source = 'alltheplaces' AND category IN (${list(HOME_LIKE_ATP)})))`;
+    OR (source = 'alltheplaces' AND (category IN (${list(HOME_LIKE_ATP)})
+      OR (category IN (${list(CHILDCARE_ATP)}) AND brand_wikidata IS NULL))))`;
+}
+
+/**
+ * SQL for the listings that are only a part of the place they were tied to: a machine, a money desk, or a store's
+ * counter. Such a row says nothing about the place's name, kind, hours or closing, and a `guest`, another company's
+ * machine or desk, nothing about its brand, phone or website either. A place with nothing but parts has none. Reads
+ * `rows` and `ties` (rid, g).
+ */
+function partsOfPlacesSql() {
+  // Without the store's number ("FRED MEYER #00024").
+  const fold = (text) => `regexp_replace(trim(regexp_replace(regexp_replace(lower(${text}), '[''’.]', '', 'g'), '[^a-z0-9&]+', ' ', 'g')), ' [0-9]+$', '')`;
+  const goesOn = (longer, shorter) => `starts_with(${longer} || ' ', ${shorter} || ' ')`;
+  const named = (names, called) => `coalesce(len(list_filter(${names}, lambda n: ${goesOn('n', called)} OR ${goesOn(called, 'n')})) > 0, FALSE)`;
+  return `
+    WITH listings AS (
+      SELECT t.g, r.rid, ${fold('r.name')} AS name, ${fold('coalesce(r.brand, r.name)')} AS company, r.category AS kind, r.is_practitioner
+      FROM rows r JOIN ties t USING (rid) WHERE r.is_place
+    ), listed AS MATERIALIZED (
+      SELECT *,
+        -- "Bank of America Financial Center & Drive-Thru ATM" is a branch.
+        coalesce(kind IN (${list([...MACHINE_CODES, ...MONEY_DESK_CODES])}), FALSE)
+          OR (regexp_matches(name, '(^| )atm( |$)') AND kind IS DISTINCT FROM 'amenity=bank') AS machine,
+        -- Not "Pearl Street Market & Deli", and not what a chain's own list calls a store.
+        CASE WHEN coalesce(kind, '') NOT LIKE 'shop=%' THEN
+          nullif(regexp_extract(name, '^(.*[a-z0-9]) (?:${COUNTER_WORDS.join('|')})$', 1), '') END AS counter_of
+      FROM listings
+    ), places AS (
+      SELECT g, list(DISTINCT name) AS names,
+        list(DISTINCT name) FILTER (WHERE kind IN (${list(STORE_CODES)}) AND counter_of IS NULL) AS stores,
+        list(DISTINCT name) FILTER (WHERE kind IN (${list(STORE_CODES)}) AND counter_of IS NULL AND kind NOT IN (${list(DEALER_CODES)})) AS sure
+      FROM listed WHERE NOT machine GROUP BY g
+    ), known AS (
+      -- A bank's machine at its own branch. The lists of machines often call one by the shop it stands in.
+      SELECT l.*, p.stores, p.sure, ${named('p.names', 'l.company')}
+          OR (coalesce(l.kind, '') = 'amenity=vending_machine' AND ${named('p.names', 'l.name')}) AS own
+      FROM listed l JOIN places p USING (g)
+    ), parts AS MATERIALIZED (
+      SELECT g, rid, machine AND NOT own AS guest FROM known
+      -- "Coinstar" and "Coinstar Kiosk" are one machine, and nothing else.
+      WHERE (machine AND NOT (own AND coalesce(kind IN (${list(STANDING_CODES)}), FALSE)))
+        -- Not a bakery that another list calls "Castle Rock Bakery & Coffee", a grocery.
+        OR len(list_filter(stores, lambda n:
+          ${goesOn('counter_of', 'n')} OR (${goesOn('n', 'counter_of')} AND NOT ${goesOn('n', 'name')}))) > 0
+        OR (kind IN (${list(COUNTER_CODES)}) AND ${named('sure', 'name')})
+        OR (stores IS NOT NULL AND (regexp_matches(name, ' (parts|service) dep(t|artment)$')
+          OR (is_practitioner AND NOT ${named('stores', 'name')}))) -- a doctor inside the store
+    )
+    SELECT rid, guest FROM parts WHERE g IN (SELECT g FROM listed ANTI JOIN parts USING (rid))`;
 }
 
 /** SQL true when a source row isn't a business at all. */
@@ -187,11 +306,13 @@ function streetKeySql(streetCol, zipCol) {
 /** SQL turning a category code ('coffee_shop', 'amenity=cafe') into the words shown ('Coffee shop', 'Cafe'). */
 function categoryLabelSql(column) {
   const words = `replace(regexp_replace(${column}, '^[a-z_:]+=', ''), '_', ' ')`;
-  return `CASE WHEN ${column} IS NULL THEN NULL ELSE upper(${words}[1]) || ${words}[2:] END`;
+  const plain = Object.entries(PLAIN_KINDS).map(([code, label]) => `WHEN '${code}' THEN '${label}'`).join(' ');
+  return `CASE ${column} ${plain} ELSE upper(${words}[1]) || ${words}[2:] END`;
 }
 
 module.exports = {
   homeLikeSql,
+  partsOfPlacesSql,
   notBusinessSql,
   notCommercialKindSql,
   isPractitionerSql,

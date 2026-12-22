@@ -31,7 +31,7 @@ const FIXED: Record<string, string> = {
   '/verify-claim': 'Check a Pantopus residency claim code live against the holder’s current address verification.',
   '/verify-residency': 'Enter the 16-character code on a Pantopus residency letter to confirm it is genuine and active.',
   '/home-safety': 'Check any U.S. address free: flood zone, wildfire, earthquake, radon, drinking water and nearby sites.',
-  '/cards': 'A Christmas card they open by hand.',
+  '/cards': 'A card they open by hand.',
   '/start': 'Type an address and get its public record in plain words.',
   '/guides': 'Plain guides to the home, its records and the people around it.',
   '/privacy': 'What Pantopus collects, why, and the choices you have.',

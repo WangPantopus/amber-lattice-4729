@@ -19,6 +19,8 @@ data class BusinessMapResponse(
     @Json(name = "cells") val cells: List<BusinessMapCell> = emptyList(),
     @Json(name = "listings_total") val listingsTotal: Int = 0,
     @Json(name = "listings_truncated") val listingsTruncated: Boolean = false,
+    /** The first look at a place: some of its shops are still being read. Ask again in a moment. */
+    @Json(name = "listings_pending") val listingsPending: Boolean = false,
     @Json(name = "release") val release: String? = null,
     @Json(name = "attribution") val attribution: String? = null,
 )
@@ -169,8 +171,34 @@ data class BusinessMapSearchResponse(
     @Json(name = "listings_total") val listingsTotal: Int = 0,
     @Json(name = "listings_page") val listingsPage: Int = 1,
     @Json(name = "listings_has_more") val listingsHasMore: Boolean = false,
+    /** Some of the shops here are still being read, as the map's answer says it. */
+    @Json(name = "listings_pending") val listingsPending: Boolean = false,
+    /** Nothing where the person looked matched, so these are the closest that do. */
     @Json(name = "expanded_search") val expandedSearch: Boolean = false,
+    @Json(name = "expanded_near") val expandedNear: BusinessMapNear? = null,
 )
+
+/** Where a widened search's closest match is; no point when that business keeps its address private or serves an area. */
+@JsonClass(generateAdapter = true)
+data class BusinessMapNear(
+    @Json(name = "city") val city: String? = null,
+    @Json(name = "state") val state: String? = null,
+    @Json(name = "lat") val lat: Double? = null,
+    @Json(name = "lng") val lng: Double? = null,
+) {
+    /** Said over a widened search's rows, on the map and in "Order, book & shop". */
+    val words: String
+        get() {
+            val town = city?.trim().orEmpty()
+            return "No matches right here — showing ${if (town.isEmpty()) "the closest" else "closest near $town"}"
+        }
+}
+
+/** [BusinessMapNear.words] for a widened search, whether or not it says near where; null when nothing was widened. */
+fun closestWords(
+    expanded: Boolean,
+    near: BusinessMapNear?,
+): String? = if (expanded) (near ?: BusinessMapNear()).words else null
 
 /** `GET /api/businesses/suggest`: instant typeahead across businesses, catalog listings, categories and addresses. */
 @JsonClass(generateAdapter = true)

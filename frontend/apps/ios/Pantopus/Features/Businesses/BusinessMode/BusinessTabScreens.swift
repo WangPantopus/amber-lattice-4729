@@ -104,6 +104,8 @@ struct BusinessSubTabHub<Content: View>: View {
     let tab: RootTab
     let title: String
     let context: BusinessTabContext
+    /// Sub-tabs this server has nothing for.
+    var without: Set<BusinessSubTab> = []
     @ViewBuilder let content: (BusinessSubTab) -> Content
     /// What the person picked, and what had been asked by then: a later ask wins.
     @State private var picked: Pick?
@@ -121,7 +123,7 @@ struct BusinessSubTabHub<Content: View>: View {
     }
 
     private var shown: [BusinessSubTab] {
-        context.access?.subTabs(of: tab) ?? []
+        (context.access?.subTabs(of: tab) ?? []).filter { !without.contains($0) }
     }
 
     /// What waits in a sub-tab, beside its name ("Orders 2"), the same numbers Home's banner says.

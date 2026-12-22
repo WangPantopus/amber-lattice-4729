@@ -13,7 +13,7 @@ import { decodeError, fieldErrors } from "@/components/scheduling/decodeError";
 import { Avatar } from "./Avatars";
 import { createHomeEvent, updateHomeEvent, type HomeEventInput } from "./api";
 import {
-  PICKABLE_CATEGORIES,
+  pickableFor,
   REMINDER_OPTIONS,
   REPEAT_OPTIONS,
   isoToLocalInput,
@@ -304,7 +304,7 @@ export default function AddEditEventForm({
         {/* Category */}
         <Section overline="Category">
           <div className="flex flex-wrap gap-1.5">
-            {PICKABLE_CATEGORIES.map((c) => {
+            {pickableFor(event?.event_type).map((c) => {
               const on = c.value === category;
               return (
                 <button

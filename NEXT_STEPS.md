@@ -29,14 +29,15 @@ Checked on December 21 against GitHub, the code and the live servers. The sectio
 
 - **Production** runs the December 17 promotion ([#6111](https://github.com/WangPantopus/amber-lattice-4729/pull/6111)). Nothing has been promoted since.
 - **Store builds 2.3.0** were cut from that promotion and uploaded the same night, to TestFlight and Play's internal track. The last public versions written down here are iPhone 2.2.0 and Android 2.2.1, on December 3.
-- **Waiting on `dev` for your next promotion**, with 29 database migrations: Wave D, Wave 1, the easier navigation with Business Mode, the business catalog's second version, and three pieces with no section of their own: the new homepage ([#6112](https://github.com/WangPantopus/amber-lattice-4729/pull/6112) to [#6115](https://github.com/WangPantopus/amber-lattice-4729/pull/6115), [#6128](https://github.com/WangPantopus/amber-lattice-4729/pull/6128)), search suggestions with Ask the Map ([#6437](https://github.com/WangPantopus/amber-lattice-4729/pull/6437), [#6439](https://github.com/WangPantopus/amber-lattice-4729/pull/6439)) and profile links that open the app ([#6127](https://github.com/WangPantopus/amber-lattice-4729/pull/6127)). Real-World Dispatch and gift cards come along switched off.
+- **Waiting on `dev` for your next promotion**, with 29 database migrations: Wave D, Wave 1, the easier navigation with Business Mode, the business catalog's second version, and three pieces with no section of their own: the new homepage ([#6112](https://github.com/WangPantopus/amber-lattice-4729/pull/6112) to [#6115](https://github.com/WangPantopus/amber-lattice-4729/pull/6115), [#6128](https://github.com/WangPantopus/amber-lattice-4729/pull/6128)), search suggestions with Ask the Map ([#6437](https://github.com/WangPantopus/amber-lattice-4729/pull/6437), [#6439](https://github.com/WangPantopus/amber-lattice-4729/pull/6439)) and profile links that open the app ([#6127](https://github.com/WangPantopus/amber-lattice-4729/pull/6127)). Added late on December 21: step 1 of Pulse, made simple, with one more migration (its own section). Real-World Dispatch and gift cards come along switched off.
 - **On for everyone in production**, from the migrations, the release checklist and the live site: Pulse, reinvented; business claim and the business file; payment links, tips, refunds and the business statement; Moments with elevation; Around you; card shelves, travelling cards and thank-you cards; the public business directory. Also live, with no section of their own: Today's long brief, businesses answering people in Pulse, quotes and bookings, and the business insights.
 - **Off in production** unless you switched them on yourself: mail campaigns and Earn, faster home verification, guests answering a plan in a browser, the bring list, occasions, the plans' paid steps and extras, and sports. For the business map, see its section.
 
 **Dates to keep:**
 
 - December 23, if you can: promote `dev` to `master` so cards without an account are live for December 24 and 25, when searches for online Christmas cards peak ("Cards without an account").
-- December 26, 1:17 AM Pacific: the monthly business catalog build runs from `master` ("Business catalog, second version").
+- December 24, 7:17 AM Pacific: the address registry's monthly run, from `master`. With the promotion in before it, the business catalog gets its checked addresses without a run by hand ("Business catalog, second version").
+- December 26, 1:17 AM Pacific: the monthly business catalog build runs from `master` (same section).
 - December 26: thank-you cards open by themselves. Christmas cards stop sending when December 31 ends, and the year-round photo card opens January 1.
 - December 31, before the evening: promote `dev` to `master`. Until then production tells Camas homes with Friday garbage to put their bins out that night, and the city doesn't collect on January 1 (section 2).
 - January 9: the month's county record builds start again from `master`, so repaired sources need promoting first ("County home records").
@@ -760,7 +761,8 @@ Phases 0 and 1 of the [Street Organizer launch plan](docs/product/street-organiz
 - [x] Close the business fee leak and check the invoice flow (October 22). [#2571](https://github.com/WangPantopus/skinny-pantopus/pull/2571) and [#2572](https://github.com/WangPantopus/skinny-pantopus/pull/2572) merged as `2fc6ec5ed` and are in production: a fee under 10% applies only after Pantopus verifies the business type, and the crew is told when an invoice is refunded. In Stripe test mode a household paid a crew's $160 invoice on the web, iOS and Android, and the crew was paid $136 (15%); a founding business was paid $90 of $100 (10%). Not checked: Stripe's own onboarding form, live keys, and the crew's screens on Android.
 - [ ] What a street day needs from households and crews, found by that check and written into the kit: a crew gets 10% only after you approve its document and it claims a founding slot in the iOS or Android app (15% otherwise); a crew can invoice only people who have messaged its business page; households pay from the invoice notification, because no screen lists received invoices; refunds are an admin step (no refund button). The session proposed two fixes as cards: a list of received invoices on all three apps, and a server check that refuses invoices to people a business doesn't know.
 - [x] October 26: live payment configuration and the payment schedules are enabled ([checklist P11](docs/release/prod-config-checklist.md#p11-live-payments-for-crew-day-founder)). The final 2.0.7 candidates use the live publishable key: iOS build 87 is waiting for review and Android version code 29 is submitted for production review. They replace the 2.0.6 candidates; public release remains manual on both stores. A real card payment, refund, delayed transfer and bank payout remain founder acceptance checks.
-- [ ] **Before each street day, mark its households** on pantopus.com/app/admin/crew-days (added December 21; your account needs the admin role): type the crew's business username, then the email address or username of the person the crew will invoice at each house. The crew's first invoice to each then carries the rate for a customer Pantopus brought (15%, or 10% for a founding crew, card processing included), and the crew sees it before sending. The household pays the same, and no longer has to message the crew's page first. Mark them before the crew sends a quote or an invoice: one already sent keeps the crew's own-customer rate until the crew takes it back. Have the crew send an invoice, not a payment link, which always counts as its own customer, as does a household that has already paid that crew. The page then shows what each household paid and what Pantopus kept, for the street day log.
+- [ ] **For each street day, make its payment link** on pantopus.com/app/admin/crew-days (added December 22; your account needs the admin role): type the crew's business username, then what a house gets, the price, the sales tax the crew collects if any, the street and day, and the last day to pay. Every house on the street pays that one link, with no account: it gives its house number and an email address for the receipt. Share the link, or print the card with its QR code. The crew is charged as for a customer Pantopus brought (15%, or 10% for a founding crew, card processing included) and is told the price and the rate when you make the link; a house that had already paid that crew counts as the crew's own customer. The page lists each house that paid and what Pantopus kept, and can stop the link. The crew must be verified, have its page published and its payouts set up; the page says what is missing. Not checked: a real card (there is no Stripe test key on the build machine), so pay one link yourself before the first street day.
+- [ ] **Or, for a household with an account that gets an invoice, mark it first** on the same page: type the crew's business username, then the email address or username of the person the crew will invoice at each house. The crew's first invoice to each then carries the rate for a customer Pantopus brought (15%, or 10% for a founding crew, card processing included), and the crew sees it before sending. The household pays the same, and no longer has to message the crew's page first. Mark them before the crew sends a quote or an invoice: one already sent keeps the crew's own-customer rate until the crew takes it back. Have the crew send an invoice, not a payment link of its own, which always counts as its own customer, as does a household that has already paid that crew. The page then shows what each household paid and what Pantopus kept, for the street day log.
 - [ ] The first street day on business invoices. Log homes, price, what Pantopus kept and your hours in the kit's street day log.
 
 - [ ] Phase 0, now to mid-October: talk to five to eight local crews about route savings, per-home prices, weather rules and paying for postcards. Pick one or two exterior services.
@@ -2195,7 +2197,7 @@ These are yours:
 
 ## Easier navigation: side menu, Orders, bookings & rewards, Pay & Wallet and Business Mode (added December 20)
 
-You asked on December 20 for Pantopus to be the easiest app to find your way around, from your spec and prototype, without removing or breaking anything. All of it is in `dev`, on the web, iPhone and Android, and goes to staging with it. It is on for everyone once there: no new switch, no server or database change. What each screen holds now, and where every older row went, is in [docs/product/nav-simplification](docs/product/nav-simplification/README.md).
+You asked on December 20 for Pantopus to be the easiest app to find your way around, from your spec and prototype, without removing or breaking anything. All of it is in `dev`, on the web, iPhone and Android, and goes to staging with it. It is on for everyone once there: no new switch and no database change; on the server only two things changed, what the assistant knows about the menus and how the business map reads a wide view. What each screen holds now, and where every older row went, is in [docs/product/nav-simplification](docs/product/nav-simplification/README.md).
 
 In short:
 
@@ -2204,25 +2206,90 @@ In short:
 - **🔍 and + on Today and Pulse**, a quick strip under the house on Today, and Needs you listing ready orders, bills, quotes and new business orders. Every Today card stays; the Personal bottom bar is unchanged.
 - **Business Mode:** on the apps, a business's own bottom bar Home · Orders · Catalog · Money · Customers (by permission: counter staff never see Money) and a six-row setup menu with `← Back to Personal`; on the web, the same five pillars in the business sidebar and sub-tabs in the page.
 
+**Second round (December 21 and 22).** You asked what else could be better. Every screen was compared again with your spec and prototype, this time with production's own switches on (the first check had the business map and mail campaigns off, which production has on), and the gaps were closed. Nothing was removed.
+
+Easier now:
+
+- **Today:** Needs you sits right under the house, above the hourly forecast, in the same words on the three apps, and no longer pushes your older reminders out.
+- **Order, book & shop** is one page behind every way in: search, Order pickup, Book a service, Ask for a quote, what you ordered before, then the businesses, each with its own button. Map is one tap inside and has a way back. Where few businesses are on Pantopus yet, "More businesses nearby" lists places from the map, to look at only.
+- **A business's Home opens on the counter:** what waits (new orders, booking requests, quotes asked), then Take payment · Mark sold out · Send invoice or quote · Post a Moment, and each button does the thing itself. The setup steps fold away. Money starts with Counter QR · Pay link · Send invoice. Tabs show counts ("Orders 2").
+- **The menu** shows the person's photo, or the business's logo and whole name, whether the business is open for orders, and its live page one tap away.
+- **On the phones** Delete account has its own row in Settings (the older way still works, and the store page and help name both), Back returns to the tab you came from, and a chat notification opens over the business tab.
+- **A business's Activity log** says what happened in words ("Accepted an order: P-101") instead of the server's codes.
+
+Repaired:
+
+- **A business's booking setup belonged to the person signed in.** "Connect Stripe" there set up the owner's own payout account instead of the shop's, and its reminders and booking limits opened the owner's own. **This is in production today, on the web and the phones,** until this is promoted and the new apps are out ([6611](https://github.com/WangPantopus/amber-lattice-4729/pull/6611)).
+- **Order, book & shop on the web** ran off the side of a phone screen, and with the business map on, every way in opened the bare map instead of the page. Only on staging, never in production.
+- **The business map could stop the server.** Opened by somebody without a home, it asked for the whole country at once, and the server answered nobody meanwhile. It came with the new business catalog, so it was on staging and never in production ([6544](https://github.com/WangPantopus/amber-lattice-4729/pull/6544)).
+- **The narrow icon menu on a computer** opened under the pointer with its rows moved, so a click could open the page above the one you aimed at ([6546](https://github.com/WangPantopus/amber-lattice-4729/pull/6546)).
+- **The assistant** knows the new menu, where the older rows went, and the Pulse each person has.
+
 **Checked together** on one local server and database on `dev` with made-up people and businesses (a beginner with and without a home, a customer with a ready order, a bill, a booking, a punch card and a quote, a bakery owner with two new orders, an owner of two businesses, counter-only staff, and a person with Pulse, reinvented off), in Chrome at 1920 px and 375 px, the iPhone app in a simulator and the Android app in an emulator, Light and Dark, Large Text on iPhone, with relaunches (Business Mode remembered, Personal bar order unchanged), every old link and notification address, and against the production server's code (`master`), where new parts hide instead of breaking. Details: `~/pantopus-nav-simplification/status/walk-final.md`. Found on the way and fixed: the Orders tab showing an error against the older server and long business names squeezed in the web menu ([6282](https://github.com/WangPantopus/amber-lattice-4729/pull/6282)); "Active now" leaving out waiting quotes on iPhone ([6283](https://github.com/WangPantopus/amber-lattice-4729/pull/6283)); a personal link opened in Business Mode staying inside it, and a new-order notification tapped on a closed app opening outside Business Mode ([6294](https://github.com/WangPantopus/amber-lattice-4729/pull/6294) Android, [6403](https://github.com/WangPantopus/amber-lattice-4729/pull/6403) iPhone).
 
 **Not checked:** real phones and real pushes; staging and production themselves; Pay & Wallet past the iPhone's own passcode prompt (it asks for the phone's passcode first, as Wallet & Payments did).
 
+**The second round, checked** (December 22) on a local server brought to `dev`'s newest code and database changes, with the same made-up people and businesses and production's own switches, each of them also off for one person: the web's production build at phone, tablet and computer widths, the iPhone app in a simulator, and the Android app in an emulator on a GitHub machine, as you allowed. Every row of the web's old menus and pages, and every text and way into a screen of the two older apps, was compared with the new ones: nothing is gone that wasn't meant to move. Old links and notifications still open the right place. All three new apps were also used against production's server of today: what it doesn't have yet stays away. Details: `~/pantopus-nav-simplification/status/walk-round2.md`.
+
+**Where it stands on December 22.** Both rounds are in `dev`, on the server, the web, iPhone and Android. The last pass over both phones is done: on the iPhone, Today with the house and with At home | Around you, a pickup order's card on the Lock Screen, and the app against production's server; on Android the real map, and the pages that lead to Stripe, opened and left again. It found one thing, which is repaired: on Android a word taken from Order, book & shop to the map showed no pins for the businesses on Pantopus.
+
+**Not checked in the second round:** real phones and real pushes; staging and production themselves (a search over the whole country on staging needs your own sign-in); a real Stripe account.
+
 These are yours:
 
-- [ ] **Walk it on staging** after the next promotion: the side menu, Orders, bookings & rewards, Pay & Wallet, 🔍 and + on Today and Pulse, and Business Mode with your own business (and a staff account without Money access, if you have one).
-- [ ] **New store builds** carry the iPhone and Android screens. Today's store apps keep their current menus and keep working against the new server.
-- [ ] **Promote `dev` to `master`** when staging looks right (one merge-commit PR, as always). The web changes go live with it.
+- [ ] **Walk it on staging** (staging.pantopus.com; the phones need a build made from `dev`): the side menu, Orders, bookings & rewards, Pay & Wallet, 🔍 and + on Today and Pulse, Order, book & shop, and Business Mode with your own business (and a staff account without Money access, if you have one).
+- [ ] **New store builds** carry the iPhone and Android screens, and the payout repair for the phones. Today's store apps keep their current menus and keep working against the new server.
+- [ ] **Promote `dev` to `master`** when staging looks right (one merge-commit PR, as always). The web changes go live with it, the payout repair among them.
+- [ ] **After that, owners who pressed "Connect Stripe" in a business's booking setup press it once more.** What they set up before is their own account; the business still has none. The page now shows only the business's.
 
 **Decide.** Each works as written today; say which you want changed.
 
 - [ ] **The new Pulse's +.** It kept your own + chooser (a Moment, a post, with how long each lasts) and gained "Start a Plan", "Find help or quotes" and the "Posting for <Business>?" line under them, instead of the spec's plain four-tile sheet. It has no second +, and a shopping-bag "Order, book & shop" button sits beside 💬 (two magnifiers would have sat side by side).
-- [ ] **Rows the spec did not name** (Search, My Pulse, Support Trains, Beacon, listings, tasks and bids where those are on) are in a collapsed **More** group, so nothing disappears. On the desktop web sidebar, Scheduling, Audience and My Beacon kept their place.
+- [ ] **Rows the spec did not name** (Search, My Pulse, Support Trains, Beacon, listings, tasks and bids where those are on) are in a collapsed **More** group, so nothing disappears. Since the second round the desktop web sidebar does the same with Scheduling, Audience and My Beacon.
 - [ ] **Counter staff.** The spec's example shows Home · Orders · Catalog, but staff can open the punch card today, so they also get Customers (Reviews, Loyalty & Offers). They never see Money.
 - [ ] **One set of words on all three apps** where the docs differed: Catalog's sub-tabs "Items & stock · Hours & booking · Registers", and the exit "← Back to Personal".
-- [ ] **"Active now" counts waiting quotes:** bills to pay, ready pickup orders, bookings today and quotes waiting, on all three apps.
+- [ ] **What "Active now" counts,** the same on all three apps: pickup orders ready and in progress, bills to pay, bookings today, new booking times to answer, quotes waiting and requests to answer.
 - [ ] **Universal links on iPhone.** Emailed `pantopus.com/app/...` links (an invoice, My bookings) open Safari, not the app, because the iPhone link file never claimed `/app/*`. Unchanged by this build; claiming them is a small web change if you want the app to open.
 - [ ] **Large Text on iPhone.** The side menu's text keeps its size at Large Text, as before this build; the screens behind it grow. Say if the menu should grow too.
+- [ ] **A business's Money has no search and no PDF statement.** Your spec names both; the server has neither yet (a month's statement comes as a spreadsheet). Say if you want them built.
+- [ ] **"Mark sold out" on the Home of a business that only sells services** opens a list with nothing to switch off. It stays, because your spec shows the four buttons always; say if it should be hidden there.
+- [ ] **A pickup order's receipt is on the order,** under Orders, and not in Receipts, which holds bills, bookings, quotes, session packages and plans. Say if you want it in both.
+- [ ] **Gift cards on the phones.** People can buy and use them there; a business can set them up only on the web. Say if you want that screen in the apps.
+- [ ] **One sentence in both phone apps' cookie policy** says "Analytics is opt-in via Settings → Privacy", and there is no such setting. It is live today. Your wording to change, or a setting to add.
+- [ ] **Small things left for later:** on a phone-wide browser about one screen of filters comes before the first result in Order, book & shop; the arrow keys don't move along a strip of tabs; the small "CHRISTMAS" line on the Christmas card is a little faint; in dark, the new Pulse's blue is faint on a searched place; in a window 1,024 to about 1,180 px wide the messages button covers the right end of `Save package` (as before this build); on the web, someone who may not change a business's services still finds `Limits & notice` on the hours page and is refused only at `Done` (also older); on the iPhone, in dark, the small labels on Pay & Wallet's balance card are faint, a business's Booking settings say `Stripe · connected` on the row while the page behind it says `Account setup incomplete`, and VoiceOver reads "from 1 reviews" when there is one (all three older than this build); without a connection the iPhone's offline strip on Hours & booking stands under the two rows, not at the top; on Android, with the phone's largest text, two small lines on Pay & Wallet's balance card end early ("Nothing in escrow", "0 credits this month"; also older); on the iPhone, a link to the locations of a business that isn't yours says `Couldn't load locations` instead of saying that you can't open it; on Android's business map, Enter on a physical keyboard also presses the page's first button, and without a search word the row of cards can lack the businesses on Pantopus until the map moves, though their pins are there (both older).
+
+## Pulse, made simple: step 1 (added December 21)
+
+You asked for Pulse and Moments to be easy to use and good to scroll and post in. The walk through all three apps found that people couldn't get to the list or trust its order. You approved the first step the same day, and it is built on the web, iPhone and Android. [What was wrong, what changed and the rules that hold now](docs/product/pulse-made-simple-2026-12-21/README.md).
+
+It is for everyone with the new Pulse on, which is everyone in production, so the website changes with your next promotion and the phones with their next store builds. The older Pulse is as it was.
+
+- [x] **The list opens with a swipe up,** and opens at the size the person last chose. One tap opens a post, and the map stays still.
+- [x] **The order is the one our public page promises:** by distance from the person's own place, then newest. Moving the map no longer shuffles the list.
+- [x] **Your own new post comes first,** with one line that says who can see it. "Set your Home once…" waits at least 8 seconds after it.
+- [x] **One name for each kind of post,** said once on its card, and the author reads "Omar wants to go, thanks to your post".
+- [x] **A post from the Studio says where it is, safely:** only the town at home, under a made-up name or on a plain street.
+- [x] **The admin Funnel page counts** how the list is opened, and how many Moments and Posts that are begun get posted, are refused or are left, and where.
+
+**Checked** by using all three apps on one local server with made-up people; the page above says how. **Not checked:** real phones, real pushes, and staging and production in use.
+
+These are yours:
+
+- [ ] **Try it on staging** with the website on a phone: swipe up in the list, open a post with one tap, post something and see it come first.
+- [ ] **Promote `dev` to `master`** when it looks right. The website changes for everyone with it.
+- [ ] **New store builds, after that promotion,** carry the iPhone and Android parts. Apps already in the stores keep working as they do now.
+- [ ] **A minute on a real Android phone:** move the map a little and see that the list keeps its place, then tap a pin and see its post come up. The emulator can't move the map.
+- [ ] **Look at the admin Funnel page** about two weeks after the new builds are out: how many of the Moments and Posts that people begin get posted, and where the others stop.
+
+**Decide.** None of this is built.
+
+- [ ] **Step 2, one way to post:** Post opens a short writing screen like a Moment's, set to stay, instead of the full form. It changes your November 29 choice.
+- [ ] **Step 3, a reason to come back:** a question from someone you know waits at the top until it's answered, "Mark solved" comes to the phones, and a card offers only the reactions that fit. It changes the order our public page prints, and your five words of November 26.
+
+**Found on the way, not from this work and not changed:**
+
+- [ ] **The website asks for the location by itself on a first visit.** Until the switch's answer is known, a new device shows the older Pulse for a moment, and that one asks at once. On November 30 you decided that Pulse asks only on a tap.
+- [ ] **On the iPhone, the page is cut off at the right after a place search,** so + and Reply are out of reach. The searched place's name never shrinks, and with "Battle Ground" the page was a fifth wider than the phone. By the code, longer names do this in today's store version too; the shopping bag that joined the row on December 20 makes short ones do it as well, so it is best fixed before the next store build.
 
 ## Big screens: iPad and the iPhone Duo (added December 21)
 
@@ -2235,11 +2302,14 @@ The iPhone app only; ordinary iPhones look as they do today. The plan is `docs/i
 
 ## An order or a task on the lock screen (added December 21)
 
-While a pickup order or a task moves on, its card on the lock screen keeps up with the app closed: Live Activities on the iPhone, an ongoing notification on Android. The card shows the step and the time, never items, prices or addresses.
+While a pickup order or a task moves on, its card on the lock screen keeps up with the app closed: Live Activities on the iPhone, an ongoing notification on Android. The card shows the step and the time, never items, prices or addresses. How it works, and how to add another kind: [docs/product/live-cards](docs/product/live-cards/README.md).
 
-- [ ] **Server** ([#6496](https://github.com/WangPantopus/amber-lattice-4729/pull/6496), open): one new table, `LiveCard`, which the pull request records as approved by you. Older apps see nothing new.
-- [ ] **iPhone and Android:** their own pull requests, not open yet.
-- [ ] Not checked: real Apple and Google delivery from a hosted server.
+- [x] **Server** ([#6496](https://github.com/WangPantopus/amber-lattice-4729/pull/6496)): one new table, `LiveCard`, which you approved on December 21. Older apps see nothing new.
+- [x] **iPhone** ([#6514](https://github.com/WangPantopus/amber-lattice-4729/pull/6514)): the order's card on the Lock Screen and in the Dynamic Island. The task card now keeps up with the app closed, a tap opens the task, and signing out takes both away.
+- [x] **Android** ([#6517](https://github.com/WangPantopus/amber-lattice-4729/pull/6517)): the order's card as an ongoing notification, and the task notification keeps up with the app closed.
+- [ ] **Yours, once both apps have new store builds:** order something for pickup on your own phones, lock them, and have the shop move the order on. On Android 16 or later the card should sit at the top of the lock screen, with the time in the status bar.
+- [ ] Not checked: real phones, and real Apple and Google delivery from a hosted server.
+- [ ] Next, if you want it: starting a card while the app is closed. Until then an order for a later day, or one placed on the web, gets its card when the app is next opened. A plan about to start and new orders for a business need the same piece.
 
 ## County home records: sources that stopped (added December 21)
 
@@ -2249,14 +2319,18 @@ The county records on a home's page come from builds that run by themselves on s
 - [ ] **Yours: promote the repairs before January 9**, or run those sources by hand. Oklahoma County tries again every Wednesday; the others try once a month, next from the evening of January 9 to January 20.
 - [x] Oklahoma County keeps showing after its records' date, January 2. The switch for that was already on, as it is for 162 counties; a run on December 21 confirmed it.
 
-## Business catalog, second version (added December 21)
+## Business catalog, second version (added December 21, updated December 22)
 
-Better addresses and pins, businesses the catalog misses, and ways for people to correct a listing. All of its code so far is on `dev`, with admin pages for reports, suggestions and corrections ([#6473](https://github.com/WangPantopus/amber-lattice-4729/pull/6473)). What was built and what is left is in [the handoff](docs/product/business-catalog-v2/06-handoff-and-status.md).
+Better addresses and pins, businesses the catalog misses, and ways for people to correct a listing. Every step is built and on `dev`, with admin pages for reports, suggestions and corrections ([#6473](https://github.com/WangPantopus/amber-lattice-4729/pull/6473)). You gave the legal sign-off for pins from public permits (Step 5) and for reading businesses' own websites (Step 7b) on December 21, and both are in. What was built, what was checked and what is left is in [the handoff](docs/product/business-catalog-v2/06-handoff-and-status.md).
 
-- [ ] **Before December 26, 1:17 AM Pacific:** merge [#5924](https://github.com/WangPantopus/amber-lattice-4729/pull/5924) and promote, or start the monthly build by hand afterwards. Without [#5924](https://github.com/WangPantopus/amber-lattice-4729/pull/5924) the build can skip the SEC's list of about 46,000 advisers, as it did on December 8 and 9, and without the promotion it runs without the second version.
-- [ ] **Yours, before Foursquare's data goes in:** at least 100 GB of disk on the API server.
-- [ ] **Yours, optional; the build skips what is not set:** the Foursquare token (its line is under "Fast business onboarding"), the `PROPERTY_INDEX_*` settings for checking addresses (run the address registry workflow first), and `WDC_PARQUET_S3_URI`.
-- [ ] **Waiting on a lawyer:** pins from public permits and inspections (Step 5), and reading businesses' own websites (Step 7b).
+- [ ] **Yours: promote,** at the latest before December 26, 1:17 AM Pacific, best before December 24, 7:17 AM. Merge [#5924](https://github.com/WangPantopus/amber-lattice-4729/pull/5924) first. The monthly build runs from `master` on the 26th. AllThePlaces, which lists the chains' stores, changed its file format on December 19, and only the build on `dev` reads it ([#6633](https://github.com/WangPantopus/amber-lattice-4729/pull/6633)). Without the promotion the build finds half of the stores and refuses its own file, and the live one stays as it is. Without [#5924](https://github.com/WangPantopus/amber-lattice-4729/pull/5924) it can skip the SEC's list of about 46,000 advisers, as it did on December 8 and 9.
+- [ ] **Yours, only if you promote after December 24, 7:17 AM Pacific:** GitHub → Actions → **Address Registry** → Run workflow, branch `master`, as it stands (about 1 h 40 min). Checked addresses and permit pins come from it. Before that hour it runs by itself. Its settings are all there; nothing to add.
+- [ ] **Yours, after those two:** one catalog build by hand (about five hours, free): Actions → **Business Catalog** → Run workflow, branch `master`, states empty, both boxes on. On the 24th, start it after about 9:30 AM, when the address registry's own run is done; started earlier it works too, only without checked addresses until the 26th. The biggest source took in 2.3 million more US entries in December, which puts the total about 5% above the December 9 file, and 5% is the most the build publishes by itself. A rehearsal on December 22 was read for it: every state grew, and nothing is missing. The December 26 build then passes on its own. If you skip this and that build stops with "Total rows moved", nothing breaks: the map keeps the file it has.
+- [ ] **Yours, after the promotion:** Actions → **Places Index** → Run workflow, branch `master`, "Publish" on, once (about an hour, free). Its December run was cut off on a slow day, so the map still shows November's OpenStreetMap places. The servers then read them from S3.
+- [ ] **Yours, to decide: old Foursquare entries.** 33,473 of the 497,724 business pins in Washington and Oregon are known only from a Foursquare entry nobody has refreshed since 2025. Checked against public lists, the food places among them are almost all gone (11 of 1,545 in King County still have a permit), and of the other shops roughly four in five. Recommended: don't show them. The plan says old listings stay visible, so today they do, behind confirmed ones ([section 4](docs/product/business-catalog-v2/06-handoff-and-status.md)).
+- [ ] **Yours, to decide: shops hidden by a guess.** About 24,500 listings in the two states show no street or pin because some official record at the same address looks run from home. Many are ordinary shops, but showing them would also show some people's homes, so nothing changes without your clear yes (same section).
+- [ ] **Yours, before Foursquare's data goes in:** the decision above first, since Foursquare's own file holds many more such entries. Then the Foursquare token (its line is under "Fast business onboarding"). The API server's 80 GB of disk are enough for one change at a time then too; 100 GB ($1.60 more a month) would leave room for a second build within a day. The first build with it grows the total by more than the build allows by itself: read its report, then run it by hand with "accept changes" on.
+- [ ] **Yours, optional, no hurry:** `WDC_PARQUET_S3_URI`, businesses' addresses from a public web crawl of late 2024. The file has to be made and uploaded first; a session can prepare it when you want it.
 
 ## Upgrades due (added December 21)
 

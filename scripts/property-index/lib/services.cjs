@@ -45,7 +45,8 @@ const ROUGHLY = { feet: { maxAllowableOffset: '300', geometryPrecision: '0' }, d
  * A layer's rows in object ID order, so paging stays fast however large the layer is.
  * @param {string} url       The layer, ending in its number
  * @param {string[]} fields  The columns to ask for
- * @param {object} [options] { where, oid: the layer's object ID column, pageSize, optional: columns some layers don't have,
+ * @param {object} [options] { where (null to ask by object ID alone, for a server whose firewall turns away a filter in brackets),
+ *   oid: the layer's object ID column, pageSize, optional: columns some layers don't have,
  *   centroids: a coordinate system's code (one in feet, or 4326 for longitude and latitude), for each row's shape's middle in it as `centroid`
  *     ([x, y], or null),
  *   outlines: the server doesn't work middles out, so they're the middles of roughly drawn outlines' boxes,
@@ -63,7 +64,7 @@ async function* layerRows(url, fields, { where = '1=1', oid = 'OBJECTID', pageSi
   }
   for (;;) {
     const query = new URLSearchParams({
-      where: `(${where}) AND ${oid} > ${last}`, outFields: [oid, ...columns].join(','), returnGeometry: 'false', orderByFields: oid,
+      where: where ? `(${where}) AND ${oid} > ${last}` : `${oid} > ${last}`, outFields: [oid, ...columns].join(','), returnGeometry: 'false', orderByFields: oid,
       resultRecordCount: String(pageSize), f: 'json', ...(factor ? { maxRecordCountFactor: String(factor) } : {}), ...(standard ? { resultType: 'standard' } : {}), ...(centroids ? { outSR: centroids } : {}),
       ...(centroids && (outlines ? { returnGeometry: 'true', ...ROUGHLY[centroids === '4326' ? 'degrees' : 'feet'] } : { returnCentroid: 'true' })),
     });
@@ -76,6 +77,24 @@ async function* layerRows(url, fields, { where = '1=1', oid = 'OBJECTID', pageSi
       yield centroids ? { ...feature.attributes, centroid: middleOf(feature) } : feature.attributes;
     }
   }
+}
+
+/**
+ * A layer that is posted again under a new name each time, by the date in the name.
+ * @param {string} host      The map server, ending in /rest/services
+ * @param {(name: string) => string|null} dateOf  The date (or year) a service's name gives, or null for any other service
+ * @returns {Promise<{ url: string, date: string }>} The newest one's address, before its layer's number
+ */
+async function newestService(host, dateOf) {
+  // Now and then a server answers with a short list (Kalamazoo's, December 22, 2026), so it's asked again before the layer counts as gone.
+  for (let attempt = 1; attempt <= 4; attempt += 1) {
+    const { services = [] } = await getJson(`${host}?f=json`, 'A map server\'s list');
+    const [newest] = services.filter(({ type }) => type === 'FeatureServer').map(({ name, url }) => ({ url: url || `${host}/${name}/FeatureServer`, date: dateOf(name) }))
+      .filter(({ date }) => date).sort((a, b) => (a.date < b.date ? 1 : -1));
+    if (newest) return newest;
+    if (attempt < 4) await wait(attempt * 15000);
+  }
+  throw new Error('A map server no longer lists its parcels');
 }
 
 /** Where each parcel stands on a map layer, by its number there: Map(number -> [longitude, latitude]). `options` go to layerRows. */
@@ -94,13 +113,13 @@ async function layerMiddles(url, field, options = {}) {
  * Mercator, which overstates areas away from the equator). Rings are summed with their signs, so holes come out.
  * @param {string} url    The layer, ending in its number
  * @param {string} outSR  The state plane system's code, in US feet
- * @param {object} [options] { pageSize, fields: columns to send with each area, such as a parcel number when the shapes are another layer's }
+ * @param {object} [options] { pageSize, fields: columns to send with each area, such as a parcel number when the shapes are another layer's, oid: the layer's object ID column }
  * @returns {AsyncGenerator<{ OBJECTID: number, area: number }>}
  */
-async function* layerAreas(url, outSR, { pageSize = 1000, fields = [] } = {}) {
+async function* layerAreas(url, outSR, { pageSize = 1000, fields = [], oid = 'OBJECTID' } = {}) {
   let last = -1;
   for (;;) {
-    const query = new URLSearchParams({ where: `OBJECTID > ${last}`, outFields: ['OBJECTID', ...fields].join(','), returnGeometry: 'true', outSR, orderByFields: 'OBJECTID', resultRecordCount: String(pageSize), f: 'json' });
+    const query = new URLSearchParams({ where: `${oid} > ${last}`, outFields: [oid, ...fields].join(','), returnGeometry: 'true', outSR, orderByFields: oid, resultRecordCount: String(pageSize), f: 'json' });
     const page = await getJson(`${url}/query?${query}`, 'A parcel shape page');
     const features = page.features || [];
     if (!features.length) return;
@@ -109,8 +128,8 @@ async function* layerAreas(url, outSR, { pageSize = 1000, fields = [] } = {}) {
       for (const ring of feature.geometry?.rings || []) {
         for (let i = 0; i < ring.length - 1; i += 1) signed += ring[i][0] * ring[i + 1][1] - ring[i + 1][0] * ring[i][1];
       }
-      yield { ...Object.fromEntries(fields.map((name) => [name, feature.attributes[name]])), OBJECTID: feature.attributes.OBJECTID, area: Math.round(Math.abs(signed) / 2) };
-      last = Math.max(last, feature.attributes.OBJECTID);
+      yield { ...Object.fromEntries(fields.map((name) => [name, feature.attributes[name]])), OBJECTID: feature.attributes[oid], area: Math.round(Math.abs(signed) / 2) };
+      last = Math.max(last, feature.attributes[oid]);
     }
   }
 }
@@ -219,4 +238,4 @@ async function* cached(file, source) {
   }
 }
 
-module.exports = { getJson, layerRows, layerMiddles, layerAreas, layerShapes, offsetRows, socrataRows, cartoRows, ckanRows, cached };
+module.exports = { getJson, layerRows, newestService, layerMiddles, layerAreas, layerShapes, offsetRows, socrataRows, cartoRows, ckanRows, cached };

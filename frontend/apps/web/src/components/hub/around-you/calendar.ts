@@ -8,9 +8,15 @@ export type CalendarItem = Pick<StoryActionItem, 'title' | 'starts_at' | 'ends_a
   place_label?: string | null;
   detail?: string | null;
   url?: string | null;
+  /** The same clock time wherever the person is ("2027-01-01T00:00"), in place of `starts_at`; it lasts 15 minutes. */
+  local?: string;
+  /** Their calendar reminds them as it starts. */
+  remind?: boolean;
+  /** An all-day one that comes back every year, with reminders at 9 a.m. a week before and on the day. */
+  yearly?: boolean;
 };
 
-const escape = (value: string) => value.replace(/\\/g, '\\\\').replace(/;/g, '\;').replace(/,/g, '\\,').replace(/\r?\n/g, '\\n');
+const escape = (value: string) => value.replace(/\\/g, '\\\\').replace(/;/g, '\\;').replace(/,/g, '\\,').replace(/\r?\n/g, '\\n');
 
 /** Lines longer than 75 octets continue on the next line after a space (RFC 5545 §3.1). */
 function fold(line: string): string {
@@ -64,7 +70,10 @@ export function icsFor(item: CalendarItem, uid: string): string {
     `UID:${uid}@pantopus.com`,
     `DTSTAMP:${utc(new Date())}`,
   ];
-  if (item.all_day) {
+  if (item.local) {
+    // No zone on it: a calendar keeps it at that time on whatever clock the phone shows.
+    lines.push(`DTSTART:${item.local.replace(/[-:]/g, '')}00`, 'DURATION:PT15M', 'TRANSP:TRANSPARENT');
+  } else if (item.all_day) {
     const first = dateIn(start, item.timezone);
     const last = end ? dateIn(end, item.timezone) : first;
     lines.push(`DTSTART;VALUE=DATE:${first}`, `DTEND;VALUE=DATE:${nextDay(last < first ? first : last)}`);
@@ -76,6 +85,12 @@ export function icsFor(item: CalendarItem, uid: string): string {
   if (item.place_label) lines.push(`LOCATION:${escape(item.place_label)}`);
   if (description) lines.push(`DESCRIPTION:${escape(description)}`);
   if (link) lines.push(`URL:${link}`);
+  if (item.yearly) {
+    lines.push('RRULE:FREQ=YEARLY', 'TRANSP:TRANSPARENT');
+    // Counted from midnight as the day begins.
+    for (const trigger of ['-P6DT15H', 'PT9H']) lines.push('BEGIN:VALARM', 'ACTION:DISPLAY', `DESCRIPTION:${escape(item.title)}`, `TRIGGER:${trigger}`, 'END:VALARM');
+  }
+  if (item.remind) lines.push('BEGIN:VALARM', 'ACTION:DISPLAY', `DESCRIPTION:${escape(item.title)}`, 'TRIGGER:PT0M', 'END:VALARM');
   lines.push('END:VEVENT', 'END:VCALENDAR');
   return `${lines.map(fold).join('\r\n')}\r\n`;
 }

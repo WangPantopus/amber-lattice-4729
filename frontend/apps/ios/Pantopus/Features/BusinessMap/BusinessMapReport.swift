@@ -11,7 +11,7 @@
 import SwiftUI
 
 struct BusinessMapReportDialog: ViewModifier {
-    let listingId: String
+    let listing: BusinessMapListingRef
     let name: String
     @Binding var isPresented: Bool
     /// On the card on a phone, at its "Report a problem" on a big screen.
@@ -33,7 +33,7 @@ struct BusinessMapReportDialog: ViewModifier {
         content
             .confirmationDialog(
                 "What\u{2019}s wrong with \(name)?",
-                isPresented: place.isPresented(isPresented ? listingId : nil) { isPresented = false },
+                isPresented: place.isPresented(isPresented ? listing.id : nil) { isPresented = false },
                 titleVisibility: .visible
             ) {
                 ForEach(Self.kinds, id: \.key) { kind in
@@ -54,7 +54,12 @@ struct BusinessMapReportDialog: ViewModifier {
 
     private func send(_ kind: String, note: String?) {
         let words = note?.trimmingCharacters(in: .whitespacesAndNewlines)
-        let endpoint = BusinessMapEndpoints.report(id: listingId, kind: kind, note: words?.isEmpty == false ? words : nil)
+        let endpoint = BusinessMapEndpoints.report(
+            id: listing.id,
+            kind: kind,
+            note: words?.isEmpty == false ? words : nil,
+            at: listing.point
+        )
         Task { @MainActor in
             do {
                 _ = try await APIClient.shared.request(endpoint, as: EmptyResponse.self)

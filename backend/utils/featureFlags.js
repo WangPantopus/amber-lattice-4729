@@ -125,6 +125,21 @@ function cardGuestSendEnabled(env = process.env) {
   return cardGuestOpenEnabled(env) && isOn(env, 'CARD_GUEST_SEND');
 }
 
+// Cards for other days than Christmas (founder, December 22, 2026; services/cardOccasions, docs/product/
+// any-day-cards-2026-12-22): their pages under /cards and making one there. They are made as
+// a card without an account is, so they count only while that is on, and CARD_OCCASIONS=0 is their own emergency off:
+// no pages and no new ones, while cards already made keep opening.
+function cardOccasionsEnabled(env = process.env) {
+  return cardGuestSendEnabled(env) && isOn(env, 'CARD_OCCASIONS');
+}
+
+// The sender's own picture on the front of one of those cards (services/guestCardPhoto). It counts only while they are on
+// and photos on cards are (launch key holiday_card_memories), and CARD_GUEST_PHOTO=0 is its own emergency off: no new
+// ones, while cards already made keep opening with theirs.
+function cardGuestPhotoEnabled(env = process.env) {
+  return cardOccasionsEnabled(env) && isOn(env, 'CARD_GUEST_PHOTO');
+}
+
 // Year-round thank-you cards (the card round, Wave 5; docs/product/card-improvements-2026-11-28/CONTRACT-wave5.md):
 // the "Thank You" collection that opens on January 1 and has no end. OFF unless CARD_EVERYDAY=1, because the app
 // builds already in the stores print "CHRISTMAS" under every card they are sent. It counts only while
@@ -347,6 +362,8 @@ module.exports = {
   cardEverydayOn,
   cardGuestOpenEnabled,
   cardGuestSendEnabled,
+  cardOccasionsEnabled,
+  cardGuestPhotoEnabled,
   cardMediaFreeLimit,
   LAUNCH_FEATURE_KEYS,
   isLaunchFeatureEnabled,

@@ -253,17 +253,11 @@ extension OrderBookShopView {
     }
 
     private func listingRow(_ listing: BusinessMapSearchListing) -> some View {
-        var whereText: String? = listing.city
-        if listing.servesArea {
-            whereText = listing.city.map { "Serves \($0)" } ?? "Serves this area"
-        } else if let away = listing.distanceM {
-            whereText = BusinessMapWords.distance(meters: away)
-        }
         let hours = listing.openNow == true ? "Open now" : nil
         return Button { open(listing) } label: {
             row(
                 title: listing.name,
-                subtitle: [listing.category.map(BusinessMapWords.kindLabel), whereText, hours]
+                subtitle: [listing.category.map(BusinessMapWords.kindLabel), BusinessMapWords.place(of: listing), hours]
                     .compactMap { $0 }.joined(separator: " \u{00B7} "),
                 pill: pill(nil)
             )

@@ -40,7 +40,8 @@ extension BusinessMapView {
     }
 
     /// How the list and the map share the window, as it is now.
-    func sidesChanged(from before: BusinessMapSides?, to now: BusinessMapSides?) {
+    func sidesChanged(from before: BusinessMapSides?, to now: BusinessMapSides?, in geo: GeometryProxy) {
+        map.openPart = openPart(in: geo, beside: now)
         map.sides = now
         if (before == nil) != (now == nil) { changedSides = true }
     }
@@ -51,7 +52,7 @@ extension BusinessMapView {
     func bringPickedBack(in geo: GeometryProxy, beside sides: BusinessMapSides?) {
         guard changedSides else { return }
         changedSides = false
-        if !map.position.positionedByUser { glide(in: geo, beside: sides) }
+        if !map.position.positionedByUser { glide(to: map.chosen?.coordinate, in: geo, beside: sides) }
     }
 
     /// The list has something to show: the sheet comes up from its peek, the panel back from the window's edge.

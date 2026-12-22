@@ -53,6 +53,7 @@ import app.pantopus.android.ui.components.EmptyState
 import app.pantopus.android.ui.components.ErrorState
 import app.pantopus.android.ui.components.Shimmer
 import app.pantopus.android.ui.screens.scheduling._shared.SchedulingPillar
+import app.pantopus.android.ui.screens.scheduling.eventtypes.GatedLockBanner
 import app.pantopus.android.ui.theme.PantopusColors
 import app.pantopus.android.ui.theme.PantopusIcon
 import app.pantopus.android.ui.theme.PantopusIconImage
@@ -93,7 +94,7 @@ fun PackagesListScreen(
             ).testTag(PackagesListTags.ROOT),
     ) {
         PkgTopBar(title = "Packages", onBack = onBack) {
-            if (state !is PackagesListUiState.ComingSoon) {
+            if (state !is PackagesListUiState.ComingSoon && (state as? PackagesListUiState.Loaded)?.canEdit != false) {
                 PkgTopBarIconButton(
                     icon = PantopusIcon.Plus,
                     contentDescription = "Create a package",
@@ -174,7 +175,8 @@ private fun PackagesLoadedBody(
             accent = state.pillar.accent,
             modifier = Modifier.testTag(PackagesListTags.FILTER_PREFIX + filter.name),
         )
-        if (filter == PackageFilter.Active && visible.isNotEmpty()) {
+        if (!state.canEdit) GatedLockBanner("Your role can't change packages. Ask the owner.")
+        if (filter == PackageFilter.Active && visible.isNotEmpty() && state.canEdit) {
             Text(
                 text = "Sell a bundle of sessions at a better rate. Buyers keep their price if you change it later.",
                 color = PantopusColors.appTextSecondary,
@@ -191,13 +193,14 @@ private fun PackagesLoadedBody(
                     onOpen,
                     onArchive,
                     onRestore,
+                    state.canEdit,
                 )
-            filter == PackageFilter.Active && state.showsPayoutsGate ->
+            filter == PackageFilter.Active && state.showsPayoutsGate && state.canEdit ->
                 PayoutsGate(
                     state.pillar,
                     onConnect,
                 )
-            filter == PackageFilter.Active -> EmptyActive(state.pillar, onCreate)
+            filter == PackageFilter.Active -> EmptyActive(state.pillar, onCreate.takeIf { state.canEdit })
             else -> EmptyArchived()
         }
         Box(modifier = Modifier.height(Spacing.s8))
@@ -211,6 +214,7 @@ private fun PackagesCard(
     onOpen: (String) -> Unit,
     onArchive: (String) -> Unit,
     onRestore: (String) -> Unit,
+    canEdit: Boolean,
 ) {
     PkgRowCard {
         packages.forEachIndexed { index, pkg ->
@@ -221,6 +225,7 @@ private fun PackagesCard(
                 onTap = { onOpen(pkg.id) },
                 onArchive = { onArchive(pkg.id) },
                 onRestore = { onRestore(pkg.id) },
+                canEdit = canEdit,
             )
             if (index < packages.lastIndex) {
                 HorizontalDivider(color = PantopusColors.appBorder)
@@ -237,13 +242,14 @@ private fun PackageRow(
     onTap: () -> Unit,
     onArchive: () -> Unit,
     onRestore: () -> Unit,
+    canEdit: Boolean,
 ) {
     val archived = pkg.isActive == false
     Row(
         modifier =
             Modifier
                 .fillMaxWidth()
-                .clickable(enabled = !archived, onClick = onTap)
+                .clickable(enabled = !archived && canEdit, onClick = onTap)
                 .padding(vertical = Spacing.s3)
                 .alpha(if (archived) 0.6f else 1f)
                 .testTag(PackagesListTags.ROW_PREFIX + pkg.id),
@@ -302,6 +308,7 @@ private fun PackageRow(
                 }
             }
         }
+        if (!canEdit) return@Row
         if (archived) {
             Text(
                 text = "Restore",
@@ -383,13 +390,13 @@ private fun PackageRowMenu(
 @Composable
 private fun EmptyActive(
     pillar: SchedulingPillar,
-    onCreate: () -> Unit,
+    onCreate: (() -> Unit)?,
 ) {
     EmptyState(
         icon = PantopusIcon.Layers,
         headline = "Sell a package of sessions",
         subcopy = "Bundle sessions so regulars can prepay and rebook fast.",
-        ctaTitle = "Create a package",
+        ctaTitle = "Create a package".takeIf { onCreate != null },
         onCta = onCreate,
         tint = pillar.accentBg,
         accent = pillar.accent,
