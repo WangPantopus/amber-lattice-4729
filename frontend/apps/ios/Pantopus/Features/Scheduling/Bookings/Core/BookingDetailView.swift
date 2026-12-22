@@ -25,12 +25,14 @@ struct BookingDetailView: View {
         return VStack(spacing: Spacing.s0) {
             topBar
             content
+                .notBesideList()
         }
         .background(Theme.Color.appBg)
         .navigationBarBackButtonHidden(true)
         .toolbar(.hidden, for: .navigationBar)
         .task(id: viewModel.actorId) { await viewModel.load() }
         .refreshesBookingsOnClose()
+        .tellsListBeside(booking: viewModel.booking)
         .offlineBanner(isOffline: !NetworkMonitor.shared.isOnline)
         .sheet(item: $viewModel.activeSheet) { sheet in
             BookingActionSheetView(
@@ -43,6 +45,7 @@ struct BookingDetailView: View {
                 onCompleted: { await viewModel.handleSheetCompleted() },
                 onSwitchToReschedule: viewModel.rescheduler
             )
+            .notBesideList()
         }
         .navigationDestination(item: $viewModel.chat) { BookingChatScreen(chat: $0).readableColumn() }
         .alert("Mark as a no-show?", isPresented: $viewModel.asksNoShow) {
@@ -64,6 +67,7 @@ struct BookingDetailView: View {
             }
             .buttonStyle(.plain)
             .accessibilityLabel("Back")
+            .backHiddenBesideList()
             Spacer()
             if viewModel.booking != nil {
                 SchedulingStatusPill(viewModel.status)
