@@ -71,11 +71,14 @@ enum MailPadLayout {
     /// Duo's sheet (651 pt), never three, which would break their words.
     static let sheetRow: CGFloat = 304
 
-    /// The heights of a sheet that takes a phone's full height, `contentHeight` being what it holds (0 until measured): no
-    /// taller than that on the open Duo and in a narrow iPad window, where a short sheet stood half empty, and it can be
-    /// pulled up. A wide iPad window fits its card to the content by itself.
-    @MainActor static func sheetDetents(contentHeight: CGFloat) -> Set<PresentationDetent> {
-        WideLayout.isBigScreen && contentHeight > 0 ? [.height(contentHeight), .large] : [.large]
+    /// The heights of a sheet that has `phone`'s on phones, `contentHeight` being what it holds (0 until measured): as tall
+    /// as that on the open Duo and in a narrow iPad window, where a short sheet stood half empty or, at half height, hid
+    /// its button, and it can be pulled up. A wide iPad window fits its card to the content by itself.
+    @MainActor static func sheetDetents(
+        contentHeight: CGFloat,
+        phone: Set<PresentationDetent> = [.large]
+    ) -> Set<PresentationDetent> {
+        WideLayout.isBigScreen && contentHeight > 0 ? [.height(contentHeight), .large] : phone
     }
 }
 

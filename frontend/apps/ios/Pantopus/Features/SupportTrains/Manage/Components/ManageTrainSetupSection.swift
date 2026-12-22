@@ -179,8 +179,13 @@ struct ManageTrainAddressSheet: View {
             }
         }
         .sendsOnCommandReturn("Save", enabled: canSave, perform: save)
-        // Esc is Cancel while nothing is typed or picked.
-        .closesOnEscape("Cancel", enabled: model.query.isEmpty && model.body == nil, perform: onClose)
+        // Esc is Cancel while nothing is typed or picked, and so is a tap beside the sheet on a big screen.
+        .closesOnEscape("Cancel", enabled: isUntouched, perform: onClose)
+        .keepsTypedWords(!isUntouched)
+    }
+
+    private var isUntouched: Bool {
+        model.query.isEmpty && model.body == nil
     }
 
     private var canSave: Bool {
