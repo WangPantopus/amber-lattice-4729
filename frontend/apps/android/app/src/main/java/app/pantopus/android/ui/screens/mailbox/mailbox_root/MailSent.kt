@@ -43,6 +43,7 @@ import app.pantopus.android.ui.screens.mailbox.cards.CardButton
 import app.pantopus.android.ui.screens.mailbox.cards.CardButtonKind
 import app.pantopus.android.ui.screens.mailbox.cards.HolidayCardTimes
 import app.pantopus.android.ui.screens.mailbox.cards.TiltedThumb
+import app.pantopus.android.ui.screens.mailbox.cards.saidName
 import app.pantopus.android.ui.screens.mailbox.cards.table.CardFrontThumbnail
 import app.pantopus.android.ui.screens.mailbox.cards.table.PhotoStyles
 import app.pantopus.android.ui.screens.mailbox.components.MailKind
@@ -433,7 +434,7 @@ object MailSentWords {
         val face = this.card ?: return this
         val theyHaveIt = !card.sealed && (card.status == "delivered" || card.status == "claimed")
         if (!LaunchFeatures.cardTable || !theyHaveIt) return this
-        val first = card.toName?.trim()?.substringBefore(' ')?.takeIf { it.isNotEmpty() } ?: "them"
+        val first = saidName(card.toName).ifEmpty { "them" }
         val sentFace = card.card
         return copy(
             opened = true,
