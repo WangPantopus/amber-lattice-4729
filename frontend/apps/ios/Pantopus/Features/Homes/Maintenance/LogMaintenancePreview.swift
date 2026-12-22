@@ -13,16 +13,19 @@ struct LogMaintenancePreview: View {
 
     var body: some View {
         let entry = viewModel.entryAsTyped
-        HomeFormPreview(
-            title: "How it reads in the log",
-            caption: entry?.status == "completed" ? "It stands under Completed in the maintenance log." : nil,
-            identifier: "logMaintenancePreview"
-        ) {
-            if let entry {
-                MaintenanceEntryPicture(task: entry, draft: viewModel.extras)
-            } else if viewModel.submitError == nil {
-                Shimmer(height: 110, cornerRadius: Radii.lg)
-                Shimmer(height: 220, cornerRadius: Radii.lg)
+        // Nothing, not even the heading, for an entry that couldn't be read.
+        if entry != nil || viewModel.submitError == nil {
+            HomeFormPreview(
+                title: "How it reads in the log",
+                caption: entry?.status == "completed" ? "It stands under Completed in the maintenance log." : nil,
+                identifier: "logMaintenancePreview"
+            ) {
+                if let entry {
+                    MaintenanceEntryPicture(task: entry, draft: viewModel.extras)
+                } else {
+                    Shimmer(height: 110, cornerRadius: Radii.lg)
+                    Shimmer(height: 220, cornerRadius: Radii.lg)
+                }
             }
         }
     }

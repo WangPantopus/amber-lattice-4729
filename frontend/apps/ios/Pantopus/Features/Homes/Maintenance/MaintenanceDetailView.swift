@@ -341,7 +341,11 @@ struct MaintenanceEntryPicture: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: Spacing.s4) {
-            MaintenanceHeader(task: task, projection: MaintenanceListViewModel.project(task: task, now: Date()))
+            MaintenanceHeader(
+                task: task,
+                projection: MaintenanceListViewModel.project(task: task, now: Date()),
+                example: task.task.isEmpty ? "Your entry" : nil
+            )
             DetailGrid(task: task, draft: draft)
             if let notes = task.notes, !notes.isEmpty {
                 NotesBlock(notes: notes)
@@ -373,6 +377,8 @@ private struct ReceiptRow: View {
 private struct MaintenanceHeader: View {
     let task: MaintenanceTaskDTO
     let projection: MaintenanceRowProjection
+    /// In the title's place, gray, while none is typed.
+    var example: String?
 
     var body: some View {
         let category = projection.category
@@ -385,9 +391,9 @@ private struct MaintenanceHeader: View {
                     Icon(category.icon, size: 24, color: category.foreground)
                 }
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(projection.title)
+                    Text(example ?? projection.title)
                         .pantopusTextStyle(.h3)
-                        .foregroundStyle(Theme.Color.appText)
+                        .foregroundStyle(example == nil ? Theme.Color.appText : Theme.Color.appTextMuted)
                         .accessibilityAddTraits(.isHeader)
                     Text(category == .landscape ? "Yard" : category.label)
                         .pantopusTextStyle(.caption)
