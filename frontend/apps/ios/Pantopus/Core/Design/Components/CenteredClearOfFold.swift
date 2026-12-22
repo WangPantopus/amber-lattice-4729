@@ -51,6 +51,12 @@ extension View {
     func besideFoldKeepingSize() -> some View {
         modifier(BesideFold(keepsSize: true))
     }
+
+    /// `besideFold()` for a page of a pager: `fold` as the pager reads it (`readsActiveFold`), which stays put while its
+    /// pages move. A page that reads it itself sees it pass by, and changes sides as it comes to rest.
+    func besideFold(_ isOn: Bool = true, at fold: CGRect?) -> some View {
+        FoldSideLayout(fold: isOn ? fold : nil) { self }
+    }
 }
 
 private struct BesideFold: ViewModifier {

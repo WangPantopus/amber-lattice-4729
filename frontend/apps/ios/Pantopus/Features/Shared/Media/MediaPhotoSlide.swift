@@ -17,6 +17,8 @@ struct MediaPhotoSlide: View {
     /// The page shown now: a page left goes back to its resting size.
     let isActive: Bool
     @Binding var isZoomed: Bool
+    /// The half-folded Duo's crease through the page at rest, as the viewer reads it.
+    let fold: CGRect?
 
     /// Taller than wide: half folded like a book, it is shown on one side of the Duo's fold. So is the spinner, until the
     /// photo's shape is known.
@@ -32,7 +34,7 @@ struct MediaPhotoSlide: View {
                 }
                 .accessibilityZoomAction { zoom.view?.step(larger: $0.direction == .zoomIn) }
             }
-            .besideFold(isUpright)
+            .besideFold(isUpright, at: fold)
         } else {
             photo { _ in }
         }

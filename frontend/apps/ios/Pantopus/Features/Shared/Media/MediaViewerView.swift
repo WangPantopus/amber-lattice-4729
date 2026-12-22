@@ -27,6 +27,8 @@ public struct MediaViewerView: View {
     @State private var pullAxis: PullAxis = .undecided
     /// The photo shown is enlarged, or being pinched: a drag moves around it, and the arrow keys rest.
     @State private var isZoomed = false
+    /// The half-folded Duo's crease, where it runs through a page at rest. Read here: the pages pass it as they turn.
+    @State private var fold: CGRect?
     @Environment(\.dismiss) private var dismiss
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
@@ -98,6 +100,7 @@ public struct MediaViewerView: View {
                     .opacity(Double(1 - pullProgress))
             }
         }
+        .readsActiveFold($fold)
         .presentationBackground(.clear)
         .statusBarHidden()
         .accessibilityAction(.escape) { dismiss() }
@@ -186,14 +189,14 @@ public struct MediaViewerView: View {
     private func slide(_ item: PostMediaItem, isActive: Bool, first: Bool) -> some View {
         switch item.kind {
         case .image:
-            MediaPhotoSlide(url: item.url, layers: first ? cover : nil, isActive: isActive, isZoomed: $isZoomed)
+            MediaPhotoSlide(url: item.url, layers: first ? cover : nil, isActive: isActive, isZoomed: $isZoomed, fold: fold)
         case .document:
             // Half folded like a book, the pages are read on one side of the Duo's fold.
-            PostPDFSlide(url: item.url).besideFold()
+            PostPDFSlide(url: item.url).besideFold(at: fold)
         case .video:
-            VideoSlideView(url: item.url, isActive: isActive)
+            VideoSlideView(url: item.url, isActive: isActive, fold: fold)
         case .livePhoto:
-            LivePhotoSlide(item: item, isActive: isActive)
+            LivePhotoSlide(item: item, isActive: isActive, fold: fold)
         }
     }
 }
@@ -202,6 +205,7 @@ public struct MediaViewerView: View {
 private struct LivePhotoSlide: View {
     let item: PostMediaItem
     let isActive: Bool
+    let fold: CGRect?
     @State private var isUpright = true
 
     var body: some View {
@@ -215,7 +219,7 @@ private struct LivePhotoSlide: View {
             showsReplayButton: true,
             onFitted: readShape
         )
-        .besideFold(isUpright)
+        .besideFold(isUpright, at: fold)
     }
 
     private func readShape(_ size: CGSize) {
@@ -230,6 +234,7 @@ private struct LivePhotoSlide: View {
 private struct VideoSlideView: View {
     let url: URL
     let isActive: Bool
+    let fold: CGRect?
 
     @State private var player: AVPlayer?
     @State private var localFile: URL?
@@ -247,7 +252,7 @@ private struct VideoSlideView: View {
                 ProgressView().tint(Color.white)
             }
         }
-        .besideFold(isUpright)
+        .besideFold(isUpright, at: fold)
         .task(id: url) {
             if player == nil {
                 do {
