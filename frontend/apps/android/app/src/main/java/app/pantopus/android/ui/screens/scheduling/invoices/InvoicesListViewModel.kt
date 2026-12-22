@@ -228,7 +228,7 @@ class InvoicesListViewModel
 
         private fun SchedulingError.message(): String =
             when (this) {
-                is SchedulingError.Secret -> "Only the business owner can view invoices."
+                is SchedulingError.Secret -> "Your role can't see invoices. Ask the owner."
                 is SchedulingError.Generic -> message
                 else -> "Couldn't load invoices."
             }
