@@ -217,6 +217,7 @@ public struct PulseComposeView: View {
                 if managesDismiss { dismiss() }
             }
         }
+        .environment(\.postPresentationHost, nil) // An earlier post opens its photos and links itself: a host under here can't.
     }
 
     private var signedInUserId: String? {
