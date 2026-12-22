@@ -55,7 +55,7 @@ struct BookingDetailView: View {
                 knowsDetail: viewModel.detail != nil,
                 quoteVisit: viewModel.detail?.quoteVisit,
                 onCompleted: {
-                    // Not one swiped down before it went through: what they opened since stays.
+                    // Not one swiped down before it went through: they have gone on with this booking, so it stays.
                     if sheet.isAnswer, viewModel.activeSheet == sheet { inbox?.openedIsAnswered(viewModel.bookingId) }
                     await viewModel.handleSheetCompleted()
                 },
@@ -164,6 +164,7 @@ struct BookingDetailView: View {
             }
             // Its own task: a redraw cancels the pull's, and with it the read.
             .refreshable { await Task { await viewModel.refresh() }.value }
+            .onScrollByHand { inbox?.openedIsUsed(viewModel.bookingId) }
             .task(id: booking.hostUserId) { await viewModel.readAssigned() }
             .task { await viewModel.readAccess() }
             if viewModel.hasDock || viewModel.hasConflict {
