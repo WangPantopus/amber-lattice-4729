@@ -401,6 +401,36 @@
           "license": "CC BY 4.0",
           "license_url": "https://creativecommons.org/licenses/by/4.0/",
           "dataset": "Tax lots, improvements and property sales"
+        },
+        {
+          "id": "sd-counties",
+          "publisher": "City of Sioux Falls, South Dakota",
+          "url": "https://gis.siouxfalls.gov/arcgis/rest/services/Data/Property/MapServer",
+          "license": "CC BY 4.0",
+          "license_url": "https://creativecommons.org/licenses/by/4.0/",
+          "dataset": "Addresses and parcels in Minnehaha County"
+        },
+        {
+          "id": "il-counties",
+          "publisher": "Madison County, Illinois GIS Department",
+          "url": "https://services.arcgis.com/Z0kKj2K728ngqqrp/arcgis/rest/services/County_Parcels/FeatureServer/12",
+          "license": "CC BY 4.0",
+          "license_url": "https://creativecommons.org/licenses/by/4.0/",
+          "dataset": "County parcels"
+        },
+        {
+          "id": "mi-counties",
+          "publisher": "Eaton County, Michigan GIS (ECGIS)",
+          "url": "https://services2.arcgis.com/c9l1e4fKpsCnqD7H/arcgis/rest/services/Parcels_AGO/FeatureServer/0",
+          "license": "No terms posted",
+          "dataset": "Parcels and site address points"
+        },
+        {
+          "id": "ca-shasta",
+          "publisher": "County of Shasta GIS, California",
+          "url": "https://gis.shastacounty.gov/arcgis/rest/services/OpenData/ParcelSitusAddress/FeatureServer/0",
+          "license": "Public resource, as is, with the county named as the source",
+          "dataset": "Parcels and address points"
         }
       ]
     },

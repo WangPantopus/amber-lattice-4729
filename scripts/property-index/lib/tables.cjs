@@ -117,11 +117,11 @@ function zipDates(zip, listing = execFileSync('unzip', ['-l', zip], { encoding: 
   return dates;
 }
 
-async function* mapLayer(url, fields, { points = false, where = '1=1' } = {}) {
+async function* mapLayer(url, fields, { points = false, where = '1=1', oid = 'OBJECTID' } = {}) {
   let offset = 0;
   for (;;) {
     const query = new URLSearchParams({
-      where, outFields: fields.join(','), returnGeometry: points ? 'true' : 'false', orderByFields: 'OBJECTID',
+      where, outFields: fields.join(','), returnGeometry: points ? 'true' : 'false', orderByFields: oid,
       ...(points ? { outSR: '4326' } : {}),
       resultOffset: String(offset), resultRecordCount: '2000', f: 'json',
     });
@@ -145,7 +145,7 @@ async function* mapLayer(url, fields, { points = false, where = '1=1' } = {}) {
   log(`map layer: ${offset} rows`);
 }
 
-/** A map layer kept on disk while a build runs, so a re-run doesn't read it again. `options` go to mapLayer (`where`). */
+/** A map layer kept on disk while a build runs, so a re-run doesn't read it again. `options` go to mapLayer (`where`, and `oid`, its object ID column). */
 async function* cachedLayer(file, url, fields, options = {}) {
   if (!fs.existsSync(file)) {
     fs.mkdirSync(path.dirname(file), { recursive: true });

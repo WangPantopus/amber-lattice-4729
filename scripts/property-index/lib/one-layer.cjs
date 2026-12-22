@@ -10,7 +10,7 @@ const { positive, put, word } = require('./values.cjs');
 const { isHomeSale } = require('./sales.cjs');
 const { mapLot } = require('./held.cjs');
 const { condoBuildings } = require('./condos.cjs');
-const { placeRecords } = require('./address-places.cjs');
+const { placeRecords, placeNearby } = require('./address-places.cjs');
 const { zoneRecords } = require('./zip-zones.cjs');
 const { log } = require('./log.cjs');
 
@@ -87,17 +87,20 @@ function homeRecord(said, today) {
 /**
  * @param {object} county
  *   fips, state, name, publisher, dataset, source      As every connector gives them
- *   layer, columns                                      The map layer, and every column it's asked for
+ *   layer, columns                                      The map layer (or `async () => ({ url, date })`, for one posted under a new name each time), and every
+ *                                                       column it's asked for
+ *   dir                                                 Where its rows are kept while a build runs, when a connector has several
  *   key: (row) => string                                The parcel's number: a parcel's first row is read, and later ones are pieces of its shape
- *   record: (row, { today, rows, pieces }) => object|null   Its record, or null when it has no address; `today` as YYYY-MM-DD, `rows` every row by
- *                                                       number, `pieces` how many shapes the parcel is drawn in
+ *   record: (row, { today, rows, pieces }) => object|object[]|null   Its record (or its records, from parcel-addresses.cjs), or null when it has no
+ *                                                       address; `today` as YYYY-MM-DD, `rows` every row by number, `pieces` how many shapes the parcel is drawn in
  *   least                                               Fewer records than this, and the layer has changed
  *   read                                                layerRows' options (oid, pageSize, where)
  *   asOf: (description) => string                       The day the data is from, where the layer's own edit date isn't it
  *   place                                               The layer has no ZIP, so it comes from a list of addresses, by the middle of the shape: true for the
  *                                                       address registry, or `async (work) => listed` for the county's own list
  *   pointOf: (row) => [lng, lat]|null                   Where a parcel is, for a table with no shapes
- *   zones                                               Or from the county's own map of its ZIP codes: { layer, zip, city } (zip-zones.cjs)
+ *   zones                                               Or from a map of ZIP codes (zip-zones.cjs): the county's own, { layer, zip, city }, or `() => censusZones('836')`,
+ *                                                       for what the address registry, asked first, doesn't list
  *   areas                                               The layer states no lot, so each is worked out from its shape, in this state plane system in feet, and comes to
  *                                                       `record` as row.area; a parcel drawn in several shapes has none
  *   before: async (work) => void                        Reads the county's other tables, which `record` joins
@@ -106,17 +109,18 @@ function homeRecord(said, today) {
  *   stale_after_days, title, method, parcelShapes, facts: the fact each column gives, for the dictionary
  */
 function oneLayer(county) {
-  const { fips, state, name, publisher, dataset, source, layer, columns, key, record, least, read = {}, place = false, zones = null, areas = null, pointOf, asOf: dated, before, finish, stale_after_days: stale = 450, notice, title, method = 'county', parcelShapes, facts } = county;
+  const { fips, state, name, publisher, dataset, source, dir = source, layer: at, columns, key, record, least, read = {}, place = false, zones = null, areas = null, pointOf, asOf: dated, before, finish, stale_after_days: stale = 450, notice, title, method = 'county', parcelShapes, facts } = county;
   async function* build({ work, today }) {
     const day = today.toISOString().slice(0, 10);
     // A layer that doesn't say when it changed is as of the day it's read.
+    const { url: layer, date: posted } = typeof at === 'function' ? await at() : { url: at };
     const about = await getJson(`${layer}?f=json`, 'The parcel layer\'s description');
-    const asOf = (dated && isoDate(dated(about))) || isoDate(about.editingInfo?.dataLastEditDate || about.editingInfo?.lastEditDate) || day;
+    const asOf = (dated && isoDate(dated(about, posted))) || isoDate(about.editingInfo?.dataLastEditDate || about.editingInfo?.lastEditDate) || day;
     const { count } = await getJson(`${layer}/query?${new URLSearchParams({ where: read.where || '1=1', returnCountOnly: 'true', f: 'json' })}`, 'The parcel layer\'s count');
     const rows = new Map();
     const pieces = new Map();
     let total = 0;
-    for await (const row of cached(path.join(work, source, 'parcels.jsonl.gz'), () => layerRows(layer, columns, { ...read, ...((place || zones) && !pointOf ? { centroids: '4326' } : {}) }))) {
+    for await (const row of cached(path.join(work, dir, 'parcels.jsonl.gz'), () => layerRows(layer, columns, { ...read, ...((place || zones) && !pointOf ? { centroids: '4326' } : {}) }))) {
       total += 1;
       const number = String(key(row) ?? '').trim();
       if (!number) continue;
@@ -127,28 +131,66 @@ function oneLayer(county) {
     if (count > 0 && total < 0.99 * count) throw new Error(`Only ${total} of ${name}'s ${count} rows were there to read`);
     if (before) await before(work);
     const drawn = new Map();
-    if (areas) for await (const { OBJECTID: id, area } of cached(path.join(work, source, 'areas.jsonl.gz'), () => layerAreas(layer, areas, { pageSize: read.pageSize || 1000 }))) drawn.set(id, area);
+    if (areas) for await (const { OBJECTID: id, area } of cached(path.join(work, dir, 'areas.jsonl.gz'), () => layerAreas(layer, areas, { pageSize: read.pageSize || 1000 }))) drawn.set(id, area);
     const records = [];
     const middles = new Map();
     for (const [number, row] of rows) {
       if (areas && pieces.get(number) === 1) row.area = drawn.get(row.OBJECTID);
-      const made = record(row, { today: day, rows, pieces: pieces.get(number) });
-      if (!made) continue;
-      records.push(made);
-      const point = pointOf ? pointOf(row) : row.centroid;
-      if (point) middles.set(made.id, point);
+      for (const made of [record(row, { today: day, rows, pieces: pieces.get(number) })].flat()) {
+        if (!made) continue;
+        records.push(made);
+        const point = made.point || (pointOf ? pointOf(row) : row.centroid);
+        delete made.point;
+        if (point) middles.set(made.id, point);
+      }
     }
-    log(`${name}: ${records.length} of ${rows.size} parcels have an address`);
-    if (records.length < least) throw new Error(`Only ${records.length} of ${name}'s parcels have an address: the layer has changed`);
+    log(`${name}: ${records.length} addresses on ${rows.size} parcels`);
+    if (records.length < least) throw new Error(`Only ${records.length} addresses on ${name}'s ${rows.size} parcels: the layer has changed`);
     for (const building of condoBuildings(records, { fips, county: name })) records.push(building);
     if (finish) await finish(records, { work, today: day });
+    // Records it added bring their own points.
+    for (const made of records) {
+      if (made.point) middles.set(made.id, made.point);
+      delete made.point;
+    }
     if (place) placeRecords(records, ({ id }) => middles.get(id), { work, fips, state, name, listed: place === true ? null : await place(work) });
-    if (zones) await zoneRecords(records, ({ id }) => middles.get(id), { name, ...zones });
+    if (typeof zones === 'function') placeNearby(records, ({ id }) => middles.get(id), { work, fips, state, name });
+    if (zones) await zoneRecords(records, ({ id }) => middles.get(id), { name, ...(typeof zones === 'function' ? { zones: await zones() } : zones) });
     yield {
       fips, state, name, publisher, dataset, method, source, as_of: asOf > day ? day : asOf, stale_after_days: stale, ...(title ? { title } : {}), ...(notice ? { notice } : {}), records,
     };
   }
-  return { build, ...(parcelShapes ? { parcelShapes } : {}), dictionary: { layer, facts } };
+  return { build, ...(parcelShapes ? { parcelShapes } : {}), dictionary: { layer: typeof at === 'function' ? 'the newest of its parcel layers' : at, facts } };
 }
 
-module.exports = { oneLayer, homeRecord, inRange };
+/**
+ * Several counties with a layer each, in one connector. One failing leaves its last release standing and the others built; the run then ends failed, so
+ * someone looks.
+ * @param {string} source     The connector's name
+ * @param {object[]} counties As oneLayer takes each, without `source`
+ */
+function severalLayers(source, counties) {
+  const all = counties.map((county) => ({ fips: county.fips, name: county.name, ...oneLayer({ ...county, source, dir: path.join(source, county.fips) }) }));
+  async function* build(options) {
+    const only = (process.env.PROPERTY_INDEX_ONLY || '').split(',').filter(Boolean);
+    const wanted = all.filter(({ fips }) => !only.length || only.includes(fips));
+    const failed = [];
+    for (const { name, build: read } of wanted) {
+      const releases = [];
+      try {
+        for await (const release of read(options)) releases.push(release);
+      } catch (err) {
+        if (err.constructor !== Error) throw err;
+        log(`${name} wasn't built: ${err.message}`);
+        failed.push(name);
+      }
+      yield* releases;
+    }
+    if (failed.length) throw new Error(`${failed.length} of ${wanted.length} counties weren't built: ${failed.join(', ')}`);
+  }
+  const facts = {};
+  for (const { dictionary } of all) for (const [fact, columns] of Object.entries(dictionary.facts)) facts[fact] = [...new Set([...(facts[fact] || []), ...[columns].flat()])];
+  return { build, dictionary: { layer: 'each county\'s parcel layer', facts } };
+}
+
+module.exports = { oneLayer, severalLayers, homeRecord, inRange };
