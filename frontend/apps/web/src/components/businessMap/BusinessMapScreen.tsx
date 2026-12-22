@@ -485,21 +485,29 @@ function BusinessMap({ account, opening }: { account: string; opening: MapOpenin
     },
     [wide, rest, folded, map],
   );
+  /** The name picked from the suggestions stands in the search box while its card is open, and leaves with it. */
+  const pickedName = useRef('');
+  const forgetPicked = useCallback((opened?: string) => {
+    const name = pickedName.current;
+    if (!name || name === opened) return;
+    pickedName.current = '';
+    setTyped((now) => (now === name ? '' : now));
+  }, []);
   const pins = useRef(drawnListings);
   pins.current = drawnListings;
   const onPickListing = useCallback((id: string) => {
     const at = pins.current.find((l) => l.id === id);
+    forgetPicked(at?.name);
     choose({ kind: 'listing', id, at: at ? { lat: at.lat, lng: at.lng } : null });
-  }, [choose]);
-  const onPickBusiness = useCallback((marker: MapBusinessMarker) => choose({ kind: 'business', marker }), [choose]);
-  /** The name picked from the suggestions stands in the search box while its card is open, and leaves with it. */
-  const pickedName = useRef('');
+  }, [choose, forgetPicked]);
+  const onPickBusiness = useCallback((marker: MapBusinessMarker) => {
+    forgetPicked(marker.name);
+    choose({ kind: 'business', marker });
+  }, [choose, forgetPicked]);
   const closeCard = useCallback(() => {
-    const name = pickedName.current;
-    pickedName.current = '';
     setChosen(null);
-    if (name) setTyped((now) => (now === name ? '' : now));
-  }, []);
+    forgetPicked();
+  }, [forgetPicked]);
   // Escape puts the card away.
   useEffect(() => {
     if (!chosen) return undefined;
@@ -525,6 +533,8 @@ function BusinessMap({ account, opening }: { account: string; opening: MapOpenin
   // ── Search ──
   const submit = (override?: string) => {
     const q = (override ?? typed).trim();
+    // Searched for now, so the words stay in the box when a card closes.
+    pickedName.current = '';
     setSuggestOpen(false);
     setActiveSuggest(-1);
     searchInput.current?.blur();
@@ -686,7 +696,9 @@ function BusinessMap({ account, opening }: { account: string; opening: MapOpenin
   const viewTotal = answer?.listings_total ?? cellsTotal;
   // The list counts what it has read, less than there is where businesses stand close together; the pins count them all.
   const foundTotal = Math.max(listingsTotal, words ? 0 : answer?.listings_total ?? 0) + pantopusTotal;
-  const waiting = (listing && list.isFetching && !list.isFetchingNextPage) || mapRead.isFetching;
+  // Asking again for the shops that were still being read says nothing: what is shown stands.
+  const askingAgain = mapRead.isFetching && !mapRead.isPlaceholderData && !!answer?.listings_pending;
+  const waiting = (listing && list.isFetching && !list.isFetchingNextPage) || (mapRead.isFetching && !askingAgain);
   // The map's own read failed, and there are no words whose list could still answer.
   const mapFailed = mapRead.isError && !answer && !listing;
   /** The words that wait, while the map isn't on a town. */
