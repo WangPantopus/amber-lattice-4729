@@ -303,10 +303,13 @@ extension BookingsInboxView {
                 if id == viewModel.opened?.id { keyedId = nil }
                 if let booking = bookings.first(where: { $0.id == id }) { viewModel.openDetail(booking) }
             }
-        }
-        // The opened row has its own tint.
-        .onChange(of: viewModel.opened?.id) { _, id in
-            if id != nil { keyedId = nil }
+            .onChange(of: viewModel.opened?.id) { _, id in
+                guard let id else { return }
+                // The opened row has its own tint.
+                keyedId = nil
+                // The queue, or the steps on the request, may open one further down: its row comes into view.
+                withAnimation(.easeOut(duration: 0.15)) { proxy.scrollTo(id) }
+            }
         }
     }
 

@@ -202,12 +202,18 @@ struct EventTypeListView: View {
                 .overLeadingColumn()
         }
         .frame(maxWidth: .infinity, alignment: .leading)
+        .singleCardColumn(hasOneType)
         .wideColumnsMargins(Spacing.s3)
         .padding(.vertical, 10)
         .background(Theme.Color.appSurface)
         .overlay(alignment: .bottom) {
             Rectangle().fill(Theme.Color.appBorder).frame(height: 1)
         }
+    }
+
+    /// One event type in all, shown or hidden.
+    private var hasOneType: Bool {
+        viewModel.activeCount + viewModel.hiddenCount == 1
     }
 
     // MARK: Content — loading / loaded rows / empty / error
@@ -301,6 +307,7 @@ struct EventTypeListView: View {
                     }
                 }
             }
+            .singleCardColumn(hasOneType)
             .wideColumnsMargins(Spacing.s3)
             .padding(.top, Spacing.s3)
             .padding(.bottom, Spacing.s6)

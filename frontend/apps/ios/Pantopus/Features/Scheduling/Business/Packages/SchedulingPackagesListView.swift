@@ -76,6 +76,7 @@ struct SchedulingPackagesListView: View {
                 stateForFilter
                 Color.clear.frame(height: Spacing.s8)
             }
+            .singleCardColumn(model.packages.count == 1)
             .wideColumnsMargins()
             .padding(.top, Spacing.s3)
         }

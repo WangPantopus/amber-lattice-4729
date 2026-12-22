@@ -38,6 +38,8 @@ struct ScheduleVisitView: View {
                 }
             }
         )
+        // The form's two columns take an iPad's whole window, as the other pages' do.
+        .wideColumnsScreen()
         .offlineBanner(isOffline: !NetworkMonitor.shared.isOnline)
         .accessibilityIdentifier("scheduling.scheduleVisit")
         .task { await viewModel.load() }

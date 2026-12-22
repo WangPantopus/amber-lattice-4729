@@ -48,6 +48,8 @@ final class BookingsInboxViewModel {
     private var fetchGeneration = 0
     /// When Approve was last tapped on a row.
     @ObservationIgnored private var approvedAt: ContinuousClock.Instant?
+    /// Approved from their rows here, on the way or through: a list read before the server is done still has them waiting.
+    @ObservationIgnored private var approvedHere: Set<String> = []
     /// At a business: this person may change its bookings (its owner, or `bookings.manage`). Nothing is offered before
     /// that is known.
     private var mayManage = false
@@ -243,6 +245,7 @@ final class BookingsInboxViewModel {
             if appliedFilters?.status == .noShow, selectedTab == .past {
                 result = result.filter { $0.status == "no_show" }
             }
+            if selectedTab == .pending { result.removeAll { approvedHere.contains($0.id) } }
             guard generation == fetchGeneration else { return }
             let before = bookings
             bookings = result
@@ -263,7 +266,7 @@ final class BookingsInboxViewModel {
     /// leaves the badge unchanged.
     private func loadSummary() async {
         guard let pending = try? await actions.list(status: .pending, search: nil) else { return }
-        pendingCount = pending.count
+        pendingCount = pending.count { !approvedHere.contains($0.id) }
     }
 
     /// Best-effort event-type name map so rows can show the event title (the
@@ -281,11 +284,13 @@ final class BookingsInboxViewModel {
     /// approve is in flight refetches the list, and putting the row back would
     /// bring the previous tab's into the new one.
     func approve(_ booking: BookingDTO) async {
-        // The row goes at once and the next one's Approve moves up under the finger: the second tap of a double tap
-        // would approve that person, and take their payment.
-        guard approvedAt.map({ $0.duration(to: .now) > .milliseconds(600) }) ?? true else { return }
+        // The row goes at once and the next one's Approve moves up under the finger: the rest of a double tap, however
+        // long it goes on, would approve that person, and take their payment.
+        let tappedBefore = approvedAt
         approvedAt = .now
+        guard tappedBefore.map({ $0.duration(to: .now) > .milliseconds(600) }) ?? true else { return }
         actionError = nil
+        approvedHere.insert(booking.id)
         let snapshot = bookings
         let generation = fetchGeneration
         bookings.removeAll { $0.id == booking.id }
@@ -295,11 +300,13 @@ final class BookingsInboxViewModel {
             _ = try await actions.approve(id: booking.id)
             rowIsAnswered(booking, after: snapshot)
         } catch {
+            approvedHere.remove(booking.id)
+            pendingCount += 1
             openedIsUsed(booking.id)
-            await loadSummary()
             actionError = approveErrorMessage(error, verb: "approve")
-            guard generation == fetchGeneration else { return }
-            putBack(booking, asIn: snapshot)
+            if generation == fetchGeneration { putBack(booking, asIn: snapshot) }
+            // The count, and the row where a list read meanwhile had left it out.
+            await reread()
         }
     }
 
@@ -337,7 +344,7 @@ final class BookingsInboxViewModel {
     }
 
     /// Set by the screen while a booking opens beside the list (a big screen) instead of being pushed.
-    @ObservationIgnored var opensBeside = false
+    var opensBeside = false
     /// Whose the open booking is: the list's, the person's, or answered.
     @ObservationIgnored var openedUse = OpenedUse.theirs
     /// How often the person has used an open booking.
@@ -412,7 +419,9 @@ final class BookingsInboxViewModel {
         }
         return items
     }
+}
 
+extension BookingsInboxViewModel {
     private func approveErrorMessage(_ error: Error, verb: String) -> String {
         guard let scheduling = error as? SchedulingError else { return "Couldn't \(verb). Try again." }
         switch scheduling {

@@ -192,9 +192,13 @@ private struct HubLinkPreview: View {
     let times: [String]?
     @State private var width: CGFloat = 0
 
-    /// The miniature's size: half as large again in a card wider than a phone's, instead of a small page in a wide band.
+    /// The miniature is half as large again in a card wider than a phone's, instead of a small page in a wide band.
+    private var isLarge: Bool {
+        WideLayout.isBigScreen && width >= 440
+    }
+
     private var scale: CGFloat {
-        WideLayout.isBigScreen && width >= 440 ? 1.5 : 1
+        isLarge ? 1.5 : 1
     }
 
     private var theme: SchedulingIdentityTheme {
@@ -217,13 +221,19 @@ private struct HubLinkPreview: View {
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
     }
 
+    /// The badge and "Paused" keep in step with the page they stand on; the badge a little behind, as a label.
     private var livePreviewBadge: some View {
         HStack(spacing: Spacing.s1) {
-            Circle().fill(paused ? Theme.Color.appTextMuted : Theme.Color.success).frame(width: 5, height: 5)
-            Text("LIVE PREVIEW").font(.system(size: 9, weight: .bold)).tracking(0.4).foregroundStyle(Theme.Color.appTextSecondary)
+            Circle()
+                .fill(paused ? Theme.Color.appTextMuted : Theme.Color.success)
+                .frame(width: isLarge ? 6 : 5, height: isLarge ? 6 : 5)
+            Text("LIVE PREVIEW")
+                .font(.system(size: isLarge ? 11 : 9, weight: .bold))
+                .tracking(0.4)
+                .foregroundStyle(Theme.Color.appTextSecondary)
         }
-        .padding(.horizontal, 7)
-        .padding(.vertical, 2)
+        .padding(.horizontal, isLarge ? 9 : 7)
+        .padding(.vertical, isLarge ? 3 : 2)
         .background(Theme.Color.appSurface.opacity(0.92))
         .clipShape(Capsule())
         .overlay(Capsule().stroke(Theme.Color.appBorder, lineWidth: 1))
@@ -286,12 +296,12 @@ private struct HubLinkPreview: View {
     private var pausedOverlay: some View {
         ZStack {
             Theme.Color.appBg.opacity(0.55)
-            HStack(spacing: 5) {
-                Icon(.pause, size: 12, color: Theme.Color.warning)
-                Text("Paused").font(.system(size: 11, weight: .bold)).foregroundStyle(Theme.Color.warning)
+            HStack(spacing: 5 * scale) {
+                Icon(.pause, size: 12 * scale, color: Theme.Color.warning)
+                Text("Paused").font(.system(size: 11 * scale, weight: .bold)).foregroundStyle(Theme.Color.warning)
             }
-            .padding(.horizontal, 11)
-            .padding(.vertical, 5)
+            .padding(.horizontal, 11 * scale)
+            .padding(.vertical, 5 * scale)
             .background(Theme.Color.appSurface)
             .clipShape(Capsule())
             .overlay(Capsule().stroke(Theme.Color.warningLight, lineWidth: 1))

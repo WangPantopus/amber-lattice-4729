@@ -84,7 +84,8 @@ struct WeeklyHoursEditorView: View {
             // every editor frame, above the full-width save bar — the label
             // greys to fg4 while the commit is in flight.
             rightActionLabel: viewModel.isSaving ? "Saving…" : "Save",
-            bottomActionLabel: "Save schedule",
+            // On a big screen the one Save is the bar's, and the week has the room of the other.
+            bottomActionLabel: WideLayout.isBigScreen ? nil : "Save schedule",
             showsTopActionWithBottom: true,
             isValid: viewModel.formValid && viewModel.isDirty,
             isDirty: viewModel.isDirty,
