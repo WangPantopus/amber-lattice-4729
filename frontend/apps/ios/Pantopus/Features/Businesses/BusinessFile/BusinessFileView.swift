@@ -771,7 +771,7 @@ private struct BusinessFileAnswerSheet: View {
         }
         .frame(idealHeight: cardHeight)
         .closesOnEscape("Cancel", enabled: text == line.response?.text ?? "", perform: onCancel)
-        .keepsTypedWords(text != line.response?.text ?? "", isBusy: isSaving)
+        .keepsTypedWords(isSaving || text != line.response?.text ?? "")
         .sendsOnCommandReturn("Save", enabled: !trimmed.isEmpty, isSending: isSaving) { onSave(trimmed) }
     }
 }
