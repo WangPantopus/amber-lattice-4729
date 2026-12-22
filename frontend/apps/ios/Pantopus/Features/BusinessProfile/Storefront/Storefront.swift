@@ -52,6 +52,11 @@ struct Storefront: Hashable {
         items.count >= 20
     }
 
+    /// At least half of what it sells has a photo, so a page of photos shows more than a list of names.
+    var hasPhotos: Bool {
+        2 * items.count { $0.imageURL != nil } >= items.count
+    }
+
     func item(_ id: String) -> StorefrontItem? {
         items.first { $0.id == id }
     }

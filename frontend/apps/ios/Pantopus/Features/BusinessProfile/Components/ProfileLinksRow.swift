@@ -42,32 +42,30 @@ struct ProfileLinksRow: View {
     let links: BusinessProfileLinks
 
     var body: some View {
-        ScrollView(.horizontal, showsIndicators: false) {
-            HStack(spacing: Spacing.s2) {
-                if let onFollow = links.onFollow {
-                    pill(links.isFollowing ? "Following" : "Follow", icon: links.isFollowing ? .check : .plus, action: onFollow)
-                        .accessibilityAddTraits(links.isFollowing ? .isSelected : [])
-                        .accessibilityHint(links.isFollowing ? "Stops following this business" : "")
-                        .accessibilityIdentifier("businessProfile.follow")
-                }
-                if let onEndorse = links.onEndorse {
-                    let count = links.endorsedCount
-                    pill(count > 0 ? "Endorsed (\(count))" : "Endorse", icon: .thumbsUp, action: onEndorse)
-                        .accessibilityIdentifier("businessProfile.endorse")
-                }
-                if let onPay = links.onPay {
-                    pill("Pay", icon: .creditCard, action: onPay)
-                        .accessibilityIdentifier("businessProfile.pay")
-                }
-                if let onGiftCard = links.onGiftCard {
-                    pill("Gift card", icon: .gift, action: onGiftCard)
-                        .accessibilityIdentifier("businessProfile.giftCard")
-                }
-                if let onWebsite = links.onWebsite {
-                    pill("Website", icon: .globe, action: onWebsite)
-                        .accessibilityHint("Opens your browser")
-                        .accessibilityIdentifier("businessProfile.website")
-                }
+        BizChipRow(spacing: Spacing.s2) {
+            if let onFollow = links.onFollow {
+                pill(links.isFollowing ? "Following" : "Follow", icon: links.isFollowing ? .check : .plus, action: onFollow)
+                    .accessibilityAddTraits(links.isFollowing ? .isSelected : [])
+                    .accessibilityHint(links.isFollowing ? "Stops following this business" : "")
+                    .accessibilityIdentifier("businessProfile.follow")
+            }
+            if let onEndorse = links.onEndorse {
+                let count = links.endorsedCount
+                pill(count > 0 ? "Endorsed (\(count))" : "Endorse", icon: .thumbsUp, action: onEndorse)
+                    .accessibilityIdentifier("businessProfile.endorse")
+            }
+            if let onPay = links.onPay {
+                pill("Pay", icon: .creditCard, action: onPay)
+                    .accessibilityIdentifier("businessProfile.pay")
+            }
+            if let onGiftCard = links.onGiftCard {
+                pill("Gift card", icon: .gift, action: onGiftCard)
+                    .accessibilityIdentifier("businessProfile.giftCard")
+            }
+            if let onWebsite = links.onWebsite {
+                pill("Website", icon: .globe, action: onWebsite)
+                    .accessibilityHint("Opens your browser")
+                    .accessibilityIdentifier("businessProfile.website")
             }
         }
         .scrollClipDisabled()
@@ -84,6 +82,7 @@ struct ProfileLinksRow: View {
             .padding(.horizontal, Spacing.s3)
             .frame(minHeight: 32)
             .background(Theme.Color.businessBg, in: Capsule())
+            .pointerHighlight(cornerRadius: Radii.pill)
             .hitArea(vertical: 6)
         }
         .buttonStyle(.plain)
