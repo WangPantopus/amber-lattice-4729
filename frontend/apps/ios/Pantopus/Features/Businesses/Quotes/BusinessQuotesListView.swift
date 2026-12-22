@@ -54,7 +54,7 @@ public struct BusinessQuotesListView: View {
     private var list: ListOfRowsView<BusinessQuotesListViewModel, EmptyView> {
         let list = ListOfRowsView(dataSource: viewModel)
         guard let openBeside else { return list }
-        return list.opensBeside(placeholder: "Pick a quote to see it here.") { row in
+        return list.opensBeside(placeholder: "Pick a quote to see it here.", icon: .fileText) { row in
             switch viewModel.opening(ofRow: row.id) {
             case let .conversation(card):
                 AnyView(QuoteConversationBeside(card: card, viewModel: viewModel, openBeside: openBeside))

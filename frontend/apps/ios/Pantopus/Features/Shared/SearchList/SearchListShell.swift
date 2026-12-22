@@ -405,7 +405,6 @@ private extension SearchListShell {
     func resultsBesideDetail(_ beside: Beside) -> some View {
         ListBesideDetail(
             opened: $openedResult,
-            hasRows: phase == .results || (phase == .typing && hadResults),
             onItemChanged: { openedItemChanged(beside) },
             // The bar goes with the results: the field stays over them, not across the window.
             list: { isBeside in
@@ -414,7 +413,7 @@ private extension SearchListShell {
                     .onChange(of: isBeside) { if !isBeside, openedResult != nil { fieldFocused = false } }
             },
             detail: { opened in beside.detail(opened.result) ?? AnyView(besideNote(beside.placeholder)) },
-            placeholder: { besideNote(beside.placeholder) }
+            placeholder: { besideNote(hasResults ? beside.placeholder : "What you find opens here.") }
         )
         .onChange(of: ReadResults(ids: readResultIDs(beside), change: readChange)) { before, now in
             guard let ids = now.ids else { return }
@@ -429,6 +428,11 @@ private extension SearchListShell {
             if let ids = readResultIDs(beside) { closeOpenedResultOnceGone(from: ids) }
         }
         .onChange(of: phase) { before, now in keepHadResults(before: before, now: now) }
+    }
+
+    /// Something to pick, or there was until the results being read now: the note stays the same from letter to letter.
+    private var hasResults: Bool {
+        phase == .results || (phase == .typing && hadResults)
     }
 
     /// Results stay "there" while the next ones are read.
@@ -489,11 +493,6 @@ private extension SearchListShell {
     }
 
     func besideNote(_ text: String) -> some View {
-        BesideListNote(
-            icon: .search,
-            // With nothing found yet there is nothing to pick.
-            line: results.isEmpty ? "What you find opens here." : text,
-            identifier: "searchListBesidePlaceholder"
-        )
+        BesideListNote(icon: .search, line: text, identifier: "searchListBesidePlaceholder")
     }
 }

@@ -20,7 +20,7 @@ public struct ReviewClaimsView: View {
 
     public var body: some View {
         ListOfRowsView(dataSource: viewModel)
-            .opensBeside(placeholder: "Pick a claim to review it here.") { row in
+            .opensBeside(placeholder: "Pick a claim to review it here.", icon: .shieldCheck) { row in
                 AnyView(OpenedBesideList { list in
                     ReviewClaimDetailView(viewModel: ReviewClaimDetailViewModel(claimId: row.id)) { list.close() }
                 })

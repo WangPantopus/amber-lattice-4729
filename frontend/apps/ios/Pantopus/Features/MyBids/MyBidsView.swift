@@ -29,7 +29,7 @@ public struct MyBidsView: View {
         // is the canonical SwiftUI 5 pattern.
         @Bindable var bindable = viewModel
         return ListOfRowsView(dataSource: viewModel)
-            .opensBeside(openBeside, placeholder: "Pick a bid to see its task here.") { row in
+            .opensBeside(openBeside, placeholder: "Pick a bid to see its task here.", icon: .gavel) { row in
                 guard let gigId = viewModel.gigId(ofBid: row.id) else { return [] }
                 return [HubRoute.gigDetail(gigId: gigId), YouRoute.gigDetail(gigId: gigId)]
             }
