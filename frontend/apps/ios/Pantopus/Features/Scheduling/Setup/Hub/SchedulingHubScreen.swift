@@ -436,6 +436,8 @@ private extension SchedulingHubScreen {
                 .padding(.horizontal, Spacing.s4)
                 .padding(.vertical, 10)
                 .overlay(Capsule().stroke(Theme.Color.appBorder, lineWidth: 1))
+                .pointerClickArea()
+                .pointerHighlight(cornerRadius: Radii.pill)
             }
             .accessibilityIdentifier("schedulingHubRetry")
             Spacer()

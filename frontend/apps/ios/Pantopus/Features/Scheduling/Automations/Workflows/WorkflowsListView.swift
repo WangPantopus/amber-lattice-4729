@@ -34,6 +34,7 @@ struct WorkflowsListView: View {
                 trailing: AnyView(
                     Button { model.createWorkflow() } label: {
                         Icon(.plus, size: 19, strokeWidth: 2.2, color: Theme.Color.primaryInk)
+                            .pointerHighlight(outset: Spacing.s2)
                     }
                     .accessibilityLabel("New workflow")
                 )

@@ -169,6 +169,7 @@ struct HubSummaryCard: View {
                     Icon(.chevronRight, size: 14, color: theme.accent)
                 }
                 .foregroundStyle(theme.accent)
+                .pointerHighlight(outset: Spacing.s2)
             }
             .accessibilityIdentifier("schedulingSummarySeeInsights")
         }
@@ -255,6 +256,8 @@ struct HubSummaryCard: View {
                     .padding(.horizontal, 14)
                     .padding(.vertical, Spacing.s2)
                     .overlay(Capsule().stroke(Theme.Color.appBorder, lineWidth: 1))
+                    .pointerClickArea()
+                    .pointerHighlight(cornerRadius: Radii.pill)
                 }
                 .accessibilityIdentifier("schedulingSummaryRetry")
             }

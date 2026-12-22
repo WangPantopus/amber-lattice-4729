@@ -40,6 +40,7 @@ struct MessageTemplateLibraryView: View {
                 trailing: AnyView(
                     Button { withAnimation { model.searchActive.toggle() } } label: {
                         Icon(.search, size: 18, color: Theme.Color.primaryInk)
+                            .pointerHighlight(outset: Spacing.s2)
                     }
                     .accessibilityLabel("Search templates")
                 )

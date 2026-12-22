@@ -267,6 +267,7 @@ private struct FlowChips: View {
             .background(accentBg)
             .clipShape(Capsule())
             .overlay(Capsule().stroke(Theme.Color.primary100, lineWidth: 1))
+            .pointerHighlight(cornerRadius: Radii.pill)
         }
         .accessibilityIdentifier("wizardSuggestion_\(s)")
     }
@@ -340,6 +341,7 @@ struct WizardTypePicker: View {
                 active ? accent : Theme.Color.appBorder,
                 lineWidth: 1.5
             ))
+            .pointerCardHover(cornerRadius: Radii.lg)
         }
         .accessibilityIdentifier("wizardLocation_\(loc.0)")
     }
@@ -358,6 +360,7 @@ struct WizardTypePicker: View {
                     active ? accent : Theme.Color.appBorder,
                     lineWidth: 1
                 ))
+                .pointerControl(filled: active, cornerRadius: Radii.md)
         }
         .accessibilityIdentifier("wizardDuration_\(d)")
     }
@@ -525,6 +528,7 @@ struct WizardSuccessHero: View {
                     .background(accentBg)
                     .clipShape(RoundedRectangle(cornerRadius: Radii.md, style: .continuous))
                     .overlay(RoundedRectangle(cornerRadius: Radii.md, style: .continuous).stroke(accentBg, lineWidth: 1))
+                    .pointerHighlight(cornerRadius: Radii.md)
                 }
                 .accessibilityIdentifier("wizardSuccessCopy")
             }
