@@ -211,7 +211,6 @@ public struct ListOfRowsView<DataSource: ListOfRowsDataSource, Header: View>: Vi
                 }
             }
         }
-        .offersKeys(search: searchKey)
         .task { await dataSource.load() }
         .refreshFailureToast(Binding(
             get: { dataSource.refreshFailureMessage },
@@ -252,6 +251,8 @@ public struct ListOfRowsView<DataSource: ListOfRowsDataSource, Header: View>: Vi
                     .padding(Spacing.s4)
             }
         }
+        // Not while the opened row covers the list in a narrow window: its search bar isn't seen.
+        .offersKeys(search: besideTap != nil || openedRow == nil ? searchKey : nil)
     }
 
     /// The ids of the rows the list shows now, none when it is empty; nil while it loads or after it failed to.
