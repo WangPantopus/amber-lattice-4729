@@ -134,6 +134,8 @@ public struct WalletView: View {
                         self.picking = nil
                     }
                 )
+                // A list of people to choose from: page-sized on an iPad, in a reading column.
+                .presentationSizingPageOnIPad()
             }
         }
         .sheet(item: $personMoney) { model in

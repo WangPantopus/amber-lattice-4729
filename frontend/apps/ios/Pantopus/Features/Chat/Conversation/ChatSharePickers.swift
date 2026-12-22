@@ -59,6 +59,8 @@ struct ChatShareGigPickerSheet: View {
                     .listStyle(.plain)
                 }
             }
+            // Page-sized on an iPad: the list in a reading column, not the sheet's whole width.
+            .readableColumn()
             .navigationTitle("Share a Task")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -135,6 +137,8 @@ struct ChatShareListingPickerSheet: View {
                     .listStyle(.plain)
                 }
             }
+            // Page-sized on an iPad: the list in a reading column, not the sheet's whole width.
+            .readableColumn()
             .navigationTitle("Share a Listing")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {

@@ -863,9 +863,11 @@ public struct ChatConversationView: View {
         }
         .sheet(isPresented: $gigPickerPresented) {
             ChatShareGigPickerSheet(viewModel: viewModel) { gigPickerPresented = false }
+                .presentationSizingPageOnIPad()
         }
         .sheet(isPresented: $listingPickerPresented) {
             ChatShareListingPickerSheet(viewModel: viewModel) { listingPickerPresented = false }
+                .presentationSizingPageOnIPad()
         }
         .sheet(isPresented: $chatMediaPickerPresented) {
             PulseMediaPicker(limit: max(1, 5 - viewModel.queuedAttachments.count)) { media, error in
@@ -882,6 +884,8 @@ public struct ChatConversationView: View {
                 chatMediaPickerPresented = false
             }
             .interactiveDismissDisabled()
+            // Pictures to choose from: page-sized on an iPad, so more of them show.
+            .presentationSizingPageOnIPad()
         }
         .photosPicker(
             isPresented: $photosPickerPresented,
