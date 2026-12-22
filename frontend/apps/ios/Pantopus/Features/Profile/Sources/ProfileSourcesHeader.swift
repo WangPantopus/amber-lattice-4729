@@ -61,9 +61,11 @@ struct ProfileSourcesHeader<Actions: View>: View {
         VStack(spacing: Spacing.s0) {
             top
             // Under the sky, the header keeps the profile's reading width on a page as wide as the window (an iPad's
-            // two-column profile); narrower screens are within it, as before.
+            // two-column profile); narrower screens are within it, as before. On a half-folded Duo it takes the side beside
+            // the fold, with the mark over it, and only the sky runs across.
             details
                 .frame(maxWidth: readingWidth)
+                .besideFold()
             Color.clear.frame(height: Spacing.s4)
         }
         .frame(maxWidth: .infinity)
@@ -150,10 +152,12 @@ struct ProfileSourcesHeader<Actions: View>: View {
                     .accessibilityLabel("The sky over \(place.label) now: \(sky.spoken)")
                     .accessibilityIdentifier("profileSourcesSky")
                 mark
+                    .besideFold()
                     .padding(.top, -markSize / 2)
             }
         } else {
             mark
+                .besideFold()
                 .padding(.top, topRoom + Spacing.s3)
         }
     }

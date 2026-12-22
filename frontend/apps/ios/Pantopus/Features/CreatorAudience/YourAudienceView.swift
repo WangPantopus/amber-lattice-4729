@@ -303,8 +303,12 @@ public struct YourAudienceView: View {
         sectionHeader(label: "Pending requests", count: viewModel.counts.pending, tint: Theme.Color.warning)
             .accessibilityIdentifier("audienceSection.pending")
         if pending.isEmpty {
-            inlineNoPending
-                .frame(maxWidth: columns == nil ? nil : 560)
+            if let columns {
+                // One card's place in the grid of people under it: it ends where a card does, off the Duo's fold.
+                LazyVGrid(columns: columns, spacing: Spacing.s3) { inlineNoPending }
+            } else {
+                inlineNoPending
+            }
         } else {
             memberCards(pending, columns: columns) { pendingRow($0) }
         }
