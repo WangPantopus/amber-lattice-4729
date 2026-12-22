@@ -136,6 +136,8 @@ private struct TimeWheel: UIViewRepresentable {
 
     func updateUIView(_ picker: UIDatePicker, context: Context) {
         context.coordinator.time = $time
+        // As SwiftUI's own wheel: it stands still where the sheet is disabled (`EditBusinessHoursEditor`).
+        picker.isEnabled = context.environment.isEnabled
         if picker.date != time { picker.date = time }
     }
 
