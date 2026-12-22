@@ -80,6 +80,36 @@ struct BusinessOrdersBoard<Status: View>: View {
     }
 }
 
+/// A shop that doesn't take orders yet, with none to finish: what to do first, in the middle of the board's place.
+struct BusinessOrdersNotOpenYet: View {
+    let canStart: Bool
+    let isStarting: Bool
+    /// The room it stands in the middle of.
+    let height: CGFloat
+    let start: @MainActor () async -> Void
+
+    var body: some View {
+        VStack(spacing: Spacing.s4) {
+            EmptyState(
+                icon: .store,
+                headline: "You're not taking orders yet",
+                subcopy: canStart
+                    ? "Turn it on and people can order ahead from your page. Each order shows up here the moment it's placed."
+                    : "Once it's turned on, people can order ahead from your page, and their orders show up here.",
+                tint: Theme.Color.businessBg,
+                accent: Theme.Color.business
+            )
+            if canStart {
+                PantopusButton(title: "Start taking orders", kind: .business, isLoading: isStarting) { await start() }
+                    .padBottomActionWidth()
+                    .accessibilityIdentifier("businessOrders.start")
+            }
+        }
+        .fixedSize(horizontal: false, vertical: true)
+        .centeredClearOfFold(minHeight: height)
+    }
+}
+
 /// The queue while it is read: on a big screen each status as a bar over a ticket's shape, in the board's columns and at
 /// its width, so nothing moves when the orders come; elsewhere two tickets under each other.
 struct BusinessOrdersLoading: View {

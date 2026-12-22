@@ -33,6 +33,7 @@ struct BusinessOrdersView: View {
     @State private var missed: BusinessOrderDTO?
     /// The room the tickets have, and the Duo's fold down through it: for the board on a big screen.
     @State private var queueWidth: CGFloat = 0
+    @State private var queueHeight: CGFloat = 0
     @State private var hinge: PlaceHinge?
     @Environment(\.dynamicTypeSize) private var typeSize
     private let onBack: @MainActor () -> Void
@@ -156,7 +157,15 @@ struct BusinessOrdersView: View {
         return ScrollViewReader { scroller in
             ScrollView {
                 VStack(alignment: .leading, spacing: Spacing.s3) {
-                    if board {
+                    if board, isNotOpenYet {
+                        boardTabs
+                        BusinessOrdersNotOpenYet(
+                            canStart: viewModel.settings?.canEdit == true,
+                            isStarting: viewModel.isChangingSettings,
+                            // Under the chips, inside the page's margins.
+                            height: max(0, queueHeight - 48 - 2 * Spacing.s4)
+                        ) { await viewModel.startTakingOrders() }
+                    } else if board {
                         banners
                             .frame(maxWidth: min(560, hinge?.minX ?? 560), alignment: .leading)
                         boardBar
@@ -182,6 +191,7 @@ struct BusinessOrdersView: View {
                 .frame(maxWidth: board ? .infinity : 720)
                 .frame(maxWidth: .infinity)
             }
+            .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { queueHeight = $0 }
             .refreshable { await viewModel.refresh() }
             .task(id: viewModel.focused.map { "\($0)-\(viewModel.tab)" }) {
                 guard let focused = viewModel.focused, viewModel.orders(viewModel.tab).contains(where: { $0.id == focused }) else { return }
@@ -200,6 +210,12 @@ struct BusinessOrdersView: View {
     /// The statuses an order moves through before it is finished.
     private var liveTabs: [BusinessOrdersTab] {
         viewModel.tabs.filter { $0 != .completed }
+    }
+
+    /// Before the first order can come, with none to finish: the board would be a notice over empty columns.
+    private var isNotOpenYet: Bool {
+        viewModel.settings?.orderingEnabled == false && viewModel.unlock == nil && viewModel.tab != .completed
+            && liveTabs.allSatisfy { viewModel.orders($0).isEmpty }
     }
 
     private var allowsBoard: Bool {
