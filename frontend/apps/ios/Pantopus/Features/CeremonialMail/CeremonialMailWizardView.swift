@@ -399,31 +399,31 @@ public struct CeremonialMailWizardView: View {
                 .font(.system(size: 10, weight: .bold))
                 .foregroundStyle(Theme.Color.appTextSecondary)
                 .kerning(0.6)
-            ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: Spacing.s2) {
-                    ForEach(options, id: \.0) { id, label in
-                        let isActive = id == selected
-                        Button {
-                            onSelect(id)
-                        } label: {
-                            Text(label)
-                                .font(.system(size: 12, weight: .semibold))
-                                .foregroundStyle(isActive ? Theme.Color.appTextInverse : Theme.Color.appTextStrong)
-                                .padding(.horizontal, Spacing.s3)
-                                .frame(height: 32)
-                                .background(isActive ? Theme.Color.primarySolid : Theme.Color.appSurface)
-                                .overlay(
-                                    Capsule().stroke(
-                                        isActive ? Theme.Color.primary600 : Theme.Color.appBorder,
-                                        lineWidth: 1
-                                    )
+            // All in sight on a big screen, on more lines where they need them; a phone's row scrolls sideways.
+            BizChipRow(spacing: WideLayout.isBigScreen ? Spacing.s3 : Spacing.s2) {
+                ForEach(options, id: \.0) { id, label in
+                    let isActive = id == selected
+                    Button {
+                        onSelect(id)
+                    } label: {
+                        Text(label)
+                            .font(.system(size: 12, weight: .semibold))
+                            .foregroundStyle(isActive ? Theme.Color.appTextInverse : Theme.Color.appTextStrong)
+                            .padding(.horizontal, Spacing.s3)
+                            .frame(height: 32)
+                            .background(isActive ? Theme.Color.primarySolid : Theme.Color.appSurface)
+                            .overlay(
+                                Capsule().stroke(
+                                    isActive ? Theme.Color.primary600 : Theme.Color.appBorder,
+                                    lineWidth: 1
                                 )
-                                .clipShape(Capsule())
-                                .pointerLift(cornerRadius: Radii.pill)
-                        }
-                        .buttonStyle(.plain)
-                        .accessibilityIdentifier("\(identifier)_\(id)")
+                            )
+                            .clipShape(Capsule())
+                            .pointerLift(cornerRadius: Radii.pill)
+                            .mailTapReach(vertical: 6)
                     }
+                    .buttonStyle(.plain)
+                    .accessibilityIdentifier("\(identifier)_\(id)")
                 }
             }
         }
