@@ -233,7 +233,7 @@ struct StoryReaderView: View {
                     reader: reader,
                     magazine: magazine,
                     story: story,
-                    style: style,
+                    readerStyle: style,
                     swipes: showsBack,
                     onStep: onStep,
                     onOpenLink: openLink,

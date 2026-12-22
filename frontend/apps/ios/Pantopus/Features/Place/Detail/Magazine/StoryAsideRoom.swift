@@ -43,7 +43,10 @@ struct StoryAsideRoom {
 
     /// Something is open over the page: a reply's photo, "Delete this reply?", the text settings. The replies are made
     /// anew where they move, and what they opened would close with them, so they move once it has closed.
-    @MainActor static var isCovered: Bool {
-        AppScenes.currentWindow?.rootViewController?.presentedViewController != nil
+    /// `sceneID`: the page's own window (`\.appSceneID`), which with two side by side may not be the one in use.
+    @MainActor
+    static func isCovered(in sceneID: String?) -> Bool {
+        let own = sceneID.flatMap { AppScenes.scene(withID: $0) }.flatMap { $0.keyWindow ?? $0.windows.first { !$0.isHidden } }
+        return (own ?? AppScenes.currentWindow)?.rootViewController?.presentedViewController != nil
     }
 }
