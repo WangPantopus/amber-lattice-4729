@@ -8,8 +8,9 @@
 //  (and Beacons, while that launch cut is on) open from the page's top-right
 //  menu, and the neighborhood meter and "Set up a home" are one quiet-state
 //  card at the top of the feed. The launch-cut Tasks and Marketplace surfaces
-//  still present as sheets from here when a link asks for them
-//  (`NeighborhoodDoorStore`).
+//  still open over this tab when a link asks for them (`NeighborhoodDoorStore`,
+//  `PresentedSurface`: a sheet, or the whole window on an iPad and the open
+//  Duo).
 //
 //  While the Pulse redesign is off (launch cut #11) this is the October 13
 //  Pulse instead, inside the bar's Pulse tab (`NeighborhoodTabRoot`, named
@@ -47,7 +48,7 @@ public struct PulseTabRoot: View {
     @State private var navigationReady = false
     @State private var router = DeepLinkRouter.shared
     @State private var door = NeighborhoodDoorStore.shared
-    @State private var presentedSurface: NeighborhoodDoorStore.Surface?
+    @State private var presentedSurface: PresentedSurface?
     /// The quiet-state card's meter, held here so a pull to refresh re-reads
     /// it with the feed (as a pull on the old Nearby door did).
     @State private var neighborhood = NeighborhoodViewModel()
@@ -124,9 +125,7 @@ public struct PulseTabRoot: View {
             .onChange(of: currentUserId) { _, userId in
                 detailModels.retain(routes: [], userId: userId)
             }
-            .sheet(item: $presentedSurface) { surface in
-                surfaceRoot(surface)
-            }
+            .presentsSurface($presentedSurface)
             .onChange(of: pendingLink) { _, pending in
                 consumeDeepLinkIfNeeded(pending: pending)
             }
@@ -135,7 +134,7 @@ public struct PulseTabRoot: View {
             }
             .onChange(of: rootTabs.selected) { _, selected in
                 // A link owned by another tab selects it underneath a presented
-                // surface sheet; close the sheet so the destination is visible.
+                // surface; close it so the destination is visible.
                 if selected != .pulse { presentedSurface = nil }
                 consumeDeepLinkIfNeeded(pending: pendingLink)
                 presentPendingSurfaceIfNeeded(pendingSurface)
@@ -306,21 +305,7 @@ public struct PulseTabRoot: View {
         door.pendingSurface = nil
         // Pulse is this tab itself; launch cuts #3/#4 never open a hidden surface.
         guard pending != .pulse, pending.isAvailableAtLaunch else { return }
-        presentedSurface = pending
-    }
-
-    /// The launch-cut surfaces' own tab roots, unchanged: each brings its own
-    /// NavigationStack and consumes its own deep-link destinations.
-    @ViewBuilder
-    private func surfaceRoot(_ surface: NeighborhoodDoorStore.Surface) -> some View {
-        switch surface {
-        case .tasks:
-            TasksTabRoot { presentedSurface = nil }
-        case .marketplace:
-            MarketplaceTabRoot { presentedSurface = nil }
-        case .pulse:
-            EmptyView()
-        }
+        presentedSurface = PresentedSurface(pending, replacing: presentedSurface)
     }
 
     @MainActor

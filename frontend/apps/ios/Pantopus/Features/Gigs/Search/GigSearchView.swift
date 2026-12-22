@@ -61,7 +61,7 @@ public struct GigSearchView: View {
             onCancel: onBack
         )
         .opensFromKeys { onOpenGig($0.id) }
-        // No tab root to ask for the task's screen (the Tasks tab): it pushes there, as on a phone.
+        // No tab root to ask for the task's screen: it pushes there, as on a phone.
         guard let openBeside else { return search }
         return search.opensBeside(
             placeholder: "Pick a task to see it here.",

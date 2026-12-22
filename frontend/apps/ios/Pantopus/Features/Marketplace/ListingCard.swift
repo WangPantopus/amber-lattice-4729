@@ -12,12 +12,14 @@ struct ListingCard: View {
     let content: MarketplaceCardContent
     /// Drawn in place of the listing's photo: the composer's preview passes the draft's own photo. Nil in the grid.
     var photo: Image?
+    /// The photo's height; the grid's wider cards on a big screen take a taller one.
+    var photoHeight: CGFloat = 104
 
     var body: some View {
         VStack(alignment: .leading, spacing: Spacing.s0) {
             ListingImage(content: content, photo: photo)
                 .frame(maxWidth: .infinity)
-                .frame(height: 104)
+                .frame(height: photoHeight)
             VStack(alignment: .leading, spacing: 3) {
                 Text(content.title)
                     .font(.system(size: 11.5, weight: .semibold))
@@ -67,9 +69,16 @@ private struct ListingImage: View {
                 CachedAsyncImage(url: url) { phase in
                     switch phase {
                     case let .success(image):
-                        image
-                            .resizable()
-                            .aspectRatio(contentMode: .fill)
+                        if WideLayout.mayBeBigScreen {
+                            // Cut to the photo's area, as the draft's photo above: a tall one would run under the title.
+                            Color.clear
+                                .overlay { image.resizable().aspectRatio(contentMode: .fill) }
+                                .clipped()
+                        } else {
+                            image
+                                .resizable()
+                                .aspectRatio(contentMode: .fill)
+                        }
                     default:
                         Icon(content.placeholderIcon, size: 34, strokeWidth: 1.6, color: .white.opacity(0.85))
                     }
