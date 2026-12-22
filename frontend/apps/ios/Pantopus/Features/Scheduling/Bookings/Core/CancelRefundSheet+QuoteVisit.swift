@@ -151,6 +151,7 @@ struct QuoteVisitCancelView: View {
                     .strokeBorder(Theme.Color.appBorder, lineWidth: 1)
             )
             .opacity(choice.available ? 1 : 0.5)
+            .pointerCardHover(cornerRadius: Radii.lg)
         }
         .buttonStyle(.plain)
         .disabled(!choice.available || viewModel.quoteBusyKey != nil)

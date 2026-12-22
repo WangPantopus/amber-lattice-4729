@@ -133,6 +133,7 @@ extension BookingDetailView {
                     .foregroundStyle(Theme.Color.primaryInk)
                     .lineLimit(1)
                     .hitArea(vertical: 6)
+                    .pointerHighlightsWords()
             }
             .accessibilityLabel("Call \(phone)")
             .accessibilityIdentifier("scheduling.bookingDetail.phone")
@@ -156,6 +157,7 @@ extension BookingDetailView {
                 )
                 .clipShape(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
                 .hitArea(horizontal: 4, vertical: 4)
+                .pointerLift(cornerRadius: Radii.lg)
         }
         .buttonStyle(.plain)
         .accessibilityLabel("Message")
@@ -193,6 +195,7 @@ extension BookingDetailView {
                             Text("Reassign")
                                 .font(.system(size: 12, weight: .bold))
                                 .foregroundStyle(viewModel.accent)
+                                .pointerHighlightsWords()
                         }
                         .buttonStyle(.plain)
                         .accessibilityIdentifier("scheduling.bookingDetail.reassign")

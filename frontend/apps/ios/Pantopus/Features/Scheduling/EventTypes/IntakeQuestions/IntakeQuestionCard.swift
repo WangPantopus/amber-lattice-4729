@@ -52,6 +52,7 @@ struct IntakeQuestionRow: View {
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .contentShape(Rectangle())
+                    .marginRowPointer()
                 }
                 .buttonStyle(.plain)
                 .accessibilityAddTraits(isOpenBeside ? .isSelected : [])
@@ -59,6 +60,8 @@ struct IntakeQuestionRow: View {
                 Button(action: onDelete) {
                     Icon(.trash2, size: 15, color: Theme.Color.appTextMuted)
                         .frame(width: 30, height: 30)
+                        .clickTakesAll()
+                        .pointerHighlight(cornerRadius: Radii.md)
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel("Delete \(displayLabel)")
@@ -72,6 +75,8 @@ struct IntakeQuestionRow: View {
                 } label: {
                     Icon(.gripVertical, size: 16, color: Theme.Color.appTextMuted)
                         .frame(width: 30, height: 30)
+                        .clickTakesAll()
+                        .pointerHighlight(cornerRadius: Radii.md)
                 }
                 .accessibilityLabel("Reorder \(displayLabel)")
             }
@@ -167,6 +172,7 @@ struct IntakeQuestionEditGroup: View {
                         Icon(.x, size: 14, color: Theme.Color.appTextMuted)
                             .frame(width: 28, height: 28)
                             .contentShape(Rectangle())
+                            .pointerHighlight(cornerRadius: Radii.md)
                     }
                     .buttonStyle(.plain)
                     .accessibilityLabel("Remove option \(index + 1)")
@@ -187,6 +193,7 @@ struct IntakeQuestionEditGroup: View {
                         .font(.system(size: 12, weight: .semibold))
                         .foregroundStyle(Theme.Color.primaryInk)
                 }
+                .pointerHighlightsWords()
             }
             .buttonStyle(.plain)
         }
@@ -221,6 +228,7 @@ struct IntakeQuestionEditGroup: View {
                     .frame(height: 40)
                     .background(Theme.Color.primarySolid)
                     .clipShape(RoundedRectangle(cornerRadius: Radii.md, style: .continuous))
+                    .pointerLift(cornerRadius: Radii.md)
             }
             .buttonStyle(.plain)
             .accessibilityIdentifier("scheduling.intake.saveQuestion")
@@ -233,6 +241,8 @@ struct IntakeQuestionEditGroup: View {
                 }
                 .frame(height: 40)
                 .padding(.horizontal, 6)
+                .clickTakesAll()
+                .pointerHighlight()
             }
             .buttonStyle(.plain)
         }
@@ -254,6 +264,7 @@ struct IntakeRequiredToggle: View {
                     .frame(width: 16, height: 16)
                     .padding(.horizontal, 2)
             }
+            .pointerLift(cornerRadius: Radii.pill)
         }
         .buttonStyle(.plain)
         .accessibilityLabel("Make this required")
@@ -297,6 +308,8 @@ struct IntakeTypeSelector: View {
                 .frame(maxWidth: .infinity)
                 .frame(height: 30)
                 .background(selectedBackground(on))
+                .clickTakesAll()
+                .pointerCardHover(cornerRadius: 7)
         }
         .buttonStyle(.plain)
         .accessibilityLabel(type.label)

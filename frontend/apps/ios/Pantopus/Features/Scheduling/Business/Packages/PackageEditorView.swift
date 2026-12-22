@@ -344,6 +344,7 @@ private struct EventTile: View {
             )
             .clipShape(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
             .opacity(locked ? 0.6 : 1)
+            .pointerCardHover(cornerRadius: Radii.lg)
         }
         .buttonStyle(.plain)
         .disabled(locked)

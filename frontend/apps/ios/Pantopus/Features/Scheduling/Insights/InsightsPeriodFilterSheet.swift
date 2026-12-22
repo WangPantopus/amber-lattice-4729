@@ -99,6 +99,7 @@ struct InsightsPeriodFilterSheet: View {
                 Button(action: { dismiss() }, label: {
                     Icon(.x, size: 18, color: Theme.Color.appTextSecondary)
                         .frame(width: 32, height: 32)
+                        .clickTakesAll()
                         .pointerHighlight()
                 })
                 .accessibilityLabel("Close")
@@ -150,6 +151,7 @@ struct InsightsPeriodFilterSheet: View {
             .padding(.vertical, 12)
             .frame(minHeight: 44)
             .contentShape(Rectangle())
+            .marginRowPointer()
         }
         .buttonStyle(.plain)
         .accessibilityAddTraits(working.period == period ? [.isButton, .isSelected] : .isButton)
@@ -219,6 +221,7 @@ struct InsightsPeriodFilterSheet: View {
             .padding(.vertical, 12)
             .frame(minHeight: 44)
             .contentShape(Rectangle())
+            .marginRowPointer()
         }
         .buttonStyle(.plain)
         .accessibilityAddTraits(selected ? [.isButton, .isSelected] : .isButton)

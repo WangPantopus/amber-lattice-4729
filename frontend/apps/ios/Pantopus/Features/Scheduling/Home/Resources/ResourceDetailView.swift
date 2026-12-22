@@ -102,7 +102,7 @@ struct ResourceDetailView: View {
     }
 
     /// Amber "Pending approval (N)" badge button inside the header card
-    /// (F11 approval-pending frame).
+    /// (F11 approval-pending frame). A tap does nothing, so it stays flat under the pointer.
     private var pendingApprovalBadge: some View {
         Button {
             viewModel.openApprovalQueue()

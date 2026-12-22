@@ -119,7 +119,10 @@ struct PkgTopBar<Trailing: View>: View {
         HStack(spacing: Spacing.s0) {
             if let onBack {
                 Button(action: onBack) {
-                    Icon(.chevronLeft, size: 21, color: Theme.Color.appText).frame(width: 36, height: 36).pointerHighlight()
+                    Icon(.chevronLeft, size: 21, color: Theme.Color.appText)
+                        .frame(width: 36, height: 36)
+                        .clickTakesAll()
+                        .pointerHighlight()
                 }
                 .accessibilityLabel("Back")
                 .backHiddenBesideList()
@@ -154,7 +157,10 @@ struct PkgTopBarIconButton: View {
 
     var body: some View {
         Button(action: action) {
-            Icon(icon, size: 21, color: tint).frame(width: 36, height: 36).pointerHighlight()
+            Icon(icon, size: 21, color: tint)
+                .frame(width: 36, height: 36)
+                .clickTakesAll()
+                .pointerHighlight()
         }
         .accessibilityLabel(accessibilityLabel)
     }
@@ -223,6 +229,42 @@ extension View {
             .arrowKeyHighlight(isKeyed)
             .pointerRowHover(when: opens)
             .padding(.horizontal, -inset)
+    }
+
+    /// A row inside a card's or a sheet's margin: the pointer's tint keeps a little clear of its words, and all of it takes
+    /// the click. `edges` leaves out the side where a control of the row's own follows. Phones, which have no pointer, get
+    /// nothing: a finger counts where it did.
+    @ViewBuilder
+    func marginRowPointer(edges: Edge.Set = .horizontal) -> some View {
+        if WideLayout.isPad {
+            padding(edges, Spacing.s2)
+                .contentShape(Rectangle())
+                .pointerRowHover(cornerRadius: Radii.md)
+                .padding(edges, -Spacing.s2)
+        } else {
+            self
+        }
+    }
+
+    /// The pointer's highlight for a button that is only an icon with no frame of its own; the layout stays as it was.
+    /// `reach` is no more than the gap to what stands beside it, or a tap on that would press this. Phones get nothing.
+    @ViewBuilder
+    func iconPointer(reach: CGFloat = Spacing.s2) -> some View {
+        if WideLayout.isPad {
+            padding(reach)
+                .contentShape(Rectangle())
+                .pointerHighlight(cornerRadius: Radii.md)
+                .padding(-reach)
+        } else {
+            self
+        }
+    }
+
+    /// All of what lights under an iPad's pointer takes the click, where a label is see-through in places: put it before
+    /// the pointer's effect. Phones have no pointer and keep their taps.
+    @ViewBuilder
+    func clickTakesAll() -> some View {
+        if WideLayout.isPad { contentShape(Rectangle()) } else { self }
     }
 
     /// `pointerRowHover` (or a card's, with its `cornerRadius`) only where a tap opens something: a row this person's
@@ -302,6 +344,8 @@ struct PkgSegmented: View {
                         .background(on ? Theme.Color.appSurface : Color.clear)
                         .clipShape(RoundedRectangle(cornerRadius: 7, style: .continuous))
                         .pantopusShadow(on ? .sm : .init(color: .clear, opacity: 0, radius: 0, x: 0, y: 0))
+                        .clickTakesAll()
+                        .pointerCardHover(cornerRadius: 7)
                 }
                 .buttonStyle(.plain)
                 .accessibilityAddTraits(on ? [.isButton, .isSelected] : .isButton)
@@ -344,6 +388,8 @@ struct PkgStepper: View {
         Button(action: action) {
             Icon(icon, size: 16, color: enabled ? Theme.Color.appText : Theme.Color.appTextMuted)
                 .frame(width: 36, height: 36)
+                .clickTakesAll()
+                .pointerHighlight(cornerRadius: Radii.md)
         }
         .buttonStyle(.plain)
         .disabled(!enabled)
@@ -489,6 +535,7 @@ struct PkgPrimaryButton: View {
             .background(Theme.Color.primarySolid)
             .clipShape(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
             .opacity(enabled && !loading ? 1 : 0.45)
+            .pointerLift(cornerRadius: Radii.lg)
         }
         .buttonStyle(.plain)
         .disabled(!enabled || loading)
@@ -515,6 +562,8 @@ struct PkgGhostButton: View {
                     .stroke(Theme.Color.appBorderStrong, lineWidth: 1)
             )
             .opacity(enabled ? 1 : 0.45)
+            .clickTakesAll()
+            .pointerHighlight(cornerRadius: Radii.lg)
         }
         .buttonStyle(.plain)
         .disabled(!enabled)
@@ -575,6 +624,7 @@ struct PkgStripeGate: View {
                     .frame(height: 40)
                     .background(Theme.Color.primarySolid)
                     .clipShape(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
+                    .pointerLift(cornerRadius: Radii.lg)
                 }
                 .buttonStyle(.plain)
                 .padding(.top, 2)
@@ -652,6 +702,8 @@ struct PkgErrorState: View {
                 .padding(.horizontal, Spacing.s4)
                 .padding(.vertical, 10)
                 .overlay(Capsule().stroke(Theme.Color.appBorder, lineWidth: 1))
+                .clickTakesAll()
+                .pointerHighlight(cornerRadius: Radii.pill)
             }
             .buttonStyle(.plain)
             Spacer()

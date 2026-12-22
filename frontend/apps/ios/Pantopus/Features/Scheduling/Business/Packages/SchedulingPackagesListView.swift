@@ -193,6 +193,7 @@ struct SchedulingPackagesListView: View {
                         .frame(height: 38)
                         .background(Theme.Color.primarySolid)
                         .clipShape(RoundedRectangle(cornerRadius: 9, style: .continuous))
+                        .pointerLift(cornerRadius: 9)
                     }
                 )
                 .buttonStyle(.plain)
@@ -349,6 +350,8 @@ private struct PackagePill: View {
                     .padding(.horizontal, 12)
                     .frame(height: 28)
                     .overlay(Capsule().stroke(Theme.Color.appBorder, lineWidth: 1))
+                    .clickTakesAll()
+                    .pointerHighlight(cornerRadius: Radii.pill)
             }
             .buttonStyle(.plain)
             .accessibilityLabel("Restore \(package.name)")
@@ -363,7 +366,10 @@ private struct PackagePill: View {
                 }
                 }
             } label: {
-                Icon(.moreVertical, size: 18, color: Theme.Color.appTextMuted).frame(width: 32, height: 32).pointerHighlight()
+                Icon(.moreVertical, size: 18, color: Theme.Color.appTextMuted)
+                    .frame(width: 32, height: 32)
+                    .clickTakesAll()
+                    .pointerHighlight()
             }
             .accessibilityLabel("More actions for \(package.name)")
         }

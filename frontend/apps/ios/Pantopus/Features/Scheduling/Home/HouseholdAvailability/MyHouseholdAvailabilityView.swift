@@ -111,6 +111,7 @@ struct MyHouseholdAvailabilityView: View {
                 .frame(maxWidth: .infinity, minHeight: 46)
                 .background(Theme.Color.homeSolid)
                 .clipShape(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
+                .pointerLift(cornerRadius: Radii.lg)
             }
             .buttonStyle(.plain)
             .accessibilityIdentifier("householdAvailability_setUpCTA")
@@ -275,6 +276,7 @@ private struct DeepLinkRow: View {
                 Icon(.chevronRight, size: 16, color: Theme.Color.appTextMuted)
             }
             .contentShape(Rectangle())
+            .marginRowPointer()
         }
         .buttonStyle(.plain)
         .accessibilityIdentifier("householdAvailability_editSource")
@@ -358,6 +360,7 @@ private struct GreenSwitch: View {
                     .padding(.horizontal, 2)
                     .pantopusShadow(.sm)
             }
+            .pointerLift(cornerRadius: Radii.pill)
         }
         .buttonStyle(.plain)
         .disabled(disabled)
@@ -365,6 +368,7 @@ private struct GreenSwitch: View {
     }
 }
 
+/// Quiet hours. It opens nothing yet, so it stays flat under the pointer.
 private struct DisclosureRow: View {
     let icon: PantopusIcon
     let label: String

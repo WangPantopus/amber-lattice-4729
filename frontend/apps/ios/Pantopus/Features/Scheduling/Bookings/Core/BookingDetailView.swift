@@ -81,6 +81,8 @@ struct BookingDetailView: View {
             Button { dismiss() } label: {
                 Icon(.chevronLeft, size: 21, color: Theme.Color.appText)
                     .frame(width: 34, height: 34)
+                    .clickTakesAll()
+                    .pointerHighlight(cornerRadius: Radii.md)
             }
             .buttonStyle(.plain)
             .accessibilityLabel("Back")
@@ -102,6 +104,8 @@ struct BookingDetailView: View {
                 } label: {
                     Icon(.moreVertical, size: 19, color: Theme.Color.appTextSecondary)
                         .frame(width: 34, height: 34)
+                        .clickTakesAll()
+                        .pointerHighlight(cornerRadius: Radii.md)
                 }
                 .accessibilityLabel("More actions")
             }
@@ -331,10 +335,13 @@ struct BookingDetailView: View {
                     .strokeBorder(Theme.Color.appBorderStrong, lineWidth: 1)
             )
             .clipShape(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
+            .pointerLift(cornerRadius: Radii.lg)
         }
         .buttonStyle(.plain)
     }
+}
 
+extension BookingDetailView {
     /// Danger ghost button — design `BtnGhost tone="danger"`: error text + icon,
     /// `errorLight` outline.
     private func dockGhostDanger(title: String, icon: PantopusIcon, action: @escaping () -> Void) -> some View {
@@ -349,12 +356,12 @@ struct BookingDetailView: View {
                 RoundedRectangle(cornerRadius: Radii.lg, style: .continuous)
                     .strokeBorder(Theme.Color.errorLight, lineWidth: 1)
             )
+            .clickTakesAll()
+            .pointerHighlight(cornerRadius: Radii.lg)
         }
         .buttonStyle(.plain)
     }
-}
 
-extension BookingDetailView {
     /// Filled primary button — design `BtnPrimary`: always the brand
     /// `PRIMARY` (`blue600`), never the owner accent. Beside the list on
     /// Business Mode's own tab it is violet, as the row's Approve next to it.
@@ -368,6 +375,7 @@ extension BookingDetailView {
             .frame(maxWidth: .infinity, minHeight: 46)
             .background(mainButtonKind == .business ? Theme.Color.businessSolid : Theme.Color.primarySolid)
             .clipShape(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
+            .pointerLift(cornerRadius: Radii.lg)
         }
         .buttonStyle(.plain)
     }

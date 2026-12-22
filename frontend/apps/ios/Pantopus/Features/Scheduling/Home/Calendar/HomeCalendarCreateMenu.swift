@@ -80,6 +80,7 @@ struct HomeCalendarCreateMenu: View {
                     .padding(.horizontal, Spacing.s2)
                     .padding(.vertical, Spacing.s3)
                     .contentShape(Rectangle())
+                    .pointerRowHover(cornerRadius: Radii.md)
                 }
                 .buttonStyle(.plain)
                 .accessibilityIdentifier("homeCreateMenu_\(action)")

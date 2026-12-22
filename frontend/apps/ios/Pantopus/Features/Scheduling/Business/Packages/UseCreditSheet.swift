@@ -113,7 +113,10 @@ struct UseCreditSheet: View {
             }
             Spacer()
             Button { dismiss() } label: {
-                Icon(.x, size: 18, color: Theme.Color.appTextSecondary).frame(width: 32, height: 32).pointerHighlight()
+                Icon(.x, size: 18, color: Theme.Color.appTextSecondary)
+                    .frame(width: 32, height: 32)
+                    .clickTakesAll()
+                    .pointerHighlight()
             }
             .accessibilityLabel("Close")
         }
@@ -184,6 +187,7 @@ struct UseCreditSheet: View {
             .background(Theme.Color.appSurface)
             .overlay(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous).stroke(Theme.Color.appBorder, lineWidth: 1))
             .clipShape(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
+            .pointerCardHover(cornerRadius: Radii.lg)
         }
         .buttonStyle(.plain)
         .disabled(model.applyingId != nil)

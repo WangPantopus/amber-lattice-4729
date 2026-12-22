@@ -241,7 +241,10 @@ struct MessageTemplateLibraryView: View {
                 Button("Duplicate") { Task { await model.duplicate(template) } }
                 Button("Delete", role: .destructive) { model.deleteTarget = template }
             } label: {
-                Icon(.moreHorizontal, size: 18, color: Theme.Color.appTextMuted).frame(width: 36, height: 36).pointerHighlight()
+                Icon(.moreHorizontal, size: 18, color: Theme.Color.appTextMuted)
+                    .frame(width: 36, height: 36)
+                    .clickTakesAll()
+                    .pointerHighlight()
             }
             .accessibilityLabel("More actions for \(template.name)")
         }

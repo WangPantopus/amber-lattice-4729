@@ -292,6 +292,7 @@ extension PaymentsSetupView {
             .padding(.vertical, 11)
             .frame(minHeight: 44)
             .contentShape(Rectangle())
+            .marginRowPointer()
         }
         .buttonStyle(.plain)
         .disabled(model.connecting)

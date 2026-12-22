@@ -191,6 +191,7 @@ struct WorkflowEditorView: View {
                     }
                     .padding(.vertical, 11)
                     .contentShape(Rectangle())
+                    .marginRowPointer()
                 }
                 .buttonStyle(.plain)
                 .accessibilityIdentifier("workflowEditor.triggerRow")
@@ -278,6 +279,7 @@ struct WorkflowEditorView: View {
             .background(Theme.Color.appSurface)
             .clipShape(Capsule())
             .overlay(Capsule().stroke(style: StrokeStyle(lineWidth: 1.5, dash: [4, 3])).foregroundStyle(Theme.Color.appBorderStrong))
+            .pointerLift(cornerRadius: Radii.pill)
         }
         .buttonStyle(.plain)
         .accessibilityIdentifier("workflowEditor.insertVariable")
@@ -312,6 +314,8 @@ struct WorkflowEditorView: View {
                     .foregroundStyle(Theme.Color.error)
             }
             .frame(maxWidth: .infinity, minHeight: 38)
+            .clickTakesAll()
+            .pointerHighlight()
         }
         .buttonStyle(.plain)
         .asks(deleteQuestion, from: .button)

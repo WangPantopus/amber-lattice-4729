@@ -69,7 +69,7 @@ struct BookingFilterSheet: View {
                 .font(.system(size: 16.5, weight: .bold))
                 .foregroundStyle(Theme.Color.appText)
             Spacer()
-            Button("Clear all") { viewModel.clearAll() }
+            Button { viewModel.clearAll() } label: { Text("Clear all").pointerHighlightsWords() }
                 .font(.system(size: 13, weight: .bold))
                 .foregroundStyle(viewModel.hasActiveFilters ? Theme.Color.primaryInk : Theme.Color.appTextMuted)
                 .disabled(!viewModel.hasActiveFilters)
@@ -216,7 +216,7 @@ struct BookingFilterSheet: View {
                 .font(.system(size: 14, weight: .bold))
                 .foregroundStyle(Theme.Color.appText)
                 .multilineTextAlignment(.center)
-            Button("Clear all") { viewModel.clearAll() }
+            Button { viewModel.clearAll() } label: { Text("Clear all").pointerHighlightsWords() }
                 .font(.system(size: 12.5, weight: .bold))
                 .foregroundStyle(Theme.Color.primaryInk)
                 .buttonStyle(.plain)

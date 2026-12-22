@@ -122,6 +122,7 @@ struct AvailabilityFieldButton: View {
             .clipShape(RoundedRectangle(cornerRadius: Radii.md, style: .continuous))
             .contentShape(Rectangle())
             .opacity(disabled ? 0.7 : 1)
+            .pointerCardHover(cornerRadius: Radii.md)
         }
         .buttonStyle(.plain)
         .disabled(disabled)
@@ -163,6 +164,7 @@ struct AvailabilityTimeRangeButton: View {
                 .clipShape(RoundedRectangle(cornerRadius: 9, style: .continuous))
                 .contentShape(Rectangle())
                 .opacity(disabled ? 0.7 : 1)
+                .pointerCardHover(cornerRadius: 9)
             }
             .buttonStyle(.plain)
             .accessibilityLabel("\(label). Edit time range.")
@@ -171,6 +173,8 @@ struct AvailabilityTimeRangeButton: View {
                 Button(action: onRemove) {
                     Icon(.x, size: 15, color: Theme.Color.appTextMuted)
                         .frame(width: 30, height: 30)
+                        .clickTakesAll()
+                        .pointerHighlight(cornerRadius: Radii.md)
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel("Remove \(label)")
@@ -232,6 +236,7 @@ struct AvailabilityStepper: View {
             Icon(icon, size: 14, color: disabled ? Theme.Color.appTextMuted : tint)
                 .frame(width: 30, height: 36)
                 .contentShape(Rectangle())
+                .pointerHighlight(cornerRadius: Radii.md)
         }
         .buttonStyle(.plain)
         .disabled(disabled)

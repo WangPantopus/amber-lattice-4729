@@ -200,6 +200,7 @@ struct RecurringSetupView: View {
                         .background(Theme.Color.appSurfaceSunken)
                         .clipShape(Circle())
                         .contentShape(Circle())
+                        .pointerLift(cornerRadius: Radii.pill)
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel("Remove \(weekdayDateLabel(occurrence.date))")
@@ -313,6 +314,7 @@ struct RecurringSetupView: View {
                                 .stroke(isSelected ? Color.clear : Theme.Color.appBorder, lineWidth: 1)
                         )
                         .clipShape(RoundedRectangle(cornerRadius: Radii.md, style: .continuous))
+                        .pointerCardHover(cornerRadius: Radii.md)
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel(Calendar(identifier: .gregorian).weekdaySymbols[index])
@@ -364,6 +366,7 @@ struct RecurringSetupView: View {
                         .font(.system(size: 13, weight: .semibold))
                         .foregroundStyle(Theme.Color.appText)
                         .contentShape(Rectangle())
+                        .pointerHighlightsWords()
                 }
                 .buttonStyle(.plain)
                 Spacer()
@@ -406,6 +409,7 @@ struct RecurringSetupView: View {
                             .background(isActive ? viewModel.accentBg : Color.clear)
                             .clipShape(RoundedRectangle(cornerRadius: Radii.sm, style: .continuous))
                             .contentShape(Rectangle())
+                            .pointerCardHover(cornerRadius: Radii.sm)
                     }
                     .buttonStyle(.plain)
                 }
@@ -436,6 +440,7 @@ struct RecurringSetupView: View {
                                 )
                                 .clipShape(RoundedRectangle(cornerRadius: Radii.md, style: .continuous))
                                 .contentShape(Rectangle())
+                                .pointerCardHover(cornerRadius: Radii.md)
                         }
                         .buttonStyle(.plain)
                     }
@@ -458,6 +463,7 @@ struct RecurringSetupView: View {
             Icon(icon, size: 14, color: enabled ? (accented ? viewModel.accent : Theme.Color.appTextStrong) : Theme.Color.appTextMuted)
                 .frame(width: 34, height: 34)
                 .contentShape(Rectangle())
+                .pointerHighlight(cornerRadius: Radii.md)
         }
         .buttonStyle(.plain)
         .disabled(!enabled)
