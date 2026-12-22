@@ -79,6 +79,8 @@ final class AddHomeWizardViewModel: WizardModel {
     private var prefilledSearchQuery: String?
     /// Candidate id selected from nearby results or autocomplete.
     private(set) var selectedHomeID: String?
+    /// The address found last, with its point: picked, located, or chosen under the typed street.
+    private(set) var foundAddress: NormalizedAddress?
     private(set) var searchResults: [GeoSuggestion] = []
     private(set) var isFindingAddress = false
     private(set) var addressSearchError: String?
@@ -332,6 +334,7 @@ final class AddHomeWizardViewModel: WizardModel {
             state: address.state ?? form.address.state,
             zipCode: address.zipcode ?? form.address.zipCode
         )
+        foundAddress = address
         selectedHomeID = nil
         homeSearchQuery = form.address.street
         isManualEntry = true
@@ -619,6 +622,7 @@ final class AddHomeWizardViewModel: WizardModel {
         )
         guard fields.isComplete else { throw APIError.invalidResponse }
         form.address = fields
+        foundAddress = address
         homeSearchQuery = fields.street
         searchResults = []
         isManualEntry = true

@@ -31,22 +31,35 @@ struct AddHomeResultsMap: View {
         }
     }
 
-    /// Nothing found, picked or on its way: the next search starts without the old pins.
+    /// Nothing found by words and nothing on its way: the next search starts without the old pins.
     private var isCleared: Bool {
-        viewModel.searchResults.isEmpty && !viewModel.isFindingAddress && viewModel.selectedHomeID == nil
+        viewModel.searchResults.isEmpty && !viewModel.isFindingAddress
     }
 
-    /// Those found; the last ones while the next search runs; then the picked one alone.
-    private var shown: [GeoSuggestion] {
-        if !viewModel.searchResults.isEmpty { return viewModel.searchResults }
-        return viewModel.isFindingAddress ? lastFound : lastFound.filter { $0.suggestionId == viewModel.selectedHomeID }
+    /// Those found; then the one in the fields; the last ones while the next search runs.
+    private var shown: [PinnedPlace] {
+        if !viewModel.searchResults.isEmpty { return viewModel.searchResults.compactMap(Self.place(for:)) }
+        if let found { return [found] }
+        return viewModel.isFindingAddress ? lastFound.compactMap(Self.place(for:)) : []
     }
+
+    /// The found address, as long as the fields still name it. A unit typed after it doesn't move the building.
+    private var found: PinnedPlace? {
+        let fields = viewModel.form.address
+        guard let address = viewModel.foundAddress, address.address == fields.street, address.city == fields.city,
+              address.state == fields.state, address.zipcode == fields.zipCode,
+              let latitude = address.latitude, let longitude = address.longitude else { return nil }
+        return PinnedPlace(id: Self.foundId, name: fields.street, latitude: latitude, longitude: longitude, icon: .home)
+    }
+
+    private static let foundId = "home"
 
     private var map: some View {
         PlacesBesideMap(
-            places: shown.compactMap(Self.place(for:)),
-            subject: viewModel.homeSearchQuery,
-            selectedId: viewModel.selectedHomeID,
+            places: shown,
+            // An address picked, located or chosen is a subject of its own, so the map goes to it whatever was typed.
+            subject: found.map { "\($0.name) \($0.latitude)" } ?? viewModel.homeSearchQuery,
+            selectedId: Self.foundId,
             center: viewModel.searchArea.map { CLLocationCoordinate2D(latitude: $0.latitude, longitude: $0.longitude) },
             emptyNote: AddHomeMap.note,
             showsNames: true,
