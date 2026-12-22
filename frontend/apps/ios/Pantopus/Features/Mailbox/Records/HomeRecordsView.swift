@@ -122,6 +122,7 @@ public struct HomeRecordsView: View {
             ScrollView {
                 VStack(spacing: Spacing.s3) {
                     autoDetect
+                        .mailPadFormWidth(MailPadLayout.barWidth)
                     EmptyState(
                         icon: .home,
                         headline: "No assets yet",
@@ -153,7 +154,12 @@ public struct HomeRecordsView: View {
     private var loadedOverview: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: Spacing.s3) {
-                autoDetect
+                if WideLayout.mayBeBigScreen {
+                    // As wide as one of the cards under it: its button stays beside its words, not at the far edge.
+                    MailCardGrid { autoDetect }
+                } else {
+                    autoDetect
+                }
                 if viewModel.rooms.count > 1 {
                     roomChips
                 }
@@ -226,6 +232,7 @@ public struct HomeRecordsView: View {
                 .background(active ? Theme.Color.homeSolid : Theme.Color.appSurfaceSunken)
                 .clipShape(Capsule())
                 .pointerLift(cornerRadius: Radii.pill)
+                .mailTapReach(vertical: 7)
         })
         .buttonStyle(.plain)
         .accessibilityIdentifier("homeRecords_room_\(room ?? "all")")
@@ -352,12 +359,13 @@ public struct HomeRecordsView: View {
                 Text(message)
                     .font(.system(size: 13))
                     .foregroundStyle(Theme.Color.appTextMuted)
-                Button("Try again") {
+                Button {
                     Task { await viewModel.retryAssetDetail() }
+                } label: {
+                    Text("Try again").mailWordHighlight(vertical: 6)
                 }
                 .font(.system(size: 13, weight: .semibold))
                 .foregroundStyle(Theme.Color.primaryInk)
-                .mailWordHighlight(vertical: 6)
                 .accessibilityIdentifier("homeRecords_assetMail_retry")
             }
         }
@@ -509,12 +517,13 @@ public struct HomeRecordsView: View {
                         .font(.system(size: 13, weight: .semibold))
                         .foregroundStyle(Theme.Color.appTextInverse)
                     Spacer(minLength: Spacing.s2)
-                    Button("Undo") {
+                    Button {
                         Task { await viewModel.undoLastLink() }
+                    } label: {
+                        Text("Undo").mailWordHighlight(vertical: 6)
                     }
                     .font(.system(size: 13, weight: .bold))
                     .foregroundStyle(Theme.Color.appTextInverse)
-                    .mailWordHighlight(vertical: 6)
                     .accessibilityIdentifier("homeRecords_undoLink")
                 }
                 .padding(.horizontal, Spacing.s4)

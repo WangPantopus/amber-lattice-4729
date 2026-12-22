@@ -20,6 +20,8 @@ struct BusinessCustomerHistorySheet: View {
     @State private var quoteModel: QuoteSendViewModel?
     @State private var paymentTarget: MoneyPaymentTarget?
     @State private var toast: ToastMessage?
+    /// A tag or a note typed here isn't saved yet.
+    @State private var holdsTyping = false
     @Environment(\.dismiss) private var dismiss
     /// Open beside the customer list on a big screen (`ListBesideDetail`): no sheet of its own to close.
     @Environment(\.isOpenedBesideList) private var isBesideList
@@ -128,7 +130,10 @@ struct BusinessCustomerHistorySheet: View {
                                 .accessibilityIdentifier("customerHistory.done")
                         }
                     }
+                    .followsUnsavedChanges($holdsTyping)
             }
+            // Done drops a note being written without asking, so Esc is Done only while nothing waits to be saved.
+            .closesOnEscape("Done", enabled: !holdsTyping) { dismiss() }
         }
     }
 
@@ -321,13 +326,13 @@ extension BusinessCustomerHistorySheet {
         .contentShape(Rectangle())
 
         if opensPayment, let paymentId = entry.paymentId {
-            Button { paymentTarget = MoneyPaymentTarget(id: paymentId) } label: { content }
+            Button { paymentTarget = MoneyPaymentTarget(id: paymentId) } label: { content.pointerRowHover() }
                 .buttonStyle(.plain)
                 .accessibilityElement(children: .combine)
                 .accessibilityAddTraits(.isButton)
                 .accessibilityIdentifier("customerHistory.payment.\(paymentId)")
         } else if opensChat, let roomId = entry.chatRoomId {
-            Button { Task { await openChat(roomId: roomId) } } label: { content }
+            Button { Task { await openChat(roomId: roomId) } } label: { content.pointerRowHover() }
                 .buttonStyle(.plain)
                 .accessibilityElement(children: .combine)
                 .accessibilityAddTraits(.isButton)

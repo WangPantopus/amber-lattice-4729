@@ -141,6 +141,7 @@ struct QuoteVisitSheet: View {
         // Page-wide on an iPad, for the month and the time side by side, and only as tall. Phones keep their sheet.
         .presentationSizingPageFittedOnIPad([.large], dragIndicator: .visible)
         .accessibilityIdentifier("quoteVisit")
+        .closesOnEscape("Cancel", enabled: !viewModel.isSending, perform: onDismiss)
     }
 
     /// A phone's rows.

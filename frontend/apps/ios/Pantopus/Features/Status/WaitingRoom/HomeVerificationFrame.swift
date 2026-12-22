@@ -108,6 +108,7 @@ struct HomeVerificationFrame: View {
             ForEach(content.actions) { action in
                 Button { onAction(action) } label: {
                     actionCard(action)
+                        .pointerCardHover()
                 }
                 .buttonStyle(.plain)
                 .accessibilityIdentifier("verificationAction_\(action.id)")
@@ -156,6 +157,8 @@ struct HomeVerificationFrame: View {
                     RoundedRectangle(cornerRadius: Radii.lg, style: .continuous)
                         .stroke(Theme.Color.appBorderStrong, lineWidth: 1)
                 )
+                .contentShape(Rectangle())
+                .pointerHighlight()
         }
         .buttonStyle(.plain)
         .accessibilityIdentifier("verificationDone")

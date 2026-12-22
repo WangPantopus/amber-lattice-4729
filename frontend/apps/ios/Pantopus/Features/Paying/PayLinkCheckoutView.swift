@@ -41,6 +41,12 @@ struct PayLinkCheckoutView: View {
         .dismissesKeyboardOnTapOutside()
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("payLink")
+        // No key pays: only the button does.
+        .closesOnEscape(
+            isPaid ? "Done" : "Close",
+            enabled: !viewModel.isPaying && (isPaid || viewModel.customTipText.isEmpty),
+            perform: close
+        )
     }
 
     @ViewBuilder private var content: some View {
@@ -92,11 +98,6 @@ struct PayLinkCheckoutView: View {
     private var isPaid: Bool {
         if case .paid = viewModel.phase { return true }
         return false
-    }
-
-    private func close() {
-        viewModel.closed()
-        onClose()
     }
 
     // MARK: - What is asked
@@ -278,6 +279,7 @@ struct PayLinkCheckoutView: View {
                 RoundedRectangle(cornerRadius: Radii.md, style: .continuous)
                     .stroke(isOn ? Theme.Color.primary600 : Theme.Color.appBorder, lineWidth: isOn ? 2 : 1)
             )
+            .pointerLift(cornerRadius: Radii.md)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -321,6 +323,7 @@ struct PayLinkCheckoutView: View {
                 }
                 .frame(minWidth: 64, minHeight: 44)
                 .contentShape(Rectangle())
+                .pointerHighlight(cornerRadius: Radii.md)
             }
             .buttonStyle(.plain)
             .accessibilityIdentifier("payLink.tip.apply")
@@ -366,6 +369,11 @@ extension PayLinkCheckoutView {
         .accessibilityIdentifier("payLink.confirming")
         // The page's own margins above and below it (`PayingPage`).
         .shortPageCard(padding: Spacing.s5, pageInsets: 2 * Spacing.s4)
+    }
+
+    private func close() {
+        viewModel.closed()
+        onClose()
     }
 
     private func quiet(_ text: String) -> some View {

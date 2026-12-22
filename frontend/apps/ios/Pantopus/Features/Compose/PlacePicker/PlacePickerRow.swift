@@ -47,6 +47,7 @@ struct PlacePickerRow: View {
             .frame(minHeight: 44)
             .frame(maxWidth: .infinity, alignment: .leading)
             .background(isPinned ? Theme.Color.primary50 : Color.clear)
+            .pointerRowHover()
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)

@@ -262,6 +262,7 @@ private struct VerifyWhyWeAskRow: View {
                 }
                 .frame(minHeight: 44)
                 .contentShape(Rectangle())
+                .pointerRowHover(outset: Spacing.s2)
             }
             .buttonStyle(.plain)
             .accessibilityLabel(isExpanded ? "Hide why we verify your landlord" : "Show why we verify your landlord")

@@ -39,6 +39,7 @@ struct BusinessInvoiceCard: View {
                     summary(opens: true)
                         .padding(14)
                         .contentShape(Rectangle())
+                        .pointerCardHover()
                 }
                 .buttonStyle(.plain)
                 .accessibilityAddTraits(isOpen ? .isSelected : [])
@@ -62,7 +63,7 @@ struct BusinessInvoiceCard: View {
     private var everything: some View {
         VStack(alignment: .leading, spacing: Spacing.s2) {
             if let paymentId = row.paymentId, let onOpenPayment {
-                Button { onOpenPayment(paymentId) } label: { summary(opens: true) }
+                Button { onOpenPayment(paymentId) } label: { summary(opens: true).pointerRowHover(outset: Spacing.s2) }
                     .buttonStyle(.plain)
                     .accessibilityHint("Opens the payment")
                     .accessibilityIdentifier("businessInvoices.open.\(row.id)")
@@ -85,6 +86,7 @@ struct BusinessInvoiceCard: View {
                     Text(row.kind == "pay_link" ? "Void link" : "Void invoice")
                         .font(.system(size: 13, weight: .semibold))
                         .foregroundStyle(Theme.Color.error)
+                        .pointerHighlight(outset: Spacing.s2)
                 }
                 .buttonStyle(.plain)
                 .dialogsOpenHere { dialogs in

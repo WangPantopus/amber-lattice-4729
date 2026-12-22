@@ -178,6 +178,7 @@ public struct ManagePermissionsSheet: View {
                     }
                 }
         }
+        .closesOnEscape("Done") { dismiss() }
         .accessibilityIdentifier("businessTeam.permissionsSheet")
         .task { await model.reload() }
         .alert("Couldn't confirm permission change", isPresented: $model.couldNotSave) {

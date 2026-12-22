@@ -230,6 +230,7 @@ private struct BusinessCategoryCard: View {
                     .padding(Spacing.s2)
                 }
             }
+            .pointerCardHover()
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -376,6 +377,7 @@ struct BusinessSearchField: View {
                         Icon(.x, size: 12, color: Theme.Color.appTextSecondary)
                     }
                     .contentShape(Rectangle())
+                    .pointerLift(cornerRadius: Radii.pill)
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel("Clear search")

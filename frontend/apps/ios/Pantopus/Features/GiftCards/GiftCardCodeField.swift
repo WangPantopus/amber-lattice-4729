@@ -36,6 +36,7 @@ struct GiftCardCodeField: View {
                     .padding(.horizontal, Spacing.s4)
                     .frame(minHeight: 44)
                     .background(Theme.Color.businessSolid, in: RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
+                    .pointerLift()
                 }
                 .buttonStyle(.plain)
                 .disabled(isAdding || code.trimmingCharacters(in: .whitespaces).isEmpty)

@@ -31,6 +31,8 @@ public struct GigsFeedView: View {
     /// The task open beside the list on a big screen, or over it once the screen got narrow.
     @State private var openedItem = BesideForm<OpenedFeedItem>()
     @State private var opensBeside = false
+    /// How many of the list's cards lie side by side, for the arrow keys.
+    @State private var rowsAcross = 1
     /// Where a tap was going while a question typed in the open task wasn't sent.
     @State private var leaving: (@MainActor () -> Void)?
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
@@ -159,6 +161,10 @@ public struct GigsFeedView: View {
         .overlay(alignment: .bottom) { if !showsListOnBigScreen { undoOverlay } }
         .overlay(alignment: .bottom) { if !showsListOnBigScreen { toastOverlay } }
         .accessibilityIdentifier("gigsFeed")
+        .offersKeys(
+            search: AppCommandAction(title: "Search Gigs") { onOpenSearch() },
+            create: AppCommandAction(title: "Post a Task") { onCompose(viewModel.activeCategory) }
+        )
     }
 
     /// For the feed opened over a tab: Esc does what its Back does.
@@ -246,6 +252,7 @@ public struct GigsFeedView: View {
                     .foregroundStyle(Theme.Color.primaryInk)
                     .frame(minHeight: 32)
                     .contentShape(Rectangle())
+                    .pointerHighlightsWords()
             }
             .buttonStyle(.plain)
             .accessibilityIdentifier("gigsFeed.radiusSuggestion.accept")
@@ -255,6 +262,7 @@ public struct GigsFeedView: View {
                 Icon(.x, size: 13, strokeWidth: 2.2, color: Theme.Color.primaryInk)
                     .frame(width: 28, height: 28)
                     .contentShape(Rectangle())
+                    .pointerHighlight(cornerRadius: Radii.sm)
             }
             .buttonStyle(.plain)
             .accessibilityLabel("Dismiss")
@@ -290,6 +298,7 @@ public struct GigsFeedView: View {
                     .foregroundStyle(Theme.Color.warning)
                     .frame(minHeight: 32)
                     .contentShape(Rectangle())
+                    .pointerHighlightsWords()
             }
             .buttonStyle(.plain)
             .disabled(viewModel.isPostingDraft)
@@ -302,6 +311,7 @@ public struct GigsFeedView: View {
                     .foregroundStyle(Theme.Color.appTextSecondary)
                     .frame(minHeight: 32)
                     .contentShape(Rectangle())
+                    .pointerHighlightsWords()
             }
             .buttonStyle(.plain)
             .accessibilityIdentifier("gigsFeed.draftBanner.discard")
@@ -333,6 +343,7 @@ public struct GigsFeedView: View {
                 .background(Theme.Color.primarySolid)
                 .clipShape(Capsule())
                 .shadow(color: Theme.Color.primary600.opacity(0.30), radius: 6, x: 0, y: 4)
+                .pointerLift(cornerRadius: Radii.pill)
             }
             .buttonStyle(.plain)
             .padding(.top, Spacing.s2)
@@ -366,6 +377,7 @@ public struct GigsFeedView: View {
                         .underline()
                         .frame(minHeight: 32)
                         .contentShape(Rectangle())
+                        .pointerHighlightsWords()
                 }
                 .buttonStyle(.plain)
                 .accessibilityIdentifier("gigsFeed.undoButton")
@@ -408,6 +420,8 @@ public struct GigsFeedView: View {
                 Button { leaveTask(onBack) } label: {
                     Icon(.chevronLeft, size: 22, color: Theme.Color.appText)
                         .frame(width: 36, height: 36)
+                        .hitArea(horizontal: 4, vertical: 4)
+                        .pointerHighlight()
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel("Back")
@@ -446,6 +460,7 @@ public struct GigsFeedView: View {
             .frame(height: 44)
             .background(Theme.Color.appSurfaceSunken)
             .clipShape(RoundedRectangle(cornerRadius: Radii.md, style: .continuous))
+            .pointerLift(cornerRadius: Radii.md)
         }
         .buttonStyle(.plain)
         .padding(.horizontal, Spacing.s4)
@@ -474,6 +489,7 @@ public struct GigsFeedView: View {
                                 .stroke(active ? Theme.Color.primary600 : Theme.Color.appBorder, lineWidth: 1)
                         )
                         .clipShape(RoundedRectangle(cornerRadius: Radii.pill, style: .continuous))
+                        .pointerLift(cornerRadius: Radii.pill)
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel(active ? "\(scope.label), selected" : scope.label)
@@ -509,7 +525,7 @@ public struct GigsFeedView: View {
                     .lineLimit(1)
                     .frame(minHeight: 32)
                     .contentShape(Rectangle())
-                    .pointerHighlight()
+                    .pointerHighlightsWords()
             }
             .buttonStyle(.plain)
             .accessibilityIdentifier("gigsFeed.quickLink.myTasks")
@@ -527,7 +543,7 @@ public struct GigsFeedView: View {
                     .lineLimit(1)
                     .frame(minHeight: 32)
                     .contentShape(Rectangle())
-                    .pointerHighlight()
+                    .pointerHighlightsWords()
             }
             .buttonStyle(.plain)
             .accessibilityIdentifier("gigsFeed.quickLink.mySupportTrains")
@@ -569,6 +585,7 @@ public struct GigsFeedView: View {
                             .foregroundStyle(Theme.Color.appTextStrong)
                         Icon(.chevronDown, size: 13, strokeWidth: 2.4, color: Theme.Color.appTextStrong)
                     }
+                    .pointerHighlight(outset: Spacing.s2)
                 }
                 .buttonStyle(.plain)
                 .accessibilityIdentifier("gigsSortMenu")
@@ -718,6 +735,7 @@ public struct GigsFeedView: View {
                 .frame(height: 44)
                 .background(Theme.Color.primarySolid)
                 .clipShape(Capsule())
+                .pointerLift(cornerRadius: Radii.pill)
             }
             .buttonStyle(.plain)
             .accessibilityIdentifier("gigsEmptyPostTask")
@@ -769,9 +787,12 @@ public struct GigsFeedView: View {
     private func populatedFrame(_ rows: [GigsFeedRow], opener: GigsFeedRowOpener?) -> some View {
         ScrollView {
             if let opener {
-                FoldClearGrid(phone: 1, minimum: Self.narrowestRow, spacing: Spacing.s2) {
+                FoldClearGrid(phone: 1, minimum: Self.narrowestRow, spacing: Spacing.s2, cardsAcross: $rowsAcross) {
                     ForEach(rows) { row in
                         feedRow(row, opener: opener)
+                            .listKeyHighlight(row.id, cornerRadius: Radii.xl)
+                            // As the last one shows, so ↓ goes on into the next page.
+                            .onAppear { if row.id == rows.last?.id { Task { await viewModel.loadMore() } } }
                     }
                     if viewModel.hasMore {
                         loadMoreFooter
@@ -796,6 +817,7 @@ public struct GigsFeedView: View {
         }
         .refreshable { await viewModel.refresh() }
         .accessibilityIdentifier("gigsFeedList")
+        .listKeys(rows, across: rowsAcross, opened: opener?.openedRowID) { opener?.open(OpenedFeedItem($0)) }
     }
 
     @ViewBuilder private func feedRow(_ row: GigsFeedRow, opener: GigsFeedRowOpener?) -> some View {
@@ -879,6 +901,7 @@ public struct GigsFeedView: View {
                     .frame(height: 44)
                     .background(Theme.Color.primarySolid)
                     .clipShape(Capsule())
+                    .pointerLift(cornerRadius: Radii.pill)
             }
             .buttonStyle(.plain)
             .accessibilityIdentifier("gigsFeedRetry")
@@ -1067,6 +1090,7 @@ private struct GigsFilterButton: View {
                     .stroke(active ? Theme.Color.primary100 : Theme.Color.appBorder, lineWidth: 1)
             )
             .clipShape(RoundedRectangle(cornerRadius: Radii.pill, style: .continuous))
+            .pointerLift(cornerRadius: Radii.pill)
             .frame(minHeight: 44)
             .contentShape(Rectangle())
         }
@@ -1115,6 +1139,8 @@ private struct GigsViewModeToggle: View {
             .frame(height: 32)
             .background(active ? Theme.Color.primarySolid : Color.clear)
             .clipShape(Capsule())
+            .pointerClickArea()
+            .pointerControl(filled: active, cornerRadius: Radii.pill)
         }
         .buttonStyle(.plain)
         .accessibilityLabel(active ? "\(label) view, selected" : "\(label) view")

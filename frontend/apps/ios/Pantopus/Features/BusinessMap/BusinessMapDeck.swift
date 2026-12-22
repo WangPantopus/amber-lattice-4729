@@ -87,6 +87,7 @@ struct BusinessMapDeck: View {
                     .stroke(chosen ? Theme.Color.primarySolid : Theme.Color.appBorder, lineWidth: chosen ? 2 : 1)
             )
             .shadow(color: .black.opacity(0.14), radius: 6, y: 2)
+            .pointerCardHover(cornerRadius: 18)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)

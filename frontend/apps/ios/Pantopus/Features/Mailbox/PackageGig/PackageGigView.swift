@@ -112,26 +112,27 @@ public struct PackageGigView: View {
     /// tree either way, so turning, folding or resizing keeps what's typed and where the page is scrolled.
     private var formFrame: some View {
         ScrollView {
-            WideColumns {
+            VStack(alignment: .leading, spacing: Spacing.s3) {
+                // Over both columns, so their first cards stand level.
                 formTitle
-                    .placeColumn(.leading, order: 0)
-                contextCard
-                    .padding(.top, Spacing.s3)
-                    .placeColumn(.trailing, order: 1, trimsTop: Spacing.s3)
-                whatSection
-                    .padding(.top, Spacing.s3)
-                    .placeColumn(.leading, order: 2)
-                if viewModel.selectedType != nil {
-                    detailsSection
+                WideColumns {
+                    contextCard
+                        .placeColumn(.trailing, order: 0)
+                    whatSection
                         .padding(.top, Spacing.s3)
-                        .placeColumn(.leading, order: 3)
+                        .placeColumn(.leading, order: 1, trimsTop: Spacing.s3)
+                    if viewModel.selectedType != nil {
+                        detailsSection
+                            .padding(.top, Spacing.s3)
+                            .placeColumn(.leading, order: 2)
+                    }
+                    safetyNote
+                        .padding(.top, Spacing.s3)
+                        .placeColumn(.trailing, order: 3)
+                    submitButton
+                        .padding(.top, Spacing.s3)
+                        .placeColumn(.leading, order: 4)
                 }
-                safetyNote
-                    .padding(.top, Spacing.s3)
-                    .placeColumn(.trailing, order: 4)
-                submitButton
-                    .padding(.top, Spacing.s3)
-                    .placeColumn(.leading, order: 5)
             }
             // One column (an iPad mini upright, a window beside another app) keeps a form's width, as the phone body.
             .mailPadFormWidth(

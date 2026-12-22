@@ -226,6 +226,7 @@ struct UniversalSearchItemList: View {
                         .buttonStyle(.plain)
                         .universalSearchKeyPlace(UniversalSearchKeyLines.id(item), cornerRadius: Radii.xl)
                         .accessibilityIdentifier("universalSearchItem_\(item.id)")
+                        .onAppear { asksForMore(after: item) }
                 }
             }
             .onGeometryChange(for: CGFloat.self) { $0.size.width } action: {
@@ -247,11 +248,19 @@ struct UniversalSearchItemList: View {
             .onAppear { Task { await onMore() } }
     }
 
+    /// The keys bring the last one into view, not the bar under it: the next page comes with it, and ↓ goes on. On a phone
+    /// the bar asks, as before.
+    private func asksForMore(after item: BusinessItemSearchResponse.Item) {
+        guard hasMore, WideLayout.isBigScreen, item.id == items.shown.last?.id else { return }
+        Task { await onMore() }
+    }
+
     private var rows: some View {
         LazyVStack(spacing: Spacing.s0) {
             ForEach(Array(items.shown.enumerated()), id: \.element.id) { index, item in
                 BusinessItemRow(item: item) { onOpen(item) }
                     .universalSearchKeyPlace(UniversalSearchKeyLines.id(item))
+                    .onAppear { asksForMore(after: item) }
                 if index < items.shown.count - 1 {
                     Rectangle().fill(Theme.Color.appBorderSubtle).frame(height: 1).padding(.leading, Spacing.s4)
                 }

@@ -335,9 +335,13 @@ public struct BusinessPageBlocksView: View {
                     LazyVStack(spacing: Spacing.s2) {
                         ForEach(Array(viewModel.blocks.enumerated()), id: \.element.localId) { index, block in
                             blockCard(index: index, block: block)
+                                .listKeyHighlight(block.id, cornerRadius: Radii.md)
                         }
                     }
                     .padding(Spacing.s4)
+                }
+                .listKeys(viewModel.blocks, isOn: !viewModel.isBusy) { block in
+                    viewModel.editingIndex = viewModel.blocks.firstIndex { $0.id == block.id }
                 }
             }
             bottomBar
@@ -418,6 +422,7 @@ public struct BusinessPageBlocksView: View {
                 }
                 .padding(Spacing.s3)
                 .contentShape(Rectangle())
+                .pointerRowHover()
             }
             .buttonStyle(.plain)
             // A hidden block says so: the eye-off icon alone is not announced.
@@ -449,6 +454,7 @@ public struct BusinessPageBlocksView: View {
                 )
                 .frame(width: 44, height: 44)
                 .contentShape(Rectangle())
+                .pointerHighlight()
             }
             .buttonStyle(.plain)
             .disabled(index == 0)
@@ -465,6 +471,7 @@ public struct BusinessPageBlocksView: View {
                 )
                 .frame(width: 44, height: 44)
                 .contentShape(Rectangle())
+                .pointerHighlight()
             }
             .buttonStyle(.plain)
             .disabled(index == viewModel.blocks.count - 1)
@@ -477,6 +484,7 @@ public struct BusinessPageBlocksView: View {
                 Icon(.trash2, size: 16, color: Theme.Color.error)
                     .frame(width: 44, height: 44)
                     .contentShape(Rectangle())
+                    .pointerHighlight()
             }
             .buttonStyle(.plain)
             .accessibilityLabel("Delete block")
@@ -496,6 +504,7 @@ public struct BusinessPageBlocksView: View {
                         RoundedRectangle(cornerRadius: Radii.lg, style: .continuous)
                             .strokeBorder(Theme.Color.appBorder, lineWidth: 1)
                     }
+                    .pointerLift()
             }
             .buttonStyle(.plain)
             .accessibilityLabel("Add block")

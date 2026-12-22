@@ -31,7 +31,7 @@ struct BusinessLocationEditorView: View {
             rightActionLabel: nil,
             isValid: true,
             isDirty: viewModel.hasChanges,
-            isSaving: viewModel.isSaving,
+            isSaving: viewModel.isSaving || viewModel.isSavingHours,
             onClose: close,
             onCommit: {},
             content: { content }
@@ -100,6 +100,7 @@ struct BusinessLocationEditorView: View {
                             .foregroundStyle(Theme.Color.error)
                             .frame(maxWidth: .infinity, minHeight: 44)
                             .contentShape(Rectangle())
+                            .pointerRowHover(cornerRadius: Radii.md)
                     }
                     .buttonStyle(.plain)
                     .disabled(viewModel.isSaving)
@@ -227,6 +228,7 @@ struct BusinessLocationEditorView: View {
             }
             .frame(minHeight: 44)
             .contentShape(Rectangle())
+            .pointerRowHover(outset: Spacing.s2)
         }
         .buttonStyle(.plain)
         .accessibilityElement(children: .combine)

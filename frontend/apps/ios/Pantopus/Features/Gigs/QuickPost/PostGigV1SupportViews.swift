@@ -203,6 +203,7 @@ struct PostGigV1PhotoTile: View {
                     // Dark under white words in dark mode too (appText is near white there).
                     .environment(\.colorScheme, .light)
                     .pointerLift(cornerRadius: Radii.pill)
+                    .hitArea(horizontal: WideLayout.isBigScreen ? 8 : 0, vertical: WideLayout.isBigScreen ? 8 : 0)
             }
             .buttonStyle(.plain)
             .padding(5)
@@ -469,6 +470,7 @@ struct PostGigV1ItemsField: View {
                 } label: {
                     Icon(.x, size: 14, strokeWidth: 2.4, color: Theme.Color.error)
                         .frame(width: 28, height: 28)
+                        .pointerClickArea()
                         .pointerHighlight(cornerRadius: Radii.md)
                 }
                 .buttonStyle(.plain)
@@ -624,10 +626,11 @@ struct PostGigV1FatalErrorView: View {
                 .pantopusTextStyle(.small)
                 .foregroundStyle(Theme.Color.appTextSecondary)
                 .multilineTextAlignment(.center)
-            Button("Retry", action: onRetry)
-                .foregroundStyle(Theme.Color.primaryInk)
-                .frame(minHeight: 44)
-                .accessibilityIdentifier("postGigV1_retry")
+            Button(action: onRetry) {
+                Text("Retry").frame(minHeight: 44).contentShape(Rectangle()).pointerHighlightsWords()
+            }
+            .foregroundStyle(Theme.Color.primaryInk)
+            .accessibilityIdentifier("postGigV1_retry")
         }
         .frame(maxWidth: .infinity)
         .padding(Spacing.s6)

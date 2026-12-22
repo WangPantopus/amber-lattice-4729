@@ -95,19 +95,10 @@ struct BusinessCatalogTabRoot: View {
             case .hours:
                 hours
             case .registers:
-                ScrollView {
-                    if let registers {
-                        // It reads them itself, as it does in the import sheet.
-                        PosConnectionsPanel(model: registers, canManage: context.access?.business("catalog.manage") == true) {
-                            context.push(.businessPaymentsOwner(businessId: context.businessId))
-                        }
-                        .padding(Spacing.s4)
+                BusinessRegistersTab(context: context, model: registers)
+                    .task {
+                        if registers == nil { registers = PosConnectionsModel(businessId: context.businessId) }
                     }
-                }
-                .offlineBanner(isOffline: !NetworkMonitor.shared.isOnline)
-                .task {
-                    if registers == nil { registers = PosConnectionsModel(businessId: context.businessId) }
-                }
             default:
                 EmptyView()
             }
@@ -207,7 +198,11 @@ private struct BusinessLoyaltyTab: View {
     }
 
     var body: some View {
-        BusinessLinkList(links: links, identifierPrefix: "business.customers") { link in
+        // On a big screen the punch card stands beside the rows. The mail keeps a page of its own, with what is sent beside
+        // its list.
+        BusinessLinksBeside(links: links, identifierPrefix: "business.customers", hasBack: false) {
+            Task { await readStanding() }
+        } onOpen: { link in
             // Scan coupon opens straight over the tab: someone is standing at the counter.
             if let route = link.route { context.push(route) } else { scansCoupon = true }
         }
@@ -228,7 +223,8 @@ private struct BusinessLoyaltyTab: View {
                 line: "Set up and follow your punch card",
                 identifier: "punchCard",
                 route: .businessPunchCard(businessId: businessId),
-                standing: standing["punchCard"]
+                standing: standing["punchCard"],
+                opensBeside: true
             ))
         }
         if offers(.businessMailOffers) {
@@ -279,45 +275,6 @@ private struct BusinessLoyaltyTab: View {
         guard let answer else { return nil }
         guard let newest = answer.campaigns.first else { return "No mail sent yet" }
         return "\(newest.name) \u{00B7} \(MailOffersFormat.statusLabel(newest.status))"
-    }
-}
-
-/// A row that opens one of the business's screens, or something over the page.
-struct BusinessLinkRow: View {
-    let icon: PantopusIcon
-    let title: String
-    let line: String
-    let identifier: String
-    let onOpen: @MainActor () -> Void
-
-    var body: some View {
-        Button { onOpen() } label: {
-            HStack(spacing: Spacing.s3) {
-                Icon(icon, size: 18, strokeWidth: 2.2, color: Theme.Color.business)
-                    .frame(width: 36, height: 36)
-                    .background(Theme.Color.businessBg, in: RoundedRectangle(cornerRadius: Radii.md, style: .continuous))
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(title)
-                        .scaledFont(15, weight: .semibold)
-                        .foregroundStyle(Theme.Color.appText)
-                    Text(line)
-                        .scaledFont(12.5)
-                        .foregroundStyle(Theme.Color.appTextSecondary)
-                        .multilineTextAlignment(.leading)
-                }
-                Spacer(minLength: Spacing.s2)
-                Icon(.chevronRight, size: 15, color: Theme.Color.appTextMuted)
-            }
-            .padding(Spacing.s3)
-            .background(Theme.Color.appSurface, in: RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
-            .overlay(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous).stroke(Theme.Color.appBorder, lineWidth: 1))
-            .contentShape(Rectangle())
-            .pointerCardHover(cornerRadius: Radii.lg)
-        }
-        .buttonStyle(.plain)
-        .accessibilityElement(children: .combine)
-        .accessibilityAddTraits(.isButton)
-        .accessibilityIdentifier(identifier)
     }
 }
 
@@ -379,7 +336,8 @@ struct BusinessSetupHubView: View {
                 title: "View public page",
                 line: "Your page as people see it",
                 identifier: "publicPage",
-                route: .businessProfile(businessId: businessId)
+                route: .businessProfile(businessId: businessId),
+                opensBeside: true
             ))
             return rows
         case .activityLegal:
@@ -390,7 +348,8 @@ struct BusinessSetupHubView: View {
                     title: "Activity log",
                     line: "Who on the team did what",
                     identifier: "activity",
-                    route: .businessActivity(businessId: businessId)
+                    route: .businessActivity(businessId: businessId),
+                    opensBeside: true
                 ))
             }
             if NavigationDrawerDestination.businessLegal.isAllowed(by: access) {
@@ -399,7 +358,8 @@ struct BusinessSetupHubView: View {
                     title: "Legal & verification",
                     line: "Your legal record and documents",
                     identifier: "legal",
-                    route: .businessLegal(businessId: businessId)
+                    route: .businessLegal(businessId: businessId),
+                    opensBeside: true
                 ))
             }
             return rows
@@ -416,7 +376,7 @@ struct BusinessSetupHubView: View {
                     identifier: "business.setup.error"
                 ) { rootTabs?.businessAccessRetry = UUID() }
             } else {
-                BusinessLinkList(links: rows, identifierPrefix: "business.setup") { link in
+                BusinessLinksBeside(links: rows, identifierPrefix: "business.setup", hasBack: true) { link in
                     if let route = link.route { push(route) }
                 }
             }
@@ -451,6 +411,7 @@ struct EmbeddedTopAction: View {
                     .padding(.horizontal, Spacing.s3)
                     .frame(minHeight: 36)
                     .background(Theme.Color.businessBg, in: Capsule())
+                    .pointerLift(cornerRadius: Radii.pill)
                     .frame(minHeight: 44)
                     .contentShape(Rectangle())
                 }

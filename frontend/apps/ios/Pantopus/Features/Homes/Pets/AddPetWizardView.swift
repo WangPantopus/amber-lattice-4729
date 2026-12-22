@@ -139,6 +139,7 @@ private struct SpeciesTile: View {
                     )
             )
             .clipShape(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
+            .pointerCardHover()
         }
         .buttonStyle(.plain)
         .accessibilityIdentifier("addPet_species_\(species.rawValue)")

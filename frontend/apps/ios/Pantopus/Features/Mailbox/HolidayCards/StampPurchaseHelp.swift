@@ -43,9 +43,10 @@ struct StampPurchaseHelp: View {
                         }
                     }
                 }
-                Link("Apple purchase support", destination: URL(string: "https://reportaproblem.apple.com")!)
-                    .fontWeight(.semibold)
-                    .mailWordHighlight(vertical: 6)
+                Link(destination: URL(string: "https://reportaproblem.apple.com")!) {
+                    Text("Apple purchase support").mailWordHighlight(vertical: 6)
+                }
+                .fontWeight(.semibold)
             }
             .font(.system(size: 13.5))
             .foregroundStyle(MailPaper.cardTextSoft)

@@ -87,7 +87,7 @@ struct PlanBusinessPriceField: View {
         .sheet(isPresented: $showsPayouts) {
             if let business = model.hostAs {
                 NavigationStack {
-                    BusinessPaymentsView(businessId: business.userId)
+                    BusinessPaymentsView(businessId: business.userId, isInSheet: true)
                         .toolbar {
                             ToolbarItem(placement: .cancellationAction) {
                                 Button("Done") { showsPayouts = false }.accessibilityIdentifier("planPayoutsDone")

@@ -3,7 +3,8 @@
 //  Pantopus
 //
 //  The rest of an item the import found (Wave D): its name, what it is, how long it takes, where it goes. In a card over
-//  the review, or beside its list on a wide sheet. What is typed is the review's own line, so nothing waits for Done.
+//  the review, or beside its list on a wide sheet, under the item as the page lists it on a big screen. What is typed
+//  is the review's own line, so nothing waits for Done.
 //
 
 import SwiftUI
@@ -15,7 +16,7 @@ struct CatalogImportLineEditor: View {
     @Environment(\.dismiss) private var dismiss
 
     /// The iPad card's height for this form at the default text size.
-    @ScaledMetric(relativeTo: .body) private var cardHeight: CGFloat = 620
+    @ScaledMetric(relativeTo: .body) private var cardHeight: CGFloat = 770
 
     var body: some View {
         NavigationStack {
@@ -32,6 +33,7 @@ struct CatalogImportLineEditor: View {
         }
         .dismissesKeyboardOnTapOutside()
         .accessibilityIdentifier("catalogImport.editor")
+        .closesOnEscape("Done") { dismiss() }
         .frame(idealHeight: cardHeight)
         .presentationDetentsFittingContentOnIPad([.large])
     }
@@ -42,17 +44,33 @@ struct CatalogImportLineFields: View {
     @Binding var line: CatalogImportLine
     let categories: [CatalogImportCategoryDTO]
     @Environment(\.isOpenedBesideList) private var isBeside
+    @Environment(\.besideList) private var besideList
 
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: Spacing.s4) {
                 // The card has it in its bar.
                 if isBeside {
-                    Text("Edit item")
-                        .scaledFont(18, weight: .bold)
-                        .foregroundStyle(Theme.Color.appText)
-                        .accessibilityAddTraits(.isHeader)
+                    HStack(spacing: Spacing.s2) {
+                        Text("Edit item")
+                            .scaledFont(18, weight: .bold)
+                            .foregroundStyle(Theme.Color.appText)
+                            .accessibilityAddTraits(.isHeader)
+                        Spacer(minLength: Spacing.s2)
+                        // Back to what goes live.
+                        Button { besideList?.close() } label: {
+                            Text("Done")
+                                .scaledFont(15, weight: .semibold)
+                                .foregroundStyle(Theme.Color.business)
+                                .frame(minHeight: 44)
+                                .contentShape(Rectangle())
+                                .pointerHighlightsWords()
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityIdentifier("catalogImport.editor.done")
+                    }
                 }
+                if WideLayout.isBigScreen { CatalogImportLinePreview(line: line) }
                 PantopusTextField("Name", text: $line.name, placeholder: "Country sourdough", identifier: "catalogImport.editor.name")
                 label("What is it?")
                 ChipPicker(

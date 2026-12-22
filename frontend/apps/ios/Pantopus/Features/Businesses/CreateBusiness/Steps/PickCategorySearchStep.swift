@@ -73,6 +73,7 @@ private struct SearchResultsHeader: View {
                 Text("Browse all")
                     .pantopusTextStyle(.caption)
                     .foregroundStyle(Theme.Color.business)
+                    .pointerHighlight(outset: Spacing.s2)
             }
             .buttonStyle(.plain)
             .accessibilityIdentifier("createBusinessBrowseAll")
@@ -147,6 +148,7 @@ private struct SearchResultRow: View {
             )
             .clipShape(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
             .pantopusShadow(rowShadow)
+            .pointerCardHover()
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -238,6 +240,7 @@ private struct AddCustomCategoryRow: View {
                         style: StrokeStyle(lineWidth: 1, dash: [4, 3])
                     )
             )
+            .pointerCardHover()
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)

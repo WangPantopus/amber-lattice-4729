@@ -115,6 +115,7 @@ struct PlacesBesideMap<Card: View>: View {
             .background(tint, in: Circle())
             .overlay(Circle().stroke(Theme.Color.appSurface, lineWidth: 2))
             .shadow(color: .black.opacity(0.25), radius: 3, y: 1)
+            .pointerLift(cornerRadius: Radii.pill)
             // A finger's target around the drawn pin.
             .frame(width: 44, height: 44)
             .contentShape(Circle())

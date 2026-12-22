@@ -229,6 +229,7 @@ struct HomeRecordSegmented<Value: Hashable>: View {
                                 .fill(isOn ? Theme.Color.appSurface : Color.clear)
                                 .shadow(color: .black.opacity(isOn ? 0.08 : 0), radius: 3, x: 0, y: 1)
                         )
+                        .pointerControl(filled: isOn, cornerRadius: 9)
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)

@@ -514,6 +514,8 @@ private struct LeaseUploadEmptyButton: View {
                         style: StrokeStyle(lineWidth: 1.5, dash: [4, 4])
                     )
             }
+            .contentShape(Rectangle())
+            .pointerHighlight()
         }
         .buttonStyle(.plain)
         .accessibilityIdentifier("verifyLandlordAttachLease")
@@ -546,6 +548,8 @@ private struct LeaseUploadDoneRow: View {
                 Button(action: onRemove) {
                     Icon(.trash2, size: 13, color: Theme.Color.appTextSecondary)
                         .frame(width: 26, height: 26)
+                        .pointerClickArea()
+                        .pointerHighlight(cornerRadius: Radii.sm)
                 }
                 .accessibilityLabel("Remove lease")
                 .accessibilityIdentifier("verifyLandlordRemoveLease")

@@ -111,6 +111,7 @@ struct QuoteButtons: View {
             .padding(.vertical, Spacing.s2)
             .frame(maxWidth: .infinity, minHeight: 44)
             .background(Theme.Color.primarySolid, in: RoundedRectangle(cornerRadius: Radii.md, style: .continuous))
+            .pointerLift(cornerRadius: Radii.md)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -203,6 +204,7 @@ struct QuoteButtons: View {
             // The invoice card's height for a quiet button; its tap area is 44.
             .frame(maxWidth: .infinity, minHeight: 36)
             .hitArea(vertical: 4)
+            .pointerHighlight(cornerRadius: Radii.md)
         }
         .buttonStyle(.plain)
         .disabled(isBusy)

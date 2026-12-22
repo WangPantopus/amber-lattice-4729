@@ -59,6 +59,7 @@ struct BusinessSubTabSidebar: View {
             .padding(.vertical, Spacing.s2)
             .frame(maxWidth: .infinity, minHeight: 46, alignment: .leading)
             .background(isCurrent ? Theme.Color.businessBg : Color.clear, in: RoundedRectangle(cornerRadius: Radii.md))
+            .pointerRowHover(cornerRadius: Radii.md)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)

@@ -85,6 +85,7 @@ public struct BusinessStatementView: View {
                 Icon(.chevronLeft, size: 22, color: Theme.Color.appText)
                     .frame(width: 44, height: 44)
                     .contentShape(Rectangle())
+                    .pointerHighlight()
             }
             .buttonStyle(.plain)
             .accessibilityLabel("Previous month")
@@ -99,6 +100,7 @@ public struct BusinessStatementView: View {
                 Icon(.chevronRight, size: 22, color: viewModel.canGoForward ? Theme.Color.appText : Theme.Color.appTextMuted)
                     .frame(width: 44, height: 44)
                     .contentShape(Rectangle())
+                    .pointerHighlight()
             }
             .buttonStyle(.plain)
             .disabled(!viewModel.canGoForward)
@@ -321,6 +323,7 @@ struct StatementNewCustomersSheet: View {
         .frame(idealHeight: chromeHeight + rowHeight * CGFloat(customers.count))
         .presentationDetentsFittingContentOnIPad([.medium, .large], dragIndicator: .visible)
         .accessibilityIdentifier("statementNewCustomers.sheet")
+        .closesOnEscape("Done") { dismiss() }
     }
 
     private func row(_ customer: BusinessStatementDTO.NewCustomer) -> some View {

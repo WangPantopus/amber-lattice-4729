@@ -102,8 +102,25 @@ struct GigsFeedBesideDetail<ListContent: View>: View {
             icon: .briefcase,
             title: viewModel.feedScope == .all ? "Tasks and Support Trains" : viewModel.feedScope.label,
             line: viewModel.feedScope == .supportTrains ? "Pick a Support Train to see it here." : "Pick a task to see it here.",
+            counts: counts,
+            // No button of its own: the round one is in the list's corner.
             identifier: "gigsFeedBesidePlaceholder"
         )
+    }
+
+    /// How many rows of each kind there are, and how many are from today. None until every row is read: a part of a
+    /// number would say there are fewer.
+    private var counts: [BesideListNote.Count] {
+        guard case .loaded = viewModel.state, viewModel.hasEveryRow else { return [] }
+        let rows = viewModel.feedRows
+        let trains = rows.filter { if case .supportTrain = $0 { true } else { false } }.count
+        let tasks = rows.count - trains
+        let midnight = Calendar.current.startOfDay(for: Date()).timeIntervalSince1970
+        return [
+            BesideListNote.Count(label: tasks == 1 ? "Task" : "Tasks", value: tasks),
+            BesideListNote.Count(label: trains == 1 ? "Support Train" : "Support Trains", value: trains),
+            BesideListNote.Count(label: "Posted today", value: rows.filter { $0.sortKey >= midnight }.count)
+        ].filter { $0.value > 0 }
     }
 
     // MARK: - Opening and closing

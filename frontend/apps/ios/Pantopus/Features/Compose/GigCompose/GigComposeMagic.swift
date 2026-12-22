@@ -222,6 +222,7 @@ struct ComposeIdentityChip: View {
                     }
                 } label: {
                     chipBody(showsChevron: true)
+                        .pointerLift(cornerRadius: Radii.pill)
                 }
                 .buttonStyle(.plain)
             } else {
@@ -326,12 +327,14 @@ struct MagicDescribeStep: View {
 
     private func handlePicked(_ items: [PhotosPickerItem]) {
         guard !items.isEmpty else { return }
+        viewModel.picksLoading += 1
         Task {
             for item in items {
                 if let data = try? await item.loadTransferable(type: Data.self), !data.isEmpty {
                     viewModel.addPhotoData(data)
                 }
             }
+            viewModel.picksLoading -= 1
             pickerItems = []
         }
     }
@@ -509,6 +512,8 @@ private struct MagicDescribeCard: View {
                     RoundedRectangle(cornerRadius: Radii.sm, style: .continuous)
                         .stroke(Theme.Color.appBorder, lineWidth: 1)
                 )
+                .pointerClickArea()
+                .pointerHighlight(cornerRadius: Radii.sm)
         }
         .buttonStyle(.plain)
         .accessibilityIdentifier(identifier)
@@ -545,6 +550,7 @@ private struct MagicTemplatesRow: View {
                             RoundedRectangle(cornerRadius: Radii.pill, style: .continuous)
                                 .stroke(Theme.Color.appBorder, lineWidth: 1)
                         )
+                        .pointerLift(cornerRadius: Radii.pill)
                     }
                     .buttonStyle(.plain)
                     .accessibilityIdentifier("gigCompose.templateChip_\(template.id)")
@@ -611,6 +617,7 @@ private struct DetectedCategoryRow: View {
                 Text("Change")
                     .font(.system(size: 12, weight: .semibold))
                     .foregroundStyle(Theme.Color.primaryInk)
+                    .pointerHighlight(outset: Spacing.s2)
             }
             .buttonStyle(.plain)
             .accessibilityIdentifier("gigCompose.detected.change")
@@ -710,6 +717,8 @@ private struct ModulePromptRow: View {
             }
             .padding(.horizontal, Spacing.s3)
             .padding(.vertical, 10)
+            .contentShape(Rectangle())
+            .pointerRowHover()
         }
         .buttonStyle(.plain)
         .accessibilityIdentifier("gigCompose.modulePrompt_\(prompt.key.rawValue)")
@@ -756,6 +765,7 @@ private struct EngagementModeControl: View {
                                 .stroke(active ? Theme.Color.primary600 : Theme.Color.appBorder, lineWidth: active ? 1.5 : 1)
                         )
                         .clipShape(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
+                        .pointerCardHover()
                     }
                     .buttonStyle(.plain)
                     .accessibilityIdentifier("gigCompose.engagement_\(option.rawValue)")
@@ -828,6 +838,7 @@ private struct TryMagicBanner: View {
                     .stroke(Theme.Color.magicBorder, lineWidth: 1)
             )
             .clipShape(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
+            .pointerCardHover()
         }
         .buttonStyle(.plain)
         .accessibilityIdentifier("gigCompose.manual.magicBanner")
@@ -865,6 +876,7 @@ private struct MagicCategoryTile: View {
                     .stroke(isSelected ? Theme.Color.primary600 : Theme.Color.appBorder, lineWidth: isSelected ? 2 : 1)
             )
             .clipShape(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
+            .pointerLift()
         }
         .buttonStyle(.plain)
         .accessibilityIdentifier("gigCompose.manual.tile_\(category.rawValue)")

@@ -334,6 +334,17 @@ final class LogMaintenanceFormViewModel {
         recomputeDirty()
     }
 
+    /// A photo of the receipt dropped on it, no larger than a picked file may be.
+    func takeReceipt(_ photo: DroppedPhoto) {
+        guard !isReadingReceipt, !isSubmitting else { return }
+        guard photo.data.count <= CLAIM_FILE_MAX_BYTES else {
+            submitError = "Choose a file of 25 MB or less."
+            return
+        }
+        submitError = nil
+        pickReceipt(MaintenanceDraftFile(filename: "receipt.\(photo.fileExtension)", mimeType: photo.mimeType, data: photo.data))
+    }
+
     func readReceipt(_ url: URL) async {
         guard !isReadingReceipt, !isSubmitting else { return }
         isReadingReceipt = true

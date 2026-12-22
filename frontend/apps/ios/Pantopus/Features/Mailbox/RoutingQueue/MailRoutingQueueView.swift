@@ -100,13 +100,15 @@ struct MailRoutingQueueView: View {
     }
 
     private var loadingSkeleton: some View {
-        MailLoadingColumns {
+        VStack(alignment: .leading, spacing: Spacing.s4) {
             Shimmer(width: 200, height: 22, cornerRadius: Radii.xs)
-            Shimmer(height: 76, cornerRadius: Radii.lg)
-            Shimmer(height: 64, cornerRadius: Radii.lg)
-        } trailing: {
-            ForEach(0..<3, id: \.self) { _ in
-                Shimmer(height: 62, cornerRadius: Radii.lg)
+            MailLoadingColumns {
+                Shimmer(height: 76, cornerRadius: Radii.lg)
+                Shimmer(height: 64, cornerRadius: Radii.lg)
+            } trailing: {
+                ForEach(0..<3, id: \.self) { _ in
+                    Shimmer(height: 62, cornerRadius: Radii.lg)
+                }
             }
         }
         .mailPadFormWidth(contentWidth)
@@ -156,43 +158,46 @@ struct MailRoutingQueueView: View {
     /// The piece (the name it carries, its sender, and on a big screen the rest of the queue) in one column and the
     /// drawer to route it to in the other where the page holds two (`WideColumns`); one column in this order elsewhere.
     private func loadedBody(_ entry: MailRoutingQueueEntry) -> some View {
-        WideColumns {
-            VStack(alignment: .leading, spacing: Spacing.s4) {
-                VStack(alignment: .leading, spacing: Spacing.s2) {
-                    Text("Who is this mail for?")
-                        .pantopusTextStyle(.h2)
-                        .foregroundStyle(Theme.Color.appText)
-                        .accessibilityAddTraits(.isHeader)
+        VStack(alignment: .leading, spacing: Spacing.s2) {
+            // Over both columns, so their first cards stand level.
+            Text("Who is this mail for?")
+                .pantopusTextStyle(.h2)
+                .foregroundStyle(Theme.Color.appText)
+                .accessibilityAddTraits(.isHeader)
+            WideColumns {
+                VStack(alignment: .leading, spacing: Spacing.s4) {
                     Text("We received mail addressed to:")
                         .pantopusTextStyle(.small)
                         .foregroundStyle(Theme.Color.appTextSecondary)
-                }
-                nameCard(entry)
-                if !entry.previewText.isEmpty || !entry.senderDisplay.isEmpty {
-                    previewCard(entry)
-                }
-            }
-            .placeColumn(.leading, order: 0)
-            VStack(alignment: .leading, spacing: Spacing.s4) {
-                Text("Is this for:", style: .overline)
-                    .foregroundStyle(Theme.Color.appTextSecondary)
-                    .accessibilityAddTraits(.isHeader)
-                VStack(spacing: Spacing.s2) {
-                    ForEach(MailRoutingDrawerOption.allCases) { option in
-                        optionRow(option)
+                    nameCard(entry)
+                    if !entry.previewText.isEmpty || !entry.senderDisplay.isEmpty {
+                        previewCard(entry)
                     }
                 }
-                if viewModel.showsAliasToggle {
-                    aliasRow
+                .placeColumn(.leading, order: 0)
+                VStack(alignment: .leading, spacing: Spacing.s4) {
+                    Text("Is this for:", style: .overline)
+                        .foregroundStyle(Theme.Color.appTextSecondary)
+                        .accessibilityAddTraits(.isHeader)
+                    VStack(spacing: Spacing.s2) {
+                        ForEach(MailRoutingDrawerOption.allCases) { option in
+                            optionRow(option)
+                        }
+                    }
+                    if viewModel.showsAliasToggle {
+                        aliasRow
+                    }
+                    if confirmsUnderChoices {
+                        confirmButton
+                    }
                 }
-                if confirmsUnderChoices {
-                    confirmButton
-                }
+                .padding(.top, Spacing.s4)
+                // The line over the name is that much taller than this overline.
+                .mailTopPaddingWhenSplit(3)
+                .placeColumn(.trailing, order: 1, trimsTop: Spacing.s4)
+                // Under the piece, read after the choices.
+                RoutingQueueUpNext(viewModel: viewModel, showsInOneColumn: confirmsUnderChoices)
             }
-            .padding(.top, Spacing.s4)
-            .placeColumn(.trailing, order: 1, trimsTop: Spacing.s4)
-            // Under the piece, read after the choices.
-            RoutingQueueUpNext(viewModel: viewModel, showsInOneColumn: confirmsUnderChoices)
         }
         .mailPadFormWidth(contentWidth)
         .wideColumnsMargins()

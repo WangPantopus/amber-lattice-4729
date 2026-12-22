@@ -310,3 +310,35 @@ enum BusinessMapWords {
         return url
     }
 }
+
+extension BusinessMapModel {
+    /// "0.4 mi from home" / "0.4 mi away", when there is somewhere to measure from.
+    func distanceLine(to coordinate: CLLocationCoordinate2D?) -> String? {
+        guard let coordinate else { return nil }
+        if let addr = searchedAddress {
+            let meters = CLLocation(latitude: addr.latitude, longitude: addr.longitude)
+                .distance(from: CLLocation(latitude: coordinate.latitude, longitude: coordinate.longitude))
+            return BusinessMapWords.distance(meters: meters) + " from here"
+        }
+        guard let origin else { return nil }
+        let meters = CLLocation(latitude: origin.coordinate.latitude, longitude: origin.coordinate.longitude)
+            .distance(from: CLLocation(latitude: coordinate.latitude, longitude: coordinate.longitude))
+        return BusinessMapWords.distance(meters: meters) + (origin.home ? " from home" : " away")
+    }
+
+    // MARK: - The counts
+
+    /// Every business in view: the listings after the filters and the Pantopus businesses.
+    var totalHere: Int {
+        (listingsTotal ?? listings.count) + markers.count
+    }
+
+    /// In a wide view: what the count bubbles hold, and the Pantopus businesses.
+    var totalInCells: Int {
+        cells.reduce(0) { $0 + $1.count } + markers.count
+    }
+
+    var largestCell: Int {
+        cells.map(\.count).max() ?? 0
+    }
+}

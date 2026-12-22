@@ -255,6 +255,7 @@ public struct FaceIDConfirmSheet: View {
                     .font(.system(size: 14, weight: .semibold))
                     .foregroundStyle(Theme.Color.appText)
                     .frame(maxWidth: .infinity, minHeight: 48)
+                    .pointerClickArea()
             }
             .background(Theme.Color.appSurface)
             .overlay(
@@ -262,6 +263,7 @@ public struct FaceIDConfirmSheet: View {
                     .stroke(Theme.Color.appBorder, lineWidth: 1)
             )
             .clipShape(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
+            .pointerLift()
             .frame(maxWidth: .infinity)
             .accessibilityIdentifier("faceIDConfirmCancel")
 
@@ -280,10 +282,12 @@ public struct FaceIDConfirmSheet: View {
                     }
                 }
                 .frame(maxWidth: .infinity, minHeight: 48)
+                .pointerClickArea()
             }
             .background(Theme.Color.primarySolid)
             .clipShape(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
             .shadow(color: Theme.Color.primary600.opacity(0.28), radius: 8, y: 4)
+            .pointerLift()
             .layoutPriority(1.5)
             .frame(maxWidth: .infinity)
             .disabled(isAuthenticating)

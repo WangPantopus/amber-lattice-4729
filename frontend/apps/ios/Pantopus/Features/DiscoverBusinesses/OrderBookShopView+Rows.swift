@@ -111,11 +111,36 @@ extension OrderBookShopView {
         return item.canAskQuote ? .askQuote : nil
     }
 
+    /// The results as they lie in a page this wide: ↑ ↓ ← → go through them (`listKeys`).
+    func resultLines(width: CGFloat) -> [[String]] {
+        guard !model.failed, !model.needsPlace else { return [] }
+        let columns = resultsAcross(in: width)
+        return [model.shownItems.map(\.id), model.shownBusinesses.map(\.id), model.shownListings.map(\.id)]
+            .flatMap { $0.inLines(of: columns) }
+    }
+
+    /// What a tap on it does.
+    func openResult(_ id: String) {
+        if let item = model.shownItems.first(where: { $0.id == id }) {
+            open(item)
+        } else if let business = model.shownBusinesses.first(where: { $0.id == id }) {
+            actions.openBusiness(business.businessUserId)
+        } else if let listing = model.shownListings.first(where: { $0.id == id }) {
+            open(listing)
+        }
+    }
+
+    private func open(_ item: BusinessItemSearchResponse.Item) {
+        StorefrontOpening.want(.item(item.id), businessId: item.business.id)
+        actions.openBusiness(item.business.id)
+    }
+
+    private func open(_ listing: BusinessMapSearchListing) {
+        actions.openMap?(.place(listing, around: model.here))
+    }
+
     func itemRow(_ item: BusinessItemSearchResponse.Item) -> some View {
-        Button {
-            StorefrontOpening.want(.item(item.id), businessId: item.business.id)
-            actions.openBusiness(item.business.id)
-        } label: {
+        Button { open(item) } label: {
             row(
                 title: item.match.name,
                 subtitle: [item.business.name, item.match.priceText, item.business.distanceMiles.map { String(format: "%.1f mi", $0) }]
@@ -162,6 +187,7 @@ extension OrderBookShopView {
                     .foregroundStyle(Theme.Color.primaryInk)
                     .frame(minHeight: 44)
                     .contentShape(Rectangle())
+                    .pointerHighlightsWords()
             }
             .buttonStyle(.plain)
             .accessibilityIdentifier("orderBookShop.showAll")
@@ -176,7 +202,7 @@ extension OrderBookShopView {
     @ViewBuilder var places: some View {
         if !model.shownListings.isEmpty {
             heading(model.places.areFarther ? "Farther away" : "More businesses nearby")
-            resultGrid { ForEach(model.shownListings) { listing in listingRow(listing) } }
+            resultGrid { ForEach(model.shownListings) { listing in listingRow(listing).listKeyHighlight(listing.id) } }
             link(icon: .map, "See all on the map", identifier: "orderBookShop.seeAll") {
                 // With neither words nor a chip, around home rather than where the map was left.
                 actions.openMap?(model.mapOpening(words: model.searched) ?? .nearby(words: nil, around: model.here))
@@ -231,11 +257,11 @@ extension OrderBookShopView {
         } else if let away = listing.distanceM {
             whereText = BusinessMapWords.distance(meters: away)
         }
-        let open = listing.openNow == true ? "Open now" : nil
-        return Button { actions.openMap?(.place(listing, around: model.here)) } label: {
+        let hours = listing.openNow == true ? "Open now" : nil
+        return Button { open(listing) } label: {
             row(
                 title: listing.name,
-                subtitle: [listing.category.map(BusinessMapWords.kindLabel), whereText, open]
+                subtitle: [listing.category.map(BusinessMapWords.kindLabel), whereText, hours]
                     .compactMap { $0 }.joined(separator: " \u{00B7} "),
                 pill: pill(nil)
             )

@@ -42,6 +42,7 @@ struct DispatchNeedEntry: View {
             .background(Theme.Color.appSurface)
             .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
             .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).strokeBorder(Theme.Color.appBorder, lineWidth: 1))
+            .pointerCardHover(cornerRadius: 16)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)

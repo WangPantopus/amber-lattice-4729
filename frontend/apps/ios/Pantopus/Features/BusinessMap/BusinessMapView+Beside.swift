@@ -39,6 +39,21 @@ extension BusinessMapView {
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomTrailing)
     }
 
+    /// How the list and the map share the window, as it is now.
+    func sidesChanged(from before: BusinessMapSides?, to now: BusinessMapSides?) {
+        map.sides = now
+        if (before == nil) != (now == nil) { changedSides = true }
+    }
+
+    /// The Duo was opened or turned, or a window made narrow, with a business picked: its pin would stand under the list,
+    /// which is on another side now. Once the map has come to rest, the pin glides into the part left open. A map the
+    /// person has moved since stays where they left it.
+    func bringPickedBack(in geo: GeometryProxy, beside sides: BusinessMapSides?) {
+        guard changedSides else { return }
+        changedSides = false
+        if !map.position.positionedByUser { glide(in: geo, beside: sides) }
+    }
+
     /// The list has something to show: the sheet comes up from its peek, the panel back from the window's edge.
     func raiseList() {
         guard height == .peek || map.listPutAway else { return }

@@ -83,6 +83,14 @@ struct DispatchNeedSheet: View {
         .presentationSizingPageFittedOnIPad([.large], dragIndicator: .visible)
         .interactiveDismissDisabled(model.step == .drafted || model.isSending)
         .accessibilityIdentifier("dispatch.need")
+        .closesOnEscape(isSent ? "Done" : "Cancel", enabled: path.isEmpty && closesFreely, perform: onClose)
+        // One key for every step, so held down it can't go on from one to the next.
+        .sendsOnCommandReturn(
+            model.step == .drafted ? "Send" : "Continue",
+            enabled: path.isEmpty && canGoOn,
+            isSending: model.step == .drafting || model.isSending
+        ) { Task { await goOn() } }
+        .takesDroppedPhotos(into: model.photos, enabled: path.isEmpty && model.step == .asking)
         .onChange(of: model.isOff) { _, off in if off { onClose() } }
         .sheet(isPresented: $selling) {
             GoodsSellSheet(homeId: model.homeId, onClose: { selling = false }, onOpenItem: { id in
@@ -96,6 +104,11 @@ struct DispatchNeedSheet: View {
     private var isSent: Bool {
         if case .sent = model.step { return true }
         return false
+    }
+
+    /// Cancel drops the words, the photos and the draft without asking, so Esc is Cancel only while there are none.
+    private var closesFreely: Bool {
+        isSent || (model.step == .asking && model.prompt.isEmpty && model.photos.photos.isEmpty && !model.photos.isSending)
     }
 
     /// There is something to stand beside the step on a wide sheet.
@@ -131,7 +144,7 @@ struct DispatchNeedSheet: View {
         case .drafted:
             drafted(isBeside: isBeside)
         case let .sent(dispatch):
-            sent(dispatch)
+            DispatchNeedSentPanel(routeMode: dispatch.routeMode) { path.append(.request(dispatch.id)) }
             if WideLayout.isBigScreen, !isBeside, let scope = dispatch.scope { DispatchJobPanel(scope: scope, isMine: true) }
         }
         if let problem = model.problem {
@@ -247,7 +260,7 @@ extension DispatchNeedSheet {
                     .foregroundStyle(Theme.Color.appText)
                     .fixedSize(horizontal: false, vertical: true)
                 Spacer(minLength: Spacing.s2)
-                Button("Edit") { model.editWords() }
+                Button { model.editWords() } label: { Text("Edit").pointerHighlight(outset: Spacing.s2) }
                     .scaledFont(14, weight: .medium)
                     .accessibilityIdentifier("dispatch.need.edit")
             }
@@ -285,6 +298,7 @@ extension DispatchNeedSheet {
                 } label: {
                     QuoteAmountRow(label: item.name, text: item.priceText ?? "")
                         .contentShape(Rectangle())
+                        .pointerRowHover(outset: Spacing.s2)
                 }
                 .buttonStyle(.plain)
                 .accessibilityIdentifier("dispatch.need.shopItem.\(item.id)")
@@ -377,15 +391,19 @@ extension DispatchNeedSheet {
                 DispatchChipRow {
                     ForEach(DispatchNeedModel.When.allCases) { choice in
                         let on = model.when == choice
-                        Button(choice.label) { model.when = on ? nil : choice }
-                            .scaledFont(13.5, weight: .medium)
-                            .foregroundStyle(on ? Theme.Color.appTextInverse : Theme.Color.appText)
-                            .padding(.horizontal, Spacing.s3)
-                            .frame(minHeight: 36)
-                            .background(on ? Theme.Color.primarySolid : Theme.Color.appSurfaceSunken, in: Capsule())
-                            .buttonStyle(.plain)
-                            .accessibilityAddTraits(on ? .isSelected : [])
-                            .accessibilityIdentifier("dispatch.need.when.\(choice.rawValue)")
+                        Button { model.when = on ? nil : choice } label: {
+                            Text(choice.label)
+                                .scaledFont(13.5, weight: .medium)
+                                .foregroundStyle(on ? Theme.Color.appTextInverse : Theme.Color.appText)
+                                .padding(.horizontal, Spacing.s3)
+                                .frame(minHeight: 36)
+                                .background(on ? Theme.Color.primarySolid : Theme.Color.appSurfaceSunken, in: Capsule())
+                                .contentShape(Capsule())
+                                .pointerLift(cornerRadius: Radii.pill)
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityAddTraits(on ? .isSelected : [])
+                        .accessibilityIdentifier("dispatch.need.when.\(choice.rawValue)")
                     }
                 }
             }
@@ -413,62 +431,47 @@ extension DispatchNeedSheet {
         }
     }
 
-    // MARK: - Sent
-
-    /// What happens next, by who was asked.
-    private static func sentNote(_ routeMode: String?) -> String {
-        switch routeMode {
-        case "favor": "We'll tell you when someone says yes. Nobody sees who else was asked."
-        case "individual_paid": "Held on your card. We'll tell you when someone says yes; you pay when it's done."
-        case "crew_day": "The crew prices the day. Nothing is booked until you approve it."
-        case let mode? where mode.hasPrefix("item_"): "Watching quietly. You'll hear when one comes up near you."
-        default: "Quotes show up in Needs you on Today as they arrive. Nothing is booked until you pick one."
-        }
-    }
-
-    private func sent(_ dispatch: DispatchDTO) -> some View {
-        DispatchPanel(identifier: "dispatch.need.sent") {
-            HStack(spacing: Spacing.s3) {
-                Icon(.checkCircle, size: 22, strokeWidth: 2.2, color: Theme.Color.success)
-                    .accessibilityHidden(true)
-                Text("Sent privately")
-                    .scaledFont(17, weight: .semibold)
-                    .foregroundStyle(Theme.Color.appText)
-            }
-            Text(Self.sentNote(dispatch.routeMode))
-                .scaledFont(14)
-                .foregroundStyle(Theme.Color.appTextSecondary)
-                .fixedSize(horizontal: false, vertical: true)
-            GhostButton(title: "See your request") { path.append(.request(dispatch.id)) }
-                .accessibilityIdentifier("dispatch.need.open")
-        }
-    }
-
     // MARK: - The bar
+
+    /// How many businesses the picker's Send goes to; nil while the step has no picker.
+    private var askedCount: Int? {
+        guard model.step == .drafted, model.draft?.rebook == nil || model.showsOthers, !model.pickable.isEmpty else { return nil }
+        return model.pickable.filter { model.isPicked($0.id) }.count
+    }
+
+    private var canGoOn: Bool {
+        switch model.step {
+        case .asking, .drafting: model.canDraft
+        case .drafted: askedCount ?? 0 > 0
+        case .sent: false
+        }
+    }
+
+    /// What the bar's button does in this step.
+    private func goOn() async {
+        guard model.step == .drafted else {
+            typing = false
+            return await model.makeDraft()
+        }
+        if model.startsCrewDay, askedCount == 1 { await model.startCrewDay() } else { await model.sendPicked() }
+    }
 
     @ViewBuilder private var bar: some View {
         switch model.step {
         case .asking, .drafting:
             barFrame {
-                PrimaryButton(title: "Continue", isLoading: model.step == .drafting, isEnabled: model.canDraft) {
-                    typing = false
-                    await model.makeDraft()
-                }
-                .accessibilityIdentifier("dispatch.need.continue")
+                PrimaryButton(title: "Continue", isLoading: model.step == .drafting, isEnabled: canGoOn) { await goOn() }
+                    .accessibilityIdentifier("dispatch.need.continue")
             }
         case .drafted:
-            let list = model.pickable
-            if model.draft?.rebook == nil || model.showsOthers, !list.isEmpty {
-                let count = list.filter { model.isPicked($0.id) }.count
+            if let count = askedCount {
                 barFrame {
                     PrimaryButton(
                         title: count == 1 ? "Send to 1 business" : "Send to \(count) businesses",
                         isLoading: model.isSending,
-                        isEnabled: count > 0
-                    ) {
-                        if model.startsCrewDay, count == 1 { await model.startCrewDay() } else { await model.sendPicked() }
-                    }
-                    .accessibilityIdentifier("dispatch.need.send")
+                        isEnabled: canGoOn
+                    ) { await goOn() }
+                        .accessibilityIdentifier("dispatch.need.send")
                 }
             }
         case .sent:

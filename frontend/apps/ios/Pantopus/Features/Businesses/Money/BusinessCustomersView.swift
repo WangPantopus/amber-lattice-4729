@@ -22,6 +22,7 @@ public struct BusinessCustomersView: View {
     @State private var hasHadPeople = false
     /// The height the note has while it is alone on the page.
     @State private var pageHeight: CGFloat = 0
+    @FocusState private var isSearching: Bool
     @Environment(\.dismiss) private var dismiss
     private let onOpenPayouts: (@MainActor () -> Void)?
     /// Opens a chat as the business from a person's history (Wave F); nil hides Message and Send quote.
@@ -102,10 +103,22 @@ public struct BusinessCustomersView: View {
     }
 
     private func list(beside: Bool) -> some View {
+        ScrollViewReader { page in
+            rows(beside: beside)
+                .offersKeys(search: AppCommandAction(title: "Search by First Name") {
+                    page.scrollTo(Self.fieldMark)
+                    isSearching = true
+                })
+        }
+    }
+
+    private static let fieldMark = "businessCustomers.field"
+
+    private func rows(beside: Bool) -> some View {
         ScrollView {
             VStack(alignment: .leading, spacing: Spacing.s4) {
                 intro
-                searchField
+                searchField.id(Self.fieldMark)
                 chips
                 tagChips
                 stateBody(beside: beside)
@@ -118,6 +131,11 @@ public struct BusinessCustomersView: View {
         .scrollDismissesKeyboard(.interactively)
         // Its own task: the iOS 18 SDK cancels a refresh task on redraw (PR 4536).
         .refreshable { await Task { await viewModel.refresh() }.value }
+        .listKeys(people, opened: form.item?.id) { open($0, beside: beside) }
+    }
+
+    private var people: [BusinessCustomerDTO] {
+        if case let .loaded(people) = viewModel.state { people } else { [] }
     }
 
     /// One person's history: as a sheet it closes before a chat or Payouts opens; beside the list it stays, and what
@@ -169,11 +187,12 @@ public struct BusinessCustomersView: View {
                 .textInputAutocapitalization(.words)
                 .autocorrectionDisabled()
                 .submitLabel(.search)
+                .focused($isSearching)
                 .accessibilityIdentifier("customers.search")
         }
         .padding(.horizontal, Spacing.s3)
         .frame(height: 44)
-        .typesInFieldOnTap()
+        .typesInFieldOnTap($isSearching)
         .background(Theme.Color.appSurface)
         .clipShape(RoundedRectangle(cornerRadius: Radii.md, style: .continuous))
         .overlay(
@@ -196,6 +215,7 @@ public struct BusinessCustomersView: View {
                             .background(isOn ? Theme.Color.businessBg : Theme.Color.appSurface)
                             .clipShape(Capsule())
                             .overlay(Capsule().stroke(isOn ? Theme.Color.business : Theme.Color.appBorderStrong, lineWidth: 1))
+                            .pointerLift(cornerRadius: Radii.pill)
                     }
                     .buttonStyle(.plain)
                     .accessibilityAddTraits(isOn ? .isSelected : [])
@@ -223,6 +243,7 @@ public struct BusinessCustomersView: View {
                                 .padding(.vertical, 6)
                                 .background(isOn ? Theme.Color.businessSolid : Theme.Color.businessBg)
                                 .clipShape(Capsule())
+                                .pointerLift(cornerRadius: Radii.pill)
                                 .frame(minHeight: 44)
                                 .contentShape(Rectangle())
                         }
@@ -270,16 +291,20 @@ public struct BusinessCustomersView: View {
         case let .loaded(customers):
             LazyVStack(spacing: Spacing.s0) {
                 ForEach(Array(customers.enumerated()), id: \.element.id) { index, customer in
-                    if index > 0 {
-                        Rectangle().fill(Theme.Color.appBorderSubtle).frame(height: 1).padding(.horizontal, Spacing.s4)
-                    }
-                    CustomerRow(
-                        customer: customer,
-                        index: index,
-                        showsMoney: viewModel.canSeeMoney,
-                        isOpened: beside && form.item?.id == customer.id
-                    ) {
-                        open(customer, beside: beside)
+                    // One view a person: the arrow keys scroll to the person, not to the line over them.
+                    VStack(spacing: Spacing.s0) {
+                        if index > 0 {
+                            Rectangle().fill(Theme.Color.appBorderSubtle).frame(height: 1).padding(.horizontal, Spacing.s4)
+                        }
+                        CustomerRow(
+                            customer: customer,
+                            index: index,
+                            showsMoney: viewModel.canSeeMoney,
+                            isOpened: beside && form.item?.id == customer.id
+                        ) {
+                            open(customer, beside: beside)
+                        }
+                        .listKeyHighlight(customer.id, cornerRadius: Radii.md)
                     }
                     .onAppear {
                         if customer.id == customers.last?.id {
@@ -308,14 +333,16 @@ public struct BusinessCustomersView: View {
         }
         if form.item?.id != customer.id || !form.hasChanges { form.show(customer) }
     }
+}
 
-    private var emptyHeadline: String {
+private extension BusinessCustomersView {
+    var emptyHeadline: String {
         if !viewModel.query.isEmpty { return "No one by that name" }
         if let tag = viewModel.tag { return "No one tagged \u{201C}\(tag)\u{201D}" }
         return "No one here yet"
     }
 
-    private var lockNote: some View {
+    var lockNote: some View {
         HStack(alignment: .top, spacing: Spacing.s3) {
             Icon(.lock, size: 16, color: Theme.Color.appTextSecondary)
                 .padding(.top, 2)
@@ -421,6 +448,7 @@ struct CustomerRow: View {
             }
             .padding(Spacing.s4)
             .background(isOpened ? Theme.Color.businessBg : Color.clear, in: RoundedRectangle(cornerRadius: Radii.md, style: .continuous))
+            .pointerRowHover(cornerRadius: Radii.md)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)

@@ -136,7 +136,7 @@ struct LocationHolidaySection: View {
                     .frame(maxWidth: .infinity, alignment: .leading)
             }
             ForEach(viewModel.holidays) { day in
-                Button { if let draft = HolidayDraft(day) { onEdit(draft) } } label: { row(day) }
+                Button { if let draft = HolidayDraft(day) { onEdit(draft) } } label: { row(day).pointerRowHover(outset: Spacing.s2) }
                     .buttonStyle(.plain)
                     .disabled(!viewModel.canEditHours)
                     .accessibilityIdentifier("locationEditor.holiday.\(day.date)")
@@ -151,6 +151,7 @@ struct LocationHolidaySection: View {
                     }
                     .frame(minHeight: 44)
                     .contentShape(Rectangle())
+                    .pointerHighlightsWords()
                 }
                 .buttonStyle(.plain)
                 .accessibilityIdentifier("locationEditor.addHoliday")
@@ -212,13 +213,28 @@ struct HolidayHoursSheet: View {
     init(draft: HolidayDraft, viewModel: BusinessLocationEditorViewModel) {
         self.draft = draft
         self.viewModel = viewModel
-        let range = draft.range ?? TimeRange(start: TimeOfDay(hour: 10, minute: 0), end: TimeOfDay(hour: 14, minute: 0))
+        let range = Self.range(of: draft)
         _first = State(initialValue: draft.first)
         _last = State(initialValue: draft.first)
         _label = State(initialValue: draft.label)
-        _kind = State(initialValue: draft.keepsUsualHours ? .usualHours : draft.range == nil ? .closed : .otherHours)
+        _kind = State(initialValue: Self.kind(of: draft))
         _opens = State(initialValue: range.start.referenceDate())
         _closes = State(initialValue: range.end.referenceDate())
+    }
+
+    private static func range(of draft: HolidayDraft) -> TimeRange {
+        draft.range ?? TimeRange(start: TimeOfDay(hour: 10, minute: 0), end: TimeOfDay(hour: 14, minute: 0))
+    }
+
+    private static func kind(of draft: HolidayDraft) -> Kind {
+        draft.keepsUsualHours ? .usualHours : draft.range == nil ? .closed : .otherHours
+    }
+
+    /// Everything stands as the sheet opened. Cancel drops a change without asking, so Esc is Cancel only then.
+    private var isUntouched: Bool {
+        let range = Self.range(of: draft)
+        return first == draft.first && last == draft.first && label == draft.label && kind == Self.kind(of: draft)
+            && TimeOfDay(from: opens) == range.start && TimeOfDay(from: closes) == range.end
     }
 
     var body: some View {
@@ -244,6 +260,7 @@ struct HolidayHoursSheet: View {
                                 .foregroundStyle(Theme.Color.error)
                                 .frame(maxWidth: .infinity, minHeight: 44)
                                 .contentShape(Rectangle())
+                                .pointerRowHover(cornerRadius: Radii.md)
                         }
                         .buttonStyle(.plain)
                         .disabled(isSaving)
@@ -263,6 +280,8 @@ struct HolidayHoursSheet: View {
         .frame(idealHeight: cardHeight)
         .presentationDetentsFittingContentOnIPad([.medium, .large])
         .accessibilityIdentifier("holidaySheet")
+        .closesOnEscape("Cancel", enabled: !isSaving && isUntouched) { dismiss() }
+        .sendsOnCommandReturn("Save", isSending: isSaving) { Task { await save() } }
     }
 
     private var days: some View {

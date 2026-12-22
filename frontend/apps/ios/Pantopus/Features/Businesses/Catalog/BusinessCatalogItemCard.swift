@@ -32,7 +32,7 @@ struct BusinessCatalogItemCard: View {
             if rights.edits { reorderColumn }
             VStack(alignment: .leading, spacing: Spacing.s1) {
                 if rights.edits {
-                    Button(action: onEdit) { detail }
+                    Button(action: onEdit) { detail.pointerRowHover(outset: Spacing.s2) }
                         .buttonStyle(.plain)
                 } else {
                     detail
@@ -46,6 +46,7 @@ struct BusinessCatalogItemCard: View {
                     Icon(.trash2, size: 18, strokeWidth: 2, color: Theme.Color.error)
                         .frame(width: 32, height: 32)
                         .contentShape(Rectangle())
+                        .pointerHighlight()
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel("Archive \(row.name)")
@@ -102,6 +103,7 @@ struct BusinessCatalogItemCard: View {
                 )
                 .frame(width: 26, height: 20)
                 .contentShape(Rectangle())
+                .pointerHighlight(cornerRadius: Radii.sm)
             }
             .buttonStyle(.plain)
             .disabled(!canMoveUp)
@@ -117,6 +119,7 @@ struct BusinessCatalogItemCard: View {
                 )
                 .frame(width: 26, height: 20)
                 .contentShape(Rectangle())
+                .pointerHighlight(cornerRadius: Radii.sm)
             }
             .buttonStyle(.plain)
             .disabled(!canMoveDown)

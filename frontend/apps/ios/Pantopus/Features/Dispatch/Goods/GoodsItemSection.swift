@@ -260,7 +260,7 @@ struct GoodsItemSection: View {
             } else if let kind = dispatch.access?.kind, dispatch.address != nil {
                 QuoteAmountRow(label: "Handoff", text: DispatchAccessKind(rawValue: kind)?.label ?? kind)
             }
-            if dispatch.routeMode == "item_rent", can?.pickedUp == true || can?.returned == true {
+            if takesPhotos {
                 DispatchPhotoTrayView(tray: photos, label: can?.pickedUp == true ? "Photos before (required)" : "Photos after (required)")
             }
             if can?.handedOff == true {
@@ -268,12 +268,16 @@ struct GoodsItemSection: View {
                     .accessibilityIdentifier("goods.handedOff")
             }
             if can?.pickedUp == true {
-                PrimaryButton(title: "Picked up", isLoading: actions.working == "picked_up") { await pickedUp() }
-                    .accessibilityIdentifier("goods.pickedUp")
+                PrimaryButton(title: "Picked up", isLoading: actions.working == "picked_up", isEnabled: !photos.isSending) {
+                    await pickedUp()
+                }
+                .accessibilityIdentifier("goods.pickedUp")
             }
             if can?.returned == true {
-                PrimaryButton(title: "Returned", isLoading: actions.working == "returned") { await returned() }
-                    .accessibilityIdentifier("goods.returned")
+                PrimaryButton(title: "Returned", isLoading: actions.working == "returned", isEnabled: !photos.isSending) {
+                    await returned()
+                }
+                .accessibilityIdentifier("goods.returned")
             }
             if can?.confirmReturn == true {
                 PrimaryButton(title: "Returned fine", isLoading: actions.working == "return_confirmed") {
@@ -288,6 +292,12 @@ struct GoodsItemSection: View {
             GhostButton(title: "There's a problem", isLoading: actions.working == "attention") { await actions.attention(kind: "other") }
                 .accessibilityIdentifier("goods.attention")
         }
+        .takesDroppedPhotos(into: photos, enabled: takesPhotos && actions.working == nil)
+    }
+
+    /// A rental's photos, as it is picked up and as it comes back.
+    private var takesPhotos: Bool {
+        dispatch.routeMode == "item_rent" && (can?.pickedUp == true || can?.returned == true)
     }
 
     /// A want: Demand Watch (D2-INV-4: a quiet heads-up, never an empty list).
@@ -308,7 +318,7 @@ struct GoodsItemSection: View {
         }
     }
 
-    /// Each step's photos are its own: the tray starts empty again once a step went through.
+    /// Each step's photos are its own: the tray starts empty again once a step went through, so none may still be going up.
     private func pickedUp() async {
         await actions.handoff("picked_up", photos: photos.fileIds)
         if actions.problem == nil { photos = DispatchPhotoTray() }

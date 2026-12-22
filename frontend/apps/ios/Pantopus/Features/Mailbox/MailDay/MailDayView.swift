@@ -536,6 +536,7 @@ public struct MailDayView: View {
                             .background(active ? Theme.Color.appText : Theme.Color.appSurfaceSunken)
                             .clipShape(RoundedRectangle(cornerRadius: Radii.md, style: .continuous))
                             .pointerLift(cornerRadius: Radii.md)
+                            .mailTapReach(vertical: 6)
                     }
                     .buttonStyle(.plain)
                     .accessibilityAddTraits(active ? [.isSelected] : [])

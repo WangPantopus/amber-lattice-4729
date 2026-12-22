@@ -390,10 +390,11 @@ private struct GigSplitDock: View {
                     identifier: "mailDetail_gig_resumePayment",
                     action: onAccept
                 )
-                Button("Cancel payment", action: onCancelPayment)
-                    .mailWordHighlight(vertical: 6)
-                    .disabled(inFlight)
-                    .accessibilityIdentifier("mailDetail_gig_cancelPayment")
+                Button(action: onCancelPayment) {
+                    Text("Cancel payment").mailWordHighlight(vertical: 6)
+                }
+                .disabled(inFlight)
+                .accessibilityIdentifier("mailDetail_gig_cancelPayment")
             }
         } else {
             actionRow

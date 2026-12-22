@@ -274,7 +274,7 @@ public struct UniversalSearchView: View {
 
     private func resultsScroll(_ sections: [UniversalSearchSection]) -> some View {
         ScrollView {
-            LazyVStack(alignment: .leading, spacing: Spacing.s0) {
+            ListKeySections {
                 if viewModel.activeTab == .businesses {
                     UniversalSearchBrowseNearbyCard(onTap: onBrowseNearbyBusinesses)
                         .padding(.top, Spacing.s3)

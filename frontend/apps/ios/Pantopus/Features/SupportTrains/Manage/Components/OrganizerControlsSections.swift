@@ -34,6 +34,7 @@ struct ManageSectionHeader: View {
                     Text(actionTitle)
                         .font(.system(size: 12, weight: .semibold))
                         .foregroundStyle(Theme.Color.primaryInk)
+                        .pointerHighlight(outset: Spacing.s2)
                 }
                 .buttonStyle(.plain)
                 .accessibilityIdentifier(actionIdentifier ?? "manageTrainSectionAction")
@@ -95,6 +96,7 @@ struct ManagePillButton: View {
                 RoundedRectangle(cornerRadius: Radii.md, style: .continuous)
                     .stroke(destructive ? Theme.Color.errorLight : Theme.Color.appBorder, lineWidth: 1)
             )
+            .pointerLift(cornerRadius: Radii.md)
         }
         .buttonStyle(.plain)
         .disabled(isDisabled)

@@ -304,6 +304,7 @@ private struct LandingPrimaryButton: View {
             .background(isEnabled ? Theme.Color.primarySolid : Theme.Color.appBorderStrong)
             .clipShape(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
             .shadow(color: Theme.Color.primary600.opacity(isEnabled ? 0.3 : 0), radius: 9, x: 0, y: 8)
+            .pointerLift()
         }
         .buttonStyle(.plain)
         .disabled(!isEnabled || isLoading)
@@ -337,6 +338,7 @@ private struct LandingGhostButton: View {
                     .stroke(Theme.Color.appBorder, lineWidth: 1)
             )
             .clipShape(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
+            .pointerLift()
         }
         .buttonStyle(.plain)
         .accessibilityIdentifier(identifier)

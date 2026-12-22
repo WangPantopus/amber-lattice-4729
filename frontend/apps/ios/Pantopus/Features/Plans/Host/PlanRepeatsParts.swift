@@ -302,11 +302,12 @@ struct PlanChangeRepeatsRow: View {
     let card: PlanCardDTO
     let start: Date
     let end: Date
+    var isNarrow = false
 
     @State private var showsRepeats = false
 
     var body: some View {
-        PlanRepeatsRow(value: draft.rowValue) { showsRepeats = true }
+        PlanRepeatsRow(value: draft.rowValue, isNarrow: isNarrow) { showsRepeats = true }
             .onChange(of: start) { _, new in draft.follow(start: new) }
             .navigationDestination(isPresented: $showsRepeats) {
                 PlanRepeatsScreen(

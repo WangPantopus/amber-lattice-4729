@@ -159,6 +159,7 @@ struct BusinessReviewsSheet: View {
         .presentationSizingPageOnIPad()
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
         .accessibilityIdentifier("businessReviews")
+        .closesOnEscape("Done", perform: onClose)
         .task { await model.load() }
     }
 
