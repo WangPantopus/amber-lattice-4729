@@ -327,6 +327,11 @@ public final class MailboxRootViewModel: ListOfRowsDataSource {
         selectedDrawer == .home && !homes.isEmpty && homes.allSatisfy { !$0.isOpen }
     }
 
+    /// The Home whose proof the closed box asks for, while it stands where the mail would be.
+    var closedHome: DrawerListResponse.MailboxHome? {
+        isLive && !showsSent && showsClosedHome ? homesWaitingForProof.first : nil
+    }
+
     public var mailTabs: [MailboxTab] {
         MailboxTab.allCases
     }

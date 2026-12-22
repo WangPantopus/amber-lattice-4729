@@ -55,6 +55,10 @@ enum MailPadLayout {
     /// A page in two columns (an offer's ticket beside its actions, Earn's balance beside its history): its content at
     /// most, so a big window adds margin rather than stretching the two.
     static let twoColumnsWidth: CGFloat = 1040
+    /// The Mailbox where it has a big screen to itself: two pieces of mail across (`MailPieceGrid`), its margins included.
+    static let mailboxWidth: CGFloat = 680
+    /// The narrowest piece of mail of two across: the smallest iPhone's content width, zoomed, where the drawings fit.
+    static let pieceWidth: CGFloat = 288
     /// The narrowest column of two in a sheet (`MailSheetColumns`): the smallest iPhone's content width, zoomed, where
     /// every section already fits.
     static let sheetColumn: CGFloat = 288

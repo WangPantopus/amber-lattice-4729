@@ -275,62 +275,6 @@ private struct KeptScrollOffset: ViewModifier {
     }
 }
 
-/// The right half before a piece is picked. It never opens one by itself: opening a piece marks it read. With no
-/// mail yet, the Mailbox beside it says so.
-struct MailPiecePlaceholder: View {
-    let mailbox: MailboxRootViewModel
-
-    var body: some View {
-        if mailbox.cardsLieInPane {
-            MailCardsPane(mailbox: mailbox)
-        } else {
-            nothingOpen
-        }
-    }
-
-    private var nothingOpen: some View {
-        VStack(spacing: 14) {
-            Icon(.mail, size: 30, strokeWidth: 1.8, color: Theme.Color.primaryInk)
-                .frame(width: 72, height: 72)
-                .background(Theme.Color.primary50)
-                .clipShape(Circle())
-            if let title {
-                Text(title)
-                    .font(.system(size: 20, weight: .bold))
-                    .foregroundStyle(Theme.Color.appText)
-                    .multilineTextAlignment(.center)
-            }
-            Text(line)
-                .font(.system(size: 13.5))
-                .foregroundStyle(Theme.Color.appTextSecondary)
-                .multilineTextAlignment(.center)
-                .frame(maxWidth: 260)
-        }
-        .padding(Spacing.s5)
-        // Centered in the pane, and beside the half-folded Duo's fold rather than on it.
-        .centeredClearOfFold()
-        .background(Theme.Color.appBg)
-        .accessibilityElement(children: .combine)
-        .accessibilityIdentifier("mailPiecePlaceholder")
-    }
-
-    /// No mail at all yet: nothing on the left to pick.
-    private var isEmpty: Bool {
-        guard !mailbox.showsSent, mailbox.currentTab == .incoming, case .empty = mailbox.state else { return false }
-        return true
-    }
-
-    private var title: String? {
-        if isEmpty { return nil }
-        return mailbox.showsSent ? "Pick something you sent" : "Pick a piece of mail"
-    }
-
-    private var line: String {
-        if isEmpty { return "When mail comes, it opens here." }
-        return mailbox.showsSent ? "Choose one on the left to see it here." : "Choose one on the left to open it here."
-    }
-}
-
 /// The Mail tab's two halves: the Mailbox (or mail search, in its place) on the left, the route stack's screens on
 /// the right.
 struct MailSplitView<Mailbox: View, Placeholder: View, Destination: View>: View {
