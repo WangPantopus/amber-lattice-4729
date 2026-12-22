@@ -14,6 +14,8 @@ struct ComposeBroadcastPreview: View {
     @Environment(\.wideColumnsSplit) private var split
     /// The picked photos as files the card can load, by attachment, written off the main thread when they change.
     @State private var stills: [String: URL] = [:]
+    /// Where those files are: this composer's own folder, kept while it is open (one column or two) and gone with it.
+    @State private var files: ComposeBroadcastPreviewFiles?
 
     var body: some View {
         if split {
@@ -36,15 +38,12 @@ struct ComposeBroadcastPreview: View {
             .accessibilityElement(children: .contain)
             .accessibilityIdentifier("composeBroadcastPreview")
             .task(id: draft.media.map(\.id)) {
-                let picked = draft.media
-                let files = await Task.detached(priority: .utility) { ComposeBroadcastPreviewFiles.stills(for: picked) }.value
+                let folder = files ?? ComposeBroadcastPreviewFiles()
+                files = folder
+                let written = await folder.stills(for: draft.media)
                 // A newer set of attachments started its own task: this one's list is out of date.
                 guard !Task.isCancelled else { return }
-                stills = files
-            }
-            // The copies are only for this preview: none stay once it closes.
-            .onDisappear {
-                Task.detached(priority: .utility) { ComposeBroadcastPreviewFiles.removeAll() }
+                stills = written
             }
         }
     }
@@ -71,7 +70,7 @@ struct ComposeBroadcastPreview: View {
             return PostMediaItem(
                 id: media.id,
                 kind: .video,
-                url: hosted ?? ComposeBroadcastPreviewFiles.file(for: media),
+                url: hosted ?? URL(fileURLWithPath: media.id),
                 thumbnailURL: poster
             )
         }
@@ -87,14 +86,23 @@ struct ComposeBroadcastPreview: View {
     }
 }
 
-/// The draft's photos as files the card's image loader reads, in the app's temporary folder, named by the attachment
-/// so each is written once. Photos taken out of the draft go, and the folder is emptied when the preview closes.
-enum ComposeBroadcastPreviewFiles {
-    private static var folder: URL {
-        FileManager.default.temporaryDirectory.appendingPathComponent("broadcast-preview", isDirectory: true)
+/// One composer's photos as files the card's image loader reads, in a folder of their own in the app's temporary folder,
+/// named by the attachment so each is written once. Photos taken out of the draft go, and the folder goes with the
+/// composer.
+private actor ComposeBroadcastPreviewFiles {
+    private static let parent = FileManager.default.temporaryDirectory.appendingPathComponent("broadcast-preview", isDirectory: true)
+    /// What an app that was closed in the middle of a broadcast left behind, cleared before the first folder is made.
+    private static let clearedLeftovers = (try? FileManager.default.removeItem(at: parent)) != nil
+
+    private let folder = ComposeBroadcastPreviewFiles.parent.appendingPathComponent(UUID().uuidString, isDirectory: true)
+
+    deinit {
+        let folder = folder
+        Task.detached(priority: .utility) { try? FileManager.default.removeItem(at: folder) }
     }
 
-    static func stills(for media: [ComposeMediaPreview]) -> [String: URL] {
+    func stills(for media: [ComposeMediaPreview]) -> [String: URL] {
+        _ = Self.clearedLeftovers
         let manager = FileManager.default
         try? manager.createDirectory(at: folder, withIntermediateDirectories: true)
         let photos = media.filter { $0.kind == .image && $0.data != nil }
@@ -113,11 +121,7 @@ enum ComposeBroadcastPreviewFiles {
         return stills
     }
 
-    static func removeAll() {
-        try? FileManager.default.removeItem(at: folder)
-    }
-
-    static func file(for media: ComposeMediaPreview) -> URL {
+    private func file(for media: ComposeMediaPreview) -> URL {
         folder.appendingPathComponent(media.id).appendingPathExtension("img")
     }
 }
