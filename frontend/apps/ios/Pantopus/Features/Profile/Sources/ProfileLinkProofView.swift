@@ -8,7 +8,6 @@
 
 import SwiftUI
 
-/// "Prove it's yours": the line to put on the page, then "Check now". Pushed inside the editor's own stack.
 /// The link being proven, and where that opens: decided when it is asked for, so a turn or a resize doesn't move it.
 struct ProfileLinkProving: Identifiable, Hashable {
     let link: ProfilePieceEditorModel.Link
@@ -36,8 +35,9 @@ extension View {
 private struct ProvesLink: ViewModifier {
     @Binding var proving: ProfileLinkProving?
     let model: ProfilePieceEditorModel
-    /// The card: its bar, what to put on the page, the button and the note; the ways to sign in take more.
-    @ScaledMetric(relativeTo: .body) private var cardHeight: CGFloat = 580
+    /// The card: its bar, what to put on the page, what a check answered, the button and the note; the ways to sign in
+    /// take more.
+    @ScaledMetric(relativeTo: .body) private var cardHeight: CGFloat = 600
     @ScaledMetric(relativeTo: .body) private var signInHeight: CGFloat = 180
 
     func body(content: Content) -> some View {
@@ -69,6 +69,8 @@ private struct ProvesLink: ViewModifier {
     }
 }
 
+/// "Prove it's yours": the line to put on the page, then "Check now". Pushed inside the editor's own stack; on an iPad in
+/// a card over it.
 struct ProfileLinkProofView: View {
     let model: ProfilePieceEditorModel
     let link: ProfilePieceEditorModel.Link

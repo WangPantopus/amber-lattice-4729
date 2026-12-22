@@ -398,7 +398,8 @@ public struct YourAudienceView: View {
             .foregroundStyle(Theme.Color.appTextMuted)
             .multilineTextAlignment(.center)
             .frame(maxWidth: .infinity)
-            .padding(.horizontal, Spacing.s5)
+            // In line with the sections' headers, which count the page's own margin too.
+            .padding(.horizontal, cardMargin + Spacing.s2)
             .padding(.top, Spacing.s4)
     }
 
