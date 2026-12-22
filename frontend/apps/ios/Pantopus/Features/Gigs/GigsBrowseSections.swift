@@ -23,41 +23,46 @@ struct GigsBrowseSectionsView: View {
     let onSelectCategory: @MainActor (GigsCategory) -> Void
     let onRefresh: @MainActor () async -> Void
 
+    /// How many cards stand side by side on a big screen, the same in every section, for the keys.
+    @State private var across = 1
+    /// ↩ has just opened a task, whose page is still sliding in.
+    @State private var isOpeningByKey = false
+
     var body: some View {
         ScrollView {
-            LazyVStack(alignment: .leading, spacing: Spacing.s4) {
+            ListKeySections(spacing: Spacing.s4) {
                 if !content.bestMatches.isEmpty {
                     verticalSection(
                         title: "Best matches",
-                        identifier: "gigsBrowse.bestMatches",
+                        identifier: Self.bestMatches,
                         rows: content.bestMatches
                     ) { onSeeAll(.newest) }
                 }
                 if !content.urgentRail.isEmpty {
                     railSection(
                         title: "Urgent nearby",
-                        identifier: "gigsBrowse.urgent",
+                        identifier: Self.urgent,
                         cards: content.urgentRail
                     ) { onSeeAll(.urgency) }
                 }
                 if !content.newToday.isEmpty {
                     verticalSection(
                         title: "New today",
-                        identifier: "gigsBrowse.newToday",
+                        identifier: Self.newToday,
                         rows: content.newToday
                     ) { onSeeAll(.newest) }
                 }
                 if !content.highPayingRail.isEmpty {
                     railSection(
                         title: "High paying",
-                        identifier: "gigsBrowse.highPaying",
+                        identifier: Self.highPaying,
                         cards: content.highPayingRail
                     ) { onSeeAll(.highestPay) }
                 }
                 if !content.quickJobs.isEmpty {
                     verticalSection(
                         title: "Quick jobs",
-                        identifier: "gigsBrowse.quickJobs",
+                        identifier: Self.quickJobs,
                         rows: content.quickJobs,
                         onSeeAll: onSeeAllQuickJobs
                     )
@@ -75,6 +80,55 @@ struct GigsBrowseSectionsView: View {
         }
         .refreshable { await onRefresh() }
         .accessibilityIdentifier("gigsBrowseFeed")
+        .listKeys(lines: { _ in keyLines }, open: openByKey)
+    }
+
+    // MARK: - Keys
+
+    /// A second ↩ still reaches this page while the task's slides in, as a second tap doesn't, and would open it twice.
+    private func openByKey(_ key: String) {
+        guard !isOpeningByKey, let gigId = key.split(separator: "/", maxSplits: 1).last else { return }
+        isOpeningByKey = true
+        onOpenGig(String(gigId))
+        Task {
+            try? await Task.sleep(for: .seconds(1))
+            isOpeningByKey = false
+        }
+    }
+
+    private static let bestMatches = "gigsBrowse.bestMatches"
+    private static let urgent = "gigsBrowse.urgent"
+    private static let newToday = "gigsBrowse.newToday"
+    private static let highPaying = "gigsBrowse.highPaying"
+    private static let quickJobs = "gigsBrowse.quickJobs"
+
+    /// The tasks line by line, as the sections show them.
+    private var keyLines: [[String]] {
+        lines(of: content.bestMatches.map(\.id), in: Self.bestMatches)
+            + railLines(of: content.urgentRail.map(\.id), in: Self.urgent)
+            + lines(of: content.newToday.map(\.id), in: Self.newToday)
+            + railLines(of: content.highPayingRail.map(\.id), in: Self.highPaying)
+            + lines(of: content.quickJobs.map(\.id), in: Self.quickJobs)
+    }
+
+    private func lines(
+        of gigIds: [String],
+        in section: String,
+        inOneColumn: Int = GigsFeedViewModel.phoneSectionRows
+    ) -> [[String]] {
+        let shown = GigsSectionLines.shown(of: gigIds.count, across: across, inOneColumn: inOneColumn)
+        return gigIds.prefix(shown).map { Self.key(of: $0, in: section) }.inLines(of: across)
+    }
+
+    /// A rail's cards: in lines like the others in its grid, one line of them all while it is a strip (the closed Duo).
+    private func railLines(of gigIds: [String], in section: String) -> [[String]] {
+        guard WideLayout.isBigScreen else { return [gigIds.map { Self.key(of: $0, in: section) }] }
+        return lines(of: gigIds, in: section, inOneColumn: gigIds.count)
+    }
+
+    /// A task's own in this section: it can stand in two.
+    private static func key(of gigId: String, in section: String) -> String {
+        "\(section)/\(gigId)"
     }
 
     // MARK: - Section scaffolding
@@ -111,16 +165,19 @@ struct GigsBrowseSectionsView: View {
         VStack(alignment: .leading, spacing: Spacing.s2) {
             sectionHeader(title, onSeeAll: onSeeAll)
             if WideLayout.mayBeBigScreen {
-                GigsSectionGrid(available: rows.count) { gigRows(Array(rows.prefix($0)), fillsHeight: true) }
+                GigsSectionGrid(available: rows.count, tells: $across) { shown in
+                    gigRows(Array(rows.prefix(shown)), in: identifier, fillsHeight: true)
+                }
             } else {
-                gigRows(Array(rows.prefix(GigsFeedViewModel.phoneSectionRows)), fillsHeight: false)
+                gigRows(Array(rows.prefix(GigsFeedViewModel.phoneSectionRows)), in: identifier, fillsHeight: false)
             }
         }
         .accessibilityIdentifier(identifier)
     }
 
-    private func gigRows(_ rows: [GigCardContent], fillsHeight: Bool) -> some View {
+    private func gigRows(_ rows: [GigCardContent], in section: String, fillsHeight: Bool) -> some View {
         ForEach(rows) { row in
+            let key = Self.key(of: row.id, in: section)
             Button {
                 onOpenGig(row.id)
             } label: {
@@ -129,6 +186,8 @@ struct GigsBrowseSectionsView: View {
             }
             .buttonStyle(.plain)
             .accessibilityIdentifier("gigsRow_\(row.id)")
+            .listKeyHighlight(key, cornerRadius: Radii.xl)
+            .id(key)
         }
     }
 
@@ -141,23 +200,26 @@ struct GigsBrowseSectionsView: View {
         VStack(alignment: .leading, spacing: Spacing.s2) {
             sectionHeader(title, onSeeAll: onSeeAll)
             if WideLayout.isBigScreen {
-                GigsSectionGrid(available: cards.count, inOneColumn: cards.count) { shown in
-                    ForEach(cards.prefix(shown)) { card in
-                        GigRailCard(content: card, fillsColumn: true) { onOpenGig(card.id) }
-                    }
+                GigsSectionGrid(available: cards.count, inOneColumn: cards.count, tells: $across) { shown in
+                    ForEach(cards.prefix(shown)) { railCard($0, in: identifier, fillsColumn: true) }
                 }
             } else {
                 ScrollView(.horizontal, showsIndicators: false) {
                     HStack(spacing: Spacing.s2) {
-                        ForEach(cards) { card in
-                            GigRailCard(content: card) { onOpenGig(card.id) }
-                        }
+                        ForEach(cards) { railCard($0, in: identifier, fillsColumn: false) }
                     }
                     .padding(.horizontal, Spacing.s1)
                 }
             }
         }
         .accessibilityIdentifier(identifier)
+    }
+
+    private func railCard(_ card: GigRailCardContent, in section: String, fillsColumn: Bool) -> some View {
+        let key = Self.key(of: card.id, in: section)
+        return GigRailCard(content: card, fillsColumn: fillsColumn) { onOpenGig(card.id) }
+            .listKeyHighlight(key, cornerRadius: 14)
+            .id(key)
     }
 
     // MARK: - Clusters
@@ -199,28 +261,36 @@ struct GigsBrowseSectionsView: View {
     }
 }
 
-/// A section's cards on a big screen: the same columns in every section, so they stand under each other down the page,
-/// and whole lines of them, one where three or more stand across and two of two. "See all" has the rest.
+/// How many of a section's tasks show: whole lines, one where three or more stand across and two of two. "See all" has
+/// the rest.
+private enum GigsSectionLines {
+    static func shown(of available: Int, across: Int, inOneColumn: Int) -> Int {
+        switch across {
+        case ...1: min(available, inOneColumn)
+        case 2: min(available, 4)
+        default: min(available, across)
+        }
+    }
+}
+
+/// A section's cards on a big screen: the same columns in every section, so they stand under each other down the page.
 private struct GigsSectionGrid<Content: View>: View {
     /// How many cards the section has.
     let available: Int
     /// How many it shows one under the other: in a narrow window, on the closed Duo, at the accessibility text sizes.
     var inOneColumn = GigsFeedViewModel.phoneSectionRows
+    /// Told how many stand across.
+    var tells: Binding<Int>?
     /// Told how many to draw.
     @ViewBuilder let content: (Int) -> Content
 
     @State private var across = 1
 
     var body: some View {
-        FoldClearGrid(phone: 1, minimum: 280, spacing: Spacing.s2, cardsAcross: $across) { content(shown) }
-    }
-
-    private var shown: Int {
-        switch across {
-        case ...1: min(available, inOneColumn)
-        case 2: min(available, 4)
-        default: min(available, across)
+        FoldClearGrid(phone: 1, minimum: 280, spacing: Spacing.s2, cardsAcross: $across) {
+            content(GigsSectionLines.shown(of: available, across: across, inOneColumn: inOneColumn))
         }
+        .onChange(of: across) { _, count in tells?.wrappedValue = count }
     }
 }
 
