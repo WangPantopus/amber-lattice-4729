@@ -45,6 +45,8 @@ public struct BusinessLegalView: View {
             // Weakly: the keyboard's AutoFill can keep a field below, and this action with it, after the screen closes.
             .refreshable { [weak viewModel] in await viewModel?.refresh() }
             .onDisappear { viewModel.clearSensitive() }
+            // On a big screen the menu is one tap away: it asks before details being typed are dropped.
+            .swipeBackDisabled(WideLayout.isBigScreen && viewModel.hasUnsavedDetails)
             .fileImporter(
                 isPresented: $showsFilePicker,
                 allowedContentTypes: evidenceUploadTypes,
