@@ -530,7 +530,8 @@ internal fun rememberAwayFromOwnPlace(
     }
     val away =
         remember(here, mapModel, followModel) { combine(mapModel.state, followModel.state, isAway).distinctUntilChanged() }
-    return away.collectAsStateWithLifecycle(initialValue = isAway(mapModel.state.value, followModel.state.value)).value
+    val now = remember(here, mapModel, followModel) { isAway(mapModel.state.value, followModel.state.value) }
+    return away.collectAsStateWithLifecycle(initialValue = now).value
 }
 
 /** A pin's height and width on the map (its picture, 46 dp), for the part of the map the list follows. */
