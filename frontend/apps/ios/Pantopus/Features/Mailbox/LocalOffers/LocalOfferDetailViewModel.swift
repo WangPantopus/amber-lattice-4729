@@ -65,6 +65,7 @@ final class LocalOfferDetailViewModel {
     var checkout: CounterPayTarget?
     /// The business's booking flow to present, when the order target is a service booked and paid online.
     var booking: ServiceBookingStart?
+    @ObservationIgnored private var bookingCoupon: BookingCoupon.Attached? // rides along with that booking
     /// The business's storefront to present with the coupon already in its bag, when that is the order target (Wave D).
     var storefront: MomentsViewerProfile?
 
@@ -343,7 +344,7 @@ extension LocalOfferDetailViewModel {
         offer: LocalOfferDTO
     ) {
         if LaunchFeatures.publicScheduling, SchedulingFeatureFlags.paidEnabled {
-            BookingCoupon.shared.attach(BookingCoupon.Attached(
+            bookingCoupon = BookingCoupon.shared.attach(BookingCoupon.Attached(
                 pageSlug: service.pageSlug,
                 eventTypeSlug: service.eventTypeSlug,
                 redemptionId: redemption.id,
@@ -366,11 +367,10 @@ extension LocalOfferDetailViewModel {
         }
     }
 
-    /// The booking flow closed: the coupon stops riding along; one that wasn't used is let go, then the offer is
-    /// read again (a paid booking used it up).
+    /// The booking flow closed, swiped away too: the coupon stops riding along; one that wasn't used is let go, then
+    /// the offer is read again (a paid booking used it up).
     func bookingClosed() {
-        booking = nil
-        BookingCoupon.shared.clear()
+        BookingCoupon.shared.clear(bookingCoupon)
         Task {
             await reread()
             if offer?.redemption?.status == "reserved" {
