@@ -10,6 +10,8 @@ import SwiftUI
 
 struct AddPetPreview: View {
     let form: AddPetForm
+    /// The pet being edited: what the wizard doesn't ask for stays on its page.
+    let existing: PetDTO?
     /// The photo's address once typing has paused, so no half of one is asked for on the way.
     @State private var photoUrl: String?
     @State private var hasAppeared = false
@@ -22,14 +24,16 @@ struct AddPetPreview: View {
             name: name.isEmpty ? "Your pet" : name,
             species: form.species.rawValue,
             breed: form.breed.trimmingCharacters(in: .whitespacesAndNewlines),
+            weightLbs: existing?.weightLbs,
             vetName: form.vetName.trimmingCharacters(in: .whitespacesAndNewlines),
             vetPhone: form.vetPhone.trimmingCharacters(in: .whitespacesAndNewlines),
+            microchipId: existing?.microchipId,
             photoUrl: photoUrl,
             notes: form.notes
         )
         HomeFormPreview(title: "Its page in Pets", identifier: "addPetPreview") {
             PetPortrait(pet: pet, nameIsExample: name.isEmpty)
-            PetCare(pet: pet)
+            PetCare(pet: pet, isPicture: true)
         }
         .task(id: form.photoUrl) {
             let typed = form.photoUrl.trimmingCharacters(in: .whitespacesAndNewlines)

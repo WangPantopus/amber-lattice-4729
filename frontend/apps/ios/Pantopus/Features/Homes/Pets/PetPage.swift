@@ -93,19 +93,37 @@ struct PetPortrait: View {
     }
 }
 
-/// The vet to call and the notes in full; what to add while there are neither.
+/// The vet to call, the pet's weight and chip, and the notes in full; what to add while there are neither vet nor notes.
 struct PetCare: View {
     let pet: PetDTO
+    /// In the wizard this only shows how the page will read: nothing there calls, and its steps ask for the rest.
+    var isPicture = false
+
+    @Environment(\.openURL) private var openURL
+
+    private var facts: [KeyFactRow] {
+        let facts: [(String, String?)] = [
+            ("Vet", pet.vetName),
+            ("Phone", pet.vetPhone),
+            ("Weight", pet.weightLbs.map { "\($0.formatted()) lbs" }),
+            ("Microchip", pet.microchipId)
+        ]
+        return facts.compactMap { label, value in
+            value.flatMap { $0.isEmpty ? nil : KeyFactRow(id: label, label: label, value: $0, isCode: label == "Microchip") }
+        }
+    }
 
     var body: some View {
-        let facts = [("Vet", pet.vetName), ("Phone", pet.vetPhone)].compactMap { label, value in
-            value.flatMap { $0.isEmpty ? nil : KeyFactRow(id: label, label: label, value: $0) }
-        }
+        let facts = facts
         let notes = pet.notes?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
         if !facts.isEmpty {
             KeyFactsPanel(rows: facts)
                 .accessibilityElement(children: .contain)
                 .accessibilityIdentifier("petPage_vet")
+        }
+        if !isPicture, let phone = pet.vetPhone, let url = BusinessMapOpen.call(phone) {
+            GhostButton(title: "Call the vet") { openURL(url) }
+                .accessibilityIdentifier("petPage_callVet")
         }
         if !notes.isEmpty {
             VStack(alignment: .leading, spacing: Spacing.s2) {
@@ -123,7 +141,7 @@ struct PetCare: View {
             .accessibilityElement(children: .contain)
             .accessibilityIdentifier("petPage_notes")
         }
-        if facts.isEmpty, notes.isEmpty {
+        if !isPicture, notes.isEmpty, !facts.contains(where: { $0.id == "Vet" || $0.id == "Phone" }) {
             Text("Add the vet and a few notes, so whoever looks after \(pet.name) has what they need.")
                 .pantopusTextStyle(.body)
                 .foregroundStyle(Theme.Color.appTextSecondary)
