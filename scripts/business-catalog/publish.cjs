@@ -5,7 +5,8 @@
 //
 //   node scripts/business-catalog/publish.cjs previous --out <dir>
 //       Fetches search/current.json and the build it names (ids.parquet, report.json) into <dir>/previous/, so the
-//       build gives every business its id and the checks compare with it. Nothing there yet: a first build.
+//       build gives every business its id and the checks compare with it, and the AllThePlaces copy it read into the raw
+//       folder, for the store finders that have broken since. Nothing there yet: a first build.
 //   node scripts/business-catalog/publish.cjs publish --out <dir> --raw <dir>
 //       Uploads raw/<source>/<date>/ (files not already there), build/<YYYY-MM>/ and search/<YYYY-MM>/, and last of
 //       all search/current.json, which is what servers follow. A build the checks refused (in <dir>/quarantine) goes
@@ -47,7 +48,7 @@ function parseArgs(argv) {
   return opts;
 }
 
-function previous(bucket, out) {
+function previous(bucket, out, raw) {
   const dir = path.join(out, 'previous');
   fs.mkdirSync(dir, { recursive: true });
   const currentFile = path.join(dir, 'current.json');
@@ -61,6 +62,18 @@ function previous(bucket, out) {
     aws(['s3', 'cp', `s3://${bucket}/build/${release}/${name}`, path.join(dir, name)]);
   }
   log(`Fetched the ${release} build's ids and report.`);
+  const { sources } = JSON.parse(fs.readFileSync(path.join(dir, 'report.json'), 'utf8'));
+  const copy = sources?.alltheplaces?.file || '';
+  if (!/^raw\/alltheplaces\/\d{4}-\d{2}-\d{2}\/[\w.-]+\.parquet$/.test(copy)) return;
+  const file = path.join(raw, copy.slice('raw/'.length));
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  try {
+    aws(['s3', 'cp', `s3://${bucket}/${copy}`, file]);
+    log(`Fetched ${copy}.`);
+  } catch (err) {
+    // Good to have, not needed: without it a broken store finder just has the rows it came back with.
+    log(`Going on without ${copy}: ${err.message}`);
+  }
 }
 
 function publish(bucket, out, raw) {
@@ -122,7 +135,7 @@ function main() {
     log('BUSINESS_CATALOG_BUCKET is not set: nothing is read from or written to S3.');
     return;
   }
-  if (opts.command === 'previous') previous(bucket, opts.out);
+  if (opts.command === 'previous') previous(bucket, opts.out, opts.raw);
   else publish(bucket, opts.out, opts.raw);
 }
 

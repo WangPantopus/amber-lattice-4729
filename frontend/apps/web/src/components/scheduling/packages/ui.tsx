@@ -8,7 +8,7 @@
 // folder — not part of the shared W0 kit, and W2 owns its own copy.
 
 import { type ReactNode, useId } from "react";
-import Link from "next/link";
+import Link from "@/components/scheduling/OwnerLink";
 import clsx from "clsx";
 import {
   Briefcase,

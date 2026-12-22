@@ -200,7 +200,7 @@ private struct ReinventedSpotRow: View {
     private var kindLabel: String {
         switch item {
         case let .ring(ring): ring.moments.count > 1 ? "\(ring.moments.count) Moments" : "Moment"
-        case let .mark(mark): mark.headsUp ? "Heads-up" : "Post"
+        case let .mark(mark): ReinventedPostKind(mark.post).name
         case let .kept(kept): kept.moment.state == .live ? "Moment" : "Kept Moment"
         case .ticket: "Plan"
         }
