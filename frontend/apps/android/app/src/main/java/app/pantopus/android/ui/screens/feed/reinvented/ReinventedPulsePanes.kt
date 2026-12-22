@@ -31,6 +31,9 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withTimeoutOrNull
 import timber.log.Timber
@@ -76,13 +79,20 @@ internal class ReinventedPane(
 @Composable
 internal fun rememberReinventedPlaces(
     scrollToTop: Flow<Unit>?,
+    /** The sheet is open as Pulse is made: the size kept. */
+    startsOpen: Boolean,
+    atlas: Boolean,
     onTop: () -> Unit,
 ): ReinventedPlaces {
     val small = rememberLazyListState()
     val whole = rememberLazyListState()
     val pin = remember { mutableStateOf<ReinventedMapItem?>(null) }
-    val opening = rememberSaveable(saver = ReinventedOpening.Saver) { ReinventedOpening() }
+    val opening =
+        rememberSaveable(saver = ReinventedOpening.Saver) {
+            ReinventedOpening(if (startsOpen) ReinventedDrawn.Unjudged else ReinventedDrawn.Part)
+        }
     val places = remember(small, whole, pin, opening) { ReinventedPlaces(small, whole, pin, opening) }
+    LaunchedEffect(atlas) { if (atlas) opening.left() }
     val top by rememberUpdatedState(onTop)
     LaunchedEffect(scrollToTop) {
         scrollToTop?.collect {
@@ -126,11 +136,12 @@ internal fun ReinventedListPane(
 ) {
     val state by pane.viewModel.state.collectAsStateWithLifecycle()
     val around = state.reach == ReinventedPulseViewModel.AROUND
-    val lists = twoLists(pane, places, within = "${state.miles} ${state.here} ${state.needsPlace}").takeIf { around }
+    val question = ReinventedQuestion("${state.miles} ${state.chip} ${state.filters}", "${state.here} ${state.needsPlace}")
+    val lists = twoLists(pane, places, question).takeIf { around }
     val whole = rememberWholeListDrawn(open && !keepsArea, lists, places.opening) || !around
     val shown = if (whole) wholeList(pane, places) else smallList(pane, places, dims = !open)
     // Under a sheet that has just opened the small list is still laid out as at half, until it is known which one stays.
-    val stays = whole || keepsArea || places.opening.kept != null || shown.state.load != ReinventedPulseState.Load.Loaded
+    val stays = whole || keepsArea || places.opening.kept != null || !shown.state.answered
     if (!whole) ShowPinsRow(pane, places)
     DisposableEffect(pane.follow, places) {
         pane.follow.standing = { places.small.firstRow()?.row }
@@ -181,18 +192,31 @@ private fun aliveNow(pane: ReinventedPane): (@Composable () -> Unit)? {
 private fun twoLists(
     pane: ReinventedPane,
     places: ReinventedPlaces,
-    within: String,
+    question: ReinventedQuestion,
 ): ReinventedTwoLists {
     val single = reinventedSingleRows()
+    val part by pane.follow.state.collectAsStateWithLifecycle()
     return ReinventedTwoLists(
         small = places.small,
-        within = within,
+        question = question,
+        smallEmpty = part.list.answered && !part.stale && part.list.nothingNear,
+        settles = { pane.mapLands(pane.follow.settled) },
         holdsNear = pane.viewModel::holdsNear,
         smallHolds = { pane.smallHolds() },
-        find = pane.viewModel::find,
+        gets = { pane.getsRows() },
+        fromTop = { pane.follow.arriving || pane.leadsUnseen() },
+        find = { row, pages -> pane.viewModel.find(row, pages, since = pane.follow.readAt) },
         smallEnds = { pane.follow.state.value.list.cursor == null },
         stand = { rows -> places.whole.standAt(rows, pane.viewModel.state.value, pane.viewModel.cards.cards.value, single) },
     )
+}
+
+/** A throw or a flight goes on under the open list: waits until the map has landed and its rows are as [far] as needed. */
+private suspend fun ReinventedPane.mapLands(far: StateFlow<Boolean>) {
+    withTimeoutOrNull(MAP_COMES_MS) {
+        mapModel.flight.first { it == null }
+        far.first { it }
+    }
 }
 
 /**
@@ -201,9 +225,27 @@ private fun twoLists(
  */
 private suspend fun ReinventedPane.smallHolds(): Boolean {
     if (viewModel.state.value.load !is ReinventedPulseState.Load.Failed) {
+        mapLands(follow.idle)
         withTimeoutOrNull(MAP_COMES_MS) { follow.state.first { it.list.answered } }
     }
     return !follow.state.value.list.nothingNear
+}
+
+/** Neither list has anything: waits for the first rows (the map lands somewhere, something is posted); whether they are near. */
+private suspend fun ReinventedPane.getsRows(): Boolean =
+    combine(viewModel.state, follow.state) { whole, small ->
+        when {
+            whole.answered && !whole.nothingNear -> true
+            !small.list.nothingNear -> false
+            else -> null
+        }
+    }.filterNotNull().first()
+
+/** Their own new post leads everything within reach, and what the map shows hasn't come with it yet. */
+private fun ReinventedPane.leadsUnseen(): Boolean {
+    val own = viewModel.own.first(circle = false) ?: return false
+    val holds = { list: ReinventedPulseState -> list.items.any { it.id == own } }
+    return holds(viewModel.state.value) && !holds(follow.state.value.list)
 }
 
 /** What is on the map now (PHASE-6 B). */
@@ -292,7 +334,6 @@ private fun paneActions(
             pane.onToMiddle()
         },
         onNearMe = { point ->
-            pane.follow.headFor(point)
             mapModel.nearMe(point)
             pane.onToMiddle()
         },

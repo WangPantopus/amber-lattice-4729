@@ -190,15 +190,17 @@ class ReinventedPulseViewModel
 
         /**
          * Reads on until the list holds [row], at most [pages] more pages (2026-12-21: the first row of what the map shows, as
-         * the sheet opens); how many it read. A list read a while ago is read again first: it may lack the row for its age only.
+         * the sheet opens); how many it read. A list read a while ago, or before those rows were ([since]), is read again first:
+         * it may lack the row for its age only.
          */
         suspend fun find(
             row: String,
             pages: Int,
+            since: Long,
         ): Int {
             val holds = { _state.value.items.any { it.rowKey == row } }
             reading?.join()
-            if (!holds() && SystemClock.elapsedRealtime() - readAt > OLD_MS) {
+            if (!holds() && (readAt < since || SystemClock.elapsedRealtime() - readAt > OLD_MS)) {
                 refresh()
                 reading?.join()
             }
@@ -274,7 +276,7 @@ class ReinventedPulseViewModel
             if (byPerson && reading != null) ownNew.forget()
             filters = query
             place = ReinventedPlace.Top
-            _state.update { it.copy(chip = chip, filterKinds = kinds) }
+            _state.update { it.copy(chip = chip, filterKinds = kinds, filters = query) }
             // Before the list's first read nothing is asked again: that read carries them.
             if (reading != null) refresh()
         }
@@ -552,6 +554,8 @@ data class ReinventedPulseState(
     val circleName: String? = null,
     val chip: String = ReinventedPulseViewModel.ALL,
     val filterKinds: List<String> = emptyList(),
+    /** What it is filtered by, as it is asked; null with none on. */
+    val filters: ReinventedFilterQuery? = null,
     val chips: List<String> = listOf(ReinventedPulseViewModel.ALL),
     /** The town's name, to the reader only. */
     val placeLabel: String? = null,

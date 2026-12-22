@@ -40,8 +40,10 @@ import app.pantopus.android.data.pulse.ReinventedPoint
 import app.pantopus.android.data.pulse.ReinventedRepository
 import app.pantopus.android.ui.screens.profile.ProfilePostCards
 import app.pantopus.android.ui.theme.PantopusColors
+import com.google.android.gms.maps.model.CameraPosition
 import com.google.maps.android.compose.CameraPositionState
 import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -92,6 +94,7 @@ data class ReinventedFollowState(
 )
 
 @HiltViewModel
+@Suppress("TooManyFunctions") // One list: the map it follows, its reads, its place and its filters.
 class ReinventedFollowViewModel
     @Inject
     constructor(
@@ -120,6 +123,7 @@ class ReinventedFollowViewModel
         fun search(place: ReinventedSearchedPlace) {
             _searched.value = place
             flying = true
+            takesOff()
             this.place = ReinventedPlace.Top
         }
 
@@ -164,8 +168,26 @@ class ReinventedFollowViewModel
         /** Where the list stands once the first page asked for now has come. */
         private var place = ReinventedPlace.Top
 
-        /** Where "See what's near me" is taking the map: the list there starts at its top. */
-        private var headed: ReinventedPoint? = null
+        /** Pulse itself, or a tap, is taking the map to another place ([takesOff]): the list there starts at its top. */
+        var arriving = false
+            private set
+
+        /** The map is moving: by hand, a throw that goes on, or a flight. */
+        private var moving = false
+
+        private val _settled = MutableStateFlow(true)
+
+        /** The map stands still, and the rows are of the part where it stands (they may be read again quietly). */
+        val settled: StateFlow<Boolean> = _settled.asStateFlow()
+
+        private val _idle = MutableStateFlow(true)
+
+        /** The map stands still, and no read is out. */
+        val idle: StateFlow<Boolean> = _idle.asStateFlow()
+
+        /** When the first page on screen came. */
+        var readAt = 0L
+            private set
         private var chip: String = ReinventedPulseViewModel.ALL
         private var filters: ReinventedFilterQuery? = null
         private var on = false
@@ -223,13 +245,34 @@ class ReinventedFollowViewModel
             if (on) readSoon(waitMs = 0L)
         }
 
-        /** "See what's near me" found the phone at [point], and the map goes there. */
-        fun headFor(point: ReinventedPoint) {
-            headed = point
+        /** The map leaves for another place: the closest posts, where the person is, a place searched. */
+        fun takesOff() {
+            arriving = true
         }
 
-        /** The map came to rest on [next], its part not under the top line or the sheet. */
-        fun moved(next: ReinventedBox) {
+        /** The person's hand has the map: the first row on screen keeps its place again, where the new part holds it. */
+        fun handMoves() {
+            arriving = false
+        }
+
+        /** The map began to move, or came to rest (and its new part, if any, is asked for). */
+        fun mapMoves(on: Boolean) {
+            moving = on
+            settle()
+        }
+
+        private fun settle() {
+            _settled.value = !moving && (!busy || _state.value.box == box)
+            _idle.value = !moving && !busy
+        }
+
+        /** The map came to rest on [next], its part not under the top line or the sheet. [anyway]: also while not following. */
+        fun moved(
+            next: ReinventedBox,
+            anyway: Boolean = false,
+        ) {
+            val arrives = arriving
+            arriving = false
             // The place searched: kept while in view; once the person pans it out of view, it goes.
             _searched.value?.let { place ->
                 if (next.holds(place)) {
@@ -242,11 +285,9 @@ class ReinventedFollowViewModel
             // The first area is read at once: nothing is on screen to settle.
             val first = box == null
             box = next
-            val arrived = headed?.let(next::holds) == true
-            if (arrived) headed = null
-            place = if (arrived || place == ReinventedPlace.Top) ReinventedPlace.Top else ReinventedPlace.Row
+            place = if (arrives || place == ReinventedPlace.Top) ReinventedPlace.Top else ReinventedPlace.Row
             restedAt = SystemClock.elapsedRealtime()
-            readSoon(waitMs = if (first) 0L else SETTLE_MS)
+            readSoon(waitMs = if (first) 0L else SETTLE_MS, anyway)
         }
 
         /** The whole list is read from [point]: so is this one, and every area again. */
@@ -307,13 +348,17 @@ class ReinventedFollowViewModel
             if (now.list.loadingMore || reading?.isActive == true) return
             _state.update { it.copy(list = it.list.copy(loadingMore = true, moreFailed = false)) }
             val revision = cards.actionRevision
-            reading =
-                viewModelScope.launch {
-                    when (val answer = repository.listInBox(area, from, chip, filters, cursor, ownNew.first(circle = false))) {
-                        is NetworkResult.Success -> show(answer.data, appending = true, revision = revision, area = area, from = from)
-                        is NetworkResult.Failure -> moreFailed(answer.error)
-                    }
+            reads {
+                when (val answer = repository.listInBox(area, from, chip, filters, cursor, ownNew.first(circle = false))) {
+                    is NetworkResult.Success -> show(answer.data, appending = true, revision = revision, area = area, from = from)
+                    is NetworkResult.Failure -> moreFailed(answer.error)
                 }
+            }
+        }
+
+        private fun reads(read: suspend CoroutineScope.() -> Unit) {
+            reading = viewModelScope.launch(block = read).also { it.invokeOnCompletion { settle() } }
+            settle()
         }
 
         private fun moreFailed(error: NetworkError) {
@@ -324,8 +369,11 @@ class ReinventedFollowViewModel
             viewModelScope.launch { refresh() }
         }
 
-        private fun readSoon(waitMs: Long) {
-            if (!on) return
+        private fun readSoon(
+            waitMs: Long,
+            anyway: Boolean = false,
+        ) {
+            if (!on && !anyway) return
             val area = box ?: return
             reading?.cancel()
             // A next page dropped with it is no longer on its way: left set, a first page that then failed kept the list
@@ -341,38 +389,38 @@ class ReinventedFollowViewModel
             } else if (_state.value.list.items.isNotEmpty()) {
                 _state.update { it.copy(stale = true, failed = false) }
             }
-            reading =
-                viewModelScope.launch {
-                    if (waitMs > 0) delay(waitMs)
-                    val revision = cards.actionRevision
-                    // After 2 seconds without an answer the last rows stop being dimmed and the header offers to try again.
-                    val slow =
-                        launch {
-                            delay(SLOW_MS)
-                            if (serial == mine) _state.update { it.copy(stale = false, failed = it.list.items.isNotEmpty()) }
-                        }
-                    val first = repository.listInBox(area, from, chip, filters, cursor = null, first = ownNew.first(circle = false))
-                    slow.cancel()
-                    val answer = withTimeoutOrNull(SLOW_MS) { readTo(first, area, from) } ?: first
-                    if (serial != mine) return@launch
-                    when (answer) {
-                        is NetworkResult.Success -> {
-                            kept.remove(id)
-                            kept[id] = answer.data
-                            while (kept.size > KEPT_AREAS) kept.remove(kept.keys.first())
-                            show(answer.data, appending = false, revision = revision, area = area, from = from)
-                            Timber.tag(TIMING).d("follow rows sinceRest=%d", SystemClock.elapsedRealtime() - restedAt)
-                        }
-                        is NetworkResult.Failure ->
-                            _state.update {
-                                if (it.list.items.isEmpty()) {
-                                    it.copy(stale = false, list = it.list.copy(load = ReinventedPulseState.Load.Failed(FAILED)))
-                                } else {
-                                    it.copy(stale = false, failed = true)
-                                }
-                            }
+            reads {
+                if (waitMs > 0) delay(waitMs)
+                val revision = cards.actionRevision
+                // After 2 seconds without an answer the last rows stop being dimmed and the header offers to try again.
+                val slow =
+                    launch {
+                        delay(SLOW_MS)
+                        if (serial == mine) _state.update { it.copy(stale = false, failed = it.list.items.isNotEmpty()) }
                     }
+                val first = repository.listInBox(area, from, chip, filters, cursor = null, first = ownNew.first(circle = false))
+                slow.cancel()
+                val answer = withTimeoutOrNull(SLOW_MS) { readTo(first, area, from) } ?: first
+                if (serial != mine) return@reads
+                when (answer) {
+                    is NetworkResult.Success -> {
+                        kept.remove(id)
+                        kept[id] = answer.data
+                        while (kept.size > KEPT_AREAS) kept.remove(kept.keys.first())
+                        readAt = SystemClock.elapsedRealtime()
+                        show(answer.data, appending = false, revision = revision, area = area, from = from)
+                        Timber.tag(TIMING).d("follow rows sinceRest=%d", SystemClock.elapsedRealtime() - restedAt)
+                    }
+                    is NetworkResult.Failure ->
+                        _state.update {
+                            if (it.list.items.isEmpty()) {
+                                it.copy(stale = false, list = it.list.copy(load = ReinventedPulseState.Load.Failed(FAILED)))
+                            } else {
+                                it.copy(stale = false, failed = true)
+                            }
+                        }
                 }
+            }
         }
 
         /** The list keeps its place, and [page] of [area] lacks the row it stands at, though that row lies in there. */
@@ -545,6 +593,12 @@ internal class ReinventedFollowArea(
     /** The whole list has nothing near: opened before the first area was read, the list needs what half would show (2026-12-22). */
     var needed: Boolean = false
 
+    /** Everything within reach is on the open sheet: only a part of the map without this place, their own, takes over from it. */
+    var wholeAround: ReinventedPoint? = null
+
+    /** Where the map stood when its part was last asked for. */
+    private var readAt: CameraPosition? = null
+
     /** The sheet is at full, over all of the map: the part known is the one it leaves at half. */
     private var covered = false
 
@@ -571,12 +625,15 @@ internal class ReinventedFollowArea(
     val openPart: android.graphics.RectF?
         get() = if (mapShows && !covered) android.graphics.RectF(left, top, right, bottom) else null
 
+    /** Enough of the map is uncovered to follow it. */
+    private val mapShows: Boolean get() = bottom - top >= MIN_OPEN_PX && right - left >= MIN_OPEN_PX && (!covered || behind)
+
     /**
-     * Enough of the map is uncovered to follow it. The sheet at full leaves none: the list keeps the last area (a place
-     * searched, 2026-11-29), and reads what half would show only when it is [needed] and none was read yet.
+     * The sheet at full leaves no map to follow, and the list keeps the last area (a place searched, 2026-11-29). It takes what
+     * half would show when none was read yet and it is [needed], and where a throw or a flight that went on under it landed.
      */
-    private val mapShows: Boolean
-        get() = bottom - top >= MIN_OPEN_PX && right - left >= MIN_OPEN_PX && (!covered || (needed && !model.followed))
+    private val behind: Boolean
+        get() = if (model.followed) readAt.let { it != null && it != camera.position } else needed
 
     private val rests: Boolean get() = opened && !camera.isMoving
 
@@ -588,11 +645,15 @@ internal class ReinventedFollowArea(
 
     /** Following began, or the map or the sheet rested: ask for what the map shows uncovered. */
     fun read() {
-        if (!on || !rests || !mapShows) return
+        if (!rests || !mapShows) return
+        if (!on && !(covered && wholeAround != null)) return
         // Every pin whose picture shows: down by a pin's height (its spot may sit under the sheet's edge), half a pin to
         // each side.
         val half = pinPx / 2
-        camera.boxIn(left - half, top, right + half, bottom + pinPx)?.let(model::moved)
+        val area = camera.boxIn(left - half, top, right + half, bottom + pinPx) ?: return
+        if (!on && wholeAround?.let(area::holds) != false) return
+        readAt = camera.position
+        model.moved(area, anyway = !on)
     }
 }
 
@@ -602,12 +663,14 @@ internal fun rememberFollowArea(
     model: ReinventedFollowViewModel,
     on: Boolean,
     needed: Boolean,
+    wholeAround: ReinventedPoint?,
 ): ReinventedFollowArea {
     val area = remember(camera, model) { ReinventedFollowArea(camera, model) }
     val pinPx = with(LocalDensity.current) { PIN_REACH.toPx() }
     SideEffect {
         area.on = on
         area.needed = needed
+        area.wholeAround = wholeAround
         area.pinPx = pinPx
     }
     LaunchedEffect(on, needed) { if (on) area.read() }

@@ -181,6 +181,8 @@ internal fun ReinventedFirstLookHooks(
     following: Boolean,
     follow: ReinventedFollowState,
     map: ReinventedMapState,
+    /** The map leaves for the closest posts. */
+    onTakeOff: () -> Unit,
     open: () -> RectF?,
 ) {
     LaunchedEffect(look, camera) {
@@ -211,9 +213,11 @@ internal fun ReinventedFirstLookHooks(
     }
     val density = LocalDensity.current.density
     val openNow by rememberUpdatedState(open)
+    val takeOff by rememberUpdatedState(onTakeOff)
     LaunchedEffect(look, camera) {
         look.fly.collect { to ->
             val update = lookCamera(to, camera, openNow(), density) ?: CameraUpdateFactory.newLatLngBounds(to.bounds(), 0)
+            takeOff()
             camera.animate(update, LOOK_FLY_MS)
         }
     }

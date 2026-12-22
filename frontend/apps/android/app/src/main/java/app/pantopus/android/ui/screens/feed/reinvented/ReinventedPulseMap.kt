@@ -274,11 +274,16 @@ internal fun ReinventedMapGoesToPerson(
     mapModel: ReinventedMapViewModel,
     camera: CameraPositionState,
     elsewhere: Boolean,
+    onHand: () -> Unit,
 ) {
+    val hand by rememberUpdatedState(onHand)
     LaunchedEffect(mapModel, camera) {
         snapshotFlow { camera.isMoving && camera.cameraMoveStartedReason == CameraMoveStartedReason.GESTURE }
             .filter { it }
-            .collect { mapModel.handMoved() }
+            .collect {
+                mapModel.handMoved()
+                hand()
+            }
     }
     val elsewhereNow by rememberUpdatedState(elsewhere)
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { mapModel.resumed { elsewhereNow } }

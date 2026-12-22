@@ -163,7 +163,7 @@ fun ReinventedPulseScreen(
     var atlas by rememberSaveable { mutableStateOf(false) }
     var height by rememberReinventedHeight(filtersModel, mapModel, state, atlas || state.reach != ReinventedPulseViewModel.AROUND)
     BackHandler(enabled = height != ReinventedHeight.Middle) { height = ReinventedHeight.Middle }
-    val places = rememberReinventedPlaces(scrollToTop) { height = ReinventedHeight.Middle }
+    val places = rememberReinventedPlaces(scrollToTop, height == ReinventedHeight.List, atlas) { height = ReinventedHeight.Middle }
     // The person's own new post or Moment: its list comes up, from its top, and a lowered sheet rises to show it.
     val ownNew =
         rememberOwnNewShown(viewModel, followModel) {
@@ -745,6 +745,7 @@ private fun ReinventedPulseLayout(
                 snapshotFlow { wideNow || mapRest == heightNow }.first { it }
                 withFrameNanos { }
             }
+            if (flown.elsewhere) followModel.takesOff()
             val at = LatLng(to.latitude, to.longitude)
             val move = if (flown.zoomIn) CameraUpdateFactory.newLatLngZoom(at, OPEN_ZOOM) else CameraUpdateFactory.newLatLng(at)
             // Taken once it lands or a hand stops it ([ReinventedMapViewModel.landed]); left unfinished (Pulse left the
@@ -768,10 +769,18 @@ private fun ReinventedPulseLayout(
         // At full, only while a place is searched (2026-11-29) or, on a phone, for as long as the open list draws what the map
         // shows ([ReinventedOpening]; the map left away from the person's own place, 2026-12-04): it keeps the area it last read.
         val covered = height == (if (wide) ReinventedHeight.Map else ReinventedHeight.List)
-        val followOn = followable && (!covered || searched != null || (!wide && !opening.whole))
+        val followOn = followable && (!covered || searched != null || (!wide && opening.follows))
         LaunchedEffect(followOn) { followModel.follow(followOn) }
-        ReinventedMapGoesToPerson(mapModel, camera, elsewhere = atlas.on || searched != null)
-        val follow = rememberFollowArea(camera, followModel, followOn, needed = state.answer > 0 && state.nothingNear)
+        ReinventedMapGoesToPerson(mapModel, camera, elsewhere = atlas.on || searched != null, onHand = followModel::handMoves)
+        val follow =
+            rememberFollowArea(
+                camera,
+                followModel,
+                followOn,
+                needed = state.answer > 0 && state.nothingNear,
+                wholeAround = (pulseMap.center ?: state.here).takeIf { followable && !wide && opening.drawn == ReinventedDrawn.Whole },
+            )
+        LaunchedEffect(camera.isMoving) { if (camera.isMoving) followModel.mapMoves(true) }
         val open = { item: ReinventedMapItem, pins: List<ReinventedMapItem> ->
             mapModel.firstLook.moved()
             if (!atlas.on && pins.needsSpotSheet()) {
@@ -825,6 +834,7 @@ private fun ReinventedPulseLayout(
                             atlas.onMoved(box)
                             if (!atlas.on) mapModel.moved(box)
                             follow.rested()
+                            followModel.mapMoves(false)
                         },
                         onOpen = open,
                     )
@@ -857,7 +867,7 @@ private fun ReinventedPulseLayout(
         val followState by followModel.state.collectAsStateWithLifecycle()
         // The wider first look (2026-11-29): an empty opening view looks wider, once a visit; asking the map is a move too.
         val looking = followOn && !covered && searched == null
-        ReinventedFirstLookHooks(mapModel.firstLook, camera, looking, followState, pulseMap) { follow.openPart }
+        ReinventedFirstLookHooks(mapModel.firstLook, camera, looking, followState, pulseMap, followModel::takesOff) { follow.openPart }
         val asked by tools.ask.state.collectAsStateWithLifecycle()
         LaunchedEffect(asked.q) { if (asked.q != null) mapModel.firstLook.moved() }
         LaunchedEffect(asked.answer?.headline) {
