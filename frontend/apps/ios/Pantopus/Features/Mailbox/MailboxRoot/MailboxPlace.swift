@@ -38,6 +38,7 @@ private struct MailboxPiecePlace: ViewModifier {
     let model: MailboxRootViewModel
     let openPieceId: String?
     let proxy: ScrollViewProxy
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @State private var position = ScrollPosition(edge: .top)
     @State private var inView = MailInView()
     @State private var placed = false
@@ -58,7 +59,8 @@ private struct MailboxPiecePlace: ViewModifier {
     }
 
     func body(content: Content) -> some View {
-        let isBig = WideLayout.isBigScreen
+        // As `MailPieceGrid` has it: one column at the largest text sizes.
+        let hasColumns = WideLayout.isBigScreen && !dynamicTypeSize.isAccessibilitySize
         content
             .environment(\.mailInView, inView)
             .scrollPosition($position)
@@ -74,7 +76,7 @@ private struct MailboxPiecePlace: ViewModifier {
             }
             .onGeometryChange(for: Layout.self) { proxy in
                 let width = proxy.size.width
-                return Layout(width: width, across: isBig ? MailPadLayout.piecesAcross(in: width) : 1)
+                return Layout(width: width, across: hasColumns ? MailPadLayout.piecesAcross(in: width) : 1)
             } action: { old, new in
                 layout = new
                 guard placed, goal != nil || old.across != new.across, let piece = goal?.piece ?? keptPiece else { return }
@@ -94,7 +96,7 @@ private struct MailboxPiecePlace: ViewModifier {
             .task {
                 guard !placed else { return }
                 if let openPieceId, model.mailOnShow.contains(openPieceId) {
-                    model.keptPieceId = openPieceId
+                    model.keptPieceIds = Array(model.mailOnShow.drop { $0 != openPieceId })
                     go(to: openPieceId, .center)
                 } else if let keptPiece {
                     go(to: keptPiece, .top)
@@ -105,10 +107,11 @@ private struct MailboxPiecePlace: ViewModifier {
             }
     }
 
-    /// The piece to stay at; nil above the mail, at its first piece, and once it has left the list.
+    /// The piece to stay at, or the next one once it has left the list; nil above the mail and at its first piece.
     private var keptPiece: String? {
-        guard let piece = model.keptPieceId, let row = model.mailOnShow.firstIndex(of: piece), row > 0 else { return nil }
-        return piece
+        let order = model.mailOnShow
+        guard let row = model.keptPieceIds.lazy.compactMap({ order.firstIndex(of: $0) }).first, row > 0 else { return nil }
+        return order[row]
     }
 
     private func go(to piece: String, _ anchor: UnitPoint) {
@@ -145,7 +148,12 @@ final class MailInView {
         rows[row] = piece
         guard let noting else { return }
         let ids = Set(rows.values)
-        noting.keptPieceId = noting.mailOnShow.first { ids.contains($0) }
+        noting.keptPieceIds = Array(noting.mailOnShow.drop { !ids.contains($0) })
+    }
+
+    /// The row goes with its Mailbox, under a piece opened over the list, or with its tab: nobody scrolled.
+    func leave(_ row: Namespace.ID) {
+        rows[row] = nil
     }
 
     func holds(_ id: String) -> Bool {
@@ -170,6 +178,8 @@ struct MailRowInView: ViewModifier {
     let id: String
     @Environment(\.mailInView) private var inView
     @Namespace private var row
+    /// Not drawn from: what the row says again when it comes back.
+    @State private var isInView = false
 
     func body(content: Content) -> some View {
         content
@@ -178,9 +188,11 @@ struct MailRowInView: ViewModifier {
                 let height = proxy.bounds(of: .scrollView(axis: .vertical))?.height ?? .infinity
                 return frame.maxY > frame.height / 3 && frame.minY < height - frame.height / 3
             } action: { isIn in
+                isInView = isIn
                 inView?.set(row, piece: isIn ? id : nil)
             }
-            .onDisappear { inView?.set(row, piece: nil) }
+            .onAppear { if isInView { inView?.set(row, piece: id) } }
+            .onDisappear { inView?.leave(row) }
     }
 }
 
