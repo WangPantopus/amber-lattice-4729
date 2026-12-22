@@ -34,11 +34,11 @@ struct BusinessInboxRoomCard: View {
                         .frame(width: 44, height: 44)
                 }
                 VStack(alignment: .leading, spacing: 2) {
-                    HStack(spacing: Spacing.s2) {
+                    HStack(alignment: WideLayout.isBigScreen ? .firstTextBaseline : .center, spacing: Spacing.s2) {
                         Text(room.title)
                             .font(.system(size: 14, weight: isUnread ? .bold : .semibold))
                             .foregroundStyle(Theme.Color.appText)
-                            .lineLimit(1)
+                            .lineLimit(WideLayout.isBigScreen ? 2 : 1)
                         Spacer(minLength: Spacing.s1)
                         if !room.timeAgo.isEmpty {
                             Text(room.timeAgo)
@@ -108,11 +108,11 @@ struct BusinessInboxMentionCard: View {
                         Icon(.fileText, size: 18, color: Theme.Color.business)
                     }
                     VStack(alignment: .leading, spacing: 2) {
-                        HStack(spacing: Spacing.s2) {
+                        HStack(alignment: WideLayout.isBigScreen ? .firstTextBaseline : .center, spacing: Spacing.s2) {
                             Text(mention.authorName)
                                 .font(.system(size: 14, weight: .semibold))
                                 .foregroundStyle(Theme.Color.appText)
-                                .lineLimit(1)
+                                .lineLimit(WideLayout.isBigScreen ? 2 : 1)
                             if let basis = mention.basisLabel {
                                 Text(basis)
                                     .font(.system(size: 10.5, weight: .semibold))

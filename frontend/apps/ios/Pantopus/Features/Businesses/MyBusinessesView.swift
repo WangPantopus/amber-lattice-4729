@@ -187,7 +187,7 @@ private struct BusinessCardView: View {
             Text(model.name)
                 .font(.system(size: 15, weight: .bold))
                 .foregroundStyle(Theme.Color.appText)
-                .lineLimit(1)
+                .lineLimit(WideLayout.isBigScreen ? 2 : 1)
             HStack(spacing: Spacing.s1) {
                 if let cat = model.categoryLabel {
                     Text(cat)

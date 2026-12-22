@@ -48,7 +48,7 @@ struct BusinessMatchedItems: View {
                     .fontWeight(.semibold)
                     .foregroundStyle(way == .soldOut ? Theme.Color.appTextSecondary : Theme.Color.business))
                     .pulseFont(sized: 13)
-                    .lineLimit(1)
+                    .lineLimit(WideLayout.isBigScreen ? 2 : 1)
             }
         }
         .accessibilityIdentifier("businessMap.row.items")

@@ -106,7 +106,7 @@ struct BusinessInvoiceCard: View {
                         Text(row.recipientName)
                             .font(.system(size: 15, weight: .semibold))
                             .foregroundStyle(Theme.Color.appText)
-                            .lineLimit(1)
+                            .lineLimit(WideLayout.isBigScreen ? 2 : 1)
                         if showsPayLinks {
                             kindBadge
                         }
