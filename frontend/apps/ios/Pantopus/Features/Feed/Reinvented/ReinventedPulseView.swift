@@ -54,6 +54,7 @@ struct ReinventedPulseView: View {
             let sideBySide = ReinventedPulseColumns.listWindowFits(width: geo.size.width)
             ZStack(alignment: .top) {
                 ReinventedPulseMap(model: map) { open($0, group: $1, half: openArea(in: geo, sideBySide: sideBySide, rest: .half)) }
+                    .modifier(ReinventedSpotSheetModifier(spotGroup: $spotGroup, model: model, onWatchMoments: playRun, onPick: openSingle))
                     .ignoresSafeArea()
                     .reinventedPostWindowTaps(postWindow)
                 ReinventedPostWindowDim(model: postWindow)
@@ -129,7 +130,6 @@ struct ReinventedPulseView: View {
         .sheet(isPresented: Binding(get: { showsFilters && !wide }, set: { showsFilters = $0 })) {
             ReinventedPulseFiltersSheet(map: map) { showsFilters = false }
         }
-        .modifier(ReinventedSpotSheetModifier(spotGroup: $spotGroup, model: model, onWatchMoments: playRun, onPick: openSingle))
         .sheet(item: $keptItem) { moment in
             ReinventedKeptItem(moment: moment, onClose: { keptItem = nil }, onAuthor: keptAuthor(moment))
                 // Page-wide on an iPad, where its picture and details sit side by side (`WideColumns` needs two phone columns), and as
