@@ -68,9 +68,11 @@ extension View {
     /// and centered, so it stays a button rather than a banner across a wide window, with the screen around it as
     /// before. Phones and the closed Duo keep the full-width row.
     /// One layout either way, so folding the Duo keeps the buttons (and a running action's state) as they are.
+    /// Half folded like a book, with the fold down through the row, it takes the larger side beside the crease.
     @MainActor
     func padBottomActionWidth() -> some View {
         PadBottomActionLayout(caps: WideLayout.isBigScreen) { self }
+            .besideFoldKeepingSize()
     }
 }
 
