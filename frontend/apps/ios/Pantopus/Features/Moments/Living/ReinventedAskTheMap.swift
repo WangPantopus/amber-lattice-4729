@@ -57,7 +57,8 @@ private extension ReinventedEndpoints {
     }
 }
 
-/// What the map was asked, and the pins it lit.
+/// What a map was asked, and the pins it lit. Each window's map answers for itself (`ReinventedLivingMap.ask`): with Pulse in
+/// two windows, a question in one dims nothing in the other.
 @Observable
 @MainActor
 final class ReinventedMapAsk {
@@ -72,9 +73,13 @@ final class ReinventedMapAsk {
         let fallbackCount: Int
     }
 
-    static let shared = ReinventedMapAsk()
+    /// The one of the app's first window.
+    static var shared: ReinventedMapAsk {
+        ReinventedLivingMap.shared.ask
+    }
 
-    /// The account signed out (or another signed in): nothing of the last one's stays here for the next.
+    /// The account signed out (or another signed in): nothing of the last one's stays here for the next (another window's
+    /// goes with its map, `ReinventedLivingMap.signedOut`).
     func signedOut() {
         clear()
         ReinventedSearchedPlace.signedOut() // the places searched in the lens go too
@@ -86,13 +91,6 @@ final class ReinventedMapAsk {
     private(set) var asking = false
     private(set) var error: String?
     @ObservationIgnored private var task: Task<Void, Never>?
-    /// The map that was asked: the one of the window the words were typed in.
-    @ObservationIgnored private weak var asked: ReinventedLivingMap?
-
-    /// A map shows another time: what was asked of it goes. Another window's map leaves it alone.
-    func timeChanged(on living: ReinventedLivingMap) {
-        if asked == nil || asked === living { clear() }
-    }
 
     func clear() {
         task?.cancel()
@@ -134,7 +132,6 @@ final class ReinventedMapAsk {
             time: timeOverride ?? living.time
         )
         task?.cancel()
-        asked = living
         asking = true
         error = nil
         task = Task { [weak self] in
@@ -206,9 +203,12 @@ final class ReinventedMapAsk {
 /// The bar under the time row at the Map height: "Ask the map", and what it lit.
 struct ReinventedAskBar: View {
     let map: ReinventedMapModel
-    private let ask = ReinventedMapAsk.shared
     @State private var text = ""
     @FocusState private var typing: Bool
+
+    private var ask: ReinventedMapAsk {
+        map.ask
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
@@ -281,9 +281,10 @@ extension View {
 private struct ReinventedLitPin: ViewModifier {
     let id: String
     @Environment(\.reinventedFlat) private var flat
-    private let ask = ReinventedMapAsk.shared
+    @Environment(\.reinventedLiving) private var living
 
     func body(content: Content) -> some View {
+        let ask = (living ?? .shared).ask
         if flat || ask.lit == nil {
             content
         } else if let words = ask.words(id) {

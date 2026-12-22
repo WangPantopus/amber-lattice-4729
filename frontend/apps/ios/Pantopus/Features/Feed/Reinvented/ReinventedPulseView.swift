@@ -457,12 +457,12 @@ extension ReinventedPulseView {
                 onAskCitation: openAskCitation,
                 onSwitchAllTime: switchAskToAllTime
             )
-            .onChange(of: ReinventedMapAsk.shared.lit?.answer?.headline) { _, headline in
+            .onChange(of: map.ask.lit?.answer?.headline) { _, headline in
                 if headline != nil, height == .peek { setHeight(.half) }
             }
             // On a big screen every answer brings the list back, one under the last one's headline too: it is drawn at
             // the list's top.
-            .onChange(of: ReinventedMapAsk.shared.answers) { _, _ in
+            .onChange(of: map.ask.answers) { _, _ in
                 guard WideLayout.isBigScreen else { return }
                 if height == .peek { setHeight(.half) }
                 if folded { withAnimation(.interpolatingSpring(duration: 0.35, bounce: 0.14)) { folded = false } }

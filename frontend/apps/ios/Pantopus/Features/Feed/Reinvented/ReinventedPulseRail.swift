@@ -259,7 +259,6 @@ struct ReinventedLensField: View {
     @State private var text = ""
     @State private var suggest = ReinventedPulseSuggestModel()
     @FocusState private var typing: Bool
-    private let ask = ReinventedMapAsk.shared
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
@@ -277,7 +276,7 @@ struct ReinventedLensField: View {
                         }
                     }
                     .accessibilityIdentifier("reinventedPulse.lens.field")
-                if ask.asking || suggest.loading { ProgressView().controlSize(.small) }
+                if map.ask.asking || suggest.loading { ProgressView().controlSize(.small) }
                 Button("Cancel") {
                     text = ""
                     suggest.reset()
@@ -358,7 +357,7 @@ struct ReinventedLensField: View {
         let words = raw.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !words.isEmpty, !placesOnly else { return }
         suggest.recordRecent(words)
-        ask.ask(words, on: map)
+        map.ask.ask(words, on: map)
         onClose()
     }
 

@@ -43,7 +43,6 @@ struct ReinventedPulseList: View {
     @State private var here: CLLocation?
     @State private var keys = ReinventedListKeys()
     @Environment(\.dynamicTypeSize) private var textSize
-    private let mapAsk = ReinventedMapAsk.shared
 
     var body: some View {
         switch model.load {
@@ -68,14 +67,14 @@ struct ReinventedPulseList: View {
             .padding(.top, Spacing.s5)
         case .loaded:
             VStack(spacing: 0) {
-                if let lit = mapAsk.lit, let answer = lit.answer, let onAskCitation {
+                if let ask = nearMeMap?.ask, let lit = ask.lit, let answer = lit.answer, let onAskCitation {
                     ReinventedPulseAnswerCard(
                         answer: answer,
                         fallbackTime: lit.fallbackTime,
                         fallbackCount: lit.fallbackCount,
                         onCitation: onAskCitation,
                         onSwitchAllTime: onSwitchAllTime
-                    ) { mapAsk.clear() }
+                    ) { ask.clear() }
                 }
                 // "Back to where I am" (2026-12-04) stays over the list: as a row at its top it was added above the
                 // first row on screen and stayed scrolled out of sight.
