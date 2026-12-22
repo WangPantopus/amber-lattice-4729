@@ -165,76 +165,19 @@ public struct ExploreMapView: View {
     // MARK: - Map
 
     private var mapLayer: some View {
-        Map(position: $cameraPosition, interactionModes: [.pan, .zoom]) {
-            if case let .loaded(loaded) = viewModel.state {
-                ForEach(loaded.markers) { marker in
-                    switch marker {
-                    case let .entity(entity):
-                        Annotation("", coordinate: entity.coordinate, anchor: .center) {
-                            Button {
-                                viewModel.selectEntity(entity.id)
-                                pinTaps += 1
-                                Task { @MainActor in onOpenEntity(entity) }
-                            } label: {
-                                ExploreTypedPin(entity: entity, isActive: loaded.selectedId == entity.id)
-                            }
-                            .buttonStyle(.plain)
-                            .accessibilityIdentifier("explorePin_\(entity.id)")
-                            .accessibilityLabel("\(entity.kind.singularLabel): \(entity.title)")
-                        }
-                    case let .cluster(cluster):
-                        Annotation("", coordinate: marker.coordinate, anchor: .center) {
-                            Button {
-                                zoomToCluster(cluster)
-                            } label: {
-                                ExploreClusterDot(cluster: cluster)
-                            }
-                            .buttonStyle(.plain)
-                            .accessibilityIdentifier("exploreCluster_\(cluster.id)")
-                            .accessibilityLabel("Cluster of \(cluster.count) nearby pins")
-                        }
-                    }
-                }
-                if let coord = loaded.userCoordinate {
-                    Annotation(
-                        "",
-                        coordinate: CLLocationCoordinate2D(latitude: coord.latitude, longitude: coord.longitude),
-                        anchor: .center
-                    ) {
-                        ExploreYouAreHereDot()
-                            .accessibilityLabel("You are here")
-                    }
-                }
-                if loaded.isEmpty, let center = viewModel.viewingCenter {
-                    MapCircle(
-                        center: CLLocationCoordinate2D(latitude: center.latitude, longitude: center.longitude),
-                        radius: 800
-                    )
-                    .foregroundStyle(Theme.Color.primaryInk.opacity(0.05))
-                    .stroke(
-                        Theme.Color.primary600.opacity(0.45),
-                        style: StrokeStyle(lineWidth: 1.5, dash: [6, 4])
-                    )
-                }
-            }
+        ExploreMapCanvas(viewModel: viewModel, camera: $cameraPosition) { entity in
+            viewModel.selectEntity(entity.id)
+            pinTaps += 1
+            Task { @MainActor in onOpenEntity(entity) }
         }
-        .mapStyle(.standard(pointsOfInterest: .excludingAll))
         .onChange(of: viewModel.viewingCenter) { _, newCoord in
             recenter(on: newCoord)
         }
-        // Collapse the constantly-changing MapKit a11y subtree to a single
-        // labeled element (same rationale as the Nearby map) — the sheet
-        // list stays the accessible affordance for the entities.
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel("Explore map")
     }
 
     private func recenter(on coord: UserCoordinate?) {
         guard let coord else { return }
-        cameraPosition = .region(MKCoordinateRegion(
-            center: CLLocationCoordinate2D(latitude: coord.latitude, longitude: coord.longitude),
-            span: MKCoordinateSpan(latitudeDelta: 0.024, longitudeDelta: 0.024)
-        ))
+        cameraPosition = .region(ExploreMapCanvas.region(around: coord))
     }
 
     private func focusOnMap(_ target: ExploreMapFocus?) {
@@ -264,19 +207,6 @@ public struct ExploreMapView: View {
                 longitudeDelta: max((maxLon - minLon) * 1.4, 0.01)
             )
         ))
-    }
-
-    private func zoomToCluster(_ cluster: ExploreCluster) {
-        let latDelta = max((cluster.maxLatitude - cluster.minLatitude) * 1.4, 0.004)
-        let lonDelta = max((cluster.maxLongitude - cluster.minLongitude) * 1.4, 0.004)
-        cameraPosition = .region(MKCoordinateRegion(
-            center: CLLocationCoordinate2D(
-                latitude: (cluster.minLatitude + cluster.maxLatitude) / 2,
-                longitude: (cluster.minLongitude + cluster.maxLongitude) / 2
-            ),
-            span: MKCoordinateSpan(latitudeDelta: latDelta, longitudeDelta: lonDelta)
-        ))
-        viewModel.setClusterRadius(max(latDelta, lonDelta) * 0.25)
     }
 
     // MARK: - Floating pill (back · Explore · Filter)
