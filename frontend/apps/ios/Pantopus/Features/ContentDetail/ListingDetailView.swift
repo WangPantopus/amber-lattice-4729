@@ -63,6 +63,8 @@ public struct ListingDetailView: View {
             onRetry: { Task { await viewModel.load() } },
             onMessageCounterparty: { handleMessage() }
         )
+        // From the photo's Share button: on an iPad the share list points at it.
+        .buttonDialogs(glass: photoDialogs)
         .task { await viewModel.load() }
         .sheet(isPresented: $offerSheetVisible) {
             MakeOfferSheet(
@@ -78,9 +80,6 @@ public struct ListingDetailView: View {
             if let offer = viewModel.myOffer {
                 myOfferSheet(offer)
             }
-        }
-        .sheet(isPresented: $shareSheetVisible) {
-            SystemShareSheet(items: [shareText])
         }
         .onChange(of: listedFacts) { old, new in
             if old != nil, new != nil { besideList?.itemChanged() }
@@ -194,6 +193,11 @@ public struct ListingDetailView: View {
         default:
             break
         }
+    }
+
+    private func photoDialogs(_ icon: PantopusIcon) -> AnyView? {
+        guard icon == .share else { return nil }
+        return AnyView(Color.clear.systemShareSheet(isPresented: $shareSheetVisible) { [shareText] })
     }
 
     private var shareText: String {
