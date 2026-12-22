@@ -266,8 +266,8 @@ private struct SuccessStep: View {
             .multilineTextAlignment(.center)
         }
         .frame(maxWidth: .infinity, alignment: .center)
-        .padding(.top, Spacing.s6)
-        .shortPageCard(padding: Spacing.s6, topInset: Spacing.s4)
+        .padding(.top, WideLayout.isBigScreen ? Spacing.s0 : Spacing.s6)
+        .shortPageCard(padding: Spacing.s6, pageInsets: Spacing.s4 + Spacing.s8)
     }
 }
 

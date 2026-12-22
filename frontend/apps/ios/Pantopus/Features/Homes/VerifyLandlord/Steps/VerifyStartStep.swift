@@ -19,24 +19,30 @@ struct VerifyStartStep: View {
     @State private var isWhyExpanded: Bool?
 
     var body: some View {
-        VerifyLandlordHomeChipView(label: content.homeChip.label)
-
-        if let landlord = content.existingLandlord, content.isFastTrack {
-            VerifyFastTrackNotice(landlord: landlord)
-        }
-
-        HeadlineBlock(
-            content.isFastTrack ? "Join as a verified tenant" : "Confirm who you rent from",
-            subtitle: content.isFastTrack ? fastTrackSubcopy : canonicalSubcopy
-        )
-
+        // Where the step holds two columns: this Home and what is needed on the left, why we ask on the right. One column
+        // (phones, narrow windows) keeps this order and spacing.
         WideColumns {
-            RequirementsCardBlock(rows: requirementRows)
+            VerifyLandlordHomeChipView(label: content.homeChip.label)
                 .placeColumn(.leading, order: 0)
+            if let landlord = content.existingLandlord, content.isFastTrack {
+                VerifyFastTrackNotice(landlord: landlord)
+                    .padding(.top, Spacing.s5)
+                    .placeColumn(.leading, order: 1)
+            }
+            HeadlineBlock(
+                content.isFastTrack ? "Join as a verified tenant" : "Confirm who you rent from",
+                subtitle: content.isFastTrack ? fastTrackSubcopy : canonicalSubcopy
+            )
+            .padding(.top, Spacing.s5)
+            .placeColumn(.leading, order: 2)
+            RequirementsCardBlock(rows: requirementRows)
+                .padding(.top, Spacing.s5)
+                .placeColumn(.leading, order: 3)
             VerifyWhyWeAskRow(isExpanded: whyExpanded)
                 .padding(.top, Spacing.s5)
-                .placeColumn(.trailing, order: 1, trimsTop: Spacing.s5)
+                .placeColumn(.trailing, order: 4, trimsTop: Spacing.s5)
         }
+        .accessibilityElement(children: .contain)
     }
 
     private var whyExpanded: Binding<Bool> {

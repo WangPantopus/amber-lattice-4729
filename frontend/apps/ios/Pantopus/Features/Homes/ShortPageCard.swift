@@ -17,16 +17,17 @@ extension View {
     /// - Parameters:
     ///   - isOn: false keeps the page as it is everywhere.
     ///   - padding: the card's padding, where the content brings none of its own.
-    ///   - topInset: the scroll view's own padding above the content, so card and padding fill the page exactly.
-    func shortPageCard(isOn: Bool = true, padding: CGFloat = 0, topInset: CGFloat = 0) -> some View {
-        modifier(ShortPageCard(isOn: isOn, padding: padding, topInset: topInset))
+    ///   - pageInsets: the scroll view's own padding above the content and margin below it, so they and the card fill
+    ///     the page exactly.
+    func shortPageCard(isOn: Bool = true, padding: CGFloat = 0, pageInsets: CGFloat = 0) -> some View {
+        modifier(ShortPageCard(isOn: isOn, padding: padding, pageInsets: pageInsets))
     }
 }
 
 private struct ShortPageCard: ViewModifier {
     let isOn: Bool
     let padding: CGFloat
-    let topInset: CGFloat
+    let pageInsets: CGFloat
     /// The visible page's height, which the card sits in the middle of.
     @State private var pageHeight: CGFloat = 0
 
@@ -46,13 +47,15 @@ private struct ShortPageCard: ViewModifier {
         let isCard = WideLayout.isBigScreen
         let shape = RoundedRectangle(cornerRadius: Radii.xl, style: .continuous)
         return content
+            // Its own height, as in a scroll view: centered in the page's height, a stack would cut a text short ("…").
+            .fixedSize(horizontal: false, vertical: true)
             .padding(isCard ? padding : Spacing.s0)
             .background(shape.fill(isCard ? Theme.Color.appSurface : Color.clear))
             .overlay(shape.strokeBorder(isCard ? Theme.Color.appBorder : Color.clear, lineWidth: 1))
             .frame(maxWidth: isCard ? Self.maximumWidth : .infinity)
             .padding(.horizontal, isCard ? Spacing.s4 : Spacing.s0)
             .padding(.vertical, isCard ? Spacing.s5 : Spacing.s0)
-            .centeredClearOfFold(minHeight: isCard ? max(0, pageHeight - topInset) : 0)
+            .centeredClearOfFold(minHeight: isCard ? max(0, pageHeight - pageInsets) : 0)
             .background {
                 // The visible height of the page around it (its scroll view's).
                 Color.clear

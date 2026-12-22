@@ -81,7 +81,7 @@ public struct CancelClaimView: View {
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(Spacing.s4)
-                .shortPageCard(topInset: Spacing.s4)
+                .shortPageCard(pageInsets: Spacing.s4 + Spacing.s8)
             }
         )
         .hidesTabBar()
