@@ -28,6 +28,7 @@ struct ListBesideDetail<Item: Hashable, ListContent: View, Detail: View, Placeho
     private let hasRows: Bool
     private let isNew: Bool
     private let onItemChanged: (@MainActor () -> Void)?
+    private let onItemClosed: (@MainActor () -> Void)?
     private let list: (_ beside: Bool) -> ListContent
     private let detail: (Item) -> Detail
     private let placeholder: () -> Placeholder
@@ -43,6 +44,8 @@ struct ListBesideDetail<Item: Hashable, ListContent: View, Detail: View, Placeho
     ///   - isNew: the list has never had a row: with nothing to open, it keeps the screen to itself, at the window's
     ///     width, instead of a blank side beside "No polls yet". Its first row brings the two sides, and they stay.
     ///   - onItemChanged: the opened item changed, or closed itself (`\.besideList`): read the list's rows again.
+    ///   - onItemClosed: the opened item closed itself: takes it off where `opened` asks about typed words before it lets an
+    ///     item go (`BesideForm`), since this one is done. Nil sets `opened` to nil.
     ///   - list: the list; `beside` says whether a tap opens beside it (set `opened`) or pushes as before.
     ///   - detail: the opened item. It is told `\.isOpenedBesideList` so a screen hides its own Back, and given
     ///     `\.besideList` to close itself and to say it changed.
@@ -52,6 +55,7 @@ struct ListBesideDetail<Item: Hashable, ListContent: View, Detail: View, Placeho
         hasRows: Bool = true,
         isNew: Bool = false,
         onItemChanged: (@MainActor () -> Void)? = nil,
+        onItemClosed: (@MainActor () -> Void)? = nil,
         @ViewBuilder list: @escaping (_ beside: Bool) -> ListContent,
         @ViewBuilder detail: @escaping (Item) -> Detail,
         @ViewBuilder placeholder: @escaping () -> Placeholder
@@ -60,6 +64,7 @@ struct ListBesideDetail<Item: Hashable, ListContent: View, Detail: View, Placeho
         self.hasRows = hasRows
         self.isNew = isNew
         self.onItemChanged = onItemChanged
+        self.onItemClosed = onItemClosed
         self.list = list
         self.detail = detail
         self.placeholder = placeholder
@@ -131,7 +136,9 @@ struct ListBesideDetail<Item: Hashable, ListContent: View, Detail: View, Placeho
         BesideList(
             close: {
                 // A delete that finishes after another item was opened leaves that one open.
-                if opened == item { opened = nil }
+                if opened == item {
+                    if let onItemClosed { onItemClosed() } else { opened = nil }
+                }
                 onItemChanged?()
             },
             itemChanged: { onItemChanged?() }
