@@ -18,6 +18,8 @@ final class DispatchQuoteTarget: Identifiable {
     let businessId: String
     /// "For a request in Camas, WA": what the sheet says it is for.
     let forText: String
+    /// One home of a Crew Day.
+    let isCrewDay: Bool
     private var pending: (body: DispatchRespondBody, id: String)?
 
     nonisolated var id: String {
@@ -30,6 +32,7 @@ final class DispatchQuoteTarget: Identifiable {
         businessId = business
         let area = dispatch.areaLabel.map { " in \($0)" } ?? ""
         forText = "For a request\(area)"
+        isCrewDay = (dispatch.help?.crewDay ?? invite.help?.crewDay) != nil
     }
 
     /// The same draft again keeps its id, so a lost answer never sends two quotes.

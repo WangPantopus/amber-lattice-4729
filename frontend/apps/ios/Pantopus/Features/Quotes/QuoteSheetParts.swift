@@ -199,6 +199,7 @@ struct QuoteSendBar: View {
             PrimaryButton(title: title, isLoading: isSending, isEnabled: isEnabled, action: action)
                 .accessibilityIdentifier("\(identifier).send")
         }
+        .padBottomActionWidth()
         .padding(.horizontal, Spacing.s4)
         .padding(.vertical, Spacing.s3)
         .background(alignment: .top) {

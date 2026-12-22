@@ -84,7 +84,8 @@ final class QuoteSendViewModel: Identifiable {
     /// Minutes; nil for no set length.
     var duration: Int?
     var goodUntil: Date
-    private var title: String?
+    /// A changed quote's own title, when it isn't only its first line's words.
+    private(set) var title: String?
 
     /// The business's services, to fill the line with one tap.
     private(set) var services: [BusinessCatalogItemDTO] = []
