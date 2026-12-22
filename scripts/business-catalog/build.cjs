@@ -888,17 +888,20 @@ async function main() {
       SELECT substr(p.source_key, 5) AS old_id, coalesce(a.pantopus_id, p.pantopus_id) AS pantopus_id
         FROM prev_ids p LEFT JOIN new_alias a ON a.old_id = p.pantopus_id
         WHERE p.source_key LIKE 'biz:%';
+    -- One large join at a time. With a last build to match, these joins together don't fit the runner's memory.
+    CREATE TABLE key_ids AS SELECT k.skey, gid.pantopus_id FROM keys k JOIN gid USING (g);
     CREATE TABLE ids AS
-      SELECT k.skey AS source_key, gid.pantopus_id,
+      SELECT k.skey AS source_key, k.pantopus_id,
         coalesce(p.first_seen, ${literal(opts.month)}) AS first_seen, ${literal(opts.month)} AS last_seen,
-        CASE WHEN p.pantopus_id IS DISTINCT FROM gid.pantopus_id THEN p.pantopus_id END AS was_pantopus_id
-        FROM keys k JOIN gid USING (g) LEFT JOIN prev_ids p ON p.source_key = k.skey
-      UNION ALL
+        CASE WHEN p.pantopus_id IS DISTINCT FROM k.pantopus_id THEN p.pantopus_id END AS was_pantopus_id
+        FROM key_ids k LEFT JOIN prev_ids p ON p.source_key = k.skey;
+    INSERT INTO ids
       SELECT p.source_key, p.pantopus_id, p.first_seen, p.last_seen, p.was_pantopus_id
-        FROM prev_ids p ANTI JOIN keys k ON k.skey = p.source_key
-        WHERE p.source_key NOT LIKE 'biz:%'
-      UNION ALL
+        FROM prev_ids p ANTI JOIN key_ids k ON k.skey = p.source_key
+        WHERE p.source_key NOT LIKE 'biz:%';
+    INSERT INTO ids
       SELECT 'biz:' || old_id, pantopus_id, ${literal(opts.month)}, ${literal(opts.month)}, NULL FROM alias;
+    DROP TABLE key_ids;
   `, { threads: 2 });
   const idCounts = rowsOf(await step('ids: counted', `
     SELECT
