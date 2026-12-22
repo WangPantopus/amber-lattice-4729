@@ -122,7 +122,10 @@ fun SendMoneySheet(
                 val shown = tab.takeIf { it in tabs } ?: SendTab.Named
                 val made = madeLink
                 when {
-                    shown == SendTab.Counter -> CounterQrPanel(viewModel, hub.hub, onCopied)
+                    shown == SendTab.Counter ->
+                        CounterQrPanel(viewModel, hub.hub, onCopied) {
+                            PayoutsFirst(canOpenPayouts = canOpenPayouts, onOpenPayouts = onOpenPayouts)
+                        }
                     !hub.hub.canManage ->
                         Notice(
                             icon = PantopusIcon.Lock,
@@ -559,6 +562,7 @@ private fun CounterQrPanel(
     viewModel: SendMoneyViewModel,
     hub: BusinessMoneyHubDto,
     onCopied: () -> Unit,
+    payoutsFirst: @Composable () -> Unit,
 ) {
     val counter by viewModel.counter.collectAsStateWithLifecycle()
     val error by viewModel.counterError.collectAsStateWithLifecycle()
@@ -571,7 +575,8 @@ private fun CounterQrPanel(
             fontSize = 13.sp,
         )
         when {
-            current != null -> CounterQrBody(current, hub, saving, onCopied, onTips = viewModel::setCounterTips)
+            current != null ->
+                CounterQrBody(current, hub, saving, onCopied, onTips = viewModel::setCounterTips, payoutsFirst = payoutsFirst)
             error != null -> Unit
             else ->
                 Shimmer(width = 232.dp, height = 232.dp, cornerRadius = Radii.lg, modifier = Modifier.align(Alignment.CenterHorizontally))
@@ -590,14 +595,16 @@ private fun CounterQrBody(
     saving: Boolean,
     onCopied: () -> Unit,
     onTips: (Boolean) -> Unit,
+    payoutsFirst: @Composable () -> Unit,
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     Column(verticalArrangement = Arrangement.spacedBy(Spacing.s3)) {
-        if (!counter.ready) {
-            counter.notReadyText?.let {
-                Notice(icon = PantopusIcon.Info, title = "Not ready yet", body = it)
-            }
+        when {
+            counter.ready -> Unit
+            // Home's "Take payment" opens here: without payouts the same card as the other ways to be paid (lead ruling L44).
+            !hub.payoutsReady -> payoutsFirst()
+            else -> counter.notReadyText?.let { Notice(icon = PantopusIcon.Info, title = "Not ready yet", body = it) }
         }
         val url = counter.url
         if (url != null) {
