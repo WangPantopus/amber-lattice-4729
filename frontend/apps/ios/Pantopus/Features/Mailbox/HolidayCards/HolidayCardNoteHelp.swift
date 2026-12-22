@@ -265,6 +265,7 @@ struct HolidayCardNoteHelpSheet: View {
                     .foregroundStyle(MailPaper.cardText)
                     .frame(minWidth: 44, minHeight: 44)
                     .contentShape(Rectangle())
+                    .mailWordHighlight()
             }
             .buttonStyle(.plain)
             .accessibilityIdentifier("sendCardNoteClose")

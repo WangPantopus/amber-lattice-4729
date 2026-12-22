@@ -181,6 +181,7 @@ struct CardTableShareSheet: View {
                             in: RoundedRectangle(cornerRadius: 9, style: .continuous)
                         )
                         .contentShape(Rectangle())
+                        .pointerHighlight(cornerRadius: 9)
                 }
                 .buttonStyle(.plain)
                 .accessibilityAddTraits(size == format ? [.isButton, .isSelected] : .isButton)
@@ -251,6 +252,7 @@ struct CardTableShareSheet: View {
             }
             .frame(maxWidth: .infinity, minHeight: 64, alignment: .top)
             .contentShape(Rectangle())
+            .pointerHighlight()
         }
         .buttonStyle(.plain)
         .accessibilityIdentifier("cardShareAction.\(identifier)")

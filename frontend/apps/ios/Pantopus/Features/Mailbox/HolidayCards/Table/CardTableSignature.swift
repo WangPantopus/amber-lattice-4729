@@ -178,6 +178,7 @@ struct CardTableSignPad: View {
                         .foregroundStyle(MailPaper.cardText)
                         .frame(minWidth: 44, minHeight: 44)
                         .contentShape(Rectangle())
+                        .mailWordHighlight()
                 }
                 .accessibilityIdentifier("cardSignClose")
             }
@@ -205,6 +206,7 @@ struct CardTableSignPad: View {
                 .padding(.horizontal, Spacing.s4)
                 .frame(minHeight: 44)
                 .background(Capsule().strokeBorder(MailPaper.cardText.opacity(0.22), lineWidth: 1))
+                .pointerHighlight(cornerRadius: Radii.pill)
                 .disabled(!hasInk)
                 .opacity(hasInk ? 1 : 0.5)
                 .accessibilityIdentifier("cardSignClear")
@@ -219,6 +221,7 @@ struct CardTableSignPad: View {
                             .foregroundStyle(MailPaper.cardText)
                             .frame(minHeight: 44)
                             .contentShape(Rectangle())
+                            .mailWordHighlight()
                     }
                     .accessibilityIdentifier("cardSignTyped")
                 }
@@ -238,6 +241,7 @@ struct CardTableSignPad: View {
                         .frame(minWidth: 96, minHeight: 44)
                         .padding(.horizontal, Spacing.s3)
                         .background(Capsule().fill(MailPaper.wax))
+                        .pointerLift(cornerRadius: Radii.pill)
                 }
                 .disabled(!hasInk)
                 .opacity(hasInk ? 1 : 0.5)
@@ -300,6 +304,7 @@ struct CardTableSignPad: View {
             }
             .frame(minHeight: 44)
             .contentShape(Rectangle())
+            .mailWordHighlight()
         }
         .buttonStyle(.plain)
         .accessibilityElement(children: .ignore)
@@ -335,6 +340,7 @@ struct CardTableSignPad: View {
                     .foregroundStyle(MailPaper.cardTextSoft)
                     .frame(minHeight: 44)
                     .contentShape(Rectangle())
+                    .mailWordHighlight()
             }
             .buttonStyle(.plain)
             .disabled(forget == .busy)

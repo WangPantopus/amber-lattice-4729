@@ -334,6 +334,7 @@ struct StampBooksSheet: View {
                         Icon(.x, size: 20, color: MailPaper.cardTextMuted)
                             .frame(width: 40, height: 40)
                             .contentShape(Rectangle())
+                            .pointerHighlight(cornerRadius: Radii.pill)
                     }
                     .buttonStyle(.plain)
                     .accessibilityLabel("Close")
@@ -390,6 +391,7 @@ struct StampBooksSheet: View {
                 Button("Already paid? Check for your stamps") { Task { await store.recover() } }
                     .font(.system(size: 13.5, weight: .semibold))
                     .foregroundStyle(MailPaper.wax)
+                    .mailWordHighlight(vertical: 6)
                     .disabled(store.busy)
                     .accessibilityIdentifier("stampBooksCheck")
                 StampPurchaseHelp(store: store)
@@ -450,6 +452,7 @@ struct StampBooksSheet: View {
             .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous)
                 .strokeBorder(book.credits == 20 ? MailPaper.wax.opacity(0.45) : MailPaper.cardRowLine, lineWidth: 1))
             .contentShape(Rectangle())
+            .mailPaperHover(cornerRadius: Radii.xl)
         }
         .buttonStyle(.plain)
         .disabled(store.busy)

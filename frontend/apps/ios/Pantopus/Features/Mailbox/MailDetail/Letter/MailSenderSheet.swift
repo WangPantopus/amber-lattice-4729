@@ -28,6 +28,7 @@ struct MailSenderSheet: View {
                         Icon(.x, size: 20, color: Theme.Color.appTextStrong)
                             .frame(width: 44, height: 44)
                             .contentShape(Rectangle())
+                            .pointerHighlight(cornerRadius: Radii.pill)
                     }
                     .buttonStyle(.plain)
                     .accessibilityLabel("Close")
@@ -79,6 +80,7 @@ struct MailSenderSheet: View {
                 .font(.system(size: 14, weight: .semibold))
                 .foregroundStyle(Theme.Color.primaryInk)
                 .frame(minHeight: 44)
+                .mailWordHighlight()
                 .accessibilityIdentifier("mailSenderSheetLink")
             }
         }

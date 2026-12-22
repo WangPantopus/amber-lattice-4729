@@ -296,6 +296,7 @@ struct CardTableReplySheet: View {
                         .padding(.horizontal, 12)
                         .frame(minHeight: 44)
                         .contentShape(Rectangle())
+                        .pointerHighlight()
                 }
                 .buttonStyle(.plain)
                 .disabled(takingBack)

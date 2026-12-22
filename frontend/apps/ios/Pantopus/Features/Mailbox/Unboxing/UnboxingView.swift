@@ -282,6 +282,7 @@ public struct UnboxingView: View {
                 .frame(height: 44)
                 .background(Theme.Color.businessSolid)
                 .clipShape(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
+                .pointerLift()
             })
             .buttonStyle(.plain)
             .disabled(viewModel.isBusy)
@@ -470,6 +471,7 @@ private struct UnboxNav: View {
                 }
                 .padding(.horizontal, Spacing.s1)
                 .frame(minHeight: 44)
+                .mailWordHighlight()
             }
             .buttonStyle(.plain)
             .accessibilityLabel("Back to Mailbox")
@@ -605,6 +607,7 @@ private struct PrimaryActionButton: View {
             .background(background)
             .clipShape(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
             .shadow(color: background.opacity(0.22), radius: 12, x: 0, y: 6)
+            .pointerLift()
         }
         .buttonStyle(.plain)
         .accessibilityLabel(label)
@@ -634,6 +637,7 @@ private struct UbChip: View {
                 RoundedRectangle(cornerRadius: Radii.md, style: .continuous)
                     .stroke(Theme.Color.appBorder, lineWidth: 1)
             )
+            .pointerLift(cornerRadius: Radii.md)
         }
         .buttonStyle(.plain)
         .accessibilityLabel(label)

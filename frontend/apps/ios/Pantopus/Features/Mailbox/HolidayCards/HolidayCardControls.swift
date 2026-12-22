@@ -238,7 +238,7 @@ struct HolidayCardRow: View {
             .background(MailPaper.cardNote, in: RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
             .overlay(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous).strokeBorder(MailPaper.cardRowLine, lineWidth: 1))
             .contentShape(Rectangle())
-            .pointerCardHover()
+            .mailPaperHover(cornerRadius: Radii.lg)
         }
         .buttonStyle(MailPieceButtonStyle())
         .accessibilityElement(children: .combine)
@@ -287,6 +287,7 @@ struct StampLineChip: View {
                     .frame(height: 28)
                     .background(MailPaper.cardField, in: Capsule())
                     .overlay(Capsule().strokeBorder(MailPaper.wax.opacity(0.32), lineWidth: 1))
+                    .pointerLift(cornerRadius: Radii.pill)
                     // Drawn 28 points tall, touched across 44.
                     .padding(.vertical, 8)
                     .contentShape(Rectangle())
@@ -343,6 +344,7 @@ struct StampChip: View {
                 .background(MailPaper.cardNote, in: RoundedRectangle(cornerRadius: Radii.lg))
                 .overlay(RoundedRectangle(cornerRadius: Radii.lg).strokeBorder(MailPaper.cardRowLine, lineWidth: 1))
                 .contentShape(Rectangle())
+                .mailPaperHover(cornerRadius: Radii.lg)
             }
             .buttonStyle(.plain)
             .accessibilityLabel(stampBalanceLabel(free: balance.freeRemaining, paid: balance.paidRemaining)
@@ -382,6 +384,7 @@ struct StampPill: View {
                 .background(MailPaper.cardNote, in: Capsule())
                 .overlay(Capsule().strokeBorder(MailPaper.cardRowLine, lineWidth: 1))
                 .shadow(color: MailPaper.cardShadow.opacity(0.08), radius: 1, y: 1)
+                .pointerLift(cornerRadius: Radii.pill)
                 .frame(minHeight: 44)
                 .contentShape(Rectangle())
             }

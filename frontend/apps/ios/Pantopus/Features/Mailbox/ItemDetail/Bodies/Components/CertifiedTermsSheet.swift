@@ -36,6 +36,7 @@ public struct CertifiedTermsSheet: View {
                     Icon(.x, size: 20, color: Theme.Color.appText)
                         .frame(width: 44, height: 44)
                         .contentShape(Rectangle())
+                        .pointerHighlight(cornerRadius: Radii.pill)
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel("Close")
@@ -131,6 +132,7 @@ public struct CertifiedTermsSummaryCard: View {
                     }
                     .foregroundStyle(Theme.Color.primaryInk)
                     .frame(minHeight: 44, alignment: .leading)
+                    .mailWordHighlight()
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel("Review full certified delivery terms")

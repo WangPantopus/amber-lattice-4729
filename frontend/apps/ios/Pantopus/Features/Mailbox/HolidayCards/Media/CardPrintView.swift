@@ -59,7 +59,7 @@ struct CardPrintView: View {
                 if covered {
                     cover(width: width)
                 } else if let onOpen, image != nil || localImage != nil {
-                    Button(action: onOpen) { photo(width: width) }
+                    Button(action: onOpen) { photo(width: width).pointerRowHover() }
                         .buttonStyle(CardPrintPress())
                         .accessibilityHint("Opens the photo over the whole screen.")
                         .accessibilityIdentifier("cardPrintOpen")
@@ -108,6 +108,7 @@ struct CardPrintView: View {
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .background(MailPaper.printCover)
                 .contentShape(Rectangle())
+                .pointerRowHover()
         }
         .buttonStyle(.plain)
         .aspectRatio(aspect, contentMode: .fit)

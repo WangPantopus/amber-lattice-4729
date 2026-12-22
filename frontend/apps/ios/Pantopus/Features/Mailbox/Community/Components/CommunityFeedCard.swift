@@ -79,6 +79,7 @@ struct CommunityFeedCard: View {
                 Icon(.flag, size: 18, color: Theme.Color.appTextMuted)
                     .frame(width: 44, height: 44)
                     .contentShape(Rectangle())
+                    .pointerHighlight(cornerRadius: Radii.pill)
             }
             .buttonStyle(.plain)
             .accessibilityLabel("Flag for review")
@@ -148,6 +149,7 @@ struct CommunityFeedCard: View {
                     .padding(.vertical, 5)
                     .background(active ? Theme.Color.primary50 : Theme.Color.appSurfaceSunken)
                     .clipShape(Capsule())
+                    .pointerLift(cornerRadius: Radii.pill)
                 })
                 .buttonStyle(.plain)
                 .accessibilityLabel("\(reaction.label), \(count)")
@@ -167,6 +169,7 @@ struct CommunityFeedCard: View {
                 .frame(maxWidth: .infinity, minHeight: 44)
                 .background(Theme.Color.businessSolid)
                 .clipShape(RoundedRectangle(cornerRadius: Radii.md, style: .continuous))
+                .pointerLift(cornerRadius: Radii.md)
         }
         .buttonStyle(.plain)
         .accessibilityIdentifier("communityMail_rsvp_\(item.id)")

@@ -497,6 +497,7 @@ private struct RecordsActions: View {
             .background(Theme.Color.categoryRecordsDeep)
             .clipShape(RoundedRectangle(cornerRadius: 14))
             .opacity(inFlight ? 0.6 : 1)
+            .pointerLift(cornerRadius: 14)
         }
         .buttonStyle(.plain)
         .disabled(inFlight)
@@ -544,6 +545,7 @@ private struct RecordsActions: View {
                     .stroke(Theme.Color.appBorder, lineWidth: 1)
             )
             .clipShape(RoundedRectangle(cornerRadius: Radii.lg))
+            .pointerLift()
         }
         .buttonStyle(.plain)
         .accessibilityIdentifier("mailDetail_records_action_\(id)")

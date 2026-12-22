@@ -406,6 +406,7 @@ struct MailLoadMoreFooter: View {
                 Button("Try again") { Task { await viewModel.retryLoadMore() } }
                     .font(.system(size: 14, weight: .semibold))
                     .frame(minHeight: 44)
+                    .mailWordHighlight()
                     .accessibilityIdentifier("mailboxRootLoadMoreRetry")
             }
             .frame(maxWidth: .infinity)

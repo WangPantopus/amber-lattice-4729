@@ -141,6 +141,7 @@ struct MailSentShelf: View {
                 Button("Try again") { Task { await viewModel.retryLoadMore() } }
                     .font(.system(size: 14, weight: .semibold))
                     .frame(minHeight: 44)
+                    .mailWordHighlight()
                     .accessibilityIdentifier("mailSentLoadMoreRetry")
             }
             .frame(maxWidth: .infinity)

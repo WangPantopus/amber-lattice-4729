@@ -98,6 +98,7 @@ struct MailSearchPageControls: View {
                 Button(isLoading ? "Loading…" : failure == nil ? "Show more" : "Try again", action: action)
                     .font(.system(size: 14, weight: .semibold))
                     .frame(minHeight: 44)
+                    .mailWordHighlight()
                     .disabled(isLoading)
             }
         }

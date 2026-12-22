@@ -127,6 +127,7 @@ struct HolidayCardMantel: View {
         return Button { onOpen(card.id) } label: {
             face(card)
                 .frame(width: Self.cardWidth, height: Self.cardHeight)
+                .pointerCardHover(cornerRadius: 3)
                 // Tipped back 11° about its lower edge (a perspective of 520), and turned by its own number.
                 .rotation3DEffect(
                     .degrees(11),

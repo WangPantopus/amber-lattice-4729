@@ -125,6 +125,7 @@ public struct CeremonialMailOpenView: View {
             Button(action: onBack) {
                 Icon(.chevronLeft, size: 22, color: Theme.Color.appText)
                     .frame(width: 36, height: 36)
+                    .pointerHighlight(cornerRadius: Radii.pill)
             }
             .buttonStyle(.plain)
             .accessibilityLabel("Back")
@@ -297,6 +298,7 @@ private struct PorchFrame: View {
                     .frame(width: 36, height: 36)
                     .background(Color.white.opacity(0.18))
                     .clipShape(Circle())
+                    .pointerLift(cornerRadius: Radii.pill)
             }
             .buttonStyle(.plain)
             .accessibilityLabel("Close")
@@ -418,6 +420,7 @@ private struct PorchFrame: View {
                 .background(Color(red: 246 / 255, green: 236 / 255, blue: 216 / 255).opacity(0.96))
                 .clipShape(Capsule())
                 .shadow(color: .black.opacity(0.32), radius: 10, y: 6)
+                .pointerLift(cornerRadius: Radii.pill)
             }
             .buttonStyle(.plain)
             .accessibilityIdentifier("ceremonialMail_openEnvelope")
@@ -445,6 +448,7 @@ private struct PorchFrame: View {
                     .font(.system(size: 12, weight: .semibold))
                     .foregroundStyle(Color.white.opacity(0.65))
                     .underline()
+                    .mailWordHighlight(vertical: 4)
             }
             .buttonStyle(.plain)
             .padding(.top, 6)
@@ -527,6 +531,7 @@ private struct ReadingFrame: View {
                     .background(Color.white.opacity(0.55))
                     .clipShape(Circle())
                     .overlay(Circle().stroke(letter.ink.color.opacity(0.14), lineWidth: 1))
+                    .pointerLift(cornerRadius: Radii.pill)
             }
             .buttonStyle(.plain)
             .accessibilityLabel("Close")
@@ -552,6 +557,7 @@ private struct ReadingFrame: View {
                         .background(Color.white.opacity(0.55))
                         .clipShape(Circle())
                         .overlay(Circle().stroke(letter.ink.color.opacity(0.14), lineWidth: 1))
+                        .pointerLift(cornerRadius: Radii.pill)
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel("Archive letter")
@@ -680,6 +686,7 @@ private struct ReadingFrame: View {
                             Capsule().fill(letter.stationery.paperColor.opacity(0.7))
                         )
                 )
+                .pointerLift(cornerRadius: Radii.pill)
             }
             .buttonStyle(.plain)
             .accessibilityIdentifier("ceremonialMailVoicePostscript")
@@ -722,6 +729,7 @@ private struct ReadingFrame: View {
                 .background(Theme.Color.primarySolid)
                 .clipShape(Capsule())
                 .shadow(color: Theme.Color.primary600.opacity(0.30), radius: 8, y: 4)
+                .pointerLift(cornerRadius: Radii.pill)
             }
             .buttonStyle(.plain)
             .accessibilityIdentifier("ceremonialMailOutcome_write_back")
@@ -737,6 +745,7 @@ private struct ReadingFrame: View {
                 .background(Color.white.opacity(0.65))
                 .overlay(Capsule().stroke(letter.ink.color.opacity(0.13), lineWidth: 1))
                 .clipShape(Capsule())
+                .pointerLift(cornerRadius: Radii.pill)
             }
             .buttonStyle(.plain)
             .disabled(actionInFlight || isSaved)
@@ -747,6 +756,7 @@ private struct ReadingFrame: View {
                     .background(Color.white.opacity(0.65))
                     .overlay(Circle().stroke(letter.ink.color.opacity(0.13), lineWidth: 1))
                     .clipShape(Circle())
+                    .pointerLift(cornerRadius: Radii.pill)
             }
             .buttonStyle(.plain)
             .disabled(actionInFlight)
@@ -838,6 +848,7 @@ private struct ReplyHandoffFrame: View {
                     .background(Color.white.opacity(0.55))
                     .clipShape(Circle())
                     .overlay(Circle().stroke(letter.ink.color.opacity(0.14), lineWidth: 1))
+                    .pointerLift(cornerRadius: Radii.pill)
             }
             .buttonStyle(.plain)
             .accessibilityLabel("Back to letter")
@@ -856,6 +867,7 @@ private struct ReplyHandoffFrame: View {
                     .frame(height: 30)
                     .background(Theme.Color.primarySolid)
                     .clipShape(Capsule())
+                    .pointerLift(cornerRadius: Radii.pill)
             }
             .buttonStyle(.plain)
             .accessibilityIdentifier("ceremonialMailReply_continue")

@@ -169,6 +169,7 @@ struct CardTableJoinedPage: View {
                                 .underline(color: MailPaper.tableCream.opacity(0.45))
                                 .frame(minHeight: 44)
                                 .contentShape(Rectangle())
+                                .mailWordHighlight()
                         }
                         .buttonStyle(.plain)
                         .accessibilityIdentifier("cardJoinedReadInPrint")
@@ -217,6 +218,7 @@ struct CardTableJoinedPage: View {
                         .frame(maxWidth: .infinity, minHeight: 42, alignment: .leading)
                         .padding(.horizontal, 12)
                         .contentShape(Rectangle())
+                        .pointerRowHover(cornerRadius: Radii.md)
                 }
                 .buttonStyle(.plain)
                 .accessibilityIdentifier(item.identifier)
@@ -241,6 +243,7 @@ struct CardTableJoinedPage: View {
                 Button { replyInFront = false } label: {
                     cardFace(card)
                         .frame(width: width, height: width * 1.2)
+                        .pointerCardHover(cornerRadius: 3)
                         .shadow(color: .black.opacity(0.42), radius: 8, x: 2, y: 6)
                 }
                 .buttonStyle(.plain)
@@ -262,6 +265,7 @@ struct CardTableJoinedPage: View {
                     strip: card?.strip
                 )
                 .frame(width: width, height: width * 1.2)
+                .pointerCardHover(cornerRadius: 3)
                 .shadow(color: .black.opacity(0.45), radius: 10, x: 3, y: 8)
             }
             .buttonStyle(.plain)
@@ -365,6 +369,7 @@ private extension CardTableJoinedPage {
                             .frame(width: width, height: width * 1.2)
                     }
                     .shadow(color: .black.opacity(0.42), radius: 8, x: 2, y: 6)
+                    .pointerCardHover(cornerRadius: 3)
                 }
                 .buttonStyle(.plain)
                 .accessibilityElement(children: .ignore)

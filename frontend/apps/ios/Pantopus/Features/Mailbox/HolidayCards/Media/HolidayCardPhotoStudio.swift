@@ -180,6 +180,7 @@ struct HolidayCardPhotoStudio: View {
                     Icon(.x, size: 20, color: HolidayCardDesk.text(.dark))
                         .frame(width: 44, height: 44)
                         .contentShape(Rectangle())
+                        .pointerHighlight(cornerRadius: Radii.pill)
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel("Close")

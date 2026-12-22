@@ -167,7 +167,7 @@ struct MailVaultShelf: View {
                             .font(.system(size: 14, weight: .semibold))
                             .foregroundStyle(Theme.Color.primaryInk)
                             .frame(minHeight: 44)
-                            .pointerHighlight()
+                            .mailWordHighlight()
                         }
                         .buttonStyle(.plain)
                         .accessibilityIdentifier("mailVaultAllFolders")
@@ -217,6 +217,7 @@ struct MailVaultShelf: View {
                     Icon(.x, size: 16, color: Theme.Color.appTextSecondary)
                         .frame(width: 44, height: 44)
                         .contentShape(Rectangle())
+                        .pointerHighlight(cornerRadius: Radii.pill)
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel("Clear search")
@@ -241,6 +242,7 @@ struct MailVaultShelf: View {
                 Button("Try again") { Task { await viewModel.refresh() } }
                     .font(.system(size: 14, weight: .semibold))
                     .frame(minHeight: 44)
+                    .mailWordHighlight()
                     .accessibilityIdentifier("mailVaultRetry")
             }
         } else if !viewModel.vaultCabinets.isEmpty {
@@ -382,6 +384,7 @@ struct MailClosedHomeDrawer: View {
                     .font(.system(size: 13))
                     .foregroundStyle(Theme.Color.appTextSecondary)
                     .frame(minHeight: 44)
+                    .mailWordHighlight()
             }
             .buttonStyle(.plain)
             .padding(.top, Spacing.s1)

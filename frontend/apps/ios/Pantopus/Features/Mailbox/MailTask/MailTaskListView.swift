@@ -92,6 +92,7 @@ public struct MailTaskListView: View {
                         .foregroundStyle(Theme.Color.primaryInk)
                 }
                 .frame(minHeight: 44)
+                .mailWordHighlight()
             })
             .buttonStyle(.plain)
             .accessibilityIdentifier("mailTaskList_back")
@@ -230,6 +231,7 @@ public struct MailTaskListView: View {
                 )
             }
             .frame(minHeight: 44)
+            .mailRowHover()
         })
         .buttonStyle(.plain)
         .accessibilityIdentifier("mailTaskList_completedToggle")
@@ -244,6 +246,7 @@ public struct MailTaskListView: View {
                         size: 22,
                         color: row.isDone ? Theme.Color.success : Theme.Color.appTextSecondary
                     )
+                    .mailWordHighlight(vertical: 6, cornerRadius: Radii.pill)
                     .frame(width: 44, height: 44, alignment: .leading)
                 })
                 .buttonStyle(.plain)
@@ -307,6 +310,7 @@ public struct MailTaskListView: View {
                     .frame(height: 40)
                     .background(Theme.Color.businessBg)
                     .clipShape(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
+                    .pointerLift()
                 })
                 .buttonStyle(.plain)
                 .disabled(viewModel.convertingTaskId == row.id)
@@ -321,6 +325,7 @@ public struct MailTaskListView: View {
                 .stroke(Theme.Color.appBorder, lineWidth: 1)
         )
         .clipShape(RoundedRectangle(cornerRadius: Radii.xl, style: .continuous))
+        .pointerCardHover(cornerRadius: Radii.xl)
         .contentShape(Rectangle())
         .onTapGesture { viewModel.openTask(row) }
         .accessibilityIdentifier("mailTaskList_row_\(row.id)")
@@ -398,6 +403,7 @@ public struct MailTaskListView: View {
                     .padding(.vertical, 14)
                     .background(Theme.Color.primarySolid)
                     .clipShape(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
+                    .pointerLift()
                 })
                 .buttonStyle(.plain)
                 .disabled(viewModel.isCreating)
@@ -417,6 +423,7 @@ public struct MailTaskListView: View {
                         .padding(.vertical, Spacing.s3)
                         .background(Theme.Color.businessBg)
                         .clipShape(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
+                        .pointerLift()
                     })
                     .buttonStyle(.plain)
                     .accessibilityIdentifier("mailTaskList_postAsNeighborTask")
@@ -430,6 +437,7 @@ public struct MailTaskListView: View {
                         .padding(.vertical, 11)
                         .background(Theme.Color.appSurfaceSunken)
                         .clipShape(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
+                        .pointerLift()
                 })
                 .buttonStyle(.plain)
                 .accessibilityIdentifier("mailTaskList_seeAll")
@@ -476,6 +484,7 @@ public struct MailTaskListView: View {
                 .padding(.vertical, 9)
                 .background(selected ? priority.background : Theme.Color.appSurfaceSunken)
                 .clipShape(RoundedRectangle(cornerRadius: Radii.md, style: .continuous))
+                .pointerLift(cornerRadius: Radii.md)
         })
         .buttonStyle(.plain)
         .accessibilityIdentifier("mailTaskList_priority_\(priority.rawValue)")
