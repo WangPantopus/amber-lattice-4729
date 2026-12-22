@@ -62,6 +62,8 @@ final class MomentsSoundRecorder {
             state = .failed("Pantopus can't use the microphone. Turn it on in Settings.")
             return
         }
+        // Let go while the question was up (`cancel`): nobody would be there to stop it.
+        guard state == .asking else { return }
         let session = AVAudioSession.sharedInstance()
         category = session.category
         // A take still being heard ("Hear it") stops first, and the hand-back of the phone's sound that its end leaves
@@ -137,6 +139,7 @@ final class MomentsSoundRecorder {
     func cancel() {
         ticker?.cancel()
         ticker = nil
+        if state == .asking { state = .idle }
         guard let recorder else { return }
         recorder.stop()
         self.recorder = nil
