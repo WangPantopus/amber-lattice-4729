@@ -233,24 +233,23 @@ struct PlanPostedScreen: View {
 
     var body: some View {
         GeometryReader { geo in
-            ZStack(alignment: .bottom) {
-                if plan.card.isOnline || (plan.place?.coordinate == nil && plan.card.area.coordinate == nil) {
-                    // An online plan has no pin: the kind's tile with the video glyph above the sheet (board Online).
-                    // Nor does a plan with no point at all: nothing is drawn at 0, 0.
-                    PlanOnlineHero(kind: plan.card.kind, height: geo.size.height * 0.47)
-                        .frame(maxHeight: .infinity, alignment: .top)
-                        .background(plan.card.kind.tint.ignoresSafeArea())
-                } else {
-                    map
+            if WideLayout.isBigScreen {
+                floating(in: geo.size)
+            } else {
+                ZStack(alignment: .bottom) {
+                    if hasNoPin {
+                        PlanOnlineHero(kind: plan.card.kind, height: geo.size.height * 0.47)
+                            .frame(maxHeight: .infinity, alignment: .top)
+                            .background(plan.card.kind.tint.ignoresSafeArea())
+                    } else {
+                        // The middle of the map is under the sheet's edge: the pin drops above it.
+                        map(centeredSouthBy: 0.006)
+                    }
+                    sheet
+                        .frame(height: max(geo.size.height * 0.53, 420))
                 }
-                sheet
-                    .frame(height: max(geo.size.height * 0.53, 420))
-                    // In the reading column on a big screen, over the whole map; a phone's screen is narrower. Half
-                    // folded like a book, the iPhone Duo's larger side beside the fold, so its buttons keep off it.
-                    .readableWidth()
-                    .besideFold()
+                .ignoresSafeArea(edges: .bottom)
             }
-            .ignoresSafeArea(edges: .bottom)
         }
         .sensoryFeedback(.success, trigger: landed)
         .onAppear(perform: drop)
@@ -262,14 +261,60 @@ struct PlanPostedScreen: View {
         .accessibilityIdentifier("planPosted")
     }
 
+    /// An online plan has no pin: the kind's tile with the video glyph instead (board Online). Nor does a plan with no
+    /// point at all: nothing is drawn at 0, 0.
+    private var hasNoPin: Bool {
+        plan.card.isOnline || (plan.place?.coordinate == nil && plan.card.area.coordinate == nil)
+    }
+
+    /// A big screen: the map fills it and the card floats over it, as tall as what it says. It stands at the side where
+    /// Plans has its list, clear of the iPhone Duo's fold, or at the bottom of a page taller than wide; the pin drops in
+    /// the middle of the map it leaves free.
+    @ViewBuilder private func floating(in size: CGSize) -> some View {
+        let column = SideBySideColumnWidth.nearby
+        if size.width > size.height, column.fitsBeside(in: size.width) {
+            backdrop.safeAreaInset(edge: .leading, spacing: 0) {
+                card.frame(width: column.ideal).padding(.leading, Spacing.s5).padding(.vertical, Spacing.s5)
+            }
+        } else {
+            backdrop.safeAreaInset(edge: .bottom, spacing: 0) {
+                // As wide as a big screen's bottom button makes it.
+                card.frame(maxWidth: 592).padding(.horizontal, Spacing.s5).padding(.bottom, Spacing.s5)
+            }
+        }
+    }
+
+    @ViewBuilder private var backdrop: some View {
+        if hasNoPin {
+            PlanOnlineHero(kind: plan.card.kind)
+                .frame(maxHeight: .infinity)
+                .background(plan.card.kind.tint.ignoresSafeArea())
+        } else {
+            map(centeredSouthBy: 0)
+        }
+    }
+
+    /// Scrolls only where the text is so large that the card is taller than the page.
+    private var card: some View {
+        ViewThatFits(in: .vertical) {
+            news.padding(Spacing.s4)
+            ScrollView { news.padding(Spacing.s4) }
+        }
+        .background(
+            RoundedRectangle(cornerRadius: Radii.xl3, style: .continuous)
+                .fill(Theme.Color.appSurface)
+                .shadow(color: .black.opacity(0.12), radius: 12, x: 0, y: 4)
+        )
+    }
+
     private var point: CLLocationCoordinate2D {
         plan.place?.coordinate ?? plan.card.area.coordinate ?? CLLocationCoordinate2D(latitude: 0, longitude: 0)
     }
 
-    private var map: some View {
+    private func map(centeredSouthBy south: Double) -> some View {
         Map(
             initialPosition: .region(MKCoordinateRegion(
-                center: CLLocationCoordinate2D(latitude: point.latitude - 0.006, longitude: point.longitude),
+                center: CLLocationCoordinate2D(latitude: point.latitude - south, longitude: point.longitude),
                 latitudinalMeters: 2600,
                 longitudinalMeters: 2600
             )),
@@ -303,6 +348,22 @@ struct PlanPostedScreen: View {
     private var sheet: some View {
         VStack(alignment: .leading, spacing: Spacing.s4) {
             Capsule().fill(Theme.Color.appBorderStrong).frame(width: 36, height: 5).frame(maxWidth: .infinity).padding(.top, Spacing.s2)
+            news
+            Spacer(minLength: 0)
+        }
+        .padding(.horizontal, Spacing.s4)
+        .padding(.bottom, Spacing.s6)
+        .background(
+            UnevenRoundedRectangle(topLeadingRadius: Radii.xl3, topTrailingRadius: Radii.xl3, style: .continuous)
+                .fill(Theme.Color.appSurface)
+                .shadow(color: .black.opacity(0.12), radius: 12, x: 0, y: -6)
+                .ignoresSafeArea(edges: .bottom)
+        )
+    }
+
+    /// That it is posted, inviting friends to it, and where to go from here.
+    private var news: some View {
+        VStack(alignment: .leading, spacing: Spacing.s4) {
             VStack(alignment: .leading, spacing: 6) {
                 Text(plan.card.isPrivate || plan.card.isOnline ? "Your plan is posted" : "Your plan is on the map")
                     .planFont(.h2)
@@ -366,16 +427,7 @@ struct PlanPostedScreen: View {
                 .planButton(.text, size: .extraSmall)
                 .frame(maxWidth: .infinity)
                 .accessibilityIdentifier("planPostedDone")
-            Spacer(minLength: 0)
         }
-        .padding(.horizontal, Spacing.s4)
-        .padding(.bottom, Spacing.s6)
-        .background(
-            UnevenRoundedRectangle(topLeadingRadius: Radii.xl3, topTrailingRadius: Radii.xl3, style: .continuous)
-                .fill(Theme.Color.appSurface)
-                .shadow(color: .black.opacity(0.12), radius: 12, x: 0, y: -6)
-                .ignoresSafeArea(edges: .bottom)
-        )
     }
 
     /// What inviting does: people invited are in when they say yes; the open link shows the card and the area.
