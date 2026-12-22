@@ -57,7 +57,8 @@ private struct GuidanceCardKeys: ViewModifier {
 
     /// In the window that shows the card, and not with the app's lock over it.
     private func close(_ shown: GuidancePresentation, primary: Bool = false) {
-        guard GuidanceWindowPresenter.shared.shows(in: sceneID), !AppLockManager.shared.isLocked else { return }
+        HeldKeys.hear(KeyboardShortcut(primary ? .return : .escape, modifiers: []))
+        guard HeldKeys.isNewPress, GuidanceWindowPresenter.shared.shows(in: sceneID), !AppLockManager.shared.isLocked else { return }
         GuidanceCenter.shared.close(shown, primary: primary)
     }
 }

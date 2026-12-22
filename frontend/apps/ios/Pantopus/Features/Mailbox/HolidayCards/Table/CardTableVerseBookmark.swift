@@ -116,6 +116,8 @@ struct CardTableVerseBookmark: View {
         }
         .accessibilityAddTraits(.isModal)
         .accessibilityAction(.escape, onClose)
+        // A keyboard's Escape closes it too.
+        .closesOnEscape(perform: onClose)
         .accessibilityIdentifier(isPrint ? "cardTablePrint" : "cardTableVerse")
     }
 
@@ -143,8 +145,6 @@ struct CardTableVerseBookmark: View {
                     .pointerHighlight()
             }
             .buttonStyle(.plain)
-            // A keyboard's Escape closes it too.
-            .keyboardShortcut(.cancelAction)
             .accessibilityIdentifier(isPrint ? "cardTablePrintClose" : "cardTableVerseClose")
         }
         .padding(.top, 48)

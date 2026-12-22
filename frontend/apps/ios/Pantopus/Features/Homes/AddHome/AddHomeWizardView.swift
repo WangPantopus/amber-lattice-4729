@@ -22,6 +22,7 @@ public struct AddHomeWizardView: View {
     @State private var keyboardVisible = false
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.appSceneID) private var sceneID
 
     private let onOpenHomes: () -> Void
     /// A Home was created: open it (the Place tab lands on Your Place for it).
@@ -108,7 +109,8 @@ public struct AddHomeWizardView: View {
         .toolbar(.hidden, for: .navigationBar)
         .scrollDismissesKeyboard(.interactively)
         .safeAreaInset(edge: .bottom, spacing: 0) {
-            if keyboardVisible {
+            // Another window's keyboard is not this page's.
+            if keyboardVisible, AppScenes.windowScenes.count < 2 || TextEditingState.shared.isEditing(in: sceneID) {
                 HStack {
                     Spacer()
                     Button("Done") {
