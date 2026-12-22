@@ -55,22 +55,36 @@ struct ViewAsPreviewsBeside: View {
     var body: some View {
         ScrollViewReader { reader in
             ScrollView {
-                ViewAsPicker(viewModel: viewModel)
-                previews
-                    .padding(ViewAsPreviewColumns.margin)
-                if let text = viewModel.footerText {
-                    ViewAsPrivacyFooter(text: text, onManagePrivacy: onManagePrivacy)
+                VStack(spacing: Spacing.s0) {
+                    ViewAsPicker(viewModel: viewModel)
+                        .id(Self.top)
+                    previews
+                        .padding(ViewAsPreviewColumns.margin)
+                    if let text = viewModel.footerText {
+                        ViewAsPrivacyFooter(text: text, onManagePrivacy: onManagePrivacy)
+                    }
                 }
             }
             .onChange(of: viewModel.selected) { _, audience in
-                withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.25)) { reader.scrollTo(audience, anchor: .top) }
+                withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.25)) { show(audience, in: reader) }
             }
             .onAppear {
                 // The Duo just opened, or the window grew: the preview that was up stays in view.
-                if viewModel.hasPicked { reader.scrollTo(viewModel.selected, anchor: .top) }
+                if viewModel.hasPicked { show(viewModel.selected, in: reader) }
             }
         }
         .accessibilityIdentifier("viewAsContent")
+    }
+
+    private static let top = "viewAs.top"
+
+    /// Brings a preview into view from its name down; the first row with the picker above it, so the next pick is at hand.
+    private func show(_ audience: ViewerAudience, in reader: ScrollViewProxy) {
+        if rows.first?.contains(audience) == true {
+            reader.scrollTo(Self.top, anchor: .top)
+        } else {
+            reader.scrollTo(audience, anchor: .top)
+        }
     }
 
     private var previews: some View {
