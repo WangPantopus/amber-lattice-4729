@@ -150,6 +150,8 @@ final class MomentsComposerModel {
     let marking = MomentsMarking()
     /// The camera's shot, for the Live mark and the weather (`+Live`).
     let live = MomentsLiveShot()
+    /// The camera's wide video that was cut to the tall frame (`+Live`).
+    @ObservationIgnored var framedVideo: URL?
 
     static let textLimit = 200
     static let captionLimit = 100
