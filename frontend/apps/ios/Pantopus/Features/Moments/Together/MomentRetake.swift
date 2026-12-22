@@ -163,9 +163,10 @@ final class RetakePrompt {
 /// Pulse's list opens a Retake here (`ReinventedPulseView`).
 struct MomentRetakeListSheet: ViewModifier {
     @State private var prompt = RetakePrompt.shared
+    @Environment(\.appSceneID) private var sceneID
 
     func body(content: Content) -> some View {
-        content.sheet(item: $prompt.fromList) { open in
+        content.sheet(item: AppScenes.shared.oneWindow($prompt.fromList, "moments.retake.list", in: sceneID)) { open in
             MomentRetakeView(id: open.id) { prompt.addFrame(to: $0) }
                 .presentationSizingPageOnIPad()
                 .presentationDragIndicator(.visible)
@@ -364,6 +365,7 @@ private struct MomentRetakeCompareFrame: View {
 struct MomentRetakeChip: View {
     let model: MomentsViewerModel
     @State private var prompt = RetakePrompt.shared
+    @Environment(\.appSceneID) private var sceneID
     @Environment(RootTabModel.self) private var rootTabs: RootTabModel?
 
     var body: some View {
@@ -387,7 +389,7 @@ struct MomentRetakeChip: View {
             .buttonStyle(.plain)
             .accessibilityHint("Opens the Retake's frames")
             .accessibilityIdentifier("moments.viewer.retake")
-            .sheet(item: $prompt.inViewer) { open in
+            .sheet(item: AppScenes.shared.oneWindow($prompt.inViewer, "moments.retake.viewer", in: sceneID)) { open in
                 MomentRetakeView(id: open.id) { retake in
                     model.close()
                     // The Pulse tab presents the Studio: from a viewer over another tab (a profile's ring, a chat)

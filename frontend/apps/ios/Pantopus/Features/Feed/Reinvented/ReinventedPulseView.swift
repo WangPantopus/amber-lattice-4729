@@ -144,7 +144,7 @@ struct ReinventedPulseView: View {
                 .onDisappear { if inAtlas { map.reread() } }
         }
         // A Moment's link or notice (PHASE-1 §3): with every Moment in Pulse, it plays here.
-        .onChange(of: MomentsNavigator.shared.pending, initial: true) { _, _ in playLinked() }
+        .modifier(ReinventedLinkedMomentWaits(play: playLinked))
         .alert(linkNote ?? "", isPresented: Binding(get: { linkNote != nil }, set: { if !$0 { linkNote = nil } })) {
             Button("OK", role: .cancel) {}
         }
@@ -265,9 +265,7 @@ struct ReinventedPulseView: View {
     }
 
     /// The Moment a link named: it plays at once, on its own; ended, or not one this person may see, a line says so.
-    private func playLinked() {
-        guard let id = MomentsNavigator.shared.pending else { return }
-        MomentsNavigator.shared.pending = nil
+    private func playLinked(_ id: String) {
         Task {
             let linked = await ReinventedLinkedMoment.read(id)
             if let moment = linked.moment { open(moment, alone: true) } else { linkNote = linked.note }

@@ -23,6 +23,7 @@ struct YourDayCard: View {
     @State private var picked: [PhotosPickerItem] = []
     /// "Not now" on the 18+ sheet, until that sheet has gone.
     @State private var declinedAdult = false
+    @Environment(\.appSceneID) private var sceneID
 
     var body: some View {
         // Read here, so the card is drawn again when the question is asked and when it is answered.
@@ -32,7 +33,7 @@ struct YourDayCard: View {
             // sheet, as the composer shows it. On its own view: two sheets on one view let only one of them present.
             .background {
                 Color.clear.sheet(
-                    isPresented: .constant(asksAdult),
+                    isPresented: AppScenes.shared.oneWindow(.constant(asksAdult), "moments.yourDay.adult", in: sceneID),
                     onDismiss: {
                         let answered = !declinedAdult
                         declinedAdult = false

@@ -156,9 +156,10 @@ final class ConvergencePrompt {
 /// Pulse's list opens a piece here (`ReinventedPulseView`).
 struct MomentConvergenceListSheet: ViewModifier {
     @State private var prompt = ConvergencePrompt.shared
+    @Environment(\.appSceneID) private var sceneID
 
     func body(content: Content) -> some View {
-        content.sheet(item: $prompt.fromList) { open in
+        content.sheet(item: AppScenes.shared.oneWindow($prompt.fromList, "moments.sky.list", in: sceneID)) { open in
             MomentConvergenceView(id: open.id)
                 .presentationSizingPageOnIPad()
                 .presentationDragIndicator(.visible)
@@ -383,6 +384,7 @@ enum SkyBand {
 struct MomentConvergenceChip: View {
     let model: MomentsViewerModel
     @State private var prompt = ConvergencePrompt.shared
+    @Environment(\.appSceneID) private var sceneID
 
     var body: some View {
         if PulseReinventedFlags.shared.isOn, let sky = model.moment?.together.convergence {
@@ -405,7 +407,7 @@ struct MomentConvergenceChip: View {
             .buttonStyle(.plain)
             .accessibilityHint("Opens every photo of this sky")
             .accessibilityIdentifier("moments.viewer.convergence")
-            .sheet(item: $prompt.inViewer) { open in
+            .sheet(item: AppScenes.shared.oneWindow($prompt.inViewer, "moments.sky.viewer", in: sceneID)) { open in
                 MomentConvergenceView(id: open.id)
                     .presentationSizingPageOnIPad()
                     .presentationDragIndicator(.visible)
