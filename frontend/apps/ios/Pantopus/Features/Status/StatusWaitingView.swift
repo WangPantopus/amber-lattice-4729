@@ -27,7 +27,7 @@ public struct StatusWaitingView: View {
     private let onSecondary: @MainActor (StatusCTA) -> Void
     /// The room between the page's top bar and its foot, which the group sits in the middle of on a big screen.
     @State private var pageHeight: CGFloat = 0
-    /// The half-folded Duo's fold across the page.
+    /// The half-folded Duo's fold where it crosses the page.
     @State private var fold: CGRect?
 
     public init(
@@ -67,7 +67,12 @@ public struct StatusWaitingView: View {
     /// The words with their buttons right under them, on a big screen. Phones and the closed Duo keep the buttons in a
     /// bar at the foot of the page, and so does a Duo half folded like a laptop: words above its fold, buttons below.
     private var isGroup: Bool {
-        WideLayout.isBigScreen && !(fold.map { $0.width > $0.height } ?? false)
+        WideLayout.isBigScreen && foldAcross == nil
+    }
+
+    /// The fold where it runs across the page: the Duo half folded like a laptop.
+    private var foldAcross: CGRect? {
+        fold.flatMap { $0.width > $0.height ? $0 : nil }
     }
 
     private var page: some View {
@@ -75,7 +80,9 @@ public struct StatusWaitingView: View {
             StatusWaitingBodyView(
                 content: content,
                 onAction: onAction,
-                onStackAction: onStackAction
+                onStackAction: onStackAction,
+                // From the first of its parts, which starts this page's margin below the top.
+                fold: foldAcross.map { ($0.minY - Spacing.s4)...($0.maxY - Spacing.s4) }
             )
             if isGroup { bottomChrome } else { Spacer(minLength: Spacing.s6) }
         }
@@ -171,19 +178,25 @@ public struct StatusWaitingBodyView: View {
     private let content: StatusWaitingContent
     private let onAction: @MainActor (StatusActionCard) -> Void
     private let onStackAction: @MainActor (StatusActionButton) -> Void
+    /// A fold that runs across the page, from the top of this view: none of the parts lies on it.
+    private let fold: ClosedRange<CGFloat>?
 
     public init(
         content: StatusWaitingContent,
         onAction: @escaping @MainActor (StatusActionCard) -> Void = { _ in },
-        onStackAction: @escaping @MainActor (StatusActionButton) -> Void = { _ in }
+        onStackAction: @escaping @MainActor (StatusActionButton) -> Void = { _ in },
+        fold: ClosedRange<CGFloat>? = nil
     ) {
         self.content = content
         self.onAction = onAction
         self.onStackAction = onStackAction
+        self.fold = fold
     }
 
     public var body: some View {
-        VStack(spacing: Spacing.s5) {
+        let column = fold.map { AnyLayout(PartsClearOfFold(spacing: Spacing.s5, fold: $0)) }
+            ?? AnyLayout(VStackLayout(spacing: Spacing.s5))
+        return column {
             HaloCircle(tone: content.halo.tone, icon: content.halo.icon, isPulsing: content.halo.isPulsing)
             headlineBlock
             if let chip = content.addressChip { addressChip(chip) }
