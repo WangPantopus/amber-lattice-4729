@@ -14,7 +14,15 @@ import SwiftUI
 @Observable
 @MainActor
 final class ChatQuotePresenter {
-    var detail: QuoteDetailTarget?
+    /// The whole quote: beside the conversation where it has room, else over it.
+    var detail: QuoteDetailTarget? {
+        didSet { if let detail { lastDetail = detail } }
+    }
+
+    /// What a panel or sheet that is closing still draws.
+    private(set) var lastDetail: QuoteDetailTarget?
+    /// The whole quote is in a panel beside the conversation: what a button opens comes over it, and it stays.
+    var detailIsBeside = false
     var send: QuoteSendViewModel?
     var bill: QuoteBillViewModel?
     var visit: QuoteVisitViewModel?
@@ -115,9 +123,9 @@ final class ChatQuotePresenter {
         }
     }
 
-    /// Opens it now, or once the full quote has closed.
+    /// Opens it now, or once the full quote's sheet has closed.
     private func show(_ open: @escaping @MainActor () -> Void) {
-        guard detail != nil else { return open() }
+        guard detail != nil, !detailIsBeside else { return open() }
         next = open
         detail = nil
     }
@@ -158,16 +166,7 @@ struct ChatQuoteSheets: ViewModifier {
 
     func body(content: Content) -> some View {
         content
-            .sheet(item: $presenter.detail, onDismiss: { presenter.detailClosed() }, content: { target in
-                QuoteDetailSheet(
-                    quoteId: target.id,
-                    book: chat.quotes,
-                    toast: $presenter.toast,
-                    onAction: { action, card in presenter.act(action, on: card, chat: chat, openInvoice: openInvoice) },
-                    onClose: { presenter.detail = nil }
-                )
-                .id(target.id)
-            })
+            .modifier(ChatQuoteDetail(presenter: presenter, chat: chat, openInvoice: openInvoice))
             .sheet(item: $presenter.send) { model in
                 QuoteSendSheet(
                     viewModel: model,
@@ -234,6 +233,60 @@ struct ChatQuoteSheets: ViewModifier {
         onLeave()
         guard let url = URL(string: "pantopus://businesses/\(businessId)/dashboard?tab=payments") else { return }
         DeepLinkRouter.shared.handle(url: url)
+    }
+}
+
+extension EnvironmentValues {
+    /// The quote in the panel beside the conversation: its card there is outlined.
+    @Entry var quoteOpenBeside: String?
+}
+
+/// The whole quote: a sheet over the conversation on a phone; on a big screen a panel beside it where both fit, so
+/// what was said stays in view while the price is weighed, else a card or a sheet over it.
+private struct ChatQuoteDetail: ViewModifier {
+    @Bindable var presenter: ChatQuotePresenter
+    let chat: ChatConversationViewModel
+    let openInvoice: @MainActor (String) -> Void
+
+    func body(content: Content) -> some View {
+        if WideLayout.mayBeBigScreen {
+            content
+                .panelBesideOrSheet(
+                    isPresented: Binding(get: { presenter.detail != nil }, set: { if !$0 { presenter.detail = nil } }),
+                    idealWidth: 360,
+                    onSheetDismiss: { presenter.detailClosed() },
+                    panel: { inPanel in
+                        if let target = presenter.lastDetail {
+                            sheet(target, inPanel: inPanel)
+                                .onAppear { presenter.detailIsBeside = inPanel }
+                        }
+                    }
+                )
+                .environment(\.quoteOpenBeside, presenter.detailIsBeside ? presenter.detail?.id : nil)
+                // One panel beside the conversation at a time: its own details, or a quote.
+                .onChange(of: presenter.detail) { _, detail in
+                    if detail != nil { chat.isShowingDetails = false }
+                }
+                .onChange(of: chat.isShowingDetails) { _, isShowing in
+                    if isShowing { presenter.detail = nil }
+                }
+        } else {
+            content.sheet(item: $presenter.detail, onDismiss: { presenter.detailClosed() }, content: { target in
+                sheet(target, inPanel: false)
+            })
+        }
+    }
+
+    private func sheet(_ target: QuoteDetailTarget, inPanel: Bool) -> some View {
+        QuoteDetailSheet(
+            quoteId: target.id,
+            inPanel: inPanel,
+            book: chat.quotes,
+            toast: $presenter.toast,
+            onAction: { action, card in presenter.act(action, on: card, chat: chat, openInvoice: openInvoice) },
+            onClose: { presenter.detail = nil }
+        )
+        .id(target.id)
     }
 }
 

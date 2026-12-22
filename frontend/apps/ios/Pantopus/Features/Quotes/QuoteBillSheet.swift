@@ -4,7 +4,8 @@
 //
 //  "Send the final bill" from an accepted quote (business Wave C): what is
 //  left to pay, as the server filled it in, and one button. Another line,
-//  sales tax and a due date are one tap each.
+//  sales tax and a due date are one tap each. A wide sheet keeps the bill
+//  beside what is added to it.
 //
 
 import SwiftUI
@@ -15,48 +16,26 @@ struct QuoteBillSheet: View {
     let onSent: @MainActor (BusinessQuoteCardDTO) -> Void
     let onDismiss: @MainActor () -> Void
     let onOpenPayouts: @MainActor () -> Void
+    /// What the sheet holds is this tall: an iPad's card is as tall. The bill's usual height until it is measured.
+    @State private var height: CGFloat = 440
 
     var body: some View {
         NavigationStack {
-            ScrollView {
-                VStack(alignment: .leading, spacing: Spacing.s4) {
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(viewModel.card.title)
-                            .scaledFont(17, weight: .semibold)
-                            .foregroundStyle(Theme.Color.appText)
-                        if let customer = viewModel.card.customer?.displayName {
-                            Text("For \(customer)")
-                                .scaledFont(14)
-                                .foregroundStyle(Theme.Color.appTextSecondary)
-                        }
-                    }
-                    .accessibilityElement(children: .combine)
-                    if !viewModel.payoutsReady {
-                        QuotePayoutsBanner(
-                            text: viewModel.preview?.payoutsText,
-                            identifier: "quoteBill",
-                            onOpenPayouts: onOpenPayouts
-                        )
-                    }
-                    bill
-                    additions
+            QuoteFormBeside(identifier: "quoteBill", contentHeight: $height) { isBeside in
+                job
+                if !viewModel.payoutsReady {
+                    QuotePayoutsBanner(
+                        text: viewModel.preview?.payoutsText,
+                        identifier: "quoteBill",
+                        onOpenPayouts: onOpenPayouts
+                    )
                 }
-                .padding(Spacing.s4)
-                .frame(maxWidth: 640)
-                .frame(maxWidth: .infinity)
-            }
-            .scrollDismissesKeyboard(.interactively)
-            .background(Theme.Color.appBg)
-            .navigationTitle("Final bill")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .topBarLeading) {
-                    Button("Cancel", action: onDismiss)
-                        .disabled(viewModel.isSending)
-                        .accessibilityIdentifier("quoteBill.cancel")
-                }
-            }
-            .safeAreaInset(edge: .bottom, spacing: 0) {
+                if !isBeside { bill }
+                additions
+            } result: {
+                LivePreviewHeading(text: "The bill they get")
+                bill
+            } bar: {
                 QuoteSendBar(
                     title: "Send final bill",
                     error: viewModel.sendError,
@@ -68,15 +47,40 @@ struct QuoteBillSheet: View {
                     if let card = await viewModel.send() { onSent(card) }
                 }
             }
+            .background(Theme.Color.appBg)
+            .navigationTitle("Final bill")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .topBarLeading) {
+                    Button("Cancel", action: onDismiss)
+                        .disabled(viewModel.isSending)
+                        .accessibilityIdentifier("quoteBill.cancel")
+                }
+            }
         }
+        .quoteCardHeight(height)
         .interactiveDismissDisabled(viewModel.isSending)
-        .presentationDragIndicator(.visible)
-        .presentationSizingPageOnIPad()
+        // A few rows: page-wide on an iPad and only as tall as they are. Phones keep their sheet.
+        .presentationSizingPageFittedOnIPad([.large], dragIndicator: .visible)
         .accessibilityIdentifier("quoteBill")
         .onChange(of: viewModel.previewInput, initial: true) { _, _ in viewModel.schedulePreview() }
     }
 
     // MARK: - The bill
+
+    private var job: some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text(viewModel.card.title)
+                .scaledFont(17, weight: .semibold)
+                .foregroundStyle(Theme.Color.appText)
+            if let customer = viewModel.card.customer?.displayName {
+                Text("For \(customer)")
+                    .scaledFont(14)
+                    .foregroundStyle(Theme.Color.appTextSecondary)
+            }
+        }
+        .accessibilityElement(children: .combine)
+    }
 
     @ViewBuilder private var bill: some View {
         if let preview = viewModel.preview {
