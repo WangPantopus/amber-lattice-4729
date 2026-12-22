@@ -314,6 +314,7 @@ struct SchedulingHubScreen: View {
                 .environment(\.colorScheme, .light)
                 .pantopusShadow(.lg)
                 .padding(.top, Spacing.s3)
+                .besideFold()
                 .transition(.move(edge: .top).combined(with: .opacity))
             }
         }
