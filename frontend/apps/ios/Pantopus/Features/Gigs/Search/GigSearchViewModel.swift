@@ -39,11 +39,17 @@ public final class GigSearchViewModel {
     /// Active category chip. `all` is the no-filter sentinel.
     public private(set) var activeCategory: GigsCategory = .all
 
+    /// The last search couldn't be read (not one that was refused), so having no results says nothing about the task
+    /// open beside them.
+    private(set) var searchFailed = false
+
     private let api: APIClient
     private let latitude: Double?
     private let longitude: Double?
     private let radiusMiles: Double?
     private var searchTask: Task<Void, Never>?
+    /// The newest read: the answer to an older one is dropped.
+    @ObservationIgnored private var latestRead = 0
 
     init(
         api: APIClient = .shared,
@@ -94,6 +100,7 @@ public final class GigSearchViewModel {
     /// returns to `idle` (recent phase) and cancels any in-flight fetch.
     public func scheduleSearch() {
         searchTask?.cancel()
+        latestRead += 1
         let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else {
             state = .idle
@@ -127,6 +134,21 @@ public final class GigSearchViewModel {
             return
         }
         state = .loading
+        await read(trimmed)
+    }
+
+    /// The task open beside the results changed: the same search again, returning once it is read. The results stay up
+    /// until then, and when it can't be read.
+    func searchAgain() async {
+        let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return }
+        searchTask?.cancel()
+        await read(trimmed)
+    }
+
+    private func read(_ words: String) async {
+        latestRead += 1
+        let read = latestRead
         do {
             let response: GigsListResponse = try await api.request(
                 GigsEndpoints.list(
@@ -134,17 +156,21 @@ public final class GigSearchViewModel {
                     latitude: latitude,
                     longitude: longitude,
                     radiusMiles: radiusMiles,
-                    search: trimmed,
+                    search: words,
                     limit: 20
                 )
             )
+            guard read == latestRead else { return }
+            searchFailed = false
             if response.gigs.isEmpty {
                 state = .empty
             } else {
                 state = .loaded(response.gigs.map(GigsFeedViewModel.project))
             }
         } catch {
+            guard read == latestRead, isLoading else { return }
             let message = (error as? APIError)?.errorDescription ?? "Couldn't search gigs."
+            searchFailed = !ScreenStore.isRefusal(error)
             state = .error(message: message)
         }
     }
