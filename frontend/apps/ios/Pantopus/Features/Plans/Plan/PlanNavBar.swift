@@ -125,3 +125,52 @@ struct PlanFittedCardScroll<Content: View>: View {
         }
     }
 }
+
+extension View {
+    /// `presentationDetentsFittingContentOnIPad` for a short form of Plans, which the open Duo (and a narrow iPad window)
+    /// shows as tall as it is, too: a phone's heights cut it off there held sideways and left half of it empty upright. It
+    /// can be pulled up. Phones and the closed Duo keep `phone`.
+    func planSheetDetents(_ phone: Set<PresentationDetent>, dragIndicator: Visibility = .automatic) -> some View {
+        modifier(PlanSheetAsTallAsItsForm(phone: phone, dragIndicator: dragIndicator))
+    }
+}
+
+private struct PlanSheetAsTallAsItsForm: ViewModifier {
+    let phone: Set<PresentationDetent>
+    let dragIndicator: Visibility
+    /// What the form needs at the sheet's width; 0 until it is measured.
+    @State private var height: CGFloat = 0
+
+    func body(content: Content) -> some View {
+        if WideLayout.mayBeBigScreen {
+            PlanOwnHeight {
+                Color.clear
+                    .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height = $0 }
+                    .allowsHitTesting(false)
+                    .accessibilityHidden(true)
+                content
+            }
+            .presentationDetentsFittingContentOnIPad(
+                WideLayout.isBigScreen && height > 0 ? [.height(height), .large] : phone,
+                dragIndicator: dragIndicator
+            )
+        } else {
+            content.presentationDetentsFittingContentOnIPad(phone, dragIndicator: dragIndicator)
+        }
+    }
+}
+
+/// Its last view as it would stand by itself, and behind it the first, given the height the last one has of its own at this
+/// width: what a scroll view holds, and a spacer at its smallest. The sheet's height never changes that, so the two settle.
+private struct PlanOwnHeight: Layout {
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache _: inout ()) -> CGSize {
+        subviews.last?.sizeThatFits(proposal) ?? .zero
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache _: inout ()) {
+        guard let measure = subviews.first, let form = subviews.last else { return }
+        let own = form.sizeThatFits(ProposedViewSize(width: bounds.width, height: nil)).height
+        measure.place(at: bounds.origin, proposal: ProposedViewSize(width: 0, height: own))
+        form.place(at: bounds.origin, proposal: proposal)
+    }
+}

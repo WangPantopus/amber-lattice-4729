@@ -78,7 +78,7 @@ struct PlanChangePriceRow: View {
         }
         .background(Theme.Color.appBg)
         .keepsTypedWords(isChanged || isSaving)
-        .presentationDetentsFittingContentOnIPad([.medium, .large])
+        .planSheetDetents([.medium, .large])
     }
 
     /// The price as it is, as the sheet opens on it.
