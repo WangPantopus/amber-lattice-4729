@@ -67,6 +67,9 @@ struct HomeClaimReviewTabStrip: View {
         // largest standard size, so the pinned chrome leaves room for the
         // claims; a long press shows a tab's name large.
         .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
+        // Across a wide window the tabs keep a reading width in the middle of their bar.
+        .readableWidth()
+        .frame(maxWidth: .infinity)
         .background(Theme.Color.appSurface)
         .overlay(alignment: .bottom) {
             Rectangle()
@@ -394,6 +397,8 @@ struct HomeClaimResidencyCard: View {
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     let item: HomeResidencyQueueClaim
     let isBusy: Bool
+    /// False in a list beside the review, which has the decision itself.
+    var showsActions = true
     let onApprove: () -> Void
     let onReject: () -> Void
 
@@ -429,7 +434,7 @@ struct HomeClaimResidencyCard: View {
                     Spacer()
                 }
                 .frame(minHeight: 44)
-            } else {
+            } else if showsActions {
                 dynamicTypeSize.claimActionLayout {
                     HomeClaimActionButton(
                         title: "Approve",
@@ -592,8 +597,9 @@ struct HomeClaimChipFlow: View {
 /// Loading skeleton that mirrors the loaded card geometry.
 struct HomeClaimReviewSkeleton: View {
     var body: some View {
-        VStack(spacing: Spacing.s3) {
-            ForEach(0..<3, id: \.self) { _ in
+        // In the columns the claims come in.
+        WideColumns {
+            ForEach(0..<3, id: \.self) { index in
                 VStack(alignment: .leading, spacing: Spacing.s3) {
                     HStack(spacing: Spacing.s3) {
                         Shimmer(width: 40, height: 40, cornerRadius: Radii.md)
@@ -612,6 +618,12 @@ struct HomeClaimReviewSkeleton: View {
                     RoundedRectangle(cornerRadius: Radii.lg, style: .continuous)
                         .stroke(Theme.Color.appBorder, lineWidth: 1)
                 }
+                .padding(.top, index == 0 ? 0 : Spacing.s3)
+                .placeColumn(
+                    index.isMultiple(of: 2) ? .leading : .trailing,
+                    order: index,
+                    trimsTop: index == 0 ? 0 : Spacing.s3
+                )
             }
         }
         .accessibilityIdentifier("homeClaimReview_skeleton")

@@ -40,6 +40,11 @@ final class HomeResidencyReviewCoordinator {
         knownReceipt ?? pending?.receipt
     }
 
+    /// Another review of this Home is still finishing a read or a decision (`operation` lets one through at a time).
+    var isHeldElsewhere: Bool {
+        !isBusy && Self.activeScopes.contains(scope)
+    }
+
     func open(requestedClaim: String?) async throws {
         try await operation { revision in
             self.review = nil

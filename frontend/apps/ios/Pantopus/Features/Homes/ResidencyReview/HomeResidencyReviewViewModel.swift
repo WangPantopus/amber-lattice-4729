@@ -140,6 +140,15 @@ final class HomeResidencyReviewViewModel: Identifiable {
         }
     }
 
+    /// Beside the queue one request takes another's place at once: the one before gets a moment to let go of its read.
+    func openAfterPrevious() async {
+        for _ in 0..<40 where coordinator.isHeldElsewhere {
+            try? await Task.sleep(for: .milliseconds(50))
+            if Task.isCancelled { return }
+        }
+        await open()
+    }
+
     func submit() async {
         guard canSubmit else { return }
         let selectedAction = action

@@ -28,6 +28,8 @@ public struct HomeClaimReviewView: View {
     @State private var verdictConfirm: VerdictConfirm?
     @State private var relationshipConfirm: RelationshipConfirm?
     @State private var residencyTarget: HomeResidencyReviewViewModel?
+    /// The request reviewed beside the queue on a big screen, where phones have the sheet (`residencyTarget`).
+    @State private var residencyBeside: HomeResidencyRequest?
     @State private var showingResidencyHistory = false
     @State private var evidenceTarget: PrivateClaimEvidenceViewModel?
     @State private var relationshipTarget: HomeRelationshipViewModel?
@@ -53,11 +55,18 @@ public struct HomeClaimReviewView: View {
             }
             HomeClaimReviewTabStrip(tabs: tabItems, selection: tabBinding)
             if viewModel.selectedTab == .residency {
-                HomeResidencyQueueView(model: queue) { claimId, action in
-                    residencyTarget = .live(homeId: viewModel.homeId, claimId: claimId, action: action)
-                }
+                HomeResidencyQueueView(
+                    model: queue,
+                    opened: $residencyBeside,
+                    onReview: { claimId, action in
+                        residencyTarget = .live(homeId: viewModel.homeId, claimId: claimId, action: action)
+                    },
+                    onDecided: { savedDecisions = .current(homeId: viewModel.homeId) }
+                )
             } else { stateBody(for: viewModel.state) }
         }
+        // Claims in two columns, or the queue and its review, take an iPad window's whole width.
+        .wideColumnsScreen()
         .background(Theme.Color.appBg)
         .navigationBarBackButtonHidden(true)
         .accessibilityElement(children: .contain)
@@ -176,6 +185,8 @@ public struct HomeClaimReviewView: View {
         if savedDecisions.residency {
             Button("Check an unfinished residency decision") {
                 queue.suspend()
+                // One review at a time holds this Home's decision.
+                residencyBeside = nil
                 residencyTarget = .live(homeId: viewModel.homeId)
             }
             .frame(minHeight: 44)
@@ -282,7 +293,8 @@ public struct HomeClaimReviewView: View {
         case .loading:
             ScrollView {
                 HomeClaimReviewSkeleton()
-                    .padding(Spacing.s4)
+                    .padding(.vertical, Spacing.s4)
+                    .wideColumnsMargins()
             }
         case .empty:
             EmptyState(
@@ -351,13 +363,15 @@ public struct HomeClaimReviewView: View {
                             }
                         }
                     } else {
-                        // One claim keeps the page's whole width.
+                        // One claim has no other beside it: a reading width.
                         VStack(spacing: Spacing.s3) {
                             ForEach(items) { ownershipClaim($0) }
                         }
+                        .readableWidth()
                     }
                 }
-                .padding(Spacing.s4)
+                .padding(.vertical, Spacing.s4)
+                .wideColumnsMargins()
             }
             .refreshable { await viewModel.refresh() }
         }
@@ -402,6 +416,7 @@ public struct HomeClaimReviewView: View {
             ScrollView {
                 HomeClaimComparePanel(comparison: comparison)
                     .padding(Spacing.s4)
+                    .readableWidth()
             }
             .refreshable { await viewModel.refresh() }
         } else {
