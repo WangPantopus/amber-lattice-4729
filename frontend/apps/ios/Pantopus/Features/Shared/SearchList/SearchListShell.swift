@@ -13,6 +13,7 @@
 //  `SearchListState.swift`).
 //
 
+import GameController
 import SwiftUI
 
 /// Reusable search-list shell. Generic over the result type so concrete
@@ -170,11 +171,19 @@ public struct SearchListShell<Result: Hashable & Sendable, Row: View>: View {
             try? await Task.sleep(nanoseconds: 250_000_000)
             debouncedQuery = query
         }
-        .onAppear {
-            guard focusesOnOpen, !focusedOnOpen else { return }
-            focusedOnOpen = true
-            fieldFocused = true
+        .onAppear { takeCursorOnOpen() }
+        // The first time the app asks for the attached keyboard, the answer comes a moment later, as this.
+        .onReceive(NotificationCenter.default.publisher(for: .GCKeyboardDidConnect)) { _ in
+            if listsBeforeTyping, query.isEmpty, openedResult == nil { takeCursorOnOpen() }
         }
+    }
+
+    /// Typing starts at once. A search that lists before typing leaves the cursor until the field is tapped, so the
+    /// keyboard doesn't cover the list; with one attached nothing covers it.
+    private func takeCursorOnOpen() {
+        guard focusesOnOpen || (listsBeforeTyping && GCKeyboard.coalesced != nil), !focusedOnOpen else { return }
+        focusedOnOpen = true
+        fieldFocused = true
     }
 
     /// The bar, the filters and the results. `opensBeside`: a result opens beside them, else it pushes.
