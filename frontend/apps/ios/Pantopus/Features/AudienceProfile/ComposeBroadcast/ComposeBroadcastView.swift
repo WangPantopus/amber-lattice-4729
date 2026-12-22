@@ -54,8 +54,13 @@ public struct ComposeBroadcastView: View {
         .onChange(of: photoSelections) { _, newValue in
             handlePicked(newValue)
         }
-        .addsDroppedPhotos(limit: viewModel.remainingMediaSlots, enabled: !viewModel.isSending, isAdding: $isAddingDrops) { photos, _ in
+        .addsDroppedPhotos(
+            limit: viewModel.remainingMediaSlots,
+            enabled: !viewModel.isSending,
+            isAdding: $isAddingDrops
+        ) { photos, someFailed in
             viewModel.attachMedia(photos.map(ComposeMediaPreview.init(dropped:)))
+            if someFailed { viewModel.photosWereUnreadable() }
         }
         .mailClosesOnEscape(dropsWords: viewModel.isDirty || viewModel.isSending, perform: onClose)
         .sheet(isPresented: $showsAudienceSheet) { audienceSheet }

@@ -290,6 +290,8 @@ private struct AddPortfolioItemSheet: View {
     @State private var pickedMime: String = "image/jpeg"
     /// A photo dropped in is still loading: Add waits for it.
     @State private var isAddingDrop = false
+    /// The last photo dropped in couldn't be read.
+    @State private var dropFailed = false
     @Environment(\.sheetIsFittedCard) private var isFittedCard
 
     var body: some View {
@@ -303,12 +305,21 @@ private struct AddPortfolioItemSheet: View {
             onClose: { viewModel.showAddSheet = false },
             onCommit: submit
         ) {
-            Button { showsPicker = true } label: { picker }
-                .buttonStyle(.plain)
-                .pointerCardHover(cornerRadius: Radii.lg)
-                .padding(.horizontal, Spacing.s4)
-                .formColumnGroup()
-                .accessibilityIdentifier("portfolioAddPhotoButton")
+            VStack(alignment: .leading, spacing: Spacing.s2) {
+                Button { showsPicker = true } label: { picker }
+                    .buttonStyle(.plain)
+                    .pointerCardHover(cornerRadius: Radii.lg)
+                    .accessibilityIdentifier("portfolioAddPhotoButton")
+                if dropFailed {
+                    Text("Couldn't load that photo. Choose one under 10 MB, then try again.")
+                        .font(.system(size: PantopusTextStyle.small.size))
+                        .foregroundStyle(Theme.Color.error)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .accessibilityIdentifier("portfolioAddPhotoError")
+                }
+            }
+            .padding(.horizontal, Spacing.s4)
+            .formColumnGroup()
 
             FormFieldGroup("Details") {
                 PantopusTextField(
@@ -362,7 +373,8 @@ private struct AddPortfolioItemSheet: View {
             selection = nil
             load(newValue)
         }
-        .addsDroppedPhotos(limit: 1, enabled: !viewModel.isMutating, isAdding: $isAddingDrop) { photos, _ in
+        .addsDroppedPhotos(limit: 1, enabled: !viewModel.isMutating, isAdding: $isAddingDrop) { photos, someFailed in
+            dropFailed = someFailed
             guard let photo = photos.first else { return }
             keep(photo.data, ext: photo.filename.map { ($0 as NSString).pathExtension }, mimeType: photo.mimeType)
         }
@@ -418,6 +430,7 @@ private struct AddPortfolioItemSheet: View {
     }
 
     private func keep(_ data: Data?, ext: String?, mimeType: String?) {
+        if data != nil { dropFailed = false }
         pickedData = data
         pickedName = "portfolio-\(Int(Date().timeIntervalSince1970)).\(ext ?? "jpg")"
         pickedMime = mimeType ?? "image/jpeg"

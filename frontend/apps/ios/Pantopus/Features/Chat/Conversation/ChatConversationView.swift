@@ -1095,7 +1095,8 @@ public struct ChatConversationView: View {
             }
             .padding(.leading, Spacing.s3)
             .frame(minHeight: 44)
-            .background { Theme.Color.warningBg.startsAtPanelEdge() }
+            // Into the reading column's margins too, as the message box under it.
+            .background { Theme.Color.warningBg.ignoresSafeArea(edges: .horizontal).startsAtPanelEdge() }
             .overlay(alignment: .top) {
                 Rectangle().fill(Theme.Color.warningLight).frame(height: 1).startsAtPanelEdge()
             }
@@ -5362,7 +5363,8 @@ private struct ChatComposerContextBanner: View {
         .padding(.leading, Spacing.s3)
         .padding(.trailing, Spacing.s1)
         .frame(height: 50)
-        .background { barBackground.startsAtPanelEdge() }
+        // Into the reading column's margins too, as the message box under it.
+        .background { barBackground.ignoresSafeArea(edges: .horizontal).startsAtPanelEdge() }
         .overlay(alignment: .top) {
             Rectangle().fill(Theme.Color.appBorder).frame(height: 1).startsAtPanelEdge()
         }

@@ -140,8 +140,9 @@ public struct EditPersonaView: View {
                     selection: $bannerSelection,
                     hasPick: viewModel.form.bannerPick != nil
                 ) { viewModel.removeBannerPick() }
-                    .addsDroppedPhotos(limit: 1, enabled: !viewModel.isSaving, isAdding: $isAddingBanner) { photos, _ in
+                    .addsDroppedPhotos(limit: 1, enabled: !viewModel.isSaving, isAdding: $isAddingBanner) { photos, someFailed in
                         photos.first.map { viewModel.attachBanner(Self.pick($0.data, mimeType: $0.mimeType)) }
+                        if someFailed { viewModel.photoWasUnreadable() }
                     }
                 PersonaAvatarPicker(
                     imageData: viewModel.form.avatarPick?.data,
@@ -149,8 +150,9 @@ public struct EditPersonaView: View {
                     selection: $avatarSelection,
                     hasPick: viewModel.form.avatarPick != nil
                 ) { viewModel.removeAvatarPick() }
-                    .addsDroppedPhotos(limit: 1, enabled: !viewModel.isSaving, isAdding: $isAddingAvatar) { photos, _ in
+                    .addsDroppedPhotos(limit: 1, enabled: !viewModel.isSaving, isAdding: $isAddingAvatar) { photos, someFailed in
                         photos.first.map { viewModel.attachAvatar(Self.pick($0.data, mimeType: $0.mimeType)) }
+                        if someFailed { viewModel.photoWasUnreadable() }
                     }
             }
         }

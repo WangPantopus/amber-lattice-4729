@@ -306,6 +306,11 @@ public final class ComposeBroadcastViewModel {
         recoverFromError()
     }
 
+    /// Some of the photos dropped in couldn't be read: said over the words, like a send that failed.
+    public func photosWereUnreadable() {
+        phase = .error("Couldn't load some photos. Choose photos under 10 MB, then try again.")
+    }
+
     public func removeMedia(id: String) {
         draft.media.removeAll { $0.id == id }
         recoverFromError()
