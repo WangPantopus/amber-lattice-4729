@@ -214,6 +214,10 @@ home-like, so **Home services** shows few pins (0.9%) and most of its businesses
 - `distance` is the app's to work out, from the home or the device.
 - An OpenStreetMap storefront (`osm:…`, the ones the file doesn't have) isn't in the file: an app that has its point sends
   it (`?lat=&lng=`, on the card and on a report), and the server finds it again there after a restart.
+- A card has one address, for every way in: `/app/discover?view=map&place=<id>&at=<lat>,<lng>` (`at` is missing for one
+  that serves an area). The web, iPhone and Android open the map there with the card up.
+- What stands at somebody's home and is no business is never listed anywhere: a little free library, a historic house, a
+  house kept as a landmark (`atSomeonesHome` in `services/businessCatalog/groups.js`, and the build leaves them out).
 
 ## 7. Search, and the list
 
@@ -231,8 +235,11 @@ home-like, so **Home services** shows few pins (0.9%) and most of its businesses
   words or more, one may be its town or ZIP (`pizza camas`); and a typed address is also looked for in the streets of
   places people go to. Words that mean the same find each other (`bbq` "Barbecue", `tacos` "Mexican"), and so do a
   street word's spellings (`St` "Street", `NE` "Northeast"). When nothing holds them all, words that say nothing about a
-  business are left out ("best pizza in camas"), then the words are read as the closest ones used around there
-  (`starbuks`). One module has these rules, for every search: `backend/services/businessMap/searchWords.js`.
+  business are left out ("best pizza in camas"). One module has these rules, for every search:
+  `backend/services/businessMap/searchWords.js`.
+- A mistyped word is read as the closest one used around there (`starbuks`, `resturant`), when few places nearby are
+  written the way it was typed and many more the other way. What does hold the words as typed is still found, and comes
+  first. "Closest" goes by the distance between the words, never by what somebody searched before.
 - `results` are found by the same words in a business's name, kinds, what it sells and its description, however many
   businesses there are around (`find_businesses_by_text`), and by a mistyped name when nobody has the exact words.
 - `listings` hold the file's rows as corrected since, the businesses people added, and the OpenStreetMap storefronts the
@@ -260,8 +267,9 @@ home-like, so **Home services** shows few pins (0.9%) and most of its businesses
 `include_addresses=1`) answers up to 10 rows, `{ "query", "suggestions": [{ "kind", "title", "subtitle", "lat", "lng",
 "distance_m", … }] }`, of these kinds: `business` (on Pantopus), `listing`, `category`, `address` and `place`. They come
 from the same places as the list, however far, so what is suggested is found: names first, then nearness. A listing that
-serves an area and a business that keeps its address private have no street and no point. Universal Search asks
-`GET /api/businesses/discover?include_listings=1` and Pulse `POST /api/reinvented/suggest` and `/map/ask`; the listings in
+serves an area and a business that keeps its address private have no street and no point; the row says the town it
+serves. Universal Search asks `GET /api/businesses/discover?include_listings=1` (its `business_type` is the business's
+kind in words, which every app prints under the name) and Pulse `POST /api/reinvented/suggest` and `/map/ask`; the listings in
 their answers are these too, while the switch is on for the caller.
 
 ## 8. Claim, invite, report

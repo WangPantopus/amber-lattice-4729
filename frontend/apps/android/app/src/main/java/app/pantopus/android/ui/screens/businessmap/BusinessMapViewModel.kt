@@ -256,7 +256,7 @@ private fun searchLine(
     val total = list.listingsTotal + pantopus
     return when {
         total == 0 -> "No “$q” here"
-        list.closest != null -> "${count(total)} nearby for “$q”"
+        list.closest != null -> "${count(total)} farther away for “$q”"
         else -> "${count(total)} for “$q”"
     }
 }

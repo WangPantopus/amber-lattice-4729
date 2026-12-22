@@ -700,9 +700,9 @@ function BusinessMap({ account, opening }: { account: string; opening: MapOpenin
     sub = markers.length ? `${markers.length} on Pantopus` : null;
   } else {
     const total = foundTotal;
-    line = list.data ? (total ? `${total.toLocaleString('en-US')} business${total === 1 ? '' : 'es'} ${expandedSearch ? 'nearby' : 'here'}` : 'No businesses here') : 'Finding businesses…';
+    line = list.data ? (total ? `${total.toLocaleString('en-US')} business${total === 1 ? '' : 'es'} ${expandedSearch ? 'farther away' : 'here'}` : 'No businesses here') : 'Finding businesses…';
     sub = list.data && total
-      ? `${pantopusTotal} on Pantopus · ${words ? `“${words}”${expandedSearch ? ' · widened' : ''}` : 'nearest first'}`
+      ? `${pantopusTotal} on Pantopus · ${words ? `“${words}”` : 'nearest first'}`
       : null;
   }
   const tabCount = !words && mode === 'cells' ? viewTotal.toLocaleString('en-US') : list.data ? foundTotal.toLocaleString('en-US') : undefined;

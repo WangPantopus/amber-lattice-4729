@@ -109,4 +109,4 @@ function twinsIn(handle, cell, stores) {
   return stores.filter(has).map((store) => store.id);
 }
 
-module.exports = { twinsIn };
+module.exports = { twinsIn, told, mayAgree };

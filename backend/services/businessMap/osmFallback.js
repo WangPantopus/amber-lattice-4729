@@ -16,6 +16,8 @@
  *     as its OpenStreetMap copy. A cell that hasn't been compared yet is not shown.
  *   - Enforces a hard 100 ms read deadline + 2-minute circuit breaker so OSM latency or outages NEVER slow down or
  *     error the business map: past the deadline the cells that are ready answer, and the rest are ready for the next ask.
+ *     Only a search that found nothing waits longer (reads.js, FIRST_LOOK_MS), and a search has just the cells compared
+ *     that hold a storefront with its words.
  *
  * Both files change once a month, so each cell's storefronts are worked out and compared once and kept in memory.
  *
@@ -36,6 +38,7 @@ const { weeklyHours } = require('../businessClaim/osmHours');
 const { openState } = require('./hours');
 const exclusions = require('./exclusions');
 const searchWords = require('./searchWords');
+const { told, mayAgree } = require('./osmTwins');
 
 const OSM_LISTING_ID_RE = /^osm:([nwr])([0-9]{1,20})$/;
 const OSM_CLAIM_REF_RE = /^(?:osm:)?(node|way|relation)\/([0-9]{1,20})$/;
@@ -231,18 +234,20 @@ function buildSpatialIndex(items) {
     if (item.lat === null || item.latitude === null || !Number.isFinite(lat) || !Number.isFinite(lng) || !item.name) continue;
     const key = `${Math.floor(lat / GRID_DEG)}:${Math.floor(lng / GRID_DEG)}`;
     if (!grid.has(key)) grid.set(key, []);
-    grid.get(key).push({ name: item.name, lat, lng });
+    grid.get(key).push(told({ name: item.name, lat, lng }));
   }
   return grid;
 }
 
+/** @param {object} candidate  a storefront as osmTwins.js tells it (`told`), like those of the grid */
 function isDuplicateInGrid(grid, candidate, maxDistanceM = DEDUPE_DISTANCE_M) {
   const gx = Math.floor(candidate.lat / GRID_DEG);
   const gy = Math.floor(candidate.lng / GRID_DEG);
   for (let dx = -1; dx <= 1; dx += 1) {
     for (let dy = -1; dy <= 1; dy += 1) {
       for (const other of grid.get(`${gx + dx}:${gy + dy}`) || []) {
-        if (metres(candidate.lat, candidate.lng, other.lat, other.lng) <= maxDistanceM && namesAgree(candidate.name, other.name)) return true;
+        if (mayAgree(candidate, other) && metres(candidate.lat, candidate.lng, other.lat, other.lng) <= maxDistanceM
+          && namesAgree(candidate.name, other.name)) return true;
       }
     }
   }
@@ -256,11 +261,12 @@ function dedupeOsmSelf(candidates) {
   const kept = [];
   const grid = new Map();
   for (const cand of sorted) {
-    if (isDuplicateInGrid(grid, cand, SAME_OSM_DISTANCE_M)) continue;
+    const named = told(cand);
+    if (isDuplicateInGrid(grid, named, SAME_OSM_DISTANCE_M)) continue;
     kept.push(cand);
     const key = `${Math.floor(cand.lat / GRID_DEG)}:${Math.floor(cand.lng / GRID_DEG)}`;
     if (!grid.has(key)) grid.set(key, []);
-    grid.get(key).push(cand);
+    grid.get(key).push(named);
   }
   return kept;
 }
@@ -278,16 +284,19 @@ async function storefrontsIn(cell) {
   return stores;
 }
 
-// Cells wait here to be compared with the catalog, one at a time and the latest asked first: a dense one takes a second,
-// and it takes it from the threads that answer the map.
+// Cells wait here to be compared with the catalog, one at a time: a dense one takes a second, and it takes it from the
+// threads that answer the map. The latest look goes first, and of a look's cells the nearest.
 const line = [];
 const MOST_WAITING = 400;
+let looks = 0;
 let comparingNow = false;
+
+const isSooner = (a, b) => (a.look === b.look ? a.away < b.away : a.look > b.look);
 
 async function compareNext() {
   if (comparingNow || !line.length) return;
   comparingNow = true;
-  const { cell, stores, resolve, reject } = line.pop();
+  const [{ cell, stores, resolve, reject }] = line.splice(line.reduce((best, item, i) => (isSooner(item, line[best]) ? i : best), 0), 1);
   try {
     // eslint-disable-next-line global-require -- reads.js holds the reading threads and adds these storefronts to its lists
     const has = new Set(await require('./reads').catalogHas(cell, stores));
@@ -300,9 +309,9 @@ async function compareNext() {
   }
 }
 
-function compare(cell, stores) {
+function compare(cell, stores, { look, away }) {
   return new Promise((resolve, reject) => {
-    line.push({ cell, stores, resolve, reject });
+    line.push({ cell, stores, resolve, reject, look, away });
     if (line.length > MOST_WAITING) line.shift().reject(new Error('Too many map cells are waiting to be compared'));
     compareNext();
   });
@@ -311,8 +320,10 @@ function compare(cell, stores) {
 /**
  * One map cell's storefronts that the catalog doesn't have (osmTwins.js), compared once and kept. Null when the cell
  * can't be read. Throws when it couldn't be compared.
+ * `wanted`: what a search could show; a cell with none of those needs no comparing for it. `look` and `away`: whose turn
+ * it is (compareNext).
  */
-async function newStorefrontsIn(cell) {
+async function newStorefrontsIn(cell, { wanted = null, look = 0, away = 0 } = {}) {
   const map = catalog.mapHandle();
   const stores = await storefrontsIn(cell);
   if (!stores || !map || !stores.length) return stores;
@@ -323,8 +334,11 @@ async function newStorefrontsIn(cell) {
     compared.set(key, known);
     return known;
   }
+  if (wanted && !stores.some(wanted)) return [];
+  const waiting = line.find((item) => item.cell === cell && item.look < look);
+  if (waiting) Object.assign(waiting, { look, away });
   if (!comparing.has(key)) {
-    comparing.set(key, compare(cell, stores)
+    comparing.set(key, compare(cell, stores, { look, away })
       .then((fresh) => {
         compared.set(key, fresh);
         while (compared.size > MAX_COMPARED_CELLS) compared.delete(compared.keys().next().value);
@@ -354,7 +368,6 @@ function recordSuccess() {
 /** The cells of a view, nearest `center` first, MOST_CELLS at most. */
 function cellsOf(view, center) {
   const cells = catalog.cellsCovering(view, CELL_PRECISION);
-  if (cells.length <= MOST_CELLS) return cells;
   const from = center || { lat: (view.south + view.north) / 2, lng: (view.west + view.east) / 2 };
   const away = new Map(cells.map((cell) => {
     const box = decodeGeohashBbox(cell);
@@ -364,11 +377,12 @@ function cellsOf(view, center) {
 }
 
 /**
- * The storefronts in a view that the catalog doesn't have, within the 100 ms deadline and behind the 2-minute circuit
- * breaker. Never throws. `complete` is false when some cells weren't ready.
+ * The storefronts in a view that the catalog doesn't have, within the 100 ms deadline (or `waitMs`, when that is longer)
+ * and behind the 2-minute circuit breaker. Never throws. `complete` is false when some cells weren't ready.
+ * @param {{ center?: object, wanted?: (store) => boolean, waitMs?: number }} [how]  `wanted`: newStorefrontsIn
  * @returns {Promise<{ stores: object[], complete: boolean }>}
  */
-async function readBounded(view, mode, center = null) {
+async function readBounded(view, mode, { center = null, wanted = null, waitMs = 0 } = {}) {
   if (!isEnabled() || !view || !catalog.mapHandle()) return { stores: [], complete: true };
   if (Date.now() < circuitOpenUntil) {
     metrics.observeBusinessMapOsmFallback(mode, 'circuit_open', 0);
@@ -381,14 +395,16 @@ async function readBounded(view, mode, center = null) {
   let ready = 0;
   let failed = null;
   let timer;
-  const all = Promise.all(cells.map((cell) => newStorefrontsIn(cell).then((list) => {
+  looks += 1;
+  const look = looks;
+  const all = Promise.all(cells.map((cell, away) => newStorefrontsIn(cell, { wanted, look, away }).then((list) => {
     if (!list) { failed = failed || new Error('The venues index could not be read'); return; }
     ready += 1;
     for (const store of list) stores.push(store);
   }, (err) => { failed = err; })));
   const onTime = await Promise.race([
     all.then(() => true),
-    new Promise((resolve) => { timer = setTimeout(() => resolve(false), timeoutMs()); }),
+    new Promise((resolve) => { timer = setTimeout(() => resolve(false), Math.max(timeoutMs(), waitMs)); }),
   ]);
   clearTimeout(timer);
   const seconds = (performance.now() - started) / 1000;
@@ -469,7 +485,7 @@ async function fallbackPinsForMap({
   const out = [];
   for (const store of shown(stores, { view, groups: wantedGroups, ex })) {
     if (out.length >= maxAdd) break;
-    if (store.serves_area || isDuplicateInGrid(grid, store)) continue;
+    if (store.serves_area || isDuplicateInGrid(grid, told(store))) continue;
     const open = store.hours ? openState(store.hours, store.lat, store.lng, now).open_now : null;
     if (openNow && open !== true) continue;
     out.push({
@@ -489,15 +505,18 @@ async function fallbackPinsForMap({
 /**
  * The storefronts in `view` that hold the typed words, as the rows the lists are made of (search.js), for reads.js to put
  * among the catalog's own.
- * @param {{ view, center, terms: string[][], street?: boolean, groups?: string[]|null, ex }} want  `terms`: searchWords
+ * @param {{ view, center, terms: string[][], street?: boolean, groups?: string[]|null, ex, waitMs?: number }} want
+ *   `terms`: searchWords; `waitMs`: readBounded
  * @returns {Promise<{ rows: Array<{ row: object, group: string }>, complete: boolean }>}
  */
-async function rowsForLists({ view, center = null, terms = [], street = false, groups: wantedGroups = null, ex = null }) {
+async function rowsForLists({ view, center = null, terms = [], street = false, groups: wantedGroups = null, ex = null, waitMs = 0 }) {
   if (!view) return { rows: [], complete: true };
-  const { stores, complete } = await readBounded(view, 'search', center);
   const keep = terms.length
     ? (store) => searchWords.matches(store.text ? store : { ...store, is_home_like: store.serves_area ? 1 : 0 }, terms, { street, text: store.text })
     : null;
+  // One that was corrected may hold the words now.
+  const wanted = keep && ((store) => keep(store) || Boolean(ex?.overrides?.has(store.id)));
+  const { stores, complete } = await readBounded(view, 'search', { center, wanted, waitMs });
   return {
     rows: shown(stores, { view, groups: wantedGroups, ex, keep }).map((store) => ({
       row: {

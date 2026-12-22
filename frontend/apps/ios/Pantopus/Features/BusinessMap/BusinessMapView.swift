@@ -217,7 +217,7 @@ struct BusinessMapView: View {
             if list.isEmpty, list.loading { return "Looking for \u{201C}\(searched)\u{201D}\u{2026}" }
             if list.isEmpty, list.failed { return "Couldn\u{2019}t look for \u{201C}\(searched)\u{201D}" }
             let found = list.results.count + (list.listingsTotal ?? list.listings.count)
-            let suffix = list.expandedSearch ? " nearby for \u{201C}\(searched)\u{201D}" : " for \u{201C}\(searched)\u{201D}"
+            let suffix = list.expandedSearch ? " farther away for \u{201C}\(searched)\u{201D}" : " for \u{201C}\(searched)\u{201D}"
             return "\(BusinessMapWords.count(found))\(suffix)"
         }
         switch map.mode {

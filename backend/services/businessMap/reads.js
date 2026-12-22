@@ -304,6 +304,12 @@ async function read(kind, params) {
   }
 }
 
+// An answer some storefronts weren't ready for is kept only this long.
+const PARTLY_MS = 2000;
+// The first time anyone looks around a place, its storefronts are still to be compared with the catalog (osmFallback.js).
+// They get this long before a search says that nothing there holds the words.
+const FIRST_LOOK_MS = 400;
+
 /** map.listingsForMap, off the main thread. Throws when it can't be answered. */
 const listingsForMap = (params) => read('map', params);
 
@@ -313,15 +319,17 @@ const listingsForMap = (params) => read('map', params);
  */
 async function listingsForSearch(params) {
   const ex = params.ex || (catalog.mapHandle() ? await exclusions.current() : null);
-  const ask = (q) => {
+  let complete = true;
+  const ask = (q, waitMs = 0) => {
     const { terms, street } = searchMod.wordsOf(q);
     const extra = params.view && !params.onPantopus && !params.verified
-      ? osmFallback.rowsForLists({ view: params.view, center: params.center, terms, street, groups: params.groups || null, ex })
-        .then(({ rows }) => rows)
+      ? osmFallback.rowsForLists({ view: params.view, center: params.center, terms, street, groups: params.groups || null, ex, waitMs })
+        .then((beside) => { complete = beside.complete; return beside.rows; })
       : [];
     return read('search', { ...params, q, ex, extra });
   };
-  const answer = await ask(params.q || '');
+  let answer = await ask(params.q || '');
+  if (params.q && !answer.listings_total && !complete) answer = await ask(params.q, FIRST_LOOK_MS);
   if (!params.q || answer.listings_total) return answer;
   // "best pizza in camas": with nothing found for every word, the ones that say nothing about a business are left out.
   const plain = searchWords.withoutFiller(params.q);
@@ -338,8 +346,6 @@ async function listingsForSearch(params) {
 // How far from the point OpenStreetMap storefronts are looked for, and how far when few places match close by.
 const OSM_NEAR_M = 8000;
 const OSM_FURTHER_M = 16000;
-// An answer some storefronts weren't ready for is kept only this long.
-const PARTLY_MS = 2000;
 
 /**
  * search.listingsNear, off the main thread, with the OpenStreetMap storefronts the catalog doesn't have, and kept a
@@ -356,8 +362,8 @@ async function listingsNear(params) {
     cache.groupsKey(groups), openNow ? 1 : 0, typing ? 1 : 0, loose ? 1 : 0, want, String(q).trim().toLowerCase()].join(':');
   const kept = cache.search.get(key);
   if (kept !== undefined) return kept;
-  const beside = (text, radius) => osmFallback.rowsForLists({
-    view: searchMod.boxAround(center, radius), center, ...searchMod.wordsOf(text, { typing }), groups, ex,
+  const beside = (text, radius, waitMs = 0) => osmFallback.rowsForLists({
+    view: searchMod.boxAround(center, radius), center, ...searchMod.wordsOf(text, { typing }), groups, ex, waitMs,
   });
   try {
     const answer = await cache.flights.search.run(key, async () => {
@@ -366,7 +372,9 @@ async function listingsNear(params) {
         beside(q, OSM_NEAR_M),
       ]);
       let osm = first;
-      if (fresh.listings.length + osm.rows.length < want) osm = await beside(q, OSM_FURTHER_M);
+      if (fresh.listings.length + osm.rows.length < want) {
+        osm = await beside(q, OSM_FURTHER_M, fresh.q !== q || !fresh.listings.length ? FIRST_LOOK_MS : 0);
+      }
       if (fresh.q !== q) osm = { rows: [...osm.rows, ...(await beside(fresh.q, OSM_FURTHER_M)).rows], complete: osm.complete };
       const whole = { q: fresh.q, meant: fresh.meant, listings: searchMod.withExtra(fresh.listings, osm.rows, { center, want, openNow, now }) };
       cache.search.set(key, whole, { weight: Math.max(1, whole.listings.length), ttlMs: osm.complete ? undefined : PARTLY_MS });
