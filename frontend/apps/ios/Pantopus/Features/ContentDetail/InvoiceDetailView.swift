@@ -7,9 +7,9 @@
 //  `GET /api/businesses/invoices/{id}`; the "Pay" CTA runs the real
 //  pay → PaymentSheet → confirm sequence via the view-model. PaymentSheet
 //  (presented by the SDK over the current screen) collects the card + handles
-//  SCA/3-D Secure, and the result drives a success / declined / canceled
-//  toast. On success the VM re-reads the invoice, so the paid frame is
-//  whatever the backend says it is.
+//  SCA/3-D Secure, and the result drives a success / not confirmed yet /
+//  declined / canceled toast. On success the VM re-reads the invoice, so the
+//  paid frame is whatever the backend says it is.
 //
 
 import SwiftUI
@@ -108,6 +108,9 @@ public struct InvoiceDetailView: View {
         case .paid:
             toast = ToastMessage(text: "Payment complete.", kind: .success)
             viewModel.clearPaymentStatus()
+        case .unconfirmed:
+            toast = ToastMessage(text: Self.unconfirmedText, kind: .neutral)
+            viewModel.clearPaymentStatus()
         case .canceled:
             toast = ToastMessage(text: "Payment canceled.", kind: .neutral)
             viewModel.clearPaymentStatus()
@@ -122,18 +125,21 @@ public struct InvoiceDetailView: View {
             ToastView(message: toast)
                 .padding(.bottom, Spacing.s8)
                 .transition(.move(edge: .bottom).combined(with: .opacity))
-                .accessibilityIdentifier(identifier(for: toast.kind))
+                .accessibilityIdentifier(identifier(for: toast))
                 .dismissToast(after: toast, minimum: 2.5) {
                     self.toast = nil
                 }
         }
     }
 
-    private func identifier(for kind: ToastKind) -> String {
-        switch kind {
+    /// The payment may have gone through, so nothing is claimed either way. The same words as Android's.
+    private static let unconfirmedText = "We couldn't confirm this payment yet. Check the invoice before paying again."
+
+    private func identifier(for toast: ToastMessage) -> String {
+        switch toast.kind {
         case .success: "checkout.paySuccess"
         case .error: "checkout.payDeclined"
-        case .neutral: "checkout.cancel"
+        case .neutral: toast.text == Self.unconfirmedText ? "checkout.payUnconfirmed" : "checkout.cancel"
         }
     }
 }
