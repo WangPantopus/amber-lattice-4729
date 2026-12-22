@@ -78,6 +78,7 @@ struct ReviewPhotoPicker: View {
                     .overlay { Image(uiImage: photo.image).resizable().scaledToFill() }
                     .clipShape(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
                     .accessibilityElement()
+                    .accessibilityAddTraits(.isImage)
                     .accessibilityLabel("Photo \(index + 1) of \(model.photos.count)")
                     .overlay(alignment: .topTrailing) { removeButton(photo, number: index + 1).padding(Spacing.s2) }
             }
