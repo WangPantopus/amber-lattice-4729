@@ -29,6 +29,10 @@ public struct UniversalSearchView: View {
     @Environment(\.dynamicTypeSize) private var typeSize
     /// The room the chips scroll in, for their margin.
     @State private var stripWidth: CGFloat = 0
+    /// The results' own width, which says how many items stand in a line.
+    @State private var resultsWidth: CGFloat = 0
+    /// The result the arrow keys are on.
+    @State private var keyRow: String?
 
     init(
         viewModel: UniversalSearchViewModel = UniversalSearchViewModel(),
@@ -122,6 +126,10 @@ public struct UniversalSearchView: View {
             .textInputAutocapitalization(.never)
             .focused($fieldFocused)
             .onSubmit { fieldFocused = false }
+            .onKeyPress(.downArrow) { goToResults() }
+            .onChange(of: fieldFocused) { _, isTyping in
+                if isTyping { keyRow = nil }
+            }
             .accessibilityIdentifier("universalSearchField")
 
             if !viewModel.query.isEmpty {
@@ -268,6 +276,16 @@ public struct UniversalSearchView: View {
     }
 
     private func resultsSection(_ sections: [UniversalSearchSection]) -> some View {
+        ScrollViewReader { proxy in
+            resultsScroll(sections)
+                .environment(\.universalSearchKeyRow, keyRow)
+                .background {
+                    UniversalSearchKeyButtons(row: $keyRow, lines: keyLines, proxy: proxy, open: openFromKeys)
+                }
+        }
+    }
+
+    private func resultsScroll(_ sections: [UniversalSearchSection]) -> some View {
         ScrollView {
             LazyVStack(alignment: .leading, spacing: Spacing.s0) {
                 if viewModel.activeTab == .businesses {
@@ -299,6 +317,7 @@ public struct UniversalSearchView: View {
                     }
                 }
             }
+            .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { resultsWidth = $0 }
             .wideColumnsMargins()
             .padding(.bottom, Spacing.s10)
             // While the field has the keyboard, a tap on the results only
@@ -316,14 +335,7 @@ public struct UniversalSearchView: View {
             if viewModel.showsSectionHeaders {
                 UniversalSearchSectionHeader(section: section)
             }
-            UniversalSearchResultsCard(section: section, isOnlyGroup: isOnly) { destination in
-                fieldFocused = false
-                // A business found here: its page views say Search (Wave F).
-                if case let .business(businessId) = destination {
-                    BusinessPageOpenSource.mark(.search, businessKey: businessId)
-                }
-                onOpen(destination)
-            }
+            UniversalSearchResultsCard(section: section, isOnlyGroup: isOnly, onOpen: open)
         }
     }
 
@@ -344,13 +356,72 @@ public struct UniversalSearchView: View {
             }
         }
     }
+}
+
+// MARK: - Opening
+
+private extension UniversalSearchView {
+    func open(_ destination: UniversalSearchDestination) {
+        fieldFocused = false
+        // A business found here: its page views say Search (Wave F).
+        if case let .business(businessId) = destination {
+            BusinessPageOpenSource.mark(.search, businessKey: businessId)
+        }
+        onOpen(destination)
+    }
 
     /// The business's page, at this item.
-    private func open(_ item: BusinessItemSearchResponse.Item) {
+    func open(_ item: BusinessItemSearchResponse.Item) {
         fieldFocused = false
         BusinessPageOpenSource.mark(.globalSearch, businessKey: item.business.id)
         StorefrontOpening.want(.item(item.id), businessId: item.business.id)
         onOpen(.business(businessId: item.business.id))
+    }
+}
+
+// MARK: - Keys
+
+private extension UniversalSearchView {
+    var foundSections: [UniversalSearchSection] {
+        if case let .loaded(sections) = viewModel.state { return sections }
+        return []
+    }
+
+    /// The items over the results, as this tab shows them.
+    var shownItems: [BusinessItemSearchResponse.Item] {
+        viewModel.activeTab == .all || viewModel.activeTab == .items ? viewModel.items.shown : []
+    }
+
+    /// In the order the page reads: the items (a strip is one line, their grid several), then group after group. One
+    /// group alone runs across both columns.
+    var keyLines: [[String]] {
+        var found = UniversalSearchKeyLines()
+        let items = shownItems.map { UniversalSearchKeyLines.id($0) }
+        let isStrip = viewModel.activeTab == .all
+        found.add(items, across: isStrip ? items.count : UniversalSearchItemList.columns(in: resultsWidth, at: typeSize))
+        let sections = foundSections
+        let splits = sections.count == 1 && WideLayout.splits(width: stripWidth, dynamicTypeSize: typeSize)
+        for section in sections {
+            found.add(section.results.map { UniversalSearchKeyLines.id($0) }, across: splits ? 2 : 1)
+        }
+        return found.lines
+    }
+
+    /// ↓ in the field: out of it, onto the first result.
+    func goToResults() -> KeyPress.Result {
+        guard WideLayout.isBigScreen, case .loaded = viewModel.state, let first = keyLines.first?.first else { return .ignored }
+        fieldFocused = false
+        keyRow = first
+        return .handled
+    }
+
+    /// ↩: what a tap on it does.
+    func openFromKeys(_ id: String) {
+        if let item = shownItems.first(where: { UniversalSearchKeyLines.id($0) == id }) {
+            open(item)
+        } else if let result = foundSections.flatMap(\.results).first(where: { UniversalSearchKeyLines.id($0) == id }) {
+            open(result.destination)
+        }
     }
 }
 

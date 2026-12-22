@@ -41,6 +41,7 @@ struct UniversalSearchItemStrip: View {
                     ForEach(items.shown) { item in
                         Button { onOpen(item) } label: { UniversalSearchItemCard(item: item) }
                             .buttonStyle(.plain)
+                            .universalSearchKeyPlace(UniversalSearchKeyLines.id(item), cornerRadius: Radii.xl)
                             .accessibilityIdentifier("universalSearchItem_\(item.id)")
                     }
                 }
@@ -191,15 +192,24 @@ struct UniversalSearchItemList: View {
         }
     }
 
+    private static let cardMinimum: CGFloat = 190
+
+    /// How many items stand in a line of a list this wide, for the arrow keys: cards, or a row each.
+    static func columns(in width: CGFloat, at typeSize: DynamicTypeSize) -> Int {
+        guard WideLayout.isBigScreen, !typeSize.isAccessibilitySize else { return 1 }
+        return WideLayout.gridColumnCount(width: width, phone: 2, minimum: cardMinimum, spacing: Spacing.s3)
+    }
+
     private var cards: some View {
         LazyVStack(spacing: Spacing.s3) {
             LazyVGrid(
-                columns: WideLayout.gridColumns(phone: 2, minimum: 190, spacing: Spacing.s3, alignment: .top),
+                columns: WideLayout.gridColumns(phone: 2, minimum: Self.cardMinimum, spacing: Spacing.s3, alignment: .top),
                 spacing: Spacing.s3
             ) {
                 ForEach(items.shown) { item in
                     Button { onOpen(item) } label: { UniversalSearchItemCard(item: item, fillsColumn: true) }
                         .buttonStyle(.plain)
+                        .universalSearchKeyPlace(UniversalSearchKeyLines.id(item), cornerRadius: Radii.xl)
                         .accessibilityIdentifier("universalSearchItem_\(item.id)")
                 }
             }
@@ -219,6 +229,7 @@ struct UniversalSearchItemList: View {
         LazyVStack(spacing: Spacing.s0) {
             ForEach(Array(items.shown.enumerated()), id: \.element.id) { index, item in
                 BusinessItemRow(item: item) { onOpen(item) }
+                    .universalSearchKeyPlace(UniversalSearchKeyLines.id(item))
                 if index < items.shown.count - 1 {
                     Rectangle().fill(Theme.Color.appBorderSubtle).frame(height: 1).padding(.leading, Spacing.s4)
                 }
