@@ -12,6 +12,8 @@ export type CalendarItem = Pick<StoryActionItem, 'title' | 'starts_at' | 'ends_a
   local?: string;
   /** Their calendar reminds them as it starts. */
   remind?: boolean;
+  /** An all-day one that comes back every year, with reminders at 9 a.m. a week before and on the day. */
+  yearly?: boolean;
 };
 
 const escape = (value: string) => value.replace(/\\/g, '\\\\').replace(/;/g, '\\;').replace(/,/g, '\\,').replace(/\r?\n/g, '\\n');
@@ -83,6 +85,11 @@ export function icsFor(item: CalendarItem, uid: string): string {
   if (item.place_label) lines.push(`LOCATION:${escape(item.place_label)}`);
   if (description) lines.push(`DESCRIPTION:${escape(description)}`);
   if (link) lines.push(`URL:${link}`);
+  if (item.yearly) {
+    lines.push('RRULE:FREQ=YEARLY', 'TRANSP:TRANSPARENT');
+    // Counted from midnight as the day begins.
+    for (const trigger of ['-P6DT15H', 'PT9H']) lines.push('BEGIN:VALARM', 'ACTION:DISPLAY', `DESCRIPTION:${escape(item.title)}`, `TRIGGER:${trigger}`, 'END:VALARM');
+  }
   if (item.remind) lines.push('BEGIN:VALARM', 'ACTION:DISPLAY', `DESCRIPTION:${escape(item.title)}`, 'TRIGGER:PT0M', 'END:VALARM');
   lines.push('END:VEVENT', 'END:VCALENDAR');
   return `${lines.map(fold).join('\r\n')}\r\n`;

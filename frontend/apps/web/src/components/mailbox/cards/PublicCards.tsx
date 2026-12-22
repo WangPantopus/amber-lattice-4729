@@ -468,6 +468,7 @@ function HowSendingWorks({
   mediaFreeLimit = null,
   guestSend = false,
   media = true,
+  ownPicture = false,
   className = '',
 }: {
   freeCards: number | null;
@@ -476,6 +477,8 @@ function HowSendingWorks({
   guestSend?: boolean;
   /** A photo or voice needs an account, and a card that can carry one now. */
   media?: boolean;
+  /** A card for another day can have the sender's own picture on its front, with no account. */
+  ownPicture?: boolean;
   className?: string;
 }) {
   if (guestSend) {
@@ -483,6 +486,8 @@ function HowSendingWorks({
       <ul className={`${styles.how} ${className}`} data-testid="publicCardsHow">
         <li>Free, with no account and no app, for you or for them.</li>
         <li>You send the link yourself, so it comes from you. We don’t contact anyone.</li>
+        <li>Or print it at home: one sheet of paper folds twice into a card.</li>
+        {ownPicture ? <li>Pick one of our pictures, or put your own on the front.</li> : null}
         {media ? <li>To put your own photo or voice in a card, sign in.{mediaFreeLimit ? ` Your first ${mediaFreeLimit} are free.` : ''}</li> : null}
       </ul>
     );
@@ -607,14 +612,16 @@ export function PublicCardsPage({
  * /cards once Christmas cards are over: the stamps, what sending costs, the cards made here, and the thank-you collections
  * that are open, each card with a page of its own.
  */
-export function PublicAnyDayPage({ stamps, designs, collections, inviteCode }: { stamps: ReactNode; designs: PublicDesign[]; collections: PublicCollection[]; inviteCode: string | null }) {
+export function PublicAnyDayPage({ stamps, designs, collections, inviteCode, ownPicture = false }: {
+  stamps: ReactNode; designs: PublicDesign[]; collections: PublicCollection[]; inviteCode: string | null; ownPicture?: boolean;
+}) {
   useEffect(() => { api.recordFunnelEvent('card_door_viewed', { page: 'all' }); }, []);
   const shelves = shelvesFrom(designs, collections);
   return (
     <TablePage>
       <div className={`${styles.all} ${styles.anyDay}`} data-testid="publicAnyDay">
         {stamps}
-        <HowSendingWorks freeCards={null} guestSend media={false} />
+        <HowSendingWorks freeCards={null} guestSend media={false} ownPicture={ownPicture} />
         <div className={styles.madeSlot}><CardsMadeHere /></div>
         {shelves.map((shelf) => (
           <section key={shelf.id} id={shelfAnchor(shelf.slug)} className={styles.shelf} aria-labelledby={`${shelfAnchor(shelf.slug)}-name`}>

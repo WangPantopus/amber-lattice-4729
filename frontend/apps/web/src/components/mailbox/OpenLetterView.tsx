@@ -31,6 +31,7 @@ import { isMissingName } from '@/components/profile/NamePrompt';
 import { launchFeatures } from '@/lib/featureFlags';
 import CardLinkScene, { cardLinkStyles as table, type CardLinkSceneFront } from './cards/CardLinkScene';
 import CardDay from './cards/CardDay';
+import CardKeep from './cards/CardKeep';
 import NewYearNight from './cards/NewYearNight';
 import { PaperFront } from './cards/CardPaper';
 import CardTable, { preloadTable, type TableMenuItem } from './cards/CardTable';
@@ -814,6 +815,9 @@ export default function OpenLetterView({ mailId, token, isCard = false, day = nu
   const [guestTableOpen, setGuestTableOpen] = useState(false);
   // ...and it has faded in over the card's page.
   const [guestTableShown, setGuestTableShown] = useState(false);
+  // Saving or printing it (CardKeep). One with its sender's own picture, once they've chosen to see that.
+  const [keeping, setKeeping] = useState(false);
+  const [photoSeen, setPhotoSeen] = useState(false);
   const [guestOpenedOnce, setGuestOpenedOnce] = useState(false);
   const [openingGuest, setOpeningGuest] = useState(false);
   const [guestOpenError, setGuestOpenError] = useState<string | null>(null);
@@ -1163,14 +1167,18 @@ export default function OpenLetterView({ mailId, token, isCard = false, day = nu
     const sendOne = send ? () => { rememberCardTo(letter.senderName); router.push(send); } : undefined;
     const kind = card.kind ?? '';
     const back = sendOne ? occasionWords(kind)?.back?.(first) ?? `Send ${first} one back` : null;
+    const canKeep = Boolean(guestCard && (!guestCard.card.photo || photoSeen));
     const onTable = guestTableOpen && guestCard ? (
       <CardTable
+        paused={keeping}
+        onUncovered={() => setPhotoSeen(true)}
         card={guestCard.card}
         improved={improved}
         note={guestCard.note}
         fromName={guestCard.senderName}
         toName={guestCard.toName || 'You'}
         mailedOn={guestCard.mailedOn}
+        mediaFrom={(fileId) => ({ claim: mailId, token, fileId, tz: timeZoneHere() })}
         startOnTable={straight}
         over={straight}
         onShown={() => setGuestTableShown(true)}
@@ -1178,6 +1186,7 @@ export default function OpenLetterView({ mailId, token, isCard = false, day = nu
         closeLabel="Close card"
         menu={[
           { label: 'Open it again', onSelect: () => setGuestReplay((n) => n + 1) },
+          ...(canKeep ? [{ label: 'Save or print it', onSelect: () => setKeeping(true) }] : []),
           ...(sendOne && back ? [{ label: back, onSelect: sendOne }] : []),
           { label: 'Report this card', onSelect: () => { void report(); } },
         ]}
@@ -1190,9 +1199,15 @@ export default function OpenLetterView({ mailId, token, isCard = false, day = nu
       reminderHref: `/c/${encodeURIComponent(token)}/reminder?tz=${encodeURIComponent(timeZoneHere() ?? '')}`,
       onReport: () => void report(), onStale: () => void reread(),
     };
-    if (kind === 'new_year') return onTable ?? <NewYearNight {...page} onOpen={() => void openDay()} />;
+    const photo = guestCard?.card.front && guestCard.card.photo ? guestCard.card.photo : null;
+    const keep = keeping && guestCard ? (
+      <CardKeep onClose={() => setKeeping(false)} until={letter.expiresAt ? new Date(letter.expiresAt).toLocaleDateString('en-US', { month: 'long', day: 'numeric' }) : null}
+        kept={{ card: guestCard.card, note: guestCard.note, fromName: guestCard.senderName, signature: guestCard.card.signature ?? null, mailedOn: guestCard.mailedOn,
+          address: guestCard.card.new_address ?? null, photoFrom: photo ? { claim: mailId, token, fileId: photo.file_id, tz: timeZoneHere() } : null }} />
+    ) : null;
+    if (kind === 'new_year') return <>{onTable ?? <NewYearNight {...page} onOpen={() => void openDay()} />}{keep}</>;
     // The page stays under the table: the card comes over the candle's smoke, and closing it finds everything as it was.
-    return <><CardDay {...page} kind={kind} covered={onTable !== null} hidden={onTable !== null && guestTableShown} onOpen={(played) => void openDay(played)} />{onTable}</>;
+    return <><CardDay {...page} kind={kind} covered={onTable !== null} hidden={onTable !== null && guestTableShown} onKeep={canKeep ? () => setKeeping(true) : undefined} onOpen={(played) => void openDay(played)} />{onTable}{keep}</>;
   }
 
   if (launchFeatures.cardTable && card) {
