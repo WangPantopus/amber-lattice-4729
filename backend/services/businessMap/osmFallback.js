@@ -48,6 +48,9 @@ const CHAR_TO_TYPE = { n: 'node', w: 'way', r: 'relation' };
 const DEFAULT_TIMEOUT_MS = 100;
 const CIRCUIT_FAILURE_THRESHOLD = 3;
 const CIRCUIT_COOLDOWN_MS = 2 * 60 * 1000;
+// The venues index is in trouble when it errs, or gives none of a view's cells in this long. A look that ended before it
+// is no sign of that: the first look at a place is read and compared behind it, for the next one.
+const INDEX_SLOW_MS = 2_000;
 const DEDUPE_DISTANCE_M = 120;
 const SAME_OSM_DISTANCE_M = 80;
 // Grid bucket (~220 m at mid-latitudes) for O(N+M) spatial dedup instead of O(N*M).
@@ -76,7 +79,7 @@ const COMMERCIAL_TOURISM = new Set([
 const COMMERCIAL_CRAFT = new Set(['brewery', 'winery', 'distillery']);
 const EXCLUDED_SHOP = new Set(['no', 'vacant', 'disused', 'empty', 'closed']);
 
-// Circuit breaker state (trips open for 2 minutes after consecutive timeouts/errors).
+// Circuit breaker state (trips open for 2 minutes after the index erred or was silent three looks in a row).
 let consecutiveFailures = 0;
 let circuitOpenUntil = 0;
 
@@ -326,11 +329,12 @@ function compare(cell, stores, { look, away }) {
  * One map cell's storefronts that the catalog doesn't have (osmTwins.js), compared once and kept. Null when the cell
  * can't be read. Throws when it couldn't be compared.
  * `wanted`: what a search could show; a cell with none of those needs no comparing for it. `look` and `away`: whose turn
- * it is (compareNext).
+ * it is (compareNext). `onRead` is called once the index gave the cell.
  */
-async function newStorefrontsIn(cell, { wanted = null, look = 0, away = 0 } = {}) {
+async function newStorefrontsIn(cell, { wanted = null, look = 0, away = 0, onRead = null } = {}) {
   const map = catalog.mapHandle();
   const stores = await storefrontsIn(cell);
+  if (stores && onRead) onRead();
   if (!stores || !map || !stores.length) return stores;
   const key = `${map.release || 'none'}|${venues.indexStatus().data}|${cell}`;
   const known = compared.get(key);
@@ -370,6 +374,22 @@ function recordSuccess() {
   circuitOpenUntil = 0;
 }
 
+/** Judge the index by a look that ended before it gave anything: by how its reading ends, or by INDEX_SLOW_MS of silence. */
+function judgeLater(mode, reading, { hasRead, hasFailed }) {
+  let judged = false;
+  let timer;
+  const judge = (well, isTimeout) => {
+    if (judged) return;
+    judged = true;
+    clearTimeout(timer);
+    if (well) recordSuccess();
+    else recordFailure(mode, isTimeout);
+  };
+  timer = setTimeout(() => judge(hasRead(), true), INDEX_SLOW_MS);
+  timer.unref?.();
+  reading.then(() => judge(!hasFailed(), false));
+}
+
 /** The cells of a view, nearest `center` first, MOST_CELLS at most. Only those around it are listed: a country has 750,000. */
 function cellsOf(view, center) {
   const within = (x, least, most) => Math.min(most, Math.max(least, x));
@@ -392,28 +412,28 @@ function cellsOf(view, center) {
 
 /**
  * The storefronts in a view that the catalog doesn't have, within the 100 ms deadline (or `waitMs`, when that is longer)
- * and behind the 2-minute circuit breaker. Never throws. `complete` is false when some cells weren't ready.
+ * and behind the 2-minute circuit breaker. Never throws. `complete` is false when some cells weren't ready; `pending` says
+ * that those are being read now, for the next ask.
  * @param {{ center?: object, wanted?: (store) => boolean, waitMs?: number }} [how]  `wanted`: newStorefrontsIn
- * @returns {Promise<{ stores: object[], complete: boolean }>}
+ * @returns {Promise<{ stores: object[], complete: boolean, pending: boolean }>}
  */
 async function readBounded(view, mode, { center = null, wanted = null, waitMs = 0 } = {}) {
-  if (!isEnabled() || !view || !catalog.mapHandle()) return { stores: [], complete: true };
+  if (!isEnabled() || !view || !catalog.mapHandle()) return { stores: [], complete: true, pending: false };
   if (Date.now() < circuitOpenUntil) {
     metrics.observeBusinessMapOsmFallback(mode, 'circuit_open', 0);
-    return { stores: [], complete: false };
+    return { stores: [], complete: false, pending: false };
   }
   const started = performance.now();
   const span = tracing.startChildSpan(`business_map.osm_fallback.${mode}`);
   const cells = cellsOf(view, center);
   const stores = [];
-  let ready = 0;
+  let read = 0;
   let failed = null;
   let timer;
   looks += 1;
   const look = looks;
-  const all = Promise.all(cells.map((cell, away) => newStorefrontsIn(cell, { wanted, look, away }).then((list) => {
+  const all = Promise.all(cells.map((cell, away) => newStorefrontsIn(cell, { wanted, look, away, onRead: () => { read += 1; } }).then((list) => {
     if (!list) { failed = failed || new Error('The venues index could not be read'); return; }
-    ready += 1;
     for (const store of list) stores.push(store);
   }, (err) => { failed = err; })));
   const onTime = await Promise.race([
@@ -423,16 +443,17 @@ async function readBounded(view, mode, { center = null, wanted = null, waitMs = 
   clearTimeout(timer);
   const seconds = (performance.now() - started) / 1000;
   const outcome = failed ? 'error' : onTime ? 'ok' : 'timeout';
-  // Some cells late the first time anyone looks there is how it works; none at all in time, or an error, is not.
-  if (failed || (!onTime && !ready)) {
-    recordFailure(mode, !failed);
-    if (failed) logger.warn('business_map.osm_fallback_failed', { mode, error: failed.message });
-  } else {
+  if (failed) {
+    recordFailure(mode, false);
+    logger.warn('business_map.osm_fallback_failed', { mode, error: failed.message });
+  } else if (onTime || read) {
     recordSuccess();
+  } else {
+    judgeLater(mode, all, { hasRead: () => read > 0, hasFailed: () => Boolean(failed) });
   }
   metrics.observeBusinessMapOsmFallback(mode, outcome, seconds);
   tracing.endSpan(span, outcome === 'error');
-  return { stores: stores.slice(), complete: onTime && !failed };
+  return { stores: stores.slice(), complete: onTime && !failed, pending: !onTime && !failed };
 }
 
 function applyOverrideToOsm(listing, ov) {
@@ -501,8 +522,8 @@ function shown(stores, { view, groups: wantedGroups, ex, keep = null }) {
 async function fallbackPinsForMap({
   view, groups: wantedGroups = null, openNow = false, markers = [], ex = null, now = new Date(), maxAdd = 400,
 }) {
-  if (!view || maxAdd <= 0) return [];
-  const { stores } = await readBounded(view, 'pins');
+  if (!view || maxAdd <= 0) return { pins: [], pending: false };
+  const { stores, pending } = await readBounded(view, 'pins');
   const grid = buildSpatialIndex(markers);
   const out = [];
   for (const store of shown(stores, { view, groups: wantedGroups, ex })) {
@@ -521,7 +542,7 @@ async function fallbackPinsForMap({
       brand: null,
     });
   }
-  return out;
+  return { pins: out, pending };
 }
 
 /**

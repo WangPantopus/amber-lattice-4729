@@ -11,6 +11,7 @@ import app.pantopus.android.data.api.models.businessdiscovery.BusinessMapCell
 import app.pantopus.android.data.api.models.businessdiscovery.BusinessMapListing
 import app.pantopus.android.data.api.models.businessdiscovery.BusinessMapMarker
 import app.pantopus.android.data.api.models.businessdiscovery.BusinessMapNear
+import app.pantopus.android.data.api.models.businessdiscovery.BusinessMapResponse
 import app.pantopus.android.data.api.models.businessdiscovery.BusinessSearchListing
 import app.pantopus.android.data.api.models.businessdiscovery.BusinessSuggestionDto
 import app.pantopus.android.data.api.models.businessdiscovery.ItemSearchHitDto
@@ -1108,45 +1109,73 @@ class BusinessMapViewModel
             mapJob =
                 viewModelScope.launch {
                     delay(READ_DEBOUNCE_MS)
-                    when (val answer = repository.map(box, zoom, filters)) {
-                        is NetworkResult.Success -> {
-                            val data = answer.data
-                            val mode =
-                                when (data.listingsMode) {
-                                    "pins" -> BusinessMapMode.Pins
-                                    "cells" -> BusinessMapMode.Cells
-                                    "zoom_in" -> BusinessMapMode.ZoomIn
-                                    // A server from before the map: its markers only.
-                                    else -> BusinessMapMode.Pins
-                                }
-                            _state.update {
-                                it.copy(
-                                    mode = mode,
-                                    markers = data.markers,
-                                    listings = if (mode == BusinessMapMode.Pins) data.listings else emptyList(),
-                                    cells = if (mode == BusinessMapMode.Cells) data.cells else emptyList(),
-                                    listingsTotal = data.listingsTotal,
-                                    attribution = data.attribution ?: it.attribution,
-                                    mapReading = false,
-                                    mapFailed = false,
-                                    list = if (it.searched != null) it.list.copy(rows = it.list.rows.placedBy(data.markers)) else it.list,
-                                )
-                            }
-                            if (_state.value.searched == null) {
-                                if (mode.lists) {
-                                    // Came in from a wide view (or the filters changed meanwhile): the list follows now.
-                                    if (followList && listReadFor != box to filters) readList(page = 1)
-                                } else {
-                                    // A wide view has no list (the bubbles say how many): only a search still lists.
-                                    listJob?.cancel()
-                                    listReadFor = null
-                                    _state.update { s -> s.copy(list = BusinessMapList(read = true)) }
-                                }
-                            }
-                        }
-                        is NetworkResult.Failure -> _state.update { it.copy(mapReading = false, mapFailed = true) }
+                    var asks = 1
+                    var pending = askMap(box, zoom, filters, followList, first = true)
+                    // The first look at a place: some of its shops were still being read. Asked for again, quietly.
+                    while (pending && asks < MOST_MAP_ASKS) {
+                        delay(PENDING_MS)
+                        pending = askMap(box, zoom, filters, followList, first = false)
+                        asks += 1
                     }
                 }
+        }
+
+        /** Reads the map once and shows what came. True when the server is still reading some of the shops here. */
+        private suspend fun askMap(
+            box: ReinventedBox,
+            zoom: Float,
+            filters: BusinessMapFilters,
+            followList: Boolean,
+            first: Boolean,
+        ): Boolean =
+            when (val answer = repository.map(box, zoom, filters)) {
+                is NetworkResult.Success -> {
+                    showMap(answer.data, box, filters, followList)
+                    answer.data.listingsPending
+                }
+                is NetworkResult.Failure -> {
+                    if (first) _state.update { it.copy(mapReading = false, mapFailed = true) }
+                    false
+                }
+            }
+
+        private fun showMap(
+            data: BusinessMapResponse,
+            box: ReinventedBox,
+            filters: BusinessMapFilters,
+            followList: Boolean,
+        ) {
+            val mode =
+                when (data.listingsMode) {
+                    "pins" -> BusinessMapMode.Pins
+                    "cells" -> BusinessMapMode.Cells
+                    "zoom_in" -> BusinessMapMode.ZoomIn
+                    // A server from before the map: its markers only.
+                    else -> BusinessMapMode.Pins
+                }
+            _state.update {
+                it.copy(
+                    mode = mode,
+                    markers = data.markers,
+                    listings = if (mode == BusinessMapMode.Pins) data.listings else emptyList(),
+                    cells = if (mode == BusinessMapMode.Cells) data.cells else emptyList(),
+                    listingsTotal = data.listingsTotal,
+                    attribution = data.attribution ?: it.attribution,
+                    mapReading = false,
+                    mapFailed = false,
+                    list = if (it.searched != null) it.list.copy(rows = it.list.rows.placedBy(data.markers)) else it.list,
+                )
+            }
+            if (_state.value.searched != null) return
+            if (mode.lists) {
+                // Came in from a wide view (or the filters changed meanwhile): the list follows now.
+                if (followList && listReadFor != box to filters) readList(page = 1)
+            } else {
+                // A wide view has no list (the bubbles say how many): only a search still lists.
+                listJob?.cancel()
+                listReadFor = null
+                _state.update { s -> s.copy(list = BusinessMapList(read = true)) }
+            }
         }
 
         private fun readList(page: Int) {
@@ -1280,6 +1309,10 @@ class BusinessMapViewModel
             private const val ZOOM_OUT_STEP = 2f
             private const val MIN_ZOOM = 3f
             private const val READ_DEBOUNCE_MS = 150L
+
+            /** How long the server gets to read the rest of a place's shops, and how often the map is asked in all. */
+            private const val PENDING_MS = 1_500L
+            private const val MOST_MAP_ASKS = 3
             private const val SUGGEST_DEBOUNCE_MS = 180L
             private const val MIN_SUGGEST_QUERY = 2
             private const val MAX_RECENTS = 5

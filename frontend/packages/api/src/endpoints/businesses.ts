@@ -1011,6 +1011,8 @@ export interface MapBusinessesResponse {
   /** Everything in view after the filters; `listings` holds at most 400 of them, the best first. */
   listings_total?: number;
   listings_truncated?: boolean;
+  /** The first look at a place: some of its shops are still being read. Ask again in a moment. */
+  listings_pending?: boolean;
   release?: string;
   attribution?: string;
 }

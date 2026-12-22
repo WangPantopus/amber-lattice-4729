@@ -517,7 +517,7 @@ router.get('/map', readCallerForListings, async (req, res) => {
         const view = require('../services/businessCatalog').viewOf({ south, west, north, east });
         const maxAdd = businessMap.MAX_PINS - listings.listings.length;
         if (view && maxAdd > 0 && businessMap.zoomOf(view, req.query.zoom) >= businessMap.PINS_ZOOM) {
-          const osmPins = await osmFallback.fallbackPinsForMap({
+          const { pins: osmPins, pending } = await osmFallback.fallbackPinsForMap({
             view,
             groups: mapGroups,
             openNow,
@@ -532,6 +532,8 @@ router.get('/map', readCallerForListings, async (req, res) => {
               listings_total: (listings.listings_total || 0) + osmPins.length,
             };
           }
+          // The first look at a place: some of its shops are still being read. The apps ask again in a moment.
+          if (pending) listings = { ...listings, listings_pending: true };
         }
       }
     }
@@ -582,7 +584,7 @@ router.get('/map', readCallerForListings, async (req, res) => {
 
     if (listingsOn) {
       const businessMap = require('../services/businessMap/map');
-      res.set('Cache-Control', 'private, max-age=30, stale-while-revalidate=120');
+      res.set('Cache-Control', listings?.listings_pending ? 'no-store' : 'private, max-age=30, stale-while-revalidate=120');
       return res.json({
         markers, count: markers.length, nearest_activity_center,
         ...(listings || {

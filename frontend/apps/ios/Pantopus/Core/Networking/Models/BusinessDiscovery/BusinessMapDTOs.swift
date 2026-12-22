@@ -21,11 +21,14 @@ public struct BusinessMapResponse: Decodable, Sendable, Hashable {
     public let cells: [BusinessMapCell]
     public let listingsTotal: Int?
     public let listingsTruncated: Bool
+    /// The first look at a place: some of its shops are still being read. Ask again in a moment.
+    public let listingsPending: Bool
     public let release: String?
     public let attribution: String?
 
     private enum CodingKeys: String, CodingKey {
         case markers, listings, cells, release, attribution
+        case listingsPending = "listings_pending"
         case listingsMode = "listings_mode"
         case listingsTotal = "listings_total"
         case listingsTruncated = "listings_truncated"
@@ -39,6 +42,7 @@ public struct BusinessMapResponse: Decodable, Sendable, Hashable {
         cells = c.lossyList(BusinessMapCell.self, forKey: .cells)
         listingsTotal = c.lenient(Int.self, forKey: .listingsTotal)
         listingsTruncated = c.lenient(Bool.self, forKey: .listingsTruncated) ?? false
+        listingsPending = c.lenient(Bool.self, forKey: .listingsPending) ?? false
         release = c.lenient(String.self, forKey: .release)
         attribution = c.lenient(String.self, forKey: .attribution)
     }

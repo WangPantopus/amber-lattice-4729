@@ -245,7 +245,8 @@ final class BusinessMapModel {
         return max(0, min(22, log2(360 * Double(mapSize.width) / (256 * span))))
     }
 
-    private func read() async {
+    /// `asks`: the first look at a place is answered before all its shops are read; the map asks again, three times at most.
+    private func read(asks: Int = 1) async {
         guard let region else { return }
         let box = ReinventedMapBox(region)
         let endpoint = BusinessMapEndpoints.map(
@@ -260,18 +261,17 @@ final class BusinessMapModel {
             cells = answer.cells
             listingsTotal = answer.listingsTotal
             attribution = answer.attribution ?? attribution
-            mode = switch answer.listingsMode {
-            case "pins": .pins
-            case "cells": .cells
-            case "zoom_in": .zoomIn
-            default: .pantopusOnly
-            }
+            mode = Mode(said: answer.listingsMode)
             // No listings in the answer: the switch may have gone off for this account.
             if answer.listingsMode == nil { Task { await BusinessMapFlags.shared.recheck() } }
             if let chosen, !holds(chosen) { self.chosen = nil }
             regroup()
-        } catch {
+            guard answer.listingsPending, asks < 3 else { return }
+            try? await Task.sleep(for: .milliseconds(1500))
             guard !Task.isCancelled else { return }
+            await read(asks: asks + 1)
+        } catch {
+            guard !Task.isCancelled, asks == 1 else { return }
             couldNotRead = true
             if mode == .loading { mode = .pantopusOnly }
         }
@@ -465,5 +465,16 @@ extension BusinessMapModel {
         picked = pin
         chosen = pin
         regroup()
+    }
+}
+
+private extension BusinessMapModel.Mode {
+    init(said: String?) {
+        switch said {
+        case "pins": self = .pins
+        case "cells": self = .cells
+        case "zoom_in": self = .zoomIn
+        default: self = .pantopusOnly
+        }
     }
 }

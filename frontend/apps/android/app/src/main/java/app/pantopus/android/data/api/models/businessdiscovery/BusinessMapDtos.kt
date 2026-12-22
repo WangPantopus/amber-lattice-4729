@@ -19,6 +19,8 @@ data class BusinessMapResponse(
     @Json(name = "cells") val cells: List<BusinessMapCell> = emptyList(),
     @Json(name = "listings_total") val listingsTotal: Int = 0,
     @Json(name = "listings_truncated") val listingsTruncated: Boolean = false,
+    /** The first look at a place: some of its shops are still being read. Ask again in a moment. */
+    @Json(name = "listings_pending") val listingsPending: Boolean = false,
     @Json(name = "release") val release: String? = null,
     @Json(name = "attribution") val attribution: String? = null,
 )

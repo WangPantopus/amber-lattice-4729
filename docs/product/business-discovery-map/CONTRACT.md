@@ -132,6 +132,9 @@ With `listings=1` the answer keeps `markers`, `count` and `nearest_activity_cent
 - `listings` holds at most 400, the best first (the server's order); `listings_total` is everything in view after the
   filters, and `listings_truncated` says the cap cut some.
 - `open_now` on a listing is `true`, `false` or `null` (hours not known). An app never guesses it.
+- `listings_pending: true` (only when so): the first look at a place since the server started, and the shops only
+  OpenStreetMap has are still being read. The app draws what came and asks again about 1.5 seconds later, three times in
+  all, without a loading sign. Such an answer isn't kept by any cache.
 - Each marker in `markers` gains `listing_id` (the catalog id it claimed, or null) and `group`. `groups` and `verified`
   filter the markers too; `on_pantopus=true` and `verified=true` leave `listings` empty (a listing is neither).
 - Signed in, and while Moments and Business Moments (`business_moments`) are on for the caller, each marker also gains

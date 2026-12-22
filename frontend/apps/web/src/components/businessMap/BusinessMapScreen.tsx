@@ -327,6 +327,8 @@ function BusinessMap({ account, opening }: { account: string; opening: MapOpenin
     enabled: !!map,
     placeholderData: keepPreviousData,
     staleTime: 5 * 60_000,
+    // The first look at a place: some of its shops were still being read. Asked for again in a moment, twice at most.
+    refetchInterval: ({ state }) => (state.data?.listings_pending && state.dataUpdateCount < 3 ? 1_500 : false),
     retry: 1,
   });
   const answer: MapBusinessesResponse | undefined = mapRead.data;
