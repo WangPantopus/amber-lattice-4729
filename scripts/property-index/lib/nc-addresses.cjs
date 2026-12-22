@@ -17,7 +17,9 @@ const SQUARE = 660;
 const SQUARES_AWAY = 40;
 const MILE = 5280;
 
-// The same street, or one side doesn't say: how the server matches a line to a record (identity.js onStreet).
+// How the server matches a line to a record (identity.js onStreet): the number without the zeros some counties pad it with (Carteret's "000123"), the
+// street's name, and its direction and type the same or one side not saying.
+const lineKey = ({ number, name }) => `${String(number ?? '').replace(/^0+(?=\d)/, '')}|${name}`;
 const sameStreet = (a, b) => ['pre', 'suffix', 'post'].every((part) => !a[part] || !b[part] || a[part] === b[part]);
 
 /** The county's newest list, unzipped. `name` is the county's as the bucket writes it: BEAUFORT, NEWHANOVER. */
@@ -59,7 +61,7 @@ function addressList(work, county) {
     const { number, name, pre, suffix, post } = parse(row.St_Address || '') || {};
     if (name) streets.add(name);
     const listed = { x, y, zip, city: town, pre, suffix, post };
-    for (const [map, key] of [[squares, `${Math.floor(x / SQUARE)},${Math.floor(y / SQUARE)}`], [lines, `${number}|${name}`]]) {
+    for (const [map, key] of [[squares, `${Math.floor(x / SQUARE)},${Math.floor(y / SQUARE)}`], [lines, lineKey({ number, name })]]) {
       if (!map.has(key)) map.set(key, []);
       map.get(key).push(listed);
     }
@@ -91,7 +93,7 @@ function addressList(work, county) {
   };
   const placeOf = (address, point) => {
     if (!point) return null;
-    const same = (lines.get(`${address.number}|${address.name}`) || []).filter((listed) => sameStreet(listed, address)).sort((a, b) => feet(a, point) - feet(b, point));
+    const same = (lines.get(lineKey(address)) || []).filter((listed) => sameStreet(listed, address)).sort((a, b) => feet(a, point) - feet(b, point));
     const own = same.length && feet(same[0], point) < MILE ? same[0] : nearest(point);
     if (!own) return null;
     // The same line somewhere else in the same town, under another ZIP (around Hickory, 221 times): only the ZIP tells them apart, and a town would
@@ -102,4 +104,18 @@ function addressList(work, county) {
   return { street, placeOf };
 }
 
-module.exports = { addressList };
+/**
+ * Gives the records with no ZIP the places found for them (`places`, by record id), once condoBuildings has run: a condo building's id is made from
+ * its address, and must stay what it was. The building takes its first unit's place.
+ */
+function fillPlaces(records, places) {
+  for (const { id, parent } of records) if (parent && !places.has(parent)) places.set(parent, places.get(id));
+  // A file with no ZIP that names a town names a township or a municipality (Jackson, Alamance), not the town people write: both come from the list.
+  for (const { id, address } of records) {
+    const place = places.get(id);
+    if (place && !address.zip) Object.assign(address, place);
+    else if (place && !address.city) address.city = place.city;
+  }
+}
+
+module.exports = { addressList, fillPlaces };

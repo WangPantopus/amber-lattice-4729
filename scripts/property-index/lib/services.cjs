@@ -31,9 +31,10 @@ async function getJson(url, label) {
  * A layer's rows in object ID order, so paging stays fast however large the layer is.
  * @param {string} url       The layer, ending in its number
  * @param {string[]} fields  The columns to ask for
- * @param {object} [options] { where, oid: the layer's object ID column, pageSize, optional: columns some layers don't have }
+ * @param {object} [options] { where, oid: the layer's object ID column, pageSize, optional: columns some layers don't have,
+ *   centroids: a coordinate system's code, for each row's shape's middle in it as `centroid` ([x, y], or null) }
  */
-async function* layerRows(url, fields, { where = '1=1', oid = 'OBJECTID', pageSize = 2000, optional = [] } = {}) {
+async function* layerRows(url, fields, { where = '1=1', oid = 'OBJECTID', pageSize = 2000, optional = [], centroids = null } = {}) {
   let last = -1;
   let rows = 0;
   let columns = fields;
@@ -45,7 +46,7 @@ async function* layerRows(url, fields, { where = '1=1', oid = 'OBJECTID', pageSi
   for (;;) {
     const query = new URLSearchParams({
       where: `(${where}) AND ${oid} > ${last}`, outFields: [oid, ...columns].join(','), returnGeometry: 'false', orderByFields: oid,
-      resultRecordCount: String(pageSize), f: 'json',
+      resultRecordCount: String(pageSize), f: 'json', ...(centroids ? { returnCentroid: 'true', outSR: centroids } : {}),
     });
     const page = await getJson(`${url}/query?${query}`, `A map layer at row ${rows}`);
     const features = page.features || [];
@@ -53,7 +54,8 @@ async function* layerRows(url, fields, { where = '1=1', oid = 'OBJECTID', pageSi
     for (const feature of features) {
       last = feature.attributes[oid];
       rows += 1;
-      yield feature.attributes;
+      const { x, y } = feature.centroid || {};
+      yield centroids ? { ...feature.attributes, centroid: Number.isFinite(x) && Number.isFinite(y) ? [x, y] : null } : feature.attributes;
     }
   }
 }

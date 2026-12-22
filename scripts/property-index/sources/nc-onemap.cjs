@@ -21,7 +21,7 @@ const { year, isoDate, zipCode, realUnit, onRecord } = require('../lib/addresses
 const { positive, put, word } = require('../lib/values.cjs');
 const { mapLot } = require('../lib/held.cjs');
 const { condoBuildings } = require('../lib/condos.cjs');
-const { addressList } = require('../lib/nc-addresses.cjs');
+const { addressList, fillPlaces } = require('../lib/nc-addresses.cjs');
 const { log } = require('../lib/log.cjs');
 
 const BUCKET = 'https://dit-cgia-gis-data.s3.amazonaws.com';
@@ -334,14 +334,7 @@ async function countyEntry(work, lists, name, { key, date, older }, { useDescrip
   // A county whose file has no street numbers has nothing to look up.
   if (!byCounty.length) return null;
   for (const building of condoBuildings(byCounty, { fips, county })) byCounty.push(building);
-  // The ZIP and town go in only now: a condo building's id is made from its address, and must stay what it was. It takes its first unit's.
-  for (const { id, parent } of byCounty) if (parent && !nearby.has(parent)) nearby.set(parent, nearby.get(id));
-  // A file with no ZIP that names a town names a township or a municipality (Jackson, Alamance), not the town people write: both come from the list.
-  for (const { id, address } of byCounty) {
-    const near = nearby.get(id);
-    if (near && !address.zip) Object.assign(address, near);
-    else if (near && !address.city) address.city = near.city;
-  }
+  fillPlaces(byCounty, nearby);
   return {
     fips, state: 'NC', name: county, publisher: 'NC OneMap', dataset: 'county parcels and building layer', method: 'state', source: 'nc-onemap', title: 'State records', as_of: date, stale_after_days: 400, records: byCounty,
   };
