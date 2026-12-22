@@ -20,38 +20,11 @@ struct HomePostalVerificationView: View {
 
     var body: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: Spacing.s5) {
-                if viewModel.offersOneTapMail {
-                    oneTapIntro
-                } else {
-                    Text("Verify your address by mail").scaledFont(24, weight: .semibold)
-                    Text(
-                        "We'll mail a postcard with a code to this Home's address. "
-                            + "Enter the code when it arrives to verify that you live here."
-                    )
-                    .scaledFont(16).foregroundStyle(Theme.Color.appTextSecondary)
-                }
-                if let error = viewModel.error, !viewModel.asksAboutScannedCard {
-                    Text(error).scaledFont(16).accessibilityIdentifier("homePostalError")
-                }
-                if let draft = viewModel.pending {
-                    recovery(draft)
-                } else if viewModel.isWorking {
-                    ProgressView("Checking…").accessibilityIdentifier("homePostalLoading")
-                } else if viewModel.asksAboutScannedCard {
-                    scannedCardQuestion
-                } else if viewModel.offersOneTapMail, let address = viewModel.status?.mailingAddress {
-                    oneTapMail(address)
-                } else if let status = viewModel.status {
-                    currentStatus(status)
-                } else {
-                    Button("Try again") { Task { await viewModel.open() } }
-                        .frame(minHeight: 44)
-                        .accessibilityIdentifier("homePostalRetry")
-                }
-            }
-            .padding(Spacing.s5)
-            .frame(maxWidth: .infinity, alignment: .leading)
+            // Where the page holds two columns: what this is and where the card goes on the left, what to do now (the
+            // code, the address, the steps) on the right. One column (phones, narrow windows) keeps this order.
+            WideColumns { columns }
+                .padding(Spacing.s5)
+                .frame(maxWidth: .infinity, alignment: .leading)
         }
         .scrollDismissesKeyboard(.interactively)
         .submitLabel(.done)
@@ -99,6 +72,59 @@ struct HomePostalVerificationView: View {
                 .accessibilityIdentifier("homePostalConfirmCancel")
         } message: {
             Text("If it already went through, it stays. Discarding can't recall a postcard that's already been mailed.")
+        }
+    }
+
+    @ViewBuilder private var columns: some View {
+        intro
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .placeColumn(.leading, order: 0)
+        if let error = viewModel.error, !viewModel.asksAboutScannedCard {
+            section(Text(error).scaledFont(16).accessibilityIdentifier("homePostalError"), .leading, order: 1)
+        }
+        if let draft = viewModel.pending {
+            section(recovery(draft), .trailing, order: 2)
+        } else if viewModel.isWorking {
+            section(ProgressView("Checking…").accessibilityIdentifier("homePostalLoading"), .trailing, order: 2)
+        } else if viewModel.asksAboutScannedCard {
+            section(scannedCardQuestion, .trailing, order: 2)
+        } else if viewModel.offersOneTapMail, let address = viewModel.status?.mailingAddress {
+            section(oneTapAddress(address), .leading, order: 2)
+            section(oneTapSteps, .trailing, order: 3, gap: Spacing.s4)
+        } else if let status = viewModel.status {
+            section(VStack(alignment: .leading, spacing: Spacing.s5) { postcardStatus(status) }, .leading, order: 2)
+            section(VStack(alignment: .leading, spacing: Spacing.s5) { currentActions(status) }, .trailing, order: 3)
+        } else {
+            section(
+                Button("Try again") { Task { await viewModel.open() } }
+                    .frame(minHeight: 44)
+                    .accessibilityIdentifier("homePostalRetry"),
+                .trailing,
+                order: 2
+            )
+        }
+    }
+
+    /// A part after the first, `gap` below the one before it; the first on the right starts level with the heading.
+    private func section(_ view: some View, _ column: PlaceColumn, order: Int, gap: CGFloat = Spacing.s5) -> some View {
+        view
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.top, gap)
+            .placeColumn(column, order: order, trimsTop: column == .trailing ? gap : 0)
+    }
+
+    @ViewBuilder private var intro: some View {
+        if viewModel.offersOneTapMail {
+            oneTapIntro
+        } else {
+            VStack(alignment: .leading, spacing: Spacing.s5) {
+                Text("Verify your address by mail").scaledFont(24, weight: .semibold)
+                Text(
+                    "We'll mail a postcard with a code to this Home's address. "
+                        + "Enter the code when it arrives to verify that you live here."
+                )
+                .scaledFont(16).foregroundStyle(Theme.Color.appTextSecondary)
+            }
         }
     }
 
@@ -150,8 +176,9 @@ struct HomePostalVerificationView: View {
         .clipShape(RoundedRectangle(cornerRadius: Radii.lg))
     }
 
+    /// Where the postcard is.
     @ViewBuilder
-    private func currentStatus(_ status: HomePostalStatus) -> some View {
+    private func postcardStatus(_ status: HomePostalStatus) -> some View {
         if let postcard = status.postcard {
             postcardSummary(postcard)
         } else {
@@ -161,6 +188,11 @@ struct HomePostalVerificationView: View {
             Text(HomePostalMessages.restriction(restriction)).scaledFont(16)
                 .accessibilityIdentifier("homePostalRestriction")
         }
+    }
+
+    /// What there is to do about it: send it, another way, the address, the code.
+    @ViewBuilder
+    private func currentActions(_ status: HomePostalStatus) -> some View {
         if status.canResume, let original = status.originalRequest, let address = original["address"] {
             Text("Your postcard isn't sent yet").scaledFont(20, weight: .semibold)
             Text(addressLabel(address)).scaledFont(16).accessibilityIdentifier("homePostalResumeAddress")
@@ -284,6 +316,9 @@ struct HomePostalVerificationView: View {
         }
     }
 
+}
+
+extension HomePostalVerificationView {
     private func dismissKeyboard() {
         UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
     }

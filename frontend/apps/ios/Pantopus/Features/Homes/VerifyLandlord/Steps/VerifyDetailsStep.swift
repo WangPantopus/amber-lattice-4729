@@ -34,10 +34,21 @@ struct VerifyDetailsStep: View {
             VerifyErrorSummaryBanner(errors: .init(), serverMessage: message, title: viewModel.submissionErrorTitle)
         }
 
-        BusinessInfoCard(viewModel: viewModel)
-        LeaseUploadCard(viewModel: viewModel)
-        PropertyManagerCard(viewModel: viewModel)
-        TenancyCard(viewModel: viewModel)
+        // Two columns where the step holds them: who owns and manages the rental, then the lease and the tenancy. One
+        // column (phones, narrow windows) keeps this order.
+        WideColumns {
+            BusinessInfoCard(viewModel: viewModel)
+                .placeColumn(.leading, order: 0)
+            LeaseUploadCard(viewModel: viewModel)
+                .padding(.top, Spacing.s5)
+                .placeColumn(.trailing, order: 1, trimsTop: Spacing.s5)
+            PropertyManagerCard(viewModel: viewModel)
+                .padding(.top, Spacing.s5)
+                .placeColumn(.leading, order: 2)
+            TenancyCard(viewModel: viewModel)
+                .padding(.top, Spacing.s5)
+                .placeColumn(.trailing, order: 3, trimsTop: Spacing.s5)
+        }
 
         VerifyEncryptionFootnote()
     }
