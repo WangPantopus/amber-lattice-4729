@@ -2,8 +2,8 @@
 
 // The Home Money Check's appeal packet: what it holds, buying it, and the download. Every word about the packet comes
 // from the server (backend/services/appealPacket.js), so the page and the PDF say the same thing. Only the Home's
-// confirmed owner gets one, where the county is switched on for it and values the home above similar homes; anyone
-// else sees that there is none for this home.
+// confirmed owner gets one, where the county is switched on for it and values the home above similar homes, and in
+// Washington only where similar homes also sold for less; anyone else sees that there is none for this home.
 //
 // Buying is Stripe's own checkout page. It sends the buyer back here with `packet_session`, which the server checks
 // with Stripe before the download opens; `packet_cancelled` means they left without paying.
@@ -106,7 +106,8 @@ export default function AppealPacketPage() {
         <div className="bg-app-surface border border-app-border rounded-2xl shadow-sm p-[18px]" data-testid="appeal-packet-none">
           <div className="text-[15.5px] font-semibold text-app-text">There is no packet for this home</div>
           <div className="text-[13.5px] text-app-text-secondary leading-[20px] mt-2">
-            A packet is made for a home&apos;s confirmed owner, where the county&apos;s value is above similar homes on the street.
+            A packet is made for a home&apos;s confirmed owner, where the county&apos;s value is above similar homes on the street. In
+            Washington, similar homes nearby must also have sold for less, because boards there go by sales.
           </div>
         </div>
       ) : null}

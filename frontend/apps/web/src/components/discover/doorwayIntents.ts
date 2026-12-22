@@ -1,4 +1,4 @@
-import type { DiscoverySearchResult } from '@pantopus/api';
+import type { DiscoverySearchResult, ItemSearchResult } from '@pantopus/api';
 
 // "Order, Book & Shop" (navigation simplification, spec 2.1b): four one-tap intents over the business results and the
 // action each business card leads with. Read only from what the search already answers for each business: the items the
@@ -51,6 +51,14 @@ export function fitsIntent(result: DiscoverySearchResult, intent: DoorwayIntent 
   if (intent === 'order') return canOrder(result);
   if (intent === 'book') return canBook(result);
   return canQuote(result);
+}
+
+/** The same for one thing to buy or book. */
+export function itemFitsIntent(item: ItemSearchResult, intent: DoorwayIntent | null): boolean {
+  if (intent === 'order') return item.is_orderable;
+  if (intent === 'book') return item.bookable;
+  if (intent === 'quote') return item.can_ask_quote === true;
+  return true;
 }
 
 /** The action a business card leads with: "Order" (or "Sold out" when every matched item to order is out), "Book", "Ask quote". */

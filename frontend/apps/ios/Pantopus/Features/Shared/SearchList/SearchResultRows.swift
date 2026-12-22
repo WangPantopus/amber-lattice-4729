@@ -10,22 +10,43 @@
 import SwiftUI
 
 /// The results, or the grey rows while they load: one list, or `columns` on an iPad and the Duo. The choice between the
-/// two never changes on a device, so a fold keeps the place; `WideLayout.gridColumns` follows the fold itself.
+/// two never changes on a device, so a fold keeps the place; `WideLayout.gridColumns` follows the fold itself. The
+/// accessibility text sizes keep one column of the same grid.
 struct SearchResultRows<Rows: View>: View {
     let columns: [GridItem]?
-    /// Between the rows, and between the columns when the rows bring no margins of their own.
-    var gap: CGFloat = 0
     @ViewBuilder let rows: () -> Rows
+
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
     var body: some View {
         if let columns, WideLayout.mayBeBigScreen {
-            LazyVGrid(columns: columns.map(spaced), spacing: gap, content: rows)
+            LazyVGrid(
+                columns: dynamicTypeSize.isAccessibilitySize
+                    ? [GridItem(.flexible(), alignment: columns.first?.alignment)] : columns,
+                spacing: 0,
+                content: rows
+            )
         } else {
-            LazyVStack(spacing: gap, content: rows)
+            LazyVStack(spacing: 0, content: rows)
         }
     }
+}
 
-    private func spaced(_ column: GridItem) -> GridItem {
-        gap == 0 ? column : GridItem(column.size, spacing: gap, alignment: column.alignment)
+/// A grey row while the results load, with margins of its own as a result has, so both stand in the same columns.
+struct SearchResultShimmerRow: View {
+    var body: some View {
+        HStack(spacing: Spacing.s3) {
+            Shimmer(width: 40, height: 40, cornerRadius: Radii.pill)
+            VStack(alignment: .leading, spacing: Spacing.s1) {
+                Shimmer(width: 180, height: 14)
+                Shimmer(width: 120, height: 12)
+            }
+            Spacer()
+        }
+        .padding(Spacing.s3)
+        .background(Theme.Color.appSurface)
+        .clipShape(RoundedRectangle(cornerRadius: Radii.md))
+        .padding(.horizontal, Spacing.s4)
+        .padding(.vertical, Spacing.s3 / 2)
     }
 }

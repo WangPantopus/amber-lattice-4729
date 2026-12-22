@@ -14,6 +14,7 @@
  *   GET   /:businessId/claim/status              business_claim
  *   GET   /:businessId/file                       business_file   the owner's business file
  *   PATCH /:businessId/file                       business_file   confirm, fix, hide or unhide a line
+ *   POST  /:businessId/file/website-check         business_file   what the business's website says differently
  *
  * Every route needs a signed-in person; with its switch off for them it answers 404 { error: 'Not found' }.
  * Business routes act for the business with profile.edit (services/businessActing.js).
@@ -30,6 +31,7 @@ const { find } = require('../services/businessClaim/find');
 const { enrichPreview } = require('../services/businessClaim/enrich');
 const ladder = require('../services/businessClaim/ladder');
 const businessFile = require('../services/businessClaim/businessFile');
+const { checkWebsite } = require('../services/businessClaim/websiteCheck');
 
 const router = express.Router();
 const claimOn = requireFeatureFlag('business_claim');
@@ -42,6 +44,7 @@ const perPerson = (windowMs, limit, message) => rateLimit({
 });
 const findLimiter = perPerson(60_000, 90, 'Too many searches. Wait a moment and try again.');
 const enrichLimiter = perPerson(60_000, 20, 'Too many lookups. Wait a moment and try again.');
+const websiteLimiter = perPerson(60_000, 6, 'Too many website checks. Wait a minute and try again.');
 const startLimiter = perPerson(10 * 60_000, 15, 'Too many requests. Wait a few minutes and try again.');
 const confirmLimiter = perPerson(10 * 60_000, 40, 'Too many tries. Wait a few minutes and try again.');
 
@@ -78,11 +81,15 @@ const body = (req) => (req.body && typeof req.body === 'object' ? req.body : {})
 
 router.get('/find', verifyToken, claimOn, findLimiter, answer('find', (req) => find(req.query || {})));
 
-router.post('/enrich-preview', verifyToken, claimOn, enrichLimiter, answer('enrich', async (req) => {
-  // The website reader stops when the app hangs up.
+/** Ends when the app hangs up: the website reader stops with it. */
+function hangUpSignal(req) {
   const hangUp = new AbortController();
   req.res.on('close', () => { if (!req.res.writableFinished) hangUp.abort(); });
-  const result = await enrichPreview(body(req), { userId: A(req), signal: hangUp.signal });
+  return hangUp.signal;
+}
+
+router.post('/enrich-preview', verifyToken, claimOn, enrichLimiter, answer('enrich', async (req) => {
+  const result = await enrichPreview(body(req), { userId: A(req), signal: hangUpSignal(req) });
   if (result && result.unavailable) {
     throw new ClaimError(503, 'proof_unavailable', 'We can\'t look that business up right now. Try again soon.');
   }
@@ -113,5 +120,7 @@ const file = [verifyToken, fileOn, actingWithEdit];
 router.get('/:businessId/file', ...file, answer('file', (req) => businessFile.readFile(B(req))));
 router.patch('/:businessId/file', ...file, confirmLimiter,
   answer('file_patch', (req) => businessFile.changeFile(B(req), A(req), body(req))));
+router.post('/:businessId/file/website-check', ...file, websiteLimiter,
+  answer('website_check', (req) => checkWebsite(B(req), A(req), { signal: hangUpSignal(req) })));
 
 module.exports = router;

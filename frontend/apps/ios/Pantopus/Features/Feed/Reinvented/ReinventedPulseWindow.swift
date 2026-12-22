@@ -217,8 +217,6 @@ struct ReinventedPulseWindowArea: Equatable {
 @Observable
 @MainActor
 final class ReinventedPulseWindowPlace {
-    static let shared = ReinventedPulseWindowPlace()
-
     /// The window's frame at rest in the Pulse view's own space; nil while the phone's sheet shows the list.
     private(set) var frame: CGRect?
 
@@ -253,6 +251,41 @@ final class ReinventedPulseWindowPlace {
     }
 }
 
+/// What one window's Pulse keeps for itself where an iPad shows Pulse in two (`ReinventedMapModel.inWindow`): where its
+/// list window rests, and the place searched in its lens.
+@Observable
+@MainActor
+final class ReinventedPulseInWindow {
+    let list = ReinventedPulseWindowPlace()
+    var searched = ReinventedSearchedPlace.shared
+}
+
+extension ReinventedMapModel {
+    var listWindow: ReinventedPulseWindowPlace {
+        inWindow.list
+    }
+
+    var searched: ReinventedSearchedPlace {
+        inWindow.searched
+    }
+}
+
+/// Tells the map which app window it is in, and opens the composer in the window Post was chosen in.
+struct ReinventedPulseOwnWindow: ViewModifier {
+    let map: ReinventedMapModel
+    let onPost: () -> Void
+    @Environment(\.appSceneID) private var sceneID
+
+    func body(content: Content) -> some View {
+        content
+            .onChange(of: sceneID, initial: true) { _, id in map.inWindow.searched = .of(window: id) }
+            // Post was chosen (a long press on +, or "Post · stays" in the Studio): today's composer, on the Pulse stack.
+            .onChange(of: ReinventedCreateSwitch.shared.postOpenings) { _, _ in
+                if AppScenes.shared.takesLinks(in: sceneID) { onPost() }
+            }
+    }
+}
+
 /// Filters side by side (PHASE-6 §8 N): a card 360 pt wide at the right, under the top line, with its own scroll (today's
 /// Filters sheet of this build inside it). A swipe on its handle toward the right edge, a tap outside it, Escape or Done
 /// put it away (Done keeps the choice, as the sheet's).
@@ -284,7 +317,7 @@ struct ReinventedPulseFiltersCard: View {
             .shadow(color: .black.opacity(0.16), radius: 12, y: 3)
             .padding(.top, top)
             .padding(.trailing, ReinventedPulseWindowArea.margin)
-            .pulseShortcut("Close Filters", .cancelAction, action: onClose)
+            .closesOnEscape("Close Filters", perform: onClose)
         }
         .transition(.move(edge: .trailing).combined(with: .opacity))
         .accessibilityIdentifier("reinventedPulse.filtersCard")
@@ -320,19 +353,8 @@ extension View {
             }
         }
         .animation(.snappy(duration: 0.25), value: shown.wrappedValue)
-        .pulseShortcut("Show or close Filters", KeyboardShortcut("f")) {
+        .unseenShortcut("Show or close Filters", KeyboardShortcut("f")) {
             if enabled || shown.wrappedValue { shown.wrappedValue.toggle() }
-        }
-    }
-
-    /// A key on an iPad's keyboard (or Escape) that does `action`: an unseen button, so it does not show or speak (the
-    /// visible controls do the same for touch and VoiceOver).
-    func pulseShortcut(_ title: String, _ shortcut: KeyboardShortcut, action: @escaping () -> Void) -> some View {
-        background {
-            Button(title, action: action)
-                .keyboardShortcut(shortcut)
-                .opacity(0)
-                .accessibilityHidden(true)
         }
     }
 }

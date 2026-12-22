@@ -25,33 +25,37 @@ extension HomePostalVerificationView {
         }
     }
 
-    /// Where the card goes, the three steps, and who the code works for.
-    func oneTapMail(_ address: HomeResidencyAddressSnapshot) -> some View {
-        VStack(alignment: .leading, spacing: Spacing.s4) {
-            oneTapCard {
-                VStack(alignment: .leading, spacing: Spacing.s1) {
-                    Text("Mailing to", style: .overline)
-                        .foregroundStyle(Theme.Color.appTextMuted)
-                    Text([address.line1, address.line2].filter { !$0.isEmpty }.joined(separator: ", "))
-                        .scaledFont(18, weight: .semibold)
+    /// Where the card goes.
+    func oneTapAddress(_ address: HomeResidencyAddressSnapshot) -> some View {
+        oneTapCard {
+            VStack(alignment: .leading, spacing: Spacing.s1) {
+                Text("Mailing to", style: .overline)
+                    .foregroundStyle(Theme.Color.appTextMuted)
+                Text([address.line1, address.line2].filter { !$0.isEmpty }.joined(separator: ", "))
+                    .scaledFont(18, weight: .semibold)
+                    .foregroundStyle(Theme.Color.appText)
+                    .fixedSize(horizontal: false, vertical: true)
+                Text("\(address.city), \(address.state) \(address.postalCode)")
+                    .scaledFont(15)
+                    .foregroundStyle(Theme.Color.appTextSecondary)
+                Button { onAddressWrong() } label: {
+                    Text("This address is wrong")
+                        .scaledFont(15, weight: .medium)
                         .foregroundStyle(Theme.Color.appText)
-                        .fixedSize(horizontal: false, vertical: true)
-                    Text("\(address.city), \(address.state) \(address.postalCode)")
-                        .scaledFont(15)
-                        .foregroundStyle(Theme.Color.appTextSecondary)
-                    Button { onAddressWrong() } label: {
-                        Text("This address is wrong")
-                            .scaledFont(15, weight: .medium)
-                            .foregroundStyle(Theme.Color.appText)
-                            .frame(minHeight: 44)
-                            .contentShape(Rectangle())
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityIdentifier("homePostalAddressWrong")
+                        .frame(minHeight: 44)
+                        .contentShape(Rectangle())
                 }
+                .buttonStyle(.plain)
+                .accessibilityIdentifier("homePostalAddressWrong")
             }
-            .accessibilityElement(children: .contain)
-            .accessibilityIdentifier("homePostalMailingTo")
+        }
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("homePostalMailingTo")
+    }
+
+    /// The three steps, and who the code works for.
+    var oneTapSteps: some View {
+        VStack(alignment: .leading, spacing: Spacing.s4) {
             oneTapCard {
                 VStack(alignment: .leading, spacing: Spacing.s3) {
                     oneTapStep(1, title: "Today", detail: "We print your card.")

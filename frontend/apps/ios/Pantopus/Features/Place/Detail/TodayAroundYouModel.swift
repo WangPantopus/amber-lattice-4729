@@ -160,7 +160,7 @@ final class TodayAroundYouModel {
     /// The open post's model, the same one however often its screen is made.
     func model(forPost postId: String) -> PulsePostDetailViewModel {
         if let postModel, postModel.postId == postId { return postModel }
-        let model = PulsePostDetailViewModel(postId: postId, currentUserId: viewerId)
+        let model = UnsentReplies.shared.page(postId: postId, viewerId: viewerId)
         postModel = model
         return model
     }

@@ -16,7 +16,7 @@ struct CardPassOnSealPage: View {
     var body: some View {
         CardTableScreen(model: table, menuItems: [], isSender: true, closeLabel: closeLabel, canShare: false, onClose: close)
             .sheet(isPresented: Binding(get: { table.linkShareText != nil }, set: { if !$0 { table.linkShareText = nil } })) {
-                SystemShareSheet(items: [table.linkShareText ?? ""])
+                SystemShareSheet(items: [table.linkShareText ?? ""]) { table.linkSent() }
             }
             .confirmationDialog(
                 "Take it back?",
