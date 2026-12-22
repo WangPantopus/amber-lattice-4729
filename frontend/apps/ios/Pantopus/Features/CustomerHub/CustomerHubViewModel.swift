@@ -53,6 +53,8 @@ public final class CustomerHubViewModel: ListOfRowsDataSource {
     var toast: ToastMessage?
     /// The receipt on screen.
     var paper: URL?
+    /// The app's window the list is in, for the receipt's file.
+    @ObservationIgnored var window: String?
     var writing: BusinessReviewModel?
     /// The items open beside the list on a big screen.
     var itemsOpen = 0
@@ -450,7 +452,7 @@ extension CustomerHubViewModel {
         isOpening = true
         defer { isOpening = false }
         do {
-            paper = try await CustomerPapers.read(path: path, name: name, api: api)
+            paper = try await CustomerPapers.read(path: path, name: name, window: window, api: api)
         } catch {
             toast = ToastMessage(
                 text: MoneyErrorBody.message(for: error, fallback: "Couldn't open this. Try again."),

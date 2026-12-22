@@ -45,6 +45,8 @@ struct InvoiceRecipientPicker: View {
                     Button { viewModel.clearRecipient() } label: {
                         Icon(.x, size: 16, color: Theme.Color.appTextSecondary)
                             .frame(width: 32, height: 32)
+                            .pointerHighlight(cornerRadius: Radii.pill)
+                            .hitAreaOnBigScreens(horizontal: 6, vertical: 6)
                     }
                     .buttonStyle(.plain)
                     .accessibilityLabel("Change recipient")

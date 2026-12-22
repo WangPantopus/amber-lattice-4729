@@ -19,6 +19,8 @@ struct PaidScreenView: View {
     @State private var paper: URL?
     @State private var isReadingPaper = false
     @State private var paperProblem: String?
+    /// The app's window this is in, for the receipt's file.
+    @Environment(\.appSceneID) private var sceneID
     private let api: APIClient
 
     init(
@@ -93,7 +95,8 @@ struct PaidScreenView: View {
         defer { isReadingPaper = false }
         do {
             let path = CustomerTransactionsEndpoints.receiptPath(invoiceId: invoiceId)
-            paper = try await CustomerPapers.read(path: path, name: "Receipt from \(paid.businessName)", api: api)
+            let name = "Receipt from \(paid.businessName)"
+            paper = try await CustomerPapers.read(path: path, name: name, window: sceneID, api: api)
         } catch {
             paperProblem = MoneyErrorBody.message(for: error, fallback: "Couldn't open the receipt. Try again.")
         }
