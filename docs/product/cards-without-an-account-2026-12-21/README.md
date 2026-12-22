@@ -30,7 +30,7 @@ A stranger who pressed "Send this card — free" met ten screens, nine fields an
 
 **The pictures.** Where a person picks a card, every picture made with AI says "Picture made with AI", in the line that names a museum painting's artist. The server sends it, so the phone apps already in the stores show it too. A card someone was sent doesn't carry the label.
 
-**For members.** A card by link ends on "Send the link", with Done beside it (web; the phones follow). For both, the addressed envelope stays on the table until the link is shared, and leaves then: before, it flew off as if it had been sent.
+**For members.** On the web, iPhone and Android, a card by link ends on "Send the link", with Done beside it. The addressed envelope stays on the table until the link is shared, and leaves then; before, it flew off as if it had been sent. Names like "Aunt Lin" and "The Patel family" are said whole, not cut to their first word.
 
 **Counting.** The admin Funnel page now shows the steps before a send: Looked, Wrote, Sealed, Handed on, Opened.
 
