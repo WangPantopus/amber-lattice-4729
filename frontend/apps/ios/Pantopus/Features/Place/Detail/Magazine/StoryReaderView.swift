@@ -139,6 +139,7 @@ struct StoryReaderView: View {
                 StoryReaderAaPanel(followedScheme: appScheme)
                     .frame(minWidth: 320, idealWidth: 360)
                     .presentationCompactAdaptation(.sheet)
+                    // Only where the popover becomes a sheet (a phone).
                     .presentationDetents([.height(240), .medium])
             }
             if let talk = reader.talk {

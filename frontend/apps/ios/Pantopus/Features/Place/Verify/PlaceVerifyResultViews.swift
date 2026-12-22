@@ -36,25 +36,31 @@ struct FastCheckVerifiedView: View {
     var body: some View {
         VStack(spacing: 0) {
             ScrollView {
-                VStack(spacing: Spacing.s5) {
-                    seal
-                    VStack(spacing: Spacing.s2) {
-                        Text("You're verified")
-                            .scaledFont(28, weight: .bold)
-                            .foregroundStyle(Theme.Color.appText)
-                            .multilineTextAlignment(.center)
-                            .accessibilityAddTraits(.isHeader)
-                        let sentence = kind.matchSentence
-                        (Text(sentence.lead) + Text(address).bold() + Text(sentence.tail))
-                            .scaledFont(16)
-                            .foregroundStyle(Theme.Color.appTextSecondary)
-                            .multilineTextAlignment(.center)
-                            .fixedSize(horizontal: false, vertical: true)
+                // What happened on the left, what opens now and what still needs mail on the right where two columns fit
+                // (each on its own side of the Duo's fold); one column in this order everywhere else.
+                WideColumns {
+                    VStack(spacing: Spacing.s5) {
+                        seal
+                        VStack(spacing: Spacing.s2) {
+                            Text("You're verified")
+                                .scaledFont(28, weight: .bold)
+                                .foregroundStyle(Theme.Color.appText)
+                                .multilineTextAlignment(.center)
+                                .accessibilityAddTraits(.isHeader)
+                            let sentence = kind.matchSentence
+                            (Text(sentence.lead) + Text(address).bold() + Text(sentence.tail))
+                                .scaledFont(16)
+                                .foregroundStyle(Theme.Color.appTextSecondary)
+                                .multilineTextAlignment(.center)
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
                     }
-                    openNow
-                    needsMail
+                    .frame(maxWidth: .infinity)
+                    .placeColumn(.leading, order: 0)
+                    openNow.placeSection(.trailing, order: 1, gapAbove: Spacing.s5)
+                    needsMail.placeSection(.trailing, order: 2, gapAbove: Spacing.s5)
                 }
-                .padding(.horizontal, Spacing.s4)
+                .placeWideSections()
                 .padding(.top, Spacing.s10)
                 .padding(.bottom, Spacing.s5)
             }
@@ -317,6 +323,8 @@ struct FastCheckDock<Content: View>: View {
             .dynamicTypeSize(...DynamicTypeSize.accessibility1)
             // A button's width on an iPad, centered in the bar, not the reading column's.
             .padBottomActionWidth()
+            // Off the crease of a Duo half folded like a book.
+            .besideFold()
             .padding(.horizontal, Spacing.s4)
             .padding(.top, Spacing.s3)
             .padding(.bottom, Spacing.s4)
