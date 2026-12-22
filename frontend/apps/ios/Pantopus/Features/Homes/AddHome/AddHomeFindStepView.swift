@@ -21,6 +21,15 @@ struct AddressStep: View {
             HeadlineBlock("Where do you live?")
             SubcopyBlock("Enter your address. We'll check the address before you choose how to join or set up your Home.")
         }
+        WideColumns {
+            search.placeColumn(.leading, order: 1)
+            AddHomeResultsMap(viewModel: viewModel, onPick: pick)
+                .placeColumn(.trailing, order: 2)
+        }
+        .accessibilityElement(children: .contain)
+    }
+
+    private var search: some View {
         VStack(alignment: .leading, spacing: Spacing.s3) {
             AddHomeSearchField(
                 query: searchBinding,
@@ -45,10 +54,7 @@ struct AddressStep: View {
                 }
             }
             ForEach(viewModel.searchResults) { suggestion in
-                Button {
-                    endTyping()
-                    viewModel.selectSearchResult(suggestion)
-                } label: {
+                Button { pick(suggestion) } label: {
                     VStack(alignment: .leading, spacing: Spacing.s1) {
                         Text(suggestion.primaryText).font(Theme.Font.body)
                         Text(suggestion.secondaryText ?? suggestion.label).pantopusTextStyle(.small)
@@ -89,6 +95,11 @@ struct AddressStep: View {
                 manualField("ZIP code", .zip, viewModel.form.address.zipCode)
             }
         }
+    }
+
+    private func pick(_ suggestion: GeoSuggestion) {
+        endTyping()
+        viewModel.selectSearchResult(suggestion)
     }
 
     private static let manualStreetId = "addHome.manualStreetWithSuggestions"

@@ -12,15 +12,24 @@
 //  chips — the device fix otherwise), with a debounced place search on
 //  top and the venues' data credit under the list. Chrome mirrors
 //  `TimezoneSelectorSheet` (header w/ Done, sunken search field,
-//  overline section headers, bordered list card).
+//  overline section headers, bordered list card). On a big screen the
+//  sheet is wide enough for a map of the listed places beside the list
+//  (`PlacePickerMap`).
 //
 
+import CoreLocation
 import SwiftUI
 
 /// Searchable nearby-place picker. The parent owns the selected tag and
 /// applies it in `onSelect`; `onRemove` clears an existing tag.
 public struct PlacePickerSheet: View {
     @State private var viewModel: PlacePickerViewModel
+    /// The sheet's width and the Duo's fold down it, for the map beside the list.
+    @State private var width: CGFloat = 0
+    @State private var hinge: PlaceHinge?
+    /// The pin tapped on the map, marked in the list.
+    @State private var pinnedId: String?
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
     private let currentTag: PostPlaceTag?
     private let onSelect: (PostPlaceTag) -> Void
@@ -80,21 +89,59 @@ public struct PlacePickerSheet: View {
     public var body: some View {
         VStack(spacing: Spacing.s0) {
             header
+            HStack(spacing: Spacing.s0) {
+                listColumn
+                    .frame(minWidth: mapBeside ? listWidth : 0, maxWidth: mapBeside ? listWidth : .infinity)
+                if mapBeside {
+                    PlacePickerMap(
+                        places: viewModel.listedPlaces.filter(placeFilter),
+                        center: viewModel.anchorPoint.map { .init(latitude: $0.latitude, longitude: $0.longitude) },
+                        selectedId: $pinnedId
+                    ) { onSelect(PostPlaceTag(place: $0)) }
+                        .padding([.trailing, .bottom], Spacing.s4)
+                        .padding(.leading, hinge.map { $0.maxX - $0.minX } ?? 0)
+                }
+            }
+        }
+        .frame(minWidth: 0, maxWidth: .infinity)
+        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
+        .readsPlaceHinge($hinge)
+        .background(Theme.Color.appSurface)
+        .task { await viewModel.load() }
+        .accessibilityIdentifier("placePickerSheet")
+    }
+
+    /// A list as wide as a phone's and a map at least as wide as a small one: a page-wide sheet on an iPad, the open Duo.
+    private var mapBeside: Bool {
+        WideLayout.isBigScreen && !dynamicTypeSize.isAccessibilitySize && width >= 640
+    }
+
+    /// Up to the Duo's fold where it runs down the sheet.
+    private var listWidth: CGFloat {
+        if let hinge, hinge.minX >= 320, width - hinge.maxX >= 240 { return hinge.minX }
+        return min(420, max(340, width * 0.45))
+    }
+
+    private var listColumn: some View {
+        VStack(spacing: Spacing.s0) {
             searchField
             if viewModel.hasMediaAnchor, anchorChips {
                 anchorChipsRow
             }
-            ScrollView {
-                LazyVStack(alignment: .leading, spacing: Spacing.s2) {
-                    listArea
+            ScrollViewReader { proxy in
+                ScrollView {
+                    LazyVStack(alignment: .leading, spacing: Spacing.s2) {
+                        listArea
+                    }
+                    .padding(.horizontal, Spacing.s4)
+                    .padding(.bottom, Spacing.s6)
                 }
-                .padding(.horizontal, Spacing.s4)
-                .padding(.bottom, Spacing.s6)
+                .onChange(of: pinnedId) { _, id in
+                    guard let id else { return }
+                    withAnimation(.easeInOut(duration: 0.25)) { proxy.scrollTo(id, anchor: .center) }
+                }
             }
         }
-        .background(Theme.Color.appSurface)
-        .task { await viewModel.load() }
-        .accessibilityIdentifier("placePickerSheet")
     }
 
     // MARK: - Chrome
@@ -414,6 +461,7 @@ public struct PlacePickerSheet: View {
             .padding(.vertical, Spacing.s3)
             .frame(minHeight: 44)
             .frame(maxWidth: .infinity, alignment: .leading)
+            .background(mapBeside && pinnedId == place.id ? Theme.Color.primary50 : Color.clear)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
