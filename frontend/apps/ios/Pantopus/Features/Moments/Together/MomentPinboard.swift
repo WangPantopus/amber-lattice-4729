@@ -127,7 +127,7 @@ final class PinboardPrompt {
     var fromList: Open?
     var inViewer: Open?
     /// The viewer `inViewer` was opened over (I-H11, `MomentTogetherSheets`).
-    @ObservationIgnored var viewer: ObjectIdentifier?
+    var viewer: ObjectIdentifier?
     /// The viewer playing a piece of a board: it plays on although a board may be open under it, and shows no pinboard
     /// chip (the board is where it came from). Kept until that viewer has gone: a chip drawn again on a viewer that is
     /// leaving would bind the open board and close it as it went.
@@ -441,7 +441,6 @@ struct MomentPinboardView: View {
 struct MomentPinboardChip: View {
     let model: MomentsViewerModel
     @State private var prompt = PinboardPrompt.shared
-    @Environment(\.appSceneID) private var sceneID
     @Environment(RootTabModel.self) private var rootTabs: RootTabModel?
 
     var body: some View {
@@ -466,7 +465,7 @@ struct MomentPinboardChip: View {
             .buttonStyle(.plain)
             .accessibilityHint("Opens the pinboard's pieces")
             .accessibilityIdentifier("moments.viewer.pinboard")
-            .sheet(item: AppScenes.shared.oneWindow($prompt.inViewer, "moments.pinboard.viewer", in: sceneID)) { open in
+            .sheet(item: model.own($prompt.inViewer) { prompt.viewer }) { open in
                 MomentPinboardView(id: open.id) { board in
                     model.close()
                     // The Pulse tab presents the Studio: from a viewer over another tab nothing opened until Pulse did.
@@ -483,6 +482,6 @@ struct MomentPinboardChip: View {
 extension MomentsViewerModel {
     /// The viewer holds still while a pinboard is open over it; the piece playing over that board plays.
     var pinboardOpen: Bool {
-        PinboardPrompt.shared.inViewer != nil && !PinboardPrompt.shared.isPiece(self)
+        PinboardPrompt.shared.inViewer != nil && PinboardPrompt.shared.viewer == ObjectIdentifier(self)
     }
 }

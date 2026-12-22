@@ -48,6 +48,9 @@ struct MomentsComposerChoice: View {
         .restsWithItsWindow {
             request.model.camera.rest()
         } wakes: {
+            // Brought to another window meanwhile: the camera is that one's now.
+            let open = ReinventedStudioPresenter.shared.composing
+            if let open, open.model === request.model, open.id != request.id { return }
             if request.model.wantsCamera { Task { await request.model.camera.wake() } }
         }
         // Today's composer starts a photo from the album or another app whole (`placeWholeByDefault`); the Studio shows
@@ -202,7 +205,8 @@ struct MomentsStudioComposer: View {
                 model.camera.stop()
             }
         }
-        .sheet(isPresented: Binding(get: { model.asksAdult }, set: { model.asksAdult = $0 })) {
+        // Only an answer puts it away (`confirmAdult`): gone with its window, it is asked again where the Moment goes on.
+        .sheet(isPresented: Binding(get: { model.asksAdult }, set: { _ in })) {
             MomentsAdultSheet(model: model, onDecline: close)
                 .presentationDetentsFittingContentOnIPad([.height(300)])
                 .interactiveDismissDisabled()

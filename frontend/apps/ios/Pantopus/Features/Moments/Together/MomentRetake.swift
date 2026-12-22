@@ -137,7 +137,7 @@ final class RetakePrompt {
     var fromList: Open?
     var inViewer: Open?
     /// The viewer `inViewer` was opened over (I-H11, `MomentTogetherSheets`).
-    @ObservationIgnored var viewer: ObjectIdentifier?
+    var viewer: ObjectIdentifier?
 
     /// A Moment of a Retake opens the Retake (switch on); anything else opens as before.
     func opens(_ moment: MomentDTO) -> Bool {
@@ -367,7 +367,6 @@ private struct MomentRetakeCompareFrame: View {
 struct MomentRetakeChip: View {
     let model: MomentsViewerModel
     @State private var prompt = RetakePrompt.shared
-    @Environment(\.appSceneID) private var sceneID
     @Environment(RootTabModel.self) private var rootTabs: RootTabModel?
 
     var body: some View {
@@ -392,7 +391,7 @@ struct MomentRetakeChip: View {
             .buttonStyle(.plain)
             .accessibilityHint("Opens the Retake's frames")
             .accessibilityIdentifier("moments.viewer.retake")
-            .sheet(item: AppScenes.shared.oneWindow($prompt.inViewer, "moments.retake.viewer", in: sceneID)) { open in
+            .sheet(item: model.own($prompt.inViewer) { prompt.viewer }) { open in
                 MomentRetakeView(id: open.id) { retake in
                     model.close()
                     // The Pulse tab presents the Studio: from a viewer over another tab (a profile's ring, a chat)
@@ -410,6 +409,6 @@ struct MomentRetakeChip: View {
 extension MomentsViewerModel {
     /// The viewer holds still while a Retake is open over it.
     var retakeOpen: Bool {
-        RetakePrompt.shared.inViewer != nil
+        RetakePrompt.shared.inViewer != nil && RetakePrompt.shared.viewer == ObjectIdentifier(self)
     }
 }

@@ -94,6 +94,15 @@ final class MomentsWatchSession: Identifiable {
         replyFocusDropped = nil
     }
 
+    /// The Duo was half folded onto a table, or lifted off it. On a table the viewer draws no chips, and what was opened
+    /// from one goes with it: it is put away here, or the Moment stood still for a sheet nobody could close. A reply half
+    /// typed waits (`UnsentReplies`). Off the table, a Moment its pause button held plays on.
+    func stands(onTable: Bool) {
+        guard onTable else { return paused = false }
+        MomentCrowdPrompt.shared.close(over: model)
+        MomentTogetherSheets.viewerGone(model)
+    }
+
     /// The real close: the viewer stops (a screen going away never stops it).
     func end() {
         model.stop()

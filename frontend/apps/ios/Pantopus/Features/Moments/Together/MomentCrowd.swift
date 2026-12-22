@@ -95,21 +95,19 @@ final class MomentCrowdStore {
 /// In the viewer's chip row: "Seen from 4 phones" when others caught the same scene.
 struct MomentCrowdChip: View {
     let model: MomentsViewerModel
-    @State private var open: String?
+    @State private var prompt = MomentCrowdPrompt.shared
 
     var body: some View {
         Group { chip }
-            // Read when a Moment shows (not from `body`), and the viewer let go when this row leaves the screen with the
-            // scene still open: left set, every Moment after it stayed paused.
+            // Read when a Moment shows (not from `body`).
             .task(id: model.moment?.id) {
                 if let moment = model.moment { await MomentCrowdStore.shared.ask(moment) }
             }
-            .onDisappear { MomentCrowdPrompt.shared.inViewer = false }
     }
 
     @ViewBuilder private var chip: some View {
         if let moment = model.moment, let scene = MomentCrowdStore.shared.scene(for: moment) {
-            Button { open = moment.id } label: {
+            Button { prompt.scenes[ObjectIdentifier(model)] = moment.id } label: {
                 HStack(spacing: 6) {
                     Icon(.users, size: 15, strokeWidth: 2.2, color: .white)
                     Text("Seen from \(scene.moments.count) phones")
@@ -126,12 +124,14 @@ struct MomentCrowdChip: View {
             .buttonStyle(.plain)
             .accessibilityHint("Opens the scene from every phone")
             .accessibilityIdentifier("moments.viewer.crowd")
-            .sheet(item: Binding(get: { open.map(CrowdOpen.init) }, set: { open = $0?.id })) { opened in
+            .sheet(item: Binding(
+                get: { prompt.scenes[ObjectIdentifier(model)].map(CrowdOpen.init) },
+                set: { prompt.scenes[ObjectIdentifier(model)] = $0?.id }
+            )) { opened in
                 MomentCrowdView(id: opened.id)
                     .presentationSizingPageOnIPad()
                     .presentationDragIndicator(.visible)
             }
-            .onChange(of: open) { _, now in MomentCrowdPrompt.shared.inViewer = now != nil }
         }
     }
 }
@@ -140,12 +140,18 @@ struct CrowdOpen: Identifiable, Equatable {
     let id: String
 }
 
-/// Whether the scene is open over the viewer (the viewer holds still meanwhile).
+/// The Moment whose scene is open, by the viewer it is open over, which holds still meanwhile: more than one only with
+/// several windows. Not the chip's own: a fold or a turn draws the chip anew, and the scene closed. It goes with its
+/// Moment, or with the viewer (`MomentTogetherSheets.left`).
 @Observable
 @MainActor
 final class MomentCrowdPrompt {
     static let shared = MomentCrowdPrompt()
-    var inViewer = false
+    var scenes: [ObjectIdentifier: String] = [:]
+
+    func close(over model: MomentsViewerModel) {
+        if scenes[ObjectIdentifier(model)] != nil { scenes[ObjectIdentifier(model)] = nil }
+    }
 }
 
 /// The scene from every phone: one picture at a time, one slider around it.
@@ -278,8 +284,8 @@ extension MomentCrowdView {
 }
 
 extension MomentsViewerModel {
-    /// The viewer holds still while the scene is open over it.
+    /// The viewer holds still while the scene is open over it. With the switch off its chip isn't drawn, nor its sheet.
     var crowdOpen: Bool {
-        MomentCrowdPrompt.shared.inViewer
+        PulseReinventedFlags.shared.isOn && MomentCrowdPrompt.shared.scenes[ObjectIdentifier(self)] != nil
     }
 }
