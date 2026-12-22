@@ -46,7 +46,7 @@ struct MessageTemplateLibraryView: View {
         .background(Theme.Color.appBg)
         .navigationBarBackButtonHidden(true)
         .overlay(alignment: .bottomTrailing) { fab }
-        .overlay(alignment: .bottom) { toast }
+        .overlay(alignment: .bottom) { toast.besideFold() }
         .task { await model.load() }
         .task(id: model.actionError) {
             // Android-parity auto-dismiss (2.2s warning AutoToast).
