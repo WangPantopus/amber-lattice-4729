@@ -191,15 +191,16 @@ final class MemberWorkingHoursViewModel {
         isSaving = true
         saveError = nil
         defer { isSaving = false }
+        let sent = days
         do {
-            let rules = days.flatMap { day in
+            let rules = sent.flatMap { day in
                 day.ranges.map { RulesRequest.Rule(weekday: day.weekday, startTime: $0.start.hhmm, endTime: $0.end.hhmm) }
             }
             _ = try await client.request(
                 SchedulingEndpoints.setRules(scheduleId: scheduleId, RulesRequest(rules: rules)),
                 as: RulesResponse.self
             )
-            savedDays = days
+            savedDays = sent
         } catch let error as SchedulingError {
             saveError = error.userMessage ?? "Couldn't save your hours. Try again."
             return false

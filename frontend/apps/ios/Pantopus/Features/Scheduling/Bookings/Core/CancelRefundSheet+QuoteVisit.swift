@@ -96,6 +96,7 @@ struct QuoteVisitCancelView: View {
                         .font(.system(size: 12.5))
                         .foregroundStyle(Theme.Color.appTextSecondary)
                 }
+                .closesSheetAtCorner()
                 if let message = viewModel.quoteChoiceMessage {
                     Text(message)
                         .font(.system(size: 12.5))
