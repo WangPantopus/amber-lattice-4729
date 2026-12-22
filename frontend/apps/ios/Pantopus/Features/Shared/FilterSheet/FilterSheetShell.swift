@@ -29,6 +29,7 @@ public struct FilterSheetShell: View {
     private let applyLabel: String
     private let resetLabel: String
     private let footerAccessory: (@MainActor ([FilterSection]) -> AnyView)?
+    private let lastSection: AnyView?
     private let onApply: @MainActor ([FilterSection]) -> Void
     private let onClose: @MainActor () -> Void
 
@@ -46,6 +47,9 @@ public struct FilterSheetShell: View {
     ///     Reset/Apply buttons. Receives the **live working sections**
     ///     so the accessory can react to unapplied edits (e.g. the Gigs
     ///     "Save this search" enablement). `nil` hides the row.
+    ///   - lastSection: Optional part under the last filter, flowing into
+    ///     the columns as a filter does (the Gigs' saved searches on a big
+    ///     screen). Not a filter: Reset and Apply leave it alone.
     ///   - onApply: Called with the working sections when the user
     ///     taps the primary button. The shell calls `onClose()` after.
     ///   - onClose: Called whenever the shell wants to dismiss. The
@@ -56,6 +60,7 @@ public struct FilterSheetShell: View {
         applyLabel: String = "Apply",
         resetLabel: String = "Reset",
         footerAccessory: (@MainActor ([FilterSection]) -> AnyView)? = nil,
+        lastSection: AnyView? = nil,
         onApply: @escaping @MainActor ([FilterSection]) -> Void,
         onClose: @escaping @MainActor () -> Void
     ) {
@@ -64,6 +69,7 @@ public struct FilterSheetShell: View {
         self.applyLabel = applyLabel
         self.resetLabel = resetLabel
         self.footerAccessory = footerAccessory
+        self.lastSection = lastSection
         self.onApply = onApply
         self.onClose = onClose
         _working = State(initialValue: sections)
@@ -116,10 +122,16 @@ public struct FilterSheetShell: View {
                         .padding(.horizontal, Spacing.s4)
                         .formColumnGroup()
                 }
+                if let lastSection {
+                    lastSection
+                        .padding(.horizontal, Spacing.s4)
+                        .formColumnGroup()
+                }
             }
         } else {
             VStack(alignment: .leading, spacing: Spacing.s6) {
                 ForEach(working.indices, id: \.self) { row($0) }
+                if let lastSection { lastSection }
             }
             .padding(.horizontal, Spacing.s4)
         }

@@ -61,6 +61,12 @@ final class ListingComposeWizardViewModel: WizardModel {
     /// "AI suggested" framing on the review surface.
     private(set) var aiDraftApplied: Bool = false
 
+    /// Photos are being dropped on the wizard and aren't read yet; the drop itself sets it.
+    var isReceivingDrop = false
+
+    /// Drops whose photos are being made smaller.
+    var dropsPreparing = 0
+
     /// One-shot navigation events the host view consumes.
     var pendingEvent: ListingComposeOutboundEvent?
 

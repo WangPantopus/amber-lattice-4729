@@ -32,10 +32,13 @@ public struct SupportTrainsSearchView: View {
 
     private var search: some View {
         @Bindable var viewModel = viewModel
+        // On a big screen the search opens on every train, not on an empty column beside an empty side; the keyboard waits
+        // for a tap on the field, so it doesn't cover them.
+        let listsAll = WideLayout.isBigScreen
         let search = SearchListShell(
             placeholder: "Search support trains",
             query: $viewModel.query,
-            results: viewModel.results,
+            results: listsAll && viewModel.isBlank ? viewModel.allTrains : viewModel.results,
             isLoading: viewModel.isLoading,
             filters: viewModel.errorMessage.map { message in
                 AnyView(RefreshNotice(text: message) {
@@ -49,6 +52,8 @@ public struct SupportTrainsSearchView: View {
                     ? "Try a different name or train type, or check the spelling."
                     : "Retry above to load your support trains. Your search is kept."
             ),
+            focusesOnOpen: !listsAll,
+            listsBeforeTyping: listsAll,
             // Two across where there is room for them but not for a train beside them (the open Duo held upright).
             resultColumns: WideLayout.gridColumns(phone: 1, minimum: 320, spacing: 0, alignment: .top),
             row: { train in
