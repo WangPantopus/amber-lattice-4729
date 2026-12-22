@@ -8,6 +8,22 @@
 
 import SwiftUI
 
+/// Beside a list while nothing is open. Scheduling's lists draw `BesideListNote`; Rewards still draws this one.
+struct SchedulingPickNote: View {
+    let icon: PantopusIcon
+    let text: String
+
+    var body: some View {
+        VStack(spacing: Spacing.s2) {
+            Icon(icon, size: 28, color: Theme.Color.appTextMuted)
+            Text(text)
+                .font(.system(size: 15, weight: .semibold))
+                .foregroundStyle(Theme.Color.appTextSecondary)
+        }
+        .accessibilityElement(children: .combine)
+    }
+}
+
 extension View {
     /// For a booking's screen, given all it last read of the booking, its money included: beside its list, it tells the
     /// list when it is first read (the row may be older) and as soon as something done here changed it, so the row says

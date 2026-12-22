@@ -41,7 +41,7 @@ final class BookingDetailViewModel {
     private var teamWasRead = false
     private var mayWrite = false
     private var generation = 0
-    private var quietReads = 0
+    private var quietReads = (asked: 0, shown: 0)
     private var didLoad = false
     private var loadedActor: String?
 
@@ -218,13 +218,13 @@ final class BookingDetailViewModel {
     /// stays as it is meanwhile, and when it can't be read.
     func reread() async {
         guard phase == .ready, loadedActor == actorId else { return await load() }
-        let requestGeneration = generation
-        let requestActor = actorId
-        quietReads += 1
-        let read = quietReads
-        guard let response = try? await actions.detail(id: bookingId), !Task.isCancelled, read == quietReads,
-              generation == requestGeneration, actorId == requestActor, response != detail else { return }
-        detail = response
+        let (requestGeneration, requestActor) = (generation, actorId)
+        quietReads.asked += 1
+        let read = quietReads.asked
+        guard let response = try? await actions.detail(id: bookingId), !Task.isCancelled, read > quietReads.shown,
+              generation == requestGeneration, actorId == requestActor else { return }
+        quietReads.shown = read
+        if response != detail { detail = response }
     }
 
     private func fetch() async {
