@@ -18,6 +18,11 @@ struct MoneyQRCode: View {
 
     @State private var image: CGImage?
 
+    /// The white around the code that scanners look for: four of its squares where it is drawn large.
+    private var border: CGFloat {
+        side >= 300 ? Spacing.s6 : Spacing.s3
+    }
+
     var body: some View {
         ZStack {
             RoundedRectangle(cornerRadius: Radii.md, style: .continuous)
@@ -27,11 +32,11 @@ struct MoneyQRCode: View {
                     .interpolation(.none)
                     .resizable()
                     .scaledToFit()
-                    .padding(Spacing.s3)
+                    .padding(border)
             } else {
                 RoundedRectangle(cornerRadius: Radii.sm, style: .continuous)
                     .fill(Theme.Color.appSurfaceSunken)
-                    .padding(Spacing.s3)
+                    .padding(border)
             }
         }
         .frame(width: side, height: side)
