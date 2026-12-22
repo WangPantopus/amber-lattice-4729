@@ -25,11 +25,15 @@ final class MomentWritten {
         var words = ""
         var value: Double?
         var problem: String?
+        /// How often it went through.
+        var sent = 0
     }
 
     /// On a named thing: what it is and how they know, what the sheet opened with, and what came back.
     struct Fix {
         let id = UUID()
+        /// The dot it is about: each of a Moment's dots has a card, and only this one's takes the answer.
+        private(set) var dot: String?
         var name = ""
         var note = ""
         var isSending = false
@@ -40,7 +44,8 @@ final class MomentWritten {
 
         init() {}
 
-        init(from mine: MomentFieldCardDTO.Correction?) {
+        init(on dot: MomentDotDTO, from mine: MomentFieldCardDTO.Correction?) {
+            self.dot = dot.id
             (name, note) = (mine?.name ?? "", mine?.note ?? "")
             opened = [name, note]
         }
@@ -85,6 +90,7 @@ final class MomentWritten {
         }
         let problem = await store.answer(body, item: now, on: moment.id)
         self[item, on: moment].problem = problem
+        if problem == nil { self[item, on: moment].sent += 1 }
         if problem == nil, item.kind == .question { self[item, on: moment].words = "" }
         return problem
     }

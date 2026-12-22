@@ -30,6 +30,15 @@ struct MomentFieldCardView: View {
         viewer?.written ?? own
     }
 
+    /// What came back for "Not right?" on this dot: the card with the correction on it, or why it didn't go.
+    private var corrected: MomentFieldCardDTO? {
+        written.fix.dot == dot.id ? written.fix.card : nil
+    }
+
+    private var refused: String? {
+        written.fix.dot == dot.id ? written.fix.problem : nil
+    }
+
     /// "Not right?" is open over the card: it says itself what went wrong.
     private var isFixing: Bool {
         fixing || viewer?.over == .fix(moment, dot)
@@ -60,9 +69,16 @@ struct MomentFieldCardView: View {
         }
         // Opening reads the card: a kept one shows at once and is read again (no model call) for this reader's own
         // Collect and correction; without one, this first tap makes it.
-        .task { await run { try await open() } }
-        .onChange(of: written.fix.card) { _, answer in if let answer { card = answer } }
-        .onChange(of: written.fix.problem) { _, words in problem = words }
+        // After a fold it is read again under an open "Not right?": a correction answered meanwhile is the newer one.
+        .task {
+            await run {
+                let known = corrected
+                let read = try await open()
+                return corrected == nil || corrected == known ? read : nil
+            }
+        }
+        .onChange(of: corrected) { _, answer in if let answer { (card, problem) = (answer, nil) } }
+        .onChange(of: refused) { _, words in problem = words }
         // One sheet per view: "Not right?" hangs on the actions, the guide here.
         .sheet(isPresented: $guiding) {
             MomentsFieldGuide { guiding = false }
@@ -151,7 +167,7 @@ struct MomentFieldCardView: View {
                 .accessibilityIdentifier("moments.viewer.fieldCard.guide")
             }
             button(card.myCorrection.map { "You said: \($0.name)" } ?? "Not right?") {
-                written.fix = MomentWritten.Fix(from: card.myCorrection)
+                written.fix = MomentWritten.Fix(on: dot, from: card.myCorrection)
                 if let viewer { viewer.over = .fix(moment, dot) } else { fixing = true }
             }
             .accessibilityIdentifier("moments.viewer.fieldCard.correct")

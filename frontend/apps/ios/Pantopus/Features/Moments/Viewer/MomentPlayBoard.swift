@@ -65,6 +65,8 @@ struct MomentBoardCard: View {
             if let count = item.results?.count { MomentPlayNote(words: "\(count) \(count == 1 ? "person stands" : "people stand") here") }
             if let problem = written[item, on: moment].problem { MomentPlayNote(words: problem) }
         }
+        // The face is where the server has it, after a move and after a note alike.
+        .onChange(of: written[item, on: moment].sent) { _, _ in dragged = nil }
     }
 
     private var board: some View {
@@ -126,7 +128,7 @@ struct MomentBoardCard: View {
                 y: ((1 - point.y / max(size.height, 1)) * 100).rounded() / 100
             )
         }
-        if await written.send(item, on: moment, at: place) == nil { dragged = nil }
+        _ = await written.send(item, on: moment, at: place)
     }
 }
 
