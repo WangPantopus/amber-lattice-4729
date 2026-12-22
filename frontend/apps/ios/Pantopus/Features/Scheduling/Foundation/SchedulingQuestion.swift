@@ -27,19 +27,38 @@ struct SchedulingQuestion {
 extension View {
     /// `question`, asked from this view: from the `page` on a phone and from the `button` on a big screen.
     @MainActor func asks(_ question: SchedulingQuestion, from place: SchedulingQuestion.Place) -> some View {
-        let isHere = (place == .button) == WideLayout.isBigScreen
-        return confirmationDialog(
-            question.title,
-            isPresented: Binding(
-                get: { isHere && question.isAsked.wrappedValue },
-                set: { if !$0 { question.isAsked.wrappedValue = false } }
-            ),
-            titleVisibility: .visible
-        ) {
-            Button(question.yes, role: .destructive) { question.action() }
-            Button(question.no, role: .cancel) {}
-        } message: {
-            if let message = question.message { Text(message) }
-        }
+        modifier(AsksQuestion(question: question, place: place))
+    }
+}
+
+/// Where a question opens is settled when it is asked, and it stays there until it is answered: folding the Duo with
+/// the question up would otherwise close it in one place while opening it in the other, and could lose it.
+private struct AsksQuestion: ViewModifier {
+    let question: SchedulingQuestion
+    let place: SchedulingQuestion.Place
+    @State private var isOpen = false
+
+    func body(content: Content) -> some View {
+        content
+            .confirmationDialog(
+                question.title,
+                isPresented: Binding(get: { isOpen }, set: { if !$0 { close() } }),
+                titleVisibility: .visible
+            ) {
+                Button(question.yes, role: .destructive) { question.action() }
+                Button(question.no, role: .cancel) {}
+            } message: {
+                if let message = question.message { Text(message) }
+            }
+            .onChange(of: question.isAsked.wrappedValue) { _, asked in
+                isOpen = asked && (place == .button) == WideLayout.isBigScreen
+            }
+            // Its view went away with the question up: the next tap asks again.
+            .onDisappear { if isOpen { close() } }
+    }
+
+    private func close() {
+        isOpen = false
+        question.isAsked.wrappedValue = false
     }
 }
