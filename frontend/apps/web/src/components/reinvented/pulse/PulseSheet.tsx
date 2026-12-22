@@ -180,13 +180,16 @@ export default function PulseSheet({
     if (wide) {
       el.style.transform = '';
       el.style.removeProperty('--rp-sheet-below');
+      delete el.dataset.half;
       return;
     }
+    // What the sheet leaves of the map once it is small, for the map behind an open one (PulseMap).
+    if (listOpens) el.dataset.half = `${offsets().half}`;
     if (hold) return;
     const d = offsets()[restRef.current];
     place(d, true);
     el.style.setProperty('--rp-sheet-below', `${d}px`);
-  }, [offsets, place, wide, hold]);
+  }, [offsets, place, wide, hold, listOpens]);
 
   useLayoutEffect(() => {
     const el = sheet.current?.parentElement;
