@@ -6,16 +6,15 @@
 // arrives. Nothing shows while cards are off, closed or still loading; every
 // other way in to a card follows this row's rule (cardDoors useOpenCards). On
 // a day with no mail the top card invites you instead, and this row steps
-// aside (TABCARD 2b). Under it, one row for the other days' cards: the next
-// holiday's while it's near, else the way to all of them.
+// aside (TABCARD 2b). Under it, one row for the other days' cards, which stays
+// all year: the next holiday's while it's near, else the way to all of them.
 // ============================================================
 
 import Link from 'next/link';
 import { ChevronRight } from 'lucide-react';
 import type { HolidayCards } from '@pantopus/api';
 import { CARD_PAPER, CARD_PAPER_HOVER, CARD_PAPER_QUIET, CARD_PAPER_TEXT, cardPicture, shortDay, WAX } from './cardArt';
-import { launchFeatures } from '@/lib/featureFlags';
-import { cardEntry, useEmptyDayCard, useOpenCards } from './cardDoors';
+import { cardEntry, useEmptyDayCard, useOccasionCards, useOpenCards } from './cardDoors';
 import { dayFromHere, dayOpensHere, occasionWords } from './cardOccasions';
 
 const FAN = ['christmas-2026-01', 'christmas-2026-08', 'christmas-2026-15'];
@@ -44,11 +43,11 @@ const ROW = `mx-3 mt-3 flex items-center gap-3 rounded-xl px-3.5 py-3 transition
 export default function SendCardRow() {
   const data = useOpenCards();
   const emptyDay = useEmptyDayCard();
-  if (!data) return null;
+  const occasions = useOccasionCards();
   return (
     <>
-      {emptyDay ? null : <CardRow data={data} />}
-      {launchFeatures.cardTable && data.occasions?.length ? <OccasionRow occasions={data.occasions} /> : null}
+      {data && !emptyDay ? <CardRow data={data} /> : null}
+      {occasions.length ? <OccasionRow occasions={occasions} /> : null}
     </>
   );
 }

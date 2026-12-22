@@ -175,8 +175,25 @@ function AddressSlip({ address }: { address: string }) {
   const copy = async () => {
     try { await navigator.clipboard.writeText(address); setCopied(true); } catch { /* it can still be selected */ }
   };
+  const box = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const slip = box.current;
+    const lines = slip?.querySelector('span');
+    if (!slip || !lines) return undefined;
+    // As large as lets every line show in the room the table leaves it; past the smallest, it scrolls.
+    const fit = () => {
+      for (let size = 17; size >= 11.5; size -= 0.5) {
+        lines.style.fontSize = `${size / 16}rem`;
+        if (slip.scrollHeight <= slip.clientHeight + 1) return;
+      }
+    };
+    fit();
+    const watch = new ResizeObserver(() => { window.requestAnimationFrame(fit); });
+    watch.observe(slip);
+    return () => watch.disconnect();
+  }, [address]);
   return (
-    <div className={styles.slip} data-ui data-scroll data-lines={address.split('\n').length} data-testid="cardTableAddress">
+    <div ref={box} className={styles.slip} data-ui data-scroll data-lines={address.split('\n').length} data-testid="cardTableAddress">
       <p><b>Our new address</b><span>{address}</span></p>
       <button type="button" onClick={() => { void copy(); }}>{copied ? 'Copied' : 'Copy'}</button>
     </div>

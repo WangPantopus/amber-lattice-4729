@@ -44,8 +44,8 @@ export type OccasionWords = {
    * stamped, and when it opens, mid-sentence. `day` is that day ("2027-02-14").
    */
   seal?: { label: string; line: string; off: string; stamp: (day: string) => string; opens: (day: string) => string };
-  /** What a card's link is shared with, in place of "I made you a {name}:". */
-  share?: string;
+  /** What a card's link is shared with, in place of "I made you a {name}:"; `address`: the new address is on it. */
+  share?: (address: boolean) => string;
   /** What its reader does to open it: on the button, and in a hint over it. */
   open: { button: string; hint?: string };
   /** The page once it's opened: "Happy birthday, Mom!". */
@@ -213,7 +213,7 @@ const MOVED: OccasionWords = {
   openers: ['Come see the ', 'The best thing about the new place is ', 'What I’ll miss about the old place is ', 'We finally have '],
   sample: { note: 'We finally have a kitchen you can turn around in. Come and see it before we unpack.', from: 'Clara', address: '214 Marigold Way\nTampa, FL 33600' },
   art: { stamp: 'stamp-house.webp', postmark: ANY_POSTMARK },
-  share: 'We’ve moved. Here’s a card with the new address:',
+  share: (address) => (address ? 'We’ve moved. Here’s a card with the new address:' : 'We’ve moved. Here’s a card:'),
   open: { button: 'Turn the key' },
   questions: [
     free('a “We’ve moved” card'),

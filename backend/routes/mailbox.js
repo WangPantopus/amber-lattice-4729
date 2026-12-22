@@ -3301,6 +3301,8 @@ const guestCardSchema = Joi.object({
   // The browser's random counting id (packages/api funnel): counts only.
   anon_id: Joi.string().allow('', null).pattern(/^[A-Za-z0-9_-]+$/).max(64),
 });
+// What its sender wrote on it: never in a log, whatever is wrong with it.
+const GUEST_CARD_WORDS = ['message', 'from_name', 'to_name', 'new_address', 'caption'];
 const guestZone = (zone) => {
   try { return zone && Intl.DateTimeFormat('en-US', { timeZone: zone }) ? zone : mailDelivery.FALLBACK_TIME_ZONE; } catch { return mailDelivery.FALLBACK_TIME_ZONE; }
 };
@@ -3376,7 +3378,7 @@ const guestCardAnswer = (mail, now) => ({ card: holidayCards.sentSummary(mail, n
  * it opens.
  */
 router.post('/cards/guest', whileCardGuestSendOn, cardGuestSendNetworkLimiter, cardGuestSendAllLimiter,
-  ifForm(cardGuestPhotoNetworkLimiter), ifForm(cardGuestPhotoAllLimiter), ifForm(guestCardForm), validate(guestCardSchema), async (req, res) => {
+  ifForm(cardGuestPhotoNetworkLimiter), ifForm(cardGuestPhotoAllLimiter), ifForm(guestCardForm), validate(guestCardSchema, { hide: GUEST_CARD_WORDS }), async (req, res) => {
   res.set('Cache-Control', 'private, no-store');
   const now = new Date();
   const checked = checkGuestCard(req.body, now, { photo: Boolean(req.file) });

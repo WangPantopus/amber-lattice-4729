@@ -7,7 +7,7 @@
   padding: max(1.25rem, env(safe-area-inset-top, 0px)) max(1.25rem, env(safe-area-inset-right, 0px)) max(1rem, env(safe-area-inset-bottom, 0px)) max(1.25rem, env(safe-area-inset-left, 0px));
   font: 0.9375rem/1.4 -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Segoe UI', Roboto, sans-serif;
 }
-.day[data-sample] { position: fixed; inset: 0; z-index: 998; overflow-y: auto; }
+.day[data-sample] { position: fixed; inset: 0; z-index: 998; overflow-y: auto; outline: none; }
 .day img { display: block; width: 100%; height: auto; -webkit-user-drag: none; user-select: none; }
 .words { position: relative; z-index: 3; width: 100%; max-width: 30rem; min-height: 4.25rem; margin: 0.5rem auto 0; text-align: center; text-shadow: 0 1px 0.5rem rgba(20, 8, 10, 0.55); }
 .words h1 { margin: 0; font: 400 1.875rem/1.15 var(--serif); color: #fbf1dc; text-wrap: balance; overflow-wrap: anywhere; }
