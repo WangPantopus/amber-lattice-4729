@@ -37,12 +37,16 @@ public struct PetsListView: View {
                     addingPet = false
                     if let created { viewModel.handleCreated(created) }
                 }
+                // A long page in a sheet: Apple's page-sized sheet on an iPad, so more of it shows; phones as before.
+                .presentationSizingPageOnIPad()
             }
             .sheet(item: $editingPet) { pet in
                 AddPetWizardView(homeId: homeId, existing: pet) { updated in
                     editingPet = nil
                     if let updated { viewModel.handleUpdated(updated) }
                 }
+                // A long page in a sheet: Apple's page-sized sheet on an iPad, so more of it shows; phones as before.
+                .presentationSizingPageOnIPad()
             }
             .alert(
                 "Remove pet?",
