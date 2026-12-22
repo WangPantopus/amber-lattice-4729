@@ -31,7 +31,7 @@ extension StorefrontCheckoutModel {
         defer { isAddingGiftCard = false }
         switch await GiftCardClaim.add(code, api: api) {
         case let .added(card) where card.business.id != businessId:
-            giftCardProblem = "That gift card is for \(card.business.name). It's under Rewards in the menu."
+            giftCardProblem = "That gift card is for \(card.business.name). It's in Orders, bookings & rewards, under Rewards."
             return true
         case let .added(card) where card.balanceCents <= 0:
             giftCardProblem = "There's nothing left on that gift card."

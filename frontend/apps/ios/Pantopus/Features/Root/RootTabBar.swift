@@ -480,7 +480,11 @@ private struct RootTabBarItem: View {
     private var accessibilityLabel: String {
         guard badge > 0 else { return tab.label }
         if tab.badgeIsDot { return "\(tab.label), new" }
-        return tab == .mail ? "\(tab.label), \(badge) unopened" : "\(tab.label), \(badge) unread"
+        return switch tab {
+        case .mail: "\(tab.label), \(badge) unopened"
+        case .businessOrders: "\(tab.label), \(badge) new"
+        default: "\(tab.label), \(badge) unread"
+        }
     }
 }
 

@@ -172,7 +172,7 @@ enum LegalDocs {
             LegalDocSection(title: "Your rights & controls", blocks: [
                 .paragraph("You can, at any time:"),
                 .bullets([
-                    "Download a copy of your data from Settings → Privacy → Export",
+                    "Download a copy of your data from Settings → Data export",
                     "Delete a single identity pillar or your entire account",
                     "Revoke any Token you previously accepted",
                     "Object to a specific use of your data by contacting privacy@pantopus.com"

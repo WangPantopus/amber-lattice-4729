@@ -2,11 +2,12 @@
 //  BusinessCommandCenter.swift
 //  Pantopus
 //
-//  The top of Business Mode's Home (spec 3.2 tab 1): a red banner while new orders wait (into Orders), then four
+//  The top of Business Mode's Home (spec 3.2 tab 1): what waits, most urgent first, a line each (new orders in red,
+//  booking requests, quotes asked), into its own sub-tab and only for someone who may open it; then four
 //  one-tap actions, each only where the person may do it: Take payment (Money, for finance) or Customer inbox (for
-//  whoever answers customers), Mark sold out (Catalog · Items & stock), Send invoice (Money) or quotes (Orders ·
-//  Quotes), and Post a Moment (where the business may post one). The dashboard's own cards follow, as they were: the
-//  action queue, this week's numbers with Insights, the profile strength steps, and every section below.
+//  whoever answers customers), Mark sold out (Catalog · Items & stock), Send invoice or quote (Money) or Quotes
+//  (Orders · Quotes), and Post a Moment (where the business may post one). The dashboard's own cards follow, as they
+//  were: the action queue, this week's numbers with Insights, the profile strength steps, and every section below.
 //
 
 import SwiftUI
@@ -14,6 +15,8 @@ import SwiftUI
 /// Where the command center's buttons go (Business Mode's tabs), each nil where the person may not.
 public struct BusinessHomeActions {
     var openOrders: (@MainActor () -> Void)?
+    var openBookingRequests: (@MainActor () -> Void)?
+    var openQuoteRequests: (@MainActor () -> Void)?
     var takePayment: (@MainActor () -> Void)?
     var openInbox: (@MainActor () -> Void)?
     var markSoldOut: (@MainActor () -> Void)?
@@ -22,9 +25,44 @@ public struct BusinessHomeActions {
 }
 
 struct BusinessCommandCenter: View {
+    let businessId: String
+    /// New orders, as the dashboard read them; the shared count says it once anything newer has.
     let pendingOrders: Int
     let actions: BusinessHomeActions
     let onPostMoment: (@MainActor () -> Void)?
+    /// What else waits: read once this is on screen, and again on every return; a failed read shows nothing.
+    @State private var bookingRequests = 0
+    @State private var quotesAsked = 0
+    @Environment(\.scenePhase) private var scenePhase
+    @Environment(\.dynamicTypeSize) private var typeSize
+
+    private struct Waiting: Identifiable {
+        let words: String
+        let isUrgent: Bool
+        let identifier: String
+        let open: @MainActor () -> Void
+        var id: String {
+            identifier
+        }
+    }
+
+    private var waiting: [Waiting] {
+        let orders = ActiveNowStore.shared.knownNewOrders(businessId: businessId) ?? pendingOrders
+        var rows: [Waiting] = []
+        if orders > 0, let open = actions.openOrders {
+            let words = orders == 1 ? "1 new order waiting" : "\(orders) new orders waiting"
+            rows.append(Waiting(words: words, isUrgent: true, identifier: "urgent", open: open))
+        }
+        if bookingRequests > 0, let open = actions.openBookingRequests {
+            let words = bookingRequests == 1 ? "1 booking request" : "\(bookingRequests) booking requests"
+            rows.append(Waiting(words: words, isUrgent: false, identifier: "urgent.bookings", open: open))
+        }
+        if quotesAsked > 0, let open = actions.openQuoteRequests {
+            let words = quotesAsked == 1 ? "1 quote asked" : "\(quotesAsked) quotes asked"
+            rows.append(Waiting(words: words, isUrgent: false, identifier: "urgent.quotes", open: open))
+        }
+        return rows
+    }
 
     private struct Tile: Identifiable {
         let icon: PantopusIcon
@@ -54,7 +92,13 @@ struct BusinessCommandCenter: View {
             tiles.append(Tile(icon: .zap, title: "Mark sold out", line: "One-tap stock update", identifier: "soldOut", action: soldOut))
         }
         if let invoice = actions.sendInvoice {
-            tiles.append(Tile(icon: .receiptText, title: "Send invoice", line: "Bill a customer", identifier: "invoice", action: invoice))
+            tiles.append(Tile(
+                icon: .receiptText,
+                title: "Send invoice or quote",
+                line: "Bill a customer",
+                identifier: "invoice",
+                action: invoice
+            ))
         } else if let quotes = actions.openQuotes {
             tiles.append(Tile(icon: .fileText, title: "Quotes", line: "Answer quote requests", identifier: "quotes", action: quotes))
         }
@@ -70,37 +114,61 @@ struct BusinessCommandCenter: View {
         return tiles
     }
 
-    private static let columns = [GridItem(.flexible(), spacing: Spacing.s2), GridItem(.flexible(), spacing: Spacing.s2)]
+    /// Two a row, the two of a row starting level; one a row at the accessibility sizes.
+    private var columns: [GridItem] {
+        Array(repeating: GridItem(.flexible(), spacing: Spacing.s2, alignment: .top), count: typeSize.isAccessibilitySize ? 1 : 2)
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: Spacing.s2) {
-            if pendingOrders > 0, let openOrders = actions.openOrders {
-                Button(action: openOrders) {
-                    HStack(spacing: Spacing.s2) {
-                        Circle().fill(Theme.Color.errorSolid).frame(width: 9, height: 9)
-                        Text(pendingOrders == 1 ? "1 new order waiting" : "\(pendingOrders) new orders waiting")
-                            .scaledFont(15, weight: .bold)
-                            .foregroundStyle(Theme.Color.appText)
-                        Spacer(minLength: Spacing.s2)
-                        Text("Open \u{2192}")
-                            .scaledFont(13.5, weight: .bold)
-                            .foregroundStyle(Theme.Color.error)
-                    }
-                    .padding(.horizontal, Spacing.s3)
-                    .frame(minHeight: 48)
-                    .background(Theme.Color.errorBg, in: RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
-                    .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                .accessibilityIdentifier("business.home.urgent")
-            }
-            LazyVGrid(columns: Self.columns, spacing: Spacing.s2) {
+            ForEach(waiting) { row in waitingRow(row) }
+            LazyVGrid(columns: columns, spacing: Spacing.s2) {
                 ForEach(tiles) { tile in tileView(tile) }
             }
         }
         .padding(.top, 14)
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("business.home.commandCenter")
+        .task(id: scenePhase) { if scenePhase == .active { await readWaiting() } }
+    }
+
+    /// Booking requests and quote requests, side by side, each only for someone who may open it.
+    private func readWaiting() async {
+        let id = businessId
+        let mayBook = actions.openBookingRequests != nil, mayQuote = actions.openQuoteRequests != nil
+        async let requests: [BookingDTO]? = await mayBook
+            ? (try? BookingActions(owner: .business(id: id)).list(status: .pending, search: nil)) : nil
+        async let asked = mayQuote ? DispatchInviteRows.load(businessId: id, filter: "sent", api: .shared).invites : []
+        let (bookings, quotes) = await (requests, asked)
+        guard !Task.isCancelled else { return }
+        bookingRequests = bookings?.count ?? 0
+        quotesAsked = quotes.count { $0.status == "sent" && $0.dispatchId != nil }
+    }
+
+    private func waitingRow(_ row: Waiting) -> some View {
+        Button(action: row.open) {
+            HStack(spacing: Spacing.s2) {
+                Circle().fill(row.isUrgent ? Theme.Color.errorSolid : Theme.Color.warningSolid).frame(width: 9, height: 9)
+                Text(row.words)
+                    .scaledFont(15, weight: .bold)
+                    .foregroundStyle(Theme.Color.appText)
+                Spacer(minLength: Spacing.s2)
+                Text("Open \u{2192}")
+                    .scaledFont(13.5, weight: .bold)
+                    .foregroundStyle(row.isUrgent ? Theme.Color.error : Theme.Color.warning)
+            }
+            .padding(.horizontal, Spacing.s3)
+            .frame(minHeight: 48)
+            .background(
+                row.isUrgent ? Theme.Color.errorBg : Theme.Color.warningBg,
+                in: RoundedRectangle(cornerRadius: Radii.lg, style: .continuous)
+            )
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityElement(children: .combine)
+        .accessibilityAddTraits(.isButton)
+        .accessibilityIdentifier("business.home.\(row.identifier)")
     }
 
     private func tileView(_ tile: Tile) -> some View {
@@ -116,7 +184,8 @@ struct BusinessCommandCenter: View {
                     .foregroundStyle(Theme.Color.appTextSecondary)
                     .fixedSize(horizontal: false, vertical: true)
             }
-            .frame(maxWidth: .infinity, minHeight: 84, alignment: .topLeading)
+            // The two of a row are as tall as the taller.
+            .frame(maxWidth: .infinity, minHeight: 84, maxHeight: .infinity, alignment: .topLeading)
             .padding(Spacing.s3)
             .background(Theme.Color.appSurface, in: RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
             .overlay(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous).stroke(Theme.Color.appBorder, lineWidth: 1))

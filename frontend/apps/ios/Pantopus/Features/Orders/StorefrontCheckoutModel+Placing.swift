@@ -162,7 +162,7 @@ extension StorefrontCheckoutModel {
         case .slotUnavailable, .slotFull:
             loseTime(saying: read.text, full: failure.code == .slotFull)
         case .requestReused:
-            notice = "Your bag changed while the last order was going through. Check My orders first, then try again."
+            notice = "Your bag changed while the last order was going through. Check Orders, bookings & rewards first, then try again."
         case .validation, nil:
             notice = failure.message(or: "Couldn't place your order. Please try again.")
         default:

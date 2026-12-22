@@ -27,7 +27,10 @@ final class BusinessOrdersViewModel {
 
     let businessId: String
     private(set) var state: State = .loading
-    private(set) var open: [BusinessOrderDTO] = []
+    private(set) var open: [BusinessOrderDTO] = [] {
+        didSet { ActiveNowStore.shared.keep(newOrders: orders(.placed).count, businessId: businessId) }
+    }
+
     private(set) var finished: [BusinessOrderDTO] = []
     private(set) var finishedLoaded = false
     private(set) var finishedFailed = false
@@ -198,6 +201,14 @@ final class BusinessOrdersViewModel {
 
     func focusShown() {
         focused = nil
+    }
+
+    /// Another order's notice while the queue is open: it goes to that order, read again when it isn't in the list yet.
+    func focus(_ orderId: String) async {
+        focused = orderId
+        guard state == .loaded else { return }
+        if !open.contains(where: { $0.id == orderId }) { await load() }
+        await showFocused()
     }
 
     private func read(_ orderId: String) async -> BusinessOrderDTO? {

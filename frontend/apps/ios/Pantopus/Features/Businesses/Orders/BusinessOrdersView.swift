@@ -38,18 +38,22 @@ struct BusinessOrdersView: View {
 
     /// Drawn as Business Mode's Orders · Orders (2026-12-20): the tab's header replaces the bar; its action stays.
     private let embedded: Bool
+    /// What Business Mode last asked its Orders tab for: another order's notice, or the orders waiting for an answer.
+    private let asked: BusinessTabRequest?
 
     init(
         businessId: String,
         orderId: String? = nil,
         onBack: @escaping @MainActor () -> Void,
         onOpenPayments: (@MainActor () -> Void)? = nil,
-        embedded: Bool = false
+        embedded: Bool = false,
+        asked: BusinessTabRequest? = nil
     ) {
         _viewModel = State(initialValue: BusinessOrdersViewModel(businessId: businessId, orderId: orderId))
         self.onBack = onBack
         self.onOpenPayments = onOpenPayments
         self.embedded = embedded
+        self.asked = asked
     }
 
     var body: some View {
@@ -61,6 +65,14 @@ struct BusinessOrdersView: View {
         .offlineBanner(isOffline: !NetworkMonitor.shared.isOnline)
         .overlay(alignment: .bottom) { toast }
         .task { await viewModel.follow() }
+        // Asked again while it is open (it starts on New, or on the order it was made for).
+        .onChange(of: asked) { _, asked in
+            if let orderId = asked?.orderId {
+                Task { await viewModel.focus(orderId) }
+            } else if asked?.waiting == true, asked?.subTab == .orders {
+                viewModel.tab = .placed
+            }
+        }
         .sensoryFeedback(.warning, trigger: viewModel.arrivals)
         .sheet(item: $sheet) { sheetBody($0) }
         .confirmationDialog(
