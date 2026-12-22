@@ -125,6 +125,7 @@ public struct CeremonialMailOpenView: View {
             Button(action: onBack) {
                 Icon(.chevronLeft, size: 22, color: Theme.Color.appText)
                     .frame(width: 36, height: 36)
+                    .hitArea(horizontal: 4, vertical: 4)
                     .pointerHighlight(cornerRadius: Radii.pill)
             }
             .buttonStyle(.plain)

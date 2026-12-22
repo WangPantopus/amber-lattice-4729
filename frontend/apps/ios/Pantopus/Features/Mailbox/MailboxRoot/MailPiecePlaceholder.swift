@@ -45,7 +45,8 @@ struct MailPiecePlaceholder: View {
     }
 }
 
-/// What the side beside the Mailbox is for, while nothing is open there: what a tap on the left does, and how much waits.
+/// What the side beside the Mailbox is for, while nothing is open there: what a tap on the left does, and the Mailbox's own
+/// action. No counts: the drawers and the list beside it show them.
 struct MailNothingOpen: View {
     let mailbox: MailboxRootViewModel
     /// Its button too. Not over the day's card, which is the thing to do there.
@@ -56,20 +57,9 @@ struct MailNothingOpen: View {
             icon: .mail,
             title: title,
             line: line,
-            counts: counts,
             action: offersWriting ? write : nil,
             identifier: "mailPiecePlaceholder"
         )
-    }
-
-    /// The mail that waits in the drawer on the left, and what waits to be routed.
-    private var counts: [BesideListNote.Count] {
-        guard !isEmpty, !mailbox.showsSent, mailbox.currentTab == .incoming else { return [] }
-        let counts = [
-            BesideListNote.Count(label: "Unopened", value: mailbox.drawerBadge(mailbox.selectedDrawer)),
-            BesideListNote.Count(label: "Need routing", value: mailbox.pendingRoutingCount)
-        ]
-        return counts.filter { $0.value > 0 }
     }
 
     /// The Mailbox's pencil, by its own name.

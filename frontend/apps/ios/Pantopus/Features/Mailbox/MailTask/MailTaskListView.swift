@@ -249,6 +249,7 @@ public struct MailTaskListView: View {
                     )
                     .mailWordHighlight(vertical: 6, cornerRadius: Radii.pill)
                     .frame(width: 44, height: 44, alignment: .leading)
+                    .contentShape(Rectangle())
                 })
                 .buttonStyle(.plain)
                 .accessibilityIdentifier("mailTaskList_toggle_\(row.id)")
