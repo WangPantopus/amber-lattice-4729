@@ -146,7 +146,7 @@ struct MailVaultShelf: View {
     /// The folders two across on a phone; on a big screen as many across as fit at a phone folder's width, instead of
     /// two stretched folders.
     private static var folderColumns: [GridItem] {
-        WideLayout.gridColumns(phone: 2, minimum: 170, spacing: Spacing.s3)
+        WideLayout.gridColumns(phone: 2, minimum: 150, spacing: Spacing.s3)
     }
 
     var body: some View {
