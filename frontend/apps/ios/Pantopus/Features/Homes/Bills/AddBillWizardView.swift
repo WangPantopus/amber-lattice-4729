@@ -44,8 +44,10 @@ struct AddBillWizardView: View {
             }
         }
         .livePreview {
-            if viewModel.canManageFinance || viewModel.isCheckingAccess {
-                AddBillPreview(viewModel: viewModel)
+            Group {
+                if viewModel.canManageFinance || viewModel.isCheckingAccess {
+                    AddBillPreview(viewModel: viewModel)
+                }
             }
         }
         .accessibilityIdentifier("addBillWizard")
