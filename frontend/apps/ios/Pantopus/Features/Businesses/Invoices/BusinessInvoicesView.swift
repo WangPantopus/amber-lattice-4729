@@ -27,6 +27,9 @@ public struct BusinessInvoicesView: View {
     @State private var openedUnder = BusinessInvoiceFilter.all
     /// Its payment has a refund in flight: it stays open until the answer is in.
     @State private var isRefunding = false
+    /// There was something to list: from then on the list keeps its place, whatever a filter finds.
+    @State private var hasHadRows = false
+    @State private var pageHeight: CGFloat = 0
     private let onOpenPayouts: (@MainActor () -> Void)?
     /// Drawn as Business Mode's Money · Invoices: the tab's header replaces the bar, "New invoice" stays as a row.
     private let embedded: Bool
@@ -53,12 +56,16 @@ public struct BusinessInvoicesView: View {
     }
 
     public var body: some View {
-        ListBesideDetail(opened: openedId) { beside in
+        ListBesideDetail(opened: openedId, isNew: isNew) { beside in
             VStack(spacing: Spacing.s0) {
                 EmbeddedTopAction(action: embeddedAction)
                     .disabled(isRefunding)
                     .accessibilityIdentifier("businessInvoices.new")
-                list(beside: beside)
+                if isNew, WideLayout.isBigScreen {
+                    noteAlone
+                } else {
+                    list(beside: beside)
+                }
             }
         } detail: { _ in
             if let opened { detail(opened).readableColumn() }
@@ -88,6 +95,7 @@ public struct BusinessInvoicesView: View {
         .accessibilityIdentifier("businessInvoices.screen")
         .task { await viewModel.load() }
         .onChange(of: viewModel.state) { _, state in follow(state) }
+        .onChange(of: rows.isEmpty, initial: true) { _, isEmpty in if !isEmpty { hasHadRows = true } }
         .sheet(item: $sendModel) { model in
             CreateBusinessInvoiceSheet(
                 viewModel: model,
@@ -209,7 +217,32 @@ public struct BusinessInvoicesView: View {
         .accessibilityIdentifier("businessInvoices.list")
         // Elsewhere a card opens nothing: its buttons are on it.
         .listKeys(rows, opened: opened?.id, isOn: beside) { open($0) }
-        .offersKeys(create: viewModel.canManage && !isRefunding ? AppCommandAction(title: "New Invoice") { openSend() } : nil)
+        .offersKeys(create: createKey)
+    }
+
+    private var createKey: AppCommandAction? {
+        viewModel.canManage && !isRefunding ? AppCommandAction(title: "New Invoice") { openSend() } : nil
+    }
+
+    /// Nothing sent or paid yet, or the first read failed: there is nothing to filter or pick.
+    private var isNew: Bool {
+        guard !hasHadRows else { return false }
+        return switch viewModel.state {
+        case .loading, .loaded: false
+        case .empty: viewModel.filter == .all
+        case .error: true
+        }
+    }
+
+    /// Until the first one a big screen has the note alone, in the middle of the page.
+    private var noteAlone: some View {
+        ScrollView {
+            stateBody(beside: false)
+                .centeredClearOfFold(minHeight: pageHeight)
+        }
+        .refreshable { await Task { await viewModel.refresh() }.value }
+        .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { pageHeight = $0 }
+        .offersKeys(create: createKey)
     }
 
     @ViewBuilder private func stateBody(beside: Bool) -> some View {

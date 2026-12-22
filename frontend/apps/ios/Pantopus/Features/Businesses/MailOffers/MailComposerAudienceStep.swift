@@ -16,7 +16,12 @@ struct MailComposerAudienceStep: View {
 
     var body: some View {
         if viewModel.isNote {
-            MailComposerNoteAudienceCard(viewModel: viewModel)
+            WideColumns {
+                MailComposerNoteBeside(viewModel: viewModel)
+                    .placeColumn(.leading, order: 0)
+                MailComposerNoteAudienceCard(viewModel: viewModel)
+                    .placeColumn(.trailing, order: 1)
+            }
         } else {
             // On a wide sheet: the area and who in it on the left, how many homes that is and what paper would cost on
             // the right, so the answer stays in view as the ring moves. Elsewhere one column, in this order.
@@ -348,6 +353,21 @@ struct MailComposerPaperCard: View {
 }
 
 // MARK: - A customer note's audience
+
+/// The note as people will get it, beside who gets it on a wide sheet. Elsewhere the steps before and after this one have
+/// it.
+@MainActor
+private struct MailComposerNoteBeside: View {
+    let viewModel: MailCampaignComposerViewModel
+    @Environment(\.wideColumnsSplit) private var isBeside
+
+    var body: some View {
+        if isBeside {
+            LocalOfferTicket(model: viewModel.previewTicket)
+                .accessibilityIdentifier("mailOffers.composer.preview")
+        }
+    }
+}
 
 @MainActor
 struct MailComposerNoteAudienceCard: View {

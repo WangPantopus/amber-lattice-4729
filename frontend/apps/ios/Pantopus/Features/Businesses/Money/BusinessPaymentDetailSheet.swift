@@ -114,12 +114,9 @@ struct BusinessPaymentDetailSheet: View {
     @ViewBuilder private var content: some View {
         switch viewModel.state {
         case .loading:
-            VStack(spacing: Spacing.s3) {
-                Shimmer(height: 64, cornerRadius: Radii.lg)
-                Shimmer(height: 180, cornerRadius: Radii.lg)
-            }
-            .padding(Spacing.s4)
-            .frame(maxHeight: .infinity, alignment: .top)
+            MoneyPaymentLoading(showsRefund: isBesideList && viewModel.canRefund)
+                .padding(Spacing.s4)
+                .frame(maxHeight: .infinity, alignment: .top)
         case let .error(message):
             EmptyState(
                 icon: .alertCircle,
@@ -343,6 +340,27 @@ struct BusinessPaymentDetailSheet: View {
                 .transition(.opacity)
                 .accessibilityIdentifier("moneyPayment.toast")
                 .dismissToast(after: toast, minimum: 2.5) { self.toast = nil }
+        }
+    }
+}
+
+/// The payment's shape while it is read. Beside a list its refund gets the other column, as it will.
+@MainActor
+private struct MoneyPaymentLoading: View {
+    let showsRefund: Bool
+
+    var body: some View {
+        WideColumns {
+            VStack(spacing: Spacing.s3) {
+                Shimmer(height: 64, cornerRadius: Radii.lg)
+                Shimmer(height: 180, cornerRadius: Radii.lg)
+            }
+            .placeColumn(.leading, order: 0)
+            if showsRefund {
+                Shimmer(height: 280, cornerRadius: Radii.lg)
+                    .padding(.top, Spacing.s3)
+                    .placeColumn(.trailing, order: 1, trimsTop: Spacing.s3)
+            }
         }
     }
 }
