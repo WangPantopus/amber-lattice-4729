@@ -118,8 +118,18 @@ extension BookingDetailView {
                     if let phone = booking.inviteePhone { phoneLink(phone) }
                 }
                 Spacer(minLength: Spacing.s0)
-                if viewModel.canMessage { messageButton }
+                if cardOffersMessage { messageButton }
             }
+        }
+    }
+
+    /// On a big screen the bar's own Message is in view with this card, so the card doesn't offer it a second time.
+    private var cardOffersMessage: Bool {
+        guard viewModel.canMessage else { return false }
+        guard WideLayout.isBigScreen else { return true }
+        return switch viewModel.status {
+        case .confirmed, .active, .noShow: false
+        default: true
         }
     }
 
