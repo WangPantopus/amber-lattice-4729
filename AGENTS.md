@@ -80,8 +80,8 @@ PRs, screenshots and chat. Preserve unrelated local work.
   List | Map | Atlas switch; the desktop web sidebar keeps its order and drops only Moments. While the switch is off,
   the bar, Pulse and the Moments tab are exactly as the paragraphs above say. Nothing of today's is deleted: both sets
   of screens ship in every build and the switch picks, so switching back is immediate. The side menu button stays on
-  the top screen of every tab. The switch is on for staging and off in production until the founder turns it on, and
-  only the founder removes today's screens.
+  the top screen of every tab. The switch has been on for everyone, production included, since December 4 (the
+  founder's direction; migration `20261204200000`), and only the founder removes today's screens.
   On December 3 the founder put a Profile button after Plans in the bottom bar on iOS, Android and phone-width web:
   it is the bar's last item (after Pulse while Plans is off), with the switch on or off, and opens the person's own
   profile, the page the side menu's name opens, with the side menu button on top. The desktop web sidebar keeps its
@@ -102,6 +102,16 @@ PRs, screenshots and chat. Preserve unrelated local work.
   beside Messages; the new Pulse keeps its own `+` and chooser and has a shopping-bag button for Order, book & shop.
   Older addresses, `?tab=` links and notifications keep opening the matching segment or tab. None of it is behind a
   switch.
+  On December 21 the founder approved step 1 of "Pulse, made simple" for the new Pulse on iOS, Android and web (what
+  was built: [docs/product/pulse-made-simple-2026-12-21](docs/product/pulse-made-simple-2026-12-21/README.md)). Two
+  parts change the November 28 design: a swipe up in the small list opens it, and the small list has the whole list's
+  order (distance from the person's own place, then newest), never the distance from the middle of the map. The header
+  still moves the sheet both ways, and the business map's sheet, the same component, moves by its header only. One tap
+  opens a row and the map stays still. The size a person's hand chose is kept for them on the device. Their new post or
+  Moment leads the list it went to, and "Set your Home once…" waits at least 8 seconds after it. Each kind of post has
+  one name in the new Pulse, said once on its card; new places that name a kind use it, and the older Pulse keeps its
+  own. Steps 2 and 3 of that plan are not approved: a writing screen of its own for Posts, a friend's question pinned on
+  top, fewer reactions and changes to Close circle each need the founder's yes.
   The founder doesn't want "Neighborhood" as a name in the app. The side menu
   (☰) is on the top screen of every tab on iOS and Android; web keeps its
   sidebar and menu. New tabs and redesigned tab screens keep the menu button,
