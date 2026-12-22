@@ -7,7 +7,8 @@
 //  public plan moves to another place, with the H6 picker), the warning
 //  and a preview of the "Still coming?" push they'll get. The server sends
 //  it (`PATCH /api/plans/:id`). In two columns on a big screen: the time, the
-//  warning and the push on one side, the rest of the plan on the other.
+//  warning and the push on one side, the rest of the plan on the other. Under
+//  an open month the warning would be out of sight: it goes with the rest.
 //
 
 import SwiftUI
@@ -19,6 +20,7 @@ struct PlanChangeScreen: View {
     @State private var plan: PlanDetailDTO?
     @State private var start = Date()
     @State private var end = Date()
+    @State private var monthPlace: PlanMonthPlace = .inRow
     @State private var isSaving = false
     @State private var error: String?
     /// The H6 picker's draft, for moving a public plan.
@@ -57,7 +59,7 @@ struct PlanChangeScreen: View {
                             if asksStillComing(card) { warning(card) }
                             if asksStillComing(card) { preview(card) }
                         }
-                        .planPageSection(.leading, order: 2, spacing: Spacing.s5)
+                        .planPageSection(warningColumn(card), order: 2, spacing: Spacing.s5)
                     } else {
                         // An iPad's card has the month open in it.
                         Shimmer(width: nil, height: WideLayout.isPad ? 320 : 120, cornerRadius: Radii.xl)
@@ -189,7 +191,7 @@ struct PlanChangeScreen: View {
         return VStack(alignment: .leading, spacing: Spacing.s2) {
             Text.planOverline("When")
             VStack(spacing: 0) {
-                PlanMonthBesideTimes(start: $start, range: days, stacks: true) { month in
+                PlanMonthBesideTimes(start: $start, range: days, stacks: true, shownAt: $monthPlace) { month in
                     DatePicker(
                         selection: $start,
                         in: days,
@@ -343,6 +345,14 @@ struct PlanChangeScreen: View {
 }
 
 private extension PlanChangeScreen {
+    /// Where the warning and the push show the moment the time moves: under the times, or, where a month stands over
+    /// them, beside it, under what else the plan has.
+    func warningColumn(_ card: PlanCardDTO) -> PlaceColumn {
+        let hasMore = card.isBusiness || card.isOnline || card.placeKind != .home
+            || card.changesRoom || card.changesChipIn || card.changesGift
+        return monthPlace == .over && hasMore ? .trailing : .leading
+    }
+
     /// Board H11: one sentence beside a warning glyph (as on Android).
     func warning(_ card: PlanCardDTO) -> some View {
         let going = goingCount(card)

@@ -37,10 +37,14 @@ struct PlanMonthBesideTimes<Times: View>: View {
     var stacks = false
     /// In a sheet as tall as what is in it: about how wide this gets, so the sheet opens at its height.
     var expectedWidth: CGFloat = 0
+    /// Where the month is, for a page that lays out by it.
+    var shownAt: Binding<PlanMonthPlace>?
     /// The rows under each other: told where the month is.
     @ViewBuilder let times: (PlanMonthPlace) -> Times
 
     @State private var measured: CGFloat = 0
+    /// A day where the plan's time isn't allowed (today, past that time) got the nearest one that is: what it was to be.
+    @State private var cut: (asked: Date, start: Date)?
     @ScaledMetric(relativeTo: .body) private var textScale: CGFloat = 1
     @Environment(\.dynamicTypeSize) private var typeSize
     @Environment(\.calendar) private var calendar
@@ -63,6 +67,7 @@ struct PlanMonthBesideTimes<Times: View>: View {
             }
             .frame(minWidth: 0, maxWidth: .infinity)
             .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { measured = $0 }
+            .onChange(of: place, initial: true) { _, new in shownAt?.wrappedValue = new }
         } else {
             times(.inRow)
         }
@@ -87,12 +92,16 @@ struct PlanMonthBesideTimes<Times: View>: View {
             .accessibilityIdentifier("planWhenMonth")
     }
 
-    /// The day tapped, at the time the plan has: only "Starts" changes the time.
+    /// The day tapped, at the time the plan has: only "Starts" changes the time. After a day that couldn't have it, the
+    /// next one gets it again.
     private var day: Binding<Date> {
         Binding(get: { start }, set: { picked in
-            let time = calendar.dateComponents([.hour, .minute], from: start)
+            let asked = cut.flatMap { $0.start == start ? $0.asked : nil } ?? start
+            let time = calendar.dateComponents([.hour, .minute], from: asked)
             let moved = calendar.date(bySettingHour: time.hour ?? 0, minute: time.minute ?? 0, second: 0, of: picked) ?? picked
-            start = min(max(moved, range.lowerBound), range.upperBound)
+            let allowed = min(max(moved, range.lowerBound), range.upperBound)
+            cut = allowed == moved ? nil : (asked: moved, start: allowed)
+            start = allowed
         })
     }
 }
