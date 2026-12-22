@@ -131,7 +131,7 @@ final class RootTabContainerController: UIViewController {
         view.backgroundColor = .clear
         scrollWatcher.install(on: view)
         guard #available(iOS 27, *) else { return }
-        registerForTraitChanges(Self.drawnBy) { (container: RootTabContainerController, _: UITraitCollection) in
+        registerForTraitChanges(Self.drawnBy + Self.placingBars) { (container: RootTabContainerController, _: UITraitCollection) in
             if container.inherited != nil { container.passTraits() }
         }
     }
@@ -259,6 +259,16 @@ final class RootTabContainerController: UIViewController {
         UITraitDisplayScale.self, UITraitDisplayGamut.self, UITraitImageDynamicRange.self, UITraitSceneCaptureState.self
     ]
 
+    /// The traits that say which side of the screen the system puts its bars on (an iPhone Duo's strip, iOS 27.1). A
+    /// tab's NavigationStack keeps that side free: without them, an open Duo turned upright kept the strip's 84 points
+    /// empty on its right.
+    private static var placingBars: [UITrait] {
+        #if compiler(>=6.4)
+        if #available(iOS 27.1, *) { return UITraitCollection.systemTraitsAffectingVerticalBarEdge }
+        #endif
+        return []
+    }
+
     private func passTraits() {
         let now = traitCollection
         let passed = (inherited ?? now).modifyingTraits { traits in
@@ -275,6 +285,9 @@ final class RootTabContainerController: UIViewController {
             traits.displayGamut = now.displayGamut
             traits.imageDynamicRange = now.imageDynamicRange
             traits.sceneCaptureState = now.sceneCaptureState
+            for trait in Self.placingBars {
+                copyTrait(trait, from: now, to: &traits)
+            }
         }
         inherited = passed
         for host in hosts.values {
