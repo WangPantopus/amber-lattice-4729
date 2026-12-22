@@ -199,7 +199,7 @@ struct ReinventedPulseView: View {
 
     /// List, Map or Atlas: Atlas shows the person's kept Moments in the list's place and on the map.
     private func show(atlas: Bool, at next: Height) {
-        if atlas { folded = false }
+        if atlas { (folded, model.followsPlace) = (false, false) }
         inAtlas = atlas
         map.show(atlas: atlas)
         setHeight(next)

@@ -237,7 +237,8 @@ final class ReinventedPulseModel {
 
     func pick(reach: String, miles: Int, circle: ReinventedCirclePick? = nil, first: ReinventedOwnFirst? = nil) async {
         guard reach != self.reach || miles != self.miles || circle != self.circle else { return }
-        place.first = first
+        // "Follow a place" doesn't outlive Explore's list.
+        (place.first, followsPlace) = (first, false)
         self.reach = reach
         self.miles = miles
         self.circle = reach == "close" ? circle : nil
