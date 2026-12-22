@@ -78,6 +78,20 @@ async function* layerRows(url, fields, { where = '1=1', oid = 'OBJECTID', pageSi
   }
 }
 
+/**
+ * A layer that is posted again under a new name each time, by the date in the name.
+ * @param {string} host      The map server, ending in /rest/services
+ * @param {(name: string) => string|null} dateOf  The date (or year) a service's name gives, or null for any other service
+ * @returns {Promise<{ url: string, date: string }>} The newest one's address, before its layer's number
+ */
+async function newestService(host, dateOf) {
+  const { services = [] } = await getJson(`${host}?f=json`, 'A map server\'s list');
+  const [newest] = services.filter(({ type }) => type === 'FeatureServer').map(({ name, url }) => ({ url: url || `${host}/${name}/FeatureServer`, date: dateOf(name) }))
+    .filter(({ date }) => date).sort((a, b) => (a.date < b.date ? 1 : -1));
+  if (!newest) throw new Error('A map server no longer lists its parcels');
+  return newest;
+}
+
 /** Where each parcel stands on a map layer, by its number there: Map(number -> [longitude, latitude]). `options` go to layerRows. */
 async function layerMiddles(url, field, options = {}) {
   const middles = new Map();
@@ -219,4 +233,4 @@ async function* cached(file, source) {
   }
 }
 
-module.exports = { getJson, layerRows, layerMiddles, layerAreas, layerShapes, offsetRows, socrataRows, cartoRows, ckanRows, cached };
+module.exports = { getJson, layerRows, newestService, layerMiddles, layerAreas, layerShapes, offsetRows, socrataRows, cartoRows, ckanRows, cached };

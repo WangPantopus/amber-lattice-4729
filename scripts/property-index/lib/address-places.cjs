@@ -19,6 +19,8 @@ const FEET_A_DEGREE = 364813;
 // Two listings of one line nearer than this are one place listed twice (Camden's draft list has 568, all but five within 50 feet). Farther apart
 // they're two places.
 const ONE_PLACE = 500;
+// Two houses apart, or three: an address this near a parcel is on its street, and its ZIP is the parcel's (placeNearby).
+const NEXT_DOOR = 500;
 // Fewer of a county's records with a ZIP than this, and its map or its list has changed (December 2026: 96% in Johnson, Texas, to all of them).
 const LEAST_PLACED = 0.9;
 
@@ -35,6 +37,7 @@ const sameStreet = (a, b) => ['pre', 'suffix', 'post'].every((part) => !a[part] 
  *   listingOf(address, point): a parsed address's own listing when that stands within a mile of its parcel's point, else the nearest address's
  *   isElsewhere(address, listing, town): whether the line also stands in another place under another ZIP, in `town` or, with none given, anywhere
  *   placeOf(address, point): the listing's { zip, city }, the town left out where the line stands twice in it
+ *   feetFrom(listing, point): how far a listing stands from a point
  *   zipOfLine(address): for a parcel with no point: the ZIP its line is listed in, when that's one. Where both name a town, it has to be the same
  */
 function placeFinder(listed, { degrees = false } = {}) {
@@ -87,7 +90,7 @@ function placeFinder(listed, { degrees = false } = {}) {
     const same = onLine(address).filter((entry) => !address.city || !entry.city || entry.city === address.city);
     return same.length && same.every(({ zip }) => zip === same[0].zip) ? same[0].zip : null;
   };
-  return { size, placeOf, listingOf, isElsewhere, zipOfLine };
+  return { size, placeOf, listingOf, isElsewhere, zipOfLine, feetFrom: (listing, at) => feet(listing, inFeet(at)) };
 }
 
 /**
@@ -117,13 +120,16 @@ function registryRecords(work, { fips, state }) {
     const file = path.join(dir, path.basename(name));
     try {
       execFileSync('aws', ['s3', 'cp', `s3://${bucket}/index/registry/${name}`, file, '--only-show-errors'], { stdio: ['ignore', 'ignore', 'pipe'] });
-    } catch {
+    } catch (err) {
+      // The registry holds no file for a state it has no addresses in (New Hampshire): storage says it isn't there, or that it can't be listed.
+      if (name === statePath(state) && /\(40[34]\)/.test(String(err.stderr))) return null;
       // The command's own message names the storage, and the logs are public.
       throw new Error('The address registry can\'t be read');
     }
     return fs.readFileSync(file);
   };
-  const county = JSON.parse(read(statePath(state)).toString('utf8')).jurisdictions?.[fips];
+  const holds = read(statePath(state));
+  const county = holds && JSON.parse(holds.toString('utf8')).jurisdictions?.[fips];
   if (!county?.release || county.status === 'withdrawn') return null;
   const release = releasePath(fips, county.release);
   const { lengths } = JSON.parse(zlib.gunzipSync(read(`${release}/manifest.json.gz`)).toString('utf8'));
@@ -194,4 +200,23 @@ function placeRecords(records, pointOf, { work, fips, state, name, listed = null
   if (found < LEAST_PLACED * records.length) throw new Error(`Only ${found} of ${records.length} records for ${name} found a ZIP`);
 }
 
-module.exports = { placeFinder, fillPlaces, registryRecords, placeRecords };
+/**
+ * For a county whose addresses the registry holds only in part, before a map of ZIP codes places the rest (zip-zones.cjs): the ZIP of each record the
+ * registry lists, or lists a neighbor of, and its town where the county names none. A run with no registry, or a county it doesn't hold, places none.
+ * Arguments as placeRecords'.
+ */
+function placeNearby(records, pointOf, { work, fips, state, name }) {
+  const { size, listingOf, isElsewhere, feetFrom } = placeFinder(registryList(registryRecords(work, { fips, state }) || []), { degrees: true });
+  let placed = 0;
+  for (const record of size ? records : []) {
+    const at = record.address.zip ? null : pointOf(record);
+    const listing = at && listingOf(record.address, at);
+    if (!listing || feetFrom(listing, at) > NEXT_DOOR) continue;
+    record.address.zip = listing.zip;
+    record.address.city = isElsewhere(record.address, listing) ? '' : record.address.city || listing.city || '';
+    placed += 1;
+  }
+  log(`${name}: ${placed} of ${records.length} records take their ZIP from ${size} listed addresses`);
+}
+
+module.exports = { placeFinder, fillPlaces, registryRecords, placeRecords, placeNearby };

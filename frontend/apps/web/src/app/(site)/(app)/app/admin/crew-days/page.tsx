@@ -8,6 +8,7 @@ import * as api from '@pantopus/api';
 import { getAuthToken } from '@pantopus/api';
 import { toast } from '@/components/ui/toast-store';
 import { confirmStore } from '@/components/ui/confirm-store';
+import PaymentLinks from './PaymentLinks';
 
 type CrewDay = api.admin.CrewDay;
 type Household = api.admin.CrewDayHousehold;
@@ -23,8 +24,9 @@ const isForbidden = (err: unknown) => {
   return e?.statusCode === 403 || e?.status === 403;
 };
 
-// Crew Days the founder arranges by hand: mark the households Pantopus brought to a crew before the crew invoices them,
-// so its invoice shows and charges the rate for a customer Pantopus brought. The households pay the same either way.
+// Crew Days the founder arranges by hand. A street gets one payment link that any house pays without an account; or, for
+// households with one, mark the people Pantopus brought to a crew before the crew invoices them, so its invoice shows and
+// charges the rate for a customer Pantopus brought. The households pay the same either way.
 export default function AdminCrewDaysPage() {
   const router = useRouter();
   const [denied, setDenied] = useState(false);
@@ -112,7 +114,7 @@ export default function AdminCrewDaysPage() {
     <div className="min-h-screen bg-app-surface">
       <div className="flex items-center gap-3 px-4 py-3 border-b border-app-border bg-app-surface">
         <button onClick={() => router.back()} className="p-1.5 hover:bg-app-hover rounded-lg transition" aria-label="Back"><ArrowLeft className="w-5 h-5 text-app-text" /></button>
-        <h1 className="text-xl font-bold text-app-text flex-1">Crew Day households</h1>
+        <h1 className="text-xl font-bold text-app-text flex-1">Crew Days</h1>
       </div>
 
       <div className="max-w-3xl mx-auto p-4 pb-40 space-y-6">
@@ -157,13 +159,16 @@ export default function AdminCrewDaysPage() {
               {problem && <p className="mt-3 text-sm text-red-600" role="alert">{problem}</p>}
             </section>
 
+            {day && <PaymentLinks key={day.crew.id} day={day} busy={busy} onBusy={setBusy} onChange={setDay} />}
+
             {day && (
               <section className="rounded-xl border border-app-border bg-app-surface p-4">
-                <h2 className="text-base font-semibold text-app-text">Mark households</h2>
+                <h2 className="text-base font-semibold text-app-text">Mark households the crew will invoice</h2>
                 <p className="text-sm text-app-text-secondary mt-1">
-                  Do this before the crew sends a quote or an invoice. For each house, mark the person the crew will invoice: one email
-                  address or username a line. The crew can then invoice them and sees them on its customer list. They pay the
-                  same amount either way. The crew must send an invoice: a payment link always counts as its own customer.
+                  For houses with a Pantopus account that get an invoice instead of paying the link above. Do this before the crew sends a
+                  quote or an invoice. For each house, mark the person the crew will invoice: one email address or username a line. The crew
+                  can then invoice them and sees them on its customer list. They pay the same amount either way. The crew must send an
+                  invoice: a payment link it makes itself always counts as its own customer.
                 </p>
                 <form onSubmit={mark} className="mt-3">
                   <textarea

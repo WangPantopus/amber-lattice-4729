@@ -9,6 +9,7 @@ const { layerRows, cached } = require('../lib/services.cjs');
 const { isoDate } = require('../lib/addresses.cjs');
 const { isHomeSale } = require('../lib/sales.cjs');
 const { oneLayer, homeRecord } = require('../lib/one-layer.cjs');
+const { michigan, michiganWords } = require('../lib/state-classes.cjs');
 
 const [FIPS, COUNTY] = ['26139', 'Ottawa County'];
 const SALES = 'https://services2.arcgis.com/ixRLoNIl4gmM9jgg/arcgis/rest/services/Ottawa_County_Arms_Length_Sales/FeatureServer/0';
@@ -24,14 +25,6 @@ async function addSales(records, { work, today }) {
     const { day, row } = newest.get(facts.parcel_number) || {};
     if (row && !row.otherparcelsinsaleflag && !/^(?:QC|AFF)$/.test(row.instr) && isHomeSale(row.saleprice)) Object.assign(facts, { sale_price: Number(row.saleprice), sale_date: day, sale_document: String(row.liberpage).trim(), sale_market: true });
   }
-}
-
-// The state's property classes: 401 a home, 402 a vacant lot, 407 a residential condominium, 101 and 102 farms with and without buildings.
-function kindOf(code, unit) {
-  if (code === '401' || code === '403') return ['property', 'house'];
-  if (code === '407') return unit ? ['unit', 'condo'] : ['property', 'townhouse'];
-  if (code === '101') return ['property', null];
-  return code === '402' || code === '102' ? ['parcel', null] : ['other', null];
 }
 
 const SQUARE_METERS_AN_ACRE = 4046.86;
@@ -53,9 +46,8 @@ module.exports = oneLayer({
     // The unit column also holds notes: "(VAC)", "GARAGE", "(pvt)".
     const unit = /^(?:#|UNIT|APT)?\.? *([A-Z]?-?\d+[A-Z]?|[A-Z])$/i.exec(String(row.UnitOrApt || '').trim())?.[1];
     const code = String(row.PropertyClass || '').trim();
-    const [kind, home] = kindOf(code);
     return homeRecord({
-      fips: FIPS, county: COUNTY, number: row.FinalPIN, line: row.PropertyAddress, unit, city: row.PropertyCity, zip: row.PropertyZip, kind: (own) => kindOf(code, own), words: { house: 'Single-family home', townhouse: 'Condominium' }[home] || (kind === 'parcel' ? 'Vacant land' : null), code,
+      fips: FIPS, county: COUNTY, number: row.FinalPIN, line: row.PropertyAddress, unit, city: row.PropertyCity, zip: row.PropertyZip, kind: (own) => michigan(code, own), words: michiganWords(code), code,
       assessed: row.SEVValue, acres: acresOf(row), drawnAcres: pieces === 1 ? row.Acreage : null, shared: code === '407',
     }, today);
   },

@@ -8,7 +8,7 @@
  *   paid − refunded − Pantopus's fee − the business's card fee = the business's share (paid out, on its way, or held
  *   while disputed)
  *
- * The customer is a first name and last initial (money invariant 8).
+ * The customer is a first name and last initial (money invariant 8); on a Crew Day's link, the house they gave first.
  */
 
 const supabaseAdmin = require('../../config/supabaseAdmin');
@@ -84,14 +84,23 @@ async function payerNames(ids) {
   return new Map([...people].map(([id, n]) => [id, n.first]));
 }
 
-function summary(p, names) {
+/** The rows that say which house paid (shared.withHouse), for the Crew Day payments among these: by invoice id. */
+async function crewDayRows(payments) {
+  const rows = await shared.readByIds(payments.filter((p) => p.metadata?.crew_day_link_id).map((p) => p.metadata.invoice_id), (ids) => supabaseAdmin
+    .from('BusinessInvoice').select('id, crew_day_link_id, customer_label, recipient_user_id, guest_name').in('id', ids));
+  return new Map(rows.map((row) => [row.id, row]));
+}
+
+function summary(p, names, houses) {
   const f = figures(p);
   const kind = kindOf(p);
+  const name = p.payer_id ? names.get(p.payer_id) || 'A customer' : require('../guestCheckout').guestShortName(p.metadata?.guest_name);
+  const row = houses.get(p.metadata?.invoice_id);
   return {
     id: p.id,
     kind,
-    kind_text: KIND_LABEL[kind] || 'Sale',
-    customer: { user_id: p.payer_id, name: p.payer_id ? names.get(p.payer_id) || 'A customer' : require('../guestCheckout').guestShortName(p.metadata?.guest_name) },
+    kind_text: row ? 'Crew Day' : KIND_LABEL[kind] || 'Sale',
+    customer: { user_id: p.payer_id, name: row ? shared.withHouse(row, name) : name },
     brought_by: p.fee_basis === 'pantopus' ? 'pantopus' : 'own',
     paid_cents: f.paid, paid_text: shared.money(f.paid),
     tip_cents: f.tip, refunded_cents: f.refunded, yours_cents: f.share, yours_text: shared.money(f.share),
@@ -111,10 +120,10 @@ async function detail(payment) {
     const { data: fresh } = await supabaseAdmin.from('Payment').select('*').eq('id', payment.id).maybeSingle();
     if (fresh) payment = fresh;
   }
-  const names = await payerNames([payment.payer_id]);
+  const [names, houses] = await Promise.all([payerNames([payment.payer_id]), crewDayRows([payment])]);
   const credit = await refunds.packageCreditOf(payment);
   return {
-    ...summary(payment, names),
+    ...summary(payment, names, houses),
     lines: lines(payment),
     payout_text: payoutText(payment, await shared.businessTimeZone(refunds.businessOf(payment))),
     method_text: payment.metadata?.method_text || 'Card',
@@ -155,8 +164,8 @@ async function list(businessId, { kind = null, before = null, limit = 30 } = {})
   if (kind) rows = rows.filter((p) => kindOf(p) === kind);
   const more = rows.length > page;
   rows = rows.slice(0, page);
-  const names = await payerNames(rows.map((p) => p.payer_id));
-  return { payments: rows.map((p) => summary(p, names)), next_before: more ? rows[rows.length - 1].captured_at : null };
+  const [names, houses] = await Promise.all([payerNames(rows.map((p) => p.payer_id)), crewDayRows(rows)]);
+  return { payments: rows.map((p) => summary(p, names, houses)), next_before: more ? rows[rows.length - 1].captured_at : null };
 }
 
 module.exports = { figures, lines, detail, list, readBusinessPayment, payoutState, kindOf, CAPTURED };
