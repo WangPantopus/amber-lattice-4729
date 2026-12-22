@@ -246,6 +246,7 @@ struct DispatchDoneSheet: View {
             enabled: note.isEmpty && tray.photos.isEmpty && !tray.isSending && model.working == nil,
             perform: onClose
         )
+        .keepsTypedWords(!note.isEmpty || !tray.photos.isEmpty || tray.isSending || model.working != nil)
         .sendsOnCommandReturn(enabled: !tray.isSending, isSending: model.working != nil, perform: send)
         .takesDroppedPhotos(into: tray, enabled: model.working == nil)
     }

@@ -211,7 +211,7 @@ struct ServiceBookingSheet: View {
                     }
                 }
         }
-        .interactiveDismissDisabled(model.isSaving)
+        .keepsTypedWords(!model.isUntouched, isBusy: model.isSaving)
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
         .presentationDragIndicator(.visible)
         .presentationSizingPageOnIPad()

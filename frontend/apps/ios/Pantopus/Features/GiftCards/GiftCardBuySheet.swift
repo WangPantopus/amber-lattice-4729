@@ -47,7 +47,7 @@ struct GiftCardBuySheet: View {
                 }
             }
         }
-        .interactiveDismissDisabled(model.isPaying)
+        .keepsTypedWords(!closesFreely, isBusy: model.isPaying)
         .frame(idealHeight: cardHeight)
         .presentationDetentsFittingContentOnIPad([.large], dragIndicator: .visible)
         .dismissesKeyboardOnTapOutside()

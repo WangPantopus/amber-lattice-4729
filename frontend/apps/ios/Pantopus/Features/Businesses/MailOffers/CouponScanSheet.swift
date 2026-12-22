@@ -70,6 +70,7 @@ struct CouponScanSheet: View {
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("couponScan.sheet")
         // Close drops a typed code without asking, so Esc is Close only while nothing is typed. No key redeems.
+        .keepsTypedWords(!viewModel.closesFreely)
         .closesOnEscape(enabled: viewModel.closesFreely) { dismiss() }
         .task { await requestCameraIfNeeded() }
         .onChange(of: viewModel.codeText) { _, _ in viewModel.tidyCode() }
