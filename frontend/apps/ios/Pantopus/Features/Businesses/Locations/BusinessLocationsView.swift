@@ -52,7 +52,6 @@ public struct BusinessLocationsView: View {
         }
     }
 
-    @ViewBuilder
     private func list(beside: Bool) -> some View {
         Group {
             if beside, nothingYet != nil {

@@ -123,15 +123,6 @@ struct MyOrdersView: View {
 
     @ViewBuilder private var content: some View {
         switch viewModel.state {
-        case .loading:
-            // On a big screen the grey rows stand where the orders will, on the list's side.
-            ListBesideDetail(opened: $opened, hasRows: false) { _ in
-                loadingRows
-            } detail: { id in
-                OrderTrackerView(orderId: id, onBack: closeOpened)
-            } placeholder: {
-                EmptyView()
-            }
         case let .failed(message):
             EmptyState(
                 icon: .alertCircle,
@@ -159,11 +150,12 @@ struct MyOrdersView: View {
             .refreshable { await viewModel.load() }
             .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height = $0 }
             .accessibilityIdentifier("myOrders.empty")
-        case .loaded:
+        case .loading, .loaded:
             // On a big screen an order opens beside the list: its pass, where it stands, its receipt. Elsewhere a tap
-            // pushes it.
-            ListBesideDetail(opened: $opened) { beside in
-                list(beside: beside)
+            // pushes it. While they are read, the grey rows stand where the orders will.
+            let isLoading = viewModel.state == .loading
+            ListBesideDetail(opened: $opened, hasRows: !isLoading) { beside in
+                if isLoading { loadingRows } else { list(beside: beside) }
             } detail: { id in
                 OrderTrackerView(orderId: id, onBack: closeOpened)
             } placeholder: {
