@@ -66,6 +66,18 @@ public extension View {
         preference(key: ReadableColumnBesideFoldKey.self, value: true)
     }
 
+    /// For a page a hub keeps alive behind the one it shows (in a ZStack at opacity 0, so it keeps its state): while
+    /// `hidden`, the page's asks of the reading column (`readableColumnWidens(from:)`, `readableColumnBesideFold()`,
+    /// and the lists and shells that use them) don't reach the column, so the page shown decides the column alone.
+    func readableColumnPreferencesHidden(_ hidden: Bool) -> some View {
+        transformPreference(ReadableColumnWidensKey.self) { value in
+            if hidden { value = nil }
+        }
+        .transformPreference(ReadableColumnBesideFoldKey.self) { value in
+            if hidden { value = false }
+        }
+    }
+
     /// A screen's own top bar (its Back or Close, title and buttons) on a big screen (an iPad, the open iPhone Duo): it
     /// runs the window's whole width instead of the reading column's, so Back sits in the window's top-left corner and
     /// the buttons in its top-right, where the system's bar puts them, while the content below stays in the column
