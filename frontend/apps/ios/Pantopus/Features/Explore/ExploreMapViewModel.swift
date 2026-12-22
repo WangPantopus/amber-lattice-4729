@@ -51,6 +51,8 @@ public final class ExploreMapViewModel {
     public private(set) var postsFailureMessage: String?
     /// The last read of the area, the posts or the Homes failed, and none has begun since.
     private(set) var lastReadFailed = false
+    /// The last read found no area to look at: none was chosen, and there is no location.
+    private(set) var hasNoArea = false
     private let api: APIClient
     private let store: ScreenStore
     private let sessionScope: HomeClaimSessionScope
@@ -255,10 +257,12 @@ public final class ExploreMapViewModel {
         isCheckingPosts = true
         let center: UserCoordinate
         do {
-            guard let resolved = try await resolveCenter() else {
+            let resolved = try await resolveCenter()
+            try requireCurrentRead(generation, cache: cache)
+            guard let resolved else {
+                hasNoArea = true
                 throw APIError.invalidResponse
             }
-            try requireCurrentRead(generation, cache: cache)
             center = resolved
         } catch {
             guard isCurrentRead(generation, cache: cache) else { return }
@@ -363,6 +367,7 @@ public final class ExploreMapViewModel {
         }
         contentCacheGeneration = store.generation
         lastReadFailed = false
+        hasNoArea = false
         isCheckingHomes = false
         isCheckingPosts = false
         homeCheckMessage = "Home access needs to be checked."
