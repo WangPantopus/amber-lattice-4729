@@ -67,6 +67,9 @@ final class ListingComposeWizardViewModel: WizardModel {
     /// Drops whose photos are being made smaller.
     var dropsPreparing = 0
 
+    /// How many times photos were chosen from the library that are still coming in.
+    var picksLoading = 0
+
     /// One-shot navigation events the host view consumes.
     var pendingEvent: ListingComposeOutboundEvent?
 
