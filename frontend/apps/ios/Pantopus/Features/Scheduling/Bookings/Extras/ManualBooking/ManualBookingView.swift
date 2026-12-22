@@ -16,6 +16,7 @@ import SwiftUI
 struct ManualBookingView: View {
     @State private var viewModel: ManualBookingViewModel
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
     init(viewModel: ManualBookingViewModel) {
         _viewModel = State(wrappedValue: viewModel)
@@ -29,6 +30,7 @@ struct ManualBookingView: View {
         WizardShell(model: viewModel, identity: viewModel.identity) {
             stepContent
         }
+        .livePreview { ManualBookingLivePreview(viewModel: viewModel) }
         .toolbar(.hidden, for: .navigationBar)
         .task { await viewModel.load() }
         .onChange(of: viewModel.shouldDismiss) { _, shouldDismiss in
@@ -110,12 +112,20 @@ struct ManualBookingView: View {
         case let .error(message):
             retryBlock(message) { await viewModel.load() }
         case .loaded:
-            VStack(spacing: Spacing.s2 + 1) {
+            LazyVGrid(columns: choiceColumns(spacing: Spacing.s2 + 1), spacing: Spacing.s2 + 1) {
                 ForEach(viewModel.eventTypes) { eventType in
                     eventTypeTile(eventType)
                 }
             }
         }
+    }
+
+    /// One choice under another on phones and at the accessibility text sizes; on a big screen as many side by side as
+    /// the step holds.
+    private func choiceColumns(spacing: CGFloat) -> [GridItem] {
+        dynamicTypeSize.isAccessibilitySize
+            ? [GridItem(.flexible(), spacing: spacing)]
+            : WideLayout.gridColumns(phone: 1, minimum: 240, spacing: spacing)
     }
 
     private func eventTypeTile(_ eventType: EventTypeDTO) -> some View {
@@ -195,7 +205,7 @@ struct ManualBookingView: View {
                     .foregroundStyle(Theme.Color.appTextSecondary)
                     .padding(.vertical, Spacing.s4)
             } else {
-                VStack(spacing: Spacing.s2) {
+                LazyVGrid(columns: choiceColumns(spacing: Spacing.s2), spacing: Spacing.s2) {
                     ForEach(slots, id: \.start) { slot in
                         SchedulingSlotRow(
                             time: viewModel.slotTimeLabel(slot),

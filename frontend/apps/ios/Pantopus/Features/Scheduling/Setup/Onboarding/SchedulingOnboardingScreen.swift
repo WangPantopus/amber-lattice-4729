@@ -26,6 +26,7 @@ struct SchedulingOnboardingScreen: View {
         WizardShell(model: model, identity: model.identity) {
             content
         }
+        .livePreview { OnboardingLivePreview(model: model) }
         .navigationBarBackButtonHidden(true)
         .onChange(of: model.isFinished) { _, finished in
             if finished { dismiss() }
