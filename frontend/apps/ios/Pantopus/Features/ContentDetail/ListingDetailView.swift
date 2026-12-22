@@ -22,6 +22,7 @@ public struct ListingDetailView: View {
     @State private var myOfferError: String?
     @State private var toast: ToastMessage?
     @State private var shareSheetVisible = false
+    @Environment(\.besideList) private var besideList
     private let onBack: @MainActor () -> Void
     private let onMessage: (@MainActor (ListingDTO) -> Void)?
     /// The seller's own "Message": their Messages inbox (a chat with
@@ -81,7 +82,17 @@ public struct ListingDetailView: View {
         .sheet(isPresented: $shareSheetVisible) {
             SystemShareSheet(items: [shareText])
         }
+        .onChange(of: listedFacts) { old, new in
+            if old != nil, new != nil { besideList?.itemChanged() }
+        }
         .overlay(alignment: .bottom) { toastOverlay }
+    }
+
+    /// What My listings shows of this one: a change here (edited, an offer accepted) reads the rows beside it again.
+    private var listedFacts: [String?]? {
+        viewModel.rawListing.map { listing in
+            [listing.title, listing.status, listing.price.map { String($0) }, listing.isFree.map { String($0) }]
+        }
     }
 
     @ViewBuilder private var toastOverlay: some View {
