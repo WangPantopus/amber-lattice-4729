@@ -201,6 +201,8 @@ struct EventTypeListView: View {
             ) { viewModel.selectTab($0) }
                 .overLeadingColumn()
         }
+        // One service stands in the middle, and how many there are isn't known yet: it would jump there.
+        .opacity(WideLayout.isBigScreen && isFirstLoad ? 0 : 1)
         .frame(maxWidth: .infinity, alignment: .leading)
         .singleCardColumn(hasOneType)
         .wideColumnsMargins(Spacing.s3)
@@ -209,6 +211,11 @@ struct EventTypeListView: View {
         .overlay(alignment: .bottom) {
             Rectangle().fill(Theme.Color.appBorder).frame(height: 1)
         }
+    }
+
+    private var isFirstLoad: Bool {
+        guard case .loading = viewModel.state else { return false }
+        return viewModel.activeCount + viewModel.hiddenCount == 0
     }
 
     /// One event type in all, shown or hidden.

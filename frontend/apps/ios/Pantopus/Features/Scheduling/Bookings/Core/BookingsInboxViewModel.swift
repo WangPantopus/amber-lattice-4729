@@ -138,6 +138,10 @@ final class BookingsInboxViewModel {
     func refresh() async {
         await readAccess(again: true)
         await loadSummary()
+        // "Up next" stands beside an empty tab with what Upcoming said when it was last open.
+        if opensBeside, selectedTab != .upcoming, !lastUpcoming.isEmpty {
+            lastUpcoming = await (try? actions.list(status: .upcoming, search: nil)) ?? []
+        }
         await fetch()
     }
 

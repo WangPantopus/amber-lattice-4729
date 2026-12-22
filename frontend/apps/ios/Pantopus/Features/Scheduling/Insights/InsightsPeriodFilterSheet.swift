@@ -314,7 +314,20 @@ extension View {
         accent: Color,
         onApply: @escaping (InsightsFilter) -> Void
     ) -> some View {
-        pickerPopover(isPresented: isPresented, idealWidth: 380) {
+        modifier(InsightsDatesFilter(isPresented: isPresented, filter: filter, accent: accent, onApply: onApply))
+    }
+}
+
+private struct InsightsDatesFilter: ViewModifier {
+    @Binding var isPresented: Bool
+    let filter: InsightsFilter
+    let accent: Color
+    let onApply: (InsightsFilter) -> Void
+    /// The page's: inside a popover it says compact.
+    @Environment(\.horizontalSizeClass) private var widthClass
+
+    func body(content: Content) -> some View {
+        content.pickerPopover(isPresented: $isPresented, idealWidth: 380) {
             InsightsPeriodFilterSheet(
                 initial: filter,
                 eventTypeOptions: [],
@@ -323,6 +336,8 @@ extension View {
                 onApply: onApply
             )
             .insightsFilterSheetSize(hasChoices: false)
+            // At its button on the open Duo too, where nothing can be dragged; a sheet, with its handle, on phones.
+            .environment(\.sheetIsFittedCard, widthClass == .regular)
         }
     }
 }
