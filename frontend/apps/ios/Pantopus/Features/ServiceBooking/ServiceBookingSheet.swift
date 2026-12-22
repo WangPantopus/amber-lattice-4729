@@ -73,6 +73,13 @@ final class ServiceBookingModel {
         saved?.canChange == true
     }
 
+    /// Nothing here differs from what is saved: closing loses nothing.
+    var isUntouched: Bool {
+        guard let saved else { return true }
+        return isOn == saved.on && pay == saved.pay && depositText == saved.depositCents.map(QuoteDraft.typed) ?? ""
+            && requiresApproval == saved.requiresApproval && place == saved.place && cancel == saved.cancel
+    }
+
     /// Why customers can't book it: it can't be switched on yet, or it is on and the booking page is paused or off.
     var blocked: ServiceBookingDTO.Blocked? {
         saved?.blocked
@@ -209,6 +216,7 @@ struct ServiceBookingSheet: View {
         .presentationDragIndicator(.visible)
         .presentationSizingPageOnIPad()
         .accessibilityIdentifier("serviceBookingSheet")
+        .closesOnEscape("Cancel", enabled: !model.isSaving && model.isUntouched, perform: onClose)
         .task { await model.load() }
         .alert(
             "Saved",

@@ -263,6 +263,7 @@ struct MailComposerReachCard: View {
                 .font(.system(size: 13, weight: .semibold))
                 .foregroundStyle(Theme.Color.business)
                 .frame(minHeight: 44)
+                .pointerHighlightsWords()
                 .accessibilityIdentifier("mailOffers.composer.reachRetry")
         }
     }
@@ -391,6 +392,7 @@ struct MailComposerNoteAudienceCard: View {
                     .font(.system(size: 13, weight: .semibold))
                     .foregroundStyle(Theme.Color.business)
                     .frame(minHeight: 44)
+                    .pointerHighlightsWords()
                     .accessibilityIdentifier("mailOffers.composer.reachRetry")
             }
         }

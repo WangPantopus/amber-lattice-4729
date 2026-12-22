@@ -152,6 +152,7 @@ struct ReviewReplyComposer: View {
                 .font(.system(size: 11.5, weight: .semibold))
                 .foregroundStyle(Theme.Color.appTextSecondary)
                 .buttonStyle(.plain)
+                .pointerHighlight(outset: Spacing.s1)
 
                 Button {
                     submit()
@@ -176,6 +177,8 @@ struct ReviewReplyComposer: View {
             }
         }
         .padding(.top, 3)
+        // Several cards can have a reply open: the key is the one's being typed in.
+        .sendsOnCommandReturn(enabled: fieldFocused && !trimmedDraft.isEmpty, perform: submit)
     }
 
     private var trimmedDraft: String {

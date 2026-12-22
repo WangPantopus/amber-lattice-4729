@@ -145,6 +145,7 @@ struct CouponScanConfirmView: View {
                 .font(.system(size: 15, weight: .semibold))
                 .foregroundStyle(Theme.Color.appTextSecondary)
                 .frame(minHeight: 44)
+                .pointerHighlightsWords()
                 .disabled(viewModel.isRedeeming)
                 .accessibilityIdentifier("couponScan.cancel")
         }

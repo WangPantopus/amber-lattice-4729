@@ -304,9 +304,13 @@ public struct BusinessPageBlocksView: View {
                     LazyVStack(spacing: Spacing.s2) {
                         ForEach(Array(viewModel.blocks.enumerated()), id: \.element.localId) { index, block in
                             blockCard(index: index, block: block)
+                                .listKeyHighlight(block.id, cornerRadius: Radii.md)
                         }
                     }
                     .padding(Spacing.s4)
+                }
+                .listKeys(viewModel.blocks, isOn: !viewModel.isBusy) { block in
+                    viewModel.editingIndex = viewModel.blocks.firstIndex { $0.id == block.id }
                 }
             }
             bottomBar

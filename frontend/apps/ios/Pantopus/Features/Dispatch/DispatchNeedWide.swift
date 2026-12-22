@@ -6,6 +6,7 @@
 //  the two other things it does, for things rather than jobs, as cards that
 //  say what each is for. They stand beside the words on a wide sheet, and
 //  next to each other under them on a narrower one. Phones keep two buttons.
+//  And what the sheet says once the ask went out.
 //
 
 import SwiftUI
@@ -84,6 +85,41 @@ struct DispatchChipRow<Chips: View>: View {
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(spacing: Spacing.s2) { chips() }
             }
+        }
+    }
+}
+
+/// The ask went out: what happens next, and the way to it.
+struct DispatchNeedSentPanel: View {
+    let routeMode: String?
+    let onOpen: @MainActor () -> Void
+
+    var body: some View {
+        DispatchPanel(identifier: "dispatch.need.sent") {
+            HStack(spacing: Spacing.s3) {
+                Icon(.checkCircle, size: 22, strokeWidth: 2.2, color: Theme.Color.success)
+                    .accessibilityHidden(true)
+                Text("Sent privately")
+                    .scaledFont(17, weight: .semibold)
+                    .foregroundStyle(Theme.Color.appText)
+            }
+            Text(next)
+                .scaledFont(14)
+                .foregroundStyle(Theme.Color.appTextSecondary)
+                .fixedSize(horizontal: false, vertical: true)
+            GhostButton(title: "See your request") { onOpen() }
+                .accessibilityIdentifier("dispatch.need.open")
+        }
+    }
+
+    /// What happens next, by who was asked.
+    private var next: String {
+        switch routeMode {
+        case "favor": "We'll tell you when someone says yes. Nobody sees who else was asked."
+        case "individual_paid": "Held on your card. We'll tell you when someone says yes; you pay when it's done."
+        case "crew_day": "The crew prices the day. Nothing is booked until you approve it."
+        case let mode? where mode.hasPrefix("item_"): "Watching quietly. You'll hear when one comes up near you."
+        default: "Quotes show up in Needs you on Today as they arrive. Nothing is booked until you pick one."
         }
     }
 }

@@ -642,6 +642,10 @@ private struct BusinessFileFixSheet: View {
         }
     }
 
+    private var isBlank: Bool {
+        value.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    }
+
     var body: some View {
         NavigationStack {
             VStack(alignment: .leading, spacing: Spacing.s4) {
@@ -674,12 +678,15 @@ private struct BusinessFileFixSheet: View {
                 ToolbarItem(placement: .cancellationAction) { Button("Cancel", action: onCancel) }
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Save") { onSave(value) }
-                        .disabled(value.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                        .disabled(isBlank)
                         .accessibilityIdentifier("businessFile.fix.save")
                 }
             }
         }
         .frame(idealHeight: line.key == "description" ? descriptionHeight : cardHeight)
+        // Cancel drops what was typed without asking, so Esc is Cancel only while nothing was.
+        .closesOnEscape("Cancel", enabled: value == line.ownerValue ?? line.value ?? "", perform: onCancel)
+        .sendsOnCommandReturn("Save", enabled: !isBlank) { onSave(value) }
     }
 }
 
@@ -762,5 +769,7 @@ private struct BusinessFileAnswerSheet: View {
             }
         }
         .frame(idealHeight: cardHeight)
+        .closesOnEscape("Cancel", enabled: text == line.response?.text ?? "", perform: onCancel)
+        .sendsOnCommandReturn("Save", enabled: !trimmed.isEmpty, isSending: isSaving) { onSave(trimmed) }
     }
 }

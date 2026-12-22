@@ -305,6 +305,7 @@ struct StatementNewCustomersSheet: View {
         .frame(idealHeight: chromeHeight + rowHeight * CGFloat(customers.count))
         .presentationDetentsFittingContentOnIPad([.medium, .large], dragIndicator: .visible)
         .accessibilityIdentifier("statementNewCustomers.sheet")
+        .closesOnEscape("Done") { dismiss() }
     }
 
     private func row(_ customer: BusinessStatementDTO.NewCustomer) -> some View {

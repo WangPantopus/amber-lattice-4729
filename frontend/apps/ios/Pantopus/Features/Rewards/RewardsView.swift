@@ -114,6 +114,25 @@ struct RewardsView: View {
         .scrollDismissesKeyboard(.interactively)
         .refreshable { await model.load() }
         .accessibilityIdentifier("rewards.list")
+        .listKeys(lines: { width in
+            let columns = WideLayout.gridColumnCount(width: width - 2 * Spacing.s4, phone: 1, minimum: 280, spacing: Spacing.s3)
+            return [shownCards.map(\.id), shownGifts.map(\.id)].flatMap { $0.inLines(of: columns) }
+        }, open: { id in
+            let business = shownCards.first { $0.id == id }?.business ?? shownGifts.first { $0.id == id }?.business
+            if let business { open(business, beside: beside) }
+        })
+    }
+
+    private var shownCards: [LoyaltyCardDTO] {
+        model.cardsOff ? [] : model.cards
+    }
+
+    private var shownGifts: [GiftCardDTO] {
+        model.giftCards ?? []
+    }
+
+    private func open(_ business: RewardBusinessDTO, beside: Bool) {
+        if beside { opened = business.id } else { onOpenBusiness(business.id) }
     }
 
     // MARK: - Punch cards
@@ -134,6 +153,7 @@ struct RewardsView: View {
                     opening(card.business, beside: beside, cornerRadius: Radii.xl) {
                         PunchCardView(card: card.program, progress: card.progress, businessName: card.business.name)
                     }
+                    .listKeyHighlight(card.id, cornerRadius: Radii.xl)
                     .accessibilityIdentifier("rewards.card.\(card.business.id)")
                 }
             }
@@ -148,7 +168,7 @@ struct RewardsView: View {
         @ViewBuilder card: () -> some View
     ) -> some View {
         let isOpened = beside && opened == business.id
-        return Button { if beside { opened = business.id } else { onOpenBusiness(business.id) } } label: {
+        return Button { open(business, beside: beside) } label: {
             card()
                 .overlay {
                     if isOpened {
@@ -173,6 +193,7 @@ struct RewardsView: View {
             LazyVGrid(columns: Self.cardColumns, alignment: .leading, spacing: Spacing.s3) {
                 ForEach(gifts) { gift in
                     opening(gift.business, beside: beside, cornerRadius: Radii.lg) { row(gift) }
+                        .listKeyHighlight(gift.id)
                         .accessibilityIdentifier("rewards.giftCard.\(gift.last4)")
                 }
             }

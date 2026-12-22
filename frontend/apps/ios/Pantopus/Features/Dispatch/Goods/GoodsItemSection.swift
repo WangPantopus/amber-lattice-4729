@@ -260,7 +260,7 @@ struct GoodsItemSection: View {
             } else if let kind = dispatch.access?.kind, dispatch.address != nil {
                 QuoteAmountRow(label: "Handoff", text: DispatchAccessKind(rawValue: kind)?.label ?? kind)
             }
-            if dispatch.routeMode == "item_rent", can?.pickedUp == true || can?.returned == true {
+            if takesPhotos {
                 DispatchPhotoTrayView(tray: photos, label: can?.pickedUp == true ? "Photos before (required)" : "Photos after (required)")
             }
             if can?.handedOff == true {
@@ -288,6 +288,12 @@ struct GoodsItemSection: View {
             GhostButton(title: "There's a problem", isLoading: actions.working == "attention") { await actions.attention(kind: "other") }
                 .accessibilityIdentifier("goods.attention")
         }
+        .takesDroppedPhotos(into: photos, enabled: takesPhotos && actions.working == nil)
+    }
+
+    /// A rental's photos, as it is picked up and as it comes back.
+    private var takesPhotos: Bool {
+        dispatch.routeMode == "item_rent" && (can?.pickedUp == true || can?.returned == true)
     }
 
     /// A want: Demand Watch (D2-INV-4: a quiet heads-up, never an empty list).

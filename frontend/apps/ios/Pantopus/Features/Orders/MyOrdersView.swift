@@ -163,16 +163,20 @@ struct MyOrdersView: View {
         opened = nil
     }
 
+    private func open(_ id: String, beside: Bool) {
+        if beside { opened = id } else { onOpen(id) }
+    }
+
     private func list(beside: Bool) -> some View {
         ScrollView {
             LazyVStack(alignment: .leading, spacing: Spacing.s3) {
                 if !viewModel.active.isEmpty {
                     header("On their way")
-                    ForEach(viewModel.active) { row($0, beside: beside) }
+                    ForEach(viewModel.active) { row($0, beside: beside).listKeyHighlight($0.id) }
                 }
                 if !viewModel.past.isEmpty {
                     header("Past orders")
-                    ForEach(viewModel.past) { row($0, beside: beside) }
+                    ForEach(viewModel.past) { row($0, beside: beside).listKeyHighlight($0.id) }
                 }
                 if viewModel.hasMore {
                     Shimmer(height: 92, cornerRadius: Radii.lg)
@@ -186,6 +190,7 @@ struct MyOrdersView: View {
         }
         .refreshable { await viewModel.load() }
         .accessibilityIdentifier("myOrders.list")
+        .listKeys(viewModel.active + viewModel.past, opened: opened) { open($0.id, beside: beside) }
     }
 
     private func header(_ text: String) -> some View {
@@ -199,7 +204,7 @@ struct MyOrdersView: View {
     private func row(_ order: StorefrontOrderDTO, beside: Bool) -> some View {
         let isOpened = beside && opened == order.id
         return VStack(alignment: .leading, spacing: Spacing.s2) {
-            Button { if beside { opened = order.id } else { onOpen(order.id) } } label: {
+            Button { open(order.id, beside: beside) } label: {
                 HStack(alignment: .top, spacing: Spacing.s3) {
                     StorefrontItemPicture(url: order.business.logoURL.flatMap(URL.init(string:)), size: 44)
                     VStack(alignment: .leading, spacing: 3) {

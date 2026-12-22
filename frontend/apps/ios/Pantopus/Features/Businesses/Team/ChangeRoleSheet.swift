@@ -76,6 +76,7 @@ public struct ChangeRoleSheet: View {
             }
         }
         .accessibilityIdentifier("businessTeam.changeRoleSheet")
+        .closesOnEscape("Cancel") { dismiss() }
         .frame(idealHeight: cardHeight)
         .presentationDetentsFittingContentOnIPad([.large])
     }

@@ -214,6 +214,7 @@ struct QuoteSendBar: View {
         .onChange(of: error) { _, error in
             if let error { AccessibilityNotification.Announcement(error).post() }
         }
+        .sendsOnCommandReturn(title, enabled: isEnabled, isSending: isSending) { Task { await action() } }
     }
 }
 

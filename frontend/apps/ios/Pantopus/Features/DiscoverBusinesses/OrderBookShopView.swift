@@ -192,6 +192,8 @@ struct OrderBookShopView: View {
         }
         .scrollDismissesKeyboard(.interactively)
         .refreshable { await model.search() }
+        .listKeys(lines: resultLines, open: openResult)
+        .offersKeys(search: AppCommandAction(title: "Search Food, Items and Businesses") { fieldFocused = true })
         .background(Theme.Color.appBg)
         .navigationTitle("Order, book & shop")
         .navigationBarTitleDisplayMode(.inline)
@@ -381,19 +383,19 @@ struct OrderBookShopView: View {
             if !model.shownItems.isEmpty {
                 heading("Items")
                 LazyVGrid(columns: Self.resultColumns, alignment: .leading, spacing: Spacing.s3) {
-                    ForEach(model.shownItems) { item in itemRow(item) }
+                    ForEach(model.shownItems) { item in itemRow(item).listKeyHighlight(item.id) }
                 }
             }
             if !model.shownBusinesses.isEmpty {
                 heading(model.searched.isEmpty ? "Businesses near you" : "Businesses on Pantopus")
                 LazyVGrid(columns: Self.resultColumns, alignment: .leading, spacing: Spacing.s3) {
-                    ForEach(model.shownBusinesses) { business in businessRow(business) }
+                    ForEach(model.shownBusinesses) { business in businessRow(business).listKeyHighlight(business.id) }
                 }
             }
             if !model.shownListings.isEmpty {
                 heading("More nearby businesses")
                 LazyVGrid(columns: Self.resultColumns, alignment: .leading, spacing: Spacing.s3) {
-                    ForEach(model.shownListings) { listing in listingRow(listing) }
+                    ForEach(model.shownListings) { listing in listingRow(listing).listKeyHighlight(listing.id) }
                 }
             }
             if model.shownItems.isEmpty, model.shownBusinesses.isEmpty, model.shownListings.isEmpty, !model.loading {

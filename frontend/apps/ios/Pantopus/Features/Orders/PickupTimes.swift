@@ -120,6 +120,7 @@ struct PickupTimeSheet: View {
         .presentationDetentsFittingContentOnIPad([.large], dragIndicator: .visible)
         .task { await onRead() }
         .accessibilityIdentifier("pickupTime")
+        .closesOnEscape("Cancel") { dismiss() }
     }
 
     @ViewBuilder private var content: some View {

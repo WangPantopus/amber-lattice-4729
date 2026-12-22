@@ -77,6 +77,11 @@ extension View {
         preference(key: UnsavedChangesKey.self, value: hasChanges)
     }
 
+    /// Keeps `hasChanges` as the form in here says (`hasUnsavedChanges(_:)`), for a sheet whose own Done doesn't ask.
+    func followsUnsavedChanges(_ hasChanges: Binding<Bool>) -> some View {
+        onPreferenceChange(UnsavedChangesKey.self) { hasChanges.wrappedValue = $0 }
+    }
+
     /// On the `ListBesideDetail` a form is open in: another row, the Add button and Back ask before they throw away what
     /// was typed in it. `leave` goes back from the list, for the navigation bar's Back; a list that draws its own asks
     /// `canLeave()`, and passes `replacesBack: false` when that Back is in the navigation bar. (The swipe from the left

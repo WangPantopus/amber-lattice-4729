@@ -18,6 +18,7 @@ public struct BusinessCustomersView: View {
     @State private var selected: BusinessCustomerDTO?
     /// The person whose history is open beside the list (a big screen): their half-typed note asks before it goes.
     @State private var form = BesideForm<BusinessCustomerDTO>()
+    @FocusState private var isSearching: Bool
     @Environment(\.dismiss) private var dismiss
     private let onOpenPayouts: (@MainActor () -> Void)?
     /// Opens a chat as the business from a person's history (Wave F); nil hides Message and Send quote.
@@ -86,6 +87,12 @@ public struct BusinessCustomersView: View {
         .scrollDismissesKeyboard(.interactively)
         // Its own task: the iOS 18 SDK cancels a refresh task on redraw (PR 4536).
         .refreshable { await Task { await viewModel.refresh() }.value }
+        .listKeys(people, opened: form.item?.id) { open($0, beside: beside) }
+        .offersKeys(search: AppCommandAction(title: "Search by First Name") { isSearching = true })
+    }
+
+    private var people: [BusinessCustomerDTO] {
+        if case let .loaded(people) = viewModel.state { people } else { [] }
     }
 
     /// One person's history: as a sheet it closes before a chat or Payouts opens; beside the list it stays, and what
@@ -137,11 +144,12 @@ public struct BusinessCustomersView: View {
                 .textInputAutocapitalization(.words)
                 .autocorrectionDisabled()
                 .submitLabel(.search)
+                .focused($isSearching)
                 .accessibilityIdentifier("customers.search")
         }
         .padding(.horizontal, Spacing.s3)
         .frame(height: 44)
-        .typesInFieldOnTap()
+        .typesInFieldOnTap($isSearching)
         .background(Theme.Color.appSurface)
         .clipShape(RoundedRectangle(cornerRadius: Radii.md, style: .continuous))
         .overlay(
@@ -240,16 +248,20 @@ public struct BusinessCustomersView: View {
         case let .loaded(customers):
             LazyVStack(spacing: Spacing.s0) {
                 ForEach(Array(customers.enumerated()), id: \.element.id) { index, customer in
-                    if index > 0 {
-                        Rectangle().fill(Theme.Color.appBorderSubtle).frame(height: 1).padding(.horizontal, Spacing.s4)
-                    }
-                    CustomerRow(
-                        customer: customer,
-                        index: index,
-                        showsMoney: viewModel.canSeeMoney,
-                        isOpened: beside && form.item?.id == customer.id
-                    ) {
-                        open(customer, beside: beside)
+                    // One view a person: the arrow keys scroll to the person, not to the line over them.
+                    VStack(spacing: Spacing.s0) {
+                        if index > 0 {
+                            Rectangle().fill(Theme.Color.appBorderSubtle).frame(height: 1).padding(.horizontal, Spacing.s4)
+                        }
+                        CustomerRow(
+                            customer: customer,
+                            index: index,
+                            showsMoney: viewModel.canSeeMoney,
+                            isOpened: beside && form.item?.id == customer.id
+                        ) {
+                            open(customer, beside: beside)
+                        }
+                        .listKeyHighlight(customer.id, cornerRadius: Radii.md)
                     }
                     .onAppear {
                         if customer.id == customers.last?.id {

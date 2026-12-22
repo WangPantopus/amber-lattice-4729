@@ -56,6 +56,12 @@ struct PayLinkCheckoutView: View {
         .dismissesKeyboardOnTapOutside()
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("payLink")
+        // No key pays: only the button does.
+        .closesOnEscape(
+            isPaid ? "Done" : "Close",
+            enabled: !viewModel.isPaying && (isPaid || viewModel.customTipText.isEmpty),
+            perform: close
+        )
     }
 
     @ViewBuilder private var content: some View {

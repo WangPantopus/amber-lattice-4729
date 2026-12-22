@@ -2,10 +2,9 @@
 //  BusinessOrdersView.swift
 //  Pantopus
 //
-//  The counter's screen (Wave D): New, Scheduled (Phase C1), In progress, Ready and Completed, each order a ticket with its number, who it
-//  is
-//  for, what is in it and the one thing to do next. Pausing new orders, marking something sold out and the storefront's
-//  settings are in the top bar.
+//  The counter's screen (Wave D): New, Scheduled (Phase C1), In progress, Ready and Completed, each order a ticket with
+//  its number, who it is for, what is in it and the one thing to do next. Pausing new orders, marking something sold out
+//  and the storefront's settings are in the top bar.
 //
 
 import SwiftUI
@@ -241,6 +240,7 @@ private extension BusinessOrdersView {
                     .scaledFont(13.5, weight: .bold)
                     .foregroundStyle(Theme.Color.warningStrong)
                     .frame(minHeight: 44)
+                    .pointerHighlightsWords()
                     .disabled(viewModel.isChangingSettings)
                     .accessibilityIdentifier("businessOrders.resume")
             }

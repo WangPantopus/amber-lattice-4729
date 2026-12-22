@@ -88,6 +88,7 @@ public struct BusinessPageBlockTypePicker: View {
             }
         }
         .accessibilityIdentifier("businessPageBlocks.picker")
+        .closesOnEscape("Cancel", perform: onClose)
         .frame(idealHeight: cardHeight)
         .presentationDetentsFittingContentOnIPad([.large])
     }
@@ -103,6 +104,8 @@ public struct BusinessPageBlockEditorSheet: View {
     @State private var draft: BusinessPageBlock
     @State private var showsSettings = false
 
+    /// The block as it opened.
+    private let first: BusinessPageBlock
     private let onSave: @MainActor (BusinessPageBlock) -> Void
     private let onClose: @MainActor () -> Void
 
@@ -112,6 +115,7 @@ public struct BusinessPageBlockEditorSheet: View {
         onClose: @escaping @MainActor () -> Void
     ) {
         _draft = State(initialValue: block)
+        first = block
         self.onSave = onSave
         self.onClose = onClose
     }
@@ -151,6 +155,9 @@ public struct BusinessPageBlockEditorSheet: View {
             }
         }
         .accessibilityIdentifier("businessPageBlocks.editor")
+        // Cancel drops the changes without asking, so Esc is Cancel only while there are none.
+        .closesOnEscape("Cancel", enabled: draft == first, perform: onClose)
+        .sendsOnCommandReturn("Done") { onSave(draft) }
         .presentationSizingPageOnIPad()
     }
 

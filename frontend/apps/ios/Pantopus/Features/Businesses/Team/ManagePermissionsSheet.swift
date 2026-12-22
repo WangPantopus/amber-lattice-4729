@@ -122,6 +122,7 @@ public struct ManagePermissionsSheet: View {
                 }
         }
         .accessibilityIdentifier("businessTeam.permissionsSheet")
+        .closesOnEscape("Done") { dismiss() }
         .task { await reload() }
         .alert("Couldn't confirm permission change", isPresented: Binding(
             get: { saveError != nil },

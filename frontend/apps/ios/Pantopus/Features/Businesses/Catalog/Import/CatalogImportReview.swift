@@ -69,6 +69,15 @@ struct CatalogImportReview: View {
             .frame(maxWidth: .infinity)
         }
         .scrollDismissesKeyboard(.interactively)
+        .listKeys(
+            opened: opened,
+            lines: { _ in model.sections.flatMap { model.lines(in: $0.id) }.map { [$0.id] } },
+            open: { open($0, beside: beside) }
+        )
+    }
+
+    private func open(_ id: String, beside: Bool) {
+        if beside { opened = id } else { editing = id }
     }
 
     private var heading: some View {
@@ -113,13 +122,17 @@ struct CatalogImportReview: View {
             }
             VStack(spacing: Spacing.s0) {
                 ForEach(lines) { line in
-                    if let index = model.lines.firstIndex(where: { $0.id == line.id }) {
-                        CatalogImportRow(line: $model.lines[index], isOpen: beside && opened == line.id) {
-                            if beside { opened = line.id } else { editing = line.id }
+                    // One view an item: the arrow keys scroll to the item, not to the line under it.
+                    VStack(spacing: Spacing.s0) {
+                        if let index = model.lines.firstIndex(where: { $0.id == line.id }) {
+                            CatalogImportRow(line: $model.lines[index], isOpen: beside && opened == line.id) {
+                                open(line.id, beside: beside)
+                            }
+                            .listKeyHighlight(line.id, cornerRadius: 0)
                         }
-                    }
-                    if line.id != lines.last?.id {
-                        Rectangle().fill(Theme.Color.appBorderSubtle).frame(height: 1).padding(.leading, 48)
+                        if line.id != lines.last?.id {
+                            Rectangle().fill(Theme.Color.appBorderSubtle).frame(height: 1).padding(.leading, 48)
+                        }
                     }
                 }
             }

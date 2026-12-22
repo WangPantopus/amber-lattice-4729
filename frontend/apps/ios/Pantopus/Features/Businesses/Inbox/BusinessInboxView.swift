@@ -107,6 +107,7 @@ public struct BusinessInboxView: View {
             if let failure = viewModel.refreshFailure, viewModel.section == .messages {
                 Button(failure) { Task { await viewModel.refresh() } }
                     .font(Theme.Font.caption)
+                    .pointerHighlight(outset: Spacing.s2)
                     .padding(Spacing.s3)
             }
             stateBody(beside: beside)
@@ -175,11 +176,13 @@ public struct BusinessInboxView: View {
                         BusinessInboxRoomCard(room: room, isOpen: beside && openedRoom?.id == room.id) {
                             open(room, beside: beside)
                         }
+                        .listKeyHighlight(room.id)
                     }
                     if viewModel.canLoadMore {
                         Button(viewModel.isLoadingMore ? "Loading…" : "Load more messages") {
                             Task { await viewModel.loadMore() }
                         }
+                        .pointerHighlight(outset: Spacing.s2)
                         .disabled(viewModel.isLoadingMore || viewModel.isRefreshingRooms)
                         .padding(Spacing.s3)
                         .accessibilityIdentifier("businessInbox.loadMore")
@@ -189,18 +192,21 @@ public struct BusinessInboxView: View {
             }
             .refreshable { await viewModel.refresh() }
             .accessibilityIdentifier("businessInbox.messagesList")
+            .listKeys(rooms, opened: openedRoom?.id) { open($0, beside: beside) }
         case let .loadedMentions(mentions):
             ScrollView {
                 LazyVStack(spacing: Spacing.s2) {
                     mentionsHeaderBanner
                     ForEach(mentions) { mention in
                         mentionRow(mention, beside: beside)
+                            .listKeyHighlight(mention.id)
                     }
                 }
                 .padding(Spacing.s4)
             }
             .refreshable { await viewModel.refresh() }
             .accessibilityIdentifier("businessInbox.mentionsList")
+            .listKeys(mentions, opened: openedPost?.id) { open($0, beside: beside) }
         case .empty:
             if viewModel.section == .mentions, viewModel.verificationRequired {
                 mentionsHeaderBanner.padding([.horizontal, .top], Spacing.s4)

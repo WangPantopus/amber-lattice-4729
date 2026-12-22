@@ -118,18 +118,7 @@ struct ProfileStep: View {
         Task {
             guard let data = try? await item.loadTransferable(type: Data.self) else { return }
             let mime = item.supportedContentTypes.first?.preferredMIMEType ?? "image/jpeg"
-            let ext = mime == "image/png" ? "png" : "jpg"
-            await MainActor.run {
-                viewModel.setLogoPick(
-                    CreateBusinessLogoPick(
-                        data: data,
-                        // Randomised name — the picker's `IMG_xxxx` never
-                        // reaches S3 / access logs.
-                        fileName: "business-logo-\(UUID().uuidString.prefix(8)).\(ext)",
-                        mimeType: mime
-                    )
-                )
-            }
+            await MainActor.run { viewModel.takeLogo(data, mimeType: mime) }
         }
     }
 

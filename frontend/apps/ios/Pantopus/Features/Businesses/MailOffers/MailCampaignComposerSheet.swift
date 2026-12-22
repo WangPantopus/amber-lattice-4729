@@ -14,6 +14,8 @@ struct MailCampaignComposerSheet: View {
     @Bindable var viewModel: MailCampaignComposerViewModel
     let onClose: @MainActor () -> Void
     @State private var asksToDiscard = false
+    /// A photo dropped in is on its way here: Next waits for it.
+    @State private var isLoadingDrop = false
     @Environment(\.dynamicTypeSize) private var typeSize
     /// The sheet's width, for the ticket beside the words on a wide sheet.
     @State private var width: CGFloat = 0
@@ -61,6 +63,12 @@ struct MailCampaignComposerSheet: View {
         }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("mailOffers.composer")
+        .closesOnEscape(enabled: !viewModel.isWorking, perform: close)
+        .sendsOnCommandReturn(viewModel.primaryTitle, enabled: canGoOnByKey, isSending: viewModel.isWorking) { Task { await goOn() } }
+        .acceptsDroppedPhotos(limit: 1, enabled: takesPhoto, isLoading: $isLoadingDrop) { photos in
+            guard let photo = photos.first else { return }
+            Task { await viewModel.uploadPhoto(photo.data) }
+        }
         .task {
             await viewModel.loadSavedCampaign()
             await viewModel.loadLocations()
@@ -103,6 +111,27 @@ struct MailCampaignComposerSheet: View {
             viewModel.locationId ?? "",
             "\(viewModel.budgetCents ?? 0)"
         ].joined(separator: "|")
+    }
+
+    // MARK: - Keys and drops
+
+    private var canGoOn: Bool {
+        viewModel.canContinue && !isLoadingDrop
+    }
+
+    /// Next, or the free note's send. No key pays: funding a mailer is the button's alone.
+    private var canGoOnByKey: Bool {
+        canGoOn && viewModel.outcome == nil && (viewModel.step != .budget || viewModel.isNote)
+    }
+
+    private func goOn() async {
+        Keyboard.close()
+        await viewModel.advance()
+    }
+
+    /// The step with the photo is open, and none is on its way.
+    private var takesPhoto: Bool {
+        viewModel.step == .offer && viewModel.prefill == .ready && viewModel.outcome == nil && !viewModel.isUploadingPhoto
     }
 
     // MARK: - Header
@@ -234,12 +263,9 @@ struct MailCampaignComposerSheet: View {
                     .fixedSize(horizontal: false, vertical: true)
                     .accessibilityIdentifier("mailOffers.composer.hint")
             }
-            PrimaryButton(title: viewModel.primaryTitle, isLoading: viewModel.isWorking, isEnabled: viewModel.canContinue) {
-                Keyboard.close()
-                await viewModel.advance()
-            }
-            .accessibilityIdentifier(viewModel.step == .budget ? "mailOffers.composer.fund" : "mailOffers.composer.next")
-            .padBottomActionWidth()
+            PrimaryButton(title: viewModel.primaryTitle, isLoading: viewModel.isWorking, isEnabled: canGoOn) { await goOn() }
+                .accessibilityIdentifier(viewModel.step == .budget ? "mailOffers.composer.fund" : "mailOffers.composer.next")
+                .padBottomActionWidth()
         }
         .padding(.horizontal, Spacing.s4)
         .padding(.top, Spacing.s3)

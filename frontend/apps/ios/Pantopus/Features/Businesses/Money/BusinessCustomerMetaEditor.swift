@@ -53,6 +53,9 @@ struct BusinessCustomerMetaEditor: View {
         // On a big screen the menu and the list are one tap away: they ask before typing here is dropped.
         .swipeBackDisabled(WideLayout.isBigScreen && canEdit && holdsTyping)
         .hasUnsavedChanges(canEdit && holdsTyping)
+        .sendsOnCommandReturn("Save tags & note", enabled: canEdit && canSave, isSending: viewModel.isSavingMeta) {
+            Task { await save() }
+        }
     }
 
     // MARK: - Read-only
@@ -128,7 +131,7 @@ struct BusinessCustomerMetaEditor: View {
         PrimaryButton(
             title: "Save tags & note",
             isLoading: viewModel.isSavingMeta,
-            isEnabled: isDirty && note.count <= Model.maxNoteLength
+            isEnabled: canSave
         ) { await save() }
             .accessibilityIdentifier("customerHistory.saveMeta")
     }
@@ -226,6 +229,10 @@ struct BusinessCustomerMetaEditor: View {
     private var isDirty: Bool {
         let saved = viewModel.customer
         return tags != saved.tags || note.trimmingCharacters(in: .whitespacesAndNewlines) != (saved.privateNote ?? "")
+    }
+
+    private var canSave: Bool {
+        isDirty && note.count <= Model.maxNoteLength
     }
 
     /// Something here isn't saved, a tag typed and not added included. Nothing is until the fields are filled.

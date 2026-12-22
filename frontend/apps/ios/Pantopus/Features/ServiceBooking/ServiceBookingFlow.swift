@@ -120,6 +120,8 @@ struct ServiceBookingFlow: View {
             if new.isEmpty, case .inviteeConfirmed? = old.last { onClose() }
         }
         .accessibilityIdentifier("serviceBooking")
+        // Its own first page; the pages after it go back with their own.
+        .closesOnEscape(start.isBooked ? "Close" : "Cancel", enabled: path.isEmpty, perform: onClose)
     }
 
     /// Each screen keeps the reading column on a big screen, as a tab's pushed screens do: this cover has its own stack,

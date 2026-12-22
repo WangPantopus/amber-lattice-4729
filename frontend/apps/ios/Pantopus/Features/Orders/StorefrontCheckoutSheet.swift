@@ -88,6 +88,12 @@ struct StorefrontCheckoutSheet: View {
         .environment(\.readableColumnInsets, .zero)
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
         .dismissesKeyboardOnTapOutside()
+        // The bag and its note are kept; a code or a tip being typed isn't. No key places an order: only the button does.
+        .closesOnEscape(enabled: !model.isPlacing && (model.placed != nil || !isTyping), perform: close)
+    }
+
+    private var isTyping: Bool {
+        (typesCode && !code.isEmpty) || (typesTip && !tipText.isEmpty) || typesGiftCode
     }
 
     func close() {

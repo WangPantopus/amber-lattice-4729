@@ -27,11 +27,32 @@ extension OrderBookShopView {
         return Pill(label: "View", background: Theme.Color.appSurfaceSunken, foreground: Theme.Color.appTextSecondary)
     }
 
+    /// The results as they lie in a page this wide: ↑ ↓ ← → go through them (`listKeys`).
+    func resultLines(width: CGFloat) -> [[String]] {
+        guard !model.failed else { return [] }
+        let columns = WideLayout.gridColumnCount(width: width - 2 * Spacing.s4, phone: 1, minimum: 280, spacing: Spacing.s3)
+        return [model.shownItems.map(\.id), model.shownBusinesses.map(\.id), model.shownListings.map(\.id)]
+            .flatMap { $0.inLines(of: columns) }
+    }
+
+    /// What a tap on it does.
+    func openResult(_ id: String) {
+        if let item = model.shownItems.first(where: { $0.id == id }) {
+            open(item)
+        } else if model.shownBusinesses.contains(where: { $0.id == id }) {
+            actions.openBusiness(id)
+        } else {
+            actions.openMap?()
+        }
+    }
+
+    private func open(_ item: BusinessItemSearchResponse.Item) {
+        StorefrontOpening.want(.item(item.id), businessId: item.business.id)
+        actions.openBusiness(item.business.id)
+    }
+
     func itemRow(_ item: BusinessItemSearchResponse.Item) -> some View {
-        Button {
-            StorefrontOpening.want(.item(item.id), businessId: item.business.id)
-            actions.openBusiness(item.business.id)
-        } label: {
+        Button { open(item) } label: {
             row(
                 title: item.match.name,
                 subtitle: [item.business.name, item.match.priceText, item.business.distanceMiles.map { String(format: "%.1f mi", $0) }]

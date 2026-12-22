@@ -68,7 +68,7 @@ struct SendPayLinkTab: View {
             PrimaryButton(
                 title: "Make pay-link",
                 isLoading: viewModel.isSending,
-                isEnabled: viewModel.payoutsReady && viewModel.payLinkBlockedText == nil
+                isEnabled: viewModel.canSendTab
             ) {
                 await viewModel.makePayLink()
             }

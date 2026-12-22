@@ -61,11 +61,9 @@ struct BusinessReviewSheet: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .topBarLeading) {
-                    Button(model.posted == nil ? "Cancel" : "Done") {
-                        if let posted = model.posted { onPosted(posted) } else { onClose(nil) }
-                    }
-                    .disabled(model.isPosting)
-                    .accessibilityIdentifier("reviewSheet.cancel")
+                    Button(model.posted == nil ? "Cancel" : "Done", action: leave)
+                        .disabled(model.isPosting)
+                        .accessibilityIdentifier("reviewSheet.cancel")
                 }
             }
             .safeAreaInset(edge: .bottom, spacing: 0) {
@@ -89,6 +87,12 @@ struct BusinessReviewSheet: View {
         .frame(idealHeight: cardHeight)
         .presentationDetentsFittingContentOnIPad([.large], dragIndicator: .visible)
         .accessibilityIdentifier("reviewSheet")
+        // What was written is kept for the next time, so Esc closes it as Cancel does.
+        .closesOnEscape(model.posted == nil ? "Cancel" : "Done", enabled: !model.isPosting, perform: leave)
+    }
+
+    private func leave() {
+        if let posted = model.posted { onPosted(posted) } else { onClose(nil) }
     }
 }
 

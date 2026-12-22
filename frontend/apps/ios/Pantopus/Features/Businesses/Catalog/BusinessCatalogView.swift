@@ -257,6 +257,7 @@ public struct BusinessCatalogView: View {
                         isOpen: beside && form.item?.id == row.id,
                         archiveQuestion: archiveQuestion
                     )
+                    .listKeyHighlight(row.id)
                 }
             }
             .padding(.horizontal, Spacing.s4)
@@ -265,6 +266,7 @@ public struct BusinessCatalogView: View {
         }
         .refreshable { await viewModel.refresh() }
         .accessibilityIdentifier("businessCatalog.list")
+        .listKeys(content.items, opened: form.item?.id) { open(.edit($0), beside: beside) }
     }
 
     /// Wave D: only from a server that imports catalogs.
@@ -303,6 +305,7 @@ public struct BusinessCatalogView: View {
                 .ignoresSafeArea(edges: .bottom)
         )
         .accessibilityIdentifier("businessCatalog.addItem")
+        .offersKeys(create: AppCommandAction(title: "Add Item") { open(.create, beside: beside) })
     }
 
     @ViewBuilder private var toastOverlay: some View {

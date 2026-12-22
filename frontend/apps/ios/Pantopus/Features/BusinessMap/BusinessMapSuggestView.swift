@@ -55,6 +55,7 @@ struct BusinessMapSuggestOverlay: View {
                 Button("Clear") { model.clearRecents() }
                     .pulseFont(sized: 12, weight: .semibold)
                     .foregroundStyle(Theme.Color.primaryTint)
+                    .pointerHighlight(outset: Spacing.s1)
                     .buttonStyle(.plain)
             }
             .padding(.horizontal, Spacing.s4)

@@ -166,6 +166,7 @@ extension StorefrontCheckoutSheet {
                     .scaledFont(14, weight: .semibold)
                     .foregroundStyle(Theme.Color.business)
                     .frame(minWidth: 44, minHeight: 44)
+                    .pointerHighlight(cornerRadius: Radii.md)
                     .contentShape(Rectangle())
                     .accessibilityIdentifier("checkout.tip.set")
                 }

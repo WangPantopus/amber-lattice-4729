@@ -102,6 +102,9 @@ struct StorefrontSettingsSheet: View {
         .interactiveDismissDisabled(isSaving)
         .dismissesKeyboardOnTapOutside()
         .accessibilityIdentifier("storefrontSettings")
+        // Cancel drops what was typed without asking, so Esc is Cancel only while the fields are as they were.
+        .closesOnEscape(settings.canEdit ? "Cancel" : "Done", enabled: !isSaving && hasNothingTyped) { dismiss() }
+        .sendsOnCommandReturn("Save", enabled: settings.canEdit, isSending: isSaving) { Task { await save() } }
     }
 
     private var mainForm: some View {
@@ -342,5 +345,13 @@ struct StorefrontSettingsSheet: View {
         guard !digits.isEmpty else { return "" }
         if typed.trimmingCharacters(in: .whitespaces).hasPrefix("+") { return "+\(digits)" }
         return digits.count == 10 ? "+1\(digits)" : "+\(digits)"
+    }
+}
+
+private extension StorefrontSettingsSheet {
+    /// The fields are as they were when it opened.
+    var hasNothingTyped: Bool {
+        cap == CatalogPrice.dollarsText(settings.payAtPickupCapCents) && tax == Self.percentText(settings.taxRateBps)
+            && instructions == settings.pickupInstructions ?? "" && phone == settings.smsAlertPhone ?? ""
     }
 }

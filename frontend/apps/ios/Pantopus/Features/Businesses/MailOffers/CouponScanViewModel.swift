@@ -62,6 +62,14 @@ final class CouponScanViewModel {
         !isLooking && !codeText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
     }
 
+    /// Nothing typed or under way would be lost by closing.
+    var closesFreely: Bool {
+        switch phase {
+        case .entry, .confirming: !isRedeeming && codeText.isEmpty && subtotalText.isEmpty
+        case .redeemed, .refused: true
+        }
+    }
+
     /// The camera reads only while a code is being asked for.
     var cameraPaused: Bool {
         phase != .entry || isLooking

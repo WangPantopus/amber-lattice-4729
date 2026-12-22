@@ -43,6 +43,7 @@ struct BusinessLinkList: View {
                 ) {
                     ForEach(links) { link in
                         button(link) { tile(link) }
+                            .listKeyHighlight(link.id)
                     }
                 }
                 .padding(Spacing.s4)
@@ -50,11 +51,24 @@ struct BusinessLinkList: View {
                 VStack(spacing: Spacing.s2) {
                     ForEach(links) { link in
                         button(link) { row(link) }
+                            .listKeyHighlight(link.id)
                     }
                 }
                 .padding(Spacing.s4)
             }
         }
+        .listKeys(links, columns: columns) { onOpen($0.route) }
+    }
+
+    /// How many tiles lie side by side in a list this wide.
+    private func columns(in width: CGFloat) -> Int {
+        guard !dynamicTypeSize.isAccessibilitySize else { return 1 }
+        return WideLayout.gridColumnCount(
+            width: width - 2 * Spacing.s4,
+            phone: 1,
+            minimum: Self.narrowestTile,
+            spacing: Spacing.s3
+        )
     }
 
     private func button(_ link: BusinessLink, @ViewBuilder label: () -> some View) -> some View {

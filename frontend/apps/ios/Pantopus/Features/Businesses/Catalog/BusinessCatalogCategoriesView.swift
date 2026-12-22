@@ -70,6 +70,8 @@ struct BusinessCatalogCategoriesView: View {
         }
         .background(Theme.Color.appBg)
         .accessibilityIdentifier("businessCatalog.categoriesSheet")
+        .closesOnEscape(enabled: newName.isEmpty, perform: onClose)
+        .sendsOnCommandReturn("Add", enabled: validName(newName), isSending: isSaving, perform: add)
         .alert("Rename category", isPresented: renamePresented, presenting: renameTarget) { category in
             TextField("Category name", text: $renameText)
             Button("Save") {
@@ -154,12 +156,7 @@ struct BusinessCatalogCategoriesView: View {
                 state: newName.count > 100 ? .error("Use 100 characters or fewer.") : .default,
                 identifier: "businessCatalog.newCategoryName"
             )
-            Button {
-                let name = newName
-                Task {
-                    if await onCreate(name) { newName = "" }
-                }
-            } label: {
+            Button(action: add) {
                 Text("Add")
                     .font(.system(size: 13, weight: .bold))
                     .foregroundStyle(Theme.Color.appTextInverse)
@@ -173,6 +170,13 @@ struct BusinessCatalogCategoriesView: View {
             .disabled(isSaving || !validName(newName))
             .opacity(validName(newName) ? 1 : 0.5)
             .accessibilityIdentifier("businessCatalog.addCategory")
+        }
+    }
+
+    private func add() {
+        let name = newName
+        Task {
+            if await onCreate(name) { newName = "" }
         }
     }
 

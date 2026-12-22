@@ -31,7 +31,7 @@ struct BusinessLocationEditorView: View {
             rightActionLabel: nil,
             isValid: true,
             isDirty: viewModel.hasChanges,
-            isSaving: viewModel.isSaving,
+            isSaving: viewModel.isSaving || viewModel.isSavingHours,
             onClose: close,
             onCommit: {},
             content: { content }

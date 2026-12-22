@@ -266,6 +266,8 @@ struct HolidayHoursSheet: View {
         .frame(idealHeight: cardHeight)
         .presentationDetentsFittingContentOnIPad([.medium, .large])
         .accessibilityIdentifier("holidaySheet")
+        .closesOnEscape("Cancel", enabled: !isSaving && label == draft.label) { dismiss() }
+        .sendsOnCommandReturn("Save", isSending: isSaving) { Task { await save() } }
     }
 
     private var days: some View {
