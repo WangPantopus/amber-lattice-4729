@@ -220,11 +220,10 @@ struct CardTableSendCover: ViewModifier {
             return .sent(
                 words: travelWords(HolidayCardWords.linkWaits, viewModel),
                 primary: HolidayCardWords.sendTheLink,
-                buttons: [copy, model.quietDone] + again,
-                sendsLink: { [weak model] in
-                    model?.linkShareText = "\(HolidayCardWords.kindWithArticle(viewModel.cardThankYou)) for you from \(from): \(link)"
-                }
-            )
+                buttons: [copy, model.quietDone] + again
+            ) { [weak model] in
+                model?.linkShareText = "\(HolidayCardWords.kindWithArticle(viewModel.cardThankYou)) for you from \(from): \(link)"
+            }
         }
         let first = MailPieceModel.firstText(card.toName).map(HolidayCardWords.firstName) ?? "them"
         let arrives = HolidayCardWords.arrivalLine(card, improved: viewModel.improved)

@@ -301,11 +301,10 @@ final class CardTablePassOnModel {
             return .sent(
                 words: HolidayCardWords.linkWaits,
                 primary: HolidayCardWords.sendTheLink,
-                buttons: [copy, model.quietDone],
-                sendsLink: { [weak model] in
-                    model?.linkShareText = "A Christmas card for you from \(from): \(link)"
-                }
-            )
+                buttons: [copy, model.quietDone]
+            ) { [weak model] in
+                model?.linkShareText = "A Christmas card for you from \(from): \(link)"
+            }
         }
         let first = pick?.firstName ?? MailPieceModel.firstText(card.toName).map(HolidayCardWords.firstName) ?? "them"
         let lines = [HolidayCardWords.arrivalLine(card, improved: improved), HolidayCardWords.takeBackLine(card)].compactMap(\.self)
