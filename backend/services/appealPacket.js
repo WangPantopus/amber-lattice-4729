@@ -88,9 +88,13 @@ async function facts(home, { list = false, waitMs } = {}) {
   return packet;
 }
 
+/** Someone who bought the packet for this county value year keeps it when a later file's figures would no longer offer it. */
+async function keptIfBought(packet, userId) {
+  return !packet.ok && packet.found && await purchased(packet, userId) ? { ...packet, ok: true } : packet;
+}
+
 /**
- * The packet for one person asking about one Home: only its confirmed owner gets past `not_owner`. Someone who bought it for
- * this county value year keeps it when a later file's figures would no longer offer it.
+ * The packet for one person asking about one Home: only its confirmed owner gets past `not_owner`.
  * @returns {Promise<{ ok: true, ... } | { ok: false, reason: string }>}  `reason`: not_owner, or one of facts' own
  */
 async function forOwner(homeId, userId, options) {
@@ -98,8 +102,7 @@ async function forOwner(homeId, userId, options) {
   if (!access.hasAccess || !access.isOwner) return { ok: false, reason: 'not_owner' };
   const { data: home, error } = await supabaseAdmin.from('Home').select(HOME_COLUMNS).eq('id', homeId).maybeSingle();
   if (error) throw new Error(`Home read failed: ${error.message}`);
-  const packet = await facts(home, { waitMs: OWN_WAIT_MS, ...options });
-  return !packet.ok && packet.found && await purchased(packet, userId) ? { ...packet, ok: true } : packet;
+  return keptIfBought(await facts(home, { waitMs: OWN_WAIT_MS, ...options }), userId);
 }
 
 // ─── Buying it ─────────────────────────────────────────────────────────────
@@ -337,9 +340,12 @@ function summary(packet) {
   };
 }
 
-/** The money page's card for it (`money_cards`): what it is and the one way in, on the web. Null where there is no packet. */
-async function card(home, url) {
-  const packet = await facts(home);
+/**
+ * The money page's card for it (`money_cards`), for the Home's confirmed owner: what it is and the one way in, on the web.
+ * Null where there is no packet.
+ */
+async function card(home, url, userId) {
+  const packet = await keptIfBought(await facts(home), userId);
   if (!packet.ok) return null;
   const stateName = STATE_NAMES[packet.state] || packet.state;
   return {
@@ -451,7 +457,7 @@ function pdf(packet, { now = new Date() } = {}) {
 
     if (sales) {
       const { list } = found.sales;
-      together(list.length + BLANK_ROWS, 130);
+      together(list.length + BLANK_ROWS, 260);
       heading('2. Recent sales of similar homes');
       para(SALES_INTRO(packet), { color: MUTED, size: 10 });
       grid(SALES_COLUMNS, [
