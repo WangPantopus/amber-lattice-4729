@@ -395,8 +395,6 @@ private struct DisclosureRow: View {
                 .contentShape(Rectangle())
                 .padding(.horizontal, Spacing.s3)
                 .padding(.vertical, 11)
-                .pointerClickArea()
-                .pointerRowHover()
             }
             .buttonStyle(.plain)
             .accessibilityIdentifier("householdAvailability_quietHours")

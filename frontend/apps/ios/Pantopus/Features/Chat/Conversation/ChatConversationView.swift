@@ -2832,7 +2832,6 @@ struct FanTierUpgradePromptSheet: View {
                     .clipShape(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
             }
             .buttonStyle(.plain)
-            .pointerLift(cornerRadius: Radii.lg)
             .accessibilityIdentifier("chatFanUpgradeConfirm")
         }
         .padding(.horizontal, Spacing.s5)

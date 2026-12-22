@@ -521,6 +521,7 @@ struct NotifCategoryCard<Content: View>: View {
                 .frame(width: 22)
                 .contentShape(Rectangle())
                 .pointerHighlight(outset: Spacing.s1)
+                .hoverEffectDisabled(onSmsTap == nil)
                 .onTapGesture { onSmsTap?() }
                 .accessibilityIdentifier("notifSmsHeader")
             }

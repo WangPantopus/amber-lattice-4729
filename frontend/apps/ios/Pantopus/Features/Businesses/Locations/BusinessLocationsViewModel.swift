@@ -65,6 +65,8 @@ public final class BusinessLocationsViewModel: ListOfRowsDataSource {
     @ObservationIgnored var opensBeside: (@MainActor (Target) -> Void)?
     /// What the list shows, for the map beside it.
     private(set) var locations: [BusinessLocationDTO] = []
+    /// The location made in the editor that added it last, while that one is still open: its row is the one open.
+    private(set) var added: (target: Target.ID, location: String)?
 
     private let businessId: String
     private let api: APIClient
@@ -82,8 +84,18 @@ public final class BusinessLocationsViewModel: ListOfRowsDataSource {
     func editor(for target: Target) -> BusinessLocationEditorViewModel {
         var location: BusinessLocationDTO?
         if case let .saved(row) = target { location = row }
-        return BusinessLocationEditorViewModel(businessId: businessId, location: location, access: access, api: api) { [weak self] in
+        let editor = BusinessLocationEditorViewModel(businessId: businessId, location: location, access: access, api: api) { [weak self] in
             Task { await self?.refresh() }
+        }
+        editor.onAdded = { [weak self] id in self?.added = (target.id, id) }
+        return editor
+    }
+
+    /// The row of an open location; nil for one that isn't added yet.
+    func row(of target: Target) -> String? {
+        switch target {
+        case .new: added?.target == target.id ? added?.location : nil
+        case let .saved(location): location.id
         }
     }
 

@@ -109,7 +109,8 @@ extension MomentsCameraScreen {
                 .frame(width: duo.size.width)
                 .opacity(busy ? 0 : 1)
                 .allowsHitTesting(!busy)
-                .offset(y: top + 372.5)
+                // With Moment | Post under them (48 pt), both end where the tabs alone do.
+                .offset(y: top + (postUnderTabs ? 326 : 372.5))
         }
     }
 

@@ -75,6 +75,9 @@ extension MomentsTextCardEditor {
     var wideLayout: some View {
         let colors = MomentsPalette.card(model.background)
         let column = duo.card
+        // With Moment | Post under the tabs (48 pt), the colors and all below them start higher, in the free room under
+        // Close: the switch then ends 280 pt down the column, above an iPad mini's keyboard too.
+        let up: CGFloat = postUnderTabs ? 56 : 0
         return ZStack(alignment: .topLeading) {
             // The card in the Moment's tall shape, in the middle of the left half, 12 pt from the top and the keyboard.
             GeometryReader { geo in
@@ -113,16 +116,16 @@ extension MomentsTextCardEditor {
                         .foregroundStyle(Color.white.opacity(0.75))
                         .frame(width: column.width)
                         .accessibilityHidden(true)
-                        .offset(x: column.minX, y: column.minY + 122)
+                        .offset(x: column.minX, y: column.minY + 122 - up)
                     swatches(spacing: 10)
                         .frame(width: column.width)
-                        .offset(x: column.minX, y: column.minY + 146)
+                        .offset(x: column.minX, y: column.minY + 146 - up)
                     counter
                         .frame(width: column.width)
-                        .offset(x: column.minX, y: column.minY + 210)
+                        .offset(x: column.minX, y: column.minY + 210 - up)
                     MomentsModeTabs(model: model)
                         .frame(width: column.width)
-                        .offset(x: column.minX, y: column.minY + 328)
+                        .offset(x: column.minX, y: column.minY + (postUnderTabs ? 188 : 328))
                 }
             }
             .ignoresSafeArea()
