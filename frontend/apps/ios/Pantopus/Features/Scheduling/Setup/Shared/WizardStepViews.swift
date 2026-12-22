@@ -268,6 +268,7 @@ private struct FlowChips: View {
             .clipShape(Capsule())
             .overlay(Capsule().stroke(Theme.Color.primary100, lineWidth: 1))
             .pointerHighlight(cornerRadius: Radii.pill)
+            .hitAreaOnBigScreens(vertical: Spacing.s2)
         }
         .accessibilityIdentifier("wizardSuggestion_\(s)")
     }
@@ -361,6 +362,7 @@ struct WizardTypePicker: View {
                     lineWidth: 1
                 ))
                 .pointerControl(filled: active, cornerRadius: Radii.md)
+                .hitAreaOnBigScreens(vertical: 3)
         }
         .accessibilityIdentifier("wizardDuration_\(d)")
     }
@@ -529,6 +531,7 @@ struct WizardSuccessHero: View {
                     .clipShape(RoundedRectangle(cornerRadius: Radii.md, style: .continuous))
                     .overlay(RoundedRectangle(cornerRadius: Radii.md, style: .continuous).stroke(accentBg, lineWidth: 1))
                     .pointerHighlight(cornerRadius: Radii.md)
+                    .hitAreaOnBigScreens(vertical: Spacing.s2)
                 }
                 .accessibilityIdentifier("wizardSuccessCopy")
             }

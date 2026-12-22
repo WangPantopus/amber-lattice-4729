@@ -353,6 +353,7 @@ struct BookingSegmented<Value: Hashable>: View {
                         .bookingShadow(isSelected ? .sm : nil)
                         .clickTakesAll()
                         .pointerCardHover(cornerRadius: Radii.sm)
+                        .hitAreaOnBigScreens(vertical: 7)
                 }
                 .buttonStyle(.plain)
                 .accessibilityIdentifier("scheduling.segment.\(option.0)")
@@ -438,6 +439,7 @@ struct BookingPillChip: View {
                 .clipShape(RoundedRectangle(cornerRadius: Radii.pill, style: .continuous))
                 .bookingShadow(isSelected ? .primary : nil)
                 .pointerCardHover(cornerRadius: Radii.pill)
+                .hitAreaOnBigScreens(vertical: 7)
         }
         .buttonStyle(.plain)
     }

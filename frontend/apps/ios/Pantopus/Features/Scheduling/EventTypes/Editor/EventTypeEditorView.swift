@@ -230,6 +230,12 @@ struct EventTypeEditorView: View {
         }
     }
 
+    /// How far past a length's chip a tap still counts on a big screen. The strip takes none outside itself, so it is that
+    /// much taller there and gives the room back.
+    private var lengthReach: CGFloat {
+        WideLayout.isBigScreen ? 7 : 0
+    }
+
     private var multipleDurations: some View {
         VStack(alignment: .leading, spacing: Spacing.s2) {
             ScrollView(.horizontal, showsIndicators: false) {
@@ -242,7 +248,9 @@ struct EventTypeEditorView: View {
                         ) { viewModel.selectDuration(minutes) }
                     }
                 }
+                .padding(.vertical, lengthReach)
             }
+            .padding(.vertical, -lengthReach)
             Text("Tap to offer a length; tap a selected one to make it the default.")
                 .pantopusTextStyle(.caption)
                 .foregroundStyle(Theme.Color.appTextSecondary)

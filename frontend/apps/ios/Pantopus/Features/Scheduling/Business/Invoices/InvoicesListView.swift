@@ -182,13 +182,16 @@ struct InvoicesListView: View {
                             }
                             .clipShape(Capsule())
                             .pointerCardHover(cornerRadius: Radii.pill)
+                            .hitAreaOnBigScreens(vertical: 7)
                     }
                     .buttonStyle(.plain)
                     .accessibilityAddTraits(on ? [.isButton, .isSelected] : .isButton)
                 }
             }
-            .padding(.vertical, 2)
+            // The strip takes no tap outside itself: on a big screen it holds the chips' whole reach and gives the room back.
+            .padding(.vertical, WideLayout.isBigScreen ? 7 : 2)
         }
+        .padding(.vertical, WideLayout.isBigScreen ? -5 : 0)
     }
 
     private var summary: some View {

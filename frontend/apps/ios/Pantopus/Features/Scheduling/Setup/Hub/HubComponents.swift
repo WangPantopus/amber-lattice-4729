@@ -132,6 +132,8 @@ struct HubLinkCard: View {
                     .background(Theme.Color.appSurface)
                     .clipShape(RoundedRectangle(cornerRadius: Radii.md, style: .continuous))
                     .overlay(RoundedRectangle(cornerRadius: Radii.md, style: .continuous).stroke(Theme.Color.appBorder, lineWidth: 1))
+                    .pointerLift(cornerRadius: Radii.md)
+                    .hitAreaOnBigScreens(horizontal: 7, vertical: 7)
             }
             .accessibilityLabel("Show QR code")
             .systemShareSheet(isPresented: $sharingFromQR) { shareItems }
@@ -178,6 +180,8 @@ struct HubLinkCard: View {
             .background(Theme.Color.appSurface)
             .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
             .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).stroke(Theme.Color.appBorder, lineWidth: 1))
+            .pointerLift(cornerRadius: 10)
+            .hitAreaOnBigScreens(vertical: 3)
         }
     }
 }
@@ -364,6 +368,7 @@ struct HubPausedBanner: View {
                     .background(Theme.Color.warmAmber)
                     .clipShape(Capsule())
                     .pointerLift(cornerRadius: Radii.pill)
+                    .hitAreaOnBigScreens(vertical: 7)
             }
             .accessibilityIdentifier("schedulingHubResume")
         }

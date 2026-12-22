@@ -62,6 +62,7 @@ struct AutoTopBar: View {
                     .frame(width: 40, height: 40)
                     .clickTakesAll()
                     .pointerHighlight()
+                    .hitAreaOnBigScreens(horizontal: 2, vertical: 2)
             }
             .accessibilityIdentifier(leading == .back ? "automationsTopBarBack" : "automationsTopBarClose")
             .accessibilityLabel(leading == .back ? "Back" : "Close")
@@ -82,6 +83,8 @@ struct AutoTopBarTextButton: View {
                 if let icon { Icon(icon, size: 16, color: color) }
                 Text(title).font(.system(size: 13.5, weight: .bold)).foregroundStyle(color)
             }
+            .pointerHighlight(outset: Spacing.s2)
+            .hitAreaOnBigScreens(horizontal: Spacing.s2, vertical: 14)
         }
         .disabled(!isEnabled)
         .accessibilityIdentifier("automationsTopBarAction")
@@ -231,7 +234,7 @@ struct AutoChannelChip: View {
     var body: some View {
         Group {
             if let onTap, !isComingSoon {
-                Button(action: onTap) { chip.pointerLift(cornerRadius: Radii.pill) }
+                Button(action: onTap) { chip.pointerLift(cornerRadius: Radii.pill).hitAreaOnBigScreens(vertical: 10) }
                     .buttonStyle(.plain)
                     .accessibilityAddTraits(isOn ? [.isSelected, .isButton] : .isButton)
             } else {
@@ -293,6 +296,8 @@ struct AutoUnderlineTabs: View {
                         .lineLimit(1)
                         .frame(maxWidth: .infinity)
                         .padding(.vertical, 11)
+                        // The bar stands right above and the page right below, so a tap can't reach past the strip.
+                        .frame(minHeight: WideLayout.isBigScreen ? 44 : nil)
                         .overlay(alignment: .bottom) {
                             Rectangle()
                                 .fill(on ? accent : Color.clear)
@@ -341,6 +346,7 @@ struct AutoSegmented: View {
                         .pantopusShadow(on ? .sm : .init(color: .clear, opacity: 0, radius: 0, x: 0, y: 0))
                         .clickTakesAll()
                         .pointerCardHover(cornerRadius: 7)
+                        .hitAreaOnBigScreens(vertical: 6)
                 }
                 .buttonStyle(.plain)
                 .accessibilityAddTraits(on ? [.isSelected, .isButton] : .isButton)
@@ -433,6 +439,7 @@ struct AutoStepper: View {
             .frame(width: 28, height: 28)
             .background(Theme.Color.appSurface, in: Circle())
             .pointerLift(cornerRadius: Radii.pill)
+            .hitAreaOnBigScreens(horizontal: Spacing.s2, vertical: Spacing.s2)
         }
         .buttonStyle(.plain)
         .disabled(!enabled)
@@ -477,6 +484,7 @@ struct AutoSheetHeader: View {
                 }
                 .frame(width: 28, height: 28)
                 .pointerLift(cornerRadius: Radii.pill)
+                .hitAreaOnBigScreens(horizontal: Spacing.s2, vertical: Spacing.s2)
             }
             .buttonStyle(.plain)
             .accessibilityLabel("Close")
@@ -572,6 +580,7 @@ struct AutoGhostButton: View {
             .clipShape(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
             .overlay(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous).stroke(Theme.Color.appBorderStrong, lineWidth: 1))
             .pointerLift(cornerRadius: Radii.lg)
+            .hitAreaOnBigScreens(vertical: 2)
         }
         .buttonStyle(.plain)
     }
@@ -691,6 +700,7 @@ struct AutoErrorView: View {
                 .overlay(Capsule().stroke(Theme.Color.appBorder, lineWidth: 1))
                 .pointerClickArea()
                 .pointerHighlight(cornerRadius: Radii.pill)
+                .hitAreaOnBigScreens(vertical: Spacing.s1)
             }
             .accessibilityIdentifier("automationsRetry")
             Spacer()
