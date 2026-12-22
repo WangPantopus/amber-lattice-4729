@@ -166,7 +166,8 @@ public final class ViewAsViewModel {
         hidden: Set<String>
     ) -> ViewAsField {
         let disclosure: ViewAsFieldDisclosure
-        if hidden.contains(where: { $0.contains("local") }) {
+        // The whole name: the list also has "localProfile" for almost everyone, which says nothing about the city.
+        if hidden.contains("locality") {
             disclosure = .hidden
         } else if let neighborhood = locality?.neighborhood, !neighborhood.isEmpty {
             disclosure = .visible(neighborhood)
@@ -203,8 +204,8 @@ public final class ViewAsViewModel {
         _ viewer: ViewAsResponse.ViewAsVisibleProfile.ViewerRelationship?,
         hidden: Set<String>
     ) -> ViewAsField {
-        let canContact = viewer?.canMessage == true
-            && !hidden.contains { $0.contains("contact") || $0.contains("phone") }
+        // Writing to them, not their number: "phone" is in the list for everyone.
+        let canContact = viewer?.canMessage == true && !hidden.contains("contact")
         return ViewAsField(
             id: "contact",
             icon: .phone,

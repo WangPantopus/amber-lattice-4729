@@ -13,7 +13,7 @@ import PaidScreen from '@/components/money/PaidScreen';
 import { apiError, requestId } from '@/components/money/money';
 import { renewSignIn } from '@/components/scheduling/public/confirm/renewSignIn';
 import { authPageHref } from '@/lib/auth-utils';
-import { keepPurchase, keptPurchase } from '@/lib/guestPurchase';
+import { dropPurchase, keepPurchase, keptPurchase } from '@/lib/guestPurchase';
 import { Notice, PayShell, SignInToPay } from '../PayShell';
 
 type Preview = businessMoney.PayLinkPreview;
@@ -22,6 +22,8 @@ type Preview = businessMoney.PayLinkPreview;
  * A single-use pay-link (pantopus.com/pay/<token>): the server's lines and tip choices (none chosen; Pay waits for one),
  * Stripe's form, and the green paid screen. Signed out, it is paid with an email address where the server takes guests,
  * otherwise after signing in. Only one payer holds the checkout at a time; the server says when someone else is paying.
+ * A Crew Day's link (`crew_day`) is the same page for a whole street: each house says which one it is, pays on its own,
+ * and can pay for another.
  */
 export default function PayLinkClient({ token }: { token: string }) {
   const searchParams = useSearchParams();
@@ -35,11 +37,15 @@ export default function PayLinkClient({ token }: { token: string }) {
   const [busy, setBusy] = useState(false);
   const [stopped, setStopped] = useState('');
   const resumed = useRef(false);
+  // Back from the bank's page, until the next try: what became of that payment is all that is shown.
+  const fromBank = useRef(searchParams.get('paid') === '1');
   // Paying without an account: who, and what opens their receipt once it is started.
   const scope = `link:${token}`;
   const [person, setPerson] = useState<GuestPerson>({ email: '', name: '' });
   const [receiptToken, setReceiptToken] = useState<string | null>(null);
   const [claimToken, setClaimToken] = useState<string | undefined>();
+  // On a Crew Day's link: which house this is for, kept in this tab with the payment.
+  const [house, setHouse] = useState('');
   // A mail coupon brought from a Local Offer (Wave E): the server takes it off the sale in its own lines.
   const [couponId, setCouponId] = useState<string | null>(() => searchParams.get('coupon'));
   const [offerId, setOfferId] = useState<string | null>(() => searchParams.get('offer'));
@@ -48,6 +54,7 @@ export default function PayLinkClient({ token }: { token: string }) {
   // Signed in as the server sees it (a stale browser flag never hides the sign-in button).
   const signedIn = Boolean(preview) && !preview?.sign_in_required;
   const guest = !signedIn && preview?.guest_checkout?.available === true;
+  const crewDay = Boolean(preview?.crew_day);
 
   const load = async () => {
     try {
@@ -56,7 +63,8 @@ export default function PayLinkClient({ token }: { token: string }) {
       if (view.sign_in_required && getAuthToken() !== null && await renewSignIn().catch(() => false)) view = await businessMoney.getPayLink(token);
       setPreview(view);
       setQuote(view.pay || null);
-      if (view.paid_screen) setPaid(view.paid_screen);
+      // On a Crew Day's link that may be another house's, paid before: never shown as the answer to this one.
+      if (view.paid_screen && !(view.crew_day && fromBank.current)) setPaid(view.paid_screen);
       // Price it again with the coupon; a coupon that can't be used here is said so, and the full price stays.
       if (couponId && view.pay && view.status === 'open' && view.checkout?.state === 'available') {
         try {
@@ -83,7 +91,7 @@ export default function PayLinkClient({ token }: { token: string }) {
   const resume = async () => {
     const back = searchParams.get('paid') === '1';
     const kept = keptPurchase(scope);
-    if (kept) setPerson({ email: kept.email, name: kept.name });
+    if (kept) { setPerson({ email: kept.email, name: kept.name }); setHouse(kept.what); }
     // Signed in meanwhile, it is read as that person's below.
     if (kept?.receiptToken && !(getAuthToken() !== null && (await renewSignIn().catch(() => false), getAuthToken() !== null))) {
       setReceiptToken(kept.receiptToken);
@@ -93,6 +101,9 @@ export default function PayLinkClient({ token }: { token: string }) {
         // Not paid yet is the usual answer to a refresh: the form is there, filled in. Anything else is said.
         if (back || apiError(e).code !== 'PAYMENT_NOT_COMPLETE') setMessage(apiError(e).message);
       }
+    } else if (kept?.receiptToken && await confirmAsGuest(kept.receiptToken).then(() => true, () => false)) {
+      // Paid before they signed in: it is still this receipt's, so the page never asks for the money again.
+      setReceiptToken(kept.receiptToken);
     } else if (back) {
       // Back from the bank's 3-D Secure page: the same confirm step finishes it.
       await businessMoney.confirmPayLink(token).then((r) => setPaid(r.paid_screen)).catch((e) => {
@@ -129,20 +140,24 @@ export default function PayLinkClient({ token }: { token: string }) {
       : quote.tip_choices?.find((c) => c.key === choice.key)?.total_cents)
     : quote?.total_cents;
   const needsChoice = Boolean(quote?.tips_on) && (!choice || (choice.key === 'custom' && choice.tipCents < 0));
+  // What is still missing before the button pays, in its own words.
+  const missing = needsChoice ? 'Choose a tip to continue' : crewDay && !house.trim() ? 'Add your house number to continue'
+    : guest && !guestEmailOk(person.email) ? 'Add your email to continue' : null;
 
   const startPay = async () => {
-    if (!quote || needsChoice || totalCents == null || (guest && !guestEmailOk(person.email))) return;
+    if (!quote || missing || totalCents == null) return;
     setBusy(true);
     setMessage('');
+    fromBank.current = false;
     const tip = choice?.tipCents && choice.tipCents > 0 ? choice.tipCents : 0;
+    // One checkout for this link in this tab, whatever changes: the link is held for it while it is paid.
+    const kept = keptPurchase(scope);
+    const purchase = { requestId: kept?.requestId ?? requestId(), what: house.trim(), email: person.email.trim(), name: person.name.trim(), receiptToken: kept?.receiptToken };
     try {
       if (guest) {
-        // One checkout for this link in this tab, whatever changes: the link is held for it while it is paid.
-        const kept = keptPurchase(scope);
-        const purchase = { requestId: kept?.requestId ?? requestId(), what: '', email: person.email.trim(), name: person.name.trim(), receiptToken: kept?.receiptToken };
         keepPurchase(scope, purchase);
         const started = await guestCheckout.payLink(token, { guest_email: purchase.email, ...(purchase.name ? { guest_name: purchase.name } : {}),
-          client_request_id: purchase.requestId, tip_cents: tip, expected_total_cents: totalCents });
+          client_request_id: purchase.requestId, tip_cents: tip, expected_total_cents: totalCents, ...(crewDay ? { house: purchase.what } : {}) });
         // Without one, someone signed in meanwhile in another tab: it is that account's payment.
         if (started.guest_receipt_token) keepPurchase(scope, { ...purchase, receiptToken: started.guest_receipt_token });
         setReceiptToken(started.guest_receipt_token ?? null);
@@ -150,9 +165,24 @@ export default function PayLinkClient({ token }: { token: string }) {
         return;
       }
       setReceiptToken(null);
-      setSheet(await businessMoney.payPayLink(token, tip, totalCents, couponId));
+      if (crewDay) keepPurchase(scope, { requestId: purchase.requestId, what: purchase.what, email: '', name: '' });
+      setSheet(await businessMoney.payPayLink(token, tip, totalCents, couponId, crewDay ? { house: purchase.what, client_request_id: purchase.requestId } : undefined));
     } catch (error) {
       const problem = apiError(error);
+      // It went through before and only the answer was lost: its paid screen, never another payment.
+      if (crewDay && problem.code === 'ALREADY_PAID') {
+        if (guest && purchase.receiptToken) {
+          setReceiptToken(purchase.receiptToken);
+          await confirmAsGuest(purchase.receiptToken).catch(() => setMessage(problem.message));
+        } else void load();
+        return;
+      }
+      // Left unpaid for a day, that payment was closed: the next press starts one of its own.
+      if (crewDay && problem.code === 'INVOICE_VOID') {
+        dropPurchase(scope);
+        setMessage('That payment was open too long and was closed. Nothing was charged. Press Pay to start again.');
+        return;
+      }
       if (problem.code === 'QUOTE_CHANGED' && problem.quote) setQuote(problem.quote as businessMoney.Quote);
       setMessage(problem.message);
       // Guests stopped meanwhile: read again, it asks to sign in.
@@ -160,6 +190,12 @@ export default function PayLinkClient({ token }: { token: string }) {
     } finally {
       setBusy(false);
     }
+  };
+
+  // A Crew Day's house is paid: the same person pays for another, as a payment of its own.
+  const payAnother = () => {
+    dropPurchase(scope);
+    setPaid(null); setReceiptToken(null); setClaimToken(undefined); setSheet(null); setHouse(''); setMessage('');
   };
 
   const lines = preview.line_items.map((item, i) => ({ key: `item-${i}`, label: `${item.description}${item.quantity > 1 ? ` × ${item.quantity}` : ''}`,
@@ -172,6 +208,9 @@ export default function PayLinkClient({ token }: { token: string }) {
         <>
           <PaidScreen paid={paid} guest={Boolean(receiptToken)} />
           {receiptToken && <GuestReceiptActions receiptToken={receiptToken} claimToken={claimToken} email={person.email} saveText={paid.state === 'refunded' ? 'Keep this receipt with your others.' : undefined} />}
+          {crewDay && preview.status === 'open' && (
+            <button type="button" onClick={payAnother} className="mt-4 block w-full text-center text-sm font-semibold text-app-text underline">Pay for another house</button>
+          )}
         </>
       ) : (
         <section className="space-y-5 rounded-2xl border border-app-border bg-app-surface p-5">
@@ -183,7 +222,7 @@ export default function PayLinkClient({ token }: { token: string }) {
           {preview.status === 'paid' && <Notice>This has already been paid.</Notice>}
           {preview.status === 'void' && (preview.refunded ? <Notice>This was paid, and the business has refunded it.</Notice>
             : <Notice tone="warn">The business cancelled this payment request.</Notice>)}
-          {preview.status === 'unavailable' && <Notice tone="warn">This payment link isn&apos;t available.</Notice>}
+          {preview.status === 'unavailable' && <Notice tone="warn">{preview.crew_day?.closed_text ?? "This payment link isn't available."}</Notice>}
           {preview.status === 'open' && !signedIn && (!guest || couponId) && (
             <>
               <QuoteLines lines={[{ key: 'subtotal', label: 'Subtotal', cents: preview.subtotal_cents, text: preview.subtotal_text },
@@ -213,7 +252,7 @@ export default function PayLinkClient({ token }: { token: string }) {
                     setChoice({ key: 'custom', tipCents: cents });
                   } catch (error) { setMessage(apiError(error).message); }
                 }} />
-              {!guest && !quote.coupon && preview.business.username && (
+              {!guest && !crewDay && !quote.coupon && preview.business.username && (
                 <CouponField username={preview.business.username} disabled={busy}
                   onUse={async (taken) => {
                     const { pay } = await businessMoney.quotePayLink(token, 0, taken.redemptionId);
@@ -233,11 +272,19 @@ export default function PayLinkClient({ token }: { token: string }) {
                 </p>
               )}
               <QuoteLines lines={quote.lines.filter((l) => l.key !== 'total')} />
+              {crewDay && (
+                <div>
+                  <label htmlFor="pay-house" className="mb-1 block text-sm font-medium text-app-text">House number</label>
+                  <input id="pay-house" autoComplete="off" maxLength={40} placeholder="1412" value={house} disabled={busy} onChange={(e) => setHouse(e.target.value)}
+                    className="h-11 w-full rounded-xl border border-app-border bg-app px-3 text-base text-app-text sm:text-sm" />
+                  <p className="mt-1 text-xs text-app-text-secondary">So {preview.business.name} knows which house has paid.</p>
+                </div>
+              )}
               {guest && <GuestDetails value={person} onChange={setPerson} disabled={busy} signInHref={authPageHref('/login', `/pay/${token}`)} />}
               {message && <p role="alert" className="text-sm text-red-600">{message}</p>}
-              <button type="button" disabled={busy || needsChoice || (guest && !guestEmailOk(person.email))} onClick={() => void startPay()}
+              <button type="button" disabled={busy || missing !== null} onClick={() => void startPay()}
                 className="h-12 w-full rounded-xl bg-emerald-600 text-base font-bold text-white hover:bg-emerald-700 disabled:opacity-50">
-                {busy ? 'Starting…' : needsChoice ? 'Choose a tip to continue' : guest && !guestEmailOk(person.email) ? 'Add your email to continue' : `Pay ${total}`}
+                {busy ? 'Starting…' : missing ?? `Pay ${total}`}
               </button>
             </div>
           )}

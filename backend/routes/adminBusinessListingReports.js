@@ -447,7 +447,7 @@ router.post('/:reportId/reopen', async (req, res) => {
       .select(REPORT_COLUMNS)
       .maybeSingle();
     if (error?.code === '23505') {
-      return res.status(409).json({ error: 'The same person has reported this again; decide that report instead.', code: 'already_open' });
+      return res.status(409).json({ error: 'This has been reported again; decide that report instead.', code: 'already_open' });
     }
     if (error) throw error;
     if (!data) return res.status(404).json({ error: 'No decided report with that id' });
@@ -598,6 +598,13 @@ overridesRouter.delete('/:pantopusId', async (req, res) => {
   try {
     const place = await catalog.byId(requestedId);
     const ids = [...new Set([requestedId, place?.pantopus_id].filter(Boolean))];
+    // A correction from the listing's own website counts as refused: the website check doesn't bring it back.
+    const { error: refuseError } = await supabaseAdmin.from('BusinessListingReport')
+      .update({ status: 'rejected', reviewed_at: new Date().toISOString(), reviewed_by: req.user.id })
+      .in('pantopus_id', ids)
+      .eq('status', 'accepted')
+      .eq('override_source', 'website_verified');
+    if (refuseError) throw refuseError;
     const { error } = await supabaseAdmin.from('BusinessListingReport')
       .update(CLEAR_OVERRIDE_FIELDS)
       .in('pantopus_id', ids)

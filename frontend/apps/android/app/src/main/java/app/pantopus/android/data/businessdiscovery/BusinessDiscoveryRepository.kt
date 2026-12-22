@@ -39,6 +39,9 @@ class BusinessDiscoveryRepository
         /**
          * `GET /api/businesses/search`. T5.4.2 — Discover businesses
          * passes the selected chip id as `categories` (omitted on "all").
+         * [near] is for a person without a home (the server searches around a
+         * home by itself). [groups] narrows the catalog's places, and the
+         * businesses on Pantopus with them.
          */
         @Suppress("LongParameterList")
         suspend fun search(
@@ -51,6 +54,8 @@ class BusinessDiscoveryRepository
             openNow: Boolean? = null,
             ratingMin: Double? = null,
             listings: Boolean = false,
+            near: ReinventedPoint? = null,
+            groups: Set<String> = emptySet(),
         ): NetworkResult<BusinessDiscoverySearchResponse> =
             safeApiCall {
                 val query =
@@ -64,6 +69,11 @@ class BusinessDiscoveryRepository
                         if (openNow == true) put("open_now", "true")
                         ratingMin?.let { put("rating_min", it.toString()) }
                         if (listings) put("listings", "1")
+                        near?.let {
+                            put("lat", it.latitude.toString())
+                            put("lon", it.longitude.toString())
+                        }
+                        if (groups.isNotEmpty()) put("groups", groups.joinToString(","))
                     }
                 api.search(query)
             }

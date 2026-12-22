@@ -158,34 +158,58 @@ class BusinessActivityLogViewModel
         }
     }
 
-/** Each logged action in plain words. One this app doesn't know yet reads as its own name, without the underscores. */
+/**
+ * Each logged action in plain words, the same on iPhone, Android and the web (`ActivityTab.tsx`). One this app has no words
+ * for yet says where it happened, never its code.
+ */
 internal object BusinessActivityWords {
     private val WORDS =
         mapOf(
             "create_business" to "Set up the business",
+            "delete_business" to "Deleted the business",
             "update_profile" to "Updated the profile",
             "publish" to "Published the page",
             "unpublish" to "Took the page down",
             "create_location" to "Added a location",
             "update_location" to "Changed a location",
             "delete_location" to "Removed a location",
+            "create_mailing_address" to "Saved the mailing address",
             "set_hours" to "Changed the weekly hours",
             "create_special_hours" to "Added holiday hours",
             "update_special_hours" to "Changed holiday hours",
             "delete_special_hours" to "Removed holiday hours",
-            "create_catalog_item" to "Added a service",
-            "update_catalog_item" to "Changed a service",
-            "delete_catalog_item" to "Archived a service",
-            "reorder_catalog" to "Reordered the services",
+            "create_catalog_item" to "Added an item",
+            "update_catalog_item" to "Changed an item",
+            "delete_catalog_item" to "Archived an item",
+            "reorder_catalog" to "Reordered the items",
+            "catalog_booking_request" to "Asked to book a service",
             "catalog.booking_on" to "Turned on online booking for a service",
             "catalog.booking_off" to "Turned off online booking for a service",
+            "catalog.import_published" to "Published an imported catalog",
+            "catalog.sold_out" to "Marked an item sold out",
+            "catalog.back_in_stock" to "Put an item back in stock",
+            "commerce.settings_update" to "Changed the order settings",
+            "orders.accept" to "Accepted an order",
+            "orders.completed" to "Handed over an order",
+            "orders.no_show" to "Marked an order not picked up",
+            "orders.decline" to "Declined an order",
+            "orders.cancel" to "Cancelled an order",
+            "pos.connect" to "Connected a POS",
+            "pos.update" to "Changed a connected POS",
+            "pos.disconnect" to "Disconnected a POS",
+            "loyalty.save" to "Changed the punch card",
             "create_page" to "Added a page",
             "publish_page" to "Published a page",
+            "restore_revision" to "Brought back an older version of a page",
             "delete_page" to "Deleted a page",
             "invite_member" to "Invited someone to the team",
             "create_invite" to "Invited someone to the team",
+            "renew_invite" to "Sent a team invite again",
             "accept_invite" to "Joined the team",
+            "decline_invite" to "Declined a team invite",
+            "update_seat" to "Changed someone's place on the team",
             "remove_member" to "Removed someone from the team",
+            "remove_seat" to "Removed someone from the team",
             "self_leave" to "Left the team",
             "change_role" to "Changed someone's role",
             "apply_role_preset" to "Changed someone's role",
@@ -202,10 +226,22 @@ internal object BusinessActivityWords {
             "quotes.bill" to "Sent a quote's final bill",
             "quotes.book_visit" to "Booked a quote's visit",
             "quotes.unschedule" to "Took a quote's visit off the calendar",
+            "quotes.deadline_cancel" to "Closed an unscheduled quote and refunded its deposit",
             "customers.meta_update" to "Updated a customer's note or tags",
             "review.responded" to "Replied to a review",
+            "review.response_edited" to "Changed a reply to a review",
+            "review.response_removed" to "Removed a reply to a review",
             "pulse.reply" to "Replied on Pulse",
+            "pulse.reply_deleted" to "Deleted a reply on Pulse",
             "moments.post" to "Shared a Business Moment",
+            "moments.reply" to "Replied to a Moment",
+            "moments.deleted" to "Deleted a Business Moment",
+            "plans.post" to "Posted a plan",
+            "plans.edit" to "Changed a plan",
+            "plans.cancel" to "Cancelled a plan",
+            "plans.accept" to "Accepted someone into a plan",
+            "plans.decline" to "Declined someone for a plan",
+            "plans.remove" to "Removed someone from a plan",
             "coupons.redeem" to "Redeemed a coupon",
             "mail_campaign.create" to "Started a mail campaign",
             "mail_campaign.update" to "Changed a mail campaign",
@@ -216,19 +252,51 @@ internal object BusinessActivityWords {
             "mail_campaign.end" to "Ended a mail campaign",
             "mail_campaign.send_note" to "Sent a note to customers",
             "stripe_connect" to "Set up payouts",
+            "entity_fee_set" to "Pantopus fee set for this kind of business",
+            "set_fee_override" to "Pantopus fee changed",
             "update_private" to "Updated the legal details",
             "upload_verification_evidence" to "Sent verification documents",
+            "review_verification" to "Reviewed the verification documents",
+            "admin_review_verification" to "Reviewed the verification documents",
             "self_attest" to "Confirmed the business's details",
+            "business_claim.proved" to "Proved the business is theirs",
+            "business_claim.kyb_mismatch" to "Flagged a payout account in another name",
+            "business_file.confirm" to "Confirmed a line in the business file",
+            "business_file.fix" to "Corrected a line in the business file",
+            "business_file.hide" to "Hid a line in the business file",
+            "business_file.unhide" to "Showed a line in the business file again",
+            "business_file.respond" to "Answered a line in the business file",
+            "business_file.unrespond" to "Removed an answer in the business file",
             "claim_founding_offer" to "Claimed the founding offer",
         )
+
+    /** Where an action without words of its own happened, by what its code contains; the first that fits. */
+    private val AREAS =
+        listOf(
+            "Orders" to listOf("orders", "commerce"),
+            "Quotes" to listOf("quote"),
+            "Money" to listOf("finance", "stripe", "fee", "invoice"),
+            "Loyalty & Offers" to listOf("mail_campaign", "coupon", "loyalty"),
+            "the legal details" to listOf("business_file", "business_claim", "verification", "legal"),
+            "Reviews" to listOf("review"),
+            "Customers" to listOf("customers"),
+            "the business's posts" to listOf("moments", "pulse", "plans"),
+            "the team" to listOf("member", "invite", "role", "permission", "seat", "ownership"),
+            "Locations & hours" to listOf("location", "hours", "address"),
+            "the catalog" to listOf("catalog", "pos."),
+            "the public page" to listOf("page", "profile", "publish"),
+        )
+
+    /** What it was done to, in the log's own words ("Main shop", "P-101"), when it says. */
+    private val NAMES = listOf("label", "name", "title", "display_name", "order_number", "item_name")
 
     fun of(
         action: String,
         metadata: Map<String, Any?>,
     ): String {
-        val words = WORDS[action] ?: action.replace('_', ' ').replace('.', ' ').replaceFirstChar { it.uppercase() }
-        val names = listOf("label", "name", "title", "display_name")
-        val detail = names.firstNotNullOfOrNull { (metadata[it] as? String)?.takeIf(String::isNotBlank) }
+        val area = AREAS.firstOrNull { (_, marks) -> marks.any { it in action } }?.first ?: "the business"
+        val words = WORDS[action] ?: "Changed something in $area"
+        val detail = NAMES.firstNotNullOfOrNull { (metadata[it] as? String)?.takeIf(String::isNotBlank) }
         return if (detail == null) words else "$words: $detail"
     }
 

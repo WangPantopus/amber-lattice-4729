@@ -110,6 +110,9 @@ export function firstNameOf(name: string | null | undefined): string {
   return whole.split(' ')[0] || 'Someone';
 }
 
+/** A name typed on a card made without an account, for a line that may wrap: the server joins its words so the apps say it whole. */
+export const looseName = (name: string | null | undefined): string => (name || '').replace(/\u00a0/g, ' ');
+
 /** A small repeatable random: the same seed draws the same numbers in every app. */
 export function seededRandom(seed: number): () => number {
   let state = seed >>> 0;
@@ -134,6 +137,13 @@ export function postmarkDay(when: string | null | undefined): string {
   const date = new Date(when.length === 10 ? `${when}T12:00:00` : when);
   if (Number.isNaN(date.getTime())) return '';
   return date.toLocaleDateString('en-US', { month: 'short', day: 'numeric' }).toUpperCase();
+}
+
+/** The postmark's year: the year it was mailed, by the same clock as its day; `year` (the card's own) when there's no day.
+ *  They differ on a New Year card, mailed in December for the year it brings in. */
+export function postmarkYear(when: string | null | undefined, year: number): number {
+  const date = when ? new Date(when.length === 10 ? `${when}T12:00:00` : when) : null;
+  return date && !Number.isNaN(date.getTime()) ? date.getFullYear() : year;
 }
 
 /** Days from now until `iso`, counted by calendar day in this browser. */

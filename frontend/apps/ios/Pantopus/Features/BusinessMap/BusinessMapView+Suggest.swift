@@ -32,10 +32,12 @@ extension BusinessMapView {
             card = .listing(BusinessMapListingRef(found))
             await map.start()
             if pin == nil { _ = map.fly(around: around?.point, wide: false) }
-        case let .nearby(words, around):
+        case let .nearby(words, filters, around):
+            apply(filters)
             await map.start()
             let words = words?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-            let target = map.fly(around: around?.point, wide: !words.isEmpty)
+            // What was asked for may be farther than the streets around home.
+            let target = map.fly(around: around?.point, wide: !words.isEmpty || !filters.isEmpty)
             guard !words.isEmpty else { return }
             list.text = words
             // With no place known there is nowhere to go: the words wait in the box until the map is on a town.

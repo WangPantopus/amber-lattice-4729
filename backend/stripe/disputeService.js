@@ -109,7 +109,7 @@ async function gatherBusinessEvidence(payment) {
     ? await supabaseAdmin.from('User').select('id, name, username').eq('id', businessId).maybeSingle() : { data: null };
   if (payment.metadata?.type === 'invoice_payment' && payment.metadata?.invoice_id) {
     const { data: invoice, error } = await supabaseAdmin.from('BusinessInvoice')
-      .select('id, line_items, subtotal_cents, tax_cents, tip_cents, total_cents, refunded_cents, status, way_in, memo, due_date, created_at, paid_at, gig_id, plan_post_id')
+      .select('id, line_items, subtotal_cents, tax_cents, tip_cents, total_cents, refunded_cents, status, way_in, memo, due_date, created_at, paid_at, gig_id, plan_post_id, crew_day_link_id, guest_token_hash')
       .eq('id', payment.metadata.invoice_id).maybeSingle();
     if (error) throw new Error(`Unable to load dispute invoice: ${error.message}`);
     if (!invoice || invoice.plan_post_id) return null;
@@ -117,7 +117,8 @@ async function gatherBusinessEvidence(payment) {
     const { data: lead } = leadId
       ? await supabaseAdmin.from('Gig').select('id, title, status, owner_confirmed_at, worker_completed_at').eq('id', leadId).maybeSingle()
       : { data: null };
-    return { kind: invoice.way_in === 'counter_qr' ? 'counter' : invoice.way_in === 'pay_link' ? 'pay_link' : 'invoice', business, invoice, lead };
+    const kind = invoice.crew_day_link_id ? 'crew_day' : { counter_qr: 'counter', pay_link: 'pay_link' }[invoice.way_in] || 'invoice';
+    return { kind, business, invoice, lead };
   }
   if (payment.payment_type === 'booking_payment' && (payment.booking_id || payment.metadata?.booking_id)) {
     const { data: booking, error } = await supabaseAdmin.from('Booking')
@@ -335,7 +336,9 @@ function buildStripeEvidence(evidence) {
       const inv = b.invoice;
       const items = (Array.isArray(inv.line_items) ? inv.line_items : []).slice(0, 20)
         .map((item) => `${String(item?.description || 'Item').slice(0, 120)} x${Number(item?.quantity || 1)}: ${usd(Number(item?.amount_cents || 0) * Number(item?.quantity || 1))}`);
-      const how = { invoice: 'an invoice sent to the customer by name', pay_link: 'a payment link the business sent', counter: 'the business\'s counter, paid in person by the signed-in customer' }[b.kind];
+      const customer = inv.guest_token_hash ? 'customer, who gave an email address for the receipt' : 'signed-in customer';
+      const how = { invoice: 'an invoice sent to the customer by name', pay_link: 'a payment link the business sent', counter: `the business's counter, paid in person by the ${customer}`,
+        crew_day: 'the payment link for the business\'s Crew Day on a street, opened and paid by the customer' }[b.kind];
       stripeEvidence.product_description = [
         `In-person goods or services from ${seller}, paid through ${how}.`,
         ...items,
@@ -344,7 +347,7 @@ function buildStripeEvidence(evidence) {
       if (inv.paid_at) stripeEvidence.service_date = new Date(inv.paid_at).toISOString().split('T')[0];
       docParts.push('BUSINESS PAYMENT RECORD');
       docParts.push(`Request made: ${new Date(inv.created_at).toISOString()}${inv.due_date ? `, due ${String(inv.due_date).slice(0, 10)}` : ''}`);
-      if (inv.paid_at) docParts.push(`Paid by the signed-in customer: ${new Date(inv.paid_at).toISOString()}`);
+      if (inv.paid_at) docParts.push(`Paid by the ${customer}: ${new Date(inv.paid_at).toISOString()}`);
       if (inv.memo) docParts.push(`Note on the request: "${String(inv.memo).substring(0, 300)}"`);
       if (inv.refunded_cents) docParts.push(`Already refunded by the business: ${usd(inv.refunded_cents)}`);
       if (b.lead) {

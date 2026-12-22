@@ -23,6 +23,7 @@
 //  a business the person runs with new orders (its orders), a pickup order ready (its pass, with the code), bills to
 //  pay (Pay & Wallet), quotes waiting ("Orders, bookings & rewards"), an appointment today or tomorrow — from
 //  `ActiveNowStore`, beside everything the card showed before. The words are the same on web and Android (2026-12-21).
+//  The live rows never take the others' places: up to three of those show under them, as before.
 //
 
 import Observation
@@ -132,11 +133,12 @@ struct TodayNeedsYouCard: View {
         let open: @MainActor () -> Void
     }
 
-    private var entries: [Entry] {
+    /// Every row but the live ones: mail, the server's items, tomorrow's pickup.
+    private var others: [Entry] {
         var rows = model.shown(hidingTaskIds: hiddenTaskIds).map(Entry.item)
         if let house, house.unopenedMail > 0 { rows.insert(.mail(house.unopenedMail), at: 0) }
         if let kinds = house?.pickupKinds { rows.append(.pickup(kinds)) }
-        return liveRows.map(Entry.live) + rows
+        return rows
     }
 
     /// The live rows, only for what there is (spec 2.1): new orders at the person's businesses first.
@@ -214,7 +216,9 @@ struct TodayNeedsYouCard: View {
     }
 
     var body: some View {
-        let rows = entries
+        let live = liveRows.map(Entry.live)
+        let rest = others
+        let rows = live + rest
         if rows.isEmpty, house?.hasHome == true {
             // "Nothing needs you" is said once everything has answered, never while it is read or couldn't be.
             if model.isAnswered, ActiveNowStore.shared.isKnown {
@@ -228,12 +232,12 @@ struct TodayNeedsYouCard: View {
             VStack(alignment: .leading, spacing: 0) {
                 PlaceSectionHeading(title: "Needs you")
                 PlaceGroupSurface {
-                    let visible = showsAll ? rows : Array(rows.prefix(Self.firstRows))
+                    let visible = showsAll ? rows : live + rest.prefix(Self.firstRows)
                     ForEach(Array(visible.enumerated()), id: \.element.id) { index, entry in
                         if index > 0 { PlaceRowDivider() }
                         row(entry)
                     }
-                    if rows.count > Self.firstRows {
+                    if rest.count > Self.firstRows {
                         PlaceRowDivider()
                         PlaceInlineAction(
                             title: showsAll ? "Show fewer" : "Show all (\(rows.count))",

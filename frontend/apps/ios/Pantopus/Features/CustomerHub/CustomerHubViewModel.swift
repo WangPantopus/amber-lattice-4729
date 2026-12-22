@@ -112,6 +112,10 @@ public final class CustomerHubViewModel: ListOfRowsDataSource {
     private let scope: CustomerHubScope
     /// Drawn inside "Orders, bookings & rewards", whose title it keeps.
     private let inHub: Bool
+    /// The hub's cards keep the margins its other segments have.
+    private var rowStyle: SectionStyle {
+        inHub ? .inset : .flat
+    }
 
     /// - Parameters:
     ///   - scope: the whole list (with its filters) or the Active segment's.
@@ -149,11 +153,11 @@ public final class CustomerHubViewModel: ListOfRowsDataSource {
         return false
     }
 
-    /// How many things the Active segment has for the person now (its tab's number); 0 while it reads. What is only coming
-    /// up is listed, not counted.
+    /// What waits for the person in the Active segment (its tab's number), not what is coming up or goes on by itself.
     var activeCount: Int {
         guard scope == .active, case let .loaded(sections, _) = state else { return 0 }
-        return sections.filter { $0.id != Self.comingUpId }.reduce(0) { $0 + $1.rows.count }
+        let listed = sections.filter { $0.id != Self.comingUpId }.reduce(0) { $0 + $1.rows.count }
+        return listed - requests.count { $0.waits == nil }
     }
 
     public func load() async {
@@ -237,7 +241,7 @@ public final class CustomerHubViewModel: ListOfRowsDataSource {
     }
 
     private func show() {
-        let mine = DispatchRequestRows.section(requests)
+        let mine = DispatchRequestRows.section(requests, style: rowStyle)
         guard scope != .active else {
             showActive(mine)
             return
@@ -251,12 +255,13 @@ public final class CustomerHubViewModel: ListOfRowsDataSource {
             state = .empty(.init(
                 icon: .receiptText,
                 headline: filter.emptyWords,
-                subcopy: "What you book, buy or get quoted from a business shows up here." + guest
+                subcopy: filter.emptyDetail + guest
             ))
             return
         }
         state = .loaded(
-            sections: [mine, RowSection(id: "transactions", rows: items.map(row)), claimReceiptSection].compactMap { $0 },
+            sections: [mine, RowSection(id: "transactions", rows: items.map(row), style: rowStyle), claimReceiptSection]
+                .compactMap { $0 },
             hasMore: cursor != nil
         )
     }
@@ -268,15 +273,14 @@ public final class CustomerHubViewModel: ListOfRowsDataSource {
     /// The Receipts segment's last row (spec 2.4's "Claim a guest receipt"): a quiet line, at the end of the list.
     private var claimReceiptSection: RowSection? {
         guard inHub, scope != .active, cursor == nil else { return nil }
-        return RowSection(id: "claimReceipt", rows: [
-            RowModel(
-                id: "customerHub.claimReceipt",
-                title: "Claim a guest receipt",
-                subtitle: Self.claimReceiptWords,
-                template: .statusChip,
-                leading: .typeIcon(.receipt, background: Theme.Color.appSurfaceSunken, foreground: Theme.Color.appTextSecondary)
-            )
-        ])
+        let row = RowModel(
+            id: "customerHub.claimReceipt",
+            title: "Claim a guest receipt",
+            subtitle: Self.claimReceiptWords,
+            template: .statusChip,
+            leading: .typeIcon(.receipt, background: Theme.Color.appSurfaceSunken, foreground: Theme.Color.appTextSecondary)
+        )
+        return RowSection(id: "claimReceipt", rows: [row], style: rowStyle)
     }
 }
 
@@ -288,16 +292,20 @@ extension CustomerHubViewModel {
     /// Pickup orders first (what to go and get), then requests with quotes, what waits for the person, and what is
     /// coming up that doesn't wait for them.
     private func showActive(_ mine: RowSection?) {
-        // A request's quotes are compared on the request, listed above: they aren't listed a second time.
-        let compared = Set(requests.flatMap(\.openQuotes).compactMap(\.quoteId))
+        // A request's quotes are compared, and paid for, on the request listed above: none is listed a second time.
+        let compared = Set(requests.flatMap(\.quotes).compactMap(\.quoteId))
         let waits = items.filter { $0.kind != "quote" || !compared.contains($0.itemId) }
         let waiting = Set(items.map(\.key))
         let later = comingUp.filter { !waiting.contains($0.key) && ($0.kind != "quote" || !compared.contains($0.itemId)) }
         let sections = [
-            pickups.isEmpty ? nil : RowSection(id: "pickups", header: "Pickup orders", rows: pickups.map(pickupRow)),
+            pickups.isEmpty ? nil : RowSection(
+                id: "pickups", header: "Pickup orders", rows: pickups.map(pickupRow), style: rowStyle
+            ),
             mine,
-            waits.isEmpty ? nil : RowSection(id: "transactions", header: "Waiting for you", rows: waits.map(row)),
-            later.isEmpty ? nil : RowSection(id: Self.comingUpId, header: "Coming up", rows: later.map(row))
+            waits.isEmpty ? nil : RowSection(
+                id: "transactions", header: "Waiting for you", rows: waits.map(row), style: rowStyle
+            ),
+            later.isEmpty ? nil : RowSection(id: Self.comingUpId, header: "Coming up", rows: later.map(row), style: rowStyle)
         ].compactMap { $0 }
         guard !sections.isEmpty else {
             state = .empty(.init(

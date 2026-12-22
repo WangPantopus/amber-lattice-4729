@@ -7,6 +7,7 @@ import { cache } from 'react';
 import type { Metadata } from 'next';
 import { API_BASE_URL, APP_WEB_URL } from '@pantopus/utils';
 import { firstNameOf } from '@/components/mailbox/cards/cardArt';
+import { monthDay, occasionWords } from '@/components/mailbox/cards/cardOccasions';
 import { launchFeatures } from '@/lib/featureFlags';
 
 const LETTER: Metadata = {
@@ -69,20 +70,43 @@ function photoMetadata(name: string, names: Names): Metadata {
   };
 }
 
-export type CardLink = { names: Names; thanks: { design: string | null } | null; photo: { name: string } | null };
+/** The link of a card for another day: its envelope, and when it opens. Never the card's own picture, or a new address. */
+function dayMetadata({ kind, name, sealed, day }: NonNullable<CardLink['day']>, names: Names): Metadata {
+  const title = titleOf(name, names);
+  const from = names.from ? `From ${names.from}. ` : '';
+  const when = kind === 'new_year' ? 'at midnight' : day ? monthDay(day) : null;
+  const description = sealed && when ? `${from}It opens ${when}.` : `${from}Tap to open it.`;
+  const { url: image, alt } = occasionWords(kind)!.picture;
+  return {
+    metadataBase: new URL(APP_WEB_URL),
+    title,
+    description,
+    robots: { index: false, follow: false },
+    openGraph: { title, description, type: 'website', images: [{ url: image, width: 1200, height: 630, alt }] },
+    twitter: { card: 'summary_large_image', title, description, images: [image] },
+  };
+}
+export type CardLink = {
+  names: Names; thanks: { design: string | null } | null; photo: { name: string } | null;
+  /**
+   * A card for another day (cardOccasions): its kind and name, whether it's still sealed (by its sender's clock unless the
+   * reader's time zone was given), and the day it opens.
+   */
+  day: { kind: string; name: string; sealed: boolean; day: string | null } | null;
+};
 
 /**
  * Whether this link is a card's, who it's for and from, and a thank-you card's (Wave 5) design. Only the server knows,
  * and it tells only that. Shared by the page and its metadata.
  */
-export const cardLink = cache(async (mailId: string, token: string): Promise<CardLink | null> => {
+export const cardLink = cache(async (mailId: string, token: string, timeZone?: string): Promise<CardLink | null> => {
   if (!launchFeatures.cardTable || !token) return null;
   try {
-    const response = await fetch(`${API_BASE_URL.replace(/\/+$/, '')}/api/mailbox/claim/${encodeURIComponent(mailId)}?token=${encodeURIComponent(token)}`, {
+    const response = await fetch(`${API_BASE_URL.replace(/\/+$/, '')}/api/mailbox/claim/${encodeURIComponent(mailId)}?token=${encodeURIComponent(token)}${timeZone ? `&tz=${encodeURIComponent(timeZone)}` : ''}`, {
       cache: 'no-store',
       headers: { Accept: 'application/json' },
     });
-    type Card = { kind?: string; name?: string; to_name?: string | null; front?: { design?: string | null } | null };
+    type Card = { kind?: string; name?: string; to_name?: string | null; front?: { design?: string | null } | null; sealed?: boolean; opens_day?: string; web_only?: boolean };
     const answer = await response.json() as { mail?: { senderName?: string; card?: Card | null }; card?: Card | null };
     const card = answer.mail?.card || answer.card;
     if (!card) return null;
@@ -93,6 +117,8 @@ export const cardLink = cache(async (mailId: string, token: string): Promise<Car
       thanks: card.kind === 'thank_you' ? { design: card.front?.design ?? null } : null,
       // Its name is the server's; kept to letters, spaces and hyphens since it goes into the page's title.
       photo: card.kind === 'photo' ? { name: /^[\p{L} -]{1,40}$/u.test(card.name ?? '') ? (card.name as string) : 'photo card' } : null,
+      day: card.web_only && card.kind && occasionWords(card.kind)
+        ? { kind: card.kind, name: /^[\p{L} -]{1,40}$/u.test(card.name ?? '') ? (card.name as string) : 'card', sealed: card.sealed === true, day: card.opens_day ?? null } : null,
     };
   } catch {
     return null;
@@ -102,6 +128,7 @@ export const cardLink = cache(async (mailId: string, token: string): Promise<Car
 /** The link's own page title and preview; a letter's when it isn't a card's, or can't be read. */
 export function linkMetadata(link: CardLink | null): Metadata {
   if (!link) return LETTER;
+  if (link.day) return dayMetadata(link.day, link.names);
   if (link.thanks) return thanksMetadata(link.thanks.design, link.names);
   return link.photo ? photoMetadata(link.photo.name, link.names) : christmasMetadata(link.names);
 }

@@ -158,6 +158,16 @@ async function payerShortName(userId) {
 }
 
 /**
+ * Who paid, as the business reads them: on a Crew Day's link (crewDayLinks) the house they gave comes first, "House 1412 ·
+ * Ana R.", so a crew can tell the street's payments apart. `name` is how they are named anywhere else.
+ */
+function withHouse(invoice, name) {
+  const house = invoice.crew_day_link_id ? invoice.customer_label : null;
+  if (!house) return name;
+  return invoice.recipient_user_id || invoice.guest_name ? `${house} · ${name}` : house;
+}
+
+/**
  * Every row of a read. The database's API answers at most its row cap at a time (1,000 here), whatever `limit` asks
  * for, so a read that may be longer is taken in ranges until the count it reports is reached. `page(from, to)` builds
  * the query for one range: ordered by a unique key, selected with `{ count: 'exact' }`. Throws on a read error, and
@@ -189,5 +199,5 @@ async function readByIds(ids, read, size = 100) {
 
 module.exports = {
   money, dayText, businessTimeZone, isBusinessInsider, OWN_BUSINESS, feeBasisFor, payoutAccountReady, CANNOT_RECEIVE, isBusinessAccount, payerShortName,
-  personNames, readAllRows, readByIds, isStripeFault,
+  personNames, withHouse, readAllRows, readByIds, isStripeFault,
 };

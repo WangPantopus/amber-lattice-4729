@@ -122,7 +122,10 @@ fun SendMoneySheet(
                 val shown = tab.takeIf { it in tabs } ?: SendTab.Named
                 val made = madeLink
                 when {
-                    shown == SendTab.Counter -> CounterQrPanel(viewModel, hub.hub, onCopied)
+                    shown == SendTab.Counter ->
+                        CounterQrPanel(viewModel, hub.hub, onCopied) {
+                            PayoutsFirst(canOpenPayouts = canOpenPayouts, onOpenPayouts = onOpenPayouts)
+                        }
                     !hub.hub.canManage ->
                         Notice(
                             icon = PantopusIcon.Lock,
@@ -559,6 +562,7 @@ private fun CounterQrPanel(
     viewModel: SendMoneyViewModel,
     hub: BusinessMoneyHubDto,
     onCopied: () -> Unit,
+    payoutsFirst: @Composable () -> Unit,
 ) {
     val counter by viewModel.counter.collectAsStateWithLifecycle()
     val error by viewModel.counterError.collectAsStateWithLifecycle()
@@ -571,7 +575,8 @@ private fun CounterQrPanel(
             fontSize = 13.sp,
         )
         when {
-            current != null -> CounterQrBody(current, hub, saving, onCopied, onTips = viewModel::setCounterTips)
+            current != null ->
+                CounterQrBody(current, hub, saving, onCopied, onTips = viewModel::setCounterTips, payoutsFirst = payoutsFirst)
             error != null -> Unit
             else ->
                 Shimmer(width = 232.dp, height = 232.dp, cornerRadius = Radii.lg, modifier = Modifier.align(Alignment.CenterHorizontally))
@@ -590,14 +595,16 @@ private fun CounterQrBody(
     saving: Boolean,
     onCopied: () -> Unit,
     onTips: (Boolean) -> Unit,
+    payoutsFirst: @Composable () -> Unit,
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     Column(verticalArrangement = Arrangement.spacedBy(Spacing.s3)) {
-        if (!counter.ready) {
-            counter.notReadyText?.let {
-                Notice(icon = PantopusIcon.Info, title = "Not ready yet", body = it)
-            }
+        when {
+            counter.ready -> Unit
+            // Home's "Take payment" opens here: without payouts the same card as the other ways to be paid (lead ruling L44).
+            !hub.payoutsReady -> payoutsFirst()
+            else -> counter.notReadyText?.let { Notice(icon = PantopusIcon.Info, title = "Not ready yet", body = it) }
         }
         val url = counter.url
         if (url != null) {
@@ -642,7 +649,7 @@ private fun CounterQrBody(
  * `CreateBusinessInvoiceSheet.recipientSection` and the web `InvoicesTab`.
  */
 @Composable
-private fun RecipientPicker(
+internal fun RecipientPicker(
     recipient: InvoiceRecipientDto?,
     query: String,
     options: List<InvoiceRecipientDto>,
@@ -652,6 +659,10 @@ private fun RecipientPicker(
     onQueryChange: (String) -> Unit,
     onSelect: (InvoiceRecipientDto) -> Unit,
     onClear: () -> Unit,
+    /** Said when nobody matches; a quote's picker says it for quotes. */
+    noOne: String =
+        "No one found. You can invoice your customers, people you’ve invoiced, booked or worked for, " +
+            "people who messaged your business, and your connections.",
 ) {
     if (recipient != null) {
         Column(verticalArrangement = Arrangement.spacedBy(Spacing.s1)) {
@@ -727,13 +738,7 @@ private fun RecipientPicker(
                 TextButton(onClick = onRetry) { Text("Try again") }
             } else if (options.isEmpty()) {
                 Text(
-                    text =
-                        if (isSearching) {
-                            "Searching…"
-                        } else {
-                            "No one found. You can invoice your customers, people you’ve invoiced, booked or worked for, " +
-                                "people who messaged your business, and your connections."
-                        },
+                    text = if (isSearching) "Searching…" else noOne,
                     color = PantopusColors.appTextMuted,
                     fontSize = 12.sp,
                     modifier = Modifier.padding(Spacing.s3).testTag("createInvoice.recipient.empty"),

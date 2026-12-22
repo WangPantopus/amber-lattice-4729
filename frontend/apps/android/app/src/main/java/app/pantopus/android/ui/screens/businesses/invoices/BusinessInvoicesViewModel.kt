@@ -143,22 +143,24 @@ class BusinessInvoicesViewModel
         val paymentsOn: StateFlow<Boolean> = _paymentsOn.asStateFlow()
 
         private var page = 1
-        private var rows = mutableListOf<BusinessInvoiceRow>()
+        private var rows = emptyList<BusinessInvoiceRow>()
         private var listLoad: Job? = null
         private var listGeneration = 0L
 
+        /** On every arrival and after a change: the list on screen stays while it is read again, all that is shown of it. */
         fun load() {
             viewModelScope.launch {
                 (money.hub(businessId) as? NetworkResult.Success)?.let { _paymentsOn.value = it.data.showsPayments }
             }
             listLoad?.cancel()
             val generation = ++listGeneration
-            page = 0
-            rows = mutableListOf()
-            _hasMore.value = false
-            _state.value = BusinessInvoicesUiState.Loading
+            if (rows.isEmpty()) {
+                page = 0
+                _hasMore.value = false
+                if (_state.value !is BusinessInvoicesUiState.Empty) _state.value = BusinessInvoicesUiState.Loading
+            }
             val status = _filter.value.queryValue
-            listLoad = viewModelScope.launch { fetchPage(1, status, generation) }
+            listLoad = viewModelScope.launch { read(first = true, status, generation) }
         }
 
         fun refresh() {
@@ -168,6 +170,8 @@ class BusinessInvoicesViewModel
         fun setFilter(next: BusinessInvoiceFilter) {
             if (_filter.value == next) return
             _filter.value = next
+            rows = emptyList()
+            _state.value = BusinessInvoicesUiState.Loading
             load()
         }
 
@@ -176,46 +180,48 @@ class BusinessInvoicesViewModel
             if (!_hasMore.value || listLoad?.isActive == true) return
             val generation = listGeneration
             val status = _filter.value.queryValue
-            val nextPage = page + 1
-            listLoad = viewModelScope.launch { fetchPage(nextPage, status, generation) }
+            listLoad = viewModelScope.launch { read(first = false, status, generation) }
         }
 
-        private suspend fun fetchPage(
-            requestedPage: Int,
+        /** The next page; or, from the [first], as many rows as are shown: one voided or refunded far down says so too. */
+        private suspend fun read(
+            first: Boolean,
             status: String?,
             generation: Long,
         ) {
-            val result =
-                repository.invoices(
-                    businessId = businessId,
-                    page = requestedPage,
-                    pageSize = PAGE_SIZE,
-                    status = status,
-                )
-            // A filter change or refresh owns a new list, even if the old server reply arrives later.
-            if (generation != listGeneration) return
-            when (result) {
-                is NetworkResult.Success -> {
-                    val mapped = result.data.invoices.map(::rowFrom)
-                    rows = (rows + mapped).distinctBy { it.id }.toMutableList()
-                    page = requestedPage
-                    val total = result.data.pagination?.total ?: rows.size
-                    _hasMore.value = rows.size < total && mapped.isNotEmpty()
-                    _state.value =
-                        if (rows.isEmpty()) {
-                            BusinessInvoicesUiState.Empty
-                        } else {
-                            BusinessInvoicesUiState.Loaded(rows.toList())
-                        }
-                }
-                is NetworkResult.Failure -> {
-                    // A failed *subsequent* page must not wipe what's on screen.
-                    if (rows.isEmpty()) {
-                        _state.value = BusinessInvoicesUiState.Error(result.error.message)
-                    } else {
-                        _state.value = BusinessInvoicesUiState.Loaded(rows.toList(), "Couldn't load more invoices.")
+            val shown = rows.size
+            var found = if (first) emptyList() else rows
+            var last = if (first) 0 else page
+            var more: Boolean
+            do {
+                val result = repository.invoices(businessId, page = last + 1, pageSize = PAGE_SIZE, status = status)
+                // A filter change or refresh owns a new list, even if the old server reply arrives later.
+                if (generation != listGeneration) return
+                when (result) {
+                    is NetworkResult.Success -> {
+                        val next = result.data.invoices.map(::rowFrom)
+                        found = (found + next).distinctBy { it.id }
+                        last++
+                        more = next.isNotEmpty() && found.size < (result.data.pagination?.total ?: found.size)
                     }
+                    is NetworkResult.Failure -> return couldNotRead(first, result.error.message)
                 }
+            } while (first && more && found.size < shown)
+            rows = found
+            page = last
+            _hasMore.value = more
+            _state.value = if (found.isEmpty()) BusinessInvoicesUiState.Empty else BusinessInvoicesUiState.Loaded(found)
+        }
+
+        /** What is on screen stays; a page that should have come after it says so. */
+        private fun couldNotRead(
+            first: Boolean,
+            message: String,
+        ) {
+            if (rows.isEmpty()) {
+                _state.value = BusinessInvoicesUiState.Error(message)
+            } else if (!first) {
+                _state.value = BusinessInvoicesUiState.Loaded(rows, "Couldn't load more invoices.")
             }
         }
 

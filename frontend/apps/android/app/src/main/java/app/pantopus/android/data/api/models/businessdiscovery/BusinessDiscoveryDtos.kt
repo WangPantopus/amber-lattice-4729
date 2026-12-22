@@ -12,6 +12,10 @@ data class BusinessDiscoverySearchResponse(
     @Json(name = "sort_label") val sortLabel: String? = null,
     @Json(name = "banner") val banner: String? = null,
     @Json(name = "listings") val listings: List<BusinessSearchListing> = emptyList(),
+    /** The catalog's places page on their own, after the businesses on Pantopus. */
+    @Json(name = "listings_has_more") val listingsHasMore: Boolean = false,
+    /** Nothing fitted within the distance: [listings] are from farther away, maybe another state. */
+    @Json(name = "expanded_search") val expandedSearch: Boolean = false,
 ) {
     @JsonClass(generateAdapter = true)
     data class Pagination(
@@ -49,4 +53,15 @@ data class BusinessDiscoveryItem(
     @Json(name = "founding_badge") val foundingBadge: Boolean? = null,
     /** Wave D: what it sells that fits the search, at most three; null without one, or from an older server. */
     @Json(name = "matched_items") val matchedItems: List<MatchedItemDto>? = null,
+    /** It takes jobs from people nearby, so it can be asked for a quote. */
+    @Json(name = "accepts_gigs") val acceptsGigs: Boolean = false,
+    /** Up to two things it features: what kind they are says what the business is for. */
+    @Json(name = "catalog_preview") val catalogPreview: List<CatalogPreviewDto> = emptyList(),
+)
+
+/** One featured thing in a search row (`catalog_preview`). */
+@JsonClass(generateAdapter = true)
+data class CatalogPreviewDto(
+    @Json(name = "name") val name: String? = null,
+    @Json(name = "kind") val kind: String? = null,
 )

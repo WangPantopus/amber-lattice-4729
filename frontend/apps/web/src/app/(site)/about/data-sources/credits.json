@@ -366,6 +366,71 @@
           "license_url": "https://maps-semcog.opendata.arcgis.com/pages/copyright-license-agreement",
           "dataset": "Building Points: year built for Oakland County, Michigan homes, from local assessing data",
           "statement": "Copyright © 2019 SEMCOG. All Rights Reserved. Reproduction or Use Without Permission is Prohibited."
+        },
+        {
+          "id": "mi-semcog",
+          "publisher": "Southeast Michigan Council of Governments (SEMCOG)",
+          "url": "https://gis.semcog.org/server/rest/services/Hosted/Buildings_2024/FeatureServer",
+          "license": "SEMCOG Copyright License Agreement",
+          "license_url": "https://maps-semcog.opendata.arcgis.com/pages/copyright-license-agreement",
+          "dataset": "2024 buildings and condominiums: address, year built, size and stories for homes in Livingston, Macomb, Monroe, St. Clair and Washtenaw counties, Michigan, and in Wayne County outside Detroit",
+          "statement": "Copyright © 2024 SEMCOG. All Rights Reserved. Reproduction or Use Without Permission is Prohibited."
+        },
+        {
+          "id": "il-dupage",
+          "publisher": "DuPage County, Illinois",
+          "url": "https://gis.dupageco.org/arcgis/rest/services/DuPage_County_IL/ParcelsWithRealEstateCC/FeatureServer/0",
+          "license": "Open Geo-Spatial Data License – DuPage County",
+          "license_url": "https://videos.dupagecounty.gov/gis/Open%20Geo-Spatial%20Data%20License%201.0%20Final%202015.pdf",
+          "dataset": "Parcels with real estate",
+          "statement": "Contains information licensed under the Open Geo-Spatial Data License – DuPage County."
+        },
+        {
+          "id": "mi-ottawa",
+          "publisher": "Ottawa County, Michigan",
+          "url": "https://www.arcgis.com/home/item.html?id=2821d458e93e4c95a43279ef6a164172",
+          "license": "Ottawa County open data license",
+          "license_url": "https://www.arcgis.com/home/item.html?id=2821d458e93e4c95a43279ef6a164172",
+          "dataset": "Parcels and sales, selected and combined by Pantopus",
+          "statement": "Data provided by Ottawa County, Michigan (Geospatial Insights & Solutions)."
+        },
+        {
+          "id": "or-jackson",
+          "publisher": "Jackson County, Oregon",
+          "url": "https://www.arcgis.com/home/item.html?id=58ae5e6d9699445bad7ad78528785690",
+          "license": "CC BY 4.0",
+          "license_url": "https://creativecommons.org/licenses/by/4.0/",
+          "dataset": "Tax lots, improvements and property sales"
+        },
+        {
+          "id": "sd-counties",
+          "publisher": "City of Sioux Falls, South Dakota",
+          "url": "https://gis.siouxfalls.gov/arcgis/rest/services/Data/Property/MapServer",
+          "license": "CC BY 4.0",
+          "license_url": "https://creativecommons.org/licenses/by/4.0/",
+          "dataset": "Addresses and parcels in Minnehaha County"
+        },
+        {
+          "id": "il-counties",
+          "publisher": "Madison County, Illinois GIS Department",
+          "url": "https://services.arcgis.com/Z0kKj2K728ngqqrp/arcgis/rest/services/County_Parcels/FeatureServer/12",
+          "license": "CC BY 4.0",
+          "license_url": "https://creativecommons.org/licenses/by/4.0/",
+          "dataset": "County parcels"
+        },
+        {
+          "id": "mi-counties",
+          "publisher": "Eaton County, Michigan GIS (ECGIS)",
+          "url": "https://services2.arcgis.com/c9l1e4fKpsCnqD7H/arcgis/rest/services/Parcels_AGO/FeatureServer/0",
+          "license": "No terms posted",
+          "dataset": "Parcels and site address points"
+        },
+        {
+          "id": "ca-shasta",
+          "publisher": "County of Shasta GIS, California",
+          "url": "https://gis.shastacounty.gov/arcgis/rest/services/OpenData/ParcelSitusAddress/FeatureServer/0",
+          "license": "Public resource, as is, with the county named as the source",
+          "dataset": "Parcels and address points"
         }
       ]
     },

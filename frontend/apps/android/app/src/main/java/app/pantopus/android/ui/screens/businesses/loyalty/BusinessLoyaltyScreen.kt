@@ -24,6 +24,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.hilt.navigation.compose.hiltViewModel
+import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.pantopus.android.data.api.models.rewards.LoyaltyKind
 import app.pantopus.android.data.api.models.rewards.LoyaltyReward
@@ -60,6 +61,10 @@ fun BusinessLoyaltyScreen(
     val ui by viewModel.ui.collectAsStateWithLifecycle()
     val toast = remember { ToastController() }
     LaunchedEffect(Unit) { viewModel.notices.collect { toast.success(it) } }
+    LifecycleResumeEffect(Unit) {
+        viewModel.readAgain()
+        onPauseOrDispose { }
+    }
     Box(modifier = Modifier.fillMaxSize().background(commercePalette.background).testTag("punchCardSetup")) {
         Column(modifier = Modifier.fillMaxSize()) {
             ContentDetailTopBar(title = "Punch card", onBack = onBack)

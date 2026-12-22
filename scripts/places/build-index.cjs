@@ -50,9 +50,10 @@ function run(cmd, args) {
 
 /** Geofabrik's us/* extracts (the 50 states, DC, Puerto Rico, the US Virgin Islands), or the ones asked for. */
 async function geofabrikRegions(wanted) {
-  const response = await fetch(GEOFABRIK_INDEX);
-  if (!response.ok) throw new Error(`Geofabrik's index answered ${response.status}`);
-  const all = (await response.json()).features.map((f) => f.properties).filter((p) => p.id.startsWith('us/'));
+  // With curl's retries, as the extracts below: one dropped connection shouldn't end the run.
+  const index = execFileSync('curl', ['-fsSL', '--retry', '5', '--retry-delay', '20', '--retry-all-errors', GEOFABRIK_INDEX],
+    { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 });
+  const all = JSON.parse(index).features.map((f) => f.properties).filter((p) => p.id.startsWith('us/'));
   const chosen = wanted ? all.filter((p) => wanted.includes(p.id)) : all;
   const missing = (wanted || []).filter((id) => !chosen.some((p) => p.id === id));
   if (missing.length) throw new Error(`Not in Geofabrik's index: ${missing.join(', ')}`);

@@ -33,6 +33,8 @@ struct PosConnectionsPanel: View {
             case let .failed(message):
                 StorefrontNotice(icon: .wifiOff, text: message, tone: .error)
                 GhostButton(title: "Try again") { await model.load() }
+            case .notHere:
+                StorefrontNotice(icon: .info, text: "Connecting a register isn't available yet.")
             case .loaded:
                 ForEach(model.providers) { provider in card(provider) }
                 Text(

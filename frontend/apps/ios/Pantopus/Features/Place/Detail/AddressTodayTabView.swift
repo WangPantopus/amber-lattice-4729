@@ -39,6 +39,8 @@ struct AddressTodayTabView: View {
     /// Today's long brief (2026-12-04), read with Today's payload, in the briefs card under the sky.
     @State private var dayBrief = TodayDayBriefModel()
     @State private var half: TodayHalf = .home
+    /// Ask Pantopus from the quick strip while Today has no place to show; a shown day opens its own.
+    @State private var askTopic: AIAskTopic?
     /// Around you's two pages (the open iPhone Duo held sideways): the room the tab's screens have, and only at
     /// the text sizes that leave a page room.
     @Environment(\.todayScreenSpace) private var screenSpace
@@ -60,6 +62,7 @@ struct AddressTodayTabView: View {
             .overlay(alignment: .topLeading) { aroundPageBeside(pages) }
             // A post's pictures and its story open over Today, whichever screen the post is on.
             .presentsPosts(aroundYou.presentations)
+            .askPantopus($askTopic)
             .modifier(TodayStoryLinkOpener(aroundYou: aroundYou, half: $half, resolved: resolved, hasPlace: detail != nil))
             .task(id: resolveKey) {
                 guard rootTabs.selected == .today else { return }
@@ -274,18 +277,10 @@ struct AddressTodayTabView: View {
             )
             .id(detail.identity)
         } else if loadFailed {
-            VStack(spacing: 0) {
-                TodayNeedsYouCard(model: needsYou).padding(.horizontal, Spacing.s4)
-                if PlansFlags.shared.plans { PlansTodayCards().padding(.horizontal, Spacing.s4) }
-                couldNotLoad
-            }
+            withoutPlace { couldNotLoad }
         } else {
-            VStack(spacing: 0) {
-                TodayNeedsYouCard(model: needsYou).padding(.horizontal, Spacing.s4)
-                if PlansFlags.shared.plans { PlansTodayCards().padding(.horizontal, Spacing.s4) }
-                // No address yet and no city kept: Today starts where they are.
-                TodayAreaStartCard(onLocated: showArea) { rootTabs.openAddressFirst() }
-            }
+            // No address yet and no city kept: Today starts where they are.
+            withoutPlace { TodayAreaStartCard(onLocated: showArea) { rootTabs.openAddressFirst() } }
         }
     }
 
@@ -407,6 +402,23 @@ struct AddressTodayTabView: View {
 }
 
 extension AddressTodayTabView {
+    /// Today with no place to show: the quick strip first, as under a shown day's sky (2026-12-21), what waits, then
+    /// `card`. It scrolls: with a few rows waiting, or at the large text sizes, it is taller than a phone.
+    private func withoutPlace(@ViewBuilder _ card: () -> some View) -> some View {
+        ScrollView {
+            VStack(spacing: Spacing.s4) {
+                VStack(spacing: Spacing.s0) {
+                    TodayQuickStrip { askTopic = .today(homeId: nil) }
+                    TodayNeedsYouCard(model: needsYou)
+                    if PlansFlags.shared.plans { PlansTodayCards(gapAbove: true) }
+                }
+                .padding(.horizontal, Spacing.s4)
+                card()
+            }
+            .padding(.bottom, Spacing.s10)
+        }
+    }
+
     /// Could not ask which home is primary (offline, a dead spot, a 5xx).
     /// This is not "no home": say so and offer a retry rather than sending
     /// a verified resident off to claim an address they already own.

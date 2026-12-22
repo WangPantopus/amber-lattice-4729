@@ -902,6 +902,7 @@ function extrasOf(handle) {
       group: columns.includes('category_group'),
       addressStatus: columns.includes('address_status'),
       permitKey: columns.includes('permit_key'),
+      flagReason: columns.includes('flag_reason'),
       cellCounts: precisions.length > 0,
       precisions,
     };
@@ -1349,6 +1350,48 @@ function storefrontsAt(key) {
     .filter((storefront) => sameHouse(storefront, key));
 }
 
+/** Does the live file say which listings' addresses need a check (`flag_reason`)? */
+const hasFlags = () => ready() && extrasOf(live.primary).flagReason;
+
+const SITE_COLUMNS = `pantopus_id, name, brand, street, city, state, zipcode, lat, lng, phone_e164, website_domain,
+  coalesce(website, 'https://' || website_domain) AS website`;
+
+/**
+ * Flagged listings with a website of their own, in id order after `after`: the website check's work list
+ * (jobs/verifyFlaggedListings.js). Every flagged listing is a live place listing that isn't home-like.
+ */
+function flaggedListings({ after = '', states, most }) {
+  if (!hasFlags()) return [];
+  return prepared(live.primary, `SELECT ${SITE_COLUMNS}, flag_reason FROM places
+    WHERE flag_reason IS NOT NULL AND website_domain IS NOT NULL AND state IN (${states.map(() => '?').join(',')}) AND pantopus_id > ?
+    ORDER BY pantopus_id LIMIT ?`).all(...states, after, most);
+}
+
+/** The listings with these ids that have a website, as flaggedListings gives them. */
+function listingsById(ids) {
+  if (!hasFlags()) return [];
+  const one = prepared(live.primary, `SELECT ${SITE_COLUMNS}, flag_reason FROM places WHERE pantopus_id = ? AND website_domain IS NOT NULL`);
+  return ids.map((id) => one.get(id)).filter(Boolean);
+}
+
+/** The live place listings with a page on this website. */
+function listingsOnSite(domain) {
+  if (!ready()) return [];
+  return prepared(live.primary, `SELECT ${SITE_COLUMNS} FROM places
+    WHERE website_domain = ? AND ${onMapSql(live.primary)} AND coalesce(open_status, 'open') <> 'closed' LIMIT 5000`).all(domain);
+}
+
+/** The live places within `metres` of a point, with the kinds the map leaves out (`category_group` null: a post office). */
+function placesBeside(lat, lng, metres) {
+  if (!hasFlags()) return [];
+  const dLat = metres / 111000;
+  const dLng = dLat / Math.cos((lat * Math.PI) / 180);
+  const view = { south: lat - dLat, north: lat + dLat, west: lng - dLng, east: lng + dLng };
+  const statement = prepared(live.primary, `SELECT pantopus_id, name, category, category_group FROM places
+    WHERE ${IN_CELL} AND ${pinnable(live.primary)} AND lat BETWEEN ? AND ? AND lng BETWEEN ? AND ?`);
+  return [...eachInCells(statement, cellsCovering(view, 6), [view.south, view.north, view.west, view.east])];
+}
+
 /** The live file's handle and what it carries, for the map's reader (services/businessMap). */
 function mapHandle() {
   if (!ready()) return null;
@@ -1413,6 +1456,7 @@ module.exports = {
   // The business map (services/businessMap).
   mapHandle, withReader, rowsInView, rowsInViewAsync, rowsInCellAsync, listRows, listRowsAsync, listRowsInCellsAsync,
   countsPlan, countsInPrefixes, countsInView, countsByRows, countsByRowsAsync, roughCount, resolveIds, onMap, storefrontsAt,
+  hasFlags, flaggedListings, listingsById, listingsOnSite, placesBeside,
   rawById, rawByIdInHandle, viewOf, groupOfRow,
   cellsCovering, coveringPrecision, pinnable,
   // For the watcher (./watcher.js) and worker tuning.

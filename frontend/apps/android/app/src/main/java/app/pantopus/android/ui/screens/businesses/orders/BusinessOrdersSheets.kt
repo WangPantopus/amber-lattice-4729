@@ -68,7 +68,16 @@ internal fun BusinessOrdersSheets(
         null -> Unit
         OrdersSheet.Pause -> PauseSheet(ui, viewModel)
         OrdersSheet.Stock -> StockSheet(ui, viewModel)
-        OrdersSheet.Settings -> ui.settings?.let { OrderSettingsSheet(it, ui.savingSettings, ui.sheetError, viewModel) }
+        OrdersSheet.Settings ->
+            ui.settings?.let { saved ->
+                OrderSettingsSheet(
+                    saved = saved,
+                    saving = ui.savingSettings,
+                    error = ui.sheetError,
+                    onSave = { viewModel.saveSettings(it) },
+                    onDismiss = { viewModel.open(null) },
+                )
+            }
         is OrdersSheet.Decline -> ui.order(sheet.orderId)?.let { DeclineSheet(it, ui, viewModel) }
         is OrdersSheet.Refund -> ui.order(sheet.orderId)?.let { OrderRefundSheet(it, ui, viewModel) }
     }

@@ -7,6 +7,7 @@
 import type { Metadata, Viewport } from 'next';
 import OpenLetterView, { CardLinkMissing } from '@/components/mailbox/OpenLetterView';
 import { cardByCode, cardLink, linkMetadata } from '../../open/_lib/cardLink';
+import { dayColor } from '@/components/mailbox/cards/cardOccasions';
 
 type CodeParams = { params: Promise<{ code: string }> };
 
@@ -17,10 +18,17 @@ export async function generateMetadata({ params }: CodeParams): Promise<Metadata
   return link ? linkMetadata(link) : { title: 'A card for you', robots: { index: false, follow: false } };
 }
 
-export const viewport: Viewport = { width: 'device-width', initialScale: 1, themeColor: '#171e2d' };
+/** A card for another day has a page of its own (NewYearNight, CardDay), whose colour the browser's bars take from the first paint. */
+export async function generateViewport({ params }: CodeParams): Promise<Viewport> {
+  const { code } = await params;
+  const { mailId } = await cardByCode(code);
+  const link = mailId ? await cardLink(mailId, code) : null;
+  return { width: 'device-width', initialScale: 1, themeColor: link?.day ? dayColor(link.day.kind) : '#171e2d' };
+}
 
 export default async function ShortCardLinkPage({ params }: CodeParams) {
   const { code } = await params;
   const { mailId, answered } = await cardByCode(code);
-  return mailId ? <OpenLetterView mailId={mailId} token={code} isCard /> : <CardLinkMissing answered={answered} />;
+  if (!mailId) return <CardLinkMissing answered={answered} />;
+  return <OpenLetterView mailId={mailId} token={code} isCard day={(await cardLink(mailId, code))?.day?.kind ?? null} />;
 }

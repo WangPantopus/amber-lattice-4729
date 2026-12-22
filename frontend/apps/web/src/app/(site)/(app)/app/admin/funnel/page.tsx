@@ -207,6 +207,13 @@ export default function AdminFunnelPage() {
                     Stamps on cards sent: {num(cards.by_stamp.free)} free, {num(cards.by_stamp.paid)} bought
                     {cards.by_stamp.none ? `, ${num(cards.by_stamp.none)} with stamps off` : ''}. Cards that travel: {num(cards.travels)}.
                   </p>
+                  {cards.occasions?.map((o) => (
+                    <p key={o.kind} className="mt-1 text-xs text-app-text-muted" data-testid={`admin-funnel-cards-occasion.${o.kind}`}>
+                      <b className="font-semibold text-app-text-secondary">{o.name}</b>, counted above too: {num(o.looked)} looked, {num(o.wrote)} wrote,
+                      {' '}{num(o.on_table)} sealed, {num(o.cards_sent)} made, {num(o.handed_on)} handed on, {num(o.opened)} opened
+                      {' '}({num(o.pages_seen)} pages seen), {num(o.taken_back)} taken back, {num(o.reported)} reported.
+                    </p>
+                  ))}
                 </section>
 
                 {summary && (

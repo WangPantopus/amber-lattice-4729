@@ -16,6 +16,7 @@ import app.pantopus.android.data.scheduling.SchedulingRepository
 import app.pantopus.android.ui.screens.scheduling._shared.MoneyAndFlag
 import app.pantopus.android.ui.screens.scheduling._shared.SchedulingPillar
 import app.pantopus.android.ui.screens.scheduling._shared.SchedulingRoutes
+import app.pantopus.android.ui.screens.scheduling._shared.payoutsRoute
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -64,9 +65,10 @@ class EventTypeEditorViewModel
         private var questionCount: Int? = null
         private var stripeConnected = false
         private var started = false
+        private var limitsOpened = false
 
         fun start() {
-            if (started) return
+            if (started) return comeBack()
             started = true
             // The arg-less A0 route carries no owner; the list hands it over via the relay.
             owner = ownerRelay.consume() ?: SchedulingOwner.Personal
@@ -80,6 +82,34 @@ class EventTypeEditorViewModel
                 load()
             }
         }
+
+        /**
+         * Back from a page this one opened. What Booking limits saved stands in the form too, or this page's Save would put
+         * the old limits back; a business's payouts may be connected now.
+         */
+        private fun comeBack() {
+            if (_state.value !is EventTypeEditorUiState.Content) return
+            maybeLoadStripe()
+            if (!limitsOpened) return
+            limitsOpened = false
+            viewModelScope.launch {
+                val now = (repo.getEventType(owner, eventTypeId) as? NetworkResult.Success)?.data?.eventType?.toForm() ?: return@launch
+                val before = original
+                form = form.withLimitsOf(now, before)
+                original = before.withLimitsOf(now, before)
+                render()
+            }
+        }
+
+        /** Takes the limits that were changed on the server since [before]; one this page changed itself stays. */
+        private fun EditorForm.withLimitsOf(
+            now: EditorForm,
+            before: EditorForm,
+        ) = copy(
+            minNoticeMin = if (now.minNoticeMin != before.minNoticeMin) now.minNoticeMin else minNoticeMin,
+            maxHorizonDays = if (now.maxHorizonDays != before.maxHorizonDays) now.maxHorizonDays else maxHorizonDays,
+            dailyCap = if (now.dailyCap != before.dailyCap) now.dailyCap else dailyCap,
+        )
 
         fun load() {
             viewModelScope.launch {
@@ -110,8 +140,9 @@ class EventTypeEditorViewModel
         private fun maybeLoadStripe() {
             if (pillar != SchedulingPillar.Business || !flags.paidSchedulingEnabled) return
             viewModelScope.launch {
-                stripeConnected =
-                    (repo.getPaymentsStatus(owner) as? NetworkResult.Success)?.data?.chargesEnabled == true
+                // A read that failed changes nothing: what stood stays.
+                val status = (repo.getPaymentsStatus(owner) as? NetworkResult.Success)?.data ?: return@launch
+                stripeConnected = status.chargesEnabled == true
                 render()
             }
         }
@@ -282,11 +313,14 @@ class EventTypeEditorViewModel
 
         fun availabilityRoute(): String = SchedulingRoutes.AVAILABILITY_LIST
 
-        fun bookingLimitsRoute(): String = SchedulingRoutes.BOOKING_LIMITS
+        fun bookingLimitsRoute(): String {
+            limitsOpened = true
+            return SchedulingRoutes.bookingLimits(eventTypeId, owner.routeKind, owner.ownerRouteId)
+        }
 
         fun remindersRoute(): String = SchedulingRoutes.remindersQuickSetup(owner.routeKind, owner.ownerRouteId)
 
-        fun paymentsRoute(): String = SchedulingRoutes.PAYMENTS_SETUP
+        fun paymentsRoute(): String = owner.payoutsRoute()
 
         // ─── Render ──────────────────────────────────────────────────────────────
 
@@ -375,7 +409,12 @@ class EventTypeEditorViewModel
 
         private fun SchedulingError.editorMessage(): String =
             when (this) {
-                is SchedulingError.Secret -> "You don't have access to edit this event type."
+                is SchedulingError.Secret ->
+                    if (owner is SchedulingOwner.Business) {
+                        "Your role can't change services. Ask the owner."
+                    } else {
+                        "You don't have access to edit this event type."
+                    }
                 is SchedulingError.Generic -> message
                 else -> "Couldn't load this event type."
             }

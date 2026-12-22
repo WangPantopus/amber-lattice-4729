@@ -54,6 +54,9 @@ enum class SettingsRoute {
     IdentityCenter,
     DataExport,
 
+    /** Privacy → Delete account: the Privacy screen, opened at its Delete part. */
+    DeleteAccount,
+
     /** Privacy → What Pantopus remembers (AI assistant phase 3 contract §5.7). */
     Memory,
 
@@ -218,6 +221,7 @@ class SettingsIndexViewModel
                 "visibility" -> _navigation.value = SettingsRoute.IdentityCenter
                 "notificationPreferences" -> _navigation.value = SettingsRoute.Notifications
                 "export" -> _navigation.value = SettingsRoute.DataExport
+                ROW_DELETE_ACCOUNT -> _navigation.value = SettingsRoute.DeleteAccount
                 "memory" -> _navigation.value = SettingsRoute.Memory
                 "rules" -> _navigation.value = SettingsRoute.Rules
                 "waysICanHelp" -> _navigation.value = SettingsRoute.WaysICanHelp
@@ -330,7 +334,14 @@ class SettingsIndexViewModel
                                         control = RowControl.Chevron,
                                         testTag = "settings.rules",
                                     ),
-                                ) + pantopusAi?.rows(pantopusAiOn).orEmpty(),
+                                ) + pantopusAi?.rows(pantopusAiOn).orEmpty() +
+                                    // Where the stores and Help say it is: ☰ → Settings → Delete account.
+                                    GroupedListRow(
+                                        id = ROW_DELETE_ACCOUNT,
+                                        label = "Delete account",
+                                        control = RowControl.Chevron,
+                                        testTag = "settings.deleteAccount",
+                                    ),
                         ),
                     )
                     // Track A 2B: helping others privately, while the server has dispatch on for this person.
@@ -1043,7 +1054,7 @@ class PrivacySettingsViewModel
 
         private fun deleteGroup(): GroupedListGroup =
             GroupedListGroup(
-                id = "delete",
+                id = PRIVACY_DELETE_GROUP,
                 rows =
                     listOf(
                         GroupedListRow(
@@ -1070,6 +1081,9 @@ internal const val PASSWORDLESS_DELETE_HELP =
     "Biometric verification isn't set up on this device. Sign in again with Google or Apple, then try again."
 private const val ROW_FINDABLE_BY_NAME = "findableByName"
 private const val ROW_DELETE_ACCOUNT = "deleteAccount"
+
+/** Privacy's last group, Delete account: Settings' own "Delete account" row opens Privacy there. */
+internal const val PRIVACY_DELETE_GROUP = "delete"
 
 /** Privacy's "Businesses that know me" row (Wave A, board U1); the screen opens it. */
 const val ROW_BUSINESSES_THAT_KNOW_ME = "businessesThatKnowMe"

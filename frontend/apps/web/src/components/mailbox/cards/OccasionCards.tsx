@@ -1,0 +1,174 @@
+'use client';
+
+// ============================================================
+// The page to make another day's card on (/cards/birthday, /cards/new-year…, December 22, 2026): its pictures to choose
+// from, the card on the table, and the maker every card without an account is made with (GuestCardMaker), signed in or
+// not. The card is handed on by its link, and may stay sealed until its day where its reader is. The pictures, days and
+// strip are the server's (lib/publicShare `occasions`); the words are cardOccasions'. And the stamps that lead here.
+// ============================================================
+
+import { useEffect, useState } from 'react';
+import Link from 'next/link';
+import * as api from '@pantopus/api';
+import type { CardKind, EscrowedMailView } from '@pantopus/api';
+import type { PublicOccasion } from '@/lib/publicShare';
+import { cardPicture, shortDay, TABLE_ART } from './cardArt';
+import CardDay from './CardDay';
+import { cardHand } from './cardFont';
+import { dayOpensHere, dayWords, occasionAnswers, occasionWords } from './cardOccasions';
+import CardTable, { preloadTable, type TableCard } from './CardTable';
+import GuestCardMaker from './GuestCardMaker';
+import { Foot, TablePage, withRef } from './PublicCards';
+import styles from './PublicCards.module.css';
+
+type OccasionDesign = PublicOccasion['designs'][number];
+
+const tableCardOf = (occasion: PublicOccasion, design: OccasionDesign): TableCard => ({
+  design: design.id, number: design.number, caption: design.caption, paper: design.paper, table: design.table, mood: design.mood ?? null,
+  year: occasion.year, sealed: false, credit: design.credit ?? null,
+  kind: occasion.kind as CardKind, name: occasion.name, strip: occasion.strip, ...(occasion.envelope ? { envelope: occasion.envelope } : {}),
+});
+
+/** Whether its day hasn't come by this browser's clock; what the server took it to be until the page is up. */
+function useBeforeDay(day: string | null, hour: number, server: boolean): boolean {
+  const [before, setBefore] = useState(server);
+  useEffect(() => { setBefore(day !== null && Date.now() < dayOpensHere(day, hour)); }, [day, hour]);
+  return before;
+}
+
+/** "See how it opens": the page its reader gets, with someone else's card in it, then the card on the table. */
+function OccasionSample({ occasion, table, mailedOn, onWrite, onClose }: { occasion: PublicOccasion; table: TableCard; mailedOn: string; onWrite: () => void; onClose: () => void }) {
+  const [opened, setOpened] = useState(false);
+  const [shown, setShown] = useState(false);
+  const words = occasionWords(occasion.kind);
+  if (!words) return null;
+  const { sample } = words;
+  const night = occasion.kind === 'new_year';
+  const page = night ? null : (() => {
+    const letter = { senderName: sample.from, createdAt: mailedOn, card: { kind: occasion.kind, name: occasion.name, envelope: occasion.envelope ?? undefined, sealed: false } } as unknown as EscrowedMailView['mail'];
+    return <CardDay sample kind={occasion.kind} letter={letter} covered={opened} hidden={shown} onOpen={(played) => { void Promise.all([played, preloadTable(occasion.envelope, table.design)]).then(() => setOpened(true)); }} onClose={onClose} />;
+  })();
+  const onTable = (
+    <CardTable
+      card={{ ...table, ...(sample.address ? { new_address: sample.address } : {}) }}
+      note={sample.note}
+      fromName={sample.from}
+      toName="You"
+      mailedOn={mailedOn}
+      startOnTable={!night}
+      over={!night}
+      onShown={() => setShown(true)}
+      closeLabel="Back to the card"
+      improved
+      sendBack={{ label: 'Write on this card', short: 'Write on it', onSelect: onWrite }}
+      onClose={onClose}
+    />
+  );
+  return <>{page}{opened || night ? onTable : null}</>;
+}
+
+export function OccasionCardPage({ occasion, inviteCode, before: server, today }: {
+  occasion: PublicOccasion;
+  inviteCode: string | null;
+  /** Its day hasn't come, by the server's clock (beforeDayPacific). */
+  before: boolean;
+  /** The day the server draws the page for, for a postmark that is the same in the browser. */
+  today: string;
+}) {
+  const words = occasionWords(occasion.kind);
+  const before = useBeforeDay(occasion.sealed_day, occasion.sealed_hour ?? 0, server);
+  const [picked, setPicked] = useState(occasion.designs[0].id);
+  const [sampleOpen, setSampleOpen] = useState(false);
+  const [begin, setBegin] = useState(0);
+  useEffect(() => { api.recordFunnelEvent('card_door_viewed', { page: 'occasion', occasion: occasion.kind }); }, [occasion.kind]);
+  if (!words) return null;
+  const design = occasion.designs.find((one) => one.id === picked) ?? occasion.designs[0];
+  const table = tableCardOf(occasion, design);
+  const day = dayWords(words, before);
+  const mailedOn = words.postmark ?? today;
+  return (
+    <TablePage table={design.table}>
+      <div className={`${styles.one} ${styles.occasion}`} data-testid={`occasionCards.${occasion.slug}`}>
+        <header className={styles.occasionHead}>
+          <h1>{day.heading}</h1>
+          <p>{day.lead}</p>
+          <fieldset className={styles.picker}>
+            <legend className="sr-only">Pick a picture</legend>
+            {occasion.designs.map((one) => (
+              <label key={one.id}>
+                <input type="radio" name="occasion-picture" value={one.id} checked={one.id === design.id} onChange={() => setPicked(one.id)} />
+                {/* eslint-disable-next-line @next/next/no-img-element */}
+                <img src={cardPicture(one.id, 'thumb')} alt={one.caption} width={360} height={384} />
+              </label>
+            ))}
+          </fieldset>
+        </header>
+        <GuestCardMaker
+          occasion={occasion}
+          beforeDay={before}
+          design={{ ...design, number: design.number ?? 0, slug: occasion.slug }}
+          table={table}
+          year={occasion.year}
+          mailedOn={mailedOn}
+          words={(
+            <div className={styles.words}>
+              <h2 className={`${styles.caption} ${cardHand.className}`}>{design.caption}</h2>
+              {design.credit ? <p className={styles.credit} data-testid="publicCardCredit">{design.credit}</p> : null}
+            </div>
+          )}
+          onPreview={() => setSampleOpen(true)}
+          begin={begin}
+          after={<Link href={withRef('/cards', inviteCode)} className={styles.link} data-testid="publicCardsAll">See all the cards</Link>}
+        />
+      </div>
+      <section className={styles.questions} aria-labelledby="occasion-questions">
+        <h2 id="occasion-questions">Questions people ask</h2>
+        <dl>
+          {occasionAnswers(words, before).map(({ q, a }) => (
+            <div key={q}><dt>{q}</dt><dd>{a}</dd></div>
+          ))}
+        </dl>
+        <Foot guide={false} />
+      </section>
+      {sampleOpen ? (
+        <OccasionSample occasion={occasion} table={table} mailedOn={mailedOn}
+          onWrite={() => { setSampleOpen(false); setBegin((n) => n + 1); }} onClose={() => setSampleOpen(false)} />
+      ) : null}
+    </TablePage>
+  );
+}
+
+/** "Feb 14". */
+const dateOnly = (day: string) => shortDay(day).split(', ').pop();
+/** "What's it for?", at the top of /cards: a stamp for each day there are cards for, the next day first. */
+export function OccasionStamps({ occasions, inviteCode, today, title = 'h2' }: {
+  occasions: PublicOccasion[]; inviteCode: string | null;
+  /** The day the server draws the page for: a day that has passed says how long its cards can still be sent. */
+  today: string;
+  title?: 'h1' | 'h2';
+}) {
+  const Title = title;
+  const dated = occasions.filter((o) => o.sealed_day).sort((a, b) => String(a.sealed_day).localeCompare(String(b.sealed_day)));
+  const listed = [...dated, ...occasions.filter((o) => !o.sealed_day)];
+  if (!listed.length) return null;
+  return (
+    <nav className={styles.stamps} aria-labelledby="occasion-stamps" data-testid="occasionStamps">
+      <Title id="occasion-stamps">What’s it for?</Title>
+      <ul>
+        {listed.map((occasion) => {
+          const words = occasionWords(occasion.kind);
+          return words ? (
+            <li key={occasion.kind}>
+              <Link href={withRef(`/cards/${occasion.slug}`, inviteCode)} data-testid={`occasionStamp.${occasion.slug}`}>
+                {/* eslint-disable-next-line @next/next/no-img-element */}
+                <img src={`${TABLE_ART}${words.art.stamp}`} alt="" width={242} height={300} />
+                <b>{words.label}</b>
+                <span>{!occasion.sealed_day ? 'Any day' : occasion.sealed_day >= today || !occasion.closes_on ? dateOnly(occasion.sealed_day) : `Until ${dateOnly(occasion.closes_on)}`}</span>
+              </Link>
+            </li>
+          ) : null;
+        })}
+      </ul>
+    </nav>
+  );
+}

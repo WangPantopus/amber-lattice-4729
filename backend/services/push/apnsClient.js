@@ -264,16 +264,18 @@ async function sendMany(tokens, message) {
 /**
  * The JSON of one step of a live card (an iPhone's Live Activity). `state` is the card's ContentState, key for key; the
  * times are epoch seconds, which is what ActivityKit reads. Apple keeps the update with the latest `timestamp`.
- * With an end, `dismissAt` is when the finished card leaves the Lock Screen, and without a `state` it keeps what it said.
+ * With an end, `dismissAt` is when the finished card leaves the Lock Screen. An end needs a `state` too: iOS throws away one without.
+ * Of several cards an iPhone puts the one with the highest score on top: one that is going on, before one that is over.
  */
-function buildCardPayload({ state, timestamp, staleAt = null, over = false, dismissAt = null }) {
+function buildCardPayload({ state, timestamp, staleAt = null, over = false, dismissAt = null }, event = over ? 'end' : 'update') {
   return {
     aps: {
       timestamp,
-      event: over ? 'end' : 'update',
-      ...(state ? { 'content-state': state } : {}),
+      event,
+      'relevance-score': over ? 0 : 1,
+      'content-state': state,
       ...(staleAt ? { 'stale-date': staleAt } : {}),
-      ...(over && dismissAt ? { 'dismissal-date': dismissAt } : {}),
+      ...(event === 'end' && dismissAt ? { 'dismissal-date': dismissAt } : {}),
     },
   };
 }
@@ -285,8 +287,11 @@ function buildCardPayload({ state, timestamp, staleAt = null, over = false, dism
 async function sendCard(token, card) {
   if (!isConfigured()) return 'retry';
   const { bundleId } = getConfig();
-  const { action, status, reason } = await sendOne(getSession(), token, JSON.stringify(buildCardPayload(card)), getProviderToken(),
+  const push = (event) => sendOne(getSession(), token, JSON.stringify(buildCardPayload(card, event)), getProviderToken(),
     { topic: `${bundleId}.push-type.liveactivity`, pushType: 'liveactivity' });
+  // An end keeps the score of the last update, so a finished card that stays a while hears that it is over before it ends.
+  if (card.over && card.dismissAt > card.timestamp) await push('update');
+  const { action, status, reason } = await push(card.over ? 'end' : 'update');
   if (action === 'retry') logger.warn('APNs live card send failed', { status, reason: reason || null });
   return action;
 }

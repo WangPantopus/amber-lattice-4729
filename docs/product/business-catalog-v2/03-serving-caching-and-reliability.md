@@ -81,7 +81,7 @@ Every key incorporates `catalog.release` + `ex.version` so monthly swaps and adm
 | **OSM Venues** (`venues.js`) | Local SSD file + geohash-5 LRU | Until monthly file swap | 512 areas (~40 MB) | Byte-range read from local SSD (<0.5 ms), never over public internet. |
 
 ### 4.3 HTTP Caching Headers
-- `GET /api/businesses/listings/:id`: emit `ETag: W/"{release}-{id}-{overrideTs}"` and `Cache-Control: private, max-age=60, stale-while-revalidate=300` (returns `304` on revisit).
+- `GET /api/businesses/listings/:id`: emit an `ETag` of the whole card as it is now and `Cache-Control: private, max-age=60, stale-while-revalidate=300` (returns `304` while the card says the same: not after a new build of the same month, nor once the place has opened or closed).
 - `GET /api/businesses/map?listings=1` (bubbles/pins): `Cache-Control: private, max-age=30, stale-while-revalidate=120`.
 
 ### 4.4 Cross-Instance Invalidation (<1 s Propagation)
@@ -110,7 +110,7 @@ Every key incorporates `catalog.release` + `ex.version` so monthly swaps and adm
 - **Fast autoscaling boot:** Support parallel S3 range download in `watcher.js` (or AZ-local pre-warmed EBS snapshot) so a brand-new API instance boots serving the catalog in **<60 s**.
 
 ### 5.2 Local SSD Mirror for OSM `venues.bin` (Eliminate GitHub Releases SPOF)
-- Mirror `venues-manifest.json` and `venues-<date>.bin` into `BUSINESS_CATALOG_BUCKET` (`venues/current.json`, `venues/<YYYY-MM>/venues.bin.gz`).
+- Mirror `venues-manifest.json` and `venues-<date>.bin` into `BUSINESS_CATALOG_BUCKET` (`search/venues/current.json`, `search/venues/<YYYY-MM-DD>/venues-<YYYYMMDD>.bin.gz`; under `search/`, the only part the servers' key may read).
 - Extend `watcher.js` to download, verify SHA-256, decompress, and atomically swap `venues.bin` onto local disk beside `catalog.sqlite`.
 - Update `placesIndex.js` so when `LOCAL_VENUES_PATH` (or `watcher.js`'s live local file) is available, `readRange(offset, length)` reads directly from local SSD via `FileHandle.read()` (**<0.5 ms**, 99.99% availability), keeping HTTPS S3/GitHub strictly as a dev/fallback path.
 

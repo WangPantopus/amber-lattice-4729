@@ -152,8 +152,9 @@ Notes on the largest:
 - **Fulton GA** is a copy of the Tax Assessor's residential table inside a City of Atlanta project (lead hazard
   parcels), posted March 2025 with no terms. It proves the table is in the city's hands; as a source it's a one-time
   copy. Ask Atlanta or Fulton whether a maintained one exists.
-- **Lake IL** and **Northampton PA** are older copies (2022) posted by a fire chiefs' association and a township
-  authority from the county's own servers. Find the county's current layer behind each.
+- **Lake IL**: built December 22 from the county's own current layer. **Northampton PA** is an older copy (2022) posted by a
+  township authority; find the county's current layer behind it.
+- **Lexington SC**: built December 22 from the county's own current layer, not the city's 2023 copy.
 - **Greenville SC** is the county's own map server. The county also sells this file for $500, under a release agreement that
   bars copying and distribution (read December 22), so its service isn't used.
 - **Lucas OH**: built December 22. Its layer now keeps full and half baths in separate columns, which answers the drafted
@@ -340,53 +341,53 @@ facts its record has, with the bedroom row saying the county doesn't record it a
 | State | Homes | Live | Stored, short | No file | Found (full / part) | Route for the gap |
 |---|---:|---:|---:|---:|---|---|
 | TX | 12.13M | 2.67M | 9.05M | 0.40M | 0 / 1 | State file stored for 196 counties and 26 appraisal districts connected. Williamson's and Collin's open data found. Many districts keep no bedroom count: household. |
-| CA | 14.64M | 6.06M | 2.15M | 6.44M | 7 / 5 | Layers found: Marin, Kings, Calaveras, Tehama, El Dorado, Butte, and parts of Alameda (Oakland), Ventura (Oxnard), San Mateo, Yolo, San Luis Obispo. The Bay Area regional agency's portal carries city layers with Santa Clara County's bedrooms and baths. Orange, Santa Clara, Sacramento, Fresno, Kern: sold, or a letter. |
+| CA | 14.64M | 6.06M | 2.15M | 6.44M | 7 / 5 | Layers found: Marin, Kings, Calaveras, Tehama, El Dorado, Butte, and parts of Alameda (Oakland), Ventura (Oxnard), San Mateo, Yolo, San Luis Obispo. The Bay Area regional agency's portal carries city layers with Santa Clara County's bedrooms and baths. Orange, Santa Clara, Alameda and Placer built December 22, then Sacramento (address, use, lot) and Monterey (all six facts, with the assessed value), Yolo (assessed value, use, lot), Tulare (use, lot) Shasta (address, lot), Fresno (address, lot) and San Mateo (address, use, lot; the roll costs about $305). Kern: sold, or a letter. |
 | NY | 8.59M | 0.94M | 7.64M | - | 0 / 1 | The state's parcel layer (down since November 13) covers 39 counties; 25 lack bath totals. Layers with bedrooms found for Westchester, Ulster, Sullivan, Putnam (Putnam's terms limit use). New York City's bedrooms sit in the state's layer. |
 | FL | 10.26M | 3.48M | 6.78M | - | 6 / 0 | State roll stored for all 67 (no bedrooms or baths). County GIS layers with both found for Lee, Orange, Volusia, Marion, Bay, Walton. The rest: appraiser letters, or a person's download where a site refuses scripts. |
-| MI | 4.62M | - | 1.36M | 3.26M | 1 / 0 | SEMCOG's regional building file covers 7 counties: year built, size, stories, address under a written license (no bedrooms or baths). Oakland's own layer has both; Tuscola found. Elsewhere BS&A lookup sites: letters. |
-| PA | 5.81M | 1.24M | 0.75M | 3.82M | 1 / 1 | 5 counties connected. Northampton through a township authority's copy (2022). Bucks, Delaware, Chester, Lancaster, York: letters; state law lets counties charge market price. |
-| GA | 4.54M | - | 0.33M | 4.21M | 3 / 1 | Layers found: Fulton (a City of Atlanta project's copy of the county's residential table, March 2025) and DeKalb's own. Elsewhere qPublic lookup sites: letters; household. |
-| NC | 4.90M | 0.94M | 3.72M | 0.24M | 4 / 4 | OneMap stored for 86 counties (no bedrooms or baths). County layers with both found for Guilford, Johnston, Gaston (terms limit use), Nash, Wilkes. More by letter. |
-| OH | 5.29M | 1.45M | 1.25M | 2.60M | 5 / 1 | 14 counties connected. Layers found: Medina, Wayne, Clinton; Lucas (known; its bath column is unclear). The other auditors by letter under Ohio's records law; the state parcel layer (address, lot) isn't built. |
+| MI | 4.62M | - | 1.36M | 3.26M | 1 / 0 | SEMCOG's regional building file covers 7 counties: year built, size, stories, address under a written license (no bedrooms or baths). Oakland's own layer has both; Tuscola found. Ottawa built December 22 under its open license (value, lot, sales), and Livingston, Macomb, Monroe, St. Clair, Washtenaw and Wayne outside Detroit from SEMCOG's 2024 buildings (year, size, stories); Kalamazoo, Jackson, Eaton and Grand Traverse from their own layers (assessed value, lot). Elsewhere BS&A lookup sites: letters. |
+| PA | 5.81M | 1.24M | 0.75M | 3.82M | 1 / 1 | 9 counties connected, the latest on December 22: Erie (size, assessed value), York (year, size, assessed value, sales), Lackawanna (assessed value, lot) and Northumberland (assessed value, lot, sales). Northampton through a township authority's copy (2022). Bucks, Delaware, Chester, Lancaster: letters; state law lets counties charge market price. |
+| GA | 4.54M | - | 0.33M | 4.21M | 3 / 1 | Layers found: Fulton (a City of Atlanta project's copy of the county's residential table, March 2025) and DeKalb's own. Chatham and Bibb built December 22 from their own layers (value, sales), Clayton from its own (all six facts, lots measured), Lowndes (year, size, value) and Muscogee (address, lot). Elsewhere qPublic lookup sites: letters; household. |
+| NC | 4.90M | 0.94M | 3.72M | 0.24M | 4 / 4 | OneMap stored for 86 counties (no bedrooms or baths). New Hanover, whose OneMap file is spelled "newhanover" and was passed over, built December 22 from the county's own table (size, value, sales) with OneMap's years. County layers with both found for Guilford, Johnston, Gaston (terms limit use), Nash, Wilkes. More by letter. |
+| OH | 5.29M | 1.45M | 1.25M | 2.60M | 5 / 1 | Every county but Lorain, Meigs and Muskingum is connected (December 22): 30 through their Auditors' own files with bedrooms and baths, 29 through their Auditors' parcel layers, the rest from the state's file (address, kind of home, lot). Bedrooms and baths are still missing in about 50; the Auditors have them, by letter under Ohio's records law or in a data download where one offers it. |
 | NJ | 3.79M | - | 3.79M | - | 0 / 1 | State file stored: year, lot, value. One town layer with bedrooms found (Clifton, hosted by the state). Household. |
 | VA | 3.68M | 0.43M | - | 3.25M | 3 / 7 | 6 localities connected. Found: Pittsylvania, New Kent, Giles; Albemarle partly through Charlottesville. Fairfax's layer exists but its terms limit use. The state's CC0 file (24 localities with facts) isn't built. Virginia Beach, Prince William, Loudoun: letters. |
-| AZ | 3.19M | - | - | 3.19M | - | Maricopa's free file after a signed form (five facts; the Assessor keeps no bedroom count). Pima, Pinal, Yavapai, Mohave: letters with the commercial-purpose statement Arizona law asks for. |
-| IL | 5.46M | 2.28M | - | 3.18M | 2 / 0 | Cook is live. Lake and Peoria found (copies posted by a fire chiefs' association and a regional planning commission). DuPage, Will, Kane, McHenry: letters; assessing is by township. |
-| TN | 3.14M | - | 0.36M | 2.79M | 0 / 2 | State file for 86 counties by a person's form, one per county (building fields unconfirmed). Montgomery and Bradley partial. Shelby, Knox, Hamilton, Rutherford, Williamson: letters. |
+| AZ | 3.19M | - | - | 3.19M | - | Maricopa's free file after a signed form (five facts; the Assessor keeps no bedroom count). Built December 22: Pima (value) and Pinal (year, size, value, sales) as cities publish them, and Coconino (address, lot). Yuma's layer has values and sales, but its server turns scripts away. Yavapai, Mohave: letters with the commercial-purpose statement Arizona law asks for. |
+| IL | 5.46M | 2.28M | - | 3.18M | 2 / 0 | Cook is live. Lake and Peoria found (copies posted by a fire chiefs' association and a regional planning commission). Built December 22: Rock Island (year, size, value), DuPage (assessed value, lot) and Kane (address, use; year and size in Elgin), McHenry (use, lot), Madison (address, lot) and McLean (address, lot). Will: letters; assessing is by township. |
+| TN | 3.14M | - | 0.36M | 2.79M | 0 / 2 | State file for 86 counties by a person's form, one per county (building fields unconfirmed). Montgomery and Bradley partial. Built December 22: Hamilton from its Assessor's weekly files (baths too), and Blount, Maury, Rutherford, Sevier, Sullivan, Sumner, Washington and Wilson from their own or a city's layers (year, size, stories, value, last sale; no bedrooms). Montgomery's layer can't be passed on without its host's consent. Shelby, Knox, Williamson: letters. |
 | MA | 3.03M | - | 3.03M | - | 0 / 1 | MassGIS stored: year, size, value; a room count but no bedrooms. Boston and Cambridge have them; a few more cities found. The rest: household. |
 | IN | 2.98M | - | - | 2.98M | 1 / 0 | One email to the state (DLGF) for its building files: all six facts for all 92 counties. The parcel file (address, lot, value) is a free download today and isn't built. |
-| WA | 3.31M | 0.72M | 1.02M | 1.57M | 2 / 2 | State file stored for 31 counties (address, value). King: one click by the founder opens the Assessor's files; Seattle's public-domain copy covers the city meanwhile (bedrooms, size, year; no baths). Snohomish letter; Spokane waits on D8. Grant and Franklin found. |
+| WA | 3.31M | 0.72M | 1.02M | 1.57M | 2 / 2 | State file stored for 31 counties (address, value). King: one click by the founder opens the Assessor's files; Seattle's public-domain copy covers the city meanwhile (bedrooms, size, year; no baths). Snohomish joined the state's file December 22 (address, value); Spokane waits on D8. Grant and Franklin found. |
 | MD | 2.56M | - | 2.56M | - | - | State file stored: year, size, lot, value. The state assessor publishes no bedroom count. Bedrooms from the household. |
-| SC | 2.44M | - | 0.12M | 2.32M | 4 / 2 | Found: Spartanburg's own CAMA layer, Lexington (through a city), Greenwood, and Greenville's county map service (the county also sells the file, so ask first). Charleston, Horry, Richland, York: letters. |
-| AL | 2.34M | - | - | 2.34M | - | No state file; counties sit on vendor lookup sites, and the records law is limited to Alabama residents. Nothing official found in the catalogs. Household confirmations and labeled estimates; letters need an Alabama requester. |
-| MO | 2.83M | 0.50M | 0.45M | 1.88M | 1 / 0 | Greene through the City of Springfield's county parcels. St. Louis County's own layer has year and size. St. Louis city, Clay, Jefferson, Boone: letters. |
-| LA | 2.11M | - | - | 2.11M | - | Nothing found. Assessors run their own sites; state law treats rolls as public. Letters drafted for East Baton Rouge and others. |
-| WI | 2.78M | 0.69M | 2.09M | 0.00M | 0 / 3 | State file stored (few homes typed as houses). City layers found: Green Bay, Appleton. Assessing is municipal: letters; household. |
-| MN | 2.55M | 0.47M | 1.77M | 0.30M | 1 / 4 | 57 counties stored. Bedrooms and baths found for Wright, Anoka (through a city), Minneapolis and Ramsey's assessor data. Others: county letters. |
+| SC | 2.44M | - | 0.12M | 2.32M | 4 / 2 | Built December 22: Lexington, and Spartanburg from its own CAMA layer (year, bedrooms, baths, value; no size), Lancaster (sales; year, size and baths on half) and Horry (value, lot). Found: Greenwood, and Greenville's county map service (the county also sells the file, so ask first). Charleston, Richland, York: letters. |
+| AL | 2.34M | - | - | 2.34M | - | No state file; counties sit on vendor lookup sites, and the records law is limited to Alabama residents. Nothing official found in the catalogs. Household confirmations and labeled estimates; letters need an Alabama requester. Built December 22 from their open map layers: Jefferson, Madison and Lee (value, lot). |
+| MO | 2.83M | 0.50M | 0.45M | 1.88M | 1 / 0 | Greene through the City of Springfield's county parcels. St. Louis County's own layer has year and size. Jefferson built December 22 (kind, year, lot). St. Louis city, Clay, Boone: letters. |
+| LA | 2.11M | - | - | 2.11M | - | Built December 22: East Baton Rouge (value, lot), Orleans (address, lot), St. Tammany and Calcasieu (address, what stands there, lot) and Jefferson (address, use). Assessors run their own look-up sites, or sell the roll (Orleans, about $4,500); state law treats rolls as public. Letters for the rest. |
+| WI | 2.78M | 0.69M | 2.09M | 0.00M | 0 / 3 | State file stored (few homes typed as houses). City layers found: Green Bay (behind a proxy, not read) and Appleton, whose year, size, bedrooms and baths were added December 22 to 21,900 homes. Assessing is municipal: letters; household. |
+| MN | 2.55M | 0.47M | 1.77M | 0.30M | 1 / 4 | 57 counties stored. Bedrooms and baths found for Wright, Minneapolis and Ramsey's assessor data. Anoka's own server gave bedrooms for 115,700 homes on December 22 (its bath counts are rooms). Duluth's terms bar reuse. Others: county letters. |
 | KY | 2.02M | - | - | 2.02M | - | Nothing found. Property valuation offices sell their files and non-residents have no enforceable right. Letters; household. |
-| OR | 1.86M | - | 0.89M | 0.97M | 4 / 2 | Found: Yamhill, Klamath, Benton (through Corvallis); Jackson and Josephine partial. Lane and Marion: letters. |
+| OR | 1.86M | - | 0.89M | 0.97M | 4 / 2 | Found: Benton (through Corvallis); Josephine partial. Built December 22: Lane, Klamath, Marion (year, value), Yamhill (year, bedrooms, baths, sales; no size or value), Douglas (year, value) and Jackson, whose improvements table has bedrooms and baths. |
 | PR | 1.63M | - | - | 1.63M | - | The tax agency (CRIM) by request. |
 | CO | 2.59M | 1.11M | 1.27M | 0.21M | 2 / 5 | State file stored for 33 counties (address, value). Layers found: Pitkin; Weld ("internal use" wording); Douglas via Littleton. Letters drafted: Arapahoe, Douglas, Weld. |
-| OK | 1.78M | 0.36M | 0.30M | 1.12M | 2 / 2 | Oklahoma County live, Tulsa stored. Found: Comanche (the City of Lawton's copy of assessor data) and Creek's assessor layer. Letters elsewhere. |
+| OK | 1.78M | 0.36M | 0.30M | 1.12M | 2 / 2 | Oklahoma County live, Tulsa stored. Built December 22: Canadian (value), Creek from its assessor's layer (value; year and size on 89% of houses, bedrooms on 64%) and Comanche from the City of Lawton's copy of assessor data (year, size, bedrooms, baths, to early 2024). Letters elsewhere. |
 | AR | 1.39M | - | - | 1.39M | - | The state's county export after one written question (letter drafted); the state layer gives address and value. |
-| IA | 1.44M | 0.04M | - | 1.39M | 0 / 1 | Linn's own residential layer found (covers a third of the county). Polk, Scott and the rest: letters; most assessors are on vendor lookup sites. |
-| MS | 1.34M | - | - | 1.34M | - | The state layer after one written question (letter drafted). Nothing official found in the catalogs. |
-| KS | 1.29M | - | - | 1.29M | 1 / 0 | Sedgwick through the City of Wichita's parcels (bedrooms, baths, year built; updated June 2026). Johnson sells its file ($100); the state sells county files. Open-records letters. |
+| IA | 1.44M | 0.04M | - | 1.39M | 0 / 1 | Linn's own residential layer found (covers a third of the county). Built December 22: Linn, Johnson, Scott, Polk and Dubuque (value). Scott's Assessor also gives away yearly files with bedrooms and baths, but its server turns scripts away: a person could download them once a year. Polk's gives its residential file away the same way. The rest: letters; most assessors are on vendor lookup sites. |
+| MS | 1.34M | - | - | 1.34M | - | The state layer after one written question (letter drafted). DeSoto built December 22 from the county's free parcels (value). |
+| KS | 1.29M | - | - | 1.29M | 1 / 0 | Sedgwick through the City of Wichita's parcels (bedrooms, baths, year built; updated June 2026). Shawnee built December 22 (value). Johnson sells its file ($100); the state sells county files. Open-records letters. |
 | UT | 1.22M | - | 1.22M | - | 1 / 0 | State file stored (year, lot, value). Utah County's own layer with bedrooms and baths found. Salt Lake sells its file. |
-| NM | 0.96M | - | 0.30M | 0.65M | - | Bernalillo stored (year only). Dona Ana, Santa Fe, Sandoval: letters. |
-| NE | 0.86M | - | 0.25M | 0.61M | 1 / 0 | State file after one written question (year, size, value). Hall through Grand Island's layer. |
+| NM | 0.96M | - | 0.30M | 0.65M | - | Bernalillo stored (year only). Sandoval built December 22 (address, lot). Dona Ana, Santa Fe: letters. |
+| NE | 0.86M | - | 0.25M | 0.61M | 1 / 0 | State file after one written question (year, size, value). Hall through Grand Island's layer. Sarpy built December 22 (year, size, value). Lancaster's terms need the founder's yes. |
 | WV | 0.86M | - | 0.86M | - | 3 / 0 | State file stored (year, size). A few counties' layers found, most of them old. A letter to the state tax department. |
-| ID | 0.80M | - | 0.07M | 0.73M | 2 / 1 | State improvement table covers 13 counties. Ada letter drafted; Elmore found; Bannock and Valley partial. |
-| ME | 0.75M | - | 0.75M | - | 0 / 2 | State parcels stored (thin). A few towns' layers found. Town letters; household. |
-| NH | 0.65M | - | - | 0.65M | 0 / 1 | Nothing stored; assessing is by town. Rochester and a few towns found. Town letters; household. |
-| HI | 0.57M | - | - | 0.57M | 1 / 0 | Kauai's own buildings layer found. Honolulu: letter drafted. |
-| RI | 0.49M | - | - | 0.49M | 0 / 3 | Nothing stored; assessing is by town. Providence, Newport and South Kingstown layers found. Town letters. |
-| DE | 0.46M | - | - | 0.46M | - | Nothing stored. New Castle letter drafted. The state's septic permits list bedrooms for rural homes (not measured). |
-| SD | 0.41M | - | - | 0.41M | - | Nothing found. Minnehaha and Pennington: letters. |
-| ND | 0.38M | - | - | 0.38M | 1 / 0 | Burleigh through the City of Bismarck's parcels. The state parcel program (address, lot, value) isn't built. |
+| ID | 0.80M | - | 0.07M | 0.73M | 2 / 1 | State improvement table covers 13 counties. Built December 22: Ada and Canyon (value) and Bannock (bedrooms and baths too). Elmore found; Valley partial. |
+| ME | 0.75M | - | 0.75M | - | 0 / 2 | State parcels stored (thin). Bangor's own year, bedrooms and baths added December 22 to 5,400 homes. Other towns: letters; household. |
+| NH | 0.65M | - | - | 0.65M | 0 / 1 | All ten counties built December 22 from the state's parcel mosaic: address, kind of home, lot. Its full table has some 50 attributes a parcel, by a request to the state. Rochester and a few towns found. Town letters; household. |
+| HI | 0.57M | - | - | 0.57M | 1 / 0 | Built December 22: Maui (year, assessed value) and Honolulu (year, lot; no value, size or rooms: letter drafted), and Hawaii County (value, lot). Kauai's own buildings layer found, for internal use so far, and its values ask for an indemnity. |
+| RI | 0.49M | - | - | 0.49M | 0 / 3 | Assessing is by town. Newport is stored, and Providence and Cranston were built December 22 (all six facts). A South Kingstown layer found. Town letters. |
+| DE | 0.46M | - | - | 0.46M | - | Built December 22: Kent (year, assessed value) and New Castle (use, lot; year, size, bedrooms and baths on the homes sold since 2013). The state's septic permits list bedrooms for rural homes (not measured). |
+| SD | 0.41M | - | - | 0.41M | - | Built December 22: Minnehaha (kind, year, lot in Sioux Falls) and Pennington (value, lot). |
+| ND | 0.38M | - | - | 0.38M | 1 / 0 | The state parcel program (address, lot, value) is built (December 22), with Bismarck's own parcels saying what stands on each lot there, its year and bedrooms. Ward County (Minot) has only 2,200 parcels in the state's file. |
 | VT | 0.34M | - | 0.34M | - | 0 / 1 | State grand list stored (thin). Town letters; household. |
-| WY | 0.28M | - | - | 0.28M | - | State file after one written question. |
-| AK | 0.33M | 0.12M | - | 0.21M | 1 / 0 | Anchorage is live. Boroughs one by one: Fairbanks letter drafted; a Ketchikan layer found. |
+| WY | 0.28M | - | - | 0.28M | - | All 23 counties built December 22 from the state's yearly parcel layer (market value, lot). Its full assessing file, with years, sizes and rooms, is behind a sign-up a person makes. |
+| AK | 0.33M | 0.12M | - | 0.21M | 1 / 0 | Anchorage is live. Boroughs one by one: Fairbanks built December 22 (value, use); a Ketchikan layer found. |
 | NV | 1.33M | 1.17M | - | 0.16M | - | Clark and Washoe are live. The rest are small; the state layer is from 2018. |
 | MT | 0.53M | 0.51M | 0.02M | - | - | Live (55 of 56). |
 | CT | 1.54M | 1.54M | - | - | - | Live. |
@@ -424,8 +425,7 @@ A county appears once, under the first route that applies in the order above.
 4. **The bar where no bedroom count exists** (section 6): keep it, or let those counties go live on what the record
    has.
 5. **Household capture** (section 7): whether to build it.
-6. **The statewide floors** (Indiana's parcel file, Virginia, Ohio, North Dakota): whether to build them though they
-   can't reach the bar.
+6. **The statewide floors** (Indiana's parcel file, Virginia, Ohio, North Dakota): built December 22, stored and off.
 
 ## 11. What the builders' full reads found (added November 15, about 06:00 UTC)
 

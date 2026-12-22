@@ -647,7 +647,7 @@ extension AuthManager {
         // And the card this account was writing (kept across the system closing the app).
         HolidayCardDraftStore.clear()
         // A Moment still posting was this account's: it stops and its files go.
-        MomentsUploader.shared.reset()
+        stopUploadsAndCards()
         MomentPinPictures.shared.reset()
         // The new Pulse and Moments keep what they read in memory for as long as the app runs: one account's circles
         // (their names are private), followed places, day, map pins' pictures, answers and reactions, and its Pantopus
@@ -682,8 +682,7 @@ extension AuthManager {
         try? HomeDocumentTemporaryFiles.clearPreviousLaunch()
         // The next person on this device must not read the last account's
         // notifications on the lock screen or in Notification Center.
-        UNUserNotificationCenter.current().removeAllPendingNotificationRequests()
-        UNUserNotificationCenter.current().removeAllDeliveredNotifications()
+        NotificationLine.removeAll()
         // Nor keep getting its pushes: the logout that deletes this phone's token
         // on the server may never get there, and a session that ended some other
         // way sends none. Dropping the token too means the next sign-in can't hand
@@ -696,6 +695,15 @@ extension AuthManager {
         Observability.shared.identify(userId: nil)
         Analytics.identify(userId: nil)
         return true
+    }
+
+    /// A Moment still posting stops, and nothing of this account's stays on the Lock Screen: its posting, task and pickup
+    /// order cards go (the server lets them go with the session).
+    private func stopUploadsAndCards() {
+        MomentsUploader.shared.reset()
+        LiveCardLink.shared.stop()
+        GigLiveActivityController.shared.removeAll()
+        OrderLiveActivityController.shared.removeAll()
     }
 
     /// What the last account left open or waiting in memory, which the next one on this phone would be shown: a

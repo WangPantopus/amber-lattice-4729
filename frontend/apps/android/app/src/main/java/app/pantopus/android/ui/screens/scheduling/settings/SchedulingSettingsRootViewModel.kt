@@ -16,6 +16,7 @@ import app.pantopus.android.data.scheduling.SchedulingRepository
 import app.pantopus.android.ui.components.toastDurationMillis
 import app.pantopus.android.ui.screens.scheduling._shared.SchedulingPillar
 import app.pantopus.android.ui.screens.scheduling._shared.SchedulingRoutes
+import app.pantopus.android.ui.screens.scheduling._shared.payoutsRoute
 import app.pantopus.android.ui.screens.scheduling._shared.pillar
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.Job
@@ -212,9 +213,7 @@ class SchedulingSettingsRootViewModel
 
         fun cancellationPolicyRoute() = SchedulingRoutes.cancellationRefundPolicy(owner.routeKind, owner.ownerRouteId)
 
-        fun paymentsRoute() =
-            (owner as? SchedulingOwner.Business)?.let { SchedulingRoutes.businessPayouts(it.businessUserId) }
-                ?: SchedulingRoutes.PAYMENTS_SETUP
+        fun paymentsRoute() = owner.payoutsRoute()
 
         fun teamRoute() = SchedulingRoutes.teamAvailability((owner as? SchedulingOwner.Business)?.businessUserId)
 

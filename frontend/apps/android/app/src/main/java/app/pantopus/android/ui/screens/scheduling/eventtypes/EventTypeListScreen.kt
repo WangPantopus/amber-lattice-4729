@@ -485,7 +485,7 @@ internal fun ContentBody(
         verticalArrangement = Arrangement.spacedBy(Spacing.s2),
     ) {
         if (!state.canEdit) {
-            GatedLockBanner()
+            GatedLockBanner("Your role can't change services. Ask the owner.")
         }
         EtSectionOverline(
             text = if (state.pillar == SchedulingPillar.Business) "Bookable services" else "Your event types",
@@ -625,10 +625,10 @@ private fun EventTypeReorderRow(
 /**
  * Read-only lock banner shown above the catalog when the resolved owner lacks
  * edit rights (design `event-types-frames.jsx` FrameGated). Pairs with the
- * disabled +, per-row toggles and overflow.
+ * disabled + and per-row toggles; a row's menu keeps the link to copy and to share.
  */
 @Composable
-private fun GatedLockBanner() {
+internal fun GatedLockBanner(text: String) {
     Row(
         modifier =
             Modifier
@@ -648,7 +648,7 @@ private fun GatedLockBanner() {
             tint = PantopusColors.appTextSecondary,
         )
         Text(
-            text = "Only owners can edit this catalog.",
+            text = text,
             fontSize = 12.sp,
             fontWeight = FontWeight.Medium,
             color = PantopusColors.appTextSecondary,
@@ -676,7 +676,7 @@ private fun EventTypeRowCard(
                 .clip(RoundedCornerShape(ROW_RADIUS))
                 .background(PantopusColors.appSurface)
                 .border(1.dp, PantopusColors.appBorder, RoundedCornerShape(ROW_RADIUS))
-                .clickable(onClick = onOpen)
+                .clickable(enabled = canEdit, onClick = onOpen)
                 .testTag("${EventTypeListTags.ROW_PREFIX}${row.id}")
                 .padding(horizontal = 11.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -746,14 +746,14 @@ private fun EventTypeRowCard(
         )
         Box {
             Box(
-                modifier = Modifier.size(26.dp).clip(RoundedCornerShape(Radii.md)).clickable(enabled = canEdit) { menuOpen = true },
+                modifier = Modifier.size(26.dp).clip(RoundedCornerShape(Radii.md)).clickable { menuOpen = true },
                 contentAlignment = Alignment.Center,
             ) {
                 PantopusIconImage(
                     icon = PantopusIcon.MoreVertical,
                     contentDescription = "More",
                     size = 17.dp,
-                    tint = if (canEdit) PantopusColors.appTextSecondary else PantopusColors.appTextMuted,
+                    tint = PantopusColors.appTextSecondary,
                 )
             }
             DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
@@ -763,14 +763,17 @@ private fun EventTypeRowCard(
                     menuOpen = false
                     onCopy()
                 }
-                OverflowItem(PantopusIcon.Copy, "Duplicate") {
-                    menuOpen = false
-                    onDuplicate()
+                if (canEdit) {
+                    OverflowItem(PantopusIcon.Copy, "Duplicate") {
+                        menuOpen = false
+                        onDuplicate()
+                    }
                 }
                 OverflowItem(PantopusIcon.Share, "Share") {
                     menuOpen = false
                     onShare()
                 }
+                if (!canEdit) return@DropdownMenu
                 if (row.isActive) {
                     OverflowItem(PantopusIcon.EyeOff, "Hide") {
                         menuOpen = false
