@@ -97,7 +97,7 @@ struct WeeklyHoursEditorView: View {
                 VStack(alignment: .leading, spacing: Spacing.s3) {
                     AvailabilityHeaderPill()
                     // Where the form holds two phone-wide columns, the week's hours (or the start of them) sit beside
-                    // the name, timezone and links; elsewhere one column in this order.
+                    // a picture of the week they make, the name, timezone and links; elsewhere one column in this order.
                     WideColumns {
                         if viewModel.isUnset {
                             CompositionGapCard().schedulingSection(.trailing, order: 0, spacing: Spacing.s3)
@@ -109,6 +109,7 @@ struct WeeklyHoursEditorView: View {
                                 NoHoursWarningCard { viewModel.applyNineToFiveDefault() }
                                     .schedulingSection(.leading, order: 0, spacing: Spacing.s3)
                             }
+                            weekPicture
                             nameGroup.schedulingSection(.trailing, order: 1, spacing: Spacing.s3, isFirst: !viewModel.allOff)
                             timezoneGroup.schedulingSection(.trailing, order: 2, spacing: Spacing.s3)
                             weeklyHoursGroup.schedulingSection(.leading, order: 3, spacing: Spacing.s3)
@@ -122,6 +123,20 @@ struct WeeklyHoursEditorView: View {
     }
 
     // MARK: Groups
+
+    /// The week the hours make, at the top of the right-hand column; nothing in one column, or while no day is open.
+    private var weekPicture: some View {
+        SchedulingSplitOnly {
+            let open = viewModel.days.map { (weekday: $0.weekday, ranges: $0.isEnabled ? $0.ranges : []) }
+            if let week = SchedulingWeek(open) {
+                AvailabilityCard(overline: "Your week") {
+                    SchedulingWeekPicture(week: week, accent: Theme.Color.primary600)
+                }
+                .padding(.bottom, Spacing.s3)
+            }
+        }
+        .schedulingSection(.trailing, order: 5, spacing: Spacing.s0)
+    }
 
     private var nameGroup: some View {
         AvailabilityCard(overline: "Schedule") {
@@ -252,10 +267,14 @@ struct WeeklyHoursEditorView: View {
 
     // MARK: Loading
 
-    /// In the editor's columns: the week on the left, the name and the timezone on the right.
+    /// In the editor's columns: the week on the left, its picture, the name and the timezone on the right.
     private var loadingSkeleton: some View {
         ScrollView {
             WideColumns {
+                SchedulingSplitOnly {
+                    Shimmer(height: 330, cornerRadius: Radii.xl).padding(.bottom, Spacing.s5)
+                }
+                .schedulingSection(.trailing, order: 3, spacing: Spacing.s0)
                 ForEach(0..<3, id: \.self) { index in
                     WeeklyHoursLoadingGroup(isWeek: index == 2)
                         .schedulingSection(index == 2 ? .leading : .trailing, order: index, spacing: Spacing.s5)

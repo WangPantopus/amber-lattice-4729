@@ -44,7 +44,8 @@ struct TeamPerformanceView: View {
                 memberOptions: model.memberOptions,
                 accent: model.accent
             ) { applied in Task { await model.apply(applied) } }
-                .presentationDetentsFittingContentOnIPad([.medium, .large], dragIndicator: .visible)
+                // A page's width on an iPad: the dates beside what they are narrowed to.
+                .presentationSizingPageFittedOnIPad([.medium, .large], dragIndicator: .visible)
         }
         .offlineBanner(isOffline: !NetworkMonitor.shared.isOnline)
     }

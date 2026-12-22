@@ -40,8 +40,10 @@ struct InsightsPeriodFilterSheet: View {
         VStack(spacing: Spacing.s0) {
             header
             ScrollView {
-                VStack(alignment: .leading, spacing: Spacing.s4) {
-                    dateRangeCard
+                // Where the card holds two phone-wide columns: the dates on the left, what they are narrowed to on the
+                // right; elsewhere one column in this order.
+                WideColumns {
+                    dateRangeCard.schedulingSection(.leading, order: 0)
                     if !eventTypeOptions.isEmpty {
                         multiSelectCard(
                             title: "Event type",
@@ -49,6 +51,7 @@ struct InsightsPeriodFilterSheet: View {
                             options: eventTypeOptions,
                             selection: eventTypeBinding
                         )
+                        .schedulingSection(.trailing, order: 1)
                     }
                     if !memberOptions.isEmpty {
                         multiSelectCard(
@@ -57,11 +60,12 @@ struct InsightsPeriodFilterSheet: View {
                             options: memberOptions,
                             selection: memberBinding
                         )
+                        .schedulingSection(.trailing, order: 2)
                     }
-                    Color.clear.frame(height: Spacing.s10)
                 }
-                .padding(.horizontal, Spacing.s3)
+                .wideColumnsMargins(Spacing.s3)
                 .padding(.top, Spacing.s3)
+                .padding(.bottom, Spacing.s4 + Spacing.s10)
             }
             applyBar
         }
@@ -234,7 +238,8 @@ struct InsightsPeriodFilterSheet: View {
                     .background(accent)
                     .clipShape(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
             }
-            .padding(Spacing.s3)
+            .dockedAction(margin: Spacing.s3)
+            .padding(.vertical, Spacing.s3)
             .accessibilityIdentifier("scheduling.insights.filterApply")
         }
         .background(Theme.Color.appSurface)
