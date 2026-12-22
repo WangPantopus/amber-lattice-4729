@@ -7,7 +7,8 @@
 //  quote sheet and on the business's clock (`card.time_zone`). Its opening
 //  hours don't apply; the server says when nobody who does the service is
 //  free then. One `client_request_id` goes with a time across its retries, so
-//  an answer that was lost books nothing twice.
+//  an answer that was lost books nothing twice. A big screen shows the month,
+//  with the time and the lengths beside it.
 //
 
 import Observation
@@ -52,9 +53,9 @@ final class QuoteVisitViewModel: Identifiable {
         duration = card.durationMin
     }
 
-    /// The lengths offered, with the quote's own.
+    /// The lengths offered, with the quote's own, also once another is picked.
     var durations: [Int] {
-        QuoteTime.durations(with: duration)
+        QuoteTime.durations(with: card.durationMin)
     }
 
     /// `POST …/visit`. The quote's card with its visit on it, or nil when it isn't booked (`sendError` says why).
@@ -90,35 +91,26 @@ struct QuoteVisitSheet: View {
     /// The visit is booked; the host closes the sheet and says so.
     let onBooked: @MainActor (BusinessQuoteCardDTO) -> Void
     let onDismiss: @MainActor () -> Void
+    /// What the sheet holds, and its bar, are this tall: an iPad's card is as tall. The month's usual height until
+    /// it is measured.
+    @State private var height: CGFloat = 420
+    @State private var barHeight: CGFloat = 72
 
     var body: some View {
         NavigationStack {
             ScrollView {
-                VStack(alignment: .leading, spacing: Spacing.s4) {
-                    if let name = viewModel.card.customer?.displayName {
-                        Text("For \(name)")
-                            .scaledFont(14)
-                            .foregroundStyle(Theme.Color.appTextSecondary)
-                            .accessibilityIdentifier("quoteVisit.customer")
+                Group {
+                    // The day, the time and the length are the model's, so opening or closing the Duo keeps them.
+                    if WideLayout.isBigScreen {
+                        QuoteVisitMonth(viewModel: viewModel)
+                    } else {
+                        rows
+                            .frame(maxWidth: 640)
                     }
-                    VStack(alignment: .leading, spacing: Spacing.s2) {
-                        Text(QuoteSendViewModel.Extra.when.label)
-                            .scaledFont(14, weight: .semibold)
-                            .foregroundStyle(Theme.Color.appText)
-                            .accessibilityAddTraits(.isHeader)
-                        QuoteWhenPickers(
-                            startAt: $viewModel.startAt,
-                            duration: $viewModel.duration,
-                            durations: viewModel.durations,
-                            timeZone: viewModel.timeZone,
-                            identifier: "quoteVisit"
-                        )
-                    }
-                    .quotePanel()
                 }
                 .padding(Spacing.s4)
-                .frame(maxWidth: 640)
                 .frame(maxWidth: .infinity)
+                .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height = $0 }
             }
             .background(Theme.Color.appBg)
             .navigationTitle("Book a visit")
@@ -141,11 +133,137 @@ struct QuoteVisitSheet: View {
                 ) {
                     if let card = await viewModel.send() { onBooked(card) }
                 }
+                .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { barHeight = $0 }
             }
         }
+        .quoteCardHeight(height + barHeight)
         .interactiveDismissDisabled(viewModel.isSending)
-        .presentationDragIndicator(.visible)
-        .presentationSizingPageOnIPad()
+        // Page-wide on an iPad, for the month and the time side by side, and only as tall. Phones keep their sheet.
+        .presentationSizingPageFittedOnIPad([.large], dragIndicator: .visible)
         .accessibilityIdentifier("quoteVisit")
+    }
+
+    /// A phone's rows.
+    private var rows: some View {
+        VStack(alignment: .leading, spacing: Spacing.s4) {
+            if let name = viewModel.card.customer?.displayName {
+                Text("For \(name)")
+                    .scaledFont(14)
+                    .foregroundStyle(Theme.Color.appTextSecondary)
+                    .accessibilityIdentifier("quoteVisit.customer")
+            }
+            VStack(alignment: .leading, spacing: Spacing.s2) {
+                Text(QuoteSendViewModel.Extra.when.label)
+                    .scaledFont(14, weight: .semibold)
+                    .foregroundStyle(Theme.Color.appText)
+                    .accessibilityAddTraits(.isHeader)
+                QuoteWhenPickers(
+                    startAt: $viewModel.startAt,
+                    duration: $viewModel.duration,
+                    durations: viewModel.durations,
+                    timeZone: viewModel.timeZone,
+                    identifier: "quoteVisit"
+                )
+            }
+            .quotePanel()
+        }
+    }
+}
+
+/// The visit on a big screen: the month, and beside it the job, the time it starts and every length one tap away. One
+/// under the other where the two don't fit (the half-folded Duo, a narrow window) and at the accessibility text sizes.
+private struct QuoteVisitMonth: View {
+    @Bindable var viewModel: QuoteVisitViewModel
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+
+    var body: some View {
+        if dynamicTypeSize.isAccessibilitySize {
+            stacked
+        } else {
+            ViewThatFits(in: .horizontal) {
+                HStack(alignment: .top, spacing: Spacing.s5) {
+                    month
+                        .frame(minWidth: 340, idealWidth: 340, maxWidth: .infinity)
+                    time
+                        .frame(minWidth: 240, idealWidth: 240, maxWidth: .infinity)
+                }
+                stacked
+            }
+        }
+    }
+
+    private var stacked: some View {
+        VStack(alignment: .leading, spacing: Spacing.s4) {
+            month
+            time
+        }
+    }
+
+    private var month: some View {
+        DatePicker("Day", selection: $viewModel.startAt, in: Date()..., displayedComponents: .date)
+            .datePickerStyle(.graphical)
+            .tint(Theme.Color.business)
+            .environment(\.timeZone, viewModel.timeZone)
+            .accessibilityIdentifier("quoteVisit.when.day")
+            .quotePanel()
+    }
+
+    private var time: some View {
+        VStack(alignment: .leading, spacing: Spacing.s4) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(viewModel.card.title)
+                    .scaledFont(17, weight: .semibold)
+                    .foregroundStyle(Theme.Color.appText)
+                if let name = viewModel.card.customer?.displayName {
+                    Text("For \(name)")
+                        .scaledFont(14)
+                        .foregroundStyle(Theme.Color.appTextSecondary)
+                        .accessibilityIdentifier("quoteVisit.customer")
+                }
+            }
+            VStack(alignment: .leading, spacing: Spacing.s3) {
+                // The visit in words, as it will read on the quote's card.
+                Text(QuoteTime.words(viewModel.startAt, minutes: viewModel.duration, in: viewModel.timeZone))
+                    .scaledFont(15, weight: .semibold)
+                    .foregroundStyle(Theme.Color.appText)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .accessibilityIdentifier("quoteVisit.when.words")
+                QuotePickerRow(title: "Starts") {
+                    DatePicker("Starts", selection: $viewModel.startAt, in: Date()..., displayedComponents: .hourAndMinute)
+                        .labelsHidden()
+                        .tint(Theme.Color.business)
+                        .environment(\.timeZone, viewModel.timeZone)
+                        .accessibilityIdentifier("quoteVisit.when.start")
+                }
+                Text("Takes")
+                    .scaledFont(14)
+                    .foregroundStyle(Theme.Color.appText)
+                    .accessibilityAddTraits(.isHeader)
+                ClaimChipFlow(spacing: Spacing.s2) {
+                    lengthChip(nil)
+                    ForEach(viewModel.durations, id: \.self) { lengthChip($0) }
+                }
+            }
+            .quotePanel()
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private func lengthChip(_ minutes: Int?) -> some View {
+        let isOn = viewModel.duration == minutes
+        return Button { viewModel.duration = minutes } label: {
+            Text(minutes.map(QuoteTime.length) ?? "Not sure yet")
+                .scaledFont(14, weight: .medium)
+                .foregroundStyle(isOn ? Theme.Color.appTextInverse : Theme.Color.appText)
+                .padding(.horizontal, Spacing.s3)
+                .frame(minHeight: 36)
+                .background(isOn ? Theme.Color.businessSolid : Theme.Color.appSurfaceSunken, in: Capsule())
+                .pointerLift(cornerRadius: Radii.pill)
+                .hitArea(vertical: 4)
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("Takes, \(minutes.map(QuoteTime.length) ?? "Not sure yet")")
+        .accessibilityAddTraits(isOn ? .isSelected : [])
+        .accessibilityIdentifier("quoteVisit.when.duration.\(minutes ?? 0)")
     }
 }

@@ -3,11 +3,11 @@
 //  Pantopus
 //
 //  The Send sheet in two columns where it is wide enough (page-sized on an
-//  iPad, the open iPhone Duo held sideways): the form on the left, and on the
-//  right the invoice or pay-link as the customer gets it, filling in as the
-//  form does, over the fees and Send. A QR takes the left side, bigger, with
-//  its link and actions on the right. On a phone each is one column, in the
-//  same order, without the preview.
+//  iPad): the form on the left, and on the right the invoice or pay-link as
+//  the customer gets it, filling in as the form does, over the fees and Send.
+//  A QR takes the left side, bigger, with its link and actions on the right.
+//  On a phone, and in the narrower sheet of the open iPhone Duo, each is one
+//  column, in the same order, without the preview.
 //
 
 import SwiftUI
@@ -74,27 +74,68 @@ struct SendPreview: View {
     }
 
     private var card: some View {
+        DraftPreviewCard(
+            title: viewModel.tab == .payLink ? "Pay-link" : "Invoice",
+            who: who,
+            date: viewModel.hasDueDate ? "Due \(viewModel.dueDate.formatted(date: .abbreviated, time: .omitted))" : nil,
+            lines: viewModel.typedLines,
+            emptyNote: "What you bill for shows here as you type.",
+            memo: viewModel.memo.typed
+        ) {
+            if viewModel.offersTipsAndTax, viewModel.tipsOn {
+                Text("They can add a tip when they pay.")
+                    .scaledFont(13)
+                    .foregroundStyle(Theme.Color.appTextSecondary)
+            }
+        }
+        .accessibilityIdentifier("createInvoice.preview")
+    }
+
+    /// The staff's own note of who a pay-link is for stays theirs.
+    private var who: String {
+        if viewModel.tab == .payLink { return "For whoever opens the link, paid once" }
+        return viewModel.recipient.map { "To \($0.name)" } ?? "Pick who it's for"
+    }
+}
+
+/// What is being written, as whoever gets it will see it: what it is and who it is for, each line and its price, then
+/// what else it says. An invoice, a pay-link, a quote.
+@MainActor
+struct DraftPreviewCard<Notes: View>: View {
+    let title: String
+    let who: String?
+    /// When it is due, or how long it stands.
+    let date: String?
+    let lines: [BusinessInvoiceRow.LineItem]
+    /// While there is no line yet.
+    let emptyNote: String
+    /// The writer's own words, under the lines.
+    let memo: String?
+    @ViewBuilder let notes: () -> Notes
+
+    var body: some View {
         VStack(alignment: .leading, spacing: Spacing.s3) {
             HStack(alignment: .firstTextBaseline, spacing: Spacing.s2) {
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(viewModel.tab == .payLink ? "Pay-link" : "Invoice")
+                    Text(title)
                         .scaledFont(17, weight: .bold)
                         .foregroundStyle(Theme.Color.appText)
-                    Text(who)
-                        .scaledFont(13)
-                        .foregroundStyle(Theme.Color.appTextSecondary)
+                    if let who {
+                        Text(who)
+                            .scaledFont(13)
+                            .foregroundStyle(Theme.Color.appTextSecondary)
+                    }
                 }
                 Spacer(minLength: Spacing.s2)
-                if viewModel.hasDueDate {
-                    Text("Due \(viewModel.dueDate.formatted(date: .abbreviated, time: .omitted))")
+                if let date {
+                    Text(date)
                         .scaledFont(13)
                         .foregroundStyle(Theme.Color.appTextSecondary)
                 }
             }
             Rectangle().fill(Theme.Color.appBorderSubtle).frame(height: 1)
-            let lines = viewModel.typedLines
             if lines.isEmpty {
-                Text("What you bill for shows here as you type.")
+                Text(emptyNote)
                     .scaledFont(13)
                     .foregroundStyle(Theme.Color.appTextMuted)
             }
@@ -111,18 +152,14 @@ struct SendPreview: View {
                         .foregroundStyle(Theme.Color.appText)
                 }
             }
-            if let memo = viewModel.memo.typed {
+            if let memo {
                 Text(memo)
                     .scaledFont(13)
                     .italic()
                     .foregroundStyle(Theme.Color.appTextSecondary)
                     .fixedSize(horizontal: false, vertical: true)
             }
-            if viewModel.offersTipsAndTax, viewModel.tipsOn {
-                Text("They can add a tip when they pay.")
-                    .scaledFont(13)
-                    .foregroundStyle(Theme.Color.appTextSecondary)
-            }
+            notes()
         }
         .padding(Spacing.s4)
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -132,13 +169,15 @@ struct SendPreview: View {
                 .stroke(Theme.Color.appBorder, lineWidth: 1)
         )
         .accessibilityElement(children: .combine)
-        .accessibilityIdentifier("createInvoice.preview")
     }
+}
 
-    /// The staff's own note of who a pay-link is for stays theirs.
-    private var who: String {
-        if viewModel.tab == .payLink { return "For whoever opens the link, paid once" }
-        return viewModel.recipient.map { "To \($0.name)" } ?? "Pick who it's for"
+extension BusinessMoneyFormat {
+    /// A typed line's price times how many; a dash while either can't be read.
+    static func lineTotal(_ cents: Int?, times quantity: Int?) -> String {
+        guard let cents, let quantity else { return "—" }
+        let (total, overflows) = cents.multipliedReportingOverflow(by: quantity)
+        return overflows ? "—" : money(total)
     }
 }
 
@@ -154,19 +193,13 @@ private extension BusinessSendViewModel {
             return BusinessInvoiceRow.LineItem(
                 id: index,
                 title: (quantity ?? 1) > 1 ? "\(title) ×\(quantity ?? 1)" : title,
-                amountLabel: Self.amount(cents, times: quantity)
+                amountLabel: BusinessMoneyFormat.lineTotal(cents, times: quantity)
             )
         }
         if case let .success(tax?) = parsedTax() {
             lines.append(BusinessInvoiceRow.LineItem(id: -1, title: "Sales tax", amountLabel: BusinessMoneyFormat.money(tax)))
         }
         return lines
-    }
-
-    private static func amount(_ cents: Int?, times quantity: Int?) -> String {
-        guard let cents, let quantity else { return "—" }
-        let (total, overflows) = cents.multipliedReportingOverflow(by: quantity)
-        return overflows ? "—" : BusinessMoneyFormat.money(total)
     }
 }
 
