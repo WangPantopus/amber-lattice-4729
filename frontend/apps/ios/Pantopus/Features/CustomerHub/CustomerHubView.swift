@@ -35,9 +35,8 @@ public struct CustomerHubView: View {
     public var body: some View {
         ListOfRowsView(dataSource: viewModel).opensItsItems(of: viewModel, beside: openBeside, keeping: openings)
             .accessibilityIdentifier("customerHub")
+            // The list reads itself on every arrival: something may have been paid or answered since.
             .offlineBanner(isOffline: !NetworkMonitor.shared.isOnline)
-            // Every arrival: something may have been paid or answered since.
-            .task { await viewModel.refresh() }
             // The receipt, with the system's own Share and Save.
             .quickLookPreview($viewModel.paper)
             .sheet(item: $viewModel.writing) { model in
@@ -54,5 +53,14 @@ public struct CustomerHubView: View {
                         .dismissToast(after: toast, minimum: 3) { viewModel.toast = nil }
                 }
             }
+    }
+}
+
+extension CustomerHubFilter {
+    /// The line under an empty list's title. A pickup order's receipt is on the order itself.
+    var emptyDetail: String {
+        self == .receipts
+            ? "Bills, bookings and quotes you pay leave their receipt here. For a pickup order, open it under Orders."
+            : "What you book, buy or get quoted from a business shows up here."
     }
 }

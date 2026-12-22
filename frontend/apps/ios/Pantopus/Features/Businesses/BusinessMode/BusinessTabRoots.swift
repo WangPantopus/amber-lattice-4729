@@ -21,10 +21,11 @@ struct BusinessOrdersTabRoot: View {
             case .orders:
                 BusinessOrdersView(
                     businessId: context.businessId,
-                    orderId: context.orderId,
+                    orderId: context.asked?.orderId,
                     onBack: {},
                     onOpenPayments: { context.push(.businessPaymentsOwner(businessId: context.businessId)) },
-                    embedded: true
+                    embedded: true,
+                    asked: context.asked
                 )
             case .bookings:
                 BookingsInboxView(
@@ -33,13 +34,15 @@ struct BusinessOrdersTabRoot: View {
                         push: { context.push(.scheduling($0)) },
                         actions: BookingActions(owner: .business(id: context.businessId))
                     ),
-                    embedded: true
+                    embedded: true,
+                    asked: context.asked
                 )
             case .quotes:
                 BusinessQuotesListView(
                     businessId: context.businessId,
                     onOpenChat: { context.push(.chatConversation($0)) },
-                    onOpenRequest: { id in context.push(.dispatchDetail(id: id, businessId: context.businessId)) }
+                    onOpenRequest: { id in context.push(.dispatchDetail(id: id, businessId: context.businessId)) },
+                    asked: context.asked
                 )
             case .inbox:
                 BusinessInboxView(
@@ -49,6 +52,7 @@ struct BusinessOrdersTabRoot: View {
                     onOpenPost: { context.push(.pulsePost(postId: $0)) },
                     embedded: true
                 )
+                .offlineBanner(isOffline: !NetworkMonitor.shared.isOnline)
             default:
                 EmptyView()
             }
@@ -83,22 +87,26 @@ struct BusinessCatalogTabRoot: View {
                     onBack: {},
                     onOpenLocations: { context.push(.businessLocations(businessId: context.businessId)) },
                     onOpenPayments: { context.push(.businessPaymentsOwner(businessId: context.businessId)) },
-                    embedded: true
+                    embedded: true,
+                    rights: BusinessCatalogRights(context.access),
+                    changes: registers?.catalogChanges ?? 0
                 )
+                .offlineBanner(isOffline: !NetworkMonitor.shared.isOnline)
             case .hours:
                 hours
             case .registers:
                 ScrollView {
                     if let registers {
-                        PosConnectionsPanel(model: registers) {
+                        // It reads them itself, as it does in the import sheet.
+                        PosConnectionsPanel(model: registers, canManage: context.access?.business("catalog.manage") == true) {
                             context.push(.businessPaymentsOwner(businessId: context.businessId))
                         }
                         .padding(Spacing.s4)
                     }
                 }
+                .offlineBanner(isOffline: !NetworkMonitor.shared.isOnline)
                 .task {
                     if registers == nil { registers = PosConnectionsModel(businessId: context.businessId) }
-                    await registers?.load()
                 }
             default:
                 EmptyView()
@@ -106,43 +114,29 @@ struct BusinessCatalogTabRoot: View {
         }
     }
 
-    /// Locations & hours, and the booking setup for whoever runs bookings: over the list, in its column where the open
-    /// location has the other side of a big screen.
+    /// Locations & hours, the booking setup for whoever runs bookings, and the ordering settings: over the list, in its
+    /// column where the open location has the other side of a big screen.
     @ViewBuilder private var hours: some View {
         if WideLayout.mayBeBigScreen {
-            BusinessLocationsView(businessId: context.businessId, header: bookingSetup)
+            BusinessLocationsView(businessId: context.businessId, header: AnyView(VStack(spacing: Spacing.s0) { hoursRows }))
         } else {
             VStack(spacing: Spacing.s0) {
-                bookingSetup
+                hoursRows
                 BusinessLocationsView(businessId: context.businessId)
             }
         }
     }
 
-    private var bookingSetup: AnyView? {
-        guard NavigationDrawerDestination.businessBookingSetup.isAvailableAtLaunch,
-              NavigationDrawerDestination.businessBookingSetup.isAllowed(by: context.access) else { return nil }
-        return AnyView(
-            Button {
+    @ViewBuilder private var hoursRows: some View {
+        if NavigationDrawerDestination.businessBookingSetup.isAvailableAtLaunch,
+           NavigationDrawerDestination.businessBookingSetup.isAllowed(by: context.access) {
+            BusinessHoursTabRow(icon: .calendarClock, title: "Booking setup", identifier: "business.catalog.bookingSetup") {
                 context.push(.scheduling(.hub(owner: .business(id: context.businessId))))
-            } label: {
-                HStack(spacing: Spacing.s3) {
-                    Icon(.calendarClock, size: 18, color: Theme.Color.business)
-                    Text("Booking setup")
-                        .scaledFont(15, weight: .semibold)
-                        .foregroundStyle(Theme.Color.appText)
-                    Spacer(minLength: Spacing.s2)
-                    Icon(.chevronRight, size: 15, color: Theme.Color.appTextMuted)
-                }
-                .padding(Spacing.s3)
-                .background(Theme.Color.appSurface, in: RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
-                .contentShape(Rectangle())
             }
-            .buttonStyle(.plain)
-            .padding(.horizontal, Spacing.s4)
-            .padding(.top, Spacing.s3)
-            .accessibilityIdentifier("business.catalog.bookingSetup")
-        )
+        }
+        StorefrontSettingsRow(businessId: context.businessId) {
+            context.push(.businessPaymentsOwner(businessId: context.businessId))
+        }
     }
 }
 
@@ -162,7 +156,7 @@ struct BusinessMoneyTabRoot: View {
                     onOpenPayouts: { context.push(.businessPaymentsOwner(businessId: context.businessId)) }
                 )
             case .invoices:
-                BusinessInvoicesView(businessId: context.businessId) {
+                BusinessInvoicesView(businessId: context.businessId, embedded: true) {
                     context.push(.businessPaymentsOwner(businessId: context.businessId))
                 }
             case .payments:
@@ -188,94 +182,81 @@ struct BusinessCustomersTabRoot: View {
                     onOpenChat: { context.push(.chatConversation($0)) }
                 )
             case .reviews:
-                links([
-                    BusinessLink(
-                        icon: .star,
-                        title: "Reviews and replies",
-                        line: "Read every review and reply as the business",
-                        identifier: "reviews",
-                        route: .businessOwnerAt(businessId: context.businessId, opening: .reviews)
-                    )
-                ])
+                BusinessReviewsTab(context: context)
             case .loyalty:
-                BusinessLoyaltyPage(businessId: context.businessId, links: loyaltyLinks) { context.push($0) }
+                BusinessLoyaltyTab(context: context)
             case .insights:
-                BusinessInsightsView(
-                    businessId: context.businessId,
-                    onBack: {},
-                    onOpenCustomers: { context.push(.businessCustomers(businessId: context.businessId, filter: "all")) },
-                    embedded: true
-                )
+                BusinessInsightsTab(context: context)
             default:
                 EmptyView()
             }
         }
     }
+}
 
-    /// Punch card, Mail & Offers and Scan coupon, each where the person may open it.
-    private var loyaltyLinks: [BusinessLink] {
-        let id = context.businessId
-        var rows: [BusinessLink] = []
+/// Punch card, Mail & Offers and Scan coupon, each where the person may open it; on a big screen with how the punch card
+/// and the mail stand now, on their tiles.
+private struct BusinessLoyaltyTab: View {
+    let context: BusinessTabContext
+    @State private var scansCoupon = false
+    /// By link identifier; a link whose answer isn't in, or couldn't be read, says nothing.
+    @State private var standing: [String: String] = [:]
+
+    private var businessId: String {
+        context.businessId
+    }
+
+    var body: some View {
+        BusinessLinkList(links: links, identifierPrefix: "business.customers") { link in
+            // Scan coupon opens straight over the tab: someone is standing at the counter.
+            if let route = link.route { context.push(route) } else { scansCoupon = true }
+        }
+        .offlineBanner(isOffline: !NetworkMonitor.shared.isOnline)
+        .sheet(isPresented: $scansCoupon) {
+            CouponScanSheet(businessId: businessId, businessName: context.businessName)
+        }
+        // Phones draw rows without it, so they don't ask.
+        .task(id: WideLayout.isBigScreen) { if WideLayout.isBigScreen { await readStanding() } }
+    }
+
+    private var links: [BusinessLink] {
+        var links: [BusinessLink] = []
         if NavigationDrawerDestination.businessPunchCard.isAllowed(by: context.access) {
-            rows.append(BusinessLink(
+            links.append(BusinessLink(
                 icon: .ribbon,
                 title: "Punch card",
                 line: "Set up and follow your punch card",
                 identifier: "punchCard",
-                route: .businessPunchCard(businessId: id)
+                route: .businessPunchCard(businessId: businessId),
+                standing: standing["punchCard"]
             ))
         }
-        if NavigationDrawerDestination.businessMailOffers.isSwitchedOn,
-           NavigationDrawerDestination.businessMailOffers.isAllowed(by: context.access) {
-            rows.append(BusinessLink(
+        if offers(.businessMailOffers) {
+            links.append(BusinessLink(
                 icon: .mail,
                 title: "Mail & Offers",
                 line: "Send an offer to homes near you",
                 identifier: "mailOffers",
-                route: .businessOwnerAt(businessId: id, opening: .mailOffers)
+                route: .businessMailOffers(businessId: businessId),
+                standing: standing["mailOffers"]
             ))
         }
-        if NavigationDrawerDestination.businessScanCoupon.isSwitchedOn,
-           NavigationDrawerDestination.businessScanCoupon.isAllowed(by: context.access) {
-            rows.append(BusinessLink(
+        if offers(.businessScanCoupon) {
+            links.append(BusinessLink(
                 icon: .scanLine,
                 title: "Scan coupon",
                 line: "Check a customer's coupon at the counter",
-                identifier: "scanCoupon",
-                route: .businessOwnerAt(businessId: id, opening: .scanCoupon)
+                identifier: "scanCoupon"
             ))
         }
-        return rows
+        return links
     }
 
-    private func links(_ rows: [BusinessLink]) -> some View {
-        BusinessLinkList(links: rows, identifierPrefix: "business.customers") { context.push($0) }
-    }
-}
-
-/// Loyalty & Offers: its links, and on a big screen how the punch card and the mail stand now, on their tiles.
-private struct BusinessLoyaltyPage: View {
-    let businessId: String
-    let links: [BusinessLink]
-    let onOpen: @MainActor (HubRoute) -> Void
-    /// By link identifier; a link whose answer isn't in, or couldn't be read, says nothing.
-    @State private var standing: [String: String] = [:]
-
-    var body: some View {
-        BusinessLinkList(links: withStanding, identifierPrefix: "business.customers", onOpen: onOpen)
-            // Phones draw rows without it, so they don't ask.
-            .task(id: WideLayout.isBigScreen) { if WideLayout.isBigScreen { await read() } }
+    private func offers(_ destination: NavigationDrawerDestination) -> Bool {
+        destination.isSwitchedOn && destination.isAllowed(by: context.access)
     }
 
-    private var withStanding: [BusinessLink] {
-        links.map { link in
-            var link = link
-            link.standing = standing[link.identifier]
-            return link
-        }
-    }
-
-    private func read() async {
+    private func readStanding() async {
         let shown = Set(links.map(\.identifier))
         async let card = shown.contains("punchCard") ? readPunchCard() : nil
         async let mail = shown.contains("mailOffers") ? readMail() : nil
@@ -298,6 +279,44 @@ private struct BusinessLoyaltyPage: View {
         guard let answer else { return nil }
         guard let newest = answer.campaigns.first else { return "No mail sent yet" }
         return "\(newest.name) \u{00B7} \(MailOffersFormat.statusLabel(newest.status))"
+    }
+}
+
+/// A row that opens one of the business's screens, or something over the page.
+struct BusinessLinkRow: View {
+    let icon: PantopusIcon
+    let title: String
+    let line: String
+    let identifier: String
+    let onOpen: @MainActor () -> Void
+
+    var body: some View {
+        Button { onOpen() } label: {
+            HStack(spacing: Spacing.s3) {
+                Icon(icon, size: 18, strokeWidth: 2.2, color: Theme.Color.business)
+                    .frame(width: 36, height: 36)
+                    .background(Theme.Color.businessBg, in: RoundedRectangle(cornerRadius: Radii.md, style: .continuous))
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(title)
+                        .scaledFont(15, weight: .semibold)
+                        .foregroundStyle(Theme.Color.appText)
+                    Text(line)
+                        .scaledFont(12.5)
+                        .foregroundStyle(Theme.Color.appTextSecondary)
+                        .multilineTextAlignment(.leading)
+                }
+                Spacer(minLength: Spacing.s2)
+                Icon(.chevronRight, size: 15, color: Theme.Color.appTextMuted)
+            }
+            .padding(Spacing.s3)
+            .background(Theme.Color.appSurface, in: RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous).stroke(Theme.Color.appBorder, lineWidth: 1))
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityElement(children: .combine)
+        .accessibilityAddTraits(.isButton)
+        .accessibilityIdentifier(identifier)
     }
 }
 
@@ -325,8 +344,13 @@ struct BusinessSetupHubView: View {
     let push: @MainActor @Sendable (HubRoute) -> Void
     @Environment(RootTabModel.self) private var rootTabs: RootTabModel?
 
+    /// Business Mode, while it is this business's.
+    private var business: BusinessModeState? {
+        rootTabs?.businessMode.flatMap { $0.id == businessId ? $0 : nil }
+    }
+
     private var access: NavigationDrawerAccess? {
-        rootTabs?.businessMode?.id == businessId ? rootTabs?.businessMode?.access : nil
+        business?.access
     }
 
     private var rows: [BusinessLink] {
@@ -382,11 +406,26 @@ struct BusinessSetupHubView: View {
     }
 
     var body: some View {
-        BusinessLinkList(links: rows, identifierPrefix: "business.setup", onOpen: push)
-            .background(Theme.Color.appBg)
-            .navigationTitle(kind.title)
-            .navigationBarTitleDisplayMode(.inline)
-            .accessibilityIdentifier("business.setup.\(kind.rawValue)")
+        Group {
+            if rows.isEmpty {
+                BusinessAccessNote(
+                    businessName: business?.name ?? "this business",
+                    isReading: business != nil && access == nil,
+                    failed: business?.accessFailed == true,
+                    identifier: "business.setup.error"
+                ) { rootTabs?.businessAccessRetry = UUID() }
+            } else {
+                BusinessLinkList(links: rows, identifierPrefix: "business.setup") { link in
+                    if let route = link.route { push(route) }
+                }
+            }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .offlineBanner(isOffline: !NetworkMonitor.shared.isOnline)
+        .background(Theme.Color.appBg)
+        .navigationTitle(kind.title)
+        .navigationBarTitleDisplayMode(.inline)
+        .accessibilityIdentifier("business.setup.\(kind.rawValue)")
     }
 }
 

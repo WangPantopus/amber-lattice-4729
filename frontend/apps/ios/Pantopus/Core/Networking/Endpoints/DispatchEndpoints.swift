@@ -125,6 +125,13 @@ enum DispatchFailure {
         return false
     }
 
+    /// 403 for someone with no verified home yet: the server's sentence asks them to verify it (its machine code doesn't
+    /// reach the app, and the other refusals are about age or what they may do).
+    static func needsHome(_ error: any Error) -> Bool {
+        guard case let .forbidden(message)? = error as? APIError, let message else { return false }
+        return message.localizedCaseInsensitiveContains("verify your home")
+    }
+
     /// 409 `TERMS_CHANGED`: the business changed its quote since it was shown.
     static func termsChanged(_ error: any Error) -> Bool {
         code(error) == "TERMS_CHANGED"

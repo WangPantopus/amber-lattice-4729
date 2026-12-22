@@ -547,7 +547,7 @@ export default function MemberHoursEditor({ memberId }: { memberId: string }) {
       </div>
 
       {/* Sticky save bar, as the hub's: flush on the phone's tab bar, with room for the round + at its right end. */}
-      <div className="sticky bottom-[min(54px,var(--fab-lift,0px))] left-0 right-0 mt-2 border-t border-app-border bg-app-surface/95 py-3 pl-1 pr-20 backdrop-blur xl:pr-1">
+      <div className="sticky bottom-[min(54px,var(--fab-lift,0px))] left-0 right-0 mt-2 border-t border-app-border bg-app-surface/95 py-3 pl-1 pr-20 backdrop-blur min-[1360px]:pr-1">
         <div className="mx-auto max-w-2xl">
           <PrimaryButton
             onClick={save}

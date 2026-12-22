@@ -149,15 +149,17 @@ public enum StorefrontEndpoints {
 
     // MARK: - Finding items
 
-    /// `GET /api/businesses/items/search?q=&lat=&lon=&radius_miles=`. Route `backend/routes/businessItemSearch.js`.
+    /// `GET /api/businesses/items/search?q=&lat=&lon=&radius_miles=&page=&page_size=` (at most 50 a page). Route
+    /// `backend/routes/businessItemSearch.js`.
     public static func searchItems(
         q: String,
         latitude: Double?,
         longitude: Double?,
         radiusMiles: Double?,
-        page: Int = 1
+        page: Int = 1,
+        pageSize: Int = 20
     ) -> Endpoint {
-        var query = ["q": q, "page": String(page), "page_size": "20"]
+        var query = ["q": q, "page": String(page), "page_size": String(pageSize)]
         if let latitude, let longitude {
             query["lat"] = String(format: "%.5f", latitude)
             query["lon"] = String(format: "%.5f", longitude)

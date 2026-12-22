@@ -79,3 +79,25 @@ struct BusinessOrdersBoard<Status: View>: View {
         .frame(maxWidth: .infinity, alignment: .topLeading)
     }
 }
+
+extension BusinessOrdersTab {
+    /// Said where a status has no orders.
+    @MainActor var emptyBlock: EmptyBlock {
+        switch self {
+        case .placed:
+            EmptyBlock(icon: .shoppingBag, title: "No new orders", message: "They show up here the moment someone places one.")
+        case .scheduled:
+            EmptyBlock(
+                icon: .calendarClock,
+                title: "Nothing scheduled",
+                message: "Orders for a later pickup wait here until it's time to start them."
+            )
+        case .inProgress:
+            EmptyBlock(icon: .timer, title: "Nothing in progress", message: "Orders you accept move here until they're ready.")
+        case .ready:
+            EmptyBlock(icon: .checkCircle, title: "Nothing to hand over", message: "Orders you mark ready wait here for their customer.")
+        case .completed:
+            EmptyBlock(icon: .history, title: "No finished orders yet", message: "Picked up, declined and cancelled orders are kept here.")
+        }
+    }
+}
