@@ -42,8 +42,9 @@ const { parseStates } = require('./lib/states.cjs');
 const { foldSql } = require('./lib/fold.cjs');
 const {
   RULES, NOT_BUSINESS_FEEDS, fakeBrandsSql, homeLikeSql, notBusinessSql, notCommercialKindSql, isPractitionerSql, streetKeySql, categoryLabelSql,
+  partsOfPlacesSql,
 } = require('./lib/categories.cjs');
-const { foldBlocks, RULE: TIE_RULE } = require('./lib/tie.cjs');
+const { foldBlocks, flagsSql, RULE: TIE_RULE } = require('./lib/tie.cjs');
 const { validateRowAddresses } = require('./lib/validateAddresses.cjs');
 const { storefrontPins } = require('./lib/storefronts.cjs');
 const { repairRowsWithWdc } = require('./lib/repairWithWdc.cjs');
@@ -466,6 +467,22 @@ async function main() {
     -- Row numbers in source-id order, so a rebuild from the same files numbers and ties every row the same way.
     CREATE TABLE src AS SELECT row_number() OVER (ORDER BY skey) AS rid, * FROM (${parts.join('\nUNION ALL BY NAME\n')});
     CREATE TABLE fake_brands AS ${fakeBrandsSql('src')};
+    -- Some chains' store finders put the branch in the name: "Grants Pass" for a KeyBank, "SE G St" for a Jiffy Lube.
+    -- A name that is just the town gives way to the chain's; where a finder names its stores so, every one of them does,
+    -- with what else the name says behind it. Agents, dealers and shops with a name of their own keep it.
+    CREATE TABLE branches AS SELECT rid, brand, source = 'alltheplaces' OR coalesce(ovt_dataset = 'AllThePlaces', FALSE) AS finder,
+      coalesce(starts_with(lower(name), lower(city)) AND regexp_full_match(lower(name)[length(city) + 1:], '(,? +[a-z]{2})?( *\\(.*\\))?'), FALSE)
+        OR regexp_full_match(name, '[^,]+, [A-Z]{2}') AS town,
+      coalesce(contains(lower(street), lower(name)), FALSE) AS street_only
+      FROM src WHERE brand_wikidata IS NOT NULL AND name IS NOT NULL
+        AND NOT contains(regexp_replace(lower(name), '[^a-z0-9]+', '', 'g'), left(regexp_replace(lower(brand), '[^a-z0-9]+', '', 'g'), 4));
+    CREATE TABLE branch_finders AS SELECT brand FROM branches
+      JOIN (SELECT brand, count(*) AS n FROM src WHERE brand_wikidata IS NOT NULL
+              AND (source = 'alltheplaces' OR ovt_dataset = 'AllThePlaces') GROUP BY 1) USING (brand)
+      WHERE finder GROUP BY brand, n HAVING count(*) >= n * 0.9 AND count(*) FILTER (WHERE town OR street_only) >= greatest(3, n * 0.08);
+    UPDATE src SET name = CASE WHEN b.town OR b.street_only THEN src.brand ELSE src.brand || ' – ' || src.name END
+      FROM branches b WHERE b.rid = src.rid AND (b.town OR (b.finder AND b.brand IN (SELECT brand FROM branch_finders)));
+    DROP TABLE branches; DROP TABLE branch_finders;
     CREATE VIEW src2 AS SELECT * EXCLUDE (region), ${stateCodeSql('region')} AS state,
       nullif(regexp_extract(postcode, '^\\s*(\\d{5})', 1), '') AS zip5,
       regexp_replace(coalesce(phone, ''), '[^0-9]', '', 'g') AS phone_digits
@@ -490,7 +507,11 @@ async function main() {
       CASE WHEN domain_raw IS NULL OR list_contains([${SHARED_DOMAINS.map(literal).join(', ')}], domain_raw)
              OR len(list_filter([${SHARED_DOMAINS.map(literal).join(', ')}], d -> ends_with(domain_raw, '.' || d))) > 0
            THEN NULL ELSE domain_raw END AS website_domain,
-      (reg_home_like OR ${homeLikeSql()}) AS home_like_kind,
+      coalesce(reg_home_like OR ${homeLikeSql()}, FALSE) AS home_like_kind,
+      -- An official record's own address made it look run from home: a PO box, an apartment, or no suite, floor or
+      -- building in it (publicRecords/normalize.js#homeLike). A contractor's or a person's own licence is home-like
+      -- whatever its address is.
+      coalesce(reg_home_like AND NOT is_individual AND reg_kind <> 'contractor_licence' AND NOT coalesce(${homeLikeSql()}, FALSE), FALSE) AS home_like_by_address,
       coalesce(reg_not_commercial_kind, ${notCommercialKindSql()}) AS not_commercial_kind,
       (individual_credential OR ${isPractitionerSql()}) AS is_practitioner
       FROM all_rows WHERE NOT not_business ${inScope ? `AND ${inScope.slice(6)}` : ''};
@@ -526,64 +547,66 @@ async function main() {
   });
 
   // 3. Fold listings and registry records that are one business (lib/tie.cjs).
-  const blocksFile = path.join(opts.work, 'blocks.ndjson');
-  const linksFile = path.join(opts.work, 'links.ndjson');
-  const tiesFile = path.join(opts.work, 'ties.ndjson');
+  const tieFile = (name) => path.join(opts.work, `tie-${name}.ndjson`);
+  const tiesFile = tieFile('out');
+  const blockColumns = 'rid, f, name, street, city, postcode, state, brand_wikidata, lat, lng';
+  const side = (r) => `{rid: ${r}.rid, f: ${r}.f, street: ${r}.street, postcode: ${r}.postcode, lat: ${r}.lat, lng: ${r}.lng}`;
   await run(`
-    CREATE VIEW keyed AS SELECT rid, name, street, postcode, state, brand_wikidata, lat, lng, phone_e164,
-      CASE WHEN zip5 IS NOT NULL AND regexp_matches(coalesce(street, ''), '^\\s*\\d')
-           THEN regexp_extract(street, '^\\s*(\\d+)', 1) || '|' || zip5 END AS house_zip
-      FROM rows;
-    COPY (
-      SELECT block, rid, name, street, postcode, state, brand_wikidata, lat, lng FROM (
-        SELECT 'p:' || phone_e164 AS block, * FROM keyed WHERE phone_e164 IN (
-          SELECT phone_e164 FROM keyed WHERE phone_e164 IS NOT NULL GROUP BY 1 HAVING count(*) > 1)
-        UNION ALL
-        SELECT 'a:' || house_zip AS block, * FROM keyed WHERE house_zip IN (
-          SELECT house_zip FROM keyed WHERE house_zip IS NOT NULL GROUP BY 1 HAVING count(*) > 1)
-      ) ORDER BY block
-    ) TO ${literal(blocksFile)} (FORMAT JSON);
-    COPY (
-      -- AllThePlaces record links from Overture
-      SELECT o.rid AS a, t.rid AS b, 'atp_record' AS reason, FALSE AS check_name,
-        NULL::VARCHAR AS a_name, NULL::VARCHAR AS b_name
-      FROM rows o JOIN rows t ON t.source = 'alltheplaces' AND t.source_id = o.atp_link
+    CREATE VIEW keyed AS SELECT r.rid, r.name, r.street, r.city, r.postcode, r.zip5, r.state, r.brand_wikidata, r.lat, r.lng,
+      r.phone_e164, r.source, r.source_id, r.atp_link, r.tie_npi, r.tie_usdot, r.tie_ein, r.tie_ubi,
+      ${flagsSql('r', 't.source_id IS NOT NULL')} AS f,
+      CASE WHEN r.zip5 IS NOT NULL AND regexp_matches(coalesce(r.street, ''), '^\\s*\\d')
+           THEN regexp_extract(r.street, '^\\s*(\\d+)', 1) || '|' || r.zip5 END AS house_zip,
+      CASE WHEN r.is_place AND r.lat IS NOT NULL AND r.lng IS NOT NULL AND regexp_matches(coalesce(r.street, ''), '^\\s*\\d')
+           THEN regexp_extract(r.street, '^\\s*(\\d+)', 1) || '|' || round(r.lat, 2) || '|' || round(r.lng, 2) END AS house_here
+      FROM rows r LEFT JOIN (SELECT source_id FROM rows WHERE source = 'alltheplaces') t ON t.source_id = r.atp_link;
+    -- Every file is in one order, so a rebuild from the same rows folds them the same way.
+    COPY (SELECT house_zip AS block, ${blockColumns} FROM keyed WHERE house_zip IN (
+        SELECT house_zip FROM keyed WHERE house_zip IS NOT NULL GROUP BY 1 HAVING count(*) > 1)
+      ORDER BY block, rid) TO ${literal(tieFile('addresses'))} (FORMAT JSON);
+    -- Listings with one house number in one square of about a kilometre, where a ZIP is missing or another one is given.
+    COPY (SELECT house_here AS block, ${blockColumns} FROM keyed WHERE house_here IN (
+        SELECT house_here FROM keyed WHERE house_here IS NOT NULL GROUP BY 1
+        HAVING count(*) > 1 AND (count(DISTINCT zip5) > 1 OR bool_or(zip5 IS NULL)))
+      ORDER BY block, rid) TO ${literal(tieFile('houses'))} (FORMAT JSON);
+    COPY (SELECT phone_e164 AS block, ${blockColumns} FROM keyed WHERE phone_e164 IN (
+        SELECT phone_e164 FROM keyed WHERE phone_e164 IS NOT NULL GROUP BY 1 HAVING count(*) > 1)
+      ORDER BY block, rid) TO ${literal(tieFile('phones'))} (FORMAT JSON);
+    COPY (SELECT * FROM (
+      -- An Overture row and the AllThePlaces record it was taken from.
+      SELECT 'atp_record' AS reason, ${side('o')} AS a, ${side('t')} AS b
+      FROM keyed o JOIN keyed t ON t.source = 'alltheplaces' AND t.source_id = o.atp_link
       WHERE o.source <> 'alltheplaces' AND o.atp_link IS NOT NULL
       UNION ALL
-      -- Exact NPI ties (1-to-1 federal provider number)
-      SELECT a.rid AS a, b.rid AS b, 'npi' AS reason, FALSE AS check_name,
-        NULL::VARCHAR AS a_name, NULL::VARCHAR AS b_name
-      FROM (SELECT rid, tie_npi FROM rows WHERE tie_npi IS NOT NULL) a
-      JOIN (SELECT rid, tie_npi FROM rows WHERE tie_npi IS NOT NULL) b
-        ON a.tie_npi = b.tie_npi AND a.rid < b.rid
+      -- One NPI is one health care provider, one USDOT number one carrier.
+      SELECT 'npi', ${side('a')}, ${side('b')} FROM keyed a JOIN keyed b ON a.tie_npi = b.tie_npi AND a.rid < b.rid
       UNION ALL
-      -- Exact USDOT ties (1-to-1 federal carrier number)
-      SELECT a.rid AS a, b.rid AS b, 'usdot' AS reason, FALSE AS check_name,
-        NULL::VARCHAR AS a_name, NULL::VARCHAR AS b_name
-      FROM (SELECT rid, tie_usdot FROM rows WHERE tie_usdot IS NOT NULL) a
-      JOIN (SELECT rid, tie_usdot FROM rows WHERE tie_usdot IS NOT NULL) b
-        ON a.tie_usdot = b.tie_usdot AND a.rid < b.rid
+      SELECT 'usdot', ${side('a')}, ${side('b')} FROM keyed a JOIN keyed b ON a.tie_usdot = b.tie_usdot AND a.rid < b.rid
+      ) ORDER BY reason, a.rid, b.rid
+    ) TO ${literal(tieFile('records'))} (FORMAT JSON);
+    -- One EIN or Washington UBI is one company, with as many places as it has.
+    COPY (
+      SELECT 'ein:' || tie_ein AS block, 'ein' AS reason, ${blockColumns} FROM keyed WHERE tie_ein IN (
+        SELECT tie_ein FROM keyed WHERE tie_ein IS NOT NULL GROUP BY 1 HAVING count(*) BETWEEN 2 AND 50)
       UNION ALL
-      -- Exact EIN ties (names must agree so distinct affiliates under one corporate EIN stay separate)
-      SELECT a.rid AS a, b.rid AS b, 'ein' AS reason, TRUE AS check_name, a.name AS a_name, b.name AS b_name
-      FROM (SELECT rid, name, tie_ein FROM rows WHERE tie_ein IN (
-        SELECT tie_ein FROM rows WHERE tie_ein IS NOT NULL GROUP BY 1 HAVING count(*) BETWEEN 2 AND 50)) a
-      JOIN (SELECT rid, name, tie_ein FROM rows WHERE tie_ein IS NOT NULL) b
-        ON a.tie_ein = b.tie_ein AND a.rid < b.rid
-      UNION ALL
-      -- Exact WA UBI ties (names must agree)
-      SELECT a.rid AS a, b.rid AS b, 'ubi' AS reason, TRUE AS check_name, a.name AS a_name, b.name AS b_name
-      FROM (SELECT rid, name, tie_ubi FROM rows WHERE tie_ubi IN (
-        SELECT tie_ubi FROM rows WHERE tie_ubi IS NOT NULL GROUP BY 1 HAVING count(*) BETWEEN 2 AND 50)) a
-      JOIN (SELECT rid, name, tie_ubi FROM rows WHERE tie_ubi IS NOT NULL) b
-        ON a.tie_ubi = b.tie_ubi AND a.rid < b.rid
-    ) TO ${literal(linksFile)} (FORMAT JSON);
+      SELECT 'ubi:' || tie_ubi, 'ubi', ${blockColumns} FROM keyed WHERE tie_ubi IN (
+        SELECT tie_ubi FROM keyed WHERE tie_ubi IS NOT NULL GROUP BY 1 HAVING count(*) BETWEEN 2 AND 50)
+      ORDER BY block, rid
+    ) TO ${literal(tieFile('companies'))} (FORMAT JSON);
   `);
   let foldStarted = Date.now();
-  const tieCounts = await foldBlocks({ blocksFile, linksFile, outFile: tiesFile });
+  const tieCounts = await foldBlocks({
+    addressesFile: tieFile('addresses'), housesFile: tieFile('houses'), phonesFile: tieFile('phones'),
+    recordsFile: tieFile('records'), companiesFile: tieFile('companies'),
+    outFile: tiesFile, atHomeFile: tieFile('at-home'), size: rowsOf(await run('SELECT max(rid) AS n FROM rows'))[0].n,
+  });
   log(`tie: ${JSON.stringify(tieCounts)} in ${Math.round((Date.now() - foldStarted) / 1000)} s`);
-  fs.rmSync(blocksFile, { force: true });
-  fs.rmSync(linksFile, { force: true });
+  await run(`
+    ALTER TABLE rows ADD COLUMN at_home BOOLEAN DEFAULT FALSE;
+    UPDATE rows SET at_home = TRUE
+      WHERE rid IN (SELECT rid FROM read_json(${literal(tieFile('at-home'))}, format='newline_delimited', columns={rid: 'BIGINT'}));
+  `);
+  for (const name of ['addresses', 'houses', 'phones', 'records', 'companies', 'at-home']) fs.rmSync(tieFile(name), { force: true });
 
   // 4. One row per business (docs/product/business-catalog-v2/04-build-plan-and-step-specs.md Step 1):
   //    - Display fields keep rich taxonomy first (non-frozen Overture > Foursquare > frozen Overture Microsoft >
@@ -609,11 +632,20 @@ async function main() {
     AND NOT regexp_matches(lower(r.street), '\\b(p\\.?\\s*o\\.?\\s*box|post office box)\\b'),
     FALSE
   )`;
+  // The address of a shop on its chain's own store list: nobody's home, whatever a record's address or the kind of a
+  // listing there suggests ("Walmart House Cleaning Services"). Not an agent's or an adviser's office, and not where the
+  // county has a home.
+  const storeHouseExpr = `CASE WHEN (r.source = 'alltheplaces' OR r.ovt_dataset IS NOT DISTINCT FROM 'AllThePlaces') AND r.brand_wikidata IS NOT NULL
+      AND NOT r.home_like_kind AND NOT r.is_practitioner AND coalesce(r.category, '') NOT LIKE 'office=%'
+      AND coalesce(r.nad_use, '') <> 'residential' AND ${realStreetExpr} AND r.zip5 IS NOT NULL
+    THEN regexp_extract(r.street, '^\\s*0*(\\d+)', 1) || '|' || r.zip5 END`;
+  const untold = (when, columns) => columns.map((c) => `CASE WHEN NOT base.${when} THEN base.${c} END AS ${c}`).join(', ');
   foldStarted = Date.now();
   await run(`
     CREATE TABLE ties AS SELECT * FROM read_json(${literal(tiesFile)}, format='newline_delimited',
       columns={rid: 'BIGINT', g: 'BIGINT', reason: 'VARCHAR'});
   `);
+  await run(`CREATE TABLE parts AS ${partsOfPlacesSql()};`, { threads: 2 });
   await permitPins.groups();
   await run(`
     CREATE TABLE grouped AS
@@ -627,7 +659,11 @@ async function main() {
         CASE WHEN NOT r.is_place THEN r.phone_e164 END AS reg_phone_e164,
         CASE WHEN r.website_domain IS NOT NULL THEN r.website END AS owned_website, r.website AS any_website,
         r.website_domain, r.socials, r.emails, r.hours_json, r.store_url, r.open_status, r.confidence, r.source_date,
-        r.home_like_kind, r.not_commercial_kind, r.is_practitioner,
+        (r.home_like_kind OR r.at_home) AS home_like_kind,
+        (r.at_home OR (r.home_like_kind AND NOT r.home_like_by_address)) AS home_like_sure,
+        (NOT r.is_place AND r.home_like_kind AND NOT r.home_like_by_address) AS home_like_licence,
+        list_filter([${storeHouseExpr}], lambda h: h IS NOT NULL) AS store_houses,
+        r.not_commercial_kind, r.is_practitioner,
         r.is_place AS has_place_listing, r.is_individual, r.individual_credential,
         CASE WHEN NOT r.is_place THEN r.source END AS reg_source,
         CASE WHEN NOT r.is_place THEN r.source_id END AS reg_source_id,
@@ -639,10 +675,13 @@ async function main() {
         CASE WHEN r.source = 'alltheplaces' THEN r.source_id END AS atp_id
       FROM rows r ANTI JOIN ties t USING (rid);
     CREATE TABLE tied_rows AS
-      SELECT base.*,
-        {p: (CASE WHEN base.is_frozen_msft THEN 18 ELSE (${REGISTRY_PRIO_SQL.replace(/\br\.source\b/g, 'base.source')}) END)
-            + coalesce(base.confidence, 0.8) + CASE WHEN base.street IS NOT NULL THEN 0.01 ELSE 0 END,
-         k: base.skey} AS prio,
+      SELECT base.* EXCLUDE (rank)
+          -- A part of the place has a kind and hours of its own and may close alone. A guest, somebody else's cash
+          -- machine, has its own brand, phone and website too.
+          REPLACE (${untold('is_part', ['category', 'hours_json', 'open_status'])},
+                   ${untold('is_guest', ['brand', 'phone_e164', 'website', 'website_domain', 'store_url', 'socials', 'emails'])}),
+        -- A part's row comes after every other listing's and before every record's.
+        {p: CASE WHEN base.is_part THEN 9 + base.rank / 40 ELSE base.rank END, k: base.skey} AS prio,
         {pl: base.is_place,
          hs: base.has_real_street,
          l: base.lat IS NOT NULL AND base.lng IS NOT NULL,
@@ -676,10 +715,14 @@ async function main() {
       FROM (
         SELECT t.g, t.reason, r.*,
           ${frozenMsftExpr} AS is_frozen_msft,
-          ${realStreetExpr} AS has_real_street
-        FROM rows r JOIN ties t USING (rid)
+          ${realStreetExpr} AS has_real_street,
+          ${storeHouseExpr} AS store_house,
+          p.rid IS NOT NULL AS is_part, coalesce(p.guest, FALSE) AS is_guest,
+          (CASE WHEN is_frozen_msft THEN 18 ELSE (${REGISTRY_PRIO_SQL}) END) + coalesce(r.confidence, 0.8)
+            + CASE WHEN r.street IS NOT NULL THEN 0.01 ELSE 0 END AS rank
+        FROM rows r JOIN ties t USING (rid) LEFT JOIN parts p USING (rid)
       ) base;
-    DROP VIEW keyed; DROP TABLE ties; DROP TABLE rows;
+    DROP VIEW keyed; DROP TABLE ties; DROP TABLE parts; DROP TABLE rows;
   `, { threads: 2 });
   const GROUP_BUCKETS = 16;
   for (let bucket = 0; bucket < GROUP_BUCKETS; bucket += 1) {
@@ -723,7 +766,11 @@ async function main() {
         END AS open_status,
         max(r.confidence) AS confidence,
         coalesce(max(r.source_date) FILTER (WHERE r.is_place), max(r.source_date)) AS source_date,
-        bool_or(r.home_like_kind) AS home_like_kind,
+        bool_or(r.home_like_kind OR r.at_home) AS home_like_kind,
+        -- By a licence or by what the business does, not only by a record's address.
+        bool_or(r.at_home OR (r.home_like_kind AND NOT r.home_like_by_address)) AS home_like_sure,
+        bool_or(NOT r.is_place AND r.home_like_kind AND NOT r.home_like_by_address) AS home_like_licence,
+        coalesce(list_distinct(list(r.store_house) FILTER (WHERE r.store_house IS NOT NULL)), []) AS store_houses,
         nullif(arg_max(coalesce(r.not_commercial_kind, ''), r.prio), '') AS not_commercial_kind,
         arg_max(r.is_practitioner, r.prio) AS is_practitioner,
         bool_or(r.is_place) AS has_place_listing,
@@ -768,11 +815,16 @@ async function main() {
       coalesce(place_phone_e164, reg_phone_e164) AS phone_e164,
       (place_phone_e164 IS NULL AND reg_phone_e164 IS NOT NULL) AS phone_is_registry,
       CASE WHEN place_phone_e164 IS NOT NULL AND reg_phone_e164 IS NOT NULL THEN reg_phone_e164 ELSE NULL END AS extra_reg_phone_e164,
-      (home_like_kind
-        OR is_individual
+      (is_individual
         OR addr.street IS NULL
         OR NOT regexp_matches(addr.street, '^\\s*\\d')
-        OR regexp_matches(lower(addr.street), '\\b(p\\.?\\s*o\\.?\\s*box|post office box)\\b')) AS home_like
+        OR regexp_matches(lower(addr.street), '\\b(p\\.?\\s*o\\.?\\s*box|post office box)\\b')) AS no_street_to_show,
+      -- The chain's own list has a store at this very address. Only a contractor's or a person's licence there hides it.
+      (home_like_kind AND NOT home_like_licence AND coalesce(list_contains(store_houses,
+        regexp_extract(addr.street, '^\\s*0*(\\d+)', 1) || '|' || addr.zip5), FALSE)) AS on_store_list,
+      (no_street_to_show OR (home_like_kind AND NOT on_store_list)) AS home_like,
+      -- Hidden only by such a guess. A permit for a storefront at the address can still show it (step 5.5).
+      (has_place_listing AND NOT no_street_to_show AND home_like_kind AND NOT home_like_sure AND NOT on_store_list) AS home_like_guessed
       FROM grouped g;
     CREATE TABLE zip_middle AS SELECT zipcode, median(lat_raw) AS lat, median(lng_raw) AS lng
       FROM shaped WHERE has_place_listing AND zipcode IS NOT NULL AND lat_raw IS NOT NULL AND NOT home_like GROUP BY 1;
@@ -791,7 +843,8 @@ async function main() {
     DROP VIEW shaped; DROP TABLE grouped;
   `);
 
-  // 5.5. The storefronts no listing has, from public permits (Step 5): the only registry records with a point.
+  // 5.5. Public permits (Step 5): the storefronts no listing has, the only registry records with a point, and the
+  //      listings whose address only a guess hides, where a permit shows it is a shop's.
   const storefronts = await permitPins.pin();
   const frozenMsftCount = rowsOf(await run('SELECT count(*) FILTER (WHERE addr_frozen_msft)::BIGINT AS n FROM shown'))[0].n;
 
@@ -872,7 +925,7 @@ async function main() {
       s.phone_e164, s.phone_is_registry, s.extra_reg_phone_e164,
       coalesce(s.owned_website, s.any_website) AS website, s.website_domain, s.socials,
       s.hours_json, s.store_url, s.open_status, s.confidence, s.source_date, s.home_like,
-      s.address_status, s.permit_key, s.pin_drift_m, s.addr_frozen_msft, s.addr_ovt_dataset, s.addr_ovt_version,
+      s.address_status, s.permit_key, s.on_store_list, s.pin_drift_m, s.addr_frozen_msft, s.addr_ovt_dataset, s.addr_ovt_version,
       s.has_place_listing, s.is_individual, s.individual_credential,
       s.not_commercial_kind, s.is_practitioner,
       s.reg_source, s.reg_source_id, s.reg_kind, s.reg_status, s.reg_since, s.reg_licence,
@@ -940,9 +993,11 @@ async function main() {
       count(*) FILTER (WHERE home_like AND lat = private.lat AND lng = private.lng) AS home_like_on_own_point,
       count(*) FILTER (WHERE has_place_listing) AS with_place_listing,
       count(*) FILTER (WHERE NOT has_place_listing) AS registry_only,
-      count(*) FILTER (WHERE permit_key IS NOT NULL) AS storefronts_from_permits,
-      count(*) FILTER (WHERE permit_key IS NOT NULL AND (has_place_listing OR is_individual OR home_like OR street IS NULL OR lat IS NULL
-        OR not_commercial_kind IS NOT NULL OR (phone_e164 IS NOT NULL AND NOT phone_is_registry))) AS storefronts_breaking_a_rule,
+      count(*) FILTER (WHERE permit_key IS NOT NULL AND NOT has_place_listing) AS storefronts_from_permits,
+      count(*) FILTER (WHERE permit_key IS NOT NULL AND has_place_listing) AS listings_shown_by_permit,
+      count(*) FILTER (WHERE on_store_list AND NOT home_like) AS listings_shown_by_store_list,
+      count(*) FILTER (WHERE permit_key IS NOT NULL AND (is_individual OR home_like OR street IS NULL OR not_commercial_kind IS NOT NULL
+        OR (NOT has_place_listing AND (lat IS NULL OR (phone_e164 IS NOT NULL AND NOT phone_is_registry))))) AS storefronts_breaking_a_rule,
       count(*) FILTER (WHERE permit_key IS NULL AND NOT has_place_listing AND lat IS NOT NULL) AS registry_only_with_point,
       count(*) FILTER (WHERE reg_source IS NOT NULL) AS with_registry_record,
       count(*) FILTER (WHERE has_place_listing AND reg_source IS NOT NULL) AS tied_place_and_registry,
