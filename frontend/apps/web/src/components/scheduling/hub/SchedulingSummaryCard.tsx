@@ -19,7 +19,7 @@ import {
   RotateCcw,
   Share2,
 } from "lucide-react";
-import Link from "next/link";
+import Link from "@/components/scheduling/OwnerLink";
 import * as api from "@pantopus/api";
 import type {
   BookingsSummary,

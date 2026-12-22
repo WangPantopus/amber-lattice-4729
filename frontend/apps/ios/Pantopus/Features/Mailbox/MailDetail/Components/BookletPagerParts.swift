@@ -88,6 +88,7 @@ struct BookletOCRCard: View {
                     action(icon: .copy, label: copied ? "Copied" : "Copy text", color: Theme.Color.primary600)
                         .frame(minHeight: 44)
                         .contentShape(Rectangle())
+                        .mailWordHighlight()
                 }
                 .buttonStyle(.plain)
             }
@@ -215,6 +216,7 @@ struct BookletPageImage: View {
                             .padding(.vertical, Spacing.s2)
                             .frame(minHeight: 44)
                             .background(Theme.Color.primary50, in: RoundedRectangle(cornerRadius: Radii.pill))
+                            .pointerLift(cornerRadius: Radii.pill)
                     }
                     .buttonStyle(.plain)
                     .accessibilityLabel("Retry page \(pageNumber)")

@@ -36,7 +36,9 @@ struct HomeInvitationDecisionView: View {
                 Button("Use another account") { accountSwitchLifetime = model.generation }
                     .frame(minHeight: 44).disabled(model.isWorking).accessibilityIdentifier("homeInvitationSwitchAccount")
             }
-            .padding(Spacing.s5).frame(maxWidth: .infinity, alignment: .leading)
+            .padding(Spacing.s5)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .shortPageCard()
         }
         .background(Theme.Color.appBg)
         .accessibilityIdentifier("homeInvitationDecision")

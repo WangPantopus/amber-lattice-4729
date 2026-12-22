@@ -47,6 +47,7 @@ struct MomentsMapView: View {
     @State private var pinTappedAt = Date.distantPast
     @Environment(\.accessibilityReduceMotion) var reduceMotion
     @Environment(\.scenePhase) private var scenePhase
+    @Environment(\.appSceneID) var sceneID
     @Environment(\.colorScheme) var colorScheme
     @Environment(AuthManager.self) private var auth
     /// How the iPhone Duo is held (`.phone` on phones), as the Moments tab reads it.
@@ -128,11 +129,8 @@ struct MomentsMapView: View {
         .onChange(of: viewModel.recenterRequest) { _, _ in recenter() }
         .onChange(of: viewModel.placeRequest) { _, place in showPlace(place) }
         .onChange(of: uploads.finished) { _, _ in
-            // "Your Moment is live" while the map shows somewhere else: go to the new ring.
-            if let spot = uploads.liveSpot {
-                uploads.liveSpot = nil
-                bringIntoView(spot)
-            }
+            // "Your Moment is live" while the map shows somewhere else: go to the new ring, in the window in use.
+            if let spot = uploads.takeLive(in: sceneID).spot { bringIntoView(spot) }
             Task {
                 // The real ring first, then the posting ring makes way: nothing jumps.
                 await viewModel.load()
@@ -161,12 +159,13 @@ struct MomentsMapView: View {
             if phase == .active { Task { await viewModel.load() } }
         }
         .onAppear(perform: restoreCamera)
-        .alert(uploads.notice ?? "", isPresented: Binding(get: { uploads.notice != nil }, set: { if !$0 { uploads.notice = nil } })) {
+        .alert(uploads.notice ?? "", isPresented: saysNotice) {
             Button("OK", role: .cancel) {}
         }
         .offlineBanner(isOffline: !NetworkMonitor.shared.isOnline)
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("moments.map")
+        .offersKeys(create: newMomentKey)
     }
 
     /// You, as your posting ring shows you.

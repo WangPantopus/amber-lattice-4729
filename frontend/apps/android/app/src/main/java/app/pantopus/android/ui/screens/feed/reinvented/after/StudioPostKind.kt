@@ -26,12 +26,12 @@ enum class StudioPostKind(
     ALERT("alert", "Heads-up", "Shows first, in red, on the map", "heads_up"),
     LOST_FOUND("lost_found", "Lost and found", "Stays until it's claimed", "lost_found"),
     SPOT("recommendation", "Spot", "Stays on the map and in your Atlas", "recommend"),
-    LEARNING("local_update", "Learning", "Stays on the map and in your Atlas", "local_update"),
+    LEARNING("local_update", "Update", "Stays on the map and in your Atlas", "local_update"),
     EVENT("event", "Event", "Shows on the map until it happens", "event"),
     LOCAL_WIN("neighborhood_win", "Local win", "Stays on the map and in your Atlas", "neighborhood_win"),
     ;
 
-    /** A Spot, Learning or Event may also go to Explore (CONTRACT 6d, 6f); the others stay tied to the place. */
+    /** A Spot, Update or Event may also go to Explore (CONTRACT 6d, 6f); the others stay tied to the place. */
     val mayGoToExplore: Boolean get() = this == SPOT || this == LEARNING || this == EVENT
 
     companion object {

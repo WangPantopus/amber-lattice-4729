@@ -101,7 +101,8 @@ struct StoryReaderView: View {
         .environment(\.colorScheme, paper.colorScheme)
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
         .sheet(item: $openedLink) { link in
-            MagazineSafari(url: link.url).ignoresSafeArea()
+            // A web page: page-sized on an iPad, not a narrow form.
+            MagazineSafari(url: link.url).ignoresSafeArea().presentationSizingPageOnIPad()
         }
         .modifier(MagazineCalendarFlow(deniedEvent: $calendarDenied))
         .modifier(StoryReaderTalkSurfaces(talk: reader.talk))

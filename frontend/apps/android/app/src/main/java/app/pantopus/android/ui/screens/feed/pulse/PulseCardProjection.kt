@@ -97,6 +97,7 @@ internal fun pulseCardContent(
         meta = metaString(post, topic),
         intent = intent,
         chipLabel = pulseChipLabel(post, intent),
+        kind = PulsePostKind.of(post, solvedHere = isSolved),
         story = story,
         conversation = pulseConversation(post.conversation),
         isVisitor = showsVisitorBadge(post),

@@ -58,6 +58,7 @@ struct AssetLinkCard: View {
                 RoundedRectangle(cornerRadius: Radii.lg, style: .continuous)
                     .stroke(Theme.Color.appBorder, lineWidth: 1)
             )
+            .pointerCardHover()
         }
         .buttonStyle(.plain)
         .accessibilityIdentifier("homeRecords_asset_\(asset.id)")

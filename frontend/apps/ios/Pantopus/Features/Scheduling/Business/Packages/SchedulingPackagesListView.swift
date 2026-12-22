@@ -29,6 +29,7 @@ struct SchedulingPackagesListView: View {
                 }
             })
             content
+                .keepsWideColumnsWidth()
         }
         .background(Theme.Color.appBg)
         .navigationBarBackButtonHidden(true)
@@ -60,6 +61,7 @@ struct SchedulingPackagesListView: View {
                 if model.filter == .active { intro }
                 if let actionError = model.actionError {
                     PkgNote(tone: .error, icon: .alertTriangle, text: actionError)
+                        .overLeadingColumn()
                         .accessibilityIdentifier("packagesListActionError")
                 }
                 stateForFilter
@@ -84,22 +86,17 @@ struct SchedulingPackagesListView: View {
                 emptyArchived
             }
         } else {
-            PkgRowCard {
-                ForEach(Array(model.visiblePackages.enumerated()), id: \.element.id) { index, package in
-                    PackagePill(
-                        package: package,
-                        subtitle: model.subtitle(for: package),
-                        soldLabel: model.soldLabel(for: package),
-                        accent: model.accent,
-                        accentBg: model.theme.accentBg,
-                        onTap: { model.openPackage(package) },
-                        onArchive: { Task { await model.archive(package) } },
-                        onRestore: { Task { await model.restore(package) } }
-                    )
-                    if index < model.visiblePackages.count - 1 {
-                        Divider().background(Theme.Color.appBorder)
-                    }
-                }
+            PackageCards(items: model.visiblePackages) { package in
+                PackagePill(
+                    package: package,
+                    subtitle: model.subtitle(for: package),
+                    soldLabel: model.soldLabel(for: package),
+                    accent: model.accent,
+                    accentBg: model.theme.accentBg,
+                    onTap: { model.openPackage(package) },
+                    onArchive: { Task { await model.archive(package) } },
+                    onRestore: { Task { await model.restore(package) } }
+                )
             }
         }
     }
@@ -110,6 +107,7 @@ struct SchedulingPackagesListView: View {
             selectedIndex: model.filter.rawValue,
             accent: model.accent
         ) { idx in model.filter = SchedulingPackagesListViewModel.Filter(rawValue: idx) ?? .active }
+            .overLeadingColumn()
     }
 
     private var intro: some View {
@@ -118,6 +116,7 @@ struct SchedulingPackagesListView: View {
             .foregroundStyle(Theme.Color.appTextSecondary)
             .fixedSize(horizontal: false, vertical: true)
             .padding(.horizontal, Spacing.s1)
+            .overLeadingColumn()
     }
 
     // MARK: Empty / gate
@@ -131,6 +130,9 @@ struct SchedulingPackagesListView: View {
             tint: model.theme.accentBg,
             accent: model.accent
         )
+        // The list keeps the open Duo's whole width; the note and its button keep the reading width, centered.
+        .readableWidth()
+        .frame(maxWidth: .infinity)
         .padding(.top, Spacing.s10)
     }
 
@@ -194,7 +196,7 @@ struct SchedulingPackagesListView: View {
             )
             .clipShape(RoundedRectangle(cornerRadius: Radii.xl, style: .continuous))
         }
-        .frame(maxWidth: .infinity)
+        .centeredClearOfFold()
         .padding(.top, Spacing.s8)
         .padding(.horizontal, Spacing.s4)
     }
@@ -205,26 +207,60 @@ struct SchedulingPackagesListView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: Spacing.s3) {
                 Shimmer(height: 36, cornerRadius: 9)
-                PkgRowCard {
-                    ForEach(0..<3, id: \.self) { i in
-                        HStack(spacing: 11) {
-                            Shimmer(width: 38, height: 38, cornerRadius: 11)
-                            VStack(alignment: .leading, spacing: 6) {
-                                Shimmer(width: 150, height: 12)
-                                Shimmer(width: 190, height: 9)
-                                Shimmer(width: 64, height: 15, cornerRadius: Radii.pill)
-                            }
-                            Spacer()
+                    .overLeadingColumn()
+                PackageCards(items: PackagePlaceholder.all) { _ in
+                    HStack(spacing: 11) {
+                        Shimmer(width: 38, height: 38, cornerRadius: 11)
+                        VStack(alignment: .leading, spacing: 6) {
+                            Shimmer(width: 150, height: 12)
+                            Shimmer(width: 190, height: 9)
+                            Shimmer(width: 64, height: 15, cornerRadius: Radii.pill)
                         }
-                        .padding(.vertical, 13)
-                        if i < 2 { Divider().background(Theme.Color.appBorder) }
+                        Spacer()
                     }
+                    .padding(.vertical, 13)
                 }
             }
             .padding(.horizontal, Spacing.s4)
             .padding(.top, Spacing.s3)
         }
     }
+}
+
+// MARK: - Cards
+
+/// The packages: the rows of one card on phones; on a big screen a card each, two across where the window holds two
+/// phone-wide columns.
+private struct PackageCards<Item: Identifiable, Row: View>: View {
+    let items: [Item]
+    @ViewBuilder let row: (Item) -> Row
+
+    var body: some View {
+        if WideLayout.isBigScreen {
+            WideColumns {
+                ForEach(Array(items.enumerated()), id: \.element.id) { index, item in
+                    PkgRowCard { row(item) }
+                        .schedulingSection(index.isMultiple(of: 2) ? .leading : .trailing, order: index, spacing: Spacing.s3)
+                }
+            }
+        } else {
+            PkgRowCard {
+                ForEach(Array(items.enumerated()), id: \.element.id) { index, item in
+                    row(item)
+                    if index < items.count - 1 {
+                        Divider().background(Theme.Color.appBorder)
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// A row still to come, while the list loads.
+private struct PackagePlaceholder: Identifiable {
+    let id: Int
+
+    static let all = (0..<3).map(PackagePlaceholder.init)
 }
 
 // MARK: - Row

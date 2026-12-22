@@ -119,7 +119,7 @@ final class WhosFreeViewModel {
 
     /// True when no member has a single free block in what is shown.
     var hasNoFreeTime: Bool {
-        // The whole week is its seven days: the server's answer runs a day past them.
+        // A big screen's whole week is in `week`, day by day.
         let shown = showsWholeWeek ? week.flatMap(\.rows) : rows
         return !shown.isEmpty && shown.allSatisfy { row in row.cells.allSatisfy { $0 != .free } }
     }
@@ -140,9 +140,10 @@ final class WhosFreeViewModel {
         phase = .loading
         loadCount += 1
         let load = loadCount
-        let startOfDay = today
-        let days = viewMode == .day ? 1 : 7
-        let end = tzCalendar.date(byAdding: .day, value: days, to: startOfDay) ?? startOfDay
+        let calendar = tzCalendar
+        let startOfDay = calendar.startOfDay(for: Date())
+        let days = viewMode == .day ? 0 : 6 // The server counts the whole last day, so end on the last one shown.
+        let end = calendar.date(byAdding: .day, value: days, to: startOfDay) ?? startOfDay
         do {
             let occupants: OccupantsResponse = try await client.request(
                 HomesEndpoints.listOccupants(homeId: homeId)

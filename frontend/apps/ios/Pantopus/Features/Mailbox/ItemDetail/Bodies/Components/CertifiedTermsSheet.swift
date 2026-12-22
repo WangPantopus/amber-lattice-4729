@@ -36,6 +36,7 @@ public struct CertifiedTermsSheet: View {
                     Icon(.x, size: 20, color: Theme.Color.appText)
                         .frame(width: 44, height: 44)
                         .contentShape(Rectangle())
+                        .pointerHighlight(cornerRadius: Radii.pill)
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel("Close")
@@ -79,6 +80,7 @@ public struct CertifiedTermsSheet: View {
         .background(Theme.Color.appBg)
         // On an iPad, a card fitted to what it says instead of a half-empty sheet.
         .presentationDetentsFittingContentOnIPad([.medium, .large], dragIndicator: .visible)
+        .closesOnEscape { onDismiss() }
         .accessibilityIdentifier("certifiedTermsSheet")
     }
 }
@@ -131,6 +133,7 @@ public struct CertifiedTermsSummaryCard: View {
                     }
                     .foregroundStyle(Theme.Color.primaryInk)
                     .frame(minHeight: 44, alignment: .leading)
+                    .mailWordHighlight()
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel("Review full certified delivery terms")

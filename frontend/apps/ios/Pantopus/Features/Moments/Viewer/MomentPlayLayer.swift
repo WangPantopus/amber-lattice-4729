@@ -120,6 +120,7 @@ struct MomentPlayOverlay: View {
     /// The Moment viewer's name row and caption lie over the picture; false over a post's photo, which has neither.
     var bands = true
     private let store = MomentPlayStore.shared
+    @Environment(\.appSceneID) private var sceneID
     @Environment(\.momentAnswersBeside) private var answersBeside
     /// Each card's own height as laid out (before its scale), to keep it inside what shows.
     @State private var heights: [String: CGFloat] = [:]
@@ -160,9 +161,11 @@ struct MomentPlayOverlay: View {
                 }
             }
         }
-        .sheet(isPresented: Binding(
-            get: { !answersBeside && store.answersOf?.moment == moment.id },
-            set: { if !$0, !answersBeside { store.answersOf = nil } }
+        // Named by its Moment: another window may show another one. Where the answers have their column, no sheet.
+        .sheet(isPresented: AppScenes.shared.oneWindow(
+            store.answers(to: moment.id, beside: answersBeside),
+            "moments.play.answers.\(moment.id)",
+            in: sceneID
         )) {
             if let item = store.answersOf?.item {
                 MomentPlayAnswersList(momentId: moment.id, item: item) { store.answersOf = nil }

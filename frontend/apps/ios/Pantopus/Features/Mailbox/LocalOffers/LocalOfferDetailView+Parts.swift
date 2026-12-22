@@ -54,6 +54,7 @@ extension LocalOfferDetailView {
                     .stroke(Theme.Color.appBorder, lineWidth: 1)
             )
             .contentShape(Rectangle())
+            .pointerLift()
         }
         .buttonStyle(.plain)
         .disabled(!enabled)

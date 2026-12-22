@@ -85,6 +85,7 @@ struct LocalOffersShelf: View {
                 }
                 .frame(minHeight: 44)
                 .contentShape(Rectangle())
+                .mailRowHover()
             }
             .buttonStyle(.plain)
             .accessibilityLabel("Local Offers, \(subtitle)")
@@ -96,6 +97,7 @@ struct LocalOffersShelf: View {
                 Icon(.settings, size: 17, color: Theme.Color.appTextSecondary)
                     .frame(width: 40, height: 44)
                     .contentShape(Rectangle())
+                    .pointerHighlight(cornerRadius: Radii.pill)
             }
             .buttonStyle(.plain)
             .accessibilityLabel("Household offer settings")
@@ -182,6 +184,7 @@ private struct LocalOfferRow: View {
                     .stroke(item.unread ? Theme.Color.warningLight : Theme.Color.appBorder, lineWidth: 1)
             )
             .contentShape(Rectangle())
+            .pointerCardHover()
         }
         .buttonStyle(.plain)
         .accessibilityElement(children: .ignore)
@@ -274,6 +277,7 @@ private struct LocalOffersEmptyLine: View {
                     .foregroundStyle(Theme.Color.primaryInk)
                     .frame(minHeight: 44)
                     .contentShape(Rectangle())
+                    .mailWordHighlight()
             }
             .buttonStyle(.plain)
             .accessibilityIdentifier("localOffersShelf.off.manage")

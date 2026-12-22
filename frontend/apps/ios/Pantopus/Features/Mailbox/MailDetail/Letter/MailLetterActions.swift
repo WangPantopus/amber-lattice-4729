@@ -160,6 +160,7 @@ struct MailLetterActions: View {
                     .strokeBorder(isPressed ? Theme.Color.infoLight : Theme.Color.appBorder, lineWidth: 1)
             )
             .contentShape(Rectangle())
+            .pointerLift()
         }
         .buttonStyle(.plain)
         .disabled(inFlight != nil)
