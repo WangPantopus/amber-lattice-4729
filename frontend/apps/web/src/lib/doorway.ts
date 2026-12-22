@@ -54,6 +54,15 @@ export function doorwayMapHref({ words = '', place, at, miles, intent, openNow }
   });
 }
 
+/** The map at one listing, with its card open: from the list, a search, Pulse. */
+export function listingMapHref(
+  listing: { id: string; lat: number | null; lng: number | null; serves_area?: boolean },
+  opening: Pick<MapOpening, 'words' | 'intent' | 'openNow'> = {},
+): string {
+  const { lat, lng } = listing;
+  return doorwayMapHref({ ...opening, place: listing.id, at: !listing.serves_area && lat != null && lng != null ? { lat, lng } : null });
+}
+
 /** What `doorwayMapHref` says; null for any other address. */
 export function readMapOpening(params: { get(name: string): string | null }): MapOpening | null {
   if (params.get('view') !== 'map') return null;

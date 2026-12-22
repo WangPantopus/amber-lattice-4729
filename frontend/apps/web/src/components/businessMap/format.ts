@@ -3,8 +3,8 @@
 export interface Here {
   lat: number;
   lng: number;
-  /** "from home" or "from you". */
-  from: 'home' | 'you';
+  /** "from home", "from you", or "from here" for an address that was searched. */
+  from: 'home' | 'you' | 'here';
 }
 
 /** Metres between two points. */
@@ -62,6 +62,11 @@ export function websiteHref(url: string): string | null {
   } catch {
     return null;
   }
+}
+
+/** Said over the closest matches when nothing where they looked holds the words (CONTRACT §7, `expanded_search`). */
+export function closestNearLine(near: { city: string | null } | null | undefined): string {
+  return `No matches right here — showing ${near?.city ? `closest near ${near.city}` : 'the closest'}`;
 }
 
 /** Directions to a point, in the map app the device has. */

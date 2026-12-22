@@ -85,16 +85,20 @@ interface UniversalSearchApi {
     ): UniversalSearchItemsResponse
 
     /**
-     * `GET api/businesses/discover?q=&limit=` — route
+     * `GET api/businesses/discover?q=&limit=&lat=&lng=` — route
      * `backend/routes/businesses.js:832` (mounted `backend/app.js:348`).
-     * Returns published `BusinessProfile` rows only. Rejects a `q`
-     * shorter than 2 characters with a 400.
+     * Returns published `BusinessProfile` rows and, with
+     * `include_listings=1`, the listings nobody has claimed yet, nearer
+     * ones first (from the person's home when there is no point). Rejects
+     * a `q` shorter than 2 characters with a 400.
      */
     @GET("api/businesses/discover")
     suspend fun businesses(
         @Query("q") query: String,
         @Query("limit") limit: Int,
         @Query("include_listings") includeListings: Int? = null,
+        @Query("lat") lat: Double? = null,
+        @Query("lng") lng: Double? = null,
     ): UniversalSearchBusinessesResponse
 
     /**

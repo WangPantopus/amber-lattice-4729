@@ -8,6 +8,8 @@
 // too, which is the side to err on. A listing with no house number is home-like as well: its point may be a home.
 // The find route still runs the app's own checks (a Pantopus home at the address) before anything is shown.
 
+const { HOME_NAME } = require('../../../backend/services/businessCatalog/groups.js');
+
 // Overture's broad categories (basic_category) that work at the customer's place.
 const HOME_LIKE_BASIC = [
   'home_service',
@@ -35,6 +37,9 @@ const HOME_LIKE_ATP = ['craft=handyman', 'amenity=childcare', 'amenity=kindergar
 // historic sites. Counted in the report, never put in the catalog.
 const NOT_BUSINESS_ROOTS = ['geographic_entities'];
 const NOT_BUSINESS_BASIC = ['park', 'historic_site', 'lake', 'river', 'mountain', 'beach', 'island', 'forest'];
+// Nor what AllThePlaces lists at people's homes: little free library boxes, named after whoever keeps one, and the
+// houses on the National Register of Historic Places, which come with no kind and no brand (groups.js, HOME_NAME).
+const HOME_KIND_ATP = 'amenity=public_bookcase';
 
 // Not commercial: places kept in the search file for maps and search (e.g. a church can still claim a nonprofit page),
 // but excluded from the honest "live businesses" count in the build report and Census coverage meter (Wave 0).
@@ -113,10 +118,12 @@ function homeLikeSql() {
     OR (source = 'alltheplaces' AND category IN (${list(HOME_LIKE_ATP)})))`;
 }
 
-/** SQL true when a source row isn't a business at all. */
+/** SQL true when a source row (columns source, name, brand, category, basic_category, category_root) isn't a business at all. */
 function notBusinessSql() {
   return `(coalesce(category_root, '') IN (${list(NOT_BUSINESS_ROOTS)})
-    OR coalesce(basic_category, '') IN (${list(NOT_BUSINESS_BASIC)}))`;
+    OR coalesce(basic_category, '') IN (${list(NOT_BUSINESS_BASIC)})
+    OR coalesce(category, '') = '${HOME_KIND_ATP}'
+    OR (source = 'alltheplaces' AND category IS NULL AND brand IS NULL AND regexp_matches(name, '${HOME_NAME}', 'i')))`;
 }
 
 /** SQL returning a non-commercial kind ('worship'|'atm'|'government'|'schools'|'emergency'|'libraries') or NULL. */

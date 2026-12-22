@@ -88,7 +88,7 @@ const REPORT_KINDS: { kind: ListingReportKind; label: string }[] = [
   { kind: 'other', label: 'Something else' },
 ];
 
-function ReportListing({ id }: { id: string }) {
+function ReportListing({ id, at }: { id: string; at: api.businesses.ListingPoint | null }) {
   const [open, setOpen] = useState(false);
   const [kind, setKind] = useState<ListingReportKind | null>(null);
   const [note, setNote] = useState('');
@@ -112,7 +112,7 @@ function ReportListing({ id }: { id: string }) {
     if (!kind || sending) return;
     setSending(true);
     try {
-      await api.businesses.reportBusinessListing(id, { kind, ...(note.trim() ? { note: note.trim().slice(0, 500) } : {}) });
+      await api.businesses.reportBusinessListing(id, { kind, ...(note.trim() ? { note: note.trim().slice(0, 500) } : {}) }, at);
       setSent(true);
     } catch {
       toast.error('Your report didn’t send. Please try again.');
@@ -155,17 +155,23 @@ function ReportListing({ id }: { id: string }) {
 
 // ── A listing (not claimed yet) ──────────────────────────────────────────────────────────────────────────────────────
 
-/** A listing's card, one read for the card and for its pin on the map. */
-export const listingQuery = (id: string) =>
+/** A listing's card, one read for the card and for its pin on the map. `at`: where its pin or row is, when known. */
+export const listingQuery = (id: string, at: api.businesses.ListingPoint | null = null) =>
   queryOptions({
     queryKey: ['businessMap', 'listing', id],
-    queryFn: () => api.businesses.getBusinessListing(id),
+    queryFn: () => api.businesses.getBusinessListing(id, at),
     staleTime: 5 * 60_000,
     retry: false,
   });
 
-export function ListingCard({ id, here, onBack, onClaimed }: { id: string; here: Here | null; onBack(): void; onClaimed(username: string): void }) {
-  const card = useQuery(listingQuery(id));
+export function ListingCard({ id, at = null, here, onBack, onClaimed }: {
+  id: string;
+  at?: api.businesses.ListingPoint | null;
+  here: Here | null;
+  onBack(): void;
+  onClaimed(username: string): void;
+}) {
+  const card = useQuery(listingQuery(id, at));
   const l = card.data?.listing;
   // A listing a business has claimed opens that business's page instead (CONTRACT §6).
   const claimedBy = l?.claimed_by?.username ?? null;
@@ -265,7 +271,7 @@ export function ListingCard({ id, here, onBack, onClaimed }: { id: string; here:
             Is this your business? Claim it
           </Link>
         )}
-        <ReportListing id={l.id} />
+        <ReportListing id={l.id} at={l.lat != null && l.lng != null ? { lat: l.lat, lng: l.lng } : at} />
       </div>
     </article>
   );

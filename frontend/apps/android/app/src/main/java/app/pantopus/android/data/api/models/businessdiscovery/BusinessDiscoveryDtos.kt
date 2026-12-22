@@ -12,6 +12,9 @@ data class BusinessDiscoverySearchResponse(
     @Json(name = "sort_label") val sortLabel: String? = null,
     @Json(name = "banner") val banner: String? = null,
     @Json(name = "listings") val listings: List<BusinessSearchListing> = emptyList(),
+    /** Nothing nearby matched, so these are the closest that do. */
+    @Json(name = "expanded_search") val expandedSearch: Boolean = false,
+    @Json(name = "expanded_near") val expandedNear: BusinessMapNear? = null,
 ) {
     @JsonClass(generateAdapter = true)
     data class Pagination(

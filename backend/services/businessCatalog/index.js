@@ -27,6 +27,7 @@ const { encodeGeohash, decodeGeohashBbox } = require('../../utils/geohash');
 const { normalizeUsNumber } = require('../fastCheck/phoneProvider');
 const publicRecordSources = require('../../config/publicRecordSources');
 const { fold, stateWord, SCHEMA_VERSION, MAX_SCHEMA_VERSION } = require('./format');
+const searchWords = require('../businessMap/searchWords');
 const groups = require('./groups');
 const wordSearch = require('./wordSearch');
 
@@ -462,7 +463,7 @@ function registryMetaOf(handle, row) {
 function placeOf(handle, row, from = null) {
   const hours = parseJson(row.hours_json, null);
   const homeLike = row.is_home_like === 1;
-  const isIndividual = row.is_individual === 1;
+  const isIndividual = row.is_individual === 1 || groups.atSomeonesHome(row);
   const hasPlaceListing = handle && handle.schema >= 2 ? row.has_place_listing === 1 : true;
   const category = row.category || (!hasPlaceListing ? DEFAULT_CATEGORY[row.source] || null : null);
   const codes = parseJson(row.categories_json, []) || [];
@@ -577,12 +578,16 @@ function rank(entries, query, words, from, want) {
 
 const quoted = (words) => words.map((w) => `"${w.replace(/"/g, '')}"`);
 
+/** A word as the start of longer ones, or, when it is on millions of rows, whole beside the longer ones it is short for. */
+function startOf(word) {
+  const [w] = quoted([word]);
+  if (!COMMON_WORDS.has(word)) return `${w}*`;
+  const longer = Object.hasOwn(LONGER_FORMS, word) ? LONGER_FORMS[word] : [];
+  return longer.length ? `(${[w, ...quoted(longer)].join(' OR ')})` : w;
+}
+
 function ftsQuery(words, { state = null, city = null } = {}) {
-  const name = quoted(words).map((w, i) => {
-    if (!COMMON_WORDS.has(words[i])) return `${w}*`;
-    const longer = Object.hasOwn(LONGER_FORMS, words[i]) ? LONGER_FORMS[words[i]] : [];
-    return longer.length ? `(${[w, ...quoted(longer)].join(' OR ')})` : w;
-  }).join(' AND ');
+  const name = words.map(startOf).join(' AND ');
   if (!state) return name;
   const place = city ? quoted(fold(city).split(' ').filter(Boolean)) : [`"${stateWord(state)}"`];
   return `{name brand category} : (${name}) AND city : (${place.join(' AND ')})`;
@@ -624,8 +629,8 @@ async function widerInHandle(handle, words, { state = null, city = null, placeOn
   for (const rid of ids) {
     const row = byRid.get(rid);
     if (!row) continue;
-    // Double privacy guard: individuals are never returned by name search.
-    if (row.is_individual === 1) continue;
+    // Double privacy guard: individuals, and what stands at someone's home, are never returned by name search.
+    if (row.is_individual === 1 || groups.atSomeonesHome(row)) continue;
     if (placeOnly && row.has_place_listing === 0) continue;
     if (!wantedCity || (String(row.city || '').toLowerCase() === wantedCity && row.state === state)) {
       entries.push({ handle, row });
@@ -883,8 +888,9 @@ function extrasOf(handle) {
   return handle.extras;
 }
 
-/** A row's group: the file's own column when it has one, else the groups module from its kinds. */
+/** A row's group: the file's own column when it has one, else the groups module from its kinds. None at someone's home. */
 function groupOfRow(handle, row) {
+  if (groups.atSomeonesHome(row)) return null;
   if (extrasOf(handle).group) return row.category_group || null;
   // The main kind's label first, then the alternates: the build's own order (scripts/business-catalog/lib/sqlite.cjs).
   const codes = parseJson(row.categories_json, null);
@@ -951,7 +957,7 @@ function roughCount(handle, view, most = Number.MAX_SAFE_INTEGER - 1) {
   return sum;
 }
 
-const MAP_COLUMNS = (handle) => `rid, pantopus_id, name, brand, category, categories_json, lat, lng, hours_json,
+const MAP_COLUMNS = (handle) => `rid, pantopus_id, source, name, brand, category, categories_json, lat, lng, hours_json,
   confidence, phone_e164, website, website_domain, geohash6${handle.schema >= 2 ? ', phone_is_registry' : ''}${
   extrasOf(handle).group ? ', category_group' : ''}${extrasOf(handle).addressStatus ? ', address_status' : ''}`;
 
@@ -979,27 +985,190 @@ function rowsInView(handle, view, { groups: wanted = null, most = Infinity, with
   return { rows: out, more };
 }
 
+/**
+ * Every business with a place in a view, the ones the map doesn't show included (closed, serving an area from a home):
+ * name, brand, street, ZIP and point, for telling whether the catalog has a business at all (businessMap/osmTwins.js).
+ * `homeLike`: only those that serve an area, whose point is their ZIP's middle.
+ */
+function* everyPlaceIn(handle, view, { homeLike = false } = {}) {
+  const statement = prepared(handle, `SELECT name, brand, street, zipcode, lat, lng FROM places
+    WHERE ${IN_CELL} AND geohash6 IS NOT NULL${handle.schema >= 2 ? ' AND has_place_listing = 1 AND is_individual = 0' : ''}
+      AND is_home_like = ${homeLike ? 1 : 0} AND lat BETWEEN ? AND ? AND lng BETWEEN ? AND ?`);
+  yield* eachInCells(statement, cellsCovering(view, homeLike ? 5 : 6), [view.south, view.north, view.west, view.east]);
+}
+
 // The list and search (§7) also take home-like listings, which serve an area and are drawn with no point.
 const LISTABLE_V2 = `geohash6 IS NOT NULL AND has_place_listing = 1 AND is_individual = 0
   AND coalesce(open_status, 'open') <> 'closed'`;
 const LISTABLE_V1 = `geohash6 IS NOT NULL AND coalesce(open_status, 'open') <> 'closed'`;
 
+const LIST_COLUMNS = (handle) => `${MAP_COLUMNS(handle)}, street, city, state, zipcode, is_home_like`;
+
 /**
- * Listings in a box for the list and search (§7): pinnable and home-like rows, each word stem the start of a word of
- * the folded name, brand or kind. Each as { row, group }; stops after `most` rows and says so.
+ * The search's words as tests on a listing (businessMap/searchWords.js, `matches`, says the same in JavaScript). A stem is
+ * one term, its forms with '|' between them, and holds when any of them does ('bbq |barbecue'): in the folded name, brand
+ * and kind, or, with two stems or more, for one of them in its town or ZIP ("pizza camas"). `street`: a typed address,
+ * which may be in the street of a place people go to; never in a home-like listing's.
  */
-function listRows(handle, view, { stems = [], groups: wanted = null, most = Infinity, withHours = false } = {}) {
+function stemTests(stems, { street = false } = {}) {
+  const forms = stems.map((stem) => String(stem).split('|').map((form) => ` ${form}`));
+  const inText = (text, list) => list.map(() => `instr(${text}, ?) > 0`).join(' OR ');
+  const own = forms.map((list) => inText('name_fold', list));
+  if (stems.length < 2 && !street) {
+    return { sql: own.map((test) => ` AND (${test})`).join(''), args: forms.flat() };
+  }
+  const town = "' ' || replace(replace(lower(coalesce(city, '')), '.', ''), '''', '') || ' ' || coalesce(zipcode, '') || ' '";
+  const at = street
+    ? `CASE WHEN is_home_like = 1 THEN '' ELSE ' ' || replace(lower(coalesce(street, '')), '.', '') || ${town} END`
+    : town;
+  return {
+    sql: forms.map((list, i) => ` AND (${own[i]} OR ${inText(at, list)})`).join('')
+      + (street ? '' : ` AND (${own.join(' OR ')})`),
+    args: [...forms.flatMap((list) => [...list, ...list]), ...(street ? [] : forms.flat())],
+  };
+}
+
+/**
+ * One form of a term (businessMap/searchWords.js) for the word index: a whole word or phrase when it ends in a space,
+ * else a start. The index keeps no word positions, so a phrase asks for its words.
+ */
+function formQuery(form) {
+  const words = form.trim().split(' ').filter(Boolean);
+  const each = words.map((word, i) => (i === words.length - 1 && !form.endsWith(' ') ? startOf(word) : quoted([word])[0]));
+  return each.length === 1 ? each[0] : `(${each.join(' AND ')})`;
+}
+
+const termsQuery = (terms) => terms.map((forms) => `(${[...new Set(forms.map(formQuery))].join(' OR ')})`).join(' AND ');
+
+// A box or a set of cells with more rows than this is asked of the word index when words were typed: reading them all
+// costs about 4 µs a row, and the index goes straight to the ones that match.
+const WORDS_FROM_ROWS = 12000;
+// Listings read for one such search, at most; a word on more than that is common enough to be found close by.
+const WORDS_MOST_ROWS = 12000;
+// Two ranges of rows this close are asked as one: every ask of a word's start gathers all its words first.
+const RANGE_GAP = 60000;
+
+/**
+ * Are this file's listings numbered in map-cell order? The build does so (scripts/business-catalog/build.cjs: rid by
+ * geohash6), which makes a cell one range of row ids. Looked at once, on 64 rows across the file.
+ */
+function inCellOrder(handle) {
+  if (handle.cellOrder === undefined) {
+    const most = handle.db.prepare('SELECT max(rid) AS rid FROM places').get()?.rid || 0;
+    const at = handle.db.prepare('SELECT geohash6 FROM places WHERE rid >= ? AND geohash6 IS NOT NULL ORDER BY rid LIMIT 1');
+    let last = '';
+    handle.cellOrder = most > 0;
+    for (let i = 0; i < 64 && handle.cellOrder; i += 1) {
+      const cell = at.get(Math.floor((most * i) / 64) + 1)?.geohash6;
+      if (!cell) continue;
+      if (cell < last) handle.cellOrder = false;
+      last = cell;
+    }
+  }
+  return handle.cellOrder;
+}
+
+/** The rows of some map cells as ranges of row ids, in order. */
+function rowRanges(handle, cells) {
+  const first = prepared(handle, `SELECT rid FROM places WHERE ${IN_CELL} ORDER BY geohash6, rid LIMIT 1`);
+  const last = prepared(handle, `SELECT rid FROM places WHERE ${IN_CELL} ORDER BY geohash6 DESC, rid DESC LIMIT 1`);
+  const out = [];
+  for (const cell of [...cells].sort()) {
+    const from = first.get(cell, `${cell}~`)?.rid;
+    if (from === undefined) continue;
+    const to = last.get(cell, `${cell}~`).rid;
+    const before = out[out.length - 1];
+    if (before && from <= before.to + 1) before.to = Math.max(before.to, to);
+    else out.push({ from, to });
+  }
+  return out;
+}
+
+/** The folded names of the listings in some cells, `most` at most: the words used around here (businessMap/search.js). */
+function foldedNames(handle, cells, most) {
+  const statement = prepared(handle, `SELECT name_fold FROM places
+    WHERE ${IN_CELL} AND ${handle.schema >= 2 ? LISTABLE_V2 : LISTABLE_V1} LIMIT ?`);
+  const out = [];
+  for (const cell of cells) {
+    for (const row of statement.all(cell, `${cell}~`, most - out.length)) out.push(row.name_fold);
+    if (out.length >= most) break;
+  }
+  return out;
+}
+
+/** How many rows some cells hold (an index-only count), up to `most`. */
+function rowsInCells(handle, cells, most) {
+  const statement = prepared(handle, `SELECT count(*) AS n FROM (SELECT 1 FROM places WHERE ${IN_CELL} LIMIT ?)`);
+  let sum = 0;
+  for (const cell of cells) {
+    sum += statement.get(cell, `${cell}~`, most + 1 - sum).n;
+    if (sum > most) break;
+  }
+  return sum;
+}
+
+/**
+ * The listings of some cells that hold every stem, found with the word index instead of read one by one. Null when
+ * reading them is as quick, when the file isn't in cell order, or when too many match: the caller reads the cells.
+ */
+function rowsByWords(handle, cells, { stems, groups: wanted = null, withHours = false, view = null }) {
+  const terms = stems.map((stem) => String(stem).split('|')).filter(searchWords.indexed);
+  if (!terms.length || rowsInCells(handle, cells, WORDS_FROM_ROWS) <= WORDS_FROM_ROWS || !inCellOrder(handle)) return null;
+  const words = termsQuery(terms);
+  const match = stems.length > 1 ? words : `{name brand category} : (${words})`;
+  const ranges = rowRanges(handle, cells);
+  const asks = [];
+  for (const range of ranges) {
+    const before = asks[asks.length - 1];
+    if (before && range.from - before.to <= RANGE_GAP) { before.to = range.to; before.ranges.push(range); } else {
+      asks.push({ from: range.from, to: range.to, ranges: [range] });
+    }
+  }
+  const matching = prepared(handle, 'SELECT rowid AS rid FROM places_fts WHERE places_fts MATCH ? AND rowid BETWEEN ? AND ? LIMIT ?');
+  const ids = [];
+  for (const ask of asks) {
+    let at = 0;
+    const found = matching.all(match, ask.from, ask.to, WORDS_MOST_ROWS * 2 + 1);
+    if (found.length > WORDS_MOST_ROWS * 2) return null;
+    for (const { rid } of found) {
+      while (at < ask.ranges.length && rid > ask.ranges[at].to) at += 1;
+      if (at < ask.ranges.length && rid >= ask.ranges[at].from) ids.push(rid);
+    }
+    if (ids.length > WORDS_MOST_ROWS) return null;
+  }
+  const hasGroup = extrasOf(handle).group;
+  const groupSql = hasGroup && wanted ? ` AND category_group IN (${wanted.map(() => '?').join(',')})` : '';
+  const tests = stemTests(stems);
+  const row = prepared(handle, `SELECT ${LIST_COLUMNS(handle)} FROM places
+    WHERE rid = ? AND geohash6 IS NOT NULL AND ${handle.schema >= 2 ? LISTABLE_V2 : LISTABLE_V1}${
+  view ? ' AND lat BETWEEN ? AND ? AND lng BETWEEN ? AND ?' : ''}${tests.sql}${groupSql}${withHours ? ' AND hours_json IS NOT NULL' : ''}`);
+  const args = [...(view ? [view.south, view.north, view.west, view.east] : []), ...tests.args, ...(hasGroup && wanted ? wanted : [])];
+  const out = [];
+  for (const rid of ids) {
+    const found = row.get(rid, ...args);
+    if (!found) continue;
+    const group = groupOfRow(handle, found);
+    if (group && (!wanted || wanted.includes(group))) out.push({ row: found, group });
+  }
+  return { rows: out, more: false, byWords: true };
+}
+
+/**
+ * Listings in a box for the list and search (§7): pinnable and home-like rows whose folded name, brand and kind hold
+ * every stem (stemTests). Each as { row, group }; stops after `most` rows and says so.
+ */
+function listRows(handle, view, { stems = [], street = false, groups: wanted = null, most = Infinity, withHours = false } = {}) {
   const cells = cellsCovering(view, coveringPrecision(view));
   const hasGroup = extrasOf(handle).group;
   const groupSql = hasGroup && wanted ? ` AND category_group IN (${wanted.map(() => '?').join(',')})` : '';
-  const stemSql = stems.map(() => ' AND instr(name_fold, ?) > 0').join('');
-  const statement = prepared(handle, `SELECT ${MAP_COLUMNS(handle)}, city, is_home_like FROM places
+  const tests = stemTests(stems, { street });
+  const statement = prepared(handle, `SELECT ${LIST_COLUMNS(handle)} FROM places
     WHERE ${IN_CELL} AND ${handle.schema >= 2 ? LISTABLE_V2 : LISTABLE_V1}
-      AND lat BETWEEN ? AND ? AND lng BETWEEN ? AND ?${stemSql}${groupSql}${withHours ? ' AND hours_json IS NOT NULL' : ''}`);
+      AND lat BETWEEN ? AND ? AND lng BETWEEN ? AND ?${tests.sql}${groupSql}${withHours ? ' AND hours_json IS NOT NULL' : ''}`);
   const out = [];
   let more = false;
   for (const row of eachInCells(statement, cells, [view.south, view.north, view.west, view.east,
-    ...stems.map((s) => ` ${s}`), ...(hasGroup && wanted ? wanted : [])])) {
+    ...tests.args, ...(hasGroup && wanted ? wanted : [])])) {
     const group = groupOfRow(handle, row);
     if (!group) continue;
     if (wanted && !wanted.includes(group)) continue;
@@ -1140,17 +1309,23 @@ async function rowsInCellAsync(handle, cell, { groups: wanted = null, most = Inf
 }
 
 /**
- * Non-blocking version of listRows that yields to the event loop between time slices.
+ * Non-blocking version of listRows that yields to the event loop between time slices. A big box with typed words is
+ * asked of the word index (rowsByWords), which is quick enough not to need slices; one it can't answer for is read only
+ * when its cells hold at most `scanMost` rows.
  */
-async function listRowsAsync(handle, view, { stems = [], groups: wanted = null, most = Infinity, withHours = false } = {}) {
+async function listRowsAsync(handle, view, { stems = [], street = false, groups: wanted = null, most = Infinity,
+  withHours = false, scanMost = null } = {}) {
   const cells = cellsCovering(view, coveringPrecision(view));
+  const byWords = street ? null : rowsByWords(handle, cells, { stems, groups: wanted, withHours, view });
+  if (byWords) return byWords;
+  if (scanMost !== null && rowsInCells(handle, cells, scanMost) > scanMost) return { rows: [], more: true };
   const hasGroup = extrasOf(handle).group;
   const groupSql = hasGroup && wanted ? ` AND category_group IN (${wanted.map(() => '?').join(',')})` : '';
-  const stemSql = stems.map(() => ' AND instr(name_fold, ?) > 0').join('');
-  const sql = `SELECT ${MAP_COLUMNS(handle)}, city, is_home_like FROM places
+  const tests = stemTests(stems, { street });
+  const sql = `SELECT ${LIST_COLUMNS(handle)} FROM places
     WHERE ${IN_CELL} AND ${handle.schema >= 2 ? LISTABLE_V2 : LISTABLE_V1}
-      AND lat BETWEEN ? AND ? AND lng BETWEEN ? AND ?${stemSql}${groupSql}${withHours ? ' AND hours_json IS NOT NULL' : ''}`;
-  const args = [view.south, view.north, view.west, view.east, ...stems.map((s) => ` ${s}`), ...(hasGroup && wanted ? wanted : [])];
+      AND lat BETWEEN ? AND ? AND lng BETWEEN ? AND ?${tests.sql}${groupSql}${withHours ? ' AND hours_json IS NOT NULL' : ''}`;
+  const args = [view.south, view.north, view.west, view.east, ...tests.args, ...(hasGroup && wanted ? wanted : [])];
   const out = [];
   let more = false;
   let sliceStart = performance.now();
@@ -1188,13 +1363,16 @@ async function listRowsAsync(handle, view, { stems = [], groups: wanted = null, 
  * Non-blocking read of all listable rows (pinnable + home-like) in a set of geohash prefix cells matching `stems`
  * and `groups` (used by readsWorker to populate the geohash-5 quantized L1 search cache).
  */
-async function listRowsInCellsAsync(handle, cells, { stems = [], groups: wanted = null, most = Infinity, withHours = false } = {}) {
+async function listRowsInCellsAsync(handle, cells, { stems = [], street = false, groups: wanted = null, most = Infinity,
+  withHours = false } = {}) {
+  const byWords = street ? null : rowsByWords(handle, cells, { stems, groups: wanted, withHours });
+  if (byWords) return byWords;
   const hasGroup = extrasOf(handle).group;
   const groupSql = hasGroup && wanted ? ` AND category_group IN (${wanted.map(() => '?').join(',')})` : '';
-  const stemSql = stems.map(() => ' AND instr(name_fold, ?) > 0').join('');
-  const sql = `SELECT ${MAP_COLUMNS(handle)}, city, is_home_like FROM places
-    WHERE ${IN_CELL} AND ${handle.schema >= 2 ? LISTABLE_V2 : LISTABLE_V1}${stemSql}${groupSql}${withHours ? ' AND hours_json IS NOT NULL' : ''}`;
-  const args = [...stems.map((s) => ` ${s}`), ...(hasGroup && wanted ? wanted : [])];
+  const tests = stemTests(stems, { street });
+  const sql = `SELECT ${LIST_COLUMNS(handle)} FROM places
+    WHERE ${IN_CELL} AND ${handle.schema >= 2 ? LISTABLE_V2 : LISTABLE_V1}${tests.sql}${groupSql}${withHours ? ' AND hours_json IS NOT NULL' : ''}`;
+  const args = [...tests.args, ...(hasGroup && wanted ? wanted : [])];
   const out = [];
   let more = false;
   let sliceStart = performance.now();
@@ -1371,6 +1549,7 @@ module.exports = {
   status, search, byPhone, byNumber, byDomain, byId,
   // The business map (services/businessMap).
   mapHandle, withReader, rowsInView, rowsInViewAsync, rowsInCellAsync, listRows, listRowsAsync, listRowsInCellsAsync,
+  foldedNames, rowsInCells, everyPlaceIn,
   countsPlan, countsInPrefixes, countsInView, countsByRows, countsByRowsAsync, roughCount, resolveIds,
   rawById, rawByIdInHandle, viewOf, groupOfRow,
   cellsCovering, coveringPrecision, pinnable,

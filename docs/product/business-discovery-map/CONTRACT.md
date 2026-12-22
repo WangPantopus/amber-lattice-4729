@@ -212,6 +212,8 @@ home-like, so **Home services** shows few pins (0.9%) and most of its businesses
 - A home-like listing (`serves_area: true`) has `street`, `lat` and `lng` null; its city, state and ZIP stay.
 - Signed out: 401. A claimed listing still answers, with `claimed_by`.
 - `distance` is the app's to work out, from the home or the device.
+- An OpenStreetMap storefront (`osm:…`, the ones the file doesn't have) isn't in the file: an app that has its point sends
+  it (`?lat=&lng=`, on the card and on a report), and the server finds it again there after a restart.
 
 ## 7. Search, and the list
 
@@ -224,8 +226,22 @@ home-like, so **Home services** shows few pins (0.9%) and most of its businesses
   "listings_total": 214, "listings_page": 1, "listings_has_more": true }
 ```
 
-- `q` is a name or a kind. With no `q` the list is what the box holds, nearest first. A word matches the start of a
-  word of the listing's name, brand or kind, shortened a little (`plumber` finds "Plumbing", `bakeries` "Bakery").
+- `q` is a name or a kind. With no `q` the list is what the box holds, nearest first. Every typed word must be found, as
+  the start of a word of the listing's name, brand or kind (`plumber` finds "Plumbing", `bakeries` "Bakery"); with two
+  words or more, one may be its town or ZIP (`pizza camas`); and a typed address is also looked for in the streets of
+  places people go to. Words that mean the same find each other (`bbq` "Barbecue", `tacos` "Mexican"), and so do a
+  street word's spellings (`St` "Street", `NE` "Northeast"). When nothing holds them all, words that say nothing about a
+  business are left out ("best pizza in camas"), then the words are read as the closest ones used around there
+  (`starbuks`). One module has these rules, for every search: `backend/services/businessMap/searchWords.js`.
+- `results` are found by the same words in a business's name, kinds, what it sells and its description, however many
+  businesses there are around (`find_businesses_by_text`), and by a mistyped name when nobody has the exact words.
+- `listings` hold the file's rows as corrected since, the businesses people added, and the OpenStreetMap storefronts the
+  file doesn't have (read apart and never stored). One that a business on Pantopus claimed, or that is the same business
+  as one of `results`, is left out.
+- When nothing in view holds the words, neither in `results` nor in `listings`, the answer is the closest that do, both
+  kinds, nearest first, and it says so: `"expanded_search": true` and `"expanded_near": { "city", "state", "lat", "lng" }`,
+  the nearest one's town and point (the point is null when that one keeps its address private or serves an area). The apps
+  show "No matches right here — showing closest near <town>" and move the map there.
 - Paging: `listings_page` (from 1) and `page_size` (at most 50, shared with `results`).
 - With a box and no `lat`/`lon`, the box's middle is the centre and its half-diagonal the radius for `results`. The box,
   `groups` and `listings_page` are read only with `listings=1` and the switch on; `groups` filter `results` too.
@@ -239,6 +255,14 @@ home-like, so **Home services** shows few pins (0.9%) and most of its businesses
 - In a box too dense to read whole (about 20,000 listings), the nearest part is read, growing from the centre until
   the page is full; `listings_total` is then what was found so far (a lower bound) and `listings_has_more` is true.
   Measured on the regional file: 1–77 ms for the listings part (Midtown with no word, 5 miles: 69 ms).
+
+**While somebody types**: `GET /api/businesses/suggest` (signed in; `q`, `lat`/`lng`, the box, the chips,
+`include_addresses=1`) answers up to 10 rows, `{ "query", "suggestions": [{ "kind", "title", "subtitle", "lat", "lng",
+"distance_m", … }] }`, of these kinds: `business` (on Pantopus), `listing`, `category`, `address` and `place`. They come
+from the same places as the list, however far, so what is suggested is found: names first, then nearness. A listing that
+serves an area and a business that keeps its address private have no street and no point. Universal Search asks
+`GET /api/businesses/discover?include_listings=1` and Pulse `POST /api/reinvented/suggest` and `/map/ask`; the listings in
+their answers are these too, while the switch is on for the caller.
 
 ## 8. Claim, invite, report
 

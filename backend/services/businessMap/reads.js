@@ -15,7 +15,9 @@ const catalog = require('../businessCatalog');
 const { poolFor } = require('../businessCatalog/thread');
 const mapMod = require('./map');
 const searchMod = require('./search');
+const searchWords = require('./searchWords');
 const exclusions = require('./exclusions');
+const osmFallback = require('./osmFallback');
 const cache = require('./cache');
 const { openState } = require('./hours');
 const metrics = require('../../utils/metrics');
@@ -150,22 +152,22 @@ async function pinsFromCellCache(map, restParams, ex, deadline) {
  * exact `distance_m` from `center`, fresh `open_now` and paging run in memory (<1 ms). Falls through to the
  * worker pool's expanding-ring search if the cells overflow `READ_MOST`.
  */
-async function searchFromCellsCache(map, restParams, ex, deadline) {
+async function searchFromCellsCache(map, restParams, extra, ex, deadline) {
   const { q = '', view, center, groups = null, page = 1, pageSize = 20, now = new Date() } = restParams;
   const cells5 = catalog.cellsCovering(view, 5).sort();
   if (!cells5.length || cells5.length > MAX_CACHED_PIN_CELLS) return null;
-  const stems = searchMod.stemsOf(q);
-  const key = cache.searchCellsKey(map.release, ex.version, stems, cells5, groups);
+  const { stems, street } = searchMod.wordsOf(q);
+  const key = cache.searchCellsKey(map.release, ex.version, street ? ['@street', ...stems] : stems, cells5, groups);
   let res = cache.search.get(key);
   if (res === undefined) {
     res = await cache.flights.search.run(key, async () => {
-      const fresh = await askPool('search_cells', map.handle.file, { cells: cells5, stems, groups }, ex, deadline);
+      const fresh = await askPool('search_cells', map.handle.file, { cells: cells5, stems, street, groups }, ex, deadline);
       cache.search.set(key, fresh, { weight: Math.max(1, fresh.entries.length) });
       return fresh;
     }, { onCoalesced: () => cache.search.noteCoalesced() });
   }
   if (res.overflow) return null;
-  return searchMod.finishSearchFromEntries(res.entries, { view, center, page, pageSize, now });
+  return searchMod.finishSearchFromEntries(res.entries, { view, center, page, pageSize, now, extra: await extra });
 }
 
 function searchFlightKey(release, exVersion, params) {
@@ -179,8 +181,9 @@ async function read(kind, params) {
   const started = performance.now();
   const map = catalog.mapHandle();
   // No search file here: the answer is the empty one, at once.
-  if (!map) return kind === 'map' ? mapMod.listingsForMap(params) : require('./search').listingsForSearch(params);
-  const { ex: givenEx, ...restParams } = params || {};
+  if (!map) return kind === 'map' ? mapMod.listingsForMap(params) : searchMod.listingsForSearch(params);
+  // `extra`: a promise of the rows a list takes from beside the catalog (listingsForSearch).
+  const { ex: givenEx, extra = [], ...restParams } = params || {};
   const ex = givenEx || await exclusions.current();
 
   if (kind === 'map' && (restParams.onPantopus || restParams.verified)) {
@@ -260,7 +263,7 @@ async function read(kind, params) {
   if (canUseSearchCache) {
     const span = tracing.startChildSpan('business_map.search_cached');
     try {
-      const cachedSearch = await searchFromCellsCache(map, restParams, ex, deadline);
+      const cachedSearch = await searchFromCellsCache(map, restParams, extra, ex, deadline);
       if (cachedSearch) {
         metrics.observeBusinessMap('search', 'search', 'ok', (performance.now() - started) / 1000);
         tracing.endSpan(span, false);
@@ -282,7 +285,7 @@ async function read(kind, params) {
       const key = searchFlightKey(map.release, ex.version, restParams);
       answer = await cache.flights.search.run(
         key,
-        () => askPool(kind, map.handle.file, restParams, ex, deadline),
+        async () => askPool(kind, map.handle.file, { ...restParams, extra: await extra }, ex, deadline),
         { onCoalesced: () => metrics.countBusinessCatalogCache('l1', 'search', 'coalesced') },
       );
     } else {
@@ -301,8 +304,96 @@ async function read(kind, params) {
   }
 }
 
-/** map.listingsForMap and search.listingsForSearch, off the main thread. Throw when they can't be answered. */
+/** map.listingsForMap, off the main thread. Throws when it can't be answered. */
 const listingsForMap = (params) => read('map', params);
-const listingsForSearch = (params) => read('search', params);
 
-module.exports = { listingsForMap, listingsForSearch, poolStats: () => pool.stats() };
+/**
+ * search.listingsForSearch, off the main thread, with the OpenStreetMap storefronts the catalog doesn't have in their
+ * places among its listings. Throws when it can't be answered.
+ */
+async function listingsForSearch(params) {
+  const ex = params.ex || (catalog.mapHandle() ? await exclusions.current() : null);
+  const ask = (q) => {
+    const { terms, street } = searchMod.wordsOf(q);
+    const extra = params.view && !params.onPantopus && !params.verified
+      ? osmFallback.rowsForLists({ view: params.view, center: params.center, terms, street, groups: params.groups || null, ex })
+        .then(({ rows }) => rows)
+      : [];
+    return read('search', { ...params, q, ex, extra });
+  };
+  const answer = await ask(params.q || '');
+  if (!params.q || answer.listings_total) return answer;
+  // "best pizza in camas": with nothing found for every word, the ones that say nothing about a business are left out.
+  const plain = searchWords.withoutFiller(params.q);
+  const again = plain ? await ask(plain) : answer;
+  if (again.listings_total || !params.view || !params.center || params.onPantopus || params.verified) return again;
+  // "starbuks": words no listing holds are read as the closest ones used around here, when those are in view.
+  const { center, groups = null, openNow = false, now, pageSize = 20 } = params;
+  const near = await listingsNear({ q: params.q, center, groups, openNow, loose: true, want: pageSize, now, ex });
+  if (near.q === params.q || near.q === plain) return again;
+  const meant = await ask(near.q);
+  return meant.listings_total ? meant : again;
+}
+
+// How far from the point OpenStreetMap storefronts are looked for, and how far when few places match close by.
+const OSM_NEAR_M = 8000;
+const OSM_FURTHER_M = 16000;
+// An answer some storefronts weren't ready for is kept only this long.
+const PARTLY_MS = 2000;
+
+/**
+ * search.listingsNear, off the main thread, with the OpenStreetMap storefronts the catalog doesn't have, and kept a
+ * moment: what is typed letter by letter is asked again and again.
+ */
+async function listingsNear(params) {
+  const map = catalog.mapHandle();
+  if (!map || !params?.center) return { q: params?.q || '', meant: params?.q || '', listings: [] };
+  const started = performance.now();
+  const { ex: givenEx, ...rest } = params;
+  const ex = givenEx || await exclusions.current();
+  const { q, center, groups = null, openNow = false, typing = false, loose = false, want = 40, now = new Date() } = rest;
+  const key = ['near:v2', map.release || 'none', ex.version || 0, center.lat.toFixed(4), center.lng.toFixed(4),
+    cache.groupsKey(groups), openNow ? 1 : 0, typing ? 1 : 0, loose ? 1 : 0, want, String(q).trim().toLowerCase()].join(':');
+  const kept = cache.search.get(key);
+  if (kept !== undefined) return kept;
+  const beside = (text, radius) => osmFallback.rowsForLists({
+    view: searchMod.boxAround(center, radius), center, ...searchMod.wordsOf(text, { typing }), groups, ex,
+  });
+  try {
+    const answer = await cache.flights.search.run(key, async () => {
+      const [fresh, first] = await Promise.all([
+        askPool('near', map.handle.file, rest, ex, Date.now() + ANSWER_MS),
+        beside(q, OSM_NEAR_M),
+      ]);
+      let osm = first;
+      if (fresh.listings.length + osm.rows.length < want) osm = await beside(q, OSM_FURTHER_M);
+      if (fresh.q !== q) osm = { rows: [...osm.rows, ...(await beside(fresh.q, OSM_FURTHER_M)).rows], complete: osm.complete };
+      const whole = { q: fresh.q, meant: fresh.meant, listings: searchMod.withExtra(fresh.listings, osm.rows, { center, want, openNow, now }) };
+      cache.search.set(key, whole, { weight: Math.max(1, whole.listings.length), ttlMs: osm.complete ? undefined : PARTLY_MS });
+      return whole;
+    }, { onCoalesced: () => cache.search.noteCoalesced() });
+    metrics.observeBusinessMap('near', 'search', 'ok', (performance.now() - started) / 1000);
+    return answer;
+  } catch (err) {
+    metrics.observeBusinessMap('near', 'search', err.message?.includes('not answered in time') ? 'timeout' : 'error', (performance.now() - started) / 1000);
+    throw err;
+  }
+}
+
+/**
+ * Every listing that holds the typed words, the nearest ones when a point is known (search.listingsNear), else the
+ * country's by name (search.listingsAnywhere).
+ * @returns {Promise<{ q: string, meant: string, listings: object[] }>}
+ */
+const listingsMatching = (params) => (params.center ? listingsNear(params) : searchMod.listingsAnywhere(params));
+
+// Nobody waits for this one: whoever asked was answered with the cells that were ready.
+const COMPARE_MS = 30000;
+
+/** The ids of a map cell's OpenStreetMap storefronts that the catalog has (osmTwins.js), off the main thread. */
+function catalogHas(cell, stores) {
+  const asked = stores.map(({ id, name, lat, lng, street, zipcode }) => ({ id, name, lat, lng, street, zipcode }));
+  return askPool('osm_twins', catalog.mapHandle().handle.file, { cell, stores: asked }, null, Date.now() + COMPARE_MS);
+}
+
+module.exports = { listingsForMap, listingsForSearch, listingsMatching, catalogHas, poolStats: () => pool.stats() };

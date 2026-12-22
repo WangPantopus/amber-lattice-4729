@@ -14,10 +14,15 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import app.pantopus.android.data.api.models.businessdiscovery.BusinessDiscoveryItem
 import app.pantopus.android.data.api.models.businessdiscovery.BusinessSearchListing
+import app.pantopus.android.data.api.models.businessdiscovery.closestWords
 import app.pantopus.android.data.api.net.NetworkError
 import app.pantopus.android.data.api.net.NetworkResult
 import app.pantopus.android.data.businessdiscovery.BusinessDiscoveryRepository
 import app.pantopus.android.data.businessdiscovery.BusinessMapFeature
+import app.pantopus.android.data.pulse.ReinventedPoint
+import app.pantopus.android.data.universalsearch.SearchItemsRepository
+import app.pantopus.android.ui.screens.businessmap.asPin
+import app.pantopus.android.ui.screens.businessmap.placeWords
 import app.pantopus.android.ui.screens.shared.list_of_rows.ChipStripConfig
 import app.pantopus.android.ui.screens.shared.list_of_rows.GradientPair
 import app.pantopus.android.ui.screens.shared.list_of_rows.ListOfRowsUiState
@@ -76,8 +81,8 @@ object DiscoverBusinessesSection {
 sealed interface DiscoverBusinessesTarget {
     data class Business(val businessId: String, val name: String) : DiscoverBusinessesTarget
 
-    /** A nearby directory listing from the catalog: opens the Business Map. */
-    data class Listing(val listingId: String, val name: String) : DiscoverBusinessesTarget
+    /** A nearby listing from the catalog: its card opens on the business map. One that serves an area has no [point]. */
+    data class Listing(val listingId: String, val name: String, val point: ReinventedPoint? = null) : DiscoverBusinessesTarget
 
     /** No-location empty state — host pushes the Add Home wizard. Radius
      * widening for the no-results state stays in the top-bar filter sheet. */
@@ -123,6 +128,7 @@ class DiscoverBusinessesViewModel
     constructor(
         private val repo: BusinessDiscoveryRepository,
         private val feature: BusinessMapFeature? = null,
+        private val places: SearchItemsRepository? = null,
     ) : ViewModel() {
         private val pageSize: Int = 50
 
@@ -133,6 +139,11 @@ class DiscoverBusinessesViewModel
 
         private val _state = MutableStateFlow<ListOfRowsUiState>(ListOfRowsUiState.Loading)
         val state: StateFlow<ListOfRowsUiState> = _state.asStateFlow()
+
+        private val _closest = MutableStateFlow<String?>(null)
+
+        /** Nothing nearby matched, so the rows are the closest that do: "No matches right here — showing closest near Camas". */
+        val closest: StateFlow<String?> = _closest.asStateFlow()
 
         private val _selectedChip = MutableStateFlow(DiscoverBusinessesChip.ALL)
         val selectedChip: StateFlow<String> = _selectedChip.asStateFlow()
@@ -251,15 +262,20 @@ class DiscoverBusinessesViewModel
                         openNow = if (filters.openNow) true else null,
                         ratingMin = filters.ratingFloor,
                         listings = includeListings,
+                        at = places?.pointWithoutHome(),
                     )
                 when (result) {
                     is NetworkResult.Success -> {
                         results = result.data.results
                         listings = if (includeListings) result.data.listings else emptyList()
+                        _closest.value =
+                            closestWords(result.data.expandedSearch, result.data.expandedNear)
+                                ?.takeIf { results.isNotEmpty() || listings.isNotEmpty() }
                         loadedOnce = true
                         applyState()
                     }
                     is NetworkResult.Failure -> {
+                        _closest.value = null
                         val err = result.error
                         if (err is NetworkError.ClientError && err.code == 400) {
                             // "Location required" — viewer has no resolved
@@ -356,8 +372,9 @@ class DiscoverBusinessesViewModel
             val subtitle =
                 listOfNotNull(
                     item.category?.takeIf { it.isNotBlank() },
-                    item.city?.takeIf { it.isNotBlank() },
+                    if (item.servesArea) placeWords(item) else item.city?.takeIf { it.isNotBlank() },
                     dist,
+                    "Open now".takeIf { item.openNow == true },
                 ).joinToString(" · ")
             return RowModel(
                 id = "listing-${item.id}",
@@ -370,7 +387,9 @@ class DiscoverBusinessesViewModel
                         gradient = spec.gradient,
                     ),
                 trailing = RowTrailing.Chevron,
-                onTap = { onSelect(DiscoverBusinessesTarget.Listing(listingId = item.id, name = item.name)) },
+                onTap = {
+                    onSelect(DiscoverBusinessesTarget.Listing(listingId = item.id, name = item.name, point = item.asPin().point))
+                },
             )
         }
 

@@ -17,6 +17,8 @@ import app.pantopus.android.data.api.net.displayMessage
 import app.pantopus.android.data.businessdiscovery.BusinessMapFeature
 import app.pantopus.android.data.universalsearch.SearchItemsRepository
 import app.pantopus.android.data.universalsearch.UniversalSearchRepository
+import app.pantopus.android.ui.screens.businessmap.asPin
+import app.pantopus.android.ui.screens.businessmap.placeWords
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
@@ -373,7 +375,12 @@ class UniversalSearchViewModel
                             .map { row -> projectBeacon(row) }
                     }
                 UniversalSearchKind.Business ->
-                    repo.businesses(trimmed, limit, includeListings = businessMapFeature?.on?.value == true).fold { body ->
+                    repo.businesses(
+                        trimmed,
+                        limit,
+                        includeListings = businessMapFeature?.on?.value == true,
+                        at = things.pointWithoutHome(),
+                    ).fold { body ->
                         body.businesses.map { row -> projectBusiness(row) } +
                             body.listings.map { row -> projectBusinessListing(row) }
                     }
@@ -523,16 +530,16 @@ class UniversalSearchViewModel
                     destination = UniversalSearchDestination.Business(business.id),
                 )
 
-            /** Catalog business listing projection: opens on the Business Map. */
+            /** Catalog business listing projection: its card opens on the business map. */
             fun projectBusinessListing(listing: BusinessSearchListing): UniversalSearchResult =
                 UniversalSearchResult(
                     id = "listing:${listing.id}",
                     kind = UniversalSearchKind.Business,
                     title = listing.name.nonBlank() ?: "Business",
                     subtitle = listing.category?.nonBlank() ?: "Nearby business",
-                    meta = listing.city?.nonBlank(),
+                    meta = placeWords(listing),
                     imageUrl = null,
-                    destination = UniversalSearchDestination.BusinessListing(listing.id),
+                    destination = UniversalSearchDestination.BusinessListing(listing.id, listing.name, listing.asPin().point),
                 )
 
             /** Home row projection — RN `src/app/discover.tsx:173`. */

@@ -281,6 +281,10 @@ fun BusinessMapScreen(
     var height by rememberSaveable { mutableStateOf(ReinventedHeight.Map) }
     // A pin opens its card in the sheet: up from peek to half, so the card is seen.
     LaunchedEffect(state.card?.pin?.key) { if (state.card != null && height == ReinventedHeight.Map) height = ReinventedHeight.Middle }
+    // So does a search that had to look further out: the line over its rows says so.
+    LaunchedEffect(state.list.closest) {
+        if (state.list.closest != null && height == ReinventedHeight.Map) height = ReinventedHeight.Middle
+    }
     val focusManager = LocalFocusManager.current
     BackHandler(enabled = state.suggestOpen || state.card != null || height == ReinventedHeight.List) {
         when {

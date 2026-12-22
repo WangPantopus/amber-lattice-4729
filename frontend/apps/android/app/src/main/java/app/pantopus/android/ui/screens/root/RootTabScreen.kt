@@ -70,6 +70,7 @@ import app.pantopus.android.data.businesses.BusinessBeaconSource
 import app.pantopus.android.data.businesses.PosReturn
 import app.pantopus.android.data.mailbox.HolidayCardsRepository
 import app.pantopus.android.data.mailbox.MailboxRepository
+import app.pantopus.android.data.pulse.ReinventedPoint
 import app.pantopus.android.sharein.ShareInCardPhoto
 import app.pantopus.android.sharein.ShareInDestination
 import app.pantopus.android.sharein.ShareInLanding
@@ -195,6 +196,7 @@ import app.pantopus.android.ui.screens.businesses.team.BusinessTeamScreen
 import app.pantopus.android.ui.screens.businessmap.BusinessMapCustomerRoutes
 import app.pantopus.android.ui.screens.businessmap.BusinessMapGateViewModel
 import app.pantopus.android.ui.screens.businessmap.BusinessMapScreen
+import app.pantopus.android.ui.screens.businessmap.BusinessMapViewModel
 import app.pantopus.android.ui.screens.ceremonial_mail.CeremonialMailViewModel
 import app.pantopus.android.ui.screens.ceremonial_mail.CeremonialMailWizardScreen
 import app.pantopus.android.ui.screens.ceremonial_mail_open.CeremonialMailOpenScreen
@@ -725,6 +727,27 @@ private object ChildRoutes {
 
     /** The business map (founder, 2026-12-09), while the server switch `business_map` is on: the side menu's Discover businesses. */
     const val BUSINESS_MAP = "business-map"
+    const val BUSINESS_MAP_ROUTE =
+        "$BUSINESS_MAP?${BusinessMapViewModel.LISTING_KEY}={${BusinessMapViewModel.LISTING_KEY}}" +
+            "&${BusinessMapViewModel.NAME_KEY}={${BusinessMapViewModel.NAME_KEY}}" +
+            "&${BusinessMapViewModel.LAT_KEY}={${BusinessMapViewModel.LAT_KEY}}" +
+            "&${BusinessMapViewModel.LNG_KEY}={${BusinessMapViewModel.LNG_KEY}}"
+
+    /** The business map open on a listing's card; [name] and [point] when they are known. */
+    fun businessMapListing(
+        listingId: String,
+        name: String? = null,
+        point: ReinventedPoint? = null,
+    ): String {
+        val query =
+            listOfNotNull(
+                "${BusinessMapViewModel.LISTING_KEY}=${Uri.encode(listingId)}",
+                name?.takeIf { it.isNotBlank() }?.let { "${BusinessMapViewModel.NAME_KEY}=${Uri.encode(it)}" },
+                point?.let { "${BusinessMapViewModel.LAT_KEY}=${it.latitude}&${BusinessMapViewModel.LNG_KEY}=${it.longitude}" },
+            )
+        return "$BUSINESS_MAP?" + query.joinToString("&")
+    }
+
     const val CLAIM_OWNERSHIP = "homes/{$CLAIM_OWNERSHIP_HOME_ID_KEY}/claim"
 
     /** Residency-verification variant of the evidence wizard. */
@@ -3017,7 +3040,7 @@ private val SAVED_PAGE_OFFLINE_STRIP_ROUTES =
         ChildRoutes.PUBLIC_PROFILE, ChildRoutes.NOTIFICATIONS_ROUTE, ChildRoutes.CONNECTIONS_ROUTE, ChildRoutes.MY_POSTS_ROUTE,
         ChildRoutes.SAVED_PLACES, ChildRoutes.MENU, ChildRoutes.EXPLORE_ROUTE,
         ChildRoutes.SETTINGS_NOTIFICATIONS, ChildRoutes.SETTINGS_PRIVACY,
-        ChildRoutes.BUSINESS_OWNER, ChildRoutes.BUSINESS_CUSTOMERS, ChildRoutes.BUSINESS_MAP,
+        ChildRoutes.BUSINESS_OWNER, ChildRoutes.BUSINESS_CUSTOMERS, ChildRoutes.BUSINESS_MAP_ROUTE,
         MailOffersRoutes.BUSINESS_MAIL_OFFERS, MailOffersRoutes.BUSINESS_CAMPAIGN, MailOffersRoutes.OFFER,
     )
 
@@ -3918,6 +3941,17 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
                                 pickupAt = pending.pickupAt,
                             ),
                     ),
+                )
+                DeepLinkRouter.consume()
+            }
+            is DeepLinkRouter.Destination.BusinessListing -> {
+                // Its card is on the business map; while the map is off for the person, the list of businesses.
+                navController.navigate(
+                    if (businessMapOn) {
+                        ChildRoutes.businessMapListing(pending.listingId, point = pending.point)
+                    } else {
+                        ChildRoutes.DISCOVER_BUSINESSES
+                    },
                 )
                 DeepLinkRouter.consume()
             }
@@ -5124,7 +5158,23 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
                         },
                     )
                 }
-                composable(ChildRoutes.BUSINESS_MAP) {
+                composable(
+                    route = ChildRoutes.BUSINESS_MAP_ROUTE,
+                    // The listing it opens on, from a search or a link; without one it is the map itself.
+                    arguments =
+                        listOf(
+                            BusinessMapViewModel.LISTING_KEY,
+                            BusinessMapViewModel.NAME_KEY,
+                            BusinessMapViewModel.LAT_KEY,
+                            BusinessMapViewModel.LNG_KEY,
+                        ).map { key ->
+                            navArgument(key) {
+                                type = NavType.StringType
+                                nullable = true
+                                defaultValue = null
+                            }
+                        },
+                ) {
                     // The business map's server switch (CONTRACT 2): off, the route is today's placeholder.
                     if (!businessMapOn) return@composable LaunchCutPlaceholder("Business map", navController)
                     BusinessMapScreen(
@@ -8285,7 +8335,9 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
                                                 ChildRoutes.businessProfile(target.businessId, source = BusinessBeaconSource.Search.key),
                                             )
                                         is DiscoverBusinessesTarget.Listing ->
-                                            navController.navigate(ChildRoutes.BUSINESS_MAP)
+                                            navController.navigate(
+                                                ChildRoutes.businessMapListing(target.listingId, target.name, target.point),
+                                            )
                                         DiscoverBusinessesTarget.SetHomeAddress -> navController.navigate(ChildRoutes.ADD_HOME)
                                         DiscoverBusinessesTarget.InviteBusiness ->
                                             inviteShare.withLink { link ->
@@ -8337,7 +8389,9 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
                                         ChildRoutes.businessProfile(target.businessId, source = BusinessBeaconSource.Search.key),
                                     )
                                 is DiscoverBusinessesTarget.Listing ->
-                                    navController.navigate(ChildRoutes.BUSINESS_MAP)
+                                    navController.navigate(
+                                        ChildRoutes.businessMapListing(target.listingId, target.name, target.point),
+                                    )
                                 DiscoverBusinessesTarget.SetHomeAddress ->
                                     navController.navigate(ChildRoutes.ADD_HOME)
                                 DiscoverBusinessesTarget.InviteBusiness ->
@@ -11083,7 +11137,8 @@ private fun routeForUniversalSearch(destination: UniversalSearchDestination): St
         is UniversalSearchDestination.Beacon -> ChildRoutes.beaconProfile(destination.handle)
         is UniversalSearchDestination.Business ->
             ChildRoutes.businessProfile(destination.businessId, source = BusinessBeaconSource.Search.key)
-        is UniversalSearchDestination.BusinessListing -> ChildRoutes.BUSINESS_MAP
+        is UniversalSearchDestination.BusinessListing ->
+            ChildRoutes.businessMapListing(destination.listingId, destination.name, destination.point)
         is UniversalSearchDestination.Home -> ChildRoutes.homeDashboard(destination.homeId)
         is UniversalSearchDestination.Item ->
             ChildRoutes.businessProfile(

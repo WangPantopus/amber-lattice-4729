@@ -55,10 +55,26 @@ public enum BusinessMapEndpoints {
         return Endpoint(method: .get, path: "/api/businesses/map", query: query)
     }
 
-    /// `GET /api/businesses/listings/:id` — one listing's card (signed in; 404 while the switch is off, for an unknown
-    /// id and for any row the map never answers). Route `backend/routes/businessDiscovery.js` (`/listings/:id`).
-    public static func listing(id: String) -> Endpoint {
-        Endpoint(method: .get, path: "/api/businesses/listings/\(pathSafe(id))")
+    /// Where a listing is, sent with its id: the server looks a storefront it reads as it answers (an `osm:` id) up by
+    /// place, and finds it at once with this.
+    public struct ListingPoint: Equatable, Sendable {
+        public let lat: Double
+        public let lng: Double
+
+        public init(lat: Double, lng: Double) {
+            self.lat = lat
+            self.lng = lng
+        }
+
+        fileprivate var query: [String: String] {
+            ["lat": String(format: "%.5f", lat), "lng": String(format: "%.5f", lng)]
+        }
+    }
+
+    /// `GET /api/businesses/listings/:id?lat=&lng=` — one listing's card (signed in; 404 while the switch is off, for an
+    /// unknown id and for any row the map never answers). Route `backend/routes/businessDiscovery.js` (`/listings/:id`).
+    public static func listing(id: String, at point: ListingPoint? = nil) -> Endpoint {
+        Endpoint(method: .get, path: "/api/businesses/listings/\(pathSafe(id))", query: point?.query ?? [:])
     }
 
     /// `GET /api/businesses/suggest?q=&lat=&lng=` — fast instant typeahead across Pantopus businesses,
@@ -123,12 +139,13 @@ public enum BusinessMapEndpoints {
         return Endpoint(method: .get, path: "/api/businesses/search", query: query)
     }
 
-    /// `POST /api/businesses/listings/:id/reports` with `{ kind, note }` — 201, or 200 when this person's open report
-    /// of that kind already exists. Route `backend/routes/businessDiscovery.js` (`/listings/:id/reports`).
-    public static func report(id: String, kind: String, note: String?) -> Endpoint {
+    /// `POST /api/businesses/listings/:id/reports?lat=&lng=` with `{ kind, note }` — 201, or 200 when this person's open
+    /// report of that kind already exists. Route `backend/routes/businessDiscovery.js` (`/listings/:id/reports`).
+    public static func report(id: String, kind: String, note: String?, at point: ListingPoint? = nil) -> Endpoint {
         Endpoint(
             method: .post,
             path: "/api/businesses/listings/\(pathSafe(id))/reports",
+            query: point?.query ?? [:],
             body: BusinessListingReportBody(kind: kind, note: note)
         )
     }

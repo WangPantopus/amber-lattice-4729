@@ -35,6 +35,7 @@ import androidx.compose.ui.unit.sp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import app.pantopus.android.ui.screens.businessmap.ClosestLine
 import app.pantopus.android.ui.screens.orders.PickupOrdersViewModel
 import app.pantopus.android.ui.screens.rewards.RewardsViewModel
 import app.pantopus.android.ui.screens.shared.list_of_rows.ListOfRowsScreen
@@ -80,6 +81,7 @@ fun OrderBookShopScreen(
     val topBarAction by viewModel.topBarAction.collectAsStateWithLifecycle()
     val showFilterSheet by viewModel.showFilterSheet.collectAsStateWithLifecycle()
     val filters by viewModel.filters.collectAsStateWithLifecycle()
+    val closest by viewModel.closest.collectAsStateWithLifecycle()
     val past by orders.ui.collectAsStateWithLifecycle()
     val cards by rewards.ui.collectAsStateWithLifecycle()
     LaunchedEffect(Unit) {
@@ -147,6 +149,7 @@ fun OrderBookShopScreen(
                             }
                         }
                     }
+                    closest?.let { ClosestLine(it, Modifier.padding(horizontal = Spacing.s4)) }
                 }
             },
         )

@@ -452,9 +452,15 @@ extension UniversalSearchViewModel {
     }
 
     func fetchBusinesses(query text: String, limit: Int) async throws -> [UniversalSearchResult] {
-        let includeListings = BusinessMapFlags.shared.isOn
+        let here = Self.here
         let response: UniversalSearchBusinessesResponse = try await api.request(
-            UniversalSearchEndpoints.businesses(query: text, limit: limit, includeListings: includeListings)
+            UniversalSearchEndpoints.businesses(
+                query: text,
+                limit: limit,
+                includeListings: BusinessMapFlags.shared.isOn,
+                latitude: here?.latitude,
+                longitude: here?.longitude
+            )
         )
         let accounts = response.businesses.map { business in
             UniversalSearchResult(
@@ -468,16 +474,19 @@ extension UniversalSearchViewModel {
             )
         }
         let catalogRows = (response.listings ?? []).map { listing in
-            let dist = listing.distanceM.map { BusinessMapWords.distance(meters: $0) }
-            let meta = listing.servesArea ? (listing.city ?? "Serves this area") : (dist ?? listing.city)
-            return UniversalSearchResult(
+            UniversalSearchResult(
                 id: "listing:\(listing.id)",
                 kind: .business,
                 title: listing.name,
-                subtitle: listing.category,
-                meta: meta,
+                subtitle: listing.category.map(BusinessMapWords.kindLabel),
+                meta: BusinessMapWords.place(of: listing),
                 imageURL: nil,
-                destination: .businessListing(listingId: listing.id)
+                destination: .businessListing(
+                    listingId: listing.id,
+                    name: listing.name,
+                    lat: listing.point?.lat,
+                    lng: listing.point?.lng
+                )
             )
         }
         return Array((accounts + catalogRows).prefix(limit))

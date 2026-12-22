@@ -29,8 +29,12 @@ final class BusinessMapListModel {
     private(set) var failed = false
     /// True when the last search widened outside the panned box via FTS5 around center.
     private(set) var expandedSearch = false
+    /// Where the closest of a widened search's matches is.
+    private(set) var expandedNear: BusinessMapNear?
     /// Incremented each time a search response lands with `expandedSearch == true`, so the map can fly to results once.
     private(set) var expandedNonce = 0
+    /// Where the map's own flight to a widened search's closest match came to rest: the person's moves count from here.
+    private var widenedBox: ReinventedMapBox?
     /// "Items nearby" (Wave D): a search finds what people sell, not who they are.
     private(set) var findsItems = false
     private(set) var items: [BusinessItemSearchResponse.Item] = []
@@ -108,8 +112,20 @@ final class BusinessMapListModel {
 
     /// The map moved away from the area searched: "Search this area" shows.
     func movedAway(from shown: ReinventedMapBox?) -> Bool {
-        guard searched != nil, let shown, let box else { return false }
-        return !box.isAbout(shown)
+        guard searched != nil, let shown, let from = widenedBox ?? box else { return false }
+        return !from.isAbout(shown)
+    }
+
+    /// The map came to rest at a widened search's closest match, where it flew by itself.
+    func widened(to box: ReinventedMapBox) {
+        guard searched != nil, expandedSearch else { return }
+        widenedBox = box
+    }
+
+    /// Said over a widened search's rows: nothing where the person looked matched, and these are the closest that do.
+    var closestLine: String? {
+        guard isSearching, !findsItems, expandedSearch else { return nil }
+        return BusinessMapWords.closestNear(expandedNear)
     }
 
     /// ✕ in the box: back to everything the map holds.
@@ -147,6 +163,8 @@ final class BusinessMapListModel {
         itemsTotal = 0
         hasMore = false
         expandedSearch = false
+        expandedNear = nil
+        widenedBox = nil
     }
 
     private func read(box: ReinventedMapBox, page: Int) {
@@ -227,6 +245,8 @@ final class BusinessMapListModel {
             results = answer.results
             listings = found
             expandedSearch = answer.expandedSearch
+            expandedNear = answer.expandedSearch ? answer.expandedNear : nil
+            widenedBox = nil
             if answer.expandedSearch { expandedNonce += 1 }
         } else {
             let known = Set(results.map(\.id))

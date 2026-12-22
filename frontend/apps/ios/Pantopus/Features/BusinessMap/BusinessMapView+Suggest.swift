@@ -2,7 +2,8 @@
 //  BusinessMapView+Suggest.swift
 //  Pantopus
 //
-//  Suggestion tap handling, address locating, and expanded-search camera glide for `BusinessMapView`.
+//  The search of `BusinessMapView`: its suggestions, locating an address, and going to the closest match of one that
+//  found nothing in view.
 //
 
 import MapKit
@@ -92,37 +93,22 @@ extension BusinessMapView {
             return
         }
         if s.kind == "listing", let listingId = s.listingId {
-            list.text = s.title
-            suggest.recordRecent(label: s.title, kind: "query")
+            endSearch(for: s.title)
             let ref = BusinessMapListingRef(suggestion: s, listingId: listingId)
-            if let coord = ref.coordinate {
-                let pin = BusinessMapListing(
-                    id: listingId,
-                    name: s.title,
-                    group: s.group,
-                    category: s.category,
-                    lat: coord.latitude,
-                    lng: coord.longitude,
-                    openNow: s.openNow
-                )
-                let mapItem = BusinessMapItem.listing(pin)
-                map.show(search: [mapItem])
-                map.chosen = mapItem
-                map.flyToSpot(coord)
-            }
+            // One that serves an area has no pin: its card alone.
+            if let pin = ref.pin { map.pick(pin) } else { map.chosen = nil }
             withAnimation(.snappy(duration: 0.2)) { card = .listing(ref) }
-            if height == .peek { withAnimation(.interpolatingSpring(duration: 0.35, bounce: 0.14)) { height = .half } }
+            raise()
             return
         }
         if s.kind == "business", let businessId = s.businessUserId {
-            list.text = s.title
-            suggest.recordRecent(label: s.title, kind: "query")
             if let existing = map.markers.first(where: { $0.businessUserId == businessId }) {
+                endSearch(for: s.title)
                 let mapItem = BusinessMapItem.business(existing)
-                map.chosen = mapItem
-                map.flyToSpot(mapItem.coordinate)
+                map.pick(mapItem)
                 open(mapItem)
             } else if let lat = s.lat, let lng = s.lng {
+                endSearch(for: s.title)
                 let marker = BusinessMapMarker(
                     businessUserId: businessId,
                     username: s.username,
@@ -135,14 +121,20 @@ extension BusinessMapView {
                     group: s.group
                 )
                 let mapItem = BusinessMapItem.business(marker)
-                map.show(search: [mapItem])
-                map.chosen = mapItem
-                map.flyToSpot(mapItem.coordinate)
+                map.pick(mapItem)
                 open(mapItem)
             } else {
+                suggest.recordRecent(label: s.title, kind: "query")
                 actions.openBusiness(businessId)
             }
         }
+    }
+
+    /// A suggestion picked ends the search before it: its card opens, with everything around it on the map.
+    private func endSearch(for title: String) {
+        list.clearSearch(in: map.box)
+        list.text = title
+        suggest.recordRecent(label: title, kind: "query")
     }
 
     func pickRecent(_ item: BusinessMapRecentSearch) {
@@ -177,14 +169,57 @@ extension BusinessMapView {
         if height == .full { withAnimation(.interpolatingSpring(duration: 0.35, bounce: 0.14)) { height = .half } }
     }
 
-    func flyToExpandedResult() {
-        guard list.expandedSearch else { return }
-        if let first = list.listings.first(where: { !$0.servesArea && $0.lat != nil && $0.lng != nil }),
-           let lat = first.lat, let lng = first.lng {
-            map.fly(MKCoordinateRegion(
-                center: CLLocationCoordinate2D(latitude: lat, longitude: lng),
-                span: BusinessMapModel.townSpan
-            ))
+    func search() {
+        suggest.close()
+        searchedAtRest = map.rests
+        widenedTo = nil
+        Keyboard.close()
+        let trimmed = list.text.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !trimmed.isEmpty { suggest.recordRecent(label: trimmed, kind: "query") }
+        card = nil
+        map.chosen = nil
+        list.search(in: map.box)
+        raise()
+    }
+
+    func clearSearch() {
+        suggest.close()
+        list.clearSearch(in: map.box)
+        map.show(search: nil)
+    }
+
+    /// A search that widened: the map flies to the closest match, into the part left open.
+    func flyToClosest(in geo: GeometryProxy, wide: Bool) {
+        guard let line = list.closestLine else { return }
+        raise()
+        AccessibilityNotification.Announcement(line).post()
+        guard geo.size.height > 0, let closest = closestMatch else { return }
+        let part = openPart(in: geo, wide: wide)
+        widenedTo = closest
+        map.fly(to: closest, span: BusinessMapModel.townSpan, openTop: part.top, openBottom: part.bottom)
+    }
+
+    /// Where a widened search's closest match is. It may have no point to show (its address is private): then the first
+    /// in the same town that has one.
+    var closestMatch: CLLocationCoordinate2D? {
+        if let lat = list.expandedNear?.lat, let lng = list.expandedNear?.lng {
+            return CLLocationCoordinate2D(latitude: lat, longitude: lng)
+        }
+        let town = list.expandedNear?.city
+        let shown = list.listings.lazy.filter { town == nil || $0.city == town }.compactMap(BusinessMapListing.init).first
+        return shown.map { CLLocationCoordinate2D(latitude: $0.lat, longitude: $0.lng) }
+    }
+
+    /// The map came to rest. At a widened search's closest match, where it flew by itself, "Search this area" waits for
+    /// the person's own next move; a finger on the map before it got there ends that.
+    func restAtClosest() {
+        guard let closest = widenedTo else { return }
+        if map.position.positionedByUser {
+            widenedTo = nil
+        } else if let box = map.restedBox, box.holds(closest) {
+            widenedTo = nil
+            searchedAtRest = map.rests
+            list.widened(to: box)
         }
     }
 }

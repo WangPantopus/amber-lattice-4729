@@ -1,7 +1,7 @@
 'use client';
 
 import { RefObject, useEffect, useState } from 'react';
-import { Search, Map, List, AlertTriangle } from 'lucide-react';
+import { Search, Map, MapPin, List, AlertTriangle } from 'lucide-react';
 import type { DiscoverySearchResult, ItemSearchResult } from '@pantopus/api';
 import SearchInput from '@/components/SearchInput';
 import PageHeader from '@/components/PageHeader';
@@ -20,6 +20,7 @@ import { searchableKindsLabel } from './discoverTypes';
 import { launchFeatures } from '@/lib/featureFlags';
 import ItemResults, { ItemResult, ResultKinds } from '@/components/storefront/ItemResults';
 import { useBusinessMapOn } from '@/components/businessMap/useBusinessMapOn';
+import { closestNearLine } from '@/components/businessMap/format';
 import { DOORWAY_INTENTS, fitsIntent, type DoorwayIntent } from './doorwayIntents';
 import DoorwayShortcuts from './DoorwayShortcuts';
 import NearbyPlaces, { placesReach, useNearbyPlaces } from './NearbyPlaces';
@@ -142,12 +143,15 @@ export default function DiscoverListView({
     if (next === 'open') { setFilters({ ...filters, openNow: !filters.openNow }); return; }
     setIntent(intent === next ? null : next);
   };
-  const shownResults = results.filter((result) => fitsIntent(result, intent));
   const intentLabel = DOORWAY_INTENTS.find((option) => option.key === intent)?.label ?? '';
   const nearby = useNearbyPlaces({ on: businessMapOn && showBusinessUI && !homeLoading, center, words: debouncedQuery, intent, filters });
   const { places } = nearby;
+  // Nothing near holds the words: the closest that do, and a line that says so.
+  const closest = !showLoading && !error && results.length === 0 ? nearby.closest : null;
+  const listed = closest ? closest.businesses : results;
+  const shownResults = listed.filter((result) => fitsIntent(result, intent));
   // With no business on Pantopus to show either, places that couldn't be read are a failure, never "No results found".
-  const nearbyFailed = !error && !showLoading && results.length === 0 && places.length === 0 && nearby.failed;
+  const nearbyFailed = !error && !showLoading && listed.length === 0 && places.length === 0 && nearby.failed;
   const failure = error ?? (nearbyFailed ? "Couldn't load businesses nearby. Try again." : null);
   const itemsKnown = showBusinessUI && query.trim().length >= 2 && !showLoading && !error && results.some((result) => Array.isArray(result.matched_items));
   const showItems = asItems && itemsKnown;
@@ -310,6 +314,12 @@ export default function DiscoverListView({
                 {itemsKnown && <ResultKinds items={showItems} onChange={setAsItems} />}
                 {showItems && <div className="overflow-hidden rounded-2xl border border-app bg-surface"><ItemResults words={debouncedQuery} point={center} radiusMiles={filters.radiusMiles} /></div>}
                 <div className={showItems ? 'hidden' : undefined}>
+                {closest && listed.length + places.length > 0 && (
+                  <p className="mb-3 flex items-start gap-2 rounded-xl bg-primary-50 px-4 py-3 text-sm font-semibold text-primary-700" role="status" data-testid="discover-closest">
+                    <MapPin className="mt-0.5 h-4 w-4 flex-shrink-0" aria-hidden="true" />
+                    {closestNearLine(closest.near)}
+                  </p>
+                )}
                 {/* Result count */}
                 {!showLoading && !error && results.length > 0 && (
                   <p className="text-xs text-app-muted mb-3">
@@ -318,7 +328,7 @@ export default function DiscoverListView({
                       : `${totalCount} business${totalCount !== 1 ? 'es' : ''} found`}
                   </p>
                 )}
-                {!showLoading && !error && results.length > 0 && shownResults.length === 0 && (
+                {!showLoading && !error && listed.length > 0 && shownResults.length === 0 && (
                   <div className="mb-3 rounded-xl border border-app bg-surface px-4 py-3 text-sm text-app-secondary" data-testid="doorway-intent-none">
                     None of these businesses show “{intentLabel}” yet.{' '}
                     <button type="button" onClick={() => setIntent(null)} className="font-semibold text-primary-600 hover:underline">Show all</button>
@@ -353,13 +363,14 @@ export default function DiscoverListView({
                 )}
 
                 {/* Results */}
-                {!showLoading && !error && results.length > 0 && (
+                {!showLoading && !error && listed.length > 0 && (
                   <div className="space-y-3">
                     {shownResults.map((result) => (
                       <BusinessResultCard
                         key={result.business_user_id}
                         result={result}
-                        onContact={handleContact}
+                        // The closest ones aren't among the results the page keeps.
+                        onContact={closest ? () => setChatTarget({ id: result.business_user_id, name: result.name }) : handleContact}
                         intent={intent}
                       />
                     ))}
@@ -367,7 +378,7 @@ export default function DiscoverListView({
                 )}
 
                 {/* Empty state */}
-                {!showLoading && !failure && results.length === 0 && !nearby.reading && places.length === 0 && (
+                {!showLoading && !failure && listed.length === 0 && !nearby.reading && places.length === 0 && (
                   <EmptyState
                     category={filters.categories.length === 1 ? filters.categories[0] : undefined}
                     scope={scope}
@@ -395,7 +406,7 @@ export default function DiscoverListView({
                 )}
 
                 {/* The nearest places not on Pantopus, after all that are */}
-                {!hasMore && !showLoading && <NearbyPlaces places={places} words={debouncedQuery} intent={intent} openNow={filters.openNow} />}
+                {!hasMore && !showLoading && <NearbyPlaces places={places} closest={!!closest} words={debouncedQuery} intent={intent} openNow={filters.openNow} />}
                 </div>
               </div>
             </div>

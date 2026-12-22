@@ -23,7 +23,7 @@ struct UniversalSearchItems: Equatable {
 extension UniversalSearchViewModel {
     /// The point the phone already knows; a search never asks for the location. Without one the server searches around
     /// the person's home.
-    private static var here: CLLocationCoordinate2D? {
+    static var here: CLLocationCoordinate2D? {
         DeviceLocationProvider.shared.isAuthorized ? DeviceLocationProvider.shared.lastKnown() : nil
     }
 

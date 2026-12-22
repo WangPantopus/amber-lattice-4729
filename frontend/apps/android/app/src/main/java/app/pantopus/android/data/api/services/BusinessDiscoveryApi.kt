@@ -16,6 +16,7 @@ import retrofit2.http.GET
 import retrofit2.http.Headers
 import retrofit2.http.POST
 import retrofit2.http.Path
+import retrofit2.http.Query
 import retrofit2.http.QueryMap
 
 /**
@@ -70,17 +71,24 @@ interface BusinessDiscoveryApi {
         @QueryMap query: Map<String, String>,
     ): ItemSearchResponse
 
-    /** One listing's card (CONTRACT 6): `GET /api/businesses/listings/:id`; 404 while the switch is off. */
+    /**
+     * One listing's card (CONTRACT 6): `GET /api/businesses/listings/:id`; 404 while the switch is off. Its point, when
+     * it is known, finds one that comes from OpenStreetMap faster.
+     */
     @GET("api/businesses/listings/{id}")
     suspend fun listing(
         @Path("id") id: String,
+        @Query("lat") lat: Double? = null,
+        @Query("lng") lng: Double? = null,
     ): BusinessListingResponse
 
-    /** A person's report on a listing (CONTRACT 8): 201 made, 200 already made. */
+    /** A person's report on a listing (CONTRACT 8): 201 made, 200 already made. Its point as for its card. */
     @POST("api/businesses/listings/{id}/reports")
     suspend fun reportListing(
         @Path("id") id: String,
         @Body body: BusinessListingReportRequest,
+        @Query("lat") lat: Double? = null,
+        @Query("lng") lng: Double? = null,
     )
 
     /** Neighbor suggestion for a missing physical storefront (business-catalog-v2 Step 6a). */

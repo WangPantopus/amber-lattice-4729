@@ -8,10 +8,10 @@ import Link from 'next/link';
 import { Map as MapIcon } from 'lucide-react';
 import { useQuery } from '@tanstack/react-query';
 import * as api from '@pantopus/api';
-import type { BusinessMapGroup, SearchListing } from '@pantopus/api';
+import type { BusinessMapGroup, DiscoverySearchResult, SearchListing } from '@pantopus/api';
 import { groupOf } from '@/components/businessMap/groups';
 import { miles as milesWords } from '@/components/businessMap/format';
-import { doorwayMapHref } from '@/lib/doorway';
+import { doorwayMapHref, listingMapHref } from '@/lib/doorway';
 import type { DiscoveryFilters } from './DiscoveryFilterPanel';
 import type { DoorwayIntent } from './doorwayIntents';
 
@@ -58,6 +58,12 @@ function placesAsk(words: string, intent: DoorwayIntent | null, filters: Discove
   return { q: typed || (picked.length === 1 && picked[0].word) || '', kinds };
 }
 
+/** Nothing near them holds the words: the closest that do, wherever they are. The businesses on Pantopus among them, and the town of the nearest. */
+export interface Closest {
+  near: { city: string | null };
+  businesses: DiscoverySearchResult[];
+}
+
 /** The nearest places not on Pantopus: a read of their own, so a catalog that can't answer never takes the businesses away with it. */
 export function useNearbyPlaces({ on, center, words, intent, filters }: {
   on: boolean;
@@ -65,7 +71,7 @@ export function useNearbyPlaces({ on, center, words, intent, filters }: {
   words: string;
   intent: DoorwayIntent | null;
   filters: DiscoveryFilters;
-}): { places: SearchListing[]; reading: boolean; failed: boolean; retry: () => void } {
+}): { places: SearchListing[]; closest: Closest | null; reading: boolean; failed: boolean; retry: () => void } {
   const ask = on && center ? placesAsk(words, intent, filters) : null;
   const read = useQuery({
     queryKey: ['businessMap', 'nearby', center?.lat, center?.lng, filters.radiusMiles, filters.openNow, ask],
@@ -82,16 +88,24 @@ export function useNearbyPlaces({ on, center, words, intent, filters }: {
         page_size: FIRST,
       }, { signal });
       const first = await search();
-      if (first.listings?.length) return first.listings;
+      if (first.listings?.length || first.expanded_search) return first;
       // The catalog's first look at an area can run out of time and answer none; the next look has them.
       await new Promise((again) => setTimeout(again, 600));
-      return (await search()).listings ?? [];
+      return search();
     },
     enabled: !!ask,
     staleTime: 2 * 60_000,
     retry: 1,
   });
-  return { places: ask ? read.data ?? [] : [], reading: !!ask && read.isPending, failed: !!ask && read.isError, retry: () => void read.refetch() };
+  const answer = ask ? read.data : undefined;
+  return {
+    places: answer?.listings ?? [],
+    // Their categories aren't what the panel's say, so with one picked only the places are shown.
+    closest: answer?.expanded_search ? { near: answer.expanded_near ?? { city: null }, businesses: filters.categories.length ? [] : answer.results } : null,
+    reading: !!ask && read.isPending,
+    failed: !!ask && read.isError,
+    retry: () => void read.refetch(),
+  };
 }
 
 /** How far the farthest of them is, in miles. */
@@ -116,8 +130,10 @@ function PlaceRow({ place, href }: { place: SearchListing; href: string }) {
   );
 }
 
-export default function NearbyPlaces({ places, words, intent, openNow }: {
+export default function NearbyPlaces({ places, closest = false, words, intent, openNow }: {
   places: SearchListing[];
+  /** They are the closest matches, not nearby ones. */
+  closest?: boolean;
   words: string;
   intent: DoorwayIntent | null;
   openNow: boolean;
@@ -125,11 +141,11 @@ export default function NearbyPlaces({ places, words, intent, openNow }: {
   if (!places.length) return null;
   return (
     <section className="mt-6 first:mt-0" aria-labelledby="nearby-places-title" data-testid="nearby-places">
-      <h2 id="nearby-places-title" className="mb-3 text-sm font-semibold text-app-strong">More businesses nearby</h2>
+      <h2 id="nearby-places-title" className="mb-3 text-sm font-semibold text-app-strong">{closest ? 'Businesses farther away' : 'More businesses nearby'}</h2>
       <ul className="space-y-2">
         {places.map((place) => (
           <PlaceRow key={place.id} place={place}
-            href={doorwayMapHref({ words, intent, openNow, place: place.id, at: !place.serves_area && place.lat != null && place.lng != null ? { lat: place.lat, lng: place.lng } : null })} />
+            href={listingMapHref(place, { words, intent, openNow })} />
         ))}
       </ul>
       <Link href={doorwayMapHref({ words, intent, openNow, miles: Math.max(1, placesReach(places)) })} data-testid="nearby-places-map"

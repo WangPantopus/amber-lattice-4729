@@ -329,6 +329,9 @@ public enum HubRoute: Hashable {
     /// The business map (founder, 2026-12-09): every business in the catalog and on Pantopus on one map, opened from
     /// the side menu's "Discover businesses" while the server switch `business_map` is on (`BusinessMapView`).
     case businessMap
+    /// The business map open on one listing, its card up: a listing found by a search elsewhere in the app, or a link to
+    /// one (`/app/discover?listing=`), which knows no name and maybe not where it is.
+    case businessMapListing(id: String, name: String?, lat: Double?, lng: Double?)
     /// Create business at "Is this you?" with a listing of the business map already chosen (`cat:<pantopus_id>`).
     case claimListing(candidateId: String)
     /// Push the chat conversation for a given counterparty. Used by the
@@ -751,6 +754,20 @@ public struct HubTabRoot: View {
         )
     }
 
+    /// The business map, open on a listing or where it was left: its cards open their screens on this stack.
+    private func businessMap(
+        opening: BusinessMapListingRef? = nil,
+        push: @escaping @MainActor @Sendable (HubRoute) -> Void
+    ) -> some View {
+        let actions = BusinessMapActions(
+            openBusiness: { businessId in push(.businessProfile(businessId: businessId)) },
+            openChat: { destination in push(.chatConversation(destination)) },
+            claim: { candidateId in push(.claimListing(candidateId: candidateId)) }
+        )
+        return BusinessMapView(actions: actions, opening: opening)
+            .readableColumnWidens(from: ReinventedPulseColumns.widensFrom)
+    }
+
     /// "Order, book & shop" (spec 2.1b): its rows open their screens on this stack.
     private func orderBookShop(push: @escaping @MainActor @Sendable (HubRoute) -> Void) -> some View {
         // The business map while `business_map` is on for the person.
@@ -758,9 +775,13 @@ public struct HubTabRoot: View {
         if BusinessMapFlags.shared.isOn { openMap = { push(HubRoute.businessMap) } }
         let actions = OrderBookShopActions(
             openBusiness: { businessId in push(HubRoute.businessProfile(businessId: businessId)) },
+            openListing: { found in
+                push(HubRoute.businessMapListing(id: found.id, name: found.name, lat: found.point?.lat, lng: found.point?.lng))
+            },
             openMap: openMap,
             openSearch: { push(HubRoute.universalSearch) },
-            openRewards: { push(HubRoute.rewards) }
+            openRewards: { push(HubRoute.rewards) },
+            addHome: { push(HubRoute.addHome) }
         )
         return OrderBookShopView(actions: actions)
     }
@@ -1311,7 +1332,7 @@ public struct HubTabRoot: View {
              .businessOrders, .order, .businessPunchCard, .dispatchDetail,
              .cancelClaim, .propertyCorrection,
              .quickPostGig, .editGig, .transferOwnership, .mailRoutingQueue, .mailDay,
-             .homeClaimReview, .christmasCards, .mailSentCard, .businessMap:
+             .homeClaimReview, .christmasCards, .mailSentCard, .businessMap, .businessMapListing:
             true
         // Forms and wizards with their own Close.
         case .logMaintenance, .editMaintenance, .startPoll, .editAccessCode, .addCalendarEvent,
@@ -1646,7 +1667,7 @@ public struct HubTabRoot: View {
         case let .person(userId): .publicProfile(userId: userId)
         case let .beacon(handle): .beaconProfile(handle: handle)
         case let .business(businessId): .businessProfile(businessId: businessId)
-        case .businessListing: .businessMap
+        case let .businessListing(listingId, name, lat, lng): .businessMapListing(id: listingId, name: name, lat: lat, lng: lng)
         // Home rows come from `/api/homes/discover`, which only returns
         // `public_preview` homes the viewer may not belong to. The home
         // dashboard falls back to the public profile for non-members
@@ -1861,6 +1882,10 @@ public struct HubTabRoot: View {
             _ = router.consume()
         case let .businessProfile(businessId):
             path.append(.businessProfile(businessId: businessId))
+            _ = router.consume()
+        case let .businessListing(id, lat, lng):
+            // Its card is on the business map; while the map is off for the person, the list of businesses.
+            path.append(BusinessMapFlags.shared.isOn ? .businessMapListing(id: id, name: nil, lat: lat, lng: lng) : .discoverBusinesses)
             _ = router.consume()
         case let .businessPage(businessId, pageSlug):
             // C4 — `pantopus://b/:username/:slug` keeps the slug so the named
@@ -4396,12 +4421,9 @@ public struct HubTabRoot: View {
         case let .businessLegal(businessId):
             BusinessLegalView(businessId: businessId)
         case .businessMap:
-            BusinessMapView(actions: BusinessMapActions(
-                openBusiness: { businessId in push(.businessProfile(businessId: businessId)) },
-                openChat: { destination in push(.chatConversation(destination)) },
-                claim: { candidateId in push(.claimListing(candidateId: candidateId)) }
-            ))
-            .readableColumnWidens(from: ReinventedPulseColumns.widensFrom)
+            businessMap(push: push)
+        case let .businessMapListing(id, name, lat, lng):
+            businessMap(opening: BusinessMapListingRef(id: id, name: name, lat: lat, lng: lng), push: push)
         case let .claimListing(candidateId):
             CreateBusinessWizardView(
                 claimCandidateId: candidateId,

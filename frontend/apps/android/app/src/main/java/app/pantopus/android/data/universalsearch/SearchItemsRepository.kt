@@ -9,6 +9,7 @@ import app.pantopus.android.data.api.services.UniversalSearchApi
 import app.pantopus.android.data.homes.HomesRepository
 import app.pantopus.android.data.location.LocationProvider
 import app.pantopus.android.data.location.ViewingLocationRepository
+import app.pantopus.android.data.pulse.ReinventedPoint
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -23,12 +24,10 @@ open class SearchItemsRepository
         private val viewing: ViewingLocationRepository,
         private val device: LocationProvider,
     ) {
-        private class Point(val lat: Double, val lon: Double)
-
         /** The best few for "All"; null when there are none to show, whatever the reason. */
         open suspend fun few(query: String): UniversalSearchItemsResponse? {
             val point = pointWithoutHome()
-            val answer = safeApiCall { search.items(query, point?.lat, point?.lon) }
+            val answer = safeApiCall { search.items(query, point?.latitude, point?.longitude) }
             return (answer as? NetworkResult.Success)?.data?.takeIf { !it.items.isNullOrEmpty() }
         }
 
@@ -43,8 +42,8 @@ open class SearchItemsRepository
                     buildMap {
                         put("q", query)
                         point?.let {
-                            put("lat", it.lat.toString())
-                            put("lon", it.lon.toString())
+                            put("lat", it.latitude.toString())
+                            put("lon", it.longitude.toString())
                         }
                         put("page", page.toString())
                         put("page_size", PAGE_SIZE.toString())
@@ -57,11 +56,11 @@ open class SearchItemsRepository
          * Null with a home: the server searches around it. Without one, the place the person chose for Pulse or the map,
          * or where the phone was seen lately; the phone is never asked for its location just for this.
          */
-        private suspend fun pointWithoutHome(): Point? {
+        open suspend fun pointWithoutHome(): ReinventedPoint? {
             if (homes.myHomesStored().data?.homes.orEmpty().isNotEmpty()) return null
             val chosen = (viewing.current() as? NetworkResult.Success)?.data?.viewingLocation
-            return chosen?.let { Point(it.latitude, it.longitude) }
-                ?: device.cachedCoordinate()?.let { Point(it.latitude, it.longitude) }
+            return chosen?.let { ReinventedPoint(it.latitude, it.longitude) }
+                ?: device.cachedCoordinate()?.let { ReinventedPoint(it.latitude, it.longitude) }
         }
 
         private companion object {

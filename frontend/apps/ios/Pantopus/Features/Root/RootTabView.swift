@@ -619,7 +619,7 @@ public struct RootTabView: View {
              .homeMembers, .homeOwners, .homeClaimReview,
              .homeOwnersTransfer,
              .verifyLandlord, .postcardVerification, .homeRecord, .homeClaimOwnership, .homeVerifyResidency,
-             .notifications, .createBusiness, .businessProfile, .businessPage,
+             .notifications, .createBusiness, .businessProfile, .businessListing, .businessPage,
              .editBusinessPage,
              .wallet, .paymentsSettings, .securityDevices, .notificationSettings, .assistantMemory, .assistantRules,
              .businessOwner, .businessOwnerSection, .businessConversation, .viewAs, .waitingRoom, .neighborMessage,

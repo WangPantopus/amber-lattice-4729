@@ -16,7 +16,9 @@ const ACTION_LOOK: Record<NonNullable<ReturnType<typeof leadAction>>, string> = 
   'Sold out': 'bg-surface-muted text-app-secondary',
 };
 
-function formatDistance(miles: number): string {
+/** Null when it isn't known: a business that shows no address, or gives none. */
+function formatDistance(miles: number | null | undefined): string | null {
+  if (miles == null || !Number.isFinite(miles)) return null;
   if (miles < 0.1) return '< 0.1 mi';
   return `${miles.toFixed(1)} mi`;
 }
@@ -137,8 +139,8 @@ export default function BusinessResultCard({
             )}
           </span>
         )}
-        {rating != null && <span className="text-app-muted">·</span>}
-        <span>{distance}</span>
+        {rating != null && distance && <span className="text-app-muted">·</span>}
+        {distance && <span>{distance}</span>}
 
         {showNeighborCount && (
           <>

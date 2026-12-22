@@ -19,6 +19,12 @@ struct PulseAskCitation: Decodable, Identifiable, Equatable {
     let username: String?
     let businessUserId: String?
     let listingId: String?
+
+    private enum CodingKeys: String, CodingKey {
+        case kind, id, title, subtitle, lat, lng, username
+        case businessUserId = "business_user_id"
+        case listingId = "listing_id"
+    }
 }
 
 struct PulseAskAnswer: Decodable, Equatable {
@@ -28,7 +34,8 @@ struct PulseAskAnswer: Decodable, Equatable {
     let citations: [PulseAskCitation]
 
     private enum CodingKeys: String, CodingKey {
-        case headline, summary, aiGenerated, citations
+        case headline, summary, citations
+        case aiGenerated = "ai_generated"
     }
 
     init(from decoder: any Decoder) throws {

@@ -145,7 +145,7 @@ internal fun BusinessMapPins(
     var size by remember { mutableStateOf(IntSize.Zero) }
     var drawn by remember { mutableStateOf<List<Drawn>>(emptyList()) }
     val cells = state.mode == BusinessMapMode.Cells && state.searched == null
-    val pins = remember(state.searched, state.list.rows, state.markers, state.listings) { state.pins }
+    val pins = remember(state.searched, state.list.rows, state.markers, state.listings, state.card?.pin) { state.pins }
     val addressPin = state.searchedAddress?.takeIf { it.isAddress }
     LaunchedEffect(pins, state.cells, state.markers, cells, chosen, addressPin, camera.isMoving, size) {
         if (camera.isMoving) return@LaunchedEffect

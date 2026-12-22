@@ -59,13 +59,12 @@ extension OrderBookShopView {
     }
 
     func listingRow(_ listing: BusinessMapSearchListing) -> some View {
-        let dist = listing.distanceM.map { BusinessMapWords.distance(meters: $0) }
-        let whereText = listing.servesArea ? (listing.city.map { "Serves \($0)" } ?? "Serves this area") : (dist ?? listing.city)
+        let kind = listing.category.map(BusinessMapWords.kindLabel)
         let open = listing.openNow == true ? "Open now" : nil
-        return Button { actions.openMap?() } label: {
+        return Button { actions.openListing(listing) } label: {
             row(
                 title: listing.name,
-                subtitle: [listing.category, whereText, open].compactMap { $0 }.joined(separator: " \u{00B7} "),
+                subtitle: [kind, BusinessMapWords.place(of: listing), open].compactMap { $0 }.joined(separator: " \u{00B7} "),
                 pill: Pill(label: "On map", background: Theme.Color.appSurfaceSunken, foreground: Theme.Color.appTextSecondary)
             )
         }

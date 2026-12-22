@@ -65,13 +65,25 @@ public enum UniversalSearchEndpoints {
         )
     }
 
-    /// `GET /api/businesses/discover?q=&limit=&offset=` — route
+    /// `GET /api/businesses/discover?q=&limit=&offset=&lat=&lng=` — route
     /// `backend/routes/businesses.js:832` (mounted `backend/app.js:348`).
-    /// Returns published `BusinessProfile` rows only. Rejects a `q`
-    /// shorter than 2 characters with a 400.
-    public static func businesses(query: String, limit: Int, includeListings: Bool = false) -> Endpoint {
+    /// Returns published `BusinessProfile` rows and, with
+    /// `include_listings=1`, the listings nobody has claimed yet, nearer
+    /// ones first (from the person's home when there is no point). Rejects
+    /// a `q` shorter than 2 characters with a 400.
+    public static func businesses(
+        query: String,
+        limit: Int,
+        includeListings: Bool = false,
+        latitude: Double? = nil,
+        longitude: Double? = nil
+    ) -> Endpoint {
         var params = ["q": query, "limit": String(limit)]
         if includeListings { params["include_listings"] = "1" }
+        if let latitude, let longitude {
+            params["lat"] = String(format: "%.4f", latitude)
+            params["lng"] = String(format: "%.4f", longitude)
+        }
         return Endpoint(
             method: .get,
             path: "/api/businesses/discover",

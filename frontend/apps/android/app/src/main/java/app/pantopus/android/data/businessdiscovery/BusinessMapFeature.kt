@@ -108,6 +108,14 @@ class BusinessMapFeature
         }
 
         companion object {
+            /** Sign-out: nothing the last account searched on the business map stays on the phone. */
+            fun forgetRecents(context: Context) {
+                val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+                val editor = prefs.edit()
+                prefs.all.keys.filter { it.startsWith(RECENTS_PREFIX) }.forEach { editor.remove(it) }
+                editor.apply()
+            }
+
             /** The server switch's name (`FeatureFlag.name`). */
             const val FLAG = "business_map"
             private const val PREFS = "pantopus.businessMap.flag"

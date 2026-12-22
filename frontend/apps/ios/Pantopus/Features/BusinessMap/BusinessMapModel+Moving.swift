@@ -1,0 +1,70 @@
+//
+//  BusinessMapModel+Moving.swift
+//  Pantopus
+//
+//  Moving in and out on the business map, and what it says of how far and how many.
+//
+
+import CoreLocation
+import MapKit
+
+extension BusinessMapModel {
+    /// A count bubble or a gathered pill: the map flies in, centred on it.
+    func flyIn(to coordinate: CLLocationCoordinate2D) {
+        let span = region?.span ?? Self.country.span
+        fly(MKCoordinateRegion(
+            center: coordinate,
+            span: MKCoordinateSpan(latitudeDelta: span.latitudeDelta / 4, longitudeDelta: span.longitudeDelta / 4)
+        ))
+    }
+
+    /// A group of pins: the map zooms in until they part. False at one spot, where no zoom parts them.
+    func zoom(into group: BusinessPinGroup) -> Bool {
+        guard !group.oneSpot else { return false }
+        let target = group.region.span, now = region?.span ?? Self.country.span
+        if target.latitudeDelta >= now.latitudeDelta * 0.8, target.longitudeDelta >= now.longitudeDelta * 0.8 {
+            flyIn(to: group.region.center)
+        } else {
+            fly(group.region)
+        }
+        return true
+    }
+
+    /// The rail's + and −.
+    func zoom(by factor: Double) {
+        guard let region else { return }
+        let lat = min(max(region.span.latitudeDelta * factor, 0.0008), 140)
+        let lng = min(max(region.span.longitudeDelta * factor, 0.0008), 300)
+        fly(MKCoordinateRegion(center: region.center, span: MKCoordinateSpan(latitudeDelta: lat, longitudeDelta: lng)), seconds: 0.35)
+    }
+
+    /// "0.4 mi from home" / "0.4 mi away", when there is somewhere to measure from.
+    func distanceLine(to coordinate: CLLocationCoordinate2D?) -> String? {
+        guard let coordinate else { return nil }
+        if let addr = searchedAddress {
+            let meters = CLLocation(latitude: addr.latitude, longitude: addr.longitude)
+                .distance(from: CLLocation(latitude: coordinate.latitude, longitude: coordinate.longitude))
+            return BusinessMapWords.distance(meters: meters) + " from here"
+        }
+        guard let origin else { return nil }
+        let meters = CLLocation(latitude: origin.coordinate.latitude, longitude: origin.coordinate.longitude)
+            .distance(from: CLLocation(latitude: coordinate.latitude, longitude: coordinate.longitude))
+        return BusinessMapWords.distance(meters: meters) + (origin.home ? " from home" : " away")
+    }
+
+    // MARK: - The counts
+
+    /// Every business in view: the listings after the filters and the Pantopus businesses.
+    var totalHere: Int {
+        (listingsTotal ?? listings.count) + markers.count
+    }
+
+    /// In a wide view: what the count bubbles hold, and the Pantopus businesses.
+    var totalInCells: Int {
+        cells.reduce(0) { $0 + $1.count } + markers.count
+    }
+
+    var largestCell: Int {
+        cells.map(\.count).max() ?? 0
+    }
+}

@@ -7,7 +7,8 @@ import type { SearchScope, UnifiedResult } from './discoverTypes';
 import { SHOW_BEACON_RESULTS } from './discoverTypes';
 import { queryKeys } from '@/lib/query-keys';
 import { launchFeatures } from '@/lib/featureFlags';
-import { doorwayMapHref } from '@/lib/doorway';
+import { listingMapHref } from '@/lib/doorway';
+import { businessPagePath } from '@/components/business/public/publicEvents';
 
 const NONE: UnifiedResult[] = [];
 const NONE_FOR_SALE: ItemSearchResult[] = [];
@@ -101,7 +102,7 @@ export function useUniversalSearch(
                 subtitle: b.business_type || undefined,
                 meta: [b.city, b.state].filter(Boolean).join(', ') || undefined,
                 imageUrl: b.profile_picture_url || null,
-                href: b.username ? `/business/${b.username}` : '/app/discover',
+                href: businessPagePath(b.username || b.id, 'global_search'),
               });
             }
             for (const l of res?.listings || []) {
@@ -110,9 +111,9 @@ export function useUniversalSearch(
                 type: 'business',
                 title: l.name,
                 subtitle: l.category || undefined,
-                meta: l.city || (l.serves_area ? 'Serves this area' : undefined),
+                meta: l.serves_area ? (l.city ? `Serves ${l.city}` : 'Serves this area') : l.city || undefined,
                 imageUrl: null,
-                href: doorwayMapHref({ words: trimmed, place: l.id, at: !l.serves_area && l.lat != null && l.lng != null ? { lat: l.lat, lng: l.lng } : null }),
+                href: listingMapHref(l, { words: trimmed }),
               });
             }
           }).catch(() => {}),

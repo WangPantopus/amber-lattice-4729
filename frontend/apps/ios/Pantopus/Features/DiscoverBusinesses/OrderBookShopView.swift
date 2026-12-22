@@ -12,6 +12,7 @@
 //  tasks) stays one tap away at the end of the results.
 //
 
+import CoreLocation
 import SwiftUI
 
 /// An intent chip of "Order, book & shop".
@@ -48,9 +49,15 @@ final class OrderBookShopModel {
     var intent: OrderBookShopIntent?
     private(set) var businesses: [BusinessDiscoverySearchResponse.Item] = []
     private(set) var listings: [BusinessMapSearchListing] = []
+    /// Nothing near matched, so the rows are the closest that do: says so, and near where.
+    private(set) var closestLine: String?
     private(set) var items: [BusinessItemSearchResponse.Item] = []
     private(set) var loading = false
     private(set) var failed = false
+    /// No home, and the phone doesn't say where it is: there is no "near" to search.
+    private(set) var needsPlace = false
+    /// The phone's own place, once the server has said there is no home to search around.
+    private var around: CLLocationCoordinate2D?
     /// The person's earlier orders that can be ordered again, one per business (at most three).
     private(set) var orderAgain: [StorefrontOrderDTO] = []
     /// The person's punch cards with something on them.
@@ -119,7 +126,8 @@ final class OrderBookShopModel {
         if let cards { punchCards = cards.cards }
     }
 
-    /// Reads what matches: businesses + catalog listings (with the query, near the person's home), and items once there are two letters.
+    /// Reads what matches: businesses + catalog listings (with the query), and items once there are two letters. Near the
+    /// person's home; without one, near where the phone was seen lately (it is never asked for its place just for this).
     func search(cancellingDebounce: Bool = true) async {
         if cancellingDebounce { debounceTask?.cancel() }
         reads += 1
@@ -127,33 +135,60 @@ final class OrderBookShopModel {
         let text = query.trimmingCharacters(in: .whitespacesAndNewlines)
         loading = true
         failed = false
-        let client = api
-        let openNow = intent == .openNow
-        let includeListings = BusinessMapFlags.shared.isOn && !text.isEmpty
-        async let businessRead: BusinessMapSearchResponse? = try? await client.request(
-            BusinessDiscoveryEndpoints.search(
-                q: text.isEmpty ? nil : text,
-                sort: text.isEmpty ? "distance" : nil,
-                openNow: openNow,
-                listings: includeListings
-            )
-        )
-        async let itemsRead = Self.items(matching: text, api: client)
-        let (found, matched) = await (businessRead, itemsRead)
+        var got = await answer(to: text, near: around)
+        if got.nowhere, let here = DeviceLocationProvider.shared.lastKnown() {
+            around = here
+            got = await answer(to: text, near: here)
+        }
         guard read == reads else { return }
         loading = false
         searched = text
+        let found = got.found
         businesses = found?.results ?? []
-        listings = includeListings ? (found?.listings ?? []) : []
-        items = matched?.items ?? []
-        failed = found == nil && matched == nil
+        listings = found?.listings ?? []
+        closestLine = found.flatMap { $0.expandedSearch ? BusinessMapWords.closestNear($0.expandedNear) : nil }
+        items = got.items?.items ?? []
+        needsPlace = got.nowhere
+        failed = found == nil && got.items == nil && !got.nowhere
+    }
+
+    private struct Answer {
+        var found: BusinessMapSearchResponse?
+        var items: BusinessItemSearchResponse?
+        /// The server had no place to look around: no home, and none sent.
+        var nowhere = false
+    }
+
+    private func answer(to text: String, near: CLLocationCoordinate2D?) async -> Answer {
+        let client = api
+        let endpoint = BusinessDiscoveryEndpoints.search(
+            q: text.isEmpty ? nil : text,
+            sort: text.isEmpty ? "distance" : nil,
+            openNow: intent == .openNow,
+            lat: near?.latitude,
+            lng: near?.longitude,
+            listings: BusinessMapFlags.shared.isOn && !text.isEmpty
+        )
+        async let itemsRead = Self.items(matching: text, near: near, api: client)
+        var got = Answer()
+        do {
+            got.found = try await client.request(endpoint)
+        } catch let APIError.clientError(status, _) where status == 400 {
+            got.nowhere = near == nil
+        } catch {}
+        got.items = await itemsRead
+        return got
     }
 
     /// Items need two letters; nil when there are fewer or the search fails.
-    private static func items(matching text: String, api: APIClient) async -> BusinessItemSearchResponse? {
+    private static func items(
+        matching text: String,
+        near: CLLocationCoordinate2D?,
+        api: APIClient
+    ) async -> BusinessItemSearchResponse? {
         guard text.count >= 2 else { return nil }
         return try? await StorefrontAPI.send(
-            StorefrontEndpoints.searchItems(q: text, latitude: nil, longitude: nil, radiusMiles: nil), api: api
+            StorefrontEndpoints.searchItems(q: text, latitude: near?.latitude, longitude: near?.longitude, radiusMiles: nil), api: api
         )
     }
 }
@@ -161,12 +196,16 @@ final class OrderBookShopModel {
 /// Where the doorway's rows go, given by the stack that shows it.
 struct OrderBookShopActions {
     let openBusiness: @MainActor (String) -> Void
+    /// A listing's card, on the business map.
+    let openListing: @MainActor (BusinessMapSearchListing) -> Void
     /// The business map; nil while `business_map` is off.
     let openMap: (@MainActor () -> Void)?
     /// Global search (people, homes, tasks too).
     let openSearch: @MainActor () -> Void
     /// The person's punch cards ("Orders, bookings & rewards" → Rewards).
     let openRewards: @MainActor () -> Void
+    /// Adds a home, for someone with none to search around.
+    let addHome: @MainActor () -> Void
 }
 
 struct OrderBookShopView: View {
@@ -362,6 +401,13 @@ struct OrderBookShopView: View {
     @ViewBuilder private var results: some View {
         if model.loading, model.businesses.isEmpty, model.items.isEmpty, model.listings.isEmpty {
             ForEach(0..<3, id: \.self) { _ in Shimmer(height: 76, cornerRadius: Radii.lg) }
+        } else if model.needsPlace {
+            EmptyState(
+                icon: .mapPin,
+                headline: "Set a home address",
+                subcopy: "Add your home, or turn on location for Pantopus, and what's near you shows here.",
+                cta: EmptyState.CTA(title: "Set a home address") { actions.addHome() }
+            )
         } else if model.failed {
             EmptyState(
                 icon: .alertCircle,
@@ -373,6 +419,9 @@ struct OrderBookShopView: View {
             if !model.shownItems.isEmpty {
                 heading("Items")
                 ForEach(model.shownItems) { item in itemRow(item) }
+            }
+            if let line = model.closestLine, !(model.shownBusinesses.isEmpty && model.shownListings.isEmpty) {
+                BusinessMapClosestLine(text: line)
             }
             if !model.shownBusinesses.isEmpty {
                 heading(model.searched.isEmpty ? "Businesses near you" : "Businesses on Pantopus")

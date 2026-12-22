@@ -73,6 +73,7 @@ internal fun rememberPhoneTools(input: ReinventedToolsInput): ReinventedPhoneToo
     val lens = rememberReinventedLens()
     val ask: LivingAskViewModel = hiltViewModel()
     val atlasSearch: LivingAtlasSearchViewModel = hiltViewModel()
+    val pulse: ReinventedPulseViewModel = hiltViewModel()
     ReinventedAskLifetime(ask)
     val fallbackBox = input.mapState.answered ?: defaultPulseBox(input.mapState.center)
     LaunchedEffect(fallbackBox, input.mapState.time, input.mapState.items) {
@@ -103,6 +104,8 @@ internal fun rememberPhoneTools(input: ReinventedToolsInput): ReinventedPhoneToo
                 }
             },
             pickers = input.pickers,
+            // A town followed: Explore, while it shows, reads again so its items come in.
+            onFollowed = { if (pulse.state.value.reach == ReinventedPulseViewModel.EXPLORE) pulse.refresh() },
         )
     val filters by input.filtersModel.filters.collectAsStateWithLifecycle()
     val filtersOpen = rememberSaveable { mutableStateOf(false) }

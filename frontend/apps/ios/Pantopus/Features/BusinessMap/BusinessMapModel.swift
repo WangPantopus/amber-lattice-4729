@@ -58,8 +58,15 @@ final class BusinessMapModel {
     private(set) var groups: [BusinessPinGroup] = []
     /// A tapped pin, a swiped card, a row: drawn on its own, larger, above everything.
     var chosen: BusinessMapItem? {
-        didSet { if chosen?.id != oldValue?.id { regroup() } }
+        didSet {
+            if let picked, picked.id != chosen?.id { self.picked = nil }
+            if chosen?.id != oldValue?.id { regroup() }
+        }
     }
+
+    /// The business picked from the suggestions, or the listing opened from elsewhere in the app. An area's own read can
+    /// leave it out (where they stand close it answers only so many), so it is on the map until another one is chosen.
+    private(set) var picked: BusinessMapItem?
 
     private(set) var filters = BusinessMapEndpoints.Filters()
     /// While a search is shown, the map draws its results instead of everything (nil otherwise).
@@ -71,6 +78,8 @@ final class BusinessMapModel {
 
     @ObservationIgnored private var readTask: Task<Void, Never>?
     @ObservationIgnored private var glidingUntil: Date?
+    /// Where the map is on its way to, close in: a business just picked, or a listing just opened. Nil once it rests.
+    @ObservationIgnored private var spot: CLLocationCoordinate2D?
     /// Something the person tapped moved the map (a pin, a count, the rail): MapKit's `positionedByUser` is only for fingers.
     @ObservationIgnored private var flew = false
     @ObservationIgnored private var started = false
@@ -93,11 +102,12 @@ final class BusinessMapModel {
     /// Wider town/ZIP span when locating a city or postal area.
     static let areaSpan = MKCoordinateSpan(latitudeDelta: 0.08, longitudeDelta: 0.08)
 
-    convenience init(api: APIClient = .shared, defaults: UserDefaults = .standard) {
-        self.init(api: api, defaults: defaults, accountId: Self.activeAccountId())
+    convenience init(api: APIClient = .shared, defaults: UserDefaults = .standard, opening: BusinessMapListingRef? = nil) {
+        self.init(api: api, defaults: defaults, accountId: Self.activeAccountId(), opening: opening)
     }
 
-    init(api: APIClient = .shared, defaults: UserDefaults = .standard, accountId: String?) {
+    /// `opening`: the listing the map opens on, lit, close in (nil: where the map was left, or the person's home).
+    init(api: APIClient = .shared, defaults: UserDefaults = .standard, accountId: String?, opening: BusinessMapListingRef? = nil) {
         self.api = api
         self.defaults = defaults
         self.accountId = accountId
@@ -106,6 +116,12 @@ final class BusinessMapModel {
             defaults.removeObject(forKey: Self.legacyKeptKey)
         }
         position = .region(Self.kept(defaults, accountId: accountId) ?? Self.country)
+        guard let pin = opening?.pin else { return }
+        position = .region(MKCoordinateRegion(center: pin.coordinate, span: Self.addressSpan))
+        spot = pin.coordinate
+        flew = true
+        picked = pin
+        chosen = pin
     }
 
     /// Reads the in-memory signed-in account id without blocking @MainActor on Keychain IPC during SwiftUI redraws.
@@ -171,6 +187,7 @@ final class BusinessMapModel {
     func moved(to region: MKCoordinateRegion) {
         guard region.span.latitudeDelta > 0, region.span.longitudeDelta > 0,
               region.span.latitudeDelta.isFinite, region.span.longitudeDelta.isFinite else { return }
+        spot = nil
         if let last = self.region, ReinventedMapBox(last).isAbout(ReinventedMapBox(region)) { return }
         self.region = region
         // A glide to a swiped card keeps the pins it had (the deck would change under the finger); a move of the
@@ -262,7 +279,7 @@ final class BusinessMapModel {
 
     /// The chosen pin is still in what the map holds (else its card would point at nothing on the map).
     private func holds(_ item: BusinessMapItem) -> Bool {
-        if searchPins?.contains(where: { $0.id == item.id }) == true { return true }
+        if picked?.id == item.id || searchPins?.contains(where: { $0.id == item.id }) == true { return true }
         switch item {
         case let .business(marker): return markers.contains { $0.businessUserId == marker.businessUserId }
         case .listing: return mode != .pins || listings.contains { BusinessMapItem.listing($0).id == item.id }
@@ -274,7 +291,12 @@ final class BusinessMapModel {
     /// Every business the map holds, best first: the Pantopus businesses (verified first), then the listings in the
     /// server's order. The peek deck shows them in this order.
     var items: [BusinessMapItem] {
-        if let searchPins { return searchPins }
+        let all = searchPins ?? everything
+        guard let picked, !all.contains(where: { $0.id == picked.id }) else { return all }
+        return [picked] + all
+    }
+
+    private var everything: [BusinessMapItem] {
         let businesses = markers.sorted { $0.verified && !$1.verified }.map(BusinessMapItem.business)
         return mode == .pins ? businesses + listings.map(BusinessMapItem.listing) : businesses
     }
@@ -350,45 +372,42 @@ final class BusinessMapModel {
         withAnimation(.easeInOut(duration: seconds)) { position = .region(target) }
     }
 
-    /// A count bubble or a gathered pill: the map flies in, centred on it.
-    func flyIn(to coordinate: CLLocationCoordinate2D) {
-        let span = region?.span ?? Self.country.span
-        fly(MKCoordinateRegion(
-            center: coordinate,
-            span: MKCoordinateSpan(latitudeDelta: span.latitudeDelta / 4, longitudeDelta: span.longitudeDelta / 4)
-        ))
-    }
-
-    /// A group of pins: the map zooms in until they part. False at one spot, where no zoom parts them.
-    func zoom(into group: BusinessPinGroup) -> Bool {
-        guard !group.oneSpot else { return false }
-        let target = group.region.span, now = region?.span ?? Self.country.span
-        if target.latitudeDelta >= now.latitudeDelta * 0.8, target.longitudeDelta >= now.longitudeDelta * 0.8 {
-            flyIn(to: group.region.center)
-        } else {
-            fly(group.region)
-        }
-        return true
-    }
-
     /// A swiped card or a row: the map glides (same zoom) so the pin lands in the middle of the part left open, from
-    /// `openTop` to `openBottom` (fractions of the map's height).
+    /// `openTop` to `openBottom` (fractions of the map's height). One just picked or opened is still on its way there:
+    /// that flight goes on, close in, and what is around it is read.
     func glide(to coordinate: CLLocationCoordinate2D, openTop: CGFloat, openBottom: CGFloat) {
+        if let spot, ReinventedMapBox.near(spot, coordinate) {
+            fly(to: coordinate, span: Self.addressSpan, openTop: openTop, openBottom: openBottom)
+            return
+        }
         guard let region else { return }
-        let middle = Double((openTop + openBottom) / 2)
-        let latitude = coordinate.latitude - (0.5 - middle) * region.span.latitudeDelta
-        let centre = CLLocationCoordinate2D(latitude: min(max(latitude, -85), 85), longitude: coordinate.longitude)
-        if ReinventedMapBox.near(centre, region.center) { return }
-        fly(MKCoordinateRegion(center: centre, span: region.span), seconds: 0.45)
+        let middle = centre(putting: coordinate, tall: region.span.latitudeDelta, openTop: openTop, openBottom: openBottom)
+        if ReinventedMapBox.near(middle, region.center) { return }
+        fly(MKCoordinateRegion(center: middle, span: region.span), seconds: 0.45)
         glidingUntil = Date().addingTimeInterval(1.2)
     }
 
-    /// The rail's + and −.
-    func zoom(by factor: Double) {
-        guard let region else { return }
-        let lat = min(max(region.span.latitudeDelta * factor, 0.0008), 140)
-        let lng = min(max(region.span.longitudeDelta * factor, 0.0008), 300)
-        fly(MKCoordinateRegion(center: region.center, span: MKCoordinateSpan(latitudeDelta: lat, longitudeDelta: lng)), seconds: 0.35)
+    /// Flies to a place at `span`, drawn in the middle of the part of the map left open. Before the map's first frame it
+    /// opens there.
+    func fly(to coordinate: CLLocationCoordinate2D, span: MKCoordinateSpan, openTop: CGFloat, openBottom: CGFloat) {
+        // MapKit widens what it is asked for to the screen's shape: on a phone held upright, taller.
+        let shape = mapSize.width > 0 ? Double(mapSize.height / mapSize.width) * cos(coordinate.latitude * .pi / 180) : 1
+        let tall = max(span.latitudeDelta, span.longitudeDelta * shape)
+        let middle = centre(putting: coordinate, tall: tall, openTop: openTop, openBottom: openBottom)
+        let target = MKCoordinateRegion(center: middle, span: span)
+        if region == nil { position = .region(target) } else { fly(target) }
+    }
+
+    /// Where the map's middle goes for a place to be drawn in the middle of the part left open, with `tall` degrees of
+    /// latitude on the screen.
+    private func centre(
+        putting coordinate: CLLocationCoordinate2D,
+        tall: Double,
+        openTop: CGFloat,
+        openBottom: CGFloat
+    ) -> CLLocationCoordinate2D {
+        let latitude = coordinate.latitude - (0.5 - Double((openTop + openBottom) / 2)) * tall
+        return CLLocationCoordinate2D(latitude: min(max(latitude, -85), 85), longitude: coordinate.longitude)
     }
 
     /// Locate me: the phone's own location, asked for the first time as the Pulse map asks; refused, the Pulse map's
@@ -415,36 +434,6 @@ final class BusinessMapModel {
 }
 
 extension BusinessMapModel {
-    /// "0.4 mi from home" / "0.4 mi away", when there is somewhere to measure from.
-    func distanceLine(to coordinate: CLLocationCoordinate2D?) -> String? {
-        guard let coordinate else { return nil }
-        if let addr = searchedAddress {
-            let meters = CLLocation(latitude: addr.latitude, longitude: addr.longitude)
-                .distance(from: CLLocation(latitude: coordinate.latitude, longitude: coordinate.longitude))
-            return BusinessMapWords.distance(meters: meters) + " from here"
-        }
-        guard let origin else { return nil }
-        let meters = CLLocation(latitude: origin.coordinate.latitude, longitude: origin.coordinate.longitude)
-            .distance(from: CLLocation(latitude: coordinate.latitude, longitude: coordinate.longitude))
-        return BusinessMapWords.distance(meters: meters) + (origin.home ? " from home" : " away")
-    }
-
-    // MARK: - The counts
-
-    /// Every business in view: the listings after the filters and the Pantopus businesses.
-    var totalHere: Int {
-        (listingsTotal ?? listings.count) + markers.count
-    }
-
-    /// In a wide view: what the count bubbles hold, and the Pantopus businesses.
-    var totalInCells: Int {
-        cells.reduce(0) { $0 + $1.count } + markers.count
-    }
-
-    var largestCell: Int {
-        cells.map(\.count).max() ?? 0
-    }
-
     /// Locate a street address or city/ZIP chosen from autocomplete.
     func flyToAddress(_ address: BusinessMapSearchedAddress) {
         searchedAddress = address
@@ -458,8 +447,23 @@ extension BusinessMapModel {
         searchedAddress = nil
     }
 
-    /// Fly to a single business or listing picked from autocomplete (street-level zoom).
-    func flyToSpot(_ coordinate: CLLocationCoordinate2D) {
-        fly(MKCoordinateRegion(center: coordinate, span: Self.addressSpan))
+    /// A business or listing picked from autocomplete, or one whose card has just said where it is: lit, and the map
+    /// flies to it, close in.
+    func pick(_ item: BusinessMapItem) {
+        picked = item
+        chosen = item
+        spot = item.coordinate
+        fly(MKCoordinateRegion(center: item.coordinate, span: Self.addressSpan))
+    }
+
+    /// A listing opened by its id (a link, a search elsewhere in the app), now that its card has been read: its pin says
+    /// what the card does, and the map goes to it when where it is wasn't known.
+    func opened(_ detail: BusinessListingDetail, from ref: BusinessMapListingRef) {
+        guard ref.name.isEmpty || ref.coordinate == nil, detail.claimedBy == nil,
+              let pin = BusinessMapListingRef(detail).pin else { return }
+        guard let there = ref.coordinate, ReinventedMapBox.near(there, pin.coordinate) else { return pick(pin) }
+        picked = pin
+        chosen = pin
+        regroup()
     }
 }

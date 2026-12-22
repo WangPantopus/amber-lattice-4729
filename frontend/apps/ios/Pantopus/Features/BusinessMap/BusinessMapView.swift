@@ -19,7 +19,7 @@ struct BusinessMapView: View {
 
     let actions: BusinessMapActions
 
-    @State var map = BusinessMapModel()
+    @State var map: BusinessMapModel
     @State var list = BusinessMapListModel()
     @State var suggest = BusinessMapSuggestModel()
     @State var height: Height = .half
@@ -29,16 +29,25 @@ struct BusinessMapView: View {
     @State private var folded = false
     @Environment(\.dynamicTypeSize) private var typeSize
     /// The map's rest count when the search was made: "Search this area" shows only once the person has moved the map
-    /// since (a glide to a chosen card is not a rest of theirs).
-    @State private var searchedAtRest = 0
+    /// since (a glide to a chosen card is not a rest of theirs, nor the flight to a widened search's closest match).
+    @State var searchedAtRest = 0
+    /// Where the map is flying to by itself: a widened search's closest match.
+    @State var widenedTo: CLLocationCoordinate2D?
     /// The top line and the chips, as drawn (taller with a larger text size).
     @State private var headerHeight: CGFloat = Spacing.s2 + Spacing.s12 + Spacing.s2 + 52 + Spacing.s2
+
+    /// `opening`: a listing picked in a search elsewhere in the app, or a link to one. The map opens on it, its card up.
+    init(actions: BusinessMapActions, opening: BusinessMapListingRef? = nil) {
+        self.actions = actions
+        _map = State(initialValue: BusinessMapModel(opening: opening))
+        _card = State(initialValue: opening.map(BusinessMapCardTarget.listing))
+    }
 
     var body: some View {
         GeometryReader { geo in
             let wide = ReinventedPulseColumns.fits(width: geo.size.width)
             ZStack(alignment: .top) {
-                BusinessMapMap(map: map) { pick($0, in: geo, wide: wide) }
+                BusinessMapMap(map: map, onPick: pick)
                     .ignoresSafeArea()
                 if wide {
                     BusinessMapPanel(
@@ -61,19 +70,26 @@ struct BusinessMapView: View {
                     overMap(in: geo)
                 }
             }
+            // Opened on a listing: its pin is above the sheet from the first frame.
+            .onAppear { if map.region == nil { glide(in: geo, wide: wide) } }
             .onChange(of: map.chosen?.id) { _, _ in glide(in: geo, wide: wide) }
+            .onChange(of: list.expandedNonce) { _, _ in flyToClosest(in: geo, wide: wide) }
         }
         // Typing in the search box at the top moves nothing: the sheet and the map stay where they are.
         .ignoresSafeArea(.keyboard, edges: .bottom)
         .task { await map.start() }
-        .onChange(of: map.rests) { _, _ in followMap() }
+        .onChange(of: map.rests) { _, _ in
+            followMap()
+            restAtClosest()
+        }
         .onChange(of: map.mode) { _, _ in followMap() }
         // A search's answer: the map shows its results.
         .onChange(of: list.searched) { _, _ in showSearchOnMap() }
         .onChange(of: list.listings) { _, _ in showSearchOnMap() }
         .onChange(of: list.results) { _, _ in showSearchOnMap() }
         .onChange(of: list.items) { _, _ in showSearchOnMap() }
-        .onChange(of: list.expandedNonce) { _, _ in flyToExpandedResult() }
+        // Where its businesses on Pantopus stand is read with the map's own markers (a widened search's, after the flight).
+        .onChange(of: map.markers) { _, _ in if list.searched != nil { showSearchOnMap() } }
         // A business's card opened (a pin, a card of the deck, a row of the list): once per opening, for its funnel.
         .onChange(of: card?.id) { _, _ in
             if case let .business(marker) = card {
@@ -222,6 +238,8 @@ struct BusinessMapView: View {
     @ViewBuilder private var accessory: some View {
         if card != nil {
             Button {
+                // What was picked is no longer what the list shows, unless a search is.
+                if map.picked != nil, !list.isSearching { list.text = "" }
                 withAnimation(.snappy(duration: 0.2)) {
                     card = nil
                     map.chosen = nil
@@ -275,24 +293,35 @@ struct BusinessMapView: View {
     // MARK: - What the person does
 
     /// A pin: lit, and its card in the sheet (raised from its peek).
-    private func pick(_ item: BusinessMapItem, in _: GeometryProxy, wide: Bool) {
+    private func pick(_ item: BusinessMapItem) {
         map.chosen = item
-        open(item, wide: wide)
+        open(item)
     }
 
     /// A card of the deck, or a pin: its card in the sheet.
-    func open(_ item: BusinessMapItem, wide: Bool = false) {
+    func open(_ item: BusinessMapItem) {
         withAnimation(.snappy(duration: 0.2)) { card = BusinessMapCardTarget(item) }
-        if wide {
-            if folded { withAnimation(.interpolatingSpring(duration: 0.35, bounce: 0.14)) { folded = false } }
-        } else if height == .peek {
-            withAnimation(.interpolatingSpring(duration: 0.35, bounce: 0.14)) { height = .half }
+        raise()
+    }
+
+    /// There is something to read: the sheet comes up from its peek, or the panel put away comes back.
+    func raise() {
+        guard folded || height == .peek else { return }
+        withAnimation(.interpolatingSpring(duration: 0.35, bounce: 0.14)) {
+            folded = false
+            if height == .peek { height = .half }
         }
     }
 
     /// The chosen pin glides into the middle of the part of the map left open (above the sheet or the deck).
     private func glide(in geo: GeometryProxy, wide: Bool) {
         guard let item = map.chosen, geo.size.height > 0 else { return }
+        let part = openPart(in: geo, wide: wide)
+        map.glide(to: item.coordinate, openTop: part.top, openBottom: part.bottom)
+    }
+
+    /// The part of the map left open, above the sheet or the deck, as fractions of its height.
+    func openPart(in geo: GeometryProxy, wide: Bool) -> (top: CGFloat, bottom: CGFloat) {
         let total = geo.size.height
         let top = topHeight / total
         let bottom: CGFloat
@@ -304,7 +333,7 @@ struct BusinessMapView: View {
         } else {
             bottom = ReinventedPulseSheet<EmptyView, EmptyView, EmptyView>.top(of: height, in: total, fullTop: topHeight) / total
         }
-        map.glide(to: item.coordinate, openTop: top, openBottom: max(bottom, top + 0.1))
+        return (top, max(bottom, top + 0.1))
     }
 
     func apply(_ filters: BusinessMapEndpoints.Filters) {
@@ -317,25 +346,7 @@ struct BusinessMapView: View {
         card = nil
         map.chosen = nil
         list.setFindsItems(on, in: map.box)
-        if on, height == .peek { withAnimation(.interpolatingSpring(duration: 0.35, bounce: 0.14)) { height = .half } }
-    }
-
-    func search() {
-        suggest.close()
-        searchedAtRest = map.rests
-        Keyboard.close()
-        let trimmed = list.text.trimmingCharacters(in: .whitespacesAndNewlines)
-        if !trimmed.isEmpty { suggest.recordRecent(label: trimmed, kind: "query") }
-        card = nil
-        map.chosen = nil
-        list.search(in: map.box)
-        if height == .peek { withAnimation(.interpolatingSpring(duration: 0.35, bounce: 0.14)) { height = .half } }
-    }
-
-    private func clearSearch() {
-        suggest.close()
-        list.clearSearch(in: map.box)
-        map.show(search: nil)
+        if on { raise() }
     }
 
     /// The map rested on another area: the list follows it (not zoomed out, where there is no list to read).

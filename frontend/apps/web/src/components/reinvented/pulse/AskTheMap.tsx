@@ -156,10 +156,10 @@ function formatMiles(meters: number | null | undefined): string | null {
   return `${Math.round(mi)} mi`;
 }
 
-/** The lit pins, by the map's pin key, with optional grounded answer & recovery info; null while nothing is asked. */
+/** What was asked and what matched, with optional grounded answer & recovery info; null while nothing is asked. */
 export interface Lit {
   q: string;
-  pins: Map<string, string[]>;
+  matches: Match[];
   more: boolean;
   /** The part of the map that was asked about: the answer says nothing of any other. */
   box?: Box;
@@ -274,8 +274,33 @@ function usePulseSuggest(
   return { result: state.q === q ? state.result : null, loading: state.q === q && state.loading };
 }
 
-/** A Moment lights its ring (or the reader's own kept pin); a post lights its mark; a plan lights its ticket. */
-function pinKeys(matches: Match[], data: MapData | undefined): Map<string, string[]> {
+/** Asks the map (CONTRACT 9b): what to light, and what the answer card says. */
+export async function askMap(q: string, box: Box, time: MapTime): Promise<Lit> {
+  const answer = await post<{
+    matches: Match[];
+    more: boolean;
+    intent?: string;
+    answer?: PulseAnswer | null;
+    fallback_time?: string | null;
+    fallback_count?: number;
+  }>('/api/reinvented/map/ask', { q, ...box, time });
+  return {
+    q,
+    matches: answer.matches || [],
+    more: !!answer.more,
+    box,
+    intent: answer.intent,
+    answer: answer.answer ?? null,
+    fallbackTime: answer.fallback_time ?? null,
+    fallbackCount: answer.fallback_count ?? 0,
+  };
+}
+
+/**
+ * The pins that light, by the map's pin key, among what the map holds now (a wider time brings its own rings): a Moment
+ * lights its ring (or the reader's own kept pin); a post lights its mark; a plan lights its ticket.
+ */
+export function pinKeys(matches: Match[], data: MapData | undefined): Map<string, string[]> {
   const ringOf = new Map<string, Ring>();
   for (const ring of data?.rings || []) for (const m of ring.moments || []) ringOf.set(m.id, ring);
   const out = new Map<string, string[]>();
@@ -303,7 +328,6 @@ export default function AskTheMap({
   account = null,
   box,
   time,
-  data,
   lit,
   shown,
   onLit,
@@ -324,7 +348,6 @@ export default function AskTheMap({
   account?: string | null;
   box: Box | null;
   time: MapTime;
-  data: MapData | undefined;
   lit: Lit | null;
   /** How many lit pins the map draws now. */
   shown: number;
@@ -384,26 +407,10 @@ export default function AskTheMap({
     asked.current = here;
     if (account) setRecents(writeRecentAsk(account, q));
     try {
-      const answer = await post<{
-        matches: Match[];
-        more: boolean;
-        intent?: string;
-        answer?: PulseAnswer | null;
-        fallback_time?: string | null;
-        fallback_count?: number;
-      }>('/api/reinvented/map/ask', { q, ...box, time });
+      const next = await askMap(q, box, time);
       if (mine !== asking.current) return;
-      onLit({
-        q,
-        pins: pinKeys(answer.matches || [], data),
-        more: !!answer.more,
-        box,
-        intent: answer.intent,
-        answer: answer.answer ?? null,
-        fallbackTime: answer.fallback_time ?? null,
-        fallbackCount: answer.fallback_count ?? 0,
-      });
-      if (answer.answer) onCloseLens?.();
+      onLit(next);
+      if (next.answer) onCloseLens?.();
     } catch (e) {
       if (isSwitchedOff(e)) void reread();
       else if (mine === asking.current) setError(searchError(e));

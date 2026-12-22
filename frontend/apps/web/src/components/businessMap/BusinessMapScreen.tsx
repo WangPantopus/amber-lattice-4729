@@ -34,7 +34,7 @@ import SuggestBusinessModal from './SuggestBusinessModal';
 import { businessPagePath } from '@/components/business/public/publicEvents';
 import ItemResults, { offerWord, ResultKinds } from '@/components/storefront/ItemResults';
 import { FILTER_CHIPS, GROUP_CHIPS, groupOf, type FilterChip } from './groups';
-import { distanceLine, metresBetween, type Here } from './format';
+import { closestNearLine, distanceLine, metresBetween, type Here } from './format';
 import type { FlyTarget, MapState } from './BusinessMapView';
 import BusinessSearchSuggest, { clearRecents, readRecents, saveRecent, type RecentSearch } from './BusinessSearchSuggest';
 
@@ -63,7 +63,14 @@ const MOVED_SHARE = 0.25;
 type Filters = Record<FilterChip, boolean>;
 const NO_FILTERS: Filters = { open_now: false, on_pantopus: false, verified: false };
 
-type Chosen = { kind: 'listing'; id: string } | { kind: 'business'; marker: MapBusinessMarker };
+type Chosen = { kind: 'listing'; id: string; at?: api.businesses.ListingPoint | null } | { kind: 'business'; marker: MapBusinessMarker };
+
+/** Where a search that found nothing here took the map (the closest match), and the view it came to rest on there. */
+interface Widened {
+  key: string;
+  to: Point;
+  box: Box | null;
+}
 
 interface Kept {
   center: Point;
@@ -73,6 +80,8 @@ interface Kept {
   find: string;
   /** The part of the map those words were searched in; none while they wait for a town. */
   searchedIn: Box | null;
+  /** Kept with them, so a reload stays where the map was left. */
+  widened: Widened | null;
   chosen: Chosen | null;
   /** The list's own chip (Order, Book, Ask quote), which the map has no use for: its List button takes it back. */
   intent: string | null;
@@ -90,6 +99,7 @@ function readKept(account: string): Kept | null {
       filters: { ...NO_FILTERS, ...(raw.filters || {}) },
       find: typeof raw.find === 'string' ? raw.find : '',
       searchedIn: ['south', 'west', 'north', 'east'].every((side) => typeof raw.searchedIn?.[side] === 'number') ? raw.searchedIn : null,
+      widened: typeof raw.widened?.key === 'string' && typeof raw.widened.to?.latitude === 'number' ? raw.widened : null,
       chosen: raw.chosen && (raw.chosen.kind === 'listing' ? typeof raw.chosen.id === 'string' : typeof raw.chosen.marker?.business_user_id === 'string') ? raw.chosen : null,
       intent: typeof raw.intent === 'string' ? raw.intent : null,
     };
@@ -124,6 +134,8 @@ function zoomHolding(miles: number, lat: number): number {
   const metresAPixel = (2 * miles * 1609.344) / Math.max(200, open);
   return Math.min(HOME_ZOOM, Math.max(COUNTRY.zoom, Math.log2((156_543 * Math.cos((lat * Math.PI) / 180)) / metresAPixel)));
 }
+
+const holds = (b: Box, p: Point) => p.latitude >= b.south && p.latitude <= b.north && p.longitude >= b.west && p.longitude <= b.east;
 
 /** One row of the list: a business on Pantopus or a listing. */
 type Row =
@@ -162,7 +174,7 @@ function viewFor(account: string, opening: MapOpening | null) {
   const groups = left?.groups ?? [];
   const filters = left?.filters ?? NO_FILTERS;
   if (!opening)
-    return { left, groups, filters, find: left?.find ?? '', searchedIn: left?.searchedIn ?? null, chosen: left?.chosen ?? null, intent: left?.intent ?? null };
+    return { left, groups, filters, find: left?.find ?? '', searchedIn: left?.searchedIn ?? null, widened: left?.widened ?? null, chosen: left?.chosen ?? null, intent: left?.intent ?? null };
   const own = !opening.words && !opening.place && !opening.miles;
   return {
     left,
@@ -170,7 +182,8 @@ function viewFor(account: string, opening: MapOpening | null) {
     filters: { ...(own ? filters : NO_FILTERS), open_now: !!opening.openNow },
     find: opening.words ?? '',
     searchedIn: null,
-    chosen: opening.place ? ({ kind: 'listing', id: opening.place } as const) : null,
+    widened: null,
+    chosen: opening.place ? ({ kind: 'listing', id: opening.place, at: opening.at ?? null } as const) : null,
     intent: opening.intent ?? null,
   };
 }
@@ -246,8 +259,7 @@ function BusinessMap({ account, opening }: { account: string; opening: MapOpenin
   const [searchedAddress, setSearchedAddress] = useState<{ label: string; shortLabel: string; latitude: number; longitude: number; isAddress: boolean } | null>(null);
   const searchWrap = useRef<HTMLDivElement>(null);
   const searchInput = useRef<HTMLInputElement>(null);
-  /** The search the map last glided for; one kept from before had its glide. */
-  const lastExpandedKey = useRef(view.searchedIn ? `${view.find}|${boxKey(view.searchedIn)}` : '');
+  const [widened, setWidened] = useState<Widened | null>(view.widened);
   /** Words the map opens on with no place known for them: they wait in the search box until the map is on a town, so the whole country isn't searched. */
   const [waitingWords, setWaitingWords] = useState(start.known || view.searchedIn ? '' : view.find);
   /** The words searched, and the part of the map they were searched in. */
@@ -261,6 +273,10 @@ function BusinessMap({ account, opening }: { account: string; opening: MapOpenin
   const [chatWith, setChatWith] = useState<{ id: string; name: string } | null>(null);
   const [missingModalOpen, setMissingModalOpen] = useState(false);
   const [map, setMap] = useState<MapState | null>(null);
+  const onMapState = useCallback((state: MapState) => {
+    setMap(state);
+    setWidened((w) => (w && !w.box && holds(state.open, w.to) ? { ...w, box: state.open } : w));
+  }, []);
   const [fly, setFly] = useState<FlyTarget | null>(null);
   const engine = useRef<MapEngine | null>(null);
   const scroller = useRef<HTMLDivElement>(null);
@@ -276,7 +292,7 @@ function BusinessMap({ account, opening }: { account: string; opening: MapOpenin
   // Where distances are measured from: chosen address when active, else home, else device.
   const [device, setDevice] = useState<Point | null>(null);
   const here: Here | null = searchedAddress
-    ? { lat: searchedAddress.latitude, lng: searchedAddress.longitude, from: 'you' }
+    ? { lat: searchedAddress.latitude, lng: searchedAddress.longitude, from: 'here' }
     : home
     ? { lat: home.lat, lng: home.lng, from: 'home' }
     : device
@@ -286,8 +302,8 @@ function BusinessMap({ account, opening }: { account: string; opening: MapOpenin
   // Kept on the device, so a reload opens the same view, chips, words and card.
   useEffect(() => {
     if (!map) return;
-    keep(account, { center: map.openCenter, zoom: map.zoom, groups, filters, find: searched?.q ?? stillWaiting, searchedIn: searched?.box ?? null, chosen, intent: view.intent });
-  }, [account, map, groups, filters, searched, stillWaiting, chosen, view]);
+    keep(account, { center: map.openCenter, zoom: map.zoom, groups, filters, find: searched?.q ?? stillWaiting, searchedIn: searched?.box ?? null, widened: searched ? widened : null, chosen, intent: view.intent });
+  }, [account, map, groups, filters, searched, stillWaiting, widened, chosen, view]);
 
   // ── The map's read: listings (pins, or count bubbles) and the businesses on Pantopus in the whole view ──
   const groupsParam = groups.length ? [...groups].sort().join(',') : undefined;
@@ -385,24 +401,24 @@ function BusinessMap({ account, opening }: { account: string; opening: MapOpenin
     return out;
   }, [list.data, markerById, filters]);
   const firstPage = list.data?.pages?.[0];
-  const expandedSearch = Boolean(firstPage?.expanded_search);
-  // If a named search found nothing inside the zoomed-in box and the server expanded outward, glide to the closest match.
+  // Nothing in the box holds the words, so the server answered with the closest that do. The last search's answer, kept on
+  // screen while this one is read, says nothing about these words.
+  const expandedSearch = Boolean(firstPage?.expanded_search) && !list.isPlaceholderData;
+  const near = expandedSearch ? firstPage?.expanded_near ?? null : null;
+  const searchKey = [words, listBox ? boxKey(listBox) : '', groupsParam ?? '', filters.open_now, filters.on_pantopus, filters.verified].join('|');
+  // The map glides to the closest match, once for a search.
   useEffect(() => {
-    if (!words || !expandedSearch || !rows.length) return;
-    const key = `${words}|${listBox ? boxKey(listBox) : ''}`;
-    if (lastExpandedKey.current === key) return;
-    lastExpandedKey.current = key;
-    const firstPointRow = rows.find((r) =>
-      r.kind === 'listing' ? !r.listing.serves_area && r.listing.lat != null && r.listing.lng != null : r.kind === 'business' && !!r.marker,
-    );
-    if (!firstPointRow) return;
-    const pt = firstPointRow.kind === 'listing'
-      ? { latitude: firstPointRow.listing.lat!, longitude: firstPointRow.listing.lng! }
-      : firstPointRow.kind === 'business' && firstPointRow.marker
-      ? { latitude: firstPointRow.marker.latitude, longitude: firstPointRow.marker.longitude }
-      : null;
-    if (pt) setFly({ ...pt, zoom: 14, serial: Date.now() });
-  }, [words, expandedSearch, rows, listBox]);
+    if (!words || !expandedSearch || !rows.length || widened?.key === searchKey) return;
+    // The closest may have no point to show (its address is private): then to the first in the same town that has one.
+    const shown = rows.find((r): r is Extract<Row, { kind: 'listing' }> =>
+      r.kind === 'listing' && !r.listing.serves_area && r.listing.lat != null && r.listing.lng != null && (!near?.city || r.listing.city === near.city));
+    const to = near?.lat != null && near.lng != null
+      ? { latitude: near.lat, longitude: near.lng }
+      : shown ? { latitude: shown.listing.lat!, longitude: shown.listing.lng! } : null;
+    if (!to) return;
+    setWidened({ key: searchKey, to, box: null });
+    setFly({ ...to, zoom: HOME_ZOOM, serial: Date.now() });
+  }, [words, expandedSearch, rows, near, searchKey, widened]);
   // A server that searches items says on every business it found which of its items matched; one that doesn't is older.
   // Where it found none on Pantopus, there are no items of theirs either.
   const itemsKnown = words.length >= 2 && (firstPage?.results ?? []).some((r) => Array.isArray(r.matched_items));
@@ -414,12 +430,20 @@ function BusinessMap({ account, opening }: { account: string; opening: MapOpenin
   // ── What the map draws ──
   // The chosen listing's pin: the row's own, else (a place the map was opened on, a card kept over a reload) its card's read.
   const chosenListing = chosen?.kind === 'listing' ? chosen.id : null;
-  const card = useQuery({ ...listingQuery(chosenListing ?? ''), enabled: !!chosenListing }).data?.listing;
+  const chosenAt = chosen?.kind === 'listing' ? chosen.at ?? null : null;
+  const card = useQuery({ ...listingQuery(chosenListing ?? '', chosenAt), enabled: !!chosenListing }).data?.listing;
   const pin = useMemo<MapListing | null>(() => {
     if (!chosenListing || chosenPin?.id === chosenListing) return chosenListing ? chosenPin : null;
     if (!card || card.serves_area || card.lat == null || card.lng == null) return null;
-    return { id: card.id, name: card.name, group: card.group, category: card.category, lat: card.lat, lng: card.lng, open_now: card.open_now, brand: null };
+    return { id: card.id, name: card.name, group: card.group, category: card.category, lat: card.lat, lng: card.lng, open_now: card.open_now, brand: card.brand };
   }, [chosenListing, chosenPin, card]);
+  // Opened on a place without being told where it is: the map goes there once its card is read.
+  const sought = useRef(opening?.place && !opening.at ? opening.place : null);
+  useEffect(() => {
+    if (!card || sought.current !== card.id) return;
+    sought.current = null;
+    if (pin) setFly({ latitude: pin.lat, longitude: pin.lng, zoom: ROW_ZOOM, serial: Date.now() });
+  }, [card, pin]);
   // With words searched, the map shows what they found: the listings the search gave, and the businesses it named.
   const drawnListings = useMemo(() => {
     const drawn: MapListing[] = !words
@@ -459,19 +483,32 @@ function BusinessMap({ account, opening }: { account: string; opening: MapOpenin
     },
     [wide, rest, folded, map],
   );
-  const onPickListing = useCallback((id: string) => choose({ kind: 'listing', id }), [choose]);
+  const pins = useRef(drawnListings);
+  pins.current = drawnListings;
+  const onPickListing = useCallback((id: string) => {
+    const at = pins.current.find((l) => l.id === id);
+    choose({ kind: 'listing', id, at: at ? { lat: at.lat, lng: at.lng } : null });
+  }, [choose]);
   const onPickBusiness = useCallback((marker: MapBusinessMarker) => choose({ kind: 'business', marker }), [choose]);
+  /** The name picked from the suggestions stands in the search box while its card is open, and leaves with it. */
+  const pickedName = useRef('');
+  const closeCard = useCallback(() => {
+    const name = pickedName.current;
+    pickedName.current = '';
+    setChosen(null);
+    if (name) setTyped((now) => (now === name ? '' : now));
+  }, []);
   // Escape puts the card away.
   useEffect(() => {
     if (!chosen) return undefined;
     const key = (e: KeyboardEvent) => {
       if (e.key !== 'Escape' || e.defaultPrevented) return;
       if (document.querySelector('[role="dialog"][aria-modal="true"]')) return;
-      setChosen(null);
+      closeCard();
     };
     window.addEventListener('keydown', key);
     return () => window.removeEventListener('keydown', key);
-  }, [chosen]);
+  }, [chosen, closeCard]);
 
   // Close autocomplete popover on outside click.
   useEffect(() => {
@@ -542,7 +579,9 @@ function BusinessMap({ account, opening }: { account: string; opening: MapOpenin
       setSuggestOpen(false);
       setActiveSuggest(-1);
       searchInput.current?.blur();
+      setSearched(null);
       setTyped(s.title);
+      pickedName.current = s.title;
       setRecents(saveRecent(account, { id: `q:${s.title.toLowerCase()}`, label: s.title, kind: 'query' }));
       const point = !s.serves_area && s.lat != null && s.lng != null ? { latitude: s.lat, longitude: s.lng } : null;
       setChosenPin(
@@ -550,14 +589,16 @@ function BusinessMap({ account, opening }: { account: string; opening: MapOpenin
           ? { id: s.listing_id, name: s.title, group: s.group ?? 'other', category: s.category, lat: point.latitude, lng: point.longitude, open_now: s.open_now, brand: null }
           : null,
       );
-      choose({ kind: 'listing', id: s.listing_id }, point);
+      choose({ kind: 'listing', id: s.listing_id, at: point && { lat: point.latitude, lng: point.longitude } }, point);
       return;
     }
     if (s.kind === 'business' && s.business_user_id) {
       setSuggestOpen(false);
       setActiveSuggest(-1);
       searchInput.current?.blur();
+      setSearched(null);
       setTyped(s.title);
+      pickedName.current = s.title;
       setRecents(saveRecent(account, { id: `q:${s.title.toLowerCase()}`, label: s.title, kind: 'query' }));
       const existing = markerById.get(s.business_user_id);
       if (existing) {
@@ -594,7 +635,9 @@ function BusinessMap({ account, opening }: { account: string; opening: MapOpenin
       submit(item.label);
     }
   };
-  const searchArea = words && searched?.box && map && movedFrom(searched.box, map.open);
+  // Counted from where a widened search came to rest: the map moved there by itself.
+  const searchedFrom = widened?.key === searchKey && widened.box ? widened.box : searched?.box;
+  const searchArea = words && searchedFrom && map && movedFrom(searchedFrom, map.open);
 
   // ── Locate me ──
   const [locating, setLocating] = useState(false);
@@ -639,6 +682,8 @@ function BusinessMap({ account, opening }: { account: string; opening: MapOpenin
   // ── The sheet's line ──
   const cellsTotal = (answer?.cells ?? []).reduce((s, c) => s + c.count, 0);
   const viewTotal = answer?.listings_total ?? cellsTotal;
+  // The list counts what it has read, less than there is where businesses stand close together; the pins count them all.
+  const foundTotal = Math.max(listingsTotal, words ? 0 : answer?.listings_total ?? 0) + pantopusTotal;
   const waiting = (listing && list.isFetching && !list.isFetchingNextPage) || mapRead.isFetching;
   // The map's own read failed, and there are no words whose list could still answer.
   const mapFailed = mapRead.isError && !answer && !listing;
@@ -654,13 +699,13 @@ function BusinessMap({ account, opening }: { account: string; opening: MapOpenin
     line = `${viewTotal.toLocaleString('en-US')} businesses in view`;
     sub = markers.length ? `${markers.length} on Pantopus` : null;
   } else {
-    const total = listingsTotal + pantopusTotal;
+    const total = foundTotal;
     line = list.data ? (total ? `${total.toLocaleString('en-US')} business${total === 1 ? '' : 'es'} ${expandedSearch ? 'nearby' : 'here'}` : 'No businesses here') : 'Finding businesses…';
     sub = list.data && total
       ? `${pantopusTotal} on Pantopus · ${words ? `“${words}”${expandedSearch ? ' · widened' : ''}` : 'nearest first'}`
       : null;
   }
-  const tabCount = !words && mode === 'cells' ? viewTotal.toLocaleString('en-US') : list.data ? String(listingsTotal + pantopusTotal) : undefined;
+  const tabCount = !words && mode === 'cells' ? viewTotal.toLocaleString('en-US') : list.data ? foundTotal.toLocaleString('en-US') : undefined;
 
   // ── More of the list as it scrolls ──
   const onScroll = (top: number) => {
@@ -747,6 +792,12 @@ function BusinessMap({ account, opening }: { account: string; opening: MapOpenin
     }
     return (
       <>
+        {expandedSearch && (
+          <p className="bm-closest" role="status" data-testid="business-map-closest">
+            <MapPin size={16} aria-hidden />
+            {closestNearLine(near)}
+          </p>
+        )}
         <ul className="bm-rows" aria-label="Businesses">
           {rows.map((r) => (
             <li key={r.key}>
@@ -758,7 +809,7 @@ function BusinessMap({ account, opening }: { account: string; opening: MapOpenin
                     const l = r.listing;
                     const point = !l.serves_area && l.lat != null && l.lng != null ? { latitude: l.lat, longitude: l.lng } : null;
                     setChosenPin(point ? { id: l.id, name: l.name, group: l.group, category: l.category, lat: point.latitude, lng: point.longitude, open_now: l.open_now, brand: null } : null);
-                    choose({ kind: 'listing', id: l.id }, point);
+                    choose({ kind: 'listing', id: l.id, at: point && { lat: point.latitude, lng: point.longitude } }, point);
                   }}
                 />
               ) : r.kind === 'business' ? (
@@ -789,8 +840,9 @@ function BusinessMap({ account, opening }: { account: string; opening: MapOpenin
     chosen.kind === 'listing' ? (
       <ListingCard
         id={chosen.id}
+        at={chosen.at}
         here={here}
-        onBack={() => setChosen(null)}
+        onBack={closeCard}
         onClaimed={(username) => {
           setChosen(null);
           router.push(businessPagePath(username, 'business_map'));
@@ -801,7 +853,7 @@ function BusinessMap({ account, opening }: { account: string; opening: MapOpenin
         // The map's own marker when it has read one: a card kept over a reload shows today's facts (its Verified word).
         marker={markers.find((m) => m.business_user_id === chosen.marker.business_user_id) ?? chosen.marker}
         here={here}
-        onBack={() => setChosen(null)}
+        onBack={closeCard}
         matched={words ? matchedBy.get(chosen.marker.business_user_id) : undefined}
         onMessage={() => setChatWith({ id: chosen.marker.business_user_id, name: chosen.marker.name })}
       />
@@ -998,7 +1050,7 @@ function BusinessMap({ account, opening }: { account: string; opening: MapOpenin
             searchedPin={searchedAddress?.isAddress ? searchedAddress : null}
             flyTo={fly}
             layoutKey={`${wide}|${floating}|${wide ? folded : rest}|${topInset}|${coverKey}`}
-            onState={setMap}
+            onState={onMapState}
             onPickListing={onPickListing}
             onPickBusiness={onPickBusiness}
             onMoving={onMoving}
