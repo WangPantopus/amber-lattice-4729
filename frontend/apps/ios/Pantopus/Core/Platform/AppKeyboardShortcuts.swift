@@ -27,11 +27,15 @@ import UIKit
 struct AppCommandAction: Identifiable {
     let title: String
     let perform: @MainActor () -> Void
+    /// The page that offers it (`offersKeys`), nil for what the tabs do: the item acts while nothing is up over that page,
+    /// also where the page is in a sheet or a cover itself.
+    let page: KeyPlace?
     /// The window that offers it (`\.appSceneID`): the item acts there, and rests while something is up over it there.
     fileprivate var sceneID: String?
 
-    init(title: String, perform: @escaping @MainActor () -> Void) {
+    init(title: String, page: KeyPlace? = nil, perform: @escaping @MainActor () -> Void) {
         self.title = title
+        self.page = page
         self.perform = perform
     }
 
@@ -119,8 +123,8 @@ private struct NewWindowCommand: View {
     }
 }
 
-/// When a menu key may act: never while the app is locked, and not while a sheet, cover or popover is up over the
-/// window that offers it (⌘2 would change the tab under it, ⌘N would present over it). Another window's sheet doesn't
+/// When a menu key may act: never while the app is locked, and not while a sheet, cover or popover is up over the page or
+/// the window that offers it (⌘2 would change the tab under it, ⌘N would present over it). Another window's sheet doesn't
 /// matter: every window has a key window of its own.
 @MainActor
 private enum AppKeys {
@@ -131,12 +135,20 @@ private enum AppKeys {
         let scene = action.sceneID.flatMap(AppScenes.scene(withID:)) ?? AppScenes.current
         // A key pressed in a window is using it, as a touch is.
         AppScenes.shared.use(scene)
-        if let presented = scene?.keyWindow?.rootViewController?.presentedViewController, !presented.isBeingDismissed {
-            return
-        }
+        guard !isCovered(action, in: scene?.keyWindow) else { return }
         // Nor under a guidance card, which is a window of its own.
         guard !GuidanceCenter.shared.coversWindow(scene?.session.persistentIdentifier) else { return }
         action.perform()
+    }
+
+    /// Tasks and the Marketplace come up over a tab: their own ⌘F and ⌘N act there, those of the tab under them rest.
+    private static func isCovered(_ action: AppCommandAction, in window: UIWindow?) -> Bool {
+        guard let window else { return false }
+        // A checkout or the password prompt: a window of its own over the app's.
+        if window.windowLevel != .normal, !window.isHidden { return true }
+        if let page = action.page, page.view?.window === window { return !page.isInUse }
+        guard let presented = window.rootViewController?.presentedViewController else { return false }
+        return !presented.isBeingDismissed
     }
 }
 
@@ -151,18 +163,18 @@ extension View {
     }
 
     /// What ⌘F does in the selected tab: open its search (focus its search box, or push the search screen). Nil while
-    /// the tab has none, or has a ⌘F of its own (the Pulse window's Filters).
-    func appSearchCommand(_ title: String = "Search", perform: (@MainActor () -> Void)?) -> some View {
+    /// the tab has none, or has a ⌘F of its own (the Pulse window's Filters). `page` is the page that says so, if one does.
+    func appSearchCommand(_ title: String = "Search", on page: KeyPlace? = nil, perform: (@MainActor () -> Void)?) -> some View {
         modifier(CommandOffer(key: \.appSearchCommand) { sceneID in
-            perform.map { AppCommandAction(title: title, perform: $0).offered(in: sceneID) }
+            perform.map { AppCommandAction(title: title, page: page, perform: $0).offered(in: sceneID) }
         })
     }
 
     /// What ⌘N does in the selected tab: start what its "+" or compose button starts (a post, a plan, a message). Nil
     /// while it has neither.
-    func appNewPostCommand(_ title: String = "New Post", perform: (@MainActor () -> Void)?) -> some View {
+    func appNewPostCommand(_ title: String = "New Post", on page: KeyPlace? = nil, perform: (@MainActor () -> Void)?) -> some View {
         modifier(CommandOffer(key: \.appNewPostCommand) { sceneID in
-            perform.map { AppCommandAction(title: title, perform: $0).offered(in: sceneID) }
+            perform.map { AppCommandAction(title: title, page: page, perform: $0).offered(in: sceneID) }
         })
     }
 }
