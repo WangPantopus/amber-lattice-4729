@@ -337,6 +337,7 @@ final class MomentsComposerModel {
             draft = .photo(image)
             prepareLibraryPhoto(image)
         }
+        opensPick = false // it is the draft now; its place may take a while longer
         if let point { await preview(latitude: point.latitude, longitude: point.longitude) }
     }
 
