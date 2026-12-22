@@ -13,6 +13,9 @@
 //  in-body button stack the A18.1/.2/.3 frames need. The pill / stack / timeline
 //  sub-pieces live in `StatusWaitingComponents.swift`.
 //
+//  On a big screen (an iPad window, the open iPhone Duo) the words and what to do about them are one group in the
+//  middle of the page, as the opened email link's result is, not words at the top and buttons at the far end.
+//
 
 import SwiftUI
 
@@ -22,6 +25,10 @@ public struct StatusWaitingView: View {
     private let onStackAction: @MainActor (StatusActionButton) -> Void
     private let onPrimary: @MainActor (StatusCTA) -> Void
     private let onSecondary: @MainActor (StatusCTA) -> Void
+    /// The room between the page's top bar and its foot, which the group sits in the middle of on a big screen.
+    @State private var pageHeight: CGFloat = 0
+    /// The half-folded Duo's fold where it crosses the page.
+    @State private var fold: CGRect?
 
     public init(
         content: StatusWaitingContent,
@@ -40,26 +47,52 @@ public struct StatusWaitingView: View {
     public var body: some View {
         VStack(spacing: Spacing.s0) {
             ScrollView {
-                VStack(spacing: Spacing.s5) {
-                    StatusWaitingBodyView(
-                        content: content,
-                        onAction: onAction,
-                        onStackAction: onStackAction
-                    )
-                    Spacer(minLength: Spacing.s6)
+                if WideLayout.mayBeBigScreen {
+                    // Its own height, so no text is cut short to fit the page's.
+                    page
+                        .fixedSize(horizontal: false, vertical: true)
+                        .centeredClearOfFold(minHeight: isGroup ? pageHeight : 0)
+                } else {
+                    page
                 }
-                // As wide as the buttons under it on a big screen, not a card across the reading column.
-                .padBottomActionWidth()
-                .padding(Spacing.s4)
-                .frame(maxWidth: .infinity)
-                // Signed out on a big screen ("Check your email", the reset link's page): a form's column in the room
-                // beside the brand panel, on this page's own colour across that room.
-                .fillsRoomBesideAuthBrand(centred: false)
             }
-            bottomChrome
+            .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { pageHeight = $0 }
+            if !isGroup { bottomChrome }
         }
+        .readsActiveFold($fold)
         .background(Theme.Color.appBg)
         .accessibilityIdentifier("statusWaiting")
+    }
+
+    /// The words with their buttons right under them, on a big screen. Phones and the closed Duo keep the buttons in a
+    /// bar at the foot of the page, and so does a Duo half folded like a laptop: words above its fold, buttons below.
+    private var isGroup: Bool {
+        WideLayout.isBigScreen && foldAcross == nil
+    }
+
+    /// The fold where it runs across the page: the Duo half folded like a laptop.
+    private var foldAcross: CGRect? {
+        fold.flatMap { $0.width > $0.height ? $0 : nil }
+    }
+
+    private var page: some View {
+        VStack(spacing: Spacing.s5) {
+            StatusWaitingBodyView(
+                content: content,
+                onAction: onAction,
+                onStackAction: onStackAction,
+                // From the first of its parts, which starts this page's margin below the top.
+                fold: foldAcross.map { ($0.minY - Spacing.s4)...($0.maxY - Spacing.s4) }
+            )
+            if isGroup { bottomChrome } else { Spacer(minLength: Spacing.s6) }
+        }
+        // As wide as the buttons under it on a big screen, not a card across the reading column.
+        .padBottomActionWidth()
+        .padding(Spacing.s4)
+        .frame(maxWidth: .infinity)
+        // Signed out on a big screen ("Check your email", the reset link's page): a form's column in the room
+        // beside the brand panel, on this page's own colour across that room.
+        .fillsRoomBesideAuthBrand(centred: false)
     }
 
     // MARK: - Bottom chrome (footer OR sticky dock)
@@ -81,17 +114,17 @@ public struct StatusWaitingView: View {
                 .foregroundStyle(Theme.Color.appTextSecondary)
                 .multilineTextAlignment(.center)
         }
-        .padding(.horizontal, Spacing.s4)
-        .padding(.top, Spacing.s2)
-        .padding(.bottom, Spacing.s6)
+        .padding(.horizontal, isGroup ? Spacing.s0 : Spacing.s4)
+        .padding(.top, isGroup ? Spacing.s0 : Spacing.s2)
+        .padding(.bottom, isGroup ? Spacing.s0 : Spacing.s6)
         .frame(maxWidth: .infinity)
-        .background(Theme.Color.appSurface)
+        .background(isGroup ? Color.clear : Theme.Color.appSurface)
         .accessibilityIdentifier("statusFootnote")
     }
 
     private var stickyDock: some View {
         VStack(spacing: Spacing.s0) {
-            Rectangle().fill(Theme.Color.appBorder).frame(height: 1)
+            if !isGroup { Rectangle().fill(Theme.Color.appBorder).frame(height: 1) }
             VStack(spacing: Spacing.s2) {
                 if let primary = content.primaryCta {
                     Button { onPrimary(primary) } label: {
@@ -129,10 +162,10 @@ public struct StatusWaitingView: View {
             .padBottomActionWidth()
             // Half folded like a book, on one side of the iPhone Duo's fold; the bar itself stays full width.
             .besideFold()
-            .padding(.horizontal, Spacing.s4)
-            .padding(.top, Spacing.s3)
-            .padding(.bottom, Spacing.s6)
-            .background(Theme.Color.appSurface)
+            .padding(.horizontal, isGroup ? Spacing.s0 : Spacing.s4)
+            .padding(.top, isGroup ? Spacing.s0 : Spacing.s3)
+            .padding(.bottom, isGroup ? Spacing.s0 : Spacing.s6)
+            .background(isGroup ? Color.clear : Theme.Color.appSurface)
         }
     }
 }
@@ -145,19 +178,25 @@ public struct StatusWaitingBodyView: View {
     private let content: StatusWaitingContent
     private let onAction: @MainActor (StatusActionCard) -> Void
     private let onStackAction: @MainActor (StatusActionButton) -> Void
+    /// A fold that runs across the page, from the top of this view: none of the parts lies on it.
+    private let fold: ClosedRange<CGFloat>?
 
     public init(
         content: StatusWaitingContent,
         onAction: @escaping @MainActor (StatusActionCard) -> Void = { _ in },
-        onStackAction: @escaping @MainActor (StatusActionButton) -> Void = { _ in }
+        onStackAction: @escaping @MainActor (StatusActionButton) -> Void = { _ in },
+        fold: ClosedRange<CGFloat>? = nil
     ) {
         self.content = content
         self.onAction = onAction
         self.onStackAction = onStackAction
+        self.fold = fold
     }
 
     public var body: some View {
-        VStack(spacing: Spacing.s5) {
+        let column = fold.map { AnyLayout(PartsClearOfFold(spacing: Spacing.s5, fold: $0)) }
+            ?? AnyLayout(VStackLayout(spacing: Spacing.s5))
+        return column {
             HaloCircle(tone: content.halo.tone, icon: content.halo.icon, isPulsing: content.halo.isPulsing)
             headlineBlock
             if let chip = content.addressChip { addressChip(chip) }
