@@ -25,7 +25,10 @@ final class MomentRepliesModel {
     /// The last read of the replies failed: the list says so, where it said "No replies yet." for a read that never came.
     private(set) var readFailed = false
     var error: String?
-    var draft = ""
+    var draft = "" {
+        didSet { UnsentReplies.shared.typed(in: self) }
+    }
+
     private(set) var sending = false
 
     init(momentId: String, businessAuthorId: String? = nil, businessAuthorName: String? = nil) {
@@ -126,11 +129,7 @@ struct MomentRepliesSheet: View {
         let bizId = moment.author.kind == .business && moment.viewerCount != nil
             ? (moment.business?.id ?? moment.author.id) : nil
         let bizName = bizId != nil ? moment.author.name : nil
-        _model = State(initialValue: MomentRepliesModel(
-            momentId: moment.id,
-            businessAuthorId: bizId,
-            businessAuthorName: bizName
-        ))
+        _model = State(initialValue: UnsentReplies.shared.replies(toMoment: moment.id, businessId: bizId, businessName: bizName))
     }
 
     var body: some View {

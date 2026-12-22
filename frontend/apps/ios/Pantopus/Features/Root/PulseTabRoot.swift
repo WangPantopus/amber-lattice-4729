@@ -465,7 +465,7 @@ private final class PulseDetailModels {
     func model(postId: String, userId: String) -> PulsePostDetailViewModel {
         if self.userId != userId { retain(routes: [], userId: userId) }
         if let model = models[postId] { return model }
-        let model = PulsePostDetailViewModel(postId: postId, currentUserId: userId.isEmpty ? nil : userId)
+        let model = UnsentReplies.shared.page(postId: postId, viewerId: userId.isEmpty ? nil : userId)
         models[postId] = model
         return model
     }

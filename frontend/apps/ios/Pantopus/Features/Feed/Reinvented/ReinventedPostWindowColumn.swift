@@ -76,7 +76,7 @@ struct ReinventedPostWindowColumn: View {
             return
         }
         if replies?.momentId == moment.id { return }
-        let next = MomentRepliesModel(momentId: moment.id)
+        let next = UnsentReplies.shared.replies(toMoment: moment.id)
         replies = next
         await next.load()
     }

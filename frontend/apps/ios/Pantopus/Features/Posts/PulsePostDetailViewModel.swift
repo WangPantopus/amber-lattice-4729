@@ -161,6 +161,7 @@ public final class PulsePostDetailViewModel {
         didSet {
             if composerText != oldValue { composerRevision &+= 1 }
             if composerText.isEmpty { pendingComment = nil }
+            UnsentReplies.shared.typed(in: self)
         }
     }
 

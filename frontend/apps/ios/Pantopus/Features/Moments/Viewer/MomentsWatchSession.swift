@@ -19,8 +19,11 @@ import Observation
 final class MomentsWatchSession: Identifiable {
     let id = UUID()
     let model: MomentsViewerModel
-    /// The reply being typed: a fold keeps the words.
-    var replyText = ""
+    /// The reply being typed: a fold keeps the words, and on a big screen so does playing another Moment (`UnsentReplies`).
+    var replyText = "" {
+        didSet { UnsentReplies.shared.typed(replyText, toAuthorOf: model.brief?.id) }
+    }
+
     var showsReactions = false
     var showsSeenBy = false
     /// The profile opened from the header's face or name, or from a Seen by row: the Moment waits under it.
@@ -42,6 +45,7 @@ final class MomentsWatchSession: Identifiable {
 
     init(request: MomentsWatchRequest, onWatched: @escaping @MainActor (Set<String>) -> Void) {
         model = MomentsViewerModel(request: request, onWatched: onWatched)
+        replyText = UnsentReplies.shared.words(toAuthorOf: model.brief?.id)
     }
 
     /// Sends the reply. Until the server has answered, sending to the same Moment again (⌘↩ held, a second tap) does
@@ -50,7 +54,9 @@ final class MomentsWatchSession: Identifiable {
         guard let id = model.moment?.id, replyingTo != id else { return false }
         replyingTo = id
         defer { if replyingTo == id { replyingTo = nil } }
-        return await model.reply(text)
+        guard await model.reply(text) else { return false }
+        UnsentReplies.shared.typed("", toAuthorOf: id)
+        return true
     }
 
     /// The reply box had the keyboard a moment ago and nobody closed it: a fold took it.
