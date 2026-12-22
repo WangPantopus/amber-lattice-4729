@@ -25,6 +25,9 @@ struct ComposeBroadcastEditor: View {
     let onAddMedia: @MainActor () -> Void
     let onRemoveMedia: @MainActor (String) -> Void
     let onChangeAudience: @MainActor () -> Void
+    /// The audience choices, a popover at the chip on a big screen; elsewhere the screen shows them in its sheet.
+    var audienceChoices: @MainActor () -> AnyView = { AnyView(EmptyView()) }
+    var isChoosingAudience: Binding<Bool> = .constant(false)
 
     @State private var measuredHeight: CGFloat = 0
 
@@ -276,7 +279,15 @@ struct ComposeBroadcastEditor: View {
         }
     }
 
-    private var audienceChip: some View {
+    @ViewBuilder private var audienceChip: some View {
+        if WideLayout.mayBeBigScreen {
+            audienceChipButton.pickerPopover(isPresented: isChoosingAudience) { audienceChoices() }
+        } else {
+            audienceChipButton
+        }
+    }
+
+    private var audienceChipButton: some View {
         let accent = Self.audienceColor(audience)
         return Button(action: onChangeAudience) {
             HStack(spacing: 5) {

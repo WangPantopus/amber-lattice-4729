@@ -244,10 +244,15 @@ struct ProfilePreviewBanner: View {
         HStack(spacing: 10) {
             if let choices {
                 Menu {
-                    Picker("Preview your profile as", selection: Binding(get: { audience }, set: { choices.pick($0) })) {
-                        ForEach(choices.audiences) { Text($0.title).tag($0) }
+                    Section("Preview your profile as") {
+                        ForEach(choices.audiences) { item in
+                            // A second text in a menu item is its small line.
+                            Toggle(isOn: Binding(get: { item == audience }, set: { _ in choices.pick(item) })) {
+                                Text(item.title)
+                                Text(item.detail)
+                            }
+                        }
                     }
-                    .pickerStyle(.inline)
                 } label: {
                     words(opensMenu: true)
                         .frame(minHeight: 44)

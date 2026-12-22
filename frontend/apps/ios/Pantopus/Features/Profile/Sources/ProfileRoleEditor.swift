@@ -194,6 +194,7 @@ struct ProfileRoleEditor: View {
                 }
                 if !model.isNew {
                     PantopusButton(title: "Remove", kind: .destructive) { confirmingRemove = true }
+                        .dialogsOpenHere { removeDialog($0, at: .itsButton) }
                         .padBottomActionWidth()
                         .besideFold()
                 }
@@ -220,13 +221,18 @@ struct ProfileRoleEditor: View {
         .profileColumn()
         .navigationTitle(model.isNew ? "Where you worked or learned" : "Change it")
         .navigationBarTitleDisplayMode(.inline)
-        .confirmationDialog("Remove this?", isPresented: $confirmingRemove, titleVisibility: .visible) {
+        .dialogsOpenFromScreen { removeDialog($0, at: .screen) }
+        .accessibilityIdentifier("profileRoleEditor")
+    }
+
+    /// From the screen on a phone, at Remove on a big screen.
+    private func removeDialog(_ view: some View, at place: DialogPlace) -> some View {
+        view.confirmationDialog("Remove this?", isPresented: place.isPresented($confirmingRemove), titleVisibility: .visible) {
             Button("Remove", role: .destructive) {
                 Task { if await model.remove() { onFinished() } }
             }
             Button("Keep it", role: .cancel) {}
         }
-        .accessibilityIdentifier("profileRoleEditor")
     }
 
     private func label(_ text: String, counter: String? = nil, @ViewBuilder _ content: () -> some View) -> some View {

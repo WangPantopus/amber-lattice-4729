@@ -64,7 +64,7 @@ public struct ComposeBroadcastView: View {
         }
         // "Save draft" keeps nothing once the page closes, so Esc asks what is written, not what is unsaved.
         .mailClosesOnEscape(dropsWords: !viewModel.draft.isEmpty || viewModel.isSending, perform: onClose)
-        .sheet(isPresented: $showsAudienceSheet) { audienceSheet }
+        .sheet(isPresented: choosesAudience(atChip: false)) { audienceSheet }
         .sheet(isPresented: $showsScheduleSheet) { scheduleSheet }
         .sheet(isPresented: $showsPlacePicker) {
             PlacePickerSheet(
@@ -80,10 +80,10 @@ public struct ComposeBroadcastView: View {
                 },
                 onDismiss: { showsPlacePicker = false }
             )
-            // A search list: on an iPad's fitted card a steady height, not one that grows and shrinks with the
-            // results. Phone sheets give it their detent's height, so this changes nothing there.
-            .frame(idealHeight: 560)
-            .presentationDetentsFittingContentOnIPad([.medium, .large], dragIndicator: .visible)
+            // Page-wide on an iPad, for the map beside the list; a steady height, not one that follows the results.
+            // Phone sheets give it their detent's height, so this changes nothing there.
+            .frame(idealHeight: 620)
+            .presentationSizingPageFittedOnIPad([.medium, .large], dragIndicator: .visible)
         }
         .accessibilityIdentifier("composeBroadcast")
     }
@@ -204,7 +204,9 @@ public struct ComposeBroadcastView: View {
             placeholder: "What's worth sharing with your beacons today?",
             onAddMedia: { showsPhotosPicker = true },
             onRemoveMedia: { id in viewModel.removeMedia(id: id) },
-            onChangeAudience: { showsAudienceSheet = true }
+            onChangeAudience: { showsAudienceSheet = true },
+            audienceChoices: { AnyView(audienceSheet) },
+            isChoosingAudience: choosesAudience(atChip: true)
         )
     }
 
@@ -679,6 +681,14 @@ public struct ComposeBroadcastView: View {
     }
 
     // MARK: - Audience sheet
+
+    /// A popover at the chip on a big screen, the sheet elsewhere: folding or opening the Duo moves the open list over.
+    private func choosesAudience(atChip: Bool) -> Binding<Bool> {
+        Binding(
+            get: { showsAudienceSheet && WideLayout.isBigScreen == atChip },
+            set: { if WideLayout.isBigScreen == atChip { showsAudienceSheet = $0 } }
+        )
+    }
 
     private var audienceSheet: some View {
         VStack(alignment: .leading, spacing: Spacing.s0) {

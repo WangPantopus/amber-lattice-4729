@@ -23,6 +23,8 @@ import SwiftUI
 @MainActor
 public struct ProfilePortfolioSection: View {
     @State private var viewModel: ProfilePortfolioViewModel
+    /// The portfolio open full screen (big screens).
+    @State private var viewing: ProfilePieceViewing?
     /// The cards' width, for whether two fit side by side.
     @State private var cardsWidth: CGFloat = 0
 
@@ -54,20 +56,7 @@ public struct ProfilePortfolioSection: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         .accessibilityIdentifier("profilePortfolioSection")
         .task { await viewModel.load() }
-        .confirmationDialog(
-            deleteTitle,
-            isPresented: Binding(
-                get: { viewModel.pendingDelete != nil },
-                set: { if !$0 { viewModel.pendingDelete = nil } }
-            ),
-            titleVisibility: .visible,
-            presenting: viewModel.pendingDelete
-        ) { item in
-            Button("Delete", role: .destructive) {
-                Task { await viewModel.confirmDelete(item) }
-            }
-            Button("Cancel", role: .cancel) { viewModel.pendingDelete = nil }
-        }
+        .dialogsOpenFromScreen { deleteDialog($0, at: .screen) }
         .sheet(isPresented: Binding(
             get: { viewModel.showAddSheet },
             set: { viewModel.showAddSheet = $0 }
@@ -86,6 +75,33 @@ public struct ProfilePortfolioSection: View {
             }
             // Page-sized on an iPad, so the photo isn't a small form sheet's.
             .presentationSizingPageOnIPad()
+        }
+        .fullScreenCover(item: $viewing) { viewing in
+            MediaViewerView(items: viewing.items, startIndex: viewing.start)
+        }
+    }
+
+    /// A big screen shows the item full screen, with the rest of the portfolio to swipe through; a phone in its sheet.
+    private func open(_ item: PortfolioItem) {
+        if WideLayout.isBigScreen, let pages = ProfilePieceViewing.portfolio(viewModel.filteredItems, from: item) {
+            viewing = pages
+        } else {
+            viewModel.viewerItem = item
+        }
+    }
+
+    /// From the page on a phone, at the item on a big screen.
+    private func deleteDialog(_ view: some View, at place: DialogPlace) -> some View {
+        view.confirmationDialog(
+            deleteTitle,
+            isPresented: place.isPresented(viewModel.pendingDelete?.id) { viewModel.pendingDelete = nil },
+            titleVisibility: .visible,
+            presenting: viewModel.pendingDelete
+        ) { item in
+            Button("Delete", role: .destructive) {
+                Task { await viewModel.confirmDelete(item) }
+            }
+            Button("Cancel", role: .cancel) { viewModel.pendingDelete = nil }
         }
     }
 
@@ -130,9 +146,10 @@ public struct ProfilePortfolioSection: View {
                 PortfolioCard(
                     item: item,
                     canDelete: viewModel.canEdit,
-                    onOpen: { viewModel.viewerItem = item },
+                    onOpen: { open(item) },
                     onDelete: { viewModel.pendingDelete = item }
                 )
+                .dialogsOpenHere { deleteDialog($0, at: .button(item.id)) }
             }
         }
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { cardsWidth = $0 }
@@ -557,6 +574,8 @@ private struct ProfileGigCard: View {
 @MainActor
 public struct ProfileGigReviewsSection: View {
     @State private var viewModel: ProfileGigReviewsViewModel
+    /// The reviews' photos open full screen (big screens).
+    @State private var viewing: ProfilePieceViewing?
     private let onOpenReviewer: @MainActor (String) -> Void
 
     public init(
@@ -608,6 +627,19 @@ public struct ProfileGigReviewsSection: View {
             // Page-sized on an iPad, as a portfolio photo is.
             .presentationSizingPageOnIPad()
         }
+        .fullScreenCover(item: $viewing) { viewing in
+            MediaViewerView(items: viewing.items, startIndex: viewing.start)
+        }
+    }
+
+    /// A big screen shows the photo full screen, with every other review's to swipe through; a phone in its sheet.
+    private func open(_ photo: URL, of review: ProfileGigReview) {
+        if WideLayout.isBigScreen,
+           let pages = ProfilePieceViewing.reviewPhotos(viewModel.filteredReviews, from: review, photo: photo) {
+            viewing = pages
+        } else {
+            viewModel.viewerURL = photo
+        }
     }
 
     @ViewBuilder private var reviewList: some View {
@@ -627,7 +659,7 @@ public struct ProfileGigReviewsSection: View {
                     GigReviewCard(
                         review: review,
                         onOpenReviewer: { id in onOpenReviewer(id) },
-                        onOpenMedia: { url in viewModel.viewerURL = url }
+                        onOpenMedia: { url in open(url, of: review) }
                     )
                 }
             }

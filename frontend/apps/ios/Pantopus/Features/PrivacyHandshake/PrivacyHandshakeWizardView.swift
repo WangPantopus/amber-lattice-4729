@@ -17,6 +17,7 @@ public struct PrivacyHandshakeWizardView: View {
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     /// The width the tiers share, for cards side by side on a big screen.
     @State private var tiersWidth: CGFloat = 0
+    @ScaledMetric(relativeTo: .body) private var cardHeight: CGFloat = 680
 
     public init(viewModel: PrivacyHandshakeViewModel) {
         _viewModel = State(initialValue: viewModel)
@@ -35,6 +36,10 @@ public struct PrivacyHandshakeWizardView: View {
         // Half folded like a book, the steps keep to one page of the iPhone Duo.
         .readableColumnBesideFold()
         .accessibilityIdentifier("privacyHandshake")
+        // On an iPad a card, one height for every step so Continue stays put; grows with the text size. Said here for
+        // both places that open it (a profile, a Beacon). Phones ignore it.
+        .frame(idealHeight: cardHeight)
+        .presentationDetentsFittingContentOnIPad([.large])
     }
 
     /// `nil` everywhere except when the wizard has just transitioned

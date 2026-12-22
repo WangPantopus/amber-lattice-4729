@@ -294,6 +294,25 @@ extension EditProfileView {
                     identifier: "editProfileCityAudience"
                 )
             ) { showsCityChoices = true }
+                .dialogsOpenHere { cityChoices($0, at: .itsButton) }
+        }
+    }
+
+    /// Who sees your city: from the screen on a phone, at its row on a big screen.
+    func cityChoices(_ view: some View, at place: DialogPlace) -> some View {
+        view.confirmationDialog(
+            "Who sees your city",
+            isPresented: place.isPresented($showsCityChoices),
+            titleVisibility: .visible
+        ) {
+            ForEach(EditProfileViewModel.cityAudienceChoices, id: \.self) { value in
+                Button(EditProfileViewModel.cityAudienceLabel(value)) {
+                    Task { await viewModel.setCityAudience(value) }
+                }
+            }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text("Your street address is never shown. This is who sees your city on your profile.")
         }
     }
 

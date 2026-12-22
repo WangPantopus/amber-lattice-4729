@@ -1342,27 +1342,53 @@ public struct AudienceProfileView: View {
 
     private func threadsTab(_ loaded: AudienceProfileLoaded) -> some View {
         VStack(spacing: Spacing.s0) {
-            threadsFilterStrip(chips: loaded.threadsFilterChips)
+            threadsFilterStrip(chips: loaded.threadsFilterChips, linksToAll: !loaded.threads.isEmpty)
             threadsListBody(loaded: loaded)
         }
         .accessibilityIdentifier("audienceProfileThreadsList")
     }
 
-    private func threadsFilterStrip(chips: [ThreadsFilterChipContent]) -> some View {
-        ScrollView(.horizontal, showsIndicators: false) {
-            HStack(spacing: 6) {
-                ForEach(chips) { chip in
-                    threadsFilterChip(chip)
+    private func threadsFilterStrip(chips: [ThreadsFilterChipContent], linksToAll: Bool) -> some View {
+        HStack(spacing: Spacing.s0) {
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 6) {
+                    ForEach(chips) { chip in
+                        threadsFilterChip(chip)
+                    }
                 }
+                .padding(.horizontal, Spacing.s4)
             }
-            .padding(.horizontal, Spacing.s4)
+            .accessibilityIdentifier("audienceProfileThreadsFilterStrip")
+            // On a big screen the way to all messages ends this row, so the threads start at the top of the tab.
+            if linksToAll, WideLayout.isBigScreen {
+                viewAllMessagesLink
+            }
         }
         .padding(.vertical, Spacing.s3)
         .background(Theme.Color.appSurface)
         .overlay(alignment: .bottom) {
             Rectangle().fill(Theme.Color.appBorder).frame(height: 1)
         }
-        .accessibilityIdentifier("audienceProfileThreadsFilterStrip")
+    }
+
+    private var viewAllMessagesLink: some View {
+        Button(action: onOpenCreatorInbox) {
+            HStack(spacing: Spacing.s1) {
+                Text("View all messages")
+                    .font(.system(size: 12.5, weight: .semibold))
+                    .foregroundStyle(Theme.Color.primary700)
+                Icon(.chevronRight, size: 12, color: Theme.Color.primaryInk)
+            }
+            .frame(minHeight: 28)
+            .hitArea(horizontal: Spacing.s2, vertical: Spacing.s2)
+        }
+        .buttonStyle(.plain)
+        .pointerHighlightsWords()
+        .fixedSize()
+        .padding(.leading, Spacing.s3)
+        .padding(.trailing, Spacing.s4)
+        .accessibilityIdentifier("audienceProfileViewAllMessages")
+        .accessibilityLabel("View all messages in Creator Inbox")
     }
 
     private func threadsFilterChip(_ chip: ThreadsFilterChipContent) -> some View {
@@ -1411,9 +1437,9 @@ public struct AudienceProfileView: View {
                         emptyFilteredThreadsState
                             .besideFold()
                     } else {
-                        viewAllMessagesCTA
-                            .padBottomActionWidth()
-                            .besideFold()
+                        if !WideLayout.isBigScreen {
+                            viewAllMessagesCTA
+                        }
                         threadCards(visible)
                     }
                 }

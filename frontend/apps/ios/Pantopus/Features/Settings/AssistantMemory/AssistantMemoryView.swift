@@ -71,8 +71,6 @@ struct AssistantMemoryView: View {
 
     @ViewBuilder private var content: some View {
         switch viewModel.state {
-        case .loading:
-            skeleton
         case let .error(message):
             ScrollView {
                 ErrorState(headline: "Couldn\u{2019}t load what Pantopus remembers", message: message) {
@@ -97,23 +95,34 @@ struct AssistantMemoryView: View {
                 .padding(.top, Spacing.s4)
             }
             .refreshable { [weak viewModel] in await viewModel?.refresh() }
-        case .loaded:
+        // The loading rows stand in the list's own column, so nothing moves when it arrives.
+        case .loading, .loaded:
             ListBesideDetail(
                 // Deleted here or on another device: nothing is left to edit.
                 opened: Binding(get: { openedRow?.id }, set: { viewModel.openedId = $0 }),
                 list: { beside in
-                    ScrollViewReader { proxy in
-                        list(beside: beside)
-                            // Beside the open fact ↑ ↓ ↩ go through the ones a tap opens there.
-                            .listArrowKeys(
-                                beside ? viewModel.rows.filter(\.editable).map(\.id) : [],
-                                openRow: viewModel.openedId,
-                                proxy: proxy
-                            ) { viewModel.openedId = $0 }
+                    if case .loading = viewModel.state {
+                        skeleton
+                    } else {
+                        ScrollViewReader { proxy in
+                            list(beside: beside)
+                                // Beside the open fact ↑ ↓ ↩ go through the ones a tap opens there.
+                                .listArrowKeys(
+                                    beside ? viewModel.rows.filter(\.editable).map(\.id) : [],
+                                    openRow: viewModel.openedId,
+                                    proxy: proxy
+                                ) { viewModel.openedId = $0 }
+                        }
                     }
                 },
                 detail: { _ in pane },
-                placeholder: { besideNote }
+                placeholder: {
+                    if case .loading = viewModel.state {
+                        Color.clear
+                    } else {
+                        besideNote
+                    }
+                }
             )
         }
     }
@@ -149,12 +158,12 @@ struct AssistantMemoryView: View {
     }
 
     private var besideNote: some View {
-        Text("Pick one to change its words here.")
-            .font(.system(size: 15))
-            .foregroundStyle(Theme.Color.appTextSecondary)
-            .multilineTextAlignment(.center)
-            .padding(Spacing.s6)
-            .accessibilityIdentifier("memory.besidePlaceholder")
+        BesideListNote(
+            icon: .bookmark,
+            title: "What Pantopus remembers",
+            line: "Pick one to change its words here.",
+            identifier: "memory.besidePlaceholder"
+        )
     }
 
     private var skeleton: some View {

@@ -448,6 +448,8 @@ struct PublicProfilePostsFeed: View {
     var isLoading = false
     /// Your own profile shows only your latest few, then "See all".
     var maxCards: Int?
+    /// A page of its own on a big screen (the posts sheet): cards two across where they fit. Elsewhere rows, as in Pulse.
+    var twoAcross = false
     /// The Local profile's posts as Pulse cards (photos, video, links,
     /// reactions, Save, Repost, the post menu). Nil keeps the plain cards.
     var pulseCards: ProfilePostCardsModel?
@@ -456,14 +458,10 @@ struct PublicProfilePostsFeed: View {
 
     var body: some View {
         if kind == .local, isLoading, isEmpty, !hiddenByBlock {
-            VStack(spacing: Spacing.s3) {
-                FeedSkeletonCard(withTitle: true)
-                FeedSkeletonCard()
-            }
-            .padding(.horizontal, Spacing.s5)
-            .accessibilityElement(children: .ignore)
-            .accessibilityLabel("Loading posts")
-            .accessibilityIdentifier("publicProfilePostsLoading")
+            PostsOnTheirWay(twoAcross: twoAcross)
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel("Loading posts")
+                .accessibilityIdentifier("publicProfilePostsLoading")
         } else if kind == .local, hiddenByBlock || isEmpty {
             localEmptyCard
                 .padding(.horizontal, Spacing.s5)
@@ -506,15 +504,15 @@ struct PublicProfilePostsFeed: View {
     private func pulseFeed(_ model: ProfilePostCardsModel) -> some View {
         // The Posts tab above names the list, so no "Recent posts" label.
         VStack(alignment: .leading, spacing: Spacing.s0) {
-            LazyVStack(spacing: Spacing.s0) {
-                ForEach(Array(model.cards.prefix(maxCards ?? model.cards.count))) { card in
-                    pulseCard(card, model: model)
+            if twoAcross, WideLayout.mayBeBigScreen, model.cards.count > 1 {
+                PostsTwoAcross(cards: model.cards) { pulseCard($0, model: model) }
+            } else {
+                LazyVStack(spacing: Spacing.s0) {
+                    ForEach(Array(model.cards.prefix(maxCards ?? model.cards.count))) { card in
+                        pulseCard(card, model: model)
+                    }
                 }
-            }
-            .overlay(alignment: .top) {
-                Rectangle()
-                    .fill(Theme.Color.appBorderSubtle)
-                    .frame(height: 1)
+                .overlay(alignment: .top) { Rectangle().fill(Theme.Color.appBorderSubtle).frame(height: 1) }
             }
         }
         .accessibilityElement(children: .contain)
@@ -536,16 +534,16 @@ struct PublicProfilePostsFeed: View {
         if model.hasOptions(card) {
             options = { model.overflowPostId = postId }
         }
-        let open = onOpenPost
         return PulsePostCard(
             content: card,
-            onTap: { open(postId) },
+            onTap: { onOpenPost(postId) },
             onPickReaction: react,
             onRSVP: rsvp,
             onOverflow: options,
+            optionsDialogs: ProfilePostCardSurfaces.behindOptions(of: postId, model: model),
             onToggleSave: save,
             onToggleRepost: repost,
-            onOpenQuotedPost: open,
+            onOpenQuotedPost: onOpenPost,
             // The chooser opens from this card's ↻, pointing at it.
             repostChooser: PulseCardRepostChooser(
                 target: Binding(get: { model.repostChooser }, set: { model.repostChooser = $0 }),
@@ -855,5 +853,71 @@ struct LocalProfileTabStrip: View {
     /// The person's posts read stops at 50, so a full page says "50+".
     private static func countLabel(_ count: Int) -> String {
         count >= 50 ? "50+" : "\(count)"
+    }
+}
+
+/// The posts on their way, in the columns they come in.
+private struct PostsOnTheirWay: View {
+    let twoAcross: Bool
+
+    var body: some View {
+        if twoAcross, WideLayout.mayBeBigScreen {
+            VStack(spacing: Spacing.s0) {
+                ProfileCardColumns(items: [0, 1], id: \.self) { index in FeedSkeletonCard(withTitle: index == 0) }
+            }
+            .wideColumnsMargins(Spacing.s5)
+        } else {
+            VStack(spacing: Spacing.s3) {
+                FeedSkeletonCard(withTitle: true)
+                FeedSkeletonCard()
+            }
+            .padding(.horizontal, Spacing.s5)
+        }
+    }
+}
+
+/// Someone's posts as cards two across where a page of a sheet holds two, else rows as in Pulse. A dozen at a time, more
+/// as the end comes near: the columns draw every card they are given.
+private struct PostsTwoAcross<Card: View>: View {
+    let cards: [PulsePostCardContent]
+    @ViewBuilder let card: (PulsePostCardContent) -> Card
+    @State private var shown = 12
+
+    var body: some View {
+        LazyVStack(spacing: Spacing.s0) {
+            ProfileCardColumns(items: Array(cards.prefix(shown).enumerated()), id: \.element.id, spacing: Spacing.s0) { post in
+                PostInColumns(isFirst: post.offset == 0, isLeading: post.offset.isMultiple(of: 2)) { card(post.element) }
+            }
+            if shown < cards.count {
+                Color.clear
+                    .frame(height: 1)
+                    .id(shown)
+                    .onAppear { shown += 12 }
+            }
+        }
+        .wideColumnsScreen()
+    }
+}
+
+/// A post among someone's posts: two across, a white card with a line around it; else a row the width of the page, under
+/// the one before it. The same view either way, so turning or folding keeps the place. A card brings the page's margin on
+/// its outer side itself, so the margins are there exactly where the columns are.
+private struct PostInColumns<Card: View>: View {
+    let isFirst: Bool
+    /// In the leading of the two columns.
+    let isLeading: Bool
+    @ViewBuilder let card: () -> Card
+    @Environment(\.wideColumnsSplit) private var split
+
+    var body: some View {
+        card()
+            .overlay(alignment: .top) {
+                Rectangle()
+                    .fill(isFirst && !split ? Theme.Color.appBorderSubtle : Color.clear)
+                    .frame(height: 1)
+            }
+            .cardLook(split, cornerRadius: Radii.xl)
+            .padding(isLeading ? .leading : .trailing, split ? WideLayout.margin : Spacing.s0)
+            .padding(.bottom, split ? Spacing.s3 : Spacing.s0)
     }
 }

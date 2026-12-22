@@ -251,12 +251,8 @@ extension PublicProfileView {
         if let receipt = owner?.monthlyReceipt {
             ScrollView {
                 MonthlyReceiptCard(receipt: receipt, startExpanded: true) {
-                    let message = owner?.monthShareMessage
+                    waitingShare = owner?.monthShareMessage.map { .words($0) }
                     showMonth = false
-                    Task { @MainActor in
-                        try? await Task.sleep(for: .milliseconds(600))
-                        shareText = message
-                    }
                 }
                 .padding(Spacing.s4)
             }

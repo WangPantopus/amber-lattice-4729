@@ -133,7 +133,13 @@ struct PenNameCardSheet: View {
                     .transition(.opacity)
             }
         }
-        .confirmationDialog("Report this post?", isPresented: $asksReportReason, titleVisibility: .visible) {
+        .dialogsOpenFromScreen { reportDialog($0, at: .screen) }
+        .accessibilityIdentifier("penNameCard")
+    }
+
+    /// Why it is reported: from the card on a phone, at Report on a big screen.
+    private func reportDialog(_ view: some View, at place: DialogPlace) -> some View {
+        view.confirmationDialog("Report this post?", isPresented: place.isPresented($asksReportReason), titleVisibility: .visible) {
             ForEach(pulseReportReasons, id: \.key) { reason in
                 Button(reason.label) { Task { await viewModel.report(reason: reason.key) } }
                     .accessibilityIdentifier("penNameCardReportReason_\(reason.key)")
@@ -142,7 +148,6 @@ struct PenNameCardSheet: View {
         } message: {
             Text("Reports are reviewed by the Pantopus team. The author isn't told who reported.")
         }
-        .accessibilityIdentifier("penNameCard")
     }
 
     @ViewBuilder
@@ -207,6 +212,7 @@ struct PenNameCardSheet: View {
                     ) {
                         asksReportReason = true
                     }
+                    .dialogsOpenHere { reportDialog($0, at: .itsButton) }
                 }
             }
             .disabled(viewModel.busy)

@@ -56,16 +56,7 @@ public struct PaymentsView: View {
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("payments.screen")
         .sensitiveScreen()
-        .confirmationDialog(
-            actionMethod?.label ?? "Payment method",
-            isPresented: Binding(
-                get: { actionMethod != nil },
-                set: { if !$0 { actionMethod = nil } }
-            ),
-            titleVisibility: .visible
-        ) {
-            methodActions
-        }
+        .dialogsOpenFromScreen { methodDialog($0, at: .screen) }
         // Second, destructive step before `DELETE /api/payments/methods/{id}`
         // — mirrors Android's `RemoveMethodDialog` (`PaymentsScreen.kt:244`),
         // an `AlertDialog` naming the card. Same shape as the Members screen's
@@ -97,6 +88,17 @@ public struct PaymentsView: View {
             Button("OK", role: .cancel) { viewModel.clearActionError() }
         } message: {
             Text(viewModel.actionError ?? "")
+        }
+    }
+
+    /// A card's choices: from the screen on a phone, at the card's own row on a big screen.
+    private func methodDialog(_ view: some View, at place: DialogPlace) -> some View {
+        view.confirmationDialog(
+            actionMethod?.label ?? "Payment method",
+            isPresented: place.isPresented($actionMethod),
+            titleVisibility: .visible
+        ) {
+            methodActions
         }
     }
 
@@ -178,6 +180,8 @@ private extension PaymentsView {
                     .padding(.top, 18)
                     .padding(.bottom, Spacing.s5)
                     .frame(maxWidth: .infinity)
+                    // On one page while the Duo is half folded, not on the crease.
+                    .besideFold()
                     .accessibilityIdentifier("paymentsFooter")
             }
             .padding(.bottom, Spacing.s5)
@@ -236,6 +240,7 @@ private extension PaymentsView {
                         })
                         .buttonStyle(.plain)
                         .pointerRowHover()
+                        .dialogsOpenHere { methodDialog($0, at: .button(method.id)) }
                         .accessibilityIdentifier("payments.method.\(method.id)")
                         if index < methods.count - 1 {
                             divider

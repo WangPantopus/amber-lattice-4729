@@ -370,3 +370,38 @@ struct ProfileOwnerWorkCard: View {
         }
     }
 }
+
+extension ProfilePieceEditor {
+    /// From the screen on a phone, at "Remove piece" on a big screen.
+    func removeDialog(_ view: some View, at place: DialogPlace) -> some View {
+        view.confirmationDialog("Remove this piece?", isPresented: place.isPresented($confirmingRemove), titleVisibility: .visible) {
+            Button("Remove piece", role: .destructive) {
+                Task { if await model.remove() { onFinished(.removed) } }
+            }
+            Button("Keep it", role: .cancel) {}
+        } message: {
+            Text("It goes from your Work, and the files only it holds go with it.")
+        }
+    }
+}
+
+extension View {
+    /// Asked before a piece's changes are dropped: from the screen on a phone. On a big screen, where a dialog is a
+    /// bubble at the page's middle without its "Keep changing", an alert.
+    func leaveQuestion(isPresented: Binding<Bool>, leave: @escaping @MainActor () -> Void) -> some View {
+        confirmationDialog(
+            "Leave without saving?",
+            isPresented: DialogPlace.screen.isPresented(isPresented),
+            titleVisibility: .visible
+        ) { leaveAnswers(leave) }
+            .alert("Leave without saving?", isPresented: DialogPlace.itsButton.isPresented(isPresented)) {
+                leaveAnswers(leave)
+            }
+    }
+}
+
+@MainActor @ViewBuilder
+private func leaveAnswers(_ leave: @escaping @MainActor () -> Void) -> some View {
+    Button("Leave without saving", role: .destructive, action: leave)
+    Button("Keep changing", role: .cancel) {}
+}

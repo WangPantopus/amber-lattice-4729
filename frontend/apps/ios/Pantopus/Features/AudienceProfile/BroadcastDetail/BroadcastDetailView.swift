@@ -92,7 +92,7 @@ public struct BroadcastDetailView: View {
         case let .loaded(loaded):
             ScrollView {
                 // On a wide iPad: the broadcast and its replies on the left, its numbers and tier split beside them.
-                // A phone and the iPhone Duo keep the one stack, 16 pt between sections.
+                // A phone and the closed iPhone Duo keep the one stack, 16 pt between sections.
                 PadSectionStack {
                     heroCard(loaded.hero)
                         .padSectionColumn(.leading, order: 0)

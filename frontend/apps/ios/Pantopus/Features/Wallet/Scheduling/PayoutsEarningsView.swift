@@ -51,9 +51,14 @@ struct PayoutsEarningsView: View {
         .overlay(alignment: .bottom) { toastOverlay }
         .accessibilityIdentifier("scheduling.payoutsEarnings")
         .offlineBanner(isOffline: !NetworkMonitor.shared.isOnline)
-        .confirmationDialog(
+        .dialogsOpenFromScreen { withdrawDialog($0, at: .screen) }
+    }
+
+    /// Asked before the money goes: from the screen on a phone, at Withdraw on a big screen.
+    private func withdrawDialog(_ view: some View, at place: DialogPlace) -> some View {
+        view.confirmationDialog(
             "Withdraw $\(model.availableDisplay) to your bank?",
-            isPresented: $showWithdrawConfirm,
+            isPresented: place.isPresented($showWithdrawConfirm),
             titleVisibility: .visible
         ) {
             Button("Withdraw $\(model.availableDisplay)") { Task { await model.withdraw() } }
@@ -350,6 +355,7 @@ extension PayoutsEarningsView {
             VStack(spacing: 6) {
                 if model.canWithdraw {
                     PayoutsWithdrawButton(amount: model.availableDisplay) { showWithdrawConfirm = true }
+                        .dialogsOpenHere { withdrawDialog($0, at: .itsButton) }
                 } else {
                     PayoutsWithdrawLocked(amount: model.availableDisplay)
                     Text(lockedFootnote)

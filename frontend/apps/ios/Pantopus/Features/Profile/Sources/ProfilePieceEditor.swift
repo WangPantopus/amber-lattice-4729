@@ -30,8 +30,8 @@ struct ProfilePieceEditor: View {
     @State private var pastedLink = ""
     @State var newSkill = ""
     @State private var confirmingDiscard = false
-    @State private var confirmingRemove = false
-    @State private var proving: ProfilePieceEditorModel.Link?
+    @State var confirmingRemove = false
+    @State private var proving: ProfileLinkProving?
     @State private var addingCredit = false
     /// Photos dropped in are still loading: Save waits for them.
     @State private var isAddingDrops = false
@@ -108,26 +108,13 @@ struct ProfilePieceEditor: View {
             isAdding: $isAddingDrops,
             add: attach
         )
-        .navigationDestination(item: $proving) { link in
-            ProfileLinkProofView(model: model, link: link)
-                .profileColumn()
-        }
+        .provesLink($proving, model: model)
         .navigationDestination(isPresented: $addingCredit) {
             ProfileCreditAdder(model: model)
                 .profileColumn()
         }
-        .confirmationDialog("Leave without saving?", isPresented: $confirmingDiscard, titleVisibility: .visible) {
-            Button("Leave without saving", role: .destructive) { onFinished(.cancelled) }
-            Button("Keep changing", role: .cancel) {}
-        }
-        .confirmationDialog("Remove this piece?", isPresented: $confirmingRemove, titleVisibility: .visible) {
-            Button("Remove piece", role: .destructive) {
-                Task { if await model.remove() { onFinished(.removed) } }
-            }
-            Button("Keep it", role: .cancel) {}
-        } message: {
-            Text("It goes from your Work, and the files only it holds go with it.")
-        }
+        .leaveQuestion(isPresented: $confirmingDiscard) { onFinished(.cancelled) }
+        .dialogsOpenFromScreen { removeDialog($0, at: .screen) }
         .photosPicker(isPresented: $pickingPhotos, selection: $photoItems, maxSelectionCount: max(1, room), matching: .images)
         .photosPicker(isPresented: $pickingVideo, selection: $videoItem, maxSelectionCount: 1, matching: .videos)
         .fileImporter(isPresented: $pickingDocument, allowedContentTypes: allowedUploadTypes) { result in
@@ -234,7 +221,11 @@ struct ProfilePieceEditor: View {
                     }
                 }
                 ForEach(model.links) { link in
-                    ProfileEditorLinkCard(link: link, onProve: { proving = link }, onRemove: { model.remove(link) })
+                    ProfileEditorLinkCard(
+                        link: link,
+                        onProve: { proving = ProfileLinkProving(link: link) },
+                        onRemove: { model.remove(link) }
+                    )
                 }
             }
         }
@@ -402,7 +393,7 @@ extension ProfilePieceEditor {
 
 extension ProfilePieceEditor {
     /// The fields one under another; on a wide iPad window "How this piece will show" stands beside them, so the
-    /// preview is in view while the title, kind and words change. A phone and the iPhone Duo keep the one stack,
+    /// preview is in view while the title, kind and words change. A phone and the closed iPhone Duo keep the one stack,
     /// 20 pt between fields (each carries it as top padding).
     var form: some View {
         PadSectionStack {
@@ -478,6 +469,7 @@ extension ProfilePieceEditor {
                 PantopusButton(title: "Remove piece", kind: .destructive, isLoading: model.removing) {
                     confirmingRemove = true
                 }
+                .dialogsOpenHere { removeDialog($0, at: .itsButton) }
                 .gapAbove(order: 11)
             }
         }

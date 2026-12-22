@@ -67,14 +67,19 @@ public struct FollowingView: View {
                 onCancel: { viewModel.closeActions() }
             )
         }
-        .confirmationDialog(
-            bindable.pendingBulkUnfollow?.title ?? "Unfollow Beacons?",
-            isPresented: Binding(
-                get: { bindable.pendingBulkUnfollow != nil },
-                set: { if !$0 { viewModel.cancelBulkUnfollow() } }
-            ),
+        .dialogsOpenFromScreen { bulkUnfollowDialog($0, at: .screen) }
+        .overlay(alignment: .bottom) { toastOverlay }
+    }
+
+    /// Asked before the picked Beacons are unfollowed: from the screen on a phone, at Unfollow on a big screen.
+    private func bulkUnfollowDialog(_ view: some View, at place: DialogPlace) -> some View {
+        view.confirmationDialog(
+            viewModel.pendingBulkUnfollow?.title ?? "Unfollow Beacons?",
+            isPresented: place.isPresented(viewModel.pendingBulkUnfollow == nil ? nil : "unfollow") {
+                viewModel.cancelBulkUnfollow()
+            },
             titleVisibility: .visible,
-            presenting: bindable.pendingBulkUnfollow
+            presenting: viewModel.pendingBulkUnfollow
         ) { request in
             Button("Unfollow", role: .destructive) {
                 Task {
@@ -87,7 +92,6 @@ public struct FollowingView: View {
         } message: { request in
             Text(request.message)
         }
-        .overlay(alignment: .bottom) { toastOverlay }
     }
 
     // MARK: - Top bar
@@ -132,6 +136,7 @@ public struct FollowingView: View {
             .buttonStyle(.plain)
             .pointerHighlightsWords()
             .disabled(viewModel.selectedRowIDs.isEmpty)
+            .dialogsOpenHere { bulkUnfollowDialog($0, at: .button("unfollow")) }
             .accessibilityIdentifier("followingSelect.unfollow")
         }
         .frame(height: 54)
@@ -220,13 +225,21 @@ public struct FollowingView: View {
         }
     }
 
+    /// The two numbers of the line under the title.
+    private var besideCounts: [BesideListNote.Count] {
+        guard case let .loaded(_, total, unread) = viewModel.state, total > 0 else { return [] }
+        let beacons = BesideListNote.Count(label: total == 1 ? "Beacon" : "Beacons", value: total)
+        return unread > 0 ? [beacons, .init(label: "With updates", value: unread)] : [beacons]
+    }
+
     private var besidePlaceholder: some View {
-        Text("Pick a Beacon to see its page here.")
-            .font(.system(size: 15))
-            .foregroundStyle(Theme.Color.appTextSecondary)
-            .multilineTextAlignment(.center)
-            .padding(Spacing.s6)
-            .accessibilityIdentifier("followingBesidePlaceholder")
+        BesideListNote(
+            icon: .radio,
+            title: "Following",
+            line: "Pick a Beacon to see its page here.",
+            counts: besideCounts,
+            identifier: "followingBesidePlaceholder"
+        )
     }
 
     private func open(_ row: FollowingRow, beside: Bool) {

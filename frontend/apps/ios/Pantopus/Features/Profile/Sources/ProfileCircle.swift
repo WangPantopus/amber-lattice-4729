@@ -76,9 +76,13 @@ struct ProfileCircleScreen: View {
                         .foregroundStyle(Theme.Color.appTextSecondary)
                         .padding(Spacing.s6)
                 } else {
-                    VStack(spacing: Spacing.s3) {
+                    // In the loaded page's columns, so nothing moves when it arrives.
+                    PadSectionStack {
                         Shimmer(height: 220, cornerRadius: 20)
+                            .padSectionColumn(.leading, order: 0)
                         Shimmer(height: 80, cornerRadius: 20)
+                            .padding(.top, Spacing.s3)
+                            .padSectionColumn(.trailing, order: 1, trimsTop: Spacing.s3)
                     }
                     .padding(Spacing.s4)
                     .accessibilityHidden(true)
@@ -103,7 +107,7 @@ struct ProfileCircleScreen: View {
 
     private func content(_ circle: ProfileCircleDTO) -> some View {
         // On a wide iPad: the circle on the left, and beside it what a tapped person shares with them, the hiring
-        // line and the note. A phone and the iPhone Duo keep the one stack, 16 pt between parts.
+        // line and the note. A phone and the closed iPhone Duo keep the one stack, 16 pt between parts.
         PadSectionStack {
             VStack(alignment: .leading, spacing: Spacing.s2) {
                 Text("Who \(firstName) works with")

@@ -134,8 +134,6 @@ public struct WalletView: View {
                     picking = nil
                 }
             )
-            // A list of people to choose from: page-sized on an iPad, in a reading column.
-            .presentationSizingPageOnIPad()
         }
         .sheet(item: $personMoney) { model in
             PersonMoneySheet(
@@ -303,7 +301,8 @@ public struct WalletView: View {
         ScrollView {
             PadSectionStack {
                 payActions
-                    .padding(.bottom, Spacing.s4)
+                    // The loaded page's own space under it on a big screen, so nothing moves when that arrives.
+                    .padding(.bottom, WideLayout.isBigScreen ? Spacing.s3 : Spacing.s4)
                     .walletColumn(.leading, order: -1)
                 if case let .error(message) = viewModel.state {
                     errorShell(message)
@@ -618,6 +617,12 @@ public struct WalletView: View {
         Shimmer(height: 188, cornerRadius: Radii.xl + 2)
             .accessibilityIdentifier("walletLoading")
             .walletColumn(.leading, order: 0)
+        // The two rows under the balance, where the columns stand side by side.
+        if WideLayout.isBigScreen, onOpenPaymentMethods != nil || onOpenReceipts != nil {
+            Shimmer(height: onOpenPaymentMethods == nil || onOpenReceipts == nil ? 52 : 105, cornerRadius: Radii.lg)
+                .padding(.top, Spacing.s3)
+                .walletColumn(.leading, order: 0)
+        }
         Shimmer(height: 220, cornerRadius: Radii.xl)
             .padding(.top, Spacing.s4)
             .walletColumn(.trailing, order: 1, trimsTop: Spacing.s4)

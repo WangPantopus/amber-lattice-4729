@@ -586,6 +586,8 @@ public struct ChatConversationView: View {
     /// Counts the scroll views this timeline has had: a new one replaces one that came to rest with none of its rows
     /// laid out (`ChatTimelinePlace.onLostRows`).
     @State private var timelineGeneration = 0
+    /// Brings a conversation that was at its latest message back to its end after its width changed.
+    @State private var widthChange: Task<Void, Never>?
     /// Debug builds note missed frames while the thread is on screen.
     @State private var frameGapMonitor = ChatFrameGapMonitor()
     /// Photos dropped on the conversation are on their way in: Send waits for them.
@@ -868,11 +870,9 @@ public struct ChatConversationView: View {
         }
         .sheet(isPresented: $gigPickerPresented) {
             ChatShareGigPickerSheet(viewModel: viewModel) { gigPickerPresented = false }
-                .presentationSizingPageOnIPad()
         }
         .sheet(isPresented: $listingPickerPresented) {
             ChatShareListingPickerSheet(viewModel: viewModel) { listingPickerPresented = false }
-                .presentationSizingPageOnIPad()
         }
         .sheet(isPresented: $chatMediaPickerPresented) {
             PulseMediaPicker(limit: max(1, 5 - viewModel.queuedAttachments.count)) { media, error in
@@ -921,9 +921,14 @@ public struct ChatConversationView: View {
         .modifier(ChatWindowInput(viewModel: viewModel, escape: escape, takesPhotos: takesPhotos, isAddingDrops: $isAddingDrops))
         // Over the conversation, not across it and the details beside it.
         .refreshFailureToast($viewModel.actionFailure)
-        // Where the conversation has room (an iPad window, the open Duo sideways) the details open as a panel beside
-        // it, which stays readable and in use; elsewhere, as on every phone, they are the same sheet as before.
-        .panelBesideOrSheet(isPresented: $viewModel.isShowingDetails, idealWidth: 360) { inPanel in
+        // Where the conversation has room for both (as much as a page opened beside a list needs for its panel) the
+        // details open as a panel beside it, which stays readable and in use. On a big screen with less, they open at
+        // the header's info button, as tall as their rows; on every phone they are the same sheet as before.
+        .panelBesideOrSheet(
+            isPresented: $viewModel.isShowingDetails,
+            idealWidth: 360,
+            popoverBelow: ListBesideDetailWidth.minimumDetailWithPanel
+        ) { inPanel in
             ChatConversationDetailsSheet(
                 viewModel: viewModel,
                 onBlocked: {
@@ -2155,6 +2160,7 @@ extension ChatConversationView {
     private func scrollToBottomAfterLayout(_ proxy: ScrollViewProxy) async {
         for delayMs: UInt64 in [16, 120] {
             try? await Task.sleep(nanoseconds: delayMs * 1_000_000)
+            guard !Task.isCancelled else { return }
             proxy.scrollTo(Self.bottomAnchorId, anchor: .bottom)
         }
         // The lazy stack's height can still lag its newest rows: the end itself.
@@ -2290,8 +2296,16 @@ extension ChatConversationView {
     /// view settling its columns): the rows re-wrap while the offset stays, so a
     /// reader away from the latest message would drift. Back to their row.
     private func keepReadingPlace(rows: [ChatTimelineRow], proxy: ScrollViewProxy) {
-        guard !viewModel.isReadingLatest, !viewModel.hasPendingSearchTarget, let place = viewModel.readingPlace,
-              rows.contains(where: { $0.id == place.rowId }) else { return }
+        guard !viewModel.hasPendingSearchTarget else { return }
+        if viewModel.isReadingLatest {
+            // At the latest message: its end again, once the rows have wrapped anew. The scroll for the new height runs
+            // in the same pass and stopped short of it, with the newest message partly under the message box.
+            guard !viewModel.isViewingEarlierHistory else { return }
+            widthChange?.cancel()
+            widthChange = Task { await scrollToBottomAfterLayout(proxy) }
+            return
+        }
+        guard let place = viewModel.readingPlace, rows.contains(where: { $0.id == place.rowId }) else { return }
         Task { await returnToReadingPlace(place, proxy: proxy) }
     }
 
@@ -2852,7 +2866,10 @@ private struct ChatConversationHeader: View {
     /// A Nearby Plan's chat counts "people" (board A4).
     @Environment(\.chatPlanContext) private var planContext
     /// Beside the chat list on a wide screen the list is the way back, so Back stays out.
-    @Environment(\.chatConversationShowsBack) private var showsBack
+    @Environment(\.chatConversationShowsBack) private var isTheWayBack
+    /// A panel beside a screen came from the window's edge and has nowhere to go back to: it closes with an X at its
+    /// end, as the details beside a conversation do.
+    @Environment(\.isInPanel) private var isInPanel
     let mode: ChatConversationMode
     let counterparty: ChatCounterparty
     /// The other person's photo in a person DM.
@@ -2887,6 +2904,17 @@ private struct ChatConversationHeader: View {
             identity
             Spacer(minLength: Spacing.s0)
             trailingActions
+            if isInPanel {
+                Button(action: onBack) {
+                    Icon(.x, size: 18, color: Theme.Color.appTextStrong)
+                        .frame(width: 34, height: 34)
+                        .hitArea(horizontal: 5, vertical: 5)
+                }
+                .buttonStyle(.plain)
+                .pointerHighlight(cornerRadius: Radii.pill)
+                .accessibilityLabel("Close")
+                .accessibilityIdentifier("chatPanelClose")
+            }
         }
         .padding(.leading, showsBack ? 10 : Spacing.s4)
         .padding(.trailing, 10)
@@ -2899,6 +2927,10 @@ private struct ChatConversationHeader: View {
         // On an iPad the bar runs the window's width: Back in its top-left corner, the actions in its top-right.
         .topBarSpansWindow()
         .accessibilityIdentifier("chatConversationHeader")
+    }
+
+    private var showsBack: Bool {
+        isTheWayBack && !isInPanel
     }
 
     /// Avatar, name and presence; a button to the profile when there is one.
@@ -3027,6 +3059,7 @@ private struct ChatConversationHeader: View {
                 }
                 .buttonStyle(.plain)
                 .pointerHighlight(cornerRadius: Radii.pill)
+                .opensPanelHere()
                 .accessibilityLabel("Conversation details")
             case .ai:
                 // A15.3 header actions: square-pen "New chat" then
@@ -3795,9 +3828,13 @@ private struct ChatBubbleRow: View {
     // fixed cap. AI replies stretch to 82% per `.bubble.ai`.
     private static let fallbackBubbleMaxWidth: CGFloat = 260
     private static let bubbleHorizontalPadding: CGFloat = 12
+    /// In a wide window a bubble stops here, and an answer of Pantopus AI at the reading width: lines stay easy to
+    /// read. No phone is wide enough to reach either.
+    private static let widestBubble: CGFloat = 560
+    private static let widestAIReply: CGFloat = 672
     private var bubbleMaxWidth: CGFloat {
-        let fraction: CGFloat = isAIReplyBody ? 0.82 : 0.78
-        return rowWidth > 0 ? rowWidth * fraction : Self.fallbackBubbleMaxWidth
+        guard rowWidth > 0 else { return Self.fallbackBubbleMaxWidth }
+        return isAIReplyBody ? min(rowWidth * 0.82, Self.widestAIReply) : min(rowWidth * 0.78, Self.widestBubble)
     }
 
     private var bubbleTextMaxWidth: CGFloat {
@@ -4593,7 +4630,7 @@ private struct ChatBubbleRow: View {
                     .font(.system(size: 13, weight: .bold))
                     .foregroundStyle(Theme.Color.appText)
                     .lineLimit(titleLines)
-                    .fixedSize(horizontal: false, vertical: draft.opens != nil)
+                    .fixedSize(horizontal: false, vertical: draft.opens != nil || WideLayout.isBigScreen)
                 if let summary = draft.summary, summary != draft.title {
                     // In the scrolling thread SwiftUI otherwise settles on one line.
                     Text(summary)
@@ -4668,9 +4705,10 @@ private struct ChatBubbleRow: View {
             }
         }
 
-        /// A Moment's words are the card itself (up to 200 characters): all of them show.
+        /// A Moment's words are the card itself (up to 200 characters): all of them show. So do every draft's on a big
+        /// screen, which has the room: they are what the person is about to use.
         private var titleLines: Int? {
-            if case .moment = draft.opens { nil } else { 2 }
+            if case .moment = draft.opens { nil } else { WideLayout.isBigScreen ? nil : 2 }
         }
 
         /// A card's note (up to 300 characters) shows whole; a letter shows how it starts.
@@ -4678,7 +4716,7 @@ private struct ChatBubbleRow: View {
             switch draft.opens {
             case .christmasCard: nil
             case .letter: 6
-            default: draft.pickup == nil ? 3 : nil
+            default: draft.pickup == nil && !WideLayout.isBigScreen ? 3 : nil
             }
         }
 
