@@ -40,6 +40,10 @@ final class LiveCardLink {
                 for await state in card.activityStateUpdates where state == .ended || state == .dismissed {
                     // Swiped away while it was going on: the server stops telling it. (One that ended was let go already.)
                     if state == .dismissed, !Task.isCancelled { await self?.forget(kind, subjectId) }
+                    // The server's last word, while the app is open and says it itself: the card needn't stay.
+                    if state == .ended, UIApplication.shared.applicationState == .active {
+                        await card.end(nil, dismissalPolicy: .immediate)
+                    }
                     break
                 }
             } onCancel: {
