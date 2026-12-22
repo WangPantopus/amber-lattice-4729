@@ -189,6 +189,7 @@ struct BookingRowView: View {
                 )
             }
             .buttonStyle(.plain)
+            .accessibilityLabel("Decline \(booking.inviteeName ?? "Guest")")
             .accessibilityIdentifier("scheduling.bookingRow.decline")
             Button { onApprove?() } label: {
                 HStack(spacing: Spacing.s1) {
@@ -201,6 +202,7 @@ struct BookingRowView: View {
                 .clipShape(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
             }
             .buttonStyle(.plain)
+            .accessibilityLabel("Approve \(booking.inviteeName ?? "Guest")")
             .accessibilityIdentifier("scheduling.bookingRow.approve")
         }
         .padding(.top, Spacing.s3)
