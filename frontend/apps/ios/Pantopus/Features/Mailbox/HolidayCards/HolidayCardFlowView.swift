@@ -446,7 +446,7 @@ struct HolidayCardFlowView: View {
                     let across = HolidayCardShelfSizes.padAcross(
                         column: min(width - 2 * HolidayCardPad.margin, HolidayCardPad.pageWidth)
                     )
-                    LazyVGrid(columns: HolidayCardPad.columns(across), spacing: HolidayCardPad.gap) {
+                    HolidayCardPickGrid {
                         ForEach(0..<(2 * across), id: \.self) { _ in
                             Shimmer(height: 220, cornerRadius: Radii.sm)
                         }

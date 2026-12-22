@@ -176,8 +176,13 @@ public struct MailItemDetailShell<
                     }
                     keyFactsSection
                 }
-                bodySection
-                    .marksReadingPiece()
+                if wideLayout == .letterBeside {
+                    // The letter marks its paper itself: the note over it and the actions at its end come and go.
+                    bodySection
+                } else {
+                    bodySection
+                        .marksReadingPiece()
+                }
                 if !besidePanel {
                     if let attachments {
                         AttachmentsRowView(content: attachments)
@@ -405,6 +410,14 @@ public struct MailItemDetailTopBar: View {
             }
             .accessibilityElement(children: .combine)
             .accessibilityIdentifier("mailItemDetail_eyebrow")
+        } else if let title = config.title, WideLayout.isBigScreen {
+            // A long letter scrolls its letterhead away: the bar still says whose it is.
+            Text(title)
+                .scaledFont(15, weight: .semibold)
+                .foregroundStyle(Theme.Color.appText)
+                .lineLimit(1)
+                .accessibilityAddTraits(.isHeader)
+                .accessibilityIdentifier("mailItemDetail_title")
         }
     }
 

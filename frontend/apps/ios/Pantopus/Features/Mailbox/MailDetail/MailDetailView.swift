@@ -24,6 +24,8 @@ public struct MailDetailView: View {
 
     /// A laid-open booklet's Back puts the Mailbox back beside it instead of closing it.
     @Environment(\.mailPieceBack) private var backOverride
+    /// The list the piece is open beside (the Vault's); nil in the Mail tab and on a page of its own.
+    @Environment(\.besideList) private var besideList
     private let mailId: String
     private let onBack: () -> Void
     private let onOpenSenderProfile: (@MainActor (String) -> Void)?
@@ -114,6 +116,10 @@ public struct MailDetailView: View {
                 } else {
                     loaded(content)
                         .mailReadingPlace(viewModel.readingPlace)
+                        // Taken out of the Vault, filed elsewhere or shredded here: the list beside it reads its rows again.
+                        .onReceive(NotificationCenter.default.publisher(for: .mailboxMailLeftList)) { note in
+                            if note.object as? String == mailId { besideList?.itemChanged() }
+                        }
                 }
             case let .error(message):
                 errorLayout(message)

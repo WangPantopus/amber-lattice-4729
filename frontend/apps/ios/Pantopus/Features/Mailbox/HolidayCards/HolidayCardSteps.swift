@@ -610,20 +610,9 @@ struct HolidayCardPickStep: View {
     /// The collection picked in the row; until then the one holding the card
     /// already chosen (back from step 3), else the first.
     @State private var collectionId: String?
-    /// The grid's width, for how many go across on an iPad page.
-    @State private var gridWidth: CGFloat = 0
     @Environment(\.colorScheme) private var scheme
     /// A page across an iPad window: the grid takes as many across as the shelves would, each in the same frame.
     @Environment(\.holidayCardWidePage) private var widePage
-
-    /// Two across (about 177 pt each on an iPhone 17), so every caption gets two full lines. On an iPad page, as many
-    /// as fit at a shelf card's width, with the page's gap.
-    private var columns: [GridItem] {
-        guard widePage else {
-            return Array(repeating: GridItem(.flexible(), spacing: Spacing.s3, alignment: .top), count: 2)
-        }
-        return HolidayCardPad.columns(HolidayCardShelfSizes.padAcross(column: gridWidth))
-    }
 
     var body: some View {
         // "Make a photo card" (cards-next 4.2): one quiet pill over the catalog while the server offers it.
@@ -671,16 +660,15 @@ struct HolidayCardPickStep: View {
         }
     }
 
-    /// The pictures two across, a caption under each. VoiceOver names the
+    /// The pictures, a caption under each. VoiceOver names the
     /// grid after its collection.
     @ViewBuilder
     private func grid(_ designs: [HolidayCardDesign], label: String?) -> some View {
-        let grid = LazyVGrid(columns: columns, spacing: widePage ? Spacing.s6 : Spacing.s4) {
+        let grid = HolidayCardPickGrid {
             ForEach(designs) { design in
                 tile(design)
             }
         }
-        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { gridWidth = $0 }
         if let label {
             grid
                 .accessibilityElement(children: .contain)
@@ -710,6 +698,33 @@ struct HolidayCardPickStep: View {
         .accessibilityHint("Shows it large.")
         .accessibilityAddTraits(selected ? [.isButton, .isSelected] : .isButton)
         .accessibilityIdentifier("sendCardDesign.\(design.id)")
+    }
+}
+
+/// Pick a card's grid: two across (about 177 pt each on an iPhone 17), so every caption gets two full lines. On a page
+/// across a big screen as many as fit at a shelf card's width, and on the open Duo held sideways two on each side of its
+/// fold.
+struct HolidayCardPickGrid<Content: View>: View {
+    @ViewBuilder let content: () -> Content
+    /// The room the grid is offered, and the fold in it.
+    @State private var width: CGFloat = 0
+    @State private var fold: PlaceHinge?
+    @Environment(\.holidayCardWidePage) private var widePage
+
+    private static var phoneColumns: [GridItem] {
+        Array(repeating: GridItem(.flexible(), spacing: Spacing.s3, alignment: .top), count: 2)
+    }
+
+    var body: some View {
+        let (inset, columns) = widePage
+            ? HolidayCardPad.grid(in: width, fold: fold)
+            : (inset: 0, columns: Self.phoneColumns)
+        LazyVGrid(columns: columns, spacing: widePage ? Spacing.s6 : Spacing.s4, content: content)
+            .padding(.leading, inset)
+            // The room offered, not what its columns take of it.
+            .frame(minWidth: 0, maxWidth: .infinity, alignment: .leading)
+            .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
+            .readsPlaceHinge($fold)
     }
 }
 
