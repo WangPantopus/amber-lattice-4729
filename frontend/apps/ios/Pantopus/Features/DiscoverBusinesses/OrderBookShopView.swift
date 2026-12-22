@@ -40,8 +40,8 @@ struct OrderBookShopView: View {
         ScrollView {
             LazyVStack(alignment: .leading, spacing: Spacing.s3) {
                 searchBox.modifier(OrderBookShopLine())
-                chips.besideFold()
-                shortcuts.besideFold()
+                chips
+                shortcuts
                 if model.intent == .quote, DispatchFlags.shared.isOn {
                     dispatchCard.modifier(OrderBookShopLine())
                 }
@@ -87,6 +87,11 @@ struct OrderBookShopView: View {
     /// Chips run on past the page's margin, but not over the fold beside them.
     private var chipsRunOn: Bool {
         !WideLayout.splits(width: room.width, dynamicTypeSize: typeSize)
+    }
+
+    /// Around chips that end at the margin: room for the lift of the one under an iPad's pointer.
+    private var liftRoom: CGFloat {
+        chipsRunOn ? 0 : 6
     }
 
     private var searchBox: some View {
@@ -165,8 +170,9 @@ struct OrderBookShopView: View {
                 }
             }
             .padding(.vertical, 2)
+            .padding(liftRoom)
         }
-        .scrollClipDisabled(chipsRunOn)
+        .modifier(OrderBookShopChipRow(runsOn: chipsRunOn, liftRoom: liftRoom))
     }
 
     // MARK: Shortcuts (only when there are some)
@@ -189,8 +195,10 @@ struct OrderBookShopView: View {
                     }
                 }
                 .padding(.vertical, 2)
+                .padding(liftRoom)
             }
-            .scrollClipDisabled(chipsRunOn)
+            // In here, not on the whole: without shortcuts it would stand in the page as an empty row, with its gap.
+            .modifier(OrderBookShopChipRow(runsOn: chipsRunOn, liftRoom: liftRoom))
             .accessibilityElement(children: .contain)
             .accessibilityIdentifier("orderBookShop.shortcuts")
         }
@@ -301,6 +309,20 @@ struct OrderBookShopView: View {
             .foregroundStyle(Theme.Color.appTextMuted)
             .padding(.top, Spacing.s2)
             .accessibilityAddTraits(.isHeader)
+    }
+}
+
+/// A row of chips that scrolls sideways; on the half-folded Duo on one side of the crease.
+private struct OrderBookShopChipRow: ViewModifier {
+    let runsOn: Bool
+    /// What the chips keep around them inside the row, taken off around it: they stand where they would without it.
+    let liftRoom: CGFloat
+
+    func body(content: Content) -> some View {
+        content
+            .scrollClipDisabled(runsOn)
+            .padding(-liftRoom)
+            .besideFold()
     }
 }
 

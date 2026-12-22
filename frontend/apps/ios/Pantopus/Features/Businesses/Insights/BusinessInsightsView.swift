@@ -140,7 +140,8 @@ public struct BusinessInsightsView: View {
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(.horizontal, Spacing.s4)
+        // The page's own margins, so the switcher starts where the tiles do.
+        .wideColumnsMargins(Spacing.s4)
         .padding(.vertical, Spacing.s1)
         .background(Theme.Color.appSurface)
         .overlay(alignment: .bottom) { Rectangle().fill(Theme.Color.appBorder).frame(height: 1) }
@@ -320,11 +321,12 @@ struct BizInsightsShareText: Identifiable {
 private struct BizInsightsSkeleton: View {
     @Environment(\.dynamicTypeSize) private var typeSize
     @State private var width: CGFloat = 0
+    @State private var hinge: PlaceHinge?
 
     var body: some View {
         // The tiles' own rule (`BizInsightsKPIGrid`), inside the page's margins.
         let isWide = WideLayout.splits(width: width + 2 * Spacing.s4, dynamicTypeSize: typeSize)
-        let columns = Array(repeating: GridItem(.flexible(), spacing: Spacing.s3), count: isWide ? 4 : 2)
+        let columns = BizInsightsKPIGrid.columns(isWide ? 4 : 2, width: width, hinge: isWide ? hinge : nil)
         VStack(alignment: .leading, spacing: Spacing.s3) {
             Shimmer(width: 220, height: 14, cornerRadius: Radii.sm)
             LazyVGrid(columns: columns, spacing: Spacing.s3) {
@@ -342,6 +344,7 @@ private struct BizInsightsSkeleton: View {
         }
         .frame(minWidth: 0, maxWidth: .infinity, alignment: .leading)
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
+        .readsPlaceHinge($hinge)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("Loading Insights")
         .accessibilityIdentifier("insights.loading")

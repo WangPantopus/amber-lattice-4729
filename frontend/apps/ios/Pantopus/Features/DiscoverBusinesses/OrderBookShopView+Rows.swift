@@ -201,6 +201,8 @@ extension OrderBookShopView {
             )
             link(icon: .home, "Add your home", identifier: "orderBookShop.addHome") { actions.addHome() }
         }
+        // The note keeps its own height, so the link stands right under it.
+        .fixedSize(horizontal: false, vertical: true)
         .centeredClearOfFold(minHeight: noteHeight)
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("orderBookShop.needsPlace")

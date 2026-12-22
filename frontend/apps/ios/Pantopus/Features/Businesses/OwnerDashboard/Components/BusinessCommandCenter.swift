@@ -178,9 +178,11 @@ struct BusinessCommandCenter: View {
         }
     }
 
-    /// A line too long to read across: "Open" then follows its words instead of standing at the far end.
+    /// A line too long to read across: "Open" then follows its words instead of standing at the far end. Not at the
+    /// accessibility sizes, where the words need the whole line and wrap.
     private func isLong(_ columns: [GridItem]) -> Bool {
-        WideLayout.isBigScreen && hinge == nil && width / CGFloat(max(1, columns.count)) > 568
+        WideLayout.isBigScreen && !typeSize.isAccessibilitySize && hinge == nil
+            && width / CGFloat(max(1, columns.count)) > 568
     }
 
     private func waitingRow(_ row: Waiting, isLong: Bool) -> some View {

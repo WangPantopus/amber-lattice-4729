@@ -3356,8 +3356,10 @@ public struct HubTabRoot: View {
                         if !path.isEmpty { path.removeLast() }
                         // On a big screen the page stands beside the editor and the button opens it: in the editor's place,
                         // unless it was under the editor.
-                        if WideLayout.isBigScreen, path.last != .businessProfile(businessId: businessId) {
-                            path.append(.businessProfile(businessId: businessId))
+                        switch path.last {
+                        case .businessProfile?, .businessProfilePage?: break
+                        default:
+                            if WideLayout.isBigScreen { path.append(.businessProfile(businessId: businessId)) }
                         }
                     }
                 },

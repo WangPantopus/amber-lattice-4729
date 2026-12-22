@@ -264,7 +264,7 @@ public struct BusinessCatalogView: View {
                     Shimmer(height: 66, cornerRadius: Radii.lg)
                 }
             }
-            .padding(.horizontal, Spacing.s4)
+            .wideColumnsMargins(Spacing.s4)
             .padding(.top, Spacing.s3)
         }
         .accessibilityIdentifier("businessCatalog.loading")
@@ -291,7 +291,7 @@ public struct BusinessCatalogView: View {
                     )
                 }
             }
-            .padding(.horizontal, Spacing.s4)
+            .wideColumnsMargins(Spacing.s4)
             .padding(.top, Spacing.s3)
             .padding(.bottom, 96)
         }

@@ -149,6 +149,8 @@ struct MyOrdersView: View {
                     )
                     ActivityHubStartButtons()
                 }
+                // The note keeps its own height, so the buttons stand right under it.
+                .fixedSize(horizontal: false, vertical: true)
                 .padding(.top, WideLayout.isBigScreen ? Spacing.s0 : Spacing.s16)
                 // In the middle of a big screen, off the half-folded Duo's crease.
                 .centeredClearOfFold(minHeight: WideLayout.isBigScreen ? height : 0)
