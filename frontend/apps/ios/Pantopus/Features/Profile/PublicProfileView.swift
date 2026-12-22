@@ -469,11 +469,11 @@ public struct PublicProfileView: View {
     @ViewBuilder private var content: some View {
         switch viewModel.state {
         case .loading:
-            LoadingLayout(leading: stateLeading, onBack: leave)
+            LoadingLayout(leading: stateLeading, preview: waitingPreview, onBack: leave)
         case let .loaded(payload):
             loadedLayout(payload)
         case let .error(message):
-            ErrorLayout(message: message, leading: stateLeading, onBack: leave) {
+            ErrorLayout(message: message, leading: stateLeading, preview: waitingPreview, onBack: leave) {
                 Task { await viewModel.refresh() }
             }
         case .refused:
@@ -488,6 +488,12 @@ public struct PublicProfileView: View {
         return onClose != nil && WideLayout.isBigScreen ? .close : .back
     }
 
+    /// Who the page is previewed as while it loads or can't, on a big screen: its banner stands in place of the top bar,
+    /// as over the loaded page, so another audience and Done stay in reach. It says nothing of the profile.
+    private var waitingPreview: ProfileAudience? {
+        WideLayout.isBigScreen ? viewModel.previewAudience : nil
+    }
+
     /// What ✕ or Back does.
     var leave: @MainActor () -> Void {
         onClose ?? onBack
@@ -500,7 +506,7 @@ public struct PublicProfileView: View {
             // other answer draws today's page.
             switch page.state {
             case .loading:
-                LoadingLayout(leading: stateLeading, onBack: leave)
+                LoadingLayout(leading: stateLeading, preview: waitingPreview, onBack: leave)
             case let .loaded(content):
                 sourcesLayout(payload, page: page, content: content)
             case .unavailable:
@@ -955,15 +961,31 @@ public struct PublicProfileView: View {
     }
 }
 
+/// The bar over a page that loads or can't: the preview's banner while you look as someone else, else the top bar.
+private struct StateTopBar: View {
+    let leading: ProfileTopBar.Leading
+    let preview: ProfileAudience?
+    let onBack: @MainActor () -> Void
+
+    var body: some View {
+        if let preview {
+            ProfilePreviewBanner(audience: preview, onDone: onBack)
+        } else {
+            ProfileTopBar(leading: leading, onBack: onBack, moreLabel: "More", onMore: nil)
+        }
+    }
+}
+
 /// The profile's shape while it loads: photo, name, trust line, bio, the two
 /// buttons, then the tabs.
 private struct LoadingLayout: View {
     var leading: ProfileTopBar.Leading = .back
+    var preview: ProfileAudience?
     let onBack: @MainActor () -> Void
 
     var body: some View {
         VStack(alignment: .leading, spacing: Spacing.s0) {
-            ProfileTopBar(leading: leading, onBack: onBack, moreLabel: "More", onMore: nil)
+            StateTopBar(leading: leading, preview: preview, onBack: onBack)
             VStack(alignment: .leading, spacing: Spacing.s0) {
                 HStack(spacing: Spacing.s4) {
                     Shimmer(width: 84, height: 84, cornerRadius: 42)
@@ -1000,12 +1022,13 @@ private struct LoadingLayout: View {
 private struct ErrorLayout: View {
     let message: String
     var leading: ProfileTopBar.Leading = .back
+    var preview: ProfileAudience?
     let onBack: @MainActor () -> Void
     let onRetry: @MainActor () -> Void
 
     var body: some View {
         VStack(spacing: Spacing.s0) {
-            ProfileTopBar(leading: leading, onBack: onBack, moreLabel: "More", onMore: nil)
+            StateTopBar(leading: leading, preview: preview, onBack: onBack)
             EmptyState(
                 icon: .alertCircle,
                 headline: "Couldn't load this profile",

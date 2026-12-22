@@ -402,7 +402,7 @@ extension ProfilePieceEditor {
 
 extension ProfilePieceEditor {
     /// The fields one under another; on a wide iPad window "How this piece will show" stands beside them, so the
-    /// preview is in view while the title, kind and words change. A phone and the iPhone Duo keep the one stack,
+    /// preview is in view while the title, kind and words change. A phone and the closed iPhone Duo keep the one stack,
     /// 20 pt between fields (each carries it as top padding).
     var form: some View {
         PadSectionStack {

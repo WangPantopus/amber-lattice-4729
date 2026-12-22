@@ -103,7 +103,7 @@ struct ProfileCircleScreen: View {
 
     private func content(_ circle: ProfileCircleDTO) -> some View {
         // On a wide iPad: the circle on the left, and beside it what a tapped person shares with them, the hiring
-        // line and the note. A phone and the iPhone Duo keep the one stack, 16 pt between parts.
+        // line and the note. A phone and the closed iPhone Duo keep the one stack, 16 pt between parts.
         PadSectionStack {
             VStack(alignment: .leading, spacing: Spacing.s2) {
                 Text("Who \(firstName) works with")

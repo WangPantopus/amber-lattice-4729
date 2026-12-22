@@ -97,8 +97,9 @@ public struct WalletView: View {
     private var guardedBody: some View {
         VStack(spacing: Spacing.s0) {
             WalletTopBar(onBack: onBack, onOpenHistory: onOpenHistory)
-            // While the balance reads or can't be read, paying and asking still work.
-            if !isLoaded {
+            // While the balance reads or can't be read, paying and asking still work. On a big screen the loading frame
+            // has them in its left column, where the loaded page does.
+            if !isLoaded, !(isLoading && WideLayout.mayBeBigScreen) {
                 payActions
                     .padding(.horizontal, Spacing.s4)
                     .padding(.top, Spacing.s3)
@@ -173,6 +174,10 @@ public struct WalletView: View {
         case .populated, .hold: true
         case .loading, .error: false
         }
+    }
+
+    private var isLoading: Bool {
+        if case .loading = viewModel.state { true } else { false }
     }
 
     /// Pay · Request · Scan QR, then what is owed (spec 2.3).
@@ -568,6 +573,11 @@ public struct WalletView: View {
         ScrollView {
             // In the loaded page's columns, so nothing moves when it arrives.
             PadSectionStack {
+                if WideLayout.mayBeBigScreen {
+                    payActions
+                        .padding(.bottom, Spacing.s3)
+                        .walletColumn(.leading, order: -1)
+                }
                 Shimmer(height: 188, cornerRadius: Radii.xl + 2)
                     .walletColumn(.leading, order: 0)
                 Shimmer(height: 220, cornerRadius: Radii.xl)

@@ -170,7 +170,7 @@ public struct MembershipDetailView: View {
     private func loadedScroll(_ loaded: MembershipDetailContent, slaMissed: Bool) -> some View {
         ScrollView {
             // On a wide iPad: who you support, your plan and its buttons on the left; what you get, messages and the
-            // refund beside them. A phone and the iPhone Duo keep the one stack, 16 pt between sections.
+            // refund beside them. A phone and the closed iPhone Duo keep the one stack, 16 pt between sections.
             PadSectionStack {
                 if let alert = loaded.slaAlert {
                     slaBanner(alert)

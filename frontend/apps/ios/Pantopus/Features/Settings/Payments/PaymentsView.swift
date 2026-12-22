@@ -178,6 +178,8 @@ private extension PaymentsView {
                     .padding(.top, 18)
                     .padding(.bottom, Spacing.s5)
                     .frame(maxWidth: .infinity)
+                    // On one page while the Duo is half folded, not on the crease.
+                    .besideFold()
                     .accessibilityIdentifier("paymentsFooter")
             }
             .padding(.bottom, Spacing.s5)
