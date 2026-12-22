@@ -131,6 +131,7 @@ struct ManageTrainSetupSection: View {
                         .foregroundStyle(Theme.Color.primaryInk)
                         .frame(minHeight: 44)
                         .contentShape(Rectangle())
+                        .pointerHighlightsWords()
                 }
                 .buttonStyle(.plain)
                 .disabled(isBusy)

@@ -133,6 +133,7 @@ struct StartTrainRecipientCard: View {
                 .foregroundStyle(Theme.Color.primaryInk)
                 .frame(minWidth: 44, minHeight: 44)
                 .contentShape(Rectangle())
+                .pointerHighlightsWords()
         }
         .accessibilityLabel("Change recipient")
         .accessibilityIdentifier("startSupportTrainChangeRecipient")
