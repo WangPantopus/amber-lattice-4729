@@ -10,9 +10,11 @@ const crypto = require('node:crypto');
 const logger = require('../../utils/logger');
 const { encodeGeohash } = require('../../utils/geohash');
 const { computeAddressHash } = require('../../utils/normalizeAddress');
+const { escapeIlike } = require('../../utils/escapeIlike');
 const { detectCMRA_POBox } = require('../../utils/poBoxDetect');
 const { namesAgree, normalizeStreet, normalizePhone } = require('../../utils/businessTieRule');
 const catalog = require('../businessCatalog');
+const addressKey = require('../propertyRecords/addressKey');
 
 // Lazy-load Supabase & Address Registry inside DB-hitting paths so offline catalog tools (`measure-map.cjs`)
 // and worker threads can import pure shape helpers without requiring Supabase credentials.
@@ -46,6 +48,9 @@ const GROUP_LABELS = {
 };
 
 const DUPLICATE_RADIUS_M = 100;
+
+// Where an approved listing comes from, as its card says it.
+const SOURCE_LABEL = 'Suggested on Pantopus';
 
 const SUBMISSION_COLUMNS = [
   'id', 'pantopus_id', 'submitter_user_id', 'name', 'category_group', 'category',
@@ -142,7 +147,7 @@ function submissionToCatalogPlace(sub) {
   return {
     pantopus_id: sub.pantopus_id,
     source: 'neighbor_submission',
-    source_label: 'Neighbor submission',
+    source_label: SOURCE_LABEL,
     name: sub.name,
     brand: null,
     category: sub.category || GROUP_LABELS[sub.category_group] || 'Business',
@@ -185,6 +190,30 @@ async function getApprovedSubmission(pantopusId) {
     throw error;
   }
   return data ? shapeSubmission(data) : null;
+}
+
+const STREET_PARTS = ['number', 'pre', 'name', 'suffix', 'post'];
+
+/**
+ * Whether somebody on Pantopus lives at this street address: however the line is written, with or without a ZIP, and
+ * with a unit added to a house's own address. A home in a unit doesn't count against the shop on the ground floor.
+ * @param {{street: string, city: string, state: string, zipcode?: string|null}} place
+ * @param {object|null} [record]  the address registry's record for it, when there is one
+ */
+async function isPantopusHome({ street, city, state, zipcode }, record = null) {
+  const zip = zipcode || record?.address?.zip || null;
+  if (zip && await isPantopusHomeAddress(computeAddressHash(street, '', city, state, zip, 'US'))) return true;
+  const asked = addressKey.parse(street, '', { state, zip });
+  if (!asked) return false;
+  const homes = getSupabaseAdmin().from('Home').select('address, address2').ilike('address', `${escapeIlike(asked.number)} %`);
+  const { data, error } = await (zip ? homes.like('zipcode', `${zip}%`) : homes.ilike('city', escapeIlike(city))).limit(500);
+  if (error) throw error;
+  const written = [asked, record?.address].filter(Boolean);
+  return (data || []).some((home) => {
+    const lives = addressKey.parse(home.address, home.address2 || '', { state, zip });
+    if (!lives || (lives.unit && lives.unit !== asked.unit)) return false;
+    return written.some((key) => STREET_PARTS.every((part) => (key[part] || '') === (lives[part] || '')));
+  });
 }
 
 /** Check whether `addressHash` matches an existing Pantopus Home or residential-only HomeAddress. */
@@ -359,9 +388,9 @@ async function createSubmission({ userId, body }) {
     };
   }
 
-  // Mandatory Residential Guard #2: Pantopus Home / HomeAddress address_hash check
+  // Mandatory Residential Guard #2: somebody's home on Pantopus
   const addressHash = computeAddressHash(street, '', city, state, zipcode, 'US');
-  const isHome = await isPantopusHomeAddress(addressHash);
+  const isHome = await isPantopusHome({ street, city, state, zipcode }, geo?.record);
   if (isHome) {
     return {
       status: 422,
@@ -449,11 +478,13 @@ module.exports = {
   SUBMISSION_ID_RE,
   CATEGORY_GROUPS,
   GROUP_LABELS,
+  SOURCE_LABEL,
   SUBMISSION_COLUMNS,
   isSubmissionId,
   shapeSubmission,
   submissionToRow,
   submissionToCatalogPlace,
   getApprovedSubmission,
+  isPantopusHome,
   createSubmission,
 };

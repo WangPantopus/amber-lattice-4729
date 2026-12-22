@@ -6,7 +6,8 @@
 // valuation type says, so an assessment is only ever labeled one. The Eastern Band of Cherokee Indians' lands have their
 // own file and aren't read here: their data is theirs. Owner and mailing columns are never decoded. A few counties' newest
 // files have lost their street numbers (and sometimes values), while an older file of OneMap's still has them: those parcels
-// read the older file's columns wherever the newest is blank, by parcel number.
+// read the older file's columns wherever the newest is blank, by parcel number. Where the newest file gives a lost column another way, that is
+// read instead: acres from a parcel's shape, a total from its land and building, a use's name or code from the last file that had both.
 
 const fs = require('node:fs');
 const path = require('node:path');
@@ -25,7 +26,7 @@ const BUCKET = 'https://dit-cgia-gis-data.s3.amazonaws.com';
 const BUILDINGS = 'https://services1.arcgis.com/YBWrN5qiESVpqi92/arcgis/rest/services/NC_Risk_Building_Footprints/FeatureServer/0';
 const BUILDING_COLUMNS = ['PID', 'OCCUP_TYPE', 'YEAR_BUILT', 'YRBUILTSRC', 'HTD_SQ_FT', 'HTDSQFTSRC', 'NUM_STORY', 'FOUND_TYPE', 'BUILD_TYPE'];
 const COUNTY_SOURCED = new Set(['1000', '2000', '2010']);
-const COLUMNS = ['PARNO', 'ALTPARNO', 'GISACRES', 'IMPROVVAL', 'LANDVAL', 'PARVAL', 'PARVALTYPE', 'SITEADD', 'SUNIT', 'SCITY', 'SZIP', 'STRUCTYEAR', 'SALEDATE', 'SUBDIVISIO', 'PARUSEDESC', 'PARUSECODE', 'REVISEYEAR'];
+const COLUMNS = ['PARNO', 'ALTPARNO', 'GISACRES', 'IMPROVVAL', 'LANDVAL', 'PARVAL', 'PARVALTYPE', 'SITEADD', 'SUNIT', 'SCITY', 'SZIP', 'STRUCTYEAR', 'SALEDATE', 'SUBDIVISIO', 'PARUSEDESC', 'PARUSECODE', 'REVISEYEAR', 'ST_AREA(SH'];
 
 // The state's counties in FIPS order: the file names, and each one's code is its place times two, minus one.
 const COUNTY_FILES = [
@@ -138,7 +139,8 @@ function fromRow(row, fips, county, buildings) {
   put(facts, 'county_use_code', word(row.PARUSECODE));
   const valueType = String(row.PARVALTYPE ?? '').trim().toUpperCase();
   put(facts, valueType.startsWith('MARKET') || valueType.startsWith('APPRAIS') ? 'market_value' : 'assessed_value', positive(row.PARVAL));
-  if (positive(row.PARVAL)) put(facts, 'value_year', positive(row.REVISEYEAR));
+  // Usually a year, but Caswell's is a whole date ("20221207") and Washington's too ("2006 DEC 13").
+  if (positive(row.PARVAL)) put(facts, 'value_year', positive(/^(?:19|20)\d\d/.exec(String(row.REVISEYEAR ?? '').trim())?.[0]));
   const sold = isoDate(row.SALEDATE);
   if (sold && sold > '1800') facts.sale_date = sold;
   return { id: `pp:${kind}:${fips}:${parcel}`, kind, home_type: homeType, address: { ...parsed, city: String(word(row.SCITY) || '').toUpperCase(), zip: zipCode(row.SZIP) }, facts, ...mapLot(facts, 'lot_acres') };
@@ -176,7 +178,14 @@ function tableOf(zip, name) {
 }
 
 const parcelOf = (row) => word(row.PARNO) || word(row.ALTPARNO);
-const OPTIONAL = { optional: ['ALTPARNO'] };
+const OPTIONAL = { optional: ['ALTPARNO', 'ST_AREA(SH'] };
+// Granville's December 2026 file has no acres. Its shapes' own areas, in square feet, are within 1% of the acres its April file gave on 96% of parcels.
+const NO_ACRES = new Set(['granville']);
+// Craven's November 2026 file has no totals, and use code 0 on every parcel. In its May file the total is the land plus the building on every
+// parcel but one, and each use has one code.
+const NO_TOTALS = new Set(['craven']);
+// Haywood's December 2026 file names no uses, and Craven's gives no codes: their May files pair the two.
+const USES_IN_OLDER_FILE = new Set(['craven', 'haywood']);
 // Fewer of its parcels than this with a street number and an older file isn't one that still has them.
 const OLDER_FILE_SHARE = 0.3;
 // No file OneMap holds for these has street numbers, back to 2015 (checked November 2026): they need the county's own file.
@@ -201,6 +210,41 @@ async function olderRows(work, name, older) {
     }
   }
   return null;
+}
+
+/** Each use code's name and each name's code, from a county's newest older file that has both. A code with two names, or a name with two codes, is left out. */
+async function olderUses(work, name, older) {
+  const [names, codes] = [new Map(), new Map()];
+  const pair = (map, key, value) => map.set(key, map.has(key) && map.get(key) !== value ? null : value);
+  for (const { key, date } of older) {
+    const zip = path.join(work, 'nc-onemap', `${name}-uses.zip`);
+    download(`${BUCKET}/${key}`, zip);
+    for await (const { PARUSEDESC: use, PARUSECODE: code } of dbfRows(zip, tableOf(zip, name), ['PARUSEDESC', 'PARUSECODE'])) {
+      if (!use || !code || code === '0') continue;
+      pair(names, code, use);
+      pair(codes, use, code);
+    }
+    fs.rmSync(zip, { force: true });
+    if (names.size) {
+      log(`${name}: ${names.size} use codes and their names in its ${date} file`);
+      break;
+    }
+  }
+  return { names, codes };
+}
+
+/** A row of the newest file, with what it says another way put back in its own column. */
+function mended(row, fips, name, uses) {
+  // Beaufort's November 2026 file puts the county's own code in front of every number ("37013_").
+  for (const column of ['PARNO', 'ALTPARNO']) if (row[column]?.startsWith(`${fips}_`)) row[column] = row[column].slice(fips.length + 1).trim();
+  if (NO_ACRES.has(name) && !positive(row.GISACRES) && positive(row['ST_AREA(SH'])) row.GISACRES = (row['ST_AREA(SH'] / 43560).toFixed(4);
+  if (NO_TOTALS.has(name) && !positive(row.PARVAL)) row.PARVAL = String((positive(row.LANDVAL) || 0) + (positive(row.IMPROVVAL) || 0));
+  if (uses) {
+    if (row.PARUSECODE === '0') row.PARUSECODE = '';
+    if (!row.PARUSEDESC) row.PARUSEDESC = uses.names.get(row.PARUSECODE) || '';
+    else if (!row.PARUSECODE) row.PARUSECODE = uses.codes.get(row.PARUSEDESC) || '';
+  }
+  return row;
 }
 
 const filled = (row) => Object.fromEntries(Object.entries(row).filter(([, value]) => String(value ?? '').trim()));
@@ -233,10 +277,12 @@ async function countyEntry(work, lists, name, { key, date, older }, useDescripti
   const seen = new Set();
   const county = `${name.replace(/-/g, ' ').replace(/(^|\s)\S/g, (first) => first.toUpperCase()).replace(/^Mc(\w)/, (_, next) => `Mc${next.toUpperCase()}`)} County`;
   let noAddress = 0;
+  const uses = USES_IN_OLDER_FILE.has(name) ? await olderUses(work, name, older) : null;
   const read = async (earlier) => {
     const columns = useDescriptions ? [...COLUMNS, 'PARUSEDSC2'] : COLUMNS;
     const options = useDescriptions ? { optional: [...OPTIONAL.optional, 'PARUSEDSC2'] } : OPTIONAL;
-    for await (const row of dbfRows(zip, member, columns, options)) {
+    for await (const line of dbfRows(zip, member, columns, options)) {
+      const row = mended(line, fips, name, uses);
       // Lenoir's November export moved the primary description into its secondary column.
       // Older files used that column for a different classification. Only use words the county confirms for this primary code.
       if (useDescriptions && !row.PARUSEDESC) {
