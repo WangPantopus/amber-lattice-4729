@@ -82,7 +82,7 @@ extension CustomerHubViewModel {
     /// row does. Nil in Receipts, where nothing waits.
     func besideNote(open: @escaping @MainActor (RowModel) -> Void) -> BesideListNote? {
         guard let (row, hasTime) = nextUp, case let .typeIcon(icon, _, _) = row.leading,
-              case let .amountWithChip(amount, status, _) = row.trailing
+              case let .amountWithChip(amount, status, _, _) = row.trailing
         else { return nil }
         let opening = opening(ofRow: row.id)
         let lines = [row.title, row.subtitle, row.body, opening?.isBill == true ? amount : nil]
