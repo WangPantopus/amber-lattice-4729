@@ -83,15 +83,14 @@ export default function CardDay({ kind, letter, readAt = 0, reminderHref, openin
   useDarkPage(true, lit ? '#e07a56' : dayColor(kind));
   const [nudge, setNudge] = useState(0);
   // The card didn't come, or was asked for a breath too soon: the candle is lit again, the door is shut.
-  const playing = useRef(0);
+  const played = useRef(0);
   const wasOpened = useRef(opened);
   wasOpened.current = opened;
   useEffect(() => {
     if (!problem && !waiting) return;
-    window.clearTimeout(playing.current);
+    played.current += 1;
     setMoment(wasOpened.current ? 'past' : 'still');
   }, [problem, waiting]);
-  useEffect(() => () => window.clearTimeout(playing.current), []);
   // The table's own pictures come while the reader is here, so it's ready when the card is.
   useEffect(() => { if (letter) preloadTable(card?.envelope); }, [letter, card?.envelope]);
   const open = (straight = false) => {
@@ -99,7 +98,10 @@ export default function CardDay({ kind, letter, readAt = 0, reminderHref, openin
     if (openedOnce) { onOpen(Promise.resolve()); return; }
     const calm = straight || window.matchMedia('(prefers-reduced-motion: reduce)').matches;
     setMoment('playing');
-    onOpen(new Promise((played) => { playing.current = window.setTimeout(() => { setMoment('done'); played(); }, calm ? 0 : MOMENT_MS[kind] ?? 0); }));
+    // What waits for it is always told, even when a message on the page has put the scene back meanwhile.
+    played.current += 1;
+    const time = played.current;
+    onOpen(new Promise((settle) => { window.setTimeout(() => { if (played.current === time) setMoment('done'); settle(); }, calm ? 0 : MOMENT_MS[kind] ?? 0); }));
   };
 
   // A phone gives a button that is held no click, and a kiss asks to be held: resting on the button counts too.
@@ -120,8 +122,31 @@ export default function CardDay({ kind, letter, readAt = 0, reminderHref, openin
   const onTable = waiting || kind === 'thanks' || kind === 'valentines' || !words;
   const back = onSend && words?.back ? words.back(first) : null;
 
+  // The sample lies over the page it's on, as a dialog does: it takes the keys, and gives them back as it goes.
+  const root = useRef<HTMLElement>(null);
+  const closeNow = useRef(onClose);
+  closeNow.current = onClose;
+  useEffect(() => {
+    if (!sample) return undefined;
+    const before = document.activeElement as HTMLElement | null;
+    root.current?.focus({ preventScroll: true });
+    return () => before?.focus({ preventScroll: true });
+  }, [sample]);
+  useEffect(() => {
+    if (!sample || covered) return undefined;
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') { event.preventDefault(); closeNow.current?.(); return; }
+      const all = [...(root.current?.querySelectorAll<HTMLElement>('button:not(:disabled), a[href]') ?? [])];
+      if (event.key !== 'Tab' || !all.length) return;
+      const at = all.indexOf(document.activeElement as HTMLElement);
+      if (event.shiftKey ? at <= 0 : at === all.length - 1 || at < 0) { event.preventDefault(); (event.shiftKey ? all[all.length - 1] : all[0]).focus(); }
+    };
+    document.addEventListener('keydown', onKey);
+    return () => document.removeEventListener('keydown', onKey);
+  }, [sample, covered]);
+
   const page = (
-    <main className={styles.day} data-testid="cardDay" data-kind={waiting ? 'waiting' : kind} data-moment={moment} data-state={!card ? 'reading' : waiting ? 'waiting' : openedOnce ? 'opened' : 'ready'}
+    <main ref={root} {...(sample ? { role: 'dialog', 'aria-modal': true, 'aria-label': 'How it opens', tabIndex: -1 } : {})} className={styles.day} data-testid="cardDay" data-kind={waiting ? 'waiting' : kind} data-moment={moment} data-state={!card ? 'reading' : waiting ? 'waiting' : openedOnce ? 'opened' : 'ready'}
       data-sample={sample || undefined} inert={covered || undefined} style={{ '--edge': dayColor(kind), ...(hidden ? { visibility: 'hidden' } : {}) } as CSSProperties}>
       {onTable ? (
         <div className={styles.cloth} aria-hidden="true">

@@ -83,7 +83,8 @@ function scrubValue(message, value) {
   return message.split(value).join('[redacted]');
 }
 
-module.exports = (schema) => (req, res, next) => {
+/** `hide`: fields that hold someone's own words (a card's note, an address), kept out of the answer and the log too. */
+module.exports = (schema, { hide = [] } = {}) => (req, res, next) => {
   const { error, value } = schema.validate(req.body, {
     abortEarly: false,
     allowUnknown: false,
@@ -92,7 +93,7 @@ module.exports = (schema) => (req, res, next) => {
 
   if (error) {
     const details = error.details.map((detail) => {
-      const sensitive = isSensitiveField(detail.path);
+      const sensitive = isSensitiveField(detail.path) || detail.path.some((part) => hide.includes(part));
       const message = friendlyMessage(detail);
       return {
         field: detail.path.join('.'),
