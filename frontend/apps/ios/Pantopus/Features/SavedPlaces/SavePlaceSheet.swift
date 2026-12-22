@@ -41,6 +41,7 @@ public struct SaveBookmarkButton: View {
                 )
             }
             .frame(width: size, height: size)
+            .pointerLift(cornerRadius: Radii.pill)
             .frame(minWidth: 44, minHeight: 44)
             .contentShape(Rectangle())
         }
@@ -137,6 +138,8 @@ public struct SavePlaceSheet: View {
         )
         .interactiveDismissDisabled(isSaving)
         .accessibilityIdentifier("savePlace.sheet")
+        .sendsOnCommandReturn("Save", enabled: true, isSending: isSaving, perform: save)
+        .closesOnEscape(enabled: !isSaving && name == pending.label, perform: onClose)
     }
 
     private var header: some View {
@@ -149,6 +152,7 @@ public struct SavePlaceSheet: View {
                 Icon(.x, size: 18, color: Theme.Color.appTextSecondary)
                     .frame(width: 44, height: 44)
                     .contentShape(Rectangle())
+                    .pointerHighlight()
             }
             .buttonStyle(.plain)
             .accessibilityLabel("Close")
@@ -231,6 +235,7 @@ public struct SavePlaceSheet: View {
                 RoundedRectangle(cornerRadius: Radii.lg, style: .continuous)
                     .stroke(active ? Theme.Color.primary600 : Theme.Color.appBorder, lineWidth: active ? 2 : 1)
             )
+            .pointerCardHover()
         }
         .buttonStyle(.plain)
         .accessibilityLabel(option.label)
@@ -240,21 +245,7 @@ public struct SavePlaceSheet: View {
     }
 
     private var saveButton: some View {
-        Button {
-            guard !isSaving else { return }
-            let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
-            nameFocused = false
-            isSaving = true
-            saveError = nil
-            Task {
-                defer { isSaving = false }
-                do {
-                    try await onSave(trimmed.isEmpty ? pending.label : trimmed, choice)
-                } catch {
-                    saveError = "Couldn’t save this place. Please try again."
-                }
-            }
-        } label: {
+        Button(action: save) {
             HStack(spacing: Spacing.s2) {
                 Icon(.bookmark, size: 17, strokeWidth: 2.4, color: Theme.Color.appTextInverse)
                 Text(isSaving ? "Saving…" : "Save")
@@ -265,11 +256,28 @@ public struct SavePlaceSheet: View {
             .padding(.vertical, Spacing.s2)
             .frame(minHeight: 50)
             .background(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous).fill(Theme.Color.primarySolid))
+            .pointerLift()
         }
         .buttonStyle(.plain)
         .padding(.top, Spacing.s1)
         .accessibilityIdentifier("savePlace.saveBtn")
         .disabled(isSaving)
+    }
+
+    private func save() {
+        guard !isSaving else { return }
+        let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        nameFocused = false
+        isSaving = true
+        saveError = nil
+        Task {
+            defer { isSaving = false }
+            do {
+                try await onSave(trimmed.isEmpty ? pending.label : trimmed, choice)
+            } catch {
+                saveError = "Couldn’t save this place. Please try again."
+            }
+        }
     }
 }
 

@@ -37,7 +37,7 @@ public struct BusinessLegalView: View {
         content
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
             .background(Theme.Color.appBg)
-            .navigationTitle("Legal & verification")
+            .navigationTitleUnlessBesideList("Legal & verification")
             .navigationBarTitleDisplayMode(.inline)
             .offlineBanner(isOffline: !NetworkMonitor.shared.isOnline)
             .accessibilityIdentifier("businessLegal.screen")
@@ -47,6 +47,8 @@ public struct BusinessLegalView: View {
             .onDisappear { viewModel.clearSensitive() }
             // On a big screen the menu is one tap away: it asks before details being typed are dropped.
             .swipeBackDisabled(WideLayout.isBigScreen && viewModel.hasUnsavedDetails)
+            // Beside the rows of "Activity & legal", another row and Back ask as well.
+            .hasUnsavedChanges(viewModel.hasUnsavedDetails)
             .fileImporter(
                 isPresented: $showsFilePicker,
                 allowedContentTypes: evidenceUploadTypes,
@@ -303,6 +305,7 @@ public struct BusinessLegalView: View {
             .frame(maxWidth: .infinity, minHeight: 44)
             .background(Theme.Color.businessBg)
             .clipShape(RoundedRectangle(cornerRadius: Radii.md, style: .continuous))
+            .pointerLift(cornerRadius: Radii.md)
         }
         .accessibilityIdentifier("businessLegal.uploadEvidence")
     }
@@ -364,6 +367,7 @@ public struct BusinessLegalView: View {
                 .frame(maxWidth: .infinity, minHeight: 40)
                 .background(Theme.Color.businessSolid)
                 .clipShape(RoundedRectangle(cornerRadius: Radii.md, style: .continuous))
+                .pointerLift(cornerRadius: Radii.md)
         }
         .buttonStyle(.plain)
         .accessibilityIdentifier("businessLegal.nonprofitUpload.\(type.rawValue)")

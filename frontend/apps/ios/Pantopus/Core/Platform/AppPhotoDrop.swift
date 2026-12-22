@@ -100,6 +100,8 @@ private struct AcceptsDroppedPhotos: ViewModifier {
     @State private var targeted = false
     @State private var loading = false
     @State private var failed = 0
+    /// How many of a drop's photos went in, where more were dropped than fit.
+    @State private var kept = 0
     @State private var life = DropTargetLife()
 
     func body(content: Content) -> some View {
@@ -109,36 +111,48 @@ private struct AcceptsDroppedPhotos: ViewModifier {
                     PhotoDropOutline(title: loading ? "Adding photos…" : "Drop photos to add", cornerRadius: cornerRadius)
                         .allowsHitTesting(false)
                         .transition(.opacity)
-                } else if failed > 0 {
-                    PhotoDropNote(title: failed == 1 ? "Couldn't add 1 photo" : "Couldn't add \(failed) photos")
+                } else if let note {
+                    PhotoDropNote(title: note)
                         .allowsHitTesting(false)
                         .transition(.opacity)
                 }
             }
             .animation(.easeOut(duration: 0.15), value: targeted)
             .animation(.easeOut(duration: 0.15), value: loading)
-            .animation(.easeOut(duration: 0.15), value: failed)
+            .animation(.easeOut(duration: 0.15), value: note)
             // While one drop loads, another isn't offered, so two drops can't overfill the composer.
             .onDrop(of: enabled && limit > 0 && !loading ? [.image] : [], isTargeted: $targeted) { providers in
                 accept(providers)
             }
             .onAppear { life.isShown = true }
             .onDisappear { life.isShown = false }
-            .task(id: failed) {
-                guard failed > 0 else { return }
+            .task(id: note) {
+                guard note != nil else { return }
                 try? await Task.sleep(for: .seconds(2.5))
+                guard !Task.isCancelled else { return }
                 failed = 0
+                kept = 0
             }
+    }
+
+    /// For a moment after a drop that didn't go in whole.
+    private var note: String? {
+        if failed > 0 { return failed == 1 ? "Couldn't add 1 photo" : "Couldn't add \(failed) photos" }
+        guard kept > 0 else { return nil }
+        return kept == 1 ? "Only the first photo fits" : "Only the first \(kept) photos fit"
     }
 
     /// Starts every photo's load inside the drop (where the system lets the app read what was dropped), all at once,
     /// and hands them over in drag order when the last one is in.
     private func accept(_ providers: [NSItemProvider]) -> Bool {
-        let images = Array(providers.filter { $0.hasItemConformingToTypeIdentifier(UTType.image.identifier) }.prefix(limit))
+        let dropped = providers.filter { $0.hasItemConformingToTypeIdentifier(UTType.image.identifier) }
+        let images = Array(dropped.prefix(limit))
         guard !images.isEmpty else { return false }
+        let fit = dropped.count > images.count ? images.count : 0
         loading = true
         isLoading?.wrappedValue = true
         failed = 0
+        kept = 0
         let life = life
         let generation = AuthManager.shared.requestSessionGeneration
         let perform = perform
@@ -149,6 +163,7 @@ private struct AcceptsDroppedPhotos: ViewModifier {
             guard life.isShown, AuthManager.shared.requestSessionGeneration == generation else { return }
             if !photos.isEmpty { perform(photos) }
             failed = missing
+            kept = fit
         }
         for (index, provider) in images.enumerated() {
             _ = provider.loadTransferable(type: DroppedPhoto.self) { result in

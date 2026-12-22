@@ -179,6 +179,8 @@ private struct TodayTopBar: View {
             Button(action: onBack) {
                 Icon(.chevronLeft, size: 22, color: Theme.Color.appText)
                     .frame(width: 44, height: 44)
+                    .contentShape(Rectangle())
+                    .pointerHighlight()
             }
             .buttonStyle(.plain)
             .accessibilityLabel("Back")
@@ -206,6 +208,8 @@ private struct TodayTopBar: View {
             Button(action: onShare) {
                 Icon(.share, size: 22, color: Theme.Color.appText)
                     .frame(width: 44, height: 44)
+                    .pointerClickArea()
+                    .pointerHighlight()
             }
             .buttonStyle(.plain)
             .accessibilityLabel("Share today's briefing")
@@ -215,6 +219,8 @@ private struct TodayTopBar: View {
                 Button(action: onMore) {
                     Icon(.moreHorizontal, size: 22, color: Theme.Color.appText)
                         .frame(width: 44, height: 44)
+                        .pointerClickArea()
+                        .pointerHighlight()
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel("More options")
@@ -392,8 +398,9 @@ private struct TodaySectionCard<Content: View>: View {
                             .pantopusTextStyle(.caption)
                             .fontWeight(.semibold)
                             .foregroundStyle(Theme.Color.primaryInk)
+                            .pointerHighlight(outset: Spacing.s2)
                             .frame(minWidth: 44, minHeight: 44, alignment: .trailing)
-                            .contentShape(Rectangle())
+                            .hitArea(horizontal: WideLayout.isPad ? Spacing.s2 : Spacing.s0)
                     }
                     .buttonStyle(.plain)
                     .accessibilityLabel("\(action.label) \(title)")
@@ -509,6 +516,7 @@ private struct SignalsList: View {
                     // The mail line opens the Mail tab.
                     Button { DeepLinkRouter.shared.handle(path: route) } label: {
                         SignalRow(signal: signal).contentShape(Rectangle())
+                            .pointerRowHover()
                     }
                     .buttonStyle(.plain)
                     .accessibilityAddTraits(.isButton)
@@ -654,6 +662,7 @@ private struct ShareCardView: View {
                 .frame(height: 44)
                 .background(Theme.Color.primarySolid)
                 .clipShape(Capsule())
+                .pointerLift(cornerRadius: Radii.pill)
             }
             .buttonStyle(.plain)
             .accessibilityLabel("Share")

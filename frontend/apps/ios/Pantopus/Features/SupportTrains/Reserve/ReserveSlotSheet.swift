@@ -141,8 +141,10 @@ public struct ReserveSlotSheet: View {
     @ViewBuilder private var recipientNotice: some View {
         if !recipientDetailsAvailable {
             errorBox("Recipient details need to be checked before you sign up.")
-            Button("Retry recipient details", action: onRetryRecipientDetails)
-                .accessibilityIdentifier("supportTrainRetryRecipientDetails")
+            Button(action: onRetryRecipientDetails) {
+                Text("Retry recipient details").pointerHighlight(outset: Spacing.s2)
+            }
+            .accessibilityIdentifier("supportTrainRetryRecipientDetails")
         }
     }
 

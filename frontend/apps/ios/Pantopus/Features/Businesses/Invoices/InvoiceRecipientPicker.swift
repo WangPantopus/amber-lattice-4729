@@ -83,8 +83,10 @@ struct InvoiceRecipientPicker: View {
             if let error = viewModel.recipientSearchError {
                 VStack(alignment: .leading, spacing: Spacing.s2) {
                     Text(error).foregroundStyle(Theme.Color.error)
-                    Button("Try again") { viewModel.searchRecipients(immediately: true) }
-                        .accessibilityIdentifier("createInvoice.recipient.retry")
+                    Button { viewModel.searchRecipients(immediately: true) } label: {
+                        Text("Try again").pointerHighlight(outset: Spacing.s2)
+                    }
+                    .accessibilityIdentifier("createInvoice.recipient.retry")
                 }
                 .font(.system(size: 13))
                 .padding(Spacing.s3)

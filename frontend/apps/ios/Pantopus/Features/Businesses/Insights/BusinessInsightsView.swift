@@ -115,6 +115,7 @@ public struct BusinessInsightsView: View {
                             .frame(minWidth: 52, minHeight: 34)
                             .background(isOn ? Theme.Color.businessSolid : Color.clear)
                             .clipShape(Capsule())
+                            .pointerControl(filled: isOn, cornerRadius: Radii.pill)
                             .frame(minHeight: 44)
                             .contentShape(Rectangle())
                     }

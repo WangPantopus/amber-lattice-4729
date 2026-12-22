@@ -179,6 +179,7 @@ public struct BusinessInvoicesView: View {
                                     lineWidth: 1
                                 )
                             )
+                            .pointerLift(cornerRadius: Radii.pill)
                     }
                     .buttonStyle(.plain)
                     .accessibilityIdentifier("businessInvoices.filter.\(option.rawValue)")
@@ -206,6 +207,9 @@ public struct BusinessInvoicesView: View {
         // Its own task: the iOS 18 SDK cancels a refresh task when the list redraws (PR 4536).
         .refreshable { await Task { await viewModel.refresh() }.value }
         .accessibilityIdentifier("businessInvoices.list")
+        // Elsewhere a card opens nothing: its buttons are on it.
+        .listKeys(rows, opened: opened?.id, isOn: beside) { open($0) }
+        .offersKeys(create: viewModel.canManage && !isRefunding ? AppCommandAction(title: "New Invoice") { openSend() } : nil)
     }
 
     @ViewBuilder private func stateBody(beside: Bool) -> some View {
@@ -216,6 +220,7 @@ public struct BusinessInvoicesView: View {
             LazyVStack(spacing: Spacing.s3) {
                 ForEach(rows) { row in
                     card(row, beside: beside)
+                        .listKeyHighlight(row.id)
                         .onAppear {
                             if row.id == rows.last?.id {
                                 Task { await viewModel.loadMoreIfNeeded() }
@@ -337,9 +342,12 @@ private extension BusinessInvoicesView {
         openedUnder = viewModel.filter
     }
 
+    var rows: [BusinessInvoiceRow] {
+        if case let .loaded(rows) = viewModel.state { rows } else { [] }
+    }
+
     func isListed(_ id: String) -> Bool {
-        guard case let .loaded(rows) = viewModel.state else { return false }
-        return rows.contains { $0.id == id }
+        rows.contains { $0.id == id }
     }
 
     /// The list was read again: the open one shows as it is now. One another filter leaves out closes, and so does an

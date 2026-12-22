@@ -144,6 +144,7 @@ public struct TasksMapView: View {
                         Icon(.chevronLeft, size: 18, strokeWidth: 2.2, color: Theme.Color.appText)
                             .frame(width: 32, height: 32)
                             .contentShape(Circle())
+                            .pointerHighlight(cornerRadius: Radii.pill)
                     }
                     .buttonStyle(.plain)
                     .accessibilityLabel("Back to list")
@@ -180,6 +181,7 @@ public struct TasksMapView: View {
                 }
             }
             .contentShape(Rectangle())
+            .pointerHighlight(cornerRadius: Radii.pill)
         }
         .buttonStyle(.plain)
         .accessibilityLabel(activeCount > 0 ? "Filters, \(activeCount) active" : "Filters")
@@ -219,6 +221,7 @@ public struct TasksMapView: View {
             .overlay(Capsule().stroke(active ? .clear : Theme.Color.appBorder, lineWidth: 1))
             .clipShape(Capsule())
             .shadow(color: .black.opacity(0.06), radius: 4, x: 0, y: 2)
+            .pointerLift(cornerRadius: Radii.pill)
         }
         .buttonStyle(.plain)
         .accessibilityIdentifier("tasksMap.chip_\(category.rawValue)")
@@ -241,6 +244,7 @@ public struct TasksMapView: View {
             .overlay(Capsule().stroke(Theme.Color.appBorder, lineWidth: 1))
             .clipShape(Capsule())
             .shadow(color: .black.opacity(0.10), radius: 6, x: 0, y: 4)
+            .pointerLift(cornerRadius: Radii.pill)
         }
         .buttonStyle(.plain)
         .accessibilityIdentifier("tasksMap.searchThisArea")
@@ -281,6 +285,7 @@ public struct TasksMapView: View {
             .background(Theme.Color.primarySolid)
             .clipShape(Capsule())
             .shadow(color: Theme.Color.primary600.opacity(0.36), radius: 12, x: 0, y: 10)
+            .pointerLift(cornerRadius: Radii.pill)
         }
         .buttonStyle(.plain)
         .accessibilityLabel("Post task")
@@ -301,6 +306,7 @@ public struct TasksMapView: View {
                 .overlay(Circle().stroke(Theme.Color.appBorder, lineWidth: 1))
                 .clipShape(Circle())
                 .shadow(color: .black.opacity(0.10), radius: 4, x: 0, y: 4)
+                .pointerLift(cornerRadius: Radii.pill)
         }
         .buttonStyle(.plain)
         .accessibilityLabel(label)
@@ -339,6 +345,7 @@ public struct TasksMapView: View {
                         .foregroundStyle(Theme.Color.appTextStrong)
                     Icon(.chevronDown, size: 12, strokeWidth: 2.4, color: Theme.Color.appTextStrong)
                 }
+                .pointerHighlight(outset: Spacing.s2)
             }
             .buttonStyle(.plain)
             .accessibilityIdentifier("tasksMap.sheet.sort")
@@ -470,6 +477,8 @@ public struct TasksMapView: View {
                                             .strokeBorder(item.category.color, lineWidth: 2)
                                     }
                                 }
+                                .listKeyHighlight(item.id, cornerRadius: Radii.xl)
+                                .pointerCardHover(cornerRadius: Radii.xl)
                         }
                         .buttonStyle(.plain)
                         .accessibilityAddTraits(marked ? .isSelected : [])
@@ -494,6 +503,10 @@ public struct TasksMapView: View {
             }
         }
         .accessibilityIdentifier("tasksMap.fullList")
+        .listKeys(items, marked: marksSelection ? viewModel.selectedId : nil) { item in
+            viewModel.select(item.id)
+            onOpenTask(item.id)
+        }
     }
 
     private var emptyBody: some View {
@@ -532,6 +545,7 @@ public struct TasksMapView: View {
                     .frame(height: 36)
                     .background(Theme.Color.primarySolid)
                     .clipShape(Capsule())
+                    .pointerLift(cornerRadius: Radii.pill)
                 }
                 .buttonStyle(.plain)
                 .accessibilityIdentifier("tasksMap.empty.postTask")
@@ -585,6 +599,7 @@ public struct TasksMapView: View {
             .background(Theme.Color.appSurface)
             .overlay(Capsule().stroke(Theme.Color.appBorder, lineWidth: 1))
             .clipShape(Capsule())
+            .pointerLift(cornerRadius: Radii.pill)
         }
         .buttonStyle(.plain)
         .accessibilityIdentifier(identifier)
@@ -605,6 +620,7 @@ public struct TasksMapView: View {
                     .frame(height: 38)
                     .background(Theme.Color.primarySolid)
                     .clipShape(Capsule())
+                    .pointerLift(cornerRadius: Radii.pill)
             }
             .buttonStyle(.plain)
             .accessibilityIdentifier("tasksMapRetry")
@@ -697,6 +713,7 @@ private struct TaskRailCard: View {
             )
             .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
             .shadow(color: .black.opacity(0.04), radius: 2, x: 0, y: 2)
+            .pointerCardHover(cornerRadius: 14)
         }
         .buttonStyle(.plain)
         .accessibilityElement(children: .ignore)

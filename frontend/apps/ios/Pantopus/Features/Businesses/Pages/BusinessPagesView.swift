@@ -147,6 +147,7 @@ public struct BusinessPagesView: View {
             if !listIsCovered { toast }
         }
         .refreshable { await viewModel.refresh() }
+        .offersKeys(create: viewModel.showsAddForm ? nil : AppCommandAction(title: "Add Page") { viewModel.showsAddForm = true })
         .disabled(isSavingOpenPage)
         .onChange(of: beside, initial: true) { _, now in isBeside = now }
     }
@@ -196,11 +197,13 @@ public struct BusinessPagesView: View {
                     if viewModel.showsAddForm { addForm }
                     ForEach(rows) { row in
                         pageCard(row, beside: beside)
+                            .listKeyHighlight(row.id, cornerRadius: Radii.md)
                     }
                 }
                 .padding(Spacing.s4)
             }
             .accessibilityIdentifier("businessPages.loaded")
+            .listKeys(rows, opened: form.item?.id) { open($0, beside: beside) }
         }
     }
 
@@ -284,6 +287,7 @@ public struct BusinessPagesView: View {
                 }
                 .padding(Spacing.s3)
                 .contentShape(Rectangle())
+                .pointerRowHover()
             }
             .buttonStyle(.plain)
             .accessibilityAddTraits(isOpen ? .isSelected : [])
@@ -302,6 +306,7 @@ public struct BusinessPagesView: View {
                         }
                         .frame(minHeight: 44)
                         .contentShape(Rectangle())
+                        .pointerHighlightsWords()
                     }
                     .buttonStyle(.plain)
                     .accessibilityIdentifier("businessPages.history.\(row.slug)")
@@ -312,6 +317,7 @@ public struct BusinessPagesView: View {
                         Icon(.trash2, size: 16, color: Theme.Color.error)
                             .frame(minWidth: 44, minHeight: 44, alignment: .trailing)
                             .contentShape(Rectangle())
+                            .pointerHighlight()
                     }
                     .buttonStyle(.plain)
                     .accessibilityLabel("Delete page")
@@ -342,15 +348,19 @@ public struct BusinessPagesView: View {
             .background(bg)
             .clipShape(Capsule())
     }
+}
 
-    private var deleteBinding: Binding<Bool> {
+// MARK: - What it asks
+
+private extension BusinessPagesView {
+    var deleteBinding: Binding<Bool> {
         Binding(
             get: { viewModel.pendingDelete != nil },
             set: { if !$0 { viewModel.pendingDelete = nil } }
         )
     }
 
-    private var restoreBinding: Binding<Bool> {
+    var restoreBinding: Binding<Bool> {
         Binding(get: { pendingRestore != nil }, set: { if !$0 { pendingRestore = nil } })
     }
 }

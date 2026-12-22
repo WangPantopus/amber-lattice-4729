@@ -173,17 +173,20 @@ struct DiscoverySlotPickerView: View {
 
     private var pausedScroll: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: Spacing.s4) {
-                summaryHeader
+            // In the picker's columns: the service stays on the left, the note stands where the times would be.
+            WideColumns {
+                summaryHeader.schedulingSection(.leading, order: 0)
                 DiscoveryNotice(
                     icon: .pause,
                     title: "This page isn't taking bookings right now",
                     message: "Check back later — the host can reopen it at any time."
                 )
+                .schedulingSection(.trailing, order: 1)
             }
-            .padding(.horizontal, Spacing.s4)
+            .wideColumnsMargins()
             .padding(.vertical, Spacing.s4)
         }
+        .wideColumnsScreen()
     }
 
     // MARK: - Summary header

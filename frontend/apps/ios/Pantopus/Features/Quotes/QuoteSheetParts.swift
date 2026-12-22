@@ -29,6 +29,7 @@ struct QuoteLineFields: View {
                         Icon(.trash2, size: 18, color: Theme.Color.appTextSecondary)
                             .frame(width: 44, height: 44)
                             .contentShape(Rectangle())
+                            .pointerHighlight()
                     }
                     .buttonStyle(.plain)
                     .accessibilityLabel("Remove this line")
@@ -74,6 +75,7 @@ struct QuoteAddChip: View {
             .padding(.horizontal, Spacing.s3)
             .frame(minHeight: 40)
             .background(Theme.Color.businessBg, in: Capsule())
+            .pointerLift(cornerRadius: Radii.pill)
             .hitArea(vertical: 2)
         }
         .buttonStyle(.plain)
@@ -101,6 +103,7 @@ struct QuoteExtraSection<Content: View>: View {
                     Icon(.x, size: 16, color: Theme.Color.appTextSecondary)
                         .frame(width: 28, height: 28)
                         .hitArea(horizontal: 8, vertical: 8)
+                        .pointerHighlight()
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel("Remove \(title.prefix(1).lowercased() + title.dropFirst())")
@@ -171,6 +174,7 @@ struct QuoteWhenPickers: View {
                 .foregroundStyle(Theme.Color.business)
                 .frame(minHeight: 44)
                 .contentShape(Rectangle())
+                .pointerHighlightsWords()
             }
             .accessibilityLabel("Takes, \(duration.map(QuoteTime.length) ?? "Not sure yet")")
             .accessibilityIdentifier("\(identifier).when.duration")
@@ -210,6 +214,7 @@ struct QuoteSendBar: View {
         .onChange(of: error) { _, error in
             if let error { AccessibilityNotification.Announcement(error).post() }
         }
+        .sendsOnCommandReturn(title, enabled: isEnabled, isSending: isSending) { Task { await action() } }
     }
 }
 
@@ -232,6 +237,7 @@ struct QuotePayoutsBanner: View {
                 Text("Set up payouts")
                     .scaledFont(14, weight: .semibold)
                     .foregroundStyle(Theme.Color.business)
+                    .pointerHighlight(outset: Spacing.s1)
                     .hitArea(horizontal: 4, vertical: 12)
             }
             .buttonStyle(.plain)

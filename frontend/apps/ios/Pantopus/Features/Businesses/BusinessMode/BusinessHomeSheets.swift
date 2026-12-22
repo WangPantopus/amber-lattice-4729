@@ -145,6 +145,7 @@ private struct BusinessInvoiceOrQuoteSheet: View {
         .background(Theme.Color.appBg)
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("business.home.invoiceOrQuote")
+        .dismissesOnEscape()
         .presentationDetentsFittingContentOnIPad([.height(height)], dragIndicator: .visible)
     }
 }
@@ -211,6 +212,7 @@ private struct BusinessHomeQuoteSheet: View {
         // The quote opens in this same sheet: its size from the start, so the sheet doesn't jump under the finger.
         .presentationSizingPageOnIPad()
         .accessibilityIdentifier("business.home.quotePerson")
+        .closesOnEscape("Cancel", perform: onDismiss)
         .task { await people.load() }
         .onChange(of: people.recipientQuery) { _, _ in people.searchRecipients() }
         .onChange(of: people.recipient) { _, person in

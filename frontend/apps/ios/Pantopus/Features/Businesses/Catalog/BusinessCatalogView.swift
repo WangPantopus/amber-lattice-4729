@@ -288,14 +288,18 @@ public struct BusinessCatalogView: View {
                         isOpen: beside && form.item?.id == row.id,
                         archiveQuestion: archiveQuestion
                     )
+                    .listKeyHighlight(row.id)
                 }
             }
             .wideColumnsMargins(Spacing.s4)
             .padding(.top, Spacing.s3)
-            .padding(.bottom, 96)
+            .padding(.bottom, WideLayout.mayBeBigScreen ? Spacing.s0 : 96)
         }
+        // The room of the bar over the list's end, as an inset: the arrow keys scroll an item clear of it.
+        .safeAreaPadding(.bottom, WideLayout.mayBeBigScreen ? 96 : Spacing.s0)
         .refreshable { await viewModel.refresh() }
         .accessibilityIdentifier("businessCatalog.list")
+        .listKeys(content.items, opened: form.item?.id, isOn: rights.edits) { open(.edit($0), beside: beside) }
     }
 
     /// One under another, as they are put in order; on a big screen, for someone who may only look, as many across as fit:
@@ -330,6 +334,7 @@ public struct BusinessCatalogView: View {
             .frame(maxWidth: .infinity, minHeight: 44)
             .background(Theme.Color.businessSolid)
             .clipShape(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
+            .pointerLift()
         }
         .buttonStyle(.plain)
         .padding(.horizontal, 14)
@@ -344,6 +349,7 @@ public struct BusinessCatalogView: View {
                 .ignoresSafeArea(edges: .bottom)
         )
         .accessibilityIdentifier("businessCatalog.addItem")
+        .offersKeys(create: AppCommandAction(title: "Add Item") { open(.create, beside: beside) })
     }
 
     @ViewBuilder private var toastOverlay: some View {

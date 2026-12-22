@@ -33,9 +33,14 @@ extension RootTabView {
         func body(content: Content) -> some View {
             content
                 .appTabCommands(onBar.map { tab in AppTabCommand(title: tab.label) { choose(tab) } })
-                .appSearchCommand(pageSearch?.title ?? "Search", perform: closingMenu(pageSearch?.perform ?? search))
+                .appSearchCommand(
+                    pageSearch?.title ?? "Search",
+                    on: pageSearch?.page,
+                    perform: closingMenu(pageSearch?.perform ?? search)
+                )
                 .appNewPostCommand(
                     pageCreate?.title ?? (model.selected == .messages ? "New Message" : "Create or Ask…"),
+                    on: pageCreate?.page,
                     perform: closingMenu(pageCreate?.perform ?? create)
                 )
         }
@@ -97,7 +102,8 @@ extension RootTabView {
 extension View {
     /// What ⌘F and ⌘N do while this page of a tab shows, in place of what the tab does; nil leaves that key alone. A
     /// page says it here, not with `appSearchCommand`, which would stay in the menus after the person has left the page.
-    /// A page kept alive behind another one offers neither (`keysRest(while:)`).
+    /// One that came up over a tab in a sheet or a cover says it too, and its keys act there. A page kept alive behind
+    /// another one offers neither (`keysRest(while:)`).
     func offersKeys(search: AppCommandAction? = nil, create: AppCommandAction? = nil) -> some View {
         modifier(OffersPageKeys(search: search, create: create))
     }
@@ -114,6 +120,8 @@ private struct OffersPageKeys: ViewModifier {
     @MainActor
     private final class Page {
         let id = UUID()
+        /// Where it is, for whether something is up over it.
+        let place = KeyPlace()
         var isShowing = false
         var search: AppCommandAction?
         var create: AppCommandAction?
@@ -123,6 +131,7 @@ private struct OffersPageKeys: ViewModifier {
         page.search = keysRest ? nil : search
         page.create = keysRest ? nil : create
         return content
+            .background { KeyPlaceProbe(place: page.place).frame(width: 1, height: 1).accessibilityHidden(true) }
             .onAppear {
                 page.isShowing = true
                 offer()
@@ -139,8 +148,8 @@ private struct OffersPageKeys: ViewModifier {
         let page = page
         let keys = RootTabPageKeys(
             id: page.id,
-            search: page.search.map { AppCommandAction(title: $0.title) { page.search?.perform() } },
-            create: page.create.map { AppCommandAction(title: $0.title) { page.create?.perform() } }
+            search: page.search.map { AppCommandAction(title: $0.title, page: page.place) { page.search?.perform() } },
+            create: page.create.map { AppCommandAction(title: $0.title, page: page.place) { page.create?.perform() } }
         )
         if let place = rootTabs?.pageKeys.firstIndex(where: { $0.id == page.id }) {
             rootTabs?.pageKeys[place] = keys

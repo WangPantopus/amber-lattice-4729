@@ -52,6 +52,14 @@ struct GiftCardBuySheet: View {
         .presentationDetentsFittingContentOnIPad([.large], dragIndicator: .visible)
         .dismissesKeyboardOnTapOutside()
         .accessibilityIdentifier("giftCard")
+        // No key pays: only the button does.
+        .closesOnEscape(model.outcome == nil ? "Cancel" : "Done", enabled: closesFreely) { dismiss() }
+    }
+
+    /// Cancel drops what was typed without asking, so Esc is Cancel only while nothing was.
+    private var closesFreely: Bool {
+        if model.outcome != nil { return true }
+        return !model.isPaying && [model.typed, model.recipientName, model.recipientEmail, model.note].allSatisfy(\.isEmpty)
     }
 
     private var form: some View {
@@ -203,6 +211,7 @@ struct GiftCardBuySheet: View {
                 .frame(maxWidth: .infinity, minHeight: 44)
                 .background(Capsule().fill(on ? Theme.Color.businessSolid : Theme.Color.appSurface))
                 .overlay(Capsule().stroke(on ? Color.clear : Theme.Color.appBorder, lineWidth: 1))
+                .pointerLift(cornerRadius: Radii.pill)
         }
         .buttonStyle(.plain)
         .accessibilityAddTraits(on ? [.isButton, .isSelected] : .isButton)

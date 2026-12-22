@@ -68,6 +68,7 @@ struct ClaimFindStep: View {
                         Icon(.x, size: 14, color: Theme.Color.appTextSecondary)
                             .frame(width: 32, height: 32)
                             .contentShape(Rectangle())
+                            .pointerHighlight()
                     }
                     .buttonStyle(.plain)
                     .accessibilityLabel("Clear search")
@@ -99,10 +100,11 @@ struct ClaimFindStep: View {
             .accessibilityLabel("Searching")
         } else if let failure = model.searchFailure {
             ClaimNotice(tone: .warning, text: failure) {
-                Button("Try again") { model.retrySearch() }
-                    .scaledFont(14, weight: .semibold)
-                    .foregroundStyle(Theme.Color.business)
-                    .frame(minHeight: 44)
+                Button { model.retrySearch() } label: {
+                    Text("Try again").frame(minHeight: 44).contentShape(Rectangle()).pointerHighlightsWords()
+                }
+                .scaledFont(14, weight: .semibold)
+                .foregroundStyle(Theme.Color.business)
             }
         } else if let searched = model.searchedQuery, model.results.isEmpty {
             ClaimNotice(
@@ -172,6 +174,7 @@ private struct ClaimResultRow: View {
             }
             .padding(Spacing.s3)
             .contentShape(Rectangle())
+            .pointerRowHover()
         }
         .buttonStyle(.plain)
         .accessibilityElement(children: .combine)

@@ -102,6 +102,8 @@ struct BusinessOrderDeclineSheet: View {
         .presentationDetentsFittingContentOnIPad([.large])
         .dismissesKeyboardOnTapOutside()
         .accessibilityIdentifier("businessOrders.declineSheet")
+        // No key declines or refunds an order: only the button does.
+        .closesOnEscape("Back", enabled: !isSending && note.isEmpty) { dismiss() }
     }
 
     private var money: String {
@@ -211,6 +213,7 @@ struct BusinessOrderRefundSheet: View {
         .interactiveDismissDisabled(isSending)
         .dismissesKeyboardOnTapOutside()
         .accessibilityIdentifier("businessOrders.refundSheet")
+        .closesOnEscape("Cancel", enabled: !isSending && amount.isEmpty && note.isEmpty) { dismiss() }
         .frame(idealHeight: cardHeight)
         .presentationDetentsFittingContentOnIPad([.large])
     }
@@ -260,6 +263,7 @@ struct StorefrontChoiceRow: View {
                 RoundedRectangle(cornerRadius: Radii.lg, style: .continuous)
                     .stroke(isOn ? Theme.Color.business : Theme.Color.appBorder, lineWidth: 1)
             )
+            .pointerCardHover()
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)

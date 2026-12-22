@@ -51,6 +51,16 @@ public struct TransferOwnershipView: View {
             }
         }
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { screenWidth = $0 }
+        // Only as far as the confirmation, which a tap and Face ID answer; that one is drawn over the page, not in a sheet.
+        .sendsOnCommandReturn(
+            "Transfer Ownership",
+            enabled: viewModel.isReadyToCommit && viewModel.sheetPhase == .hidden
+        ) {
+            // Or typing would go on in the field behind the card.
+            Keyboard.close()
+            viewModel.presentConfirmSheet()
+        }
+        .closesOnEscape("Cancel", enabled: viewModel.sheetPhase == .visible, perform: viewModel.dismissConfirmSheet)
         .task { await viewModel.load() }
         .pantopusAnimation(.componentState, value: viewModel.sheetPhase)
         .overlay(alignment: .bottom) {
@@ -86,6 +96,7 @@ public struct TransferOwnershipView: View {
                         .lineLimit(1)
                 }
                 .frame(maxWidth: .infinity, minHeight: 48)
+                .contentShape(Rectangle())
             }
             .background(viewModel.isReadyToCommit ? Theme.Color.primarySolid : Theme.Color.appBorderStrong)
             .clipShape(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
@@ -96,6 +107,7 @@ public struct TransferOwnershipView: View {
                 radius: 8,
                 y: 4
             )
+            .pointerLift()
             .disabled(!viewModel.isReadyToCommit)
             .accessibilityIdentifier("transferOwnershipCTA")
 
@@ -330,7 +342,7 @@ private struct TransferLoadError: View {
             Text(message)
                 .pantopusTextStyle(.caption)
                 .foregroundStyle(Theme.Color.appTextSecondary)
-            Button("Retry", action: onRetry)
+            Button(action: onRetry) { Text("Retry").pointerHighlight(outset: Spacing.s2) }
                 .font(.system(size: 13, weight: .semibold))
                 .foregroundStyle(Theme.Color.primaryInk)
                 .accessibilityIdentifier("transferOwnershipRetry")
@@ -411,6 +423,7 @@ private struct TransferRecipientCard: View {
                 Text("Change")
                     .font(.system(size: 12, weight: .semibold))
                     .foregroundStyle(Theme.Color.primaryInk)
+                    .pointerHighlight(outset: Spacing.s2)
             }
             .accessibilityIdentifier("recipientClearButton")
         }

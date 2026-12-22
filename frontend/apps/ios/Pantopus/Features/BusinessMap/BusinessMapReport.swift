@@ -86,8 +86,12 @@ struct BusinessMapSuggestSheet: View {
     /// The iPad card's height for this form at the default text size.
     @ScaledMetric(relativeTo: .body) private var cardHeight: CGFloat = 680
 
+    /// The name it opened with: what was searched for.
+    private let firstName: String
+
     init(initialName: String? = nil) {
-        _name = State(initialValue: initialName?.trimmingCharacters(in: .whitespacesAndNewlines) ?? "")
+        firstName = initialName?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        _name = State(initialValue: firstName)
     }
 
     private var cleanState: String {
@@ -200,6 +204,15 @@ struct BusinessMapSuggestSheet: View {
         .frame(idealHeight: cardHeight)
         .presentationDetentsFittingContentOnIPad([.large])
         .accessibilityIdentifier("businessMap.suggestSheet")
+        // Cancel drops what was typed without asking, so Esc is Cancel only while nothing was.
+        .closesOnEscape(submittedName == nil ? "Cancel" : "Done", enabled: submittedName != nil || (!sending && hasNothingTyped)) {
+            dismiss()
+        }
+        .sendsOnCommandReturn("Submit", enabled: isReady && submittedName == nil, isSending: sending, perform: submit)
+    }
+
+    private var hasNothingTyped: Bool {
+        name == firstName && [street, city, stateCode, zipcode, phone, website, note].allSatisfy(\.isEmpty)
     }
 
     private func submit() {

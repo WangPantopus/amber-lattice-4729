@@ -245,7 +245,8 @@ public final class CreatorInboxViewModel {
     }
 
     static func timeAgo(from iso: String?) -> String {
-        guard let iso, let date = ISO8601DateFormatter().date(from: iso) else { return "" }
+        // The server's times carry fractions of a second.
+        guard let date = MomentTime.parse(iso) else { return "" }
         let interval = Date().timeIntervalSince(date)
         let minutes = Int(interval / 60)
         if minutes < 1 { return "Just now" }

@@ -69,6 +69,7 @@ public struct BusinessPageBlockTypePicker: View {
                                 RoundedRectangle(cornerRadius: Radii.lg, style: .continuous)
                                     .strokeBorder(Theme.Color.appBorder, lineWidth: 1)
                             }
+                            .pointerCardHover()
                         }
                         .buttonStyle(.plain)
                         .accessibilityIdentifier("businessPageBlocks.pick.\(kind.rawValue)")
@@ -87,6 +88,7 @@ public struct BusinessPageBlockTypePicker: View {
             }
         }
         .accessibilityIdentifier("businessPageBlocks.picker")
+        .closesOnEscape("Cancel", perform: onClose)
         .frame(idealHeight: cardHeight)
         .presentationDetentsFittingContentOnIPad([.large])
     }
@@ -102,6 +104,8 @@ public struct BusinessPageBlockEditorSheet: View {
     @State private var draft: BusinessPageBlock
     @State private var showsSettings = false
 
+    /// The block as it opened.
+    private let first: BusinessPageBlock
     private let onSave: @MainActor (BusinessPageBlock) -> Void
     private let onClose: @MainActor () -> Void
 
@@ -111,6 +115,7 @@ public struct BusinessPageBlockEditorSheet: View {
         onClose: @escaping @MainActor () -> Void
     ) {
         _draft = State(initialValue: block)
+        first = block
         self.onSave = onSave
         self.onClose = onClose
     }
@@ -150,6 +155,9 @@ public struct BusinessPageBlockEditorSheet: View {
             }
         }
         .accessibilityIdentifier("businessPageBlocks.editor")
+        // Cancel drops the changes without asking, so Esc is Cancel only while there are none.
+        .closesOnEscape("Cancel", enabled: draft == first, perform: onClose)
+        .sendsOnCommandReturn("Done") { onSave(draft) }
         .presentationSizingPageOnIPad()
     }
 
@@ -229,6 +237,7 @@ public struct BusinessPageBlockEditorSheet: View {
                 }
                 .frame(minHeight: 44)
                 .contentShape(Rectangle())
+                .pointerRowHover(outset: Spacing.s2)
             }
             .buttonStyle(.plain)
             .accessibilityIdentifier("businessPageBlocks.editor.settingsToggle")
@@ -321,6 +330,7 @@ public struct BusinessPageBlockEditorSheet: View {
                                         : Theme.Color.appSurface
                                 )
                                 .clipShape(Capsule())
+                                .pointerLift(cornerRadius: Radii.pill)
                                 .frame(minHeight: 44)
                                 .contentShape(Rectangle())
                         }
@@ -517,6 +527,7 @@ public struct BusinessPageBlockEditorSheet: View {
             Icon(.xCircle, size: 20, color: Theme.Color.error)
                 .frame(width: 44, height: 44)
                 .contentShape(Rectangle())
+                .pointerHighlight()
         }
         .buttonStyle(.plain)
         .padding(.top, Spacing.s5)
@@ -538,6 +549,7 @@ public struct BusinessPageBlockEditorSheet: View {
             }
             .frame(minHeight: 44)
             .contentShape(Rectangle())
+            .pointerHighlightsWords()
         }
         .buttonStyle(.plain)
         .accessibilityIdentifier(identifier)

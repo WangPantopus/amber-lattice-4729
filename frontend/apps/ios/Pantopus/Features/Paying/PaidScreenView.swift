@@ -53,7 +53,8 @@ struct PaidScreenView: View {
                             .scaledFont(12.5)
                             .underline()
                             .foregroundStyle(Theme.Color.appTextSecondary)
-                            .hitArea(vertical: Spacing.s3)
+                            .pointerHighlight(outset: Spacing.s2)
+                            .hitArea(horizontal: WideLayout.mayBeBigScreen ? Spacing.s2 : Spacing.s0, vertical: Spacing.s3)
                     }
                     .buttonStyle(.plain)
                     .accessibilityIdentifier("paidScreen.problem")
@@ -79,7 +80,8 @@ struct PaidScreenView: View {
                     .scaledFont(13, weight: .semibold)
                     .foregroundStyle(Theme.Color.primary600)
             }
-            .hitArea(vertical: Spacing.s3)
+            .pointerHighlight(outset: Spacing.s2)
+            .hitArea(horizontal: WideLayout.mayBeBigScreen ? Spacing.s2 : Spacing.s0, vertical: Spacing.s3)
         }
         .buttonStyle(.plain)
         .disabled(isReadingPaper)

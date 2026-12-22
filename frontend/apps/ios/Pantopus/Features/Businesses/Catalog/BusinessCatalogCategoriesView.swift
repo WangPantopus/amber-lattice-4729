@@ -70,6 +70,8 @@ struct BusinessCatalogCategoriesView: View {
         }
         .background(Theme.Color.appBg)
         .accessibilityIdentifier("businessCatalog.categoriesSheet")
+        .closesOnEscape(enabled: newName.isEmpty, perform: onClose)
+        .sendsOnCommandReturn("Add", enabled: validName(newName), isSending: isSaving, perform: add)
         .alert("Rename category", isPresented: renamePresented, presenting: renameTarget) { category in
             TextField("Category name", text: $renameText)
             Button("Save") {
@@ -124,6 +126,7 @@ struct BusinessCatalogCategoriesView: View {
                 Icon(.pencil, size: 15, strokeWidth: 2, color: Theme.Color.appTextSecondary)
                     .frame(width: 30, height: 30)
                     .contentShape(Rectangle())
+                    .pointerHighlight()
             }
             .buttonStyle(.plain)
             .accessibilityLabel("Rename \(category.name)")
@@ -133,6 +136,7 @@ struct BusinessCatalogCategoriesView: View {
                 Icon(.trash2, size: 15, strokeWidth: 2, color: Theme.Color.error)
                     .frame(width: 30, height: 30)
                     .contentShape(Rectangle())
+                    .pointerHighlight()
             }
             .buttonStyle(.plain)
             .accessibilityLabel("Delete \(category.name)")
@@ -152,12 +156,7 @@ struct BusinessCatalogCategoriesView: View {
                 state: newName.count > 100 ? .error("Use 100 characters or fewer.") : .default,
                 identifier: "businessCatalog.newCategoryName"
             )
-            Button {
-                let name = newName
-                Task {
-                    if await onCreate(name) { newName = "" }
-                }
-            } label: {
+            Button(action: add) {
                 Text("Add")
                     .font(.system(size: 13, weight: .bold))
                     .foregroundStyle(Theme.Color.appTextInverse)
@@ -165,11 +164,19 @@ struct BusinessCatalogCategoriesView: View {
                     .frame(minHeight: 44)
                     .background(Theme.Color.businessSolid)
                     .clipShape(RoundedRectangle(cornerRadius: Radii.md, style: .continuous))
+                    .pointerLift(cornerRadius: Radii.md)
             }
             .buttonStyle(.plain)
             .disabled(isSaving || !validName(newName))
             .opacity(validName(newName) ? 1 : 0.5)
             .accessibilityIdentifier("businessCatalog.addCategory")
+        }
+    }
+
+    private func add() {
+        let name = newName
+        Task {
+            if await onCreate(name) { newName = "" }
         }
     }
 

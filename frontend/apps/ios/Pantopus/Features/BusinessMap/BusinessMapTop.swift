@@ -42,6 +42,7 @@ struct BusinessMapTopLine: View {
         .padding(.horizontal, Spacing.s3)
         .onChange(of: typing) { _, now in onFocusChange(now) }
         .onChange(of: list.text) { _, now in onTextChange(now) }
+        .offersKeys(search: AppCommandAction(title: list.findsItems ? "Search Items Nearby" : "Search Businesses") { typing = true })
     }
 
     private var searchBox: some View {

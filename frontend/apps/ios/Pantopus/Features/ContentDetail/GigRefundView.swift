@@ -45,6 +45,7 @@ struct GigRefundView: View {
                     : "Request \(requestedAmount) back to the original payment method. This does not cancel the task.")
             }
         }
+        .closesOnEscape(enabled: !editing || amount.isEmpty) { dismiss() }
     }
 
     @ViewBuilder private var content: some View {

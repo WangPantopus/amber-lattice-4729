@@ -50,6 +50,8 @@ public struct CloseTrainSheet: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(Theme.Color.appSurface)
         .accessibilityIdentifier("manageTrainCloseSheet")
+        // The page keeps the thank-you note for the next time it opens.
+        .closesOnEscape("Cancel", perform: onCancel)
     }
 
     // MARK: - Header
@@ -196,6 +198,7 @@ public struct CloseTrainSheet: View {
                             RoundedRectangle(cornerRadius: Radii.lg, style: .continuous)
                                 .stroke(Theme.Color.appBorder, lineWidth: 1)
                         )
+                        .pointerLift()
                 }
                 .buttonStyle(.plain)
                 .accessibilityIdentifier("manageTrainCloseSheetCancel")
@@ -211,6 +214,7 @@ public struct CloseTrainSheet: View {
                         RoundedRectangle(cornerRadius: Radii.lg, style: .continuous)
                             .fill(Theme.Color.errorSolid)
                     )
+                    .pointerLift()
                 }
                 .buttonStyle(.plain)
                 .accessibilityIdentifier("manageTrainCloseSheetConfirm")

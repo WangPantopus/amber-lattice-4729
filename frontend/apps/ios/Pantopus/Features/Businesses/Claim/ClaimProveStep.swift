@@ -218,6 +218,7 @@ struct ClaimProveStep: View {
             .padding(Spacing.s4)
             .frame(minHeight: 52)
             .contentShape(Rectangle())
+            .pointerRowHover()
         }
         .buttonStyle(.plain)
         .disabled(wait > 0 || outOfCodes)
@@ -249,6 +250,7 @@ struct ClaimLinkRow: View {
             .padding(Spacing.s4)
             .frame(minHeight: 52)
             .contentShape(Rectangle())
+            .pointerRowHover()
         }
         .buttonStyle(.plain)
         .accessibilityIdentifier(identifier)
@@ -328,6 +330,7 @@ struct ClaimOutlineButton: View {
                     RoundedRectangle(cornerRadius: Radii.lg, style: .continuous)
                         .strokeBorder(Theme.Color.appBorder, lineWidth: 1)
                 )
+                .pointerLift()
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -399,6 +402,7 @@ struct ClaimWebsiteCheck: View {
                         .foregroundStyle(Theme.Color.business)
                         .frame(minWidth: 44, minHeight: 44)
                         .contentShape(Rectangle())
+                        .pointerHighlight(cornerRadius: Radii.md)
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel(copied == id ? "Copied" : "Copy \(title)")

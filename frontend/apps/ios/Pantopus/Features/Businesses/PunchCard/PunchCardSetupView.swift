@@ -17,6 +17,7 @@ struct PunchCardSetupView: View {
     /// The Duo's fold where it runs down the screen (held sideways): the card ends at it, its settings start past it.
     @State private var hinge: PlaceHinge?
     @State private var asksToDiscard = false
+    @Environment(\.besideList) private var besideList
     private let onBack: @MainActor () -> Void
 
     init(businessId: String, onBack: @escaping @MainActor () -> Void) {
@@ -49,6 +50,9 @@ struct PunchCardSetupView: View {
             from: WideLayout.isBigScreen && !typeSize.isAccessibilitySize ? WideLayout.minimumScreenWidth : .infinity
         )
         .swipeBackDisabled(holdsChanges)
+        // Beside the rows of Loyalty & Offers: its row says how the card stands.
+        .hasUnsavedChanges(holdsChanges)
+        .onChange(of: model.saves) { _, _ in besideList?.itemChanged() }
         .discardQuestion(isPresented: $asksToDiscard, discard: onBack)
         .accessibilityIdentifier("punchCardSetup")
     }
@@ -152,7 +156,10 @@ struct PunchCardSetupView: View {
         Form {
             if showsPreview {
                 Section {
+                    // No wider than beside the settings; every phone is narrower.
                     PunchCardView(card: model.preview)
+                        .frame(maxWidth: 440)
+                        .frame(maxWidth: .infinity)
                         .listRowInsets(EdgeInsets())
                         .listRowBackground(Color.clear)
                 } header: {

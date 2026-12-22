@@ -20,6 +20,8 @@ public struct MarketplaceView: View {
     /// The room the search and the chips are offered, and the Duo's fold where it runs down them.
     @State private var barsWidth: CGFloat = 0
     @State private var hinge: PlaceHinge?
+    /// How many of the cards lie side by side, for the arrow keys.
+    @State private var cardsAcross = 2
     private let onOpenListing: @MainActor (String) -> Void
     private let onCompose: @MainActor () -> Void
     private let onBack: (@MainActor () -> Void)?
@@ -68,6 +70,10 @@ public struct MarketplaceView: View {
             Task { await viewModel.refreshOnReturn() }
         }
         .accessibilityIdentifier("marketplace")
+        .offersKeys(
+            search: isInitialLoading ? nil : AppCommandAction(title: "Search Marketplace") { searchFocused = true },
+            create: AppCommandAction(title: "Snap & Sell") { onCompose() }
+        )
     }
 
     // MARK: - Top bar
@@ -78,6 +84,8 @@ public struct MarketplaceView: View {
                 Button(action: onBack) {
                     Icon(.chevronLeft, size: 22, color: Theme.Color.appText)
                         .frame(width: 36, height: 36)
+                        .contentShape(Rectangle())
+                        .pointerHighlight()
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel("Back")
@@ -136,6 +144,7 @@ public struct MarketplaceView: View {
                     Task { await viewModel.submitSearch() }
                 } label: {
                     Icon(.x, size: 14, color: Theme.Color.appTextSecondary)
+                        .pointerHighlight(outset: Spacing.s2)
                         .hitArea(horizontal: 8, vertical: 8)
                 }
                 .buttonStyle(.plain)
@@ -174,6 +183,7 @@ public struct MarketplaceView: View {
                                     .stroke(active ? .clear : Theme.Color.appBorder, lineWidth: 1)
                             )
                             .clipShape(RoundedRectangle(cornerRadius: Radii.pill, style: .continuous))
+                            .pointerLift(cornerRadius: Radii.pill)
                     }
                     .buttonStyle(.plain)
                     .accessibilityLabel(category.label)
@@ -196,6 +206,7 @@ public struct MarketplaceView: View {
                 .background(Theme.Color.businessSolid)
                 .clipShape(Circle())
                 .shadow(color: Theme.Color.business.opacity(0.36), radius: 12, x: 0, y: 8)
+                .pointerLift(cornerRadius: Radii.pill)
         }
         .buttonStyle(.plain)
         .accessibilityLabel("Snap & sell")
@@ -253,6 +264,7 @@ public struct MarketplaceView: View {
                 .frame(height: 44)
                 .background(Theme.Color.primarySolid)
                 .clipShape(Capsule())
+                .pointerLift(cornerRadius: Radii.pill)
             }
             .buttonStyle(.plain)
             .accessibilityIdentifier("marketplaceEmptySnap")
@@ -273,7 +285,7 @@ public struct MarketplaceView: View {
 
     private func populatedFrame(_ rows: [MarketplaceCardContent]) -> some View {
         ScrollView {
-            FoldClearGrid(phone: 2, minimum: Self.narrowestCard, spacing: 10, alignment: .center) {
+            FoldClearGrid(phone: 2, minimum: Self.narrowestCard, spacing: 10, alignment: .center, cardsAcross: $cardsAcross) {
                 ForEach(rows) { row in
                     Button {
                         onOpenListing(row.id)
@@ -282,6 +294,7 @@ public struct MarketplaceView: View {
                             .pointerCardHover(cornerRadius: 14)
                     }
                     .buttonStyle(.plain)
+                    .listKeyHighlight(row.id, cornerRadius: 14)
                     .accessibilityIdentifier("marketplaceCard_\(row.id)")
                     .onAppear {
                         Task { await viewModel.loadMoreIfNeeded(currentId: row.id) }
@@ -306,6 +319,7 @@ public struct MarketplaceView: View {
         }
         .refreshable { await viewModel.refresh() }
         .accessibilityIdentifier("marketplaceGrid")
+        .listKeys(rows, across: cardsAcross) { onOpenListing($0.id) }
     }
 
     /// The narrowest a card gets on a big screen, a little wider than on a phone. A phone, a side of the Duo's fold and the
@@ -316,8 +330,10 @@ public struct MarketplaceView: View {
     private var photoHeight: CGFloat {
         WideLayout.isBigScreen ? 132 : 104
     }
+}
 
-    private func errorFrame(message: String) -> some View {
+private extension MarketplaceView {
+    func errorFrame(message: String) -> some View {
         VStack(spacing: Spacing.s3) {
             Spacer()
             Icon(.alertCircle, size: 40, color: Theme.Color.error)
@@ -338,6 +354,7 @@ public struct MarketplaceView: View {
                     .frame(height: 44)
                     .background(Theme.Color.primarySolid)
                     .clipShape(Capsule())
+                    .pointerLift(cornerRadius: Radii.pill)
             }
             .buttonStyle(.plain)
             .accessibilityIdentifier("marketplaceRetry")
@@ -409,6 +426,7 @@ private struct MarketplaceRadiusHint: View {
                     .stroke(Theme.Color.appBorder, lineWidth: 1)
             )
             .clipShape(RoundedRectangle(cornerRadius: Radii.md, style: .continuous))
+            .pointerLift(cornerRadius: Radii.md)
         }
         .buttonStyle(.plain)
         .disabled(!canWiden)

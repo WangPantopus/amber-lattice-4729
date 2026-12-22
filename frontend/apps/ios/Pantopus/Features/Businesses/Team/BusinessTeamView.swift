@@ -447,7 +447,9 @@ private struct MemberRowCard: View {
             if let onOpenProfile {
                 // The member's photo and name open their profile; the role menu stays on its own button.
                 Button { onOpenProfile(row.userId) } label: {
-                    identity.contentShape(Rectangle())
+                    identity
+                        .contentShape(Rectangle())
+                        .pointerRowHover(outset: Spacing.s2)
                 }
                 .buttonStyle(.plain)
                 .accessibilityElement(children: .combine)
@@ -622,6 +624,7 @@ private struct OverflowButton: View {
             Icon(.moreHorizontal, size: 20, color: Theme.Color.appTextSecondary)
                 .frame(width: 44, height: 44)
                 .contentShape(Rectangle())
+                .pointerHighlight()
         }
         .buttonStyle(.plain)
         .accessibilityLabel("More actions for \(label)")
@@ -639,10 +642,12 @@ private struct InviteFAB: View {
                 .background(Theme.Color.businessSolid)
                 .clipShape(Circle())
                 .pantopusShadow(.primary)
+                .pointerLift(cornerRadius: Radii.pill)
         }
         .buttonStyle(.plain)
         .accessibilityLabel("Invite teammate")
         .accessibilityIdentifier("businessTeam.inviteBtn")
+        .offersKeys(create: AppCommandAction(title: "Invite to the Team") { action() })
     }
 }
 

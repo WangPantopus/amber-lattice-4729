@@ -106,6 +106,7 @@ struct MomentBuySheet: View {
                 ToolbarItem(placement: .cancellationAction) { Button("Close") { dismiss() } }
             }
         }
+        .closesOnEscape("Close") { dismiss() }
         .task { await page.readPage() }
         .accessibilityIdentifier("momentBuy")
     }

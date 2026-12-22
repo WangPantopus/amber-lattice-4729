@@ -85,6 +85,8 @@ struct OwnerTopBar: View {
         Button { action() } label: {
             Icon(icon, size: 19, color: Theme.Color.appText)
                 .frame(width: 34, height: 34)
+                .pointerClickArea()
+                .pointerHighlight()
         }
         .buttonStyle(.plain)
         .accessibilityLabel(label)
@@ -129,6 +131,7 @@ struct OwnerLiveBar: View {
                         .stroke(Theme.Color.appBorder, lineWidth: 1)
                 )
                 .clipShape(RoundedRectangle(cornerRadius: Radii.md, style: .continuous))
+                .pointerLift(cornerRadius: Radii.md)
             }
             .buttonStyle(.plain)
             .accessibilityLabel("View as the public")
@@ -260,6 +263,7 @@ struct OwnerHeaderBanner: View {
                     .multilineTextAlignment(.leading)
                 Icon(.pencil, size: 14, color: Theme.Color.business)
             }
+            .pointerHighlight(outset: Spacing.s2)
         }
         .buttonStyle(.plain)
         .accessibilityLabel("Edit name, \(name)")
@@ -361,6 +365,7 @@ private struct EditFab: View {
                 .overlay(
                     Circle().stroke(Theme.Color.appTextInverse.opacity(0.9), lineWidth: 1.5)
                 )
+                .pointerLift(cornerRadius: Radii.pill)
         }
         .buttonStyle(.plain)
     }

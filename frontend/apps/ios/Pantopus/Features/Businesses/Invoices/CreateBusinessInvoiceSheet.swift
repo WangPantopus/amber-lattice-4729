@@ -31,6 +31,9 @@ struct CreateBusinessInvoiceSheet: View {
     var onOpenPayouts: (@MainActor () -> Void)?
 
     @State private var toast: ToastMessage?
+    /// What has nothing left to lose: the form as it opened (a booking's pay-link comes with its lines and who it is
+    /// for), then what was typed for a link that is made.
+    @State private var asOpened: [String]?
 
     var body: some View {
         NavigationStack {
@@ -67,16 +70,10 @@ struct CreateBusinessInvoiceSheet: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .topBarLeading) {
-                    Button(viewModel.tab == .counterQR || viewModel.madePayLink != nil ? "Done" : "Cancel") {
-                        if viewModel.madePayLink != nil {
-                            onSent("Pay-link made.")
-                        } else {
-                            onDismiss()
-                        }
-                    }
-                    // A send in flight finishes before the sheet can close.
-                    .disabled(viewModel.isSending)
-                    .accessibilityIdentifier("createInvoice.cancel")
+                    Button(closeTitle, action: close)
+                        // A send in flight finishes before the sheet can close.
+                        .disabled(viewModel.isSending)
+                        .accessibilityIdentifier("createInvoice.cancel")
                 }
             }
             .overlay(alignment: .bottom) { toastOverlay }
@@ -85,8 +82,42 @@ struct CreateBusinessInvoiceSheet: View {
         // A long form: a page-sized sheet on an iPad, whoever opens it; phones keep their sheet.
         .presentationSizingPageOnIPad()
         .accessibilityIdentifier("createInvoice.sheet")
+        // Cancel drops what was typed without asking, so Esc is Cancel only while nothing was.
+        .closesOnEscape(
+            closeTitle,
+            enabled: !viewModel.isSending && viewModel.typed == asOpened,
+            perform: close
+        )
+        .sendsOnCommandReturn(
+            viewModel.tab == .payLink ? "Make pay-link" : "Send invoice",
+            enabled: viewModel.canSendTab,
+            isSending: viewModel.isSending
+        ) { Task { await send() } }
+        .onAppear { if asOpened == nil { asOpened = viewModel.typed } }
+        .onChange(of: viewModel.madePayLink == nil) { _, _ in asOpened = viewModel.typed }
         .task { await viewModel.load() }
         .onChange(of: viewModel.recipientQuery) { _, _ in viewModel.searchRecipients() }
+    }
+
+    private var closeTitle: String {
+        viewModel.tab == .counterQR || viewModel.madePayLink != nil ? "Done" : "Cancel"
+    }
+
+    private func close() {
+        if viewModel.madePayLink != nil {
+            onSent("Pay-link made.")
+        } else {
+            onDismiss()
+        }
+    }
+
+    /// What the open tab's own button does.
+    private func send() async {
+        if viewModel.tab == .payLink {
+            await viewModel.makePayLink()
+        } else if await viewModel.sendInvoice() {
+            onSent("Invoice sent.")
+        }
     }
 
     @ViewBuilder private var tabContent: some View {
@@ -132,6 +163,7 @@ struct CreateBusinessInvoiceSheet: View {
                     Text("Set up payouts")
                         .font(.system(size: 13, weight: .semibold))
                         .foregroundStyle(Theme.Color.business)
+                        .pointerHighlight(outset: Spacing.s2)
                 }
                 .buttonStyle(.plain)
                 .accessibilityIdentifier("createInvoice.setUpPayouts")
@@ -167,13 +199,9 @@ struct CreateBusinessInvoiceSheet: View {
             PrimaryButton(
                 title: "Send invoice",
                 isLoading: viewModel.isSending,
-                isEnabled: viewModel.payoutsReady
-            ) {
-                if await viewModel.sendInvoice() {
-                    onSent("Invoice sent.")
-                }
-            }
-            .accessibilityIdentifier("createInvoice.submit")
+                isEnabled: viewModel.canSendTab
+            ) { await send() }
+                .accessibilityIdentifier("createInvoice.submit")
         }
     }
 
@@ -183,6 +211,27 @@ struct CreateBusinessInvoiceSheet: View {
                 .padding(.bottom, Spacing.s8)
                 .transition(.opacity)
                 .dismissToast(after: toast, minimum: 2) { self.toast = nil }
+        }
+    }
+}
+
+// MARK: - What its keys go by
+
+extension BusinessSendViewModel {
+    /// Everything typed in its tabs: a form as it opened has nothing to lose.
+    var typed: [String] {
+        // Every line starts at a quantity of 1.
+        let lines = lineItems.flatMap { [$0.description, $0.amount, $0.quantity == "1" ? "" : $0.quantity] }
+        return ([taxText, memo, recipientQuery, customerLabel, recipientEmail] + lines).filter { !$0.isEmpty }
+    }
+
+    /// The open tab's own button can be used.
+    var canSendTab: Bool {
+        guard tabs.contains(tab), payoutsReady else { return false }
+        return switch tab {
+        case .named: true
+        case .payLink: madePayLink == nil && payLinkBlockedText == nil
+        case .counterQR: false
         }
     }
 }
