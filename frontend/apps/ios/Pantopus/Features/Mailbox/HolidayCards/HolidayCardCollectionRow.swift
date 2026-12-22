@@ -66,6 +66,7 @@ struct HolidayCardPill: View {
                 .frame(height: 36)
                 .background(isOn ? MailPaper.wax : MailPaper.cardField, in: Capsule())
                 .overlay(Capsule().strokeBorder(isOn ? MailPaper.wax : MailPaper.cardFieldEdge, lineWidth: 1))
+                .pointerLift(cornerRadius: Radii.pill)
                 // Drawn 36 points tall, touched across 44.
                 .padding(.vertical, Spacing.s1)
                 .contentShape(Rectangle())

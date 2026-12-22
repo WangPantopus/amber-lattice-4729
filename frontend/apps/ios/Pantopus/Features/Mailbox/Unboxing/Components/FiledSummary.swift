@@ -55,6 +55,7 @@ struct FiledSummary: View {
                     .background(Theme.Color.appSurface)
                     .clipShape(Capsule())
                     .overlay(Capsule().stroke(Theme.Color.successLight, lineWidth: 1))
+                    .pointerLift(cornerRadius: Radii.pill)
             }
             .buttonStyle(.plain)
             .accessibilityIdentifier("unboxing_undo")
@@ -105,6 +106,7 @@ struct FiledSummary: View {
                     .stroke(Theme.Color.appBorder, lineWidth: 1)
             )
             .contentShape(Rectangle())
+            .pointerCardHover(cornerRadius: Radii.xl)
         }
         .buttonStyle(.plain)
         .accessibilityLabel("\(photosSavedLabel). Originals kept in your Vault. View photos.")
@@ -162,6 +164,7 @@ struct ScanNextCard: View {
                     .stroke(accent.opacity(0.4), style: StrokeStyle(lineWidth: 1.5, dash: [5, 4]))
             )
             .contentShape(Rectangle())
+            .pointerCardHover(cornerRadius: Radii.xl)
         }
         .buttonStyle(.plain)
         .accessibilityLabel("Scan the next item")
