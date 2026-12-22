@@ -33,8 +33,7 @@ struct ReinventedSpotSheetModifier: ViewModifier {
                         .frame(idealWidth: 380)
                         .presentationBackground(Theme.Color.appBg)
                         // In an iPad window narrowed to a phone's width, the system shows it as a sheet.
-                        .presentationDetents([.medium, .large])
-                        .presentationDragIndicator(.visible)
+                        .presentationDetentsFittingContentOnIPad([.medium, .large], dragIndicator: .visible)
                         // Gone, as the sheet's `onDismiss`: what was picked opens now.
                         .onDisappear(perform: performPending)
                 }
