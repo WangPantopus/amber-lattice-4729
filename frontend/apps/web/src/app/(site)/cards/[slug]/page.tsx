@@ -60,6 +60,7 @@ async function designFor(slug: string) {
     year: data?.year ?? new Date().getFullYear(),
     improved: data?.improved === true,
     mediaFreeLimit: data?.media_free_limit ?? null,
+    guestSend: data?.guest_send === true,
     status,
   };
 }
@@ -98,7 +99,7 @@ export async function generateViewport({ params }: CardPageProps): Promise<Viewp
 
 export default async function OneCardPage({ params, searchParams }: CardPageProps) {
   const { slug } = await params;
-  const { design: listed, retired, collection, twin, shelves, year, improved, mediaFreeLimit, status } = await designFor(slug);
+  const { design: listed, retired, collection, twin, shelves, year, improved, mediaFreeLimit, guestSend, status } = await designFor(slug);
   const inviteCode = shareRefFrom((await searchParams).ref);
   const shared = listed || retired ? await sharedCardFor(slug, searchParams) : null;
   if (retired && !shared) {
@@ -138,6 +139,7 @@ export default async function OneCardPage({ params, searchParams }: CardPageProp
         shared={shared}
         improved={improved}
         mediaFreeLimit={mediaFreeLimit}
+        guestSend={guestSend}
       />
       {/* For search engines, what this card is (data only; nothing drawn). */}
       <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: cardsJsonLd(cardLd({ design, collection, shelves, twin })) }} />

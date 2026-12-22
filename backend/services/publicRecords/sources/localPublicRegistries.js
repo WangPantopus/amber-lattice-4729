@@ -15,6 +15,10 @@
  *   cambridge_food  City of Cambridge, MA Food Establishment Permits (ODC PDDL, ~7.1k)
  *   boston_food     City of Boston, MA Active Food & Licensing Board Licenses (ODC PDDL, ~7k)
  *   pgh_food        Allegheny County / Pittsburgh, PA Active Food Facilities (CC0 1.0, ~5.2k)
+ *   clark_food      Clark County, WA Food Inspection Sites (no licence label, ~1.6k)
+ *   or_olcc_liquor  Oregon Liquor and Cannabis Commission licences (no licence label, ~20k current)
+ *
+ * `permit` on a row: as in federalLists.js, what the catalog build decides a map pin from.
  *
  * Privacy firewall: owner/applicant/manager names are never stored in catalog rows; email columns are never read;
  * personal-name sole proprietors on municipal lists are flagged `is_individual: true, is_home_like: true`.
@@ -37,7 +41,7 @@ const titleCase = (text) => {
   const s = String(text || '').replace(/\s+/g, ' ').trim();
   if (!s) return null;
   if (s === s.toUpperCase() || s === s.toLowerCase()) {
-    return s.toLowerCase().replace(/\b([a-z])/g, (ch) => ch.toUpperCase())
+    return s.toLowerCase().replace(/(?<![a-z]['’])\b([a-z])/g, (ch) => ch.toUpperCase())
       .replace(/\b(Llc|Llp|Lp|Pc|Pllc|P\.c\.|Usa|Us)\b/g, (w) => w.toUpperCase());
   }
   return s;
@@ -101,6 +105,7 @@ const coLiquor = {
     for await (const row of ctx.csvRows(ctx.file('active'), {
       label: 'Colorado Liquor Licenses',
       columns: ['licensename', 'doingbusinessas', 'licensenumber', 'licensetype', 'expiration', 'streetaddress', 'city', 'state', 'zip'].map((c) => c === 'licensename' ? 'licenseename' : c),
+      optional: ['location'],
     })) {
       const id = (row.licensenumber || '').replace(/\s/g, '');
       const name = n.clean(row.doingbusinessas) || n.clean(row.licenseename);
@@ -108,10 +113,13 @@ const coLiquor = {
       if (!id || !name || st !== 'CO') continue;
       const exp = n.isoDate(row.expiration);
       if (ctx.scope.activeOnly && exp && exp < today) continue;
+      const type = n.clean(row.licensetype);
+      const [, lng, lat] = /^POINT \((-?[\d.]+) (-?[\d.]+)\)$/.exec(String(row.location || '').trim()) || [];
       const more = await ctx.put({
         source_id: id,
         kind: 'liquor_licence',
         name: titleCase(name) || name,
+        permit: exp ? { types: [String(type || '').replace(/\s*\((?:city|county|state)\)$/i, '')], lat, lng } : null,
         address: row.streetaddress,
         city: titleCase(row.city),
         state: 'CO',
@@ -121,7 +129,7 @@ const coLiquor = {
         is_individual: false,
         is_home_like: false,
         identifiers: { licence: id },
-        facts: { trade: { kind: 'liquor', type: n.clean(row.licensetype) || undefined, ...(exp ? { expires: exp } : {}) } },
+        facts: { trade: { kind: 'liquor', type: type || undefined, ...(exp ? { expires: exp } : {}) } },
         private_people: [],
       });
       if (!more) break;
@@ -162,6 +170,7 @@ const txMixedBev = {
         source_id: id,
         kind: 'liquor_licence',
         name: titleCase(name) || name,
+        permit: { types: [row.naicscode] },
         address: street,
         city: titleCase(row.locationcity),
         state: 'TX',
@@ -285,7 +294,8 @@ const mocoFood = {
       // Aggregate server-side to one row per place, inspection day and result (~20k rows vs 3.9M raw violation rows).
       const params = new URLSearchParams({
         $select: 'registration_number,inspection_start_date,status,max(business_name) as business_name,'
-          + 'max(address) as address,max(city) as city,max(state) as state,max(zip) as zip',
+          + 'max(address) as address,max(city) as city,max(state) as state,max(zip) as zip,'
+          + 'max(business_subtype) as business_subtype',
         $group: 'registration_number,inspection_start_date,status',
         $limit: '500000',
       });
@@ -334,6 +344,7 @@ const mocoFood = {
         source_id: id,
         kind: 'registration',
         name: titleCase(name) || name,
+        permit: last ? { types: [row.business_subtype] } : null,
         address: row.address,
         city: titleCase(row.city),
         state: 'MD',
@@ -489,7 +500,7 @@ const bostonFood = {
       for await (const row of ctx.csvRows(ctx.file('food'), {
         label: 'Boston Active Food Establishments',
         columns: ['businessname', 'dbaname', 'address', 'city', 'state', 'zip', 'licstatus'],
-        optional: ['descript', 'dayphncleaned', 'propertyid'],
+        optional: ['descript', 'dayphncleaned', 'propertyid', 'latitude', 'longitude'],
       })) {
         if (ctx.scope.activeOnly && !/^active$/i.test(String(row.licstatus || '').trim())) continue;
         const name = n.clean(row.dbaname) || n.clean(row.businessname);
@@ -501,6 +512,7 @@ const bostonFood = {
           source_id: key,
           kind: 'registration',
           name: titleCase(name) || name,
+          permit: { types: [row.descript], lat: row.latitude, lng: row.longitude },
           address: row.address,
           city: titleCase(row.city) || 'Boston',
           state: n.state(row.state) || 'MA',
@@ -586,6 +598,7 @@ const pghFood = {
           zip: cleanZip(row.zipcode),
           date,
           placard: n.clean(row.placarddesc),
+          category: String(row.category || '').slice(0, 3),
         });
       }
     }
@@ -596,6 +609,7 @@ const pghFood = {
         source_id: `achd-${item.id}`,
         kind: 'registration',
         name: titleCase(item.name) || item.name,
+        permit: { types: [item.category] },
         address: item.street,
         city: titleCase(item.city) || 'Pittsburgh',
         state: 'PA',
@@ -618,6 +632,162 @@ const pghFood = {
   },
 };
 
+// ── 11. Clark County, WA Food Inspection Sites (no licence label, ~1.6k places in ~1.9k rows) ────────────────────────
+// Each department of a store (bakery, deli, meat) has its own row; the point and the risk class are per row. The county
+// employee named on every row (DESIG_EMPLOYEE) is never asked for.
+const CLARK_FIELDS = 'OBJECTID,FACILITY_ID,FACILITY_NAME,SITE_ADDRESS,ZIP,PROGRAM_IDENTIFIER,PublishDt';
+
+// The post office's city for each ZIP in the county; the others are Vancouver's.
+const CLARK_CITIES = {
+  98601: 'Amboy', 98604: 'Battle Ground', 98606: 'Brush Prairie', 98607: 'Camas', 98622: 'Heisson', 98629: 'La Center',
+  98642: 'Ridgefield', 98671: 'Washougal', 98674: 'Woodland', 98675: 'Yacolt',
+};
+
+/** The county writes a kitchen's class by hand ("High", "Low - Bakery", "H-Deli", "L-coffee shop"). */
+function clarkDepartment(text) {
+  const words = String(text || '').toLowerCase();
+  if (/base|public kitchen|cater|seasonal|cafeteria|banquet|pavilion/.test(words)) return null;
+  if (/grocery/.test(words)) return 'Grocery';
+  if (/meat/.test(words)) return 'Meat market';
+  if (/bakery/.test(words)) return 'Bakery';
+  if (/deli\b/.test(words)) return 'Deli';
+  if (/espresso|coffee|starbucks/.test(words)) return 'Espresso';
+  return 'Food service';
+}
+
+const clarkFood = {
+  key: 'clark_food',
+  files: () => [{
+    role: 'sites',
+    name: 'clark-food.ndjson',
+    async fetch(dest) {
+      const out = [];
+      const size = 1000;
+      for (let offset = 0; offset < 50000; offset += size) {
+        const params = new URLSearchParams({
+          where: '1=1', outFields: CLARK_FIELDS, outSR: '4326', orderByFields: 'OBJECTID ASC',
+          resultOffset: String(offset), resultRecordCount: String(size), f: 'json',
+        });
+        const res = await fetch(`${config.SOURCES.clark_food.files.sites.url}?${params}`, {
+          headers: { 'User-Agent': 'PantopusCatalog/1.0' },
+          signal: AbortSignal.timeout(60000),
+        });
+        if (!res.ok) throw new Error(`Clark County food sites HTTP ${res.status}`);
+        const page = await res.json();
+        // ArcGIS reports a failure with HTTP 200.
+        if (!Array.isArray(page.features)) throw new Error(`Clark County food sites: ${page.error?.message || 'no rows in the answer'}`);
+        for (const { attributes, geometry } of page.features) out.push(JSON.stringify({ ...attributes, lat: geometry?.y, lng: geometry?.x }));
+        if (page.features.length < size) break;
+      }
+      fs.writeFileSync(dest, `${out.join('\n')}\n`);
+    },
+  }],
+  async stage(ctx) {
+    const { normalize: n } = ctx;
+    const places = new Map();
+    for (const line of fs.readFileSync(ctx.file('sites'), 'utf8').split('\n')) {
+      if (!line) continue;
+      const row = JSON.parse(line);
+      const id = n.clean(row.FACILITY_ID);
+      const name = n.clean(row.FACILITY_NAME);
+      if (!id || !name) continue;
+      if (!places.has(id)) places.set(id, { row, name, departments: [] });
+      places.get(id).departments.push(clarkDepartment(row.PROGRAM_IDENTIFIER));
+    }
+    let kept = 0;
+    for (const [id, { row, name, departments }] of places) {
+      const zip = n.zipcode(row.ZIP);
+      // A deli, bakery or meat counter beside another department is a store's.
+      const counters = departments.filter((department) => ['Deli', 'Bakery', 'Meat market'].includes(department));
+      const type = counters.length && departments.length > 1 ? 'Grocery' : departments[0];
+      const published = Number(row.PublishDt);
+      const more = await ctx.put({
+        source_id: id,
+        kind: 'registration',
+        name: titleCase(name) || name,
+        permit: { types: [type], lat: row.lat, lng: row.lng },
+        address: row.SITE_ADDRESS,
+        city: CLARK_CITIES[zip] || 'Vancouver',
+        state: 'WA',
+        zipcode: zip,
+        status: 'ACTIVE',
+        source_updated_at: published ? new Date(published).toISOString().slice(0, 10) : null,
+        is_individual: false,
+        is_home_like: false,
+        identifiers: { licence: id },
+        facts: { registration: { entity_type: 'Food establishment' } },
+        private_people: [],
+      });
+      if (!more) break;
+      kept += 1;
+    }
+    ctx.rowsRead = kept;
+  },
+};
+
+// ── 12. Oregon Liquor and Cannabis Commission licences (no licence label, ~20k current) ──────────────────────────────
+const words = (text) => String(text || '').toLowerCase().split(/[^\p{L}\d]+/u).filter(Boolean);
+
+/** "2412 S SANTIAM HWY LEBANON OR  97355-3050" with its city: the street and the ZIP. Null for another state's. */
+function oregonAddress(text, city) {
+  const match = /^(.*?),?\s+OR\s+(\d{5})(?:-\d*)?$/i.exec(String(text || '').trim());
+  if (!match) return null;
+  const line = match[1].trim();
+  const town = String(city || '').trim();
+  const street = town && line.toLowerCase().endsWith(town.toLowerCase()) ? line.slice(0, -town.length).replace(/[,\s]+$/, '') : line;
+  return { street, zipcode: match[2] };
+}
+
+const orOlccLiquor = {
+  key: 'or_olcc_liquor',
+  files: () => [{ role: 'licences', name: 'or-olcc.csv', url: config.SOURCES.or_olcc_liquor.files.licences.url }],
+  async stage(ctx) {
+    const { normalize: n } = ctx;
+    const seen = new Set();
+    let kept = 0;
+    for await (const row of ctx.csvRows(ctx.file('licences'), {
+      label: 'Oregon liquor licences',
+      columns: ['licensenumber', 'businessname', 'businesslicensee', 'licensetype', 'licenseexpired', 'effectivedate', 'expirationdate',
+        'inactivedate', 'physicaladdress', 'city'],
+    })) {
+      const id = (row.licensenumber || '').replace(/\s/g, '');
+      const name = n.clean(row.businessname);
+      const address = oregonAddress(row.physicaladdress, row.city);
+      const expires = n.isoDate(row.expirationdate);
+      if (!id || !name || !address || seen.has(id)) continue;
+      if (ctx.scope.activeOnly && (!/^no$/i.test(row.licenseexpired) || n.clean(row.inactivedate) || !expires || expires < ctx.today)) continue;
+      seen.add(id);
+      const licensee = n.clean(row.businesslicensee);
+      const own = new Set(words(licensee));
+      const individual = looksLikePersonName(licensee) && words(name).every((word) => own.has(word));
+      const since = n.isoDate(row.effectivedate);
+      const type = n.clean(row.licensetype);
+      const more = await ctx.put({
+        source_id: id,
+        kind: 'liquor_licence',
+        name: titleCase(name) || name,
+        permit: { types: [type] },
+        address: address.street,
+        city: titleCase(row.city),
+        state: 'OR',
+        zipcode: address.zipcode,
+        status: 'ACTIVE',
+        valid_from: since,
+        valid_until: expires,
+        is_individual: individual,
+        is_home_like: individual || undefined,
+        individual_credential: false,
+        identifiers: { licence: id },
+        facts: { trade: { kind: 'liquor', type: type || undefined, ...(expires ? { expires } : {}) } },
+        private_people: [{ name: licensee, role: 'licensee' }],
+      });
+      if (!more) break;
+      kept += 1;
+    }
+    ctx.rowsRead = kept;
+  },
+};
+
 module.exports = {
   nola_biz: nolaBiz,
   co_liquor: coLiquor,
@@ -629,4 +799,6 @@ module.exports = {
   cambridge_food: cambridgeFood,
   boston_food: bostonFood,
   pgh_food: pghFood,
+  clark_food: clarkFood,
+  or_olcc_liquor: orOlccLiquor,
 };

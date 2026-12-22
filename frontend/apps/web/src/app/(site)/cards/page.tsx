@@ -99,6 +99,7 @@ export default async function AllCardsPage({ searchParams }: { searchParams: Pro
           year={data.year}
           improved={data.improved === true}
           mediaFreeLimit={data.media_free_limit ?? null}
+          guestSend={data.guest_send === true}
         />
         {list}
       </>
@@ -116,6 +117,7 @@ export default async function AllCardsPage({ searchParams }: { searchParams: Pro
         year={data.year}
         improved={data.improved === true}
         mediaFreeLimit={data.media_free_limit ?? null}
+        guestSend={data.guest_send === true}
       />
       {list}
     </>
