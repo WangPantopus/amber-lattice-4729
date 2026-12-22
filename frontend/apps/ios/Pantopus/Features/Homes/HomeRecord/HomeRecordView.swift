@@ -235,23 +235,23 @@ struct HomeRecordActionsRow: View {
     }
 }
 
-/// The actions keep a button row's width at the leading side of a big screen, and end before the half-folded Duo's
-/// crease; phones keep them across the page.
+/// The actions keep a button row's width at the leading side of a big screen, and end before the open Duo's fold, lying
+/// flat too, where the left column's cards do; phones keep them across the page.
 private struct HomeRecordActionsWidth: ViewModifier {
     private static let widest: CGFloat = 480
-    @State private var fold: CGRect?
+    @State private var hinge: PlaceHinge?
 
     func body(content: Content) -> some View {
         content
             .frame(maxWidth: WideLayout.isBigScreen ? width : .infinity)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .readsActiveFold($fold)
+            .readsPlaceHinge($hinge)
     }
 
     /// Up to a fold that runs down through the row's room; one that runs across the page doesn't narrow it.
     private var width: CGFloat {
-        guard let fold, fold.height > fold.width, fold.minX > 0 else { return Self.widest }
-        return min(Self.widest, fold.minX)
+        guard let hinge, hinge.minX > Spacing.s4 else { return Self.widest }
+        return min(Self.widest, hinge.minX - Spacing.s4)
     }
 }
 

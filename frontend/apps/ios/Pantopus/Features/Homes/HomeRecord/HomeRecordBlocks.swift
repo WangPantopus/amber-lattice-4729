@@ -85,6 +85,8 @@ struct HomeRecordColumns<Content: View>: View {
     var body: some View {
         if WideLayout.mayBeBigScreen {
             FormColumnsStack(spacing: HomeRecordColumnsSpacing.between, content: content)
+                // Its own group for VoiceOver: the columns number their parts, and the page's header is read first.
+                .accessibilityElement(children: .contain)
         } else {
             VStack(alignment: .leading, spacing: HomeRecordColumnsSpacing.between, content: content)
         }
