@@ -418,8 +418,16 @@ public struct HomeRecordsView: View {
             Group {
                 if viewModel.isLoadingSuggestions {
                     VStack(spacing: Spacing.s3) {
-                        ForEach(0..<4, id: \.self) { _ in
-                            Shimmer(height: 46, cornerRadius: Radii.lg)
+                        if WideLayout.mayBeBigScreen {
+                            suggestionGrid(count: viewModel.detections.count) {
+                                ForEach(0..<max(1, viewModel.detections.count), id: \.self) { _ in
+                                    Shimmer(height: 56, cornerRadius: Radii.lg)
+                                }
+                            }
+                        } else {
+                            ForEach(0..<4, id: \.self) { _ in
+                                Shimmer(height: 46, cornerRadius: Radii.lg)
+                            }
                         }
                         Spacer(minLength: Spacing.s0)
                     }
@@ -437,11 +445,7 @@ public struct HomeRecordsView: View {
                     )
                 } else {
                     ScrollView {
-                        // One under the other on a phone, two across where the card holds them.
-                        LazyVGrid(
-                            columns: WideLayout.gridColumns(phone: 1, minimum: MailPadLayout.sheetColumn, spacing: Spacing.s2),
-                            spacing: Spacing.s2
-                        ) {
+                        suggestionGrid(count: viewModel.suggestions.count) {
                             ForEach(viewModel.suggestions) { suggestion in
                                 suggestionRow(suggestion)
                             }
@@ -460,13 +464,26 @@ public struct HomeRecordsView: View {
                 }
             }
         }
-        // A page-wide card sized to its suggestions on an iPad; the phone's full sheet as before. The navigation stack
-        // doesn't pass its content's height on, so it says it: the title bar and about 64 pt a row, two suggestions
-        // across, never shorter than the note.
-        .frame(idealHeight: max(400, CGFloat((viewModel.suggestions.count + 1) / 2) * 64 + 100))
+        .frame(idealHeight: suggestionsHeight)
         .closesOnEscape("Done") { viewModel.dismissSuggestions() }
-        .presentationSizingPageFittedOnIPad([.large])
+        // A page-wide card as tall as its suggestions on an iPad, half the open Duo's height to begin with; a phone's
+        // full sheet as before.
+        .presentationSizingPageFittedOnIPad(WideLayout.isBigScreen ? [.medium, .large] : [.large])
         .accessibilityIdentifier("homeRecords_suggestions")
+    }
+
+    /// The navigation stack doesn't pass its content's height on, so the card is told it: the title bar and about 64 pt
+    /// a line of two suggestions, as many as the scan found while they load; the note's where nothing is left to link.
+    private var suggestionsHeight: CGFloat {
+        let count = viewModel.isLoadingSuggestions ? viewModel.detections.count : viewModel.suggestions.count
+        return count == 0 ? 400 : CGFloat((count + 1) / 2) * 64 + 100
+    }
+
+    /// One under the other on a phone, two across where the card holds them, so a name and its sender keep to a line
+    /// each; a single one isn't stretched across the card.
+    private func suggestionGrid(count: Int, @ViewBuilder rows: @escaping () -> some View) -> some View {
+        MailCardGrid(minimum: MailPadLayout.sheetColumn, spacing: Spacing.s2, most: count == 1 ? 1 : 2, content: rows)
+            .mailPadFormWidth(count == 1 ? MailPadLayout.barWidth : .infinity)
     }
 
     private func suggestionRow(_ suggestion: HomeRecordSuggestion) -> some View {
@@ -497,6 +514,8 @@ public struct HomeRecordsView: View {
             .accessibilityIdentifier("homeRecords_suggestion_link_\(suggestion.id)")
         }
         .padding(Spacing.s3)
+        // As tall as the one beside it.
+        .frame(maxHeight: WideLayout.isBigScreen ? .infinity : nil)
         .background(Theme.Color.appSurface)
         .clipShape(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
         .accessibilityIdentifier("homeRecords_suggestion_\(suggestion.id)")
