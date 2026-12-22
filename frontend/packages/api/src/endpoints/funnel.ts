@@ -106,3 +106,32 @@ export function recordFunnelEvent(
     // Beacons are best-effort by design.
   }
 }
+
+// ── The new Pulse's own events (Pulse step 1): signed in, over POST /api/hub/funnel-events ──
+
+type PulseMade = 'post' | 'moment';
+type PulseMadeIn = 'form' | 'studio';
+
+/** What each event may say, the only values the server keeps: no words, ids, places or names. */
+export interface PulseEventMeta {
+  /** The list was opened: once per visit for each way of opening it. */
+  pulse_list_opened: { trigger: 'swipe' | 'header' | 'remembered' };
+  /** A Moment or a Post was chosen from the new Pulse's "+". */
+  pulse_post_started: { kind: PulseMade; trigger: 'chooser' | 'hold' | 'switch' | 'several' };
+  /** Post was pressed and refused: `action` where, `decision` what was missing. */
+  pulse_post_refused: { kind: PulseMade; action: PulseMadeIn; decision: 'kind' | 'place' | 'title' | 'words' | 'details' | 'server' };
+  /** It was closed without posting: `action` at which step. */
+  pulse_post_left: { kind: PulseMade; action: 'where' | 'what_for' | PulseMadeIn };
+  pulse_post_sent: { kind: PulseMade; action: PulseMadeIn };
+}
+
+/**
+ * Sent once and forgotten: never throws, never waits, never sent again. An older server answers 204 and keeps nothing.
+ */
+export function recordPulseEvent<T extends keyof PulseEventMeta>(eventType: T, meta: PulseEventMeta[T]): void {
+  try {
+    void post('/api/hub/funnel-events', { event_type: eventType, meta: { ...meta, platform: 'web' } }).catch(() => {});
+  } catch {
+    // Counting never gets in the way.
+  }
+}

@@ -74,6 +74,7 @@ export function readList(
     filters = null,
     box = null,
     noPlace = false,
+    first = null,
   }: {
     reach: Reach;
     miles: number;
@@ -89,6 +90,8 @@ export function readList(
     box?: Box | null;
     /** CONTRACT 11b: posts and Moments without a place follow, under "Without a place". */
     noPlace?: boolean;
+    /** The reader's own new post or Moment, to lead this list (Pulse step 1, B2). A server from before that ignores it. */
+    first?: string | null;
   },
   signal?: AbortSignal,
 ): Promise<ListPage> {
@@ -104,6 +107,7 @@ export function readList(
     params.order = 'place';
   } else if (reach === 'around') params.miles = miles;
   if (noPlace && reach === 'around') params.no_place = 1;
+  if (first) params.first = first;
   if (cursor) params.cursor = cursor;
   if (point && reach === 'around') {
     params.latitude = Math.round(point.latitude * 1e5) / 1e5;

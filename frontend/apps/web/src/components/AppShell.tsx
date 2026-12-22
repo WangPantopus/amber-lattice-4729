@@ -40,6 +40,7 @@ import CreateSheetHost, { openCreateSheet } from '@/components/nav/CreateSheet';
 import { ActiveNowPill, OwnerChip, SeasonalPromo } from '@/components/nav/MenuExtras';
 import { rememberBusiness, useBusinessPendingOrders, useMyBusinessList } from '@/components/nav/ownerBusinesses';
 import type { PostComposerSubmitData } from '@/components/feed/PostComposer';
+import { countLeft, countRefused, countSent, switchMaking, type Making } from '@/lib/pulseCounts';
 import { withFreshFix } from '@/lib/freshPostFix';
 import { identityCopy } from '@/lib/identityLabels';
 import PrerenderSuspense from '@/components/first-content/PrerenderSuspense';
@@ -388,9 +389,10 @@ function AppShellInner({ children, publicPage = false }: { children: React.React
   // The new Pulse's "+" (Moment | Post): the composer opened as its Post side, with what the Studio was making (if
   // anything), and "Moment · 24h" beside its title to go (back) to the Studio. `opened` counts the openings, so each
   // one starts its own composer.
-  const [pulsePost, setPulsePost] = useState<{ draft: FeedComposerDraft | null; momentSwitch: boolean; opened: number }>({
+  const [pulsePost, setPulsePost] = useState<{ draft: FeedComposerDraft | null; momentSwitch: boolean; making: Making | null; opened: number }>({
     draft: null,
     momentSwitch: false,
+    making: null,
     opened: 0,
   });
   // What the open composer holds now, for "Moment · 24h" to take to the Studio.
@@ -399,7 +401,7 @@ function AppShellInner({ children, publicPage = false }: { children: React.React
     const openComposer = (event: Event) => {
       const detail = (event as CustomEvent<FeedComposerOpenDetail | undefined>).detail;
       setQuotedPost(detail?.quotedPost ?? null);
-      setPulsePost((was) => ({ draft: detail?.draft ?? null, momentSwitch: detail?.momentSwitch === true, opened: was.opened + 1 }));
+      setPulsePost((was) => ({ draft: detail?.draft ?? null, momentSwitch: detail?.momentSwitch === true, making: detail?.making ?? null, opened: was.opened + 1 }));
       pulsePostDraft.current = null;
       appDispatch({ type: 'SET_FEED_COMPOSER_OPEN', value: true });
     };
@@ -412,6 +414,10 @@ function AppShellInner({ children, publicPage = false }: { children: React.React
       window.removeEventListener(MAGIC_TASK_OPEN_EVENT, openMagicTask);
     };
   }, []);
+
+  // Closed without a post, whichever way (lib/pulseCounts.ts; nothing for a composer that isn't counted).
+  const making = pulsePost.making;
+  useEffect(() => (feedComposerOpen ? () => countLeft(making) : undefined), [feedComposerOpen, making]);
 
   // ── Derived ───────────────────────────────────────────────
   // A made-up username (user_…) is never shown as the person's name.
@@ -523,6 +529,7 @@ function AppShellInner({ children, publicPage = false }: { children: React.React
       if (typeof newPost?.id !== 'string' || !newPost.id.trim()) {
         throw new Error('Post could not be confirmed. Try again.');
       }
+      countSent(making);
       void queryClient.invalidateQueries({ queryKey: ['posts', 'mine'], refetchType: 'none' });
       // Every cached feed list reads again when it's next shown (the feed on screen reads at once: notifyFeedPostCreated).
       void queryClient.invalidateQueries({ queryKey: ['feed'], refetchType: 'none' });
@@ -558,11 +565,12 @@ function AppShellInner({ children, publicPage = false }: { children: React.React
           : typeof newPost.longitude === 'number'
             ? newPost.longitude
             : null;
-      notifyFeedPostCreated({ lists: pulseListOf(newPost), postId: newPost.id, latitude: postLat, longitude: postLng });
+      const said = notifyFeedPostCreated({ lists: pulseListOf(newPost), postId: newPost.id, latitude: postLat, longitude: postLng, own: !quotedPost && !withoutLayers });
       if (withoutLayers) toast.success('Posted. The stamp, poll and dots were left off: the new Pulse isn’t on for you right now.');
-      else toast.success('Posted!');
+      else if (!said) toast.success('Posted!');
       return true;
     } catch (err) {
+      countRefused(making, 'server');
       toast.error(err instanceof Error ? err.message : 'Failed to post.');
       return false;
     } finally {
@@ -844,7 +852,7 @@ function AppShellInner({ children, publicPage = false }: { children: React.React
       {feedComposerOpen && (
         <>
           <div className="fixed inset-0 z-[70] bg-black/35 backdrop-blur-[2px]" onClick={() => appDispatch({ type: 'SET_FEED_COMPOSER_OPEN', value: false })} />
-          <div className="fixed left-1/2 top-1/2 z-[71] w-[min(100vw-2rem,44rem)] max-h-[88vh] -translate-x-1/2 -translate-y-1/2 overflow-y-auto rounded-[28px] border border-app bg-surface shadow-2xl">
+          <div data-feed-composer className="fixed left-1/2 top-1/2 z-[71] w-[min(100vw-2rem,44rem)] max-h-[88vh] -translate-x-1/2 -translate-y-1/2 overflow-y-auto rounded-[28px] border border-app bg-surface shadow-2xl">
             {/* The new Pulse's composer (Moment | Post) lays its header out for the switch; every other composer keeps
                 today's header exactly. */}
             <div
@@ -880,8 +888,9 @@ function AppShellInner({ children, publicPage = false }: { children: React.React
                     disabled={feedPosting}
                     onClick={() => {
                       const draft = pulsePostDraft.current;
+                      const next = switchMaking(making, 'moment');
                       appDispatch({ type: 'SET_FEED_COMPOSER_OPEN', value: false });
-                      openPulseStudio(draft);
+                      openPulseStudio(draft, next);
                     }}
                   >
                     Moment <span className="font-medium opacity-70">· 24h</span>
@@ -900,6 +909,7 @@ function AppShellInner({ children, publicPage = false }: { children: React.React
                 handoff={quotedPost ? null : pulsePost.draft}
                 draftRef={pulsePost.momentSwitch && !quotedPost ? pulsePostDraft : undefined}
                 studioBar={pulsePost.momentSwitch && !quotedPost}
+                making={making}
                 // The audience choice (Neighborhood | Connections) and the post types of the Pulse composer.
                 activeSurface={quotedPost ? 'place' : undefined}
                 onCancel={quotedPost ? () => appDispatch({ type: 'SET_FEED_COMPOSER_OPEN', value: false }) : undefined}
