@@ -63,6 +63,7 @@ public struct TransactionalDetailShell: View {
     private let scrollFooter: AnyView?
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @Environment(\.isOpenedBesideList) private var isOpenedBesideList
+    @Environment(\.appSceneID) private var sceneID
     /// The Duo's fold where it runs down the page (held sideways): the side panel starts past it.
     @State private var hinge: PlaceHinge?
     /// The dock's height, kept clear at the foot of the side panel it sits on.
@@ -215,7 +216,7 @@ public struct TransactionalDetailShell: View {
                     .frame(maxHeight: .infinity, alignment: .top)
             }
             // The dock would ride up on the keyboard and cover the text box being typed in (the Ask card).
-            if !TextEditingState.shared.isEditing {
+            if !TextEditingState.shared.isEditing(in: sceneID) {
                 stickyDock(content.dock)
             }
         }
@@ -229,7 +230,7 @@ public struct TransactionalDetailShell: View {
     private func adaptiveFrame(_ content: ContentDetailContent, width: CGFloat, beside: Bool) -> some View {
         let panelWidth = TransactionalDetailPanel.panel(in: width, hinge: hinge)
         let foldGap = beside ? TransactionalDetailPanel.foldGap(in: width, hinge: hinge) : 0
-        let showsDock = !TextEditingState.shared.isEditing
+        let showsDock = !TextEditingState.shared.isEditing(in: sceneID)
         return ZStack(alignment: .bottom) {
             HStack(spacing: Spacing.s0) {
                 ScrollView {

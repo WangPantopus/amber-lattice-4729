@@ -42,6 +42,7 @@ struct TodayAroundYouPage: View {
     @State private var pushedPost: OpenedPost?
     /// A fold or a turn is under way (`TodayScreenSpace.isMoving`): the open post moves when it is over.
     @Environment(\.todayScreenSpace) private var screenSpace
+    @Environment(\.appSceneID) private var sceneID
 
     var body: some View {
         ZStack(alignment: .bottom) {
@@ -191,7 +192,7 @@ struct TodayAroundYouPage: View {
         guard had else { return }
         Task { @MainActor in
             try? await Task.sleep(for: .milliseconds(1300))
-            model.giveKeyboardAgainIfLost()
+            model.giveKeyboardAgainIfLost(in: sceneID)
         }
     }
 
