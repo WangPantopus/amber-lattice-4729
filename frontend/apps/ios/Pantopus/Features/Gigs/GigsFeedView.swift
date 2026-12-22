@@ -22,6 +22,9 @@ import SwiftUI
 public struct GigsFeedView: View {
     @State private var viewModel: GigsFeedViewModel
     @State private var showFilterSheet = false
+    /// What the filter sheet was left with while the open task holds a question that wasn't sent: asked about once the
+    /// sheet is gone, since both can't be up at once.
+    @State private var pickedFilters: GigFilterCriteria?
     /// The room the bars over the feed are offered, and the Duo's fold where it runs down them.
     @State private var barsWidth: CGFloat = 0
     @State private var hinge: PlaceHinge?
@@ -33,6 +36,7 @@ public struct GigsFeedView: View {
     /// Where a tap was going while a question typed in the open task wasn't sent.
     @State private var leaving: (@MainActor () -> Void)?
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    @Environment(\.appSceneID) private var sceneID
     private let onOpenGig: @MainActor (String) -> Void
     private let onCompose: @MainActor (GigsCategory) -> Void
     private let onOpenMap: @MainActor (GigsCategory) -> Void
@@ -117,11 +121,7 @@ public struct GigsFeedView: View {
             }
             .background(Theme.Color.appBg)
             // The list on a big screen has the button in its own corner, beside the open task.
-            if !showsListOnBigScreen {
-                FeedComposeFAB(accessibilityLabel: "Post a task", action: postTask)
-                    .padding(.trailing, Spacing.s4)
-                    .padding(.bottom, Spacing.s10)
-            }
+            if !showsListOnBigScreen { postButton }
         }
         // The sections' cards and a task beside the list take the window's width, not the reading column's.
         .readableColumnWidens(
@@ -134,7 +134,7 @@ public struct GigsFeedView: View {
         }
         .swipeBackDisabled(openedItem.hasChanges)
         // A page pushed over the feed keeps its own keys, and Esc leaves a text box first.
-        .closesOnEscape(enabled: backAnswersEscape && onBack != nil && !TextEditingState.shared.isEditing) {
+        .closesOnEscape(enabled: backAnswersEscape && onBack != nil && !TextEditingState.shared.isEditing(in: sceneID)) {
             if let onBack { leaveTask(onBack) }
         }
         .offlineBanner(isOffline: !NetworkMonitor.shared.isOnline)
@@ -143,10 +143,13 @@ public struct GigsFeedView: View {
             viewModel.startRealtime()
         }
         .onDisappear { viewModel.stopRealtime() }
-        .sheet(isPresented: $showFilterSheet) {
+        .sheet(isPresented: $showFilterSheet, onDismiss: applyPickedFilters) {
             GigFilterSheet(
                 criteria: viewModel.filters,
-                onApply: { criteria in Task { await viewModel.applyFilters(criteria) } },
+                // Nothing typed, always so on a phone: read at once.
+                onApply: { criteria in
+                    if openedItem.hasChanges { pickedFilters = criteria } else { Task { await viewModel.applyFilters(criteria) } }
+                },
                 onClose: { showFilterSheet = false },
                 onSaveSearch: { criteria in
                     // Close first so the feed's toast overlay is visible.
@@ -179,6 +182,13 @@ public struct GigsFeedView: View {
         guard openedItem.canLeave() else { return }
         leaving = nil
         go()
+    }
+
+    /// The filter sheet is gone: the picked filters may put the sections in the list's place, and the open task with it.
+    private func applyPickedFilters() {
+        guard let picked = pickedFilters else { return }
+        pickedFilters = nil
+        leaveTask { Task { await viewModel.applyFilters(picked) } }
     }
 
     private var isListCovered: Bool {
@@ -608,12 +618,14 @@ public struct GigsFeedView: View {
                 viewModel: viewModel,
                 onOpenGig: onOpenGig,
                 onOpenSupportTrain: onOpenSupportTrain,
-                onCompose: postTask,
                 beside: $openedItem,
                 isBeside: $opensBeside
             ) { opener in
                 feed(opener)
-                    // What the list has to say stays over it, off the open task's buttons.
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    // In the list's own corner: never over the open task's buttons.
+                    .overlay(alignment: .bottomTrailing) { postButton }
+                    // What the list has to say stays over it, the button too, and off the open task's buttons.
                     .overlay(alignment: .bottom) { undoOverlay }
                     .overlay(alignment: .bottom) { toastOverlay }
             }
@@ -622,8 +634,10 @@ public struct GigsFeedView: View {
         }
     }
 
-    private func postTask() {
-        onCompose(viewModel.activeCategory)
+    private var postButton: some View {
+        FeedComposeFAB(accessibilityLabel: "Post a task") { onCompose(viewModel.activeCategory) }
+            .padding(.trailing, Spacing.s4)
+            .padding(.bottom, Spacing.s10)
     }
 
     /// `opener`: how a row opens on a big screen; nil on phones, where it pushes.

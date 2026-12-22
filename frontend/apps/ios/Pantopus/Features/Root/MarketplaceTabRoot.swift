@@ -75,7 +75,7 @@ public struct MarketplaceTabRoot: View {
             .readableColumn()
             .toolbar(.hidden, for: .navigationBar)
             // The grid's Back; a page pushed over it keeps its own keys, and Esc leaves the search box first.
-            .closesOnEscape(enabled: onClose != nil && !TextEditingState.shared.isEditing) { onClose?() }
+            .closesOnEscape(enabled: onClose != nil && !TextEditingState.shared.isEditing(in: rootTabs?.sceneID)) { onClose?() }
             .swipesBackFromEdge()
             .navigationDestination(for: MarketplaceRoute.self) { route in
                 destination(for: route)

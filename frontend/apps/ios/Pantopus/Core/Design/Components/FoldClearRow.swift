@@ -26,7 +26,7 @@ struct FoldClearRow<Leading: View, Trailing: View>: View {
         let fold = inRow ? hinge : nil
         let layout = inRow
             ? AnyLayout(HStackLayout(alignment: .center, spacing: fold.map { $0.maxX - $0.minX } ?? Spacing.s0))
-            : AnyLayout(VStackLayout(spacing: Spacing.s0))
+            : AnyLayout(VStackLayout(alignment: .leading, spacing: Spacing.s0))
         layout {
             leading()
                 .frame(width: fold?.minX)
