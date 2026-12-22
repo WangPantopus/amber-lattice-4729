@@ -79,12 +79,13 @@ public struct MailboxRootView: View {
                 // today's mail lies, wherever the list was left.
                 .onChange(of: viewModel.hero.roundKey) { _, key in
                     guard MailboxHero.isNew(roundKey: key, accountId: accountId) else { return }
+                    viewModel.keptPieceId = nil
                     withAnimation(reduceMotion ? nil : .easeOut(duration: 0.25)) {
                         proxy.scrollTo(Self.heroAnchor, anchor: .top)
                     }
                 }
                 // A new layout of the Mail tab (folding, turning the open Duo) draws a new Mailbox: at the piece
-                // open beside it, or where the last one was.
+                // open beside it, or at the mail the last one showed.
                 .modifier(MailboxPlaceKeeper(model: viewModel, openPieceId: openPieceId, proxy: proxy))
                 .modifier(MailListKeys(proxy: proxy, rows: { viewModel.mailInOrder }, pieceId: { $0 }, open: viewModel.openFromKeys))
             }

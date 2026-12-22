@@ -251,6 +251,8 @@ public final class MailboxRootViewModel: ListOfRowsDataSource {
     /// How far the Mailbox is scrolled, for the Mailbox a new layout draws
     /// (folding, unfolding or turning the open Duo). Not drawn from here.
     @ObservationIgnored var keptScrollOffset: CGFloat = 0
+    /// The first piece of mail in view when the person last scrolled there, for a layout with other columns.
+    @ObservationIgnored var keptPieceId: String?
 
     /// The vacation hold in effect or coming (the banner on the Mailbox).
     private(set) var vacationHold: DrawerListResponse.MailVacationHold?

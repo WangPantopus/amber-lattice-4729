@@ -181,6 +181,9 @@ public struct CeremonialMailOpenView: View {
                 isVoicePlaying: viewModel.isVoicePlaying,
                 isSaved: viewModel.isSaved,
                 actionInFlight: viewModel.actionInFlight,
+                // A phone has one layout: coming back from a reply starts at the top there, as before.
+                keptScrollOffset: WideLayout.mayBeBigScreen ? viewModel.keptScrollOffset : 0,
+                onScrollOffset: { viewModel.keptScrollOffset = $0 },
                 onToggleVoice: { viewModel.toggleVoicePlayback() },
                 onReply: {
                     viewModel.enterReplying()
@@ -483,6 +486,8 @@ private struct ReadingFrame: View {
     let isVoicePlaying: Bool
     let isSaved: Bool
     let actionInFlight: Bool
+    let keptScrollOffset: CGFloat
+    let onScrollOffset: (CGFloat) -> Void
     let onToggleVoice: @MainActor () -> Void
     let onReply: @MainActor () -> Void
     let onClose: @MainActor () -> Void
@@ -529,6 +534,7 @@ private struct ReadingFrame: View {
                 .accessibilityIdentifier("ceremonialMailOpenContent")
             }
             .scrollIndicators(.hidden)
+            .modifier(MailPageScrollPlace(offset: keptScrollOffset, onChange: onScrollOffset))
             VStack {
                 Spacer()
                 stickyBottomBar
@@ -552,6 +558,7 @@ private struct ReadingFrame: View {
                 .accessibilityIdentifier("ceremonialMailOpenContent")
             }
             .scrollIndicators(.hidden)
+            .modifier(MailPageScrollPlace(offset: keptScrollOffset, onChange: onScrollOffset))
             ScrollView {
                 VStack(alignment: .leading, spacing: Spacing.s5) {
                     CeremonialSenderRow(letter: letter)

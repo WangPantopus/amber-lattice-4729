@@ -89,11 +89,14 @@ struct MailSentShelf: View {
             } else {
                 LazyVStack(alignment: .leading, spacing: Self.gap) {
                     waitingWell
-                    // Each row is the list's own, not its day's, so the list can scroll to a piece that isn't drawn yet.
-                    ForEach(viewModel.dayRows) { row in
+                    ForEach(viewModel.days) { day in
                         VStack(alignment: .leading, spacing: Self.underTitle) {
-                            if let title = row.dayTitle { dayTitle(title) }
-                            dayRow(row.piece)
+                            dayTitle(day.title)
+                            VStack(alignment: .leading, spacing: Self.gap) {
+                                ForEach(day.pieces) { piece in
+                                    dayRow(piece)
+                                }
+                            }
                         }
                     }
                     footer

@@ -59,6 +59,12 @@ enum MailPadLayout {
     static let mailboxWidth: CGFloat = 680
     /// The narrowest piece of mail of two across: the smallest iPhone's content width, zoomed, where the drawings fit.
     static let pieceWidth: CGFloat = 288
+    /// How many pieces of mail lie across in a list `width` wide with a big screen to itself, its margins included.
+    static func piecesAcross(in width: CGFloat) -> Int {
+        let room = min(width, mailboxWidth) - 2 * Spacing.s4
+        return max(1, Int((room + Spacing.s4) / (pieceWidth + Spacing.s4)))
+    }
+
     /// The narrowest column of two in a sheet (`MailSheetColumns`): the smallest iPhone's content width, zoomed, where
     /// every section already fits.
     static let sheetColumn: CGFloat = 288

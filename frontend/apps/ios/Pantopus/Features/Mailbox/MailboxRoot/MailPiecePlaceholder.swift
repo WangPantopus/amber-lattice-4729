@@ -82,7 +82,10 @@ struct MailPiecePlaceholder: View {
     }
 
     private var line: String {
-        if isEmpty { return "When mail comes, it opens here." }
+        if isEmpty {
+            if case .error = mailbox.state { return "Your mail opens here once it loads." }
+            return "When mail comes, it opens here."
+        }
         return mailbox.showsSent ? "Choose one on the left to see it here." : "Choose one on the left to open it here."
     }
 }
