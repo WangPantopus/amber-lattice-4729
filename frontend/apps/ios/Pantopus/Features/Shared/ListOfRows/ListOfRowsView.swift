@@ -79,6 +79,8 @@ public struct ListOfRowsView<DataSource: ListOfRowsDataSource, Header: View>: Vi
     @State private var hasShownContent = false
     /// The search bar has the keyboard: a tap on the rows only closes it.
     @FocusState private var searchFocused: Bool
+    /// Kept alive behind another page: the keys are that page's.
+    @Environment(\.isHiddenSubTab) private var isHiddenSubTab
     /// A screen's own view for a row, nil for the shell's (`rowContent(_:)`).
     private var rowOverride: (@MainActor (RowModel) -> AnyView?)?
     /// The opened row's view beside the list on a big screen, nil for a row that pushes as before (`opensBeside`).
@@ -209,6 +211,7 @@ public struct ListOfRowsView<DataSource: ListOfRowsDataSource, Header: View>: Vi
                 }
             }
         }
+        .offersKeys(search: searchKey)
         .task { await dataSource.load() }
         .refreshFailureToast(Binding(
             get: { dataSource.refreshFailureMessage },
@@ -258,6 +261,12 @@ public struct ListOfRowsView<DataSource: ListOfRowsDataSource, Header: View>: Vi
         case .empty: []
         case .loading, .error: nil
         }
+    }
+
+    /// ⌘F types in the list's own search bar.
+    private var searchKey: AppCommandAction? {
+        guard dataSource.searchBar != nil, !isHiddenSubTab else { return nil }
+        return AppCommandAction(title: "Search \(dataSource.title)") { searchFocused = true }
     }
 
     /// Rows to pick one from, or still reading them.
@@ -347,7 +356,9 @@ public struct ListOfRowsView<DataSource: ListOfRowsDataSource, Header: View>: Vi
                 isTyping: searchFocused,
                 rowOverride: rowOverride,
                 besideTap: besideTap,
-                openedRowID: besideTap == nil ? nil : openedRow?.id
+                openedRowID: besideTap == nil ? nil : openedRow?.id,
+                // The opened row covers the list in a narrow window: its keys are the opened screen's.
+                takesKeys: besideTap != nil || openedRow == nil
             )
             .onAppear { hasShownContent = true }
         case let .empty(content):
@@ -687,8 +698,25 @@ private struct LoadedList: View {
     var besideTap: (@MainActor (RowModel) -> Bool)?
     /// The row open beside the list, tinted.
     var openedRowID: String?
+    /// ↑ ↓ ↩ from an iPad's keyboard go through the rows (`ListOfRowsKeys`).
+    var takesKeys = true
 
     var body: some View {
+        if WideLayout.mayBeBigScreen {
+            ScrollViewReader { proxy in
+                list.modifier(ListOfRowsKeys(
+                    rows: sections.flatMap(\.rows),
+                    openedRowID: openedRowID,
+                    isOn: takesKeys && !isTyping,
+                    proxy: proxy
+                ) { opening($0).onTap() })
+            }
+        } else {
+            list
+        }
+    }
+
+    private var list: some View {
         List {
             if let listingContext {
                 Section {
@@ -782,6 +810,7 @@ private struct LoadedList: View {
                 let drawn = opening(row)
                 let custom = rowOverride?(drawn)
                 flatRow(drawn, custom: custom)
+                    .listOfRowsKeyHighlight(row.id)
                     .closesKeyboardFirst(isTyping)
                     .listRowInsets(EdgeInsets())
                     .listRowSeparator(.hidden)
@@ -804,6 +833,7 @@ private struct LoadedList: View {
                             cardContext: .grouped(isLast: index == section.rows.count - 1),
                             isOpen: row.id == openedRowID
                         )
+                        .listOfRowsKeyHighlight(row.id, cornerRadius: 0)
                         .closesKeyboardFirst(isTyping)
                         if index < section.rows.count - 1 {
                             Divider().background(Theme.Color.appBorder)

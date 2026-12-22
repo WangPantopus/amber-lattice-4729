@@ -67,7 +67,11 @@ struct CommentComposer: View {
             }
             .buttonStyle(.plain)
             .disabled(!canSend)
-            .sendsOnCommandReturn(enabled: canSend, perform: onSend)
+            // Ask Pantopus can be open beside the post with a box of its own: ⌘↩ sends what is being typed.
+            .sendsOnCommandReturn(
+                enabled: canSend && (composerFocused || !TextEditingState.shared.isEditing),
+                perform: onSend
+            )
             .accessibilityIdentifier("pulsePostDetail-sendComment")
             .accessibilityLabel(LaunchFeatures.pulseRedesign ? "Send reply" : "Send comment")
         }
@@ -90,6 +94,7 @@ struct CommentComposer: View {
                 .frame(minHeight: 44)
         } else {
             TextField(placeholder, text: $text)
+                .focused($composerFocused)
                 .font(.system(size: PantopusTextStyle.small.size))
                 .foregroundStyle(Theme.Color.appText)
                 .submitLabel(.send)
