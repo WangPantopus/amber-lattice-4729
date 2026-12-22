@@ -37,6 +37,11 @@ struct MailboxSearchView: View {
             results: viewModel.results,
             isLoading: viewModel.isLoading,
             emptyState: viewModel.emptyState,
+            // Two pieces of mail across where a big screen has the room, as in the Mailbox.
+            resultColumns: WideLayout.gridColumns(
+                phone: 1, minimum: MailPadLayout.pieceWidth + 2 * Spacing.s4, spacing: 0, alignment: .top
+            ),
+            resultsFooter: viewModel.hasMore ? AnyView(showMore) : nil,
             row: { mail in
                 let piece = viewModel.piece(for: mail)
                 Button { viewModel.open(mail) } label: {
@@ -58,16 +63,6 @@ struct MailboxSearchView: View {
                 .mailRowEffects(id: mail.id)
                 .padding(.horizontal, Spacing.s4)
                 .padding(.vertical, Spacing.s2)
-                if mail.id == viewModel.results.last?.id, viewModel.hasMore {
-                    MailSearchPageControls(
-                        isLoading: viewModel.isLoadingMore,
-                        hasMore: viewModel.hasMore,
-                        failure: viewModel.failureMessage,
-                        action: viewModel.loadMore
-                    )
-                    .accessibilityIdentifier("mailboxSearchMore")
-                    .padding(.horizontal, Spacing.s4)
-                }
             },
             onCancel: { viewModel.onCancel() }
         )
@@ -76,6 +71,17 @@ struct MailboxSearchView: View {
         .toolbar(.hidden, for: .navigationBar)
         .accessibilityIdentifier("mailboxSearch")
         .task { await viewModel.load() }
+    }
+
+    private var showMore: some View {
+        MailSearchPageControls(
+            isLoading: viewModel.isLoadingMore,
+            hasMore: viewModel.hasMore,
+            failure: viewModel.failureMessage,
+            action: viewModel.loadMore
+        )
+        .accessibilityIdentifier("mailboxSearchMore")
+        .padding(.horizontal, Spacing.s4)
     }
 }
 
