@@ -26,7 +26,12 @@ export type ClientFunnelEventType =
   // The lookup's new order (LOOKUPORDER): the record button, the Ask row, the end of the page.
   | 't0_record_opened'
   | 't0_ask_opened'
-  | 't0_end_reached';
+  | 't0_end_reached'
+  // Before a card is sent: a public card page seen, the first letter typed, the card on the table, its link handed on.
+  | 'card_door_viewed'
+  | 'card_write_started'
+  | 'card_table_reached'
+  | 'card_link_shared';
 
 /**
  * The order the lookup was drawn in (`meta.layout` on the lookup page's t0_* beacons): v1 the order before

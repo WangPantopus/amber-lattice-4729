@@ -385,6 +385,18 @@ export type FunnelBookCounts = Record<string, number> | null;
 
 /** Christmas cards for a window or one UTC day. Counts only: nobody is listed. */
 export interface FunnelCardCounts {
+  /**
+   * The steps before a card is sent, by distinct visitor (absent from older servers): looked at a public card page, wrote
+   * on a card, laid it on the table, handed its link on.
+   */
+  looked?: number;
+  wrote?: number;
+  on_table?: number;
+  handed_on?: number;
+  /** Cards made without an account, in `cards_sent` too; and cards opened from a link or email without signing in. */
+  guest_sent?: number;
+  opened?: number;
+  reported?: number;
   senders: number;
   cards_sent: number;
   cards_per_sender: number | null;
