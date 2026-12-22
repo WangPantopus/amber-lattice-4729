@@ -94,26 +94,10 @@ struct PulsePostPlaceholder: View {
     var message = "Tap a post in Pulse to read it and its comments here."
 
     var body: some View {
-        VStack(spacing: 14) {
-            Icon(.fileText, size: 30, strokeWidth: 1.8, color: Theme.Color.primaryInk)
-                .frame(width: 72, height: 72)
-                .background(Theme.Color.primary50)
-                .clipShape(Circle())
-            Text("Pick a post")
-                .font(.system(size: 20, weight: .bold))
-                .foregroundStyle(Theme.Color.appText)
-            Text(message)
-                .font(.system(size: 13.5))
-                .foregroundStyle(Theme.Color.appTextSecondary)
-                .multilineTextAlignment(.center)
-                .frame(maxWidth: 260)
-        }
-        .padding(Spacing.s5)
-        // Half folded, beside the fold rather than on it.
-        .centeredClearOfFold()
-        .background(Theme.Color.appBg)
-        .accessibilityElement(children: .combine)
-        .accessibilityIdentifier("pulsePostPlaceholder")
+        BesideListNote(icon: .fileText, title: "Pick a post", line: message, identifier: "pulsePostPlaceholder")
+            // Half folded, beside the fold rather than on it.
+            .centeredClearOfFold()
+            .background(Theme.Color.appBg)
     }
 }
 

@@ -55,11 +55,24 @@ struct RewardsView: View {
                 hasRows: hasCards,
                 list: { beside in rewards(beside: beside) },
                 detail: { openBeside(HubRoute.businessProfile(businessId: $0))?.tellsHubOfBookings() },
-                placeholder: { SchedulingPickNote(icon: .ribbon, text: "Pick a card to see its business") }
+                placeholder: { besideNote }
             )
         } else {
             rewards(beside: false)
         }
+    }
+
+    private var besideNote: some View {
+        BesideListNote(
+            icon: .ribbon,
+            title: "Rewards",
+            line: "Pick a card to see its business here.",
+            counts: [
+                BesideListNote.Count(label: "Punch cards", value: model.cards.count),
+                BesideListNote.Count(label: "Gift cards", value: model.giftCards?.count ?? 0)
+            ].filter { $0.value > 0 },
+            identifier: "rewards.besidePlaceholder"
+        )
     }
 
     @ViewBuilder
