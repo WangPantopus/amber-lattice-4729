@@ -252,7 +252,7 @@ final class WeeklyHoursEditorViewModel {
             let target = active.min { ($0.sortOrder ?? .max) < ($1.sortOrder ?? .max) }
                 ?? response.eventTypes.first
             if let target {
-                push(.bookingLimits(owner: .personal, eventTypeId: target.id))
+                push(.bookingLimits(owner: .personal, eventTypeId: target.id, fromWorkingHours: true))
             } else {
                 push(.eventTypeList(owner: .personal))
             }

@@ -44,7 +44,8 @@ struct CreateBusinessInvoiceSheet: View {
                             .foregroundStyle(Theme.Color.error)
                     }
                     if viewModel.tabs.contains(viewModel.tab) {
-                        if !viewModel.payoutsReady, viewModel.tab != .counterQR {
+                        // "Take payment" opens on the counter QR: without payouts it offers the way there too.
+                        if !viewModel.payoutsReady, viewModel.tab != .counterQR || viewModel.counterQR?.ready == false {
                             payoutsBanner
                         }
                         tabContent
@@ -126,7 +127,8 @@ struct CreateBusinessInvoiceSheet: View {
             Text("Set up payouts first")
                 .font(.system(size: 14, weight: .semibold))
                 .foregroundStyle(Theme.Color.appText)
-            Text("Money is paid only into your business's own payout account, so connect it before you send.")
+            Text("Money is paid only into your business's own payout account, so connect it before "
+                + (viewModel.tab == .counterQR ? "customers pay you here." : "you send."))
                 .font(.system(size: 13))
                 .foregroundStyle(Theme.Color.appTextSecondary)
                 .fixedSize(horizontal: false, vertical: true)

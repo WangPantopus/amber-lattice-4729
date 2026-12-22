@@ -53,3 +53,12 @@ public struct CustomerHubView: View {
             }
     }
 }
+
+extension CustomerHubFilter {
+    /// The line under an empty list's title. A pickup order's receipt is on the order itself.
+    var emptyDetail: String {
+        self == .receipts
+            ? "Bills, bookings and quotes you pay leave their receipt here. For a pickup order, open it under Orders."
+            : "What you book, buy or get quoted from a business shows up here."
+    }
+}

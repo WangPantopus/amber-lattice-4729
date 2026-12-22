@@ -255,7 +255,7 @@ public final class CustomerHubViewModel: ListOfRowsDataSource {
             state = .empty(.init(
                 icon: .receiptText,
                 headline: filter.emptyWords,
-                subcopy: "What you book, buy or get quoted from a business shows up here." + guest
+                subcopy: filter.emptyDetail + guest
             ))
             return
         }

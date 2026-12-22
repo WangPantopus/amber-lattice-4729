@@ -183,10 +183,11 @@ extension NavigationDrawerView {
     // MARK: The business's state
 
     /// "● Open for orders · Live page ↗" under a business's name (spec 3.3), each part only when it is known: amber
-    /// while it paused orders, none for one that takes no orders; "Not published" while its page isn't live.
+    /// while it paused orders, none for one that takes no orders. "Not published" stands alone: nobody can order from a
+    /// page that isn't live.
     @ViewBuilder var businessState: some View {
         let published = viewModel.pageIsPublished
-        let orders = viewModel.ordersNow
+        let orders = published == false ? nil : viewModel.ordersNow
         if orders != nil || published != nil {
             HStack(spacing: 6) {
                 if let orders {
