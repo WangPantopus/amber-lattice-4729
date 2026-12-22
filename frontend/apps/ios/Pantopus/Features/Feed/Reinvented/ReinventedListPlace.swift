@@ -38,6 +38,12 @@ final class ReinventedListPlace {
 
     /// Where the person was as the first page of the rows shown was read: their later pages are measured from there too.
     var point: CLLocationCoordinate2D?
+    /// The person's new post, asked for at the top of the list it is in until they pull to refresh or change the list.
+    var first: ReinventedOwnFirst?
+    /// The next first page starts at its top, whatever it replaces: a new post leads it.
+    var startsAtTop = false
+    /// The app changes the When itself (posting): the new post still leads.
+    var appChangesTime = false
     /// The server no longer knows a next page's place in the list; and when the list was last read again for that.
     var pageRefused = false
     var readAgain = Date.distantPast
@@ -87,8 +93,7 @@ final class ReinventedListPlace {
     /// Where in a line, and in the list, `scrollTo` lines the two up so that the line starts at `spot.y`: one step, with
     /// no frame drawn anywhere else.
     func anchor(keeping spot: Spot) -> UnitPoint {
-        guard let list else { return .top }
-        let open = list.bounds.height - list.adjustedContentInset.top - list.adjustedContentInset.bottom
+        guard list != nil else { return .top }
         let room = open - spot.height
         // A line exactly as tall as the list has no such point: a hair's breadth off is one.
         return UnitPoint(x: 0, y: spot.y / (abs(room) < 0.5 ? 0.5 : room))
@@ -128,6 +133,17 @@ final class ReinventedListPlace {
     var isStill: Bool {
         guard let list else { return true }
         return !list.isTracking && !list.isDragging && !list.isDecelerating
+    }
+
+    /// How much of the list shows.
+    private var open: CGFloat {
+        list.map { $0.bounds.height - $0.adjustedContentInset.top - $0.adjustedContentInset.bottom } ?? 0
+    }
+
+    /// A row is wholly in view, or as much of it as there is room for.
+    func showsWhole(_ row: String) -> Bool {
+        guard let spot = onScreen.first(where: { $0.rows.contains(row) }) else { return false }
+        return spot.y >= -1 && spot.y + min(spot.height, open) <= open + 1
     }
 
     /// At its top, or pulled down past it (its first line starts a little under the edge).

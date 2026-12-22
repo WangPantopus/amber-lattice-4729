@@ -2,6 +2,7 @@ import { useState } from 'react';
 import Link from 'next/link';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import * as api from '@pantopus/api';
+import { ROLE_LABELS } from '@/components/business/seats/SeatCard';
 import { businessAccessQuery } from '@/components/business/useBusinessData';
 import { businessTabHref } from '@/components/business/workspaceTabs';
 import { toast } from '@/components/ui/toast-store';
@@ -78,7 +79,7 @@ export default function TransferOwnership({ businessId, onDone }: { businessId: 
                   <select id="transfer-to" value={seatId} disabled={busy} onChange={(e) => { setError(''); setSeatId(e.target.value); }}
                     className="w-full rounded-lg border border-app-strong bg-surface px-3 py-2 text-sm">
                     <option value="">Choose someone</option>
-                    {people.map((seat) => <option key={seat.id} value={seat.id}>{seat.display_name || 'Unnamed seat'} ({seat.role_base})</option>)}
+                    {people.map((seat) => <option key={seat.id} value={seat.id}>{seat.display_name || 'Unnamed seat'} ({ROLE_LABELS[seat.role_base] ?? seat.role_base})</option>)}
                   </select>
                 </div>
                 <p className="text-sm text-app">

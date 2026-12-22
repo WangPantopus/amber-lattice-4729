@@ -31,6 +31,8 @@ import { HomePermissionsProvider, useHomePermissions } from '@/components/home/u
 import { businessSectionForPath, businessSectionHref, schedulingBusinessId } from '@/components/business/workspaceTabs';
 import { useWorkspaceTabs } from '@/components/business/useWorkspaceTabs';
 import BusinessTabBar from '@/components/business/BusinessTabBar';
+import { businessAccessQuery } from '@/components/business/useBusinessData';
+import { isRefusal } from '@/lib/optionalRead';
 import { useConversationEvents } from '@/lib/conversationEvents';
 import { useToPayCount } from '@/components/money/useToPay';
 import { useMyOrdersRow } from '@/components/storefront/useOrders';
@@ -311,7 +313,10 @@ function AppShellInner({ children, publicPage = false }: { children: React.React
   const isHomeContext = !!homeId;
 
   const bizMatch = pathname.match(/^\/app\/business(?:es)?\/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})(?:\/|$)/i);
-  const businessId = bizMatch?.[1] || schedulingBusinessId(pathname, searchParams);
+  const addressedBusinessId = bizMatch?.[1] || schedulingBusinessId(pathname, searchParams);
+  // The address of a business this person isn't on: the page says so, inside their own menu and bar. The menu's own read.
+  const seat = useQuery({ ...businessAccessQuery(addressedBusinessId ?? ''), enabled: !!addressedBusinessId });
+  const businessId = seat.isError && isRefusal(seat.error) ? null : addressedBusinessId;
   const isBusinessContext = !!businessId;
   const showMobileTabs = isMobile && !isBusinessContext && !hidesMobileTabs(pathname);
   // Inside a business on a phone, its own bar: the five pillars (navigation simplification, spec 3.4).
@@ -1441,9 +1446,12 @@ function BusinessSidebarContent({ businessId, currentTab, showLabels, onNavigate
   }, [storageKey]);
   const place = useContext(MenuPlace);
   const railOpen = place === 'over';
-  const setupOpen = setupAlwaysOpen || !showLabels || railOpen || activeIsSetup || (setupChoice ?? setupDone === false);
+  // Folded while one of its pages is open: until another of them is.
+  const [foldedOn, setFoldedOn] = useState<string | null>(null);
+  const setupOpen = setupAlwaysOpen || !showLabels || railOpen || (activeIsSetup ? foldedOn !== active : setupChoice ?? setupDone === false);
   const toggleSetup = () => {
     const next = !setupOpen;
+    setFoldedOn(next ? null : active);
     setSetupChoice(next);
     try { localStorage.setItem(storageKey, next ? '1' : '0'); } catch { /* the choice lasts for this page */ }
   };

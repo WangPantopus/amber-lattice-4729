@@ -165,6 +165,7 @@ struct ReinventedPulseList: View {
                 }
                 ForEach(lines) { line in
                     lineView(line)
+                        .modifier(ReinventedOwnLight(rows: line.things))
                         // A heading is no row to keep a place by.
                         .background { if !line.things.isEmpty { ReinventedLineMark(rows: line.things, place: model.place) } }
                         .id(line.id)
@@ -180,7 +181,7 @@ struct ReinventedPulseList: View {
             .modifier(ReinventedRaisesSheet { model.place.found($0) })
         }
         .refreshable {
-            await model.refresh()
+            await model.pulled()
             await onRefreshStrip()
         }
         // Tonight in <town> (8k): only in the evening, only once the list's first page is here (this view is the loaded list).
