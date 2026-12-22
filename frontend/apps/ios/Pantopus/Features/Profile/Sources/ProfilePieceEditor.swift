@@ -102,6 +102,8 @@ struct ProfilePieceEditor: View {
             }
         }
         .closesOnEscape(enabled: !model.saving, perform: close)
+        // Opened in a piece's own sheet: a tap beside that asks nothing, as its X does.
+        .keepsTypedWords(model.isDirty || model.saving)
         .addsDroppedPhotos(
             limit: room,
             enabled: !model.loading && !model.loadFailed && !model.saving,

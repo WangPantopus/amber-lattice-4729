@@ -332,6 +332,7 @@ struct ProfilePromptAnswerView: View {
         }
         .sendsOnCommandReturn("Save", enabled: !trimmed.isEmpty) { onSave(trimmed) }
         .mailClosesOnEscape("Cancel", dropsWords: onCancel == nil || answer != initialAnswer) { onCancel?() }
+        .keepsTypedWords(answer != initialAnswer)
         .onAppear { focused = true }
     }
 }
