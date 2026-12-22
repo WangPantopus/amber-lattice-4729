@@ -202,6 +202,7 @@ public struct PulsePostDetailView: View {
             isVisible = false
             showsShareSheet = false
             viewModel.screens.screenDidDisappear()
+            UnsentReplies.shared.left(viewModel)
         }
         .task(id: canPollReplies) {
             guard canPollReplies else { return }

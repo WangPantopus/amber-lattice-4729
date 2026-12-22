@@ -49,14 +49,20 @@ final class MomentsWatchSession: Identifiable {
     }
 
     /// Sends the reply. Until the server has answered, sending to the same Moment again (⌘↩ held, a second tap) does
-    /// nothing: the server keeps each as a message of its own.
+    /// nothing: the server keeps each as a message of its own. Returns whether the box is done with: sent, with its Moment
+    /// still on. Another Moment's box keeps what is in it.
     func reply(_ text: String) async -> Bool {
         guard let id = model.moment?.id, replyingTo != id else { return false }
         replyingTo = id
         defer { if replyingTo == id { replyingTo = nil } }
-        guard await model.reply(text) else { return false }
-        UnsentReplies.shared.typed("", toAuthorOf: id)
-        return true
+        // On its way, the words no longer wait for this Moment to be opened again; they do if it doesn't go.
+        let unsent = UnsentReplies.shared
+        unsent.typed("", toAuthorOf: id)
+        guard await model.reply(text) else {
+            if unsent.words(toAuthorOf: id).isEmpty { unsent.typed(text, toAuthorOf: id) }
+            return false
+        }
+        return model.brief?.id == id
     }
 
     /// The reply box had the keyboard a moment ago and nobody closed it: a fold took it.
