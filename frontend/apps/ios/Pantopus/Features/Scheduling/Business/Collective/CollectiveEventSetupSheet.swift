@@ -32,7 +32,8 @@ struct CollectiveEventSetupSheet: View {
             }
         }
         .background(Theme.Color.appBg)
-        .presentationDetentsFittingContentOnIPad([.large], dragIndicator: .visible)
+        // A page's width on an iPad, so the members stand beside the rules; as tall as what it holds.
+        .presentationSizingPageFittedOnIPad([.large], dragIndicator: .visible)
         .task { await model.load() }
     }
 
@@ -47,8 +48,10 @@ struct CollectiveEventSetupSheet: View {
 
     private var readyBody: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: Spacing.s3) {
-                masterToggle
+            // Where the card holds two phone-wide columns: the rules on the left, the members they choose from on the
+            // right; elsewhere one column in this order.
+            WideColumns {
+                masterToggle.schedulingSection(.leading, order: 0, spacing: Spacing.s3)
                 if model.requireMultiple {
                     countCard(
                         label: "Required staff",
@@ -57,7 +60,8 @@ struct CollectiveEventSetupSheet: View {
                         onDec: { model.decrementRequired() },
                         onInc: { model.incrementRequired() }
                     )
-                    tiles
+                    .schedulingSection(.leading, order: 1, spacing: Spacing.s3)
+                    tiles.schedulingSection(.leading, order: 2, spacing: Spacing.s3)
                     // Frame 3: no-overlap warning between Tiles and Members
                     // (collective-frames.jsx:133). Rendered when checked members
                     // share no free windows. Save remains enabled per design.
@@ -67,8 +71,9 @@ struct CollectiveEventSetupSheet: View {
                             icon: .alertTriangle,
                             text: "Selected members have no shared openings. Widen their hours or adjust the member selection."
                         )
+                        .schedulingSection(.trailing, order: 3, spacing: Spacing.s3)
                     }
-                    membersSection
+                    membersSection.schedulingSection(.trailing, order: 4, spacing: Spacing.s3)
                     countCard(
                         label: "Seats per appointment",
                         sub: "Capacity for each slot",
@@ -76,6 +81,7 @@ struct CollectiveEventSetupSheet: View {
                         onDec: { model.decrementSeats() },
                         onInc: { model.incrementSeats() }
                     )
+                    .schedulingSection(.leading, order: 5, spacing: Spacing.s3)
                     // Design `Note icon="git-merge"` — two availability streams
                     // converging (SF `arrow.triangle.merge`).
                     BizNote(
@@ -83,16 +89,19 @@ struct CollectiveEventSetupSheet: View {
                         icon: .gitMerge,
                         text: "Times come from where every required member is free. Fewer common openings means fewer slots."
                     )
+                    .schedulingSection(.leading, order: 6, spacing: Spacing.s3)
                 } else {
                     BizNote(tone: .info, icon: .info, text: "Turn on if a booking needs more than one person.")
+                        .schedulingSection(.trailing, order: 1, spacing: Spacing.s3)
                 }
                 if let saveError = model.saveError {
                     BizNote(tone: .error, icon: .alertTriangle, text: saveError)
+                        .schedulingSection(.trailing, order: 7, spacing: Spacing.s3)
                 }
-                Color.clear.frame(height: Spacing.s2)
             }
-            .padding(.horizontal, Spacing.s4)
+            .wideColumnsMargins()
             .padding(.top, Spacing.s1)
+            .padding(.bottom, Spacing.s3 + Spacing.s2)
         }
     }
 
@@ -196,9 +205,9 @@ struct CollectiveEventSetupSheet: View {
 
     private var loadingBody: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: Spacing.s3) {
-                Shimmer(height: 64, cornerRadius: Radii.xl)
-                Shimmer(height: 56, cornerRadius: Radii.xl)
+            WideColumns {
+                Shimmer(height: 64, cornerRadius: Radii.xl).schedulingSection(.leading, order: 0, spacing: Spacing.s3)
+                Shimmer(height: 56, cornerRadius: Radii.xl).schedulingSection(.leading, order: 1, spacing: Spacing.s3)
                 BizCard {
                     VStack(spacing: Spacing.s0) {
                         ForEach(0..<3, id: \.self) { idx in
@@ -207,8 +216,9 @@ struct CollectiveEventSetupSheet: View {
                         }
                     }
                 }
+                .schedulingSection(.trailing, order: 2, spacing: Spacing.s3)
             }
-            .padding(.horizontal, Spacing.s4)
+            .wideColumnsMargins()
             .padding(.top, Spacing.s1)
         }
     }

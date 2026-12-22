@@ -513,8 +513,8 @@ private struct ReadingFrame: View {
                 HStack(alignment: .top, spacing: panel?.fold ?? 0) {
                     words(besidePanel: panel != nil)
                     if let panel {
-                        sidePanel
-                            .frame(width: panel.width + WideLayout.margin)
+                        sidePanel(margin: panel.margin)
+                            .frame(width: panel.width + panel.margin)
                     }
                 }
             } else {
@@ -556,7 +556,7 @@ private struct ReadingFrame: View {
         .keepsReadingPlace()
     }
 
-    private var sidePanel: some View {
+    private func sidePanel(margin: CGFloat) -> some View {
         ScrollView {
             VStack(alignment: .leading, spacing: Spacing.s5) {
                 CeremonialSenderRow(letter: letter)
@@ -577,7 +577,7 @@ private struct ReadingFrame: View {
             )
             .padding(.top, Spacing.s5)
             .padding(.bottom, Spacing.s8)
-            .padding(.trailing, WideLayout.margin)
+            .padding(.trailing, margin)
             .opacity(opacity)
         }
         .scrollIndicators(.hidden)

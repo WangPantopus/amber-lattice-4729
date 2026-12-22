@@ -267,10 +267,7 @@ private struct ReinventedPosterView: View {
                     // Where the sheet holds two phone-wide columns (a page sheet on an iPad), the poster as large as the
                     // sheet's height lets it show whole, with Save or share beside it; elsewhere the poster over its
                     // Share, as before.
-                    let beside = WideLayout.splits(
-                        width: room.width - 2 * Spacing.s4 + 2 * WideLayout.margin,
-                        dynamicTypeSize: dynamicTypeSize
-                    )
+                    let beside = WideLayout.splits(width: room.width, dynamicTypeSize: dynamicTypeSize)
                     let layout = beside
                         ? AnyLayout(HStackLayout(alignment: .top, spacing: Spacing.s6))
                         : AnyLayout(VStackLayout(spacing: Spacing.s4))

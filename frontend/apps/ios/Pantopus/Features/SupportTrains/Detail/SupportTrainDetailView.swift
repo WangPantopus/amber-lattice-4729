@@ -1008,10 +1008,11 @@ private struct DetailPanes {
     /// Dates per line in the wide pane.
     let slotColumns: Int
 
-    init(width: CGFloat, hinge: PlaceHinge?) {
+    @MainActor init(width: CGFloat, hinge: PlaceHinge?) {
         foldGap = ListBesideDetailWidth.foldGap(in: width, hinge: hinge)
-        // Past the fold the pane is a narrow phone's width: a phone's margins, not a window's.
-        trailingMargin = foldGap > 0 ? Spacing.s4 : Spacing.s6
+        // Past the fold the pane is a narrow phone's width: a phone's margins, not a window's. A little narrower than a
+        // window's too where the two only just fit (a mini upright).
+        trailingMargin = foldGap > 0 ? Spacing.s4 : WideLayout.margin(in: width) + Spacing.s1
         let third = min(max((width * 0.36).rounded(.down), Self.leadingRange.lowerBound), Self.leadingRange.upperBound)
         leading = foldGap > 0 ? ListBesideDetailWidth.list(in: width, hinge: hinge) : third
         let trailing = min(Self.trailingContentWidth, width - leading - foldGap - 1 - 2 * trailingMargin)

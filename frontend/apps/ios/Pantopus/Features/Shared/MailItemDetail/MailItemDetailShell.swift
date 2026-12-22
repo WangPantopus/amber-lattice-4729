@@ -134,17 +134,17 @@ public struct MailItemDetailShell<
                 MailItemDetailTopBar(config: topBar)
                 if WideLayout.mayBeBigScreen {
                     HStack(alignment: .top, spacing: Spacing.s0) {
-                        piece(besidePanel: panel != nil)
+                        piece(beside: panel)
                         if let panel {
-                            sidePanel(after: panel.gap)
-                                .frame(width: panel.gap + panel.width + WideLayout.margin)
+                            sidePanel(panel)
+                                .frame(width: panel.gap + panel.width + panel.margin)
                                 .accessibilityElement(children: .contain)
                                 .accessibilityIdentifier("mailItemDetail_sidePanel")
                         }
                     }
                     .environment(\.mailItemSidePanel, panel != nil)
                 } else {
-                    piece(besidePanel: false)
+                    piece(beside: nil)
                 }
             }
             // A letter that gets the page draws its actions at its end instead (`MailItemWideLayout.letterBeside`).
@@ -162,8 +162,9 @@ public struct MailItemDetailShell<
     }
 
     /// The page's main column: all of the page, or the hero and body with the rest in the panel beside it.
-    private func piece(besidePanel: Bool) -> some View {
-        ScrollView {
+    private func piece(beside panel: MailPanelPlace?) -> some View {
+        let besidePanel = panel != nil
+        return ScrollView {
             VStack(alignment: .leading, spacing: Spacing.s3) {
                 if !(besidePanel && wideLayout == .letterBeside) {
                     heroSection
@@ -186,7 +187,7 @@ public struct MailItemDetailShell<
                     Spacer(minLength: actionsBottomInset)
                 }
             }
-            .padding(.leading, besidePanel ? WideLayout.margin : Spacing.s4)
+            .padding(.leading, panel?.margin ?? Spacing.s4)
             .padding(.trailing, besidePanel ? Spacing.s0 : Spacing.s4)
             .padding(.top, Spacing.s3)
             .padding(.bottom, Spacing.s10)
@@ -214,8 +215,8 @@ public struct MailItemDetailShell<
             || KeyFacts.self != EmptyView.self || Sender.self != EmptyView.self
     }
 
-    /// The actions first, then what the page knows about the piece; `gap`: what it keeps free before it, beside the piece.
-    private func sidePanel(after gap: CGFloat) -> some View {
+    /// The actions first, then what the page knows about the piece, with the panel's gap free before it, beside the piece.
+    private func sidePanel(_ panel: MailPanelPlace) -> some View {
         ScrollView {
             VStack(alignment: .leading, spacing: Spacing.s3) {
                 if wideLayout == .letterBeside {
@@ -237,8 +238,8 @@ public struct MailItemDetailShell<
                 }
                 senderSection
             }
-            .padding(.leading, gap)
-            .padding(.trailing, WideLayout.margin)
+            .padding(.leading, panel.gap)
+            .padding(.trailing, panel.margin)
             .padding(.top, Spacing.s3)
             .padding(.bottom, Spacing.s10)
             .frame(maxWidth: .infinity, alignment: .leading)

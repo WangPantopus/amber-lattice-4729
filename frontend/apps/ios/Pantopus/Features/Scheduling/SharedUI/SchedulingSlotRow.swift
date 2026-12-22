@@ -77,6 +77,7 @@ public struct SchedulingSlotRow: View {
                     .stroke(isSelected ? accent : Theme.Color.appBorder, lineWidth: isSelected ? 1.5 : 1)
             )
             .clipShape(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
+            .pointerCardHover(cornerRadius: Radii.lg)
             .opacity(isDisabled ? 0.5 : 1)
         }
         .buttonStyle(.plain)

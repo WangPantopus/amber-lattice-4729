@@ -28,13 +28,17 @@ public extension WizardStepNaming {
 
 /// The widths of a wizard's wide layout in an area this wide: zero for a part that doesn't fit.
 struct WizardWideLayout {
-    /// The narrowest area that shows anything beside the step: the step at a phone's width and a preview beside it.
-    static let minimumScreenWidth: CGFloat = 720
+    /// The narrowest area that shows anything beside the step: a page sheet on an iPad mini held upright (694 pt) does,
+    /// the step at 358 pt and what it makes at 335; the open Duo upright (669 pt) and half an iPad (683 at most) don't.
+    static let minimumScreenWidth: CGFloat = 690
     /// The narrowest area that also lists the steps.
     static let railScreenWidth: CGFloat = 1000
     /// The step's widest beside the steps' list with no preview: an iPad's reading column, so a step that has two
     /// columns without the list keeps them beside it.
     static let stepReadingWidth: CGFloat = 840
+
+    /// A preview's narrowest column, its margins with it. Any narrower and a card's words wrap as they never do in the app.
+    static let previewMinimumWidth: CGFloat = 335
 
     /// The widest a preview's content gets, centred in its column: a card or a post at its own width.
     static let previewContentWidth: CGFloat = 480
@@ -62,7 +66,7 @@ struct WizardWideLayout {
             foldGap = hinge.maxX - hinge.minX
             preview = width - hinge.maxX - 1
         } else {
-            step = min(max(360, room * 0.55), 600)
+            step = min(room * 0.55, room - 1 - Self.previewMinimumWidth, 600)
             preview = max(0, room - step - 1)
         }
         if preview < 300 {

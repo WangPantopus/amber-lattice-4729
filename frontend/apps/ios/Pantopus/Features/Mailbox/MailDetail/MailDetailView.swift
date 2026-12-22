@@ -625,7 +625,7 @@ private struct LoadingLayout: View {
                         }
                         .frame(width: panel.width)
                     }
-                    .padding(.horizontal, WideLayout.margin)
+                    .padding(.horizontal, panel.margin)
                     .padding(.vertical, Spacing.s4)
                     .frame(maxHeight: .infinity, alignment: .top)
                 } else {

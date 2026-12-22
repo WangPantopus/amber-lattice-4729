@@ -113,7 +113,7 @@ public struct MailTranslationView: View {
 
                     if panel == nil { actions(for: content) }
                 }
-                .padding(.horizontal, panel == nil ? Spacing.s4 : WideLayout.margin)
+                .padding(.horizontal, panel?.margin ?? Spacing.s4)
                 .padding(.top, Spacing.s3)
                 .padding(.bottom, Spacing.s16)
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -332,7 +332,7 @@ private struct TranslationLoadingBody: View {
         MailPadPanelPage { panel in
             ScrollView {
                 MailPanelColumns(panel: panel) { letter } aside: { aside }
-                    .padding(.horizontal, panel == nil ? Spacing.s4 : WideLayout.margin)
+                    .padding(.horizontal, panel?.margin ?? Spacing.s4)
                     .padding(.top, Spacing.s3)
                     .frame(maxWidth: .infinity, alignment: .leading)
             }

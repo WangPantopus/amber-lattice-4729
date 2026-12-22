@@ -47,7 +47,7 @@ struct MailSentPieceView: View {
             MailPadPanelPage { panel in
                 ScrollView {
                     content(panel)
-                        .padding(.horizontal, panel == nil ? Spacing.s4 : WideLayout.margin)
+                        .padding(.horizontal, panel?.margin ?? Spacing.s4)
                         .padding(.top, Spacing.s1)
                         .padding(.bottom, Spacing.s8)
                         .frame(maxWidth: .infinity)

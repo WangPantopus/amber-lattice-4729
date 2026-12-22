@@ -60,6 +60,7 @@ struct AutoTopBar: View {
             Button { onLeading?() } label: {
                 Icon(leading == .back ? .chevronLeft : .x, size: 21, color: Theme.Color.appText)
                     .frame(width: 40, height: 40)
+                    .pointerHighlight()
             }
             .accessibilityIdentifier(leading == .back ? "automationsTopBarBack" : "automationsTopBarClose")
             .accessibilityLabel(leading == .back ? "Back" : "Close")
@@ -301,6 +302,9 @@ struct AutoUnderlineTabs: View {
                 .accessibilityAddTraits(on ? [.isSelected, .isButton] : .isButton)
             }
         }
+        // On a big screen the tabs keep a phone's width, from the leading edge; the strip runs across the page.
+        .frame(maxWidth: WideLayout.isBigScreen ? 180 * CGFloat(tabs.count) : .infinity)
+        .frame(maxWidth: .infinity, alignment: .leading)
         .padding(.horizontal, Spacing.s3)
         .background(Theme.Color.appSurface)
         .overlay(alignment: .bottom) { Rectangle().fill(Theme.Color.appBorder).frame(height: 1) }
@@ -463,6 +467,7 @@ struct AutoSheetHeader: View {
                     Icon(.x, size: 16, color: Theme.Color.appTextStrong)
                 }
                 .frame(width: 28, height: 28)
+                .pointerLift(cornerRadius: Radii.pill)
             }
             .buttonStyle(.plain)
             .accessibilityLabel("Close")
@@ -491,13 +496,15 @@ private struct AutoSheetHeaderSpan: ViewModifier {
 
 /// Sticky footer container above the home indicator.
 struct AutoSheetFooter<Content: View>: View {
+    /// Where the page is in two columns, the button sits under the right-hand one, the message it saves.
+    var underTrailingColumn = false
     @ViewBuilder var content: Content
 
     var body: some View {
         VStack(spacing: Spacing.s0) {
             Rectangle().fill(Theme.Color.appBorder).frame(height: 1)
             content
-                .padding(.horizontal, Spacing.s4)
+                .dockedAction(margin: Spacing.s4, underTrailingColumn: underTrailingColumn, pageMargin: Spacing.s3)
                 .padding(.top, Spacing.s3)
                 .padding(.bottom, Spacing.s5)
         }
@@ -594,6 +601,7 @@ struct AutoFAB: View {
             }
             .frame(width: 52, height: 52)
             .pantopusShadow(shadow)
+            .pointerLift(cornerRadius: Radii.pill)
         }
         .buttonStyle(.plain)
         .accessibilityLabel(accessibilityLabel)

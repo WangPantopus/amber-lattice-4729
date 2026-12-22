@@ -120,13 +120,14 @@ export function pullList(list: HTMLElement, sheet: PullSheet): { arm(on: boolean
       // Too little to tell: a tap wobbles as much.
       if (Math.hypot(up, side) < SLOP_PX) return;
       // Sideways: the strip's from here on. (Elsewhere nothing goes sideways, so a drag that begins askew, as a thumb's does,
-      // is still a drag up.)
-      if (!e.cancelable || side > (g.strip ? 1 : 2) * Math.abs(up)) {
+      // is still a drag up.) Up or down is the page's own even when the browser no longer lets a move be held back: Chrome stops
+      // asking once a first move too small to tell went by (a slow start), and scrolls nothing itself here (`data-pull`).
+      if (side > (g.strip ? 1 : 2) * Math.abs(up)) {
         touch = null;
         unfollow();
         return;
       }
-      e.preventDefault();
+      if (e.cancelable) e.preventDefault();
       g.on = true;
       // The press ends here, as it does when the browser's own scroll begins: a Live Photo held under the finger would play.
       if (!g.strip) g.from?.dispatchEvent(new PointerEvent('pointercancel', { bubbles: true, pointerType: 'touch' }));
@@ -136,7 +137,7 @@ export function pullList(list: HTMLElement, sheet: PullSheet): { arm(on: boolean
       g.trail = [{ y: t.clientY, t: e.timeStamp }];
       return;
     }
-    e.preventDefault();
+    if (e.cancelable) e.preventDefault();
     // The end of the list is as far as it goes: a finger that turns back is followed at once.
     g.y -= go(g, g.y - t.clientY);
     g.trail.push({ y: t.clientY, t: e.timeStamp });

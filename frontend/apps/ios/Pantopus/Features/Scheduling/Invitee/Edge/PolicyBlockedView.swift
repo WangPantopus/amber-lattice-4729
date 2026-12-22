@@ -60,15 +60,18 @@ struct PolicyBlockedView: View {
     }
 
     private var loading: some View {
-        VStack(spacing: Spacing.s3) {
-            ForEach(0..<3, id: \.self) { _ in
+        WideColumns {
+            ForEach(0..<3, id: \.self) { order in
                 RoundedRectangle(cornerRadius: Radii.lg, style: .continuous)
                     .fill(Theme.Color.appSurfaceSunken)
                     .frame(height: 88)
+                    .schedulingSection(order == 0 ? .leading : .trailing, order: order, spacing: Spacing.s3)
             }
         }
-        .padding(Spacing.s4)
+        .wideColumnsMargins()
+        .padding(.vertical, Spacing.s4)
         .frame(maxHeight: .infinity, alignment: .top)
+        .wideColumnsScreen()
         .accessibilityLabel("Loading")
     }
 
@@ -92,8 +95,10 @@ struct PolicyBlockedView: View {
                 }
                 seePolicyLink.schedulingSection(.trailing, order: 5, spacing: Spacing.s3)
             }
-            .padding(Spacing.s4)
+            .wideColumnsMargins()
+            .padding(.vertical, Spacing.s4)
         }
+        .wideColumnsScreen()
         .safeAreaInset(edge: .bottom) { dock(response, policy: policy) }
         .sheet(isPresented: $viewModel.showPolicySheet) {
             CancellationPolicySheet(
@@ -234,12 +239,12 @@ struct PolicyBlockedView: View {
         case .withinPolicy:
             EmptyView()
         case .rescheduleCutoff, .cancelCutoffNoRefund:
-            EdgeDock {
+            EdgeDock(underTrailingColumn: true) {
                 GhostButton(title: "Keep my booking") { dismiss() }
                 hostGhostButton(title: "Message host") { messageHost(response) }
             }
         case let .partialRefund(refundCents, _, _):
-            EdgeDock {
+            EdgeDock(underTrailingColumn: true) {
                 DestructiveButton(
                     title: refundCTATitle(refundCents, response: response),
                     isLoading: viewModel.isCancelling
@@ -247,7 +252,7 @@ struct PolicyBlockedView: View {
                 GhostButton(title: "Keep my booking") { dismiss() }
             }
         case .changeNotAllowed:
-            EdgeDock {
+            EdgeDock(underTrailingColumn: true) {
                 PrimaryButton(title: "Message host") { messageHost(response) }
                 GhostButton(title: "Keep my booking") { dismiss() }
             }

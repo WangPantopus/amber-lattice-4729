@@ -118,6 +118,8 @@ final class AddBillWizardViewModel: WizardModel {
     let billId: String?
     private let api: APIClient
     private let financeAccess: HomeFinanceAccess
+    /// The bill being edited, as it was fetched; nil for a new one.
+    private var existingBill: BillDTO?
     /// Snapshot of the hydrated values. Used to detect dirtiness in
     /// edit mode so a clean re-open doesn't show the discard sheet.
     private var hydratedSnapshot: Snapshot?
@@ -178,6 +180,7 @@ final class AddBillWizardViewModel: WizardModel {
     /// Seed every field from a fetched bill and record the snapshot so
     /// `isDirty` flips back to false when nothing has been touched.
     private func apply(existing bill: BillDTO) {
+        existingBill = bill
         payee = bill.providerName ?? ""
         amount = Self.formatAmountForEditing(bill.displayAmount)
         dueDate = bill.dueDate.flatMap(BillsListViewModel.parseDate)
@@ -382,6 +385,21 @@ final class AddBillWizardViewModel: WizardModel {
             details["frequency"] = schedule.detailsKey
         }
         return details
+    }
+
+    /// The bill as the steps stand, for the preview beside them: its own status when it is being edited.
+    var previewBill: BillDTO {
+        let name = payee.trimmingCharacters(in: .whitespaces)
+        return BillDTO(
+            id: "preview",
+            homeId: homeId,
+            billType: existingBill?.billType ?? "other",
+            providerName: name.isEmpty ? "Payee" : name,
+            amount: parsedAmount() ?? 0,
+            dueDate: dueDate.map(Self.formatISODate),
+            status: existingBill?.status ?? "due",
+            paidAt: existingBill?.paidAt
+        )
     }
 
     /// `yyyy-MM-dd` formatter built per-call so we don't have to manage a

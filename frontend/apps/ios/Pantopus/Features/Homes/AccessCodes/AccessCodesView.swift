@@ -30,6 +30,9 @@ struct AccessCodesView: View {
 
     private var guardedBody: some View {
         ListOfRowsView(dataSource: viewModel)
+            .opensBeside(placeholder: "Pick a code to see it here.") { row in
+                AnyView(AccessCodePage(viewModel: viewModel, codeId: row.id))
+            }
             .accessibilityIdentifier(AccessCodesA11y.screen)
             .onAppear {
                 isVisible = true

@@ -3,15 +3,18 @@
 // Account, building, land, value and sale tables joined on the account number. The page and manual carry a no-warranty
 // disclaimer (the data was "developed solely for internal use" by the county, which accepts no liability for it) and no
 // limit on using it. Owner and mailing columns are never asked for. Actual value is Colorado's market value; assessed value
-// is its fraction of it. Site addresses carry a city but no ZIP, so the county's ZIPs come from the Census.
+// is its fraction of it. Site addresses carry a city but no ZIP: each is looked up by the ZIP and town of its address
+// in Pantopus's own address registry (lib/address-places.cjs), beside the Census's ZIPs for the county.
 
 const path = require('node:path');
 const { download } = require('../lib/tables.cjs');
+const { layerMiddles } = require('../lib/services.cjs');
 const { csvRows } = require('../lib/csv.cjs');
 const { year, isoDate, realUnit, streetParts, onRecord } = require('../lib/addresses.cjs');
 const { positive, put, word } = require('../lib/values.cjs');
 const { mapLot } = require('../lib/held.cjs');
 const { zipsByCounty } = require('../lib/zcta.cjs');
+const { placeRecords } = require('../lib/address-places.cjs');
 const { condoBuildings } = require('../lib/condos.cjs');
 const { isHomeSale } = require('../lib/sales.cjs');
 const { log } = require('../lib/log.cjs');
@@ -19,6 +22,8 @@ const { log } = require('../lib/log.cjs');
 const FIPS = '08013';
 const COUNTY = 'Boulder County';
 const BASE = 'https://assessor.boco.solutions/ASR_PublicDataFiles';
+// The county's parcel map (CC BY 4.0), for where an account's land is. Its owner columns are never asked for.
+const PARCELS = 'https://maps.bouldercounty.org/arcgis/rest/services/PARCELS/PARCELS_OWNER/MapServer/0';
 const MANUAL = 'https://assets.bouldercounty.gov/wp-content/uploads/2017/02/ar-property-data-download-help.pdf';
 const ADDRESS_COLUMNS = ['CreatedDate', 'strap', 'folio', 'str_num', 'str_pfx', 'str', 'str_sfx', 'str_unit', 'city', 'sub_dscr', 'legalDscr', 'account_type', 'taxArea', 'nh'];
 const BUILDING_COLUMNS = ['strap', 'bld_num', 'section_num', 'designCodeDscr', 'qualityCodeDscr', 'bldgClass', 'builtYear', 'EffectiveYear', 'bsmtSF', 'bsmtTypeDscr', 'carStorageSF', 'carStorageTypeDscr', 'nbrBedRoom', 'nbrRoomsNobath', 'mainfloorSF', 'nbrThreeQtrBaths', 'nbrFullBaths', 'nbrHalfBaths', 'TotalFinishedSF', 'AcDscr', 'HeatingDscr', 'ExtWallDscrPrim', 'Roof_CoverDscr', 'UnitCount'];
@@ -183,6 +188,8 @@ async function* build({ work }) {
   if (!asOf) throw new Error('The address table no longer says when it was written');
   log(`${COUNTY}: ${records.length} accounts, ${noAddress} without a street number; ${buildings.size} with buildings, ${lands.size} land, ${values.size} values, ${sales.size} sales`);
   for (const building of condoBuildings(records, { fips: FIPS, county: COUNTY })) records.push(building);
+  const middles = await layerMiddles(PARCELS, 'AccountNo', { outlines: true });
+  placeRecords(records, ({ id }) => middles.get(id.split(':').pop()), { work, fips: FIPS, state: 'CO', name: COUNTY });
   yield {
     fips: FIPS, state: 'CO', name: COUNTY, publisher: 'Boulder County Assessor', dataset: 'property data download', method: 'county', source: 'co-boulder', as_of: asOf, stale_after_days: 60, extra_zips: zipsByCounty(work, ['08']).get(FIPS) || [], records,
   };

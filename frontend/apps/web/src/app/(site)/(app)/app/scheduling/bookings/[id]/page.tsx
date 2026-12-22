@@ -52,6 +52,7 @@ import {
   PILLAR_LABEL,
   pillarOfOwner,
 } from "@/components/scheduling/bookings/owners";
+import { schedulingHref } from "@/components/scheduling/schedulingOwner";
 import { isPast } from "@/components/scheduling/bookings/bookingActions";
 import { viewerTz } from "@/components/scheduling/bookings/format";
 import { useBookingNews } from "@/components/scheduling/useBookingNews";
@@ -514,7 +515,7 @@ export default function BookingDetailPage() {
       {/* Top bar */}
       <div className="mb-4 flex items-center gap-2">
         <Link
-          href={detail?.participant ? "/app/notifications" : "/app/scheduling/bookings"}
+          href={detail?.participant ? "/app/notifications" : schedulingHref("/app/scheduling/bookings", owner.ownerType === "business" && sp?.get("list") !== "all" ? owner : null)}
           aria-label={detail?.participant ? "Back to notifications" : "Back to bookings"}
           className="flex h-9 w-9 items-center justify-center rounded-lg text-app-text-secondary transition hover:bg-app-hover"
         >

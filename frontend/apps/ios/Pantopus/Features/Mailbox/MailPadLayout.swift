@@ -98,11 +98,14 @@ struct MailPanelPlace: Equatable {
     let fold: CGFloat
     /// Between the piece and the panel: that fold, or the gap two columns have anywhere.
     let gap: CGFloat
+    /// The page's margin each side of the two.
+    let margin: CGFloat
 
     @MainActor init(in page: CGFloat, hinge: PlaceHinge?) {
+        margin = WideLayout.margin(in: page)
         if let hinge, let sides = WideLayout.columns(width: page, hinge: hinge), sides.leadingWidth == hinge.minX {
             fold = sides.trailingX - sides.leadingWidth
-            width = sides.trailingWidth - WideLayout.margin
+            width = sides.trailingWidth - margin
         } else {
             fold = 0
             width = page >= 1000 ? 340 : 300
@@ -133,9 +136,13 @@ struct MailPadPanelPage<Page: View>: View {
                 page(allowed && proxy.size.width >= minimum ? MailPanelPlace(in: proxy.size.width, hinge: hinge) : nil)
             }
             .readsPlaceHinge($hinge)
-            // Where the reading column is narrower than the piece beside its panel, or has the Duo's fold in it, the page
-            // asks it for the screen's width from there. An iPad's column holds both already.
-            .readableColumnWidens(from: allowed && (columnWidth < minimum || hinge != nil) ? minimum : .infinity)
+            // On the open Duo, whose column has the fold in it, the page asks for the screen's width from the width that
+            // holds the piece beside its panel. An iPad's column holds both already.
+            .readableColumnWidens(
+                from: hasPanel
+                    ? WideLayout.columnsWidenFrom(minimum, columnWidth: columnWidth, dynamicTypeSize: dynamicTypeSize)
+                    : .infinity
+            )
         } else {
             page(nil)
         }
