@@ -284,61 +284,6 @@ struct NavigationDrawerView: View {
         .accessibilityValue(item.count.map { $0 > 0 ? "\($0)" : "" } ?? "")
     }
 
-    // MARK: Christmas card
-
-    /// The cream row with the red envelope (drawing SideMenu): the card flow. Its ✕ puts it away until next
-    /// Christmas on this phone; cards stay in Mail (2026-12-21).
-    private func christmasCardRow(_ action: @escaping @MainActor () -> Void) -> some View {
-        HStack(spacing: Spacing.s0) {
-            christmasCardButton(action)
-            Button {
-                withAnimation(.easeOut(duration: 0.18)) { HolidayCardDoors.shared.hideMenuRow() }
-            } label: {
-                Icon(.x, size: 14, strokeWidth: 2.4, color: MailPaper.cardTextSoft)
-                    .frame(width: 44, height: 44)
-                    .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            .accessibilityLabel("Hide until next season")
-            .accessibilityIdentifier("navDrawer.item.send-a-christmas-card.hide")
-        }
-        .background(MailPaper.cardNote, in: RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous).strokeBorder(MailPaper.cardRowLine, lineWidth: 1))
-        .padding(.horizontal, Spacing.s3)
-        .padding(.top, Spacing.s1)
-    }
-
-    private func christmasCardButton(_ action: @escaping @MainActor () -> Void) -> some View {
-        Button {
-            dismiss()
-            action()
-        } label: {
-            HStack(spacing: Spacing.s3) {
-                ChristmasMailIcon(size: 20)
-                VStack(alignment: .leading, spacing: 1) {
-                    Text(HolidayCardDoors.shared.entryTitle)
-                        .font(.system(size: 14.5, weight: .bold))
-                        .foregroundStyle(MailPaper.wax)
-                        .fixedSize(horizontal: false, vertical: true)
-                    if let until = HolidayCardDoors.shared.entryUntil {
-                        Text(until)
-                            .font(.system(size: 11.5, weight: .medium))
-                            .foregroundStyle(MailPaper.cardTextSoft)
-                    }
-                }
-                Spacer(minLength: Spacing.s0)
-            }
-            .padding(.leading, Spacing.s3)
-            .padding(.vertical, 10)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .accessibilityElement(children: .combine)
-        .accessibilityAddTraits(.isButton)
-        .accessibilityIdentifier("navDrawer.item.send-a-christmas-card")
-    }
-
     // MARK: Back to Hub
 
     private var backToHub: some View {
@@ -389,6 +334,63 @@ struct NavigationDrawerView: View {
     func dismiss() {
         isPresented = false
         viewModel.isSwitcherOpen = false
+    }
+}
+
+// MARK: - Christmas card
+
+private extension NavigationDrawerView {
+    /// The cream row with the red envelope (drawing SideMenu): the card flow. Its ✕ puts it away until next
+    /// Christmas on this phone; cards stay in Mail (2026-12-21).
+    func christmasCardRow(_ action: @escaping @MainActor () -> Void) -> some View {
+        HStack(spacing: Spacing.s0) {
+            christmasCardButton(action)
+            Button {
+                withAnimation(.easeOut(duration: 0.18)) { HolidayCardDoors.shared.hideMenuRow() }
+            } label: {
+                Icon(.x, size: 14, strokeWidth: 2.4, color: MailPaper.cardTextSoft)
+                    .frame(width: 44, height: 44)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("Hide until next season")
+            .accessibilityIdentifier("navDrawer.item.send-a-christmas-card.hide")
+        }
+        .background(MailPaper.cardNote, in: RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous).strokeBorder(MailPaper.cardRowLine, lineWidth: 1))
+        .padding(.horizontal, Spacing.s3)
+        .padding(.top, Spacing.s1)
+    }
+
+    func christmasCardButton(_ action: @escaping @MainActor () -> Void) -> some View {
+        Button {
+            dismiss()
+            action()
+        } label: {
+            HStack(spacing: Spacing.s3) {
+                ChristmasMailIcon(size: 20)
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(HolidayCardDoors.shared.entryTitle)
+                        .font(.system(size: 14.5, weight: .bold))
+                        .foregroundStyle(MailPaper.wax)
+                        .fixedSize(horizontal: false, vertical: true)
+                    if let until = HolidayCardDoors.shared.entryUntil {
+                        Text(until)
+                            .font(.system(size: 11.5, weight: .medium))
+                            .foregroundStyle(MailPaper.cardTextSoft)
+                    }
+                }
+                Spacer(minLength: Spacing.s0)
+            }
+            .padding(.leading, Spacing.s3)
+            .padding(.vertical, 10)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityElement(children: .combine)
+        .accessibilityAddTraits(.isButton)
+        .accessibilityIdentifier("navDrawer.item.send-a-christmas-card")
     }
 }
 

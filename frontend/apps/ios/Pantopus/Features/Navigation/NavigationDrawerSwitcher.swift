@@ -22,6 +22,8 @@ struct NavigationDrawerSwitchTarget: Identifiable, Equatable {
     var username: String?
     /// A business's logo.
     var logo: URL?
+    /// Pantopus has verified the business.
+    var isVerified = false
 }
 
 /// The menu's line under a business's name: it takes orders now, or has paused them. No line for one that doesn't take
@@ -67,7 +69,8 @@ extension NavigationDrawerViewModel {
                 sellsFood: sellsFood((membership.profile?.categories ?? []) + [membership.profile?.businessType ?? ""]),
                 isPublished: membership.profile?.isPublished,
                 username: membership.business.username,
-                logo: card.logoURL
+                logo: card.logoURL,
+                isVerified: card.verified
             )
         }
     }

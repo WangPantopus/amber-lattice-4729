@@ -983,7 +983,8 @@ extension RootTabView {
             access: drawerModel.accessByContext["business:\(target.id)"],
             sellsFood: target.sellsFood,
             isPublished: target.isPublished,
-            username: target.username
+            username: target.username,
+            isVerified: target.isVerified
         )
         if underMessages, model.selected == .messages {
             model.openBusinessTabUnderMessages(tab)
@@ -1021,6 +1022,7 @@ extension RootTabView {
         business.sellsFood = target.sellsFood
         business.isPublished = target.isPublished
         business.username = target.username
+        business.isVerified = target.isVerified
         if business != model.businessMode { model.businessMode = business }
     }
 
@@ -1177,13 +1179,8 @@ extension RootTabView {
         case .legal: BusinessLink(businessId: id, tab: .businessHome, routes: [.businessLegal(businessId: id)])
         case .file: BusinessLink(businessId: id, tab: .businessHome, routes: [.businessFile(businessId: id)])
         case .mail:
-            BusinessLink(businessId: id, tab: .businessCustomers, subTab: .loyalty, routes: [
-                .businessOwnerAt(businessId: id, opening: .mailOffers)
-            ])
-        case .reviews:
-            BusinessLink(businessId: id, tab: .businessCustomers, subTab: .reviews, routes: [
-                .businessOwnerAt(businessId: id, opening: .reviews)
-            ])
+            BusinessLink(businessId: id, tab: .businessCustomers, subTab: .loyalty, routes: [.businessMailOffers(businessId: id)])
+        case .reviews: BusinessLink(businessId: id, tab: .businessCustomers, subTab: .reviews)
         case .bookings: BusinessLink(businessId: id, tab: .businessOrders, subTab: .bookings)
         case .inbox: BusinessLink(businessId: id, tab: .businessOrders, subTab: .inbox)
         case .catalog: BusinessLink(businessId: id, tab: .businessCatalog, subTab: .items)

@@ -273,15 +273,14 @@ public final class CustomerHubViewModel: ListOfRowsDataSource {
     /// The Receipts segment's last row (spec 2.4's "Claim a guest receipt"): a quiet line, at the end of the list.
     private var claimReceiptSection: RowSection? {
         guard inHub, scope != .active, cursor == nil else { return nil }
-        return RowSection(id: "claimReceipt", rows: [
-            RowModel(
-                id: "customerHub.claimReceipt",
-                title: "Claim a guest receipt",
-                subtitle: Self.claimReceiptWords,
-                template: .statusChip,
-                leading: .typeIcon(.receipt, background: Theme.Color.appSurfaceSunken, foreground: Theme.Color.appTextSecondary)
-            )
-        ], style: rowStyle)
+        let row = RowModel(
+            id: "customerHub.claimReceipt",
+            title: "Claim a guest receipt",
+            subtitle: Self.claimReceiptWords,
+            template: .statusChip,
+            leading: .typeIcon(.receipt, background: Theme.Color.appSurfaceSunken, foreground: Theme.Color.appTextSecondary)
+        )
+        return RowSection(id: "claimReceipt", rows: [row], style: rowStyle)
     }
 }
 

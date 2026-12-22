@@ -12,7 +12,7 @@ import SwiftUI
 
 @Observable
 @MainActor
-final class BusinessReviewsModel {
+final class BusinessReviewRepliesModel {
     enum Phase: Equatable { case loading, empty, loaded, failed }
 
     private(set) var phase = Phase.loading
@@ -161,12 +161,12 @@ struct BusinessReviewsTab: View {
     private let businessName: String
     /// The person may answer for the business; without it the reviews read as they are.
     private let canReply: Bool
-    @State private var model: BusinessReviewsModel
+    @State private var model: BusinessReviewRepliesModel
 
     init(context: BusinessTabContext) {
         businessName = context.businessName
         canReply = context.access?.business("reviews.respond") == true
-        _model = State(initialValue: BusinessReviewsModel(businessId: context.businessId))
+        _model = State(initialValue: BusinessReviewRepliesModel(businessId: context.businessId))
     }
 
     var body: some View {
@@ -205,11 +205,7 @@ struct BusinessReviewsTab: View {
                         .accessibilityIdentifier("businessReviews.toReply")
                 }
                 ForEach(model.reviews) { review in
-                    ReviewReplyComposer(
-                        review: review,
-                        businessName: businessName,
-                        onSubmit: canReply ? { model.reply(to: review.id, with: $0) } : nil
-                    )
+                    ReviewReplyComposer(review: review, businessName: businessName, onSubmit: replier(to: review))
                 }
                 if model.hasMore { older }
             }
@@ -220,6 +216,11 @@ struct BusinessReviewsTab: View {
         // Its own task: the iOS 18 SDK cancels a refresh task on redraw (PR 4536).
         .refreshable { await Task { await model.read() }.value }
         .accessibilityIdentifier("businessReviews.list")
+    }
+
+    private func replier(to review: OwnerReviewItem) -> (@MainActor (String) -> Void)? {
+        guard canReply else { return nil }
+        return { model.reply(to: review.id, with: $0) }
     }
 
     /// Coming into view asks for the next page, again after each one.

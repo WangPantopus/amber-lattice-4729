@@ -284,23 +284,6 @@ struct AddressTodayTabView: View {
         }
     }
 
-    /// Today with no place to show: the quick strip first, as under a shown day's sky (2026-12-21), what waits, then
-    /// `card`. It scrolls: with a few rows waiting, or at the large text sizes, it is taller than a phone.
-    private func withoutPlace(@ViewBuilder _ card: () -> some View) -> some View {
-        ScrollView {
-            VStack(spacing: Spacing.s4) {
-                VStack(spacing: Spacing.s0) {
-                    TodayQuickStrip { askTopic = .today(homeId: nil) }
-                    TodayNeedsYouCard(model: needsYou)
-                    if PlansFlags.shared.plans { PlansTodayCards(gapAbove: true) }
-                }
-                .padding(.horizontal, Spacing.s4)
-                card()
-            }
-            .padding(.bottom, Spacing.s10)
-        }
-    }
-
     private func resolveHome() async {
         // Resolve on every appearance so saving/removing a private address
         // after visiting Today cannot leave the previous no-place result latched.
@@ -419,6 +402,23 @@ struct AddressTodayTabView: View {
 }
 
 extension AddressTodayTabView {
+    /// Today with no place to show: the quick strip first, as under a shown day's sky (2026-12-21), what waits, then
+    /// `card`. It scrolls: with a few rows waiting, or at the large text sizes, it is taller than a phone.
+    private func withoutPlace(@ViewBuilder _ card: () -> some View) -> some View {
+        ScrollView {
+            VStack(spacing: Spacing.s4) {
+                VStack(spacing: Spacing.s0) {
+                    TodayQuickStrip { askTopic = .today(homeId: nil) }
+                    TodayNeedsYouCard(model: needsYou)
+                    if PlansFlags.shared.plans { PlansTodayCards(gapAbove: true) }
+                }
+                .padding(.horizontal, Spacing.s4)
+                card()
+            }
+            .padding(.bottom, Spacing.s10)
+        }
+    }
+
     /// Could not ask which home is primary (offline, a dead spot, a 5xx).
     /// This is not "no home": say so and offer a retry rather than sending
     /// a verified resident off to claim an address they already own.
