@@ -59,7 +59,7 @@ final class PhoneVerificationModel: Identifiable {
 
     /// Closing would drop something: a number typed here, or a code already on its way.
     var holdsWork: Bool {
-        step == .code || phone != numberAtFirst
+        step == .code || (!phone.isEmpty && phone != numberAtFirst)
     }
 
     func wait(now: Date) -> Int {

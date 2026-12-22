@@ -37,7 +37,7 @@ struct PhoneVerificationSheet: View {
             }
             .scrollDismissesKeyboard(.interactively)
             .background(Theme.Color.appBg)
-            .mailClosesOnEscape("Cancel", dropsWords: model.isWorking || !model.phone.isEmpty) { dismiss() }
+            .mailClosesOnEscape("Cancel", dropsWords: model.isWorking || model.holdsWork) { dismiss() }
             .navigationTitle("Verify your phone")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
