@@ -184,6 +184,7 @@ struct EarnPayoutNudge: View {
                     .background(Theme.Color.primary50)
                     .clipShape(RoundedRectangle(cornerRadius: Radii.md, style: .continuous))
                     .pointerLift(cornerRadius: Radii.md)
+                    .mailTapReach(vertical: 7)
             }
             .buttonStyle(.plain)
             .accessibilityIdentifier("earnAddBankButton")

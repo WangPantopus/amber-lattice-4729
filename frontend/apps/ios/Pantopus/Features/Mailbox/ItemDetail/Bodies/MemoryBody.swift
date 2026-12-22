@@ -298,23 +298,36 @@ private struct MemoryVaultCard: View {
     }
 
     private var breadcrumb: some View {
-        ScrollView(.horizontal) {
-            HStack(spacing: Spacing.s1) {
-                ForEach(Array(vault.trail.enumerated()), id: \.element.id) { index, crumb in
-                    crumbChip(crumb)
-                    if index < vault.trail.count - 1 {
-                        Icon(.chevronRight, size: 11, color: Theme.Color.appTextMuted)
-                    }
+        Group {
+            if WideLayout.isBigScreen {
+                // The whole trail in sight, on a second line where it needs one.
+                ClaimChipFlow(spacing: Spacing.s1) { crumbs }
+                    .padding(Spacing.s2)
+            } else {
+                ScrollView(.horizontal) {
+                    HStack(spacing: Spacing.s1) { crumbs }
+                        .padding(.horizontal, Spacing.s2)
+                        .padding(.vertical, Spacing.s2)
                 }
+                .scrollIndicators(.hidden)
             }
-            .padding(.horizontal, Spacing.s2)
-            .padding(.vertical, Spacing.s2)
         }
-        .scrollIndicators(.hidden)
         .background(Theme.Color.appSurfaceSunken)
         .clipShape(RoundedRectangle(cornerRadius: Radii.md))
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("Path: " + vault.trail.map(\.label).joined(separator: ", "))
+    }
+
+    /// The trail's steps, each with the arrow after it.
+    private var crumbs: some View {
+        ForEach(Array(vault.trail.enumerated()), id: \.element.id) { index, crumb in
+            HStack(spacing: Spacing.s1) {
+                crumbChip(crumb)
+                if index < vault.trail.count - 1 {
+                    Icon(.chevronRight, size: 11, color: Theme.Color.appTextMuted)
+                }
+            }
+        }
     }
 
     private func crumbChip(_ crumb: MemoryVaultCrumb) -> some View {

@@ -56,6 +56,7 @@ struct FiledSummary: View {
                     .clipShape(Capsule())
                     .overlay(Capsule().stroke(Theme.Color.successLight, lineWidth: 1))
                     .pointerLift(cornerRadius: Radii.pill)
+                    .mailTapReach(horizontal: Spacing.s2, vertical: Spacing.s3)
             }
             .buttonStyle(.plain)
             .accessibilityIdentifier("unboxing_undo")

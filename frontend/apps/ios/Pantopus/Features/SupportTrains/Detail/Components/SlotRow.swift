@@ -155,6 +155,7 @@ public struct SlotRow: View {
                         .background(onSignUp == nil ? Theme.Color.appBorderStrong : Theme.Color.primarySolid)
                         .clipShape(RoundedRectangle(cornerRadius: Radii.md, style: .continuous))
                         .pointerLift(cornerRadius: Radii.md)
+                        .mailTapReach(horizontal: Spacing.s1, vertical: 7)
                 }
             )
             Group {

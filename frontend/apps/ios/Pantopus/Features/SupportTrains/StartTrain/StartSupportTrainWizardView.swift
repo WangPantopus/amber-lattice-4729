@@ -210,7 +210,7 @@ private struct StartSupportTrainWhoAndWhyStep: View {
                 .font(.system(size: 11))
                 .foregroundStyle(Theme.Color.appTextMuted)
             Button { viewModel.retryBeneficiarySearch() } label: {
-                Text("Try again").pointerHighlight(outset: Spacing.s2)
+                Text("Try again").pointerHighlight(outset: Spacing.s2).mailTapReach(horizontal: Spacing.s2, vertical: Spacing.s3)
             }
             .font(.system(size: 11, weight: .semibold))
             .foregroundStyle(Theme.Color.primaryInk)
@@ -469,6 +469,7 @@ private struct StartSupportTrainWhatAndWhenStep: View {
                             .overlay(Circle().stroke(isOn ? Theme.Color.primary600 : Theme.Color.appBorder, lineWidth: 1))
                             .clipShape(Circle())
                             .pointerLift(cornerRadius: Radii.pill)
+                            .mailTapReach(horizontal: Spacing.s1, vertical: Spacing.s1)
                     }
                     .buttonStyle(.plain)
                     .accessibilityLabel(Self.weekdayNames[day])
@@ -573,33 +574,33 @@ private struct StartSupportTrainWhatAndWhenStep: View {
 
     private var slotDurationSection: some View {
         LabeledField("SLOT LENGTH") {
-            ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: Spacing.s2) {
-                    ForEach(StartSupportTrainSlotDuration.allCases) { option in
-                        let isActive = viewModel.slotDuration == option
-                        Button {
-                            viewModel.selectSlotDuration(option)
-                        } label: {
-                            Text(option.title)
-                                .font(.system(size: 12, weight: .semibold))
-                                .foregroundStyle(
-                                    isActive ? Theme.Color.appTextInverse : Theme.Color.appTextStrong
+            // All in sight on a big screen, on more lines where they need them; a phone's row scrolls sideways.
+            BizChipRow(spacing: WideLayout.isBigScreen ? Spacing.s3 : Spacing.s2) {
+                ForEach(StartSupportTrainSlotDuration.allCases) { option in
+                    let isActive = viewModel.slotDuration == option
+                    Button {
+                        viewModel.selectSlotDuration(option)
+                    } label: {
+                        Text(option.title)
+                            .font(.system(size: 12, weight: .semibold))
+                            .foregroundStyle(
+                                isActive ? Theme.Color.appTextInverse : Theme.Color.appTextStrong
+                            )
+                            .padding(.horizontal, Spacing.s3)
+                            .frame(height: 32)
+                            .background(isActive ? Theme.Color.primarySolid : Theme.Color.appSurface)
+                            .overlay(
+                                Capsule().stroke(
+                                    isActive ? Theme.Color.primary600 : Theme.Color.appBorder,
+                                    lineWidth: 1
                                 )
-                                .padding(.horizontal, Spacing.s3)
-                                .frame(height: 32)
-                                .background(isActive ? Theme.Color.primarySolid : Theme.Color.appSurface)
-                                .overlay(
-                                    Capsule().stroke(
-                                        isActive ? Theme.Color.primary600 : Theme.Color.appBorder,
-                                        lineWidth: 1
-                                    )
-                                )
-                                .clipShape(Capsule())
-                                .pointerLift(cornerRadius: Radii.pill)
-                        }
-                        .buttonStyle(.plain)
-                        .accessibilityIdentifier("startSupportTrainSlotDuration_\(option.rawValue)")
+                            )
+                            .clipShape(Capsule())
+                            .pointerLift(cornerRadius: Radii.pill)
+                            .mailTapReach(vertical: 6)
                     }
+                    .buttonStyle(.plain)
+                    .accessibilityIdentifier("startSupportTrainSlotDuration_\(option.rawValue)")
                 }
             }
         }

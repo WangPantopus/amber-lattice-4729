@@ -459,7 +459,7 @@ public struct ManageTrainView: View {
                     .font(.system(size: 13.5))
                     .foregroundStyle(Theme.Color.appTextSecondary)
                 Button { Task { await viewModel.refresh() } } label: {
-                    Text("Retry organizer details").pointerHighlight(outset: Spacing.s2)
+                    Text("Retry organizer details").pointerHighlight(outset: Spacing.s2).mailTapReach(vertical: Spacing.s3)
                 }
                 .accessibilityIdentifier("manageTrainRetryDetails")
             }

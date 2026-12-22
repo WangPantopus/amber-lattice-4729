@@ -293,6 +293,7 @@ struct ListenButton: View {
                 .background(accent ? Theme.Color.categoryTranslationBg : Theme.Color.appSurfaceSunken)
                 .clipShape(Circle())
                 .pointerLift(cornerRadius: Radii.pill)
+                .mailTapReach(horizontal: 9, vertical: 9)
         }
         .buttonStyle(.plain)
         .frame(minWidth: 44, minHeight: 44)
