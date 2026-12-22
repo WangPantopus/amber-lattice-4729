@@ -120,6 +120,8 @@ public struct StatusWaitingView: View {
                     .accessibilityIdentifier("statusSecondaryCta")
                 }
             }
+            // A button, not a banner, across a wide iPad window (560 pt, centered).
+            .padBottomActionWidth()
             // Half folded like a book, on one side of the iPhone Duo's fold; the bar itself stays full width.
             .besideFold()
             .padding(.horizontal, Spacing.s4)

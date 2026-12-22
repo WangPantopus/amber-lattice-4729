@@ -163,8 +163,9 @@ public struct PulseComposeView: View {
                 },
                 onDismiss: { showsPlacePicker = false }
             )
-            .presentationDetents([.medium, .large])
-            .presentationDragIndicator(.visible)
+            // As a card sized to its content the search list would grow and shrink with its results: a steady height.
+            .frame(idealHeight: 560)
+            .presentationDetentsFittingContentOnIPad([.medium, .large], dragIndicator: .visible)
         }
         .overlay(alignment: .bottom) {
             if let toast = viewModel.toast {
@@ -277,11 +278,14 @@ public struct PulseComposeView: View {
                 Task { await viewModel.loadForEdit() }
             }
         case .ready:
-            PulseComposeContent(
-                state: viewModel.contentState,
-                actions: actions.withPostLayers(of: viewModel),
-                returnsToField: viewModel.returnsToField
-            )
+            // The post as Pulse will show it, beside the fields where the window holds two columns.
+            PulseComposeBesidePreview(state: viewModel.contentState, postType: viewModel.effectivePostType) {
+                PulseComposeContent(
+                    state: viewModel.contentState,
+                    actions: actions.withPostLayers(of: viewModel),
+                    returnsToField: viewModel.returnsToField
+                )
+            }
             // Words the AI suggested are checked before they go out under the person's name.
             .alert(
                 "Post this?",

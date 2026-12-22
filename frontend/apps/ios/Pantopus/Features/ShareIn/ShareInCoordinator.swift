@@ -305,7 +305,8 @@ private struct ShareInCover: View {
                 .accessibilityIdentifier("shareIn.cover.close")
         }
         .padding(Spacing.s5)
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        // Half folded like a book, Cancel keeps beside the fold instead of on the crease.
+        .centeredClearOfFold()
         .background(Theme.Color.appBg.ignoresSafeArea())
     }
 }

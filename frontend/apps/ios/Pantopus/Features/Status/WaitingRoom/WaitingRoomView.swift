@@ -112,37 +112,59 @@ public struct WaitingRoomView: View {
     @ViewBuilder
     private var loadedFrame: some View {
         ScrollView {
-            VStack(spacing: Spacing.s5) {
+            // Where the window holds two columns: the claim and where it is (halo, address, timeline) on the left,
+            // what to do about it (approvals, the reviewer's note, manage) on the right. One column (phones, narrow
+            // windows) keeps this order and spacing. Each section fills its column's width and centers in it, as the
+            // stack did.
+            WideColumns {
                 HaloCircle(
                     tone: viewModel.content.halo.tone,
                     icon: viewModel.content.halo.icon,
                     isPulsing: viewModel.content.halo.isPulsing
                 )
                 .padding(.top, Spacing.s2)
-                headlineBlock
-                addressRow
+                .frame(maxWidth: .infinity)
+                .placeColumn(.leading, order: 0)
+                section(headlineBlock, .leading, order: 1)
+                section(addressRow, .leading, order: 2)
                 if !viewModel.content.approvalSteps.isEmpty {
-                    WaitingRoomApprovalCard(
-                        steps: viewModel.content.approvalSteps,
-                        busyKey: viewModel.approvalBusyKey,
-                        notice: viewModel.approvalNotice
-                    ) { key in
-                        Task { await viewModel.handleApprovalAction(key) }
-                    }
+                    section(
+                        WaitingRoomApprovalCard(
+                            steps: viewModel.content.approvalSteps,
+                            busyKey: viewModel.approvalBusyKey,
+                            notice: viewModel.approvalNotice
+                        ) { key in
+                            Task { await viewModel.handleApprovalAction(key) }
+                        },
+                        .trailing,
+                        order: 3
+                    )
                 }
                 if let note = viewModel.content.reviewerNote {
-                    WaitingRoomReviewerNoteCard(note: note)
+                    section(WaitingRoomReviewerNoteCard(note: note), .trailing, order: 4)
                 }
-                timelineCard
-                StatusPillView(pill: viewModel.content.etaPill)
-                manageSection
-                Spacer(minLength: Spacing.s4)
+                section(timelineCard, .leading, order: 5)
+                section(StatusPillView(pill: viewModel.content.etaPill), .leading, order: 6)
+                section(manageSection, .trailing, order: 7)
             }
-            .padding(.horizontal, Spacing.s5)
-            .padding(.vertical, Spacing.s4)
+            .wideColumnsMargins(Spacing.s5)
+            .padding(.top, Spacing.s4)
+            // The stack's last spacing and its closing spacer.
+            .padding(.bottom, Spacing.s4 + Spacing.s5 + Spacing.s4)
             .frame(maxWidth: .infinity)
         }
+        // On a window that holds both columns the room takes the window's whole width.
+        .wideColumnsScreen()
         stickyDock
+    }
+
+    /// A section after the first, `Spacing.s5` below the one before it; the first in the trailing column starts level
+    /// with the halo.
+    private func section(_ view: some View, _ column: PlaceColumn, order: Int) -> some View {
+        view
+            .frame(maxWidth: .infinity)
+            .padding(.top, Spacing.s5)
+            .placeColumn(column, order: order, trimsTop: column == .trailing ? Spacing.s5 : 0)
     }
 
     private var headlineBlock: some View {
@@ -240,6 +262,7 @@ public struct WaitingRoomView: View {
                 .accessibilityIdentifier("waitingRoomSecondaryCta")
             }
             // Half folded like a book, on one side of the iPhone Duo's fold; the bar itself stays full width.
+            .padBottomActionWidth()
             .besideFold()
             .padding(.horizontal, Spacing.s4)
             .padding(.top, Spacing.s3)

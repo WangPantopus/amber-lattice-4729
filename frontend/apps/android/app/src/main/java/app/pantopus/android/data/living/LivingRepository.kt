@@ -35,6 +35,14 @@ class LivingRepository
             time: String,
         ): NetworkResult<LivingAskAnswer> = guarded { api.askMap(LivingAskBody(q, box.south, box.west, box.north, box.east, time)) }
 
+        /** Unified 5-type Pulse autocomplete for the map's box and time. */
+        suspend fun suggest(
+            q: String,
+            box: ReinventedBox?,
+            time: String,
+        ): NetworkResult<LivingSuggestResponse> =
+            guarded { api.suggest(LivingSuggestBody(q, box?.south, box?.west, box?.north, box?.east, time)) }
+
         /** CONTRACT 9b: Atlas search, a page after [cursor]. */
         suspend fun atlasSearch(
             q: String,

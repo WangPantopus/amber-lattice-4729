@@ -23,7 +23,7 @@ struct PlanPrivatePreviewScreen: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: Spacing.s4) {
                     Text.planOverline("What the people you invite see")
-                    card
+                    PlanPrivatePreviewCard(model: model)
                     inviteHeader.padding(.top, Spacing.s1)
                     inviteList
                     HStack(spacing: 10) {
@@ -52,61 +52,6 @@ struct PlanPrivatePreviewScreen: View {
         .task { if model.privacy.peoplePhase == .idle { await model.privacy.loadPeople() } }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("planPreview")
-    }
-
-    // MARK: - The card
-
-    private var card: some View {
-        VStack(alignment: .leading, spacing: Spacing.s2) {
-            PlanTagRow {
-                PlanTypeTag(kind: model.kind, text: model.privacy.occasion?.text)
-                PlanPrivateChip()
-                if model.isOnline { PlanOnlineChip() }
-            }
-            Text(model.effectiveTitle)
-                .planFont(.h3)
-                .foregroundStyle(Theme.Color.appText)
-                .fixedSize(horizontal: false, vertical: true)
-            VStack(alignment: .leading, spacing: Spacing.s1) {
-                PlanFactRow(icon: .calendar, text: whenLine)
-                if let line = model.repeatLine { PlanRepeatLine(text: line, spoken: model.repeatSpoken) }
-                PlanFactRow(icon: model.whereKind == .home ? .home : model.isOnline ? .video : .mapPin, text: whereLine)
-            }
-            HStack(spacing: 10) {
-                PlanAvatar(name: model.hostName, size: 30)
-                (Text(model.hostName).fontWeight(.semibold)
-                    + Text(" · \(model.spots) \(model.kind == .playdate ? "families" : "spots")"))
-                    .planFont(.small)
-                    .foregroundStyle(Theme.Color.appText)
-            }
-        }
-        .padding(Spacing.s4)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(RoundedRectangle(cornerRadius: Radii.xl2, style: .continuous).fill(Theme.Color.appSurface))
-        .overlay(RoundedRectangle(cornerRadius: Radii.xl2, style: .continuous).stroke(Theme.Color.appBorder, lineWidth: 1))
-        .accessibilityElement(children: .combine)
-    }
-
-    /// "Tue, Nov 17 · 6:30–7:30 AM"; a playdate shows its part of the day, as on the public preview.
-    private var whenLine: String {
-        if model.picksDate { return "Picking a date" } // find a date: the card says so until the host picks
-        guard model.kind == .playdate else { return PlanFormat.when(start: model.effectiveStart, end: model.end) }
-        let hour = Calendar.current.component(.hour, from: model.effectiveStart)
-        let part: PlanDayPart = hour < 12 ? .morning : hour < 17 ? .afternoon : hour < 21 ? .evening : .night
-        return PlanFormat.dayPartPhrase(part, day: model.effectiveStart)
-    }
-
-    /// "Heritage Park, Camas" (the place by name); at the host's home, the area until they're in.
-    private var whereLine: String {
-        if model.isOnline { return PlanOnlineCopy.word }
-        let city = model.previewArea.map { $0.hasPrefix("Near ") ? String($0.dropFirst(5)) : $0 }
-        if model.whereKind == .home {
-            let first = PlanCardLines.firstName(model.hostName)
-            return [model.previewArea, "at \(first)'s place"].compactMap { $0 }.joined(separator: " · ")
-        }
-        let name = model.place?.name ?? "The place"
-        guard let city, !name.localizedCaseInsensitiveContains(city) else { return name }
-        return "\(name), \(city)"
     }
 
     // MARK: - Invite
@@ -218,5 +163,64 @@ struct PlanPrivatePreviewScreen: View {
         .padding(.vertical, Spacing.s3)
         .background(Theme.Color.appSurface)
         .overlay(alignment: .top) { Divider().overlay(Theme.Color.appBorder) }
+    }
+}
+
+/// A private plan's card as the people the host invites see it: the "Private" chip, the place by name. On the Preview
+/// step and, on a big screen, beside the details form while the plan is private.
+struct PlanPrivatePreviewCard: View {
+    let model: PlanComposerModel
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: Spacing.s2) {
+            PlanTagRow {
+                PlanTypeTag(kind: model.kind, text: model.privacy.occasion?.text)
+                PlanPrivateChip()
+                if model.isOnline { PlanOnlineChip() }
+            }
+            Text(model.effectiveTitle)
+                .planFont(.h3)
+                .foregroundStyle(Theme.Color.appText)
+                .fixedSize(horizontal: false, vertical: true)
+            VStack(alignment: .leading, spacing: Spacing.s1) {
+                PlanFactRow(icon: .calendar, text: whenLine)
+                if let line = model.repeatLine { PlanRepeatLine(text: line, spoken: model.repeatSpoken) }
+                PlanFactRow(icon: model.whereKind == .home ? .home : model.isOnline ? .video : .mapPin, text: whereLine)
+            }
+            HStack(spacing: 10) {
+                PlanAvatar(name: model.hostName, size: 30)
+                (Text(model.hostName).fontWeight(.semibold)
+                    + Text(" · \(model.spots) \(model.kind == .playdate ? "families" : "spots")"))
+                    .planFont(.small)
+                    .foregroundStyle(Theme.Color.appText)
+            }
+        }
+        .padding(Spacing.s4)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(RoundedRectangle(cornerRadius: Radii.xl2, style: .continuous).fill(Theme.Color.appSurface))
+        .overlay(RoundedRectangle(cornerRadius: Radii.xl2, style: .continuous).stroke(Theme.Color.appBorder, lineWidth: 1))
+        .accessibilityElement(children: .combine)
+    }
+
+    /// "Tue, Nov 17 · 6:30–7:30 AM"; a playdate shows its part of the day, as on the public preview.
+    private var whenLine: String {
+        if model.picksDate { return "Picking a date" } // find a date: the card says so until the host picks
+        guard model.kind == .playdate else { return PlanFormat.when(start: model.effectiveStart, end: model.end) }
+        let hour = Calendar.current.component(.hour, from: model.effectiveStart)
+        let part: PlanDayPart = hour < 12 ? .morning : hour < 17 ? .afternoon : hour < 21 ? .evening : .night
+        return PlanFormat.dayPartPhrase(part, day: model.effectiveStart)
+    }
+
+    /// "Heritage Park, Camas" (the place by name); at the host's home, the area until they're in.
+    private var whereLine: String {
+        if model.isOnline { return PlanOnlineCopy.word }
+        let city = model.previewArea.map { $0.hasPrefix("Near ") ? String($0.dropFirst(5)) : $0 }
+        if model.whereKind == .home {
+            let first = PlanCardLines.firstName(model.hostName)
+            return [model.previewArea, "at \(first)'s place"].compactMap { $0 }.joined(separator: " · ")
+        }
+        let name = model.place?.name ?? "The place"
+        guard let city, !name.localizedCaseInsensitiveContains(city) else { return name }
+        return "\(name), \(city)"
     }
 }

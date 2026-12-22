@@ -431,8 +431,7 @@ struct MomentsStudioEdit: View {
 
     private var tray: some View {
         MomentsStudioEditTray(model: model)
-            .presentationDetents([.medium])
-            .presentationDragIndicator(.visible)
+            .presentationDetentsFittingContentOnIPad([.medium], dragIndicator: .visible)
             .presentationBackground { Theme.Color.appSurface.environment(\.colorScheme, .dark) }
             .environment(\.colorScheme, .dark)
     }

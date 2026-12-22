@@ -67,11 +67,14 @@ struct BusinessSchedulingSettingsView: View {
                     .padding(.horizontal, Spacing.s1)
                     .padding(.top, Spacing.s1)
 
-                confirmationCard
-                schedulingGroup
-                notificationsGroup
-                if !model.isGated { paymentsGroup }
-                if model.isGated { gatedNote }
+                // Where the screen holds two phone-wide columns, the groups sit in two; elsewhere one column.
+                WideColumns {
+                    confirmationCard.schedulingSection(.leading, order: 0, spacing: Spacing.s3)
+                    schedulingGroup.schedulingSection(.leading, order: 1, spacing: Spacing.s3)
+                    notificationsGroup.schedulingSection(.trailing, order: 2, spacing: Spacing.s3)
+                    if !model.isGated { paymentsGroup.schedulingSection(.trailing, order: 3, spacing: Spacing.s3) }
+                    if model.isGated { gatedNote.schedulingSection(.trailing, order: 4, spacing: Spacing.s3) }
+                }
 
                 Color.clear.frame(height: Spacing.s8)
             }

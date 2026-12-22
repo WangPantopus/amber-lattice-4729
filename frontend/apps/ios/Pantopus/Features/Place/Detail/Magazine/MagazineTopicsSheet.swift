@@ -71,8 +71,8 @@ struct MagazineTopicsSheet: View {
             }
         }
         .task { await model.loadPreferences() }
-        .presentationDetents([.medium, .large])
-        .presentationDragIndicator(.visible)
+        .modifier(MagazineTopicsCardHeight())
+        .presentationDetentsFittingContentOnIPad([.medium, .large], dragIndicator: .visible)
         .accessibilityIdentifier("aroundYouTopicsSheet")
     }
 
@@ -112,5 +112,16 @@ struct MagazineTopicsSheet: View {
         .accessibilityHint(muted ? "Shows \(topic.label) again." : "Mutes \(topic.label).")
         .accessibilityAddTraits(.isToggle)
         .accessibilityIdentifier("aroundYouTopic_\(topic.id)")
+    }
+}
+
+/// A navigation stack doesn't size itself to what it shows, so the card in the middle of an iPad window
+/// (`presentationDetentsFittingContentOnIPad`) is given the height of the note and the topics; it scrolls past that.
+/// Phones keep their detents.
+private struct MagazineTopicsCardHeight: ViewModifier {
+    @Environment(\.sheetIsFittedCard) private var isFittedCard
+
+    func body(content: Content) -> some View {
+        content.frame(idealHeight: isFittedCard ? 600 : nil)
     }
 }

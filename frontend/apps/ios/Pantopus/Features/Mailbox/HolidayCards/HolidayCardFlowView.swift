@@ -92,18 +92,9 @@ struct HolidayCardFlowView: View {
                 ScrollView {
                     VStack(alignment: .leading, spacing: Spacing.s3) {
                         content
-                        if viewModel.step == .sent, viewModel.sent != nil || viewModel.listResults != nil {
-                            if postageOn {
-                                HolidayCardPaperButton(title: "Send another card", fullWidth: true) { viewModel.startOver() }
-                                    .accessibilityIdentifier("sendAnotherCard")
-                            }
-                            // The fastest second card (experience plan Part 6).
-                            if viewModel.canSendAnother, viewModel.design != nil {
-                                HolidayCardPaperButton(title: "Send this card to someone else", fullWidth: true) {
-                                    viewModel.sendThisCardAgain()
-                                }
-                                .accessibilityIdentifier("sendThisCardAgain")
-                            }
+                        // In two columns the sent screen puts them beside the card, under its own buttons.
+                        if padRoom != .twoColumns, let another = sendAnother {
+                            another
                         }
                     }
                     .frame(maxWidth: column.width)
@@ -179,8 +170,7 @@ struct HolidayCardFlowView: View {
                 forMedia: viewModel.stampsForMedia,
                 season: StampSeasonWords(viewModel.cards)
             )
-            .presentationDetents([.large])
-            .presentationDragIndicator(.visible)
+            .presentationDetentsFittingContentOnIPad([.large], dragIndicator: .visible)
         }
         // Stamps bought (or spent elsewhere): whether a photo and greeting can go, read again without leaving the step.
         .onChange(of: viewModel.stamps.balance?.paidRemaining) { old, _ in
@@ -196,8 +186,7 @@ struct HolidayCardFlowView: View {
             set: { if !$0, viewModel.asksTown { viewModel.townCancelled() } }
         )) {
             CardTravelTownSheet(onChosen: viewModel.townChosen, onCancel: viewModel.townCancelled)
-                .presentationDetents([.medium, .large])
-                .presentationDragIndicator(.visible)
+                .presentationDetentsFittingContentOnIPad([.medium, .large], dragIndicator: .visible)
         }
         // Seal it by hand: the table over the flow, from Look it over until Done.
         .modifier(CardTableSendCover(viewModel: viewModel, onDone: done))
@@ -281,6 +270,10 @@ struct HolidayCardFlowView: View {
     /// and Look it over as two columns (the card beside its words) from `HolidayCardPad.twoColumnsFrom`, below the
     /// accessibility text sizes. Everything else, phones and the iPhone Duo and narrower windows keep the phone's page.
     private var padRoom: HolidayCardPadRoom {
+        // On its way, a list on its way and Today's card: the card beside what to do next.
+        if showsSent {
+            return HolidayCardPad.hasTwoColumns(width: width, typeSize: dynamicTypeSize) ? .twoColumns : .phone
+        }
         guard viewModel.cards?.open == true, viewModel.today == nil else { return .phone }
         switch viewModel.step {
         case .pick:
@@ -302,6 +295,19 @@ struct HolidayCardFlowView: View {
         case .sent:
             return .phone
         }
+    }
+
+    /// A card or a list just sent, or today's card: the sent screen, not a step.
+    private var showsSent: Bool {
+        guard viewModel.cards != nil else { return false }
+        return viewModel.step == .sent ? viewModel.sent != nil || viewModel.listResults != nil : viewModel.today != nil
+    }
+
+    /// "Send another card" and "Send this card to someone else" under a card or a list just sent; nil when neither shows.
+    private var sendAnother: HolidayCardSendAnother? {
+        guard viewModel.step == .sent, viewModel.sent != nil || viewModel.listResults != nil else { return nil }
+        let another = HolidayCardSendAnother(viewModel: viewModel, postageOn: postageOn)
+        return another.isEmpty ? nil : another
     }
 
     /// The step's column, as wide as it gets and its margin at each side: 560 and 16, as on a phone, unless the iPad's
@@ -444,7 +450,8 @@ struct HolidayCardFlowView: View {
                 results: results,
                 cards: cards,
                 onDone: done,
-                onSeeInSent: onSeeInSent.map { open in { open(nil) } }
+                onSeeInSent: onSeeInSent.map { open in { open(nil) } },
+                sendAnother: padRoom == .twoColumns ? sendAnother : nil
             )
         } else if viewModel.step == .sent, let sent = viewModel.sent {
             HolidayCardSentView(
@@ -453,7 +460,8 @@ struct HolidayCardFlowView: View {
                 cards: cards,
                 title: sent.byLink ? "Your card" : "On its way",
                 onDone: done,
-                onSeeInSent: onSeeInSent.map { open in { open(sent.id) } }
+                onSeeInSent: onSeeInSent.map { open in { open(sent.id) } },
+                sendAnother: padRoom == .twoColumns ? sendAnother : nil
             )
         } else if let today = viewModel.today {
             HolidayCardSentView(viewModel: viewModel, card: today, cards: cards, title: "Today’s card", onDone: onClose)
@@ -625,6 +633,37 @@ private struct ShelfBarMotion: ViewModifier {
 }
 
 // MARK: - The card flow on an iPad
+
+/// "Send another card" (with digital stamps) and "Send this card to someone else" (the fastest second card, experience
+/// plan Part 6), once a card or a list is on its way.
+struct HolidayCardSendAnother: View {
+    let viewModel: HolidayCardFlowViewModel
+    let postageOn: Bool
+
+    private var sendsThisAgain: Bool {
+        viewModel.canSendAnother && viewModel.design != nil
+    }
+
+    /// Neither button shows.
+    var isEmpty: Bool {
+        !postageOn && !sendsThisAgain
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: Spacing.s3) {
+            if postageOn {
+                HolidayCardPaperButton(title: "Send another card", fullWidth: true) { viewModel.startOver() }
+                    .accessibilityIdentifier("sendAnotherCard")
+            }
+            if sendsThisAgain {
+                HolidayCardPaperButton(title: "Send this card to someone else", fullWidth: true) {
+                    viewModel.sendThisCardAgain()
+                }
+                .accessibilityIdentifier("sendThisCardAgain")
+            }
+        }
+    }
+}
 
 /// How a step of the card flow uses the room it has (`HolidayCardFlowView.padRoom`).
 enum HolidayCardPadRoom {

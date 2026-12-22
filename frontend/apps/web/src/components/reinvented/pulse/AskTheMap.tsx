@@ -1,36 +1,172 @@
 'use client';
 
-// Ask the map (Pulse, reinvented, phase 4; coord/CONTRACT.md §9b): type "cozy study cafe" and the matching pins in view
-// light up while the rest dim. The words and the map's own box go in a POST body, never in an address, and are never
-// kept. The server answers only what this reader's map already shows for the time in view; the map lights those.
-//
-// The same field finds places too (founder, 2026-11-29): as the words are typed, up to four towns or places come first
-// ("Seattle, WA", from today's place lookup, the one Places you follow uses), and picking one takes the map there; the
-// action that lights matching pins in view comes under them, unchanged.
+// Ask the map & unified 5-type Pulse search (CONTRACT 9b + unified suggest + grounded AI answer card):
+//   - Empty focus: starter chips ("What's around", "This weekend", "Food & coffee", "Lost & found") + recent searches.
+//   - Typing: live 5-type autocomplete (Places & addresses · Nearby businesses · Posts & Moments · Plans · People)
+//     via POST /api/reinvented/suggest (body only, never in URL or logs) + prominent "Ask the map" sparkle action.
+//   - Submitting: calls POST /api/reinvented/map/ask, lighting matching post/moment/plan pins and surfacing a
+//     grounded answer card with clickable citations and All-time fallback recovery.
 
 import { useEffect, useRef, useState } from 'react';
-import { MapPin, Navigation, Search, Sparkles, UserRoundSearch, X } from 'lucide-react';
+import {
+  Calendar,
+  Clock,
+  Coffee,
+  FileText,
+  MapPin,
+  Navigation,
+  Search,
+  Sparkles,
+  Store,
+  User,
+  UserRoundSearch,
+  X,
+} from 'lucide-react';
 import { geo } from '@pantopus/api';
 import type { Ring } from '@pantopus/api/endpoints/moments';
 import { post } from '@pantopus/api/client';
 import { isSwitchedOff, useRereadSwitch } from '../switchOff';
 import { searchError } from './AtlasSearch';
+import type { PulseAnswer } from './PulseAnswerCard';
 import type { Box, MapData, MapTime, Point } from './listApi';
 import './search.css';
 
 interface Match {
-  type: 'moment' | 'post';
+  type: 'moment' | 'post' | 'plan';
   id: string;
   words: string[];
 }
 
-/** The lit pins, by the map's pin key, with the words each matched; null while nothing is asked. */
+export interface PulseSuggestStarter {
+  id: string;
+  label: string;
+  query: string;
+  icon: string;
+}
+
+export interface PulseSuggestPlace {
+  id: string;
+  kind: 'address' | 'place';
+  title: string;
+  subtitle?: string | null;
+  label: string;
+  lat: number;
+  lng: number;
+  is_address: boolean;
+  distance_m?: number | null;
+}
+
+export interface PulseSuggestBusiness {
+  id: string;
+  kind: 'business' | 'listing';
+  title: string;
+  subtitle?: string | null;
+  category?: string | null;
+  lat?: number | null;
+  lng?: number | null;
+  distance_m?: number | null;
+  serves_area?: boolean;
+  open_now?: boolean | null;
+  on_pantopus?: boolean;
+  verified?: boolean;
+  business_user_id?: string | null;
+  username?: string | null;
+  listing_id?: string | null;
+}
+
+export interface PulseSuggestPost {
+  id: string;
+  kind: 'post' | 'moment';
+  title: string;
+  subtitle?: string | null;
+  author_name?: string | null;
+  lat?: number | null;
+  lng?: number | null;
+  created_at?: string | null;
+  outside_time?: boolean;
+}
+
+export interface PulseSuggestPlan {
+  id: string;
+  kind: 'plan';
+  title: string;
+  subtitle?: string | null;
+  lat?: number | null;
+  lng?: number | null;
+  starts_at?: string | null;
+  place_name?: string | null;
+}
+
+export interface PulseSuggestPerson {
+  id: string;
+  kind: 'person';
+  title: string;
+  subtitle?: string | null;
+  username: string;
+  avatar_url?: string | null;
+}
+
+interface SuggestResponse {
+  intent: string;
+  starters: PulseSuggestStarter[];
+  places: PulseSuggestPlace[];
+  businesses: PulseSuggestBusiness[];
+  posts: PulseSuggestPost[];
+  plans: PulseSuggestPlan[];
+  people: PulseSuggestPerson[];
+}
+
+const DEFAULT_STARTERS: PulseSuggestStarter[] = [
+  { id: 'whats-around', label: "What's around", query: "What's around", icon: 'sparkles' },
+  { id: 'this-weekend', label: 'This weekend', query: "What's happening this weekend?", icon: 'calendar' },
+  { id: 'food-coffee', label: 'Food & coffee', query: 'Best coffee and food nearby', icon: 'coffee' },
+  { id: 'lost-found', label: 'Lost & found', query: 'Lost and found', icon: 'search' },
+];
+
+const RECENT_STORAGE_PREFIX = 'pantopus.pulse.recentAsks.';
+const MAX_RECENTS = 4;
+
+function readRecentAsks(account: string | null | undefined): string[] {
+  if (!account || typeof window === 'undefined') return [];
+  try {
+    const raw = JSON.parse(window.localStorage.getItem(RECENT_STORAGE_PREFIX + account) || '[]');
+    return Array.isArray(raw) ? raw.filter((x) => typeof x === 'string' && x.trim().length >= 2).slice(0, MAX_RECENTS) : [];
+  } catch {
+    return [];
+  }
+}
+
+function writeRecentAsk(account: string | null | undefined, query: string): string[] {
+  const clean = query.trim();
+  if (!account || clean.length < 2 || typeof window === 'undefined') return [];
+  const next = [clean, ...readRecentAsks(account).filter((r) => r.toLowerCase() !== clean.toLowerCase())].slice(0, MAX_RECENTS);
+  try {
+    window.localStorage.setItem(RECENT_STORAGE_PREFIX + account, JSON.stringify(next));
+  } catch {
+    // Ignore storage errors.
+  }
+  return next;
+}
+
+function formatMiles(meters: number | null | undefined): string | null {
+  if (meters == null || !Number.isFinite(meters)) return null;
+  const mi = meters / 1609.344;
+  if (mi < 0.1) return '<0.1 mi';
+  if (mi < 10) return `${mi.toFixed(1)} mi`;
+  return `${Math.round(mi)} mi`;
+}
+
+/** The lit pins, by the map's pin key, with optional grounded answer & recovery info; null while nothing is asked. */
 export interface Lit {
   q: string;
   pins: Map<string, string[]>;
   more: boolean;
   /** The part of the map that was asked about: the answer says nothing of any other. */
   box?: Box;
+  intent?: string;
+  answer?: PulseAnswer | null;
+  fallbackTime?: string | null;
+  fallbackCount?: number;
 }
 
 const boxKey = (b: Box | null | undefined) => (b ? `${b.south},${b.west},${b.north},${b.east}` : '');
@@ -50,13 +186,9 @@ export interface FoundPlace extends Point {
   kind?: string;
 }
 
-/** How many places the lens offers above its words' own action. */
 const MOST_PLACES = 4;
 
-/**
- * The towns and places for the typed words, from today's place lookup (GET /api/geo/autocomplete, as Places you follow
- * picks with): street addresses left out, each named with its region. The lookup asks from three letters on.
- */
+/** Fallback place lookup when `placesOnly` (Explore mode, where no map box is sent). */
 function usePlaces(
   words: string,
   near: { lat: number; lng: number } | null,
@@ -86,10 +218,8 @@ function usePlaces(
           }
           setFound({ q, places });
         })
-        // A failed lookup only leaves the places out: the words still ask the map. It is kept apart from "no place by
-        // that name", so the field that finds places only can say which it was.
         .catch(() => !stop.signal.aborted && setFound({ q, places: [], failed: true }));
-    }, 300);
+    }, 240);
     return () => {
       window.clearTimeout(wait);
       stop.abort();
@@ -99,19 +229,78 @@ function usePlaces(
   return { places: mine ? found.places : [], said: !mine || found.places.length ? null : found.failed ? 'failed' : 'none' };
 }
 
-/** A Moment lights its ring (or the reader's own kept pin); a post lights its mark. */
+/** Unified 5-type suggest hook (`POST /api/reinvented/suggest`, 180 ms debounce). */
+function usePulseSuggest(
+  words: string,
+  box: Box | null,
+  time: MapTime,
+  on: boolean,
+): { result: SuggestResponse | null; loading: boolean } {
+  const [state, setState] = useState<{ q: string; result: SuggestResponse | null; loading: boolean }>({
+    q: '',
+    result: null,
+    loading: false,
+  });
+  const q = words.trim().slice(0, 100);
+  const bKey = boxKey(box);
+  useEffect(() => {
+    if (!on || q.length < 2) return undefined;
+    let active = true;
+    const wait = window.setTimeout(() => {
+      if (!active) return;
+      setState((prev) => ({ ...prev, q, loading: true }));
+      const body: Record<string, unknown> = { q, time };
+      if (box) {
+        body.south = box.south;
+        body.west = box.west;
+        body.north = box.north;
+        body.east = box.east;
+      }
+      post<SuggestResponse>('/api/reinvented/suggest', body)
+        .then((res) => {
+          if (active) setState({ q, result: res, loading: false });
+        })
+        .catch(() => {
+          if (active) setState((prev) => (prev.q === q ? { ...prev, loading: false } : prev));
+        });
+    }, 180);
+    return () => {
+      active = false;
+      window.clearTimeout(wait);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [q, bKey, time, on]);
+  if (!on || q.length < 2) return { result: null, loading: false };
+  return { result: state.q === q ? state.result : null, loading: state.q === q && state.loading };
+}
+
+/** A Moment lights its ring (or the reader's own kept pin); a post lights its mark; a plan lights its ticket. */
 function pinKeys(matches: Match[], data: MapData | undefined): Map<string, string[]> {
   const ringOf = new Map<string, Ring>();
   for (const ring of data?.rings || []) for (const m of ring.moments || []) ringOf.set(m.id, ring);
   const out = new Map<string, string[]>();
   for (const m of matches) {
-    const key = m.type === 'post' ? `mark:${m.id}` : ringOf.has(m.id) ? `ring:${ringOf.get(m.id)!.id}` : `kept:${m.id}`;
-    out.set(key, [...new Set([...(out.get(key) || []), ...m.words])]);
+    const key = m.type === 'post'
+      ? `mark:${m.id}`
+      : m.type === 'plan'
+        ? `ticket:${m.id}`
+        : ringOf.has(m.id)
+          ? `ring:${ringOf.get(m.id)!.id}`
+          : `kept:${m.id}`;
+    out.set(key, [...new Set([...(out.get(key) || []), ...(m.words || [])])]);
   }
   return out;
 }
 
+function StarterIcon({ icon }: { icon: string }) {
+  if (icon === 'calendar') return <Calendar size={13} aria-hidden />;
+  if (icon === 'coffee') return <Coffee size={13} aria-hidden />;
+  if (icon === 'search') return <Search size={13} aria-hidden />;
+  return <Sparkles size={13} aria-hidden />;
+}
+
 export default function AskTheMap({
+  account = null,
   box,
   time,
   data,
@@ -123,9 +312,16 @@ export default function AskTheMap({
   near = null,
   onPlace,
   onFollow,
+  onOpenPost,
+  onOpenMoment,
+  onOpenPlan,
+  onOpenBusiness,
+  onOpenPerson,
+  onCloseLens,
   placesOnly = false,
   scope = '',
 }: {
+  account?: string | null;
   box: Box | null;
   time: MapTime;
   data: MapData | undefined;
@@ -133,41 +329,35 @@ export default function AskTheMap({
   /** How many lit pins the map draws now. */
   shown: number;
   onLit(lit: Lit | null): void;
-  /**
-   * The lens is one field for both jobs (PHASE-6 A1; LEAD-8, 11:09): under "Ask the map", the typed words can search people
-   * and places in today's Discover instead.
-   */
   onSearch?(words: string): void;
-  /** Offer the search with no words typed too (at a phone's width, where the app's own search stepped aside). */
   searchAlways?: boolean;
-  /** Favor places near this point (the person's own place). */
   near?: { lat: number; lng: number } | null;
-  /** A place picked: the map goes there. Without it the lens offers no places. */
   onPlace?(place: FoundPlace): void;
-  /** Follow a place found (Places you follow, CONTRACT 9c): the error words, or ''. */
   onFollow?(place: FoundPlace): Promise<string>;
-  /** Where nothing on the map can be asked (The world): the field finds places only. */
+  onOpenPost?(postId: string): void;
+  onOpenMoment?(momentId: string): void;
+  onOpenPlan?(planId: string): void;
+  onOpenBusiness?(biz: PulseSuggestBusiness): void;
+  onOpenPerson?(person: PulseSuggestPerson): void;
+  onCloseLens?(): void;
   placesOnly?: boolean;
-  /** Whose map it is (the reach): an ask still out when it changes is for the map just left. */
   scope?: string;
 }) {
   const reread = useRereadSwitch();
   const [text, setText] = useState(lit?.q ?? '');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
-  // The ask in flight, and the time it was made for: an answer that comes back after the time row changed is for
-  // another view, and lighting its pins put the wrong time's matches on the map.
+  const [recents, setRecents] = useState<string[]>(() => readRecentAsks(account));
   const asking = useRef(0);
   const view = String(time);
-  // The same for the part of the map in view: the server answers only for the part it was sent, so an answer for
-  // another part lit the wrong pins and left the ones that came into view dimmed, as if they had been asked about.
   const here = boxKey(box);
-  // The part an ask still out was made for, and whether the map moved away from an ask or its answer (said in the lens
-  // until the next ask).
   const asked = useRef<string | null>(null);
   const [moved, setMoved] = useState(false);
-  // The time row changed: an ask still out is for the view just left. It is dropped whole (its pins, its error and
-  // its "busy" all belong to that view), so the new view can be asked at once.
+
+  useEffect(() => {
+    setRecents(readRecentAsks(account));
+  }, [account]);
+
   useEffect(() => {
     asking.current += 1;
     if (asked.current !== null && asked.current !== here) setMoved(true);
@@ -175,29 +365,47 @@ export default function AskTheMap({
     setBusy(false);
     setError('');
   }, [view, here, scope]);
-  // An answer held for another part of the map (the map moved after it, with the lens open or closed): it goes, and
-  // the words stay in the field to ask again.
+
   const stale = !!lit && !!box && !litFor(lit, box);
   useEffect(() => {
     if (!stale) return;
     setMoved(true);
     onLit(null);
   }, [stale, onLit]);
-  async function ask() {
-    const q = text.trim().slice(0, 100);
+
+  async function ask(overrideQuery?: string) {
+    const q = (overrideQuery ?? text).trim().slice(0, 100);
     if (busy || !box || q.length < 2) return;
+    if (overrideQuery != null) setText(q);
     setBusy(true);
     setError('');
     setMoved(false);
     const mine = ++asking.current;
     asked.current = here;
+    if (account) setRecents(writeRecentAsk(account, q));
     try {
-      const answer = await post<{ matches: Match[]; more: boolean }>('/api/reinvented/map/ask', { q, ...box, time });
+      const answer = await post<{
+        matches: Match[];
+        more: boolean;
+        intent?: string;
+        answer?: PulseAnswer | null;
+        fallback_time?: string | null;
+        fallback_count?: number;
+      }>('/api/reinvented/map/ask', { q, ...box, time });
       if (mine !== asking.current) return;
-      onLit({ q, pins: pinKeys(answer.matches || [], data), more: !!answer.more, box });
+      onLit({
+        q,
+        pins: pinKeys(answer.matches || [], data),
+        more: !!answer.more,
+        box,
+        intent: answer.intent,
+        answer: answer.answer ?? null,
+        fallbackTime: answer.fallback_time ?? null,
+        fallbackCount: answer.fallback_count ?? 0,
+      });
+      if (answer.answer) onCloseLens?.();
     } catch (e) {
       if (isSwitchedOff(e)) void reread();
-      // A failure of an ask that was dropped (the time changed, or Clear was pressed) is not this view's to show.
       else if (mine === asking.current) setError(searchError(e));
     } finally {
       if (mine === asking.current) {
@@ -206,11 +414,13 @@ export default function AskTheMap({
       }
     }
   }
-  // Where the field finds places only, Enter looks the words up again.
+
   const [again, setAgain] = useState(0);
-  const { places, said: placesSaid } = usePlaces(text, near, !!onPlace && !busy, again);
+  const { places: explorePlaces, said: placesSaid } = usePlaces(text, near, placesOnly && !!onPlace && !busy, again);
+  const { result: unified, loading: suggestLoading } = usePulseSuggest(text, box, time, !placesOnly && !busy);
   const [following, setFollowing] = useState<Record<string, 'busy' | 'done'>>({});
   const [followError, setFollowError] = useState('');
+
   async function follow(place: FoundPlace) {
     if (!onFollow || following[place.label]) return;
     setFollowing((f) => ({ ...f, [place.label]: 'busy' }));
@@ -224,8 +434,27 @@ export default function AskTheMap({
     });
     if (err) setFollowError(err);
   }
+
   const words = text.trim().slice(0, 100);
   const count = shown;
+  const shownPlaces: FoundPlace[] = placesOnly
+    ? explorePlaces
+    : (unified?.places || []).map((p) => ({
+      label: p.label,
+      latitude: p.lat,
+      longitude: p.lng,
+      kind: p.is_address ? 'address' : 'place',
+    }));
+  const businesses = unified?.businesses || [];
+  const posts = unified?.posts || [];
+  const plans = unified?.plans || [];
+  const people = unified?.people || [];
+  const isQuestionIntent = unified?.intent === 'overview'
+    || unified?.intent === 'weekend'
+    || unified?.intent === 'tonight'
+    || unified?.intent === 'question';
+  const hasAnyGrouped = shownPlaces.length > 0 || businesses.length > 0 || posts.length > 0 || plans.length > 0 || people.length > 0;
+
   return (
     <div className="am-ask">
       <form
@@ -233,8 +462,6 @@ export default function AskTheMap({
         role="search"
         onSubmit={(e) => {
           e.preventDefault();
-          // Where the field finds places only there is nothing to ask: Enter looks the words up again (it did nothing,
-          // also after a lookup that failed).
           if (placesOnly) setAgain((n) => n + 1);
           else void ask();
         }}
@@ -244,12 +471,12 @@ export default function AskTheMap({
           value={text}
           maxLength={100}
           onChange={(e) => setText(e.target.value)}
-          placeholder={placesOnly ? 'Find a town, place, or address' : 'Ask the map, or enter an address…'}
-          aria-label={placesOnly ? 'Find a place' : 'Ask the map'}
+          placeholder={placesOnly ? 'Find a town, place, or address' : 'Ask the map, or search places, posts, businesses…'}
+          aria-label={placesOnly ? 'Find a place' : 'Ask the map or search'}
           enterKeyHint="search"
           disabled={busy}
         />
-        {lit && (
+        {(lit || text) && (
           <button
             type="button"
             className="am-clear"
@@ -257,7 +484,6 @@ export default function AskTheMap({
             onClick={() => {
               setText('');
               setError('');
-              // An ask still out is dropped with it, or its answer would light the pins again after the clear.
               asking.current += 1;
               setBusy(false);
               onLit(null);
@@ -267,37 +493,209 @@ export default function AskTheMap({
           </button>
         )}
       </form>
-      {places.length > 0 && (
-        <ul className="am-places" aria-label="Places">
-          {places.map((p) => (
-            <li key={p.label} className="am-place">
-              <button type="button" className="am-place-go" onClick={() => onPlace?.(p)}>
-                {p.kind === 'address' ? <Navigation size={15} aria-hidden="true" /> : <MapPin size={15} aria-hidden="true" />}
-                <span>{p.label}</span>
+
+      {/* Starter chips & recent searches when empty */}
+      {!placesOnly && words.length < 2 && box && (
+        <div className="am-starters">
+          <div className="am-starter-chips" role="list" aria-label="Quick prompts">
+            {DEFAULT_STARTERS.map((s) => (
+              <button
+                key={s.id}
+                type="button"
+                role="listitem"
+                className="am-starter-chip"
+                disabled={busy}
+                onClick={() => void ask(s.query)}
+              >
+                <StarterIcon icon={s.icon} />
+                <span>{s.label}</span>
               </button>
-              {onFollow && p.kind !== 'address' && (
-                <button
-                  type="button"
-                  className="am-place-follow"
-                  aria-label={following[p.label] === 'done' ? `Following ${p.label}` : `Follow ${p.label}`}
-                  disabled={!!following[p.label]}
-                  onClick={() => void follow(p)}
-                >
-                  {following[p.label] === 'done' ? 'Following' : 'Follow'}
-                </button>
-              )}
-            </li>
-          ))}
-          {/* The words' own action, as Enter does it: light the matching pins in view. */}
-          {words.length >= 2 && box && (
-            <li className="am-place">
-              <button type="button" className="am-place-go" onClick={() => void ask()}>
-                <Sparkles size={15} aria-hidden="true" />
-                <span>{`Ask the map: “${words}”`}</span>
-              </button>
-            </li>
+            ))}
+          </div>
+          {recents.length > 0 && (
+            <ul className="am-places" aria-label="Recent searches">
+              <li className="am-group-label">Recent</li>
+              {recents.map((r) => (
+                <li key={r} className="am-place">
+                  <button type="button" className="am-place-go" onClick={() => void ask(r)}>
+                    <Clock size={14} aria-hidden="true" />
+                    <span className="am-row-text">
+                      <span className="am-row-title">{r}</span>
+                    </span>
+                  </button>
+                </li>
+              ))}
+            </ul>
           )}
+        </div>
+      )}
+
+      {/* Prominent Ask-the-map action at the top for questions/overviews */}
+      {!placesOnly && words.length >= 2 && box && (isQuestionIntent || !hasAnyGrouped) && (
+        <ul className="am-places" aria-label="Ask the map">
+          <li className="am-place">
+            <button type="button" className="am-place-go am-ask-row" disabled={busy} onClick={() => void ask()}>
+              <Sparkles size={15} aria-hidden="true" />
+              <span className="am-row-text">
+                <span className="am-row-title">{busy ? 'Asking the map…' : `Ask the map: “${words}”`}</span>
+                <span className="am-row-sub">Answer from posts, plans &amp; businesses in view</span>
+              </span>
+            </button>
+          </li>
         </ul>
+      )}
+
+      {/* Unified 5-type live results */}
+      {hasAnyGrouped && (
+        <div className="am-suggest-scroll">
+          {shownPlaces.length > 0 && (
+            <ul className="am-places" aria-label="Places and addresses">
+              {!placesOnly && <li className="am-group-label">Places &amp; addresses</li>}
+              {shownPlaces.map((p) => (
+                <li key={p.label} className="am-place">
+                  <button type="button" className="am-place-go" onClick={() => onPlace?.(p)}>
+                    {p.kind === 'address' ? <Navigation size={15} aria-hidden="true" /> : <MapPin size={15} aria-hidden="true" />}
+                    <span className="am-row-text">
+                      <span className="am-row-title">{p.label}</span>
+                    </span>
+                  </button>
+                  {onFollow && p.kind !== 'address' && (
+                    <button
+                      type="button"
+                      className="am-place-follow"
+                      aria-label={following[p.label] === 'done' ? `Following ${p.label}` : `Follow ${p.label}`}
+                      disabled={!!following[p.label]}
+                      onClick={() => void follow(p)}
+                    >
+                      {following[p.label] === 'done' ? 'Following' : 'Follow'}
+                    </button>
+                  )}
+                </li>
+              ))}
+            </ul>
+          )}
+
+          {!placesOnly && businesses.length > 0 && (
+            <ul className="am-places" aria-label="Nearby businesses">
+              <li className="am-group-label">Businesses nearby</li>
+              {businesses.map((b) => {
+                const dist = formatMiles(b.distance_m);
+                const sub = [b.subtitle || b.category, b.open_now === true ? 'Open' : null].filter(Boolean).join(' · ');
+                return (
+                  <li key={b.id} className="am-place">
+                    <button
+                      type="button"
+                      className="am-place-go"
+                      onClick={() => {
+                        onOpenBusiness?.(b);
+                        onCloseLens?.();
+                      }}
+                    >
+                      <Store size={15} aria-hidden="true" />
+                      <span className="am-row-text">
+                        <span className="am-row-title">{b.title}</span>
+                        {sub && <span className="am-row-sub">{sub}</span>}
+                      </span>
+                      {dist && <span className="am-row-dist">{dist}</span>}
+                    </button>
+                  </li>
+                );
+              })}
+            </ul>
+          )}
+
+          {!placesOnly && plans.length > 0 && (
+            <ul className="am-places" aria-label="Upcoming plans">
+              <li className="am-group-label">Plans &amp; events</li>
+              {plans.map((pl) => (
+                <li key={pl.id} className="am-place">
+                  <button
+                    type="button"
+                    className="am-place-go"
+                    onClick={() => {
+                      onOpenPlan?.(pl.id);
+                      onCloseLens?.();
+                    }}
+                  >
+                    <Calendar size={15} aria-hidden="true" />
+                    <span className="am-row-text">
+                      <span className="am-row-title">{pl.title}</span>
+                      {pl.subtitle && <span className="am-row-sub">{pl.subtitle}</span>}
+                    </span>
+                  </button>
+                </li>
+              ))}
+            </ul>
+          )}
+
+          {!placesOnly && posts.length > 0 && (
+            <ul className="am-places" aria-label="Posts and moments">
+              <li className="am-group-label">Posts &amp; moments</li>
+              {posts.map((pt) => (
+                <li key={`${pt.kind}:${pt.id}`} className="am-place">
+                  <button
+                    type="button"
+                    className="am-place-go"
+                    onClick={() => {
+                      if (pt.kind === 'moment') onOpenMoment?.(pt.id);
+                      else onOpenPost?.(pt.id);
+                      onCloseLens?.();
+                    }}
+                  >
+                    <FileText size={15} aria-hidden="true" />
+                    <span className="am-row-text">
+                      <span className="am-row-title">{pt.title}</span>
+                      {pt.subtitle && <span className="am-row-sub">{pt.subtitle}</span>}
+                    </span>
+                  </button>
+                </li>
+              ))}
+            </ul>
+          )}
+
+          {!placesOnly && people.length > 0 && (
+            <ul className="am-places" aria-label="People">
+              <li className="am-group-label">People</li>
+              {people.map((person) => (
+                <li key={person.id} className="am-place">
+                  <button
+                    type="button"
+                    className="am-place-go"
+                    onClick={() => {
+                      onOpenPerson?.(person);
+                      onCloseLens?.();
+                    }}
+                  >
+                    <User size={15} aria-hidden="true" />
+                    <span className="am-row-text">
+                      <span className="am-row-title">{person.title}</span>
+                      {person.subtitle && <span className="am-row-sub">{person.subtitle}</span>}
+                    </span>
+                  </button>
+                </li>
+              ))}
+            </ul>
+          )}
+
+          {!placesOnly && words.length >= 2 && box && !isQuestionIntent && (
+            <ul className="am-places" aria-label="Ask the map">
+              <li className="am-place">
+                <button type="button" className="am-place-go am-ask-row" disabled={busy} onClick={() => void ask()}>
+                  <Sparkles size={15} aria-hidden="true" />
+                  <span className="am-row-text">
+                    <span className="am-row-title">{busy ? 'Asking the map…' : `Ask the map: “${words}”`}</span>
+                  </span>
+                </button>
+              </li>
+            </ul>
+          )}
+        </div>
+      )}
+
+      {suggestLoading && words.length >= 2 && !hasAnyGrouped && (
+        <p className="am-said" role="status">
+          Searching nearby…
+        </p>
       )}
       {followError && (
         <p className="am-said" role="alert">
@@ -307,10 +705,9 @@ export default function AskTheMap({
       {onSearch && (text.trim() || searchAlways) && (
         <button type="button" className="rp-lens-more" onClick={() => onSearch(text.trim().slice(0, 100))}>
           <UserRoundSearch size={16} aria-hidden />
-          <span>{text.trim() ? `Search people and places for “${text.trim().slice(0, 100)}”` : 'Search people and places'}</span>
+          <span>{text.trim() ? `Search all of Pantopus for “${text.trim().slice(0, 100)}”` : 'Search people and places'}</span>
         </button>
       )}
-      {/* Where the field finds places only, its answer is said: a failed lookup and no place by that name both drew nothing. */}
       {placesOnly && placesSaid && (
         <p className="am-said" role="status">
           {placesSaid === 'failed' ? 'Couldn’t look that up. Try again.' : `No place found for “${words}”.`}
@@ -318,7 +715,12 @@ export default function AskTheMap({
       )}
       {(lit || error) && (
         <p className="am-said" role="status">
-          {error || (count ? `${count} lit for “${lit!.q}”${lit!.more ? ', and more beyond these' : ''}` : `Nothing here for “${lit!.q}”. Move the map or try other words.`)}
+          {error
+            || (lit?.answer
+              ? lit.answer.headline
+              : count
+                ? `${count} lit for “${lit!.q}”${lit!.more ? ', and more beyond these' : ''}`
+                : `Nothing here for “${lit!.q}”. Move the map or try other words.`)}
         </p>
       )}
       {moved && !lit && !error && !busy && !placesOnly && (
