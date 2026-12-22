@@ -164,6 +164,7 @@ public struct FeedChipRow: View {
                                 .stroke(active ? .clear : Theme.Color.appBorder, lineWidth: 1)
                         )
                         .clipShape(RoundedRectangle(cornerRadius: Radii.pill, style: .continuous))
+                        .pointerLift(cornerRadius: Radii.pill)
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel(chip.label)
@@ -196,6 +197,7 @@ public struct FeedComposeFAB: View {
                 .background(Theme.Color.primarySolid)
                 .clipShape(Circle())
                 .shadow(color: Theme.Color.primary600.opacity(0.36), radius: 12, x: 0, y: 8)
+                .pointerLift(cornerRadius: Radii.pill)
         }
         .buttonStyle(.plain)
         .accessibilityLabel(accessibilityLabel)
