@@ -74,8 +74,10 @@ struct DispatchQuotesSection: View {
     var room: CGFloat?
     let onPick: @MainActor (DispatchQuoteDTO) -> Void
 
-    /// The narrowest card on a big screen, as wide as one of two on a phone. It grows with the text.
-    @ScaledMetric private var narrowest: CGFloat = 164
+    /// The narrowest card on a big screen: one of two is as wide as on a phone, one of three has room for the business's
+    /// name beside its picture, so a third goes under the first two before that. They grow with the text.
+    @ScaledMetric private var narrowestOfTwo: CGFloat = 164
+    @ScaledMetric private var narrowestOfThree: CGFloat = 200
     /// Each business's lines are this tall: on a big screen the prices under them stand level.
     @State private var nameHeights: [String: CGFloat] = [:]
 
@@ -90,7 +92,12 @@ struct DispatchQuotesSection: View {
                 .foregroundStyle(Theme.Color.appText)
                 .accessibilityAddTraits(.isHeader)
             if let room {
-                DispatchCardRows(items: quotes, room: room, narrowest: narrowest, most: 3) { card($0) }
+                DispatchCardRows(
+                    items: quotes,
+                    room: room,
+                    narrowest: quotes.count > 2 ? narrowestOfThree : narrowestOfTwo,
+                    most: 3
+                ) { card($0) }
             } else if quotes.count <= 2 {
                 // Two fit side by side on a phone; their words wrap.
                 HStack(alignment: .top, spacing: Spacing.s2) {

@@ -157,14 +157,14 @@ struct DispatchDetailView: View {
         if WideLayout.mayBeBigScreen {
             DispatchDetailPanes(
                 splits: dispatch.hasMoreToShow,
-                holdsCards: dispatch.hasQuotesToPick && model.owedDeposit == nil,
+                cards: dispatch.hasQuotesToPick && model.owedDeposit == nil ? dispatch.openQuotes.count : 0,
                 onRefresh: { await model.load() },
                 panel: { room in
                     header(dispatch)
                     about(dispatch, in: room)
                 },
                 page: { page(dispatch, in: $0) },
-                bar: { actions(dispatch) }
+                bar: { actions(dispatch, isBeside: $0) }
             )
         } else {
             ScrollView {
@@ -214,7 +214,7 @@ struct DispatchDetailView: View {
             Group {
                 DispatchHelpSection(dispatch: dispatch, model: model)
                 if let scope = dispatch.scope, dispatch.role != "released", !(isMine && room.isBeside) {
-                    DispatchJobPanel(scope: scope, isMine: isMine, photoSize: 160)
+                    DispatchJobPanel(scope: scope, isMine: isMine, photoSize: 150)
                 }
             }
             .frame(maxWidth: textWidth, alignment: .leading)
@@ -415,8 +415,12 @@ extension DispatchDetailView {
     // MARK: - The buttons
 
     @ViewBuilder
-    private func actions(_ dispatch: DispatchDTO) -> some View {
+    private func actions(_ dispatch: DispatchDTO, isBeside: Bool = false) -> some View {
         let buttons = dispatch.actions
+        // Under each other in the panel, where two beside each other are too narrow for their words.
+        let pair = isBeside
+            ? AnyLayout(VStackLayout(spacing: Spacing.s2))
+            : AnyLayout(HStackLayout(spacing: Spacing.s2))
         // An item's steps are its own (the generic routes answer USE_GOODS_ROUTE on one).
         if buttons.hasBarButtons, dispatch.dispatchKind != "item" {
             VStack(spacing: Spacing.s2) {
@@ -453,7 +457,7 @@ extension DispatchDetailView {
                         .accessibilityIdentifier("dispatch.detail.reportDone")
                 }
                 if buttons.attention || buttons.cancel {
-                    HStack(spacing: Spacing.s2) {
+                    pair {
                         if buttons.attention {
                             GhostButton(title: "Something's wrong", isLoading: model.working == "attention") { asksAttention = true }
                                 .accessibilityIdentifier("dispatch.detail.attention")

@@ -73,7 +73,7 @@ struct DispatchProofPanel: View {
     var body: some View {
         DispatchPanel(identifier: "dispatch.detail.proof") {
             DispatchHeading(text: isMine ? "What you left" : "What they left")
-            if !proof.media.isEmpty { DispatchPhotoStrip(photos: proof.media, size: 96, wideSize: 160) }
+            if !proof.media.isEmpty { DispatchPhotoStrip(photos: proof.media, size: 96, wideSize: 150) }
             if let notes = proof.notes, !notes.isEmpty {
                 Text(notes)
                     .scaledFont(14.5)

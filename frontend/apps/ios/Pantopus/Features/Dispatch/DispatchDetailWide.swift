@@ -27,12 +27,13 @@ struct DispatchRoom {
 struct DispatchDetailPanes<Panel: View, Page: View, Bar: View>: View {
     /// There is something to stand beside the panel.
     let splits: Bool
-    /// The page holds cards side by side (the quotes), so it may be wider than a column of text.
-    var holdsCards = false
+    /// The page holds this many cards side by side (the quotes), so it may be wider than a column of text.
+    var cards = 0
     let onRefresh: @MainActor () async -> Void
     @ViewBuilder let panel: (DispatchRoom) -> Panel
     @ViewBuilder let page: (DispatchRoom) -> Page
-    @ViewBuilder let bar: () -> Bar
+    /// Under the page, or in the panel beside it (true).
+    @ViewBuilder let bar: (Bool) -> Bar
 
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @Environment(\.isOpenedBesideList) private var isOpenedBesideList
@@ -43,9 +44,17 @@ struct DispatchDetailPanes<Panel: View, Page: View, Bar: View>: View {
         984
     }
 
+    /// The narrowest page with the panel beside it; with cards to compare, one that holds two of them on a line there.
+    private var minimumWidth: CGFloat {
+        let minimum = isOpenedBesideList ? ListBesideDetailWidth.minimumDetailWithPanel : ContentDetailBeside.minimumWidth
+        guard cards > 1 else { return minimum }
+        // The panel at its narrowest, the line beside it, the page's margins, and two cards of 200 pt.
+        return max(minimum, 360 + 1 + 2 * Spacing.s4 + 2 * 200 + Spacing.s3)
+    }
+
     var body: some View {
         let allowed = splits && WideLayout.isBigScreen && !dynamicTypeSize.isAccessibilitySize
-        let minimum = isOpenedBesideList ? ListBesideDetailWidth.minimumDetailWithPanel : ContentDetailBeside.minimumWidth
+        let minimum = minimumWidth
         // Read in layout, so the first pass already picks. One tree for both layouts: the page keeps its scroll view,
         // and what is typed in it, through a turn or a fold.
         GeometryReader { proxy in
@@ -62,7 +71,7 @@ struct DispatchDetailPanes<Panel: View, Page: View, Bar: View>: View {
     private func panes(in width: CGFloat, isBeside: Bool) -> some View {
         let panelWidth = ContentDetailBeside.panel(in: width, hinge: hinge)
         let foldGap = isBeside ? ContentDetailBeside.foldGap(in: width, hinge: hinge) : 0
-        let widest = holdsCards ? Self.cardsWidth : ContentDetailBeside.bodyReadingWidth
+        let widest = cards > 0 ? Self.cardsWidth : ContentDetailBeside.bodyReadingWidth
         let pageWidth = isBeside ? min(width - panelWidth - foldGap - 1 - 2 * Spacing.s4, widest) : width - 2 * Spacing.s4
         return HStack(spacing: Spacing.s0) {
             if isBeside {
@@ -72,7 +81,8 @@ struct DispatchDetailPanes<Panel: View, Page: View, Bar: View>: View {
                     }
                     .padding(Spacing.s4)
                 }
-                .safeAreaInset(edge: .bottom, spacing: 0) { bar() }
+                .refreshable { await onRefresh() }
+                .safeAreaInset(edge: .bottom, spacing: 0) { bar(true) }
                 .frame(width: panelWidth)
                 .accessibilityElement(children: .contain)
                 .accessibilityIdentifier("dispatch.detail.panel")
@@ -93,7 +103,7 @@ struct DispatchDetailPanes<Panel: View, Page: View, Bar: View>: View {
             .refreshable { await onRefresh() }
         }
         .safeAreaInset(edge: .bottom, spacing: 0) {
-            if !isBeside { bar() }
+            if !isBeside { bar(false) }
         }
     }
 }
@@ -136,7 +146,7 @@ struct DispatchCardRows<Item: Identifiable, Card: View>: View {
 struct DispatchDetailLoading: View {
     var body: some View {
         Group {
-            if WideLayout.mayBeBigScreen {
+            if WideLayout.isBigScreen {
                 DispatchDetailPanes(
                     splits: true,
                     onRefresh: {},
@@ -149,7 +159,7 @@ struct DispatchDetailLoading: View {
                             about
                         }
                     },
-                    bar: { EmptyView() }
+                    bar: { _ in EmptyView() }
                 )
             } else {
                 ScrollView {

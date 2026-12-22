@@ -22,6 +22,9 @@ struct DispatchNeedSheet: View {
     @State private var path: [Route] = []
     /// 2C: "Snap & Forget" selling, from the ask.
     @State private var selling = false
+    /// The Pulse ask under way. The sheet's own, so its words and photos stay when an iPad's window narrows and the card
+    /// becomes a phone's sheet.
+    @State private var pulseAsk: PulseComposeViewModel?
     /// What the step shows is this tall: an iPad's card is as tall. The first step's usual height until it is measured.
     @State private var height: CGFloat = 440
     @FocusState private var typing: Bool
@@ -65,9 +68,8 @@ struct DispatchNeedSheet: View {
                 case let .pulseAsk(text):
                     // D2-INV-4: nobody to ask, so a calm ask in the existing Pulse composer, theirs to edit or drop.
                     PulseComposeView(
-                        intent: .ask,
+                        viewModel: pulseAsk ?? PulseComposeViewModel(intent: .ask, prefillBody: text),
                         managesDismiss: false,
-                        prefillBody: text,
                         onCancel: { path.removeAll() },
                         onPosted: { _ in onClose() }
                     )
@@ -394,8 +396,11 @@ extension DispatchNeedSheet {
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .background(Theme.Color.appSurfaceSunken, in: RoundedRectangle(cornerRadius: Radii.md, style: .continuous))
                     .fixedSize(horizontal: false, vertical: true)
-                PrimaryButton(title: "Ask on Pulse") { path.append(.pulseAsk(text)) }
-                    .accessibilityIdentifier("dispatch.need.pulseAsk")
+                PrimaryButton(title: "Ask on Pulse") {
+                    pulseAsk = PulseComposeViewModel(intent: .ask, prefillBody: text)
+                    path.append(.pulseAsk(text))
+                }
+                .accessibilityIdentifier("dispatch.need.pulseAsk")
             }
         }
     }

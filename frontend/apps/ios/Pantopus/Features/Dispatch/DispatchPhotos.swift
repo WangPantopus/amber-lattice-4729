@@ -167,7 +167,8 @@ struct DispatchDoneSheet: View {
         NavigationStack {
             ScrollView {
                 Group {
-                    if WideLayout.mayBeBigScreen {
+                    // The note and the photos are the sheet's own, so folding or opening a Duo keeps them.
+                    if WideLayout.isBigScreen {
                         // The photos stand beside the words about them where the card is wide.
                         WideColumns {
                             DispatchPanel(identifier: "dispatch.done") {
