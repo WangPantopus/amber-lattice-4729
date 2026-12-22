@@ -14,6 +14,8 @@ struct HomeResidencyQueueView: View {
     let onReview: (String, HomeResidencyDecision) -> Void
     /// A review beside the queue was decided or put away.
     let onDecided: () -> Void
+    /// The decision last saved beside the queue: a tap on another request goes on from it, as its Done does.
+    @State private var decidedRequest: String?
 
     var body: some View {
         Group {
@@ -34,7 +36,10 @@ struct HomeResidencyQueueView: View {
                             }
                     },
                     detail: { request in
-                        HomeResidencyReviewView(model: .live(homeId: model.identity.homeId, claimId: request.claimId))
+                        HomeResidencyReviewView(
+                            model: .live(homeId: model.identity.homeId, claimId: request.claimId),
+                            toldOf: $decidedRequest
+                        )
                     },
                     placeholder: { EmptyView() }
                 )
@@ -42,7 +47,6 @@ struct HomeResidencyQueueView: View {
                 queue(beside: false)
             }
         }
-        .onChange(of: model.isCurrent) { _, current in if !current { opened = nil } }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("homeResidencyQueue")
     }

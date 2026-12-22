@@ -25,6 +25,8 @@ public struct AddGuestFormView: View {
     @State private var shareOffer: GuestPassShare?
     /// Non-nil while the OS share sheet is presented.
     @State private var sharePayload: GuestPassShare?
+    /// The link was sent or copied from there.
+    @State private var isShared = false
 
     public init(viewModel: AddGuestFormViewModel) {
         _viewModel = State(initialValue: viewModel)
@@ -116,8 +118,11 @@ public struct AddGuestFormView: View {
                 // On an iPad the share list is a small one over the form, not a page of its own; the question before it
                 // has closed, and with it the button it was asked from.
                 Color.clear
-                    .systemShareSheet(item: $sharePayload) { $0.activityItems }
-                    .onChange(of: sharePayload == nil) { _, isGone in if isGone { viewModel.acknowledgeShare() } }
+                    .systemShareSheet(
+                        isPresented: Binding(get: { sharePayload != nil }, set: { if !$0 { shareListClosed() } }),
+                        onCompleted: { isShared = true },
+                        items: { sharePayload?.activityItems ?? [] }
+                    )
             } else {
                 Color.clear
                     .sheet(
@@ -147,6 +152,18 @@ public struct AddGuestFormView: View {
 
     private func commit() {
         Task { await viewModel.submit() }
+    }
+
+    /// On a big screen a tap beside the small share list closes it, and the link is shown only this once: closed without
+    /// sharing, the question comes again. The closed Duo goes on as a phone does.
+    private func shareListClosed() {
+        guard let offer = sharePayload else { return }
+        sharePayload = nil
+        Task { @MainActor in
+            // The list says whether it shared just after it has closed.
+            if WideLayout.isBigScreen { try? await Task.sleep(nanoseconds: 300_000_000) }
+            if WideLayout.isBigScreen, !isShared { shareOffer = offer } else { viewModel.acknowledgeShare() }
+        }
     }
 }
 

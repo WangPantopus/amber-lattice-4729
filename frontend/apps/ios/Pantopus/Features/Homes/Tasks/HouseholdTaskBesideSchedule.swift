@@ -71,7 +71,7 @@ struct HouseholdTaskBesideSchedule<Page: View>: View {
         .onChange(of: taskVersion) { before, now in
             // Not the first read, nor after a change made in the schedule itself, which has read this version already.
             guard before != nil, let now, let schedule, schedule.task?.updatedAt != now else { return }
-            Task { await schedule.load() }
+            Task { await schedule.load(keepsPicked: true) }
         }
     }
 }

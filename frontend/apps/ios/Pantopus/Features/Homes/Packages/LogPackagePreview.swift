@@ -27,34 +27,16 @@ struct LogPackagePreview: View {
 }
 
 extension LogPackageViewModel {
-    /// What is typed, as the package the server will make of it.
+    /// What is typed, as the package the server will make of it: expected, as it stores a new one.
     var draft: PackageDTO {
         PackageDTO(
+            id: "draft",
+            homeId: "",
             carrier: carrier,
             trackingNumber: trackingNumber,
             description: description,
-            deliveryInstructions: deliveryInstructions
+            deliveryInstructions: deliveryInstructions,
+            status: "expected"
         )
-    }
-}
-
-private extension PackageDTO {
-    /// A package that isn't logged yet: expected, as the server stores a new one.
-    init(carrier: String, trackingNumber: String, description: String, deliveryInstructions: String) {
-        id = "draft"
-        homeId = ""
-        self.carrier = carrier
-        self.trackingNumber = trackingNumber
-        vendorName = nil
-        self.description = description
-        self.deliveryInstructions = deliveryInstructions
-        status = "expected"
-        expectedAt = nil
-        deliveredAt = nil
-        pickedUpBy = nil
-        createdBy = nil
-        createdAt = nil
-        updatedAt = nil
-        visibility = nil
     }
 }

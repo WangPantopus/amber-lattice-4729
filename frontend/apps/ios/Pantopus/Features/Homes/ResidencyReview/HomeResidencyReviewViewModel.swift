@@ -14,6 +14,11 @@ final class HomeResidencyReviewViewModel: Identifiable {
     private var generation = 0
     private var visible = false
     private(set) var isWorking = false
+    /// Beside the queue: the request before lets go of its read, or its saved decision is put away.
+    private(set) var isGoingOn = false
+    /// Beside the queue: what was typed waits here while the page is off the screen (another tab of the app) or reads
+    /// again.
+    private var keepsTyped = false
     private(set) var opened = false
     private(set) var error: String?
     private(set) var claimant: String?
@@ -121,7 +126,7 @@ final class HomeResidencyReviewViewModel: Identifiable {
         opened = false
         error = nil
         claimant = nil
-        resetForm()
+        startForm()
         coordinator.hide()
     }
 
@@ -131,22 +136,32 @@ final class HomeResidencyReviewViewModel: Identifiable {
         guard isCurrent else { error = HomeResidencyReviewError.sessionChanged.localizedDescription
             return
         }
-        resetForm()
+        startForm()
         await run { revision in
             try await self.coordinator.open(requestedClaim: self.requestedClaim)
             guard self.current(revision) else { return }
             self.opened = true
+            // Decided by someone else meanwhile: nothing is left to give a reason for.
+            if self.coordinator.pending == nil, !self.showsDecisionForm { self.resetForm() }
             await self.loadClaimant(revision)
         }
     }
 
-    /// Beside the queue one request takes another's place at once: the one before gets a moment to let go of its read.
-    func openAfterPrevious() async {
-        for _ in 0..<40 where coordinator.isHeldElsewhere {
+    /// Beside the queue one request takes another's place at once: the one before gets the time to let go of its read. A
+    /// decision saved there and shown as saved (`decided`, its request id) is put away first, as its Done does.
+    func openAfterPrevious(goingOnFrom decided: String? = nil) async {
+        keepsTyped = true
+        isGoingOn = decided != nil || coordinator.isHeldElsewhere
+        defer { isGoingOn = false }
+        for _ in 0..<300 where coordinator.isHeldElsewhere {
             try? await Task.sleep(for: .milliseconds(50))
             if Task.isCancelled { return }
         }
+        if decided == nil { isGoingOn = false }
         await open()
+        guard let decided, let saved = coordinator.pending, saved.requestId == decided, saved.receipt != nil,
+              isRecoveringAnotherClaim else { return }
+        await acknowledge()
     }
 
     func submit() async {
@@ -178,6 +193,11 @@ final class HomeResidencyReviewViewModel: Identifiable {
             self.resetForm()
             await self.loadClaimant(revision)
         }
+    }
+
+    /// The form for a new read: empty, or beside the queue with what was typed, to be checked again.
+    private func startForm() {
+        if keepsTyped, isCurrent { reviewed = false } else { resetForm() }
     }
 
     private func resetForm() {
