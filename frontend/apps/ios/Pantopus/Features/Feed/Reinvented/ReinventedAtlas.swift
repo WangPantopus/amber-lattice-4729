@@ -20,6 +20,11 @@ final class ReinventedAtlasModel {
     private(set) var phase = Phase.loading
     private(set) var moments: [MomentDTO] = []
     private(set) var loadingMore = false
+    /// Moments (My Atlas as it was) or Posts (the posts that stay: published and saved). Here with the search, so a fold, which
+    /// moves the Atlas between the sheet and the list window, leaves both as they were.
+    var showsPosts = false
+    var searched = ""
+    let search = ReinventedAtlasSearchModel()
     @ObservationIgnored private var cursor: String?
     @ObservationIgnored private var hasMore = false
     /// Counts reads from the top.
@@ -33,6 +38,12 @@ final class ReinventedAtlasModel {
             if out.last?.day == day { out[out.count - 1].moments.append(moment) } else { out.append((day, [moment])) }
         }
         return out
+    }
+
+    /// My Atlas opens: on Moments, with nothing searched.
+    func opens() {
+        (showsPosts, searched) = (false, "")
+        search.clear()
     }
 
     func load() async {
@@ -105,12 +116,10 @@ private struct PhotoLine: Identifiable {
 
 /// My Atlas by date, in the list's place.
 struct ReinventedAtlasView: View {
-    let model: ReinventedAtlasModel
+    @Bindable var model: ReinventedAtlasModel
     let onOpen: (MomentDTO) -> Void
     /// One of the person's published or saved posts, opened from Posts.
     let onOpenPost: (String) -> Void
-    /// Moments (My Atlas as it was) or Posts (the posts that stay: published and saved). Moments each time Atlas opens.
-    @State private var showsPosts = false
     @State private var posts = ReinventedAtlasPostsModel()
     /// "Went because of you" (CONTRACT 8c), read beside the Atlas.
     @State private var strands = ReinventedStrandsModel()
@@ -147,10 +156,10 @@ struct ReinventedAtlasView: View {
         VStack(spacing: Spacing.s0) {
             HStack {
                 Spacer(minLength: 0)
-                ReinventedAtlasShelfPill(showsPosts: $showsPosts)
+                ReinventedAtlasShelfPill(showsPosts: $model.showsPosts)
             }
             .padding(.horizontal, Spacing.s4)
-            if showsPosts {
+            if model.showsPosts {
                 ReinventedAtlasPostsView(model: posts, onOpenPost: onOpenPost)
             } else {
                 moments
@@ -206,7 +215,7 @@ struct ReinventedAtlasView: View {
 
     private func loaded(_ proxy: ScrollViewProxy) -> some View {
         LazyVStack(alignment: .leading, spacing: Spacing.s3) {
-            ReinventedAtlasSearch(onOpenOwn: onOpen) // phase 4: Atlas search (CONTRACT 9b)
+            ReinventedAtlasSearch(onOpenOwn: onOpen, model: model.search, text: $model.searched) // phase 4: Atlas search (CONTRACT 9b)
             Text("My Atlas: every Moment you take is kept here for you alone, after it fades for everyone else.")
                 .pulseFont(13)
                 .foregroundStyle(Theme.Color.appTextSecondary)
