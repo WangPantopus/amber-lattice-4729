@@ -24,6 +24,7 @@ const venues = require('../services/geo/venues');
 const verifyToken = require('../middleware/verifyToken');
 const optionalAuth = require('../middleware/optionalAuth');
 const { geocodeLimiter } = require('../middleware/rateLimiter');
+const { namesAgree } = require('../utils/businessTieRule');
 const router = express.Router();
 
 /** Label for geo provider in log events. */
@@ -417,6 +418,7 @@ router.get('/places/nearby', verifyToken, geocodeLimiter, async (req, res) => {
 // optional proximity hints; without them only Mapbox answers.
 
 const SAME_PLACE_M = 150;
+const SIDE_BY_SIDE_M = 60;
 // How many venues a search lists ahead of Mapbox's towns and addresses (all a search listed until November 17, 2026).
 const VENUES_BEFORE_MAPBOX = 8;
 
@@ -484,15 +486,24 @@ router.get('/places/search', verifyToken, geocodeLimiter, async (req, res) => {
           businessCatalog.search({ q, lat, lng, limit: 8, placeOnly: true }),
           businessExclusions.current().catch(() => null),
         ]);
+        // The businesses people added here, once approved.
+        const { matches, termsOf } = require('../services/businessMap/searchWords');
+        const { submissionToCatalogPlace } = require('../services/businessMap/submissions');
+        const terms = termsOf(q);
+        const added = terms.length
+          ? [...(ex?.submissions?.values() || [])]
+            .filter((sub) => matches({ name: ex.overrides?.get(sub.pantopus_id)?.name || sub.name, category: sub.category }, terms))
+            .map((sub) => ({ ...submissionToCatalogPlace(sub), group: sub.category_group || 'other' }))
+          : [];
         const out = [];
-        for (const p of places || []) {
+        for (const p of [...(places || []), ...added]) {
           if (!p || !p.on_map || p.home_like || p.open_status === 'closed') continue;
           if (!Number.isFinite(p.lat) || !Number.isFinite(p.lng)) continue;
           if (ex && businessExclusions.hides(ex, p.pantopus_id)) continue;
           const ov = ex?.overrides?.get(p.pantopus_id);
           const eff = ov ? businessExclusions.applyOverrideToPlace(p, ov) : p;
           if (eff.home_like || !Number.isFinite(eff.lat) || !Number.isFinite(eff.lng)) continue;
-          const group = businessGroups.groupOf([eff.category, ...(eff.categories || [])]);
+          const group = p.group || businessGroups.groupOf([eff.category, ...(eff.categories || [])]);
           if (!group) continue;
           const dist = Math.round(metersApart({ lat, lng }, { lat: eff.lat, lng: eff.lng }));
           if (dist > 50_000) continue; // Keep place-tag suggestions within ~31 mi of anchor
@@ -531,9 +542,12 @@ router.get('/places/search', verifyToken, geocodeLimiter, async (req, res) => {
     if (mapbox.status === 'rejected' && (!hasProximity || named.status === 'rejected')) throw mapbox.reason;
 
     const baseVenues = named.status === 'fulfilled' ? named.value.places : [];
-    const extraCatalog = (catalogHits.status === 'fulfilled' ? catalogHits.value : []).filter((c) => !baseVenues.some(
-      (v) => v.name.toLowerCase() === String(c.name).toLowerCase() && metersApart(v.center, c.center) < SAME_PLACE_M,
-    ));
+    // One shop under two spellings ("Starbucks", "Starbucks Coffee Company") is one row, when they stand side by side.
+    const extraCatalog = (catalogHits.status === 'fulfilled' ? catalogHits.value : []).filter((c) => !baseVenues.some((v) => {
+      const apart = metersApart(v.center, c.center);
+      return (apart < SAME_PLACE_M && v.name.toLowerCase() === String(c.name).toLowerCase())
+        || (apart < SIDE_BY_SIDE_M && namesAgree(v.name, c.name));
+    }));
     const venueRows = [...baseVenues, ...extraCatalog]
       .sort((a, b) => (a.distance_m ?? Infinity) - (b.distance_m ?? Infinity));
     // A Mapbox point of interest the venues already list (same name, a few doors away) is shown once, and a
