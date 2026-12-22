@@ -230,14 +230,21 @@ struct ServiceBookingSheet: View {
     @ViewBuilder private var content: some View {
         switch model.phase {
         case .loading:
-            VStack(spacing: Spacing.s4) {
-                Shimmer(height: 64, cornerRadius: Radii.lg)
-                Shimmer(height: 180, cornerRadius: Radii.lg)
-                Spacer()
+            VStack(spacing: Spacing.s0) {
+                // Where the form of a service that takes bookings will be: its switch, and payment beside it on a wide
+                // sheet, else under it in the form's 640 pt column.
+                WideColumns {
+                    Shimmer(height: 64, cornerRadius: Radii.lg)
+                        .placeColumn(.leading, order: 0)
+                    Shimmer(height: 180, cornerRadius: Radii.lg)
+                        .padding(.top, Spacing.s4)
+                        .placeColumn(.trailing, order: 1, trimsTop: Spacing.s4)
+                }
+                Spacer(minLength: Spacing.s0)
             }
-            .padding(Spacing.s4)
-            // The form's 640 pt column, so the placeholders sit where the form will.
-            .frame(maxWidth: 640)
+            .padding(.vertical, Spacing.s4)
+            .wideColumnsMargins()
+            .frame(maxWidth: WideLayout.splits(width: width, dynamicTypeSize: typeSize) ? .infinity : 640)
             .frame(maxWidth: .infinity)
             .accessibilityElement(children: .ignore)
             .accessibilityLabel("Loading online booking")

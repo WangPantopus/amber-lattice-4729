@@ -2,9 +2,10 @@
 //  MailComposerOfferStep.swift
 //  Pantopus
 //
-//  The composer's first two steps (Wave E, Surface 1): the three formats, then the words and the offer under a live
-//  ticket preview, with fine print written in plain words from the choices. The photo, a postcard's button, the last
-//  day and the order targets are drawn by `MailComposerPhotoCard` and `MailComposerOfferExtras`.
+//  The composer's first two steps (Wave E, Surface 1): the three formats, with the chosen one drawn on a big screen,
+//  then the words and the offer under a live ticket preview, with fine print written in plain words from the choices.
+//  The photo, a postcard's button, the last day and the order targets are drawn by `MailComposerPhotoCard` and
+//  `MailComposerOfferExtras`.
 //
 
 import SwiftUI
@@ -14,6 +15,8 @@ import SwiftUI
 @MainActor
 struct MailComposerFormatStep: View {
     @Bindable var viewModel: MailCampaignComposerViewModel
+    /// The chosen format drawn under the three: on a big screen too narrow to have it beside them.
+    var showsSample = false
 
     var body: some View {
         VStack(spacing: Spacing.s3) {
@@ -38,6 +41,10 @@ struct MailComposerFormatStep: View {
                 detail: "Free \u{00B7} to your own customers and followers",
                 badge: "Free"
             )
+        }
+        if showsSample {
+            MailComposerFormatSample(viewModel: viewModel)
+                .padding(.top, Spacing.s3)
         }
     }
 
@@ -83,6 +90,29 @@ struct MailComposerFormatStep: View {
         .accessibilityElement(children: .combine)
         .accessibilityAddTraits(isOn ? [.isButton, .isSelected] : .isButton)
         .accessibilityIdentifier("mailOffers.composer.format.\(format)")
+    }
+}
+
+/// The chosen format as people get it: with sample words until the business has written its own.
+@MainActor
+struct MailComposerFormatSample: View {
+    let viewModel: MailCampaignComposerViewModel
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: Spacing.s3) {
+            Text("What people get", style: .overline)
+                .foregroundStyle(Theme.Color.appTextSecondary)
+                .accessibilityAddTraits(.isHeader)
+            LocalOfferTicket(model: viewModel.sampleTicket)
+                .accessibilityIdentifier("mailOffers.composer.sample")
+            if !viewModel.hasWords {
+                Text("These are sample words. You write yours in the next step.")
+                    .scaledFont(12.5)
+                    .foregroundStyle(Theme.Color.appTextSecondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 }
 

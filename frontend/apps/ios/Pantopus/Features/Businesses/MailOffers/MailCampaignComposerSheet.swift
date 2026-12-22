@@ -26,14 +26,21 @@ struct MailCampaignComposerSheet: View {
             if let outcome = viewModel.outcome {
                 MailComposerOutcomeView(outcome: outcome, onDone: onClose)
             } else {
-                // The words step on a wide sheet: the ticket as people will get it stays in view beside its words. The
-                // fields keep their place either way, so resizing keeps where they were scrolled to and typed.
+                // The first two steps on a wide sheet: the ticket as people will get it stays in view beside the formats
+                // and then its words. The fields keep their place either way, so resizing keeps where they were scrolled
+                // to and typed.
                 HStack(alignment: .top, spacing: Spacing.s0) {
                     if showsTicketBeside {
                         ScrollView {
-                            LocalOfferTicket(model: viewModel.previewTicket)
-                                .accessibilityIdentifier("mailOffers.composer.preview")
-                                .padding(Spacing.s4)
+                            Group {
+                                if viewModel.step == .format {
+                                    MailComposerFormatSample(viewModel: viewModel)
+                                } else {
+                                    LocalOfferTicket(model: viewModel.previewTicket)
+                                        .accessibilityIdentifier("mailOffers.composer.preview")
+                                }
+                            }
+                            .padding(Spacing.s4)
                         }
                         .frame(width: max(340, (width * 0.42).rounded()))
                         .background(Theme.Color.appSurfaceSunken)
@@ -82,9 +89,9 @@ struct MailCampaignComposerSheet: View {
         }
     }
 
-    /// The words step in a sheet wide enough for two columns (the shared rule): the ticket goes beside the fields.
+    /// The first two steps in a sheet wide enough for two columns (the shared rule): the ticket goes beside them.
     private var showsTicketBeside: Bool {
-        viewModel.step == .offer && viewModel.prefill == .ready
+        [.format, .offer].contains(viewModel.step) && viewModel.prefill == .ready
             && WideLayout.splits(width: width, dynamicTypeSize: typeSize)
     }
 
@@ -246,7 +253,11 @@ struct MailCampaignComposerSheet: View {
 
     @ViewBuilder private var stepBody: some View {
         switch viewModel.step {
-        case .format: MailComposerFormatStep(viewModel: viewModel)
+        case .format:
+            MailComposerFormatStep(
+                viewModel: viewModel,
+                showsSample: WideLayout.isBigScreen && width > 0 && !showsTicketBeside
+            )
         case .offer: MailComposerOfferStep(viewModel: viewModel, showsPreview: !showsTicketBeside)
         case .audience: MailComposerAudienceStep(viewModel: viewModel)
         case .budget: MailComposerBudgetStep(viewModel: viewModel)
