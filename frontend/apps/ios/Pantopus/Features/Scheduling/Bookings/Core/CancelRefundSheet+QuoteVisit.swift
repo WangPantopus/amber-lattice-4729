@@ -195,5 +195,6 @@ struct QuoteVisitCancelView: View {
         }
         .padding(Spacing.s6)
         .frame(maxWidth: .infinity)
+        .closesOnEscape("Done") { Task { await onCompleted() } }
     }
 }

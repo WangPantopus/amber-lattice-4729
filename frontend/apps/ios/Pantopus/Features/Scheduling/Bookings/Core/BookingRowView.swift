@@ -71,6 +71,8 @@ struct BookingRowView: View {
     var showQuickActions = false
     /// Its booking is open beside the list (a big screen).
     var isOpened = false
+    /// The arrow keys are on it.
+    var isKeyed = false
     let onTap: () -> Void
     var onApprove: (() -> Void)?
     var onDecline: (() -> Void)?
@@ -86,6 +88,7 @@ struct BookingRowView: View {
             }
         }
         .padding(Spacing.s3)
+        .arrowKeyHighlight(isKeyed)
         .background(
             RoundedRectangle(cornerRadius: Radii.xl, style: .continuous)
                 .fill(isOpened ? Theme.Color.primary50 : Theme.Color.appSurface)
@@ -94,6 +97,7 @@ struct BookingRowView: View {
                         .strokeBorder(Theme.Color.appBorder, lineWidth: 1)
                 )
         )
+        .pointerCardHover(cornerRadius: Radii.xl)
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("scheduling.bookingRow")
     }
@@ -163,6 +167,7 @@ struct BookingRowView: View {
             Icon(.moreVertical, size: 18, color: Theme.Color.appTextMuted)
                 .frame(width: 28, height: 28)
                 .contentShape(Rectangle())
+                .pointerHighlight()
         }
         .accessibilityLabel("More actions")
     }

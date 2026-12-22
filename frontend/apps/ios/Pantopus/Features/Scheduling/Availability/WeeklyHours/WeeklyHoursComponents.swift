@@ -246,6 +246,7 @@ struct WeekdayHoursRow: View {
                 onCopy: { targets in onCopy(targets) },
                 onDismiss: { showCopyPopover = false }
             )
+            .dismissesOnEscape()
             .presentationCompactAdaptation(.popover)
         }
     }

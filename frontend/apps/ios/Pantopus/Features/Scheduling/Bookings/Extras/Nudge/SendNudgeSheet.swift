@@ -30,6 +30,8 @@ struct SendNudgeSheet: View {
         }
         .background(Theme.Color.appSurface)
         .presentationDetentsFittingContentOnIPad([.large], dragIndicator: .hidden)
+        .sendsOnCommandReturn(enabled: viewModel.canSend && !viewModel.didSend) { Task { await viewModel.send() } }
+        .dismissesOnEscape(enabled: viewModel.message.isEmpty && !viewModel.isSending)
         .accessibilityIdentifier("scheduling.sendNudge")
         .task(id: viewModel.didSend) {
             guard viewModel.didSend else { return }

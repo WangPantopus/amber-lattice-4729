@@ -309,12 +309,14 @@ private struct ScheduleCard<MenuDialog: ViewModifier>: View {
                     .stroke(Theme.Color.appBorder, lineWidth: 1)
             )
             .contentShape(Rectangle())
+            .pointerCardHover(cornerRadius: Radii.xl)
         }
         .buttonStyle(.plain)
         .overlay(alignment: .topTrailing) {
             Button(action: onMenu) {
                 Icon(.ellipsisVertical, size: 18, color: Theme.Color.appTextMuted)
                     .frame(width: 30, height: 30)
+                    .pointerHighlight()
             }
             .buttonStyle(.plain)
             .accessibilityLabel("More actions for \(row.name)")

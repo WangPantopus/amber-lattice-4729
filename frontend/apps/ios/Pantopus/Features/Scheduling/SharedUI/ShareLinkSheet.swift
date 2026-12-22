@@ -119,6 +119,7 @@ public struct ShareLinkSheet: View {
             .padding(.vertical, Spacing.s5)
         }
         .background(Theme.Color.appSurface)
+        .dismissesOnEscape()
         .accessibilityIdentifier("scheduling.shareLinkSheet")
         .overlay(alignment: .bottom) { copiedToast }
         .task(id: url) { qrCG = Self.qrCGImage(url, size: Self.qrRenderSize) }
@@ -505,6 +506,7 @@ public struct ShareLinkSheet: View {
         }
         .padding(.horizontal, Spacing.s3)
         .padding(.vertical, Spacing.s2)
+        .closesOnEscape("Done") { showQR = false }
     }
 
     private var qrTile: some View {
