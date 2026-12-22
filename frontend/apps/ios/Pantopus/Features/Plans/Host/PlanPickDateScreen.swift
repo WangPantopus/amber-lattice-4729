@@ -37,6 +37,16 @@ final class PlanPickDateModel {
         dates?.options.first { $0.id == chosen }
     }
 
+    /// The favorite, which starts chosen (the server lists it first).
+    private var favorite: String? {
+        dates?.options.first(where: \.most)?.id ?? dates?.options.first?.id
+    }
+
+    /// Another date than the favorite is chosen, and not picked yet.
+    var hasChoice: Bool {
+        chosenOption != nil && chosen != favorite
+    }
+
     func load() async {
         do {
             async let detail = PlansStoreReads.detail(id: planId)
@@ -44,10 +54,7 @@ final class PlanPickDateModel {
             let (plan, list) = try await (detail, invites)
             card = plan.card
             remind = list.remind
-            // The favorite starts chosen (the server lists it first).
-            if chosen == nil || !(dates?.options.contains { $0.id == chosen } ?? false) {
-                chosen = dates?.options.first(where: \.most)?.id ?? dates?.options.first?.id
-            }
+            if chosenOption == nil { chosen = favorite }
             loadError = nil
         } catch is CancellationError {
             return
@@ -133,6 +140,7 @@ struct PlanPickDateScreen: View {
         }
         .background(Theme.Color.appBg)
         .toolbar(.hidden, for: .navigationBar)
+        .tellsPlanPages(unsaved: model.hasChoice)
         .task { await model.load() }
         .overlay(alignment: .bottom) {
             if let toast = model.toast {

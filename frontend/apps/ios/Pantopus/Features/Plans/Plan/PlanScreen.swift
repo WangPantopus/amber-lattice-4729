@@ -18,6 +18,8 @@ struct PlanScreen: View {
 
     @Environment(\.dismiss) private var dismiss
     @Environment(\.scenePhase) private var scenePhase
+    /// Where the plan's own pages open beside it (the Plans tab on a wide screen).
+    @Environment(PlansPagesBeside.self) private var pages: PlansPagesBeside?
     @State private var needsForegroundRead = false
     @State private var showsAsk = false
     @State private var askIsChange = false
@@ -28,7 +30,6 @@ struct PlanScreen: View {
     /// the plan until it is read again; the sheet and what was typed in it stay.
     @State private var sheetCard: PlanCardDTO?
     @State private var showsReport = false
-    @State private var chatRoute: PlanChatRoute?
     @State private var toast: String?
     @State private var askedOnOpen = false
     /// The assistant, opened about this plan ("Ask Pantopus", not asking to join).
@@ -79,12 +80,11 @@ struct PlanScreen: View {
             if intent == .chat { openChat() }
         }
         .keepsPlanCurrent(viewModel)
+        .opensChatAskedAgain(for: viewModel.planId, isRead: viewModel.plan != nil, open: openChat)
         .onDisappear { viewModel.suspend() }
         .onChange(of: scenePhase) { _, phase in sceneChanged(phase) }
         .sheet(isPresented: $showsAsk) { askSheet }
-        .sheet(isPresented: $showsCancel) {
-            PlanCancelSheet(viewModel: viewModel) { showsCancel = false }
-        }
+        .sheet(isPresented: $showsCancel) { PlanCancelSheet(viewModel: viewModel) { showsCancel = false } }
         .sheet(
             isPresented: $showsInvite,
             onDismiss: { Task { await viewModel.load() } },
@@ -114,10 +114,7 @@ struct PlanScreen: View {
         } message: { item in
             Text(item.message)
         }
-        .navigationDestination(item: $chatRoute) { route in
-            PlanChatScreen(route: route)
-        }
-        .environment(\.planOpenRoute) { path.append($0) } // B5: the check and the guest list with money
+        .environment(\.planOpenRoute) { open($0) } // B5: the check and the guest list with money
         .overlay(alignment: .bottom) { toastView }
         .onChange(of: viewModel.notice) { _, notice in
             guard let notice else { return }
@@ -178,19 +175,19 @@ struct PlanScreen: View {
                 }
                 PlanScreenSections(
                     viewModel: viewModel,
-                    onOpenHost: { path.append(.profile(userId: $0)) },
-                    onOpenRequests: { path.append(.requests(planId: viewModel.planId)) },
+                    onOpenHost: { open(.profile(userId: $0)) },
+                    onOpenRequests: { open(.requests(planId: viewModel.planId)) },
                     onInvite: { showsInvite = true },
                     onOpenChat: openChat,
-                    onChange: { path.append(.change(planId: viewModel.planId)) },
+                    onChange: { open(.change(planId: viewModel.planId)) },
                     onCancel: { showsCancel = true },
                     onConfirm: { confirmation = $0 },
                     onAnswer: {
                         askIsChange = true
                         showsAsk = true
                     },
-                    onOpenGuests: { path.append(.whosComing(planId: viewModel.planId)) },
-                    onOpenBring: { path.append(.bringList(planId: viewModel.planId)) }
+                    onOpenGuests: { open(.whosComing(planId: viewModel.planId)) },
+                    onOpenBring: { open(.bringList(planId: viewModel.planId)) }
                 )
                 .padding(.horizontal, Spacing.s4)
                 .padding(.top, 18)
@@ -265,7 +262,7 @@ struct PlanScreen: View {
             ?? PlanFormat.dayPart(card.dayPart)
         let host = PlanCardLines.hostName(card)
         let place = viewModel.plan?.place?.name ?? (card.placeKind == .home ? "\(host)'s place" : card.area.label)
-        chatRoute = PlanChatRoute(
+        open(.planChat(PlanChatRoute(
             roomId: room,
             planId: card.id,
             title: card.details?.game.map { "\($0.label) game" } ?? card.title,
@@ -274,7 +271,7 @@ struct PlanScreen: View {
             place: place,
             closedNote: viewModel.plan.flatMap { PlanChatRules.closedNote($0) },
             peopleCount: viewModel.plan?.people.map { people in people.reduce(0) { $0 + max($1.partySize, 1) } }
-        )
+        )))
     }
 
     private func openOther(_ card: PlanCardDTO) {
@@ -345,6 +342,15 @@ struct PlanScreen: View {
 // MARK: - Small shared pieces
 
 private extension PlanScreen {
+    /// One of the plan's own pages: beside the plan where the screen has room for both, else over it.
+    func open(_ page: PlansRoute) {
+        if let pages, pages.takes(pageOf: viewModel.planId) {
+            pages.open(page, beside: path)
+        } else if path.last != page {
+            path.append(page)
+        }
+    }
+
     /// A repeating plan's next date, in place of the date just skipped (Plans step 2).
     func openNext(_ id: String) {
         PlansNavigator.shared.toast = PlanRepeatCopy.skippedToast

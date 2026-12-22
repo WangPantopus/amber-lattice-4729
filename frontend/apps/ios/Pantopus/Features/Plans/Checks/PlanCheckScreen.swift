@@ -24,6 +24,8 @@ struct PlanCheckScreen: View {
     @ScaledMetric(relativeTo: .largeTitle) private var amountSize: CGFloat = 44
     @State private var asksOther = false
     @State private var typedTip = ""
+    /// Beside the plan (`PlansPagesBeside`) it isn't the whole screen, so the tab bar stays.
+    @Environment(\.plansListBesideMap) private var besidePlan
 
     init(planId: String, onBack: @escaping () -> Void, onOpenChat: @escaping (InboxConversationDestination, String) -> Void) {
         _model = State(initialValue: PlanCheckModel(planId: planId))
@@ -33,7 +35,12 @@ struct PlanCheckScreen: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            PlanNavBar(title: model.check?.isOpen == false ? "" : "Pay \(model.businessName)", leading: .back, onLeading: onBack)
+            PlanNavBar(
+                title: model.check?.isOpen == false ? "" : "Pay \(model.businessName)",
+                plan: model.card?.title,
+                leading: .back,
+                onLeading: onBack
+            )
             switch model.phase {
             case .loading:
                 loading
@@ -49,7 +56,8 @@ struct PlanCheckScreen: View {
         }
         .background(Theme.Color.appBg)
         .toolbar(.hidden, for: .navigationBar)
-        .hidesTabBar(true)
+        .hidesTabBar(!besidePlan)
+        .tellsPlanPages(unsaved: model.check.map { $0.isOpen && model.tip != nil } ?? !typedTotal.isEmpty)
         .task { await model.load() }
         .alert("Another amount", isPresented: $asksOther) {
             TextField("Tip in dollars", text: $typedTip)
