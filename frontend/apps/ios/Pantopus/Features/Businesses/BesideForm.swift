@@ -79,34 +79,25 @@ extension View {
 
     /// On the `ListBesideDetail` a form is open in: another row, the Add button and Back ask before they throw away what
     /// was typed in it. `leave` goes back from the list, for the navigation bar's Back; a list that draws its own asks
-    /// `canLeave()`. (The swipe from the left edge is already off then: `FormShell` keeps it so.)
+    /// `canLeave()`, and passes `replacesBack: false` when that Back is in the navigation bar. (The swipe from the left
+    /// edge is already off then: `FormShell` keeps it so.)
     func asksBeforeDiscarding(
         _ form: Binding<BesideForm<some Hashable>>,
+        replacesBack: Bool = true,
         leave: @escaping @MainActor () -> Void
     ) -> some View {
-        modifier(AsksBeforeDiscarding(form: form, leave: leave))
+        modifier(AsksBeforeDiscarding(form: form, replacesBack: replacesBack, leave: leave))
     }
 }
 
 private struct AsksBeforeDiscarding<Item: Hashable>: ViewModifier {
     @Binding var form: BesideForm<Item>
+    let replacesBack: Bool
     let leave: @MainActor () -> Void
 
     func body(content: Content) -> some View {
-        content
+        guarded(content)
             .onPreferenceChange(UnsavedChangesKey.self) { form.hasChanges = $0 }
-            .navigationBarBackButtonHidden(form.hasChanges)
-            .toolbar {
-                if form.hasChanges {
-                    ToolbarItem(placement: .topBarLeading) {
-                        Button { form.asked = .leave } label: {
-                            Icon(.chevronLeft, size: 20, color: Theme.Color.appText)
-                        }
-                        .accessibilityLabel("Back")
-                        .accessibilityIdentifier("besideForm.back")
-                    }
-                }
-            }
             // An alert keeps "Keep editing"; iOS 27 shows a confirmation dialog as a popover with only the destructive
             // choice.
             .alert("Discard changes?", isPresented: asks) {
@@ -115,6 +106,27 @@ private struct AsksBeforeDiscarding<Item: Hashable>: ViewModifier {
             } message: {
                 Text("You'll lose any unsaved edits.")
             }
+    }
+
+    /// The system's Back gives way to one that asks while there are changes. `replacesBack` never changes in a list.
+    @ViewBuilder private func guarded(_ content: Content) -> some View {
+        if replacesBack {
+            content
+                .navigationBarBackButtonHidden(form.hasChanges)
+                .toolbar {
+                    if form.hasChanges {
+                        ToolbarItem(placement: .topBarLeading) {
+                            Button { form.asked = .leave } label: {
+                                Icon(.chevronLeft, size: 20, color: Theme.Color.appText)
+                            }
+                            .accessibilityLabel("Back")
+                            .accessibilityIdentifier("besideForm.back")
+                        }
+                    }
+                }
+        } else {
+            content
+        }
     }
 
     private var asks: Binding<Bool> {
