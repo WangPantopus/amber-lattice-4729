@@ -265,7 +265,7 @@ private struct UnseenShortcut: ViewModifier {
             ZStack {
                 KeyPlaceProbe(place: place)
                 Button(title) {
-                    HeldKeys.hear(shortcut)
+                    HeldKeys.hear(shortcut, at: shortcut.key.character == KeyEquivalent.escape.character ? place : nil)
                     guard HeldKeys.isNewPress || goesOn else { return }
                     // The key may have been pressed just as the app locked.
                     guard place.isInUse, !AppLockManager.shared.isLocked else { return }
