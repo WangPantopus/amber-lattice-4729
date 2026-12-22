@@ -208,7 +208,7 @@ public final class EditBusinessPageViewModel {
             var page = EditBusinessPageRest(detail, mainPlace: location)
             // Read again after Publish: the page beside the editor keeps its week and services meanwhile.
             page.hours = hasLoadedHours ? shownContent?.weekOnPage : rest?.hours
-            page.services = rest?.services
+            page.items = rest?.items
             rest = page
 
             // Profile fields can be used as soon as detail and authority are
@@ -360,12 +360,17 @@ public final class EditBusinessPageViewModel {
         defer { if generation == servicesGeneration { isLoadingServices = false } }
         do {
             let response: BusinessCatalogItemsResponse = try await api.request(
-                BusinessesEndpoints.catalogItems(businessId: businessId, status: "active")
+                BusinessesEndpoints.catalogItems(
+                    businessId: businessId,
+                    status: "active",
+                    // The page beside the fields says how many it lists.
+                    limit: WideLayout.mayBeBigScreen ? EditBusinessPageRest.mostItems : nil
+                )
             )
             guard generation == servicesGeneration, isCurrentLoad(load),
                   case let .loaded(content) = state else { return }
             hasLoadedServices = true
-            rest?.services = response.items.map { BusinessServiceRow(onPage: $0) }
+            rest?.items = response.items.map { StorefrontItem(onPage: $0, fields: response.storefrontItems[$0.id]) }
             state = .loaded(EditBusinessPageMapper.withRecomputedMode(
                 EditBusinessPageMapper.copy(content, services: EditBusinessPageMapper.mapServices(response.items))
             ))

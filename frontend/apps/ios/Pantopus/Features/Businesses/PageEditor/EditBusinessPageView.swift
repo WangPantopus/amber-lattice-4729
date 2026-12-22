@@ -28,6 +28,8 @@ public struct EditBusinessPageView: View {
     @State private var pendingExit: EditorExit?
     @State private var isVisible = false
     @State private var needsForegroundRead = false
+    /// The page as it will be stands beside the fields.
+    @State private var isPageBeside = false
     private let businessId: String
 
     private enum EditorExit {
@@ -214,13 +216,13 @@ public struct EditBusinessPageView: View {
             VStack(spacing: Spacing.s0) {
                 EditBusinessTopBar(
                     title: "Edit business page",
-                    rightLabel: "Preview",
+                    isPageBeside: isPageBeside,
                     rightEnabled: false,
                     onBack: onBack
                 ) {}
                 // Nothing is typed or scrolled yet for a fold to lose, so the shape follows the screen.
                 if WideLayout.isBigScreen {
-                    EditBusinessPageLoading()
+                    EditBusinessPageLoading(isBeside: $isPageBeside)
                 } else {
                     loadingShape
                 }
@@ -261,13 +263,12 @@ public struct EditBusinessPageView: View {
                 onUnpublish: unpublishAction,
                 onCloseBusiness: closeBusinessAction
             )
-            .livePreview(over: viewModel.rest)
+            .livePreview(over: viewModel.rest, isBeside: $isPageBeside)
             .disabled(viewModel.hasInFlightOperation)
         case .empty:
             VStack(spacing: Spacing.s0) {
                 EditBusinessTopBar(
                     title: "Edit business page",
-                    rightLabel: "Preview",
                     rightEnabled: false,
                     onBack: onBack
                 ) {}
@@ -286,7 +287,6 @@ public struct EditBusinessPageView: View {
             VStack(spacing: Spacing.s0) {
                 EditBusinessTopBar(
                     title: "Edit business page",
-                    rightLabel: "Preview",
                     rightEnabled: false,
                     onBack: onBack
                 ) {}
@@ -371,8 +371,10 @@ public struct EditBusinessPageLoadedView: View {
     public let onUnpublish: (@MainActor () -> Void)?
     /// Owner only; nil hides the Close business section.
     public let onCloseBusiness: (@MainActor () -> Void)?
-    /// What the page beside the fields shows that isn't edited here; nil shows the fields alone (`livePreview(over:)`).
+    /// What the page beside the fields shows that isn't edited here; nil shows the fields alone (`livePreview`).
     private var rest: EditBusinessPageRest?
+    /// The page stands beside the fields.
+    @Binding private var isPageBeside: Bool
 
     public init(
         content: EditBusinessPageContent,
@@ -406,6 +408,7 @@ public struct EditBusinessPageLoadedView: View {
         onCloseBusiness: (@MainActor () -> Void)? = nil
     ) {
         self.content = content
+        _isPageBeside = .constant(false)
         self.onBack = onBack
         self.onPreview = onPreview
         self.onDiscard = onDiscard
@@ -440,7 +443,7 @@ public struct EditBusinessPageLoadedView: View {
         VStack(spacing: Spacing.s0) {
             EditBusinessTopBar(
                 title: "Edit business page",
-                rightLabel: "Preview",
+                isPageBeside: isPageBeside,
                 rightEnabled: !isSetupMode,
                 onBack: onBack,
                 onRight: onPreview
@@ -448,7 +451,7 @@ public struct EditBusinessPageLoadedView: View {
             stripUnderTopBar
             // Picked by device, which a fold doesn't change: what is typed stays, and the form its place.
             if let rest, WideLayout.mayBeBigScreen {
-                EditBusinessPageBeside {
+                EditBusinessPageBeside(isBeside: $isPageBeside) {
                     AnyView(pageBeside(over: rest))
                 } fields: {
                     VStack(spacing: Spacing.s0) {
@@ -555,9 +558,11 @@ public struct EditBusinessPageLoadedView: View {
 
 extension EditBusinessPageLoadedView {
     /// Puts the business's page beside the fields on a big screen; `rest` is what it shows that isn't edited here.
-    func livePreview(over rest: EditBusinessPageRest?) -> Self {
+    /// `isBeside` is told when there is room for it.
+    func livePreview(over rest: EditBusinessPageRest?, isBeside: Binding<Bool>) -> Self {
         var copy = self
         copy.rest = rest
+        copy._isPageBeside = isBeside
         return copy
     }
 
@@ -855,7 +860,8 @@ private extension EditBusinessPageLoadedView {
 
 private struct EditBusinessTopBar: View {
     let title: String
-    let rightLabel: String
+    /// The page as it will be stands beside the fields: what opens the public one says so.
+    var isPageBeside = false
     let rightEnabled: Bool
     let onBack: @MainActor () -> Void
     let onRight: @MainActor () -> Void
@@ -879,7 +885,7 @@ private struct EditBusinessTopBar: View {
                 Button {
                     if rightEnabled { onRight() }
                 } label: {
-                    Text(rightLabel)
+                    Text(isPageBeside ? "Open page" : "Preview")
                         .font(.system(size: 14, weight: .semibold))
                         .foregroundStyle(rightEnabled ? Theme.Color.business : Theme.Color.appTextMuted)
                         .padding(.horizontal, Spacing.s3)
@@ -887,7 +893,7 @@ private struct EditBusinessTopBar: View {
                 }
                 .disabled(!rightEnabled)
                 .accessibilityIdentifier("editBusinessPage.preview")
-                .accessibilityLabel(rightEnabled ? "Preview public page" : "Preview (unavailable)")
+                .accessibilityLabel(spokenLabel)
             }
             .padding(.horizontal, Spacing.s2)
         }
@@ -898,6 +904,11 @@ private struct EditBusinessTopBar: View {
         }
         // On an iPad the bar runs the window's width: Back in its top-left corner, the action in its top-right.
         .topBarSpansWindow()
+    }
+
+    private var spokenLabel: String {
+        let action = isPageBeside ? "Open" : "Preview"
+        return rightEnabled ? "\(action) public page" : "\(action) (unavailable)"
     }
 }
 

@@ -50,7 +50,9 @@ struct BusinessPageSoFar: Equatable {
     var hours: [BusinessHoursRow] = []
     var place: BusinessServiceArea?
     var services: [BusinessServiceRow] = []
-    /// How many the page lists behind "See all", where `services` holds only the first of them.
+    /// What a business that takes orders sells: its page lists it over About, and has no Services.
+    var shop: [StorefrontItem] = []
+    /// How many the page lists behind "See all", where `services` or `shop` holds only the first of them.
     var serviceCount: Int?
     /// The empty parts to outline: those the steps beside the preview fill in.
     var outlined: Set<Part> = [.about, .hours, .place]
@@ -128,7 +130,9 @@ extension BusinessPageSoFar {
         if hours != before.hours { spots.append(.part(.hours)) }
         // The town is in the header too: typing it shows the place, where the street beside it goes.
         if place != before.place { spots.append(.part(.place)) }
-        if services != before.services || serviceCount != before.serviceCount { spots.append(.part(.services)) }
+        if services != before.services || shop != before.shop || serviceCount != before.serviceCount {
+            spots.append(.part(.services))
+        }
         return spots.count == 1 ? spots.first : nil
     }
 }
@@ -219,6 +223,9 @@ struct BusinessPagePreview: View {
         section("Licence, bond and insurance", .trust, isFilled: !page.trustLines.isEmpty) {
             BusinessTrustCard(lines: page.trustLines, source: nil, checkedOn: nil)
         }
+        if !page.shop.isEmpty {
+            section("Order for pickup", .services, seeAll: seeAllServices, isFilled: true) { shop }
+        }
         section("About", .about, isFilled: !page.about.isEmpty) {
             Text(page.about)
                 .font(.system(size: 13.5))
@@ -233,9 +240,18 @@ struct BusinessPagePreview: View {
         section("Service area", .place, isFilled: page.place != nil) {
             if let place = page.place { placeCard(place) }
         }
-        section("Services", .services, seeAll: seeAllServices, isFilled: !page.services.isEmpty) {
-            ServicesList(services: page.services)
+        if page.shop.isEmpty {
+            section("Services", .services, seeAll: seeAllServices, isFilled: !page.services.isEmpty) {
+                ServicesList(services: page.services)
+            }
         }
+    }
+
+    /// Read as one: its Add buttons are only drawn here.
+    private var shop: some View {
+        StorefrontRows(items: page.shop, actions: StorefrontActions())
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(page.shop.map { "\($0.name), \($0.service.priceLabel)" }.joined(separator: "; "))
     }
 
     /// The buttons a customer finds under the header, read as one line: they are only drawn here.
@@ -255,7 +271,7 @@ struct BusinessPagePreview: View {
     }
 
     private var seeAllServices: String? {
-        guard let count = page.serviceCount, count > page.services.count else { return nil }
+        guard let count = page.serviceCount, count > max(page.services.count, page.shop.count) else { return nil }
         return "See all \(count)"
     }
 

@@ -509,7 +509,7 @@ struct BusinessProfileLoadedView: View {
             }
             .ignoresSafeArea(edges: isOpenedBesideList ? [] : .top)
             .onGeometryChange(for: CGFloat.self) { $0.safeAreaInsets.top } action: { topInset = $0 }
-            .onGeometryChange(for: CGSize.self) { $0.size } action: { page = $0 }
+            .readsBusinessPageSize($page)
             .readsPlaceHinge($hinge)
 
             FloatingControls(
@@ -1298,7 +1298,7 @@ private struct LoadingLayout: View {
                 }
                 .padding(.bottom, Spacing.s4)
             }
-            .onGeometryChange(for: CGSize.self) { $0.size } action: { page = $0 }
+            .readsBusinessPageSize($page)
         }
         .background(Theme.Color.appBg)
         // The banner across the window where the loaded page has two columns, so nothing jumps when it loads.

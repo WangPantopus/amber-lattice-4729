@@ -42,3 +42,12 @@ enum BusinessPageWide {
         max(plainHeight, min(240, page.width * 700 / 1600, page.height / 4).rounded())
     }
 }
+
+extension View {
+    /// How large the page is, the keyboard's share included: searching what a business sells doesn't lower its banner.
+    func readsBusinessPageSize(_ page: Binding<CGSize>) -> some View {
+        onGeometryChange(for: CGSize.self) {
+            CGSize(width: $0.size.width, height: $0.size.height + $0.safeAreaInsets.bottom)
+        } action: { page.wrappedValue = $0 }
+    }
+}

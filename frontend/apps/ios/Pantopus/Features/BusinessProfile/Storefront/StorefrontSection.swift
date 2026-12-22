@@ -77,7 +77,7 @@ struct StorefrontSection: View {
             } else if drawsTiles {
                 tiles(shown)
             } else {
-                rows(shown)
+                StorefrontRows(items: shown, actions: actions) { bags.count($0.id, at: businessId) }
             }
         }
         .accessibilityElement(children: .contain)
@@ -169,11 +169,22 @@ struct StorefrontSection: View {
             }
         }
     }
+}
 
-    private func rows(_ items: [StorefrontItem]) -> some View {
+// MARK: - The rows
+
+/// What it sells as a list, in one card.
+@MainActor
+struct StorefrontRows: View {
+    let items: [StorefrontItem]
+    let actions: StorefrontActions
+    /// How many of an item are in the bag.
+    var inBag: @MainActor (StorefrontItem) -> Int = { _ in 0 }
+
+    var body: some View {
         VStack(spacing: Spacing.s0) {
             ForEach(Array(items.enumerated()), id: \.element.id) { index, item in
-                StorefrontItemRow(item: item, inBag: bags.count(item.id, at: businessId), actions: actions)
+                StorefrontItemRow(item: item, inBag: inBag(item), actions: actions)
                 if index != items.count - 1 {
                     Rectangle().fill(Theme.Color.appBorderSubtle).frame(height: 1).padding(.horizontal, 14)
                 }

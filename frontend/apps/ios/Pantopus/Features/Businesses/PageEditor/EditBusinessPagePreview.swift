@@ -31,11 +31,17 @@ struct EditBusinessPageRest {
     var hidesStreet = false
     /// The week as it was, while the editor reads its hours again; nil when it hadn't been read.
     var hours: [BusinessHoursRow]?
-    /// Nil until they are read.
-    var services: [BusinessServiceRow]?
+    /// It takes orders for pickup on its page.
+    var takesOrders = false
+    /// What it offers, in the page's order; nil until it is read.
+    var items: [StorefrontItem]?
 }
 
 extension EditBusinessPageRest {
+    /// The most a page lists while the business takes orders (`MAX_PAGE_ITEMS` in the server's
+    /// `businessCommerce/storefront.js`).
+    static let mostItems = 300
+
     /// `mainPlace`: the location the editor edits.
     init(_ detail: BusinessDetailResponse, mainPlace: BusinessLocationDTO?) {
         let business = detail.business
@@ -50,6 +56,7 @@ extension EditBusinessPageRest {
         bio = BusinessPageSoFar.trimmed(business.bio ?? "")
         town = BusinessProfileViewModel.localityString(business: business, location: nil) ?? ""
         serviceArea = profile?.serviceArea?.displayText
+        takesOrders = profile?.commerceSettings?.orderingEnabled == true
         // The server's rule for what a customer gets of a place (`toPublicBusinessLocation`): a home, a mailing address
         // and a business that goes to its customers show their town alone, and only the home is drawn on a map, nearby.
         let kind = BusinessPlaceKind(locationType: mainPlace?.locationType)
@@ -59,15 +66,16 @@ extension EditBusinessPageRest {
     }
 }
 
-extension BusinessServiceRow {
+extension StorefrontItem {
     /// As the page lists it. Its "Book" and "Ask for a quote" depend on who is looking.
-    init(onPage item: BusinessCatalogItemDTO) {
-        self.init(
+    init(onPage item: BusinessCatalogItemDTO, fields: StorefrontItemFieldsDTO?) {
+        let service = BusinessServiceRow(
             id: item.id,
             name: item.name,
             detail: item.description,
             priceLabel: BusinessProfileViewModel.priceLabel(for: item)
         )
+        self.init(item, service: service, fields: fields)
     }
 }
 
@@ -98,9 +106,16 @@ extension EditBusinessPageContent {
             page.hours = week
             page.outlined.insert(.hours)
         }
-        if let services = rest.services {
-            page.services = Array(services.prefix(ServicesList.shownFirst))
-            page.serviceCount = min(services.count, BusinessPageSoFar.mostServices)
+        if let items = rest.items {
+            let first = Array(items.prefix(ServicesList.shownFirst))
+            // A shop by the page's own rule (`Storefront.init`): it takes orders, and something can be ordered.
+            if rest.takesOrders, items.contains(where: \.canOrder) {
+                page.shop = first
+            } else {
+                page.services = first.map(\.service)
+            }
+            // Everything on the page of a business that takes orders; its first ones on another's.
+            page.serviceCount = rest.takesOrders ? items.count : min(items.count, BusinessPageSoFar.mostServices)
             page.outlined.insert(.services)
         }
         return page
@@ -146,6 +161,8 @@ extension EditBusinessPageContent {
 
 /// The editor's fields with the page beside them, where a window has room for both.
 struct EditBusinessPageBeside<Fields: View>: View {
+    /// Told whether the page stands beside the fields.
+    @Binding var isBeside: Bool
     let page: @MainActor () -> AnyView
     @ViewBuilder let fields: () -> Fields
     @State private var width: CGFloat = 0
@@ -165,6 +182,10 @@ struct EditBusinessPageBeside<Fields: View>: View {
         }
         .frame(minWidth: 0, maxWidth: .infinity, alignment: .leading)
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
+        // Not before its width is known: the loading page has said already how it stands.
+        .onChange(of: layout.preview > 0, initial: true) { _, isShown in
+            if width > 0 { isBeside = isShown }
+        }
         .readsPlaceHinge($hinge)
         .readableColumnWidens(from: isAllowed ? WizardWideLayout.minimumScreenWidth : .infinity)
     }
@@ -187,10 +208,12 @@ struct EditBusinessPageBeside<Fields: View>: View {
 
 /// The editor on a big screen while it loads: the strip, the fields' columns and the page, where each will be.
 struct EditBusinessPageLoading: View {
+    @Binding var isBeside: Bool
+
     var body: some View {
         VStack(spacing: Spacing.s0) {
             Shimmer(height: 32, cornerRadius: 0)
-            EditBusinessPageBeside {
+            EditBusinessPageBeside(isBeside: $isBeside) {
                 AnyView(page)
             } fields: {
                 ScrollView {
