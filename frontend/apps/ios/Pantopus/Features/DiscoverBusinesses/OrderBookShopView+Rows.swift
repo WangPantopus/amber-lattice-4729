@@ -174,7 +174,7 @@ extension OrderBookShopView {
             ForEach(model.shownListings) { listing in listingRow(listing) }
             link(icon: .map, "See all on the map", identifier: "orderBookShop.seeAll") {
                 // With neither words nor a chip, around home rather than where the map was left.
-                actions.openMap?(model.mapOpening(words: model.searched) ?? .nearby(words: nil))
+                actions.openMap?(model.mapOpening(words: model.searched) ?? .nearby(words: nil, around: model.here))
             }
             Text(BusinessMapWords.sources)
                 .scaledFont(11)

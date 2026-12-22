@@ -57,7 +57,7 @@ final class OrderBookShopModel {
     /// The query the results are for (items need two letters).
     private(set) var searched = ""
     /// Where to look for a person with no home (the server looks around the home of one who has it).
-    private var here: UserCoordinate?
+    private(set) var here: UserCoordinate?
     private var reads = 0
     private var debounceTask: Task<Void, Never>?
     private let api: APIClient
@@ -123,7 +123,7 @@ final class OrderBookShopModel {
         var filters = BusinessMapEndpoints.Filters()
         if typed.isEmpty { filters.groups = intent?.placeKinds ?? [] }
         filters.openNow = intent == .openNow
-        return typed.isEmpty && filters.isEmpty ? nil : .nearby(words: typed, filters: filters)
+        return typed.isEmpty && filters.isEmpty ? nil : .nearby(words: typed, filters: filters, around: here)
     }
 
     private static let mostListings = 20
