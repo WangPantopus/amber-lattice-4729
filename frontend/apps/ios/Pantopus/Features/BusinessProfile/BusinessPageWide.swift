@@ -23,11 +23,13 @@ enum BusinessPageWide {
         dynamicTypeSize: DynamicTypeSize
     ) -> BizBannerHeader.Wide? {
         guard WideLayout.splits(width: page.width, dynamicTypeSize: dynamicTypeSize) else { return nil }
+        let margin = WideLayout.margin
         // On the Duo the name keeps to its side of the fold, and the numbers stand on the other.
         let pastFold = hinge.map { page.width - $0.minX } ?? 0
         return BizBannerHeader.Wide(
             bannerHeight: hasPicture ? pictureHeight(in: page) : plainHeight,
-            trailingRoom: max(numbersWidth(in: page.width) + 2 * WideLayout.margin, pastFold)
+            margin: margin,
+            trailingRoom: max(numbersWidth(in: page.width) + 2 * margin, pastFold)
         )
     }
 

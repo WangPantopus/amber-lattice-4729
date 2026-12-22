@@ -114,16 +114,22 @@ extension BusinessPageSoFar {
         }
     }
 
-    /// Where the page changed since `before`: nil when it is the same, or when it only grew by a part that has been
-    /// read since (`outlined`), which nobody edited.
-    func spotChanged(since before: BusinessPageSoFar) -> Spot? {
-        guard self != before, outlined == before.outlined else { return nil }
+    /// Where the page was edited since `before`: nil when it is the same, and when nobody edited it: a part of it was
+    /// read (`outlined`), or several changed at once, as when the edits are discarded.
+    func spotEdited(since before: BusinessPageSoFar) -> Spot? {
+        guard outlined == before.outlined else { return nil }
+        var spots: [Spot] = []
+        if name != before.name || handle != before.handle || categories != before.categories
+            || hasWebsite != before.hasWebsite || logoURL != before.logoURL || bannerURL != before.bannerURL {
+            spots.append(.top)
+        }
+        if trustLines != before.trustLines { spots.append(.part(.trust)) }
+        if about != before.about { spots.append(.part(.about)) }
+        if hours != before.hours { spots.append(.part(.hours)) }
         // The town is in the header too: typing it shows the place, where the street beside it goes.
-        if place != before.place { return .part(.place) }
-        if about != before.about { return .part(.about) }
-        if hours != before.hours { return .part(.hours) }
-        if services != before.services || serviceCount != before.serviceCount { return .part(.services) }
-        return trustLines == before.trustLines ? .top : .part(.trust)
+        if place != before.place { spots.append(.part(.place)) }
+        if services != before.services || serviceCount != before.serviceCount { spots.append(.part(.services)) }
+        return spots.count == 1 ? spots.first : nil
     }
 }
 
@@ -179,7 +185,7 @@ struct BusinessPagePreview: View {
     /// and the next step of a wizard.
     private func follow(_ before: Shown, _ now: Shown, in column: ScrollViewProxy) {
         let startsOver = before.stage != now.stage || before.logo != now.logo
-        guard let spot = startsOver ? BusinessPageSoFar.Spot.top : now.page.spotChanged(since: before.page) else { return }
+        guard let spot = startsOver ? BusinessPageSoFar.Spot.top : now.page.spotEdited(since: before.page) else { return }
         withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.25)) {
             // The title at the column's end would be past the top, so the column stops at its own margin over it. A
             // part comes in by its nearest edge, and stays put when it is all in view.

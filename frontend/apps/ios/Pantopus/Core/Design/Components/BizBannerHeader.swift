@@ -75,14 +75,16 @@ public struct BizStatusBadge: Hashable, Sendable {
 ///   - wide: On a page wide enough for two columns, the name beside a larger logo. Nil everywhere else.
 @MainActor
 public struct BizBannerHeader: View {
-    /// A page wide enough for two columns: a taller banner, and room kept clear at the trailing end of what stands under
-    /// it, for what the page lays there (its numbers).
+    /// A page wide enough for two columns: a taller banner, the margin of the columns under it, and room kept clear at the
+    /// trailing end of what stands under the banner, for what the page lays there (its numbers).
     public struct Wide: Hashable, Sendable {
         public let bannerHeight: CGFloat
+        public let margin: CGFloat
         public let trailingRoom: CGFloat
 
-        public init(bannerHeight: CGFloat, trailingRoom: CGFloat) {
+        public init(bannerHeight: CGFloat, margin: CGFloat, trailingRoom: CGFloat) {
             self.bannerHeight = bannerHeight
+            self.margin = margin
             self.trailingRoom = trailingRoom
         }
     }
@@ -191,7 +193,7 @@ public struct BizBannerHeader: View {
             .padding(.top, wide == nil ? 0 : Spacing.s3)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(.leading, wide == nil ? 18 : WideLayout.margin)
+        .padding(.leading, wide?.margin ?? 18)
         .padding(.trailing, wide?.trailingRoom ?? 18)
         .padding(.bottom, Spacing.s4)
     }

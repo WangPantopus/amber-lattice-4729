@@ -473,10 +473,10 @@ struct BusinessProfileLoadedView: View {
                         wide: wide
                     )
                     .overlay(alignment: .bottomTrailing) {
-                        if wide != nil {
+                        if let wide {
                             StatStrip(stats: stats, isInHeader: true)
                                 .frame(width: BusinessPageWide.numbersWidth(in: page.width))
-                                .padding(.trailing, WideLayout.margin)
+                                .padding(.trailing, wide.margin)
                                 .padding(.bottom, Spacing.s4)
                         }
                     }
