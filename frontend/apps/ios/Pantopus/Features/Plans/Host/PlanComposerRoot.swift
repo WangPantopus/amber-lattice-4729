@@ -173,40 +173,26 @@ struct PlanTypePicker: View {
     @Environment(\.dynamicTypeSize) private var typeSize
     /// "Coming up": the server's occasions in season; empty when there are none or the call failed.
     @State private var occasions: [PlanOccasionDTO] = []
-    /// The kinds grid's width, for how many cards go across.
+    /// The kinds grid's width, for how many cards go across, and the open Duo's fold where it runs down the grid.
     @State private var gridWidth: CGFloat = 0
+    @State private var gridHinge: PlaceHinge?
 
     var body: some View {
         VStack(spacing: 0) {
             PlanNavBar(title: "Host a plan", leading: .close, trailing: "1 of \(model?.stepCount ?? 3)", onLeading: onClose)
             ScrollView {
-                VStack(alignment: .leading, spacing: Spacing.s5) {
-                    if let model, !model.hostAsOptions.isEmpty, model.fromMoment == nil { PlanHostAsSection(model: model) }
-                    VStack(alignment: .leading, spacing: 6) {
-                        Text("What are you planning?")
-                            .planFont(.h1)
-                            .foregroundStyle(Theme.Color.appText)
-                            .accessibilityAddTraits(.isHeader)
-                        Text("Pick one. You can change the details next.")
-                            .planFont(.body)
-                            .foregroundStyle(Theme.Color.appTextSecondary)
+                // On a big screen the two shorter ways to start (who hosts, what is coming up) stand beside the kinds.
+                PlanPageSections(onlyGrid: !hasOtherStarts) {
+                    Group {
+                        if let model, asksWhoHosts { PlanHostAsSection(model: model) }
+                        question
+                        if !shownOccasions.isEmpty, let onPickOccasion {
+                            PlanComingUpSection(occasions: shownOccasions, onPick: onPickOccasion)
+                        }
                     }
-                    if !shownOccasions.isEmpty, let onPickOccasion {
-                        PlanComingUpSection(occasions: shownOccasions, onPick: onPickOccasion)
-                        Text.planOverline("Or any kind of plan").padding(.bottom, -Spacing.s3)
-                    }
-                    LazyVGrid(columns: columns, spacing: Spacing.s3) {
-                        ForEach(kinds.filter { $0 != .somethingElse }) { kind in card(kind) }
-                    }
-                    .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { gridWidth = $0 }
-                    if kinds.contains(.somethingElse) { PlanSomethingElseRow { onPick(.somethingElse) } }
-                    Text(business == nil
-                        ? "Plans are free and for adults. Kids come with a parent."
-                        : "These are the five kinds of plan people host. Yours keeps the same color and pin.")
-                        .planFont(.small)
-                        .foregroundStyle(Theme.Color.appTextSecondary)
-                        .multilineTextAlignment(.center)
-                        .frame(maxWidth: .infinity)
+                    .planPageSection(.leading, order: 0, spacing: Spacing.s5)
+                    everyKind
+                        .planPageSection(hasOtherStarts ? .trailing : .leading, order: 1, spacing: Spacing.s5)
                 }
                 .padding(.horizontal, Spacing.s4)
                 .padding(.top, Spacing.s3)
@@ -222,6 +208,46 @@ struct PlanTypePicker: View {
             let reply: PlanOccasionsResponse? = try? await APIClient.shared.request(PlansEndpoints.occasions())
             occasions = reply?.occasions ?? []
         }
+    }
+
+    private var question: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text("What are you planning?")
+                .planFont(.h1)
+                .foregroundStyle(Theme.Color.appText)
+                .accessibilityAddTraits(.isHeader)
+            Text("Pick one. You can change the details next.")
+                .planFont(.body)
+                .foregroundStyle(Theme.Color.appTextSecondary)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .besideFold()
+    }
+
+    @ViewBuilder private var everyKind: some View {
+        if !shownOccasions.isEmpty { Text.planOverline("Or any kind of plan").padding(.bottom, -Spacing.s3) }
+        LazyVGrid(columns: columns, spacing: Spacing.s3) {
+            ForEach(kinds.filter { $0 != .somethingElse }) { kind in card(kind) }
+        }
+        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { gridWidth = $0 }
+        .readsPlaceHinge($gridHinge)
+        if kinds.contains(.somethingElse) { PlanSomethingElseRow { onPick(.somethingElse) }.besideFold() }
+        Text(business == nil
+            ? "Plans are free and for adults. Kids come with a parent."
+            : "These are the five kinds of plan people host. Yours keeps the same color and pin.")
+            .planFont(.small)
+            .foregroundStyle(Theme.Color.appTextSecondary)
+            .multilineTextAlignment(.center)
+            .frame(maxWidth: .infinity)
+            .besideFold()
+    }
+
+    private var asksWhoHosts: Bool {
+        model.map { !$0.hostAsOptions.isEmpty && $0.fromMoment == nil } ?? false
+    }
+
+    private var hasOtherStarts: Bool {
+        asksWhoHosts || !shownOccasions.isEmpty
     }
 
     /// The occasions whose kind this host can post.
@@ -244,8 +270,17 @@ struct PlanTypePicker: View {
     /// Zoom included); three or four on the open iPhone Duo and an iPad. One at the largest text sizes.
     private var columns: [GridItem] {
         guard !typeSize.isAccessibilitySize else { return [GridItem(.flexible())] }
-        let across = max(2, Int((gridWidth + Spacing.s3) / (160 + Spacing.s3)))
+        if let fold = gridHinge {
+            // Across the open Duo: as many cards each side of the fold as fit, none on it.
+            let side = max(1, fits(in: fold.minX))
+            return (0..<(2 * side)).map { GridItem(.flexible(), spacing: $0 == side - 1 ? fold.maxX - fold.minX : Spacing.s3) }
+        }
+        let across = max(2, fits(in: gridWidth))
         return Array(repeating: GridItem(.flexible(), spacing: Spacing.s3), count: across)
+    }
+
+    private func fits(in width: CGFloat) -> Int {
+        Int((width + Spacing.s3) / (160 + Spacing.s3))
     }
 
     private func card(_ kind: PlanKind) -> some View {

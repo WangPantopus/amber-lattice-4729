@@ -210,43 +210,6 @@ struct PlanPreviewPanel: View {
     }
 }
 
-/// The plan's preview beside the details form on a big screen, following what is typed: what others see and what
-/// people who are in also see (board H7's panel), or, for a private plan, what the people the host invites see, as the
-/// Preview step shows it.
-struct PlanDetailsPreviewColumn: View {
-    let model: PlanComposerModel
-
-    /// A plan card as the list shows it.
-    static let width: CGFloat = 400
-    /// The form's width beside it: a phone's form, a little roomier.
-    static let formWidth: CGFloat = 600
-
-    var body: some View {
-        ScrollView {
-            Group {
-                if model.isPrivate {
-                    VStack(alignment: .leading, spacing: Spacing.s4) {
-                        Text.planOverline("What the people you invite see")
-                        PlanPrivatePreviewCard(model: model)
-                    }
-                } else {
-                    PlanPreviewPanel(model: model)
-                }
-            }
-            .padding(.horizontal, Spacing.s4)
-            .padding(.top, Spacing.s3)
-            .padding(.bottom, Spacing.s6)
-        }
-        .frame(width: Self.width)
-        .background(Theme.Color.appSurfaceSunken)
-        .overlay(alignment: .leading) { Divider().overlay(Theme.Color.appBorder) }
-        // The area's name ("Near Camas") for the picked place, as the preview step reads it.
-        .task(id: model.placePoint.map { "\($0.latitude),\($0.longitude)" }) { await model.loadPreviewArea() }
-        .accessibilityElement(children: .contain)
-        .accessibilityIdentifier("planDetailsPreview")
-    }
-}
-
 // MARK: - H8
 
 struct PlanPostedScreen: View {

@@ -23,6 +23,8 @@ enum PlanPageWidth {
     static let margin = Spacing.s4
     /// The widest a page's one column gets when it has nothing for a second (`PlanPageSections`): as wide as its button.
     static let oneSided: CGFloat = 560
+    /// The same for a page that is a grid of cards: an iPad's reading column inside its margins.
+    static let grid: CGFloat = 808
     /// The narrowest column that holds a date and its time side by side.
     static let dateColumn: CGFloat = 330
     /// The narrowest column that holds a card with the system's month to pick a day in (280 pt).
@@ -122,6 +124,9 @@ struct PlanGridLayout: Layout {
 struct PlanPageSections<Content: View>: View {
     /// The narrowest a column gets at the default text size.
     var column = PlanPageWidth.column
+    /// With nothing for a second column the page is a grid that keeps its own cards off the Duo's fold: across the open
+    /// Duo, and as wide as an iPad's reading column.
+    var onlyGrid = false
     @ViewBuilder let content: () -> Content
     @ScaledMetric(relativeTo: .body) private var textScale: CGFloat = 1
     @Environment(\.dynamicTypeSize) private var typeSize
@@ -137,13 +142,15 @@ struct PlanPageSections<Content: View>: View {
             gap: PlanPageWidth.gap,
             minimumColumn: minimum,
             oneColumnWhenOneSided: true,
-            oneSidedWidth: PlanPageWidth.oneSided
+            oneSidedWidth: !onlyGrid ? PlanPageWidth.oneSided : hinge == nil ? PlanPageWidth.grid : .infinity,
+            oneSidedKeepsOffFold: !onlyGrid
         ) {
             content()
         }
         .readsPlaceHinge($hinge)
         // The composer's steps stand in the reading column, too narrow for a column each side of the Duo's fold.
         .readableColumnWidens(from: allowed ? 2 * (minimum + PlanPageWidth.margin) + PlanPageWidth.gap : .infinity)
+        .placeKeepsBesideFoldInOneColumn()
         .coordinateSpace(.named(PlanSectionStaysInView.page))
         // The sections' reading order stays among themselves: the bar above and the button below keep their places.
         .accessibilityElement(children: .contain)

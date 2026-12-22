@@ -1,0 +1,95 @@
+//
+//  PlanFormBesidePreview.swift
+//  Pantopus
+//
+//  The composer's form steps on a big screen (the big screens build, founder
+//  2026-12-20): what the host fills in on the left, the plan as others will
+//  see it on the right, following what is typed. On the open iPhone Duo each
+//  has its own side of the fold. On a phone, in a narrow window and at the
+//  accessibility text sizes the form is alone, and Preview shows the plan.
+//
+
+import SwiftUI
+
+struct PlanFormBesidePreview<Form: View>: View {
+    let model: PlanComposerModel
+    @ViewBuilder let form: () -> Form
+    @State private var width: CGFloat = 0
+    @State private var hinge: PlaceHinge?
+    @Environment(\.dynamicTypeSize) private var typeSize
+
+    var body: some View {
+        let split = PlanFormPreviewSplit(width: width, hinge: hinge, typeSize: typeSize)
+        HStack(alignment: .top, spacing: 0) {
+            form()
+                .frame(maxWidth: split?.form ?? .infinity)
+            if let split {
+                PlanDetailsPreviewColumn(model: model, foldRoom: split.foldRoom)
+                    .frame(width: split.preview)
+            }
+        }
+        .frame(minWidth: 0, maxWidth: .infinity, maxHeight: .infinity)
+        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
+        .readsPlaceHinge($hinge)
+        // From the width where the two fit, the reading column leaves the step the window.
+        .readableColumnWidens(
+            from: WideLayout.isBigScreen && !typeSize.isAccessibilitySize ? WideLayout.minimumScreenWidth : .infinity
+        )
+    }
+}
+
+/// How wide the form and the preview beside it are; nil where only the form fits.
+@MainActor
+private struct PlanFormPreviewSplit {
+    let form: CGFloat
+    let preview: CGFloat
+    /// The part of the preview's side that lies beside the fold: nothing is drawn there.
+    var foldRoom: CGFloat = 0
+
+    init?(width: CGFloat, hinge: PlaceHinge?, typeSize: DynamicTypeSize) {
+        guard WideLayout.splits(width: width, dynamicTypeSize: typeSize) else { return nil }
+        let narrowest = WideLayout.columnMinimum(hinge: hinge)
+        if let hinge, hinge.minX >= narrowest, width - hinge.maxX >= narrowest {
+            form = hinge.minX
+            preview = width - hinge.minX
+            foldRoom = hinge.maxX - hinge.minX
+        } else {
+            // A plan card as the list shows it, and a form as wide as text reads well.
+            preview = min(440, max(WideLayout.minimumColumn, (width / 3).rounded()))
+            form = min(660, width - preview)
+        }
+    }
+}
+
+/// The plan's preview beside a form: what others see and what people who are in also see (board H7's panel), or, for a
+/// private plan, what the people the host invites see, as the Preview step shows it.
+private struct PlanDetailsPreviewColumn: View {
+    let model: PlanComposerModel
+    /// Kept clear at its leading edge, beside the Duo's fold.
+    let foldRoom: CGFloat
+
+    var body: some View {
+        ScrollView {
+            Group {
+                if model.isPrivate {
+                    VStack(alignment: .leading, spacing: Spacing.s4) {
+                        Text.planOverline("What the people you invite see")
+                        PlanPrivatePreviewCard(model: model)
+                    }
+                } else {
+                    PlanPreviewPanel(model: model)
+                }
+            }
+            .padding(.horizontal, Spacing.s4)
+            .padding(.top, Spacing.s3)
+            .padding(.bottom, Spacing.s6)
+        }
+        .padding(.leading, foldRoom)
+        .background(Theme.Color.appSurfaceSunken)
+        .overlay(alignment: .leading) { Divider().overlay(Theme.Color.appBorder) }
+        // The area's name ("Near Camas") for the picked place, as the preview step reads it.
+        .task(id: model.placePoint.map { "\($0.latitude),\($0.longitude)" }) { await model.loadPreviewArea() }
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("planDetailsPreview")
+    }
+}
