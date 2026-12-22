@@ -34,6 +34,8 @@ struct CatalogImportSheet: View {
     private let onClose: @MainActor (Bool) -> Void
     private let onOpenLocations: (@MainActor () -> Void)?
     private let onOpenPayments: (@MainActor () -> Void)?
+    /// Connecting or disconnecting a register is the person's to do.
+    private let canManageTills: Bool
 
     private enum FileKind {
         case pdf, csv
@@ -47,6 +49,7 @@ struct CatalogImportSheet: View {
         businessId: String,
         templates: CatalogTemplatesResponse?,
         startsAt lane: CatalogImportLane = .website,
+        canManageTills: Bool = true,
         onOpenLocations: (@MainActor () -> Void)?,
         onOpenPayments: (@MainActor () -> Void)?,
         onClose: @escaping @MainActor (Bool) -> Void
@@ -54,6 +57,7 @@ struct CatalogImportSheet: View {
         _model = State(initialValue: CatalogImportModel(businessId: businessId, templates: templates))
         _tills = State(initialValue: PosConnectionsModel(businessId: businessId))
         _lane = State(initialValue: lane)
+        self.canManageTills = canManageTills
         self.onOpenLocations = onOpenLocations
         self.onOpenPayments = onOpenPayments
         self.onClose = onClose
@@ -325,7 +329,7 @@ private extension CatalogImportSheet {
         switch lane {
         case .website: websiteLane
         case .photos: photosLane
-        case .till: PosConnectionsPanel(model: tills, onOpenPayments: openPayments)
+        case .till: PosConnectionsPanel(model: tills, canManage: canManageTills, onOpenPayments: openPayments)
         case .spreadsheet, .starter: listsLane
         }
     }

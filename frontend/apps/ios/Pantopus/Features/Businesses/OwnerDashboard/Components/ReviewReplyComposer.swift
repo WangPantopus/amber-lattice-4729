@@ -20,8 +20,8 @@ import SwiftUI
 struct ReviewReplyComposer: View {
     let review: OwnerReviewItem
     let businessName: String
-    /// Submit the reply text for `review.id`. Host applies it to local state.
-    let onSubmit: @MainActor (String) -> Void
+    /// Submit the reply text for `review.id`. Host applies it to local state. Nil for someone who may only read them.
+    let onSubmit: (@MainActor (String) -> Void)?
 
     @State private var isComposing = false
     @State private var draft = ""
@@ -89,10 +89,8 @@ struct ReviewReplyComposer: View {
     @ViewBuilder private var footer: some View {
         if let reply = review.reply {
             ReviewReplyBox(title: "\(businessName) replied", reply: reply)
-        } else if isComposing {
-            composer
-        } else {
-            replyButton
+        } else if onSubmit != nil {
+            if isComposing { composer } else { replyButton }
         }
     }
 
@@ -191,7 +189,7 @@ struct ReviewReplyComposer: View {
         guard !text.isEmpty else { return }
         fieldFocused = false
         isComposing = false
-        onSubmit(text)
+        onSubmit?(text)
     }
 }
 

@@ -28,6 +28,7 @@ struct DispatchNeedSheet: View {
     /// What the step shows is this tall: an iPad's card is as tall. The first step's usual height until it is measured.
     @State private var height: CGFloat = 440
     @FocusState private var typing: Bool
+    @Environment(RootTabModel.self) private var rootTabs: RootTabModel?
     let onClose: @MainActor () -> Void
 
     /// The card's height under a page opened in it: the request, the Pulse ask.
@@ -149,6 +150,13 @@ struct DispatchNeedSheet: View {
         if let problem = model.problem {
             DispatchNote(text: problem, icon: .alertCircle, tint: Theme.Color.error)
                 .accessibilityIdentifier("dispatch.need.problem")
+            if model.needsHome, let rootTabs {
+                GhostButton(title: rootTabs.hasHome ? "Verify your home" : "Add your home") {
+                    onClose()
+                    rootTabs.openHomeToVerify()
+                }
+                .accessibilityIdentifier("dispatch.need.addHome")
+            }
         }
     }
 
@@ -441,12 +449,11 @@ extension DispatchNeedSheet {
 
     /// What the bar's button does in this step.
     private func goOn() async {
-        if model.step == .drafted {
-            if model.startsCrewDay, askedCount == 1 { await model.startCrewDay() } else { await model.sendPicked() }
-        } else {
+        guard model.step == .drafted else {
             typing = false
-            await model.makeDraft()
+            return await model.makeDraft()
         }
+        if model.startsCrewDay, askedCount == 1 { await model.startCrewDay() } else { await model.sendPicked() }
     }
 
     @ViewBuilder private var bar: some View {

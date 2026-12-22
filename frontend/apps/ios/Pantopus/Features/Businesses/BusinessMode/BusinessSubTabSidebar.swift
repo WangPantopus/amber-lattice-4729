@@ -14,6 +14,8 @@ struct BusinessSubTabSidebar: View {
     let tab: RootTab
     let shown: [BusinessSubTab]
     let current: BusinessSubTab?
+    /// What waits in a sub-tab, as the strip says it beside the name ("Orders 2"); nil for nothing.
+    let waiting: (BusinessSubTab) -> Int?
     let onSelect: (BusinessSubTab) -> Void
 
     /// Narrow enough that the narrowest window with a sidebar still holds two columns, or a list with what it opens,
@@ -35,6 +37,7 @@ struct BusinessSubTabSidebar: View {
 
     private func row(_ sub: BusinessSubTab) -> some View {
         let isCurrent = sub == current
+        let count = waiting(sub)
         return Button { onSelect(sub) } label: {
             HStack(spacing: Spacing.s3) {
                 Icon(
@@ -50,6 +53,7 @@ struct BusinessSubTabSidebar: View {
                     .multilineTextAlignment(.leading)
                     .fixedSize(horizontal: false, vertical: true)
                 Spacer(minLength: Spacing.s0)
+                if let count { BusinessWaitingCount(count: count) }
             }
             .padding(.horizontal, Spacing.s3)
             .padding(.vertical, Spacing.s2)
@@ -59,8 +63,23 @@ struct BusinessSubTabSidebar: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .accessibilityLabel(sub.label)
+        .accessibilityLabel(count.map { "\(sub.label), \($0)" } ?? sub.label)
         .accessibilityIdentifier("tab.\(sub.rawValue)")
         .accessibilityAddTraits(isCurrent ? [.isButton, .isSelected] : .isButton)
+    }
+}
+
+/// How many wait in a sub-tab, at the end of its row in a sidebar.
+struct BusinessWaitingCount: View {
+    let count: Int
+
+    var body: some View {
+        Text(count > 99 ? "99+" : "\(count)")
+            .scaledFont(12, weight: .bold)
+            .monospacedDigit()
+            .foregroundStyle(Theme.Color.appTextInverse)
+            .padding(.horizontal, 7)
+            .frame(minWidth: 22, minHeight: 22)
+            .background(Theme.Color.businessSolid, in: Capsule())
     }
 }

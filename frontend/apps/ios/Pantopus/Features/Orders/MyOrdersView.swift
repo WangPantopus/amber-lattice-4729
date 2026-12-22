@@ -21,6 +21,8 @@ final class MyOrdersViewModel {
     private(set) var state: State = .loading
     private(set) var orders: [StorefrontOrderDTO] = []
     private(set) var isLoadingMore = false
+    /// The next page couldn't be read: the list ends in Retry until it is.
+    private(set) var moreFailed = false
     private var cursor: String?
     private let api: APIClient
 
@@ -46,6 +48,7 @@ final class MyOrdersViewModel {
             guard !Task.isCancelled else { return }
             orders = answer.orders
             cursor = answer.nextCursor
+            moreFailed = false
             state = .loaded
         } catch let failure as StorefrontFailure {
             guard !Task.isCancelled else { return }
@@ -62,8 +65,12 @@ final class MyOrdersViewModel {
     func loadMore() async {
         guard let cursor, !isLoadingMore else { return }
         isLoadingMore = true
+        moreFailed = false
         defer { isLoadingMore = false }
-        guard let answer = try? await page(cursor) else { return }
+        guard let answer = try? await page(cursor) else {
+            moreFailed = !Task.isCancelled
+            return
+        }
         let known = Set(orders.map(\.id))
         orders += answer.orders.filter { !known.contains($0.id) }
         self.cursor = answer.orders.isEmpty ? nil : answer.nextCursor
@@ -132,11 +139,14 @@ struct MyOrdersView: View {
             .frame(maxHeight: .infinity)
         case .loaded where viewModel.orders.isEmpty:
             ScrollView {
-                EmptyState(
-                    icon: .shoppingBag,
-                    headline: "No orders yet",
-                    subcopy: "Order ahead from a business's page, then follow it here until you pick it up."
-                )
+                VStack(spacing: Spacing.s2) {
+                    EmptyState(
+                        icon: .shoppingBag,
+                        headline: "No orders yet",
+                        subcopy: "Order ahead from a business's page, then follow it here until you pick it up."
+                    )
+                    ActivityHubStartButtons()
+                }
                 .padding(.top, Spacing.s16)
             }
             .refreshable { await viewModel.load() }
@@ -183,7 +193,9 @@ struct MyOrdersView: View {
                             .onAppear { if order.id == viewModel.past.last?.id { Task { await viewModel.loadMore() } } }
                     }
                 }
-                if viewModel.hasMore {
+                if viewModel.hasMore, viewModel.moreFailed {
+                    RefreshNotice(text: "Couldn't load more.") { Task { await viewModel.loadMore() } }
+                } else if viewModel.hasMore {
                     Shimmer(height: 92, cornerRadius: Radii.lg)
                         .id(viewModel.orders.count)
                         .onAppear { Task { await viewModel.loadMore() } }

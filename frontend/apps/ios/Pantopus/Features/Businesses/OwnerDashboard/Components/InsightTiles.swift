@@ -4,9 +4,10 @@
 //
 //  A10.7 — the owner's "This week" insight strip: a bordered card with a
 //  header row ("This week" + an "Insights" link) over equal-width tiles,
-//  each a value with an optional trend pill. Wave F fills them from the
-//  7-day Insights read (Views · Actions · Customers, headed "Last 7 days",
-//  with up, down or flat pills and a note such as "all-time"); an older
+//  three a row, each a value with an optional trend pill. Wave F fills them
+//  from the 7-day Insights read (Views · Actions · Customers, then Orders ·
+//  Revenue · Came back where there are any, headed "Last 7 days", with up,
+//  down or flat pills and a note such as "all-time"); an older
 //  server's Views · Followers · Reviews keep the upward-only pills. The
 //  "Insights" link shows only when the host has Business Insights to open.
 //
@@ -71,23 +72,30 @@ struct InsightTiles: View {
         .padding(.bottom, 7)
     }
 
-    /// Side by side; one above the other at the accessibility text sizes.
+    /// Three a row (four are two rows of two); one above the other at the accessibility text sizes.
+    private var rows: [[OwnerInsightTile]] {
+        let across = typeSize.isAccessibilitySize ? 1 : insights.count == 4 ? 2 : 3
+        return stride(from: 0, to: insights.count, by: across).map { start in
+            Array(insights[start..<min(start + across, insights.count)])
+        }
+    }
+
     private var tiles: some View {
-        let stacked = typeSize.isAccessibilitySize
-        let layout = stacked ? AnyLayout(VStackLayout(spacing: Spacing.s0)) : AnyLayout(HStackLayout(spacing: Spacing.s0))
-        return layout {
-            ForEach(Array(insights.enumerated()), id: \.element.id) { index, tile in
-                if index > 0 {
-                    Rectangle()
-                        .fill(Theme.Color.appBorderSubtle)
-                        .frame(width: stacked ? nil : 1, height: stacked ? 1 : nil)
-                        .frame(maxWidth: stacked ? .infinity : nil, maxHeight: stacked ? nil : .infinity)
+        VStack(spacing: Spacing.s0) {
+            ForEach(Array(rows.enumerated()), id: \.offset) { index, row in
+                if index > 0 { Rectangle().fill(Theme.Color.appBorderSubtle).frame(height: 1) }
+                HStack(spacing: Spacing.s0) {
+                    ForEach(Array(row.enumerated()), id: \.element.id) { place, tile in
+                        if place > 0 {
+                            Rectangle().fill(Theme.Color.appBorderSubtle).frame(width: 1).frame(maxHeight: .infinity)
+                        }
+                        metric(tile)
+                            .frame(maxWidth: .infinity)
+                    }
                 }
-                metric(tile)
-                    .frame(maxWidth: .infinity)
+                .fixedSize(horizontal: false, vertical: true)
             }
         }
-        .fixedSize(horizontal: false, vertical: true)
     }
 
     private func metric(_ tile: OwnerInsightTile) -> some View {
@@ -99,6 +107,9 @@ struct InsightTiles: View {
                     .tracking(-0.3)
                     .foregroundStyle(Theme.Color.appText)
                     .monospacedDigit()
+                    // A long amount shrinks rather than wraps.
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.7)
             }
             HStack(spacing: Spacing.s1) {
                 Text(tile.label.uppercased())

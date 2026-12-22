@@ -162,7 +162,7 @@ public final class BusinessLocationsViewModel: ListOfRowsDataSource {
             ) { [weak self] in Task { @MainActor in self?.open(.saved(location)) } }
         }
         state = .loaded(
-            sections: [RowSection(id: "locations", header: "Locations · \(locations.count)", rows: rows)],
+            sections: [RowSection(id: "locations", header: "Locations · \(locations.count)", rows: rows, style: .inset)],
             hasMore: false
         )
     }

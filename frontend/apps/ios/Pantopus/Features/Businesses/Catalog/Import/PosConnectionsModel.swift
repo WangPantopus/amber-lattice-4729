@@ -33,7 +33,12 @@ final class PosConnectionsModel {
     /// The last thing that happened, and whether it went wrong.
     private(set) var note: (text: String, isProblem: Bool)?
     /// Something in the catalog may have changed.
-    private(set) var changedCatalog = false
+    var changedCatalog: Bool {
+        catalogChanges > 0
+    }
+
+    /// How often that happened: the catalog beside it (Business Mode's Items & stock) reads again each time.
+    private(set) var catalogChanges = 0
     /// "Your shop's address", as typed for Shopify; empty again once it is connected.
     var shop = ""
     private let businessId: String
@@ -141,7 +146,7 @@ final class PosConnectionsModel {
         note = nil
         do {
             try await work()
-            changedCatalog = true
+            catalogChanges += 1
         } catch OAuthWebAuthenticationError.cancelled {
             note = ("You closed the sign-in before it finished. Nothing changed.", false)
         } catch let failure as StorefrontFailure {

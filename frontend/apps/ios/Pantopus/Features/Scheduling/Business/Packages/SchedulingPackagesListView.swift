@@ -24,7 +24,7 @@ struct SchedulingPackagesListView: View {
     var body: some View {
         VStack(spacing: Spacing.s0) {
             PkgTopBar(title: "Packages", onBack: { dismiss() }, trailing: {
-                if model.phase != .comingSoon {
+                if model.phase != .comingSoon, model.canEdit {
                     PkgTopBarIconButton(icon: .plus, accessibilityLabel: "Create a package") { model.createPackage() }
                 }
             })
@@ -34,7 +34,10 @@ struct SchedulingPackagesListView: View {
         .background(Theme.Color.appBg)
         .navigationBarBackButtonHidden(true)
         .task { await model.load() }
-        .offersKeys(create: model.phase == .comingSoon ? nil : AppCommandAction(title: "New Package") { model.createPackage() })
+        // Command-N, as the top bar's + while it is there.
+        .offersKeys(create: model.phase != .comingSoon && model.canEdit
+            ? AppCommandAction(title: "New Package") { model.createPackage() }
+            : nil)
         .offlineBanner(isOffline: !NetworkMonitor.shared.isOnline)
         .accessibilityIdentifier("scheduling.packages.list")
     }
@@ -59,7 +62,12 @@ struct SchedulingPackagesListView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: Spacing.s3) {
                 filterSegment
-                if model.filter == .active { intro }
+                if model.canEdit {
+                    if model.filter == .active { intro }
+                } else {
+                    GatedLockBanner(text: "Your role can't change packages. Ask the owner.")
+                        .overColumnsReadingWidth()
+                }
                 if let actionError = model.actionError {
                     PkgNote(tone: .error, icon: .alertTriangle, text: actionError)
                         .overColumnsReadingWidth()
@@ -78,7 +86,7 @@ struct SchedulingPackagesListView: View {
     private var stateForFilter: some View {
         if model.visiblePackages.isEmpty {
             if model.filter == .active {
-                if model.showsPayoutsGate {
+                if model.showsPayoutsGate, model.canEdit {
                     payoutsGate
                 } else {
                     emptyActive
@@ -94,6 +102,7 @@ struct SchedulingPackagesListView: View {
                     soldLabel: model.soldLabel(for: package),
                     accent: model.accent,
                     accentBg: model.theme.accentBg,
+                    canEdit: model.canEdit,
                     onTap: { model.openPackage(package) },
                     onArchive: { Task { await model.archive(package) } },
                     onRestore: { Task { await model.restore(package) } }
@@ -127,7 +136,7 @@ struct SchedulingPackagesListView: View {
             icon: .layers,
             headline: "Sell a package of sessions",
             subcopy: "Bundle sessions so regulars can prepay and rebook fast.",
-            cta: EmptyState.CTA(title: "Create a package") { await MainActor.run { model.createPackage() } },
+            cta: model.canEdit ? EmptyState.CTA(title: "Create a package") { await MainActor.run { model.createPackage() } } : nil,
             tint: model.theme.accentBg,
             accent: model.accent
         )
@@ -270,6 +279,7 @@ private struct PackagePill: View {
     let soldLabel: String?
     let accent: Color
     let accentBg: Color
+    let canEdit: Bool
     let onTap: () -> Void
     let onArchive: () -> Void
     let onRestore: () -> Void
@@ -312,13 +322,13 @@ private struct PackagePill: View {
                 .padding(.top, 3)
             }
             Spacer(minLength: Spacing.s2)
-            trailing
+            if canEdit { trailing }
         }
         .padding(.vertical, 12)
         .cardRowKeysAndPointer(inset: PkgRowCardInset.side)
         .opacity(isArchived ? 0.6 : 1)
         .contentShape(Rectangle())
-        .onTapGesture { if !isArchived { onTap() } }
+        .onTapGesture { if !isArchived, canEdit { onTap() } }
         .accessibilityElement(children: .combine)
         .accessibilityLabel(accessibilityLabel)
     }

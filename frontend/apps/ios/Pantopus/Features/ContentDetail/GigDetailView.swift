@@ -462,10 +462,10 @@ public struct GigDetailView: View {
                     .padding(Spacing.s2)
                     .background(RoundedRectangle(cornerRadius: Radii.md).fill(Theme.Color.primary50))
                 VStack(alignment: .leading, spacing: 2) {
-                    Text("Offer this to more neighbors?")
+                    Text("Offer this to more people nearby?")
                         .pulseFont(sized: 15, weight: .bold)
                         .foregroundStyle(Theme.Color.appText)
-                    Text("Create your free Pantopus business page in 60 seconds so local neighbors can find and hire you.")
+                    Text("Create your free Pantopus business page in 60 seconds so people nearby can find and hire you.")
                         .pulseFont(sized: 13)
                         .foregroundStyle(Theme.Color.appTextSecondary)
                 }

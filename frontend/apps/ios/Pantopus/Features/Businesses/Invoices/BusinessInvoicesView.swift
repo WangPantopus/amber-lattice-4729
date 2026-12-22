@@ -28,21 +28,38 @@ public struct BusinessInvoicesView: View {
     /// Its payment has a refund in flight: it stays open until the answer is in.
     @State private var isRefunding = false
     private let onOpenPayouts: (@MainActor () -> Void)?
+    /// Drawn as Business Mode's Money · Invoices: the tab's header replaces the bar, "New invoice" stays as a row.
+    private let embedded: Bool
 
-    public init(businessId: String, onOpenPayouts: (@MainActor () -> Void)? = nil) {
+    public init(businessId: String, embedded: Bool = false, onOpenPayouts: (@MainActor () -> Void)? = nil) {
         _viewModel = State(initialValue: BusinessInvoicesViewModel(businessId: businessId))
+        self.embedded = embedded
         self.onOpenPayouts = onOpenPayouts
     }
 
     /// Preview / test seam.
     init(viewModel: BusinessInvoicesViewModel) {
         _viewModel = State(initialValue: viewModel)
+        embedded = false
         onOpenPayouts = nil
+    }
+
+    /// The bar's + under Business Mode's header.
+    private var embeddedAction: ContentDetailTopBarAction? {
+        guard embedded, viewModel.canManage else { return nil }
+        return ContentDetailTopBarAction(icon: .plus, accessibilityLabel: "New invoice") {
+            Task { @MainActor in openSend() }
+        }
     }
 
     public var body: some View {
         ListBesideDetail(opened: openedId) { beside in
-            list(beside: beside)
+            VStack(spacing: Spacing.s0) {
+                EmbeddedTopAction(action: embeddedAction)
+                    .disabled(isRefunding)
+                    .accessibilityIdentifier("businessInvoices.new")
+                list(beside: beside)
+            }
         } detail: { _ in
             if let opened { detail(opened).readableColumn() }
         } placeholder: {

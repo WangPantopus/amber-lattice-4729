@@ -2,9 +2,9 @@
 //  BusinessMoneyOverview.swift
 //  Pantopus
 //
-//  The Money hub's top card: this month's paid out / on its way / tips from
-//  the statement (while it's on), then Send (finance.manage) and the Counter
-//  QR (while pay-links are on). Every figure is the server's cents, formatted.
+//  The top of the Money hub: the ways to be paid first, Counter QR and Pay link (while pay-links are on) and Send
+//  invoice (finance.manage), then this month's paid out / on its way / tips from the statement (while it's on). Every
+//  figure is the server's cents, formatted.
 //
 
 import SwiftUI
@@ -12,43 +12,50 @@ import SwiftUI
 @MainActor
 struct BusinessMoneyOverview: View {
     let viewModel: BusinessMoneyViewModel
-    let onSend: @MainActor () -> Void
-    let onCounterQR: @MainActor () -> Void
+    /// Opens the sheet that makes one, on that tab of it.
+    let onSend: @MainActor (BusinessSendTab) -> Void
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
+        VStack(spacing: Spacing.s3) {
+            waysToBePaid
+            if viewModel.showsStatement { month }
+        }
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("businessMoney.overview")
+    }
+
+    /// This month at a glance.
+    private var month: some View {
         VStack(spacing: Spacing.s0) {
-            if viewModel.showsStatement {
-                HStack {
-                    Text(viewModel.statement.map { BusinessMoneyFormat.monthTitle($0.month) } ?? "This month")
-                        .font(.system(size: 11, weight: .bold))
-                        .tracking(0.3)
-                        .foregroundStyle(Theme.Color.appTextSecondary)
-                    Spacer()
-                }
-                .padding(.horizontal, 14)
-                .padding(.top, 9)
-                .padding(.bottom, 7)
-                Rectangle().fill(Theme.Color.appBorderSubtle).frame(height: 1)
-                if let totals = viewModel.statement?.totals {
-                    HStack(spacing: Spacing.s0) {
-                        tile(BusinessMoneyFormat.money(totals.paidOutCents), label: "Paid out this month", id: "paidOut")
-                        divider
-                        tile(BusinessMoneyFormat.money(totals.waitingCents), label: "On its way", id: "onItsWay")
-                        divider
-                        tile(BusinessMoneyFormat.money(totals.tipsCents), label: "Tips", id: "tips")
-                    }
-                    .fixedSize(horizontal: false, vertical: true)
-                } else if let error = viewModel.statementError {
-                    Text(error)
-                        .font(.system(size: 12))
-                        .foregroundStyle(Theme.Color.appTextSecondary)
-                        .padding(Spacing.s3)
-                } else {
-                    Shimmer(height: 52, cornerRadius: Radii.sm).padding(Spacing.s3)
-                }
-                Rectangle().fill(Theme.Color.appBorderSubtle).frame(height: 1)
+            HStack {
+                Text(viewModel.statement.map { BusinessMoneyFormat.monthTitle($0.month) } ?? "This month")
+                    .font(.system(size: 11, weight: .bold))
+                    .tracking(0.3)
+                    .foregroundStyle(Theme.Color.appTextSecondary)
+                Spacer()
             }
-            quickActions
+            .padding(.horizontal, 14)
+            .padding(.top, 9)
+            .padding(.bottom, 7)
+            Rectangle().fill(Theme.Color.appBorderSubtle).frame(height: 1)
+            if let totals = viewModel.statement?.totals {
+                HStack(spacing: Spacing.s0) {
+                    tile(BusinessMoneyFormat.money(totals.paidOutCents), label: "Paid out this month", id: "paidOut")
+                    divider
+                    tile(BusinessMoneyFormat.money(totals.waitingCents), label: "On its way", id: "onItsWay")
+                    divider
+                    tile(BusinessMoneyFormat.money(totals.tipsCents), label: "Tips", id: "tips")
+                }
+                .fixedSize(horizontal: false, vertical: true)
+            } else if let error = viewModel.statementError {
+                Text(error)
+                    .font(.system(size: 12))
+                    .foregroundStyle(Theme.Color.appTextSecondary)
+                    .padding(Spacing.s3)
+            } else {
+                Shimmer(height: 52, cornerRadius: Radii.sm).padding(Spacing.s3)
+            }
         }
         .background(Theme.Color.appSurface)
         .clipShape(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
@@ -56,8 +63,6 @@ struct BusinessMoneyOverview: View {
             RoundedRectangle(cornerRadius: Radii.lg, style: .continuous)
                 .stroke(Theme.Color.appBorder, lineWidth: 1)
         )
-        .accessibilityElement(children: .contain)
-        .accessibilityIdentifier("businessMoney.overview")
     }
 
     private var divider: some View {
@@ -86,44 +91,58 @@ struct BusinessMoneyOverview: View {
         .accessibilityIdentifier("businessMoney.tile.\(id)")
     }
 
-    /// Send needs finance.manage; the counter QR shows to anyone who sees the
-    /// money while pay-links are on (tips on it stay finance.manage).
-    @ViewBuilder private var quickActions: some View {
-        let showsSend = viewModel.canManage
-        let showsCounter = viewModel.showsPayLinks
-        if showsSend || showsCounter {
-            HStack(spacing: Spacing.s2) {
-                if showsSend {
-                    quickButton("Send", icon: .send, identifier: "businessMoney.send", action: onSend)
-                }
-                if showsCounter {
-                    quickButton("Counter QR", icon: .qrCode, identifier: "businessMoney.counterQR", action: onCounterQR)
-                }
-            }
-            .padding(Spacing.s3)
+    /// A way to be paid, and the tab of the sheet it opens.
+    private struct Way: Identifiable {
+        let tab: BusinessSendTab
+        let title: String
+        let icon: PantopusIcon
+        let identifier: String
+        var id: String {
+            tab.id
         }
     }
 
-    private func quickButton(
-        _ title: String,
-        icon: PantopusIcon,
-        identifier: String,
-        action: @escaping @MainActor () -> Void
-    ) -> some View {
-        Button { action() } label: {
-            HStack(spacing: Spacing.s2) {
-                Icon(icon, size: 16, strokeWidth: 2, color: Theme.Color.business)
-                Text(title)
-                    .font(.system(size: 14, weight: .semibold))
-                    .foregroundStyle(Theme.Color.business)
+    /// Sending needs finance.manage; the counter QR shows to anyone who sees the money while pay-links are on (tips on
+    /// it stay finance.manage).
+    private var ways: [Way] {
+        let payLinks = viewModel.showsPayLinks, canManage = viewModel.canManage
+        var ways: [Way] = []
+        if payLinks { ways.append(Way(tab: .counterQR, title: "Counter QR", icon: .qrCode, identifier: "businessMoney.counterQR")) }
+        if payLinks, canManage { ways.append(Way(tab: .payLink, title: "Pay link", icon: .link, identifier: "businessMoney.payLink")) }
+        if canManage { ways.append(Way(tab: .named, title: "Send invoice", icon: .receiptText, identifier: "businessMoney.send")) }
+        return ways
+    }
+
+    /// Side by side, one under the other at the accessibility sizes.
+    @ViewBuilder private var waysToBePaid: some View {
+        let layout = typeSize
+            .isAccessibilitySize ? AnyLayout(VStackLayout(spacing: Spacing.s2)) : AnyLayout(HStackLayout(spacing: Spacing.s2))
+        if !ways.isEmpty {
+            layout {
+                ForEach(ways) { way in button(for: way) }
             }
-            .frame(maxWidth: .infinity, minHeight: 40)
-            .background(Theme.Color.businessBg)
-            .clipShape(RoundedRectangle(cornerRadius: Radii.md, style: .continuous))
-            .pointerLift(cornerRadius: Radii.md)
+        }
+    }
+
+    private func button(for way: Way) -> some View {
+        Button { onSend(way.tab) } label: {
+            VStack(spacing: 5) {
+                Icon(way.icon, size: 20, strokeWidth: 2.2, color: Theme.Color.business)
+                Text(way.title)
+                    .scaledFont(13, weight: .bold)
+                    .foregroundStyle(Theme.Color.appText)
+                    .multilineTextAlignment(.center)
+            }
+            .padding(.horizontal, Spacing.s1)
+            .padding(.vertical, Spacing.s3)
+            .frame(maxWidth: .infinity, minHeight: 68)
+            .background(Theme.Color.businessBg, in: RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
+            .pointerLift()
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .accessibilityIdentifier(identifier)
+        .accessibilityElement(children: .combine)
+        .accessibilityAddTraits(.isButton)
+        .accessibilityIdentifier(way.identifier)
     }
 }

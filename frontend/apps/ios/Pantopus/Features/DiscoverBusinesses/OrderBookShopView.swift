@@ -14,159 +14,17 @@
 
 import SwiftUI
 
-/// An intent chip of "Order, book & shop".
-enum OrderBookShopIntent: String, CaseIterable, Hashable {
-    case order
-    case book
-    case quote
-    case openNow
-
-    var label: String {
-        switch self {
-        case .order: "Order pickup"
-        case .book: "Book a service"
-        case .quote: "Ask for a quote"
-        case .openNow: "Open now"
-        }
-    }
-
-    /// The pill a business row wears under this intent.
-    var businessPill: String {
-        switch self {
-        case .order: "Order"
-        case .book: "Book"
-        case .quote: "Ask quote"
-        case .openNow: "Open"
-        }
-    }
-}
-
-@Observable
-@MainActor
-final class OrderBookShopModel {
-    var query = ""
-    var intent: OrderBookShopIntent?
-    private(set) var businesses: [BusinessDiscoverySearchResponse.Item] = []
-    private(set) var listings: [BusinessMapSearchListing] = []
-    private(set) var items: [BusinessItemSearchResponse.Item] = []
-    private(set) var loading = false
-    private(set) var failed = false
-    /// The person's earlier orders that can be ordered again, one per business (at most three).
-    private(set) var orderAgain: [StorefrontOrderDTO] = []
-    /// The person's punch cards with something on them.
-    private(set) var punchCards: [LoyaltyCardDTO] = []
-    /// The query the results are for (items need two letters).
-    private(set) var searched = ""
-    private var reads = 0
-    private var debounceTask: Task<Void, Never>?
-    private let api: APIClient
-
-    init(api: APIClient = .shared) {
-        self.api = api
-    }
-
-    /// Items matching the intent: orderable, bookable, quotable, or at a business open now.
-    var shownItems: [BusinessItemSearchResponse.Item] {
-        items.filter { item in
-            switch intent {
-            case .order: item.match.isOrderable
-            case .book: item.match.bookable
-            case .quote: item.canAskQuote
-            case .openNow: item.business.openNow == true
-            case nil: true
-            }
-        }
-    }
-
-    var shownBusinesses: [BusinessDiscoverySearchResponse.Item] {
-        intent == .openNow ? businesses.filter { $0.isOpenNow == true } : businesses
-    }
-
-    var shownListings: [BusinessMapSearchListing] {
-        intent == .openNow ? listings.filter { $0.openNow == true } : listings
-    }
-
-    /// Debounced search as the user types (250 ms); Submit bypasses debounce.
-    func scheduleSearch() {
-        debounceTask?.cancel()
-        debounceTask = Task { [weak self] in
-            try? await Task.sleep(for: .milliseconds(250))
-            guard !Task.isCancelled, let self else { return }
-            await search(cancellingDebounce: false)
-        }
-    }
-
-    func clearQuery() {
-        debounceTask?.cancel()
-        query = ""
-        Task { await search() }
-    }
-
-    /// The shortcuts, read once a visit: both are extra.
-    func loadShortcuts() async {
-        async let pastRead: MyStorefrontOrdersResponse? = try? await StorefrontAPI.send(
-            StorefrontEndpoints.myOrders(status: "past"), api: api
-        )
-        async let cardsRead: MyLoyaltyCardsResponse? = try? await StorefrontAPI.send(LoyaltyEndpoints.mine(), api: api)
-        let (past, cards) = await (pastRead, cardsRead)
-        if let past {
-            var seen = Set<String>()
-            let again = past.orders.filter { order in
-                order.items.contains { $0.catalogItemId != nil } && seen.insert(order.business.id).inserted
-            }
-            orderAgain = Array(again.prefix(3))
-        }
-        if let cards { punchCards = cards.cards }
-    }
-
-    /// Reads what matches: businesses + catalog listings (with the query, near the person's home), and items once there are two letters.
-    func search(cancellingDebounce: Bool = true) async {
-        if cancellingDebounce { debounceTask?.cancel() }
-        reads += 1
-        let read = reads
-        let text = query.trimmingCharacters(in: .whitespacesAndNewlines)
-        loading = true
-        failed = false
-        let client = api
-        let openNow = intent == .openNow
-        let includeListings = BusinessMapFlags.shared.isOn && !text.isEmpty
-        async let businessRead: BusinessMapSearchResponse? = try? await client.request(
-            BusinessDiscoveryEndpoints.search(
-                q: text.isEmpty ? nil : text,
-                sort: text.isEmpty ? "distance" : nil,
-                openNow: openNow,
-                listings: includeListings
-            )
-        )
-        async let itemsRead = Self.items(matching: text, api: client)
-        let (found, matched) = await (businessRead, itemsRead)
-        guard read == reads else { return }
-        loading = false
-        searched = text
-        businesses = found?.results ?? []
-        listings = includeListings ? (found?.listings ?? []) : []
-        items = matched?.items ?? []
-        failed = found == nil && matched == nil
-    }
-
-    /// Items need two letters; nil when there are fewer or the search fails.
-    private static func items(matching text: String, api: APIClient) async -> BusinessItemSearchResponse? {
-        guard text.count >= 2 else { return nil }
-        return try? await StorefrontAPI.send(
-            StorefrontEndpoints.searchItems(q: text, latitude: nil, longitude: nil, radiusMiles: nil), api: api
-        )
-    }
-}
-
 /// Where the doorway's rows go, given by the stack that shows it.
 struct OrderBookShopActions {
     let openBusiness: @MainActor (String) -> Void
-    /// The business map; nil while `business_map` is off.
-    let openMap: (@MainActor () -> Void)?
-    /// Global search (people, homes, tasks too).
-    let openSearch: @MainActor () -> Void
+    /// The business map, on what is asked for or (nil) where it was left; nil while `business_map` is off.
+    let openMap: (@MainActor (BusinessMapOpening?) -> Void)?
+    /// Global search (people, homes, tasks too), on what is typed here.
+    let openSearch: @MainActor (String) -> Void
     /// The person's punch cards ("Orders, bookings & rewards" → Rewards).
     let openRewards: @MainActor () -> Void
+    /// Adding a home, for a person with nowhere to look yet.
+    let addHome: @MainActor () -> Void
 }
 
 struct OrderBookShopView: View {
@@ -194,8 +52,9 @@ struct OrderBookShopView: View {
         .onChange(of: model.intent) { _, _ in Task { await model.search() } }
         .onChange(of: model.query) { _, _ in model.scheduleSearch() }
         .sheet(isPresented: $asking) {
-            DispatchNeedSheet(homeId: nil) { asking = false }
+            DispatchNeedSheet(homeId: HomesStoreReads.requestHomeId) { asking = false }
         }
+        .modifier(ReinventedLocationOffAlert())
         .accessibilityIdentifier("orderBookShop")
     }
 
@@ -217,7 +76,7 @@ struct OrderBookShopView: View {
             .padding(.bottom, Spacing.s10)
         }
         .scrollDismissesKeyboard(.interactively)
-        .refreshable { await model.search() }
+        .refreshable { await Task { await model.search() }.value }
         .listKeys(lines: resultLines, open: openResult)
     }
 
@@ -238,8 +97,8 @@ struct OrderBookShopView: View {
                     Button { model.clearQuery() } label: {
                         Icon(.x, size: 15, strokeWidth: 2.2, color: Theme.Color.appTextMuted)
                             .frame(width: 28, height: 28)
-                            .contentShape(Rectangle())
                             .pointerHighlight()
+                            .hitArea(horizontal: 8, vertical: 8)
                     }
                     .buttonStyle(.plain)
                     .accessibilityLabel("Clear search")
@@ -252,7 +111,8 @@ struct OrderBookShopView: View {
             .background(Theme.Color.appSurface, in: RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
             .overlay(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous).stroke(Theme.Color.appBorder, lineWidth: 1))
             if let openMap = actions.openMap {
-                Button { openMap() } label: {
+                // What is typed and picked goes with it.
+                Button { openMap(model.mapOpening(words: model.query)) } label: {
                     HStack(spacing: 5) {
                         Icon(.map, size: 16, strokeWidth: 2.2, color: Theme.Color.primaryInk)
                         Text("Map")
@@ -342,7 +202,7 @@ struct OrderBookShopView: View {
             .frame(minHeight: 36)
             .background(Theme.Color.businessBg, in: Capsule())
             .pointerLift(cornerRadius: Radii.pill)
-            .contentShape(Capsule())
+            .hitArea(vertical: 4)
         }
         .buttonStyle(.plain)
         .accessibilityIdentifier(identifier)
@@ -377,11 +237,21 @@ struct OrderBookShopView: View {
     // MARK: Results
 
     /// One result a row on every iPhone (none is two 280 pt rows wide); side by side on an iPad and the open Duo.
-    private static let resultColumns = [GridItem(.adaptive(minimum: 280), spacing: Spacing.s3, alignment: .top)]
+    func resultGrid(@ViewBuilder _ rows: () -> some View) -> some View {
+        LazyVGrid(
+            columns: [GridItem(.adaptive(minimum: 280), spacing: Spacing.s3, alignment: .top)],
+            alignment: .leading,
+            spacing: Spacing.s3,
+            content: rows
+        )
+    }
 
     @ViewBuilder private var results: some View {
         if model.loading, model.businesses.isEmpty, model.items.isEmpty, model.listings.isEmpty {
             ForEach(0..<3, id: \.self) { _ in Shimmer(height: 76, cornerRadius: Radii.lg) }
+        } else if model.needsPlace {
+            needsPlace
+            globalSearch
         } else if model.failed {
             EmptyState(
                 icon: .alertCircle,
@@ -392,48 +262,34 @@ struct OrderBookShopView: View {
         } else {
             if !model.shownItems.isEmpty {
                 heading("Items")
-                LazyVGrid(columns: Self.resultColumns, alignment: .leading, spacing: Spacing.s3) {
-                    ForEach(model.shownItems) { item in itemRow(item).listKeyHighlight(item.id) }
-                }
+                resultGrid { ForEach(model.shownItems) { item in itemRow(item).listKeyHighlight(item.id) } }
             }
             if !model.shownBusinesses.isEmpty {
                 heading(model.searched.isEmpty ? "Businesses near you" : "Businesses on Pantopus")
-                LazyVGrid(columns: Self.resultColumns, alignment: .leading, spacing: Spacing.s3) {
-                    ForEach(model.shownBusinesses) { business in businessRow(business).listKeyHighlight(business.id) }
-                }
+                resultGrid { ForEach(model.shownBusinesses) { business in businessRow(business).listKeyHighlight(business.id) } }
             }
-            if !model.shownListings.isEmpty {
-                heading("More nearby businesses")
-                LazyVGrid(columns: Self.resultColumns, alignment: .leading, spacing: Spacing.s3) {
-                    ForEach(model.shownListings) { listing in listingRow(listing).listKeyHighlight(listing.id) }
-                }
+            if model.noneFit, let intent = model.intent, !model.loading {
+                noneFit(intent)
             }
-            if model.shownItems.isEmpty, model.shownBusinesses.isEmpty, model.shownListings.isEmpty, !model.loading {
-                Text(model.searched.isEmpty
-                    ? "No businesses nearby yet."
-                    : "Nothing matches \u{201C}\(model.searched)\u{201D} here yet.")
+            places
+            if model.isEmpty, !model.loading {
+                Text(model.emptyWords)
                     .scaledFont(14)
                     .foregroundStyle(Theme.Color.appTextSecondary)
                     .padding(.vertical, Spacing.s3)
                     .accessibilityIdentifier("orderBookShop.empty")
             }
-            Button { actions.openSearch() } label: {
-                HStack(spacing: Spacing.s2) {
-                    Icon(.search, size: 15, color: Theme.Color.primaryInk)
-                    Text("Search people, homes and more")
-                        .scaledFont(14, weight: .semibold)
-                        .foregroundStyle(Theme.Color.primaryInk)
-                }
-                .frame(minHeight: 44)
-                .contentShape(Rectangle())
-                .pointerHighlightsWords()
-            }
-            .buttonStyle(.plain)
-            .accessibilityIdentifier("orderBookShop.globalSearch")
+            globalSearch
         }
     }
 
-    private func heading(_ text: String) -> some View {
+    private var globalSearch: some View {
+        link(icon: .search, "Search people, homes and more", identifier: "orderBookShop.globalSearch") {
+            actions.openSearch(model.query.trimmingCharacters(in: .whitespacesAndNewlines))
+        }
+    }
+
+    func heading(_ text: String) -> some View {
         Text(text.uppercased())
             .font(.system(size: 11, weight: .bold))
             .kerning(0.9)
