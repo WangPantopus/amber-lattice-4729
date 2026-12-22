@@ -264,7 +264,7 @@ final class InviteeReviewConfirmViewModel {
     // MARK: - Confirm
 
     func confirm() async {
-        guard let event = eventType, !needsDetails else { return }
+        guard state != .confirming, let event = eventType, !needsDetails else { return }
         inlineBanner = nil
         asksAgain = false
         slotTakenActive = false
@@ -398,10 +398,13 @@ extension InviteeReviewConfirmViewModel {
         SlotTakenRelay.shared.signal(slug: slug, eventTypeSlug: eventTypeSlug, start: bookingStart)
     }
 
+    /// Books another time. Only the first one tapped: the others can still be tapped while the sheet slides away, and each
+    /// would be a booking of its own.
     func selectAlternative(_ alternative: SchedulingSlotAlternative) async {
+        guard showSlotTakenSheet, state != .confirming else { return }
+        showSlotTakenSheet = false
         bookingStart = alternative.start
         unpaidToken = nil
-        showSlotTakenSheet = false
         slotTakenActive = false
         await confirm()
     }

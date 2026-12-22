@@ -77,7 +77,7 @@ struct GroupRosterView: View {
                     pending: viewModel.pendingCount,
                     accent: theme.accent
                 )
-                // On a big screen a card over the note, not one across the window.
+                // On a big screen a card over the note, not one across the window; half folded, both beside the Duo's fold.
                 .frame(maxWidth: WideLayout.isBigScreen ? 560 : .infinity)
                 .padding(.horizontal, Spacing.s4)
                 .padding(.top, Spacing.s3)
@@ -105,6 +105,7 @@ struct GroupRosterView: View {
                 .padding(.horizontal, Spacing.s8 - 2)
                 .padding(.top, Spacing.s10)
             }
+            .centeredClearOfFold(minHeight: 0)
         }
     }
 
