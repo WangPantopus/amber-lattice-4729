@@ -861,8 +861,12 @@ async function main() {
   const prevIds = previous && previous.ids ? `read_parquet(${literal(previous.ids)})`
     : '(SELECT NULL::VARCHAR AS source_key, NULL::VARCHAR AS pantopus_id, NULL::VARCHAR AS first_seen, NULL::VARCHAR AS last_seen, NULL::VARCHAR AS was_pantopus_id WHERE false)';
   const prevMonth = previous ? previous.report.month : null;
+  // Which ids were in the last build itself. A month can have several builds, so the month an id was last seen in doesn't
+  // say; a list from before the `live` column has no other build of its month behind it.
+  const knowsLive = previous?.ids && rowsOf(await run(`SELECT count(*) AS n FROM (DESCRIBE SELECT * FROM ${prevIds}) WHERE column_name = 'live'`))[0].n > 0;
+  const wasLive = knowsLive ? 'live' : `(last_seen = ${literal(prevMonth || '')} AND source_key NOT LIKE 'biz:%')`;
   await step('ids: given', `
-    CREATE TABLE prev_ids AS SELECT source_key, pantopus_id, first_seen, last_seen, was_pantopus_id FROM ${prevIds};
+    CREATE TABLE prev_ids AS SELECT source_key, pantopus_id, first_seen, last_seen, was_pantopus_id, ${wasLive} AS live FROM ${prevIds};
     CREATE TABLE keys AS SELECT g, min_skey, unnest(skeys) AS skey FROM shown;
     CREATE TABLE cand AS SELECT k.g, any_value(k.min_skey) AS min_skey, p.pantopus_id AS pid, count(*) AS n,
         min(p.first_seen) AS fs
@@ -872,8 +876,10 @@ async function main() {
     DROP TABLE cand;
     CREATE TABLE kept_pid AS SELECT g, first(pid ORDER BY fs, pid) AS pid FROM won GROUP BY g;
     CREATE TABLE taken AS SELECT DISTINCT pantopus_id AS pid FROM prev_ids;
+    -- A part that came off a business gets an id of its own. It carries the time of the build before, since a month can
+    -- have several builds and the same business can come apart in two of them.
     CREATE TABLE gid AS SELECT s.g, coalesce(k.pid, CASE WHEN t.pid IS NULL THEN m.mint
-        ELSE 'biz_' || substr(md5(s.min_skey || '|' || ${literal(opts.month)} || '|split'), 1, 20) END) AS pantopus_id
+        ELSE 'biz_' || substr(md5(s.min_skey || '|' || ${literal(`${opts.month}|split|${previous?.report.built_at || ''}`)}), 1, 20) END) AS pantopus_id
       FROM (SELECT g, min_skey FROM shown) s
       LEFT JOIN kept_pid k USING (g)
       CROSS JOIN LATERAL (SELECT 'biz_' || substr(md5(s.min_skey || '|' || ${literal(opts.month)}), 1, 20) AS mint) m
@@ -893,21 +899,21 @@ async function main() {
     CREATE TABLE ids AS
       SELECT k.skey AS source_key, k.pantopus_id,
         coalesce(p.first_seen, ${literal(opts.month)}) AS first_seen, ${literal(opts.month)} AS last_seen,
-        CASE WHEN p.pantopus_id IS DISTINCT FROM k.pantopus_id THEN p.pantopus_id END AS was_pantopus_id
+        CASE WHEN p.pantopus_id IS DISTINCT FROM k.pantopus_id THEN p.pantopus_id END AS was_pantopus_id, TRUE AS live
         FROM key_ids k LEFT JOIN prev_ids p ON p.source_key = k.skey;
     INSERT INTO ids
-      SELECT p.source_key, p.pantopus_id, p.first_seen, p.last_seen, p.was_pantopus_id
+      SELECT p.source_key, p.pantopus_id, p.first_seen, p.last_seen, p.was_pantopus_id, FALSE
         FROM prev_ids p ANTI JOIN key_ids k ON k.skey = p.source_key
         WHERE p.source_key NOT LIKE 'biz:%';
     INSERT INTO ids
-      SELECT 'biz:' || old_id, pantopus_id, ${literal(opts.month)}, ${literal(opts.month)}, NULL FROM alias;
+      SELECT 'biz:' || old_id, pantopus_id, ${literal(opts.month)}, ${literal(opts.month)}, NULL, FALSE FROM alias;
     DROP TABLE key_ids;
   `, { threads: 2 });
   const idCounts = rowsOf(await step('ids: counted', `
     SELECT
-      (SELECT count(DISTINCT pantopus_id) FROM prev_ids WHERE last_seen = ${literal(prevMonth || '')} AND source_key NOT LIKE 'biz:%') AS previous_live,
+      (SELECT count(DISTINCT pantopus_id) FROM prev_ids WHERE live) AS previous_live,
       (SELECT count(*) FROM (
-        SELECT DISTINCT pantopus_id FROM prev_ids WHERE last_seen = ${literal(prevMonth || '')} AND source_key NOT LIKE 'biz:%'
+        SELECT DISTINCT pantopus_id FROM prev_ids WHERE live
         EXCEPT SELECT pantopus_id FROM gid
         EXCEPT SELECT old_id FROM alias)) AS vanished,
       (SELECT count(*) FROM gid WHERE pantopus_id NOT IN (SELECT pantopus_id FROM prev_ids)) AS new_ids,
