@@ -159,14 +159,16 @@ final class UnsentReplies {
     }
 
     /// What was written after `sent`, from the next word on: the keyboard finishing or correcting the last word adds
-    /// nothing to say. Other words are a reply of their own, and wait whole.
+    /// nothing to say (a correction keeps its first letter). Other words are a reply of their own, and wait whole.
     private static func rest(of text: String, after sent: String) -> String {
         let text = text.trimmingCharacters(in: .whitespacesAndNewlines)
         let sent = sent.trimmingCharacters(in: .whitespacesAndNewlines)
         guard text.hasPrefix(sent) else {
             let words = text.split(whereSeparator: \.isWhitespace)
             let sentWords = sent.split(whereSeparator: \.isWhitespace)
-            return words.count == sentWords.count && words.dropLast() == sentWords.dropLast() ? "" : text
+            let isCorrected = words.count == sentWords.count && words.dropLast() == sentWords.dropLast()
+                && words.last?.first?.lowercased() == sentWords.last?.first?.lowercased()
+            return isCorrected ? "" : text
         }
         let rest = text.dropFirst(sent.count)
         return rest.first?.isWhitespace == true ? rest.trimmingCharacters(in: .whitespacesAndNewlines) : ""
