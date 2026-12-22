@@ -85,6 +85,7 @@ struct BookingPayFooter: View {
                         .padding(.horizontal, Spacing.s4)
                         .frame(minHeight: 36)
                         .background(Theme.Color.primarySolid, in: Capsule())
+                        .pointerLift(cornerRadius: Radii.pill)
                         .hitArea(vertical: 4)
                 }
                 .buttonStyle(.plain)

@@ -124,6 +124,7 @@ struct BusinessCatalogCategoriesView: View {
                 Icon(.pencil, size: 15, strokeWidth: 2, color: Theme.Color.appTextSecondary)
                     .frame(width: 30, height: 30)
                     .contentShape(Rectangle())
+                    .pointerHighlight()
             }
             .buttonStyle(.plain)
             .accessibilityLabel("Rename \(category.name)")
@@ -133,6 +134,7 @@ struct BusinessCatalogCategoriesView: View {
                 Icon(.trash2, size: 15, strokeWidth: 2, color: Theme.Color.error)
                     .frame(width: 30, height: 30)
                     .contentShape(Rectangle())
+                    .pointerHighlight()
             }
             .buttonStyle(.plain)
             .accessibilityLabel("Delete \(category.name)")
@@ -165,6 +167,7 @@ struct BusinessCatalogCategoriesView: View {
                     .frame(minHeight: 44)
                     .background(Theme.Color.businessSolid)
                     .clipShape(RoundedRectangle(cornerRadius: Radii.md, style: .continuous))
+                    .pointerLift(cornerRadius: Radii.md)
             }
             .buttonStyle(.plain)
             .disabled(isSaving || !validName(newName))

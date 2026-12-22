@@ -28,6 +28,7 @@ struct BusinessPageRevisionsPanel: View {
                         .foregroundStyle(Theme.Color.primaryInk)
                         .frame(minWidth: 44, minHeight: 44, alignment: .leading)
                         .contentShape(Rectangle())
+                        .pointerHighlight(cornerRadius: Radii.md)
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel("Retry revision history")
@@ -68,6 +69,7 @@ struct BusinessPageRevisionsPanel: View {
                             .padding(.vertical, Spacing.s1)
                             .background(Theme.Color.primarySolid)
                             .clipShape(Capsule())
+                            .pointerLift(cornerRadius: Radii.pill)
                             .hitArea(vertical: 11)
                         }
                         .buttonStyle(.plain)

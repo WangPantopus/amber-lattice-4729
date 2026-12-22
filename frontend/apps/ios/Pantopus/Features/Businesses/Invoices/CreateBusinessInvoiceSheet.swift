@@ -130,6 +130,7 @@ struct CreateBusinessInvoiceSheet: View {
                     Text("Set up payouts")
                         .font(.system(size: 13, weight: .semibold))
                         .foregroundStyle(Theme.Color.business)
+                        .pointerHighlight(outset: Spacing.s2)
                 }
                 .buttonStyle(.plain)
                 .accessibilityIdentifier("createInvoice.setUpPayouts")
@@ -202,6 +203,7 @@ struct CreateBusinessInvoiceSheet: View {
                     Button { viewModel.clearRecipient() } label: {
                         Icon(.x, size: 16, color: Theme.Color.appTextSecondary)
                             .frame(width: 32, height: 32)
+                            .pointerHighlight()
                     }
                     .buttonStyle(.plain)
                     .accessibilityLabel("Change recipient")
@@ -277,6 +279,7 @@ struct CreateBusinessInvoiceSheet: View {
                         .padding(.horizontal, Spacing.s3)
                         .padding(.vertical, Spacing.s2)
                         .contentShape(Rectangle())
+                        .pointerRowHover()
                     }
                     .buttonStyle(.plain)
                     .accessibilityElement(children: .combine)

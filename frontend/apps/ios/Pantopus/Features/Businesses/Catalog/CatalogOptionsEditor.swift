@@ -191,6 +191,7 @@ struct CatalogOptionsEditor: View {
             }
             .frame(minHeight: 44)
             .contentShape(Rectangle())
+            .pointerHighlightsWords()
         }
         .buttonStyle(.plain)
         .accessibilityIdentifier(identifier)
@@ -201,6 +202,7 @@ struct CatalogOptionsEditor: View {
             Icon(.x, size: 16, color: Theme.Color.appTextSecondary)
                 .frame(width: 44, height: 44)
                 .contentShape(Rectangle())
+                .pointerHighlight()
         }
         .buttonStyle(.plain)
         .accessibilityLabel(label)

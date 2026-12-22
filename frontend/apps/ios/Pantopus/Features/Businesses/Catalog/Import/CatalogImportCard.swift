@@ -37,6 +37,7 @@ struct CatalogImportCard: View {
                 RoundedRectangle(cornerRadius: Radii.lg, style: .continuous)
                     .stroke(Theme.Color.business.opacity(0.35), lineWidth: 1)
             )
+            .pointerCardHover()
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)

@@ -94,6 +94,7 @@ struct BusinessCustomerMetaEditor: View {
                         .padding(.vertical, 6)
                         .background(Theme.Color.businessBg)
                         .clipShape(Capsule())
+                        .pointerLift(cornerRadius: Radii.pill)
                         .frame(minHeight: 44)
                         .contentShape(Rectangle())
                     }
@@ -146,6 +147,7 @@ struct BusinessCustomerMetaEditor: View {
                         .padding(.horizontal, Spacing.s3)
                         .padding(.vertical, 6)
                         .overlay(Capsule().stroke(Theme.Color.appBorderStrong, lineWidth: 1))
+                        .pointerHighlight(cornerRadius: Radii.pill)
                         .frame(minHeight: 44)
                         .contentShape(Rectangle())
                     }
@@ -180,6 +182,7 @@ struct BusinessCustomerMetaEditor: View {
                     .foregroundStyle(cleaned == nil ? Theme.Color.appTextMuted : Theme.Color.business)
                     .frame(minWidth: 44, minHeight: 44)
                     .contentShape(Rectangle())
+                    .pointerHighlight(cornerRadius: Radii.md)
             }
             .buttonStyle(.plain)
             .disabled(cleaned == nil)

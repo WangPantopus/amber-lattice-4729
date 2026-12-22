@@ -68,6 +68,7 @@ struct ProfileStep: View {
                         .background(Theme.Color.appSurfaceSunken)
                         .clipShape(Circle())
                         .overlay(Circle().stroke(Theme.Color.appBorder, lineWidth: 1))
+                        .pointerLift(cornerRadius: Radii.pill)
                     }
                     .buttonStyle(.plain)
                     .accessibilityLabel("Choose a business logo")
@@ -85,6 +86,7 @@ struct ProfileStep: View {
                                 Text("Remove")
                                     .pantopusTextStyle(.body)
                                     .foregroundStyle(Theme.Color.error)
+                                    .pointerHighlight(outset: Spacing.s2)
                             }
                             .buttonStyle(.plain)
                             .accessibilityIdentifier("createBusiness_logoRemove")
@@ -99,6 +101,7 @@ struct ProfileStep: View {
                     Text("Skip logo for now")
                         .pantopusTextStyle(.body)
                         .foregroundStyle(Theme.Color.appTextSecondary)
+                        .pointerHighlight(outset: Spacing.s2)
                         .frame(maxWidth: .infinity)
                 }
                 .buttonStyle(.plain)
@@ -188,6 +191,7 @@ struct ProfileStep: View {
                     Text("Skip location for now")
                         .pantopusTextStyle(.body)
                         .foregroundStyle(Theme.Color.appTextSecondary)
+                        .pointerHighlight(outset: Spacing.s2)
                         .frame(maxWidth: .infinity)
                 }
                 .buttonStyle(.plain)
@@ -239,6 +243,7 @@ struct ProfileStep: View {
                     Text("Skip hours for now")
                         .pantopusTextStyle(.body)
                         .foregroundStyle(Theme.Color.appTextSecondary)
+                        .pointerHighlight(outset: Spacing.s2)
                         .frame(maxWidth: .infinity)
                 }
                 .buttonStyle(.plain)
@@ -267,6 +272,7 @@ struct ProfileStep: View {
                         Icon(.check, size: 14, color: Theme.Color.business)
                     }
                 }
+                .pointerHighlight(cornerRadius: Radii.sm)
             }
             .buttonStyle(.plain)
             .accessibilityLabel("\(day.shortLabel) hours")
@@ -318,6 +324,7 @@ struct ProfileStep: View {
                     .pantopusTextStyle(.body)
                     .fontWeight(.semibold)
                     .foregroundStyle(Theme.Color.business)
+                    .pointerHighlight(outset: Spacing.s2)
             }
             .buttonStyle(.plain)
         }

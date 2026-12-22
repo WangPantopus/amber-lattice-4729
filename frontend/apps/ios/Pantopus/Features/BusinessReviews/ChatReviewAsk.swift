@@ -111,6 +111,7 @@ struct ChatReviewStars: View {
                         Icon(.star, size: 24, color: Theme.Color.star)
                             .frame(width: 44, height: 44)
                             .contentShape(Rectangle())
+                            .pointerHighlight()
                     }
                     .buttonStyle(.plain)
                     .accessibilityLabel(value == 1 ? "1 star" : "\(value) stars")

@@ -281,6 +281,7 @@ private struct BusinessFileOfficialCard: View {
                 .foregroundStyle(Theme.Color.businessDark)
                 .frame(minHeight: 44)
                 .contentShape(Rectangle())
+                .pointerHighlightsWords()
         }
         .buttonStyle(.plain)
         .accessibilityIdentifier("businessFile.\(line.key).respond")
@@ -291,6 +292,7 @@ private struct BusinessFileOfficialCard: View {
                     .foregroundStyle(Theme.Color.appTextSecondary)
                     .frame(minHeight: 44)
                     .contentShape(Rectangle())
+                    .pointerHighlightsWords()
             }
             .buttonStyle(.plain)
             .accessibilityLabel("Remove your answer")
@@ -598,6 +600,7 @@ private struct BusinessFileButton: View {
                         .strokeBorder(Theme.Color.appBorder, lineWidth: 1)
                 }
             }
+            .pointerLift()
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)

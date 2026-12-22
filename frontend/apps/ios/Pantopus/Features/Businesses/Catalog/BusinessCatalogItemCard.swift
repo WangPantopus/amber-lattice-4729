@@ -43,6 +43,7 @@ struct BusinessCatalogItemCard: View {
                 Icon(.trash2, size: 18, strokeWidth: 2, color: Theme.Color.error)
                     .frame(width: 32, height: 32)
                     .contentShape(Rectangle())
+                    .pointerHighlight()
             }
             .buttonStyle(.plain)
             .accessibilityLabel("Archive \(row.name)")
@@ -57,6 +58,7 @@ struct BusinessCatalogItemCard: View {
             RoundedRectangle(cornerRadius: Radii.lg, style: .continuous)
                 .stroke(isOpen ? Theme.Color.business : Theme.Color.appBorder, lineWidth: isOpen ? 2 : 1)
         )
+        .pointerCardHover()
         .accessibilityIdentifier("businessCatalog.item.\(row.id)")
     }
 
@@ -95,6 +97,7 @@ struct BusinessCatalogItemCard: View {
                 )
                 .frame(width: 26, height: 20)
                 .contentShape(Rectangle())
+                .pointerHighlight(cornerRadius: Radii.sm)
             }
             .buttonStyle(.plain)
             .disabled(!canMoveUp)
@@ -110,6 +113,7 @@ struct BusinessCatalogItemCard: View {
                 )
                 .frame(width: 26, height: 20)
                 .contentShape(Rectangle())
+                .pointerHighlight(cornerRadius: Radii.sm)
             }
             .buttonStyle(.plain)
             .disabled(!canMoveDown)

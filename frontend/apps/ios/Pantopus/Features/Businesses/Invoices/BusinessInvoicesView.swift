@@ -162,6 +162,7 @@ public struct BusinessInvoicesView: View {
                                     lineWidth: 1
                                 )
                             )
+                            .pointerLift(cornerRadius: Radii.pill)
                     }
                     .buttonStyle(.plain)
                     .accessibilityIdentifier("businessInvoices.filter.\(option.rawValue)")

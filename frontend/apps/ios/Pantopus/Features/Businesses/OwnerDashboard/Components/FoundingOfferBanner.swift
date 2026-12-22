@@ -33,6 +33,7 @@ struct FoundingOfferBanner: View {
                     Icon(.x, size: 16, color: Theme.Color.appTextMuted)
                         .frame(width: 28, height: 28)
                         .contentShape(Rectangle())
+                        .pointerHighlight()
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel("Dismiss founding offer")
@@ -64,6 +65,7 @@ struct FoundingOfferBanner: View {
                 .padding(.vertical, Spacing.s3)
                 .background(Theme.Color.warningSolid)
                 .clipShape(RoundedRectangle(cornerRadius: Radii.md, style: .continuous))
+                .pointerLift(cornerRadius: Radii.md)
             }
             .buttonStyle(.plain)
             .disabled(offer.isClaiming)

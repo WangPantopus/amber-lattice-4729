@@ -75,6 +75,7 @@ struct MailComposerPhotoCard: View {
                 RoundedRectangle(cornerRadius: Radii.md, style: .continuous)
                     .strokeBorder(Theme.Color.appBorderStrong, style: StrokeStyle(lineWidth: 1.5, dash: [5, 4]))
             )
+            .pointerLift(cornerRadius: Radii.md)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -148,6 +149,7 @@ struct MailComposerPhotoCard: View {
             .padding(.horizontal, Spacing.s3)
             .frame(minHeight: 44)
             .contentShape(Rectangle())
+            .pointerHighlight()
         }
         .buttonStyle(.plain)
         .accessibilityIdentifier(identifier)

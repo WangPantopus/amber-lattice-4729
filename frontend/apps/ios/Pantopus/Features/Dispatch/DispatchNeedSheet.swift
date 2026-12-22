@@ -277,6 +277,7 @@ extension DispatchNeedSheet {
                 } label: {
                     QuoteAmountRow(label: item.name, text: item.priceText ?? "")
                         .contentShape(Rectangle())
+                        .pointerRowHover(outset: Spacing.s2)
                 }
                 .buttonStyle(.plain)
                 .accessibilityIdentifier("dispatch.need.shopItem.\(item.id)")

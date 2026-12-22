@@ -79,6 +79,7 @@ public struct BusinessStatementView: View {
                 Icon(.chevronLeft, size: 22, color: Theme.Color.appText)
                     .frame(width: 44, height: 44)
                     .contentShape(Rectangle())
+                    .pointerHighlight()
             }
             .buttonStyle(.plain)
             .accessibilityLabel("Previous month")
@@ -93,6 +94,7 @@ public struct BusinessStatementView: View {
                 Icon(.chevronRight, size: 22, color: viewModel.canGoForward ? Theme.Color.appText : Theme.Color.appTextMuted)
                     .frame(width: 44, height: 44)
                     .contentShape(Rectangle())
+                    .pointerHighlight()
             }
             .buttonStyle(.plain)
             .disabled(!viewModel.canGoForward)

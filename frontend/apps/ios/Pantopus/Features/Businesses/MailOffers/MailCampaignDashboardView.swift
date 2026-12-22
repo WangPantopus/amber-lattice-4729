@@ -221,6 +221,7 @@ struct MailCampaignDashboardView: View {
                         .foregroundStyle(Theme.Color.error)
                         .frame(maxWidth: .infinity, minHeight: 44)
                         .contentShape(Rectangle())
+                        .pointerRowHover(cornerRadius: Radii.md)
                 }
                 .buttonStyle(.plain)
                 .disabled(viewModel.acting != nil)

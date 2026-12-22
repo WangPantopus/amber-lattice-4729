@@ -62,6 +62,7 @@ struct BusinessLinkList: View {
             label()
                 .background(Theme.Color.appSurface, in: RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
                 .overlay(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous).stroke(Theme.Color.appBorder, lineWidth: 1))
+                .pointerCardHover()
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain)

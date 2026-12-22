@@ -96,6 +96,7 @@ struct BusinessCommandCenter: View {
                     .padding(.horizontal, Spacing.s3)
                     .frame(minHeight: 48)
                     .background(Theme.Color.errorBg, in: RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
+                    .pointerCardHover()
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
@@ -128,6 +129,7 @@ struct BusinessCommandCenter: View {
             .padding(Spacing.s3)
             .background(Theme.Color.appSurface, in: RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
             .overlay(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous).stroke(Theme.Color.appBorder, lineWidth: 1))
+            .pointerCardHover()
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)

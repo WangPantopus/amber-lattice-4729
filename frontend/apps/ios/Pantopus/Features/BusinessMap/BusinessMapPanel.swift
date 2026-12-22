@@ -59,6 +59,7 @@ struct BusinessMapPanel<Accessory: View, Content: View, Header: View>: View {
                     Icon(.panelLeft, size: 18, strokeWidth: 2, color: Theme.Color.appText)
                         .frame(width: 44, height: 44)
                         .contentShape(Rectangle())
+                        .pointerHighlight()
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel("Put the list away")
@@ -88,6 +89,7 @@ struct BusinessMapPanel<Accessory: View, Content: View, Header: View>: View {
                         .fill(.regularMaterial)
                 )
                 .shadow(color: .black.opacity(0.14), radius: 6, y: 2)
+                .pointerLift()
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain)

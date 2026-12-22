@@ -249,6 +249,7 @@ struct PayLinkCheckoutView: View {
                 RoundedRectangle(cornerRadius: Radii.md, style: .continuous)
                     .stroke(isOn ? Theme.Color.primary600 : Theme.Color.appBorder, lineWidth: isOn ? 2 : 1)
             )
+            .pointerLift(cornerRadius: Radii.md)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -292,6 +293,7 @@ struct PayLinkCheckoutView: View {
                 }
                 .frame(minWidth: 64, minHeight: 44)
                 .contentShape(Rectangle())
+                .pointerHighlight(cornerRadius: Radii.md)
             }
             .buttonStyle(.plain)
             .accessibilityIdentifier("payLink.tip.apply")

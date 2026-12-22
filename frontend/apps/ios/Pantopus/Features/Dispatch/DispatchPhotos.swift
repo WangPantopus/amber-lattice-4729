@@ -142,6 +142,7 @@ struct DispatchPhotoTrayView: View {
                     Icon(.x, size: 12, strokeWidth: 2.6, color: Theme.Color.appTextInverse)
                         .frame(width: 22, height: 22)
                         .background(Circle().fill(Theme.Color.appText.opacity(0.7)))
+                        .pointerLift(cornerRadius: Radii.pill)
                         .hitArea(horizontal: 11, vertical: 11)
                 }
                 .buttonStyle(.plain)
@@ -248,5 +249,6 @@ private struct DispatchAddPhotosLabel: View {
         }
         .frame(minHeight: 44)
         .contentShape(Rectangle())
+        .pointerHighlightsWords()
     }
 }

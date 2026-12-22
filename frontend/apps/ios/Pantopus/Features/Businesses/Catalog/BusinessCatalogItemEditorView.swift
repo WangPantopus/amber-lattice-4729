@@ -147,6 +147,7 @@ struct BusinessCatalogItemEditorView: View {
                 }
                 .frame(minHeight: 44)
                 .contentShape(Rectangle())
+                .pointerRowHover(outset: Spacing.s2)
             }
             .buttonStyle(.plain)
             .accessibilityIdentifier("businessCatalog.editor.booking")

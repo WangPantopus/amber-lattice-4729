@@ -115,6 +115,7 @@ struct MoneyLinkActions: View {
             .padding(.vertical, Spacing.s2)
             .background(Theme.Color.businessBg)
             .clipShape(Capsule())
+            .pointerLift(cornerRadius: Radii.pill)
             .contentShape(Capsule())
         }
         .buttonStyle(.plain)

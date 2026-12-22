@@ -51,6 +51,7 @@ struct PaidScreenView: View {
                             .scaledFont(12.5)
                             .underline()
                             .foregroundStyle(Theme.Color.appTextSecondary)
+                            .pointerHighlight(outset: Spacing.s2)
                             .hitArea(vertical: Spacing.s3)
                     }
                     .buttonStyle(.plain)
@@ -77,6 +78,7 @@ struct PaidScreenView: View {
                     .scaledFont(13, weight: .semibold)
                     .foregroundStyle(Theme.Color.primary600)
             }
+            .pointerHighlight(outset: Spacing.s2)
             .hitArea(vertical: Spacing.s3)
         }
         .buttonStyle(.plain)

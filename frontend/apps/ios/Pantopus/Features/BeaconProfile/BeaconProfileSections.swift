@@ -52,6 +52,7 @@ struct BeaconProfileTabStrip: View {
                             .fill(isActive ? Theme.Color.primaryInk : Color.clear)
                             .frame(height: 2)
                     }
+                    .pointerHighlight(outset: Spacing.s2)
                 }
                 .buttonStyle(.plain)
                 .accessibilityIdentifier("beaconProfileTab_\(item.tab.rawValue)")
@@ -102,6 +103,7 @@ struct BeaconOwnerAnalyticsStrip: View {
             .padding(.vertical, Spacing.s3)
             .background(Theme.Color.appSurfaceSunken)
             .clipShape(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
+            .pointerCardHover()
         }
         .buttonStyle(.plain)
         .accessibilityIdentifier("beaconProfileAnalyticsStrip")
@@ -146,6 +148,7 @@ struct BeaconComposeCTA: View {
                 RoundedRectangle(cornerRadius: Radii.lg, style: .continuous)
                     .stroke(Theme.Color.primary100, lineWidth: 1)
             )
+            .pointerCardHover()
         }
         .buttonStyle(.plain)
         .accessibilityIdentifier("beaconProfileComposeCTA")
@@ -196,6 +199,7 @@ struct BeaconOwnerEmptyBroadcasts: View {
                     .frame(height: 40)
                     .background(Theme.Color.primarySolid)
                     .clipShape(RoundedRectangle(cornerRadius: Radii.md, style: .continuous))
+                    .pointerLift(cornerRadius: Radii.md)
                 }
                 .buttonStyle(.plain)
                 .padding(.top, Spacing.s4)
@@ -270,6 +274,7 @@ struct BeaconAboutSection: View {
                                 RoundedRectangle(cornerRadius: Radii.lg, style: .continuous)
                                     .stroke(Theme.Color.appBorder, lineWidth: 1)
                             )
+                            .pointerCardHover()
                         }
                         .buttonStyle(.plain)
                         .accessibilityIdentifier("beaconProfileLink_\(link.label)")

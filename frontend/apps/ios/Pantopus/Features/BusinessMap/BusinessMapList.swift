@@ -241,6 +241,7 @@ struct BusinessMapListContent: View {
                 .foregroundStyle(Theme.Color.primaryTint)
                 .frame(maxWidth: .infinity, minHeight: 44, alignment: .center)
                 .contentShape(Rectangle())
+                .pointerRowHover(cornerRadius: Radii.md)
         }
         .buttonStyle(.plain)
         .padding(.horizontal, Spacing.s4)
@@ -256,6 +257,7 @@ struct BusinessMapListContent: View {
                 .foregroundStyle(Theme.Color.primaryTint)
                 .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
                 .contentShape(Rectangle())
+                .pointerRowHover(cornerRadius: Radii.md)
         }
         .buttonStyle(.plain)
         .padding(.horizontal, Spacing.s4)
@@ -432,6 +434,7 @@ struct BusinessMapRow: View {
             .padding(.vertical, 10)
             .frame(minHeight: 60)
             .contentShape(Rectangle())
+            .pointerRowHover()
         }
         .buttonStyle(.plain)
         .accessibilityElement(children: .combine)

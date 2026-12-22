@@ -176,6 +176,7 @@ struct MailCampaignComposerSheet: View {
             Icon(icon, size: 20, color: Theme.Color.appText)
                 .frame(width: 40, height: 40)
                 .contentShape(Rectangle())
+                .pointerHighlight()
         }
         .buttonStyle(.plain)
         .disabled(viewModel.isWorking)

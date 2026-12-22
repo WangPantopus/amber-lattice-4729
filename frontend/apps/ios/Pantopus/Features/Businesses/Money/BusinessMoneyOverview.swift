@@ -120,6 +120,7 @@ struct BusinessMoneyOverview: View {
             .frame(maxWidth: .infinity, minHeight: 40)
             .background(Theme.Color.businessBg)
             .clipShape(RoundedRectangle(cornerRadius: Radii.md, style: .continuous))
+            .pointerLift(cornerRadius: Radii.md)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)

@@ -314,6 +314,7 @@ private struct MailCampaignCard: View {
             .padding(Spacing.s4)
             .frame(maxWidth: .infinity, alignment: .leading)
             .contentShape(Rectangle())
+            .pointerCardHover()
         }
         .buttonStyle(.plain)
         .background(Theme.Color.appSurface)

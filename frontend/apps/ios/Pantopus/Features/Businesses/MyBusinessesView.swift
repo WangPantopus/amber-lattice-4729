@@ -154,6 +154,7 @@ private struct BusinessCardView: View {
             .background(Theme.Color.appSurface)
             .overlay(cardBorder)
             .clipShape(RoundedRectangle(cornerRadius: Radii.xl, style: .continuous))
+            .pointerCardHover(cornerRadius: Radii.xl)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -444,6 +445,7 @@ private struct AddBusinessFab: View {
                 )
                 .clipShape(Circle())
                 .pantopusShadow(WizardIdentity.business.ctaShadow)
+                .pointerLift(cornerRadius: Radii.pill)
         }
         .buttonStyle(.plain)
         .accessibilityLabel("Create a business")

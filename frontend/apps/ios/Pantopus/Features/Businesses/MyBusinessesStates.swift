@@ -100,6 +100,7 @@ struct MyBusinessesEmptyView: View {
                 )
                 .clipShape(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
                 .pantopusShadow(WizardIdentity.business.ctaShadow)
+                .pointerLift()
             }
             .buttonStyle(.plain)
             .padding(.bottom, Spacing.s2)
@@ -115,6 +116,7 @@ struct MyBusinessesEmptyView: View {
                             .foregroundStyle(Theme.Color.appTextSecondary)
                         Icon(.arrowUpRight, size: 12, color: Theme.Color.appTextSecondary)
                     }
+                    .pointerHighlight(outset: Spacing.s2)
                 }
                 .buttonStyle(.plain)
                 .accessibilityIdentifier("myBusinessesClaim")
@@ -161,6 +163,7 @@ struct MyBusinessesEmptyView: View {
                     .stroke(Theme.Color.appBorder, lineWidth: 1)
             )
             .clipShape(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
+            .pointerCardHover()
         }
         .buttonStyle(.plain)
     }

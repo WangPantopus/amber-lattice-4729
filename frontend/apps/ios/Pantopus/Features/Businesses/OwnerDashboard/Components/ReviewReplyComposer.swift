@@ -115,6 +115,7 @@ struct ReviewReplyComposer: View {
                     .stroke(Theme.Color.appBorder, lineWidth: 1)
             )
             .clipShape(RoundedRectangle(cornerRadius: Radii.md, style: .continuous))
+            .pointerLift(cornerRadius: Radii.md)
         }
         .buttonStyle(.plain)
         .padding(.top, 3)
@@ -167,6 +168,7 @@ struct ReviewReplyComposer: View {
                         trimmedDraft.isEmpty ? Theme.Color.appTextMuted : Theme.Color.business,
                         in: RoundedRectangle(cornerRadius: Radii.md, style: .continuous)
                     )
+                    .pointerLift(cornerRadius: Radii.md)
                 }
                 .buttonStyle(.plain)
                 .disabled(trimmedDraft.isEmpty)

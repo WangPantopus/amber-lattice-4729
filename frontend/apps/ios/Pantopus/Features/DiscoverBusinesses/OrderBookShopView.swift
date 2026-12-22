@@ -227,6 +227,7 @@ struct OrderBookShopView: View {
                         Icon(.x, size: 15, strokeWidth: 2.2, color: Theme.Color.appTextMuted)
                             .frame(width: 28, height: 28)
                             .contentShape(Rectangle())
+                            .pointerHighlight()
                     }
                     .buttonStyle(.plain)
                     .accessibilityLabel("Clear search")
@@ -249,6 +250,7 @@ struct OrderBookShopView: View {
                     .padding(.horizontal, Spacing.s3)
                     .frame(minHeight: 44)
                     .background(Theme.Color.primary50, in: RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
+                    .pointerLift()
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
@@ -275,6 +277,7 @@ struct OrderBookShopView: View {
                             .frame(minHeight: 34)
                             .background(on ? Theme.Color.primarySolid : Theme.Color.appSurface, in: Capsule())
                             .overlay(Capsule().stroke(on ? Color.clear : Theme.Color.appBorder, lineWidth: 1))
+                            .pointerLift(cornerRadius: Radii.pill)
                             .hitArea(vertical: 5)
                     }
                     .buttonStyle(.plain)
@@ -326,6 +329,7 @@ struct OrderBookShopView: View {
             .padding(.horizontal, Spacing.s3)
             .frame(minHeight: 36)
             .background(Theme.Color.businessBg, in: Capsule())
+            .pointerLift(cornerRadius: Radii.pill)
             .contentShape(Capsule())
         }
         .buttonStyle(.plain)
@@ -351,6 +355,7 @@ struct OrderBookShopView: View {
             }
             .padding(Spacing.s3)
             .background(Theme.Color.magicBg, in: RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
+            .pointerCardHover()
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -409,6 +414,7 @@ struct OrderBookShopView: View {
                 }
                 .frame(minHeight: 44)
                 .contentShape(Rectangle())
+                .pointerHighlightsWords()
             }
             .buttonStyle(.plain)
             .accessibilityIdentifier("orderBookShop.globalSearch")

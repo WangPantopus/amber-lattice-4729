@@ -59,6 +59,7 @@ struct InsightTiles: View {
                     .foregroundStyle(Theme.Color.business)
                     .frame(minHeight: 32)
                     .contentShape(Rectangle())
+                    .pointerHighlightsWords()
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel("Open Insights")

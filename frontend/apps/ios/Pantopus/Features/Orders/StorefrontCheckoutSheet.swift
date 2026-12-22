@@ -241,6 +241,7 @@ extension StorefrontCheckoutSheet {
                         Icon(.chevronDown, size: 13, color: Theme.Color.business)
                     }
                     .foregroundStyle(Theme.Color.business)
+                    .pointerHighlight(outset: Spacing.s2)
                     .hitArea(horizontal: 6, vertical: 12)
                 }
                 .accessibilityIdentifier("checkout.place")
@@ -273,6 +274,7 @@ extension StorefrontCheckoutSheet {
                     .padding(.horizontal, Spacing.s3)
                     .frame(minHeight: 46)
                     .background(Theme.Color.businessBg, in: RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
+                    .pointerCardHover()
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)

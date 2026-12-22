@@ -162,6 +162,7 @@ struct PosConnectionsPanel: View {
                     Icon(.chevronDown, size: 13, color: Theme.Color.business)
                 }
                 .foregroundStyle(Theme.Color.business)
+                .pointerHighlight(outset: Spacing.s2)
                 .hitArea(horizontal: 6, vertical: 12)
             }
             .accessibilityIdentifier("posSync.location")
@@ -186,9 +187,11 @@ struct PosConnectionsPanel: View {
         HStack(spacing: Spacing.s4) {
             Button("Sync now") { Task { await model.sync(provider) } }
                 .foregroundStyle(Theme.Color.business)
+                .pointerHighlight(outset: Spacing.s2)
                 .accessibilityIdentifier("posSync.sync")
             Button("Disconnect") { leaving = provider }
                 .foregroundStyle(Theme.Color.error)
+                .pointerHighlight(outset: Spacing.s2)
                 .accessibilityIdentifier("posSync.disconnect")
                 .dialogsOpenHere { $0.modifier(disconnectQuestion(.button(provider.id))) }
         }

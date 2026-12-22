@@ -154,6 +154,7 @@ public struct BusinessInboxView: View {
                 RoundedRectangle(cornerRadius: Radii.pill, style: .continuous)
                     .stroke(selected ? Theme.Color.business : Theme.Color.appBorder, lineWidth: 1)
             )
+            .pointerLift(cornerRadius: Radii.pill)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)

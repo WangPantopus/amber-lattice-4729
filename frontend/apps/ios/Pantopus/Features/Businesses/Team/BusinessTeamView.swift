@@ -360,6 +360,7 @@ private struct MemberRowCard: View {
                     identity.contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
+                .pointerRowHover(outset: Spacing.s2)
                 .accessibilityElement(children: .combine)
                 .accessibilityHint("Opens their profile")
             } else {
@@ -531,6 +532,7 @@ private struct OverflowButton: View {
             Icon(.moreHorizontal, size: 20, color: Theme.Color.appTextSecondary)
                 .frame(width: 44, height: 44)
                 .contentShape(Rectangle())
+                .pointerHighlight()
         }
         .buttonStyle(.plain)
         .accessibilityLabel("More actions for \(label)")
@@ -548,6 +550,7 @@ private struct InviteFAB: View {
                 .background(Theme.Color.businessSolid)
                 .clipShape(Circle())
                 .pantopusShadow(.primary)
+                .pointerLift(cornerRadius: Radii.pill)
         }
         .buttonStyle(.plain)
         .accessibilityLabel("Invite teammate")

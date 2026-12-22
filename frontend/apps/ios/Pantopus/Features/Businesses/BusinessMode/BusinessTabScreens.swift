@@ -65,6 +65,7 @@ struct BusinessTabHeader: View {
                     .padding(.horizontal, Spacing.s2)
                     .frame(minHeight: 32)
                     .background(Theme.Color.businessBg, in: Capsule())
+                    .pointerLift(cornerRadius: Radii.pill)
                     .frame(minHeight: 44)
                     .contentShape(Rectangle())
                 }

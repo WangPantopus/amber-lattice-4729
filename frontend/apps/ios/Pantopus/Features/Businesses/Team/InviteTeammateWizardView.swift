@@ -128,6 +128,7 @@ private struct RoleTile: View {
                     )
             )
             .clipShape(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
+            .pointerCardHover()
         }
         .buttonStyle(.plain)
         .accessibilityIdentifier("inviteTeammate_role_\(role.rawValue)")

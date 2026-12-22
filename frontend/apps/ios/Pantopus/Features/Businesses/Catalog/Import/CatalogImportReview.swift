@@ -109,6 +109,7 @@ struct CatalogImportReview: View {
                     .scaledFont(13, weight: .semibold)
                     .foregroundStyle(Theme.Color.business)
                     .frame(minHeight: 36)
+                    .pointerHighlightsWords()
             }
             VStack(spacing: Spacing.s0) {
                 ForEach(lines) { line in
@@ -217,6 +218,7 @@ struct CatalogImportRow: View {
                         size: 20,
                         color: line.isKept ? Theme.Color.business : Theme.Color.appTextMuted
                     )
+                    .pointerHighlight(outset: Spacing.s2)
                     .hitArea(horizontal: 12, vertical: 14)
                 }
                 .buttonStyle(.plain)
@@ -236,6 +238,7 @@ struct CatalogImportRow: View {
         .padding(.vertical, 10)
         .opacity(line.isKept ? 1 : 0.5)
         .background(isOpen ? Theme.Color.businessBg : Color.clear)
+        .pointerRowHover()
     }
 
     private var words: some View {

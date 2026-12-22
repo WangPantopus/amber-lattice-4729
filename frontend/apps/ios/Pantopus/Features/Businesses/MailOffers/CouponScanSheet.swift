@@ -81,6 +81,7 @@ struct CouponScanSheet: View {
                 Icon(.x, size: 20, color: Theme.Color.appText)
                     .frame(width: 40, height: 40)
                     .contentShape(Rectangle())
+                    .pointerHighlight()
             }
             .buttonStyle(.plain)
             .accessibilityLabel("Close")

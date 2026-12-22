@@ -261,7 +261,9 @@ private extension BusinessOrdersView {
                     .fixedSize(horizontal: false, vertical: true)
                 Spacer(minLength: Spacing.s2)
                 Button { viewModel.closeUnlock() } label: {
-                    Icon(.x, size: 15, color: Theme.Color.appTextSecondary).hitArea(horizontal: 14, vertical: 14)
+                    Icon(.x, size: 15, color: Theme.Color.appTextSecondary)
+                        .pointerHighlight(outset: Spacing.s2)
+                        .hitArea(horizontal: 14, vertical: 14)
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel("Close")
@@ -318,6 +320,7 @@ private extension BusinessOrdersView {
             .frame(maxWidth: .infinity, minHeight: 44)
             .background(Theme.Color.appSurface, in: RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
             .overlay(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous).stroke(Theme.Color.appBorder, lineWidth: 1))
+            .pointerLift()
         }
         .buttonStyle(.plain)
     }

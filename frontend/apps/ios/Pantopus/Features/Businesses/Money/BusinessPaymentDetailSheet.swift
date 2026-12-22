@@ -303,6 +303,7 @@ struct BusinessPaymentDetailSheet: View {
             Text("Contact Pantopus support")
                 .font(.system(size: 13, weight: .semibold))
                 .foregroundStyle(Theme.Color.business)
+                .pointerHighlight(outset: Spacing.s2)
         }
         .buttonStyle(.plain)
         .accessibilityIdentifier("moneyPayment.contactSupport")

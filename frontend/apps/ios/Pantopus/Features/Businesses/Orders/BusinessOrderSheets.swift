@@ -260,6 +260,7 @@ struct StorefrontChoiceRow: View {
                 RoundedRectangle(cornerRadius: Radii.lg, style: .continuous)
                     .stroke(isOn ? Theme.Color.business : Theme.Color.appBorder, lineWidth: 1)
             )
+            .pointerCardHover()
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)

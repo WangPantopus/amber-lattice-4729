@@ -76,6 +76,7 @@ struct OwnerActionQueue: View {
                         .padding(.vertical, 7)
                         .background(item.urgent ? Theme.Color.businessSolid : Theme.Color.businessBg)
                         .clipShape(Capsule())
+                        .pointerLift(cornerRadius: Radii.pill)
                         .frame(minHeight: 44)
                         .contentShape(Rectangle())
                     }

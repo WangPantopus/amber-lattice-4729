@@ -224,6 +224,7 @@ struct MyOrdersView: View {
                     Icon(.chevronRight, size: 16, color: Theme.Color.appTextMuted)
                 }
                 .contentShape(Rectangle())
+                .pointerRowHover(outset: Spacing.s2)
             }
             .buttonStyle(.plain)
             .accessibilityElement(children: .combine)
@@ -237,6 +238,7 @@ struct MyOrdersView: View {
                             .scaledFont(13, weight: .semibold)
                             .foregroundStyle(Theme.Color.business)
                     }
+                    .pointerHighlight(outset: Spacing.s2)
                     .hitArea(horizontal: 8, vertical: 12)
                 }
                 .buttonStyle(.plain)

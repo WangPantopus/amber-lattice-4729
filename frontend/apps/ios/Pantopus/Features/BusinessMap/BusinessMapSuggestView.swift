@@ -81,6 +81,7 @@ struct BusinessMapSuggestOverlay: View {
                     .padding(.horizontal, Spacing.s3)
                     .padding(.vertical, Spacing.s2)
                     .contentShape(Rectangle())
+                    .pointerRowHover()
                 }
                 .buttonStyle(.plain)
                 Divider().padding(.leading, 68)
@@ -93,6 +94,7 @@ struct BusinessMapSuggestOverlay: View {
             ForEach(model.items) { item in
                 Button { onPickItem(item) } label: {
                     suggestRow(item, query: query)
+                        .pointerRowHover()
                 }
                 .buttonStyle(.plain)
                 .accessibilityIdentifier("businessMap.suggest.row")
@@ -116,6 +118,7 @@ struct BusinessMapSuggestOverlay: View {
                 .padding(.horizontal, Spacing.s3)
                 .padding(.vertical, Spacing.s3)
                 .contentShape(Rectangle())
+                .pointerRowHover()
             }
             .buttonStyle(.plain)
             .accessibilityIdentifier("businessMap.suggest.submit")
@@ -239,6 +242,7 @@ struct BusinessMapAddressPill: View {
                 Icon(.x, size: 13, strokeWidth: 2.4, color: Theme.Color.primaryInk)
                     .frame(width: 24, height: 24)
                     .background(Circle().fill(Theme.Color.primary50))
+                    .pointerLift(cornerRadius: Radii.pill)
             }
             .buttonStyle(.plain)
             .accessibilityLabel("Clear \(address.label)")

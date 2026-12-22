@@ -36,6 +36,7 @@ struct BusinessOrdersChip: View {
             .frame(minHeight: 36)
             .background(Capsule().fill(isOn ? Theme.Color.businessSolid : Theme.Color.appSurface))
             .overlay(Capsule().stroke(isOn ? Color.clear : Theme.Color.appBorder, lineWidth: 1))
+            .pointerLift(cornerRadius: Radii.pill)
             .hitArea(vertical: 4)
         }
         .buttonStyle(.plain)

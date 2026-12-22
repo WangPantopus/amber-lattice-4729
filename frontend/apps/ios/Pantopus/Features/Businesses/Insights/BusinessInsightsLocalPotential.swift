@@ -77,6 +77,7 @@ struct BizInsightsLocalPotentialCard: View {
                         .background(isOn ? Theme.Color.businessSolid : Theme.Color.appSurface)
                         .clipShape(Capsule())
                         .overlay(Capsule().stroke(isOn ? Theme.Color.businessSolid : Theme.Color.appBorderStrong, lineWidth: 1))
+                        .pointerLift(cornerRadius: Radii.pill)
                         .frame(minHeight: 44)
                         .contentShape(Rectangle())
                 }

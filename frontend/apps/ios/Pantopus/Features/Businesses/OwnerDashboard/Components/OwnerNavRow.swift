@@ -45,6 +45,7 @@ struct OwnerNavRow: View {
             .padding(.horizontal, 14)
             .padding(.vertical, Spacing.s3)
             .contentShape(Rectangle())
+            .pointerRowHover()
         }
         .buttonStyle(.plain)
         .background(Theme.Color.appSurface)

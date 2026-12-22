@@ -49,6 +49,7 @@ struct ChatQuoteCardView: View {
             Button { onOpen() } label: {
                 QuoteSummary(card: card)
                     .contentShape(Rectangle())
+                    .pointerRowHover(outset: Spacing.s2)
             }
             .buttonStyle(.plain)
             .accessibilityHint("Opens the whole quote")

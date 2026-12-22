@@ -135,6 +135,7 @@ struct CouponScanConfirmView: View {
                 .frame(maxWidth: .infinity, minHeight: 56)
                 .background(Theme.Color.successSolid)
                 .clipShape(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
+                .pointerLift()
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)

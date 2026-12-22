@@ -75,6 +75,7 @@ struct BusinessInboxRoomCard: View {
             RoundedRectangle(cornerRadius: Radii.lg, style: .continuous)
                 .stroke(isOpen ? Theme.Color.business : Theme.Color.appBorder, lineWidth: isOpen ? 2 : 1)
         )
+        .pointerCardHover()
         .accessibilityAddTraits(isOpen ? .isSelected : [])
         .accessibilityIdentifier("businessInbox.room.\(room.id)")
     }
@@ -163,6 +164,7 @@ struct BusinessInboxMentionCard: View {
                     .padding(.horizontal, 12)
                     .frame(height: 30)
                     .background(Capsule().fill(Theme.Color.businessSolid))
+                    .pointerLift(cornerRadius: Radii.pill)
                 }
                 .buttonStyle(.plain)
                 .padding(.leading, 56)
@@ -176,6 +178,7 @@ struct BusinessInboxMentionCard: View {
             RoundedRectangle(cornerRadius: Radii.lg, style: .continuous)
                 .stroke(isOpen ? Theme.Color.business : Theme.Color.appBorder, lineWidth: isOpen ? 2 : 1)
         )
+        .pointerCardHover()
         .accessibilityIdentifier("businessInbox.mention.\(mention.id)")
     }
 }

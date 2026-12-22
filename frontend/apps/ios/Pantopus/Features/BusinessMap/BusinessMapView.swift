@@ -241,6 +241,7 @@ struct BusinessMapView: View {
                 }
                 .frame(minWidth: 44, minHeight: 44)
                 .contentShape(Rectangle())
+                .pointerHighlight()
             }
             .buttonStyle(.plain)
             .accessibilityLabel("Back to all businesses")
@@ -252,6 +253,7 @@ struct BusinessMapView: View {
                     .foregroundStyle(Theme.Color.primaryTint)
                     .frame(minHeight: 44)
                     .contentShape(Rectangle())
+                    .pointerHighlightsWords()
             }
             .buttonStyle(.plain)
             .accessibilityIdentifier("businessMap.retry")

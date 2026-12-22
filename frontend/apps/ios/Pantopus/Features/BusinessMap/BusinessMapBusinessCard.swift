@@ -213,6 +213,7 @@ struct BusinessMapBusinessCard: View {
                     }
                 }
                 .contentShape(Rectangle())
+                .pointerRowHover(outset: Spacing.s2)
             }
             .buttonStyle(.plain)
             .accessibilityElement(children: .combine)
@@ -244,6 +245,7 @@ struct BusinessMapBusinessCard: View {
                 .foregroundStyle(Theme.Color.primaryTint)
                 .frame(minHeight: 44)
                 .contentShape(Rectangle())
+                .pointerHighlightsWords()
         }
         .buttonStyle(.plain)
         .accessibilityIdentifier("businessMap.card.openPage")
@@ -339,6 +341,7 @@ extension BusinessMapBusinessCard {
                 .frame(minHeight: 32)
                 .background(Capsule().fill(follows ? Theme.Color.primary50 : Theme.Color.appSurface))
                 .overlay(Capsule().stroke(Theme.Color.primarySolid, lineWidth: 1))
+                .pointerLift(cornerRadius: Radii.pill)
                 .frame(minHeight: 44)
                 .contentShape(Rectangle())
         }
@@ -419,6 +422,7 @@ extension BusinessMapBusinessCard {
                 .padding(10)
                 .background(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous).fill(Theme.Color.appSurface))
                 .overlay(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous).stroke(Theme.Color.appBorder, lineWidth: 1))
+                .pointerCardHover()
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)

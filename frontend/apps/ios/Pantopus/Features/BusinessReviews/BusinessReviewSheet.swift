@@ -108,6 +108,7 @@ struct ReviewStarPicker: View {
                     )
                     .frame(minWidth: 44, minHeight: 44)
                     .contentShape(Rectangle())
+                    .pointerHighlight()
                 }
                 .buttonStyle(.plain)
                 .accessibilityIdentifier("reviewSheet.star.\(value)")

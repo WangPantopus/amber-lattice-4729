@@ -288,6 +288,7 @@ public struct BusinessCatalogView: View {
             .frame(maxWidth: .infinity, minHeight: 44)
             .background(Theme.Color.businessSolid)
             .clipShape(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
+            .pointerLift()
         }
         .buttonStyle(.plain)
         .padding(.horizontal, 14)

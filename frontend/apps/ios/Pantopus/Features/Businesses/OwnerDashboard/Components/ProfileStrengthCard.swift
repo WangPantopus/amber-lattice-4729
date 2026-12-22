@@ -110,6 +110,7 @@ struct ProfileStrengthCard: View {
                             Theme.Color.businessBg,
                             in: RoundedRectangle(cornerRadius: Radii.md, style: .continuous)
                         )
+                        .pointerLift(cornerRadius: Radii.md)
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel("\(cta) \(step.label)")

@@ -268,6 +268,7 @@ private extension CatalogImportSheet {
                         RoundedRectangle(cornerRadius: Radii.lg, style: .continuous)
                             .stroke(on ? Theme.Color.business : Theme.Color.appBorder, lineWidth: on ? 1.5 : 1)
                     )
+                    .pointerCardHover()
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
@@ -366,6 +367,7 @@ private extension CatalogImportSheet {
                     Icon(.x, size: 13, strokeWidth: 2.6, color: Theme.Color.appSurface)
                         .frame(width: 24, height: 24)
                         .background(Theme.Color.appText, in: Circle())
+                        .pointerLift(cornerRadius: Radii.pill)
                         .hitArea(horizontal: 10, vertical: 10)
                 }
                 .buttonStyle(.plain)
@@ -416,6 +418,7 @@ private extension CatalogImportSheet {
                     .padding(Spacing.s3)
                     .background(Theme.Color.appSurface, in: RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
                     .overlay(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous).stroke(Theme.Color.appBorder, lineWidth: 1))
+                    .pointerCardHover()
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)

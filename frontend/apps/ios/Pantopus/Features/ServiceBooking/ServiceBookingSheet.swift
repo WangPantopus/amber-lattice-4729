@@ -368,6 +368,7 @@ struct ServiceBookingSheet: View {
                     Text(label)
                         .scaledFont(14, weight: .semibold)
                         .foregroundStyle(Theme.Color.business)
+                        .pointerHighlight(outset: Spacing.s2)
                         .hitArea(horizontal: 4, vertical: 12)
                 }
                 .buttonStyle(.plain)
@@ -411,6 +412,7 @@ struct ServiceBookingSheet: View {
             }
             .frame(minHeight: 44)
             .contentShape(Rectangle())
+            .pointerRowHover(outset: Spacing.s2)
         }
         .buttonStyle(.plain)
         .disabled(!choice.available)

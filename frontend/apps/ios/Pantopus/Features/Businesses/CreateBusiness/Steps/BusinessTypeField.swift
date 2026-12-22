@@ -69,6 +69,7 @@ struct BusinessTypeField: View {
                     RoundedRectangle(cornerRadius: Radii.md, style: .continuous)
                         .stroke(Theme.Color.appBorder, lineWidth: 1)
                 )
+                .pointerLift(cornerRadius: Radii.md)
                 .contentShape(Rectangle())
             }
             .accessibilityLabel("Business type")

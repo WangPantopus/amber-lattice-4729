@@ -284,6 +284,7 @@ public struct BusinessPagesView: View {
                 }
                 .padding(Spacing.s3)
                 .contentShape(Rectangle())
+                .pointerRowHover()
             }
             .buttonStyle(.plain)
             .accessibilityAddTraits(isOpen ? .isSelected : [])
@@ -302,6 +303,7 @@ public struct BusinessPagesView: View {
                         }
                         .frame(minHeight: 44)
                         .contentShape(Rectangle())
+                        .pointerHighlightsWords()
                     }
                     .buttonStyle(.plain)
                     .accessibilityIdentifier("businessPages.history.\(row.slug)")
@@ -312,6 +314,7 @@ public struct BusinessPagesView: View {
                         Icon(.trash2, size: 16, color: Theme.Color.error)
                             .frame(minWidth: 44, minHeight: 44, alignment: .trailing)
                             .contentShape(Rectangle())
+                            .pointerHighlight()
                     }
                     .buttonStyle(.plain)
                     .accessibilityLabel("Delete page")

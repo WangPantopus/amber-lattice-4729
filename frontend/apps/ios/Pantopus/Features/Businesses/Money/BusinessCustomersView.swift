@@ -164,6 +164,7 @@ public struct BusinessCustomersView: View {
                             .background(isOn ? Theme.Color.primary50 : Theme.Color.appSurface)
                             .clipShape(Capsule())
                             .overlay(Capsule().stroke(isOn ? Theme.Color.primary600 : Theme.Color.appBorderStrong, lineWidth: 1))
+                            .pointerLift(cornerRadius: Radii.pill)
                     }
                     .buttonStyle(.plain)
                     .accessibilityAddTraits(isOn ? .isSelected : [])
@@ -191,6 +192,7 @@ public struct BusinessCustomersView: View {
                                 .padding(.vertical, 6)
                                 .background(isOn ? Theme.Color.businessSolid : Theme.Color.businessBg)
                                 .clipShape(Capsule())
+                                .pointerLift(cornerRadius: Radii.pill)
                                 .frame(minHeight: 44)
                                 .contentShape(Rectangle())
                         }
@@ -388,6 +390,7 @@ struct CustomerRow: View {
             }
             .padding(Spacing.s4)
             .background(isOpened ? Theme.Color.businessBg : Color.clear, in: RoundedRectangle(cornerRadius: Radii.md, style: .continuous))
+            .pointerRowHover(cornerRadius: Radii.md)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
