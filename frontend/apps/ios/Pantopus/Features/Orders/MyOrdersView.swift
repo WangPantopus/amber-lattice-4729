@@ -151,7 +151,6 @@ struct MyOrdersView: View {
             } placeholder: {
                 BesideListNote(
                     icon: .shoppingBag,
-                    title: "Orders",
                     line: "Pick an order to follow it here.",
                     // As under the list's own heading; past orders come in pages, so they aren't counted.
                     counts: viewModel.active.isEmpty ? [] : [.init(label: "On their way", value: viewModel.active.count)],

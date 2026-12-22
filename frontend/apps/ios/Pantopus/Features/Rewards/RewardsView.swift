@@ -65,7 +65,6 @@ struct RewardsView: View {
     private var besideNote: some View {
         BesideListNote(
             icon: .ribbon,
-            title: "Rewards",
             line: "Pick a card to see its business here.",
             counts: [
                 BesideListNote.Count(label: "Punch cards", value: model.cards.count),
