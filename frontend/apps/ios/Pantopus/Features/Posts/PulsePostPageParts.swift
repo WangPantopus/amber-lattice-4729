@@ -9,23 +9,13 @@
 
 import SwiftUI
 
-/// Part of a detail page's header that is there only while the header is in the panel beside the body.
+/// Part of a detail page that is there only while its header is in the panel beside the body.
 struct ShownInDetailPanel<Content: View>: View {
     @Environment(\.contentDetailIsBeside) private var isBeside
     @ViewBuilder let content: Content
 
     var body: some View {
         if isBeside { content }
-    }
-}
-
-/// The post page's body: the post and its conversation down one page, or only the conversation beside the post.
-struct PulsePostPageBody<Content: View>: View {
-    @Environment(\.contentDetailIsBeside) private var isBeside
-    @ViewBuilder let content: (BodyReactionsParts) -> Content
-
-    var body: some View {
-        content(isBeside ? .conversation : .all)
     }
 }
 

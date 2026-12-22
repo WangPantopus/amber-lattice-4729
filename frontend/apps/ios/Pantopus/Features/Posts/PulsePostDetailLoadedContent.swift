@@ -296,12 +296,13 @@ public struct PulsePostDetailLoadedContent: View {
                             .accessibilityAddTraits(.isHeader)
                             .accessibilityIdentifier("pulsePostDetail-title")
                     }
-                    // Beside its conversation, the whole post is here; on one page it starts the body.
-                    ShownInDetailPanel { reactionsBody(.post) }
+                    // Where the post can stand beside its conversation it is here on one page too: the body is then the
+                    // same replies both ways, and a turn keeps the reader at the same one (`ScrollPlace`).
+                    if WideLayout.mayBeBigScreen { reactionsBody(.post) }
                 }
             },
             body: {
-                PulsePostPageBody { parts in reactionsBody(parts) }
+                reactionsBody(WideLayout.mayBeBigScreen ? .conversation : .all)
                     .focused($composerFocused)
             },
             cta: { InlineReplyCTA() }

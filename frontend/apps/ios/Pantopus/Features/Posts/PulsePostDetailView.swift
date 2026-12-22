@@ -511,7 +511,7 @@ extension PulsePostDetailView {
     }
 
     /// Those dialogs for the ⋯ itself; nil on phones, where the page has them.
-    private var optionsDialogs: (@MainActor () -> AnyView)? {
+    private var optionsDialogs: (@MainActor @Sendable () -> AnyView)? {
         guard WideLayout.mayBeBigScreen else { return nil }
         return {
             AnyView(
@@ -523,7 +523,7 @@ extension PulsePostDetailView {
     }
 
     /// The share sheet as a popover from its button, on an iPad; nil where the page opens it as a sheet.
-    private var shareDialogs: (@MainActor () -> AnyView)? {
+    private var shareDialogs: (@MainActor @Sendable () -> AnyView)? {
         guard WideLayout.isPad else { return nil }
         return {
             let sessionId = shareSessionId
