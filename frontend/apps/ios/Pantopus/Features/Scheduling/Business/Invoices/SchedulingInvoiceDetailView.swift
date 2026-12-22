@@ -41,7 +41,7 @@ struct SchedulingInvoiceDetailView: View {
         }
         .background(Theme.Color.appBg)
         .navigationBarBackButtonHidden(true)
-        .overlay(alignment: .top) { sentToast }
+        .overlay(alignment: .top) { sentToast.besideFold() }
         .task { await model.load() }
         .offlineBanner(isOffline: !NetworkMonitor.shared.isOnline)
         .accessibilityIdentifier("scheduling.invoiceDetail")
@@ -342,16 +342,23 @@ extension SchedulingInvoiceDetailView {
 
     private var loadingBody: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: Spacing.s3) {
-                Shimmer(width: 200, height: 10)
-                Shimmer(width: 160, height: 30)
-                HStack(spacing: 8) { Shimmer(height: 64, cornerRadius: Radii.lg)
-                    Shimmer(height: 64, cornerRadius: Radii.lg)
+            // In the columns the invoice comes in.
+            WideColumns {
+                VStack(alignment: .leading, spacing: Spacing.s3) {
+                    Shimmer(width: 200, height: 10)
+                    Shimmer(width: 160, height: 30)
+                    HStack(spacing: 8) { Shimmer(height: 64, cornerRadius: Radii.lg)
+                        Shimmer(height: 64, cornerRadius: Radii.lg)
+                    }
+                    Shimmer(height: 160, cornerRadius: Radii.lg)
                 }
-                Shimmer(height: 160, cornerRadius: Radii.lg)
+                .schedulingSection(.leading, order: 0)
+                SchedulingSplitOnly { Shimmer(height: 220, cornerRadius: Radii.lg) }
+                    .schedulingSection(.trailing, order: 1, isFirst: true)
             }
-            .padding(.horizontal, Spacing.s4)
+            .wideColumnsMargins()
             .padding(.top, Spacing.s4)
         }
+        .wideColumnsScreen()
     }
 }

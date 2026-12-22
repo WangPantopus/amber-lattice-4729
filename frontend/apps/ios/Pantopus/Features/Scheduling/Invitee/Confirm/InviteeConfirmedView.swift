@@ -322,7 +322,7 @@ struct InviteeConfirmedView: View {
             Shimmer(height: 120, cornerRadius: Radii.xl).padding(.horizontal, Spacing.s4)
             Spacer()
         }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .centeredClearOfFold()
         .accessibilityLabel("Loading confirmation")
     }
 
@@ -437,18 +437,19 @@ struct ConfettiBurst: View {
 struct ICSShareItem: Identifiable {
     let id = UUID()
     let data: Data
+    /// The `.ics` in a temp file, written once, when the share starts; nil if that failed.
+    private let file: URL?
 
-    /// The `.ics` written to a temp file, as the share sheet takes it (the raw data if the write fails): for
-    /// `ICSShareSheet`, or for `systemShareSheet(item:)` on the button it opens from (a popover pointing at it on an
-    /// iPad).
-    var activityItems: [Any] {
+    init(data: Data) {
+        self.data = data
         let url = FileManager.default.temporaryDirectory.appendingPathComponent("invite.ics")
-        do {
-            try data.write(to: url, options: .atomic)
-            return [url]
-        } catch {
-            return [data]
-        }
+        file = (try? data.write(to: url, options: .atomic)) == nil ? nil : url
+    }
+
+    /// The file, as the share sheet takes it (the raw data if there is none): for `ICSShareSheet`, or for
+    /// `systemShareSheet(item:)` on the button it opens from (a popover pointing at it on an iPad).
+    var activityItems: [Any] {
+        if let file { [file] } else { [data] }
     }
 }
 

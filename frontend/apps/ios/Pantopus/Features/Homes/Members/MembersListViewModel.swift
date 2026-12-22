@@ -206,6 +206,8 @@ public final class MembersListViewModel: ListOfRowsDataSource {
     private let senderInvitations: (String, APIClient) async throws -> [PendingInviteDTO]
 
     private var occupants: [OccupantDTO] = []
+    /// The person each row is about, kept once read: a profile open beside the list stays while the list is read again.
+    @ObservationIgnored private var rowProfiles: [String: String] = [:]
     private var pendingInvites: [PendingInviteDTO] = []
     private var accessRequests: [HouseholdAccessRequestDTO] = []
     private var auditEntries: [HomeAuditEntryDTO] = []
@@ -455,6 +457,12 @@ public final class MembersListViewModel: ListOfRowsDataSource {
             invitationsConfirmed = canManage
             accessRequests = requests
             auditEntries = audit
+            for occupant in occupants {
+                rowProfiles[occupant.userId] = occupant.userId
+            }
+            for request in requests {
+                rowProfiles[request.id] = request.requesterUserId
+            }
             loadedOnce = true
             fetchError = nil
             memberListRefused = false
@@ -689,6 +697,12 @@ public final class MembersListViewModel: ListOfRowsDataSource {
             bodyIcon: claimNote != nil ? .shieldAlert : (bodyText == nil ? nil : .clock),
             inlineChip: RowChip(text: role.label, icon: role.icon, tint: chipTint)
         )
+    }
+
+    /// The person whose profile a row opens (a member, a guest, someone asking to join); nil for an invitation or an entry
+    /// of the log.
+    func profile(ofRow id: String) -> String? {
+        rowProfiles[id]
     }
 
     /// A row's tap: that person's profile.
