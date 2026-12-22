@@ -351,8 +351,11 @@ extension ReinventedPulseView {
     func follow(in geo: GeometryProxy, sideBySide: Bool) {
         let searched = ReinventedSearchedPlace.shared
         let open = openArea(in: geo, sideBySide: sideBySide)
-        if let open { searched.lastOpen = open }
-        searched.halfOpen = openArea(in: geo, sideBySide: sideBySide, rest: .half)
+        let half = openArea(in: geo, sideBySide: sideBySide, rest: .half)
+        // Under the open list nothing of the map shows: what a flight aims for is what will, once the sheet steps down to
+        // half (Pulse can open with the list open, 2026-12-21).
+        if let part = open ?? half { searched.lastOpen = part }
+        searched.halfOpen = half
         guard !inAtlas, model.reach == "around", map.shownRegion != nil else {
             model.follow(nil)
             return
