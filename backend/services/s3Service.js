@@ -105,8 +105,8 @@ const PRIVATE_NO_STORE = 'private, no-store';
 // `privateFile`: a file meant for its owner and the few people they give it to (a voice postscript, a photo of a
 // parcel, a document), stored here by address: the viewer's own browser may keep it, shared caches and the CDN may not.
 function cacheControl(key, privateFile = false) {
-  // A card's own photo or voice is served only by the API to the card's reader (services/holidayCardMedia).
-  if (key.startsWith('ai-chat/') || key.startsWith('holiday-card-media/')) return PRIVATE_NO_STORE;
+  // A card's own photo or voice is served only by the API to the card's reader (services/holidayCardMedia, guestCardPhoto).
+  if (key.startsWith('ai-chat/') || key.startsWith('holiday-card-media/') || key.startsWith('card-guest-photo/')) return PRIVATE_NO_STORE;
   return privateFile || key.startsWith('chat/') ? PRIVATE_IMMUTABLE : PUBLIC_IMMUTABLE;
 }
 

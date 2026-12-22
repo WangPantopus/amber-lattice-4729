@@ -34,7 +34,7 @@ const emailService = require('../services/emailService');
 const smsService = require('../services/smsService');
 const { isBlocked } = require('../services/blockService');
 const cardNotice = require('../services/cardNotice');
-const { skipForLaunchCut, areLaunchFeaturesEnabled, cardImprovementsOn, cardEverydayOn, cardGuestOpenEnabled, cardGuestSendEnabled, cardMediaFreeLimit } = require('../utils/featureFlags');
+const { skipForLaunchCut, areLaunchFeaturesEnabled, cardImprovementsOn, cardEverydayOn, cardGuestOpenEnabled, cardGuestSendEnabled, cardGuestPhotoEnabled, cardMediaFreeLimit } = require('../utils/featureFlags');
 // Other people are named the way neighbors see them: by their Local Profile (a business by the business).
 const { loadChatPeople } = require('../services/chatPeople');
 const { localDisplayNames } = require('../utils/identityProfiles');
@@ -46,6 +46,7 @@ const cardOccasions = require('../services/cardOccasions');
 const cardTravel = require('../services/cardTravel');
 const cardEmail = require('../services/cardEmail');
 const cardMedia = require('../services/holidayCardMedia');
+const guestCardPhoto = require('../services/guestCardPhoto');
 const cardVoice = require('../services/cardVoice');
 const mailStamps = require('../services/mailStamps');
 const mailClaimCode = require('../services/mailClaimCode');
@@ -2613,7 +2614,7 @@ router.delete('/cards/signature', verifyToken, cardSignatureLimiter, async (req,
 router.get('/cards/designs', (req, res) => {
   if (!cardsOn()) return sendCardsOff(res);
   res.set('Cache-Control', 'public, max-age=3600');
-  const occasions = cardGuestSendOn() ? holidayCards.occasionsPublic(mailDelivery.FALLBACK_TIME_ZONE) : [];
+  const occasions = cardGuestSendOn() ? holidayCards.occasionsPublic(mailDelivery.FALLBACK_TIME_ZONE, new Date(), { photo: cardGuestPhotoOn() }) : [];
   return res.json({
     year: holidayCards.SEASON.year,
     // Whether a Christmas card can be sent now, by Pacific time. An older answer has no `open`: it can.
@@ -3256,6 +3257,29 @@ const CARD_GUEST_SEND_LIMIT = { error: 'That’s a lot of cards in one hour. Try
 const cardGuestSendNetworkLimiter = rateLimit({ windowMs: 60 * 60 * 1000, max: 60, keyGenerator: (req) => `guest-send:${clientIpKey(req)}`, message: CARD_GUEST_SEND_LIMIT });
 const cardGuestSendAllLimiter = rateLimit({ windowMs: 60 * 60 * 1000, max: 1500, skipFailedRequests: true, keyGenerator: () => 'guest-send:all', message: CARD_GUEST_SEND_LIMIT });
 const whileCardGuestSendOn = (req, res, next) => (cardGuestSendOn() ? next() : sendCardsOff(res));
+// With its sender's own picture on the front (services/guestCardPhoto) a card for another day comes as a form: `card`, the
+// same fields as JSON, and `photo`, the file. A picture is read whole and made again here, so those are counted apart too.
+const cardGuestPhotoOn = () => cardGuestSendOn() && cardGuestPhotoEnabled() && cardMedia.memoriesOn();
+const cardGuestPhotoNetworkLimiter = rateLimit({ windowMs: 60 * 60 * 1000, max: 40, keyGenerator: (req) => `guest-photo:${clientIpKey(req)}`, message: CARD_GUEST_SEND_LIMIT });
+const cardGuestPhotoAllLimiter = rateLimit({ windowMs: 60 * 60 * 1000, max: 600, keyGenerator: () => 'guest-photo:all', message: CARD_GUEST_SEND_LIMIT });
+const guestCardParts = multer({ storage: multer.memoryStorage(), limits: { fileSize: cardMedia.PHOTO.max_bytes, files: 1, fields: 1, parts: 2, fieldSize: 64 * 1024 } }).single('photo');
+const isForm = (req) => Boolean(req.is('multipart/form-data'));
+const ifForm = (step) => (req, res, next) => (isForm(req) ? step(req, res, next) : next());
+function guestCardForm(req, res, next) {
+  const wrong = () => res.status(400).json({ error: 'Your picture didn’t come through. Add it again.', code: 'CARD_MEDIA_INVALID' });
+  if (!cardGuestPhotoOn()) {
+    return res.status(403).json({ error: 'Your own picture can’t go on a card right now. Pick one of ours to send it.', code: 'CARD_MEDIA_OFF' });
+  }
+  return guestCardParts(req, res, (error) => {
+    if (error) return error.code === 'LIMIT_FILE_SIZE' ? cardMediaTooLarge(res, 'photo') : wrong();
+    try {
+      req.body = JSON.parse(req.body?.card);
+    } catch {
+      return wrong();
+    }
+    return req.file?.buffer?.length && req.body && typeof req.body === 'object' ? next() : wrong();
+  });
+}
 const guestCardSchema = Joi.object({
   design: Joi.string().max(64).required(),
   message: Joi.string().allow('').max(4000).required(),
@@ -3271,6 +3295,8 @@ const guestCardSchema = Joi.object({
   opens_day: Joi.string().pattern(/^\d{4}-\d{2}-\d{2}$/).allow('', null),
   // "We've moved": the new address, as typed. It is kept with the note, in the card's private copy alone.
   new_address: Joi.string().allow('', null).max(1000),
+  // Its sender's own picture on the front (guestCardForm): the frame, and the line under it.
+  front: CARD_FRONT_FIELD,
   request_id: Joi.string().uuid().required(),
   // The browser's random counting id (packages/api funnel): counts only.
   anon_id: Joi.string().allow('', null).pattern(/^[A-Za-z0-9_-]+$/).max(64),
@@ -3281,16 +3307,18 @@ const guestZone = (zone) => {
 
 /**
  * What a guest card must pass, in words for its page: { refusal }, or { design, message, fromName, toName, signature },
- * and for another day's card its { occasion, sealedDay, sealedUntil } (by its sender's clock; null when it isn't sealed) and
- * { address }.
+ * and for another day's card its { occasion, sealedDay, sealedUntil } (by its sender's clock; null when it isn't sealed),
+ * { address } and, when its front is its sender's own picture, { front }. `photo`: a picture came with it.
  */
-function checkGuestCard(body, now) {
+function checkGuestCard(body, now, { photo = false } = {}) {
   const refuse = refuseCard;
   const zone = guestZone(body.time_zone);
   const occasion = body.occasion ? cardOccasions.occasions().find((o) => o.kind === body.occasion) : null;
   if (body.occasion && !occasion) return refuse(410, 'Those cards aren’t open right now.', 'CARDS_CLOSED');
   const thankYou = cardImprovementsOn() && holidayCards.isThankYouDesign(body.design);
-  const design = occasion ? holidayCards.occasionDesign(occasion, body.design)
+  const own = Boolean(occasion) && holidayCards.isEverydayPhotoDesign(body.design);
+  if (own !== photo) return refuse(400, 'Your picture didn’t come through. Add it again.', 'CARD_MEDIA_INVALID');
+  const design = own ? holidayCards.ownPictureDesign(occasion) : occasion ? holidayCards.occasionDesign(occasion, body.design)
     : thankYou ? holidayCards.designOf(body.design) : holidayCards.pickableDesign(body.design);
   if (!design) return refuse(400, 'Pick one of the cards.', 'CARD_DESIGN_UNKNOWN');
   if (occasion) {
@@ -3316,7 +3344,11 @@ function checkGuestCard(body, now) {
   if (moved.refusal) {
     return refuse(400, `Keep the address to ${cardOccasions.ADDRESS_LINES} short lines.`, moved.refusal);
   }
-  if ([message, from.name, to.name, moved.address].some(holidayCards.guestCanReach)) {
+  const framed = own ? holidayCards.cleanFront({ ...body.front, caption: holidayCards.seenText(body.front?.caption) }, { plain: true }) : { front: null };
+  if (framed.refusal) {
+    return refuse(400, framed.refusal === 'CARD_FRONT_CAPTION_TOO_LONG' ? 'Keep the line under your picture a little shorter.' : 'Pick one of the frames.', framed.refusal);
+  }
+  if ([message, from.name, to.name, moved.address, framed.front?.caption].some(holidayCards.guestCanReach)) {
     return refuse(400, 'Leave out web addresses, emails and phone numbers. To add one, sign in and send your card from there.', 'CARD_GUEST_NO_LINKS');
   }
   const signed = holidayCards.cleanSignature(body.signature);
@@ -3327,7 +3359,7 @@ function checkGuestCard(body, now) {
   if (sealed.refusal) {
     return refuse(400, sealed.refusal === 'CARD_DAY_TOO_FAR' ? `Pick a day in the next ${occasion.pick_days} days.` : 'Pick the day again.', sealed.refusal);
   }
-  return { design, message, fromName: from.name.replace(/ /g, '\u00a0'), toName: to.name, signature: signed.signature,
+  return { design, message, fromName: from.name.replace(/ /g, '\u00a0'), toName: to.name, signature: signed.signature, front: framed.front,
     occasion, address: moved.address, sealedDay: sealed.day, sealedUntil: sealed.day && cardOccasions.dayOpens(sealed.day, zone, occasion.sealed_hour) };
 }
 
@@ -3336,23 +3368,25 @@ const guestCardAnswer = (mail, now) => ({ card: holidayCards.sentSummary(mail, n
 
 /**
  * POST /api/mailbox/cards/guest  { design, message, from_name, to_name?, signature?, time_zone?, occasion?, seal?, opens_day?,
- * new_address?, request_id }
+ * new_address?, request_id }, or a form of `card` (the same as JSON, with `design` "photo-card" and `front`) and `photo`.
  * Public (no sign-in). Makes a card by link signed with the name its sender typed: 201 { card, link, keep }. `keep` is
  * its sender's alone, to take it back. A repeat with the same request ID answers the card it made (200), or 409 when
  * what it says changed. With `occasion` ("new_year", "birthday"), one of that day's cards: sealed until its day unless `seal`
  * is false, or until `opens_day` where its sender chooses the day (services/cardOccasions). It waits 90 days from the day
  * it opens.
  */
-router.post('/cards/guest', whileCardGuestSendOn, cardGuestSendNetworkLimiter, cardGuestSendAllLimiter, validate(guestCardSchema), async (req, res) => {
+router.post('/cards/guest', whileCardGuestSendOn, cardGuestSendNetworkLimiter, cardGuestSendAllLimiter,
+  ifForm(cardGuestPhotoNetworkLimiter), ifForm(cardGuestPhotoAllLimiter), ifForm(guestCardForm), validate(guestCardSchema), async (req, res) => {
   res.set('Cache-Control', 'private, no-store');
   const now = new Date();
-  const checked = checkGuestCard(req.body, now);
+  const checked = checkGuestCard(req.body, now, { photo: Boolean(req.file) });
   if (checked.refusal) return reply(res, checked.refusal);
-  const { design, message, fromName, toName, signature, occasion, address, sealedDay, sealedUntil } = checked;
+  const { design, message, fromName, toName, signature, occasion, address, sealedDay, sealedUntil, front } = checked;
   const requestId = String(req.body.request_id).toLowerCase();
   const rowId = holidayCards.requestRowId('guest', requestId);
   const code = holidayCards.guestLinkCode(rowId);
   const digest = holidayCards.requestDigest({ design: design.id, message, arrival: 'now', toEmail: 'link', signature, toName: `${toName}\n${fromName}`,
+    ...(front ? { media: { photo: [guestCardPhoto.hashOf(req.file.buffer), null], voice: null }, front } : {}),
     // As asked, not as decided: the same send tried again after midnight is still the same card.
     ...(occasion ? { occasion: occasion.kind, sealed: req.body.seal !== false, opensDay: occasion.pick_days ? req.body.opens_day || null : null, address } : {}) });
   let objectId = null;
@@ -3370,6 +3404,16 @@ router.post('/cards/guest', whileCardGuestSendOn, cardGuestSendNetworkLimiter, c
     const repeated = await earlier();
     if (repeated) return reply(res, repeated);
 
+    // Its picture, cleaned and stored before the card, so no card ever points at one that isn't there.
+    let photo = null;
+    if (front) {
+      const clean = await cardMedia.cardPhoto(req.file.buffer, req.file.mimetype);
+      if (!holidayCards.photoCardShape(clean.width, clean.height)) {
+        return res.status(400).json({ error: 'Your picture didn’t come through. Add it again.', code: 'CARD_PHOTO_SHAPE' });
+      }
+      photo = await guestCardPhoto.store(rowId, clean);
+    }
+
     const card = {
       design: design.id, caption: design.caption, holiday: occasion ? occasion.kind : holidayCards.SEASON.holiday,
       year: occasion?.year ? occasion.year
@@ -3384,7 +3428,8 @@ router.post('/cards/guest', whileCardGuestSendOn, cardGuestSendNetworkLimiter, c
       version: 'mailjson_v1', objectFormat: 'plain_text', mimeType: 'text/plain',
       envelope: { type: 'letter', subject: holidayCards.subjectOf(card), attachments: [] },
       recipient: { mode: 'contact' },
-      body: { content: message, payload: { card, ...(signature ? { signature } : {}), ...(address ? { new_address: address } : {}) } },
+      body: { content: message, payload: { card, ...(signature ? { signature } : {}), ...(address ? { new_address: address } : {}),
+        ...(photo ? { media: { photo, voice: null }, front } : {}) } },
       createdAt: now.toISOString(),
     } }));
     const { data: mail, error } = await insertMailWithCompatibility({
@@ -3412,9 +3457,12 @@ router.post('/cards/guest', whileCardGuestSendOn, cardGuestSendNetworkLimiter, c
     logger.info('Guest card made', { mailId: mail.id, design: design.id });
     void recordFunnelEvent('card_sent', { anonId: req.body.anon_id || null,
       meta: { via: 'link', list_size: 1, stamp: 'none', travels: false, guest: true,
-        ...(occasion ? { occasion: occasion.kind, sealed: Boolean(sealedUntil), ...(occasion.address ? { address: Boolean(address) } : {}) } : {}) } });
+        ...(occasion ? { occasion: occasion.kind, sealed: Boolean(sealedUntil), ...(occasion.address ? { address: Boolean(address) } : {}) } : {}),
+        ...(photo ? { own_photo: true } : {}) } });
     return res.status(201).json(guestCardAnswer(mail, now));
   } catch (err) {
+    // A picture that can't be read, in the words its page shows (cardMedia.cardPhoto).
+    if (err.refusal) return res.status(err.status).json({ error: err.message, code: err.code });
     logger.error('Guest card error', { error: err.message });
     return res.status(503).json({ error: 'Couldn’t make your card just now. Try again in a moment.', code: 'CARD_UNAVAILABLE' });
   }
@@ -3435,6 +3483,7 @@ router.post('/cards/guest/:id/take-back', cardGuestSendNetworkLimiter, validate(
       .eq('id', id).eq('escrow_status', 'pending').contains('mail_extracted', { card: { guest: true } }).select('id, mail_extracted');
     if (error) throw new Error(error.message);
     if (data?.length) {
+      if (guestCardPhoto.isOn(data[0])) void guestCardPhoto.remove(id);
       void recordFunnelEvent('card_taken_back', { meta: { via: 'link', guest: true, ...cardOccasionMeta(data[0]) } });
       return res.json({ taken_back: true });
     }
@@ -6153,14 +6202,15 @@ router.post('/claim/:mailId/report', cardGuestOpenNetworkLimiter, validate(cardG
 });
 
 /**
- * GET /api/mailbox/claim/:mailId/card-media/:fileId
+ * GET /api/mailbox/claim/:mailId/card-media/:fileId?tz=…
  * Public (token in X-Card-Claim-Token header, never in URL): streams a pending, unsealed Christmas card's photo,
- * Live Photo clip or voice greeting for a guest viewing the card on the browser table. Private and no-store.
+ * Live Photo clip or voice greeting for a guest viewing the card on the browser table, or the picture on a card made
+ * without an account (guestCardPhoto; `tz`: its reader's time zone, as for the card itself). Private and no-store.
  */
 router.get('/claim/:mailId/card-media/:fileId', whileCardRoundOn, cardGuestMediaNetworkLimiter, cardGuestMediaCardLimiter, async (req, res) => {
   res.set('Cache-Control', 'private, no-store');
   res.set('Referrer-Policy', 'no-referrer');
-  if (!cardTableOn() || !cardGuestOpenEnabled() || !cardMedia.memoriesOn()) return cardMedia.notFound(res);
+  if (!cardTableOn() || !cardGuestOpenEnabled()) return cardMedia.notFound(res);
   try {
     const { mailId, fileId } = req.params;
     const token = String(req.get('x-card-claim-token') || '');
@@ -6168,13 +6218,18 @@ router.get('/claim/:mailId/card-media/:fileId', whileCardRoundOn, cardGuestMedia
 
     const { data: mail, error } = await supabaseAdmin
       .from('Mail')
-      .select('id, escrow_status, escrow_claim_token, escrow_claim_token_hash, escrow_expires_at, mail_extracted')
+      .select('id, object_id, escrow_status, escrow_claim_token, escrow_claim_token_hash, escrow_expires_at, mail_extracted')
       .eq('id', mailId)
       .maybeSingle();
     if (error || !mail || !claimTokenMatches(mail, token)) return cardMedia.notFound(res);
-    if (closedEscrowReason(mail) || !holidayCards.isCard(mail) || isCardEscrowSealed(mail)) return cardMedia.notFound(res);
+    if (closedEscrowReason(mail) || !holidayCards.isCard(mail) || isCardEscrowSealed(mail, new Date(), readerZone(req.query.tz))) return cardMedia.notFound(res);
 
-    const file = await cardMedia.boundFile(fileId, mail.id);
+    if (guestCardPhoto.isOn(mail)) {
+      const { payload } = mail.object_id ? await mailObjects.readPayload(mail.object_id) : { payload: null };
+      const picture = guestCardPhoto.fileOf(mail, payload);
+      return picture?.id === fileId ? await cardMedia.send(req, res, picture) : cardMedia.notFound(res);
+    }
+    const file = cardMedia.memoriesOn() ? await cardMedia.boundFile(fileId, mail.id) : null;
     return file ? await cardMedia.send(req, res, file) : cardMedia.notFound(res);
   } catch (err) {
     logger.error('Guest card media error', { error: err.message, mailId: req.params.mailId });

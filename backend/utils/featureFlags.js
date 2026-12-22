@@ -133,6 +133,13 @@ function cardOccasionsEnabled(env = process.env) {
   return cardGuestSendEnabled(env) && isOn(env, 'CARD_OCCASIONS');
 }
 
+// The sender's own picture on the front of one of those cards (services/guestCardPhoto). It counts only while they are on
+// and photos on cards are (launch key holiday_card_memories), and CARD_GUEST_PHOTO=0 is its own emergency off: no new
+// ones, while cards already made keep opening with theirs.
+function cardGuestPhotoEnabled(env = process.env) {
+  return cardOccasionsEnabled(env) && isOn(env, 'CARD_GUEST_PHOTO');
+}
+
 // Year-round thank-you cards (the card round, Wave 5; docs/product/card-improvements-2026-11-28/CONTRACT-wave5.md):
 // the "Thank You" collection that opens on January 1 and has no end. OFF unless CARD_EVERYDAY=1, because the app
 // builds already in the stores print "CHRISTMAS" under every card they are sent. It counts only while
@@ -356,6 +363,7 @@ module.exports = {
   cardGuestOpenEnabled,
   cardGuestSendEnabled,
   cardOccasionsEnabled,
+  cardGuestPhotoEnabled,
   cardMediaFreeLimit,
   LAUNCH_FEATURE_KEYS,
   isLaunchFeatureEnabled,

@@ -17,7 +17,7 @@ export type PrintSource =
   | { own: string }
   | { sent: string; fileId: string }
   | { piece: string; fileId: string }
-  | { claim: string; token: string; fileId: string };
+  | { claim: string; token: string; fileId: string; tz?: string };
 
 /** The photo's bytes as an object URL (null while loading, or `failed`), for as long as the caller shows it. */
 export function useCardMediaUrl(source: PrintSource | null): { url: string | null; failed: boolean } {

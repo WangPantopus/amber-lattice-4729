@@ -1171,6 +1171,7 @@ export default function OpenLetterView({ mailId, token, isCard = false, day = nu
         fromName={guestCard.senderName}
         toName={guestCard.toName || 'You'}
         mailedOn={guestCard.mailedOn}
+        mediaFrom={(fileId) => ({ claim: mailId, token, fileId, tz: timeZoneHere() })}
         startOnTable={straight}
         over={straight}
         onShown={() => setGuestTableShown(true)}

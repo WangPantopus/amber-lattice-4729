@@ -755,12 +755,12 @@ export async function uploadHolidayCardMedia(kind: 'photo' | 'voice', file: File
  * `own` the uploader's upload, `sent` the sender's own card, `piece` the card they received.
  */
 export async function getHolidayCardMediaBlob(
-  where: { own: string } | { sent: string; fileId: string } | { piece: string; fileId: string } | { claim: string; token: string; fileId: string },
+  where: { own: string } | { sent: string; fileId: string } | { piece: string; fileId: string } | { claim: string; token: string; fileId: string; tz?: string },
   signal?: AbortSignal,
 ): Promise<Blob> {
   if ('claim' in where) {
     const response = await apiClient.get<Blob>(
-      `/api/mailbox/claim/${encodeURIComponent(where.claim)}/card-media/${encodeURIComponent(where.fileId)}`,
+      `/api/mailbox/claim/${encodeURIComponent(where.claim)}/card-media/${encodeURIComponent(where.fileId)}${where.tz ? `?tz=${encodeURIComponent(where.tz)}` : ''}`,
       { responseType: 'blob', signal, headers: { 'X-Card-Claim-Token': where.token } },
     );
     return response.data;
