@@ -199,13 +199,13 @@ struct ProfileShelfEditor: View {
     @State private var picking = false
     @State private var confirmingDiscard = false
     @FocusState private var focusedCaption: String?
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: Spacing.s3) {
                 if model.loading {
-                    Shimmer(height: 104, cornerRadius: 20)
-                    Shimmer(height: 104, cornerRadius: 20)
+                    ProfileCardColumns(items: [0, 1], id: \.self) { _ in Shimmer(height: 104, cornerRadius: 20) }
                 } else if model.loadFailed {
                     VStack(spacing: Spacing.s3) {
                         Text("Couldn't open your shelf.").scaledFont(15).foregroundStyle(Theme.Color.appTextSecondary)
@@ -214,17 +214,7 @@ struct ProfileShelfEditor: View {
                     .frame(maxWidth: .infinity)
                     .padding(.vertical, Spacing.s6)
                 } else {
-                    Text(
-                        "Up to five things, each a picture and a few words, in the order they stand. "
-                            + "Who sees your shelf is set in Share your profile."
-                    )
-                    .scaledFont(15)
-                    .foregroundStyle(Theme.Color.appTextSecondary)
-                    .fixedSize(horizontal: false, vertical: true)
-                    ForEach(Array(model.items.enumerated()), id: \.element.id) { index, item in
-                        row(item, index: index)
-                    }
-                    addButton
+                    shelf
                 }
             }
             .padding(Spacing.s4)
@@ -232,8 +222,8 @@ struct ProfileShelfEditor: View {
         .background(Theme.Color.appBg)
         .scrollDismissesKeyboard(.interactively)
         .safeAreaInset(edge: .bottom) { bottomBar }
-        // Half folded like a book, the form keeps to one page of the iPhone Duo instead of the crease.
-        .readableColumnBesideFold()
+        // Half folded like a book, the shelf stands on both pages of the iPhone Duo; one column keeps to one page.
+        .keepsToOnePage(while: typeSize.isAccessibilitySize || model.loadFailed)
         .profileColumn()
         .navigationTitle("Your shelf")
         .navigationBarTitleDisplayMode(.inline)
@@ -280,6 +270,43 @@ struct ProfileShelfEditor: View {
         .accessibilityIdentifier("profileShelfEditor")
     }
 
+    /// What a shelf is, its things and "Add a picture": two across on a big screen, row by row in their order, the
+    /// words first.
+    @ViewBuilder private var shelf: some View {
+        if WideLayout.mayBeBigScreen {
+            WideColumns {
+                intro
+                    .placeColumn(.leading, order: 0)
+                ForEach(Array(model.items.enumerated()), id: \.element.id) { index, item in
+                    row(item, index: index)
+                        .shelfPlace(index)
+                }
+                addButton
+                    .shelfPlace(model.items.count)
+            }
+            // Both columns are read before what follows them.
+            .accessibilityElement(children: .contain)
+            .wideColumnsScreen()
+        } else {
+            intro
+            ForEach(Array(model.items.enumerated()), id: \.element.id) { index, item in
+                row(item, index: index)
+            }
+            addButton
+        }
+    }
+
+    private var intro: some View {
+        Text(
+            "Up to five things, each a picture and a few words, in the order they stand. "
+                + "Who sees your shelf is set in Share your profile."
+        )
+        .scaledFont(15)
+        .foregroundStyle(Theme.Color.appTextSecondary)
+        .fixedSize(horizontal: false, vertical: true)
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
     private func row(_ item: ProfileShelfEditorModel.Item, index: Int) -> some View {
         let name = item.caption.trimmingCharacters(in: .whitespaces).isEmpty ? "Picture \(index + 1)" : item.caption
         return HStack(alignment: .top, spacing: Spacing.s3) {
@@ -311,12 +338,11 @@ struct ProfileShelfEditor: View {
                 .accessibilityLabel("Words under \(name)")
                 .accessibilityIdentifier("profileShelfCaption_\(index)")
                 HStack(spacing: Spacing.s1) {
-                    iconButton(.arrowUp, label: "Move \(name) earlier", disabled: index == 0 || model.saving) {
-                        model.move(item.id, by: -1)
-                    }
-                    iconButton(.arrowDown, label: "Move \(name) later", disabled: index == model.items.count - 1 || model.saving) {
-                        model.move(item.id, by: 1)
-                    }
+                    ProfileMoveButtons(
+                        name: name,
+                        canMoveBack: index > 0 && !model.saving,
+                        canMoveOn: index < model.items.count - 1 && !model.saving
+                    ) { model.move(item.id, by: $0) }
                     Spacer(minLength: 0)
                     iconButton(.x, label: "Take \(name) off your shelf", disabled: model.saving) {
                         model.remove(item.id)
@@ -414,8 +440,18 @@ struct ProfileShelfEditor: View {
             }
             .accessibilityIdentifier("profileShelfSave")
         }
+        .padBottomActionWidth()
+        .besideFold()
         .padding(.horizontal, Spacing.s4)
         .padding(.vertical, Spacing.s3)
         .background(Theme.Color.appBg)
+    }
+}
+
+private extension View {
+    /// The thing's place beside or under the words on what a shelf is, which take the first one.
+    func shelfPlace(_ index: Int) -> some View {
+        padding(.top, Spacing.s3)
+            .placeColumn(index.isMultiple(of: 2) ? .trailing : .leading, order: index + 1, trimsTop: index == 0 ? Spacing.s3 : Spacing.s0)
     }
 }

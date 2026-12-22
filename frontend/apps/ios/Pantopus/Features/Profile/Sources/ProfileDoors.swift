@@ -433,9 +433,13 @@ struct ProfileDoorsEditor: View {
                     if kind.hasEnd { endField(kind, at: at) }
                     openTo(kind, at: at)
                     if model.rows.count > 1 {
-                        ProfileDoorMoves(sentence: model.sentence(kind), isFirst: at == 0, isLast: at == model.rows.count - 1) {
-                            model.move(kind.key, by: $0)
-                        }
+                        ProfileMoveButtons(
+                            name: "\u{201C}\(model.sentence(kind))\u{201D}",
+                            canMoveBack: at > 0,
+                            canMoveOn: at < model.rows.count - 1,
+                            oneColumnWords: (back: "up", on: "down")
+                        ) { model.move(kind.key, by: $0) }
+                            .padding(.leading, -Spacing.s2)
                     }
                 }
             }
