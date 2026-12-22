@@ -101,26 +101,31 @@ struct PlanDetailsForm: View {
                 )
             }
             PlanFormCard {
-                if !(model.kind == .pickupGame && model.startsNow) || model.isBusiness {
+                let picksStart = !(model.kind == .pickupGame && model.startsNow) || model.isBusiness
+                // A business plans up to 60 days ahead (its limits), a private plan 60; a person's public plan 14.
+                let days = Date()...Date().addingTimeInterval(TimeInterval(model.daysAhead) * 86400)
+                PlanMonthBesideTimes(start: $model.start, range: days, picksDay: picksStart) { hasMonth in
+                    if picksStart {
+                        PlanDateRow(
+                            label: "Starts",
+                            date: $model.start,
+                            components: [.date, .hourAndMinute],
+                            range: days,
+                            hasMonth: hasMonth
+                        )
+                        Divider().overlay(Theme.Color.appBorder)
+                    }
                     PlanDateRow(
-                        label: "Starts",
-                        date: $model.start,
-                        components: [.date, .hourAndMinute],
-                        // A business plans up to 60 days ahead (its limits), a private plan 60; a person's public plan 14.
-                        range: Date()...Date().addingTimeInterval(TimeInterval(model.daysAhead) * 86400)
+                        label: model.kind == .pickupGame && model.startsNow ? "Until" : "Ends",
+                        date: $model.end,
+                        components: [.hourAndMinute],
+                        range: model.effectiveStart.addingTimeInterval(15 * 60)...model.effectiveStart.addingTimeInterval(8 * 3600)
                     )
-                    Divider().overlay(Theme.Color.appBorder)
-                }
-                PlanDateRow(
-                    label: model.kind == .pickupGame && model.startsNow ? "Until" : "Ends",
-                    date: $model.end,
-                    components: [.hourAndMinute],
-                    range: model.effectiveStart.addingTimeInterval(15 * 60)...model.effectiveStart.addingTimeInterval(8 * 3600)
-                )
-                // Board Details (Plans step 2): a person's plan, with `plans_repeat` on.
-                if model.offersRepeat {
-                    Divider().overlay(Theme.Color.appBorder)
-                    PlanRepeatsRow(value: model.repeating.rowValue, action: onRepeats)
+                    // Board Details (Plans step 2): a person's plan, with `plans_repeat` on.
+                    if model.offersRepeat {
+                        Divider().overlay(Theme.Color.appBorder)
+                        PlanRepeatsRow(value: model.repeating.rowValue, action: onRepeats)
+                    }
                 }
             }
             if model.kind == .playdate {
