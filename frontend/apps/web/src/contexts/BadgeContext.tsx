@@ -19,8 +19,13 @@ import { launchFeatures } from '@/lib/featureFlags';
 import { afterInboxRows } from '@/lib/shellReads';
 
 // Launch cut #10 (Mailbox): the Mail tab's count. Loaded only while Mailbox is
-// on, so the shell's first scripts leave the Mailbox's queries out.
-const MailUnreadReader = dynamic(() => import('@/components/mailbox/MailUnreadReader'), { ssr: false });
+// on, so the shell's first scripts leave the Mailbox's queries out. If its code
+// can't be fetched (a saved chat opened offline), there's no count until the next
+// load; without the catch the whole page would fall to the error screen.
+const MailUnreadReader = dynamic<{ onCount: (count: number) => void }>(
+  () => import('@/components/mailbox/MailUnreadReader').catch(() => ({ default: () => null })),
+  { ssr: false },
+);
 
 // ── Types ────────────────────────────────────────────────────
 export interface BadgeCounts {

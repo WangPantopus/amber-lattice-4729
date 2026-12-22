@@ -1,7 +1,7 @@
 /**
  * Persistent login — web session recovery (design §11, docs/01 §1.5).
  *
- *   A. middleware: a stale session (pantopus_session=1, no pantopus_access)
+ *   A. proxy: a stale session (pantopus_session=1, no pantopus_access)
  *      renders the app document with a recovery hint (its first script
  *      refreshes in place) instead of having its cookies cleared; the refresh
  *      route always passes; unauthenticated /app still goes to /login;
@@ -54,7 +54,7 @@ jest.mock('@/lib/session-refresh', () => ({
   hardNavigate: (href: string) => mockHardNavigate(href),
 }));
 
-const { middleware } = require('../src/middleware');
+const { proxy } = require('../src/proxy');
 const {
   SESSION_REFRESH_PATH,
   SESSION_REFRESH_GUARD_KEY,
@@ -80,9 +80,9 @@ const recoveryHint = (res: any) => res.cookies.set.mock.calls.find(([name]: [str
 const STALE = { pantopus_session: '1' };
 const AUTHED = { pantopus_session: '1', pantopus_access: 'jwt' };
 
-describe('middleware — stale web session recovery', () => {
+describe('proxy — stale web session recovery', () => {
   test('stale /app/* renders the app with a recovery hint, session cookies untouched', () => {
-    const res = middleware(buildRequest('https://web.test/app/settings/security?tab=devices', STALE));
+    const res = proxy(buildRequest('https://web.test/app/settings/security?tab=devices', STALE));
     expect(res.headers.get('location')).toBeNull();
     expect(res.cookies.set).toHaveBeenCalledTimes(1);
     const [, value, options] = recoveryHint(res);
@@ -92,20 +92,20 @@ describe('middleware — stale web session recovery', () => {
   });
 
   test('stale /app route with a public twin carries it as the hint (the onFail fallback)', () => {
-    const res = middleware(buildRequest('https://web.test/app/gigs/abc123?ref=x', STALE));
+    const res = proxy(buildRequest('https://web.test/app/gigs/abc123?ref=x', STALE));
     expect(res.headers.get('location')).toBeNull();
     expect(recoveryHint(res)[1]).toBe('/gigs/abc123?ref=x');
   });
 
   test('stale / → /app/place with the landing page as the fallback', () => {
-    const res = middleware(buildRequest('https://web.test/', STALE));
+    const res = proxy(buildRequest('https://web.test/', STALE));
     expect(res.headers.get('location')).toBe('https://web.test/app/place');
     expect(recoveryHint(res)[1]).toBe('/');
   });
 
   test('stale /login and auth-flow pages render normally without clearing cookies', () => {
     for (const path of ['/login', '/register', '/forgot-password', '/reset-password?token=t']) {
-      const res = middleware(buildRequest(`https://web.test${path}`, STALE));
+      const res = proxy(buildRequest(`https://web.test${path}`, STALE));
       expect(res.headers.get('location')).toBeNull();
       expect(res.cookies.set).not.toHaveBeenCalled();
     }
@@ -113,29 +113,29 @@ describe('middleware — stale web session recovery', () => {
 
   test('the refresh route itself always passes (stale, authed, anonymous)', () => {
     for (const cookies of [STALE, AUTHED, {}]) {
-      const res = middleware(buildRequest(`https://web.test${SESSION_REFRESH_PATH}?redirectTo=%2Fapp%2Fplace`, cookies));
+      const res = proxy(buildRequest(`https://web.test${SESSION_REFRESH_PATH}?redirectTo=%2Fapp%2Fplace`, cookies));
       expect(res.headers.get('location')).toBeNull();
       expect(res.headers.get('x-middleware-rewrite')).toBeNull();
     }
   });
 
   test('anonymous /app/* still goes to /login?redirectTo (no refresh attempt without a session flag)', () => {
-    const res = middleware(buildRequest('https://web.test/app/place', {}));
+    const res = proxy(buildRequest('https://web.test/app/place', {}));
     const location = new URL(res.headers.get('location'));
     expect(location.pathname).toBe('/login');
     expect(location.searchParams.get('redirectTo')).toBe('/app/place');
   });
 
   test('anonymous /app/gigs/:id bounces to the public page', () => {
-    const res = middleware(buildRequest('https://web.test/app/gigs/abc?x=1', {}));
+    const res = proxy(buildRequest('https://web.test/app/gigs/abc?x=1', {}));
     expect(res.headers.get('location')).toBe('https://web.test/gigs/abc?x=1');
   });
 
   test('authenticated traffic is unchanged: /app passes, / and /login go to /app/place', () => {
-    expect(middleware(buildRequest('https://web.test/app/place', AUTHED)).headers.get('location')).toBeNull();
-    expect(middleware(buildRequest('https://web.test/', AUTHED)).headers.get('location')).toBe('https://web.test/app/place');
-    expect(middleware(buildRequest('https://web.test/login', AUTHED)).headers.get('location')).toBe('https://web.test/app/place');
-    expect(middleware(buildRequest('https://web.test/gigs/abc', AUTHED)).headers.get('location')).toBe('https://web.test/app/gigs/abc');
+    expect(proxy(buildRequest('https://web.test/app/place', AUTHED)).headers.get('location')).toBeNull();
+    expect(proxy(buildRequest('https://web.test/', AUTHED)).headers.get('location')).toBe('https://web.test/app/place');
+    expect(proxy(buildRequest('https://web.test/login', AUTHED)).headers.get('location')).toBe('https://web.test/app/place');
+    expect(proxy(buildRequest('https://web.test/gigs/abc', AUTHED)).headers.get('location')).toBe('https://web.test/app/gigs/abc');
   });
 });
 
@@ -283,12 +283,12 @@ describe('session-refresh helpers', () => {
 describe('authenticated arrival handoff', () => {
   test.each(['/app/feed/post/post-1?comment=reply-2', '/persona/garden', '/app/place?preview=draft-123456789012'])('honors %s on auth screens', (target) => {
     for (const page of ['/login', '/register']) {
-      const res = middleware(buildRequest(`https://web.test${page}?redirectTo=${encodeURIComponent(target)}`, AUTHED));
+      const res = proxy(buildRequest(`https://web.test${page}?redirectTo=${encodeURIComponent(target)}`, AUTHED));
       expect(res.headers.get('location')).toBe(`https://web.test${target}`);
     }
   });
   test('rejects an external destination with a current session', () => {
-    const res = middleware(buildRequest('https://web.test/login?redirectTo=https://evil.test', AUTHED));
+    const res = proxy(buildRequest('https://web.test/login?redirectTo=https://evil.test', AUTHED));
     expect(res.headers.get('location')).toBe('https://web.test/app/place');
   });
 });
