@@ -460,8 +460,10 @@ private extension ListOfRowsView {
     }
 
     func openOnlyRow() {
-        guard openedRow == nil, let row = onlyRow else { return }
+        guard let row = onlyRow else { return }
+        // Also when it is open already (from a link): once the person closes it, it doesn't open again by itself.
         isPastOnlyRow = true
+        guard openedRow == nil else { return }
         _ = openBeside(row)
     }
 }
