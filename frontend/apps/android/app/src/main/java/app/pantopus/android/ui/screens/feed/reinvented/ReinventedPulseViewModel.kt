@@ -1,5 +1,6 @@
 package app.pantopus.android.ui.screens.feed.reinvented
 
+import android.os.SystemClock
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import app.pantopus.android.data.api.models.moments.MomentBriefDto
@@ -44,6 +45,7 @@ import javax.inject.Inject
  * Today's Around you; a Moment plays in today's viewer ([watch]).
  */
 @HiltViewModel
+@Suppress("TooManyFunctions") // One list: its reads, its reach and filters, its place, and what plays from it.
 class ReinventedPulseViewModel
     @Inject
     constructor(
@@ -89,6 +91,12 @@ class ReinventedPulseViewModel
 
         private var reading: Job? = null
 
+        /** Where the list stands once the first page asked for now has come. */
+        private var place = ReinventedPlace.Top
+
+        /** When the first page on screen came. */
+        private var readAt = 0L
+
         /** Where the phone is, when it already knows: the list asks around it, else around the person's home. */
         private var here: ReinventedPoint? = null
 
@@ -101,6 +109,7 @@ class ReinventedPulseViewModel
                     }
                 }
             }
+            viewModelScope.launch { postsRefresh.seen.collect { keepUpWith(it) } }
             // A new post only: `ticks` also fires for each reaction and save on a post's page, and reading again
             // there took the list back to its first page.
             viewModelScope.launch {
@@ -113,15 +122,46 @@ class ReinventedPulseViewModel
             }
         }
 
+        /** Answered or solved on its own page: the post's card says so on the way back, where it stands. */
+        private fun keepUpWith(seen: PulsePostsRefreshNotifier.SeenPost) {
+            val items = _state.value.items.withSeen(seen) ?: return
+            _state.update { it.copy(items = items) }
+            cards.show(items.mapNotNull { it.post }, readRevision = NOT_A_READ)
+        }
+
         fun dismissToast() {
             _toast.value = null
         }
 
-        /** The list from its first page (opening the tab, pulling down, Try again). */
-        fun refresh() {
+        /** The list from its first page (opening the tab, something new, Try again); [pulled] down by hand, from its top. */
+        fun refresh(pulled: Boolean = false) {
+            if (pulled) place = ReinventedPlace.Top
             _state.update { it.copy(refreshing = it.items.isNotEmpty(), moreFailed = false) }
             reading?.cancel()
             reading = viewModelScope.launch { read(cursor = null) }
+        }
+
+        /**
+         * Reads on until the list holds [row], at most [pages] more pages (2026-12-21: the first row of what the map shows, as
+         * the sheet opens); how many it read. A list read a while ago is read again first: it may lack the row for its age only.
+         */
+        suspend fun find(
+            row: String,
+            pages: Int,
+        ): Int {
+            val holds = { _state.value.items.any { it.rowKey == row } }
+            reading?.join()
+            if (!holds() && SystemClock.elapsedRealtime() - readAt > OLD_MS) {
+                refresh()
+                reading?.join()
+            }
+            var read = 0
+            while (!holds() && read < pages && _state.value.cursor != null) {
+                loadNext()
+                reading?.join()
+                read += 1
+            }
+            return read
         }
 
         /** The next page, as the end of what shows nears (in Explore, only when "Keep exploring?" is tapped). */
@@ -156,6 +196,7 @@ class ReinventedPulseViewModel
         ) {
             if (query == filters && chip == _state.value.chip) return
             filters = query
+            place = ReinventedPlace.Top
             _state.update { it.copy(chip = chip, filterKinds = kinds) }
             // Before the list's first read nothing is asked again: that read carries them.
             if (reading != null) refresh()
@@ -163,6 +204,7 @@ class ReinventedPulseViewModel
 
         fun pickChip(chip: String) {
             if (chip == _state.value.chip) return
+            place = ReinventedPlace.Top
             _state.update { it.copy(chip = chip) }
             refresh()
         }
@@ -174,6 +216,7 @@ class ReinventedPulseViewModel
         ) {
             val now = _state.value
             if (reach == now.reach && miles == now.miles && now.circleId == null) return
+            place = ReinventedPlace.Top
             // Another reach is another list: it starts empty, so nothing of the last one shows under the new pill.
             _state.update {
                 it.copy(
@@ -198,6 +241,7 @@ class ReinventedPulseViewModel
         ) {
             val now = _state.value
             if (now.reach == CLOSE && now.circleId == id) return
+            place = ReinventedPlace.Top
             _state.update {
                 it.copy(
                     reach = CLOSE,
@@ -268,8 +312,16 @@ class ReinventedPulseViewModel
             }
             when (answer) {
                 is NetworkResult.Success -> show(answer.data, appending = cursor != null, revision = revision)
-                is NetworkResult.Failure -> failed(cursor)
+                is NetworkResult.Failure ->
+                    // The next page belongs to a list that has changed: the first page again.
+                    if (cursor != null && answer.error.cursorOver) read(cursor = null) else failed(cursor)
             }
+        }
+
+        /** A first page came: where the list then stands. Read again after that, it keeps its place. */
+        private fun takePlace(): ReinventedPlace {
+            readAt = SystemClock.elapsedRealtime()
+            return place.also { place = ReinventedPlace.Same }
         }
 
         /**
@@ -305,8 +357,11 @@ class ReinventedPulseViewModel
                     val appending = cursor != null
                     // One row per item, a first page's too: two rows with one key stop the list.
                     val items = (if (appending) _state.value.items + fresh else fresh).distinctBy { it.type + it.id }
+                    val stands = if (appending) null else takePlace()
                     _state.update { now ->
                         now.copy(
+                            answer = if (stands == null) now.answer else now.answer + 1,
+                            place = stands ?: now.place,
                             items = items,
                             bands = emptyList(),
                             chips = listOf(ALL),
@@ -336,8 +391,11 @@ class ReinventedPulseViewModel
             // Only the two kinds this app draws: a Moment, or a post.
             val fresh = page.items.filter { (it.type == MOMENT && it.moment != null) || (it.type == POST && it.post != null) }
             val items = (if (appending) _state.value.items + fresh else fresh).distinctBy { it.type + it.id }
+            val stands = if (appending) null else takePlace()
             _state.update { now ->
                 now.copy(
+                    answer = if (stands == null) now.answer else now.answer + 1,
+                    place = stands ?: now.place,
                     items = items,
                     bands = if (appending) now.bands else page.bands,
                     chips = if (appending) now.chips else page.chips?.takeIf { it.isNotEmpty() } ?: listOf(ALL),
@@ -381,6 +439,9 @@ class ReinventedPulseViewModel
             const val ALL = "all"
             const val MOMENT = "moment"
             const val POST = "post"
+
+            /** Older than this, the list may lack what came since. */
+            private const val OLD_MS = 60_000L
             private const val FAILED = "Couldn't load Pulse. Check your connection and try again."
         }
     }
@@ -400,6 +461,9 @@ data class ReinventedPulseState(
     /** The town's name, to the reader only. */
     val placeLabel: String? = null,
     val items: List<ReinventedListItemDto> = emptyList(),
+    /** Counts the first pages that came: another one takes these rows' place, and [place] says where the list then stands. */
+    val answer: Int = 0,
+    val place: ReinventedPlace = ReinventedPlace.Same,
     val bands: List<ReinventedBandDto> = emptyList(),
     val cursor: String? = null,
     /** "Caught up around you. Keep exploring?" on the last page. */
@@ -475,3 +539,7 @@ internal fun MomentDto.asRing(viewerId: String?): MomentRingDto =
  */
 private val NetworkError.circleGone: Boolean
     get() = this == NetworkError.NotFound || serverCode == "CIRCLE_NOT_FOUND"
+
+/** A next page asked for with a place in a list that isn't the same any more (its starting point or its order changed). */
+internal val NetworkError.cursorOver: Boolean
+    get() = serverCode == "INVALID_CURSOR"

@@ -7,8 +7,8 @@ import javax.inject.Singleton
 
 /**
  * PHASE-5 B on Android (with PHASE-6 A2's rail): the new Pulse's filters and its time, kept on this phone for each
- * person, and the time that person last opened the new Pulse here ("New since your last visit"). Nothing of it leaves the
- * phone but the filters a read sends. Only the new Pulse reads or writes it.
+ * person, the size they left the list at, and the time that person last opened the new Pulse here ("New since your last
+ * visit"). Nothing of it leaves the phone but the filters a read sends. Only the new Pulse reads or writes it.
  */
 @Singleton
 class ReinventedFilterStore
@@ -65,6 +65,16 @@ class ReinventedFilterStore
             val last = prefs.getString("visit.$person", null)
             prefs.edit().putString("visit.$person", now).apply()
             return last
+        }
+
+        /** Whether [person] last left the list open by hand here (else small): Pulse opens at that size. */
+        fun listOpen(person: String): Boolean = prefs.getBoolean("listOpen.$person", false)
+
+        fun keepListOpen(
+            person: String,
+            open: Boolean,
+        ) {
+            prefs.edit().putBoolean("listOpen.$person", open).apply()
         }
 
         /** How often [person] turned each kind on in the Filters card here, for its order (most used first). */

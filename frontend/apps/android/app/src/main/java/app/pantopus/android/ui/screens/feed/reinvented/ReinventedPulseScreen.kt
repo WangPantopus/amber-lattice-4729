@@ -17,17 +17,12 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.wrapContentHeight
-import androidx.compose.foundation.lazy.LazyListState
-import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.material.ExperimentalMaterialApi
-import androidx.compose.material.pullrefresh.PullRefreshIndicator
-import androidx.compose.material.pullrefresh.pullRefresh
-import androidx.compose.material.pullrefresh.rememberPullRefreshState
 import androidx.compose.material3.FloatingActionButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.MutableState
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
@@ -43,6 +38,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.contentDescription
@@ -65,7 +61,6 @@ import app.pantopus.android.data.pulse.ReinventedBox
 import app.pantopus.android.data.pulse.ReinventedFilterQuery
 import app.pantopus.android.ui.screens.feed.living.LivingAtlasSearch
 import app.pantopus.android.ui.screens.feed.pulse.PulseAuthorLink
-import app.pantopus.android.ui.screens.feed.pulse.PulsePostCardContent
 import app.pantopus.android.ui.screens.feed.reinvented.after.MomentConvergenceListSheet
 import app.pantopus.android.ui.screens.feed.reinvented.after.MomentConvergenceState
 import app.pantopus.android.ui.screens.feed.reinvented.after.MomentMailItHost
@@ -152,18 +147,11 @@ fun ReinventedPulseScreen(
     val state by viewModel.state.collectAsStateWithLifecycle()
     val cards by viewModel.cards.cards.collectAsStateWithLifecycle()
     ReadsInOrder(viewModel, mapModel, state)
-    var height by rememberSaveable { mutableStateOf(ReinventedHeight.Middle) }
+    var height by rememberReinventedHeight(filtersModel)
     BackHandler(enabled = height != ReinventedHeight.Middle) { height = ReinventedHeight.Middle }
-    val listState = rememberLazyListState()
-    // PHASE-6 B: the list that follows the map keeps its own place; a pin tapped brings its row to the top.
-    val followListState = rememberLazyListState()
-    val pinPicked = remember { mutableStateOf(false) }
-    LaunchedEffect(scrollToTop) {
-        scrollToTop?.collect {
-            listState.scrollToItem(0)
-            height = ReinventedHeight.Middle
-        }
-    }
+    val places = rememberReinventedPlaces(scrollToTop) { height = ReinventedHeight.Middle }
+    // What the map shows is listed from the same place as everything within reach, so what both hold stands the same way.
+    LaunchedEffect(state.here) { followModel.readFrom(state.here) }
     val nowMs = rememberMinuteClock()
     val watch = remember(viewModel, windowActions) { ReinventedWatch(viewModel, windowActions.onWatch, windowActions.onOpenAuthor) }
     var atlas by rememberSaveable { mutableStateOf(false) }
@@ -177,25 +165,30 @@ fun ReinventedPulseScreen(
     val onAdd = { choosing = true }
     val list: @Composable (Modifier, Boolean) -> Unit = ReinventedPulseScreenList@{ modifier, following ->
         if (atlas) {
-            ReinventedAtlasList(atlasState, atlasModel::openMoment, atlasModel::loadMore, atlasModel::retry, modifier) {
+            val below = reinventedBelow(open = !following)
+            ReinventedAtlasList(atlasState, atlasModel::openMoment, atlasModel::loadMore, atlasModel::retry, modifier, below) {
                 LivingAtlasSearch(onOpenOwn = atlasModel::openMoment, onOpenMoment = watch::moment, onOpenPost = windowActions.onOpenPost)
             }
             return@ReinventedPulseScreenList
         }
-        // At full the reach's whole list, unless the list keeps the part of the map it last read.
-        if ((following || keepsArea) && state.reach == ReinventedPulseViewModel.AROUND) {
-            val clear = { followModel.clearPlace(home = true) }
-            val pane = FollowPane(followModel, viewModel, mapModel, watch, windowActions, filtersModel, clear, onAdd)
-            ReinventedFollowPane(pane, nowMs, followListState, following, pinPicked, modifier)
-            return@ReinventedPulseScreenList
-        }
         ReinventedListPane(
-            pane = ReinventedPane(state, cards, nowMs, listState, rememberOpenNoPlace(filtersModel), onCreate = onAdd),
-            viewModel = viewModel,
-            mapModel = mapModel,
-            watch = watch,
-            actions = windowActions,
-            onToMiddle = { if (height == ReinventedHeight.List) height = ReinventedHeight.Middle },
+            pane =
+                ReinventedPane(
+                    follow = followModel,
+                    viewModel = viewModel,
+                    mapModel = mapModel,
+                    watch = watch,
+                    actions = windowActions,
+                    filters = filtersModel,
+                    onClearPlace = { followModel.clearPlace(home = true) },
+                    onCreate = onAdd,
+                    onToMiddle = { if (height == ReinventedHeight.List) height = ReinventedHeight.Middle },
+                ),
+            places = places,
+            nowMs = nowMs,
+            open = !following,
+            // At full the reach's whole list, unless the list keeps the part of the map it last read.
+            keepsArea = keepsArea,
             modifier = modifier,
         )
     }
@@ -206,7 +199,7 @@ fun ReinventedPulseScreen(
         state = state,
         filtersModel = filtersModel,
         followModel = followModel,
-        onPinPicked = { pinPicked.value = true },
+        onPinPicked = { places.pin.value = it },
         actions = windowActions,
         onPickReach = viewModel::pickReach,
         onPickCircle = viewModel::pickCircle,
@@ -260,13 +253,6 @@ private fun ReinventedListSheets(watch: ReinventedWatch) {
     MomentPinboardListSheet(onOpenPiece = watch::piece)
 }
 
-/** Without a place (CONTRACT 11b; 2026-11-29): the row at Around me's end opens them for the rest of the visit; null once open. */
-@Composable
-private fun rememberOpenNoPlace(filtersModel: ReinventedFiltersViewModel): (() -> Unit)? {
-    val noPlace by filtersModel.noPlace.collectAsStateWithLifecycle()
-    return { filtersModel.noPlace(true) }.takeIf { !noPlace }
-}
-
 /** The following list's posts have their own cards (PHASE-6 B): their menus, Repost sheets and toast. */
 @Composable
 private fun FollowCardSheets(
@@ -279,6 +265,13 @@ private fun FollowCardSheets(
     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.BottomCenter) {
         ReinventedToast(toast, onDismiss = followModel::dismissToast)
     }
+}
+
+/** The size Pulse opens at: the one this person last left the list at by hand (small the first time). A wide window's panel has none. */
+@Composable
+private fun rememberReinventedHeight(filters: ReinventedFiltersViewModel): MutableState<ReinventedHeight> {
+    val wide = reinventedPanel(LocalConfiguration.current.screenWidthDp.dp)
+    return rememberSaveable { mutableStateOf(if (wide) ReinventedHeight.Middle else filters.keptHeight) }
 }
 
 /**
@@ -408,7 +401,7 @@ private fun rememberViewerReturn(
 }
 
 /** Plays a Moment, or a person's ring, in today's viewer. */
-private class ReinventedWatch(
+internal class ReinventedWatch(
     private val viewModel: ReinventedPulseViewModel,
     private val onWatch: () -> Unit,
     /** A kept card's byline: its author's profile (the card closes first). */
@@ -486,21 +479,6 @@ private class ReinventedWatch(
     }
 }
 
-/** What the following list (PHASE-6 B) reads and where its taps go. */
-private class FollowPane(
-    val follow: ReinventedFollowViewModel,
-    val viewModel: ReinventedPulseViewModel,
-    val mapModel: ReinventedMapViewModel,
-    val watch: ReinventedWatch,
-    val actions: ReinventedPulseActions,
-    /** Without a place (2026-11-29): the row "2 from your people, without a place ›" opens them. */
-    val filters: ReinventedFiltersViewModel,
-    /** ✕ on the place searched (2026-11-29), and "Back to where I am" (2026-12-04): the map flies to the person's place. */
-    val onClearPlace: () -> Unit = {},
-    /** Empty-state "Post here" opens the same Moment/Post chooser as +. */
-    val onCreate: () -> Unit = {},
-)
-
 /** The place searched in the lens (2026-11-29); Close circle or Explore lets it go (a search there comes back to Around me). */
 @Composable
 private fun rememberSearchedPlace(
@@ -510,194 +488,6 @@ private fun rememberSearchedPlace(
     val searched by followModel.searched.collectAsStateWithLifecycle()
     LaunchedEffect(reach) { if (reach != ReinventedPulseViewModel.AROUND) followModel.clearPlace() }
     return searched
-}
-
-/** The following list's top: the place searched (2026-11-29) over Alive right now. */
-private fun followTop(
-    searched: ReinventedSearchedPlace?,
-    onClearPlace: () -> Unit,
-    strip: (@Composable () -> Unit)?,
-): (@Composable () -> Unit)? {
-    if (searched == null) return strip
-    return {
-        Column {
-            ReinventedPlaceRow(searched, onClearPlace)
-            strip?.invoke()
-        }
-    }
-}
-
-/**
- * The list while it follows the map: what is on the map now, Alive right now first, pulled down to read again. A first
- * tap on a row lights its pin while the map is visible. At full height a searched row opens on the first tap. A pin tapped
- * on the map ([pinPicked]) brings the list back to its top once the new area's rows are there (that pin's row first).
- */
-@OptIn(ExperimentalMaterialApi::class)
-@Composable
-private fun ReinventedFollowPane(
-    pane: FollowPane,
-    nowMs: Long,
-    listState: LazyListState,
-    mapVisible: Boolean,
-    pinPicked: MutableState<Boolean>,
-    modifier: Modifier = Modifier,
-) {
-    val strip by pane.viewModel.strip.collectAsStateWithLifecycle()
-    val follow by pane.follow.state.collectAsStateWithLifecycle()
-    val searched by pane.follow.searched.collectAsStateWithLifecycle()
-    val openNoPlace = rememberOpenNoPlace(pane.filters)
-    LaunchedEffect(follow.list.items) {
-        if (pinPicked.value && !follow.stale) {
-            pinPicked.value = false
-            listState.animateScrollToItem(0)
-        }
-    }
-    val mapModel = pane.mapModel
-    val select = { pin: ReinventedMapItem?, open: () -> Unit ->
-        if (!mapVisible || pin == null || mapModel.state.value.focused == pin.id) open() else mapModel.focus(pin)
-    }
-    val mapNow by mapModel.state.collectAsStateWithLifecycle()
-    val nextTime = nextWiderTime(mapNow.time)
-    val listActions =
-        ReinventedListActions(
-            cards =
-                reinventedCardActions(pane.follow.cards) { id ->
-                    select(mapModel.state.value.pinForPost(id)) { pane.actions.onOpenPost(id) }
-                },
-            onOpenMoment = { moment -> select(mapModel.state.value.pinForMoment(moment.id)) { pane.watch.moment(moment) } },
-            onRefresh = pane.follow::refresh,
-            onLoadMore = pane.follow::loadMore,
-            onShowCircle = { pane.viewModel.pickReach(ReinventedPulseViewModel.CLOSE, pane.viewModel.state.value.miles) },
-            onShowOnMap = mapModel::flyTo,
-            onNearMe = mapModel::nearMe,
-            viewer = pane.viewModel.viewer,
-            onOpenNoPlace = openNoPlace,
-            onOpenAuthor = pane.actions.onOpenAuthor,
-            onZoomOut = mapModel::zoomOut,
-            widenTimeLabel = nextTime?.second,
-            onWidenTime =
-                nextTime?.let { (key, _) ->
-                    {
-                        mapModel.firstLook.moved()
-                        mapModel.pickTime(key)
-                    }
-                },
-            onCreate = pane.onCreate,
-        )
-    val stripActions =
-        ReinventedStripActions(onOpenMoment = pane.watch::moment, onOpenPlan = pane.actions.onOpenPlan, onOpenRing = pane.watch::ring)
-    val pull =
-        rememberPullRefreshState(refreshing = false, onRefresh = {
-            pane.follow.refresh()
-            mapModel.refresh()
-            pane.viewModel.readStrip()
-            // The reach's own list failed at open and nothing else asks it again from here.
-            if (pane.viewModel.state.value.items.isEmpty()) pane.viewModel.refresh()
-        })
-    // The plans' tickets on the part of the map the list follows: its empty note names them (the list holds none).
-    val followNow by pane.follow.state.collectAsStateWithLifecycle()
-    val plansHere = reinventedPlansIn(mapNow.items, followNow.box)
-    Column(modifier) {
-        // "Back to where I am" (2026-12-04) stays over the list: the map is covered and no place is searched, so the full
-        // list is here only because the map was left away from the person's own place.
-        if (!mapVisible && searched == null) ReinventedOwnPlaceChip(pane.onClearPlace)
-        Box(Modifier.weight(1f).clipToBounds().pullRefresh(pull)) {
-            ReinventedFollowList(
-                pane.follow,
-                nowMs,
-                listState,
-                listActions,
-                plansHere = plansHere,
-                top =
-                    followTop(
-                        searched,
-                        pane.onClearPlace,
-                        strip?.takeIf { !it.isEmpty }?.let { alive -> { ReinventedAliveStrip(alive, stripActions) } },
-                    ),
-            )
-            PullRefreshIndicator(false, pull, Modifier.align(Alignment.TopCenter))
-        }
-    }
-}
-
-/** What the list pane draws. */
-private data class ReinventedPane(
-    val state: ReinventedPulseState,
-    val cards: List<PulsePostCardContent>,
-    val nowMs: Long,
-    val listState: LazyListState,
-    /** The row "2 from your people, without a place ›" (2026-11-29); null once they are open. */
-    val onOpenNoPlace: (() -> Unit)? = null,
-    val onCreate: () -> Unit = {},
-)
-
-/** The list with Alive right now over it, pulled down to read everything again. */
-@OptIn(ExperimentalMaterialApi::class)
-@Composable
-@Suppress("LongParameterList") // The pane, its two view-models, and where its taps go.
-private fun ReinventedListPane(
-    pane: ReinventedPane,
-    viewModel: ReinventedPulseViewModel,
-    mapModel: ReinventedMapViewModel,
-    watch: ReinventedWatch,
-    actions: ReinventedPulseActions,
-    onToMiddle: () -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    val state = pane.state
-    val strip by viewModel.strip.collectAsStateWithLifecycle()
-    val pull =
-        rememberPullRefreshState(refreshing = state.refreshing, onRefresh = {
-            viewModel.refresh()
-            mapModel.refresh()
-            viewModel.readStrip()
-        })
-    val mapNow by mapModel.state.collectAsStateWithLifecycle()
-    val nextTime = nextWiderTime(mapNow.time)
-    val listActions =
-        ReinventedListActions(
-            cards = reinventedCardActions(viewModel.cards, actions.onOpenPost),
-            onOpenMoment = watch::moment,
-            onRefresh = viewModel::refresh,
-            onLoadMore = viewModel::loadMore,
-            onShowCircle = { viewModel.pickReach(ReinventedPulseViewModel.CLOSE, state.miles) },
-            onShowOnMap = { point ->
-                mapModel.flyTo(point)
-                onToMiddle()
-            },
-            onNearMe = mapModel::nearMe,
-            onExplore = { viewModel.pickReach(ReinventedPulseViewModel.EXPLORE, state.miles) },
-            onKeepExploring = viewModel::keepExploring,
-            viewer = viewModel.viewer,
-            onOpenRun = watch::run,
-            onOpenNoPlace = pane.onOpenNoPlace,
-            onOpenAuthor = actions.onOpenAuthor,
-            widenTimeLabel = nextTime?.second,
-            onWidenTime =
-                nextTime?.let { (key, _) ->
-                    {
-                        mapModel.firstLook.moved()
-                        mapModel.pickTime(key)
-                    }
-                },
-            onCreate = pane.onCreate,
-        )
-    val stripActions = ReinventedStripActions(onOpenMoment = watch::moment, onOpenPlan = actions.onOpenPlan, onOpenRing = watch::ring)
-    Box(modifier.pullRefresh(pull)) {
-        ReinventedPulseList(
-            state,
-            pane.cards,
-            pane.nowMs,
-            pane.listState,
-            listActions,
-            // Alive right now is local: Explore has none.
-            top =
-                strip?.takeIf { !it.isEmpty && state.reach != ReinventedPulseViewModel.EXPLORE }?.let { alive ->
-                    { ReinventedAliveStrip(alive, stripActions) }
-                },
-        )
-        PullRefreshIndicator(state.refreshing, pull, Modifier.align(Alignment.TopCenter))
-    }
 }
 
 /**
@@ -713,7 +503,7 @@ private fun ReinventedPulseLayout(
     state: ReinventedPulseState,
     filtersModel: ReinventedFiltersViewModel,
     followModel: ReinventedFollowViewModel,
-    onPinPicked: () -> Unit,
+    onPinPicked: (ReinventedMapItem) -> Unit,
     actions: ReinventedPulseActions,
     onPickReach: (String, Int) -> Unit,
     onPickCircle: (String, String) -> Unit,
@@ -844,10 +634,10 @@ private fun ReinventedPulseLayout(
             if (!atlas.on && pins.needsSpotSheet()) {
                 spotPins = pins
             } else if (followOn && item !is ReinventedMapItem.Ticket && mapState.focused != item.id) {
-                // Following, a first tap on a pin lights it and the map glides there (its row comes first); a second opens it.
+                // Following, a first tap on a pin lights it, the map glides there and the list shows its row; a second opens it.
                 mapModel.focus(item)
                 if (height == ReinventedHeight.Map) onHeight(ReinventedHeight.Middle)
-                onPinPicked()
+                onPinPicked(item)
             } else if (atlas.on || !onOpenGroup(pins)) {
                 // A group at one spot plays as one run; a lone pin, or a group whose lead opens elsewhere, as before.
                 openPin(item, atlas, actions, onOpenMoment, onOpenRing)
@@ -1031,6 +821,7 @@ private fun ReinventedPulseLayout(
                 follow::uncovered,
                 onMapRest = { mapRest = it },
                 lineDim = lineDim,
+                onHand = filtersModel::keepHeight,
             ) { top ->
                 ReinventedPhoneOverMap(tools, top, 0.dp, null, atlas.on, camera.isMoving, mapModel)
                 ReinventedFirstLookNote(mapModel.firstLook, top + noteTop)
@@ -1041,7 +832,8 @@ private fun ReinventedPulseLayout(
 
 /**
  * On a phone (PHASE-6 A): the map is the screen, the header over it, and the list a sheet over the map at three rests
- * ([ReinventedSheet]), moved only by its header. + rides over the sheet up to half and sits in its header at full.
+ * ([ReinventedSheet]), moved by its header and raised by its list. + rides over the sheet up to half and sits in its
+ * header at full. [onHand] hears the rests the person chose by hand.
  */
 @Composable
 @Suppress("LongParameterList") // Its rest and size, the parts, the sheet's line and end, and what goes over the map.
@@ -1055,6 +847,7 @@ private fun BoxScope.ReinventedOverMap(
     onUncovered: (left: Float, top: Float, right: Float, bottom: Float) -> Unit,
     onMapRest: (ReinventedHeight) -> Unit,
     lineDim: Boolean,
+    onHand: (ReinventedHeight) -> Unit,
     overMap: @Composable BoxScope.(top: Dp) -> Unit,
 ) {
     val (full, width) = size
@@ -1064,7 +857,16 @@ private fun BoxScope.ReinventedOverMap(
     // PHASE-6 A3: the half rest against the window, so today's tab bar sliding away never moves the sheet.
     val (half, placed) = rememberReinventedHalf()
     Box(Modifier.matchParentSize().then(placed))
-    val sheet = rememberReinventedSheet(height, onHeight, header, full, half)
+    val sheet = rememberReinventedSheet(height, onHeight, header, full, half, onHand)
+    val raise = rememberReinventedSheetRaise(sheet)
+    SideEffect {
+        raise.stood = { rest ->
+            if (rest != height) {
+                onHand(rest)
+                onHeight(rest)
+            }
+        }
+    }
     val settled = sheet.settledValue
     // The map keeps its middle in the part neither the top line nor the sheet covers once it rests (never re-laid while it
     // moves), so a pin or a place the map glides to ends in the clear part (decided at 22:55 for the three apps).
@@ -1094,6 +896,7 @@ private fun BoxScope.ReinventedOverMap(
         list = { modifier -> ReinventedOneStepDown { parts.list(modifier, settled != ReinventedHeight.List) } },
         half = half,
         lineDim = lineDim,
+        raise = raise,
     )
     parts.header(Modifier.onSizeChanged { headerPx = it.height })
     // "Guess the spot" stands at the bottom left over the sheet at peek, level with +; the top is the rail's and the pill's.
@@ -1167,13 +970,6 @@ private fun ReinventedMapItem.runOf(viewer: String?): MomentRingDto? =
                 .takeUnless { it.endedNow() || it.shownRetake != null || it.shownConvergence != null || it.shownPinboard != null }
                 ?.asRing(viewer)
         is ReinventedMapItem.Mark, is ReinventedMapItem.Ticket -> null
-    }
-
-private fun nextWiderTime(current: String): Pair<String, String>? =
-    when (current) {
-        "live", "today" -> "week" to "This week"
-        "week" -> "all" to "All time"
-        else -> null
     }
 
 private const val ZOOM_OUT_STEP = 1.5f

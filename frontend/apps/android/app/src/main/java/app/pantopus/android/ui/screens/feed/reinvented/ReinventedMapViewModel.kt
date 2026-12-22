@@ -396,10 +396,13 @@ class ReinventedMapViewModel
             readSoon(waitMs = 0L)
         }
 
-        /** The deck moved to [item]: its pin lights and the map glides to it. */
-        fun focus(item: ReinventedMapItem) {
+        /** The deck moved to [item]: its pin lights and the map glides to it. A row opened ([glide] false) only lights it. */
+        fun focus(
+            item: ReinventedMapItem,
+            glide: Boolean = true,
+        ) {
             _state.update { it.copy(focused = item.id) }
-            flyTo(ReinventedPoint(item.latitude, item.longitude))
+            if (glide) flyTo(ReinventedPoint(item.latitude, item.longitude))
         }
 
         /** Glides the map to a place (a card's place, a pin the deck moved to). */

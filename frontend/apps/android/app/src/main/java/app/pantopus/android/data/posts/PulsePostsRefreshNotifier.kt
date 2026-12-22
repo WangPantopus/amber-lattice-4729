@@ -26,6 +26,11 @@ class PulsePostsRefreshNotifier
         /** Newly created posts with their shown coordinates when present, so Pulse can spotlight and frame them. */
         val created: SharedFlow<CreatedPost> = _created.asSharedFlow()
 
+        private val _seen = MutableSharedFlow<SeenPost>(extraBufferCapacity = 4)
+
+        /** A post as its own page just read it: the new Pulse's lists bring its card up to that without reading again. */
+        val seen: SharedFlow<SeenPost> = _seen.asSharedFlow()
+
         /** The latest ended-or-restored change per post, in the order they happened. */
         private val postEvents = LinkedHashMap<String, PostEvent>()
         private var lastSequence = 0L
@@ -42,6 +47,11 @@ class PulsePostsRefreshNotifier
         ) {
             _created.tryEmit(CreatedPost(postId = postId, latitude = latitude, longitude = longitude))
             _ticks.tryEmit(Unit)
+        }
+
+        /** The post's own page just read it: how many answers it has, and whether it was solved. */
+        fun notifyPostSeen(post: SeenPost) {
+            _seen.tryEmit(post)
         }
 
         /** The person closed, deleted or archived [postId], or its page found it gone: lists stop showing it. */
@@ -72,6 +82,14 @@ class PulsePostsRefreshNotifier
             val sequence: Long,
             val postId: String,
             val ended: Boolean,
+        )
+
+        /** What a post's own page just read of it. */
+        data class SeenPost(
+            val postId: String,
+            val commentCount: Int,
+            val state: String? = null,
+            val resolution: String? = null,
         )
 
         /** One post just created, with its coordinates when placed. */

@@ -904,6 +904,7 @@ class PulsePostDetailViewModel
          */
         private suspend fun fetch(force: Boolean) {
             val revision = reactionRevision
+            val asked = System.currentTimeMillis()
             val stored = repo.detailStored(postId, force)
             _refreshNotice.value = RefreshNotice(stored.fetchedAt, ::refresh).takeIf { stored.showsRefreshFailure(StoreKind.POST) }
             val failure = stored.failure
@@ -917,6 +918,8 @@ class PulsePostDetailViewModel
                 _isSaved.value = detail.post.userHasSaved
                 _isReposted.value = detail.post.userHasReposted
                 _state.value = PulsePostDetailUiState.Loaded(rebuildContent(detail.post))
+                // Read just now, not the stored copy: a list's card says the same on the way back ("1 answer", "solved").
+                if (stored.fetchedAt >= asked) postsRefresh.notifyPostSeen(detail.post.asSeen())
                 if (failure != null && force) _toastMessage.value = friendlyMessage(failure)
                 return
             }
@@ -1143,3 +1146,6 @@ class PulsePostDetailViewModel
                 else -> "Something went wrong. Try again."
             }
     }
+
+private fun PostDetailDto.asSeen() =
+    PulsePostsRefreshNotifier.SeenPost(postId = id, commentCount = commentCount, state = state, resolution = resolution)

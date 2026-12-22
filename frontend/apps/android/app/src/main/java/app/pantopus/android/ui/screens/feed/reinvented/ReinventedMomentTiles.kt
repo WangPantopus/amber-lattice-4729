@@ -68,7 +68,7 @@ internal data class ReinventedCell(
     val moment: MomentDto,
     val why: String? = null,
 ) {
-    val key: String get() = "moment-${moment.id}"
+    val key: String get() = momentRowKey(moment.id)
 }
 
 /** One line of the list as drawn: a row by itself, or fading Moments side by side. */

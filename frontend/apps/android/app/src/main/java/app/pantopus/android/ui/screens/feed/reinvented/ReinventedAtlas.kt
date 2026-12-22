@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
+import androidx.compose.foundation.lazy.grid.LazyGridState
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
@@ -31,6 +32,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
@@ -38,6 +40,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -45,6 +48,7 @@ import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.pantopus.android.data.api.models.moments.MomentDto
@@ -72,6 +76,8 @@ internal fun ReinventedAtlasList(
     onMore: () -> Unit,
     onRetry: () -> Unit,
     modifier: Modifier = Modifier,
+    /** How much of the list lies under the screen where it is drawn (the sheet at half): its end scrolls clear of that. */
+    below: Dp = 0.dp,
     search: (@Composable () -> Unit)? = null,
 ) {
     val moments = state.moments
@@ -83,12 +89,15 @@ internal fun ReinventedAtlasList(
                 subcopy = "Check your connection and try again.",
                 ctaTitle = "Try again",
                 onCta = onRetry,
-                modifier = modifier.padding(top = Spacing.s5),
+                modifier = modifier.padding(top = Spacing.s5, bottom = below),
             )
         }
         return
     }
     val grid = rememberLazyGridState()
+    val belowPx = with(LocalDensity.current) { below.toPx() }
+    val raise = LocalReinventedSheetRaise.current
+    SideEffect { raise?.room = { if (belowPx > 0f) grid.roomLeft(belowPx) else Float.POSITIVE_INFINITY } }
     val nearEnd by remember {
         derivedStateOf {
             val info = grid.layoutInfo
@@ -100,8 +109,8 @@ internal fun ReinventedAtlasList(
     LazyVerticalGrid(
         columns = GridCells.Fixed(3),
         state = grid,
-        modifier = modifier.fillMaxSize().testTag("reinventedPulse.atlas"),
-        contentPadding = PaddingValues(start = Spacing.s3, end = Spacing.s3, bottom = 120.dp),
+        modifier = modifier.fillMaxSize().testTag("reinventedPulse.atlas").raisesReinventedSheet(),
+        contentPadding = PaddingValues(start = Spacing.s3, end = Spacing.s3, bottom = 120.dp + below),
         horizontalArrangement = Arrangement.spacedBy(Spacing.s1),
         verticalArrangement = Arrangement.spacedBy(Spacing.s1),
     ) {
@@ -130,6 +139,15 @@ internal fun ReinventedAtlasList(
             items(dayMoments, key = { it.id }) { moment -> AtlasTile(moment) { onOpen(moment) } }
         }
     }
+}
+
+/** How far the tiles may still go up before they end as an open sheet's do, [morePx] sooner than they could here. */
+private fun LazyGridState.roomLeft(morePx: Float): Float {
+    val info = layoutInfo
+    val last = info.visibleItemsInfo.lastOrNull() ?: return 0f
+    if (last.index < info.totalItemsCount - 1) return Float.POSITIVE_INFINITY
+    val end = last.offset.y + last.size.height + info.afterContentPadding - morePx
+    return (end - info.viewportEndOffset).coerceAtLeast(0f)
 }
 
 @Composable

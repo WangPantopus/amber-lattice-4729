@@ -92,11 +92,13 @@ class ReinventedRepository
             }
 
         /**
-         * One page of what the map shows in [box] (CONTRACT 11a, `around`), nearest the box's middle first, with the chip
-         * or the filters, and the things without a place after them when [ReinventedFilterQuery.noPlace] (11b).
+         * One page of what the map shows in [box] (CONTRACT 11a, `around`), in the whole list's order and bands, measured
+         * from the same place [at] (2026-12-21), with the chip or the filters, and the things without a place after them
+         * when [ReinventedFilterQuery.noPlace] (11b).
          */
         suspend fun listInBox(
             box: ReinventedBox,
+            at: ReinventedPoint?,
             chip: String,
             filters: ReinventedFilterQuery?,
             cursor: String?,
@@ -106,8 +108,8 @@ class ReinventedRepository
                     reach = "around",
                     miles = null,
                     chip = chip.takeIf { filters == null || (filters.kinds == null && it != "all") },
-                    latitude = null,
-                    longitude = null,
+                    latitude = at?.latitude?.let(::degrees),
+                    longitude = at?.longitude?.let(::degrees),
                     cursor = cursor,
                     kinds = filters?.kinds,
                     whenTime = filters?.whenTime,
@@ -121,6 +123,7 @@ class ReinventedRepository
                     north = degrees(box.north),
                     east = degrees(box.east),
                     noPlace = "1".takeIf { filters?.noPlace == true },
+                    order = "place",
                 )
             }
 
