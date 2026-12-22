@@ -83,6 +83,8 @@ public final class EditBusinessPageViewModel {
     public private(set) var servicesError: String?
     public private(set) var hasLoadedHours = false
     public private(set) var hasLoadedServices = false
+    /// What the page shows that this editor doesn't edit, for the page beside it on a big screen; nil until it is read.
+    private(set) var rest: EditBusinessPageRest?
     private var hoursGeneration = 0
     private var servicesGeneration = 0
     private var originalHours: EditBusinessPageHoursState?
@@ -154,6 +156,7 @@ public final class EditBusinessPageViewModel {
             canEditHours = true
             hasLoadedHours = true
             hasLoadedServices = true
+            rest = EditBusinessPageRest()
             originalHours = preview.hours.cleaned
         } else {
             state = .loading
@@ -202,6 +205,12 @@ public final class EditBusinessPageViewModel {
                 .trimmingCharacters(in: .whitespacesAndNewlines)
                 .hasPrefix(countryCodePrefix)
 
+            var page = EditBusinessPageRest(detail, mainPlace: location)
+            // Read again after Publish: the page beside the editor keeps its week and services meanwhile.
+            page.hours = hasLoadedHours ? shownContent?.weekOnPage : rest?.hours
+            page.items = rest?.items
+            rest = page
+
             // Profile fields can be used as soon as detail and authority are
             // ready. Optional sections load independently and merge only their
             // own values, so a slow catalog cannot hold up typing a name.
@@ -230,6 +239,11 @@ public final class EditBusinessPageViewModel {
             hasLoadedOnce = false
             return false
         }
+    }
+
+    private var shownContent: EditBusinessPageContent? {
+        guard case let .loaded(content) = state else { return nil }
+        return content
     }
 
     private func isCurrentLoad(_ generation: Int) -> Bool {
@@ -346,11 +360,17 @@ public final class EditBusinessPageViewModel {
         defer { if generation == servicesGeneration { isLoadingServices = false } }
         do {
             let response: BusinessCatalogItemsResponse = try await api.request(
-                BusinessesEndpoints.catalogItems(businessId: businessId, status: "active")
+                BusinessesEndpoints.catalogItems(
+                    businessId: businessId,
+                    status: "active",
+                    // The page beside the fields says how many it lists.
+                    limit: WideLayout.mayBeBigScreen ? EditBusinessPageRest.mostItems : nil
+                )
             )
             guard generation == servicesGeneration, isCurrentLoad(load),
                   case let .loaded(content) = state else { return }
             hasLoadedServices = true
+            rest?.items = response.items.map { StorefrontItem(onPage: $0, fields: response.storefrontItems[$0.id]) }
             state = .loaded(EditBusinessPageMapper.withRecomputedMode(
                 EditBusinessPageMapper.copy(content, services: EditBusinessPageMapper.mapServices(response.items))
             ))
@@ -942,10 +962,7 @@ public final class EditBusinessPageViewModel {
             request.businessType = content.businessType.current
         }
         if content.category.isDirty {
-            request.categories = content.category.current
-                .split(separator: "·")
-                .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
-                .filter { !$0.isEmpty }
+            request.categories = EditBusinessPageMapper.categories(content.category.current)
         }
         if case let .field(field, _) = content.description, field.isDirty {
             request.description = field.current
