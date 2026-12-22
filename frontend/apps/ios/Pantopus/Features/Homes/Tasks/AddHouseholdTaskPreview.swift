@@ -51,24 +51,23 @@ struct AddHouseholdTaskPreview: View {
     }
 
     private func row(for task: HomeTaskDTO, now: Date, isNew: Bool = false) -> some View {
-        RowView(
-            row: HouseholdTasksListViewModel.rowModel(
-                id: task.id,
-                projection: HouseholdTasksListViewModel.project(
-                    task: task,
-                    now: now,
-                    memberNames: viewModel.around.memberNames,
-                    viewerId: viewModel.access.openingActorId
-                ),
-                tab: .active,
-                trailing: .none
-            ) {},
-            isOpen: isNew
-        )
-        .accessibilityElement(children: .combine)
-        // The list's own row, here only to look at.
-        .accessibilityRemoveTraits(.isButton)
-        .accessibilityIdentifier(isNew ? "addHouseholdTaskPreview_new" : "addHouseholdTaskPreview_open")
+        var row = HouseholdTasksListViewModel.rowModel(
+            id: task.id,
+            projection: HouseholdTasksListViewModel.project(
+                task: task,
+                now: now,
+                memberNames: viewModel.around.memberNames,
+                viewerId: viewModel.access.openingActorId
+            ),
+            tab: .active,
+            trailing: .none
+        ) {}
+        row.titleIsExample = isNew && !viewModel.hasTypedTitle
+        return RowView(row: row, isOpen: isNew)
+            .accessibilityElement(children: .combine)
+            // The list's own row, here only to look at.
+            .accessibilityRemoveTraits(.isButton)
+            .accessibilityIdentifier(isNew ? "addHouseholdTaskPreview_new" : "addHouseholdTaskPreview_open")
     }
 }
 
@@ -90,6 +89,11 @@ struct HouseholdTaskSurroundings {
 }
 
 extension AddHouseholdTaskFormViewModel {
+    /// Whether the task has a title yet: until then its picture says "Your task", in gray.
+    var hasTypedTitle: Bool {
+        !buildCreateRequest().title.isEmpty
+    }
+
     /// What is typed and picked, as the task the server will make of it. An edited task keeps what the form doesn't
     /// change: whether it is done, and the schedule that makes the next one.
     var taskAsTyped: HomeTaskDTO {
