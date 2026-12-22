@@ -178,9 +178,7 @@ struct ReinventedMomentPostingHost: ViewModifier {
 
     private func handleFinished() {
         // One window goes to it: the one in use. The others only read again.
-        let goes = AppScenes.shared.takesLinks(in: sceneID)
-        let (spot, momentId) = goes ? (uploads.liveSpot, uploads.liveMomentId) : (nil, nil)
-        if goes { (uploads.liveSpot, uploads.liveMomentId) = (nil, nil) }
+        let (spot, momentId) = uploads.takeLive(in: sceneID)
         // Only a Moment that went live at a spot moves the map, the time, My Atlas or Explore. One held for review,
         // shared later, without a place or in while the app was closed has no new pin: the lists are only read again.
         let destination: MKCoordinateRegion? = if let spot {
