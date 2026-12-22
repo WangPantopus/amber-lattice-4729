@@ -250,19 +250,6 @@ struct HomePostalVerificationView: View {
         }
     }
 
-    /// Addressed as the real one is, to whoever lives there.
-    private var writtenPostcard: some View {
-        let address = viewModel.address
-        return Postcard(
-            recipientName: "Current Resident",
-            street: [address.line1, address.line2].filter { !$0.isEmpty }.joined(separator: ", "),
-            cityZip: [address.city, [address.state, address.postalCode].filter { !$0.isEmpty }.joined(separator: " ")]
-                .filter { !$0.isEmpty }.joined(separator: ", ")
-        )
-        .frame(maxWidth: .infinity)
-        .accessibilityIdentifier("homePostalWrittenCard")
-    }
-
     private var mailingForm: some View {
         VStack(alignment: .leading, spacing: Spacing.s3) {
             Text("Confirm your mailing address").scaledFont(20, weight: .semibold)
@@ -339,6 +326,19 @@ struct HomePostalVerificationView: View {
 }
 
 extension HomePostalVerificationView {
+    /// Addressed as the real one is, to whoever lives there.
+    private var writtenPostcard: some View {
+        let address = viewModel.address
+        return Postcard(
+            recipientName: "Current Resident",
+            street: [address.line1, address.line2].filter { !$0.isEmpty }.joined(separator: ", "),
+            cityZip: [address.city, [address.state, address.postalCode].filter { !$0.isEmpty }.joined(separator: " ")]
+                .filter { !$0.isEmpty }.joined(separator: ", ")
+        )
+        .frame(maxWidth: .infinity)
+        .accessibilityIdentifier("homePostalWrittenCard")
+    }
+
     private func dismissKeyboard() {
         UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
     }

@@ -20,7 +20,9 @@ struct HomeResidencyProgressView: View {
                 } else if let error = viewModel.error {
                     Text(error).scaledFont(16)
                         .accessibilityIdentifier("homeResidencyError")
-                    Button("Retry") { Task { await viewModel.refresh() } }.shortPageButton(.primary).frame(minHeight: 44)
+                    Button("Retry") { Task { await viewModel.refresh() } }
+                        .shortPageButton(.primary)
+                        .frame(minHeight: 44)
                         .accessibilityIdentifier("homeResidencyRetry")
                 } else if let progress = viewModel.progress {
                     if let request = progress.request {
@@ -48,7 +50,9 @@ struct HomeResidencyProgressView: View {
                             .addHome
                         )
                     }
-                    Button("Refresh status") { Task { await viewModel.refresh() } }.shortPageButton().frame(minHeight: 44)
+                    Button("Refresh status") { Task { await viewModel.refresh() } }
+                        .shortPageButton()
+                        .frame(minHeight: 44)
                         .accessibilityIdentifier("homeResidencyRefresh")
                 }
             }
