@@ -50,14 +50,20 @@ struct BillCheckStep: View {
         }
         .fileImporter(isPresented: $showsFiles, allowedContentTypes: [.pdf, .image]) { result in
             guard viewModel.canPick else { return }
-            do { try viewModel.picked(.residency, file: ClaimPickedFile.read(result.get())) } catch { viewModel.filePickFailed(error) }
+            do {
+                try viewModel.picked(.residency, file: ClaimPickedFile.read(result.get()))
+                libraryItem = nil
+            } catch { viewModel.filePickFailed(error) }
         }
         .photosPicker(isPresented: $showsLibrary, selection: $libraryItem, matching: .images)
         .onChange(of: libraryItem) { _, item in
             viewModel.isLoadingPick = item != nil
             guard let item else { return }
             Task {
-                if let data = try? await item.loadTransferable(type: Data.self), let image = UIImage(data: data) { use(image) }
+                let data = try? await item.loadTransferable(type: Data.self)
+                // Something newer was chosen while this one came in: the newer one is the bill to send.
+                guard libraryItem == item else { return }
+                if let data, let image = UIImage(data: data) { use(image) }
                 libraryItem = nil
             }
         }
@@ -186,6 +192,7 @@ struct BillCheckStep: View {
     private func use(_ image: UIImage) {
         guard viewModel.canPick, let data = Self.jpeg(image) else { return }
         viewModel.picked(.residency, file: ClaimPickedFile(filename: "bill.jpg", mimeType: "image/jpeg", data: data))
+        libraryItem = nil
     }
 
     private static func jpeg(_ image: UIImage) -> Data? {

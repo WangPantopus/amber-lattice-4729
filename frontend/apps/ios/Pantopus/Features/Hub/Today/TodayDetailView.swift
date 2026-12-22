@@ -400,7 +400,7 @@ private struct TodaySectionCard<Content: View>: View {
                             .foregroundStyle(Theme.Color.primaryInk)
                             .pointerHighlight(outset: Spacing.s2)
                             .frame(minWidth: 44, minHeight: 44, alignment: .trailing)
-                            .contentShape(Rectangle())
+                            .hitArea(horizontal: WideLayout.isPad ? Spacing.s2 : Spacing.s0)
                     }
                     .buttonStyle(.plain)
                     .accessibilityLabel("\(action.label) \(title)")

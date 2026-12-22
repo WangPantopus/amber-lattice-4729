@@ -88,7 +88,7 @@ struct HomeSettingsIdentityCard: View {
                     Icon(.edit2, size: 16, color: Theme.Color.appTextMuted)
                         .pointerHighlight(outset: Spacing.s2)
                         .frame(width: 44, height: 44, alignment: .leading)
-                        .contentShape(Rectangle())
+                        .hitArea(horizontal: WideLayout.isPad ? Spacing.s2 : Spacing.s0)
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel("Rename home")

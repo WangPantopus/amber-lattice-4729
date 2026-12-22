@@ -47,7 +47,7 @@ struct LogMaintenanceFormView: View {
             title: viewModel.screenTitle,
             rightActionLabel: viewModel.submitLabel,
             isValid: canManage != false && viewModel.canSubmit && !isConfirmingPermission && !isLoadingReceipt,
-            isDirty: viewModel.isDirty || isLoadingReceipt,
+            isDirty: viewModel.isDirty || isLoadingReceipt || viewModel.isReadingReceipt,
             isSaving: viewModel.isSubmitting,
             onClose: onClose,
             onCommit: commit

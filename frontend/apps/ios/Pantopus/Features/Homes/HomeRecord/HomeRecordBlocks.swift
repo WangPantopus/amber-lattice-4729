@@ -580,7 +580,7 @@ struct HomeRecordPromiseBlock: View {
                         .pointerHighlight(outset: Spacing.s2)
                         .frame(maxWidth: .infinity)
                         .frame(minHeight: 32)
-                        .contentShape(Rectangle())
+                        .hitArea(horizontal: WideLayout.isPad ? Spacing.s2 : Spacing.s0)
                 }
                 .buttonStyle(.plain)
                 .accessibilityIdentifier("homeRecord.promise.alt")

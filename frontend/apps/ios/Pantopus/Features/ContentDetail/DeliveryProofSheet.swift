@@ -83,6 +83,8 @@ public struct DeliveryProofSheetView: View {
     @State private var photoPickerPresented = false
     /// Dropped photos are still coming in; the proof waits for them.
     @State private var isLoadingDrop = false
+    /// Library photos still coming in: a second one can be chosen while the first is on its way.
+    @State private var picksLoading = 0
     @State private var submittedAt = Date()
 
     public init(
@@ -474,7 +476,7 @@ extension DeliveryProofSheetView {
 
     /// A photo chosen or dropped is still coming in.
     private var isLoading: Bool {
-        pickerItem != nil || isLoadingDrop
+        picksLoading > 0 || isLoadingDrop
     }
 
     /// How many more photos it takes; none while it is sent, or once it was.
@@ -501,11 +503,13 @@ extension DeliveryProofSheetView {
 
     private func handlePicked(_ newItem: PhotosPickerItem?) {
         guard let newItem else { return }
+        picksLoading += 1
         Task {
-            if let data = try? await newItem.loadTransferable(type: Data.self), !data.isEmpty {
+            if let data = try? await newItem.loadTransferable(type: Data.self), !data.isEmpty, photoRoom > 0 {
                 let file = MultipartFile.photo(data, name: "proof-\(UUID().uuidString.prefix(6))")
                 photos.append(DeliveryProofPhoto(data: data, filename: file.filename, mimeType: file.mimeType))
             }
+            picksLoading -= 1
             pickerItem = nil
         }
     }
