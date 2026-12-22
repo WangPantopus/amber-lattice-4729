@@ -303,6 +303,19 @@ internal fun BusinessMapMarker.asPantopus(): PantopusBusiness =
 
 private fun BusinessMapMarker.asPin(): BusinessPin? = asPantopus().takeIf { it.point != null }?.let { BusinessPin.OnPantopus(it) }
 
+/** The search's answer has no places: its businesses on Pantopus still without one take it from the map's [markers]. */
+private fun List<BusinessPin>.placedBy(markers: List<BusinessMapMarker>): List<BusinessPin> {
+    val known = markers.associateBy { it.businessUserId }
+    return map { row ->
+        val onMap = (row as? BusinessPin.OnPantopus)?.takeIf { it.point == null }?.let { known[it.business.id] }?.asPantopus()
+        if (row is BusinessPin.OnPantopus && onMap != null) {
+            row.copy(business = row.business.copy(verified = onMap.verified, group = onMap.group, point = onMap.point))
+        } else {
+            row
+        }
+    }
+}
+
 private fun BusinessMapListing.asPin(): BusinessPin.Listing =
     BusinessPin.Listing(id = id, name = name, group = group, category = category, point = ReinventedPoint(lat, lng), openNow = openNow)
 
@@ -1102,6 +1115,8 @@ class BusinessMapViewModel
                                 it.copy(
                                     mode = mode,
                                     markers = data.markers,
+                                    // Opened on words, the search is asked for beside this answer and can come first.
+                                    list = if (it.searched != null) it.list.copy(rows = it.list.rows.placedBy(data.markers)) else it.list,
                                     listings = if (mode == BusinessMapMode.Pins) data.listings else emptyList(),
                                     cells = if (mode == BusinessMapMode.Cells) data.cells else emptyList(),
                                     listingsTotal = data.listingsTotal,
