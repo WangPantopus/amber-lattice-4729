@@ -192,10 +192,10 @@ private struct ListingComposePhotoGridEditor: View {
     @State private var showsPhotosPicker = false
     @State private var photosPickerSelection: [PhotosPickerItem] = []
 
-    private let columns: [GridItem] = [
-        GridItem(.flexible(), spacing: Spacing.s3),
-        GridItem(.flexible(), spacing: Spacing.s3)
-    ]
+    /// The phone's two across; as many as fit on a big screen (WideLayout.gridColumns).
+    private var columns: [GridItem] {
+        WideLayout.gridColumns(phone: 2, minimum: 150, spacing: Spacing.s3)
+    }
 
     private var remainingSlots: Int {
         max(0, ListingComposeFormState.maxPhotos - viewModel.form.photos.count)
@@ -223,6 +223,8 @@ private struct ListingComposePhotoGridEditor: View {
                 AddPhotoTile { showsPhotosPicker = true }
             }
         }
+        // Half folded like a book, the tiles keep to the larger side of the fold instead of one on the crease.
+        .besideFold()
         .photosPicker(
             isPresented: $showsPhotosPicker,
             selection: $photosPickerSelection,

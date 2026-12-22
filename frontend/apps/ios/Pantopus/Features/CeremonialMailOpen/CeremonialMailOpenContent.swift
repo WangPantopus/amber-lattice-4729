@@ -262,6 +262,15 @@ public enum CeremonialMailOpenState: Sendable {
 }
 
 public extension CeremonialMailLetter {
+    /// A letter's words as its paragraphs: a blank line starts a new one. The reader and the wizard's preview split them
+    /// alike.
+    static func paragraphs(in body: String) -> [String] {
+        body
+            .components(separatedBy: "\n\n")
+            .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+            .filter { !$0.isEmpty }
+    }
+
     /// Stock CTAs every open letter ships with: Write back (primary)
     /// + Save (ghost) + Just read (ghost).
     static func defaultOutcomeCtas() -> [CeremonialOutcomeCTA] {

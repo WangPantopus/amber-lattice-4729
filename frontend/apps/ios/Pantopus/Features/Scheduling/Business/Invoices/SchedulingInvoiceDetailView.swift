@@ -64,26 +64,31 @@ struct SchedulingInvoiceDetailView: View {
     private var loaded: some View {
         VStack(spacing: Spacing.s0) {
             ScrollView {
-                VStack(alignment: .leading, spacing: Spacing.s0) {
-                    Text(model.headerLine)
-                        .font(.system(size: 10.5, design: .monospaced)).foregroundStyle(Theme.Color.appTextSecondary)
-                    hero
-                    payerPayee.padding(.top, 14)
-                    lineItemsSection.padding(.top, 16)
-                    timelineSection.padding(.top, 16)
-                    paymentTermsSection.padding(.top, 16)
+                // Where the page holds two phone-wide columns: the invoice on the left, what happened to it and its
+                // terms on the right; elsewhere one column in this order.
+                WideColumns {
+                    VStack(alignment: .leading, spacing: Spacing.s0) {
+                        Text(model.headerLine)
+                            .font(.system(size: 10.5, design: .monospaced)).foregroundStyle(Theme.Color.appTextSecondary)
+                        hero
+                    }
+                    .schedulingSection(.leading, order: 0)
+                    payerPayee.schedulingSection(.leading, order: 1, spacing: 14)
+                    lineItemsSection.schedulingSection(.leading, order: 2, spacing: 16)
+                    timelineSection.schedulingSection(.trailing, order: 3, spacing: 16)
+                    paymentTermsSection.schedulingSection(.trailing, order: 4, spacing: 16)
                     if let sendError = model.sendError {
                         PkgNote(tone: .error, icon: .alertTriangle, text: sendError)
-                            .padding(.top, Spacing.s4)
                             .accessibilityIdentifier("invoiceSendError")
+                            .schedulingSection(.trailing, order: 5, spacing: Spacing.s4)
                     }
-                    Color.clear.frame(height: Spacing.s2)
                 }
-                .padding(.horizontal, Spacing.s4)
-                .padding(.top, Spacing.s2)
+                .wideColumnsMargins()
+                .padding(.vertical, Spacing.s2)
             }
             dock
         }
+        .wideColumnsScreen()
     }
 
     private var hero: some View {
@@ -309,7 +314,11 @@ struct SchedulingInvoiceDetailView: View {
         }
         .accessibilityLabel("Share invoice")
     }
+}
 
+// MARK: - Toast & loading
+
+extension SchedulingInvoiceDetailView {
     private var sentToast: some View {
         Group {
             if model.showSentToast {

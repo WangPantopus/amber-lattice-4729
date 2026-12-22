@@ -19,6 +19,10 @@ struct PersonMoneySheet: View {
     let onClose: @MainActor () -> Void
     /// "Set up payouts": the Wallet, whose "Set up payouts" starts the personal Stripe sign-up.
     let onSetUpPayouts: @MainActor () -> Void
+    /// The form's height in the card an iPad shows it in: a stack doesn't pass its content's on.
+    @ScaledMetric(relativeTo: .body) private var formHeight: CGFloat = 440
+    /// What a request adds: the lines of what they pay and what you get.
+    @ScaledMetric(relativeTo: .body) private var quoteHeight: CGFloat = 100
 
     var body: some View {
         NavigationStack {
@@ -47,6 +51,7 @@ struct PersonMoneySheet: View {
                 }
             }
         }
+        .frame(idealHeight: viewModel.mode == .request ? formHeight + quoteHeight : formHeight)
         .interactiveDismissDisabled(viewModel.isSending)
         .accessibilityIdentifier("personMoney.sheet")
     }

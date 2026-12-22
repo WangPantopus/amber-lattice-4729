@@ -33,10 +33,10 @@ struct PlanBringFriendRow: View {
                         .accessibilityIdentifier("planBringFriendError")
                 }
             }
-            .sheet(item: $invite, onDismiss: { Task { await viewModel.load() } }, content: { invite in
-                SystemShareSheet(items: invite.items)
-                    .presentationDetents([.medium, .large])
-            })
+            .systemShareSheet(item: $invite, detents: [.medium, .large]) { $0.items }
+            .onChange(of: invite == nil) { _, closed in
+                if closed { Task { await viewModel.load() } }
+            }
         }
     }
 

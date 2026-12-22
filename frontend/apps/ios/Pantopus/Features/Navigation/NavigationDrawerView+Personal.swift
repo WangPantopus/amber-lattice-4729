@@ -22,9 +22,11 @@ extension NavigationDrawerView {
             let newOrders = target.map { ActiveNowStore.shared.newOrders(businessId: $0.id) } ?? ActiveNowStore.shared.newBusinessOrders
             Button {
                 if let target {
-                    viewModel.pick(.business(target))
-                    dismiss()
-                    onSwitch(.business(target))
+                    clearing(.business) {
+                        viewModel.pick(.business(target))
+                        dismiss()
+                        onSwitch(.business(target))
+                    }
                 } else {
                     withAnimation(.easeOut(duration: 0.18)) { viewModel.isSwitcherOpen = true }
                     onSwitcherOpened?()
@@ -180,8 +182,10 @@ extension NavigationDrawerView {
     /// Business Mode's one-tap way back (spec 3.1, 3.3; R6): the Personal bar and menu.
     var backToPersonal: some View {
         Button {
-            dismiss()
-            onBackToHub()
+            clearing(.business) {
+                dismiss()
+                onBackToHub()
+            }
         } label: {
             HStack(spacing: Spacing.s2) {
                 Icon(.arrowLeft, size: 17, strokeWidth: 2.4, color: Theme.Color.primaryInk)

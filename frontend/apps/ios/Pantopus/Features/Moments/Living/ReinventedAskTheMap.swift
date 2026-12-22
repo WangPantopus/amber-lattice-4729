@@ -81,6 +81,8 @@ final class ReinventedMapAsk {
     }
 
     private(set) var lit: Lit?
+    /// Goes up with every answer that has a card: two questions can come back under the same headline.
+    private(set) var answers = 0
     private(set) var asking = false
     private(set) var error: String?
     @ObservationIgnored private var task: Task<Void, Never>?
@@ -139,6 +141,7 @@ final class ReinventedMapAsk {
                     fallbackTime: answer.fallbackTime,
                     fallbackCount: answer.fallbackCount
                 )
+                if answer.answer != nil { answers += 1 }
             } catch {
                 guard !Task.isCancelled, let self else { return }
                 self.error = await Self.words(for: error)

@@ -4,6 +4,8 @@ import SwiftUI
 
 public struct ReviewClaimDetailView: View {
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    @Environment(\.isOpenedBesideList) private var isOpenedBesideList
+    @Environment(\.besideList) private var besideList
     @State private var viewModel: ReviewClaimDetailViewModel
     @State private var showRejectSheet = false
     @State private var rejectNote: String = ""
@@ -32,10 +34,13 @@ public struct ReviewClaimDetailView: View {
             }
         }
         .accessibilityIdentifier("reviewClaimDetail")
-        .navigationBarBackButtonHidden(true)
+        // Beside the queue the bar's Back is the queue's.
+        .navigationBarBackButtonHidden(!isOpenedBesideList)
         .task { await viewModel.load() }
         .sheet(item: $evidenceTarget, onDismiss: { Task { await viewModel.load() } }, content: { target in
             PrivateClaimEvidenceView(model: target)
+                // A long page in a sheet: Apple's page-sized sheet on an iPad, so more of it shows; phones as before.
+                .presentationSizingPageOnIPad()
         })
         .overlay(alignment: .bottom) {
             if let toast = viewModel.toast {
@@ -61,6 +66,7 @@ public struct ReviewClaimDetailView: View {
                     if ok {
                         showRejectSheet = false
                         rejectNote = ""
+                        besideList?.itemChanged()
                     }
                 }
             } onCancel: {
@@ -83,7 +89,10 @@ public struct ReviewClaimDetailView: View {
                     onSend: {
                         Task {
                             let ok = await viewModel.submitChallenge()
-                            if ok { showChallengeSheet = false }
+                            if ok {
+                                showChallengeSheet = false
+                                besideList?.itemChanged()
+                            }
                         }
                     },
                     onBack: { showChallengeSheet = false }
@@ -218,7 +227,7 @@ public struct ReviewClaimDetailView: View {
             reviewingAction: viewModel.reviewingAction,
             acceptBlockedReason: viewModel.acceptBlockedReason(detail),
             acceptLabel: viewModel.acceptLabel(detail),
-            onAccept: { Task { _ = await viewModel.review(.approve) } },
+            onAccept: { Task { if await viewModel.review(.approve) { besideList?.itemChanged() } } },
             onChallenge: {
                 viewModel.prepareChallengeComposer()
                 showChallengeSheet = true

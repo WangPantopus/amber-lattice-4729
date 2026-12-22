@@ -185,6 +185,8 @@ extension View {
                 .presentationSizingPageOnIPad()
                 .presentationDragIndicator(.visible)
                 .presentationBackground(Theme.Color.appBg)
+                // Over a post opened beside a list, this sheet is a screen of its own: what it opens keeps its Back.
+                .environment(\.isOpenedBesideList, false)
                 .environment(\.colorScheme, systemScheme)
                 .preferredColorScheme(systemScheme)
         }

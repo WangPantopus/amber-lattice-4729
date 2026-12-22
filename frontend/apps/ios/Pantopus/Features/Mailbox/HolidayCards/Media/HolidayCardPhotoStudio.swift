@@ -40,10 +40,17 @@ struct HolidayCardPhotoStudio: View {
     @State private var cutting = false
     @State private var failed: String?
     @State private var size: CGSize = .zero
+    /// The card's column where there are two: on the open Duo the fold makes it narrower than half the width.
+    @State private var cardColumn: CGFloat = 0
+    /// The half-folded Duo's fold where it runs down the studio: one column keeps to its larger side.
+    @State private var fold: CGRect?
     @FocusState private var typing: Bool
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
     private static let maxZoom: CGFloat = 4
+    /// What the window keeps above and below the card in two columns: the status bar, the title row and its gap, and
+    /// a bottom margin.
+    private static let aboveAndBelowCard: CGFloat = 150
 
     init(viewModel: HolidayCardFlowViewModel, spec: HolidayCardPhotoCardSpec, year: Int) {
         self.viewModel = viewModel
@@ -69,6 +76,7 @@ struct HolidayCardPhotoStudio: View {
                     card(width: shownCardWidth)
                         .padding(.top, Spacing.s2)
                         .frame(maxWidth: .infinity)
+                        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { cardColumn = $0 }
                         .placeColumn(.leading, order: 0)
                     VStack(spacing: Spacing.s5) {
                         if let style, CardPhotoStyles.group(of: style).count > 1 {
@@ -95,6 +103,11 @@ struct HolidayCardPhotoStudio: View {
                 .padding(.horizontal, split ? WideLayout.margin : Spacing.s4)
                 .padding(.bottom, Spacing.s8)
                 .frame(maxWidth: .infinity)
+                // One column on the Duo half folded like a book (the accessibility sizes, where the columns don't
+                // split): on the larger side of the fold, not across it. Two columns already sit either side of it.
+                .padding(.leading, foldInsets.leading)
+                .padding(.trailing, foldInsets.trailing)
+                .readsActiveFold($fold)
             }
         }
         .scrollDismissesKeyboard(.interactively)
@@ -124,14 +137,23 @@ struct HolidayCardPhotoStudio: View {
         WideLayout.splits(width: size.width, dynamicTypeSize: dynamicTypeSize)
     }
 
+    /// The room left beside the one column so it sits on the larger side of a fold running down the studio (the leading
+    /// side when they match, as `besideFold()` picks); none in two columns, for a fold across it and everywhere else.
+    private var foldInsets: (leading: CGFloat, trailing: CGFloat) {
+        guard !isSplit, let fold, fold.height > fold.width, fold.minX > 0, fold.maxX < size.width else { return (0, 0) }
+        return fold.minX >= size.width - fold.maxX ? (0, size.width - fold.minX) : (fold.maxX, 0)
+    }
+
     /// The card's width: up to 340 in the phone's column; in two columns as wide as its column (up to 520), and short
     /// enough to show whole under the title.
     private var shownCardWidth: CGFloat {
         guard isSplit else { return max(0, min(size.width - Spacing.s8 * 2, 340)) }
-        let column = (min(HolidayCardPad.twoColumnsWidth, size.width - 2 * WideLayout.margin) - WideLayout.gap) / 2
+        // The column as laid out (each side of the Duo's fold there), else half the room before it is measured.
+        let half = (min(HolidayCardPad.twoColumnsWidth, size.width - 2 * WideLayout.margin) - WideLayout.gap) / 2
+        let column = cardColumn > 0 ? min(cardColumn, half) : half
         // The window's height, not the screen's: the keyboard coming up for the caption leaves the card as it is.
-        let byHeight = ((AppWindow.height ?? size.height) - 150) * CardTableShape.aspect
-        return max(340, min(column, 520, byHeight)).rounded(.down)
+        let byHeight = ((AppWindow.height ?? size.height) - Self.aboveAndBelowCard) * CardTableShape.aspect
+        return max(min(340, column), min(column, 520, byHeight)).rounded(.down)
     }
 
     private var top: some View {
@@ -472,21 +494,5 @@ private struct PhotoPlaceShape: Shape {
 
     func path(in _: CGRect) -> Path {
         CardPhotoFrontLayout.outline(window, frame: frame, style: style, u: u)
-    }
-}
-
-/// The studio over the send flow while "Make a photo card" is open.
-struct HolidayCardPhotoStudioCover: ViewModifier {
-    @Bindable var viewModel: HolidayCardFlowViewModel
-
-    func body(content: Content) -> some View {
-        content.fullScreenCover(isPresented: Binding(
-            get: { viewModel.makesPhotoCard && viewModel.photoCardSpec != nil },
-            set: { if !$0 { viewModel.makesPhotoCard = false } }
-        )) {
-            if let spec = viewModel.photoCardSpec {
-                HolidayCardPhotoStudio(viewModel: viewModel, spec: spec, year: viewModel.photoCardYear)
-            }
-        }
     }
 }

@@ -98,6 +98,7 @@ struct BusinessCatalogCategoriesView: View {
         } message: { category in
             Text("Delete “\(category.name)”? Items keep their prices but lose this grouping.")
         }
+        .presentationDetentsFittingContentOnIPad([.large])
     }
 
     // MARK: - Pieces

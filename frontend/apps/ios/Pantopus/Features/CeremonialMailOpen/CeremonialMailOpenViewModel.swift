@@ -156,10 +156,7 @@ public final class CeremonialMailOpenViewModel {
         let seal = CeremonialMailSealTone(wire: payload["sealChoice"]?.stringValue)
         let voiceUri = payload["voicePostscriptUri"]?.stringValue
         let body = item.base.content ?? ""
-        let paragraphs = body
-            .components(separatedBy: "\n\n")
-            .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
-            .filter { !$0.isEmpty }
+        let paragraphs = CeremonialMailLetter.paragraphs(in: body)
         let sender = CeremonialSenderCard(
             displayName: item.senderDisplay,
             handle: item.sender?.username,

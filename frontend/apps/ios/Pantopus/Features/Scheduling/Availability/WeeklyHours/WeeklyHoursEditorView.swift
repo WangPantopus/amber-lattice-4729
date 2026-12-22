@@ -48,10 +48,12 @@ struct WeeklyHoursEditorView: View {
                     onSelect: { viewModel.changeTimezone($0) },
                     onDone: { viewModel.showTimezoneSheet = false }
                 )
+                // A steady card on iPad: the search's results would otherwise grow and shrink it.
+                .frame(idealHeight: 560)
+                .presentationDetentsFittingContentOnIPad([.large])
             }
             .sheet(item: $viewModel.activeSheet) { sheet in
                 sheetContent(sheet)
-                    .presentationDragIndicator(.visible)
             }
             .alert("Couldn't save", isPresented: saveErrorPresented) {
                 Button("OK", role: .cancel) {}
@@ -102,10 +104,14 @@ struct WeeklyHoursEditorView: View {
                         if viewModel.allOff {
                             NoHoursWarningCard { viewModel.applyNineToFiveDefault() }
                         }
-                        nameGroup
-                        timezoneGroup
-                        weeklyHoursGroup
-                        linkGroup
+                        // Where the form holds two phone-wide columns, the week's hours sit beside the name,
+                        // timezone and links; elsewhere one column in this order.
+                        WideColumns {
+                            nameGroup.schedulingSection(.trailing, order: 0, spacing: Spacing.s3)
+                            timezoneGroup.schedulingSection(.trailing, order: 1, spacing: Spacing.s3)
+                            weeklyHoursGroup.schedulingSection(.leading, order: 2, spacing: Spacing.s3)
+                            linkGroup.schedulingSection(.trailing, order: 3, spacing: Spacing.s3)
+                        }
                     }
                 }
             }
@@ -233,8 +239,11 @@ struct WeeklyHoursEditorView: View {
             DateOverridesView(viewModel: viewModel.makeDateOverridesViewModel())
                 // Page-sized on an iPad, so the month sits beside the overrides and holidays.
                 .presentationSizingPageOnIPad()
+                .presentationDragIndicator(.visible)
         case .blockOff:
             BlockOffTimeView(viewModel: viewModel.makeBlockOffViewModel())
+                // A card sized to the short form on iPad (no handle there); the phone keeps its sheet and handle.
+                .presentationDetentsFittingContentOnIPad([.large], dragIndicator: .visible)
         }
     }
 

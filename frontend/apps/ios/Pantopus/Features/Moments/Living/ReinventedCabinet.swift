@@ -132,7 +132,10 @@ struct ReinventedCabinet: View {
     @State private var poster = false
     @State private var saving = false
 
-    private let columns = [GridItem(.flexible(), spacing: 8), GridItem(.flexible(), spacing: 8)]
+    /// 2 across on phones and in the Pulse list window; more where My Atlas spans a wider screen.
+    private var columns: [GridItem] {
+        WideLayout.gridColumns(phone: 2, minimum: 140, spacing: Spacing.s2)
+    }
 
     var body: some View {
         // A stack, not a Group: with nothing in it yet a Group never appears, so its task would never read.
@@ -242,25 +245,54 @@ private struct ReinventedPosterView: View {
     @State private var picture: Image?
     @Environment(\.dismiss) private var dismiss
     @Environment(\.displayScale) private var displayScale
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    /// The sheet's room under its bar, for the poster's size beside its Share.
+    @State private var room: CGSize = .zero
+
+    /// Save or share and its line, beside the poster.
+    private static let besideWidth: CGFloat = 260
+
+    /// The poster beside its Share: the width left beside it, no wider than lets the whole poster (about its width
+    /// plus 180 pt tall with its year and numbers) show in the sheet's height, never under a phone's 360.
+    private static func posterWidth(in room: CGSize) -> CGFloat {
+        let left = room.width - 2 * Spacing.s4 - Spacing.s6 - besideWidth
+        let whole = room.height - 2 * Spacing.s4 - 180
+        return max(360, min(left, whole)).rounded(.down)
+    }
 
     var body: some View {
         NavigationStack {
             ScrollView {
                 if let poster {
-                    VStack(spacing: Spacing.s4) {
+                    // Where the sheet holds two phone-wide columns (a page sheet on an iPad), the poster as large as the
+                    // sheet's height lets it show whole, with Save or share beside it; elsewhere the poster over its
+                    // Share, as before.
+                    let beside = WideLayout.splits(
+                        width: room.width - 2 * Spacing.s4 + 2 * WideLayout.margin,
+                        dynamicTypeSize: dynamicTypeSize
+                    )
+                    let layout = beside
+                        ? AnyLayout(HStackLayout(alignment: .top, spacing: Spacing.s6))
+                        : AnyLayout(VStackLayout(spacing: Spacing.s4))
+                    layout {
                         ReinventedPosterArt(poster: poster, pictures: true)
                             .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
-                        if let picture {
-                            ShareLink(item: picture, preview: SharePreview("Pantopus \(String(year))", image: picture)) {
-                                Text("Save or share the picture")
-                                    .pulseFont(15, weight: .bold)
+                            .frame(width: beside ? Self.posterWidth(in: room) : nil)
+                        VStack(alignment: beside ? .leading : .center, spacing: Spacing.s4) {
+                            if let picture {
+                                ShareLink(item: picture, preview: SharePreview("Pantopus \(String(year))", image: picture)) {
+                                    Text("Save or share the picture")
+                                        .pulseFont(15, weight: .bold)
+                                }
+                                .accessibilityIdentifier("reinventedPoster.share")
                             }
-                            .accessibilityIdentifier("reinventedPoster.share")
+                            Text("Made on this phone. Nothing is shared unless you share it.")
+                                .pulseFont(13)
+                                .foregroundStyle(Theme.Color.appTextSecondary)
                         }
-                        Text("Made on this phone. Nothing is shared unless you share it.")
-                            .pulseFont(13)
-                            .foregroundStyle(Theme.Color.appTextSecondary)
+                        .frame(width: beside ? Self.besideWidth : nil)
                     }
+                    .frame(maxWidth: .infinity)
                     .padding(Spacing.s4)
                 } else if failed {
                     Text("Your poster couldn't load. Try again later.")
@@ -269,6 +301,8 @@ private struct ReinventedPosterView: View {
                     ProgressView().padding(Spacing.s6)
                 }
             }
+            // Already the room inside the bar and the sheet's edges: the insets a proxy reports are outside its size.
+            .onGeometryChange(for: CGSize.self) { $0.size } action: { room = $0 }
             .navigationTitle("Your \(String(year))")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Close") { dismiss() } } }

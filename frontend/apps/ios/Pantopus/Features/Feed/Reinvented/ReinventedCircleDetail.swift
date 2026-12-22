@@ -65,32 +65,45 @@ struct ReinventedCircleDetail: View {
 
     private func page(_ circle: ReinventedCircleDTO) -> some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: Spacing.s4) {
-                magazineButton(circle)
-                members(circle)
-                Toggle(isOn: Binding(get: { circle.myKeepFaded }, set: { keep in
-                    Task { await model.send(ReinventedCirclesEndpoints.keepFaded(circle.id, keep: keep)) }
-                })) {
-                    Text(ReinventedCircleWords.keep)
-                        .pulseFont(13.5)
-                        .foregroundStyle(Theme.Color.appText)
+            // Where the sheet holds two phone-wide columns: the magazine and who's in it on the left, one's own choices and
+            // the maker's controls on the right. Elsewhere one column, as before.
+            WideColumns {
+                VStack(alignment: .leading, spacing: Spacing.s4) {
+                    magazineButton(circle)
+                    members(circle)
                 }
-                .tint(Theme.Color.primarySolid)
-                .disabled(model.busy)
-                .accessibilityIdentifier("reinventedCircles.keep")
-                ReinventedCircleWindowChoice(circleId: circle.id) // phase 4: homes talk to homes (CONTRACT 9f)
-                if circle.mine { makerControls(circle) }
-                if let problem = model.problem { ReinventedCircleProblem(problem) }
-                HStack(spacing: Spacing.s2) {
-                    ReinventedCircleButton("Leave", busy: model.busy) { confirming = .leave }
-                        .accessibilityIdentifier("reinventedCircles.leave")
-                    if circle.mine {
-                        ReinventedCircleButton("End the circle", danger: true, busy: model.busy) { confirming = .end }
-                            .accessibilityIdentifier("reinventedCircles.end")
-                    }
-                }
+                .placeColumn(.leading, order: 0)
+                choices(circle)
+                    .padding(.top, Spacing.s4)
+                    .placeColumn(.trailing, order: 1, trimsTop: Spacing.s4)
             }
             .padding(Spacing.s4)
+        }
+    }
+
+    private func choices(_ circle: ReinventedCircleDTO) -> some View {
+        VStack(alignment: .leading, spacing: Spacing.s4) {
+            Toggle(isOn: Binding(get: { circle.myKeepFaded }, set: { keep in
+                Task { await model.send(ReinventedCirclesEndpoints.keepFaded(circle.id, keep: keep)) }
+            })) {
+                Text(ReinventedCircleWords.keep)
+                    .pulseFont(13.5)
+                    .foregroundStyle(Theme.Color.appText)
+            }
+            .tint(Theme.Color.primarySolid)
+            .disabled(model.busy)
+            .accessibilityIdentifier("reinventedCircles.keep")
+            ReinventedCircleWindowChoice(circleId: circle.id) // phase 4: homes talk to homes (CONTRACT 9f)
+            if circle.mine { makerControls(circle) }
+            if let problem = model.problem { ReinventedCircleProblem(problem) }
+            HStack(spacing: Spacing.s2) {
+                ReinventedCircleButton("Leave", busy: model.busy) { confirming = .leave }
+                    .accessibilityIdentifier("reinventedCircles.leave")
+                if circle.mine {
+                    ReinventedCircleButton("End the circle", danger: true, busy: model.busy) { confirming = .end }
+                        .accessibilityIdentifier("reinventedCircles.end")
+                }
+            }
         }
     }
 

@@ -11,9 +11,9 @@
 //  `.contextMenu` already does. There is no pointer on a phone, so phones are
 //  unchanged.
 //
-//  Nothing has these yet: each screen puts one on its own controls (bs-core
-//  decides whether the shared button and row styles in `Core/Design` carry
-//  them). A disabled control gets none.
+//  The shared buttons and chips (`Core/Design/Components`, the filter sheets')
+//  and the rows of `ListOfRowsView` carry these; each screen puts one on its
+//  own controls. A disabled control gets none.
 //
 
 import SwiftUI
