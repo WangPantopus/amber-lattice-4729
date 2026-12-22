@@ -426,6 +426,7 @@ private struct AddHomeCheckedAddress: View {
                 AddHomeCheckedMap(
                     address: viewModel.geocodedAddress,
                     isChecking: viewModel.isCheckingAddress,
+                    found: viewModel.foundPlace,
                     height: 260
                 )
             }
@@ -811,6 +812,8 @@ private struct AddHomeErrorBanner: View {
         .padding(Spacing.s3)
         .background(Theme.Color.errorBg)
         .clipShape(RoundedRectangle(cornerRadius: Radii.md, style: .continuous))
+        // A line of text to read, not the window's whole width.
+        .frame(maxWidth: 672, alignment: .leading)
         .accessibilityIdentifier("addHomeErrorBanner")
     }
 }
