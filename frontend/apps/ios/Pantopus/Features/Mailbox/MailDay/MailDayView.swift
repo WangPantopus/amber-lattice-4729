@@ -279,6 +279,7 @@ public struct MailDayView: View {
                 .padding(.horizontal, 10)
                 .padding(.vertical, 6)
                 .pointerHighlight()
+                .mailTapReach(vertical: 9)
             }
         )
         .buttonStyle(.plain)

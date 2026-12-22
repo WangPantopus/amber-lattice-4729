@@ -41,6 +41,7 @@ struct HolidayCardListChips: View {
                             .overlay(Capsule().strokeBorder(MailPaper.cardFieldEdge, lineWidth: 1))
                             .contentShape(Capsule())
                             .pointerLift(cornerRadius: Radii.pill)
+                            .mailTapReach(vertical: Spacing.s1)
                         }
                         .buttonStyle(.plain)
                         .accessibilityLabel("Take \(entry.name) off the list")

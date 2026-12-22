@@ -519,6 +519,7 @@ public struct HomeRecordsView: View {
                     .background(Theme.Color.homeSolid)
                     .clipShape(Capsule())
                     .pointerLift(cornerRadius: Radii.pill)
+                    .mailTapReach(horizontal: Spacing.s1, vertical: Spacing.s2)
             })
             .buttonStyle(.plain)
             .disabled(viewModel.allAssets.isEmpty)
