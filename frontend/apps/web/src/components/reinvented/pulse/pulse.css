@@ -1434,6 +1434,12 @@
   padding: 4px 12px calc(var(--rp-sheet-below, 0px) + 24px);
   transition: opacity 0.16s ease;
 }
+/* Small, and opened by a swipe up (listPull.ts): a drag up or down on it is the page's own, sideways stays the browser's. Said
+   again on the strips in it, as whatever scrolls starts over with a `touch-action` of its own. */
+.rp-list[data-pull],
+.rp-list[data-pull] :is(.rp-alive-row, .hw-windows ul) {
+  touch-action: pan-x;
+}
 /* At peek on phone width, hide clipped list rows so nothing bleeds behind translucent bottom chrome. */
 .rp-sheet[data-rest='peek']:not([data-dragging]) .rp-list {
   opacity: 0;

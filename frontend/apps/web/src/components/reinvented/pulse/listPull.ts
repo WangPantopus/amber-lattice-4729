@@ -3,9 +3,11 @@
 // down, it goes the same way back. A wheel or a trackpad down over the small list does the same. The sheet decides where it
 // rests (PulseSheet), and an open list is the browser's own scroll again from the next touch on.
 //
-// The touches are the page's own from the first move: Safari decides on that one whether a touch scrolls, and never hands
-// it over later. A drag that starts sideways, or down, or on a control that is dragged itself, stays the browser's or the
-// control's.
+// While the list is small its drags up and down are the page's own, and the browser is told so before a finger lands
+// (`data-pull`: `touch-action` in pulse.css). Taking the touches as they come was not enough in Safari, which reports the
+// smallest wobble of a finger (Chrome doesn't): held back from its first move, a tap that wobbled got no click; held back once
+// it was clearly a drag, Safari's own scroll had often begun too, and the list went twice as far as the finger. A drag
+// sideways on a strip, and one on a control that is dragged itself, stay the browser's or the control's.
 
 /** How long a pause before letting go counts as no fling, in milliseconds. */
 const PAUSE_MS = 90;
@@ -27,25 +29,26 @@ export interface PullSheet {
   letGo(offset: number, speed: number): void;
 }
 
-/** A control that is dragged itself: a field, a slider, a video, or anything that keeps its touches from the browser. */
+/** A control that is dragged itself: a slider, the field being written in, or anything that keeps its touches from the browser. */
 function dragsItself(target: EventTarget | null, list: HTMLElement): boolean {
   for (let el = target instanceof Element ? target : null; el && el !== list; el = el.parentElement) {
-    if (el.matches('input, textarea, select, video[controls], audio, [role="slider"], [contenteditable="true"]')) return true;
+    if (el.matches('input[type="range"], [role="slider"], input:focus, textarea:focus, [contenteditable="true"]:focus')) return true;
     if (getComputedStyle(el).touchAction === 'none') return true;
   }
   return false;
 }
-/** Inside a strip that scrolls sideways ("Alive right now"). */
+/** Where a drag sideways does something: a strip that scrolls ("Alive right now"), or a video's or a sound's own controls. */
 function inStrip(target: EventTarget | null, list: HTMLElement): boolean {
   for (let el = target instanceof Element ? target : null; el && el !== list; el = el.parentElement) {
+    if (el.matches('video[controls], audio')) return true;
     if (el.scrollWidth > el.clientWidth + 1 && /auto|scroll/.test(getComputedStyle(el).overflowX)) return true;
   }
   return false;
 }
 
 /**
- * Listens on the list. `arm` says whether a pull may begin (the sheet is at half): the moves are listened to only then, so
- * an open list scrolls without waiting for this. `off` lets everything go.
+ * Listens on the list. `arm` says whether a pull may begin (the sheet is at half): only then are its drags the page's own and
+ * its moves listened to, so an open list scrolls as the browser has it. `off` lets everything go.
  */
 export function pullList(list: HTMLElement, sheet: PullSheet): { arm(on: boolean): void; off(): void } {
   let touch: { id: number; x: number; y: number; strip: boolean; on: boolean; base: number; top: number; at: number; trail: { y: number; t: number }[] } | null = null;
@@ -114,16 +117,16 @@ export function pullList(list: HTMLElement, sheet: PullSheet): { arm(on: boolean
     if (!g.on) {
       const up = g.y - t.clientY,
         side = Math.abs(t.clientX - g.x);
-      if (!up && !side) return;
-      // Down, or sideways on a strip: the browser's from here on. (Elsewhere nothing goes sideways, so a drag up that
-      // begins a little askew is still a drag up.)
-      if (!e.cancelable || up < 0 || (side >= up && (g.strip || side > SLOP_PX))) {
+      // Too little to tell: a tap wobbles as much.
+      if (Math.hypot(up, side) < SLOP_PX) return;
+      // Sideways: the strip's from here on. (Elsewhere nothing goes sideways, so a drag that begins askew, as a thumb's does,
+      // is still a drag up.)
+      if (!e.cancelable || side > (g.strip ? 1 : 2) * Math.abs(up)) {
         touch = null;
         unfollow();
         return;
       }
       e.preventDefault();
-      if (Math.hypot(up, side) < SLOP_PX) return;
       g.on = true;
       // From where the finger is now, so nothing jumps by the slop.
       g.y = t.clientY;
@@ -148,9 +151,11 @@ export function pullList(list: HTMLElement, sheet: PullSheet): { arm(on: boolean
       last = g.trail[g.trail.length - 1];
     const speed = cancelled || last.t <= first.t || at - last.t > PAUSE_MS ? 0 : (last.y - first.y) / (last.t - first.t);
     const offset = g.base - (g.y - last.y);
-    if (offset > 0) return sheet.letGo(Math.min(g.base, offset), speed);
-    sheet.letGo(0, 0);
-    if (Math.abs(speed) > 0.2 && !window.matchMedia('(prefers-reduced-motion: reduce)').matches) glideOn(-speed);
+    const open = offset <= 0;
+    sheet.letGo(open ? 0 : Math.min(g.base, offset), open ? 0 : speed);
+    // The list goes on by itself where the fling was the list's: open, or down with the sheet at its rest.
+    const flung = open ? Math.abs(speed) > 0.2 : offset >= g.base && speed > 0.2;
+    if (flung && !window.matchMedia('(prefers-reduced-motion: reduce)').matches) glideOn(-speed);
   };
   /** The list goes on by itself after a flick, slowing down as a phone's own scroll does. */
   const glideOn = (speed: number) => {
@@ -216,6 +221,7 @@ export function pullList(list: HTMLElement, sheet: PullSheet): { arm(on: boolean
   const arm = (on: boolean) => {
     list.removeEventListener('touchmove', onMove);
     list.removeEventListener('wheel', onWheel);
+    list.toggleAttribute('data-pull', on);
     if (!on) return;
     list.addEventListener('touchmove', onMove, { passive: false });
     list.addEventListener('wheel', onWheel, { passive: false });
