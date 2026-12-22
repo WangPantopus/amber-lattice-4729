@@ -58,6 +58,15 @@ final class CustomerHubOpenings {
 }
 
 extension CustomerHubViewModel {
+    /// Beside a list with nothing opened yet. Active says how many it lists, as its tab does.
+    var besideWords: String {
+        switch activeCount {
+        case 0: "Pick one to see it here."
+        case 1: "1 active. Pick it to see it here."
+        default: "\(activeCount) active. Pick one to see it here."
+        }
+    }
+
     /// Nil for a row that opens elsewhere, or nothing.
     func opening(ofRow id: String) -> CustomerHubOpening? {
         if let order = Self.rest(of: id, after: "customerHub.pickup.") { return .order(id: order) }
@@ -85,7 +94,7 @@ extension ListOfRowsView where DataSource == CustomerHubViewModel {
         keeping openings: CustomerHubOpenings
     ) -> Self {
         guard let openBeside else { return self }
-        return opensBeside { row in
+        return opensBeside(placeholder: viewModel.besideWords) { row in
             guard let opening = openings.opening(ofRow: row.id, in: viewModel) else { return nil }
             let screen: AnyView? = switch opening {
             case let .order(id): openBeside(HubRoute.order(id: id))
