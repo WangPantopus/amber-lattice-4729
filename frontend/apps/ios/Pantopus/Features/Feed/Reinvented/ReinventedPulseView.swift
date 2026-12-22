@@ -255,7 +255,7 @@ struct ReinventedPulseView: View {
         if model.box != nil, map.light(map.pin(ofMoment: moment.id), in: model.box) { model.flying(toRow: "moment-\(moment.id)") }
         if RetakePrompt.shared.opens(moment) { return }
         if ConvergencePrompt.shared.opens(moment) { return }
-        if PinboardPrompt.shared.opens(moment) { return }
+        if PinboardPrompt.shared.opens(moment, in: postWindow) { return }
         // Ended for everyone, it is here only because it was kept (LEAD-9 13:3x): the viewer would say "ended".
         if let end = moment.expiresAtDate, end <= Date() {
             if !postWindow.open(kept: moment) { keptItem = moment }

@@ -218,9 +218,6 @@ struct ReinventedPostWindowHost: View {
         .animation(reduceMotion ? nil : .spring(response: 0.35, dampingFraction: 0.86), value: model.showing)
         .readsMomentsDuoScreen($duo)
         .onChange(of: wide, initial: true) { _, wide in model.became(wide: wide) }
-        // A pinboard opened from the list, and its pieces, show in this window while it is on screen.
-        .onAppear { PinboardPrompt.shared.window = model }
-        .onDisappear { if PinboardPrompt.shared.window === model { PinboardPrompt.shared.window = nil } }
         .onChange(of: model.showing) { old, new in
             if old != nil, new == nil { map.reread() }
         }
@@ -281,7 +278,7 @@ struct ReinventedPostWindowHost: View {
                         }
                     }
                 } else if let board = model.board {
-                    MomentPinboardView(id: board) { opened in leave { PinboardPrompt.shared.addPiece(to: opened) } }
+                    MomentPinboardView(id: board, window: model) { opened in leave { PinboardPrompt.shared.addPiece(to: opened) } }
                         .id(board)
                 } else if let kept = model.kept {
                     ReinventedKeptItem(moment: kept, onClose: { model.close() }, onAuthor: keptAuthor(kept))
