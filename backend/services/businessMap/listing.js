@@ -10,6 +10,7 @@
 // (evicted immediately via LISTEN/NOTIFY on override/claim/report), while recomputing `open_now` and `open_line`
 // dynamically on every request so open status is always exact to the minute.
 
+const crypto = require('node:crypto');
 const supabaseAdmin = require('../../config/supabaseAdmin');
 const logger = require('../../utils/logger');
 const metrics = require('../../utils/metrics');
@@ -124,27 +125,22 @@ async function claimedByOf(ex, pantopusId) {
   };
 }
 
-function buildEtag(release, id, overrideUpdatedAt, claimedBusinessId) {
-  const ovStamp = overrideUpdatedAt ? String(Date.parse(overrideUpdatedAt) || overrideUpdatedAt) : '0';
-  const claimTag = claimedBusinessId ? String(claimedBusinessId).slice(0, 8) : '0';
-  return `W/"${release || 'none'}-${id}-${ovStamp}-${claimTag}"`;
-}
+/** The card's version mark, of all it says: a browser that has it is told "nothing changed" only when nothing did. */
+const etagOf = (card) => `W/"${crypto.createHash('sha256').update(JSON.stringify(card)).digest('base64url').slice(0, 22)}"`;
 
 function materializeCard(entry) {
   const open = entry.hours
     ? openState(entry.hours, entry.openLat, entry.openLng)
     : { open_now: null, open_line: null };
-  return {
-    card: {
-      listing: {
-        ...entry.baseListing,
-        open_now: open.open_now,
-        open_line: open.open_line,
-      },
-      attribution: ATTRIBUTION,
+  const card = {
+    listing: {
+      ...entry.baseListing,
+      open_now: open.open_now,
+      open_line: open.open_line,
     },
-    etag: entry.etag,
+    attribution: ATTRIBUTION,
   };
+  return { card, etag: etagOf(card) };
 }
 
 /** @returns {Promise<{ card: { listing, attribution }, etag: string } | null>} null: answer 404 */
@@ -213,7 +209,6 @@ async function listingCardWithMeta(id) {
           openLng: effectiveLng,
           overrideUpdatedAt,
           claimedBusinessId,
-          etag: buildEtag('osm', liveId, overrideUpdatedAt, claimedBusinessId),
         };
       }, flightKey);
 
@@ -277,7 +272,6 @@ async function listingCardWithMeta(id) {
           openLng: effective.lng,
           overrideUpdatedAt,
           claimedBusinessId,
-          etag: buildEtag('sub', liveId, overrideUpdatedAt, claimedBusinessId),
         };
       }, flightKey);
 
@@ -344,7 +338,6 @@ async function listingCardWithMeta(id) {
         openLng: effective.lng,
         overrideUpdatedAt,
         claimedBusinessId,
-        etag: buildEtag(release, liveId, overrideUpdatedAt, claimedBusinessId),
       };
     }, flightKey);
 

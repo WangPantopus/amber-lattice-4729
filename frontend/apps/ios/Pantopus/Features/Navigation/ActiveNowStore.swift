@@ -99,6 +99,7 @@ final class ActiveNowStore {
     func signedIn(account: String?) {
         guard account != self.account else { return }
         self.account = account
+        cameBack()
         generation += 1
         readNumber += 1
         refreshing?.cancel()
@@ -118,6 +119,13 @@ final class ActiveNowStore {
             askedEarly = false
             refresh()
         }
+    }
+
+    /// The app is in front (opened, or back again): the cards on the Lock Screen are followed, and those that are over go.
+    func cameBack() {
+        guard account != nil else { return }
+        GigLiveActivityController.shared.resume()
+        OrderLiveActivityController.shared.resume()
     }
 
     /// Reads everything again; a newer read replaces one still in flight.
@@ -280,6 +288,8 @@ extension ActiveNowStore {
         }
         guard let open, isCurrent(read) else { return false }
         pickups = open.sorted { ($0.status == .ready ? 0 : 1) < ($1.status == .ready ? 0 : 1) }
+        // One placed on the web, or for later, gets its card on the Lock Screen here.
+        pickups.forEach(OrderLiveActivityController.shared.follow)
         return true
     }
 

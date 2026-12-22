@@ -527,6 +527,8 @@ public struct RootTabView: View {
                 Task { await cardDoors.refresh(account: signedInUserID) }
                 // Mail may have come while the app was away.
                 mailBadgeStore.refresh()
+                // So may an order's or a task's last word, on its card on the Lock Screen.
+                ActiveNowStore.shared.cameBack()
                 // Business Mode entered without a signal: what the person may open is read now.
                 if model.businessMode != nil, model.businessMode?.access == nil { readBusinessAccessAgain() }
             }
