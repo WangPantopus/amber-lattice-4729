@@ -52,6 +52,7 @@ struct InboxSplitView<List: View, Destination: View>: View {
                 .environment(\.selectedConversationRowId, selectedRowId)
                 .opacity(searching ? 0 : 1)
                 .allowsHitTesting(!searching)
+                .keysRest(while: searching)
                 .accessibilityHidden(searching)
             if searching {
                 destination(.search)
