@@ -28,7 +28,9 @@ import SwiftUI
 /// Typed routes within the Pulse tab's NavigationStack.
 public enum PulseRoute: Hashable {
     case post(postId: String)
-    case compose(intent: String)
+    /// `opening` counts the composers opened from the new Pulse's +: each is a place of its own. Two alike would share
+    /// one draft, and what the Studio handed over was lost under a post half written there already.
+    case compose(intent: String, opening: Int = 0)
     /// "Repost with your words" from a feed card: the composer with the post quoted under the text box.
     case quote(PulseComposeQuote)
     case editPost(postId: String)
@@ -364,7 +366,7 @@ public struct PulseTabRoot: View {
             // a new identity gives the new post its own view model and load.
             .id(postId)
             .onDisappear { router.completePostArrival(id: postId) }
-        case let .compose(intent):
+        case let .compose(intent, _):
             PulseComposeFlowView(
                 prefillFeedIntent: PulseIntent(rawValue: intent),
                 session: detailModels.composeSession(for: route, userId: currentUserId),
