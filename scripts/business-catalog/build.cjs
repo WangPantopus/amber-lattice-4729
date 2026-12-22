@@ -69,6 +69,15 @@ const SHARED_DOMAINS = [
   'homeadvisor.com', 'thumbtack.com', 'houzz.com', 'porch.com', 'vagaro.com', 'booksy.com', 'styleseat.com',
   'mindbodyonline.com', 'schedulicity.com', 'opentable.com', 'resy.com', 'business.google.com', 'myshopify.com',
   'shopify.com', 'square.com', 'gloriafood.com', 'menufy.com', 'clover.com', 'wix.com', 'squarespace.com',
+  // Nor is a money desk's, an ordering or booking service's, a short link's or a directory's page about a shop its own.
+  'westernunion.com', 'moneygram.com', 'bytefederal.com', 'coinflip.tech', 'order.online', 'chownow.com', 'slicelife.com',
+  'seamless.com', 'postmates.com', 'ezcater.com', 'beyondmenu.com', 'allmenus.com', 'menupix.com', 'groupon.com',
+  'airbnb.com', 'vrbo.com', 'booking.com', 'massagebook.com', 'withcherry.com', 'eventbrite.com', 'zeffy.com', 'paypal.com',
+  'ebay.com', 'bit.ly', 'tinyurl.com', 'g.co', 'share.google', 'forms.gle', 'msha.ke', 'bio.site', 'wikipedia.org',
+  'foursquare.com', 'psychologytoday.com', 'healthgrades.com', 'zillow.com', 'realtor.com', 'homesnap.com',
+  'apartments.com', 'loopnet.com', 'parkopedia.com', 'roadtrippers.com', 'eventseeker.com', 'cityseekr.com',
+  'chamberofcommerce.com', 'local.yahoo.com', 'superpages.com', 'dexknows.com', 'citysearch.com', 'locality.com',
+  'manta.com', 'bizapedia.com', 'buzzfile.com', 'dandb.com',
 ];
 
 function parseArgs(argv) {
@@ -469,19 +478,22 @@ async function main() {
     CREATE TABLE fake_brands AS ${fakeBrandsSql('src')};
     -- Some chains' store finders put the branch in the name: "Grants Pass" for a KeyBank, "SE G St" for a Jiffy Lube.
     -- A name that is just the town gives way to the chain's; where a finder names its stores so, every one of them does,
-    -- with what else the name says behind it. Agents, dealers and shops with a name of their own keep it.
+    -- with what else the name says behind it. Agents, dealers and shops with a name of their own keep it, and so does one
+    -- with the chain's initials ("AAA Mission Viejo South").
     CREATE TABLE branches AS SELECT rid, brand, source = 'alltheplaces' OR coalesce(ovt_dataset = 'AllThePlaces', FALSE) AS finder,
-      coalesce(starts_with(lower(name), lower(city)) AND regexp_full_match(lower(name)[length(city) + 1:], '(,? +[a-z]{2})?( *\\(.*\\))?'), FALSE)
-        OR regexp_full_match(name, '[^,]+, [A-Z]{2}') AS town,
-      coalesce(contains(lower(street), lower(name)), FALSE) AS street_only
-      FROM src WHERE brand_wikidata IS NOT NULL AND name IS NOT NULL
-        AND NOT contains(regexp_replace(lower(name), '[^a-z0-9]+', '', 'g'), left(regexp_replace(lower(brand), '[^a-z0-9]+', '', 'g'), 4));
+      coalesce(starts_with(lower(name), lower(city)) AND regexp_full_match(lower(name)[length(city) + 1:], '(,? +[a-z]{2})?( *\\(.*\\))?'), FALSE) AS town,
+      coalesce(contains(lower(street), lower(name)), FALSE) OR regexp_full_match(name, '[^,]+, [A-Z]{2}') AS place_only,
+      regexp_matches(lower(name), '\\b(agency|llc|inc|lp|llp|pllc|corp|od|dds)\\b')
+        OR (length(initials) >= 3 AND regexp_matches(upper(name), '\\b' || initials || '\\b')) AS own_name
+      FROM (SELECT *, regexp_replace(upper(brand), '([A-Z0-9])[A-Z0-9'']*[^A-Z0-9'']*', '\\1', 'g') AS initials FROM src
+        WHERE brand_wikidata IS NOT NULL AND name IS NOT NULL
+          AND NOT contains(regexp_replace(lower(name), '[^a-z0-9]+', '', 'g'), left(regexp_replace(lower(brand), '[^a-z0-9]+', '', 'g'), 4)));
     CREATE TABLE branch_finders AS SELECT brand FROM branches
       JOIN (SELECT brand, count(*) AS n FROM src WHERE brand_wikidata IS NOT NULL
               AND (source = 'alltheplaces' OR ovt_dataset = 'AllThePlaces') GROUP BY 1) USING (brand)
-      WHERE finder GROUP BY brand, n HAVING count(*) >= n * 0.9 AND count(*) FILTER (WHERE town OR street_only) >= greatest(3, n * 0.08);
-    UPDATE src SET name = CASE WHEN b.town OR b.street_only THEN src.brand ELSE src.brand || ' – ' || src.name END
-      FROM branches b WHERE b.rid = src.rid AND (b.town OR (b.finder AND b.brand IN (SELECT brand FROM branch_finders)));
+      WHERE finder GROUP BY brand, n HAVING count(*) >= n * 0.9 AND count(*) FILTER (WHERE town OR place_only) >= greatest(3, n * 0.08);
+    UPDATE src SET name = CASE WHEN b.town OR b.place_only THEN src.brand ELSE src.brand || ' – ' || src.name END
+      FROM branches b WHERE b.rid = src.rid AND NOT b.own_name AND (b.town OR (b.finder AND b.brand IN (SELECT brand FROM branch_finders)));
     DROP TABLE branches; DROP TABLE branch_finders;
     CREATE VIEW src2 AS SELECT * EXCLUDE (region), ${stateCodeSql('region')} AS state,
       nullif(regexp_extract(postcode, '^\\s*(\\d{5})', 1), '') AS zip5,
@@ -913,13 +925,23 @@ async function main() {
   // Many sources write towns in capitals: a card shows the spelling most other listings of that town have.
   const oneCase = (city) => `(${city} = upper(${city}) OR ${city} = lower(${city}))`;
   const titleCaseSql = (text) => `array_to_string(list_transform(string_split(lower(${text}), ' '), lambda w: upper(w[1]) || w[2:]), ' ')`;
+  // "10000 SE 82ND AVE" and "10000 Se 82nd Ave" are both shown as "10000 SE 82nd Ave".
+  const streetSql = (street) => {
+    const words = `array_to_string(list_transform(string_split(${street}, ' '), lambda w: CASE
+      WHEN regexp_full_match(w, '[0-9]+(ST|ND|RD|TH)[^A-Z0-9]*') THEN lower(w) WHEN regexp_matches(w, '[0-9]|^([A-Z]\\.)+$') THEN w
+      ELSE array_to_string(list_transform(string_split(w, '-'), lambda p: p[1] || lower(p[2:])), '-') END), ' ')`;
+    const spelled = ['Ne', 'Nw', 'Se', 'Sw', 'Us', 'Mlk'].reduce((sql, w) => `regexp_replace(${sql}, '\\b${w}\\b', '${w.toUpperCase()}', 'g')`,
+      `CASE WHEN ${street} = upper(${street}) THEN ${words} ELSE ${street} END`);
+    return `regexp_replace(${spelled}, '\\bSr ([0-9])', 'SR \\1', 'g')`;
+  };
   await run(`
     CREATE TABLE towns AS SELECT state, upper(city) AS town, first(city ORDER BY n DESC, city) AS city
       FROM (SELECT state, city, count(*) AS n FROM shown WHERE has_place_listing AND city IS NOT NULL AND NOT ${oneCase('city')} GROUP BY ALL)
       GROUP BY ALL;
     CREATE TABLE final AS SELECT gid.pantopus_id, s.source, s.name, s.brand,
       CASE WHEN s.has_place_listing OR s.permit_key IS NOT NULL THEN ${label} ELSE s.category_code END AS category,
-      s.category_code, s.categories, s.street,
+      s.category_code, s.categories,
+      CASE WHEN s.has_place_listing OR s.permit_key IS NOT NULL THEN ${streetSql('s.street')} ELSE s.street END AS street,
       CASE WHEN ${oneCase('s.city')} THEN coalesce(t.city, ${titleCaseSql('s.city')}) WHEN s.permit_key IS NOT NULL THEN coalesce(t.city, s.city)
         ELSE s.city END AS city, s.state, s.zipcode, s.lat, s.lng,
       s.phone_e164, s.phone_is_registry, s.extra_reg_phone_e164,

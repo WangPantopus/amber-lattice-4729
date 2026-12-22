@@ -55,6 +55,7 @@ const NOT_BUSINESS_ATP = [
 // "Alma, MI"), and Seattle's ball fields, courts and wading pools, which call themselves sports centres.
 const NOT_BUSINESS_FEEDS = [
   'national_register_of_historic_places', 'our_airports', 'gbfs', 'amtrak_ca_us',
+  'stasher', // luggage kept in other people's shops, under the shop's name and with no address
   'seattle_parks_and_recreation_baseball_fields_us', 'seattle_parks_and_recreation_basketball_courts_us',
   'seattle_parks_and_recreation_tennis_courts_us', 'seattle_parks_and_recreation_wading_pools_us',
 ];
@@ -177,7 +178,26 @@ const PLAIN_KINDS = {
   'shop=video_games': 'Video game store', 'shop=party': 'Party supply store', 'shop=craft': 'Craft store',
   'shop=pastry': 'Bakery', 'shop=beauty': 'Beauty salon', 'shop=hairdresser': 'Hair salon',
   'shop=mobile_phone': 'Cell phone store', 'shop=medical_supply': 'Medical supply store', 'shop=gas': 'Gas supplier',
-  'shop=storage_rental': 'Self storage', 'shop=plant_hire': 'Equipment rental',
+  'shop=storage_rental': 'Self storage', 'shop=plant_hire': 'Equipment rental', 'shop=sports': 'Sporting goods store',
+  'shop=copyshop': 'Print and copy shop', 'shop=books': 'Bookstore', 'shop=electronics': 'Electronics store',
+  'shop=stationery': 'Stationery store', 'shop=cosmetics': 'Cosmetics store', 'shop=trade': 'Building supply store',
+  'shop=hairdresser_supply': 'Beauty supply store', 'shop=nutrition_supplements': 'Vitamins and supplements store',
+  'shop=fashion_accessories': 'Fashion accessories store', 'shop=swimming_pool': 'Pool supply store', 'shop=pet': 'Pet store',
+  'shop=carpet': 'Carpet store', 'shop=flooring': 'Flooring store', 'shop=tiles': 'Tile store', 'shop=coffee': 'Coffee shop',
+  'shop=confectionery': 'Candy store', 'shop=chocolate': 'Chocolate shop', 'shop=dairy': 'Dairy store', 'shop=water': 'Water supplier',
+  'shop=alcohol': 'Liquor store', 'shop=wine': 'Wine shop', 'shop=cannabis': 'Cannabis store', 'shop=outdoor': 'Outdoor gear store',
+  'shop=interior_decoration': 'Home decor store', 'shop=musical_instrument': 'Musical instrument store', 'shop=games': 'Game store',
+  'shop=second_hand': 'Thrift store', 'shop=agrarian': 'Farm supply store', 'shop=rental': 'Rental service', 'shop=caravan': 'RV dealer',
+  'shop=boat': 'Boat dealer', 'shop=watches': 'Watch store', 'shop=power_tools': 'Power tool store', 'shop=pyrotechnics': 'Fireworks store',
+  'shop=telecommunication': 'Internet and phone service', 'shop=money_lender': 'Loan office', 'shop=bag': 'Luggage and bag store',
+  'shop=frame': 'Framing shop', 'shop=window_blind': 'Window blind store', 'shop=pawnbroker': 'Pawn shop',
+  'office=insurance': 'Insurance agency', 'office=mortgage': 'Mortgage lender', 'office=financial': 'Financial services',
+  'office=government': 'Government office', 'craft=signmaker': 'Sign shop', 'craft=gardener': 'Lawn care', 'craft=cleaning': 'Cleaning service',
+  'amenity=kindergarten': 'Preschool', 'amenity=veterinary': 'Veterinarian', 'amenity=cinema': 'Movie theater', 'amenity=toilets': 'Restrooms',
+  'amenity=bicycle_rental': 'Bike rental', 'amenity=post_box': 'Mail drop box', 'amenity=community_centre': 'Community center',
+  'amenity=social_centre': 'Social center', 'leisure=sports_centre': 'Sports center', 'leisure=pitch': 'Sports field',
+  'leisure=slipway': 'Boat ramp', 'healthcare=physiotherapist': 'Physical therapist', 'healthcare=birthing_centre': 'Birth center',
+  'man_made=charge_point': 'EV charging station', ev_charging_station: 'EV charging station',
 };
 
 const list = (values) => values.map((v) => `'${v}'`).join(', ');
