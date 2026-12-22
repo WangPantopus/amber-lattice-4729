@@ -196,7 +196,7 @@ private fun ColumnScope.Bought(
             if (ui.forSomeone) {
                 "We emailed the code to ${ui.recipientEmail.trim()}. They add it under Rewards, or type it in their bag."
             } else {
-                "We emailed you the code. Add it under Rewards in the side menu and it's ready in your bag."
+                "We emailed you the code. Add it in Orders, bookings & rewards, under Rewards, and it's ready in your bag."
             },
         tone = CommerceTone.Good,
         modifier = Modifier.testTag("giftCard.bought"),

@@ -210,11 +210,13 @@ fun MyOrdersScreen(
     embedded: Boolean = false,
     /** One view of the list only, with no chips (the hub's Active and Receipts segments); null: every chip. */
     fixedTab: OrdersTab? = null,
-    /** Drawn first in the list, above "Your requests" (the hub's Active segment: pickup orders, coming bookings). */
+    /** Drawn first in the list, above "Your requests" (the hub's Active segment: pickup orders). */
     extraTop: (@Composable () -> Unit)? = null,
+    /** Drawn over the list's own rows while it has any (the hub's Active segment: "Waiting for you"). */
+    listTitle: (@Composable () -> Unit)? = null,
     /** Drawn in place of the empty list's words (the hub's warm first card); null keeps them. */
     empty: (@Composable () -> Unit)? = null,
-    /** Drawn last in the list (the hub's Receipts: "Claim a guest receipt"). */
+    /** Drawn last in the list (the hub's Active: what is coming up; its Receipts: "Claim a guest receipt"). */
     footer: (@Composable () -> Unit)? = null,
     viewModel: MyOrdersViewModel = hiltViewModel(),
     review: BusinessReviewViewModel = hiltViewModel(),
@@ -245,6 +247,8 @@ fun MyOrdersScreen(
         }
     }
     ReceiptShareHost(receipts)
+    // The hub's Active lists each thing once: a request's quotes are compared on its page, from its row above.
+    val onRequests = if (fixedTab == OrdersTab.ToDo) openRequests.ownQuotes() else emptySet()
     val open: (TransactionDto) -> Unit = { item ->
         if (item.kind == "booking") viewModel.openBooking(item.id) else item.deepLink?.let(onOpenLink)
     }
@@ -262,7 +266,9 @@ fun MyOrdersScreen(
             ) {
                 OrdersList(
                     ui = ui,
+                    onRequests = onRequests,
                     extraTop = extraTop,
+                    listTitle = listTitle,
                     empty = empty,
                     footer = footer,
                     top =
@@ -337,9 +343,12 @@ private fun TabChips(
 @Suppress("LongParameterList")
 private fun OrdersList(
     ui: OrdersUi,
+    /** The quotes that belong to the requests on top: no rows of their own. */
+    onRequests: Set<String>,
     /** "What do you need?" requests (Track A 2A), first in the list; it draws nothing when there are none. */
     top: (@Composable () -> Unit)?,
     extraTop: (@Composable () -> Unit)? = null,
+    listTitle: (@Composable () -> Unit)? = null,
     empty: (@Composable () -> Unit)? = null,
     footer: (@Composable () -> Unit)? = null,
     sharing: String?,
@@ -349,6 +358,7 @@ private fun OrdersList(
     onMore: () -> Unit,
     onRetry: () -> Unit,
 ) {
+    val rows = ui.items.filterNot { it.kind == "quote" && it.id in onRequests }
     LazyColumn(
         modifier = Modifier.fillMaxSize().testTag("customerHub.list"),
         contentPadding = PaddingValues(start = Spacing.s4, end = Spacing.s4, top = Spacing.s2, bottom = Spacing.s10),
@@ -358,7 +368,7 @@ private fun OrdersList(
         top?.let { block -> item(key = "requests") { block() } }
         when {
             ui.loading -> items(4) { Shimmer(width = 328.dp, height = 96.dp, cornerRadius = Radii.lg, modifier = Modifier.fillMaxWidth()) }
-            ui.items.isEmpty() && ui.failed ->
+            rows.isEmpty() && ui.failed ->
                 item {
                     EmptyState(
                         icon = PantopusIcon.AlertCircle,
@@ -368,13 +378,15 @@ private fun OrdersList(
                         onCta = onRetry,
                     )
                 }
-            ui.items.isEmpty() && empty != null -> item(key = "empty") { empty() }
-            ui.items.isEmpty() ->
+            rows.isEmpty() && !ui.hasMore && empty != null -> item(key = "empty") { empty() }
+            rows.isEmpty() && !ui.hasMore ->
                 item { EmptyState(icon = PantopusIcon.ReceiptText, headline = ui.tab.emptyTitle, subcopy = ui.tab.emptyText.orEmpty()) }
             else -> {
-                items(ui.items, key = { it.key }) { item -> OrderCard(item, sharing, onOpen, onReview, onShare) }
+                listTitle?.takeIf { rows.isNotEmpty() }?.let { block -> item(key = "listTitle") { block() } }
+                items(rows, key = { it.key }) { item -> OrderCard(item, sharing, onOpen, onReview, onShare) }
                 if (ui.hasMore) {
                     item(key = "more") {
+                        // By what was read, shown or not: a page of hidden quotes alone asks for the next one too.
                         LaunchedEffect(ui.items.size) { onMore() }
                         Box(modifier = Modifier.fillMaxWidth().padding(Spacing.s4), contentAlignment = Alignment.Center) {
                             if (ui.failed) {
@@ -474,7 +486,7 @@ private fun papersOf(item: TransactionDto): List<TransactionReceiptDto> {
 }
 
 /** The pill's colour only: its words are the server's, and a status this app doesn't know is plain. */
-private fun variantOf(status: String?): StatusChipVariant =
+internal fun variantOf(status: String?): StatusChipVariant =
     when (status) {
         "paid", "confirmed", "completed", "accepted", "done", "active", "going" -> StatusChipVariant.Success
         "to_pay", "overdue", "open", "new_time", "requested" -> StatusChipVariant.Warning

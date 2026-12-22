@@ -169,6 +169,8 @@ data class BusinessOrigin(val point: ReinventedPoint, val home: Boolean, val sea
 data class BusinessMapState(
     /** Where the map opens: the phone's place or the home; null until known (it opens on the country). */
     val center: ReinventedPoint? = null,
+    /** How close it opens there: a few streets, or the town when it opens on words to look for. */
+    val openZoom: Float = BusinessMapViewModel.OPEN_ZOOM,
     val origin: BusinessOrigin? = null,
     val box: ReinventedBox? = null,
     val zoom: Float = 0f,
@@ -182,6 +184,8 @@ data class BusinessMapState(
     val mapFailed: Boolean = false,
     /** The words in the search box. */
     val typed: String = "",
+    /** Words the map was opened on, until it rests on a town to look for them in. */
+    val waiting: String? = null,
     /** The search that is on: its words, and the box it looked in. */
     val searched: String? = null,
     val searchedBox: ReinventedBox? = null,
@@ -214,7 +218,7 @@ data class BusinessMapState(
     val deck: List<BusinessPin>
         get() = list.rows.filter { it.point != null }.take(DECK_MAX)
 
-    /** The pins the map draws: the search's while one is on, otherwise the map's own answer; always the open card's. */
+    /** The pins the map draws: the search's while one is on, otherwise the map's own answer, and always the open card's. */
     val pins: List<BusinessPin>
         get() {
             val shown =
@@ -241,6 +245,7 @@ data class BusinessMapState(
                 searched != null && list.read -> searchLine(searched, list)
                 searched != null -> "Searching for “$searched”…"
                 mapFailed -> "Couldn't load businesses here"
+                waiting != null && typed.trim() == waiting -> "Zoom in to look for “$waiting”"
                 mode == BusinessMapMode.ZoomIn -> "Zoom in to see businesses"
                 mode == BusinessMapMode.Cells -> countLine(listingsTotal + markers.size, inView = true)
                 mode == BusinessMapMode.Pins -> pinsLine(listingsTotal + markers.size, markers.size, filters.onPantopus)
@@ -349,10 +354,39 @@ private fun List<BusinessPin>.placedBy(markers: List<BusinessMapMarker>): List<B
         BusinessPin.OnPantopus(business.copy(point = marker.point, group = business.group ?: marker.group))
     }
 
+/** This place's card, for the map to open on from another screen, which looked [around] there (null: around the home). */
+internal fun BusinessSearchListing.asOpening(around: ReinventedPoint? = null): BusinessMapOpening.Place =
+    BusinessMapOpening.Place(
+        id = id,
+        name = name,
+        group = group,
+        category = category,
+        city = city,
+        point = asPin().point,
+        around = around,
+    )
+
+/** The pin of a place another screen opened, until its card is read. */
+private fun BusinessMapOpening.Place.asPin(): BusinessPin.Listing =
+    BusinessPin.Listing(
+        id = id,
+        name = name,
+        group = group,
+        category = category,
+        point = point,
+        openNow = null,
+        city = city,
+        servesArea = point == null,
+    )
+
+/** The pin of a place a link names, until its card is read: its name, and maybe where it stands, come with that. */
+private fun BusinessMapOpening.Link.asPin(): BusinessPin.Listing =
+    BusinessPin.Listing(id = id, name = "", group = null, category = null, point = point, openNow = null)
+
 /**
  * The business map (founder, 2026-12-09; CONTRACT 1, 5 to 8): reads the map's answer each time the map rests, and the
  * list under it; a search looks in the box on screen until "Search this area" moves it. A pin or a row opens its card.
- * With a listing in its address (`?listing=`), it opens there, on that listing's card.
+ * Another screen or a link can ask it to open on a place's card, or on words to look for ([BusinessMapOpening]).
  */
 @HiltViewModel
 @Suppress("TooManyFunctions", "LargeClass")
@@ -369,7 +403,8 @@ class BusinessMapViewModel
         /** Wave F §4.1: a card opened and its buttons tapped, counted for the business without saying who. */
         private val beacons: BusinessBeacons? = null,
         private val geoApi: GeoApi? = null,
-        savedStateHandle: SavedStateHandle = SavedStateHandle(),
+        /** What another screen asked it to open on ([BusinessMapOpening]). */
+        savedState: SavedStateHandle? = null,
     ) : ViewModel() {
         private val _state = MutableStateFlow(BusinessMapState())
         val state: StateFlow<BusinessMapState> = _state.asStateFlow()
@@ -411,26 +446,33 @@ class BusinessMapViewModel
         init {
             val savedRecents = feature.readRecents()
             val fix = location.cachedCoordinate()?.let { ReinventedPoint(it.latitude, it.longitude) }
-            val opened = savedStateHandle.openedListing()
-            // Opened on a listing, the map is there from the start; where it stands not told, its card's read says.
-            val start = if (opened != null) opened.point else fix
-            if (start != null || savedRecents.isNotEmpty()) {
-                _state.update { it.copy(center = start ?: it.center, recents = savedRecents) }
+            val asked = savedState?.let { BusinessMapOpening.from(it) }
+            // A page that looked around the home opens the map there too, wherever the phone is.
+            val homeFirst = asked is BusinessMapOpening.Nearby || (asked is BusinessMapOpening.Place && asked.point == null)
+            // A link that doesn't say where its place is: the card's read does, and the map waits for that.
+            val cardFirst = asked is BusinessMapOpening.Link && asked.point == null
+            _state.update { it.copy(center = fix.takeUnless { homeFirst || cardFirst }, recents = savedRecents) }
+            when (asked) {
+                is BusinessMapOpening.Nearby -> openNearby(asked)
+                is BusinessMapOpening.Place -> openAt(asked.asPin(), asked.point ?: asked.around)
+                is BusinessMapOpening.Link -> openAt(asked.asPin(), asked.point)
+                null -> Unit
             }
-            opened?.let { openCard(it, glide = false) }
             // As Pulse finds its start: the phone's fix and the home at once; the map goes to the fix as soon as it comes,
             // else to the home; neither holds the map for long. Distances are from the home when there is one.
             viewModelScope.launch {
                 val home = async { places.home()?.let { ReinventedPoint(it.latitude, it.longitude) } }
+                val early = if (homeFirst) withTimeoutOrNull(HOME_WAIT_MS) { home.await() } else null
+                if (early != null) _state.update { it.copy(center = it.center ?: early) }
                 val device =
                     fix ?: if (places.hasLocationPermission()) {
                         location.requestCurrent(START_FIX_MS)?.let { ReinventedPoint(it.latitude, it.longitude) }
                     } else {
                         null
                     }
-                if (opened != null && opened.point == null) cardJob?.join()
+                if (cardFirst) withTimeoutOrNull(HOME_WAIT_MS) { cardJob?.join() }
                 if (device != null) _state.update { it.copy(center = it.center ?: device) }
-                val homePoint = withTimeoutOrNull(HOME_WAIT_MS) { home.await() }
+                val homePoint = if (homeFirst) early else withTimeoutOrNull(HOME_WAIT_MS) { home.await() }
                 _state.update {
                     it.copy(
                         looked = true,
@@ -445,11 +487,50 @@ class BusinessMapViewModel
             }
         }
 
+        /** The card of a place another screen or a link named; the map is at [center] from its first frame when that is known. */
+        private fun openAt(
+            pin: BusinessPin.Listing,
+            center: ReinventedPoint?,
+        ) {
+            if (center != null) _state.update { it.copy(center = center) }
+            open(pin)
+        }
+
+        /** Where the page that opened the map looked, with its words and its Open now ([lookForOpeningWords] looks for them). */
+        private fun openNearby(asked: BusinessMapOpening.Nearby) {
+            val words = asked.words.take(MAX_QUERY).trim()
+            _state.update { it.copy(center = asked.around, filters = it.filters.copy(openNow = asked.openNow)) }
+            if (words.isEmpty()) return
+            _state.update {
+                it.copy(openZoom = AREA_ZOOM, typed = words, waiting = words, searched = words, list = BusinessMapList(loading = true))
+            }
+        }
+
+        /**
+         * The words the map was opened on are looked for in the first town it rests on. With no place known it opens on
+         * the whole country, which is no place to look: they wait in the search box, unless it says something else by then.
+         */
+        private fun lookForOpeningWords(box: ReinventedBox) {
+            val words = _state.value.waiting ?: return
+            val onTown = !box.isWide
+            _state.update {
+                val unlooked = it.searched == words && it.searchedBox == null
+                when {
+                    !onTown && unlooked -> it.copy(searched = null, list = BusinessMapList())
+                    !onTown -> it
+                    it.searched == null && it.typed.trim() == words ->
+                        it.copy(waiting = null, searched = words, list = BusinessMapList(loading = true))
+                    else -> it.copy(waiting = null)
+                }
+            }
+        }
+
         /** The map rests on [box] at [zoom]: its answer is read, and the list follows it unless a search is on. */
         fun moved(
             box: ReinventedBox,
             zoom: Float,
         ) {
+            lookForOpeningWords(box)
             val before = _state.value
             val flownTo = widenedTo
             widenedTo = null
@@ -605,7 +686,7 @@ class BusinessMapViewModel
             recordRecent(title)
             if (_state.value.searched != null) clearSearch()
             picked = title
-            _state.update { it.copy(typed = title) }
+            _state.update { it.copy(typed = title, waiting = null) }
             pin.point?.let { flyTo(it) }
             open(pin, glide = false)
         }
@@ -848,7 +929,8 @@ class BusinessMapViewModel
                     _notes.tryEmit("Turn on location, or add your home, to see what's near you.")
                     return@launch
                 }
-                _flights.tryEmit(BusinessFlight(to, zoom = OPEN_ZOOM))
+                // Words still waiting for a town are looked for in the whole of it, not in a few streets.
+                _flights.tryEmit(BusinessFlight(to, zoom = if (_state.value.waiting != null) AREA_ZOOM else OPEN_ZOOM))
             }
         }
 
@@ -1184,8 +1266,9 @@ class BusinessMapViewModel
             val state = _state.value
             val box = (if (state.searched != null) state.searchedBox else state.box) ?: return
             val q = state.searched
-            val filters = state.filters
-            if (page == 1) listReadFor = if (q == null) box to filters else null
+            // A wide view lists only the businesses on Pantopus: for the rest the server would read every place in it.
+            val filters = if (q == null && box.isWide) state.filters.copy(onPantopus = true) else state.filters
+            if (page == 1) listReadFor = if (q == null) box to state.filters else null
             listJob?.cancel()
             _state.update { it.copy(list = it.list.copy(loading = true, failed = false)) }
             listJob =
@@ -1303,26 +1386,7 @@ class BusinessMapViewModel
             )
         }
 
-        /** The listing the map was opened on; null for the map itself. */
-        private fun SavedStateHandle.openedListing(): BusinessPin.Listing? {
-            val id = get<String>(LISTING_KEY)?.takeIf { it.isNotBlank() } ?: return null
-            return BusinessPin.Listing(
-                id = id,
-                name = get<String>(NAME_KEY).orEmpty(),
-                group = null,
-                category = null,
-                point = ReinventedPoint.from(get<String>(LAT_KEY), get<String>(LNG_KEY)),
-                openNow = null,
-            )
-        }
-
         companion object {
-            /** A listing to open on, in the map's address: its id, and its name and place when they are known. */
-            const val LISTING_KEY = "listing"
-            const val NAME_KEY = "name"
-            const val LAT_KEY = "lat"
-            const val LNG_KEY = "lng"
-
             /** The zoom the map opens at on a place, and where a locate lands: a few streets. */
             const val OPEN_ZOOM = 15f
             const val ADDRESS_ZOOM = 16f
@@ -1392,6 +1456,10 @@ internal fun metresBetween(
     return EARTH_DIAMETER_M * asin(sqrt(h))
 }
 
+/** More than a town and what is around it: nobody looks through every place in such a view. */
+private val ReinventedBox.isWide: Boolean get() = north - south > WIDE_DEGREES || east - west > WIDE_DEGREES
+
+private const val WIDE_DEGREES = 1.0
 private const val EARTH_DIAMETER_M = 12_742_000.0
 private const val METRES_IN_A_MILE = 1_609.344
 private const val WHOLE_MILES_FROM = 10

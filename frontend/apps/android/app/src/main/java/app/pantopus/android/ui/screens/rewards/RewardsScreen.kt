@@ -69,6 +69,8 @@ fun RewardsScreen(
     onOpenBusiness: (businessId: String) -> Unit,
     /** Inside "Orders, bookings & rewards" (nav simplification): no top bar of its own; the hub draws it. */
     embedded: Boolean = false,
+    /** Under a person's first, empty Rewards (the hub's two ways to begin). */
+    emptyActions: (@Composable () -> Unit)? = null,
     viewModel: RewardsViewModel = hiltViewModel(),
 ) {
     val ui by viewModel.ui.collectAsStateWithLifecycle()
@@ -102,7 +104,7 @@ fun RewardsScreen(
                         isRefreshing = ui.refreshing,
                         onRefresh = { viewModel.refresh(pulled = true) },
                         modifier = Modifier.fillMaxSize(),
-                    ) { RewardsList(ui, onOpenBusiness, viewModel) }
+                    ) { RewardsList(ui, onOpenBusiness, viewModel, emptyActions) }
             }
         }
         ToastHost(controller = toast)
@@ -115,6 +117,7 @@ private fun RewardsList(
     ui: RewardsUi,
     onOpenBusiness: (String) -> Unit,
     viewModel: RewardsViewModel,
+    emptyActions: (@Composable () -> Unit)?,
 ) {
     val palette = commercePalette
     LazyColumn(
@@ -168,6 +171,10 @@ private fun RewardsList(
                     modifier = Modifier.fillMaxWidth().testTag("rewards.addGiftCard"),
                 )
             }
+        }
+        val nothing = ui.cards.isEmpty() && ui.giftCards.isNullOrEmpty() && !ui.giftCardsUnread
+        if (emptyActions != null && nothing) {
+            item(key = "empty.actions") { emptyActions() }
         }
     }
 }

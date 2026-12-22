@@ -84,7 +84,11 @@ fun ConfirmedBody(
                     title = "You're booked",
                     body =
                         confirmed.confirmationMessage?.takeIf { it.isNotBlank() }
-                            ?: if (confirmed.signedIn) "It's in My bookings." else "We sent the details to ${confirmed.sentToEmail}.",
+                            ?: if (confirmed.signedIn) {
+                                "It's in Orders, bookings & rewards, under Bookings."
+                            } else {
+                                "We sent the details to ${confirmed.sentToEmail}."
+                            },
                 )
             }
 

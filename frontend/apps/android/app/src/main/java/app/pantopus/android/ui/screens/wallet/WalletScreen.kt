@@ -35,6 +35,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -45,7 +46,9 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLifecycleOwner
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.contentDescription
@@ -118,6 +121,8 @@ fun WalletScreen(
     onCreateBusiness: () -> Unit = {},
     /** Pay & Wallet's top (nav simplification spec 2.3): Pay · Request · Scan QR and To pay, over every state. */
     top: @Composable () -> Unit = {},
+    /** Under the balance (spec 2.3): Payment methods and Receipts. */
+    underBalance: @Composable () -> Unit = {},
     viewModel: WalletViewModel = hiltViewModel(),
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
@@ -219,12 +224,15 @@ fun WalletScreen(
                     onSeeAllActivity = onSeeAllActivity,
                     onOpenInvoices = onOpenInvoices,
                     onRetry = { viewModel.refresh() },
-                    mailRewards = { MailRewardsWalletSection(modifier = Modifier.padding(top = Spacing.s3)) },
+                    mailRewards = {
+                        underBalance()
+                        MailRewardsWalletSection(modifier = Modifier.padding(top = Spacing.s3))
+                    },
                     top = {
                         top()
                         app.pantopus.android.ui.components.WalletBusinessUpgradeCard(
                             onCreateBusiness = onCreateBusiness,
-                            modifier = Modifier.padding(top = Spacing.s3),
+                            modifier = Modifier.padding(horizontal = Spacing.s4).padding(top = Spacing.s3),
                         )
                     },
                 )
@@ -532,11 +540,21 @@ internal fun WalletScreenContent(
     onSeeAllActivity: () -> Unit = {},
     onOpenInvoices: () -> Unit = {},
     onRetry: () -> Unit = {},
-    /** Wave E, tier E3: the "Mail rewards" section under the balance; nothing unless the rewards summary answers. */
+    /**
+     * Under the balance: Payment methods and Receipts, then the "Mail rewards" section (Wave E, tier E3), which is
+     * nothing unless the rewards summary answers.
+     */
     mailRewards: @Composable () -> Unit = {},
-    /** Pay & Wallet's top, under the bar whatever the balance's state. */
+    /** Pay & Wallet's top, first in the scroll whatever the balance's state. */
     top: @Composable () -> Unit = {},
 ) {
+    val content =
+        when (state) {
+            is WalletUiState.Populated -> state.content
+            is WalletUiState.Hold -> state.content
+            else -> null
+        }
+    var barHeight by remember { mutableIntStateOf(0) }
     Column(
         modifier =
             Modifier
@@ -546,42 +564,45 @@ internal fun WalletScreenContent(
     ) {
         WalletTopBar(onBack = onBack, onOpenHistory = onOpenHistory)
         OfflineBannerHost(isOffline = isOffline) {}
-        top()
-        when (val current = state) {
-            WalletUiState.Loading -> LoadingBody()
-            is WalletUiState.Populated ->
-                WalletBody(
-                    content = current.content,
+        Box(modifier = Modifier.fillMaxSize()) {
+            // The top scrolls with the rest: with bills to pay it alone can fill a small phone.
+            Column(modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
+                top()
+                when {
+                    content != null -> {
+                        WalletBody(
+                            content = content,
+                            onManagePayout = onManagePayout,
+                            onReverifyPayout = onReverifyPayout,
+                            onOpenTaxDocs = onOpenTaxDocs,
+                            onSeeAllActivity = onSeeAllActivity,
+                            onOpenInvoices = onOpenInvoices,
+                            mailRewards = mailRewards,
+                        )
+                        // The withdraw bar lies over the end of the scroll, and grows with the text.
+                        val bar = with(LocalDensity.current) { barHeight.toDp() }
+                        Spacer(Modifier.height(maxOf(if (content.canWithdraw) 116.dp else 140.dp, bar)))
+                    }
+                    state is WalletUiState.Error ->
+                        EmptyState(
+                            icon = PantopusIcon.AlertCircle,
+                            headline = "Couldn't load wallet",
+                            subcopy = state.message,
+                            modifier = Modifier.testTag("walletError").padding(vertical = Spacing.s10),
+                            ctaTitle = "Try again",
+                            onCta = onRetry,
+                        )
+                    else -> LoadingBody()
+                }
+            }
+            if (content != null) {
+                WalletBottomBar(
+                    content = content,
+                    modifier = Modifier.align(Alignment.BottomCenter).onSizeChanged { barHeight = it.height },
                     onWithdraw = onWithdraw,
                     onSetupPayouts = onSetupPayouts,
-                    onManagePayout = onManagePayout,
-                    onReverifyPayout = onReverifyPayout,
-                    onOpenTaxDocs = onOpenTaxDocs,
-                    onSeeAllActivity = onSeeAllActivity,
-                    onOpenInvoices = onOpenInvoices,
-                    mailRewards = mailRewards,
                 )
-            is WalletUiState.Hold ->
-                WalletBody(
-                    content = current.content,
-                    onWithdraw = onWithdraw,
-                    onSetupPayouts = onSetupPayouts,
-                    onManagePayout = onManagePayout,
-                    onReverifyPayout = onReverifyPayout,
-                    onOpenTaxDocs = onOpenTaxDocs,
-                    onSeeAllActivity = onSeeAllActivity,
-                    onOpenInvoices = onOpenInvoices,
-                    mailRewards = mailRewards,
-                )
-            is WalletUiState.Error ->
-                EmptyState(
-                    icon = PantopusIcon.AlertCircle,
-                    headline = "Couldn't load wallet",
-                    subcopy = current.message,
-                    modifier = Modifier.testTag("walletError"),
-                    ctaTitle = "Try again",
-                    onCta = onRetry,
-                )
+            }
         }
     }
 }
@@ -663,92 +684,91 @@ private fun IconButton(
 
 // MARK: - Loaded body
 
+/** The balance and what follows it. */
 @Composable
 private fun WalletBody(
     content: WalletContent,
-    onWithdraw: () -> Unit,
-    onSetupPayouts: () -> Unit,
     onManagePayout: () -> Unit,
     onReverifyPayout: () -> Unit,
     onOpenTaxDocs: () -> Unit,
     onSeeAllActivity: () -> Unit,
     onOpenInvoices: () -> Unit,
-    mailRewards: @Composable () -> Unit = {},
+    mailRewards: @Composable () -> Unit,
 ) {
-    Box(modifier = Modifier.fillMaxSize()) {
-        Column(
-            modifier =
-                Modifier
-                    .fillMaxSize()
-                    .verticalScroll(rememberScrollState())
-                    .padding(horizontal = Spacing.s4)
-                    .padding(top = Spacing.s3, bottom = if (content.canWithdraw) 116.dp else 140.dp),
-        ) {
-            if (content.holdState != null) {
-                HoldBanner(
-                    headline = content.holdState.bannerHeadline,
-                    body = content.holdState.bannerBody,
-                )
-                Spacer(Modifier.height(Spacing.s3))
-            }
-            Hero(content)
-            mailRewards()
-            // Invoices businesses sent you: the way back to one once its notification is gone.
-            SectionOverline(title = "Invoices")
-            InvoicesRow(onClick = onOpenInvoices)
-            content.pendingBreakdown?.let { breakdown ->
-                // RN splits the escrow total into "In review" / "Releasing
-                // soon" (`WalletTab.tsx:161-173`); the hero's single Pending
-                // figure can't say which is which.
-                SectionOverline(title = "Pending release")
-                PendingReleaseCard(breakdown = breakdown)
-            }
-            if (content.hasLifetimeTotals) {
-                // `GET api/wallet` returns lifetime_received /
-                // lifetime_withdrawals alongside the balance; RN shows both
-                // beside it (`WalletTab.tsx:150-159`).
-                SectionOverline(title = "Lifetime")
-                LifetimeTotalsCard(
-                    earned = content.lifetimeEarned,
-                    withdrawn = content.lifetimeWithdrawn,
-                )
-            }
-            SectionOverline(
-                title = "Recent activity",
-                actionLabel = "See all",
-                onAction = onSeeAllActivity,
-                actionTag = "walletSeeAllActivity",
+    Column(
+        modifier =
+            Modifier
+                .fillMaxWidth()
+                .padding(horizontal = Spacing.s4)
+                .padding(top = Spacing.s3),
+    ) {
+        if (content.holdState != null) {
+            HoldBanner(
+                headline = content.holdState.bannerHeadline,
+                body = content.holdState.bannerBody,
             )
-            ActivityList(items = content.activity)
-            if (content.payoutMethod != null) {
-                SectionOverline(title = "Payout method")
-                PayoutMethodCard(
-                    method = content.payoutMethod,
-                    onManage = onManagePayout,
-                    onReverify = onReverifyPayout,
-                )
-            } else if (content.payoutAccount != null) {
-                // Live path: Stripe gives us no bank detail for an Express
-                // account, so the connected *account* is what we render — and
-                // it carries the only reachable "Open Stripe Dashboard".
-                val account = content.payoutAccount
-                SectionOverline(title = "Payout account")
-                PayoutAccountCard(
-                    account = account,
-                    onAction = { if (account.warn) onReverifyPayout() else onManagePayout() },
-                )
-            }
-            content.taxDocs?.let { docs ->
-                SectionOverline(title = "Taxes")
-                TaxDocsRow(docs = docs, onClick = onOpenTaxDocs)
-            }
+            Spacer(Modifier.height(Spacing.s3))
         }
-        WalletBottomBar(
-            content = content,
-            modifier = Modifier.align(Alignment.BottomCenter),
-            onWithdraw = onWithdraw,
-            onSetupPayouts = onSetupPayouts,
+        Hero(content)
+        mailRewards()
+        // Invoices businesses sent you: the way back to one once its notification is gone.
+        SectionOverline(title = "Invoices")
+        InvoicesRow(onClick = onOpenInvoices)
+        content.pendingBreakdown?.let { breakdown ->
+            // RN splits the escrow total into "In review" / "Releasing
+            // soon" (`WalletTab.tsx:161-173`); the hero's single Pending
+            // figure can't say which is which.
+            SectionOverline(title = "Pending release")
+            PendingReleaseCard(breakdown = breakdown)
+        }
+        if (content.hasLifetimeTotals) {
+            // `GET api/wallet` returns lifetime_received /
+            // lifetime_withdrawals alongside the balance; RN shows both
+            // beside it (`WalletTab.tsx:150-159`).
+            SectionOverline(title = "Lifetime")
+            LifetimeTotalsCard(
+                earned = content.lifetimeEarned,
+                withdrawn = content.lifetimeWithdrawn,
+            )
+        }
+        SectionOverline(
+            title = "Recent activity",
+            actionLabel = "See all".takeIf { content.activity.isNotEmpty() },
+            onAction = onSeeAllActivity,
+            actionTag = "walletSeeAllActivity",
         )
+        if (content.activity.isEmpty()) {
+            Text(
+                text = "No activity yet",
+                color = PantopusColors.appTextSecondary,
+                fontSize = 13.5.sp,
+                modifier = Modifier.padding(vertical = Spacing.s2).testTag("walletNoActivity"),
+            )
+        } else {
+            ActivityList(items = content.activity)
+        }
+        if (content.payoutMethod != null) {
+            SectionOverline(title = "Payout method")
+            PayoutMethodCard(
+                method = content.payoutMethod,
+                onManage = onManagePayout,
+                onReverify = onReverifyPayout,
+            )
+        } else if (content.payoutAccount != null) {
+            // Live path: Stripe gives us no bank detail for an Express
+            // account, so the connected *account* is what we render — and
+            // it carries the only reachable "Open Stripe Dashboard".
+            val account = content.payoutAccount
+            SectionOverline(title = "Payout account")
+            PayoutAccountCard(
+                account = account,
+                onAction = { if (account.warn) onReverifyPayout() else onManagePayout() },
+            )
+        }
+        content.taxDocs?.let { docs ->
+            SectionOverline(title = "Taxes")
+            TaxDocsRow(docs = docs, onClick = onOpenTaxDocs)
+        }
     }
 }
 

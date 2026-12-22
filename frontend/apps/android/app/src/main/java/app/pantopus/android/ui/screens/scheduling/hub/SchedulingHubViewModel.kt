@@ -26,6 +26,7 @@ import app.pantopus.android.data.scheduling.SchedulingOwner
 import app.pantopus.android.data.scheduling.SchedulingRepository
 import app.pantopus.android.ui.screens.scheduling._shared.SchedulingPillar
 import app.pantopus.android.ui.screens.scheduling._shared.SchedulingRoutes
+import app.pantopus.android.ui.screens.scheduling._shared.startSetupRoute
 import app.pantopus.android.ui.theme.PantopusIcon
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.Job
@@ -736,14 +737,7 @@ class SchedulingHubViewModel
 
         fun onboardingRoute(): String = SchedulingRoutes.onboarding(null)
 
-        fun startSetupRoute(): String =
-            when (val current = owner) {
-                is SchedulingOwner.Personal -> SchedulingRoutes.SETUP_WIZARD
-                is SchedulingOwner.Business ->
-                    SchedulingRoutes.onboarding(SchedulingRoutes.FLOW_BUSINESS, current.routeKind, current.ownerRouteId)
-                is SchedulingOwner.Home ->
-                    SchedulingRoutes.onboarding(SchedulingRoutes.FLOW_HOME, current.routeKind, current.ownerRouteId)
-            }
+        fun startSetupRoute(): String = owner.startSetupRoute()
 
         fun bookingsRoute(): String =
             (owner as? SchedulingOwner.Business)?.let { SchedulingRoutes.businessBookings(it.businessUserId) }

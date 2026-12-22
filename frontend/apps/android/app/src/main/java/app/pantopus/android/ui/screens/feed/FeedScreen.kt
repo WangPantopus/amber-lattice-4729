@@ -76,6 +76,7 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
@@ -1307,7 +1308,15 @@ private fun MapSwitchBar(
                         size = 17.dp,
                         tint = tint,
                     )
-                    Text(text = mode.label, fontSize = 16.sp, fontWeight = FontWeight.Bold, color = tint)
+                    // One line: at the largest text on a small phone "Map" broke in two beside 🔍 and +.
+                    Text(
+                        text = mode.label,
+                        fontSize = 16.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = tint,
+                        softWrap = false,
+                        overflow = TextOverflow.Visible,
+                    )
                 }
             }
         }

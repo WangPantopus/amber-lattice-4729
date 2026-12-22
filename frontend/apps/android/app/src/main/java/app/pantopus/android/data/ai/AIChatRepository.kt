@@ -42,9 +42,11 @@ private const val HTTP_TOO_MANY_REQUESTS = 429
  * standing rule cards (phase 3 §18.3). `identity_ask`: this app runs the identity check for Mail and the Wallet from the
  * thread ("Verify it's me" under a reply whose lookup needed it), then sends the question again. `dispatch`: the
  * "What do you need?" cards (draft, rebook, route), offered by the server only while it has dispatch on for the person.
+ * `new_menu`: this app has the December 20 side menu and Business Mode, so the assistant names those when it says where
+ * something is (the server takes at most 20 of these).
  */
 private val AI_CARDS =
-    listOf("pickup_schedule", "action", "link", "state", "memory", "follow_up", "rules", "identity_ask", "dispatch")
+    listOf("pickup_schedule", "action", "link", "state", "memory", "follow_up", "rules", "identity_ask", "dispatch", "new_menu")
 
 /**
  * [AI_CARDS] with the drafts this build opens in the app's own composers: a Moment, a letter and a Christmas card

@@ -131,8 +131,8 @@ fun GigWorkerBusinessPromptCard(
     if (dismissed || prompt?.showGigPrompt != true) return
 
     OwnerPromptCard(
-        title = "Offer this to more neighbors?",
-        body = "Create your free Pantopus business page in 60 seconds so local neighbors can find and hire you.",
+        title = "Offer this to more people nearby?",
+        body = "Create your free Pantopus business page in 60 seconds so people nearby can find and hire you.",
         cta = "Create free business page",
         tag = "gigDetail.workerBusinessPrompt",
         onCta = onCreateBusiness,

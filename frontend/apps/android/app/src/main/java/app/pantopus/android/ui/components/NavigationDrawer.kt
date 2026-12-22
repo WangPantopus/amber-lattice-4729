@@ -33,6 +33,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.semantics
@@ -57,7 +58,7 @@ import app.pantopus.android.ui.theme.Spacing
 // A Material 3 ModalNavigationDrawer body. The context pill drops down the
 // switcher (founder, 2026-12-03; the original design's "Switcher expanded"
 // frame in docs/design/new/nav-drawer-frames.jsx): Personal, each of the
-// person's Homes and Businesses, then "Add a home" / "Add a business". The body rows dispatch semantic destinations the host
+// person's Homes and Businesses, then "Add a home" / "List a business". The body rows dispatch semantic destinations the host
 // (RootTabScreen) maps to existing routes, for the context picked.
 
 // MARK: - Models
@@ -320,6 +321,10 @@ data class NavigationDrawerSwitchTarget(
     val subtitle: String,
     /** A business's categories (Business Mode's Catalog title: `Menu & Hours` or `Catalog & Services`). */
     val categories: List<String> = emptyList(),
+    /** A business's logo; null: its initials. */
+    val pictureUrl: String? = null,
+    /** A business's page is live; null when the server doesn't say. */
+    val isPublished: Boolean? = null,
 )
 
 /** What a tap in the switcher asks the host for. */
@@ -571,6 +576,7 @@ private val personalSections: List<NavigationDrawerSection> =
                 listOf(
                     item(PantopusIcon.Radio, "My Beacon", NavigationDrawerDestination.MyBeacon),
                     item(PantopusIcon.Tag, "My Listings", NavigationDrawerDestination.MyListings),
+                    item(PantopusIcon.FileText, "My Pulse", NavigationDrawerDestination.MyPulse),
                     item(PantopusIcon.Utensils, "Support Trains", NavigationDrawerDestination.SupportTrains),
                     item(PantopusIcon.ListChecks, "My Tasks", NavigationDrawerDestination.MyTasks),
                     item(PantopusIcon.Hand, "My Bids", NavigationDrawerDestination.MyBids),
@@ -713,6 +719,8 @@ fun NavigationDrawer(
     ownerChip: NavigationDrawerOwnerChip? = null,
     /** "Active now" (spec 2.2), only while something is open; null draws nothing at all. */
     activeNow: NavigationDrawerActiveNow? = null,
+    /** In a business's menu: whether it takes orders now, and its public page (spec 3.3); null: not known yet. */
+    business: NavigationDrawerBusinessState? = null,
 ) {
     Column(
         modifier =
@@ -724,7 +732,13 @@ fun NavigationDrawer(
                 .statusBarsPadding()
                 .testTag("navDrawer"),
     ) {
-        ContextPill(context = context, open = switcher.open, onToggle = { switcher.onOpenChange(!switcher.open) })
+        ContextCard(
+            context = context,
+            pictureUrl = switcher.pictureOf(context),
+            open = switcher.open,
+            business = business,
+            onToggle = { switcher.onOpenChange(!switcher.open) },
+        )
         Column(
             modifier =
                 Modifier
@@ -807,28 +821,11 @@ private fun OwnerChipRow(chip: NavigationDrawerOwnerChip) {
             fontSize = 14.sp,
             fontWeight = FontWeight.Bold,
             color = PantopusColors.business,
-            maxLines = 1,
+            maxLines = 2,
             overflow = TextOverflow.Ellipsis,
             modifier = Modifier.weight(1f),
         )
-        if (chip.pending > 0) {
-            Box(
-                contentAlignment = Alignment.Center,
-                modifier =
-                    Modifier
-                        .clip(RoundedCornerShape(Radii.pill))
-                        .background(PantopusColors.error)
-                        .padding(horizontal = 7.dp, vertical = 2.dp)
-                        .testTag("navDrawer.ownerChip.pending"),
-            ) {
-                Text(
-                    text = "${if (chip.pending > 99) "99+" else chip.pending} new",
-                    fontSize = 11.5.sp,
-                    fontWeight = FontWeight.Bold,
-                    color = PantopusColors.appTextInverse,
-                )
-            }
-        }
+        if (chip.pending > 0) NewOrdersPill(chip.pending, "navDrawer.ownerChip.pending")
         PantopusIconImage(
             icon = PantopusIcon.ChevronRight,
             contentDescription = null,
@@ -850,14 +847,14 @@ private fun ActiveNowRow(active: NavigationDrawerActiveNow) {
                 .padding(top = Spacing.s2)
                 .fillMaxWidth()
                 .clip(RoundedCornerShape(Radii.lg))
-                .background(PantopusColors.errorBg)
-                .border(1.dp, PantopusColors.error, RoundedCornerShape(Radii.lg))
+                .background(PantopusColors.warningBg)
+                .border(1.dp, PantopusColors.warningLight, RoundedCornerShape(Radii.lg))
                 .clickable(role = Role.Button, onClickLabel = "Open Orders, bookings and rewards", onClick = active.onClick)
                 .defaultMinSize(minHeight = 48.dp)
                 .padding(horizontal = Spacing.s3, vertical = Spacing.s2)
                 .testTag("navDrawer.activeNow"),
     ) {
-        Box(modifier = Modifier.size(8.dp).clip(CircleShape).background(PantopusColors.error))
+        Box(modifier = Modifier.size(8.dp).clip(CircleShape).background(PantopusColors.star))
         Text(
             text = active.summary,
             fontSize = 13.5.sp,
@@ -870,7 +867,7 @@ private fun ActiveNowRow(active: NavigationDrawerActiveNow) {
             contentDescription = null,
             size = 16.dp,
             strokeWidth = 2.4f,
-            tint = PantopusColors.appText,
+            tint = PantopusColors.warningStrong,
         )
     }
 }
@@ -915,22 +912,39 @@ private fun MoreGroup(
     if (open) items.forEach { row -> DrawerRow(item = row, onSelect = onSelect) }
 }
 
-/** `[⚙ Settings]  [? Help]`: one compact line under the menu. */
+/**
+ * `[⚙ Settings]  [? Help]`: one compact line under the menu; one above the other at the largest text sizes, where half
+ * the menu's width would break "Settings" in two.
+ */
 @Composable
 private fun SettingsHelpFooter(onSelect: (NavigationDrawerDestination) -> Unit) {
-    Box(modifier = Modifier.fillMaxWidth().height(1.dp).background(PantopusColors.appBorderSubtle))
-    Row(
-        horizontalArrangement = Arrangement.spacedBy(Spacing.s2),
-        modifier = Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = Spacing.s3, vertical = Spacing.s2),
-    ) {
-        FooterButton(PantopusIcon.SlidersHorizontal, "Settings", "navDrawer.item.settings", Modifier.weight(1f)) {
+    val settings: @Composable (Modifier) -> Unit = { modifier ->
+        FooterButton(PantopusIcon.SlidersHorizontal, "Settings", "navDrawer.item.settings", modifier) {
             onSelect(NavigationDrawerDestination.Settings)
         }
-        FooterButton(PantopusIcon.HelpCircle, "Help", "navDrawer.item.help", Modifier.weight(1f)) {
+    }
+    val help: @Composable (Modifier) -> Unit = { modifier ->
+        FooterButton(PantopusIcon.HelpCircle, "Help", "navDrawer.item.help", modifier) {
             onSelect(NavigationDrawerDestination.HelpSupport)
         }
     }
+    val frame = Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = Spacing.s3, vertical = Spacing.s2)
+    Box(modifier = Modifier.fillMaxWidth().height(1.dp).background(PantopusColors.appBorderSubtle))
+    if (LocalDensity.current.fontScale <= FOOTER_ONE_LINE_TEXT) {
+        Row(horizontalArrangement = Arrangement.spacedBy(Spacing.s2), modifier = frame) {
+            settings(Modifier.weight(1f))
+            help(Modifier.weight(1f))
+        }
+    } else {
+        Column(verticalArrangement = Arrangement.spacedBy(Spacing.s1), modifier = frame) {
+            settings(Modifier.fillMaxWidth())
+            help(Modifier.fillMaxWidth())
+        }
+    }
 }
+
+/** Up to this text size "Settings" fits beside "Help" on a narrow phone. */
+private const val FOOTER_ONE_LINE_TEXT = 1.4f
 
 @Composable
 private fun FooterButton(
@@ -954,83 +968,6 @@ private fun FooterButton(
     ) {
         PantopusIconImage(icon = icon, contentDescription = null, size = 18.dp, strokeWidth = 2f, tint = PantopusColors.appTextSecondary)
         Text(text = label, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = PantopusColors.appText)
-    }
-}
-
-/** The pill drops the switcher down and folds it back up. */
-@Composable
-private fun ContextPill(
-    context: NavigationDrawerContext,
-    open: Boolean,
-    onToggle: () -> Unit,
-) {
-    val pillar = context.pillar()
-    Row(
-        verticalAlignment = Alignment.CenterVertically,
-        modifier =
-            Modifier
-                .padding(horizontal = Spacing.s3)
-                .padding(top = Spacing.s5, bottom = Spacing.s3)
-                .fillMaxWidth()
-                .clip(RoundedCornerShape(Radii.lg))
-                .background(pillar.tintBackground())
-                .border(1.dp, if (open) pillar.tint() else Color.Transparent, RoundedCornerShape(Radii.lg))
-                .clickable(
-                    onClickLabel = if (open) "Close the list" else "Switch between Personal, your homes and your businesses",
-                    onClick = onToggle,
-                ).padding(horizontal = Spacing.s3, vertical = Spacing.s2)
-                .testTag("navDrawer.contextPill"),
-    ) {
-        Box(
-            contentAlignment = Alignment.Center,
-            modifier = Modifier.size(38.dp).clip(CircleShape).background(pillar.tint()),
-        ) {
-            PantopusIconImage(
-                icon = pillar.icon(),
-                contentDescription = null,
-                size = 19.dp,
-                strokeWidth = 2.2f,
-                tint = PantopusColors.appTextInverse,
-            )
-        }
-        Column(modifier = Modifier.weight(1f).padding(start = Spacing.s3)) {
-            Text(
-                text = context.headerTitle(),
-                fontSize = 15.sp,
-                fontWeight = FontWeight.Bold,
-                color = PantopusColors.appText,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-            Text(
-                text = context.headerSubtitle(),
-                fontSize = 11.5.sp,
-                fontWeight = FontWeight.SemiBold,
-                color = pillar.tint(),
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-        }
-        // The explicit "Switch ⌄" (spec 2.2, NAV-4): the pill is where Personal, a Home or a Business is picked.
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(2.dp),
-            modifier =
-                Modifier
-                    .clip(RoundedCornerShape(Radii.pill))
-                    .background(PantopusColors.appSurface)
-                    .padding(start = Spacing.s2, end = 6.dp, top = 4.dp, bottom = 4.dp)
-                    .testTag("navDrawer.contextPill.switch"),
-        ) {
-            Text(text = if (open) "Close" else "Switch", fontSize = 12.5.sp, fontWeight = FontWeight.Bold, color = pillar.tint())
-            PantopusIconImage(
-                icon = if (open) PantopusIcon.ChevronUp else PantopusIcon.ChevronDown,
-                contentDescription = null,
-                size = 15.dp,
-                strokeWidth = 2.6f,
-                tint = pillar.tint(),
-            )
-        }
     }
 }
 

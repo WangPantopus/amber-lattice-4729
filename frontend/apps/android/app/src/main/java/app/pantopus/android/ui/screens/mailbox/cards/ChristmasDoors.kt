@@ -2,17 +2,20 @@
 
 package app.pantopus.android.ui.screens.mailbox.cards
 
+import android.content.Context
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -31,6 +34,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
@@ -43,6 +47,8 @@ import app.pantopus.android.data.api.net.NetworkResult
 import app.pantopus.android.data.mailbox.HolidayCardsRepository
 import app.pantopus.android.data.mailbox.ThankYouCardEntry
 import app.pantopus.android.ui.theme.PantopusColors
+import app.pantopus.android.ui.theme.PantopusIcon
+import app.pantopus.android.ui.theme.PantopusIconImage
 import app.pantopus.android.ui.theme.Radii
 import app.pantopus.android.ui.theme.Spacing
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -265,6 +271,8 @@ fun ChristmasMenuRow(
     /** Once only thank-you cards are open (cards-next Wave 5): their entry ("Send a thank-you card") and last day. */
     entry: String = "Send a Christmas card",
     until: String = "Until December 31",
+    /** The small ✕ puts the row away for the season ([ChristmasMenuRowHidden]); null draws none. */
+    onHide: (() -> Unit)? = null,
 ) {
     val shape = RoundedCornerShape(Radii.lg)
     Row(
@@ -274,35 +282,79 @@ fun ChristmasMenuRow(
                 .fillMaxWidth()
                 .clip(shape)
                 .background(PantopusColors.cardNotePaper)
-                .border(1.dp, PantopusColors.cardNoteEdge, shape)
-                .clickable(onClick = onOpen)
-                .defaultMinSize(minHeight = 52.dp)
-                .padding(horizontal = Spacing.s3, vertical = Spacing.s2)
-                .clearAndSetSemantics {
-                    contentDescription = "$entry. $until"
-                    role = Role.Button
-                }.testTag("navDrawer.item.send-a-christmas-card"),
+                .border(1.dp, PantopusColors.cardNoteEdge, shape),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(Spacing.s3),
     ) {
-        ChristmasEnvelopeIcon(size = 22.dp)
-        Column(modifier = Modifier.weight(1f)) {
-            Text(
-                entry,
-                fontSize = 15.sp,
-                lineHeight = 19.sp,
-                fontWeight = FontWeight.Bold,
-                color = PantopusColors.cardWax,
-            )
-            Text(
-                until,
-                fontSize = 12.sp,
-                lineHeight = 16.sp,
-                color = PantopusColors.cardTextBody,
-                textAlign = TextAlign.Start,
-            )
+        Row(
+            modifier =
+                Modifier
+                    .weight(1f)
+                    .clickable(onClick = onOpen)
+                    .defaultMinSize(minHeight = 52.dp)
+                    .padding(horizontal = Spacing.s3, vertical = Spacing.s2)
+                    .clearAndSetSemantics {
+                        contentDescription = "$entry. $until"
+                        role = Role.Button
+                    }.testTag("navDrawer.item.send-a-christmas-card"),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(Spacing.s3),
+        ) {
+            ChristmasEnvelopeIcon(size = 22.dp)
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    entry,
+                    fontSize = 15.sp,
+                    lineHeight = 19.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = PantopusColors.cardWax,
+                )
+                Text(
+                    until,
+                    fontSize = 12.sp,
+                    lineHeight = 16.sp,
+                    color = PantopusColors.cardTextBody,
+                    textAlign = TextAlign.Start,
+                )
+            }
+        }
+        if (onHide != null) {
+            Box(
+                contentAlignment = Alignment.Center,
+                modifier =
+                    Modifier
+                        .size(48.dp)
+                        .clip(CircleShape)
+                        .clickable(role = Role.Button, onClick = onHide)
+                        .semantics { contentDescription = "Hide until next season" }
+                        .testTag("navDrawer.item.send-a-christmas-card.hide"),
+            ) {
+                PantopusIconImage(
+                    icon = PantopusIcon.X,
+                    contentDescription = null,
+                    size = 15.dp,
+                    strokeWidth = 2.2f,
+                    tint = PantopusColors.cardTextBody,
+                )
+            }
         }
     }
+}
+
+/** The side menu's card row, put away with its ✕ on this phone until the next season; every other way in stays. */
+object ChristmasMenuRowHidden {
+    private const val PREFS = "christmas_menu_row"
+    private const val KEY = "hidden_season"
+
+    fun read(context: Context): Boolean = prefs(context).getString(KEY, null) == season(ChristmasToday.date())
+
+    fun hide(context: Context) {
+        prefs(context).edit().putString(KEY, season(ChristmasToday.date())).apply()
+    }
+
+    private fun prefs(context: Context) = context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+
+    /** November 2026 and the thank-you cards of January 2027 are one season, "2026". */
+    private fun season(day: LocalDate): String = day.minusMonths(6).year.toString()
 }
 
 /** "Until January 15", the last day thank-you cards can be sent, from the server; a year-round shelf: "Any time of year". */

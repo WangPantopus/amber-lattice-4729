@@ -9,6 +9,8 @@ import app.pantopus.android.data.api.net.NetworkResult
 import app.pantopus.android.data.auth.AuthRepository
 import app.pantopus.android.data.businesses.BusinessesRepository
 import app.pantopus.android.data.homes.HomesRepository
+import app.pantopus.android.data.orders.StorefrontOrdersRepository
+import app.pantopus.android.ui.components.BusinessOrdersNow
 import app.pantopus.android.ui.components.NavigationDrawerAccess
 import app.pantopus.android.ui.components.NavigationDrawerAccessReader
 import app.pantopus.android.ui.components.NavigationDrawerContext
@@ -18,7 +20,7 @@ import app.pantopus.android.ui.screens.place.PlaceSwitcherRow
 import app.pantopus.android.ui.screens.place.placeSwitcherRows
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
-import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -37,11 +39,21 @@ data class NavigationDrawerSwitcherState(
     /** Each list was read once: until then the switcher shows no "Add" row for it. */
     val homesLoaded: Boolean = false,
     val businessesLoaded: Boolean = false,
+    /** No Home to open yet, but one is waiting or in review: My Homes keeps its name and opens the list that says so. */
+    val homeInReview: Boolean = false,
     /** What the person may open in each Home or Business, by [accessKey]; read when the menu opens. */
     val access: Map<String, NavigationDrawerAccess> = emptyMap(),
+    /** Those whose last read failed (no answer, not a refusal). */
+    val accessFailed: Set<String> = emptySet(),
 ) {
+    /** No Home and none on its way: My Homes reads "Add your home" and opens that. */
+    val hasNoHome: Boolean get() = homesLoaded && homes.isEmpty() && !homeInReview
+
     /** What the person may open where the menu is (null until read). */
     val contextAccess: NavigationDrawerAccess? get() = context.accessKey()?.let { access[it] }
+
+    /** The read of [contextAccess] failed and nothing is known yet: a Business Mode tab offers to try again. */
+    val contextAccessFailed: Boolean get() = contextAccess == null && context.accessKey() in accessFailed
 }
 
 /** The key of a Home's or Business's access: `home:<id>`, `business:<id>`; null for Personal. */
@@ -65,6 +77,7 @@ class NavigationDrawerSwitcherViewModel
         private val homesRepository: HomesRepository,
         private val businessesRepository: BusinessesRepository,
         private val accessReader: NavigationDrawerAccessReader,
+        orders: StorefrontOrdersRepository,
         @ApplicationContext context: Context,
     ) : ViewModel() {
         private val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
@@ -83,6 +96,15 @@ class NavigationDrawerSwitcherViewModel
                         if (signedIn != null) load()
                     }
             }
+            // Orders paused or taken again here: the line under the business's name says so before its next read.
+            viewModelScope.launch {
+                orders.savedSettings.collect { (businessId, saved) ->
+                    val key = "business:$businessId"
+                    val state = _state.value
+                    val known = state.access[key] ?: return@collect
+                    _state.value = state.copy(access = state.access + (key to known.copy(ordersNow = BusinessOrdersNow.of(saved))))
+                }
+            }
         }
 
         /** Reads the person's Homes (the shared store copy) and Businesses; a failed read keeps what was shown. */
@@ -95,15 +117,28 @@ class NavigationDrawerSwitcherViewModel
             homesRepository.myHomesCopy()?.let { copy ->
                 if (!_state.value.homesLoaded) _state.value = _state.value.copy(homes = homeTargets(copy))
             }
-            val homesRead = viewModelScope.async { homesRepository.myHomesStored(force = true).data }
-            val businessesRead = viewModelScope.async { businessesRepository.myBusinesses() }
-            homesRead.await()?.let { homes ->
-                _state.value = _state.value.copy(homes = homeTargets(homes), homesLoaded = true)
+            // Each list applies as it answers: a business link that opens a closed app waits for the Businesses only.
+            coroutineScope {
+                launch {
+                    val response = homesRepository.myHomesStored(force = true).data ?: return@launch
+                    val homes = homeTargets(response)
+                    val waiting = homes.isEmpty() && homeInReview(response)
+                    _state.value = _state.value.copy(homes = homes, homeInReview = waiting, homesLoaded = true)
+                    restoreOrDropContext()
+                }
+                launch {
+                    val businesses = (businessesRepository.myBusinesses() as? NetworkResult.Success)?.data ?: return@launch
+                    _state.value = _state.value.copy(businesses = businessTargets(businesses), businessesLoaded = true)
+                    restoreOrDropContext()
+                }
             }
-            (businessesRead.await() as? NetworkResult.Success)?.let { result ->
-                _state.value = _state.value.copy(businesses = businessTargets(result.data), businessesLoaded = true)
-            }
-            restoreOrDropContext()
+        }
+
+        /** One is waiting in the list, or as a claim in review; when the claims can't be read, My Homes says why. */
+        private suspend fun homeInReview(response: MyHomesResponse): Boolean {
+            if (placeSwitcherRows(response).any { it.kind == PlaceSwitcherRow.Kind.PENDING }) return true
+            val claims = homesRepository.myClaimsStored().data?.claims
+            return claims == null || claims.any { it.isInReview }
         }
 
         /**
@@ -114,11 +149,17 @@ class NavigationDrawerSwitcherViewModel
             if (account == null) return
             val context = _state.value.context
             val key = context.accessKey() ?: return
+            _state.value = _state.value.copy(accessFailed = _state.value.accessFailed - key)
             viewModelScope.launch {
-                val read = accessReader.read(context) ?: return@launch
-                if (_state.value.context.accessKey() == key) {
-                    _state.value = _state.value.copy(access = _state.value.access + (key to read))
-                }
+                val read = accessReader.read(context)
+                val state = _state.value
+                if (state.context.accessKey() != key) return@launch
+                _state.value =
+                    if (read == null) {
+                        state.copy(accessFailed = state.accessFailed + key)
+                    } else {
+                        state.copy(access = state.access + (key to read))
+                    }
             }
         }
 
@@ -136,6 +177,9 @@ class NavigationDrawerSwitcherViewModel
             _state.value = _state.value.copy(context = next)
             save(next)
         }
+
+        /** This account's menu was kept on a business, read again or not. */
+        fun keptOnBusiness(): Boolean = key()?.let { prefs.getString(it, null) }?.startsWith("business:") == true
 
         private fun key(): String? = account?.let { "context.$it" }
 
@@ -198,5 +242,12 @@ internal fun businessTargets(response: MyBusinessesResponse): List<NavigationDra
                 ?: m.business.username?.takeIf { it.isNotEmpty() }
                 ?: "Untitled business"
         val place = listOfNotNull(m.business.city, m.business.state).filter { it.isNotEmpty() }.joinToString(", ")
-        NavigationDrawerSwitchTarget(m.businessUserId, name, place.ifEmpty { "Business" }, m.profile?.categories.orEmpty())
+        NavigationDrawerSwitchTarget(
+            id = m.businessUserId,
+            title = name,
+            subtitle = place.ifEmpty { "Business" },
+            categories = m.profile?.categories.orEmpty(),
+            pictureUrl = m.business.profilePictureUrl?.takeIf { it.isNotBlank() },
+            isPublished = m.profile?.isPublished,
+        )
     }

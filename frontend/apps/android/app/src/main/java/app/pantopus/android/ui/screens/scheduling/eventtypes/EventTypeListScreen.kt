@@ -648,7 +648,7 @@ private fun GatedLockBanner() {
             tint = PantopusColors.appTextSecondary,
         )
         Text(
-            text = "Only owners can edit this catalog.",
+            text = "Your role can't change services. Ask the owner.",
             fontSize = 12.sp,
             fontWeight = FontWeight.Medium,
             color = PantopusColors.appTextSecondary,

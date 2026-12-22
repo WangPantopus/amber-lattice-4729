@@ -488,7 +488,7 @@ class EventTypeListViewModel
 
         private fun SchedulingError.listMessage(): String =
             when (this) {
-                is SchedulingError.Secret -> "Only owners can edit this catalog."
+                is SchedulingError.Secret -> "Your role can't change services. Ask the owner."
                 is SchedulingError.Generic -> message
                 else -> "Couldn't load your event types."
             }

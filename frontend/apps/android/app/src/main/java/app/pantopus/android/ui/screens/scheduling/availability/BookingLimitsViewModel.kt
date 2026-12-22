@@ -3,6 +3,7 @@
 package app.pantopus.android.ui.screens.scheduling.availability
 
 import androidx.compose.runtime.Immutable
+import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import app.pantopus.android.data.api.models.scheduling.EventTypeDto
@@ -11,6 +12,9 @@ import app.pantopus.android.data.api.net.NetworkResult
 import app.pantopus.android.data.scheduling.SchedulingErrorDecoder
 import app.pantopus.android.data.scheduling.SchedulingOwner
 import app.pantopus.android.data.scheduling.SchedulingRepository
+import app.pantopus.android.ui.screens.scheduling._shared.SchedulingPillar
+import app.pantopus.android.ui.screens.scheduling._shared.SchedulingRoutes
+import app.pantopus.android.ui.screens.scheduling._shared.pillar
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -78,8 +82,16 @@ class BookingLimitsViewModel
     constructor(
         private val repo: SchedulingRepository,
         private val errors: SchedulingErrorDecoder,
+        savedStateHandle: SavedStateHandle,
     ) : ViewModel() {
-        private val owner: SchedulingOwner = SchedulingOwner.Personal
+        private val owner: SchedulingOwner =
+            SchedulingOwner.fromRoute(savedStateHandle[SchedulingRoutes.ARG_OWNER_KIND], savedStateHandle[SchedulingRoutes.ARG_OWNER_ID])
+
+        /** The service it was opened from; null from Working hours, which shows the person's first one. */
+        private val openedFrom: String? = savedStateHandle[SchedulingRoutes.ARG_EVENT_TYPE_ID]
+
+        /** Whose service it is: the page's line and its colour. */
+        val pillar: SchedulingPillar = owner.pillar()
 
         private val _state = MutableStateFlow<BookingLimitsUiState>(BookingLimitsUiState.Loading)
         val state: StateFlow<BookingLimitsUiState> = _state.asStateFlow()
@@ -95,12 +107,13 @@ class BookingLimitsViewModel
                 when (val result = repo.getEventTypes(owner)) {
                     is NetworkResult.Success -> {
                         eventTypes = result.data.eventTypes
-                        val first = eventTypes.firstOrNull()
+                        val shown = eventTypes.firstOrNull { openedFrom == null || it.id == openedFrom }
                         _state.value =
-                            if (first == null) {
-                                BookingLimitsUiState.Empty
-                            } else {
-                                BookingLimitsUiState.Content(first.toForm())
+                            when {
+                                shown != null -> BookingLimitsUiState.Content(shown.toForm())
+                                // Never another service in its place: Done would save there.
+                                openedFrom != null -> BookingLimitsUiState.Error("Couldn't load this service's booking limits.")
+                                else -> BookingLimitsUiState.Empty
                             }
                     }
                     is NetworkResult.Failure ->

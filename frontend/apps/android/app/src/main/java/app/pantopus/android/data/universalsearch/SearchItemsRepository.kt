@@ -31,12 +31,14 @@ open class SearchItemsRepository
             return (answer as? NetworkResult.Success)?.data?.takeIf { !it.items.isNullOrEmpty() }
         }
 
-        /** A page of every one that fits. */
+        /** A page of every one that fits; [near] and [radiusMiles] are Order, book & shop's, which knows where it looks. */
         open suspend fun page(
             query: String,
             page: Int,
+            near: ReinventedPoint? = null,
+            radiusMiles: Double? = null,
         ): NetworkResult<ItemSearchResponse> {
-            val point = pointWithoutHome()
+            val point = near ?: pointWithoutHome()
             return safeApiCall {
                 discovery.searchItems(
                     buildMap {
@@ -45,6 +47,7 @@ open class SearchItemsRepository
                             put("lat", it.latitude.toString())
                             put("lon", it.longitude.toString())
                         }
+                        radiusMiles?.let { put("radius_miles", it.toString()) }
                         put("page", page.toString())
                         put("page_size", PAGE_SIZE.toString())
                     },
@@ -52,12 +55,24 @@ open class SearchItemsRepository
             }
         }
 
+        /** With a home the server searches around it, and needs no place from the phone. */
+        open suspend fun hasHome(): Boolean = homes.myHomesStored().data?.homes.orEmpty().isNotEmpty()
+
         /**
-         * Null with a home: the server searches around it. Without one, the place the person chose for Pulse or the map,
-         * or where the phone was seen lately; the phone is never asked for its location just for this.
+         * Where to look for someone whose home the server can't use: [knownPlace], or where the phone is now when it
+         * already shares that ([waitMillis] at most). Null when there is neither; it never asks to share it.
          */
-        open suspend fun pointWithoutHome(): ReinventedPoint? {
-            if (homes.myHomesStored().data?.homes.orEmpty().isNotEmpty()) return null
+        open suspend fun placeToLook(waitMillis: Long = PLACE_WAIT_MILLIS): ReinventedPoint? =
+            knownPlace() ?: device.requestCurrent(waitMillis)?.let { ReinventedPoint(it.latitude, it.longitude) }
+
+        /** Null with a home: the server searches around it. Without one, [knownPlace]. */
+        open suspend fun pointWithoutHome(): ReinventedPoint? = if (hasHome()) null else knownPlace()
+
+        /**
+         * The place the person chose for Pulse or the map, or where the phone was seen lately; the phone is never asked
+         * for its location just for this.
+         */
+        private suspend fun knownPlace(): ReinventedPoint? {
             val chosen = (viewing.current() as? NetworkResult.Success)?.data?.viewingLocation
             return chosen?.let { ReinventedPoint(it.latitude, it.longitude) }
                 ?: device.cachedCoordinate()?.let { ReinventedPoint(it.latitude, it.longitude) }
@@ -65,5 +80,8 @@ open class SearchItemsRepository
 
         private companion object {
             const val PAGE_SIZE = 20
+
+            /** As long as the business map waits for the phone's place. */
+            const val PLACE_WAIT_MILLIS = 3_000L
         }
     }

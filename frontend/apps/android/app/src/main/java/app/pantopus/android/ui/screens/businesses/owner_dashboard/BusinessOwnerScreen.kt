@@ -642,12 +642,14 @@ private fun OwnerSections(
             onOpenInbox = onOpenInboxSection.takeIf { content.allows(BusinessPermission.MAIL_VIEW) },
             onOpenReviews = openReviews.takeIf { content.allows(BusinessPermission.REVIEWS_VIEW) },
             modifier = Modifier.padding(top = 14.dp),
-            onOpenOrders = onOpenOrders,
+            // Business Mode's Home already says what waits in the queue, first on the page.
+            onOpenOrders = onOpenOrders.takeIf { LocalHostedTop.current == null },
         )
     }
     if (content.allows(BusinessPermission.INSIGHTS_VIEW)) {
         InsightTiles(
             insights = content.insights,
+            week = content.week,
             onOpenInsights = onOpenInsights,
             modifier = Modifier.padding(top = if (waiting != null) Spacing.s2 else 14.dp),
             title = if (content.insightsV2) "Last 7 days" else "This week",
@@ -668,6 +670,7 @@ private fun OwnerSections(
     if (canEditProfile) {
         ProfileStrengthCard(
             strength = content.profileStrength,
+            businessId = content.businessId,
             onAddStep = { onEditPage() },
             modifier = Modifier.padding(top = Spacing.s3),
         )

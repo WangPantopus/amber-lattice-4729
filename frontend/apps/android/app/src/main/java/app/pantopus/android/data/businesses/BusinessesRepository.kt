@@ -101,8 +101,12 @@ open class BusinessesRepository
         open suspend fun localPotential(businessId: String): NetworkResult<BusinessLocalPotentialDto?> =
             safeApiCall { api.localPotential(businessId).localPotential }
 
-        /** P1-C — owner reviews list behind the reply composer. */
-        open suspend fun reviews(businessId: String): NetworkResult<BusinessOwnerReviewsResponse> = safeApiCall { api.reviews(businessId) }
+        /** P1-C — owner reviews list behind the reply composer, newest first, [limit] to a page (50 at most). */
+        open suspend fun reviews(
+            businessId: String,
+            page: Int = 1,
+            limit: Int = 20,
+        ): NetworkResult<BusinessOwnerReviewsResponse> = safeApiCall { api.reviews(businessId, page, limit) }
 
         /**
          * P1-C — save / update the owner's reply on a review. The public page reads its reviews through the stored

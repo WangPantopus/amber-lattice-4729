@@ -66,6 +66,11 @@ class NeedsYouViewModel
         /** The list to show; null before the first answer, or after a refused one (nothing shows). */
         val items: StateFlow<List<AINeedsYouItemDto>?> = _items.asStateFlow()
 
+        private val _answered = MutableStateFlow(false)
+
+        /** The server has said what waits, or that it has no such list: none is then really none. */
+        val answered: StateFlow<Boolean> = _answered.asStateFlow()
+
         private var reading: Job? = null
 
         /** Today appeared, or the store marked the list out of date: the store reads only an out-of-date copy. */
@@ -82,10 +87,9 @@ class NeedsYouViewModel
                     // A token refresh at launch can set an answer aside (no data and no failure): ask once more.
                     if (stored.data == null && stored.failure == null) stored = repo.needsYouStored(force = true)
                     val data = stored.data
-                    when {
-                        data != null -> _items.value = data.items
-                        stored.failure.refusesStoredCopy -> _items.value = null
-                    }
+                    val refused = data == null && stored.failure.refusesStoredCopy
+                    if (data != null || refused) _items.value = data?.items
+                    if (refused || (data != null && stored.failure == null)) _answered.value = true
                 }
         }
     }
@@ -108,7 +112,7 @@ fun NeedsYouCard(
 ) {
     val shown = needsYouShown(items, agendaTaskIds)
     if (shown.isEmpty() && live.isEmpty()) return
-    NeedsYouRows(live.map { NeedsYouLine.of(it) } + shown.map { item -> NeedsYouLine.of(item, onOpen) }, modifier, topGap)
+    NeedsYouRows(live.map { NeedsYouLine.of(it) }, shown.map { item -> NeedsYouLine.of(item, onOpen) }, modifier, topGap)
 }
 
 /**
@@ -128,7 +132,8 @@ data class NeedsYouLiveRow(
  * The card with the house on Today (JOURNEYS section 3): right under the picture, it says in words what the picture
  * shows. A first row while mail waits unopened ("You have mail", "{n} unopened", opening Mail), then the
  * list as always, then on a pickup evening "Pickup is tomorrow" with the kinds (opening the pickup schedule, as the
- * bins do). With nothing to list, a person with a home reads one line instead of an empty space.
+ * bins do). With nothing to list, a person with a home reads one line instead of an empty space, once everything the
+ * card lists has answered: never while it is read, or when it couldn't be.
  */
 @Composable
 fun TodayHouseNeedsYouCard(
@@ -150,10 +155,10 @@ fun TodayHouseNeedsYouCard(
             NeedsYouLine(PantopusIcon.Trash2, PlaceTileTone.HOME, "Pickup is tomorrow", kinds, "today.house.pickupRow", open)
         }
     val listed = needsYouShown(items, page.agendaTaskIds).map { NeedsYouLine.of(it, onOpen) }
-    val rows = live.map { NeedsYouLine.of(it) } + listOfNotNull(mail) + listed + listOfNotNull(pickup)
+    val rows = listOfNotNull(mail) + listed + listOfNotNull(pickup)
     when {
-        rows.isNotEmpty() -> NeedsYouRows(rows, modifier, topGap = 16.dp)
-        page.hasHome -> NeedsYouQuiet(modifier.padding(top = 10.dp))
+        rows.isNotEmpty() || live.isNotEmpty() -> NeedsYouRows(live.map { NeedsYouLine.of(it) }, rows, modifier, topGap = 16.dp)
+        page.saysQuiet -> NeedsYouQuiet(modifier.padding(top = 10.dp))
     }
 }
 
@@ -203,10 +208,14 @@ private data class NeedsYouLine(
     }
 }
 
-/** "Needs you", up to three rows and "Show all (N)" over three. */
+/**
+ * "Needs you": every [live] row, then up to three of the [listed] ones, and "Show all (N)" over three of those. The live
+ * rows come on top and take none of the listed ones' places.
+ */
 @Composable
 private fun NeedsYouRows(
-    shown: List<NeedsYouLine>,
+    live: List<NeedsYouLine>,
+    listed: List<NeedsYouLine>,
     modifier: Modifier,
     topGap: Dp,
 ) {
@@ -222,15 +231,15 @@ private fun NeedsYouRows(
             modifier = Modifier.padding(top = topGap, bottom = 8.dp, start = 2.dp).semantics { heading() },
         )
         Column(modifier = Modifier.fillMaxWidth().animateContentSize().placeSurface().padding(horizontal = 14.dp)) {
-            val rows = if (showsAll) shown else shown.take(NEEDS_YOU_FIRST_ROWS)
+            val rows = live + if (showsAll) listed else listed.take(NEEDS_YOU_FIRST_ROWS)
             rows.forEachIndexed { index, line ->
                 if (index > 0) TodayHairline()
                 NeedsYouRow(line)
             }
-            if (shown.size > NEEDS_YOU_FIRST_ROWS) {
+            if (listed.size > NEEDS_YOU_FIRST_ROWS) {
                 TodayHairline()
                 TodayTextAction(
-                    if (showsAll) "Show fewer" else "Show all (${shown.size})",
+                    if (showsAll) "Show fewer" else "Show all (${live.size + listed.size})",
                     onClick = { showsAll = !showsAll },
                     modifier = Modifier.testTag("needsYou.showAll"),
                 )

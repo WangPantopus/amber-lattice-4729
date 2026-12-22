@@ -15,9 +15,10 @@ import app.pantopus.android.data.api.net.NetworkError
 import app.pantopus.android.data.api.net.NetworkResult
 import app.pantopus.android.data.api.net.displayMessage
 import app.pantopus.android.data.businessdiscovery.BusinessMapFeature
+import app.pantopus.android.data.pulse.ReinventedPoint
 import app.pantopus.android.data.universalsearch.SearchItemsRepository
 import app.pantopus.android.data.universalsearch.UniversalSearchRepository
-import app.pantopus.android.ui.screens.businessmap.asPin
+import app.pantopus.android.ui.screens.businessmap.asOpening
 import app.pantopus.android.ui.screens.businessmap.placeWords
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.Job
@@ -113,6 +114,18 @@ class UniversalSearchViewModel
         private var offersItemsFor: String? = null
 
         private var searchJob: Job? = null
+        private var opened = false
+
+        /** The screen opened on [tab] with [words] typed already; once, so coming back to it finds it as it was left. */
+        fun open(
+            tab: UniversalSearchTab,
+            words: String,
+        ) {
+            if (opened) return
+            opened = true
+            selectTab(tab)
+            if (words.isNotBlank()) onQueryChange(words)
+        }
 
         /**
          * Debounced search kicked on every keystroke. Cancels the
@@ -374,16 +387,18 @@ class UniversalSearchViewModel
                             .filter { row -> row.type == PUBLIC_PROFILE_TYPE }
                             .map { row -> projectBeacon(row) }
                     }
-                UniversalSearchKind.Business ->
+                UniversalSearchKind.Business -> {
+                    val around = things.pointWithoutHome()
                     repo.businesses(
                         trimmed,
                         limit,
                         includeListings = businessMapFeature?.on?.value == true,
-                        at = things.pointWithoutHome(),
+                        at = around,
                     ).fold { body ->
                         body.businesses.map { row -> projectBusiness(row) } +
-                            body.listings.map { row -> projectBusinessListing(row) }
+                            body.listings.map { row -> projectBusinessListing(row, around) }
                     }
+                }
                 UniversalSearchKind.Home ->
                     repo.homes(trimmed, limit).fold { body -> body.homes.map { row -> projectHome(row) } }
             }
@@ -530,8 +545,11 @@ class UniversalSearchViewModel
                     destination = UniversalSearchDestination.Business(business.id),
                 )
 
-            /** Catalog business listing projection: its card opens on the business map. */
-            fun projectBusinessListing(listing: BusinessSearchListing): UniversalSearchResult =
+            /** Catalog business listing projection: its card opens on the business map, [around] where the search looked. */
+            fun projectBusinessListing(
+                listing: BusinessSearchListing,
+                around: ReinventedPoint? = null,
+            ): UniversalSearchResult =
                 UniversalSearchResult(
                     id = "listing:${listing.id}",
                     kind = UniversalSearchKind.Business,
@@ -539,7 +557,7 @@ class UniversalSearchViewModel
                     subtitle = listing.category?.nonBlank() ?: "Nearby business",
                     meta = placeWords(listing),
                     imageUrl = null,
-                    destination = UniversalSearchDestination.BusinessListing(listing.id, listing.name, listing.asPin().point),
+                    destination = UniversalSearchDestination.BusinessListing(listing.asOpening(around)),
                 )
 
             /** Home row projection — RN `src/app/discover.tsx:173`. */

@@ -88,6 +88,8 @@ data class BusinessOwnerContent(
     val isLive: Boolean,
     val editedMeta: String,
     val insights: List<OwnerInsightTile>,
+    /** The strip's second row ([weekTiles]): what got done, what came in, who came back. Empty draws no row. */
+    val week: List<OwnerInsightTile> = emptyList(),
     val profileStrength: OwnerProfileStrength,
     /** Section-header affordance on Reviews ("2 to reply"); `null` when none. */
     val reviewsToReplyLabel: String?,
@@ -118,6 +120,8 @@ data class BusinessOwnerContent(
     val actionQueue: BusinessActionQueueDto? = null,
     /** Wave D: the server runs pickup orders for this business, so its team's Orders row is drawn. */
     val takesOrders: Boolean = false,
+    /** People can place pickup orders with it now, so the week says how many were completed, none included. */
+    val orderingOn: Boolean = false,
     /** Wave D: orders waiting to be accepted, from the dashboard's own read; the pill needs no Insights permission for it. */
     val pendingOrders: Int = 0,
     /** Wave F: "47 people all-time · 3 new in the last 7 days" under the Customers row; null until known. */
