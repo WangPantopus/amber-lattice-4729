@@ -69,7 +69,9 @@ final class ReinventedPulseModel {
     /// Where the list stands on the screen, and where it goes with other rows (`ReinventedPulseOpening.swift`).
     @ObservationIgnored let place = ReinventedListPlace()
     /// The sheet is open, and what the map showed is still drawn: everything within reach is on its way (`openWhole`).
-    @ObservationIgnored private var opening = false
+    @ObservationIgnored private(set) var opening = false
+    /// The rows drawn are not (all) what the map shows: opening the sheet stopped its read, or it is asked for again.
+    @ObservationIgnored private var unread = false
     let cards: ProfilePostCardsModel
 
     /// Read by the list as drawn (`rows`, in `ReinventedPulseRows.swift`), as the three values under it are.
@@ -109,11 +111,8 @@ final class ReinventedPulseModel {
             kept = [:]
             keptOrder = []
         }
-        // Asked for while the open sheet still draws what the map showed: everything within reach, now.
-        if opening {
-            following?.cancel()
-            (opening, box) = (false, nil)
-        }
+        if opening { return await openAgain(toTop: forgettingKept || place.shown?.list != listKey) }
+        unread = false
         reading?.cancel()
         let task = Task { await read(cursor: nil) }
         reading = task
@@ -151,7 +150,7 @@ final class ReinventedPulseModel {
         // The same area but for a nudge (the map nudged by a location update, the sheet back at the same rest): the list
         // stays as it is, with the pages it has already loaded. Compared as text rounded to four places, a move of a
         // metre could cross a rounding line, and a map following the phone sent the list back to its top again and again.
-        if let next, let box, next.isAbout(box) {
+        if let next, let box, next.isAbout(box), !unread {
             // The same area brings no new page to look for a pin's row in (a read still out may).
             if !counting { seek() }
             return
@@ -176,11 +175,11 @@ final class ReinventedPulseModel {
         guard !Task.isCancelled else { return }
         if next == nil, load == .loaded, !items.isEmpty {
             // What the map showed is read no more; it only stays drawn.
-            let unread = counting
+            unread = unread || counting || couldNotRefresh || place.arriving > 0 || place.shown?.box != box
             reading?.cancel()
             endRead(failed: false)
             opening = true
-            return await openWhole(unread: unread)
+            return await openWhole()
         }
         box = next
         if let hit = kept[keepKey] {
@@ -412,9 +411,10 @@ final class ReinventedPulseModel {
 
     /// Everything within reach takes the place of what the map showed, around the first row on the screen it holds.
     func landWhole(_ pages: [ReinventedListResponse], revision: Int) {
-        (opening, box) = (false, nil)
+        (opening, unread, box) = (false, false, nil)
+        endRead(failed: false)
         if let first = pages.first { keep(first) }
-        land(pages, keeping: place.onScreen, revision: revision)
+        land(pages, keeping: place.startsAtTop ? [] : place.onScreen, revision: revision)
     }
 
     private func showPosts(revision: Int) {
@@ -430,9 +430,21 @@ final class ReinventedPulseModel {
 
 extension ReinventedPulseModel {
     /// Nothing is within reach: the open list stays what the map shows, and a read of it that opening stopped is asked again.
-    func staysOnMap(unread: Bool) async {
+    func staysOnMap() async {
         opening = false
         if unread { await refresh() }
+    }
+
+    /// Read again (Try again, a pull, other filters) while the whole list is on its way: it is asked for once more.
+    private func openAgain(toTop: Bool) async {
+        following?.cancel()
+        reading?.cancel()
+        unread = true
+        if toTop { place.startsAtTop = true }
+        _ = startRead(firstPage: true)
+        let task = Task { await openWhole() }
+        following = task
+        await task.value
     }
 
     /// Without a place opened (the row at Around me's end) or closed.

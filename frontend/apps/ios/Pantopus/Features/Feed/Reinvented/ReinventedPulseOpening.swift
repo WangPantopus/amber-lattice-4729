@@ -14,8 +14,7 @@ import Foundation
 
 extension ReinventedPulseModel {
     /// Reads everything within reach, up to four pages for the row first on the screen, then lands it (`landWhole`).
-    /// `unread`: what the map shows was still being read.
-    func openWhole(unread: Bool) async {
+    func openWhole() async {
         let (revision, point) = (cards.actionRevision, DeviceLocationProvider.shared.lastKnown())
         var pages: [ReinventedListResponse] = []
         while true {
@@ -26,8 +25,10 @@ extension ReinventedPulseModel {
             }
             // Opening never empties the list (2026-12-22): the server has no place to read around, or nothing of the person's
             // own area is within reach of it, while the map shows some (they moved or zoomed it out; a connection's post).
-            if pages.isEmpty, !isLocallyEmpty, page.items.allSatisfy({ $0.band == Self.elsewhereBand }) {
-                return await staysOnMap(unread: unread)
+            // Their own new post leads any list, so it doesn't count.
+            let own = place.first?.id
+            if pages.isEmpty, !isLocallyEmpty, page.items.allSatisfy({ $0.band == Self.elsewhereBand || $0.id == own }) {
+                return await staysOnMap()
             }
             pages.append(page)
             let readsOn = page.nextCursor != nil && pages.count < 4
@@ -45,7 +46,7 @@ extension ReinventedPulseModel {
 
     /// The row first on the screen is in these pages (or there is no row to keep).
     private func holdFirstOnScreen(_ pages: [ReinventedListResponse]) -> Bool {
-        hold(pages, Array(place.onScreen.prefix(1)))
+        place.startsAtTop || hold(pages, Array(place.onScreen.prefix(1)))
     }
 
     /// One of these lines' rows is in these pages (or there are none).
@@ -125,6 +126,7 @@ extension ReinventedPulseModel {
             spot.rows.lazy.compactMap(self.shownRow).first.map { .init(rows: [$0], y: spot.y, height: spot.height) }
         }.first
         place.shown = (listKey, box)
+        place.startsAtTop = false
         place.leavesOff()
         landings += 1
         seek()

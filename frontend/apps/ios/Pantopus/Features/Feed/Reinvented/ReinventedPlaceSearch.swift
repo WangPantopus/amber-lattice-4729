@@ -381,10 +381,11 @@ extension ReinventedPulseView {
             // The map came to rest under the open list (location allowed meanwhile, "Zoom out"): a list of a part of it goes
             // along, to what will show at half. So does "Where should Pulse look?", opened before the map had come to rest.
             let asks = model.load == .needsPlace
+            let stays = model.box != nil && !model.opening && ReinventedSearchedPlace.ownPlace == nil
             if moved, asks || model.box != nil, let half,
                let shown = openArea(in: geo, sideBySide: sideBySide, pins: true, rest: .half) {
                 searched.rested(open: half, shown: shown)
-                if asks { return model.follow(shown) }
+                if asks || stays { return model.follow(shown) }
             }
             return model.follow(searched.place == nil ? searched.kept : searched.box)
         }
