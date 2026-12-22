@@ -53,7 +53,7 @@ const opensLater = (card: MadeCard): string | null => {
   return card.opensAt && Date.parse(card.opensAt) > Date.now() && seal ? seal.opens(card.opensDay ?? '') : null;
 };
 const shareWords = (card: MadeCard) =>
-  occasionShareWords(card.name ?? (card.design.startsWith('thank-you') ? 'thank-you card' : 'Christmas card'), card.to, opensLater(card), occasionWords(card.kind)?.share);
+  occasionShareWords(card.name ?? (card.design.startsWith('thank-you') ? 'thank-you card' : 'Christmas card'), card.to, opensLater(card), occasionWords(card.kind)?.share?.(card.address === true));
 /** A new address as it's typed: up to five short lines (the server checks it again). */
 const ADDRESS_MAX = 240;
 
@@ -194,6 +194,7 @@ export default function GuestCardMaker({ design, table, year, mailedOn, words, a
         ...(own ? { front: { frame: own.frame, caption: own.caption || null } } : {}),
       }, own?.file);
       const card: MadeCard = { id: answer.card.id, link: answer.link, keep: answer.keep, design: design.id, to: to.trim(), at: Date.now(),
+        ...(occasion?.address && address.trim() ? { address: true } : {}),
         ...(occasion ? { kind: occasion.kind, name: occasion.name, ...(answer.card.opens_at ? { opensAt: answer.card.opens_at, opensDay: sealedTo } : {}) } : {}) };
       keepMadeCard(card);
       savePublicCardDraft({ designId: draftKey, message: '', toName: '' });

@@ -20,6 +20,8 @@ export type MadeCard = {
   name?: string;
   opensAt?: string;
   opensDay?: string;
+  /** "We've moved": the new address is on it (never the address itself). */
+  address?: boolean;
 };
 
 const KEY = 'pantopus:cards-made-here';

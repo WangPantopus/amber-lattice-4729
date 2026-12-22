@@ -189,20 +189,20 @@
 @media (prefers-reduced-motion: reduce) { .stage[data-over] { transition: none; } }
 /* A new address ("We've moved"): a slip of the card's own paper, under the card or at its side. */
 .slip {
-  position: absolute; box-sizing: border-box; display: flex; align-items: center; gap: 0.75rem; padding: 0.625rem 0.75rem 0.6875rem 0.875rem; background: #fbf5e8; color: #2b2622; border-radius: 0.125rem;
+  position: absolute; box-sizing: border-box; display: flex; align-items: flex-start; gap: 0.75rem; padding: 0.625rem 0.75rem 0.6875rem 0.875rem; background: #fbf5e8; color: #2b2622; border-radius: 0.125rem;
   box-shadow: 0 1px 2px rgba(0, 0, 0, 0.4), 0 6px 14px rgba(0, 0, 0, 0.38); transform: rotate(-1.4deg); translate: 0 calc((1 - var(--media-seen, 0)) * 12%); transition: opacity 0.3s ease; -webkit-user-select: text; user-select: text;
 }
-.slip p { flex: 1; min-width: 0; margin: 0; }
+/* Centred by its margins: what is centred by the box itself can't be scrolled to where it sticks out above. */
+.slip p { flex: 1; min-width: 0; margin: auto 0; }
 .slip b { display: block; margin-bottom: 0.1875rem; font: 600 0.6875rem/1.2 var(--serif); letter-spacing: 0.1em; text-transform: uppercase; color: #8b1d1d; }
-.slip span { display: block; font: 400 1.0625rem/1.28 var(--serif); white-space: pre-line; overflow-wrap: anywhere; }
-.slip[data-lines='4'] span { font-size: 0.875rem; }
-.slip[data-lines='5'] { padding-block: 0.375rem 0.4375rem; }
-.slip[data-lines='5'] span { font-size: 0.8125rem; line-height: 1.24; }
-.slip button { flex: none; min-width: 4rem; min-height: 2.75rem; padding: 0.25rem 0.75rem; border: 1px solid rgba(43, 38, 34, 0.3); border-radius: 0.625rem; background: none; color: #2b2622; font: 600 0.9375rem/1.2 -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Segoe UI', Roboto, sans-serif; cursor: pointer; }
+.slip span { display: block; font: 400 1.0625rem/1.27 var(--serif); white-space: pre-line; overflow-wrap: anywhere; }
+.slip[data-lines='4'], .slip[data-lines='5'] { padding-block: 0.375rem 0.4375rem; }
+.slip button { flex: none; margin: auto 0; min-width: 4rem; min-height: 2.75rem; padding: 0.25rem 0.75rem; border: 1px solid rgba(43, 38, 34, 0.3); border-radius: 0.625rem; background: none; color: #2b2622; font: 600 0.9375rem/1.2 -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Segoe UI', Roboto, sans-serif; cursor: pointer; }
 .slip button:hover { background: rgba(43, 38, 34, 0.06); }
 .slip button:focus-visible { outline: 2px solid #8b1d1d; outline-offset: 2px; }
-/* Lines that wrap can need more than the room under the card: then it scrolls. */
-.stage[data-media='below'] .slip { left: calc(var(--card-x) + var(--card-w) * 0.05); width: calc(var(--card-w) * 0.9); top: calc(var(--card-top) + var(--card-h) + 0.125rem); max-height: calc(var(--media-room) - 0.125rem); overflow-y: auto; }
+/* As wide as its lines need, past the card's own edges on a short phone, where the card is narrow. What still needs more
+   than the room under the card scrolls. */
+.stage[data-media='below'] .slip { --slip-w: min(calc(100% - 1.75rem), max(calc(var(--card-w) * 0.9), 20.5rem)); left: calc((100% - var(--slip-w)) / 2); width: var(--slip-w); top: calc(var(--card-top) + var(--card-h) + 0.125rem); max-height: calc(var(--media-room) - 0.125rem); overflow-y: auto; }
 .stage[data-media='beside'] .slip { flex-direction: column; align-items: stretch; left: calc(var(--card-x) + var(--card-w) + 1.25rem); width: min(19rem, calc(var(--card-x) - 2.5rem)); top: calc(var(--card-top) + var(--card-h) * 0.42); }
 .mediaAway .slip { opacity: 0; }
 @media (prefers-reduced-motion: reduce) { .slip { transition: none; translate: none; } }
