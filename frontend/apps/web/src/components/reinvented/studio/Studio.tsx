@@ -1844,8 +1844,8 @@ export default function Studio({
       mediaFiles: handed,
       // Only a place the person picked travels: where the phone is stays with the composer's own place rules.
       location:
-        at && placeName
-          ? { ...at, locationName: placeName, source: 'search', ...(venue.startsWith('osm:') ? { geocodePlaceId: venue } : {}) }
+        at && pinnedPlace
+          ? { ...at, locationName: pinnedPlace, source: 'search', ...(venue.startsWith('osm:') ? { geocodePlaceId: venue } : {}) }
           : null,
       // Who it goes to as it stands here: with no location that is friends only, whatever was picked before.
       audience: noPlace ? 'connections' : audience,
@@ -2013,8 +2013,14 @@ export default function Studio({
   // name that can't point at a home. The screen above may say more than others are told: at home, with only the area
   // shown, under a made-up name and on a plain street (someone who never set a Home may be standing in it) it is the town.
   // Never an automatic name with a number in it, nor a stand-in for one.
+  // "Pin it at a place": the one picked by name, or the one the Studio suggests, which away from home the author agreed to. The
+  // choice can still stand after a new location fix at home, where the suggestion is only the venue beside it.
+  const pinnedPlace =
+    placement === 'place'
+      ? (venue && (p?.places.find((v) => v.key === venue)?.label || nearby.find((v) => v.place_id === venue)?.name)) || (p?.at_home ? null : p?.place?.label) || null
+      : null;
   const sentPlace = (() => {
-    if (placement === 'place' && placeName) return placeName;
+    if (pinnedPlace) return pinnedPlace;
     const town = p?.area?.label || p?.area_label;
     const name = (p?.at_home || area || underPenName || p?.places?.[0]?.key === 'street' ? town : p?.place_label)?.trim();
     return name && !/\d/.test(name) && !/^(nearby|near you|this area|your (home|location)|selected location|finding place…?)$/i.test(name) ? name : null;
