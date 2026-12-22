@@ -144,7 +144,11 @@ export default function DiscoverListView({
   };
   const shownResults = results.filter((result) => fitsIntent(result, intent));
   const intentLabel = DOORWAY_INTENTS.find((option) => option.key === intent)?.label ?? '';
-  const { places, reading: readingPlaces } = useNearbyPlaces({ on: businessMapOn && showBusinessUI && !homeLoading, center, words: debouncedQuery, intent, filters });
+  const nearby = useNearbyPlaces({ on: businessMapOn && showBusinessUI && !homeLoading, center, words: debouncedQuery, intent, filters });
+  const { places } = nearby;
+  // With no business on Pantopus to show either, places that couldn't be read are a failure, never "No results found".
+  const nearbyFailed = !error && !showLoading && results.length === 0 && places.length === 0 && nearby.failed;
+  const failure = error ?? (nearbyFailed ? "Couldn't load businesses nearby. Try again." : null);
   const itemsKnown = showBusinessUI && query.trim().length >= 2 && !showLoading && !error && results.some((result) => Array.isArray(result.matched_items));
   const showItems = asItems && itemsKnown;
   // The words that found things nearby keep their Items tab while another tab is open. They are the words the things
@@ -322,14 +326,14 @@ export default function DiscoverListView({
                 )}
 
                 {/* Error state */}
-                {error && !showLoading && (
+                {failure && !showLoading && (
                   <div className="bg-amber-50 border border-amber-200 rounded-xl px-5 py-4 mb-4">
                     <div className="flex items-start gap-3">
                       <AlertTriangle className="w-5 h-5 text-amber-600 flex-shrink-0" aria-hidden="true" />
                       <div>
-                        <p className="text-sm text-amber-800 font-medium">{error}</p>
+                        <p className="text-sm text-amber-800 font-medium">{failure}</p>
                         <button
-                          onClick={() => fetchBusinesses(1, true)}
+                          onClick={() => (error ? fetchBusinesses(1, true) : nearby.retry())}
                           className="mt-2 px-3 py-1.5 text-xs font-semibold text-amber-700 bg-amber-100 hover:bg-amber-200 rounded-lg transition"
                         >
                           Retry Search
@@ -340,7 +344,7 @@ export default function DiscoverListView({
                 )}
 
                 {/* Loading skeletons (while there may still be places nearby, "No results" waits for them) */}
-                {(showLoading || (readingPlaces && !error && results.length === 0)) && (
+                {(showLoading || (nearby.reading && !error && results.length === 0)) && (
                   <div className="space-y-3">
                     {Array.from({ length: 6 }).map((_, i) => (
                       <BusinessResultCardSkeleton key={i} />
@@ -363,7 +367,7 @@ export default function DiscoverListView({
                 )}
 
                 {/* Empty state */}
-                {!showLoading && !error && results.length === 0 && !readingPlaces && places.length === 0 && (
+                {!showLoading && !failure && results.length === 0 && !nearby.reading && places.length === 0 && (
                   <EmptyState
                     category={filters.categories.length === 1 ? filters.categories[0] : undefined}
                     scope={scope}

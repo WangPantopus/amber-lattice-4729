@@ -58,7 +58,10 @@ export default function InquiryChatDrawer({
     })();
   }, [businessUserId, source]);
 
-  // Escape key to close + focus trap
+  // Escape key to close + focus trap. One listener for as long as the drawer is open, so it hears a key before the panels
+  // the conversation opens: put on again with every new `onClose`, it came after them and closed the drawer with the panel.
+  const close = useRef(onClose);
+  useEffect(() => { close.current = onClose; }, [onClose]);
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
       // A panel the conversation opened (Chat details, a photo, Report, Block's question) is over the drawer: the keys are its.
@@ -66,7 +69,7 @@ export default function InquiryChatDrawer({
       if (e.key === 'Escape') {
         // Taken: the business's card on the map under this must not close with the same press.
         e.preventDefault();
-        onClose();
+        close.current();
         return;
       }
       // Simple focus trap
@@ -88,7 +91,7 @@ export default function InquiryChatDrawer({
     };
     document.addEventListener('keydown', handleKeyDown);
     return () => document.removeEventListener('keydown', handleKeyDown);
-  }, [onClose]);
+  }, []);
 
   // The drawer takes the focus as it opens, and gives it back to the button that opened it.
   const [opener] = useState(() => document.activeElement);
@@ -100,13 +103,14 @@ export default function InquiryChatDrawer({
     };
   }, [opener]);
 
-  // On document.body, above the app's bars (z-50) and under the panels the conversation opens (Chat details, z-[60]): inside
-  // <main>, its own stacking context, the bars covered its header and its message box.
+  // On document.body, after the app's bars (z-50 too) and before the sheets the conversation opens (a quote, Decline, a deposit:
+  // BottomSheet, z-50), so each covers the one before. Inside <main>, its own stacking context, the bars covered the header and
+  // the message box.
   return createPortal(
     <>
       {/* Backdrop */}
       <div
-        className="fixed inset-0 z-[55] bg-black/30 animate-fade-in"
+        className="fixed inset-0 z-50 bg-black/30 animate-fade-in"
         onClick={onClose}
         aria-hidden="true"
       />
@@ -118,7 +122,7 @@ export default function InquiryChatDrawer({
         aria-modal="true"
         aria-labelledby={headingId}
         tabIndex={-1}
-        className="fixed top-0 right-0 bottom-0 z-[56] w-full max-w-md bg-surface shadow-2xl flex flex-col animate-slide-in-right outline-none"
+        className="fixed top-0 right-0 bottom-0 z-50 w-full max-w-md bg-surface shadow-2xl flex flex-col animate-slide-in-right outline-none"
       >
         {/* Header */}
         <div className="flex items-center justify-between px-4 py-3 border-b border-app">

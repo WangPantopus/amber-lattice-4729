@@ -22,7 +22,7 @@ import { shareBusinessInvite } from '@/lib/businessInvite';
 import { DISCOVER_PATH, doorwayListHref, readMapOpening, type MapOpening } from '@/lib/doorway';
 import { queryKeys } from '@/lib/query-keys';
 import ErrorBoundary from '@/components/ui/ErrorBoundary';
-import { categoryLabel } from '@/components/discover/constants';
+import { categoryLabel, MAX_RADIUS_MILES } from '@/components/discover/constants';
 import InquiryChatDrawer from '@/components/discover/InquiryChatDrawer';
 import PulseSheet, { type Rest } from '@/components/reinvented/pulse/PulseSheet';
 import PulseRail from '@/components/reinvented/pulse/PulseRail';
@@ -49,6 +49,8 @@ const TOP_PHONE_PX = 112;
 /** Where the map opens with nothing kept and no home: the country, in bubbles. */
 const COUNTRY: { center: Point; zoom: number; known: boolean } = { center: { latitude: 39.5, longitude: -98.35 }, zoom: 4, known: false };
 const HOME_ZOOM = 14;
+/** From this close the server sends the places themselves; further out, counts. */
+const PLACES_ZOOM = 13;
 /** A row chosen in the list flies to at least this zoom, where its pin has its icon. */
 const ROW_ZOOM = 16;
 /** A part of the map this many degrees across, or less, is a town and what is around it: small enough to search words in. */
@@ -69,6 +71,8 @@ interface Kept {
   groups: BusinessMapGroup[];
   filters: Filters;
   find: string;
+  /** The part of the map those words were searched in; none while they wait for a town. */
+  searchedIn: Box | null;
   chosen: Chosen | null;
   /** The list's own chip (Order, Book, Ask quote), which the map has no use for: its List button takes it back. */
   intent: string | null;
@@ -85,6 +89,7 @@ function readKept(account: string): Kept | null {
       groups: Array.isArray(raw.groups) ? raw.groups.filter((g: string) => GROUP_CHIPS.some((c) => c.key === g)) : [],
       filters: { ...NO_FILTERS, ...(raw.filters || {}) },
       find: typeof raw.find === 'string' ? raw.find : '',
+      searchedIn: ['south', 'west', 'north', 'east'].every((side) => typeof raw.searchedIn?.[side] === 'number') ? raw.searchedIn : null,
       chosen: raw.chosen && (raw.chosen.kind === 'listing' ? typeof raw.chosen.id === 'string' : typeof raw.chosen.marker?.business_user_id === 'string') ? raw.chosen : null,
       intent: typeof raw.intent === 'string' ? raw.intent : null,
     };
@@ -151,18 +156,20 @@ export default function BusinessMapScreen() {
   return <BusinessMap key={`${account}:${opening.serial}`} account={account} opening={opening.on} />;
 }
 
-/** What the map starts with: as it was left. Opened on words or a place, those, with no kind or filter of its own to hide them. */
+/** What the map starts with: as it was left. Opened on what a list shows (its words, a place, all its places), that, with no kind or filter of its own to hide it. */
 function viewFor(account: string, opening: MapOpening | null) {
   const left = readKept(account);
   const groups = left?.groups ?? [];
   const filters = left?.filters ?? NO_FILTERS;
-  if (!opening) return { left, groups, filters, find: left?.find ?? '', chosen: left?.chosen ?? null, intent: left?.intent ?? null };
-  const own = !opening.words && !opening.place;
+  if (!opening)
+    return { left, groups, filters, find: left?.find ?? '', searchedIn: left?.searchedIn ?? null, chosen: left?.chosen ?? null, intent: left?.intent ?? null };
+  const own = !opening.words && !opening.place && !opening.miles;
   return {
     left,
     groups: own ? groups : [],
     filters: { ...(own ? filters : NO_FILTERS), open_now: !!opening.openNow },
     find: opening.words ?? '',
+    searchedIn: null,
     chosen: opening.place ? ({ kind: 'listing', id: opening.place } as const) : null,
     intent: opening.intent ?? null,
   };
@@ -214,7 +221,11 @@ function BusinessMap({ account, opening }: { account: string; opening: MapOpenin
       const at = (point: { lat: number; lng: number }, zoom: number) => ({ center: { latitude: point.lat, longitude: point.lng }, zoom, known: true });
       const looked = opening && client.getQueryData<{ lat: number; lng: number }>(queryKeys.discoverCenter());
       if (opening?.at) return at(opening.at, ROW_ZOOM);
-      if (looked && (opening.words || opening.miles)) return at(looked, opening.miles ? zoomHolding(opening.miles, looked.lat) : HOME_ZOOM);
+      if (looked && (opening.words || opening.miles || opening.place)) {
+        // No wider than the list itself looks: with nothing that near, the server looks farther and the map glides to the closest.
+        const holding = opening.miles ? zoomHolding(Math.min(opening.miles, MAX_RADIUS_MILES), looked.lat) : HOME_ZOOM;
+        return at(looked, opening.words ? holding : Math.max(PLACES_ZOOM, holding));
+      }
       if (view.left) return { center: view.left.center, zoom: view.left.zoom, known: false };
       return home || looked ? at((home || looked)!, HOME_ZOOM) : COUNTRY;
     },
@@ -235,11 +246,12 @@ function BusinessMap({ account, opening }: { account: string; opening: MapOpenin
   const [searchedAddress, setSearchedAddress] = useState<{ label: string; shortLabel: string; latitude: number; longitude: number; isAddress: boolean } | null>(null);
   const searchWrap = useRef<HTMLDivElement>(null);
   const searchInput = useRef<HTMLInputElement>(null);
-  const lastExpandedKey = useRef<string>('');
+  /** The search the map last glided for; one kept from before had its glide. */
+  const lastExpandedKey = useRef(view.searchedIn ? `${view.find}|${boxKey(view.searchedIn)}` : '');
   /** Words the map opens on with no place known for them: they wait in the search box until the map is on a town, so the whole country isn't searched. */
-  const [waitingWords, setWaitingWords] = useState(start.known ? '' : view.find);
+  const [waitingWords, setWaitingWords] = useState(start.known || view.searchedIn ? '' : view.find);
   /** The words searched, and the part of the map they were searched in. */
-  const [searched, setSearched] = useState<{ q: string; box: Box | null } | null>(view.find && !waitingWords ? { q: view.find, box: null } : null);
+  const [searched, setSearched] = useState<{ q: string; box: Box | null } | null>(view.find && !waitingWords ? { q: view.find, box: view.searchedIn } : null);
   const stillWaiting = !searched && typed.trim() === waitingWords ? waitingWords : '';
   const [chosen, setChosen] = useState<Chosen | null>(view.chosen);
   /** Wave D: with words searched, things to buy or book nearby instead of the businesses. */
@@ -274,7 +286,7 @@ function BusinessMap({ account, opening }: { account: string; opening: MapOpenin
   // Kept on the device, so a reload opens the same view, chips, words and card.
   useEffect(() => {
     if (!map) return;
-    keep(account, { center: map.openCenter, zoom: map.zoom, groups, filters, find: searched?.q ?? stillWaiting, chosen, intent: view.intent });
+    keep(account, { center: map.openCenter, zoom: map.zoom, groups, filters, find: searched?.q ?? stillWaiting, searchedIn: searched?.box ?? null, chosen, intent: view.intent });
   }, [account, map, groups, filters, searched, stillWaiting, chosen, view]);
 
   // ── The map's read: listings (pins, or count bubbles) and the businesses on Pantopus in the whole view ──
@@ -318,7 +330,8 @@ function BusinessMap({ account, opening }: { account: string; opening: MapOpenin
     setWaitingWords('');
     if (stillWaiting) setSearched({ q: stillWaiting, box: map.open });
   }, [waitingWords, stillWaiting, map]);
-  const listing = !!listBox && (!!words || mode === 'pins');
+  // While words wait for a town the list says so instead: nothing is read for it.
+  const listing = !!listBox && (!!words || (mode === 'pins' && !stillWaiting));
   // The box alone says where (CONTRACT §7): the businesses on Pantopus and the listings both from the part in view, nearest
   // its middle first. Distances are worked out here, from the home or the device.
   const list = useInfiniteQuery({
@@ -629,9 +642,11 @@ function BusinessMap({ account, opening }: { account: string; opening: MapOpenin
   const waiting = (listing && list.isFetching && !list.isFetchingNextPage) || mapRead.isFetching;
   // The map's own read failed, and there are no words whose list could still answer.
   const mapFailed = mapRead.isError && !answer && !listing;
+  /** The words that wait, while the map isn't on a town. */
+  const zoomInFor = map && !isTown(map.open) ? stillWaiting : '';
   let line: string;
   let sub: string | null = null;
-  if (stillWaiting && map) line = `Zoom in to look for “${stillWaiting}”`;
+  if (zoomInFor) line = `Zoom in to look for “${zoomInFor}”`;
   else if (!answer && !mapRead.isError) line = 'Finding businesses…';
   else if (mapFailed || (list.isError && !list.data)) line = 'Couldn’t load businesses';
   else if (!words && mode === 'zoom_in') line = 'Zoom in to see businesses';
@@ -657,7 +672,7 @@ function BusinessMap({ account, opening }: { account: string; opening: MapOpenin
   const attribution = answer?.attribution ?? null;
 
   const rowsFor = () => {
-    if (stillWaiting && map) return <Empty title={`Zoom in to look for “${stillWaiting}”`} body="Move in on a town, or search a city or an address." />;
+    if (zoomInFor) return <Empty title={`Zoom in to look for “${zoomInFor}”`} body="Move in on a town, or search a city or an address." />;
     if (!words && mode === 'zoom_in')
       return (
         <Empty title="Zoom in to see businesses" body="Move in on a town, or search for a kind of business or a name." />

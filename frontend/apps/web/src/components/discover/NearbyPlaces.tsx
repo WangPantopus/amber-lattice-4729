@@ -65,7 +65,7 @@ export function useNearbyPlaces({ on, center, words, intent, filters }: {
   words: string;
   intent: DoorwayIntent | null;
   filters: DiscoveryFilters;
-}): { places: SearchListing[]; reading: boolean } {
+}): { places: SearchListing[]; reading: boolean; failed: boolean; retry: () => void } {
   const ask = on && center ? placesAsk(words, intent, filters) : null;
   const read = useQuery({
     queryKey: ['businessMap', 'nearby', center?.lat, center?.lng, filters.radiusMiles, filters.openNow, ask],
@@ -91,7 +91,7 @@ export function useNearbyPlaces({ on, center, words, intent, filters }: {
     staleTime: 2 * 60_000,
     retry: 1,
   });
-  return { places: ask ? read.data ?? [] : [], reading: !!ask && read.isPending };
+  return { places: ask ? read.data ?? [] : [], reading: !!ask && read.isPending, failed: !!ask && read.isError, retry: () => void read.refetch() };
 }
 
 /** How far the farthest of them is, in miles. */
