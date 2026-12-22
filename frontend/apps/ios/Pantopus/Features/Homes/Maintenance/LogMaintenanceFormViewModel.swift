@@ -507,7 +507,8 @@ final class LogMaintenanceFormViewModel {
 
     /// The entry as it is typed, as its page will show it (`LogMaintenancePreview`); nil until the one being edited is
     /// read. A new entry is work that is done. An edited one keeps its status, and the day it was done unless another is
-    /// picked: work that is only planned has none, though the form has a day in its field.
+    /// picked: work that is only planned has none, though the form has a day in its field. Its next day stays too when it is
+    /// switched off, since an edit doesn't send that.
     var entryAsTyped: MaintenanceTaskDTO? {
         guard hasLoadedExisting else { return nil }
         let hasReceipt = receiptChanged ? receipt != nil : existingReceiptId != nil
@@ -522,7 +523,7 @@ final class LogMaintenanceFormViewModel {
             vendor: vendorEncoding(currentSnapshot()),
             cost: Self.parseCost(costText),
             recurrence: recurrence.rawValue,
-            dueDate: nextDueEnabled ? Self.isoDayString(from: nextDueDate) : nil,
+            dueDate: nextDueEnabled ? Self.isoDayString(from: nextDueDate) : saved?.dueDate,
             performedAt: saved != nil && dateCompleted == initial.dateCompleted
                 ? saved?.performedAt
                 : Self.isoTimestampString(from: dateCompleted),
