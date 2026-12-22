@@ -247,7 +247,7 @@ private struct PanelBeside<Panel: View>: ViewModifier {
                                 Rectangle().fill(Theme.Color.appBorder).frame(width: 1).ignoresSafeArea()
                             }
                             .frame(width: splits ? room - edges.screen : room)
-                            .sheetLeavesScreenColumn()
+                            .panelLeavesScreenColumn()
                             .environment(\.readableColumnWidth, .infinity)
                             // Over the screen, a swipe from the edge would take the screen away with the panel on it.
                             .swipeBackDisabled(!splits)
