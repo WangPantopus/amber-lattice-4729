@@ -261,7 +261,8 @@ final class OrderBookShopModel {
             places = Places()
         }
         needsPlace = found == .nowhere
-        failed = (found == .failed || matched == nil) && businesses.isEmpty && items.isEmpty && listings.isEmpty
+        failed = (found == .failed || matched == nil || nearby == nil)
+            && businesses.isEmpty && items.isEmpty && shownListings.isEmpty
     }
 
     /// The default Home, for a person with several: left to itself the server looks around the one they have had longest.
