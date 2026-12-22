@@ -65,8 +65,8 @@ struct BesideListNote: View {
                 }
                 if !line.isEmpty {
                     Text(line)
-                        .scaledFont(14)
-                        .foregroundStyle(Theme.Color.appTextSecondary)
+                        .scaledFont(title == nil ? 17 : 14, weight: title == nil ? .semibold : .regular)
+                        .foregroundStyle(title == nil ? Theme.Color.appText : Theme.Color.appTextSecondary)
                 }
                 if whole, !counts.isEmpty {
                     countTiles
@@ -123,20 +123,24 @@ struct BesideListNote: View {
 // MARK: - From a shared list
 
 extension BesideListNote {
-    /// The note a `ListOfRowsView` fills in from what it has: its title, the first row's icon, its tabs' counts
-    /// (`showsCounts`: once they are read) and its + button.
+    /// The note of a `ListOfRowsView`: no title, its bar says it. Its tabs' counts and its + button as the list gives them.
     @MainActor
-    init(list: some ListOfRowsDataSource, line: String, icon: PantopusIcon?, showsCounts: Bool) {
+    init(icon: PantopusIcon, line: String, counts: [Count], fab: FABAction?) {
         self.init(
-            icon: icon ?? .list,
-            title: list.title,
+            icon: icon,
             line: line,
-            counts: showsCounts ? list.tabs.compactMap { tab in tab.count.map { Count(label: tab.label, value: $0) } } : [],
-            action: list.fab.map { fab in
+            counts: counts,
+            action: fab.map { fab in
                 Action(title: Self.name(of: fab), identifier: "listOfRowsBesideAction", handler: fab.handler)
             },
             identifier: "listOfRowsBesidePlaceholder"
         )
+    }
+
+    /// Its tabs' counts, once they are read.
+    @MainActor
+    static func counts(of list: some ListOfRowsDataSource) -> [Count] {
+        list.tabs.compactMap { tab in tab.count.map { Count(label: tab.label, value: $0) } }
     }
 
     private static func name(of fab: FABAction) -> String {

@@ -38,10 +38,10 @@ struct ListBesideDetail<Item: Hashable, ListContent: View, Detail: View, Placeho
 
     /// - Parameters:
     ///   - opened: the item open beside the list; set it from a row's tap where `list` is told `beside`.
-    ///   - hasRows: false once the list says it has none, or couldn't read them: the side beside it stays blank then, not
-    ///     "Pick a …" next to "No polls yet". True while it reads them, so the note doesn't blink on every tab change.
-    ///   - isNew: the list has never had a row: with nothing to open, it keeps the screen to itself, in the reading
-    ///     column, instead of a blank side beside "No polls yet". Its first row brings the two sides, and they stay.
+    ///   - hasRows: false leaves the side beside the list blank, not "Pick a …" next to a list that couldn't be read. The
+    ///     same while it reads again, so the note doesn't blink on every tab change.
+    ///   - isNew: the list has never had a row: with nothing to open, it keeps the screen to itself, at the window's
+    ///     width, instead of a blank side beside "No polls yet". Its first row brings the two sides, and they stay.
     ///   - onItemChanged: the opened item changed, or closed itself (`\.besideList`): read the list's rows again.
     ///   - list: the list; `beside` says whether a tap opens beside it (set `opened`) or pushes as before.
     ///   - detail: the opened item. It is told `\.isOpenedBesideList` so a screen hides its own Back, and given
@@ -66,8 +66,10 @@ struct ListBesideDetail<Item: Hashable, ListContent: View, Detail: View, Placeho
     }
 
     var body: some View {
-        let allowed = WideLayout.isBigScreen && !dynamicTypeSize.isAccessibilitySize && !(isNew && opened == nil)
-        let beside = allowed && width >= ListBesideDetailWidth.minimumScreenWidth
+        let allowed = WideLayout.isBigScreen && !dynamicTypeSize.isAccessibilitySize
+        // A list that never had a row has the screen to itself, at the window's width all the same: its tabs, chips and
+        // field stand where its first row will find them.
+        let beside = allowed && !(isNew && opened == nil) && width >= ListBesideDetailWidth.minimumScreenWidth
         // Narrowed with an item open: the item keeps the whole width, the list waits behind it.
         let collapsed = !beside && opened != nil
         let listWidth = ListBesideDetailWidth.list(in: width, hinge: hinge)
