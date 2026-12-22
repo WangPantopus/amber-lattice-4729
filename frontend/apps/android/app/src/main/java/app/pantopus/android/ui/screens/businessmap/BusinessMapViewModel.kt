@@ -163,6 +163,8 @@ data class BusinessOrigin(val point: ReinventedPoint, val home: Boolean)
 data class BusinessMapState(
     /** Where the map opens: the phone's place or the home; null until known (it opens on the country). */
     val center: ReinventedPoint? = null,
+    /** How close it opens there: a few streets, or the town when it opens on words to look for. */
+    val openZoom: Float = BusinessMapViewModel.OPEN_ZOOM,
     val origin: BusinessOrigin? = null,
     val box: ReinventedBox? = null,
     val zoom: Float = 0f,
@@ -176,6 +178,8 @@ data class BusinessMapState(
     val mapFailed: Boolean = false,
     /** The words in the search box. */
     val typed: String = "",
+    /** Words the map was opened on, until it rests on a town to look for them in. */
+    val waiting: String? = null,
     /** The search that is on: its words, and the box it looked in. */
     val searched: String? = null,
     val searchedBox: ReinventedBox? = null,
@@ -201,6 +205,9 @@ data class BusinessMapState(
     /** Active distance origin: located address while active, otherwise Home or device location. */
     val distanceOrigin: BusinessOrigin?
         get() = searchedAddress?.let { BusinessOrigin(it.point, home = false) } ?: origin
+
+    /** The list follows the map, which shows a town and its surroundings at most: nobody asks for the whole country's list. */
+    val lists: Boolean get() = mode.lists && zoom >= BusinessMapViewModel.TOWN_ZOOM
 
     /** The peek deck: one card per business on the map, Pantopus businesses first, the list's order (nearest first). */
     val deck: List<BusinessPin>
@@ -228,6 +235,7 @@ data class BusinessMapState(
                 searched != null && list.read -> searchLine(searched, list)
                 searched != null -> "Searching for “$searched”…"
                 mapFailed -> "Couldn't load businesses here"
+                waiting != null && typed.trim() == waiting -> "Zoom in to look for “$waiting”"
                 mode == BusinessMapMode.ZoomIn -> "Zoom in to see businesses"
                 mode == BusinessMapMode.Cells -> countLine(listingsTotal + markers.size, inView = true)
                 mode == BusinessMapMode.Pins -> pinsLine(listingsTotal + markers.size, markers.size, filters.onPantopus)
@@ -387,11 +395,17 @@ class BusinessMapViewModel
                 _state.update { it.copy(center = fix ?: it.center, recents = savedRecents) }
             }
             when (val asked = savedState?.let { BusinessMapOpening.from(it) }) {
-                // The first box the map rests on is where they are looked for ([moved]).
+                // The first town the map rests on is where they are looked for ([lookForOpeningWords]).
                 is BusinessMapOpening.Words ->
                     _state.update {
-                        val words = asked.words.take(MAX_QUERY)
-                        it.copy(typed = words, searched = words, list = BusinessMapList(loading = true))
+                        val words = asked.words.take(MAX_QUERY).trim()
+                        it.copy(
+                            openZoom = AREA_ZOOM,
+                            typed = words,
+                            waiting = words,
+                            searched = words,
+                            list = BusinessMapList(loading = true),
+                        )
                     }
                 is BusinessMapOpening.Place -> {
                     asked.point?.let { point -> _state.update { it.copy(center = point) } }
@@ -425,11 +439,31 @@ class BusinessMapViewModel
             }
         }
 
+        /**
+         * The words the map was opened on are looked for in the first town it rests on. With no place known it opens on
+         * the whole country, which is no place to look: they wait in the search box, unless it says something else by then.
+         */
+        private fun lookForOpeningWords(zoom: Float) {
+            val words = _state.value.waiting ?: return
+            val onTown = zoom >= TOWN_ZOOM
+            _state.update {
+                val unlooked = it.searched == words && it.searchedBox == null
+                when {
+                    !onTown && unlooked -> it.copy(searched = null, list = BusinessMapList())
+                    !onTown -> it
+                    it.searched == null && it.typed.trim() == words ->
+                        it.copy(waiting = null, searched = words, list = BusinessMapList(loading = true))
+                    else -> it.copy(waiting = null)
+                }
+            }
+        }
+
         /** The map rests on [box] at [zoom]: its answer is read, and the list follows it unless a search is on. */
         fun moved(
             box: ReinventedBox,
             zoom: Float,
         ) {
+            lookForOpeningWords(zoom)
             val before = _state.value
             if (before.box == box && before.zoom == zoom && before.mode != BusinessMapMode.Unknown) return
             // A search asked for before the map first rested had nowhere to look: it looks here.
@@ -448,7 +482,7 @@ class BusinessMapViewModel
             keepListUntil = 0L
             readMap(followList = follow)
             // While the last answer was pins the list is read beside the map; out of a wide view it follows the answer.
-            val listFollows = follow && _state.value.searched == null && before.mode.lists
+            val listFollows = follow && _state.value.searched == null && _state.value.lists
             if (searchWaits || listFollows) readList(page = 1)
         }
 
@@ -718,7 +752,7 @@ class BusinessMapViewModel
         /** ✕ in the search box: the map's own answer and the box's list again. */
         fun clearSearch() {
             suggestJob?.cancel()
-            val lists = _state.value.mode.lists
+            val lists = _state.value.lists
             _state.update {
                 it.copy(
                     typed = "",
@@ -749,7 +783,7 @@ class BusinessMapViewModel
         private fun setFilters(filters: BusinessMapFilters) {
             _state.update { it.copy(filters = filters) }
             readMap()
-            if (_state.value.searched != null || _state.value.mode.lists) readList(page = 1)
+            if (_state.value.searched != null || _state.value.lists) readList(page = 1)
         }
 
         /** The list's end came into view: its next page. */
@@ -761,7 +795,7 @@ class BusinessMapViewModel
 
         fun retry() {
             readMap()
-            if (_state.value.searched != null || _state.value.mode.lists) readList(page = 1)
+            if (_state.value.searched != null || _state.value.lists) readList(page = 1)
         }
 
         /** A bubble: the map flies in. */
@@ -800,7 +834,8 @@ class BusinessMapViewModel
                     _notes.tryEmit("Turn on location, or add your home, to see what's near you.")
                     return@launch
                 }
-                _flights.tryEmit(BusinessFlight(to, zoom = OPEN_ZOOM))
+                // Words still waiting for a town are looked for in the whole of it, not in a few streets.
+                _flights.tryEmit(BusinessFlight(to, zoom = if (_state.value.waiting != null) AREA_ZOOM else OPEN_ZOOM))
             }
         }
 
@@ -1175,6 +1210,9 @@ class BusinessMapViewModel
             const val OPEN_ZOOM = 15f
             const val ADDRESS_ZOOM = 16f
             const val AREA_ZOOM = 13f
+
+            /** From here in, a phone's map shows one town and what is around it. */
+            const val TOWN_ZOOM = 10f
 
             /** From about here the server answers pins (CONTRACT 5's starting point); a bubble never flies past it. */
             const val PINS_ZOOM = 14f

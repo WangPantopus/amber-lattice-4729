@@ -271,7 +271,7 @@ fun BusinessMapScreen(
 
     val camera =
         rememberCameraPositionState {
-            position = state.center?.let { CameraPosition.fromLatLngZoom(it.latLng(), BusinessMapViewModel.OPEN_ZOOM) } ?: COUNTRY
+            position = state.center?.let { CameraPosition.fromLatLngZoom(it.latLng(), state.openZoom) } ?: COUNTRY
         }
     LaunchedEffect(viewModel, camera) {
         viewModel.flights.collect { flight ->
@@ -600,7 +600,7 @@ private fun rememberCentered(
             if (state.looked) centered = true
             return@LaunchedEffect
         }
-        val there = CameraUpdateFactory.newLatLngZoom(center.latLng(), BusinessMapViewModel.OPEN_ZOOM)
+        val there = CameraUpdateFactory.newLatLngZoom(center.latLng(), state.openZoom)
         // Done when the glide ends or a hand stops it; left unfinished (the screen went away), it goes on next time.
         try {
             if (still) camera.move(there) else camera.animate(there, GLIDE_MS)
