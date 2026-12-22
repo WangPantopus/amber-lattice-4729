@@ -269,9 +269,70 @@ Google. Google's terms forbid us from reading that, so "no listing" means
    (16%) found a listing scoring under 0.5, and 52 one under 0.2. The score is kept as a fact
    and used to rank, and to decide what a stranger may see at step 5. It is
    never used to throw a record away.
-4. **Fold duplicates in the build.** Rows with the same name and phone, or
-   the same name, street and ZIP, become one business that remembers every
-   source id (about 4% of rows).
+4. **One listing per place.** The build folds the rows that are one business
+   at one place into one listing, which remembers every source id. A phone, an
+   EIN or a UBI also ties a company's branches, and one record that fitted
+   them all used to pull them into a single listing: in December 2026 BECU's
+   branches all over Washington were one. So a tie also asks where the two
+   stand. The list at the top of `scripts/business-catalog/lib/tie.cjs` is the
+   rule; in short:
+   - **One address.** Rows with one street address and ZIP whose names agree,
+     or that have the same brand, are one place. So are two listings with one
+     house number whose pins stand within 150 m, however the street is
+     written. "Labcorp at Walgreens" is a shop of its own there, unless the
+     two share a phone.
+   - **One phone.** Two listings are one place within 1 km: a shop that moved,
+     or an address typed wrong. A number at five addresses or more is a
+     chain's or a call centre's, and makes one place only within 150 m or at
+     one house number.
+   - **A record** with a listing's phone, or with another record's EIN or UBI,
+     is the same company. It joins the company's one place. Where the company
+     has several, it joins only the one at its own address.
+   - **Further apart than 1 km,** two listings under one phone of their own
+     stay one when a record ties them: that is more often a shop's old and new
+     address than two shops. Not a chain's, not with a permit at each, and not
+     when a name says it is a branch ("Overlake Eyecare Kirkland").
+   - **What hides one address of a company hides them all:** a contractor's or
+     a person's own licence, or a listing of a kind that works at its
+     customers' (an electrician, a cleaner). Where the county has a home, one
+     record under the company's own number whose address may be a home is
+     enough. Section 8, rule 3 says what can show an address all the same.
+   - Two stores of a chain's own list more than 150 m apart never become one,
+     and nothing is dropped.
+
+   Washington and Oregon, before and after (December 2026):
+
+   | | Before | After |
+   | --- | --- | --- |
+   | Listings | 667,910 | 671,126 |
+   | Listings that show a street | 508,809 | 541,995 |
+   | Most addresses in one listing | 124 | 5 |
+   | Listings holding addresses more than 1 km apart | 5,056 | 3,179 |
+   | Pairs of listings with one name and one house number, within 150 m | 1,036 | 11 |
+   | BECU, branches and machines | 56 | 148 |
+   | Fred Meyer, with its fuel stations and pharmacies | 117 | 172 |
+   | Safeway, the same | 326 | 369 |
+   | Walmarts that show a street | 48 of 161 | 147 of 159 |
+
+   Of 70 listings still holding addresses more than 1 km apart, nearly all
+   were one firm's old and new address. Known and left: a few small chains
+   with three or four shops on one number within 1 km are one listing.
+5. **A listing is named after the place.** Some chains' store lists name a
+   branch only by its town or its street ("Grants Pass" for a KeyBank); it
+   gets the chain's name, and what else the list says goes behind it. An
+   agency, a dealer or a shop listed by its co-op keeps its own name. A
+   branch is named after itself, not after the cash machine in it, and a
+   store not after its pharmacy, its fuel station or its service desk. Those
+   parts also don't tell the place's kind or hours, and don't close it when
+   they close. Another company's cash machine or money desk in a shop doesn't
+   give the shop a brand, a phone or a website either: a nail salon with a
+   BMO machine used to be a BMO (`partsOfPlacesSql`).
+6. **A card reads plainly.** Kinds are words, not codes ("Gas station", not
+   "Fuel": `PLAIN_KINDS`), and a street has one spelling ("10000 SE 82nd
+   Ave", not "Se" and not all capitals). A page about a shop on a money
+   desk's, an ordering service's or a directory's site isn't the shop's own
+   website: another list's comes first, and it never proves who owns the shop
+   (`SHARED_DOMAINS` in `build.cjs`).
 
 ## 4. How each source is fetched, and how often
 
@@ -510,6 +571,21 @@ These are the plan's rules, made exact by what the data showed.
    file, and their map point is moved to the middle of the ZIP area. How
    many records this covers was not measured (section 12); for contractors,
    expect most.
+   The build can't run the app's address check, so it goes by the record and
+   by what the business does, and that is a guess: a record's address with no
+   suite, floor or building in it looks run from home, and so does a kind of
+   business that works at its customers'. Two things show that an address is
+   a shop's all the same:
+   - The chain's own store list has a store at that very address. A Walmart
+     keeps its address although "Walmart House Cleaning Services" is listed
+     in it. This doesn't count for an agent's or an adviser's office, for a
+     trade, or where the county has a home.
+   - A permit for a storefront there that passes the five checks of Step 5
+     (business-catalog-v2/02, section 2.4). It counts against a record's
+     address only, not against what the business does.
+
+   A contractor's or a person's own licence hides the address whatever a list
+   or a permit says.
 4. **A PO box is shown as city and ZIP.** 15.5% of active licences give one.
 5. **A home on Pantopus still blocks a business from listing there**, as
    today.

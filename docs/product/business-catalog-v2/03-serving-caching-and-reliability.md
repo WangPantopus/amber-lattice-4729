@@ -82,7 +82,7 @@ Every key incorporates `catalog.release` + `ex.version` so monthly swaps and adm
 | **OSM Venues** (`venues.js`) | Local SSD file + geohash-5 LRU | Until monthly file swap | 512 areas (~40 MB) | Byte-range read from local SSD (<0.5 ms), never over public internet. |
 
 ### 4.3 HTTP Caching Headers
-- `GET /api/businesses/listings/:id`: emit `ETag: W/"{release}-{id}-{overrideTs}"` and `Cache-Control: private, max-age=60, stale-while-revalidate=300` (returns `304` on revisit).
+- `GET /api/businesses/listings/:id`: emit an `ETag` of the whole card as it is now and `Cache-Control: private, max-age=60, stale-while-revalidate=300` (returns `304` while the card says the same: not after a new build of the same month, nor once the place has opened or closed).
 - `GET /api/businesses/map?listings=1` (bubbles/pins): `Cache-Control: private, max-age=30, stale-while-revalidate=120`.
 
 ### 4.4 Cross-Instance Invalidation (<1 s Propagation)
