@@ -63,6 +63,8 @@ public final class AddGuestFormViewModel {
     /// The Home this pass is for, from `GET /api/homes/:id`. The strip stays
     /// hidden until it loads (and if it fails).
     public private(set) var homeContext: AddGuestSampleData.HomeContext?
+    /// The Home's own name, which the guest's page shows; nil until it loads and for a Home without one.
+    public private(set) var homeName: String?
     public let durationOptions = AddGuestSampleData.durationOptions
     public let sectionOptions = AddGuestSampleData.sectionOptions
     public let welcomeMaxLength = AddGuestSampleData.welcomeMaxLength
@@ -261,6 +263,8 @@ public final class AddGuestFormViewModel {
               )
         else { return }
         homeContext = Self.homeContext(for: response.home.base)
+        let name = response.home.base.name?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        homeName = name.isEmpty ? nil : name
     }
 
     /// Street over the Home's name (or its city); nil without either.

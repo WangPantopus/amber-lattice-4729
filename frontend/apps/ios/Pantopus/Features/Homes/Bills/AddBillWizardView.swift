@@ -43,6 +43,11 @@ struct AddBillWizardView: View {
                 }
             }
         }
+        .livePreview {
+            if viewModel.canManageFinance || viewModel.isCheckingAccess {
+                AddBillPreview(viewModel: viewModel)
+            }
+        }
         .accessibilityIdentifier("addBillWizard")
         .onAppear {
             Analytics.track(.screenAddBillWizardStepViewed(stepNumber: 1, stepName: "details"))
