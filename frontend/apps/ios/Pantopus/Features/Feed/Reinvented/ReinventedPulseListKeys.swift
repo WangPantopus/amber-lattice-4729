@@ -81,8 +81,6 @@ enum ReinventedKeyTarget {
 struct ReinventedKeyLine {
     let id: String
     let rows: [String]
-    /// What it is under, scrolled to first when the keys come to it: a day of My Atlas far down isn't laid out yet.
-    var section: String?
 }
 
 extension ReinventedKeyLine {
@@ -120,27 +118,9 @@ struct ReinventedListArrowKeys: ViewModifier {
     }
 
     private func go(to row: String?) {
-        guard let row, let at = lines.firstIndex(where: { $0.rows.contains(row) }) else { return }
-        let line = lines[at]
-        let last = keys.row.flatMap { last in lines.firstIndex { $0.rows.contains(last) } }
+        guard let row, let line = lines.first(where: { $0.rows.contains(row) }) else { return }
         let glides = keys.step(to: row)
-        guard let section = line.section, !isLaidOut(section) else {
-            return withAnimation(glides ? .easeOut(duration: 0.15) : nil) { proxy.scrollTo(line.id) }
-        }
-        // The section's lines can be found only once it is laid out.
-        proxy.scrollTo(section)
-        Task { @MainActor in
-            for _ in 0..<8 where !isLaidOut(section) {
-                try? await Task.sleep(for: .milliseconds(17))
-            }
-            guard keys.row == row else { return }
-            proxy.scrollTo(line.id, anchor: at < last ?? 0 ? .top : nil)
-        }
-    }
-
-    /// Some line of the section is on the screen, or just off it.
-    private func isLaidOut(_ section: String) -> Bool {
-        lines.contains { $0.section == section && keys.onScreen.contains($0.id) }
+        withAnimation(glides ? .easeOut(duration: 0.15) : nil) { proxy.scrollTo(line.id) }
     }
 }
 

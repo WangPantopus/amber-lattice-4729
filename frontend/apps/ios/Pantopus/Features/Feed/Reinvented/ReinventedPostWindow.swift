@@ -114,7 +114,8 @@ final class ReinventedPostWindowModel {
     var openRow: String? {
         guard WideLayout.isBigScreen else { return nil }
         if let post = post ?? back?.post?.postId { return "post-\(post)" }
-        return (kept?.id ?? watching?.model.moment?.id).map { "moment-\($0)" }
+        // By its place in the run, known before it has loaded: the mark goes straight from one Moment to the next.
+        return (kept?.id ?? watching?.model.brief?.id ?? watching?.model.moment?.id).map { "moment-\($0)" }
     }
 
     /// What showed goes; the window stays where it was put.
