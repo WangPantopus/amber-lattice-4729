@@ -156,7 +156,7 @@ final class InviteeConfirmedViewModel {
                 + (isEmailed ? "We'll email you the moment it's set." : "We'll let you know the moment it's set.")
         case .booked:
             if variant == .deposit { return "Your deposit is in. The rest is due when you arrive." }
-            return isEmailed ? emailedBody : "It's in My bookings."
+            return isEmailed ? emailedBody : "It's in Orders, bookings & rewards, under Bookings."
         }
     }
 

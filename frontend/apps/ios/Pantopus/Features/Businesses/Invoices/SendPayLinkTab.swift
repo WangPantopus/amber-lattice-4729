@@ -134,12 +134,15 @@ struct CounterQRPanel: View {
                     accent: Theme.Color.business
                 )
             } else if let counter = viewModel.counterQR, !counter.ready {
-                Text(counter.notReadyText ?? "The counter QR isn't ready for this business yet.")
-                    .font(.system(size: 14))
-                    .foregroundStyle(Theme.Color.appTextSecondary)
-                    .multilineTextAlignment(.center)
-                    .padding(Spacing.s4)
-                    .accessibilityIdentifier("counterQR.notReady")
+                // Without payouts the sheet's own card says so, with the way there.
+                if viewModel.payoutsReady {
+                    Text(counter.notReadyText ?? "The counter QR isn't ready for this business yet.")
+                        .font(.system(size: 14))
+                        .foregroundStyle(Theme.Color.appTextSecondary)
+                        .multilineTextAlignment(.center)
+                        .padding(Spacing.s4)
+                        .accessibilityIdentifier("counterQR.notReady")
+                }
             } else if let url = viewModel.counterURL {
                 ready(url)
             } else {

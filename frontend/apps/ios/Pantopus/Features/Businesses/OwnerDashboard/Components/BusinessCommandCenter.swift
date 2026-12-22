@@ -2,11 +2,13 @@
 //  BusinessCommandCenter.swift
 //  Pantopus
 //
-//  The top of Business Mode's Home (spec 3.2 tab 1): a red banner while new orders wait (into Orders), then four
+//  The top of Business Mode's Home (spec 3.2 tab 1): what waits, most urgent first, a line each (new orders in red,
+//  booking requests, quotes asked), into its own sub-tab and only for someone who may open it; then four
 //  one-tap actions, each only where the person may do it: Take payment (Money, for finance) or Customer inbox (for
-//  whoever answers customers), Mark sold out (Catalog · Items & stock), Send invoice (Money) or quotes (Orders ·
-//  Quotes), and Post a Moment (where the business may post one). The dashboard's own cards follow, as they were: the
-//  action queue, this week's numbers with Insights, the profile strength steps, and every section below.
+//  whoever answers customers), Mark sold out (Catalog · Items & stock), Send invoice or quote (Money) or Quotes
+//  (Orders · Quotes), and Post a Moment (where the business may post one). The dashboard's own cards follow, as they
+//  were: the action queue, this week's numbers with Insights, the profile strength steps, and every section below.
+//  On a big screen it runs over both columns under it: what waits side by side, and the actions in one row.
 //
 
 import SwiftUI
@@ -14,6 +16,8 @@ import SwiftUI
 /// Where the command center's buttons go (Business Mode's tabs), each nil where the person may not.
 public struct BusinessHomeActions {
     var openOrders: (@MainActor () -> Void)?
+    var openBookingRequests: (@MainActor () -> Void)?
+    var openQuoteRequests: (@MainActor () -> Void)?
     var takePayment: (@MainActor () -> Void)?
     var openInbox: (@MainActor () -> Void)?
     var markSoldOut: (@MainActor () -> Void)?
@@ -22,11 +26,45 @@ public struct BusinessHomeActions {
 }
 
 struct BusinessCommandCenter: View {
+    let businessId: String
+    /// New orders, as the dashboard read them; the shared count says it once anything newer has.
     let pendingOrders: Int
     let actions: BusinessHomeActions
     let onPostMoment: (@MainActor () -> Void)?
+    @Environment(\.scenePhase) private var scenePhase
     @Environment(\.dynamicTypeSize) private var typeSize
     @State private var width: CGFloat = 0
+    /// The open Duo's fold where it runs down the rows: each keeps to its own side of it.
+    @State private var hinge: PlaceHinge?
+
+    private struct Waiting: Identifiable {
+        let words: String
+        let isUrgent: Bool
+        let identifier: String
+        let open: @MainActor () -> Void
+        var id: String {
+            identifier
+        }
+    }
+
+    private var waiting: [Waiting] {
+        let orders = ActiveNowStore.shared.knownNewOrders(businessId: businessId) ?? pendingOrders
+        let asked = ActiveNowStore.shared.asked(businessId: businessId)
+        var rows: [Waiting] = []
+        if orders > 0, let open = actions.openOrders {
+            let words = orders == 1 ? "1 new order waiting" : "\(orders) new orders waiting"
+            rows.append(Waiting(words: words, isUrgent: true, identifier: "urgent", open: open))
+        }
+        if asked.bookings > 0, let open = actions.openBookingRequests {
+            let words = asked.bookings == 1 ? "1 booking request" : "\(asked.bookings) booking requests"
+            rows.append(Waiting(words: words, isUrgent: false, identifier: "urgent.bookings", open: open))
+        }
+        if asked.quotes > 0, let open = actions.openQuoteRequests {
+            let words = asked.quotes == 1 ? "1 quote asked" : "\(asked.quotes) quotes asked"
+            rows.append(Waiting(words: words, isUrgent: false, identifier: "urgent.quotes", open: open))
+        }
+        return rows
+    }
 
     private struct Tile: Identifiable {
         let icon: PantopusIcon
@@ -56,7 +94,13 @@ struct BusinessCommandCenter: View {
             tiles.append(Tile(icon: .zap, title: "Mark sold out", line: "One-tap stock update", identifier: "soldOut", action: soldOut))
         }
         if let invoice = actions.sendInvoice {
-            tiles.append(Tile(icon: .receiptText, title: "Send invoice", line: "Bill a customer", identifier: "invoice", action: invoice))
+            tiles.append(Tile(
+                icon: .receiptText,
+                title: "Send invoice or quote",
+                line: "Bill a customer",
+                identifier: "invoice",
+                action: invoice
+            ))
         } else if let quotes = actions.openQuotes {
             tiles.append(Tile(icon: .fileText, title: "Quotes", line: "Answer quote requests", identifier: "quotes", action: quotes))
         }
@@ -72,43 +116,98 @@ struct BusinessCommandCenter: View {
         return tiles
     }
 
-    /// Two across, as on a phone; on a big screen all of them in one row where each keeps a phone tile's width.
-    private func columns(for count: Int) -> [GridItem] {
-        let oneRow = CGFloat(count) * 150 + CGFloat(count - 1) * Spacing.s2
-        let fits = WideLayout.isBigScreen && !typeSize.isAccessibilitySize && width >= oneRow
-        return Array(repeating: GridItem(.flexible(), spacing: Spacing.s2), count: fits ? max(2, count) : 2)
+    /// The columns of `count` things in a row, starting level: `phone` of them on a phone and one at the accessibility
+    /// sizes. On a big screen all of them side by side where each keeps `minimum`, else two; on the open Duo held
+    /// sideways as many each side of the fold as fit there.
+    private func columns(for count: Int, phone: Int, minimum: CGFloat) -> [GridItem] {
+        guard WideLayout.isBigScreen, !typeSize.isAccessibilitySize else {
+            return Self.equal(typeSize.isAccessibilitySize ? 1 : phone)
+        }
+        if hinge != nil, let sides = WideLayout.columns(width: width, hinge: hinge) {
+            let leading = min((count + 1) / 2, Self.fitting(sides.leadingWidth, minimum: minimum))
+            let trailing = min(count - leading, Self.fitting(sides.trailingWidth, minimum: minimum))
+            return Self.fixed(leading, in: sides.leadingWidth, then: sides.trailingX - sides.leadingWidth)
+                + Self.fixed(trailing, in: sides.trailingWidth, then: nil)
+        }
+        let fitting = Self.fitting(width, minimum: minimum)
+        return Self.equal(max(phone, fitting >= count ? count : min(2, fitting)))
+    }
+
+    private static func fitting(_ width: CGFloat, minimum: CGFloat) -> Int {
+        max(1, Int((width + Spacing.s2) / (minimum + Spacing.s2)))
+    }
+
+    private static func equal(_ count: Int) -> [GridItem] {
+        Array(repeating: GridItem(.flexible(), spacing: Spacing.s2, alignment: .top), count: count)
+    }
+
+    /// `count` columns filling `width`, with `gap` after the last of them.
+    private static func fixed(_ count: Int, in width: CGFloat, then gap: CGFloat?) -> [GridItem] {
+        guard count > 0 else { return [] }
+        let column = (width - CGFloat(count - 1) * Spacing.s2) / CGFloat(count)
+        return (1...count).map { GridItem(.fixed(column), spacing: $0 == count ? gap : Spacing.s2, alignment: .top) }
     }
 
     var body: some View {
         VStack(alignment: .leading, spacing: Spacing.s2) {
-            if pendingOrders > 0, let openOrders = actions.openOrders {
-                Button(action: openOrders) {
-                    HStack(spacing: Spacing.s2) {
-                        Circle().fill(Theme.Color.errorSolid).frame(width: 9, height: 9)
-                        Text(pendingOrders == 1 ? "1 new order waiting" : "\(pendingOrders) new orders waiting")
-                            .scaledFont(15, weight: .bold)
-                            .foregroundStyle(Theme.Color.appText)
-                        Spacer(minLength: Spacing.s2)
-                        Text("Open \u{2192}")
-                            .scaledFont(13.5, weight: .bold)
-                            .foregroundStyle(Theme.Color.error)
-                    }
-                    .padding(.horizontal, Spacing.s3)
-                    .frame(minHeight: 48)
-                    .background(Theme.Color.errorBg, in: RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
-                    .contentShape(Rectangle())
+            let waiting = waiting
+            if !waiting.isEmpty {
+                let columns = columns(for: waiting.count, phone: 1, minimum: 280)
+                LazyVGrid(columns: columns, alignment: .leading, spacing: Spacing.s2) {
+                    ForEach(waiting) { row in waitingRow(row, isLong: isLong(columns)) }
                 }
-                .buttonStyle(.plain)
-                .accessibilityIdentifier("business.home.urgent")
             }
-            LazyVGrid(columns: columns(for: tiles.count), spacing: Spacing.s2) {
+            LazyVGrid(columns: columns(for: tiles.count, phone: 2, minimum: 150), alignment: .leading, spacing: Spacing.s2) {
                 ForEach(tiles) { tile in tileView(tile) }
             }
-            .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
         }
         .padding(.top, 14)
+        .frame(minWidth: 0, maxWidth: .infinity, alignment: .leading)
+        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
+        .readsPlaceHinge($hinge)
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("business.home.commandCenter")
+        // What else waits: read once this is on screen, and again on every return.
+        .task(id: scenePhase) {
+            guard scenePhase == .active else { return }
+            await ActiveNowStore.shared.readAsked(
+                businessId: businessId,
+                bookings: actions.openBookingRequests != nil,
+                quotes: actions.openQuoteRequests != nil
+            )
+        }
+    }
+
+    /// A line too long to read across: "Open" then follows its words instead of standing at the far end.
+    private func isLong(_ columns: [GridItem]) -> Bool {
+        WideLayout.isBigScreen && hinge == nil && width / CGFloat(max(1, columns.count)) > 568
+    }
+
+    private func waitingRow(_ row: Waiting, isLong: Bool) -> some View {
+        Button(action: row.open) {
+            HStack(spacing: Spacing.s2) {
+                Circle().fill(row.isUrgent ? Theme.Color.errorSolid : Theme.Color.warningSolid).frame(width: 9, height: 9)
+                Text(row.words)
+                    .scaledFont(15, weight: .bold)
+                    .foregroundStyle(Theme.Color.appText)
+                Spacer(minLength: Spacing.s2)
+                    .frame(maxWidth: isLong ? Spacing.s4 : nil)
+                Text("Open \u{2192}")
+                    .scaledFont(13.5, weight: .bold)
+                    .foregroundStyle(row.isUrgent ? Theme.Color.error : Theme.Color.warning)
+            }
+            .padding(.horizontal, Spacing.s3)
+            .frame(maxWidth: .infinity, minHeight: 48, alignment: .leading)
+            .background(
+                row.isUrgent ? Theme.Color.errorBg : Theme.Color.warningBg,
+                in: RoundedRectangle(cornerRadius: Radii.lg, style: .continuous)
+            )
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityElement(children: .combine)
+        .accessibilityAddTraits(.isButton)
+        .accessibilityIdentifier("business.home.\(row.identifier)")
     }
 
     private func tileView(_ tile: Tile) -> some View {
@@ -124,7 +223,8 @@ struct BusinessCommandCenter: View {
                     .foregroundStyle(Theme.Color.appTextSecondary)
                     .fixedSize(horizontal: false, vertical: true)
             }
-            .frame(maxWidth: .infinity, minHeight: 84, alignment: .topLeading)
+            // The two of a row are as tall as the taller.
+            .frame(maxWidth: .infinity, minHeight: 84, maxHeight: .infinity, alignment: .topLeading)
             .padding(Spacing.s3)
             .background(Theme.Color.appSurface, in: RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
             .overlay(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous).stroke(Theme.Color.appBorder, lineWidth: 1))

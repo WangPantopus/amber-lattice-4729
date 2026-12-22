@@ -4,8 +4,8 @@
 //
 //  The business Money hub, reached from the owner screen's "Money & legal"
 //  section when `GET /api/businesses/:id/money` says `can_view`:
-//    · Overview — paid out this month, on its way and tips (from the
-//      statement, while it's on), with Send and the Counter QR.
+//    · Overview — Counter QR, Pay link and Send invoice, then paid out this
+//      month, on its way and tips (from the statement, while it's on).
 //    · Invoices & links — the latest few; "See all" opens the full list.
 //    · Latest payments — each opens its payment and refund sheet.
 //    · Statement, People you know and Payouts (the Stripe Connect screen).
@@ -151,12 +151,8 @@ public struct BusinessMoneyView: View {
         case .loaded:
             ScrollView {
                 VStack(alignment: .leading, spacing: Spacing.s0) {
-                    BusinessMoneyOverview(
-                        viewModel: viewModel,
-                        onSend: { openSend(.named) },
-                        onCounterQR: { openSend(.counterQR) }
-                    )
-                    .padding(.top, 14)
+                    BusinessMoneyOverview(viewModel: viewModel) { openSend($0) }
+                        .padding(.top, 14)
                     if viewModel.access?.payoutsReady == false {
                         payoutsBanner
                             .padding(.top, Spacing.s3)

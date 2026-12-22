@@ -62,6 +62,14 @@
           "dataset": "Parcel Information and Parcel Situs Address"
         },
         {
+          "id": "fl-marion",
+          "publisher": "Marion County Property Appraiser and City of Ocala Information Technology, Florida",
+          "url": "https://gis.ocalafl.org/arcgis/rest/services/Public/Parcels/FeatureServer/0",
+          "license": "Published by the city; no license or limit on use stated",
+          "dataset": "Public parcel layer for Marion County, with the state's tax roll",
+          "statement": "The Marion County Property Appraiser is the origin of these records; the City of Ocala publishes this copy."
+        },
+        {
           "id": "nc-carteret",
           "publisher": "Carteret County, North Carolina",
           "url": "https://arcgisweb.carteretcountync.gov/arcgis/rest/services/Layers/Parceldata/FeatureServer/0",

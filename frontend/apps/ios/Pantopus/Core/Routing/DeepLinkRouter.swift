@@ -28,7 +28,7 @@ final class DeepLinkRouter {
         case mail, reviews
         /// The web dashboard's other tabs (2026-12-20, NAV-6): each opens its Business Mode tab and sub-tab, or its
         /// screen over the owner view outside Business Mode.
-        case bookings, inbox, catalog, customers, loyalty, insights, team, activity, profile, pages, settings
+        case bookings, inbox, catalog, locations, registers, customers, loyalty, insights, team, activity, profile, pages, settings
     }
 
     /// Full routing table from `docs/07-frontend-mobile-app.md §9`.
