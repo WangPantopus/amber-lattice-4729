@@ -166,23 +166,55 @@ enum PassOnEndpoints {
     }
 }
 
-/// Under a post in the new Pulse: "Pass it on", opening a short sheet for the passer's words.
+/// The post being passed on from the new Pulse, and those that went.
+@Observable
+@MainActor
+final class ReinventedPassing {
+    struct Post: Identifiable {
+        let id: String
+        let kind: String?
+    }
+
+    var post: Post?
+    var passed: Set<String> = []
+}
+
+/// What is written about a post in the new Pulse: "Repost with your words" and "Pass it on". Pulse's page shows them, not
+/// the post's row or its window: a fold, a turn or a resized window moves the list and closes the window, and what was
+/// typed went with them.
+struct ReinventedPulseWriting: ViewModifier {
+    let pulse: ReinventedPulseModel
+
+    func body(content: Content) -> some View {
+        let passing = pulse.passing
+        content
+            .modifier(ProfilePostQuoteComposer(model: pulse.cards))
+            .sheet(item: Binding(get: { passing.post }, set: { passing.post = $0 })) { post in
+                ReinventedPassOnSheet(postId: post.id, kind: post.kind) {
+                    passing.passed.insert(post.id)
+                    // Swiped away while it was sent, another post's may be open by now.
+                    if passing.post?.id == post.id { passing.post = nil }
+                }
+                .presentationDetentsFittingContentOnIPad([.medium])
+            }
+    }
+}
+
+/// Under a post in the new Pulse: "Pass it on", opening a short sheet for the passer's words (`ReinventedPulseWriting`).
 struct ReinventedPassItOn: View {
     let postId: String
     let travel: ReinventedTravelDTO
-    let viewer: String?
-    @State private var writing = false
-    @State private var passed = false
+    let pulse: ReinventedPulseModel
 
     var body: some View {
-        if travel.mayPass(viewer: viewer) {
+        if travel.mayPass(viewer: pulse.viewer) {
             Group {
-                if passed {
+                if pulse.passing.passed.contains(postId) {
                     Text("Passed on, from where you are.")
                         .font(.system(size: 13.5))
                         .foregroundStyle(Theme.Color.appTextSecondary)
                 } else {
-                    Button { writing = true } label: {
+                    Button { pulse.passing.post = .init(id: postId, kind: travel.postType) } label: {
                         Label { Text("Pass it on") } icon: { Icon(.send, size: 15, strokeWidth: 2.2, color: Theme.Color.primaryTint) }
                             .font(.system(size: 14, weight: .semibold))
                             .foregroundStyle(Theme.Color.primaryTint)
@@ -196,13 +228,6 @@ struct ReinventedPassItOn: View {
             }
             .padding(.horizontal, Spacing.s4)
             .padding(.bottom, Spacing.s2)
-            .sheet(isPresented: $writing) {
-                ReinventedPassOnSheet(postId: postId, kind: travel.postType) {
-                    writing = false
-                    passed = true
-                }
-                .presentationDetentsFittingContentOnIPad([.medium])
-            }
         }
     }
 }
