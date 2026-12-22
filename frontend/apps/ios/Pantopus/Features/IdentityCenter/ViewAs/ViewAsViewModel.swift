@@ -33,7 +33,7 @@ public final class ViewAsViewModel {
     /// No Beacon, so nobody follows it.
     private(set) var hasNoBeacon = false
     /// The page shows the previews beside each other (`ViewAsPreviewsBeside`). There a pick only marks one that is
-    /// up already, and one that is up stays when reading it again fails.
+    /// up already.
     var showsOthers = false
 
     private let api: APIClient
@@ -121,7 +121,8 @@ public final class ViewAsViewModel {
     }
 
     /// Reads what every other audience sees, again each time the page comes back: the privacy settings may have
-    /// changed. A preview already shown stays up until its new one arrives.
+    /// changed. A preview already shown stays up until its new one arrives, never past a
+    /// read that failed: it may say something that is no longer true.
     func loadOthers() async {
         for audience in ViewerAudience.allCases where audience != selected {
             if case .failed = previews[audience] { previews[audience] = .loading }
@@ -182,7 +183,6 @@ public final class ViewAsViewModel {
             if audience == .personaAudience, case APIError.notFound = error { hasNoBeacon = true }
             // Never the sample render: its person ("Dana Okafor", ID verified)
             // would read as the user's own profile.
-            if showsOthers, let shown = previews[audience], case .loaded = shown { return shown }
             answer = .failed
         }
         previews[audience] = answer
