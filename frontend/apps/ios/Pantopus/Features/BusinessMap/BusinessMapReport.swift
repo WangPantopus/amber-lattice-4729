@@ -14,6 +14,8 @@ struct BusinessMapReportDialog: ViewModifier {
     let listingId: String
     let name: String
     @Binding var isPresented: Bool
+    /// On the card on a phone, at its "Report a problem" on a big screen.
+    let place: DialogPlace
     @State private var askingNote = false
     @State private var note = ""
     @State private var said: String?
@@ -29,7 +31,11 @@ struct BusinessMapReportDialog: ViewModifier {
 
     func body(content: Content) -> some View {
         content
-            .confirmationDialog("What\u{2019}s wrong with \(name)?", isPresented: $isPresented, titleVisibility: .visible) {
+            .confirmationDialog(
+                "What\u{2019}s wrong with \(name)?",
+                isPresented: place.isPresented(isPresented ? listingId : nil) { isPresented = false },
+                titleVisibility: .visible
+            ) {
                 ForEach(Self.kinds, id: \.key) { kind in
                     Button(kind.title) { send(kind.key, note: nil) }
                 }

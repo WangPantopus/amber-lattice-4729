@@ -130,8 +130,9 @@ public struct BusinessFileView: View {
                     subtitle: "Confirm what's right, fix what's wrong, hide what you don't want on your page."
                         + (left > 0 ? " \(left) of \(file.lines.count) lines still need a look." : "")
                 )
-                // On a big screen wide enough for two columns: what the state says and how fixing works on the left, the
-                // lines to go through beside them. Elsewhere one column, in this order.
+                // On a big screen wide enough for two columns: what the state says on the left with the first two lines
+                // beside it, then the rest of the lines in turn, so the columns end near each other. Elsewhere one
+                // column, in this order.
                 WideColumns {
                     if !official.isEmpty {
                         BusinessFileOfficialCard(
@@ -146,14 +147,10 @@ public struct BusinessFileView: View {
                     ForEach(Array(others.enumerated()), id: \.element.id) { index, line in
                         // The gap under the card above it; the first card of all has the page's own.
                         let gap = official.isEmpty && index == 0 ? Spacing.s0 : Spacing.s4
+                        let onLeft = index.isMultiple(of: 2) && (official.isEmpty || index >= 2)
                         card(for: line)
                             .padding(.top, gap)
-                            // With no licence card the lines share both columns.
-                            .placeColumn(
-                                official.isEmpty && index.isMultiple(of: 2) ? .leading : .trailing,
-                                order: 1 + index,
-                                trimsTop: gap
-                            )
+                            .placeColumn(onLeft ? .leading : .trailing, order: 1 + index, trimsTop: gap)
                     }
                     howFixingWorks
                         .padding(.top, Spacing.s4)
