@@ -357,6 +357,7 @@ public struct PublicProfileView: View {
         }
         .fullScreenCover(item: $shownPreview) { audience in
             previewCover(audience)
+                .sheetLeavesScreenColumn()
         }
         .sheet(isPresented: $showMonth) { monthSheet }
         .sheet(
