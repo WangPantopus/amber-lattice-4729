@@ -152,8 +152,9 @@ Notes on the largest:
 - **Fulton GA** is a copy of the Tax Assessor's residential table inside a City of Atlanta project (lead hazard
   parcels), posted March 2025 with no terms. It proves the table is in the city's hands; as a source it's a one-time
   copy. Ask Atlanta or Fulton whether a maintained one exists.
-- **Lake IL** and **Northampton PA** are older copies (2022) posted by a fire chiefs' association and a township
-  authority from the county's own servers. Find the county's current layer behind each.
+- **Lake IL**: built December 22 from the county's own current layer. **Northampton PA** is an older copy (2022) posted by a
+  township authority; find the county's current layer behind it.
+- **Lexington SC**: built December 22 from the county's own current layer, not the city's 2023 copy.
 - **Greenville SC** is the county's own map server. The county also sells this file for $500, under a release agreement that
   bars copying and distribution (read December 22), so its service isn't used.
 - **Lucas OH**: built December 22. Its layer now keeps full and half baths in separate columns, which answers the drafted
@@ -347,7 +348,7 @@ facts its record has, with the bedroom row saying the county doesn't record it a
 | PA | 5.81M | 1.24M | 0.75M | 3.82M | 1 / 1 | 5 counties connected. Northampton through a township authority's copy (2022). Bucks, Delaware, Chester, Lancaster, York: letters; state law lets counties charge market price. |
 | GA | 4.54M | - | 0.33M | 4.21M | 3 / 1 | Layers found: Fulton (a City of Atlanta project's copy of the county's residential table, March 2025) and DeKalb's own. Elsewhere qPublic lookup sites: letters; household. |
 | NC | 4.90M | 0.94M | 3.72M | 0.24M | 4 / 4 | OneMap stored for 86 counties (no bedrooms or baths). County layers with both found for Guilford, Johnston, Gaston (terms limit use), Nash, Wilkes. More by letter. |
-| OH | 5.29M | 1.45M | 1.25M | 2.60M | 5 / 1 | 14 counties connected. Layers found: Medina, Wayne, Clinton; Lucas (known; its bath column is unclear). The other auditors by letter under Ohio's records law; the state parcel layer (address, lot) isn't built. |
+| OH | 5.29M | 1.45M | 1.25M | 2.60M | 5 / 1 | Every county but Lorain, Meigs and Muskingum is connected (December 22): 18 through their own files, 29 through their Auditors' parcel layers, the rest from the state's file (address, kind of home, lot). Bedrooms and baths are still missing in most; the Auditors have them, by letter under Ohio's records law or in a data download where one offers it. |
 | NJ | 3.79M | - | 3.79M | - | 0 / 1 | State file stored: year, lot, value. One town layer with bedrooms found (Clifton, hosted by the state). Household. |
 | VA | 3.68M | 0.43M | - | 3.25M | 3 / 7 | 6 localities connected. Found: Pittsylvania, New Kent, Giles; Albemarle partly through Charlottesville. Fairfax's layer exists but its terms limit use. The state's CC0 file (24 localities with facts) isn't built. Virginia Beach, Prince William, Loudoun: letters. |
 | AZ | 3.19M | - | - | 3.19M | - | Maricopa's free file after a signed form (five facts; the Assessor keeps no bedroom count). Pima, Pinal, Yavapai, Mohave: letters with the commercial-purpose statement Arizona law asks for. |
@@ -383,7 +384,7 @@ facts its record has, with the bedroom row saying the county doesn't record it a
 | RI | 0.49M | - | - | 0.49M | 0 / 3 | Nothing stored; assessing is by town. Providence, Newport and South Kingstown layers found. Town letters. |
 | DE | 0.46M | - | - | 0.46M | - | Nothing stored. New Castle letter drafted. The state's septic permits list bedrooms for rural homes (not measured). |
 | SD | 0.41M | - | - | 0.41M | - | Nothing found. Minnehaha and Pennington: letters. |
-| ND | 0.38M | - | - | 0.38M | 1 / 0 | Burleigh through the City of Bismarck's parcels. The state parcel program (address, lot, value) isn't built. |
+| ND | 0.38M | - | - | 0.38M | 1 / 0 | The state parcel program (address, lot, value) is built (December 22). Burleigh's bedrooms and baths are in the City of Bismarck's parcels, not read yet. |
 | VT | 0.34M | - | 0.34M | - | 0 / 1 | State grand list stored (thin). Town letters; household. |
 | WY | 0.28M | - | - | 0.28M | - | State file after one written question. |
 | AK | 0.33M | 0.12M | - | 0.21M | 1 / 0 | Anchorage is live. Boroughs one by one: Fairbanks letter drafted; a Ketchikan layer found. |
@@ -424,8 +425,7 @@ A county appears once, under the first route that applies in the order above.
 4. **The bar where no bedroom count exists** (section 6): keep it, or let those counties go live on what the record
    has.
 5. **Household capture** (section 7): whether to build it.
-6. **The statewide floors** (Indiana's parcel file, Virginia, Ohio, North Dakota): whether to build them though they
-   can't reach the bar.
+6. **The statewide floors** (Indiana's parcel file, Virginia, Ohio, North Dakota): built December 22, stored and off.
 
 ## 11. What the builders' full reads found (added November 15, about 06:00 UTC)
 

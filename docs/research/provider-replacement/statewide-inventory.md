@@ -90,7 +90,7 @@ What to know about each:
 | State | What to know |
 |---|---|
 | TX | State says the file is free to acquire; no use limit found. Built on this Mac for 215 counties and not published: GitHub's runners get 403, and the founder holds the writer key. |
-| OH | Public use at the user's own risk. Summary says updated January 21, 2024, so it's old. Sampled 10 counties: address on 82%, land use on 86%, land area on 45%. No value, no building facts; each record links to its auditor's site. |
+| OH | **Built December 22, 2026** for the 38 counties nothing better covers (`oh-parcels.cjs`), with the state's address points for ZIP and town; 29 more come from their Auditors' own layers with year built, size, values and sales (`oh-auditors.cjs`, `oh-licking.cjs`). The file was edited in December 2026, but each county's rows are from 2023. Public use at the user's own risk. Sampled 10 counties: address on 82%, land use on 86%, land area on 45%. No value, no building facts; each record links to its auditor's site. |
 | IN | **Built December 22, 2026** (`in-gateway.cjs`): the files hold the site address and ZIP themselves, and the state's sales disclosures add a last sale. Free positional files, one county or all 92, tax year 2025 pay 2026. No limit stated on the download page. Indiana law lets an agency restrict commercial use of data it issues on disk or tape by rule (IC 5-14-3-3(e)); no such rule was found, not ruled out. Layout: 50 IAC 26. Holds owner columns. |
 | WA | Informational; no use limit in the layer. Updated April 2026; 38 of 39 counties have rows. Address on 83% and building value on 75% of parcels beyond storage. King, Snohomish and Spokane limit their own files; ask whether the state's copy is different before showing those three. |
 | WI | Layer says free for public consumption as of June 30, 2026. Address on 66% and assessed value on 87% of parcels beyond storage (counted on the V11 copy). Also covers the rest of Milwaukee and Dane, where storage holds one city. |
@@ -107,7 +107,7 @@ What to know about each:
 | HI | State calls the content public domain with exceptions in its terms. Tax map key, acres and a link to each county's qPublic page. No address. Hawaii County's own layer adds land and building value. Honolulu has no value column. |
 | RI | Plat and lot, acres, E911 address, impervious share. No value. Terms not readable by script. Assessing is by town, mostly on Vision sites. |
 | DE | As is. Parcel number and acres only, no address and no value. |
-| ND | Goal stated as publicly accessible; disclaimers only. All 53 counties. Address on 57%. Also holds number of structures and tax roll year. |
+| ND | **Built December 22, 2026** (`nd-parcels.cjs`), all 53 counties, 300,000 records, with the state's address points for homes whose roll gives no address. Goal stated as publicly accessible; disclaimers only. Address on 57%. Also holds number of structures and tax roll year. |
 | VT | Disclaimers only. All 14 counties. E911 points carry year built and unit counts (fill not countable without a token). Transfers carry sale price; leave out buyer and seller columns. |
 | ID | Terms: no warranty, and not for use as a mailing list (Idaho Code 74-120). Only 13 of 44 counties. Beds and baths near full in Nez Perce, Gooding and Teton; partial in Valley, Minidoka, Washington, Camas and Boise; empty in Ada, Jerome and Lincoln. |
 | WY | No terms stated, no description. All 23 counties, tax year 2026. Address on all; value on 89%. Ask the Department first. |
@@ -125,9 +125,9 @@ needing its rights row in [cost-and-rights.md](cost-and-rights.md) before a rele
 5. **Indiana:** free yearly files for all 92 counties; a second step by email adds year built and size.
 6. **Virginia:** CC0, but 24 separate mappings; worth it for the only free bedroom and bath counts left in a big state.
 7. **Washington:** address and value for 36 counties; ask about King, Snohomish and Spokane first.
-8. **North Dakota, Vermont, Idaho:** small, clean, cheap to add.
-9. **Ohio:** large but thin (address and lot, January 2024). Build it after the others or when Ohio's auditors' own files
-   are mapped; it's the fallback for the 83 Ohio counties without a connector.
+8. **North Dakota, Vermont, Idaho:** small, clean, cheap to add. All three are built.
+9. **Ohio:** built December 22. Large but thin (address, kind of home and lot, 2023), so it's the fallback for the counties whose
+   Auditors' own data isn't read.
 10. **After a written answer:** Nebraska (best facts per home), Arkansas, Mississippi, Wyoming, South Carolina (by map
     point only), Nevada (2018, matching only), New Hampshire, Rhode Island, Alaska.
 11. **Tennessee:** 86 forms by a person, then a connector that reads the downloaded folders. The field dictionary in the
