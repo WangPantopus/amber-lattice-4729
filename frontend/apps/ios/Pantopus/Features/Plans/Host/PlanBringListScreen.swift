@@ -206,10 +206,18 @@ struct PlanBringListScreen: View {
 
 /// Tapping an item: its name and a short note to change, and "I'm bringing this".
 struct PlanBringItemEditor: View {
-    @State var item: PlanBringEditor.Item
+    @State private var item: PlanBringEditor.Item
+    /// The item as it was opened.
+    private let opened: PlanBringEditor.Item
     let onSave: (PlanBringEditor.Item) -> Void
     @Environment(\.dismiss) private var dismiss
     @Environment(\.dynamicTypeSize) private var typeSize
+
+    init(item: PlanBringEditor.Item, onSave: @escaping (PlanBringEditor.Item) -> Void) {
+        _item = State(initialValue: item)
+        opened = item
+        self.onSave = onSave
+    }
 
     var body: some View {
         // Scrolls, and opens full height at the largest text sizes, so the title and the switch's words fit.
@@ -239,7 +247,7 @@ struct PlanBringItemEditor: View {
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel("Close")
-                .closesOnEscape { dismiss() }
+                .closesOnEscape(enabled: item == opened) { dismiss() }
             }
             PlanFormField(label: "Name") {
                 PlanTextInput(

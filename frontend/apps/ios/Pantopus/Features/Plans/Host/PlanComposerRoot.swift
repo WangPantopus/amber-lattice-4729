@@ -23,6 +23,8 @@ enum PlanComposerStep: Hashable {
 struct PlanComposerRoot: View {
     @State private var model: PlanComposerModel
     @State private var path: [PlanComposerStep] = []
+    /// A kind was picked, so there may be a filled-in details page behind "What are you planning?".
+    @State private var hasPicked = false
     @State private var flags = PlansFlags.shared
     /// The posted plan's id to open, or nil to go back to the map.
     let onFinish: (String?) -> Void
@@ -76,14 +78,17 @@ struct PlanComposerRoot: View {
                                 showsPlaydates: flags.playdates,
                                 showsNewer: flags.kinds,
                                 model: model,
+                                escapeCloses: !hasPicked,
                                 onClose: { onFinish(nil) },
                                 onPick: { kind in
+                                    hasPicked = true
                                     // Anyone on Pantopus may host a playdate (founder decision, November 7).
                                     model.privacy.occasion = nil
                                     model.choose(kind)
                                     path.append(.details)
                                 },
                                 onPickOccasion: { occasion in
+                                    hasPicked = true
                                     model.start(from: occasion)
                                     path.append(.details)
                                 }
@@ -165,6 +170,8 @@ struct PlanTypePicker: View {
     var showsNewer = false
     /// The draft: "Host as" (Plans with businesses, board B1) reads and sets its business.
     var model: PlanComposerModel?
+    /// False once a kind was picked: closing drops what was typed on the page after this one, so Esc doesn't.
+    var escapeCloses = true
     let onClose: () -> Void
     let onPick: (PlanKind) -> Void
     /// Plans for the holidays (board 2): an occasion from "Coming up".
@@ -178,7 +185,13 @@ struct PlanTypePicker: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            PlanNavBar(title: "Host a plan", leading: .close, trailing: "1 of \(model?.stepCount ?? 3)", onLeading: onClose)
+            PlanNavBar(
+                title: "Host a plan",
+                leading: .close,
+                trailing: "1 of \(model?.stepCount ?? 3)",
+                escapeCloses: escapeCloses,
+                onLeading: onClose
+            )
             ScrollView {
                 VStack(alignment: .leading, spacing: Spacing.s5) {
                     if let model, !model.hostAsOptions.isEmpty, model.fromMoment == nil { PlanHostAsSection(model: model) }
