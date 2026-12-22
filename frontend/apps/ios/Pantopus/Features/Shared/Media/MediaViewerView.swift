@@ -193,16 +193,33 @@ public struct MediaViewerView: View {
         case .video:
             VideoSlideView(url: item.url, isActive: isActive)
         case .livePhoto:
-            LivePhotoTileView(
-                stillURL: item.url,
-                thumbnailURL: nil,
-                videoURL: item.liveVideoURL ?? item.url,
-                contentMode: .fit,
-                isActive: isActive,
-                showsDot: false,
-                showsReplayButton: true
-            )
+            LivePhotoSlide(item: item, isActive: isActive)
         }
+    }
+}
+
+/// One Live Photo page; half folded like a book, an upright one is on one side of the Duo's fold.
+private struct LivePhotoSlide: View {
+    let item: PostMediaItem
+    let isActive: Bool
+    @State private var isUpright = true
+
+    var body: some View {
+        LivePhotoTileView(
+            stillURL: item.url,
+            thumbnailURL: nil,
+            videoURL: item.liveVideoURL ?? item.url,
+            contentMode: .fit,
+            isActive: isActive,
+            showsDot: false,
+            showsReplayButton: true,
+            onFitted: readShape
+        )
+        .besideFold(isUpright)
+    }
+
+    private func readShape(_ size: CGSize) {
+        isUpright = size.height > size.width
     }
 }
 
@@ -217,6 +234,8 @@ private struct VideoSlideView: View {
     @State private var player: AVPlayer?
     @State private var localFile: URL?
     @State private var failed = false
+    /// Half folded like a book, an upright video is on one side of the Duo's fold; so is what shows until its shape is known.
+    @State private var isUpright = true
 
     var body: some View {
         ZStack {
@@ -228,6 +247,7 @@ private struct VideoSlideView: View {
                 ProgressView().tint(Color.white)
             }
         }
+        .besideFold(isUpright)
         .task(id: url) {
             if player == nil {
                 do {
@@ -251,6 +271,7 @@ private struct VideoSlideView: View {
                 }
             }
             if isActive { player?.play() }
+            await readShape()
         }
         .onChange(of: isActive) { _, nowActive in
             if nowActive {
@@ -266,6 +287,14 @@ private struct VideoSlideView: View {
             localFile = nil
         }
         .accessibilityLabel("Video player")
+    }
+
+    private func readShape() async {
+        guard WideLayout.mayBeBigScreen, let asset = player?.currentItem?.asset,
+              let track = try? await asset.loadTracks(withMediaType: .video).first,
+              let (natural, transform) = try? await track.load(.naturalSize, .preferredTransform) else { return }
+        let shown = CGRect(origin: .zero, size: natural).applying(transform)
+        isUpright = shown.height > shown.width
     }
 }
 
