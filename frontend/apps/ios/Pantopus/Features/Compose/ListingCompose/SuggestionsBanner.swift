@@ -326,7 +326,6 @@ private struct CategoryChip: View {
                         .stroke(isSelected ? Theme.Color.business : Theme.Color.appBorder, lineWidth: 1)
                 )
                 .pointerLift(cornerRadius: Radii.pill)
-                .hitArea(vertical: WideLayout.isBigScreen ? 7 : 0)
         }
         .buttonStyle(.plain)
         .accessibilityIdentifier("listingComposeSnapCategory_\(category.rawValue)")
@@ -618,8 +617,6 @@ private struct FulfillmentToggleRow: View {
                 TogglePill(isOn: isOn)
             }
             .opacity(isDisabled ? 0.55 : 1)
-            // The whole row turns it, the room between its words and its switch too.
-            .hitArea(vertical: WideLayout.isBigScreen ? 6 : 0)
         }
         .disabled(isDisabled)
         .buttonStyle(.plain)

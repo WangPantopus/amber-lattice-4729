@@ -202,7 +202,7 @@ public struct HomeRecordsView: View {
             onReview: { Task { await viewModel.openSuggestions() } }
         )
         // Over cards as many across as fit: its button stays beside its words rather than at a big window's far edge.
-        .mailPadFormWidth(MailPadLayout.barWidth, alignment: .leading)
+        .frame(maxWidth: WideLayout.isBigScreen ? MailPadLayout.barWidth : .infinity, alignment: .leading)
     }
 
     private var roomChips: some View {

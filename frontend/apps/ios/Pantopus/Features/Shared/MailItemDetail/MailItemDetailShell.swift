@@ -370,6 +370,8 @@ public struct MailItemDetailTopBar: View {
         }
         // On an iPad the bar runs the window's width: Back in its top-left corner, the buttons in its top-right.
         .topBarSpansWindow()
+        // Beside the Mailbox a letter's bar holds only the "…": named as a bar of its own, it leaves the button its frame.
+        .accessibilityElement(children: .contain)
         .accessibilityIdentifier("mailItemDetail_topBar")
     }
 
