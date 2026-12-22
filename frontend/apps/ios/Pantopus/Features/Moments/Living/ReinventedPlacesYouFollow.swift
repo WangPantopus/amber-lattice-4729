@@ -165,6 +165,7 @@ struct ReinventedFollowedPlacesSection: View {
                                 Icon(.x, size: 12, strokeWidth: 2.6, color: Theme.Color.appTextSecondary)
                                     .frame(width: 22, height: 22)
                                     .contentShape(Rectangle())
+                                    .pointerHighlight(cornerRadius: Radii.md)
                             }
                             .buttonStyle(.plain)
                             .accessibilityLabel("Stop following \(place.label)")
@@ -187,6 +188,7 @@ struct ReinventedFollowedPlacesSection: View {
                             .padding(.horizontal, 12)
                             .frame(height: 32)
                             .background(Capsule().fill(Theme.Color.primarySolid))
+                            .pointerLift(cornerRadius: Radii.pill)
                         }
                         .buttonStyle(.plain)
                         .accessibilityIdentifier("reinventedPlaces.follow")
@@ -262,6 +264,7 @@ struct ReinventedFollowedPlacesSection: View {
                         .frame(width: 128, alignment: .leading)
                 }
             }
+            .pointerHighlight(cornerRadius: Radii.md)
         }
         .buttonStyle(.plain)
         .accessibilityIdentifier("reinventedPlaces.item.\(entry.id)")

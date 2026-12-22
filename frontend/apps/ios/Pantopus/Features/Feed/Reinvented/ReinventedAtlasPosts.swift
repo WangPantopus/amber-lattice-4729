@@ -234,6 +234,7 @@ struct ReinventedAtlasShelfPill: View {
                 .frame(height: 28)
                 // The side that is on is filled, so it shows in dark mode too.
                 .background(Capsule().fill(lit ? Theme.Color.primarySolid : Color.clear))
+                .pointerHighlight(cornerRadius: Radii.pill)
                 .frame(minHeight: 44)
                 .contentShape(Rectangle())
         }
@@ -311,6 +312,7 @@ struct ReinventedAtlasPostsView: View {
                         .frame(height: 28)
                         .background(Capsule().fill(lit ? Theme.Color.primarySolid : Theme.Color.appSurface))
                         .overlay(Capsule().stroke(lit ? Color.clear : Theme.Color.appBorder, lineWidth: 1))
+                        .pointerLift(cornerRadius: Radii.pill)
                         .frame(minHeight: 44)
                         .contentShape(Rectangle())
                 }
@@ -341,6 +343,7 @@ struct ReinventedAtlasPostsView: View {
             .background(RoundedRectangle(cornerRadius: Radii.md, style: .continuous).fill(Theme.Color.appSurface))
             .overlay(RoundedRectangle(cornerRadius: Radii.md, style: .continuous).stroke(Theme.Color.appBorder, lineWidth: 1))
             .contentShape(Rectangle())
+            .pointerCardHover(cornerRadius: Radii.md)
         }
         .buttonStyle(.plain)
         .accessibilityElement(children: .ignore)

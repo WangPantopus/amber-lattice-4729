@@ -321,6 +321,7 @@ struct FeedContextBar: View {
             )
             // The guidance pointer "Your area" (on the Pulse tab's feed: `GuidanceCardID.pointerVisit`).
             .guidanceAnchor(.tipPulseArea, cornerRadius: Radii.lg)
+            .pointerCardHover(cornerRadius: Radii.lg)
             .hitArea(vertical: 3)
         }
         .buttonStyle(.plain)
@@ -456,6 +457,7 @@ struct FeedLocationSwitcherSheet: View {
                 }
             }
             .contentShape(Rectangle())
+            .pointerTextRowHover()
         }
         .buttonStyle(.plain)
         .disabled(viewModel.isLocating)
@@ -484,6 +486,7 @@ struct FeedLocationSwitcherSheet: View {
                 }
             }
             .contentShape(Rectangle())
+            .pointerTextRowHover()
         }
         .buttonStyle(.plain)
         .accessibilityIdentifier("pulseLocationOption_\(option.id)")
@@ -492,7 +495,5 @@ struct FeedLocationSwitcherSheet: View {
 
 extension FeedLocationOption.Kind {
     /// Section order rendered by the switcher.
-    static var allSections: [FeedLocationOption.Kind] {
-        [.home, .savedPlace, .recent]
-    }
+    static let allSections: [FeedLocationOption.Kind] = [.home, .savedPlace, .recent]
 }

@@ -300,7 +300,10 @@ struct MomentConvergenceView: View {
             .lineLimit(1)
         if let open = MomentsViewerProfile(moment.author) {
             Button { shown = .profile(open) } label: {
-                name.frame(minHeight: 28, alignment: .leading).contentShape(Rectangle())
+                name
+                    .frame(minHeight: 28, alignment: .leading)
+                    .contentShape(Rectangle())
+                    .pointerHighlight(cornerRadius: Radii.md)
             }
             .buttonStyle(.plain)
             .accessibilityLabel("\(moment.author.name)'s profile")
@@ -403,6 +406,7 @@ struct MomentConvergenceChip: View {
                 .background(Capsule().fill(Color.black.opacity(0.45)))
                 .overlay(Capsule().stroke(Color.white.opacity(0.35), lineWidth: 1))
                 .contentShape(Capsule())
+                .pointerHighlight(cornerRadius: Radii.pill)
             }
             .buttonStyle(.plain)
             .accessibilityHint("Opens every photo of this sky")

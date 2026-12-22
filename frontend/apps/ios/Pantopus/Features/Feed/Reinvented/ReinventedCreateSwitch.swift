@@ -300,7 +300,7 @@ struct ReinventedMomentPostCapsule: View {
         HStack(spacing: 0) {
             side("Moment", "24h", lit: true)
                 .accessibilityAddTraits(.isSelected)
-            Button(action: onPost) { side("Post", "stays", lit: false) }
+            Button(action: onPost) { side("Post", "stays", lit: false).pointerHighlight(cornerRadius: Radii.pill) }
                 .buttonStyle(.plain)
                 .accessibilityLabel("Post, it stays")
                 .accessibilityHint("Opens the post composer: up to 9 photos and videos, a title and room to write.")
@@ -337,7 +337,7 @@ struct ReinventedPostMomentBar: View {
 
     var body: some View {
         HStack(spacing: 2) {
-            Button(action: onMoment) { side("Moment", "24h", lit: false) }
+            Button(action: onMoment) { side("Moment", "24h", lit: false).pointerHighlight(cornerRadius: Radii.pill) }
                 .buttonStyle(.plain)
                 .accessibilityLabel("Moment, it fades in 24 hours")
                 .accessibilityHint("Opens the Studio with your first picture and your words.")
@@ -431,6 +431,7 @@ struct ReinventedPickedChoice: View {
                     .stroke(Color.white.opacity(primary ? 0 : 0.15), lineWidth: 1)
             )
             .contentShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+            .pointerCardHover(cornerRadius: 16)
         }
         .buttonStyle(.plain)
         .accessibilityIdentifier(id)

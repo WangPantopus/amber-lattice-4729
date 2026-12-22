@@ -171,6 +171,7 @@ struct ReinventedReachDial: View {
                 }
                 .frame(minHeight: 40)
                 .contentShape(Rectangle())
+                .pointerTextRowHover()
             }
             .buttonStyle(.plain)
             .accessibilityIdentifier("reinventedPulse.dial.circles")
@@ -194,6 +195,7 @@ struct ReinventedReachDial: View {
             }
             .frame(minHeight: 36)
             .contentShape(Rectangle())
+            .pointerTextRowHover()
         }
         .buttonStyle(.plain)
         .accessibilityAddTraits(on ? [.isButton, .isSelected] : .isButton)
@@ -237,6 +239,7 @@ struct ReinventedReachDial: View {
             .background(RoundedRectangle(cornerRadius: Radii.lg).fill(on ? Theme.Color.primary50 : Theme.Color.appSurface))
             .overlay(RoundedRectangle(cornerRadius: Radii.lg).stroke(Theme.Color.appBorder, lineWidth: 1))
             .contentShape(Rectangle())
+            .pointerCardHover(cornerRadius: Radii.lg)
         }
         .buttonStyle(.plain)
         .accessibilityAddTraits(on ? [.isButton, .isSelected] : .isButton)

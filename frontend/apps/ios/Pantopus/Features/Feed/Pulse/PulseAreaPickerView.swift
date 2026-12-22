@@ -79,6 +79,7 @@ struct PulseAreaPickerView: View {
                     .padding(Spacing.s3)
                     .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
                     .background(Theme.Color.appSurface, in: RoundedRectangle(cornerRadius: Radii.md))
+                    .pointerCardHover(cornerRadius: Radii.md)
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel("\(area.title), \(area.detail)")

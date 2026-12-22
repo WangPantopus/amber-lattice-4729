@@ -106,6 +106,7 @@ struct MomentsTimeChip: View {
             .padding(.horizontal, 14)
             .frame(height: MomentsHeightsBar.chipHeight)
             .background { surface(on: on) }
+            .pointerHighlight(cornerRadius: Radii.pill)
             .frame(minHeight: 44)
             .contentShape(Capsule())
         }

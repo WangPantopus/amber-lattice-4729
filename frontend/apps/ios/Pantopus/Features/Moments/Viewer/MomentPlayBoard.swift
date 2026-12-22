@@ -74,6 +74,7 @@ struct MomentBoardCard: View {
                         .font(.system(size: 14, weight: .semibold))
                         .foregroundStyle(.white)
                         .underline()
+                        .pointerHighlight(cornerRadius: Radii.md)
                 }
                 .buttonStyle(.plain)
                 .accessibilityIdentifier("moments.play.board.notes")
@@ -245,6 +246,7 @@ struct MomentSwatchLayer: View {
                             .fill(color)
                             .frame(width: 28, height: 28)
                             .overlay(Circle().stroke(Color.white, lineWidth: tried == index ? 3 : 1.5))
+                            .pointerLift(cornerRadius: Radii.pill)
                     }
                     .buttonStyle(.plain)
                     .accessibilityLabel("Try colour \(index + 1)")

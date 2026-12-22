@@ -355,6 +355,7 @@ extension ReinventedPulseView {
                     .lineLimit(1)
                     .frame(minHeight: 44)
                     .contentShape(Rectangle())
+                    .pointerHighlight(cornerRadius: Radii.md)
             }
             .buttonStyle(.plain)
             .accessibilityIdentifier("reinventedPulse.retry")

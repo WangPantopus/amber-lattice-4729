@@ -154,6 +154,7 @@ struct MomentsFrontBackScreen: View {
             Icon(.x, size: 22, strokeWidth: 2.4, color: .white)
                 .frame(width: 44, height: 44)
                 .background(Circle().fill(fill))
+                .pointerLift(cornerRadius: Radii.pill)
         }
         .buttonStyle(.plain)
         .accessibilityLabel("Close front and back")
@@ -180,6 +181,7 @@ struct MomentsFrontBackScreen: View {
             Icon(.switchCamera, size: 24, color: .white)
                 .frame(width: 48, height: 48)
                 .background(Circle().fill(fill))
+                .pointerLift(cornerRadius: Radii.pill)
         }
         .buttonStyle(.plain)
         .accessibilityLabel(frontBig ? "Show the back camera big" : "Show the front camera big")
@@ -200,6 +202,7 @@ struct MomentsFrontBackScreen: View {
                 .clipShape(RoundedRectangle(cornerRadius: 14))
                 .overlay(RoundedRectangle(cornerRadius: 14).stroke(.white, lineWidth: 3))
                 .shadow(color: .black.opacity(0.35), radius: 6, x: 0, y: 2)
+                .pointerHighlight(cornerRadius: 14)
         }
         .buttonStyle(.plain)
         .accessibilityLabel(frontBig ? "Back camera, small. Tap to swap" : "Front camera, small. Tap to swap")
@@ -229,6 +232,7 @@ struct MomentsFrontBackScreen: View {
                 Circle().fill(.white).frame(width: 66, height: 66)
             }
             .opacity(taking ? 0.5 : 1)
+            .pointerHighlight(cornerRadius: Radii.md)
         }
         .buttonStyle(.plain)
         .disabled(taking || !(ready == true || MomentsFrontBackStandIn.isOn))

@@ -98,6 +98,7 @@ struct MomentFieldCardView: View {
                         .lineLimit(2)
                     Icon(.externalLink, size: 13, strokeWidth: 2.2, color: .white)
                 }
+                .pointerHighlight(cornerRadius: Radii.md)
             }
             .buttonStyle(.plain)
             .accessibilityHint("Opens \(url.host() ?? "the source")")
@@ -230,6 +231,7 @@ struct MomentFieldCardView: View {
             .frame(height: 32)
             .background(Capsule().fill(Color.white.opacity(0.18)))
             .contentShape(Capsule())
+            .pointerHighlight(cornerRadius: Radii.pill)
         }
         .buttonStyle(.plain)
         .disabled(busy)

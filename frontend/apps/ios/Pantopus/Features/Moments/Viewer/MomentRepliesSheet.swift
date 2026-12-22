@@ -181,6 +181,7 @@ struct MomentRepliesSheet: View {
                     .frame(width: 36, height: 36)
                     .background(Circle().fill(Theme.Color.appSurface))
                     .contentShape(Circle())
+                    .pointerLift(cornerRadius: Radii.pill)
             }
             .buttonStyle(.plain)
             .accessibilityLabel("Close replies")
@@ -259,6 +260,7 @@ struct MomentRepliesSheet: View {
         HStack(spacing: Spacing.s4) {
             if reply.canRemove {
                 Button("Remove") { Task { await model.remove(reply) } }
+                    .pointerHighlight(cornerRadius: Radii.md)
                     .accessibilityIdentifier("moments.replies.remove")
             }
             if !reply.mine {
@@ -267,6 +269,7 @@ struct MomentRepliesSheet: View {
                         .foregroundStyle(Theme.Color.appTextSecondary)
                 } else {
                     Button("Report") { reporting = reply }
+                        .pointerHighlight(cornerRadius: Radii.md)
                         .accessibilityIdentifier("moments.replies.report")
                         .dialogsOpenHere { reportDialog($0, at: .button(reply.id)) }
                 }
@@ -315,6 +318,7 @@ struct MomentRepliesSheet: View {
                             .padding(.horizontal, Spacing.s4)
                             .frame(height: 40)
                             .background(Capsule().fill(Theme.Color.primarySolid))
+                            .pointerLift(cornerRadius: Radii.pill)
                     }
                     .buttonStyle(.plain)
                     .disabled(model.sending || model.draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)

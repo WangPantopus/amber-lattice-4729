@@ -86,6 +86,7 @@ private struct ReinventedLocateChipLabel: View {
         .padding(.horizontal, Spacing.s4)
         .padding(.vertical, Spacing.s2)
         .background(Capsule().fill(Theme.Color.primary50))
+        .pointerLift(cornerRadius: Radii.pill)
         .contentShape(Capsule())
     }
 }

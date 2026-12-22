@@ -220,7 +220,7 @@ struct ReinventedMomentAuthor<Label: View>: View {
 
     var body: some View {
         if let onAuthor {
-            Button(action: onAuthor) { label().contentShape(Rectangle()) }
+            Button(action: onAuthor) { label().contentShape(Rectangle()).pointerHighlight(cornerRadius: Radii.md) }
                 .buttonStyle(.plain)
                 .accessibilityLabel("\(moment.author.name)'s profile")
                 .accessibilityHint("Opens their profile")

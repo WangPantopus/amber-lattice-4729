@@ -232,6 +232,7 @@ struct ReinventedAskBar: View {
                         Icon(.x, size: 15, strokeWidth: 2.4, color: Theme.Color.appTextSecondary)
                             .frame(width: 28, height: 28)
                             .contentShape(Rectangle())
+                            .pointerHighlight(cornerRadius: Radii.md)
                     }
                     .buttonStyle(.plain)
                     .accessibilityLabel("Clear and show every pin")

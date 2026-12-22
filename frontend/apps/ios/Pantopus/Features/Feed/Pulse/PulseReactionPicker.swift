@@ -36,6 +36,7 @@ struct PulseReactionPicker: View {
                 .overlay {
                     Circle().stroke(isSelected ? Theme.Color.primary600.opacity(0.35) : Color.clear, lineWidth: 1)
                 }
+                .pointerLift(cornerRadius: Radii.pill)
                 .frame(width: 44, height: 44)
                 .contentShape(Rectangle())
         }

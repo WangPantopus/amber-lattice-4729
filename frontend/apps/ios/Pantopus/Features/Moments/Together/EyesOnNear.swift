@@ -119,6 +119,7 @@ struct EyesOnNearSection: View {
                         .foregroundStyle(Theme.Color.primaryTint)
                         .frame(minHeight: 36)
                         .contentShape(Rectangle())
+                        .pointerHighlight(cornerRadius: Radii.md)
                 }
                 .buttonStyle(.plain)
                 .accessibilityIdentifier("reinventedPulse.eyesOn.answer")

@@ -322,6 +322,7 @@ struct ReinventedPostLayersBarView: View {
                                 .foregroundStyle(Theme.Color.appTextSecondary)
                                 .frame(minHeight: 44)
                                 .contentShape(Rectangle())
+                                .pointerHighlight(cornerRadius: Radii.md)
                         }
                         .buttonStyle(.plain)
                         .accessibilityIdentifier("composePulseLayers.removeAll")
@@ -348,6 +349,7 @@ struct ReinventedPostLayersBarView: View {
                 .padding(.horizontal, Spacing.s3)
                 .frame(height: 30)
                 .background(Capsule().fill(count > 0 ? Theme.Color.primaryTint.opacity(0.12) : Theme.Color.appSurfaceRaised))
+                .pointerHighlight(cornerRadius: Radii.pill)
                 // Drawn 30 pt tall, 44 pt to the finger.
                 .frame(minHeight: 44)
                 .contentShape(Rectangle())
@@ -436,6 +438,7 @@ struct ReinventedPostLayersEditor: View {
                     .padding(.horizontal, Spacing.s4)
                     .frame(height: 34)
                     .background(Capsule().fill(Color.white))
+                    .pointerLift(cornerRadius: Radii.pill)
                     .frame(minHeight: 44)
                     .contentShape(Rectangle())
             }
@@ -480,6 +483,7 @@ struct ReinventedPostLayersEditor: View {
                 .frame(height: 44)
                 .background(Capsule().fill(Color.white.opacity(0.14)))
                 .overlay(Capsule().stroke(Color.white.opacity(0.26), lineWidth: 1))
+                .pointerHighlight(cornerRadius: Radii.pill)
         }
         .buttonStyle(.plain)
         .accessibilityIdentifier("composePulseLayers.editor.\(opens.rawValue)")

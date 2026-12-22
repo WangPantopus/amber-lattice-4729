@@ -189,6 +189,7 @@ struct MomentsLibraryScreen: View {
                     Icon(.x, size: 26, color: .white)
                         .frame(width: 44, height: 44)
                         .contentShape(Rectangle())
+                        .pointerHighlight(cornerRadius: Radii.md)
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel("Close")
@@ -227,6 +228,7 @@ struct MomentsLibraryScreen: View {
             .frame(height: 36)
             .background(Capsule().fill(Color.white.opacity(0.14)))
             .contentShape(Capsule())
+            .pointerHighlight(cornerRadius: Radii.pill)
         }
         .buttonStyle(.plain)
         .disabled(status != .authorized && status != .limited)
@@ -245,6 +247,7 @@ struct MomentsLibraryScreen: View {
         .font(.system(size: 15, weight: .semibold))
         .foregroundStyle(.white)
         .frame(minWidth: 44, minHeight: 44)
+        .pointerHighlight(cornerRadius: Radii.md)
         .contentShape(Rectangle())
         .buttonStyle(.plain)
         .opacity(assets?.isEmpty == false ? 1 : 0)

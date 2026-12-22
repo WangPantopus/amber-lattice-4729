@@ -412,12 +412,14 @@ public struct PulsePostCard: View {
                 penNameCard = PenNameCardTarget(penNameId: madeUp.penNameId, reportPostId: madeUp.isYou ? nil : content.id)
             } label: {
                 identity.contentShape(Rectangle())
+                    .pointerHighlight(cornerRadius: Radii.md)
             }
             .buttonStyle(.plain)
             .accessibilityIdentifier("pulsePostAuthor_\(content.id)")
         } else if let onOpenAuthor {
             Button(action: onOpenAuthor) {
                 identity.contentShape(Rectangle())
+                    .pointerHighlight(cornerRadius: Radii.md)
             }
             .buttonStyle(.plain)
             .accessibilityIdentifier("pulsePostAuthor_\(content.id)")
@@ -452,6 +454,7 @@ public struct PulsePostCard: View {
                     Icon(.x, size: 15, color: Theme.Color.appTextMuted)
                         .frame(width: 28, height: 28)
                         .hitArea(horizontal: 8, vertical: 8)
+                        .pointerHighlight(cornerRadius: Radii.md)
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel("Dismiss this suggestion")
@@ -462,6 +465,7 @@ public struct PulsePostCard: View {
                 Icon(.moreHorizontal, size: 16, color: Theme.Color.appTextMuted)
                     .frame(width: 28, height: 28)
                     .hitArea(horizontal: 8, vertical: 8)
+                    .pointerHighlight(cornerRadius: Radii.md)
             }
             .buttonStyle(.plain)
             .accessibilityLabel("Post options")
@@ -512,6 +516,7 @@ public struct PulsePostCard: View {
                         .frame(height: 26)
                         .background(Theme.Color.magicBg)
                         .clipShape(Capsule())
+                        .pointerLift(cornerRadius: Radii.pill)
                         .hitArea(vertical: 9)
                     }
                     .buttonStyle(.plain)
@@ -548,6 +553,7 @@ public struct PulsePostCard: View {
                     )
                     .frame(width: 24, height: 24)
                     .hitArea(horizontal: 8, vertical: 10)
+                    .pointerHighlight(cornerRadius: Radii.md)
                 }
                 .buttonStyle(.plain)
                 .opacity(content.actions.pending.contains(.save) ? 0.5 : 1)
@@ -575,6 +581,7 @@ public struct PulsePostCard: View {
                     }
                     .frame(minWidth: 24, minHeight: 24)
                     .hitArea(horizontal: 8, vertical: 10)
+                    .pointerHighlight(cornerRadius: Radii.md)
                 }
                 .buttonStyle(.plain)
                 .opacity(content.actions.pending.contains(.repost) ? 0.5 : 1)
@@ -716,6 +723,7 @@ private extension PulsePostCard {
         return Button(action: openReactionPicker) {
             reactionPillLabel(reactions, active: active)
                 .hitArea(horizontal: 6, vertical: 12)
+                .pointerHighlight(cornerRadius: Radii.md)
         }
         .buttonStyle(.plain)
         .opacity(content.actions.pending.contains(.reaction) ? 0.5 : 1)
@@ -781,6 +789,7 @@ private extension PulsePostCard {
                 label
                     .frame(minHeight: 24)
                     .hitArea(horizontal: 8, vertical: 10)
+                    .pointerHighlight(cornerRadius: Radii.md)
             }
             .buttonStyle(.plain)
             .accessibilityLabel(spoken)

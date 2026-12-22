@@ -178,6 +178,7 @@ struct ReinventedListenButton: View {
                 .frame(width: 40, height: 40)
                 .background(Circle().fill(town.listening ? Theme.Color.primarySolid : Theme.Color.appSurface))
                 .overlay(Circle().stroke(Theme.Color.appBorder, lineWidth: town.listening ? 0 : 1))
+                .pointerLift(cornerRadius: Radii.pill)
         }
         .buttonStyle(.plain)
         .accessibilityLabel(town.listening ? "Stop listening to the town" : "Listen to the town")
