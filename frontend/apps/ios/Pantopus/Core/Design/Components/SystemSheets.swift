@@ -215,10 +215,10 @@ private struct SharePopoverAnchor: UIViewRepresentable {
         let controller = UIActivityViewController(activityItems: items(), applicationActivities: nil)
         if let popover = controller.popoverPresentationController {
             popover.sourceView = view
-            // A button-sized anchor gets the arrow; one that is a whole screen (put on a screen, not its button) gets
-            // the popover centred on it with no arrow, which has nowhere to point.
-            let buttonSized = view.bounds.width <= window.bounds.width / 3 && view.bounds.height <= window.bounds.height / 3
-            if buttonSized {
+            // A button gets the arrow, a full-width one or a card's row too, so it is told by its height; a whole screen
+            // (the share put on a screen, not its button) gets the popover centred on it with no arrow, which has
+            // nowhere to point.
+            if view.bounds.height <= window.bounds.height / 3 {
                 popover.sourceRect = view.bounds
             } else {
                 popover.sourceRect = CGRect(x: view.bounds.midX, y: view.bounds.midY, width: 0, height: 0)

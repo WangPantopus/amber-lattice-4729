@@ -81,13 +81,10 @@ extension MomentsCameraScreen {
         .ignoresSafeArea()
     }
 
-    /// Closed: the column. Open: the Moment's tall shape, as big as the card beside the map, in the middle of the left
-    /// half (board O7: x 50, 12 pt from the top and the bottom).
+    /// Closed: the column. Open: the Moment's tall shape on the left half (board O7).
     private var pictureFrame: CGRect {
         guard duo.pose.isWide else { return CGRect(x: 0, y: 0, width: duo.column.width, height: duo.size.height) }
-        let card = duo.card
-        let left = ((duo.leftHalf.width - card.width) / 2).rounded()
-        return CGRect(x: left, y: card.minY, width: card.width, height: card.height)
+        return duo.leftCard
     }
 
     /// Closed: Close, then the flash, in the side strip.

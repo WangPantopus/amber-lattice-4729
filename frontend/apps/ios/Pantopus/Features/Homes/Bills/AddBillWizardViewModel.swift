@@ -427,3 +427,14 @@ final class AddBillWizardViewModel: WizardModel {
         return formatter.string(from: amount as NSDecimalNumber) ?? "\(amount)"
     }
 }
+
+// MARK: - Steps listed beside the wizard on a big screen
+
+extension AddBillWizardViewModel: WizardStepNaming {
+    /// The steps' short names, listed down the left of the wizard on a big screen (`WizardShell`).
+    var stepNames: [String] {
+        Self.stepNameList
+    }
+
+    private static let stepNameList = ["Details", "Schedule", "Review"]
+}

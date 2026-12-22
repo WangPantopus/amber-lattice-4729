@@ -280,12 +280,7 @@ struct AddressTodayTabView: View {
                 couldNotLoad
             }
         } else {
-            VStack(spacing: 0) {
-                TodayNeedsYouCard(model: needsYou).padding(.horizontal, Spacing.s4)
-                if PlansFlags.shared.plans { PlansTodayCards().padding(.horizontal, Spacing.s4) }
-                // No address yet and no city kept: Today starts where they are.
-                TodayAreaStartCard(onLocated: showArea) { rootTabs.openAddressFirst() }
-            }
+            noPlaceYet
         }
     }
 
@@ -449,6 +444,43 @@ extension AddressTodayTabView {
                 .frame(maxHeight: .infinity)
                 .padding(.leading, pages.trailingX)
         }
+    }
+
+    /// No address yet and no city kept: Today starts where they are. Where two columns fit (iPad windows, the open
+    /// Duo sideways), the start card on the left and what needs them and today's plans on the right, as At home lays
+    /// out its day; with nothing on the right, the start card alone in the reading width, beside the fold while the
+    /// Duo is half folded like a book. A phone keeps one column.
+    private var noPlaceYet: some View {
+        PlaceColumns(oneColumnWhenOneSided: true) {
+            // Its heading (`PlaceSectionHeading`'s 24-pt top padding) level with the start card's top when it starts
+            // the right column.
+            TodayNeedsYouCard(model: needsYou)
+                .placeColumn(.trailing, order: 0, trimsTop: Spacing.s6)
+            if PlansFlags.shared.plans {
+                TodayStartPlansCards()
+                    .placeColumn(.trailing, order: 1, trimsTop: Spacing.s4)
+            }
+            TodayAreaStartCard(onLocated: showArea) { rootTabs.openAddressFirst() }
+                .readableWidth()
+                .frame(maxWidth: .infinity)
+                .besideFold()
+                .placeColumn(.leading, order: 2)
+        }
+        .padding(.horizontal, Spacing.s4)
+        .readableColumnWidens(from: PlaceColumnsSplit.minimumScreenWidth)
+    }
+}
+
+/// Today's plans with no address yet: in one column the space goes below them, before the start card, as before; in
+/// the right column above them, below Needs you, as At home spaces them under its agenda (trimmed where they start the
+/// column).
+private struct TodayStartPlansCards: View {
+    @Environment(\.placeColumnsSplit) private var split
+
+    var body: some View {
+        PlansTodayCards(gapAbove: split)
+            // Centered when narrower than the column (a notice alone), as the one-column stack placed it.
+            .frame(maxWidth: .infinity)
     }
 }
 

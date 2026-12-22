@@ -161,6 +161,9 @@ public struct WizardShell<Content: View>: View {
                 LivePreviewColumn(layout: layout, identifier: "wizardLivePreview", preview: preview)
             }
         }
+        // Takes the room it is offered, not the room its parts add up to: they get their widths from this one, so measured
+        // off them it could grow but never shrink, and turning an iPad upright left the wizard cut off on both sides.
+        .frame(minWidth: 0, maxWidth: .infinity, alignment: .leading)
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { areaWidth = $0 }
         .readsPlaceHinge($hinge)
         // The step and what is beside it take the screen's whole width, not the reading column's: from the width that

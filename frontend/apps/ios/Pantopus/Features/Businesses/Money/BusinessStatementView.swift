@@ -253,6 +253,9 @@ struct StatementNewCustomersSheet: View {
     let month: String
     let customers: [BusinessStatementDTO.NewCustomer]
     @Environment(\.dismiss) private var dismiss
+    /// The iPad card's height: the bar and the line above the list, and one row per customer, at the default text size.
+    @ScaledMetric(relativeTo: .body) private var chromeHeight: CGFloat = 140
+    @ScaledMetric(relativeTo: .body) private var rowHeight: CGFloat = 70
 
     var body: some View {
         NavigationStack {
@@ -291,6 +294,7 @@ struct StatementNewCustomersSheet: View {
                 }
             }
         }
+        .frame(idealHeight: chromeHeight + rowHeight * CGFloat(customers.count))
         .presentationDetentsFittingContentOnIPad([.medium, .large], dragIndicator: .visible)
         .accessibilityIdentifier("statementNewCustomers.sheet")
     }

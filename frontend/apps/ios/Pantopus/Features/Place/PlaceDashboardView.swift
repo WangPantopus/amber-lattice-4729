@@ -238,7 +238,6 @@ struct PlaceDashboardView: View {
                 governments: sheet.governments,
                 address: verifyAddress.components(separatedBy: ",").first ?? verifyAddress
             ) { ballotGovernments = nil }
-                .presentationDetents([.large])
                 .presentationDragIndicator(.hidden)
                 // The governments' story is long and animated: page-sized on an iPad, not a tall narrow form.
                 .presentationSizingPageOnIPad()

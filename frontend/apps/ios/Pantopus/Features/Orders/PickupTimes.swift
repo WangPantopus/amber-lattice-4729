@@ -100,6 +100,9 @@ struct PickupTimeSheet: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.dynamicTypeSize) private var typeSize
 
+    /// The iPad card's height for this form at the default text size.
+    @ScaledMetric(relativeTo: .body) private var cardHeight: CGFloat = 560
+
     var body: some View {
         NavigationStack {
             content
@@ -113,6 +116,7 @@ struct PickupTimeSheet: View {
                     }
                 }
         }
+        .frame(idealHeight: cardHeight)
         .presentationDetentsFittingContentOnIPad([.large], dragIndicator: .visible)
         .task { await onRead() }
         .accessibilityIdentifier("pickupTime")

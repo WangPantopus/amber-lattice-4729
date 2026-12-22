@@ -14,19 +14,29 @@ import SwiftUI
 struct NeighborMessageReceivedView: View {
     @State var viewModel: NeighborMessageReceivedViewModel
     var onBack: () -> Void
+    /// The message is on screen, which marks it read: the inbox beside it reads its list again.
+    var onRead: (() -> Void)?
+    /// Open beside the inbox on a big screen: the inbox's own header is above both, so no second one with a Back.
+    @Environment(\.isOpenedBesideList) private var besideList
 
     var body: some View {
         VStack(spacing: 0) {
-            PlaceDetailHeader(
-                title: "Message",
-                address: "Inbox · verified homes",
-                onBack: onBack
-            )
+            if !besideList {
+                PlaceDetailHeader(
+                    title: "Message",
+                    address: "Inbox · verified homes",
+                    onBack: onBack
+                )
+            }
             content
         }
         .background(Theme.Color.appBg)
         .navigationBarBackButtonHidden(true)
         .task { await viewModel.load() }
+        // Also after "Try again".
+        .onChange(of: viewModel.message?.id) { _, id in
+            if id != nil { onRead?() }
+        }
     }
 
     @ViewBuilder
@@ -39,7 +49,7 @@ struct NeighborMessageReceivedView: View {
                 icon: .helpCircle,
                 headline: "Message not found",
                 subcopy: "This message may have been removed, or it isn't addressed to you.",
-                cta: EmptyState.CTA(title: "Back to Place") { onBack() }
+                cta: EmptyState.CTA(title: besideList ? "Back to the list" : "Back to Place") { onBack() }
             )
         case let .error(message):
             ErrorState(message: message) { await viewModel.load() }

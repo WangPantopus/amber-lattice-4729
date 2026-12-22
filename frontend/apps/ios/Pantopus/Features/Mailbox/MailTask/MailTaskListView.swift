@@ -38,8 +38,8 @@ public struct MailTaskListView: View {
                 .mailPadFormWidth(MailPadLayout.cardScreenWidth)
         }
         .background(Theme.Color.appBg)
-        // An iPad window wide enough gives the tasks its width; the cap and the grid are an iPad's too.
-        .readableColumnWidens(from: WideLayout.isPad ? WideLayout.minimumScreenWidth : .infinity)
+        // An iPad window wide enough gives the tasks its width.
+        .wideColumnsScreen()
         .accessibilityIdentifier("mailTaskList")
         .task { await viewModel.load() }
         .offlineBanner(isOffline: !NetworkMonitor.shared.isOnline)
@@ -192,18 +192,21 @@ public struct MailTaskListView: View {
             .frame(maxWidth: .infinity, alignment: .leading)
         }
         .refreshable { await viewModel.refresh() }
+        .mailCardGridWidens()
     }
 
     /// The tasks one under another; on an iPad, as many across as fit at a phone card's width.
     @ViewBuilder
     private func taskCards(_ rows: [MailTaskRow]) -> some View {
-        if WideLayout.isPad {
-            LazyVGrid(
-                columns: [GridItem(.adaptive(minimum: 340), spacing: Spacing.s3, alignment: .top)],
-                spacing: Spacing.s3
-            ) {
-                ForEach(rows) { row in
-                    taskCard(row)
+        if WideLayout.mayBeBigScreen {
+            if !rows.isEmpty {
+                LazyVGrid(
+                    columns: WideLayout.gridColumns(phone: 1, minimum: 340, spacing: Spacing.s3, alignment: .top),
+                    spacing: Spacing.s3
+                ) {
+                    ForEach(rows) { row in
+                        taskCard(row)
+                    }
                 }
             }
         } else {

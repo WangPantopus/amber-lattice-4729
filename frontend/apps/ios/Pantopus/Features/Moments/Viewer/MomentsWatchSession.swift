@@ -37,9 +37,20 @@ final class MomentsWatchSession: Identifiable {
     /// When the reply box lost the keyboard without being closed: closing or half folding the Duo takes the
     /// keyboard just before the screen is rebuilt, so a screen that comes within a second gives it back.
     @ObservationIgnored var replyFocusDropped: Date?
+    /// The Moment a reply is on its way to.
+    @ObservationIgnored private var replyingTo: String?
 
     init(request: MomentsWatchRequest, onWatched: @escaping @MainActor (Set<String>) -> Void) {
         model = MomentsViewerModel(request: request, onWatched: onWatched)
+    }
+
+    /// Sends the reply. Until the server has answered, sending to the same Moment again (⌘↩ held, a second tap) does
+    /// nothing: the server keeps each as a message of its own.
+    func reply(_ text: String) async -> Bool {
+        guard let id = model.moment?.id, replyingTo != id else { return false }
+        replyingTo = id
+        defer { if replyingTo == id { replyingTo = nil } }
+        return await model.reply(text)
     }
 
     /// The reply box had the keyboard a moment ago and nobody closed it: a fold took it.

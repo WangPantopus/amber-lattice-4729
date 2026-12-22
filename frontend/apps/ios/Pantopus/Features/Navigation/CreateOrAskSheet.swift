@@ -32,6 +32,8 @@ struct CreateOrAskSheet: View {
     let business: NavigationDrawerSwitchTarget?
     let onPick: (CreateOrAskTile) -> Void
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.sheetIsFittedCard) private var isFittedCard
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
     private struct Tile: Identifiable {
         let tile: CreateOrAskTile
@@ -83,6 +85,14 @@ struct CreateOrAskSheet: View {
         return tiles
     }
 
+    /// A tile's least height without its padding, so a row's two are as tall as each other. In a wide sheet (the open
+    /// iPhone Duo's, the card on an iPad) a tile's words take three rows at most, and it needs less: on the Duo held
+    /// sideways the sheet opens half the screen tall, and the heading was pushed out of it.
+    private var tileHeight: CGFloat {
+        let isWide = isFittedCard || (WideLayout.isBigScreen && !WideLayout.isPad)
+        return isWide && dynamicTypeSize <= .large ? 84 : 104
+    }
+
     private static let columns = [GridItem(.flexible(), spacing: Spacing.s2), GridItem(.flexible(), spacing: Spacing.s2)]
 
     var body: some View {
@@ -120,7 +130,9 @@ struct CreateOrAskSheet: View {
         }
         .padding(.horizontal, Spacing.s4)
         .padding(.bottom, Spacing.s4)
-        .frame(maxWidth: .infinity, alignment: .leading)
+        // On a big screen from the top: with larger text the sheet can be shorter than what's in it, and the end then
+        // waits below instead of half of it at each end.
+        .frame(maxWidth: .infinity, maxHeight: WideLayout.isBigScreen ? .infinity : nil, alignment: .topLeading)
         .background(Theme.Color.appBg)
         .accessibilityIdentifier("createOrAsk")
     }
@@ -140,7 +152,7 @@ struct CreateOrAskSheet: View {
                     .fixedSize(horizontal: false, vertical: true)
                 Spacer(minLength: 0)
             }
-            .frame(maxWidth: .infinity, minHeight: 104, alignment: .topLeading)
+            .frame(maxWidth: .infinity, minHeight: tileHeight, alignment: .topLeading)
             .padding(Spacing.s3)
             .background(Theme.Color.appSurface, in: RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
             .overlay(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous).stroke(Theme.Color.appBorder, lineWidth: 1))

@@ -4,12 +4,14 @@
 // homestead flag says something about a person and isn't asked for; neither are the owner and taxpayer columns.
 
 const path = require('node:path');
-const { parts } = require('../../../backend/services/propertyRecords/addressKey');
+const { parse, parts } = require('../../../backend/services/propertyRecords/addressKey');
 const { getJson, layerRows, cached } = require('../lib/services.cjs');
 const { year, isoDate, zipCode, realUnit } = require('../lib/addresses.cjs');
 const { positive, put, word } = require('../lib/values.cjs');
 const { mapLot } = require('../lib/held.cjs');
 const { condoBuildings } = require('../lib/condos.cjs');
+const { alsoAtOwnLine } = require('../lib/own-line.cjs');
+const { typed } = require('../lib/self-find.cjs');
 const { log } = require('../lib/log.cjs');
 
 const SERVICE = 'https://enterprise.gisdata.mn.gov/aghost/rest/services/us_mn_state_mngeo/plan_parcels_open/FeatureServer';
@@ -32,6 +34,13 @@ async function stateLayers() {
 const OWN_CONNECTOR = new Set(['27037', '27123', '27139', '27171']);
 const COLUMNS = ['county_pin', 'state_pin', 'anumberpre', 'anumber', 'anumbersuf', 'st_pre_dir', 'st_pre_typ', 'st_name', 'st_pos_typ', 'st_pos_dir', 'sub_type1', 'sub_id1', 'sub_id2', 'zip', 'ctu_name', 'postcomm', 'co_name', 'acres_deed', 'acres_poly',
   'emv_land', 'emv_bldg', 'emv_total', 'tax_year', 'mkt_year', 'useclass1', 'dwell_type', 'home_style', 'fin_sq_ft', 'garage', 'garagesqft', 'basement', 'heating', 'cooling', 'year_built', 'num_units', 'sale_date', 'sale_value', 'school_dst', 'plat_name'];
+// Grant's October 2026 rows have no polygon acres any more: its shapes' own areas are read for them, which is what MnGeo's polygon acres are
+// (within 1% on all but one of 3,678 parcels checked in Dakota and Anoka). Counties that never had any stay as they are.
+const NO_POLYGON_ACRES = new Set(['27051']);
+const SQUARE_METERS_PER_ACRE = 4046.8564;
+// "123 North St W" reads as a Saint West Street north, so nobody found Waseca's homes on such streets. They are also filed where the address a
+// person types leads.
+const ALSO_AS_TYPED = new Set(['27161']);
 
 function useOf(row, unit) {
   const use = `${row.useclass1 || ''} ${row.dwell_type || ''}`.toUpperCase();
@@ -98,8 +107,9 @@ function fromRow(row, fips, county) {
     put(facts, 'garage', said(row.garage));
     put(facts, 'garage_sqft', positive(row.garagesqft));
   }
-  if (kind !== 'unit') put(facts, 'lot_acres', positive(row.acres_deed) || positive(row.acres_poly));
   // MnGeo's polygon acres stand in where the county gives no deeded acres: the parcel map's (lib/held.cjs mapLot).
+  const shape = positive(row.Shape__Area) ? positive((row.Shape__Area / SQUARE_METERS_PER_ACRE).toFixed(4)) : null;
+  if (kind !== 'unit') put(facts, 'lot_acres', positive(row.acres_deed) || positive(row.acres_poly) || shape);
   const mapped = positive(row.acres_deed) ? null : 'lot_acres';
   put(facts, 'subdivision', word(row.plat_name));
   put(facts, 'school_district', word(row.school_dst));
@@ -134,7 +144,8 @@ async function countyEntry(work, layers, { countyfips: code, countyname: name, a
   const records = [];
   const seen = new Set();
   let noAddress = 0;
-  const rows = cached(path.join(work, 'mn-parcels', `${fips}.jsonl.gz`), () => layerRows(layers.parcels, COLUMNS, { where: `co_name = '${name.replace(/'/g, "''")}'`, oid: 'objectid' }));
+  const area = NO_POLYGON_ACRES.has(fips) ? ['Shape__Area'] : [];
+  const rows = cached(path.join(work, 'mn-parcels', `${fips}.jsonl.gz`), () => layerRows(layers.parcels, [...COLUMNS, ...area], { where: `co_name = '${name.replace(/'/g, "''")}'`, oid: 'objectid', optional: area }));
   for await (const row of rows) {
     const record = fromRow(row, fips, county);
     if (!record) noAddress += 1;
@@ -161,7 +172,16 @@ async function* build({ work }) {
     const fips = `27${row.countyfips}`;
     if (OWN_CONNECTOR.has(fips) || (only.length && !only.includes(fips))) continue;
     const entry = await countyEntry(work, layers, row);
-    if (entry) yield entry;
+    if (!entry) continue;
+    if (ALSO_AS_TYPED.has(fips)) {
+      const twins = alsoAtOwnLine(entry.records, { read: ({ address }) => {
+        const { line1, unit } = typed(address);
+        return parse(line1, unit, { state: 'MN', zip: address.zip || '' });
+      } });
+      log(`${entry.name}: ${twins.length} homes also filed where their typed address leads`);
+      entry.records.push(...twins);
+    }
+    yield entry;
   }
 }
 
