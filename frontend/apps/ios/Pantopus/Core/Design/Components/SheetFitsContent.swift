@@ -73,10 +73,22 @@ public extension View {
     ) -> some View {
         modifier(PageFittedSheetOnIPad(detents: detents, dragIndicator: dragIndicator))
     }
+
+    /// The same, for a sheet whose height the screen follows or sets (`presentationDetents(_:selection:)`): in a
+    /// regular-width iPad window the sheet is page-wide and sized to its content (the selection then doesn't apply);
+    /// elsewhere it keeps `detents` with `selection`.
+    func presentationSizingPageFittedOnIPad(
+        _ detents: Set<PresentationDetent>,
+        selection: Binding<PresentationDetent>,
+        dragIndicator: Visibility = .automatic
+    ) -> some View {
+        modifier(PageFittedSheetOnIPad(detents: detents, selection: selection, dragIndicator: dragIndicator))
+    }
 }
 
 private struct PageFittedSheetOnIPad: ViewModifier {
     let detents: Set<PresentationDetent>?
+    var selection: Binding<PresentationDetent>?
     let dragIndicator: Visibility
     /// Read so a resize across the regular/compact line makes the choice below again (`SheetFitsContentOnIPad`).
     @Environment(\.horizontalSizeClass) private var sheetWidthClass
@@ -88,6 +100,11 @@ private struct PageFittedSheetOnIPad: ViewModifier {
                 .environment(\.sheetIsFittedCard, true)
                 .presentationSizing(.page.fitted(horizontal: false, vertical: true))
                 .presentationDragIndicator(.hidden)
+        } else if let detents, let selection {
+            content
+                .sheetLeavesScreenColumn()
+                .presentationDetents(detents, selection: selection)
+                .presentationDragIndicator(dragIndicator)
         } else if let detents {
             content
                 .sheetLeavesScreenColumn()
