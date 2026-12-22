@@ -49,7 +49,7 @@ struct PlanFormBesidePreview<Form: View, Footer: View>: View {
         .readsPlaceHinge($hinge)
         // From the width where the two fit, the reading column leaves the step the window.
         .readableColumnWidens(
-            from: WideLayout.isBigScreen && !typeSize.isAccessibilitySize ? WideLayout.minimumScreenWidth : .infinity
+            from: WideLayout.isBigScreen && !typeSize.isAccessibilitySize ? WizardWideLayout.minimumScreenWidth : .infinity
         )
     }
 }
@@ -75,15 +75,18 @@ private struct PlanFormPreviewSplit {
     var foldRoom: CGFloat = 0
 
     init?(width: CGFloat, hinge: PlaceHinge?, typeSize: DynamicTypeSize) {
-        guard WideLayout.splits(width: width, dynamicTypeSize: typeSize) else { return nil }
+        // From the width where the app's other forms have their preview beside them (`FormShell`).
+        guard WideLayout.isBigScreen, !typeSize.isAccessibilitySize, width >= WizardWideLayout.minimumScreenWidth else { return nil }
         let narrowest = WideLayout.minimumColumn
         if let hinge, hinge.minX >= narrowest, width - hinge.maxX >= narrowest {
             form = hinge.minX
             preview = width - hinge.minX
             foldRoom = hinge.maxX - hinge.minX
         } else {
-            // A plan card as the list shows it, and a form as wide as text reads well.
-            preview = min(440, max(WideLayout.minimumColumn, (width / 3).rounded()))
+            // A plan card as the list shows it, and a form as wide as text reads well. In the narrowest windows the preview
+            // gives a little of its width, so the form keeps a phone's.
+            let least = max(WizardWideLayout.previewMinimumWidth, min(narrowest, width - narrowest))
+            preview = min(440, max(least, (width / 3).rounded()))
             form = min(660, width - preview)
         }
     }
