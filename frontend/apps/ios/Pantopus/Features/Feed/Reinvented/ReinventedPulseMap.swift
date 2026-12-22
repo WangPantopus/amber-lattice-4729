@@ -378,7 +378,7 @@ struct ReinventedPulseMap: View {
             // PHASE-6 L: one pin per group, its picture first; a group's count at its top right, a tap zooms in.
             ForEach(model.groups) { group in
                 Annotation("", coordinate: group.lead.coordinate, anchor: .bottom) {
-                    pin(group)
+                    ReinventedGroupPin(model: model, group: group, onOpen: onOpen)
                 }
             }
             if !model.atlas {
@@ -426,25 +426,6 @@ struct ReinventedPulseMap: View {
             }
         }
         .accessibilityIdentifier("reinventedPulse.map")
-    }
-
-    @ViewBuilder
-    private func pin(_ group: ReinventedPinGroup) -> some View {
-        let lit = model.focused == group.id || group.lead.matches(spotlight: model.spotlightId)
-        let drawn = ReinventedMapPin(lead: group, focused: lit, pictures: model.picturing.contains(group.id))
-        if group.count > 1 {
-            drawn
-                .scaleEffect(group.clusterScale, anchor: .bottom)
-                .overlay(alignment: .topTrailing) { ReinventedPinCount(count: group.count).offset(x: 4, y: -4) }
-                .onTapGesture { if !model.zoom(into: group) { onOpen(group.lead, group.members) } }
-                .accessibilityElement(children: .ignore)
-                .accessibilityLabel("\(group.count) here")
-                .accessibilityHint("Zooms in")
-                .accessibilityAddTraits(.isButton)
-                .accessibilityIdentifier("reinventedPulse.group.\(group.id)")
-        } else {
-            drawn.onTapGesture { onOpen(group.lead, group.members) }
-        }
     }
 }
 
