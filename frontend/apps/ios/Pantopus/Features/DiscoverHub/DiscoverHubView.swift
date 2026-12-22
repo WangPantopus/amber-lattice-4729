@@ -86,22 +86,38 @@ struct DiscoverHubMagazineContentView: View {
 
     /// A big screen's map, with the "Expand map" a phone has over its strip.
     private func mapPane(insets: EdgeInsets) -> some View {
-        DiscoverMapPane(insets: insets, memory: mapMemory, onPin: openPin, onOpenMap: onOpenMap)
-            .overlay(alignment: .bottom) {
-                expandMapButton
-                    .padding(.trailing, Spacing.s3)
-                    .padding(.bottom, insets.bottom + Spacing.s3)
-            }
+        DiscoverMapPane(
+            insets: insets,
+            memory: mapMemory,
+            postsOnly: selectedFilter == .post,
+            onPin: openPin,
+            onOpenMap: onOpenMap
+        )
+        .overlay(alignment: .bottom) {
+            expandMapButton
+                .padding(.trailing, Spacing.s3)
+                .padding(.bottom, insets.bottom + Spacing.s3)
+        }
     }
 
-    /// A pin's own page; a Home's has none to open, so it opens the map, whose list says where it is.
+    /// A pin's own page; a Home's has none to open, and the map itself says where it is.
     private func openPin(_ entity: ExploreEntity) {
         switch entity.kind {
         case .task: onSelectTask(entity.id)
         case .item: onSelectMarketplace(entity.id)
         case .post: onSelectPost(entity.id)
-        case .spot, .home: onOpenMap()
+        case .spot: onOpenMap()
+        case .home: break
         }
+    }
+
+    /// What "Pulse" says with no posts to show. Beside a map that has an area there is none to choose; while that map is
+    /// looking for its area or its posts, or couldn't read them, the map says so itself.
+    private func noPosts(beside: Bool) -> String? {
+        let map = beside ? mapMemory.map : nil
+        guard let map, !map.hasNoArea else { return "Choose an area in Pulse to browse local posts." }
+        guard map.viewingCenter != nil, !map.isCheckingPosts, map.postsFailureMessage == nil else { return nil }
+        return "No posts here yet. Choose another area in Pulse to browse more."
     }
 
     /// The cards: under the map strip on a phone, alone where the map is beside them. One view either way, so folding the
@@ -231,6 +247,7 @@ struct DiscoverHubMagazineContentView: View {
             DiscoverHubRailsBody(
                 content: content,
                 mapPosts: beside ? mapMemory.nearestPosts : [],
+                noPosts: noPosts(beside: beside),
                 selectedFilter: selectedFilter,
                 bottomRoom: bottomRoom,
                 onSelectTask: onSelectTask,
@@ -492,6 +509,8 @@ private struct DiscoverHubRailsBody: View {
     let content: DiscoverHubMagazineContent
     /// The nearest posts on the map beside the cards; none where there is no map.
     let mapPosts: [ExploreEntity]
+    /// Said where there are no posts at all; nil while the map beside the cards is still looking.
+    let noPosts: String?
     let selectedFilter: DiscoverHubMapKind?
     let bottomRoom: CGFloat
     let onSelectTask: (String) -> Void
@@ -576,8 +595,8 @@ private struct DiscoverHubRailsBody: View {
                             }
                         }
                         .accessibilityIdentifier("discoverHubMapPosts")
-                    } else if content.posts.isEmpty {
-                        Text("Choose an area in Pulse to browse local posts.")
+                    } else if content.posts.isEmpty, let noPosts {
+                        Text(noPosts)
                             .font(.subheadline)
                             .foregroundStyle(Theme.Color.appTextSecondary)
                             .frame(maxWidth: .infinity, alignment: .leading)
@@ -661,7 +680,7 @@ private struct DiscoverRail<Items: RandomAccessCollection, Card: View>: View whe
                 }
             }
         }
-        .frame(maxWidth: .infinity, alignment: .leading)
+        .frame(minWidth: 0, maxWidth: .infinity, alignment: .leading)
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
     }
 }

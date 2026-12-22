@@ -18,6 +18,11 @@ struct ExploreMapCanvas: View {
     var listsPinsTogether = false
     let onPin: @MainActor (ExploreEntity) -> Void
 
+    /// Without a list beside it nothing says the map is still being read, so its ring waits for the answer.
+    private var waitsForRead: Bool {
+        listsPinsTogether && viewModel.hasUnresolvedRead
+    }
+
     /// The map's first look at an area.
     static func region(around coord: UserCoordinate) -> MKCoordinateRegion {
         MKCoordinateRegion(
@@ -46,7 +51,6 @@ struct ExploreMapCanvas: View {
                     case let .cluster(cluster):
                         Annotation("", coordinate: marker.coordinate, anchor: .center) {
                             clusterDot(cluster)
-                                .pointerLift(cornerRadius: Radii.pill)
                                 .buttonStyle(.plain)
                                 .accessibilityIdentifier("exploreCluster_\(cluster.id)")
                                 .accessibilityLabel("Cluster of \(cluster.count) nearby pins")
@@ -63,7 +67,7 @@ struct ExploreMapCanvas: View {
                             .accessibilityLabel("You are here")
                     }
                 }
-                if loaded.isEmpty, let center = viewModel.viewingCenter {
+                if loaded.isEmpty, !waitsForRead, let center = viewModel.viewingCenter {
                     MapCircle(
                         center: CLLocationCoordinate2D(latitude: center.latitude, longitude: center.longitude),
                         radius: 800
@@ -82,6 +86,7 @@ struct ExploreMapCanvas: View {
         // list stays the accessible affordance for the entities.
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("Explore map")
+        .accessibilityHint(listsPinsTogether ? "Expand map lists what is on it" : "")
     }
 
     @ViewBuilder
@@ -94,6 +99,7 @@ struct ExploreMapCanvas: View {
                 zoomToCluster(cluster)
             } label: {
                 ExploreClusterDot(cluster: cluster)
+                    .pointerLift(cornerRadius: Radii.pill)
             }
         } else {
             Menu {
@@ -108,6 +114,7 @@ struct ExploreMapCanvas: View {
                 }
             } label: {
                 ExploreClusterDot(cluster: cluster)
+                    .pointerLift(cornerRadius: Radii.pill)
             }
         }
     }
@@ -119,7 +126,7 @@ struct ExploreMapCanvas: View {
         )
     }
 
-    private static func radius(for span: MKCoordinateSpan) -> Double {
+    static func radius(for span: MKCoordinateSpan) -> Double {
         max(span.latitudeDelta, span.longitudeDelta) * 0.25
     }
 

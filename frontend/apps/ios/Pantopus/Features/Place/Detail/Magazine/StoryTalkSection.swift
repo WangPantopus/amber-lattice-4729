@@ -223,12 +223,13 @@ struct StoryTalkSection: View {
                 .foregroundStyle(ink.textSecondary)
         } else if case .conversation = talk.state {
             // The reinvented Pulse conversation keeps its own page: the replies open there.
-            Button("Open the conversation") {
+            Button {
                 DeepLinkRouter.shared.handle(path: "/posts/\(talk.postId)")
+            } label: {
+                Text("Open the conversation").pointerHighlightsWords()
             }
             .scaledFont(13, weight: .semibold, relativeTo: .footnote)
             .foregroundStyle(ink.primary)
-            .pointerHighlightsWords()
         } else {
             VStack(alignment: .leading, spacing: Spacing.s2) {
                 Shimmer(height: 12, cornerRadius: Radii.xs).padding(.trailing, Spacing.s16)

@@ -157,7 +157,7 @@ struct PlanRequestsScreen: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            PlanNavBar(title: "Requests", leading: .back, onLeading: onBack)
+            PlanNavBar(title: "Requests", plan: viewModel.plan?.card.title, leading: .back, onLeading: onBack)
             ScrollView {
                 VStack(alignment: .leading, spacing: Spacing.s4) {
                     if let plan = viewModel.plan {

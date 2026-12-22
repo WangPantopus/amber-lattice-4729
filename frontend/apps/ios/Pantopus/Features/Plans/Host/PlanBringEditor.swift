@@ -183,8 +183,13 @@ final class PlanBringEditor {
         guard let planId, let detail = try? await PlansStoreReads.detail(id: planId) else { return }
         planTitle = detail.card.title
         guard overChanges || saved == nil || !hasChanges else { return }
+        // Added here before the list was read: it stays, under what the plan has.
+        let added = saved == nil ? items.filter { $0.serverId == nil } : []
+        let open = changing
         if let bring = detail.card.bring { take(bring) } else { items = [] }
         saved = body
+        items += added.prefix(max(0, Self.maxItems - items.count))
+        if let open, added.contains(where: { $0.id == open.id }) { changing = open }
     }
 
     private func take(_ bring: PlanBringDTO) {

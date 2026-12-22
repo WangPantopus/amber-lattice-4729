@@ -9,8 +9,9 @@
 //  column. The plan open there shows selected and the others dim; the
 //  camera keeps its zoom, and moves only to bring that plan into sight.
 //  With no location yet it stands where the open plan's own header shows it
-//  (`PlansOpenPlan`), else around the person's home; with neither nothing is
-//  drawn, since a map with nowhere to look shows the whole country.
+//  (`PlansOpenPlan`) unless that place is in sight already, else around the
+//  person's home; with neither nothing is drawn, since a map with nowhere to
+//  look shows the whole country.
 //  The map starts Plans, and reads them again when they change, since it
 //  stays on screen while a plan covers the column's list (a plan link opens
 //  the column on the plan): a request sent or answered there shows on its
@@ -196,13 +197,7 @@ struct PlansMapBeside: View {
             if !hasPin { takeIn(pin, window: window, mapSize: mapSize) }
             return
         }
-        let west = region.center.longitude - region.span.longitudeDelta / 2
-        let north = region.center.latitude + region.span.latitudeDelta / 2
-        let point = CGPoint(
-            x: (pin.longitude - west) / region.span.longitudeDelta * mapSize.width,
-            y: (north - pin.latitude) / region.span.latitudeDelta * mapSize.height
-        )
-        guard !window.contains(point) else { return }
+        guard !isInSight(pin, of: region, window: window, mapSize: mapSize) else { return }
         // A plan with a pin is in the area being looked at, and the map stays there when it closes.
         if let center = viewModel.center, !hasPin {
             standsOnPlan = !PlansOpenPlan.isNear(pin, center)
@@ -293,6 +288,16 @@ private extension PlansMapBeside {
         return shownPlan?.id == id ? shownPlan?.point : nil
     }
 
+    /// The open map, as it last settled, holds this place.
+    func isInSight(_ place: CLLocationCoordinate2D, of seen: MKCoordinateRegion, window: CGRect, mapSize: CGSize) -> Bool {
+        let west = seen.center.longitude - seen.span.longitudeDelta / 2
+        let north = seen.center.latitude + seen.span.latitudeDelta / 2
+        return window.contains(CGPoint(
+            x: (place.longitude - west) / seen.span.longitudeDelta * mapSize.width,
+            y: (north - place.latitude) / seen.span.latitudeDelta * mapSize.height
+        ))
+    }
+
     /// The open plan's place, where one look can hold it with the location.
     func openPoint(near center: UserCoordinate) -> [CLLocationCoordinate2D] {
         guard let plan = selectedId.flatMap(point(of:)), PlansOpenPlan.isNear(plan, center) else { return [] }
@@ -333,6 +338,8 @@ private extension PlansMapBeside {
             return
         case let .plan(id):
             guard let place = point(of: id) else { return }
+            // In sight already: the map stays as it is, as it does with a location.
+            if hasLook, let seen = viewModel.lastRegion, isInSight(place, of: seen, window: window, mapSize: mapSize) { return }
             target = place
             region = headerRegion(around: target, window: window, mapSize: mapSize)
         case let .home(home):

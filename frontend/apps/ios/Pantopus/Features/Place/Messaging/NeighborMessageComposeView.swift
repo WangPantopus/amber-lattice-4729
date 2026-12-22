@@ -133,11 +133,13 @@ private struct ComposeRecipientCard: View {
                         .lineLimit(1)
                 }
                 Spacer(minLength: 0)
-                Button("Change", action: onChange)
-                    .font(.system(size: 14, weight: .semibold))
-                    .foregroundStyle(Theme.Color.primaryInk)
-                    .pointerHighlightsWords()
-                    .buttonStyle(.plain)
+                Button(action: onChange) {
+                    Text("Change")
+                        .font(.system(size: 14, weight: .semibold))
+                        .foregroundStyle(Theme.Color.primaryInk)
+                        .pointerHighlightsWords()
+                }
+                .buttonStyle(.plain)
             }
             TextField("Apt or unit (optional)", text: $unit)
                 .autocorrectionDisabled()
