@@ -348,7 +348,7 @@ struct BusinessMoneyPaymentsSection: View {
                     Text([payment.customer?.name, payment.kindText].compactMap { $0 }.joined(separator: " · "))
                         .font(.system(size: 14, weight: .semibold))
                         .foregroundStyle(Theme.Color.appText)
-                        .lineLimit(1)
+                        .lineLimit(WideLayout.isBigScreen ? 2 : 1)
                     Text([
                         BusinessMoneyFormat.dateTime(payment.capturedAt),
                         BusinessMoneyFormat.payoutLabel(payment.payout),
@@ -356,7 +356,7 @@ struct BusinessMoneyPaymentsSection: View {
                     ].compactMap { $0 }.joined(separator: " · "))
                         .font(.system(size: 12))
                         .foregroundStyle(Theme.Color.appTextSecondary)
-                        .lineLimit(1)
+                        .lineLimit(WideLayout.isBigScreen ? 2 : 1)
                 }
                 Spacer(minLength: Spacing.s2)
                 VStack(alignment: .trailing, spacing: 2) {

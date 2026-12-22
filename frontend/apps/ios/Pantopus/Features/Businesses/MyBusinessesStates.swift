@@ -151,7 +151,7 @@ struct MyBusinessesEmptyView: View {
                     Text(proof.sub)
                         .font(.system(size: 11))
                         .foregroundStyle(Theme.Color.appTextSecondary)
-                        .lineLimit(1)
+                        .lineLimit(WideLayout.isBigScreen ? 2 : 1)
                 }
                 Spacer(minLength: 0)
                 Icon(.chevronRight, size: 16, color: Theme.Color.appTextMuted)

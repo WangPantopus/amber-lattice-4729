@@ -475,7 +475,7 @@ private struct MemberRowCard: View {
                         .pantopusTextStyle(.body)
                         .fontWeight(.semibold)
                         .foregroundStyle(Theme.Color.appText)
-                        .lineLimit(1)
+                        .lineLimit(WideLayout.isBigScreen ? 2 : 1)
                     RolePill(role: row.role)
                 }
                 if let email = row.email, !email.isEmpty {
@@ -504,7 +504,7 @@ private struct PendingRowCard: View {
                         .pantopusTextStyle(.body)
                         .fontWeight(.semibold)
                         .foregroundStyle(Theme.Color.appText)
-                        .lineLimit(1)
+                        .lineLimit(WideLayout.isBigScreen ? 2 : 1)
                     RolePill(role: row.role)
                 }
                 if let email = row.email, !email.isEmpty {
@@ -558,7 +558,7 @@ struct TeamMetaLine: View {
             Text(text)
                 .pantopusTextStyle(.caption)
                 .foregroundStyle(Theme.Color.appTextSecondary)
-                .lineLimit(1)
+                .lineLimit(WideLayout.isBigScreen ? 2 : 1)
         }
     }
 }

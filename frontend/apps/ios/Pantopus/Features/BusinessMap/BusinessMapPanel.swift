@@ -47,7 +47,7 @@ struct BusinessMapPanel<Accessory: View, Content: View, Header: View>: View {
                 Text(line)
                     .pulseFont(sized: 13, weight: .semibold)
                     .foregroundStyle(Theme.Color.appTextSecondary)
-                    .lineLimit(1)
+                    .lineLimit(WideLayout.isBigScreen ? 2 : 1)
                     .frame(maxWidth: .infinity, alignment: .leading)
                 accessory
                 Button { fold(true) } label: {

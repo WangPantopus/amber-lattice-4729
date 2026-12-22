@@ -1209,7 +1209,7 @@ struct ManageServicesList: View {
                 Text(subtitle(service))
                     .font(.system(size: 11))
                     .foregroundStyle(Theme.Color.appTextSecondary)
-                    .lineLimit(1)
+                    .lineLimit(WideLayout.isBigScreen ? 2 : 1)
             }
             Spacer(minLength: Spacing.s2)
             Icon(.chevronRight, size: 16, color: Theme.Color.appTextMuted)
@@ -1330,7 +1330,7 @@ struct PagesSummaryRow: View {
                     Text("Build menus, about pages and more with content blocks")
                         .font(.system(size: 11))
                         .foregroundStyle(Theme.Color.appTextSecondary)
-                        .lineLimit(1)
+                        .lineLimit(WideLayout.isBigScreen ? 2 : 1)
                 }
                 Spacer(minLength: Spacing.s2)
                 Icon(.chevronRight, size: 16, color: Theme.Color.appTextMuted)
@@ -1375,7 +1375,7 @@ struct TeamSummaryRow: View {
                     Text(canManage ? "Invite teammates and manage what each role can do" : "View your business teammates and their roles")
                         .font(.system(size: 11))
                         .foregroundStyle(Theme.Color.appTextSecondary)
-                        .lineLimit(1)
+                        .lineLimit(WideLayout.isBigScreen ? 2 : 1)
                 }
                 Spacer(minLength: Spacing.s2)
                 Icon(.chevronRight, size: 16, color: Theme.Color.appTextMuted)
