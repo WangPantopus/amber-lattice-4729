@@ -641,9 +641,9 @@ export default function PageManager() {
         </>
       )}
 
-      {/* Sticky save bar */}
+      {/* Sticky save bar, as the hub's: flush on the phone's tab bar, with room for the round + at its right end. */}
       {showForm && (
-        <div className="sticky bottom-[var(--fab-lift,0px)] -mx-4 mt-4 border-t border-app-border bg-app-surface/95 px-4 py-3 backdrop-blur">
+        <div className="sticky bottom-[min(54px,var(--fab-lift,0px))] -mx-4 mt-4 border-t border-app-border bg-app-surface/95 py-3 pl-4 pr-20 backdrop-blur">
           <button
             type="button"
             onClick={handleSave}

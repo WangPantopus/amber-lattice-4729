@@ -563,16 +563,25 @@ public struct WalletView: View {
 
     private var loadingShell: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: Spacing.s4) {
+            // In the loaded page's columns, so nothing moves when it arrives.
+            PadSectionStack {
                 Shimmer(height: 188, cornerRadius: Radii.xl + 2)
+                    .walletColumn(.leading, order: 0)
                 Shimmer(height: 220, cornerRadius: Radii.xl)
+                    .padding(.top, Spacing.s4)
+                    .walletColumn(.trailing, order: 1, trimsTop: Spacing.s4)
                 Shimmer(height: 66, cornerRadius: Radii.xl)
+                    .padding(.top, Spacing.s4)
+                    .walletColumn(.leading, order: 2)
                 Shimmer(height: 66, cornerRadius: Radii.xl)
+                    .padding(.top, Spacing.s4)
+                    .walletColumn(.trailing, order: 3)
             }
-            .padding(.horizontal, Spacing.s4)
+            .walletMargins()
             .padding(.top, Spacing.s3)
             .padding(.bottom, Spacing.s8)
         }
+        .wideColumnsScreen()
         .background(Theme.Color.appBg)
         .accessibilityIdentifier("walletLoading")
     }

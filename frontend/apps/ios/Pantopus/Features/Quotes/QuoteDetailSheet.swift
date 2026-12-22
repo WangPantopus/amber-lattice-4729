@@ -4,7 +4,9 @@
 //
 //  The whole quote, one tap from its card (business Wave C): every line, the
 //  sales tax, the total, the deposit and what is left, when, the note, and the
-//  card's own buttons. The card draws at once; the lines follow.
+//  card's own buttons. The card draws at once; the lines follow. A sheet on a
+//  phone; where a conversation has room beside it, a panel at its side, so
+//  what was said stays in view and the reply can be typed.
 //
 
 import SwiftUI
@@ -16,6 +18,8 @@ struct QuoteDetailTarget: Identifiable, Hashable {
 
 struct QuoteDetailSheet: View {
     let quoteId: String
+    /// Beside the conversation, where the bar of a sheet would be a second one in the screen's own stack.
+    var inPanel = false
     let book: ChatQuoteBook
     @Binding var toast: ToastMessage?
     let onAction: @MainActor (BusinessQuoteAction, BusinessQuoteCardDTO) -> Void
@@ -32,52 +36,91 @@ struct QuoteDetailSheet: View {
     @ScaledMetric(relativeTo: .body) private var cardHeight: CGFloat = 640
 
     var body: some View {
-        NavigationStack {
-            ScrollView {
-                VStack(alignment: .leading, spacing: Spacing.s4) {
-                    if let card {
-                        panel { QuoteSummary(card: card, isFull: true) }
-                    } else if error == nil {
-                        Shimmer(height: 120, cornerRadius: Radii.lg)
-                    }
-                    if let detail {
-                        panel { lines(detail) }
-                        if let note = detail.note { words("Note", note) }
-                        if let reason = detail.declineReason { words("Why they declined", reason) }
-                    } else if let error {
-                        failure(error)
-                    } else {
-                        Shimmer(height: 180, cornerRadius: Radii.lg)
-                    }
+        Group {
+            // The same for as long as it is open.
+            if inPanel {
+                VStack(spacing: Spacing.s0) {
+                    panelBar
+                    page
                 }
-                .padding(Spacing.s4)
-            }
-            .background(Theme.Color.appBg)
-            .navigationTitle("Quote")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .topBarLeading) {
-                    Button("Done", action: onClose)
-                        .accessibilityIdentifier("quoteDetail.done")
+            } else {
+                NavigationStack {
+                    page
+                        .navigationTitle("Quote")
+                        .navigationBarTitleDisplayMode(.inline)
+                        .toolbar {
+                            ToolbarItem(placement: .topBarLeading) {
+                                Button("Done", action: onClose)
+                                    .accessibilityIdentifier("quoteDetail.done")
+                            }
+                        }
                 }
-            }
-            .safeAreaInset(edge: .bottom, spacing: 0) { actions }
-            .overlay(alignment: .bottom) {
-                if let toast {
-                    ToastView(message: toast)
-                        .padding(.bottom, Spacing.s16)
-                        .transition(.opacity)
-                        .dismissToast(after: toast, minimum: 2) { self.toast = nil }
-                }
+                .frame(idealHeight: cardHeight)
+                .presentationDetentsFittingContentOnIPad([.large], dragIndicator: .visible)
             }
         }
-        .frame(idealHeight: cardHeight)
-        .presentationDetentsFittingContentOnIPad([.large], dragIndicator: .visible)
         .accessibilityIdentifier("quoteDetail")
         // Read again when the card changes (a deposit paid, accepted elsewhere): what is owed goes with it.
         .task(id: card) {
             if detail == nil || detail?.card != card { await load() }
         }
+    }
+
+    private var page: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: Spacing.s4) {
+                if let card {
+                    panel { QuoteSummary(card: card, isFull: true) }
+                } else if error == nil {
+                    Shimmer(height: 120, cornerRadius: Radii.lg)
+                }
+                if let detail {
+                    panel { lines(detail) }
+                    if let note = detail.note { words("Note", note) }
+                    if let reason = detail.declineReason { words("Why they declined", reason) }
+                } else if let error {
+                    failure(error)
+                } else {
+                    Shimmer(height: 180, cornerRadius: Radii.lg)
+                }
+            }
+            .padding(Spacing.s4)
+        }
+        .background(Theme.Color.appBg)
+        .safeAreaInset(edge: .bottom, spacing: 0) { actions }
+        .overlay(alignment: .bottom) {
+            if let toast {
+                ToastView(message: toast)
+                    .padding(.bottom, Spacing.s16)
+                    .transition(.opacity)
+                    .dismissToast(after: toast, minimum: 2) { self.toast = nil }
+            }
+        }
+    }
+
+    /// The panel's own title and Close, as the conversation's details have.
+    private var panelBar: some View {
+        HStack {
+            Text("Quote")
+                .font(.system(size: 18, weight: .bold))
+                .foregroundStyle(Theme.Color.appText)
+                .accessibilityAddTraits(.isHeader)
+                .titlesPanel()
+            Spacer(minLength: Spacing.s0)
+            Button { onClose() } label: {
+                Icon(.x, size: 16, strokeWidth: 2.5, color: Theme.Color.appTextSecondary)
+                    .frame(width: 44, height: 44)
+                    .contentShape(Rectangle())
+                    .pointerHighlight()
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("Close")
+            .accessibilityIdentifier("quoteDetail.done")
+        }
+        .padding(.horizontal, Spacing.s4)
+        .padding(.top, Spacing.s4)
+        .padding(.bottom, Spacing.s2)
+        .background(Theme.Color.appSurface)
     }
 
     private func load() async {

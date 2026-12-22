@@ -70,6 +70,7 @@ private struct SlotTakenSheetModifier: ViewModifier {
                 }
                 }
             )
+            .dismissesOnEscape()
             .presentationDetentsFittingContentOnIPad([.medium, .large], dragIndicator: .visible)
         }
     }

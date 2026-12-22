@@ -233,6 +233,7 @@ public struct CameraScanner: View {
                         .fill(.white.opacity(isLive ? 1 : 0.3))
                         .frame(width: 44, height: 44)
                 )
+                .pointerLift(cornerRadius: Radii.pill)
         }
         .buttonStyle(.plain)
         .disabled(!isLive)
@@ -252,6 +253,7 @@ public struct CameraScanner: View {
                     RoundedRectangle(cornerRadius: Radii.lg, style: .continuous)
                         .stroke(.white.opacity(0.14), lineWidth: 1)
                 )
+                .pointerLift(cornerRadius: Radii.lg)
         }
         .buttonStyle(.plain)
         .disabled(action == nil)
@@ -583,6 +585,7 @@ private struct AddTile: View {
                 RoundedRectangle(cornerRadius: 10, style: .continuous)
                     .stroke(accent.opacity(0.4), style: StrokeStyle(lineWidth: 1.5, dash: [4, 4]))
             )
+            .pointerLift(cornerRadius: 10)
         }
         .buttonStyle(.plain)
         .accessibilityLabel("Add a shot")

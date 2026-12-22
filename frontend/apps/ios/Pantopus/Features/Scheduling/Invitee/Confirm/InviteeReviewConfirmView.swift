@@ -51,7 +51,7 @@ struct InviteeReviewConfirmView: View {
     }
 
     private var footer: some View {
-        ConfirmFooter {
+        ConfirmFooter(underTrailingColumn: hasPaymentColumn) {
             if viewModel.state == .confirming {
                 ConfirmShimmerButton(label: viewModel.asksApproval ? "Sending your request" : "Confirming your booking")
             } else {
@@ -267,6 +267,7 @@ struct InviteeReviewConfirmView: View {
                 dismiss()
             }
         )
+        .dismissesOnEscape()
         .presentationDetentsFittingContentOnIPad([.medium, .large], dragIndicator: .visible)
     }
 
@@ -286,13 +287,14 @@ struct InviteeReviewConfirmView: View {
 
     private var loadingScroll: some View {
         ScrollView {
-            VStack(spacing: Spacing.s3) {
-                Shimmer(height: 200, cornerRadius: Radii.xl)
-                Shimmer(height: 80, cornerRadius: Radii.lg)
+            WideColumns {
+                Shimmer(height: 200, cornerRadius: Radii.xl).schedulingSection(.leading, order: 0, spacing: Spacing.s3)
+                Shimmer(height: 80, cornerRadius: Radii.lg).schedulingSection(.trailing, order: 1, spacing: Spacing.s3)
             }
-            .padding(.horizontal, 13)
+            .wideColumnsMargins(13)
             .padding(.vertical, Spacing.s3)
         }
+        .wideColumnsScreen()
         .accessibilityLabel("Loading review")
     }
 }
@@ -370,10 +372,18 @@ private extension InviteeReviewConfirmView {
                         )
                 }
             }
-            .padding(.horizontal, 13)
+            .wideColumnsMargins(13)
             .padding(.vertical, Spacing.s3)
         }
         .safeAreaInset(edge: .bottom) { footer }
+        .wideColumnsScreen()
+    }
+
+    /// Something stands in the right-hand column (what it costs, how it's paid, who approves it); without it the page is
+    /// one centred column, and so is its button.
+    private var hasPaymentColumn: Bool {
+        viewModel.creditTitle != nil || viewModel.showsPaidSurfaces || viewModel.asksApproval || viewModel.needsDetails
+            || (!viewModel.usesCredit && viewModel.eventType?.priceLine != nil)
     }
 
     var confirming: Bool {

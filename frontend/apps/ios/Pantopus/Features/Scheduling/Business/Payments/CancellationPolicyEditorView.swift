@@ -45,9 +45,10 @@ struct CancellationPolicyEditorView: View {
             BizTopBar(title: "Cancellation & refund policy") { dismiss() }
             content
         }
+        .wideColumnsScreen()
         .background(Theme.Color.appBg)
         .navigationBarBackButtonHidden(true)
-        .overlay(alignment: .top) { saveErrorToast }
+        .overlay(alignment: .top) { saveErrorToast.besideFold() }
         .accessibilityIdentifier("scheduling.cancellationPolicyEditor")
         .offlineBanner(isOffline: !NetworkMonitor.shared.isOnline)
     }
@@ -102,7 +103,7 @@ struct CancellationPolicyEditorView: View {
 
                     Color.clear.frame(height: Spacing.s6)
                 }
-                .padding(.horizontal, Spacing.s3)
+                .wideColumnsMargins(Spacing.s3)
                 .padding(.top, Spacing.s2)
             }
 

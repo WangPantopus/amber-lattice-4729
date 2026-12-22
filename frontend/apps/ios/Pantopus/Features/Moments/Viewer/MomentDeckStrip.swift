@@ -94,6 +94,7 @@ struct MomentDeckStrip: View {
                             .frame(height: 6)
                             .frame(maxWidth: .infinity, minHeight: 28)
                             .contentShape(Rectangle())
+                            .pointerLift(cornerRadius: Radii.pill)
                     }
                     .buttonStyle(.plain)
                     .disabled(!model.plays(id))
@@ -127,6 +128,7 @@ struct MomentDeckStrip: View {
             .padding(.horizontal, 11)
             .padding(.vertical, 6)
             .background(Capsule().fill(saved ? Color.white.opacity(0.22) : Theme.Color.primarySolid))
+            .pointerLift(cornerRadius: Radii.pill)
             .hitArea(horizontal: 4, vertical: 8)
         }
         .buttonStyle(.plain)

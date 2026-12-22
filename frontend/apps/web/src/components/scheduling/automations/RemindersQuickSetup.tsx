@@ -352,9 +352,9 @@ function RemindersQuickSetupForOwner({ owner }: { owner: SchedulingOwnerRef }) {
         .
       </p>
 
-      {/* Sticky save bar */}
-      <div className="fixed inset-x-0 bottom-[var(--fab-lift,0px)] z-10 border-t border-app-border bg-app-surface/95 backdrop-blur lg:left-60">
-        <div className="mx-auto flex max-w-2xl items-center justify-between gap-3 px-4 py-3">
+      {/* Sticky save bar, as the hub's: flush on the phone's tab bar, with room for the round + at its right end. */}
+      <div className="fixed inset-x-0 bottom-[min(54px,var(--fab-lift,0px))] z-10 border-t border-app-border bg-app-surface/95 backdrop-blur lg:left-60">
+        <div className="mx-auto flex max-w-2xl items-center justify-between gap-3 py-3 pl-4 pr-20 xl:pr-4">
           {saved && !dirty ? (
             <span className="inline-flex items-center gap-1.5 text-[12.5px] font-semibold text-app-success">
               <Check className="h-4 w-4" strokeWidth={3} aria-hidden />

@@ -69,6 +69,7 @@ struct MomentsStudioKindRow: View {
                 Icon(.x, size: 14, strokeWidth: 2.6, color: Theme.Color.appText)
                     .frame(width: 28, height: 28)
                     .contentShape(Rectangle())
+                    .pointerHighlight(cornerRadius: Radii.md)
             }
             .buttonStyle(.plain)
             .accessibilityLabel("Keep it a Moment instead")
@@ -92,6 +93,7 @@ struct MomentsStudioKindRow: View {
                     .padding(.leading, 12)
                     .frame(height: 36)
                     .contentShape(Rectangle())
+                    .pointerHighlight(cornerRadius: Radii.md)
             }
             .buttonStyle(.plain)
             .accessibilityHint("Makes this a question that stays until it's answered")
@@ -100,6 +102,7 @@ struct MomentsStudioKindRow: View {
                 Icon(.x, size: 13, strokeWidth: 2.6, color: Color.white.opacity(0.85))
                     .frame(width: 30, height: 36)
                     .contentShape(Rectangle())
+                    .pointerHighlight(cornerRadius: Radii.md)
             }
             .buttonStyle(.plain)
             .accessibilityLabel("No, keep it a Moment")
@@ -255,6 +258,7 @@ private struct FlowChips: View {
                         .background(Capsule().fill(on ? Theme.Color.primarySolid : Theme.Color.appSurfaceRaised))
                         .overlay(Capsule().stroke(Theme.Color.appBorder, lineWidth: on ? 0 : 1))
                         .contentShape(Capsule())
+                        .pointerLift(cornerRadius: Radii.pill)
                 }
                 .buttonStyle(.plain)
                 .accessibilityAddTraits(on ? [.isButton, .isSelected] : .isButton)

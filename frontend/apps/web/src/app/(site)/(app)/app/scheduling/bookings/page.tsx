@@ -10,7 +10,7 @@
 import Link from "next/link";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
-import { useQueries } from "@tanstack/react-query";
+import { useQueries, useQueryClient } from "@tanstack/react-query";
 import {
   CalendarClock,
   ChevronLeft,
@@ -28,6 +28,7 @@ import { ShimmerBlock } from "@/components/ui/Shimmer";
 import ErrorState from "@/components/ui/ErrorState";
 import { toast } from "@/components/ui/toast-store";
 import { businessAccessQuery } from "@/components/business/useBusinessData";
+import { BOOKING_REQUESTS_KEY } from "@/components/business/home/useBusinessWaiting";
 import { businessDashboardPath } from "@/components/business/workspaceTabs";
 import AccessNeeded from "@/components/scheduling/AccessNeeded";
 import { decodeError } from "@/components/scheduling/decodeError";
@@ -113,6 +114,7 @@ export default function BookingsInboxPage() {
 
   // A business's workspace opens this page on that business alone (?ot=business&oid=); choosing a scope lets it go.
   const router = useRouter();
+  const queryClient = useQueryClient();
   const searchParams = useSearchParams();
   const focusId = ownerFromQuery((key) => searchParams.get(key)).ownerId ?? null;
   const [chosenScope, setScope] = useState<Scope>("all");
@@ -129,7 +131,8 @@ export default function BookingsInboxPage() {
     [focus?.owner.ownerId, focusId, scope, owners],
   );
   const waitingForFocus = Boolean(focusId) && ownersLoading;
-  const [tab, setTab] = useState<Tab>("upcoming");
+  // "1 booking request" on a business's Home opens the requests, not what is already agreed.
+  const [tab, setTab] = useState<Tab>(searchParams.get("view") === "pending" ? "pending" : "upcoming");
   const [q, setQ] = useState("");
   const [debouncedQ, setDebouncedQ] = useState("");
   const [searchOpen, setSearchOpen] = useState(false);
@@ -291,6 +294,7 @@ export default function BookingsInboxPage() {
           );
           toast.success("Request declined.");
         }
+        void queryClient.invalidateQueries({ queryKey: BOOKING_REQUESTS_KEY });
         setRows((rs) => rs.filter((r) => r.booking.id !== row.booking.id));
         // The count is the server's: its own notice of this may have counted it already.
         quietly.current = true;
@@ -301,7 +305,7 @@ export default function BookingsInboxPage() {
         setBusyId(null);
       }
     },
-    [],
+    [queryClient],
   );
 
   const past = tab === "past" || tab === "cancelled";

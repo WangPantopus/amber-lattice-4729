@@ -108,6 +108,7 @@ struct MomentsCameraScreen: View {
             Icon(camera.flash ? .zap : .zapOff, size: 24, color: .white)
                 .frame(width: 44, height: 44)
                 .contentShape(Rectangle())
+                .pointerHighlight(cornerRadius: Radii.md)
         }
         .buttonStyle(.plain)
         .opacity(camera.ready == true ? 1 : 0.4)
@@ -146,6 +147,7 @@ struct MomentsCameraScreen: View {
             .overlay(RoundedRectangle(cornerRadius: size == 46 ? 12 : 13, style: .continuous).stroke(Color.white, lineWidth: 2).padding(-2))
             .frame(width: size, height: size)
             .contentShape(Rectangle())
+            .pointerLift(cornerRadius: 12)
         }
         .buttonStyle(.plain)
         .accessibilityLabel("Choose from your library")
@@ -159,6 +161,7 @@ struct MomentsCameraScreen: View {
                 .frame(width: size, height: size)
                 .background(Circle().fill(fill))
                 .contentShape(Circle())
+                .pointerLift(cornerRadius: Radii.pill)
         }
         .buttonStyle(.plain)
         .opacity(camera.ready == true ? 1 : 0.4)

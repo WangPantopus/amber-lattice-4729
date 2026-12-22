@@ -268,8 +268,10 @@ public struct FindHomeView: View {
                         FindHomeResultRow(home: home) { viewModel.selectHome(home) }
                     }
                 }
-                addMissingLink
-                    .padding(.top, Spacing.s2)
+                if !inviteBeside {
+                    addMissingLink
+                        .padding(.top, Spacing.s2)
+                }
             }
             .padding(.horizontal, Spacing.s4)
             .padding(.top, Spacing.s2)
@@ -344,12 +346,33 @@ public struct FindHomeView: View {
             .background(Theme.Color.primary50)
             .clipShape(RoundedRectangle(cornerRadius: Radii.md, style: .continuous))
             .contentShape(Rectangle())
+            .pointerHighlight(cornerRadius: Radii.md)
         }
         .buttonStyle(.plain)
         .accessibilityIdentifier("findHomeAddMissing")
     }
 
     // MARK: - Invite code
+
+    /// Beside results that don't hold the home: adding it, in view however long the list is. Under them the list ends with
+    /// it, and with nothing found it is the page's own button.
+    @ViewBuilder private var addMissingBeside: some View {
+        if inviteBeside, case .loaded = viewModel.state {
+            VStack(alignment: .leading, spacing: Spacing.s2) {
+                Text("Not in the list?")
+                    .pantopusTextStyle(.body)
+                    .fontWeight(.semibold)
+                    .foregroundStyle(Theme.Color.appText)
+                    .accessibilityAddTraits(.isHeader)
+                Text("Add your home's address and we'll verify it with you.")
+                    .pantopusTextStyle(.small)
+                    .foregroundStyle(Theme.Color.appTextSecondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                addMissingLink
+            }
+            .padding(.top, Spacing.s5)
+        }
+    }
 
     /// A row that opens under the results; beside them it is open and has nothing to close.
     private var inviteSection: some View {
@@ -426,6 +449,7 @@ public struct FindHomeView: View {
                         .accessibilityIdentifier("findHomeInviteError")
                 }
             }
+            addMissingBeside
         }
         .padding(.horizontal, Spacing.s4)
         .padding(.top, Spacing.s3)

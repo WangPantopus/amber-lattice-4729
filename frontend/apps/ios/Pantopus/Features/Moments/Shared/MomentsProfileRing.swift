@@ -131,7 +131,10 @@ struct MomentsProfileRing: ViewModifier {
 
     private func playButton(_ ring: MomentRingDTO, outside: CGFloat) -> some View {
         Button { play(ring) } label: {
-            Circle().fill(Color.clear).contentShape(Circle())
+            Circle()
+                .fill(Color.clear)
+                .contentShape(Circle())
+                .pointerCardHover(cornerRadius: Radii.pill)
         }
         .buttonStyle(.plain)
         .padding(-(gap + lineWidth + outside))

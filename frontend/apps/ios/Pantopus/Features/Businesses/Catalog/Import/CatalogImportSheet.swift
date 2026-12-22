@@ -196,7 +196,7 @@ private extension CatalogImportSheet {
 
     /// A sheet wide enough for two columns (the shared rule).
     private var isWide: Bool {
-        WideLayout.splits(width: width, margin: Spacing.s4, dynamicTypeSize: typeSize)
+        WideLayout.splits(width: width, dynamicTypeSize: typeSize)
     }
 
     private func suggested(_ failure: CatalogImportModel.Failure) -> [CatalogImportLane] {

@@ -130,6 +130,8 @@ private enum AppKeys {
         if let presented = scene?.keyWindow?.rootViewController?.presentedViewController, !presented.isBeingDismissed {
             return
         }
+        // Nor under a guidance card, which is a window of its own.
+        guard !GuidanceCenter.shared.coversWindow(scene?.session.persistentIdentifier) else { return }
         action.perform()
     }
 }
@@ -176,9 +178,15 @@ private struct CommandOffer<Value>: ViewModifier {
 
 extension View {
     /// ⌘↩ sends: put it on a composer (chat, reply, comment, post) with what its Send button does, and `enabled`
-    /// as the button's (false with an empty draft). Listed as "Send" in the list held ⌘ shows.
-    func sendsOnCommandReturn(_ title: String = "Send", enabled: Bool = true, perform: @escaping @MainActor () -> Void) -> some View {
-        unseenShortcut(title, KeyboardShortcut(.return, modifiers: .command), enabled: enabled, action: perform)
+    /// as the button's (false with an empty draft). Listed as "Send" in the list held ⌘ shows. Holding it sends once
+    /// (`SendKey`): what stays open after it has sent, such as a form or a wizard's step, says so with `isSending`.
+    func sendsOnCommandReturn(
+        _ title: String = "Send",
+        enabled: Bool = true,
+        isSending: Bool = false,
+        perform: @escaping @MainActor () -> Void
+    ) -> some View {
+        modifier(SendKey(title: title, enabled: enabled, isSending: isSending, perform: perform))
     }
 
     /// Esc closes: put it on a sheet or cover with what its Close, Cancel or Done button does (a Cancel that asks
@@ -200,7 +208,8 @@ extension View {
     /// A key that does `action` with no button to show: an unseen button, so it does not show or speak (the visible
     /// controls do the same for touch and VoiceOver). It shows in the list held ⌘ shows under `title`. It rests while
     /// the app is locked, while its screen isn't showing, and while a sheet, a cover or the side menu is over it: under
-    /// the menu, Esc closes the menu.
+    /// the menu, Esc closes the menu. Under a guidance card it is off, so the card's own Esc and ↩ are the only ones
+    /// (`GuidanceKeys`).
     func unseenShortcut(
         _ title: String,
         _ shortcut: KeyboardShortcut,
@@ -241,6 +250,7 @@ private struct UnseenShortcut: ViewModifier {
     @Environment(\.keysRest) private var keysRest
     @State private var place = KeyPlace()
     @Environment(RootTabModel.self) private var tabs: RootTabModel?
+    @Environment(\.appSceneID) private var sceneID
 
     private var enabled: Bool {
         wanted && !keysRest
@@ -262,12 +272,16 @@ private struct UnseenShortcut: ViewModifier {
                     action(place)
                 }
                 .buttonStyle(.plain)
-                .keyboardShortcut(enabled && !AppLockManager.shared.isLocked ? shortcut : nil)
+                .keyboardShortcut(isOn ? shortcut : nil)
                 .opacity(0)
             }
             .frame(width: 1, height: 1)
             .accessibilityHidden(true)
         }
+    }
+
+    private var isOn: Bool {
+        enabled && !AppLockManager.shared.isLocked && !GuidanceCenter.shared.coversWindow(sceneID)
     }
 }
 

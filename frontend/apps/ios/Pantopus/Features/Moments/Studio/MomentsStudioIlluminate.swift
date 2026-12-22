@@ -192,6 +192,7 @@ struct MomentsStudioIlluminate: View {
                     )
                     .frame(width: 40, height: 40)
                     .contentShape(Rectangle())
+                    .pointerHighlight(cornerRadius: Radii.md)
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel("\(count) of 5")
@@ -234,6 +235,7 @@ struct MomentsStudioIlluminate: View {
         .frame(height: 38)
         .background(Capsule().fill(on ? Theme.Color.primarySolid : Theme.Color.appSurfaceRaised))
         .overlay(Capsule().stroke(Theme.Color.appBorder, lineWidth: on ? 0 : 1))
+        .pointerLift(cornerRadius: Radii.pill)
         .contentShape(Capsule())
     }
 }

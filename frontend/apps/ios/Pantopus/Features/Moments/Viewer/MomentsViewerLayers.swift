@@ -146,6 +146,7 @@ struct MomentDotsOverlay: View {
                     } label: {
                         MomentDotMark(kind: dot.kind, picked: open?.id == dot.id)
                             .frame(width: 44, height: 44)
+                            .pointerHighlight(cornerRadius: Radii.pill)
                             .contentShape(Circle())
                     }
                     .buttonStyle(.plain)

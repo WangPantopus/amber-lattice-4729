@@ -12,21 +12,111 @@
 
 import SwiftUI
 
-/// Who asked for the Studio: the new Pulse's + sets `composing`; the Pulse tab's root presents it.
+/// Who asked for the Studio: the new Pulse's + opens it (`open`); the Pulse tab's root presents it.
 @MainActor
 @Observable
 final class ReinventedStudioPresenter {
     static let shared = ReinventedStudioPresenter()
 
-    var composing: MomentsComposeRequest?
+    /// Set by `open` and `close` only: whatever opens a Studio is asked first whether one is open (`hasRoom`).
+    fileprivate(set) var composing: MomentsComposeRequest?
+    /// A Moment was asked for while one is being made in another window: the person is told where it is.
+    var saysWhere = false
     /// Counts the Studio closing, so the new Pulse reads its list again.
     private(set) var closings = 0
 
+    /// The Studio's name among what the app's windows share (`AppScenes.oneWindow`).
+    fileprivate static let name = "pulse.studio"
+    /// The Studio that came up last, and its window (`\.appSceneID`).
+    private var up: (request: UUID, sceneID: String)?
+
+    /// The app window the Studio is up in. None is for a moment after it opened. Nor once its window has gone, until the
+    /// person is where Pulse is in front: the next window may be noted for it (`AppScenes`) while it shows another tab.
+    private var window: UIWindowScene? {
+        guard let composing, let up, let noted = AppScenes.shared.window(showing: composing, Self.name),
+              up == (composing.id, noted.session.persistentIdentifier) else { return nil }
+        return noted
+    }
+
+    /// The Studio is in the window the person is using: always, where the app has one window (every iPhone).
+    var isHere: Bool {
+        guard UIApplication.shared.supportsMultipleScenes else { return composing != nil }
+        return window.map { $0 === AppScenes.current } ?? false
+    }
+
+    /// Two windows on an iPad share the one Studio, as they share the camera. Always false with one window.
+    var isInAnotherWindow: Bool {
+        window.map { $0 !== AppScenes.current } ?? false
+    }
+
+    /// The Studio is over what the window `sceneID` shows: the one it is up in, or, just opened, the one in use, where it
+    /// comes up. Asked in a body, it is asked again as the Studio opens, comes up or closes.
+    func isOver(_ sceneID: String?) -> Bool {
+        guard composing != nil else { return false }
+        guard AppScenes.windowScenes.count > 1 else { return true }
+        return (window ?? AppScenes.current)?.session.persistentIdentifier == sceneID
+    }
+
+    /// Whether another Studio can open. One that is open is never replaced or given up for it: it is up in another window,
+    /// or its window has gone and it waits for Pulse to be opened. With one window there is room, as before: nothing that
+    /// opens a Studio can be reached while one is up.
+    var hasRoom: Bool {
+        composing == nil || (isHere && AppScenes.windowScenes.count == 1)
+    }
+
+    /// `hasRoom`, for a tap that asks for a Studio. Without it the person gets to the open one: is told where it is, or, up
+    /// in no window (its own has gone, or something in front kept it from coming up), sees it come up here with the Moment
+    /// as it was.
+    func hasRoomOrShowsIt() -> Bool {
+        if isInAnotherWindow {
+            saysWhere = true
+        } else if !hasRoom, window == nil, let composing {
+            // Asked for again, it belongs to the window in use, and its cover is asked for again too.
+            self.composing = MomentsComposeRequest(model: composing.model, studio: composing.studio, shared: composing.shared)
+        }
+        return hasRoom
+    }
+
+    /// The Studio's cover is up.
+    fileprivate func cameUp(_ request: MomentsComposeRequest) {
+        up = AppScenes.shared.window(showing: request, Self.name).map { (request.id, $0.session.persistentIdentifier) }
+    }
+
+    /// Opens the Studio, for `context` if there is one. False when one is open already (`hasRoom`), unless this one is
+    /// `replacing` it: a photo shared from another app to the window it is in, as on a phone.
+    @discardableResult
+    func open(_ request: MomentsComposeRequest, for context: TogetherStudio.Context? = nil, replacing: Bool = false) -> Bool {
+        guard replacing || hasRoomOrShowsIt() else { return false }
+        if let context {
+            TogetherStudio.shared.reset()
+            TogetherStudio.shared.context = context
+        }
+        composing = request
+        return true
+    }
+
+    /// Brings the window with the open Studio forward.
+    func goThere() {
+        guard let window else { return }
+        let options = UIWindowScene.ActivationRequestOptions()
+        options.requestingScene = AppScenes.current
+        UIApplication.shared.activateSceneSession(for: UISceneSessionActivationRequest(session: window.session, options: options))
+    }
+
     func close() {
+        composing?.model.countStudioClosed()
         composing = nil
+        saysWhere = false
         closings += 1
         // What phase 3 chose in the Studio, or opened it for, goes with it.
         TogetherStudio.shared.reset()
+        ShareInCoordinator.shared.studioClosed()
+    }
+
+    /// Closes it with the Moment being made, whose files go too.
+    func abandon() {
+        composing?.model.abandon()
+        close()
     }
 }
 
@@ -66,8 +156,22 @@ struct ReinventedStudioCover: ViewModifier {
 
     func body(content: Content) -> some View {
         content
-            .fullScreenCover(item: AppScenes.shared.oneWindow($presenter.composing, "pulse.studio", in: sceneID)) { request in
+            .fullScreenCover(
+                item: AppScenes.shared.oneWindow($presenter.composing, ReinventedStudioPresenter.name, in: sceneID)
+            ) { request in
                 MomentsComposerChoice(request: request) { presenter.close() }
+                    .onAppear { presenter.cameUp(request) }
+            }
+            .alert(
+                "You're making a Moment in another window",
+                isPresented: AppScenes.shared.oneWindow($presenter.saysWhere, "pulse.studio.where", in: sceneID)
+            ) {
+                Button("Go to it") { presenter.goThere() }
+                Button("Not now", role: .cancel) {}
+            } message: {
+                Text(ShareInCoordinator.shared.keepsShare
+                    ? "Share it or close it there first. Then what you shared opens."
+                    : "Share it or close it there first. Then you can start a new one here.")
             }
             // A second cover on its own (clear) view: two on one view would let only one of them present.
             .background {
@@ -84,6 +188,10 @@ struct ReinventedStudioCover: ViewModifier {
                             onClose: { viewer.close() }
                         )
                     }
+            }
+            // A Moment that waited under the Studio in the window over the map, and came here as the screen narrowed.
+            .onChange(of: presenter.composing == nil) { _, closed in
+                if closed { viewer.watching?.isUnderStudio = false }
             }
     }
 

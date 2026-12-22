@@ -96,6 +96,7 @@ extension MomentsTextCardEditor {
                         Icon(.x, size: 26, strokeWidth: 2, color: .white)
                             .frame(width: 44, height: 44)
                             .contentShape(Rectangle())
+                            .pointerHighlight(cornerRadius: Radii.md)
                     }
                     .buttonStyle(.plain)
                     .accessibilityLabel("Close")

@@ -46,17 +46,16 @@ public struct ViewAsView: View {
     public var body: some View {
         VStack(spacing: Spacing.s0) {
             ViewAsTopBar(onBack: onBack, onEdit: onEdit)
-            ViewerPicker(
-                selection: viewModel.selected,
-                title: "Preview your profile as"
-            ) { viewModel.select($0) }
             // The one preview and the previews beside each other are different pages with nothing typed or open in
             // either, so a fold or a resize may swap them; the picked audience stays in view.
             Group {
                 if let columns, !viewModel.nothingLoaded {
-                    beside(columns)
+                    ViewAsPreviewsBeside(viewModel: viewModel, columns: columns, onManagePrivacy: onManagePrivacy)
                 } else {
-                    content
+                    VStack(spacing: Spacing.s0) {
+                        ViewAsPicker(viewModel: viewModel)
+                        content
+                    }
                 }
             }
             .frame(minWidth: 0, maxWidth: .infinity)
@@ -69,6 +68,7 @@ public struct ViewAsView: View {
         .readableColumnWidens(from: allowsColumns ? WideLayout.minimumScreenWidth : .infinity)
         .task { await viewModel.load() }
         .task(id: columns != nil) {
+            viewModel.showsOthers = columns != nil
             if columns != nil { await viewModel.loadOthers() }
         }
     }
@@ -80,15 +80,6 @@ public struct ViewAsView: View {
     /// The previews side by side, on a big screen that holds two or three; nil shows the chosen one alone.
     private var columns: ViewAsPreviewColumns? {
         allowsColumns ? ViewAsPreviewColumns(width: width, hinge: hinge) : nil
-    }
-
-    private func beside(_ columns: ViewAsPreviewColumns) -> some View {
-        VStack(spacing: Spacing.s0) {
-            ViewAsPreviewsBeside(viewModel: viewModel, columns: columns)
-            if let text = viewModel.footerText {
-                ViewAsPrivacyFooter(text: text, onManagePrivacy: onManagePrivacy)
-            }
-        }
     }
 
     @ViewBuilder private var content: some View {
@@ -116,6 +107,21 @@ public struct ViewAsView: View {
                 )
             }
         }
+    }
+}
+
+// MARK: - Picker
+
+/// Who to preview it as: above the one preview, or on top of the previews side by side, scrolling with them.
+@MainActor
+struct ViewAsPicker: View {
+    let viewModel: ViewAsViewModel
+
+    var body: some View {
+        ViewerPicker(
+            selection: viewModel.selected,
+            title: "Preview your profile as"
+        ) { viewModel.select($0) }
     }
 }
 

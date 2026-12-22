@@ -55,10 +55,15 @@ struct EventTypeListView: View {
             }
             content
         }
+        .cardGridScreen()
         .background(Theme.Color.appBg)
         .navigationBarBackButtonHidden(true)
         .toolbar(.hidden, for: .navigationBar)
         .task { await viewModel.load() }
+        // Command-N, as the top bar's + while it can be tapped.
+        .offersKeys(create: viewModel.canEdit && !viewModel.isReordering && viewModel.menuTarget == nil
+            ? AppCommandAction(title: "New Event Type") { viewModel.createNew() }
+            : nil)
         .offlineBanner(isOffline: !NetworkMonitor.shared.isOnline)
         .accessibilityIdentifier("scheduling.eventTypes.list")
         // Resolve overflow-button anchors whenever the preference changes.
@@ -193,9 +198,10 @@ struct EventTypeListView: View {
             EventTypeSegmentedFilter(
                 selected: viewModel.currentTab
             ) { viewModel.selectTab($0) }
+                .overLeadingColumn()
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(.horizontal, Spacing.s3)
+        .wideColumnsMargins(Spacing.s3)
         .padding(.vertical, 10)
         .background(Theme.Color.appSurface)
         .overlay(alignment: .bottom) {
@@ -259,6 +265,8 @@ struct EventTypeListView: View {
         .listStyle(.plain)
         .environment(\.editMode, .constant(.active))
         .scrollContentBackground(.hidden)
+        // One order, so one column of rows, as wide as reads well in the middle of a big screen.
+        .readableWidth()
         .background(Theme.Color.appBg)
     }
 
@@ -266,7 +274,7 @@ struct EventTypeListView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: Spacing.s2) {
                 if !viewModel.canEdit {
-                    GatedLockBanner()
+                    GatedLockBanner().overColumnsReadingWidth()
                 }
                 Text(viewModel.sectionOverline.uppercased())
                     .font(.system(size: 9.5, weight: .bold))
@@ -274,27 +282,24 @@ struct EventTypeListView: View {
                     .foregroundStyle(viewModel.owner.theme.accent)
                     .padding(.leading, Spacing.s1)
                     .padding(.top, 2)
-                if !viewModel.visibleTypes.isEmpty {
-                    // Two across where the window holds two phone-wide columns; one under another elsewhere.
-                    WideColumns {
-                        ForEach(Array(viewModel.visibleTypes.enumerated()), id: \.element.id) { index, eventType in
-                            EventTypeRowCard(
-                                eventType: eventType,
-                                meta: viewModel.rowMeta(for: eventType),
-                                isHidden: viewModel.isHidden(eventType),
-                                isSecret: viewModel.isSecret(eventType),
-                                canEdit: viewModel.canEdit,
-                                hostsBadge: viewModel.hostsBadge(for: eventType),
-                                onTap: { viewModel.openEventType(eventType) },
-                                onToggle: { Task { await viewModel.toggleHidden(eventType) } },
-                                onMenu: { viewModel.menuTarget = eventType }
-                            )
-                            .schedulingSection(index.isMultiple(of: 2) ? .leading : .trailing, order: index, spacing: Spacing.s2)
-                        }
+                // As many across as fit on a big screen; one under another on phones.
+                SchedulingCardGrid(spacing: Spacing.s2) {
+                    ForEach(viewModel.visibleTypes) { eventType in
+                        EventTypeRowCard(
+                            eventType: eventType,
+                            meta: viewModel.rowMeta(for: eventType),
+                            isHidden: viewModel.isHidden(eventType),
+                            isSecret: viewModel.isSecret(eventType),
+                            canEdit: viewModel.canEdit,
+                            hostsBadge: viewModel.hostsBadge(for: eventType),
+                            onTap: { viewModel.openEventType(eventType) },
+                            onToggle: { Task { await viewModel.toggleHidden(eventType) } },
+                            onMenu: { viewModel.menuTarget = eventType }
+                        )
                     }
                 }
             }
-            .padding(.horizontal, Spacing.s3)
+            .wideColumnsMargins(Spacing.s3)
             .padding(.top, Spacing.s3)
             .padding(.bottom, Spacing.s6)
         }
@@ -520,6 +525,7 @@ private struct EventTypeRowCard: View {
             RoundedRectangle(cornerRadius: 14).stroke(Theme.Color.appBorder, lineWidth: 1)
         )
         .clipShape(RoundedRectangle(cornerRadius: 14))
+        .pointerCardHover(cornerRadius: 14)
         .pantopusShadow(.sm)
         .opacity(isHidden ? 0.55 : 1)
         .contentShape(Rectangle())
@@ -823,6 +829,7 @@ private struct EventTypeOverflowMenu: View {
                 )
                 .accessibilityIdentifier("scheduling.eventTypes.overflowMenu.\(eventType.id)")
         }
+        .closesOnEscape(perform: onDismiss)
     }
 
     private var menuCard: some View {
@@ -884,26 +891,32 @@ private struct EventTypeListSkeleton: View {
         VStack(alignment: .leading, spacing: Spacing.s2) {
             Shimmer(width: 88, height: 9, cornerRadius: Radii.xs)
                 .padding(.leading, Spacing.s1)
-            ForEach(0..<3, id: \.self) { _ in
-                HStack(spacing: 9) {
-                    Shimmer(width: 6, height: 6, cornerRadius: Radii.pill)
-                    VStack(alignment: .leading, spacing: 7) {
-                        Shimmer(width: 140, height: 11, cornerRadius: Radii.xs)
-                        Shimmer(width: 96, height: 9, cornerRadius: Radii.xs)
-                    }
-                    Spacer()
-                    Shimmer(width: 36, height: 20, cornerRadius: Radii.pill)
+            SchedulingCardGrid(spacing: Spacing.s2) {
+                ForEach(0..<3, id: \.self) { _ in
+                    row
                 }
-                .padding(.horizontal, 11)
-                .padding(.vertical, 10)
-                .background(Theme.Color.appSurface)
-                .overlay(RoundedRectangle(cornerRadius: 14).stroke(Theme.Color.appBorder, lineWidth: 1))
-                .clipShape(RoundedRectangle(cornerRadius: 14))
             }
         }
-        .padding(.horizontal, Spacing.s3)
+        .wideColumnsMargins(Spacing.s3)
         .padding(.top, Spacing.s3)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         .accessibilityIdentifier("scheduling.eventTypes.loading")
+    }
+
+    private var row: some View {
+        HStack(spacing: 9) {
+            Shimmer(width: 6, height: 6, cornerRadius: Radii.pill)
+            VStack(alignment: .leading, spacing: 7) {
+                Shimmer(width: 140, height: 11, cornerRadius: Radii.xs)
+                Shimmer(width: 96, height: 9, cornerRadius: Radii.xs)
+            }
+            Spacer()
+            Shimmer(width: 36, height: 20, cornerRadius: Radii.pill)
+        }
+        .padding(.horizontal, 11)
+        .padding(.vertical, 10)
+        .background(Theme.Color.appSurface)
+        .overlay(RoundedRectangle(cornerRadius: 14).stroke(Theme.Color.appBorder, lineWidth: 1))
+        .clipShape(RoundedRectangle(cornerRadius: 14))
     }
 }

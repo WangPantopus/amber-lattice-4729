@@ -61,6 +61,10 @@ final class StoryReaderModel {
     @ObservationIgnored var onMuteTopic: (@MainActor (String) -> Void)?
     /// Where the reader was scrolled to (the id of the part at its top), kept for a screen made anew by a fold.
     @ObservationIgnored var scrollPlace: String?
+    /// The same for the sources and the replies, which can stand in a scroll of their own beside the story, and whether
+    /// they were read last: folded to one column, the page goes there.
+    @ObservationIgnored var asidePlace: String?
+    @ObservationIgnored var readAsideLast = false
 
     @ObservationIgnored private var loadTask: Task<Void, Never>?
     /// The story as a link's check already read it (`AroundYouStoryProbe`): the first read uses it instead of asking again.

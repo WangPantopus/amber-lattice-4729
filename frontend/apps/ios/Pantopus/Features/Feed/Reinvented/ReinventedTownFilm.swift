@@ -151,6 +151,7 @@ struct ReinventedTownFilmCard: View {
             .padding(Spacing.s3)
             .background(RoundedRectangle(cornerRadius: Radii.lg).fill(Theme.Color.appSurface))
             .contentShape(Rectangle())
+            .pointerCardHover(cornerRadius: Radii.lg)
         }
         .buttonStyle(.plain)
         .padding(.horizontal, Spacing.s4)

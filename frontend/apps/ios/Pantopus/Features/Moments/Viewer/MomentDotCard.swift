@@ -39,6 +39,7 @@ struct MomentDotCard: View {
                         .font(.system(size: 13.5, weight: .semibold))
                         .foregroundStyle(Color.white.opacity(0.9))
                         .underline()
+                        .pointerHighlight(cornerRadius: Radii.md)
                 }
                 .buttonStyle(.plain)
                 .disabled(removing)
@@ -92,6 +93,7 @@ struct MomentDotCard: View {
                         Icon(.externalLink, size: 16, strokeWidth: 2.2, color: .white)
                     }
                     .contentShape(Rectangle())
+                    .pointerTextRowHover()
                 }
                 .buttonStyle(.plain)
                 .accessibilityHint("Opens \(url.host() ?? "the site")")
@@ -117,6 +119,7 @@ struct MomentDotCard: View {
                             .foregroundStyle(.white)
                     }
                     .contentShape(Rectangle())
+                    .pointerHighlight(cornerRadius: Radii.md)
                 }
                 .buttonStyle(.plain)
                 .accessibilityIdentifier("moments.viewer.dot.whisper")
