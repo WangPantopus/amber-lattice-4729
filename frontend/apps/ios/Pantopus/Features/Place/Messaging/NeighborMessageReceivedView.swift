@@ -69,14 +69,15 @@ struct NeighborMessageReceivedView: View {
                     replySection(message)
                         .disabled(viewModel.isUpdating)
 
-                    if let error = viewModel.actionError {
-                        NeighborErrorBanner(message: error)
-                            .padding(.top, 12)
-                    }
+                    if viewModel.replyFailed { actionError }
                 }
                 .placeColumn(.leading, order: 0)
                 manageSection
-                    .placeColumn(.trailing, order: 1, trimsTop: PlaceDetailSectionLabel.topSpace)
+                    .placeColumn(
+                        .trailing,
+                        order: 1,
+                        trimsTop: manageFailed ? Self.errorTopSpace : PlaceDetailSectionLabel.topSpace
+                    )
             }
             .padding(.horizontal, 16)
             .padding(.top, 8)
@@ -85,8 +86,24 @@ struct NeighborMessageReceivedView: View {
         .placeColumnsWiden()
     }
 
+    /// Above the banner of an action that failed.
+    private static let errorTopSpace: CGFloat = 12
+
+    private var manageFailed: Bool {
+        viewModel.actionError != nil && !viewModel.replyFailed
+    }
+
+    @ViewBuilder private var actionError: some View {
+        if let error = viewModel.actionError {
+            NeighborErrorBanner(message: error)
+                .padding(.top, Self.errorTopSpace)
+        }
+    }
+
     private var manageSection: some View {
         VStack(alignment: .leading, spacing: 0) {
+            // In one column that is right under the reply, where a reply's own shows.
+            if manageFailed { actionError }
             PlaceDetailSectionLabel(text: "Manage this message")
             ManageCard(
                 flags: viewModel.flags,
