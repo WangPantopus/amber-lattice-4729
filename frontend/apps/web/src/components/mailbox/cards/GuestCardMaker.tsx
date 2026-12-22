@@ -103,6 +103,8 @@ export default function GuestCardMaker({ design, table, year, mailedOn, words, a
   const [signing, setSigning] = useState(false);
   const [problem, setProblem] = useState<{ field: 'note' | 'from' | 'day' | null; text: string } | null>(null);
   const [sealing, setSealing] = useState(false);
+  /** The birthday being asked for, for a reminder; null when it isn't. */
+  const [birthday, setBirthday] = useState<string | null>(null);
   const [made, setMade] = useState<MadeCard | null>(null);
   const [handed, setHanded] = useState<string | null>(null);
   // Shared from the last screen (a copied link may never be pasted): the envelope leaves the table.
@@ -182,6 +184,7 @@ export default function GuestCardMaker({ design, table, year, mailedOn, words, a
     api.recordFunnelEvent('card_table_reached', counting);
     setHanded(null);
     setWent(false);
+    setBirthday(null);
     setSealing(true);
   };
 
@@ -248,7 +251,6 @@ export default function GuestCardMaker({ design, table, year, mailedOn, words, a
    * A birthday comes back: next year's in their own calendar, made here, so whose it is stays on this device. The day is
    * the one the card opens on; without one it's asked for, since a card is often made a few days before.
    */
-  const [birthday, setBirthday] = useState<string | null>(null);
   const nextYear = (day: string | null | undefined) => {
     if (!made) return;
     if (!day) { setBirthday(dayFromHere(0)); return; }
