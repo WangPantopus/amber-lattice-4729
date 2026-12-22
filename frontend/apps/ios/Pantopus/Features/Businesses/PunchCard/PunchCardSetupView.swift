@@ -42,6 +42,7 @@ struct PunchCardSetupView: View {
         }
         .task { await model.load() }
         .toolbar(.hidden, for: .navigationBar)
+        .frame(minWidth: 0, maxWidth: .infinity, alignment: .leading)
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
         .readsPlaceHinge($hinge)
         // Where the card stands beside its settings (an iPad window, the open Duo held sideways) the screen takes the

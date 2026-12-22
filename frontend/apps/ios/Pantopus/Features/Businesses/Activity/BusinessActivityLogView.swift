@@ -23,6 +23,7 @@ public struct BusinessActivityLogView: View {
         columns
             .offlineBanner(isOffline: !NetworkMonitor.shared.isOnline)
             .task { await viewModel.load() }
+            .onDisappear { viewModel.close() }
     }
 
     /// The filters beside the log where a list and its detail fit (`ListBesideDetailWidth`: on the open Duo held

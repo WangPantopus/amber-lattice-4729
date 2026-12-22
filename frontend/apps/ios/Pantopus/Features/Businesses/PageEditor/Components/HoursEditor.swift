@@ -196,6 +196,8 @@ private struct EditHoursRowView: View {
         .padding(.vertical, 11)
         .frame(minHeight: 44)
         .background(row.isDirty ? Theme.Color.warningBg : Color.clear)
+        .contentShape(Rectangle())
+        .pointerRowHover()
         .accessibilityElement(children: .combine)
         .accessibilityLabel(a11yLabel)
     }

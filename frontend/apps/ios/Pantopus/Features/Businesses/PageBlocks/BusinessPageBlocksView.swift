@@ -164,6 +164,7 @@ public struct BusinessPageBlocksView: View {
             }
         }
         .background(Theme.Color.appBg)
+        .frame(minWidth: 0, maxWidth: .infinity, alignment: .leading)
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
         .readsPlaceHinge($hinge)
         // Where the blocks stand beside the page (an iPad window, the open Duo held sideways) the editor takes the

@@ -61,6 +61,7 @@ struct MailCampaignComposerSheet: View {
             }
         }
         .background(Theme.Color.appBg)
+        .frame(minWidth: 0, maxWidth: .infinity, alignment: .leading)
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
         // A swipe never takes what was written with it: Close asks first.
         .interactiveDismissDisabled(viewModel.isWorking || hasUnsaved)

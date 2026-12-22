@@ -18,6 +18,8 @@ struct RewardsView: View {
     @State private var openedCard: String?
     /// The height the page has, for the middle of it while there is no card.
     @State private var height: CGFloat = 0
+    /// How many cards lie side by side, for the arrow keys.
+    @State private var across = 1
     @Environment(\.openBeside) private var openBeside
     let onBack: @MainActor () -> Void
     let onOpenBusiness: @MainActor (String) -> Void
@@ -97,10 +99,8 @@ struct RewardsView: View {
         switch model.state {
         case .loading:
             ScrollView {
-                VStack(spacing: Spacing.s3) {
-                    ForEach(0..<3, id: \.self) { _ in Shimmer(height: 150, cornerRadius: Radii.xl) }
-                }
-                .padding(Spacing.s4)
+                cardGrid { ForEach(0..<3, id: \.self) { _ in Shimmer(height: 150, cornerRadius: Radii.xl) } }
+                    .padding(Spacing.s4)
             }
             .accessibilityIdentifier("rewards.loading")
         case let .failed(message):
@@ -153,9 +153,13 @@ struct RewardsView: View {
         }
     }
 
-    private func cardLines(width: CGFloat) -> [[String]] {
-        let columns = WideLayout.gridColumnCount(width: width - 2 * Spacing.s4, phone: 1, minimum: 280, spacing: Spacing.s3)
-        return [shownCards.map(\.id), shownGifts.map(\.id)].flatMap { $0.inLines(of: columns) }
+    private func cardLines(width _: CGFloat) -> [[String]] {
+        [shownCards.map(\.id), shownGifts.map(\.id)].flatMap { $0.inLines(of: across) }
+    }
+
+    /// One card a row on every iPhone and at the accessibility text sizes; elsewhere as many as fit, none on the Duo's fold.
+    private func cardGrid(@ViewBuilder _ cards: @escaping () -> some View) -> some View {
+        FoldClearGrid(phone: 1, minimum: 280, spacing: Spacing.s3, cardsAcross: $across, content: cards)
     }
 
     private var shownCards: [LoyaltyCardDTO] {
@@ -188,7 +192,7 @@ struct RewardsView: View {
             )
             .accessibilityIdentifier("rewards.cards.empty")
         } else {
-            LazyVGrid(columns: Self.cardColumns, alignment: .leading, spacing: Spacing.s3) {
+            cardGrid {
                 ForEach(model.cards) { card in
                     opening(card.business, from: card.id, beside: beside, cornerRadius: Radii.xl) {
                         PunchCardView(card: card.program, progress: card.progress, businessName: card.business.name)
@@ -231,7 +235,7 @@ struct RewardsView: View {
         header("Gift cards")
         // No grid without cards: an empty grid is still a child of the stack and adds its spacing.
         if !gifts.isEmpty {
-            LazyVGrid(columns: Self.cardColumns, alignment: .leading, spacing: Spacing.s3) {
+            cardGrid {
                 ForEach(gifts) { gift in
                     opening(gift.business, from: gift.id, beside: beside, cornerRadius: Radii.lg) { row(gift) }
                         .listKeyHighlight(gift.id)
@@ -253,10 +257,6 @@ struct RewardsView: View {
         .frame(maxWidth: 640, alignment: .leading)
         .accessibilityIdentifier("rewards.giftCards.add")
     }
-
-    /// One card a row on every iPhone (none is two 280 pt cards wide); two or more side by side on an iPad and the
-    /// open Duo.
-    private static let cardColumns = [GridItem(.adaptive(minimum: 280), spacing: Spacing.s3, alignment: .top)]
 
     private func row(_ gift: GiftCardDTO) -> some View {
         HStack(alignment: .top, spacing: Spacing.s3) {

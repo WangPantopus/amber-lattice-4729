@@ -121,7 +121,7 @@ public struct BusinessProfileView: View {
             ServiceBookingFlow(start: start) { bookingStart = nil }
         }
         .sheet(item: $paying) { target in
-            CounterPaySheet(target: target) { problem in Task { await tellBusiness(problem) } }
+            CounterPaySheet(target: target, onProblem: tellBusiness)
         }
         .sheet(item: $givingCard) { GiftCardBuySheet(target: $0) }
         .sheet(item: $savedBindable.pendingSave) { pending in
@@ -336,9 +336,11 @@ public struct BusinessProfileView: View {
     }
 
     /// "Something's wrong with this payment": the same chat, with the payment's reference already written.
-    private func tellBusiness(_ problem: PaidScreenDTO.Problem) async {
-        guard let destination = await viewModel.resolveChatDestination(writing: problem.prefill) else { return }
-        onOpenMessages(destination)
+    private func tellBusiness(_ problem: PaidScreenDTO.Problem) {
+        Task {
+            guard let destination = await viewModel.resolveChatDestination(writing: problem.prefill) else { return }
+            onOpenMessages(destination)
+        }
     }
 
     private func callBusiness() {
@@ -512,6 +514,7 @@ struct BusinessProfileLoadedView: View {
             .onGeometryChange(for: CGFloat.self) { $0.safeAreaInsets.top } action: { topInset = $0 }
             .readsBusinessPageSize($page)
             .readsPlaceHinge($hinge)
+            .scrollsToMenuSearch()
 
             FloatingControls(
                 onBack: onBack,
@@ -926,8 +929,6 @@ private extension BusinessProfileSections {
             VStack(alignment: .leading, spacing: Spacing.s0) { whatPeopleSay }
                 .placeColumn(content.storefront == nil ? .trailing : .leading, order: 6, trimsTop: BizSectionHeader.topPadding)
         }
-        // VoiceOver reads both columns before what stands under them.
-        .accessibilityElement(children: .contain)
     }
 
     private var hasTop: Bool {

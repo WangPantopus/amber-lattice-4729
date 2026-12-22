@@ -58,6 +58,10 @@ public final class BusinessActivityLogViewModel: ListOfRowsDataSource {
     private var lines: [BusinessActivityLine] = []
     private var isReading = false
     private var isLookingBack = false
+    /// The log isn't on screen: a read back for one person's few changes stops after the page under way.
+    private var isClosed = false
+    /// It stopped so, and goes on once the log is back.
+    private var stoppedShort = false
     /// Lines asked for at a time. A big screen shows more of them, and names who made them beside the list.
     private static var page: Int {
         WideLayout.isBigScreen ? 200 : 50
@@ -72,7 +76,11 @@ public final class BusinessActivityLogViewModel: ListOfRowsDataSource {
     }
 
     public func load() async {
-        guard lines.isEmpty else { return }
+        isClosed = false
+        guard lines.isEmpty else {
+            if stoppedShort { await loadMoreIfNeeded() }
+            return
+        }
         state = .loading
         await read(from: 0)
     }
@@ -93,7 +101,12 @@ public final class BusinessActivityLogViewModel: ListOfRowsDataSource {
         defer { isLookingBack = false }
         var pick = picks
         var found = 0
+        stoppedShort = false
         while mayHaveMore, found < Self.screenful {
+            if isClosed {
+                stoppedShort = true
+                return
+            }
             let read = lines.count
             let had = listed.count
             guard await self.read(from: read), lines.count > read else { return }
@@ -104,6 +117,10 @@ public final class BusinessActivityLogViewModel: ListOfRowsDataSource {
                 found = 0
             }
         }
+    }
+
+    func close() {
+        isClosed = true
     }
 
     public func retryLoadMore() async {

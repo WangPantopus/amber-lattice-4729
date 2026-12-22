@@ -11,6 +11,16 @@ import SwiftUI
 @MainActor
 struct CatalogImportWays: View {
     @Binding var lane: CatalogImportLane
+    @Environment(\.dynamicTypeSize) private var typeSize
+
+    /// Two by two on a big screen, never three and one; one under the other at the accessibility text sizes.
+    private var columns: [GridItem] {
+        guard WideLayout.isBigScreen else {
+            return [GridItem(.adaptive(minimum: 150), spacing: Spacing.s2, alignment: .top)]
+        }
+        let two = GridItem(.flexible(), spacing: Spacing.s2, alignment: .top)
+        return typeSize.isAccessibilitySize ? [two] : [two, two]
+    }
 
     private struct Tile {
         let lane: CatalogImportLane
@@ -27,10 +37,7 @@ struct CatalogImportWays: View {
             Tile(lane: .till, icon: .zap, title: "Connect your POS", sub: "Square, Shopify or Stripe, kept in step"),
             Tile(lane: .starter, icon: .listChecks, title: "Spreadsheet or starter list", sub: "A CSV file, or a list for your trade")
         ]
-        return LazyVGrid(
-            columns: [GridItem(.adaptive(minimum: 150), spacing: Spacing.s2, alignment: .top)],
-            spacing: Spacing.s2
-        ) {
+        return LazyVGrid(columns: columns, spacing: Spacing.s2) {
             ForEach(ways, id: \.lane) { way in
                 let on = way.lane == lane || (way.lane == .starter && lane == .spreadsheet)
                 Button { withAnimation(.easeInOut(duration: 0.15)) { lane = way.lane } } label: {

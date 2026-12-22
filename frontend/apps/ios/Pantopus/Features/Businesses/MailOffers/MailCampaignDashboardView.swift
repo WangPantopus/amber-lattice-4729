@@ -152,8 +152,6 @@ struct MailCampaignDashboardView: View {
             .padding(.top, Spacing.s3)
             .placeColumn(.trailing, order: 1, trimsTop: Spacing.s3)
         }
-        // VoiceOver reads both columns before what stands under them.
-        .accessibilityElement(children: .contain)
         if !isNote, metrics.budget != nil {
             MailDashboardKPIStrip(metrics: metrics)
             MailDashboardPaperCallout(metrics: metrics)
