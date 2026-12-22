@@ -110,6 +110,7 @@ struct CardTableScreen: View {
                     safeArea: safeArea,
                     contentWidth: layout.width,
                     wordsMaxHeight: screen.height - insets.top - 54 - layout.bottomControls - 16,
+                    bookmarkColumn: model.bookmark?.column(layout: layout, fold: fold, safeArea: safeArea),
                     closeLabel: closeLabel,
                     shareLabel: shareContent.sealed ? "Share the sealed card" : "Share this card",
                     onClose: onClose,
