@@ -33,6 +33,8 @@ final class ShareInCoordinator {
     var presented: ShareInArrival?
     /// Counts the extension's link arriving, for the tabs to read the App Group again.
     private(set) var arrivals = 0
+    /// The share (its id) that waits for the Studio open in another window to close; the person was told.
+    @ObservationIgnored private var waitsForStudio: String?
 
     private init() {}
 
@@ -41,6 +43,16 @@ final class ShareInCoordinator {
         guard url.scheme == "pantopus", url.host == ShareInbox.linkHost else { return false }
         arrivals += 1
         return true
+    }
+
+    /// The Studio closed: a share that waited for it opens, once its cover has gone.
+    func studioClosed() {
+        guard waitsForStudio != nil else { return }
+        waitsForStudio = nil
+        Task {
+            try? await Task.sleep(for: .milliseconds(600))
+            arrivals += 1
+        }
     }
 
     /// "Pulse, reinvented" is on for the person: Moments are made in Pulse's Studio and the Moments tab isn't drawn.
@@ -121,6 +133,15 @@ final class ShareInCoordinator {
 
     /// The Moments composer (or the Studio from Pulse) with the first photo or video as its draft.
     private func openComposer(_ payload: ShareInPayload, tabs: RootTabModel) -> Bool {
+        if Self.studioIsPulse, ReinventedStudioPresenter.shared.isInAnotherWindow {
+            // It isn't put in the place of the Moment being made there: it stays in the App Group, and opens after it.
+            if waitsForStudio != payload.id, AppScenes.shared.takesLinks(in: tabs.sceneID) {
+                waitsForStudio = payload.id
+                tabs.selected = RootTab.pulseHome
+                ReinventedStudioPresenter.shared.saysWhere = true
+            }
+            return false
+        }
         defer { ShareInbox.remove(id: payload.id) }
         guard let first = payload.files.first, let folder = ShareInbox.folder(id: payload.id) else { return false }
         // Out of the App Group, which is emptied now: the composer reads it when its gate opens.
@@ -130,9 +151,9 @@ final class ShareInCoordinator {
         let shared = MomentsSharedMedia(file: copy, isVideo: first.kind == .video)
         if Self.studioIsPulse {
             tabs.selected = RootTab.pulseHome
-            ReinventedStudioPresenter.shared.composing = MomentsComposeRequest(
+            ReinventedStudioPresenter.shared.open(MomentsComposeRequest(
                 model: MomentsComposerModel(), studio: true, shared: shared
-            )
+            ))
         } else {
             tabs.selected = .moments
             MomentsNavigator.shared.pendingShare = shared

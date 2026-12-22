@@ -96,6 +96,7 @@ final class MomentsSoundRecorder {
             return
         }
         recorder = made
+        MomentsVoiceAudio.recorder = made
         elapsed = 0
         state = .recording
         ticker = Task { [weak self] in

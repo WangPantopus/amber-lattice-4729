@@ -62,7 +62,7 @@ struct ReinventedCreateChoiceSheet: ViewModifier {
 
     func body(content: Content) -> some View {
         content
-            .sheet(isPresented: AppScenes.shared.oneWindow($create.choosing, "pulse.create", in: sceneID), onDismiss: openPicked) {
+            .sheet(item: AppScenes.shared.oneWindow($create.choosing, "pulse.create", in: sceneID), onDismiss: openPicked) { _ in
                 ReinventedCreateChooser(more: moreRows, onMore: pickMore) { create.choose($0) }
             }
             // ⌘N asks what + asks. ⌘F stays with Filters (`ReinventedPulseFilters`).
@@ -71,7 +71,7 @@ struct ReinventedCreateChoiceSheet: ViewModifier {
 
     private func pickMore(_ tile: CreateOrAskTile) {
         other = tile
-        create.choosing = false
+        create.choosing = nil
     }
 
     /// Start a Plan (plans on), Find help or quotes, and the owner line.

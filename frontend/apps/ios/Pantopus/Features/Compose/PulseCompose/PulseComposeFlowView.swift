@@ -243,6 +243,11 @@ public struct PulseComposeFlowView: View {
 
     /// "Moment" on the bar: the composer closes and the Studio opens with the first picture and the words.
     private func switchToMoment() {
+        // A Moment is being made in another window: the words stay here, and the person is told.
+        guard !ReinventedStudioPresenter.shared.isInAnotherWindow else {
+            ReinventedStudioPresenter.shared.saysWhere = true
+            return
+        }
         let held = current.heldForStudio
         current.dropPostLayers()
         onCancel()

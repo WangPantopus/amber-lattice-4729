@@ -19,11 +19,26 @@ import SwiftUI
 @MainActor
 enum MomentsVoiceAudio {
     private static var letGo: Task<Void, Never>?
+    /// The recorder that was started last (a Moment's voice or place sound, a card's greeting).
+    weak static var recorder: AVAudioRecorder?
+
+    /// Something is being recorded, perhaps in another window: the phone's sound isn't switched to playing or given back
+    /// under it, which would end the recording.
+    static var isRecording: Bool {
+        recorder?.isRecording == true
+    }
 
     static func begin() {
         letGo?.cancel()
+        guard !isRecording else { return }
         let session = AVAudioSession.sharedInstance()
         if session.category != .playback { try? session.setCategory(.playback, mode: .default) }
+    }
+
+    /// A viewer's video, with its sound on.
+    static func beginVideo() {
+        guard !isRecording else { return }
+        try? AVAudioSession.sharedInstance().setCategory(.playback, mode: .moviePlayback)
     }
 
     /// Half a second later, and only if nothing took the sound meanwhile: the next Moment's video, another voice, or
@@ -41,7 +56,7 @@ enum MomentsVoiceAudio {
     /// sound or a whisper, a voice pin, or Listen on the map. A viewer that closed asks here too: asked on its own,
     /// its hand-back silenced Listen (its button still lit) and cut off the voice of the Moment opened next.
     static func giveBack() {
-        guard !MomentsVideoController.anyLoaded, !ReinventedTownSound.shared.listening,
+        guard !isRecording, !MomentsVideoController.anyLoaded, !ReinventedTownSound.shared.listening,
               MomentSoundPlayer.shared.playingOn == nil, !MomentPinsStore.shared.hearing else { return }
         // Asked off the main thread: giving the sound back can take a few tenths of a second.
         Task.detached(priority: .utility) {

@@ -110,6 +110,8 @@ struct ReinventedMomentPostingHost: ViewModifier {
     func body(content: Content) -> some View {
         content
             .onChange(of: uploads.postings.map(\.id)) { before, _ in
+                // With two windows, only the one in use goes to it: the other keeps its place.
+                guard AppScenes.shared.takesLinks(in: sceneID) else { return }
                 // The posting just started (new ones go in at the front, `MomentsUploader.start`): never one that is
                 // only left over when another ends or is discarded.
                 // One shared later is on no map until its time: nothing goes to it.
@@ -165,6 +167,8 @@ struct ReinventedMomentPostingHost: ViewModifier {
     }
 
     private func handlePostCreated(_ created: PulsePostCreated) {
+        // Another window keeps its place, and only reads again.
+        guard AppScenes.shared.takesLinks(in: sceneID) else { return map.reread() }
         let placed = created.latitude != nil && created.longitude != nil
         let open = prepareForSpot(rereadIfTimeChanged: false, stepDownSheet: placed)
         map.spotlight(created.postId)
@@ -178,6 +182,7 @@ struct ReinventedMomentPostingHost: ViewModifier {
 
     private func handleFinished() {
         // One window goes to it: the one in use. The others only read again.
+        let goes = AppScenes.shared.takesLinks(in: sceneID)
         let (spot, momentId) = uploads.takeLive(in: sceneID)
         // Only a Moment that went live at a spot moves the map, the time, My Atlas or Explore. One held for review,
         // shared later, without a place or in while the app was closed has no new pin: the lists are only read again.
@@ -201,7 +206,8 @@ struct ReinventedMomentPostingHost: ViewModifier {
             // The flight's landing cancels the read above (`moved(to:)`) and the map reads again where it rests. Until
             // it has the real ring the posting ring stays: the map hides it then, and the uploader lets it go by itself.
             if let momentId, spot != nil, !map.containsMoment(momentId) { return }
-            uploads.clearLive()
+            // A window that didn't go there is done first: the ring is still needed on the map of the one that did.
+            if goes { uploads.clearLive() }
         }
     }
 }

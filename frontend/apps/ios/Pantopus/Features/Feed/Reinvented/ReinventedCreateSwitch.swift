@@ -34,6 +34,11 @@ struct ReinventedPostDraft {
 @MainActor
 @Observable
 final class ReinventedCreateSwitch {
+    /// "Moment or Post?", asked in the app window `id`: asked in another one, it moves there.
+    struct Asking: Identifiable {
+        let id: String
+    }
+
     static let shared = ReinventedCreateSwitch()
 
     /// Counts the times Post was chosen: the new Pulse opens the composer on its own stack each time.
@@ -44,21 +49,21 @@ final class ReinventedCreateSwitch {
     @ObservationIgnored fileprivate weak var offered: MomentsComposerModel?
     /// The Studio that was handed who the Moment is for along with the draft (`openMoment(_:)`).
     @ObservationIgnored fileprivate weak var givenAudience: MomentsComposerModel?
-    /// + was tapped: the new Pulse asks "Moment or Post?" (`ReinventedCreateChooser`).
-    var choosing = false
+    /// + was tapped: the new Pulse asks "Moment or Post?" (`ReinventedCreateChooser`), in the window it was tapped in.
+    var choosing: Asking?
     /// What was picked there; it opens once the sheet has gone (`openChosen`).
     @ObservationIgnored private var chosen: ReinventedCreateKind?
 
     /// + was tapped: the new Pulse asks whether this is a Moment that disappears or a Post that stays.
     func ask() {
         chosen = nil
-        choosing = true
+        choosing = Asking(id: AppScenes.current?.session.persistentIdentifier ?? "")
     }
 
     /// A choice in the sheet: it closes, and what was picked opens once it has gone (`openChosen`).
     func choose(_ kind: ReinventedCreateKind) {
         chosen = kind
-        choosing = false
+        choosing = nil
     }
 
     /// The sheet has gone: the Studio (a Moment) or the composer (a Post) opens, or nothing when it was swiped away.
@@ -79,7 +84,8 @@ final class ReinventedCreateSwitch {
         // or a second tap's draft comes after the first opened the composer): nothing opens a second time.
         if let from = draft.studio, studio.composing.map({ ObjectIdentifier($0.model) }) != from { return }
         pending = draft
-        if let composing = studio.composing {
+        // One open in another window stays as it is there: this Post didn't come from it.
+        if let composing = studio.composing, draft.studio != nil || !studio.isInAnotherWindow {
             // The pictures were read into the draft already: what the Studio made ready for a Moment goes.
             composing.model.abandon()
             studio.close()
@@ -109,6 +115,10 @@ final class ReinventedCreateSwitch {
     /// Moment was chosen in the composer: the Studio opens with the first picture and the words, or the words as a
     /// card when there is no picture.
     func openMoment(_ draft: ReinventedPostDraft? = nil) {
+        guard !ReinventedStudioPresenter.shared.isInAnotherWindow else {
+            ReinventedStudioPresenter.shared.saysWhere = true
+            return
+        }
         let model = MomentsComposerModel()
         offered = model
         givenAudience = draft == nil ? nil : model
@@ -124,7 +134,7 @@ final class ReinventedCreateSwitch {
                 model.mode = .text
             }
         }
-        ReinventedStudioPresenter.shared.composing = request
+        ReinventedStudioPresenter.shared.open(request)
     }
 
     /// A composer picture as a file, for the Studio to take as it takes one shared from another app.
