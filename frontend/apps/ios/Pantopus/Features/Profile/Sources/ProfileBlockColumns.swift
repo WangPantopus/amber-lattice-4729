@@ -22,8 +22,8 @@ struct ProfileBlockColumns: Layout {
     /// The width asked for when none is offered: two phone-wide columns (`WideLayout.minimumColumn` each, which a
     /// layout can't read off the main actor).
     private static let idealWidth: CGFloat = 720
-    /// The narrowest a column gets beside the fold, sides included: an iPhone SE's width.
-    private static let minimumColumn: CGFloat = 343
+    /// The narrowest a column gets beside the fold, sides included.
+    private static let minimumColumn = PlaceColumnsSplit.minimumColumn
 
     func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache _: inout ()) -> CGSize {
         let width = proposal.width ?? Self.idealWidth
