@@ -35,8 +35,8 @@ struct NavigationDrawerView: View {
     /// The sidebar's sub-tabs of the Business Mode tab on screen, and a pick of one.
     var onBusinessSubTab: (@MainActor (BusinessSubTab) -> Void)?
     var businessSubTabs: BusinessSidebarSection?
-    /// The sidebar's picks that take screens off a stack go through here: it stays in view over a form, which may hold
-    /// something unfinished. Nil, as in the menu that slides over a tab's first screen, runs them at once.
+    /// Picks that take screens off a stack go through here, in the sidebar and in the menu that slides over: a form
+    /// there may hold something unfinished, and the person is asked first. Nil runs them at once.
     var onClearing: (@MainActor (NavigationDrawerClearing, @escaping @MainActor () -> Void) -> Void)?
 
     /// The panel's widest: more than it is on any iPhone (440 × 0.82 = 361 pt), so only a wide screen is capped.
@@ -73,6 +73,7 @@ struct NavigationDrawerView: View {
         // Hub's scroll view and breaks XCUITest's scroll-to-visible actions.
         .accessibilityHidden(!isPresented)
         .accessibilityIdentifier("navDrawer")
+        .closesOnEscape("Close menu", enabled: isPresented) { dismiss() }
     }
 
     // MARK: Scrim
@@ -271,6 +272,7 @@ struct NavigationDrawerView: View {
             .frame(maxWidth: .infinity, alignment: .leading)
             .background(isLit ? Theme.Color.primary50 : Color.clear)
             .clipShape(RoundedRectangle(cornerRadius: Radii.md))
+            .pointerRowHover(cornerRadius: Radii.md)
             .padding(.horizontal, Spacing.s2)
             .contentShape(Rectangle())
         }
@@ -279,7 +281,9 @@ struct NavigationDrawerView: View {
         .accessibilityValue(item.count.map { $0 > 0 ? "\($0)" : "" } ?? "")
         .accessibilityAddTraits(pinned && isLit ? .isSelected : [])
     }
+}
 
+extension NavigationDrawerView {
     // MARK: Christmas card
 
     /// The cream row with the red envelope (drawing SideMenu): the card flow.
@@ -311,6 +315,7 @@ struct NavigationDrawerView: View {
             .background(MailPaper.cardNote, in: RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
             .overlay(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous).strokeBorder(MailPaper.cardRowLine, lineWidth: 1))
             .contentShape(Rectangle())
+            .pointerRowHover(cornerRadius: Radii.lg)
         }
         .buttonStyle(.plain)
         .padding(.horizontal, Spacing.s3)
@@ -359,6 +364,7 @@ struct NavigationDrawerView: View {
                 .background(Theme.Color.primary50)
                 .clipShape(RoundedRectangle(cornerRadius: Radii.lg))
                 .contentShape(Rectangle())
+                .pointerRowHover(cornerRadius: Radii.lg)
             }
             .buttonStyle(.plain)
             .accessibilityIdentifier("navDrawer.backToHub")

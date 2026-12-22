@@ -80,6 +80,7 @@ struct PlanFirstOpenLanding: ViewModifier {
     let tabs: RootTabModel
     /// A link is waiting to open (or its invitation is showing).
     let linkWaiting: () -> Bool
+    @Environment(\.appSceneID) private var sceneID
 
     private enum Answer {
         /// The soonest plan the person is in, asked to join, waits for or is invited to.
@@ -91,11 +92,12 @@ struct PlanFirstOpenLanding: ViewModifier {
     }
 
     func body(content: Content) -> some View {
-        content.task(id: account) { await land() }
+        // With two windows, the one in use looks and opens the plan.
+        content.task(id: AppScenes.shared.waiting(account, in: sceneID)) { await land() }
     }
 
     private func land() async {
-        guard let account, !Self.checked(account) else { return }
+        guard let account = AppScenes.shared.waiting(account, in: sceneID), !Self.checked(account) else { return }
         if linkWon(account) {
             Self.markChecked(account)
             return

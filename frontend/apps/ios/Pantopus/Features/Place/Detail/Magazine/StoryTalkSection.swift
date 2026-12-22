@@ -273,6 +273,7 @@ struct StoryTalkSection: View {
                     .buttonStyle(.plain)
                     .accessibilityLabel("Cancel reply")
                     .accessibilityIdentifier("storyCancelReply")
+                    .closesOnEscape("Cancel reply") { talk.cancelReply() }
                 }
                 .padding(.leading, Spacing.s3)
                 .background(ink.surfaceSunken, in: RoundedRectangle(cornerRadius: Radii.md, style: .continuous))
@@ -320,6 +321,7 @@ struct StoryTalkSection: View {
                 .keepsKeyboardOnTap()
                 .accessibilityLabel("Send reply")
                 .accessibilityIdentifier("storySendReply")
+                .sendsOnCommandReturn("Reply", enabled: canSend) { Task { await talk.sendComment() } }
             }
         }
     }

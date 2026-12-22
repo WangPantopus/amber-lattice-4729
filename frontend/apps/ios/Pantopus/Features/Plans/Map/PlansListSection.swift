@@ -21,6 +21,8 @@ struct PlansListSection: View {
     let actions: PlansMapActions
     /// The venues whose later plans are unfolded (board P3).
     @Binding var openFolds: Set<String>
+    /// The plan an iPad's arrow keys are on.
+    var highlighted: String?
 
     /// "Yours" with Plans for the holidays (board 1), "Your plans" before it.
     @MainActor static var yoursTitle: String {
@@ -43,8 +45,10 @@ struct PlansListSection: View {
                         onOpenNext: { actions.openPlan(nil, $0, .view) }
                     )
                     .padding(.vertical, Spacing.s2)
+                    .arrowKeyHighlight(highlighted == card.id)
                     .itemZoomSource(.plan, id: card.id)
                     .hiddenUnderPlansTabBar()
+                    .id(card.id)
                 } else {
                     PlanRow(
                         model: mine ? .mine(card, requestsCount: card.requestsCount) : .listed(card),
@@ -52,8 +56,11 @@ struct PlansListSection: View {
                     ) {
                         actions.openPlan(card, card.id, .view)
                     }
+                    .arrowKeyHighlight(highlighted == card.id)
+                    .opensInOwnWindow(.plan(id: card.id, title: card.title))
                     .itemZoomSource(.plan, id: card.id)
                     .hiddenUnderPlansTabBar()
+                    .id(card.id)
                 }
                 // A venue's later plans fold under its soonest one (board P3), "Your plans" too: the plan you're
                 // in comes from your own plans, which don't carry the fold, so it is read from the list's row.

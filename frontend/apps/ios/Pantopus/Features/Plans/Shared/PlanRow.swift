@@ -315,6 +315,7 @@ struct PlanRow: View {
                 .padding(.vertical, 11)
             }
             .contentShape(Rectangle())
+            .pointerRowHover()
         }
         .buttonStyle(.plain)
         // The button is the one element VoiceOver stops on, with the spoken line.

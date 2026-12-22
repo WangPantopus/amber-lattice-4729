@@ -90,6 +90,7 @@ struct PlaceReadingSheet: View {
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel("Close")
+                .closesOnEscape(perform: onClose)
             }
             .padding(.leading, Spacing.s4)
             .padding(.trailing, Spacing.s1)

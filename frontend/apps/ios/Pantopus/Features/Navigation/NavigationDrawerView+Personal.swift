@@ -53,6 +53,7 @@ extension NavigationDrawerView {
                 .frame(minHeight: 46)
                 .background(Theme.Color.businessBg, in: RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
                 .contentShape(Rectangle())
+                .pointerRowHover(cornerRadius: Radii.lg)
             }
             .buttonStyle(.plain)
             .padding(.horizontal, Spacing.s3)
@@ -93,6 +94,7 @@ extension NavigationDrawerView {
                     RoundedRectangle(cornerRadius: Radii.lg, style: .continuous).stroke(Theme.Color.warningLight, lineWidth: 1)
                 )
                 .contentShape(Rectangle())
+                .pointerRowHover(cornerRadius: Radii.lg)
             }
             .buttonStyle(.plain)
             .padding(.horizontal, Spacing.s3)
@@ -125,6 +127,7 @@ extension NavigationDrawerView {
                     .padding(.horizontal, Spacing.s5)
                     .frame(minHeight: 44)
                     .contentShape(Rectangle())
+                    .pointerRowHover()
                 }
                 .buttonStyle(.plain)
                 .padding(.top, Spacing.s2)
@@ -172,6 +175,7 @@ extension NavigationDrawerView {
             .frame(maxWidth: .infinity, minHeight: 46)
             .background(Theme.Color.appSurfaceSunken, in: RoundedRectangle(cornerRadius: Radii.md, style: .continuous))
             .contentShape(Rectangle())
+            .pointerRowHover(cornerRadius: Radii.md)
         }
         .buttonStyle(.plain)
         .accessibilityIdentifier(identifier)
@@ -198,6 +202,7 @@ extension NavigationDrawerView {
             .frame(minHeight: 46)
             .background(Theme.Color.primary50, in: RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
             .contentShape(Rectangle())
+            .pointerRowHover(cornerRadius: Radii.lg)
         }
         .buttonStyle(.plain)
         .padding(.horizontal, Spacing.s3)

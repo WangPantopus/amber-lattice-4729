@@ -102,6 +102,7 @@ struct DiscoverHubMagazineContentView: View {
             Button(action: onBack) {
                 Icon(.chevronLeft, size: 18, strokeWidth: 2.2, color: Theme.Color.appText)
                     .frame(width: 44, height: 44)
+                    .pointerHighlight()
             }
             .buttonStyle(.plain)
             .accessibilityLabel("Back")
@@ -143,6 +144,7 @@ struct DiscoverHubMagazineContentView: View {
                 .overlay(Capsule().stroke(Theme.Color.appBorder, lineWidth: 1))
                 .clipShape(Capsule())
                 .shadow(color: .black.opacity(0.10), radius: 6, x: 0, y: 3)
+                .pointerLift(cornerRadius: Radii.pill)
             }
             .buttonStyle(.plain)
             .accessibilityLabel("Expand map")
@@ -404,6 +406,7 @@ private struct DiscoverEntityChipRow: View {
                         }
                         .overlay(Capsule().stroke(active ? .clear : Theme.Color.appBorder, lineWidth: 1))
                         .clipShape(Capsule())
+                        .pointerLift(cornerRadius: Radii.pill)
                     }
                     .buttonStyle(.plain)
                     .frame(minHeight: 44)
@@ -621,6 +624,7 @@ private struct DiscoverRailSectionHeader: View {
                 }
                 .foregroundStyle(Theme.Color.primaryInk)
                 .frame(minHeight: 44)
+                .pointerHighlight()
             }
             .buttonStyle(.plain)
             .accessibilityIdentifier(identifier)
@@ -673,6 +677,7 @@ private struct DiscoverTaskRailCard: View {
             )
             .clipShape(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
             .shadow(color: .black.opacity(0.04), radius: 2, x: 0, y: 2)
+            .pointerCardHover()
         }
         .buttonStyle(.plain)
         .accessibilityElement(children: .ignore)
@@ -731,6 +736,7 @@ private struct DiscoverMarketplaceRailCard: View {
             )
             .clipShape(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
             .shadow(color: .black.opacity(0.04), radius: 2, x: 0, y: 2)
+            .pointerCardHover()
         }
         .buttonStyle(.plain)
         .accessibilityElement(children: .ignore)
@@ -785,6 +791,7 @@ private struct DiscoverPostRailCard: View {
             )
             .clipShape(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
             .shadow(color: .black.opacity(0.04), radius: 2, x: 0, y: 2)
+            .pointerCardHover()
         }
         .buttonStyle(.plain)
         .accessibilityElement(children: .ignore)

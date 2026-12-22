@@ -261,6 +261,7 @@ struct PlanFoldView: View {
                 }
                 .frame(minHeight: 36, alignment: .leading)
                 .contentShape(Rectangle())
+                .pointerHighlight()
             }
             .buttonStyle(.plain)
             .padding(.leading, 44 + Spacing.s3)
@@ -283,6 +284,7 @@ struct PlanFoldView: View {
                 .frame(minHeight: 44)
             }
             .contentShape(Rectangle())
+            .pointerRowHover()
         }
         .buttonStyle(.plain)
         .padding(.leading, 44 + Spacing.s3)

@@ -107,6 +107,7 @@ struct PlanPlaceMapPick: View {
             }
             .buttonStyle(.plain)
             .accessibilityLabel("Close")
+            .closesOnEscape(perform: onClose)
         }
         .padding(.horizontal, Spacing.s3)
         .padding(.vertical, Spacing.s1)

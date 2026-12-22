@@ -73,6 +73,8 @@ struct PlanNavBar: View {
         .buttonStyle(.plain)
         .accessibilityLabel(label)
         .accessibilityIdentifier("planNav.\(label.lowercased())")
+        // Esc is Close; Back has no key.
+        .closesOnEscape(enabled: leading == .close, perform: onLeading)
     }
 }
 

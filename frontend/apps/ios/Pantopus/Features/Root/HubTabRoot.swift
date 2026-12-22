@@ -1506,7 +1506,7 @@ public struct HubTabRoot: View {
             if route != .universalSearch || path.last != route { path.append(route) }
             return
         }
-        guard path.last != route else { return }
+        guard stack.last != route else { return }
         guard let menuRoute, path.last == menuRoute, !rootTabs.holdsUnfinishedScreen(in: [.place]) else {
             path.append(route)
             return

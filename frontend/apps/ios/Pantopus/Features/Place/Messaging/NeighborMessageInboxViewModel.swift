@@ -21,6 +21,8 @@ final class NeighborMessageInboxViewModel {
     }
 
     private(set) var state: State = .loading
+    /// How many times the list was asked for: an older answer that comes last changes nothing.
+    @ObservationIgnored private var asked = 0
     private let api: APIClient
 
     init(api: APIClient = .shared) {
@@ -43,12 +45,16 @@ final class NeighborMessageInboxViewModel {
     }
 
     private func fetch() async {
+        asked += 1
+        let ask = asked
         do {
             let response: ReceivedNeighborMessagesResponse = try await api.request(
                 NeighborMessagesEndpoints.received()
             )
+            guard ask == asked else { return }
             state = response.messages.isEmpty ? .empty : .loaded(response.messages)
         } catch {
+            guard ask == asked else { return }
             switch state {
             // A failed re-read keeps the list (or the empty inbox) that is on screen.
             case .loaded, .empty: return

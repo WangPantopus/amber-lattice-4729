@@ -105,6 +105,7 @@ struct PlanAnswerSheet: View {
             }
             .buttonStyle(.plain)
             .accessibilityLabel("Close")
+            .closesOnEscape { dismiss() }
         }
     }
 

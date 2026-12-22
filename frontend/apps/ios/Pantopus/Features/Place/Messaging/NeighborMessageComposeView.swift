@@ -5,8 +5,7 @@
 //  D1 — the verified-neighbor composer. Template-only (no free-text field
 //  exists), delivered anonymously ("from a verified neighbor nearby"),
 //  scoped to an address on your block, rate-limited, and blockable —
-//  the trust-and-safety constraints ARE the UI. Ported from the design kit
-//  `place-message-compose.jsx` / web `NeighborMessageComposeView`.
+//  the trust-and-safety constraints ARE the UI. Ported from the design kit `place-message-compose.jsx` / web `NeighborMessageComposeView`.
 //
 
 import SwiftUI
@@ -416,6 +415,7 @@ private struct SendBar: View {
             }
             .buttonStyle(.plain)
             .disabled(!enabled)
+            .sendsOnCommandReturn(enabled: enabled, perform: onSend)
             HStack(spacing: 6) {
                 Icon(.eyeOff, size: 13, strokeWidth: 2, color: Theme.Color.appTextMuted)
                 Text("Sent anonymously · a few messages a week")

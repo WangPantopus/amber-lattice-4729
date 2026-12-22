@@ -97,6 +97,7 @@ struct PlanPaySpotSheet: View {
             }
             .buttonStyle(.plain)
             .accessibilityLabel("Close")
+            .closesOnEscape { dismiss() }
         }
     }
 

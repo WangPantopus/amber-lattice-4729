@@ -151,6 +151,7 @@ public struct NearbyMapView: View {
             } label: {
                 Icon(.chevronLeft, size: 18, strokeWidth: 2.2, color: Theme.Color.appText)
                     .frame(width: 32, height: 32)
+                    .pointerHighlight()
             }
             .buttonStyle(.plain)
             .accessibilityLabel("Back")
@@ -166,6 +167,7 @@ public struct NearbyMapView: View {
             } label: {
                 Icon(.slidersHorizontal, size: 16, strokeWidth: 2.2, color: Theme.Color.appText)
                     .frame(width: 32, height: 32)
+                    .pointerHighlight()
             }
             .buttonStyle(.plain)
             .accessibilityLabel("Filters")
@@ -211,6 +213,7 @@ public struct NearbyMapView: View {
                         )
                         .clipShape(Capsule())
                         .shadow(color: .black.opacity(0.06), radius: 4, x: 0, y: 2)
+                        .pointerLift(cornerRadius: Radii.pill)
                     }
                     .buttonStyle(.plain)
                     .accessibilityIdentifier("nearbyCategoryChip_\(category.rawValue)")
@@ -247,6 +250,7 @@ public struct NearbyMapView: View {
                 )
                 .clipShape(Circle())
                 .shadow(color: .black.opacity(0.10), radius: 4, x: 0, y: 4)
+                .pointerLift(cornerRadius: Radii.pill)
         }
         .buttonStyle(.plain)
         .accessibilityLabel(label)
@@ -627,6 +631,7 @@ private struct NearbyEntityCard: View {
             )
             .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
             .shadow(color: .black.opacity(0.04), radius: 2, x: 0, y: 2)
+            .pointerCardHover(cornerRadius: 14)
         }
         .buttonStyle(.plain)
         .accessibilityIdentifier("nearbyCard_\(entity.id)")
@@ -701,6 +706,7 @@ private struct NearbyEntityRow: View {
                     .frame(height: 1),
                 alignment: .bottom
             )
+            .pointerRowHover()
         }
         .buttonStyle(.plain)
         .accessibilityIdentifier("nearbyRow_\(entity.id)")

@@ -58,6 +58,7 @@ struct PlanSendCheckSheet: View {
                 .planButton(.primary)
                 .disabled(amount.trimmingCharacters(in: .whitespaces).isEmpty || isSending)
                 .accessibilityIdentifier("planCheckSend")
+                .sendsOnCommandReturn(enabled: !amount.trimmingCharacters(in: .whitespaces).isEmpty && !isSending, perform: send)
                 .padding(Spacing.s4)
         }
         .background(Theme.Color.appBg)

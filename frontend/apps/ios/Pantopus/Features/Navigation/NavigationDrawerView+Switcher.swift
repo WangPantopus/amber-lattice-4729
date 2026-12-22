@@ -111,6 +111,7 @@ extension NavigationDrawerView {
                 RoundedRectangle(cornerRadius: Radii.lg)
                     .stroke(picked ? Theme.Color.primary100 : Color.clear, lineWidth: 1)
             }
+            .pointerRowHover(cornerRadius: Radii.lg)
             .padding(.horizontal, Spacing.s2)
             .padding(.vertical, 2)
             .contentShape(Rectangle())
@@ -144,6 +145,7 @@ extension NavigationDrawerView {
                 RoundedRectangle(cornerRadius: Radii.lg)
                     .strokeBorder(Theme.Color.appBorderStrong, style: StrokeStyle(lineWidth: 1.5, dash: [5, 4]))
             }
+            .pointerRowHover(cornerRadius: Radii.lg)
             .padding(.horizontal, Spacing.s2)
             .padding(.vertical, 2)
             .contentShape(Rectangle())

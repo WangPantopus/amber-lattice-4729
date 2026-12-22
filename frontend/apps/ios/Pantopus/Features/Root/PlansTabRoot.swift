@@ -169,6 +169,8 @@ public struct PlansTabRoot: View {
             }
         }
         .guidanceScreen(.plans)
+        // ⌘N does what "Host" does here.
+        .offersKeys(create: AppCommandAction(title: "Host a Plan") { plansActions.host(nil) })
         .onAppear(perform: rootShown)
     }
 

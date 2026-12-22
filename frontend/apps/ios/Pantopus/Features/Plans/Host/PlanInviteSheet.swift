@@ -111,6 +111,7 @@ struct PlanInviteSheet: View {
             .buttonStyle(.plain)
             .accessibilityLabel("Close")
             .accessibilityIdentifier("planInviteClose")
+            .closesOnEscape { dismiss() }
         }
         .padding(.horizontal, Spacing.s4)
         .padding(.top, Spacing.s5)
@@ -428,6 +429,7 @@ extension PlanInviteSheet {
             .planButton(.primary)
             .disabled(viewModel.chosenCount == 0 || viewModel.isSending)
             .accessibilityIdentifier("planInviteSend")
+            .sendsOnCommandReturn(enabled: viewModel.chosenCount > 0 && !viewModel.isSending) { Task { await viewModel.send() } }
             .padBottomActionWidth()
         }
         .padding(.horizontal, Spacing.s4)

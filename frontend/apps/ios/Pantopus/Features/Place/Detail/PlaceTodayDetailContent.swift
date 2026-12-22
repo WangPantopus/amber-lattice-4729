@@ -1569,6 +1569,11 @@ extension AddressCalendarCard {
         .padding(12)
         .background(Theme.Color.appSurfaceSunken)
         .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+        // A picture of the flyer dragged here is read as one picked with "Read a flyer".
+        .acceptsDroppedPhotos(limit: 1, enabled: homeId != nil && saving == nil && !readingFlyer, cornerRadius: 12) { photos in
+            guard let photo = photos.first else { return }
+            Task { await readFlyer(ListingPhotoProcessor.uploadData(from: photo.data)) }
+        }
     }
 
     /// What the editor opens with: the household's collections, or for a home with no
@@ -2144,6 +2149,7 @@ private struct PickupReminderPrimer: View {
                     .disabled(primerBusy)
                     .font(.system(size: 14, weight: .semibold))
                     .foregroundStyle(Theme.Color.primaryInk)
+                    .closesOnEscape(enabled: !primerBusy, perform: onClose)
             }
             Text("Your schedule is saved.")
                 .font(.system(size: 14, weight: .semibold))
@@ -2733,6 +2739,7 @@ private struct RadonTodaySheet: View {
                     .disabled(state.busy)
                     .accessibilityLabel("Close")
                     .accessibilityIdentifier("radonSheetClose")
+                    .closesOnEscape(enabled: !state.busy) { state.sheet = nil }
                 }
                 VStack(alignment: .leading, spacing: 16) {
                     if state.retained != nil {
@@ -2766,6 +2773,15 @@ private struct RadonTodaySheet: View {
                 }
                 // A reading in progress fills these fields; nothing is typed over it meanwhile.
                 .disabled(state.busy || state.readingReport || state.retained != nil)
+                // A picture of the lab's report dragged here is read as one picked with "Read a lab report".
+                .acceptsDroppedPhotos(
+                    limit: 1,
+                    enabled: tested && !state.busy && !state.readingReport && state.retained == nil
+                ) { photos in
+                    guard let photo = photos.first else { return }
+                    let jpeg = ListingPhotoProcessor.uploadData(from: photo.data)
+                    Task { await state.readReport(jpeg.map(RadonReportControl.photoFile)) }
+                }
                 if let error = state.error { Text(error).foregroundStyle(Theme.Color.error) }
                 PrimaryButton(
                     title: tested ? "Save" : "Add reminder",
@@ -2872,7 +2888,7 @@ private struct RadonReportControl: View {
         Task { await state.readReport(Self.photoFile(photo)) }
     }
 
-    private static func photoFile(_ jpeg: Data) -> MultipartFile {
+    static func photoFile(_ jpeg: Data) -> MultipartFile {
         MultipartFile(fieldName: "file", filename: "radon-report.jpg", mimeType: "image/jpeg", data: jpeg)
     }
 

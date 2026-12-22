@@ -24,6 +24,8 @@ public struct ExploreMapView: View {
     @State private var showFilterSheet = false
     /// BLOCK 2E — backs the per-row bookmark toggle + the Save-place sheet.
     @State private var savedStore = SavedPlacesStore()
+    /// Counts the taps on pins, so a second tap on the same one is seen.
+    @State private var pinTaps = 0
     private let focus: ExploreMapFocus?
     private let onOpenEntity: @MainActor (ExploreEntity) -> Void
     private let onBack: (@MainActor () -> Void)?
@@ -171,6 +173,7 @@ public struct ExploreMapView: View {
                         Annotation("", coordinate: entity.coordinate, anchor: .center) {
                             Button {
                                 viewModel.selectEntity(entity.id)
+                                pinTaps += 1
                                 Task { @MainActor in onOpenEntity(entity) }
                             } label: {
                                 ExploreTypedPin(entity: entity, isActive: loaded.selectedId == entity.id)
@@ -286,6 +289,7 @@ public struct ExploreMapView: View {
                 Icon(.chevronLeft, size: 18, strokeWidth: 2.2, color: Theme.Color.appText)
                     .frame(width: 44, height: 32)
                     .contentShape(Rectangle())
+                    .pointerHighlight()
             }
             .buttonStyle(.plain)
             .accessibilityLabel("Back")
@@ -332,6 +336,7 @@ public struct ExploreMapView: View {
                 .overlay(Capsule().stroke(Theme.Color.primary200, lineWidth: 1))
                 .clipShape(Capsule())
                 .contentShape(Capsule())
+                .pointerLift(cornerRadius: Radii.pill)
             }
             .buttonStyle(.plain)
             .accessibilityLabel("Saved places")
@@ -366,6 +371,7 @@ public struct ExploreMapView: View {
             .overlay(Capsule().stroke(Theme.Color.primary200, lineWidth: 1))
             .clipShape(Capsule())
             .contentShape(Capsule())
+            .pointerLift(cornerRadius: Radii.pill)
         }
         .buttonStyle(.plain)
         .accessibilityLabel(
@@ -421,6 +427,7 @@ public struct ExploreMapView: View {
             .background(active ? Theme.Color.appText : Color.clear)
             .clipShape(Capsule())
             .contentShape(Capsule())
+            .pointerHighlight(cornerRadius: Radii.pill)
         }
         .buttonStyle(.plain)
         .accessibilityIdentifier("exploreTypeSegment_\(kind?.rawValue ?? "all")")
@@ -454,6 +461,7 @@ public struct ExploreMapView: View {
                 .overlay(Circle().stroke(Theme.Color.appBorder, lineWidth: 1))
                 .clipShape(Circle())
                 .shadow(color: .black.opacity(0.10), radius: 4, x: 0, y: 4)
+                .pointerLift(cornerRadius: Radii.pill)
         }
         .buttonStyle(.plain)
         .accessibilityLabel(label)
@@ -732,8 +740,9 @@ public struct ExploreMapView: View {
     private func expandedBody(_ loaded: ExploreMapLoaded, followsPins: Bool) -> some View {
         ScrollViewReader { proxy in
             entityList(loaded)
-                .onChange(of: loaded.selectedId) { _, id in
-                    guard followsPins, let id else { return }
+                // Every tap, not a changed pin: the same pin tapped again brings back a row scrolled away.
+                .onChange(of: pinTaps) { _, _ in
+                    guard followsPins, let id = loaded.selectedId else { return }
                     withAnimation(.easeOut(duration: 0.25)) { proxy.scrollTo(id) }
                 }
         }
@@ -812,6 +821,7 @@ public struct ExploreMapView: View {
                         .frame(height: 44)
                         .background(Theme.Color.primarySolid)
                         .clipShape(Capsule())
+                        .pointerLift(cornerRadius: Radii.pill)
                     }
                     .buttonStyle(.plain)
                     .accessibilityIdentifier("exploreClearFilters")
@@ -831,6 +841,7 @@ public struct ExploreMapView: View {
                             .background(Theme.Color.appSurface)
                             .overlay(Capsule().stroke(Theme.Color.appBorder, lineWidth: 1))
                             .clipShape(Capsule())
+                            .pointerLift(cornerRadius: Radii.pill)
                         }
                         .buttonStyle(.plain)
                         .accessibilityIdentifier("exploreWidenArea")
@@ -1039,6 +1050,7 @@ private struct ExploreEntityCard: View {
         )
         .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
         .shadow(color: .black.opacity(0.04), radius: 2, x: 0, y: 2)
+        .pointerCardHover(cornerRadius: 14)
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("exploreCard_\(entity.id)")
     }
@@ -1112,6 +1124,7 @@ private struct ExploreEntityRow: View {
                 .frame(height: 1),
             alignment: .bottom
         )
+        .pointerRowHover()
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("exploreRow_\(entity.id)")
     }

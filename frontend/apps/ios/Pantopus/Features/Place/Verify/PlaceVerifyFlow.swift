@@ -248,6 +248,7 @@ struct PlaceVerifySheet: View {
             }
             .buttonStyle(.plain)
             .accessibilityLabel("Close")
+            .closesOnEscape(perform: onClose)
         }
         .padding(.bottom, 18)
     }

@@ -29,6 +29,7 @@ struct PlaceLaunchHost: View {
 
     @State private var authEntry: AuthEntry?
     @State private var deepLink = DeepLinkRouter.shared
+    @Environment(\.appSceneID) private var sceneID
 
     var body: some View {
         PlaceLaunchView(
@@ -57,15 +58,20 @@ struct PlaceLaunchHost: View {
             _ = PlacePendingStore.read()
             presentLoginIfRequested()
         }
-        .onChange(of: deepLink.prefersLoginPresentation) { _, _ in
+        .onChange(of: loginIsAskedHere) { _, _ in
             presentLoginIfRequested()
         }
         // A link opened on the web before the install, copied there, is offered back here.
         .refreshesInstallLinkPaste(true)
     }
 
+    /// With two windows, a link opens Sign in in the one in use.
+    private var loginIsAskedHere: Bool {
+        deepLink.prefersLoginPresentation && AppScenes.shared.takesLinks(in: sceneID)
+    }
+
     private func presentLoginIfRequested() {
-        guard deepLink.prefersLoginPresentation else { return }
+        guard loginIsAskedHere else { return }
         openAuth(.logIn)
         deepLink.acknowledgeLoginPresentation()
     }

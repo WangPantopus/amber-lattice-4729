@@ -201,6 +201,7 @@ struct PlanBringItemEditor: View {
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel("Close")
+                .closesOnEscape { dismiss() }
             }
             PlanFormField(label: "Name") {
                 PlanTextInput(
