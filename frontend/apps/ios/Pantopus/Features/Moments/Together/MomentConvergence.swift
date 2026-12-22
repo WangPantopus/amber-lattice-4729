@@ -408,11 +408,14 @@ struct MomentConvergenceChip: View {
 
 @MainActor
 enum MomentTogetherSheets {
-    /// A viewer goes from the Moment `momentId` to `showing`, or closes (nil): what is open over it, a pin's card, a pin
-    /// being dropped, a dot and an item's answers close with the Moment they are on. With several windows, another viewer's
-    /// stay open.
+    /// A viewer goes from the Moment `momentId` to `showing`, or closes (nil): what is open over it and what is typed there,
+    /// a pin's card, a pin being dropped, a dot and an item's answers close with the Moment they are on. With several
+    /// windows, another viewer's stay open.
     static func left(_ momentId: String?, for showing: String?, by model: MomentsViewerModel) {
-        if model.over != nil, showing == nil || showing != momentId { model.over = nil }
+        if showing == nil || showing != momentId {
+            if model.over != nil { model.over = nil }
+            model.written.clear()
+        }
         let others = AppScenes.windowScenes.count > 1
         let pins = MomentPinsStore.shared
         if !others || pins.cardOn == nil || pins.cardOn == momentId { pins.closeCard() }

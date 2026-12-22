@@ -156,11 +156,11 @@ struct MomentSliderCard: View {
 struct MomentQuestionCard: View {
     let moment: MomentDTO
     let item: MomentPlayItem
-    @State private var text = ""
-    @State private var problem: String?
-    @State private var writing = false
+    @State private var own = MomentWritten()
+    @Environment(\.momentsViewer) private var viewer
 
     var body: some View {
+        let written = viewer?.written ?? own
         VStack(alignment: .leading, spacing: Spacing.s2) {
             MomentPlayTitle(words: item.prompt ?? "")
             if isMine(moment) {
@@ -177,30 +177,11 @@ struct MomentQuestionCard: View {
             } else if let mine = item.mine?.text {
                 MomentPlayNote(words: "You said: \(mine). Only \(moment.author.shortName) sees answers.")
             } else if item.open {
-                // The answer is written in a sheet of its own, above the keyboard.
-                MomentPlayWriteField(words: text, placeholder: "Your answer", id: "moments.play.question.field") { writing = true }
-                    .onChange(of: writing) { _, open in MomentPlayStore.shared.writingOn = open ? moment.id : nil }
-                    .sheet(isPresented: $writing) {
-                        MomentPlayWriteSheet(
-                            title: item.prompt ?? "",
-                            placeholder: "Your answer",
-                            limit: 200,
-                            text: $text,
-                            sendWords: "Send",
-                            send: send
-                        ) { writing = false }
-                    }
+                MomentPlayWriting(moment: moment, item: item, written: written)
                 MomentPlayNote(words: "Only \(moment.author.shortName) sees answers.")
             }
-            if let problem { MomentPlayNote(words: problem) }
+            if let problem = written[item, on: moment].problem { MomentPlayNote(words: problem) }
         }
-    }
-
-    private func send() async -> String? {
-        let words = text.trimmingCharacters(in: .whitespacesAndNewlines)
-        problem = await MomentPlayStore.shared.answer(MomentPlayAnswerBody(text: words), item: item, on: moment.id)
-        if problem == nil { text = "" }
-        return problem
     }
 }
 
@@ -208,9 +189,10 @@ struct MomentQuestionCard: View {
 struct MomentGuessRevealCard: View {
     let moment: MomentDTO
     let item: MomentPlayItem
-    @State private var value: Double?
     @State private var problem: String?
     @State private var sending = false
+    @State private var own = MomentWritten()
+    @Environment(\.momentsViewer) private var viewer
 
     var body: some View {
         VStack(alignment: .leading, spacing: Spacing.s2) {
@@ -244,13 +226,17 @@ struct MomentGuessRevealCard: View {
     @ViewBuilder
     private func rangeGuess(_ range: MomentPlayItem.Range) -> some View {
         let unit = range.unit.map { " \($0)" } ?? ""
-        let shown = value ?? item.mine?.value ?? (range.min + range.max) / 2
+        let written = viewer?.written ?? own
+        let shown = written[item, on: moment].value ?? item.mine?.value ?? (range.min + range.max) / 2
         // A range that isn't one (its ends the wrong way round, equal, or not numbers) draws no slider (I-M10): the app
         // ended on it. Such an item shows its words and nothing to move.
         if item.mine == nil, item.open, range.min.isFinite, range.max.isFinite, range.min < range.max {
-            Slider(value: Binding(get: { min(max(shown, range.min), range.max) }, set: { value = $0 }), in: range.min...range.max)
-                .tint(.white)
-                .accessibilityIdentifier("moments.play.guess.range")
+            Slider(
+                value: Binding(get: { min(max(shown, range.min), range.max) }, set: { written[item, on: moment].value = $0 }),
+                in: range.min...range.max
+            )
+            .tint(.white)
+            .accessibilityIdentifier("moments.play.guess.range")
             HStack {
                 Text("\(Self.number(shown))\(unit)").font(.system(size: 15, weight: .bold)).foregroundStyle(.white)
                 Spacer()

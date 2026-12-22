@@ -24,7 +24,6 @@ final class MomentPlayStore {
         wipedBy = [:]
         swatchTried = [:]
         answersOf = nil
-        writingOn = nil
     }
 
     /// Per account (another account signed in on this phone starts with none of the last one's answers).
@@ -46,8 +45,6 @@ final class MomentPlayStore {
 
     /// The item whose author's answers list is open (a question box's answers, a board's notes).
     var answersOf: (moment: String, item: MomentPlayItem)?
-    /// The Moment whose item has its write sheet open (a question box's answer, a board's note): the viewer holds.
-    var writingOn: String?
 
     /// The Moment's items, each as last answered here.
     func items(_ moment: MomentDTO) -> [MomentPlayItem] {
@@ -107,7 +104,7 @@ extension MomentsViewerModel {
     var playItemsHold: Bool {
         guard PulseReinventedFlags.shared.isOn, let moment else { return false }
         let store = MomentPlayStore.shared
-        if store.answersOf?.moment == moment.id || store.writingOn == moment.id { return true }
+        if store.answersOf?.moment == moment.id { return true }
         let fogged = moment.layers.play.contains { $0.kind == .fog } && !store.wiped.contains(moment.id) && !isMine
         return fogged || store.waiting(moment)
     }
@@ -366,35 +363,44 @@ struct MomentPlayWriteField: View {
 
 /// Writing on an item (a question box's answer, a board's note) in a sheet of its own over the viewer, above the keyboard.
 struct MomentPlayWriteSheet: View {
-    let title: String
-    let placeholder: String
-    let limit: Int
-    @Binding var text: String
-    let sendWords: String
-    let send: () async -> String?
+    let moment: MomentDTO
+    let item: MomentPlayItem
+    @Bindable var written: MomentWritten
     let onDone: () -> Void
     @State private var sending = false
     @State private var problem: String?
     @FocusState private var typing: Bool
 
+    private var isNote: Bool {
+        item.kind == .board
+    }
+
+    private var sendWords: String {
+        isNote ? "Save" : "Send"
+    }
+
     var body: some View {
+        let text = $written[item, on: moment].words
         VStack(alignment: .leading, spacing: Spacing.s3) {
-            Text(title)
+            Text((isNote ? item.question : item.prompt) ?? "")
                 .font(.system(size: 17, weight: .bold))
                 .foregroundStyle(.white)
                 .fixedSize(horizontal: false, vertical: true)
                 .accessibilityAddTraits(.isHeader)
             // One line, and the keyboard's own key sends: a first tap on Send while the keyboard is up only lowers it.
-            TextField("", text: $text, prompt: Text(placeholder).foregroundColor(Color.white.opacity(0.55)))
+            TextField("", text: text, prompt: Text(item.writeHint).foregroundColor(Color.white.opacity(0.55)))
                 .font(.system(size: 15))
                 .foregroundStyle(.white)
                 .tint(.white)
-                .submitLabel(sendWords == "Send" ? .send : .done)
+                .submitLabel(isNote ? .done : .send)
                 .onSubmit(submit)
                 .padding(12)
                 .background(RoundedRectangle(cornerRadius: 12).fill(Color.white.opacity(0.12)))
                 .focused($typing)
-                .onChange(of: text) { _, typed in if typed.count > limit { text = String(typed.prefix(limit)) } }
+                .onChange(of: text.wrappedValue) { _, typed in
+                    let limit = isNote ? 60 : 200
+                    if typed.count > limit { text.wrappedValue = String(typed.prefix(limit)) }
+                }
                 .accessibilityIdentifier("moments.play.write.field")
             HStack {
                 if let problem { MomentPlayNote(words: problem) }
@@ -414,19 +420,21 @@ struct MomentPlayWriteSheet: View {
         .environment(\.colorScheme, .dark)
         .presentationDetentsFittingContentOnIPad([.medium], dragIndicator: .visible)
         .onAppear { typing = true }
-        // The words stay with the item, as after a swipe down.
+        // The words stay with the item, as after a swipe down. On a big screen a tap beside the sheet doesn't hide whether
+        // they went.
+        .keepsTypedWords(sending)
         .mailClosesOnEscape(dropsWords: sending, perform: onDone)
     }
 
     private var isEmpty: Bool {
-        text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        written[item, on: moment].words.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
     }
 
     private func submit() {
         guard !sending, !isEmpty else { return }
         Task {
             sending = true
-            problem = await send()
+            problem = await written.send(item, on: moment)
             sending = false
             if problem == nil { onDone() }
         }
