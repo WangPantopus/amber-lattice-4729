@@ -127,7 +127,7 @@ public struct PulseTabRoot: View {
             .sheet(item: $presentedSurface) { surface in
                 surfaceRoot(surface)
             }
-            .onChange(of: router.pending(in: rootTabs.sceneID)) { _, pending in
+            .onChange(of: pendingLink) { _, pending in
                 consumeDeepLinkIfNeeded(pending: pending)
             }
             .onChange(of: pendingSurface) { _, pending in
@@ -137,14 +137,14 @@ public struct PulseTabRoot: View {
                 // A link owned by another tab selects it underneath a presented
                 // surface sheet; close the sheet so the destination is visible.
                 if selected != .pulse { presentedSurface = nil }
-                consumeDeepLinkIfNeeded(pending: router.pending(in: rootTabs.sceneID))
+                consumeDeepLinkIfNeeded(pending: pendingLink)
                 presentPendingSurfaceIfNeeded(pendingSurface)
             }
             .task {
                 await Task.yield()
                 guard !Task.isCancelled else { return }
                 navigationReady = true
-                consumeDeepLinkIfNeeded(pending: router.pending(in: rootTabs.sceneID))
+                consumeDeepLinkIfNeeded(pending: pendingLink)
                 presentPendingSurfaceIfNeeded(pendingSurface)
             }
             // The person's made-up name, read before the composer opens so its Post button doesn't move once there.
@@ -285,8 +285,7 @@ public struct PulseTabRoot: View {
 
     private func consumeDeepLinkIfNeeded(pending: DeepLinkRouter.Destination?) {
         // The bar's Pulse tab, whichever root hosts it (launch cut #11 on or off).
-        guard navigationReady, rootTabs.selected == RootTab.pulseHome,
-              let pending, pending == router.pending(in: rootTabs.sceneID) else { return }
+        guard navigationReady, rootTabs.selected == RootTab.pulseHome, let pending, pending == pendingLink else { return }
         // With the redesign off, /nearby opens "Verified homes nearby" in the
         // Place stack: leave it to the root dispatcher, which can run after us.
         if pending == .pulse, !LaunchFeatures.pulseRedesign { return }
@@ -412,6 +411,11 @@ public struct PulseTabRoot: View {
 }
 
 private extension PulseTabRoot {
+    /// The link waiting, while this window is the one to open it.
+    var pendingLink: DeepLinkRouter.Destination? {
+        router.pending(in: rootTabs.sceneID)
+    }
+
     /// The surface to present, while this window is the one to open it.
     var pendingSurface: NeighborhoodDoorStore.Surface? {
         AppScenes.shared.waiting(door.pendingSurface, in: rootTabs.sceneID)
