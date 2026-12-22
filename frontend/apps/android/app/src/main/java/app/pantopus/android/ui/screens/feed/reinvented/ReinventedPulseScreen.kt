@@ -63,6 +63,7 @@ import app.pantopus.android.data.living.LivingAskCitationDto
 import app.pantopus.android.data.moments.MomentPosting
 import app.pantopus.android.data.pulse.ReinventedBox
 import app.pantopus.android.data.pulse.ReinventedFilterQuery
+import app.pantopus.android.data.pulse.ReinventedPoint
 import app.pantopus.android.ui.screens.feed.living.LivingAtlasSearch
 import app.pantopus.android.ui.screens.feed.pulse.PulseAuthorLink
 import app.pantopus.android.ui.screens.feed.reinvented.after.MomentConvergenceListSheet
@@ -618,6 +619,11 @@ private fun ReinventedPulseLayout(
     val flight by mapModel.flight.collectAsStateWithLifecycle()
     val camera = rememberReinventedCamera(pulseMap.center)
     ReinventedMapBackFromExplore(state.reach, camera, pulseMap.center)
+    // A suggestion that is only a point on the map: the map glides there, and an open list steps down to show it.
+    val showOnMap = { latitude: Double, longitude: Double ->
+        mapModel.flyTo(ReinventedPoint(latitude, longitude))
+        if (height == ReinventedHeight.List) onHeight(ReinventedHeight.Middle)
+    }
     // PHASE-6 A1, A2 and PHASE-5 B: the lens, Ask the map and Listen, the filters and the rail.
     val tools =
         rememberPhoneTools(
@@ -646,15 +652,14 @@ private fun ReinventedPulseLayout(
                             if (bizId != null) {
                                 actions.onOpenAuthor?.invoke(PulseAuthorLink.Business(bizId))
                             } else if (biz.lat != null && biz.lng != null) {
-                                mapModel.flyTo(app.pantopus.android.data.pulse.ReinventedPoint(biz.lat, biz.lng))
-                                if (height == ReinventedHeight.List) onHeight(ReinventedHeight.Middle)
+                                showOnMap(biz.lat, biz.lng)
                             }
                         },
                         onPickPost = { post ->
                             if (post.kind == "post") {
                                 actions.onOpenPost(post.id)
                             } else if (post.lat != null && post.lng != null) {
-                                mapModel.flyTo(app.pantopus.android.data.pulse.ReinventedPoint(post.lat, post.lng))
+                                showOnMap(post.lat, post.lng)
                             }
                         },
                         onPickPlan = { plan -> actions.onOpenPlan(plan.id) },
@@ -892,7 +897,8 @@ private fun ReinventedPulseLayout(
                 lineDim,
                 wideFilters,
             ) { top, left ->
-                ReinventedPhoneOverMap(tools, top, left, REINVENTED_PANEL, atlas.on, camera.isMoving, mapModel)
+                ReinventedPhoneOverMap(tools, top, left, atlas.on, camera.isMoving, mapModel)
+                ReinventedLensUnderTop(tools, top, mapModel, width = REINVENTED_PANEL)
                 ReinventedFirstLookNote(mapModel.firstLook, top + noteTop, left)
             }
         } else {
@@ -915,8 +921,9 @@ private fun ReinventedPulseLayout(
                     filtersModel.keepHeight(rest)
                     if (rest == ReinventedHeight.List) counts.listOpened(swipe = byList)
                 },
+                lens = { top, overList -> ReinventedLensUnderTop(tools, top, mapModel, overList = overList) },
             ) { top ->
-                ReinventedPhoneOverMap(tools, top, 0.dp, null, atlas.on, camera.isMoving, mapModel)
+                ReinventedPhoneOverMap(tools, top, 0.dp, atlas.on, camera.isMoving, mapModel)
                 ReinventedFirstLookNote(mapModel.firstLook, top + noteTop)
             }
         }
@@ -941,6 +948,7 @@ private fun BoxScope.ReinventedOverMap(
     onMapRest: (ReinventedHeight) -> Unit,
     lineDim: Boolean,
     onHand: (rest: ReinventedHeight, byList: Boolean) -> Unit,
+    lens: @Composable (top: Dp, overList: Boolean) -> Unit,
     overMap: @Composable BoxScope.(top: Dp) -> Unit,
 ) {
     val (full, width) = size
@@ -1005,11 +1013,12 @@ private fun BoxScope.ReinventedOverMap(
     }
     // + is ADD_SIZE high, with its own bottom padding under it: its edge stands 12 dp over the sheet's.
     ReinventedSheetAdd(sheet, header, full, ADD_SIZE, parts.add, half)
-    // The rail, the pill and the lens's suggestions, over the map (the full sheet covers the map: none then, and on the way
-    // there they fade as + does, so a finger that holds the list up never reads it through them).
+    // The rail and the pill, over the map (the full sheet covers the map: none then, and on the way there they fade as + does,
+    // so a finger that holds the list up never reads it through them).
     if (settled != ReinventedHeight.List || sheet.targetValue != ReinventedHeight.List) {
         Box(Modifier.matchParentSize().fadesUnder(sheet)) { overMap(header) }
     }
+    lens(header, settled == ReinventedHeight.List)
 }
 
 /** + : asks "Moment or Post?" ([ReinventedCreateChooser]), then opens the Studio or the Pulse composer. */
