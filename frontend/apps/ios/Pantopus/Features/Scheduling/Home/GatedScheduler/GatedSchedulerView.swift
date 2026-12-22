@@ -225,9 +225,10 @@ struct GatedSchedulerView: View {
                 .padding(.vertical, Spacing.s2)
             }
             // The month's first day with something comes to the top, as on the Home calendar: when the month is
-            // turned, when a picked day is cleared, and when the agenda is drawn anew (after a day with nothing).
-            .onChange(of: monthOnShow(beside: beside), initial: true) { before, firstDay in
-                guard let firstDay,
+            // turned, when a picked day is cleared, and when the agenda is drawn anew (after a day with nothing). A turn
+            // or a fold isn't a new month: the agenda stays where it was read to.
+            .onChange(of: monthOnShow, initial: true) { before, firstDay in
+                guard beside, let firstDay,
                       let day = viewModel.days.first(where: { $0.id >= firstDay }),
                       // Drawn anew, it is at its first day already.
                       before != firstDay || day.id != viewModel.days.first?.id else { return }
@@ -236,9 +237,9 @@ struct GatedSchedulerView: View {
         }
     }
 
-    /// The first day of the month beside the agenda; nil without it, and while one day is picked to see alone.
-    private func monthOnShow(beside: Bool) -> String? {
-        beside && viewModel.selectedDay == nil ? viewModel.month?.firstDay : nil
+    /// The first day of the month on show; nil while one day is picked to see alone.
+    private var monthOnShow: String? {
+        viewModel.selectedDay == nil ? viewModel.month?.firstDay : nil
     }
 
     /// Beside the month the days go two across where each keeps a phone's width.

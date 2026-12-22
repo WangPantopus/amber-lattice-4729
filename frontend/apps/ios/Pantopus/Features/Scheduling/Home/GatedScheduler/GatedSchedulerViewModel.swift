@@ -134,6 +134,8 @@ final class GatedSchedulerViewModel {
         let days = direction == .next ? 7 : -7
         guard let shifted = cal.date(byAdding: .day, value: days, to: anchor) else { return }
         weekAnchorIso = HomeAgendaBuilder.weekAnchorIso(for: shifted, calendar: cal)
+        // The strip shows no picked day: one picked in the month would stand alone beside another month.
+        selectedDay = nil
         monthStrip = HomeAgendaBuilder.weekStrip(
             events: events,
             anchorIso: weekAnchorIso,
