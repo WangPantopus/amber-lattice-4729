@@ -4253,6 +4253,9 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
     val switcher: NavigationDrawerSwitcherViewModel = hiltViewModel()
     val switcherState by switcher.state.collectAsStateWithLifecycle()
     var drawerSwitcherOpen by remember { mutableStateOf(false) }
+    // After a start without a connection, or a read that failed, they are read once the phone is back online or the menu
+    // opens: its "Open <Business>" chip and Needs you don't wait for the next launch. The kept business stays closed (L36).
+    LaunchedEffect(online, navDrawerState.targetValue) { if (online) switcher.readMissing() }
     // A business kept from last time shows its menu only once Business Mode is open (R6); until then, Personal.
     val drawerContext =
         (switcherState.context as? NavigationDrawerContext.Personal)?.let { NavigationDrawerContext.Personal(name = currentHandle) }

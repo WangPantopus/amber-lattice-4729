@@ -85,6 +85,9 @@ class NavigationDrawerSwitcherViewModel
         val state: StateFlow<NavigationDrawerSwitcherState> = _state.asStateFlow()
         private var account: String? = null
 
+        /** The Homes and Businesses are being read. */
+        private var reading = false
+
         init {
             viewModelScope.launch {
                 authRepository.state
@@ -113,7 +116,25 @@ class NavigationDrawerSwitcherViewModel
             viewModelScope.launch { load() }
         }
 
+        /**
+         * Reads them again while one of the two hasn't answered yet: a start without a connection, or a read that failed.
+         * Nothing is asked twice while a read is under way, so a normal start asks once.
+         */
+        fun readMissing() {
+            val state = _state.value
+            if (!reading && !(state.homesLoaded && state.businessesLoaded)) refresh()
+        }
+
         private suspend fun load() {
+            reading = true
+            try {
+                readLists()
+            } finally {
+                reading = false
+            }
+        }
+
+        private suspend fun readLists() {
             homesRepository.myHomesCopy()?.let { copy ->
                 if (!_state.value.homesLoaded) _state.value = _state.value.copy(homes = homeTargets(copy))
             }
