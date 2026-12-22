@@ -197,9 +197,9 @@ public struct MailItemDetailShell<
 
     // MARK: - iPad side panel
 
-    /// The narrowest page that holds the piece's column beside the panel.
+    /// The narrowest page that holds the piece's column beside the panel: the width that holds two columns anywhere.
     private static var sidePanelMinimumWidth: CGFloat {
-        760
+        WideLayout.minimumScreenWidth
     }
 
     /// The panel's width, its margins included: a phone's content width, a little more on a big page.

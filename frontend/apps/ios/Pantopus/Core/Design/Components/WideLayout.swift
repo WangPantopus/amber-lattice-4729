@@ -49,29 +49,30 @@ enum WideLayout {
         isPad || BigScreenWatch.shared.isFoldable
     }
 
-    /// The narrowest column of two: an iPhone's content width, where every section already fits.
-    static let minimumColumn: CGFloat = 360
+    /// The narrowest column of two: an iPhone SE's content width, where every section already fits, as Place and Today's.
+    static let minimumColumn: CGFloat = PlaceColumnsSplit.minimumColumn
     /// Between the two columns.
     static let gap = Spacing.s5
-    /// The screen's margin each side of the two columns.
+    /// The screen's margin each side of the two columns, on a screen with room to spare (`margin(in:)`).
     static let margin = Spacing.s5
 
-    /// The narrowest column of two in sections the Duo's fold runs down: an iPhone SE's content width, as Place and
-    /// Today's (the Duo held sideways leaves about 360 pt each side of the fold inside the margins).
-    static func columnMinimum(hinge: PlaceHinge?) -> CGFloat {
-        hinge == nil ? minimumColumn : PlaceColumnsSplit.minimumColumn
+    /// The margin each side of the two columns on a screen this wide: a phone's 16 pt where two only just fit (an iPad
+    /// mini held upright, a 13" one with the side menu open beside the page), 20 pt from 780 pt.
+    static func margin(in width: CGFloat) -> CGFloat {
+        width < 780 ? Spacing.s4 : margin
     }
 
     /// Where two columns go in sections this wide, each on its own side of a fold that runs down them; nil where two
     /// don't fit.
     static func columns(width: CGFloat, hinge: PlaceHinge?) -> PlaceColumnsSplit? {
-        PlaceColumnsSplit(width: width, hinge: hinge, gap: gap, minimumColumn: columnMinimum(hinge: hinge))
+        PlaceColumnsSplit(width: width, hinge: hinge, gap: gap, minimumColumn: minimumColumn)
     }
 
-    /// The narrowest window that holds two columns with the margins: the screen asks the reading column around it for
-    /// the window's whole width from there (`wideColumnsScreen()`).
+    /// The narrowest window that holds two columns with the margins, 738 pt: an iPad mini held upright (744), and a 13"
+    /// iPad held upright with the side menu open beside the page (752, or 744). The screen asks the reading column around
+    /// it for the window's whole width from there (`wideColumnsScreen()`). The open Duo upright (669) keeps one column.
     static var minimumScreenWidth: CGFloat {
-        2 * minimumColumn + gap + 2 * margin
+        2 * minimumColumn + gap + 2 * Spacing.s4
     }
 
     /// The narrowest window that keeps a sidebar beside its screen (the side menu, Business Mode's sub-tabs): an iPad
@@ -100,10 +101,9 @@ enum WideLayout {
         return Array(repeating: GridItem(.flexible(), spacing: spacing, alignment: alignment), count: max(1, phone))
     }
 
-    /// Whether a screen this wide, on this screen at this text size, lays its sections out in two columns. `margin`:
-    /// what the screen keeps each side of them; a page-sized sheet with a phone's 16 pt margins holds two from 772 pt.
-    static func splits(width: CGFloat, margin: CGFloat = Spacing.s5, dynamicTypeSize: DynamicTypeSize) -> Bool {
-        isBigScreen && !dynamicTypeSize.isAccessibilitySize && width >= 2 * minimumColumn + gap + 2 * margin
+    /// Whether a screen this wide, on this screen at this text size, lays its sections out in two columns.
+    static func splits(width: CGFloat, dynamicTypeSize: DynamicTypeSize) -> Bool {
+        isBigScreen && !dynamicTypeSize.isAccessibilitySize && width >= minimumScreenWidth
     }
 }
 
@@ -145,12 +145,15 @@ struct WideColumns<Content: View>: View {
             splits: allowed,
             hinge: hinge,
             gap: WideLayout.gap,
-            minimumColumn: WideLayout.columnMinimum(hinge: hinge),
+            minimumColumn: WideLayout.minimumColumn,
             oneColumnWhenOneSided: true,
             oneSidedWidth: columnWidth - 2 * Spacing.s4
         ) {
             content()
         }
+        // The sections' order (`placeColumn`) is theirs alone: what stands above or under the columns is read before or
+        // after them as written, not between them.
+        .accessibilityElement(children: .contain)
         .environment(\.wideColumnsSplit, splits)
         .environment(\.placeColumnsSplit, splits)
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
@@ -188,7 +191,7 @@ private struct WideColumnsMargins: ViewModifier {
     func body(content: Content) -> some View {
         let wide = WideLayout.splits(width: width, dynamicTypeSize: dynamicTypeSize)
         content
-            .padding(.horizontal, wide ? WideLayout.margin : narrow)
+            .padding(.horizontal, wide ? WideLayout.margin(in: width) : narrow)
             .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
     }
 }
