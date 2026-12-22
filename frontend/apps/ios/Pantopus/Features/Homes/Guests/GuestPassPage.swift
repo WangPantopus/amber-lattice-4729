@@ -14,34 +14,36 @@ struct GuestPassPage: View {
     let passId: String
 
     var body: some View {
-        ScrollView {
-            if let pass = viewModel.pass(passId) {
-                page(pass, isCurrent: viewModel.isCurrent(pass))
-                    .padding(Spacing.s5)
-                    .frame(maxWidth: 560, alignment: .leading)
-                    .frame(maxWidth: .infinity)
+        let pass = viewModel.pass(passId)
+        // When it works and how often it was opened, and past it what its link shows.
+        TwoPartPage(isOn: pass.map { !Self.included($0).isEmpty } ?? false) {
+            if let pass {
+                header(pass, label: GuestPassesListViewModel.displayLabel(pass), isCurrent: viewModel.isCurrent(pass))
+                KeyFactsPanel(rows: GuestPassesListViewModel.facts(pass))
+                    .accessibilityElement(children: .contain)
+                    .accessibilityIdentifier("guestPassPage_facts")
+            }
+        } rest: {
+            if let pass {
+                sections(pass)
+                if viewModel.isCurrent(pass) {
+                    DestructiveButton(title: "Revoke pass") {
+                        viewModel.pendingEvent = .confirmRevoke(
+                            passId: passId,
+                            label: GuestPassesListViewModel.displayLabel(pass)
+                        )
+                    }
+                    .accessibilityIdentifier("guestPassPage_revoke")
+                }
             }
         }
-        .background(Theme.Color.appBg)
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("guestPassPage")
     }
 
-    private func page(_ pass: GuestPassDTO, isCurrent: Bool) -> some View {
-        let label = GuestPassesListViewModel.displayLabel(pass)
-        return VStack(alignment: .leading, spacing: Spacing.s5) {
-            header(pass, label: label, isCurrent: isCurrent)
-            KeyFactsPanel(rows: GuestPassesListViewModel.facts(pass))
-                .accessibilityElement(children: .contain)
-                .accessibilityIdentifier("guestPassPage_facts")
-            sections(pass)
-            if isCurrent {
-                DestructiveButton(title: "Revoke pass") {
-                    viewModel.pendingEvent = .confirmRevoke(passId: passId, label: label)
-                }
-                .accessibilityIdentifier("guestPassPage_revoke")
-            }
-        }
+    /// What the pass's link shows, of what a pass can show.
+    private static func included(_ pass: GuestPassDTO) -> [ChipPicker.Option] {
+        AddGuestSampleData.sectionOptions.filter { pass.includedSections?.contains($0.id) == true }
     }
 
     private func header(_ pass: GuestPassDTO, label: String, isCurrent: Bool) -> some View {
@@ -73,7 +75,7 @@ struct GuestPassPage: View {
     }
 
     @ViewBuilder private func sections(_ pass: GuestPassDTO) -> some View {
-        let included = AddGuestSampleData.sectionOptions.filter { pass.includedSections?.contains($0.id) == true }
+        let included = Self.included(pass)
         if !included.isEmpty {
             VStack(alignment: .leading, spacing: Spacing.s3) {
                 Text("What the link shows")
