@@ -105,6 +105,7 @@ struct HomeTaskGigView: View {
                     .disabled(model.busy || model.loading).accessibilityIdentifier("homeTaskGig.reload")
             }
         }
+        .tellsCardItsHeight()
     }
 
     /// The task as helpers will see it, past the Duo's fold where it runs down the sheet.

@@ -71,8 +71,10 @@ struct HouseholdTaskDetailView: View {
         })
         .sheet(item: $gigPresentation, onDismiss: { resumeCurrentScreen() }, content: { presentation in
             HomeTaskGigView(model: presentation.model)
-                // A long page in a sheet: Apple's page-sized sheet on an iPad, so more of it shows; phones as before.
-                .presentationSizingPageOnIPad()
+                // As wide as a page on an iPad, for what helpers will see beside the form, and as tall as the form: it may
+                // only say why the task can't be published. Phones as before.
+                .cardIdealHeight(900)
+                .presentationSizingPageFittedOnIPad([.large])
         })
         .onChange(of: listedFacts) { _, facts in
             guard let facts else { return }

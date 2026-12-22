@@ -23,6 +23,7 @@ struct GigAssignedAuthorizationView: View {
                     }
                 }
             }
+            .tellsCardItsHeight()
             .navigationTitle("Payment authorization")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {

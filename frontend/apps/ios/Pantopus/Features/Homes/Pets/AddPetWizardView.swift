@@ -107,6 +107,7 @@ private struct SpeciesTile: View {
     let species: PetSpecies
     let isSelected: Bool
     let onTap: () -> Void
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
     var body: some View {
         let palette = species.palette
@@ -127,6 +128,9 @@ private struct SpeciesTile: View {
                 Text(species.label)
                     .pantopusTextStyle(.body)
                     .foregroundStyle(Theme.Color.appText)
+                    // Four across on the open Duo upright, "Hamster" broke before its last letter.
+                    .lineLimit(WideLayout.isBigScreen && !dynamicTypeSize.isAccessibilitySize ? 1 : nil)
+                    .minimumScaleFactor(WideLayout.isBigScreen ? 0.85 : 1)
                 Spacer()
             }
             .padding(Spacing.s3)

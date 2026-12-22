@@ -32,6 +32,7 @@ struct HomeRelationshipView: View {
                         .disabled(model.busy || model.loading).accessibilityIdentifier("homeRelationship.reload")
                 }
             }
+            .tellsCardItsHeight()
             .navigationTitle("Household response")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {

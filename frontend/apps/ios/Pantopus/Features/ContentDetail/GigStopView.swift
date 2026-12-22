@@ -15,6 +15,7 @@ struct GigStopView: View {
                     Text(model.message).accessibilityIdentifier("gigStop.sessionChanged")
                 }
             }
+            .tellsCardItsHeight()
             .navigationTitle(model.displayedAction.label)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {

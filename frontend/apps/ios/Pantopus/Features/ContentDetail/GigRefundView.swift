@@ -18,6 +18,7 @@ struct GigRefundView: View {
                         .accessibilityIdentifier("gigRefund.sessionChanged")
                 }
             }
+            .tellsCardItsHeight()
             .navigationTitle("Refunds and hold releases")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
