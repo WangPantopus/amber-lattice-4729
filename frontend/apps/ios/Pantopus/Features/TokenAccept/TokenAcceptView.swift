@@ -52,10 +52,14 @@ public struct TokenAcceptView: View {
             ? AnyLayout(VStackLayout(alignment: .leading, spacing: Spacing.s2))
             : AnyLayout(HStackLayout())
         return layout {
-            Button("Close") { viewModel.close() }
-                .fixedSize(horizontal: false, vertical: true)
-                .frame(minWidth: 44, minHeight: 44)
-                .accessibilityIdentifier("tokenAcceptClose")
+            Button { viewModel.close() } label: {
+                Text("Close")
+                    .fixedSize(horizontal: false, vertical: true)
+                    .frame(minWidth: 44, minHeight: 44)
+                    .contentShape(Rectangle())
+                    .pointerHighlightsWords()
+            }
+            .accessibilityIdentifier("tokenAcceptClose")
             if !dynamicTypeSize.isAccessibilitySize { Spacer() }
             Text("Invitation")
                 .scaledFont(16, weight: .semibold)

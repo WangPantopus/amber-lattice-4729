@@ -89,6 +89,8 @@ private struct PickerSheetScaffold<Content: View>: View {
     var applyEnabled: Bool
     var onApply: (() -> Void)?
     let onClose: () -> Void
+    /// False while Esc or ⌘↩ would lose something half typed.
+    var takesKeys: Bool
     let content: Content
 
     init(
@@ -100,6 +102,7 @@ private struct PickerSheetScaffold<Content: View>: View {
         applyEnabled: Bool = true,
         onApply: (() -> Void)? = nil,
         onClose: @escaping () -> Void,
+        takesKeys: Bool = true,
         @ViewBuilder content: () -> Content
     ) {
         self.testID = testID
@@ -110,6 +113,7 @@ private struct PickerSheetScaffold<Content: View>: View {
         self.applyEnabled = applyEnabled
         self.onApply = onApply
         self.onClose = onClose
+        self.takesKeys = takesKeys
         self.content = content()
     }
 
@@ -130,6 +134,8 @@ private struct PickerSheetScaffold<Content: View>: View {
         }
         .background(Theme.Color.appSurface)
         .accessibilityIdentifier(testID)
+        .sendsOnCommandReturn(applyLabel ?? "Done", enabled: takesKeys && applyEnabled && onApply != nil) { onApply?() }
+        .closesOnEscape(enabled: takesKeys, perform: onClose)
     }
 
     private var header: some View {
@@ -162,6 +168,7 @@ private struct PickerSheetScaffold<Content: View>: View {
                 .background(Theme.Color.primarySolid)
                 .clipShape(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
                 .shadow(color: Theme.Color.primary600.opacity(0.3), radius: 9, x: 0, y: 4)
+                .pointerLift()
         }
         .buttonStyle(.plain)
         .disabled(!applyEnabled)
@@ -200,6 +207,7 @@ private struct SheetCloseButton: View {
                 .frame(width: 30, height: 30)
                 .background(Theme.Color.appSurfaceSunken)
                 .clipShape(Circle())
+                .pointerLift(cornerRadius: Radii.pill)
         }
         .buttonStyle(.plain)
         .accessibilityLabel("Close")
@@ -269,6 +277,7 @@ private struct GigDeadlineSheet: View {
                 RoundedRectangle(cornerRadius: Radii.lg, style: .continuous)
                     .stroke(Theme.Color.appBorder, lineWidth: 1)
             )
+            .pointerCardHover()
         }
         .buttonStyle(.plain)
         .accessibilityIdentifier("gigPicker.deadline.specific")
@@ -398,6 +407,8 @@ private struct DeadlineCalendar: View {
                     RoundedRectangle(cornerRadius: Radii.md, style: .continuous)
                         .stroke(Theme.Color.appBorder, lineWidth: 1)
                 )
+                .pointerClickArea()
+                .pointerHighlight(cornerRadius: Radii.md)
         }
         .buttonStyle(.plain)
         .accessibilityLabel(label)
@@ -425,6 +436,8 @@ private struct DeadlineCalendar: View {
                             lineWidth: 1.5
                         )
                     )
+                    .pointerClickArea()
+                    .pointerControl(filled: isSelected, cornerRadius: Radii.pill)
                     .frame(maxWidth: .infinity)
             }
             .buttonStyle(.plain)
@@ -550,6 +563,7 @@ private struct PolicyOptionCard: View {
                 RoundedRectangle(cornerRadius: Radii.lg, style: .continuous)
                     .stroke(isSelected ? Theme.Color.primary600 : Theme.Color.appBorder, lineWidth: 1.5)
             )
+            .pointerCardHover()
         }
         .buttonStyle(.plain)
         .padding(.bottom, Spacing.s2 + 2)
@@ -675,7 +689,8 @@ private struct GigTagsSheet: View {
             applyLabel: applyLabel,
             applyIdentifier: "gigPicker.tagsApply",
             onApply: viewModel.dismissPicker,
-            onClose: viewModel.dismissPicker
+            onClose: viewModel.dismissPicker,
+            takesKeys: draft.isEmpty
         ) {
             VStack(alignment: .leading, spacing: Spacing.s0) {
                 inputField
@@ -765,6 +780,7 @@ private struct TagChip: View {
             if removable {
                 Button(action: onRemove) {
                     Icon(.x, size: 13, strokeWidth: 2.6, color: Theme.Color.appTextInverse)
+                        .pointerHighlight(outset: Spacing.s2)
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel("Remove \(label)")
@@ -799,6 +815,7 @@ private struct SuggestionChip: View {
             .overlay(
                 Capsule().stroke(isChosen ? Color.clear : Theme.Color.appBorderStrong, lineWidth: 1)
             )
+            .pointerLift(cornerRadius: Radii.pill)
         }
         .buttonStyle(.plain)
         .accessibilityIdentifier("gigPicker.tagChip")
@@ -873,6 +890,7 @@ private struct CategorySheetTile: View {
                 RoundedRectangle(cornerRadius: Radii.lg, style: .continuous)
                     .stroke(isSelected ? Theme.Color.primary600 : Theme.Color.appBorder, lineWidth: isSelected ? 2 : 1)
             )
+            .pointerLift()
         }
         .buttonStyle(.plain)
         .accessibilityIdentifier("gigPicker.category.\(category.rawValue)")
@@ -900,6 +918,7 @@ private struct PickerChip: View {
                 .overlay(
                     Capsule().stroke(isActive ? Color.clear : Theme.Color.appBorder, lineWidth: 1)
                 )
+                .pointerLift(cornerRadius: Radii.pill)
         }
         .buttonStyle(.plain)
         .accessibilityLabel("\(label)\(isActive ? ", selected" : "")")
@@ -994,6 +1013,7 @@ private struct GigWhenSheet: View {
                                     lineWidth: 1.5
                                 )
                         )
+                        .pointerCardHover()
                     }
                     .buttonStyle(.plain)
                     .accessibilityIdentifier("gigPicker.when.\(type.rawValue)")
@@ -1081,6 +1101,7 @@ private struct GigWhereSheet: View {
                                     lineWidth: 1.5
                                 )
                         )
+                        .pointerCardHover()
                     }
                     .buttonStyle(.plain)
                     .accessibilityIdentifier("gigPicker.where.\(mode.rawValue)")

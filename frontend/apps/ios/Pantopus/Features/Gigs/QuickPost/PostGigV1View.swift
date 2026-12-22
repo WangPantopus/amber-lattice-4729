@@ -503,7 +503,9 @@ private struct PostGigV1AddressSuggestions: View {
         }
         if let error = viewModel.addressSearchError {
             Text(error).pantopusTextStyle(.small)
-            Button("Try search again", action: viewModel.retryAddressSearch)
+            Button(action: viewModel.retryAddressSearch) {
+                Text("Try search again").pointerHighlight(outset: Spacing.s2)
+            }
         }
         ForEach(viewModel.addressSuggestions) { suggestion in
             Button { viewModel.selectAddress(suggestion) } label: {

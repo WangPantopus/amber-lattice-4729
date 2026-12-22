@@ -90,9 +90,11 @@ public struct PostcardVerificationView: View {
             if viewModel.usesSamplePresentation {
                 secondaryActionBlock
             } else {
-                Button("Check postcard status") { Task { await viewModel.loadStatus() } }
-                    .disabled(viewModel.isLoadingStatus || viewModel.isRequestingCode)
-                    .accessibilityIdentifier("postcardCheckStatusCTA")
+                Button { Task { await viewModel.loadStatus() } } label: {
+                    Text("Check postcard status").pointerHighlight(outset: Spacing.s2)
+                }
+                .disabled(viewModel.isLoadingStatus || viewModel.isRequestingCode)
+                .accessibilityIdentifier("postcardCheckStatusCTA")
             }
         }
     }
@@ -121,6 +123,7 @@ public struct PostcardVerificationView: View {
                         .pantopusTextStyle(.body)
                         .fontWeight(.medium)
                         .foregroundStyle(Theme.Color.primaryInk)
+                        .pointerHighlight(outset: Spacing.s2)
                         .frame(maxWidth: .infinity, minHeight: 44)
                 }
                 .accessibilityIdentifier("postcardHaveCodeCTA")
@@ -155,6 +158,7 @@ public struct PostcardVerificationView: View {
                         .pantopusTextStyle(.body)
                         .fontWeight(.medium)
                         .foregroundStyle(Theme.Color.primaryInk)
+                        .pointerHighlight(outset: Spacing.s2)
                         .frame(maxWidth: .infinity, minHeight: 44)
                 }
                 .disabled(viewModel.isRequestingCode)
@@ -198,6 +202,8 @@ private struct PostcardTopBar: View {
                 Button(action: onBack) {
                     Icon(.arrowLeft, size: 22, color: Theme.Color.appText)
                         .frame(width: 44, height: 44)
+                        .contentShape(Rectangle())
+                        .pointerHighlight()
                 }
                 .accessibilityLabel("Back")
                 .accessibilityIdentifier("postcardBackButton")
@@ -591,6 +597,8 @@ private struct DeliveredSecondaryRow: View {
                 }
                 .padding(.horizontal, Spacing.s1)
                 .padding(.vertical, Spacing.s1)
+                .pointerClickArea()
+                .pointerHighlight(cornerRadius: Radii.sm)
             }
             .accessibilityIdentifier("postcardResendCTA")
             Rectangle()

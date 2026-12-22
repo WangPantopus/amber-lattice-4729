@@ -144,6 +144,8 @@ struct ViewAsTopBar: View {
                 Button(action: onBack) {
                     Icon(.chevronLeft, size: 20, strokeWidth: 2.2, color: Theme.Color.appText)
                         .frame(width: 36, height: 36)
+                        .contentShape(Rectangle())
+                        .pointerHighlight()
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel("Back")
@@ -161,6 +163,7 @@ struct ViewAsTopBar: View {
                     .padding(.horizontal, Spacing.s3)
                     .frame(height: 30)
                     .background(Capsule(style: .continuous).fill(Theme.Color.appSurfaceSunken))
+                    .pointerLift(cornerRadius: Radii.pill)
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel("Edit profile")
@@ -576,6 +579,7 @@ struct ViewAsPrivacyFooter: View {
             .padding(.bottom, Spacing.s5)
             .frame(maxWidth: .infinity, alignment: .leading)
             .background(Theme.Color.appSurface)
+            .pointerRowHover()
         }
         .buttonStyle(.plain)
         .overlay(alignment: .top) {

@@ -110,6 +110,7 @@ public struct PlacePickerSheet: View {
         .background(Theme.Color.appSurface)
         .task { await viewModel.load() }
         .accessibilityIdentifier("placePickerSheet")
+        .closesOnEscape("Done", perform: onDismiss)
     }
 
     /// A list as wide as a phone's and a map at least as wide as a small one: a page-wide sheet on an iPad (half of a 13"
@@ -132,12 +133,13 @@ public struct PlacePickerSheet: View {
             }
             ScrollViewReader { proxy in
                 ScrollView {
-                    LazyVStack(alignment: .leading, spacing: Spacing.s2) {
+                    ListKeySections(spacing: Spacing.s2) {
                         listArea
                     }
                     .padding(.horizontal, Spacing.s4)
                     .padding(.bottom, Spacing.s6)
                 }
+                .listKeys(shownPlaces, marked: mapBeside ? pinnedId : nil) { onSelect(PostPlaceTag(place: $0)) }
                 .onChange(of: pinnedId) { _, id in
                     guard let id else { return }
                     withAnimation(.easeInOut(duration: 0.25)) { proxy.scrollTo(id, anchor: .center) }
@@ -156,7 +158,7 @@ public struct PlacePickerSheet: View {
                 .foregroundStyle(Theme.Color.appText)
             HStack {
                 Spacer()
-                Button("Done", action: onDismiss)
+                Button(action: onDismiss) { Text("Done").pointerHighlight(outset: Spacing.s2) }
                     .font(Theme.Font.small)
                     .fontWeight(.bold)
                     .foregroundStyle(Theme.Color.primaryInk)
@@ -179,6 +181,7 @@ public struct PlacePickerSheet: View {
             if !viewModel.searchText.isEmpty {
                 Button { viewModel.searchText = "" } label: {
                     Icon(.x, size: 16, color: Theme.Color.appTextMuted)
+                        .pointerHighlight(outset: Spacing.s2)
                         .hitArea(horizontal: 8, vertical: 8)
                 }
                 .buttonStyle(.plain)
@@ -234,6 +237,7 @@ public struct PlacePickerSheet: View {
                         .stroke(isActive ? .clear : Theme.Color.appBorder, lineWidth: 1)
                 )
                 .clipShape(RoundedRectangle(cornerRadius: Radii.pill, style: .continuous))
+                .pointerLift(cornerRadius: Radii.pill)
         }
         .buttonStyle(.plain)
         .accessibilityLabel(label)
@@ -242,6 +246,14 @@ public struct PlacePickerSheet: View {
     }
 
     // MARK: - List area
+
+    /// The places in the list, top to bottom.
+    private var shownPlaces: [GeoPlace] {
+        let places = viewModel.listedPlaces.filter(placeFilter)
+        guard case let .loaded(_, locality) = viewModel.state else { return places }
+        if viewModel.isSearchOnly { return [] }
+        return places + [showsLocality ? locality : nil].compactMap(\.self)
+    }
 
     @ViewBuilder
     private var listArea: some View {
@@ -369,6 +381,7 @@ public struct PlacePickerSheet: View {
             .padding(.horizontal, Spacing.s4)
             .frame(minHeight: 44)
             .contentShape(Rectangle())
+            .pointerRowHover(cornerRadius: Radii.xl)
         }
         .buttonStyle(.plain)
         .background(Theme.Color.appSurface)
@@ -425,6 +438,7 @@ public struct PlacePickerSheet: View {
             onSelect(PostPlaceTag(place: place))
         }
         .accessibilityIdentifier(identifier)
+        .listKeyHighlight(place.id, cornerRadius: 0)
         // Its own mark, for the list to go to it when its pin is tapped.
         .id(place.id)
     }

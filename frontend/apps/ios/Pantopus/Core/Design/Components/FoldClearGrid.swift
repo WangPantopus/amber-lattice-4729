@@ -20,6 +20,8 @@ struct FoldClearGrid<Content: View>: View {
     let spacing: CGFloat
     var rowSpacing: CGFloat?
     var alignment: Alignment = .top
+    /// Told how many cards lie across, for the arrow keys (`listKeys(_:across:)`).
+    var cardsAcross: Binding<Int>?
     @ViewBuilder let content: () -> Content
 
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
@@ -32,6 +34,10 @@ struct FoldClearGrid<Content: View>: View {
             .frame(minWidth: 0, maxWidth: .infinity, alignment: .leading)
             .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
             .readsPlaceHinge($hinge)
+            // Until it is measured the phone's count stands: the grid's own sum is a single, adaptive column.
+            .onChange(of: width > 0 ? columns.count : phone, initial: true) { _, count in
+                if let cardsAcross, cardsAcross.wrappedValue != count { cardsAcross.wrappedValue = count }
+            }
     }
 
     private var columns: [GridItem] {
