@@ -124,6 +124,8 @@ private enum AppKeys {
     static func run(_ action: AppCommandAction) {
         guard !AppLockManager.shared.isLocked else { return }
         let scene = action.sceneID.flatMap(AppScenes.scene(withID:)) ?? AppScenes.current
+        // A key pressed in a window is using it, as a touch is.
+        AppScenes.shared.use(scene)
         if let presented = scene?.keyWindow?.rootViewController?.presentedViewController, !presented.isBeingDismissed {
             return
         }
@@ -220,7 +222,9 @@ private struct UnseenShortcut: ViewModifier {
                 KeyPlaceProbe(place: place)
                 Button(title) {
                     // The key may have been pressed just as the app locked.
-                    if place.isInUse, !AppLockManager.shared.isLocked { action(place) }
+                    guard place.isInUse, !AppLockManager.shared.isLocked else { return }
+                    AppScenes.shared.use(place.view?.window?.windowScene)
+                    action(place)
                 }
                 .buttonStyle(.plain)
                 .keyboardShortcut(enabled && !AppLockManager.shared.isLocked ? shortcut : nil)
