@@ -20,7 +20,10 @@ public struct ConnectionsView: View {
     public var body: some View {
         ListOfRowsView(dataSource: viewModel)
             // On a big screen a person's profile opens beside the list. A blocked row has none to open.
-            .opensBeside(openBeside, placeholder: "Pick someone to see their profile here.") { row in
+            .opensBeside(
+                openBeside,
+                placeholder: viewModel.selectedTab == ConnectionsTab.blocked ? "" : "Pick someone to see their profile here."
+            ) { row in
                 guard let userId = row.momentsUserId else { return [] }
                 return [HubRoute.publicProfile(userId: userId), YouRoute.publicProfile(userId: userId)]
             }
