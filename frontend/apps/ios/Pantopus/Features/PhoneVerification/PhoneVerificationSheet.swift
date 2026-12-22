@@ -49,7 +49,7 @@ struct PhoneVerificationSheet: View {
             }
         }
         .frame(idealHeight: formHeight)
-        .keepsTypedWords(!model.phone.isEmpty, isBusy: model.isWorking)
+        .keepsTypedWords(model.holdsWork, isBusy: model.isWorking)
         .presentationDetentsFittingContentOnIPad([.medium, .large], dragIndicator: .visible)
         .dismissesKeyboardOnTapOutside()
         .accessibilityIdentifier("phoneVerify")
