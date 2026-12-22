@@ -124,6 +124,8 @@ private enum AppKeys {
     static func run(_ action: AppCommandAction) {
         guard !AppLockManager.shared.isLocked else { return }
         let scene = action.sceneID.flatMap(AppScenes.scene(withID:)) ?? AppScenes.current
+        // A key pressed in a window is using it, as a touch is.
+        AppScenes.shared.use(scene)
         if let presented = scene?.keyWindow?.rootViewController?.presentedViewController, !presented.isBeingDismissed {
             return
         }
@@ -132,8 +134,9 @@ private enum AppKeys {
 }
 
 /// The three go on the window's tab bar view (`RootTabView`), nowhere else: each tab's screens live in a hosting
-/// controller of their own (`RootTabContainer`), and what is offered inside one never reaches the menus. That view
-/// knows the selected tab, so it offers what that tab has, and asks the tab to do it through the tab bar's model.
+/// controller of their own (`RootTabContainer`), and what is offered inside one stays in the menus after the person has
+/// left that page or tab, over what the tab they are in now offers. The tab bar's view knows the selected tab, so it
+/// offers what that tab has, and asks the tab to do it through the tab bar's model.
 extension View {
     /// The tab bar's tabs, in its order, for ⌘1–⌘9.
     func appTabCommands(_ tabs: [AppTabCommand]) -> some View {
@@ -219,7 +222,9 @@ private struct UnseenShortcut: ViewModifier {
                 KeyPlaceProbe(place: place)
                 Button(title) {
                     // The key may have been pressed just as the app locked.
-                    if place.isInUse, !AppLockManager.shared.isLocked { action(place) }
+                    guard place.isInUse, !AppLockManager.shared.isLocked else { return }
+                    AppScenes.shared.use(place.view?.window?.windowScene)
+                    action(place)
                 }
                 .buttonStyle(.plain)
                 .keyboardShortcut(enabled && !AppLockManager.shared.isLocked ? shortcut : nil)

@@ -139,9 +139,7 @@ enum AppWindowLinks {
         shown[sceneID] = link
         guard let scene = AppScenes.scene(withID: sceneID) else { return }
         scene.title = link?.windowTitle
-        var info = scene.session.userInfo ?? [:]
-        info[AppWindowLink.pathKey] = link?.path
-        scene.session.userInfo = info
+        mark(scene.session, with: link)
     }
 
     /// The windows' names go plain with App lock on, and come back with it off. `refreshing`: the person has just
@@ -156,14 +154,24 @@ enum AppWindowLinks {
         }
     }
 
-    /// Someone signed out: the windows opened for a chat, a post or a plan close, except `kept` (the one they are
-    /// in), so none is left with, or comes back to, what the last person had open.
-    static func close(except kept: String?) {
-        for session in UIApplication.shared.openSessions
-            where session.persistentIdentifier != kept && isMarked(session) {
-            shown[session.persistentIdentifier] = nil
+    /// Someone signed out: the windows opened for a chat, a post or a plan close, except the one they are in, so none
+    /// is left with, or comes back to, what the last person had open. Every window says so when it hears of it, in no
+    /// order to rely on; the first does it for all of them.
+    static func signedOut() {
+        let kept = AppScenes.current?.session.persistentIdentifier
+        for session in UIApplication.shared.openSessions where isMarked(session) {
+            set(nil, for: session.persistentIdentifier)
+            // One that isn't up has no scene to go by.
+            mark(session, with: nil)
+            guard session.persistentIdentifier != kept else { continue }
             UIApplication.shared.requestSceneSessionDestruction(session, options: nil)
         }
+    }
+
+    private static func mark(_ session: UISceneSession, with link: AppWindowLink?) {
+        var info = session.userInfo ?? [:]
+        info[AppWindowLink.pathKey] = link?.path
+        session.userInfo = info
     }
 
     private static func isMarked(_ session: UISceneSession) -> Bool {
@@ -242,12 +250,11 @@ private struct OpensWindowLink: ViewModifier {
         let account: String
     }
 
-    /// What has to be known before the link opens; each change is another try.
+    /// What has to be known before a window that comes back opens its link; each change is another try.
     private struct Try: Equatable {
         let sceneID: String?
         let account: String?
         let stored: String
-        let opened: String?
     }
 
     /// What the windows' names go by. An account's App lock setting is read as it signs in; a change without one is the
@@ -277,37 +284,32 @@ private struct OpensWindowLink: ViewModifier {
                 if let id, let link = AppWindowLinks.takeArriving(for: id) { remember(link) }
             }
             .onChange(of: isSignedOut) { _, signedOut in
-                if signedOut { forget(closingOthers: true) }
+                guard signedOut else { return }
+                stored = ""
+                AppWindowLinks.signedOut()
             }
             .onChange(of: Naming(account: account, isLockOn: appLock.preferenceEnabled)) { old, new in
                 // Signing in with the lock on starts locked, and the names were plain already.
                 let switched = new.account != nil && old.account == new.account && !appLock.isLocked
                 AppWindowLinks.rename(refreshing: switched)
             }
-            .task(id: Try(sceneID: sceneID, account: account, stored: stored, opened: opened)) { openIfReady() }
+            .onChange(of: Try(sceneID: sceneID, account: account, stored: stored), initial: true) { openIfReady() }
     }
 
     private func remember(_ link: AppWindowLink) {
         guard let account, let data = try? JSONEncoder().encode(Stored(link: link, account: account)) else { return }
         stored = String(bytes: data, encoding: .utf8) ?? ""
-        opened = nil
+        // From here, not by watching: asked for the same link again, nothing it could watch changes.
+        openIfReady(asked: true)
     }
 
-    private func forget(closingOthers: Bool = false) {
-        if !stored.isEmpty {
-            stored = ""
-            if let sceneID { AppWindowLinks.set(nil, for: sceneID) }
-        }
-        if closingOthers, let sceneID, AppScenes.current?.session.persistentIdentifier == sceneID {
-            AppWindowLinks.close(except: sceneID)
-        }
-    }
-
-    private func openIfReady() {
-        guard let account, let sceneID, !stored.isEmpty, opened != stored else { return }
+    /// `asked`: the window was asked for its link, so it goes there though it has been before.
+    private func openIfReady(asked: Bool = false) {
+        guard let account, let sceneID, !stored.isEmpty, asked || opened != stored else { return }
         guard let saved = try? JSONDecoder().decode(Stored.self, from: Data(stored.utf8)), saved.account == account else {
             // Someone else's, from before they signed in here.
-            forget()
+            stored = ""
+            AppWindowLinks.set(nil, for: sceneID)
             return
         }
         opened = stored
