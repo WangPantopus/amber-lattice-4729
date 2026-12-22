@@ -28,6 +28,12 @@ struct ProfilePieceSheet: View {
     @State private var documentURL: URL?
     @State private var openingDocument: String?
     @State private var documentFailed = false
+    /// The sheet's width: on a page-sized sheet (an iPad) the gallery sits left of the words, else above them.
+    @State private var width: CGFloat = 0
+    @Environment(\.dynamicTypeSize) private var typeSize
+    private var sideBySide: Bool {
+        WideLayout.splits(width: width, dynamicTypeSize: typeSize)
+    }
 
     var body: some View {
         NavigationStack {
@@ -38,6 +44,9 @@ struct ProfilePieceSheet: View {
                     skeleton
                 }
             }
+            .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
+            .wideColumnsScreen() // Side by side the sheet's whole width is used; else the profile's column.
+            .profileColumn()
             .background(Theme.Color.appBg)
             .navigationTitle("Piece")
             .navigationBarTitleDisplayMode(.inline)
@@ -88,10 +97,17 @@ struct ProfilePieceSheet: View {
         let summary = piece.summary
         let shown = piece.attachments.filter { $0.kind == "photo" || $0.kind == "video" }
         let others = piece.attachments.filter { $0.kind != "photo" }
-        return VStack(alignment: .leading, spacing: Spacing.s4) {
-            ProfilePieceGallery(summary: summary, items: shown) { index in
+        // Side by side: the gallery at its side's width and the words beside it. The same two views either way, so the
+        // chosen picture stays.
+        let sideWidth = max(0, (width - 2 * WideLayout.margin - WideLayout.gap) / 2)
+        let layout = sideBySide
+            ? AnyLayout(HStackLayout(alignment: .top, spacing: WideLayout.gap))
+            : AnyLayout(VStackLayout(alignment: .leading, spacing: Spacing.s4))
+        return layout {
+            ProfilePieceGallery(summary: summary, items: shown, besideWidth: sideBySide ? sideWidth : nil) { index in
                 viewing = ProfilePieceViewing(items: shown.compactMap(Self.mediaItem), start: index)
             }
+            .frame(width: sideBySide ? sideWidth : nil)
             VStack(alignment: .leading, spacing: Spacing.s4) {
                 heading(piece)
                 if !piece.howWeKnow.isEmpty {
@@ -125,9 +141,11 @@ struct ProfilePieceSheet: View {
                     ProfilePieceWritten(line: line, position: index)
                 }
             }
-            .padding(.horizontal, Spacing.s4)
+            .padding(.horizontal, sideBySide ? Spacing.s0 : Spacing.s4)
             .padding(.bottom, Spacing.s6)
         }
+        .padding(.horizontal, sideBySide ? WideLayout.margin : Spacing.s0)
+        .padding(.top, sideBySide ? Spacing.s4 : Spacing.s0)
     }
 
     // MARK: Heading
@@ -295,6 +313,9 @@ struct ProfilePieceViewing: Identifiable {
 private struct ProfilePieceGallery: View {
     let summary: ProfilePieceDTO
     let items: [ProfilePieceReadDTO.Attachment]
+    /// Its side's width beside the words, where the big picture is 4:3 with rounded corners; nil in one column, where
+    /// it is 290 pt tall, edge to edge.
+    var besideWidth: CGFloat?
     let onOpen: (Int) -> Void
 
     @State private var shown = 0
@@ -337,8 +358,8 @@ private struct ProfilePieceGallery: View {
                 .padding(10)
                 .accessibilityHidden(true)
             }
-            .frame(height: 290)
-            .clipped()
+            .frame(height: besideWidth.map { min(max(290, $0 * 3 / 4), 600) } ?? 290)
+            .clipShape(RoundedRectangle(cornerRadius: besideWidth == nil ? 0 : Radii.xl, style: .continuous))
             if items.count > 1 {
                 ScrollViewReader { reader in
                     ScrollView(.horizontal, showsIndicators: false) {
