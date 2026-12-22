@@ -325,7 +325,8 @@ struct PlanRequestsScreen: View {
         let later = (viewModel.requests?.pending ?? []).drop { $0.id != request.id }.dropFirst().map(\.id)
         Task {
             guard await send(), let person = request.user.userId else { return }
-            let pending = viewModel.requests?.pending ?? []
+            // The answered one can still be in it, while the list is being read again.
+            let pending = (viewModel.requests?.pending ?? []).filter { $0.id != request.id }
             onPersonLeft(person, (pending.first { later.contains($0.id) } ?? pending.first)?.user.userId)
         }
     }
