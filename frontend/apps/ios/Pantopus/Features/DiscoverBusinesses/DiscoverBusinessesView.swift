@@ -21,7 +21,7 @@ public struct DiscoverBusinessesView: View {
     public var body: some View {
         ListOfRowsView(dataSource: viewModel)
             // On a big screen a business's page opens beside the list; elsewhere a tap pushes it, as before.
-            .opensBeside(openBeside, placeholder: "Pick a business to see its page here.") { row in
+            .opensBeside(openBeside, placeholder: "Pick a business to see its page here.", icon: .store) { row in
                 guard let id = DiscoverBusinessesViewModel.businessId(ofRow: row.id) else { return [] }
                 return [HubRoute.businessProfile(businessId: id), YouRoute.businessProfile(businessId: id)]
             }

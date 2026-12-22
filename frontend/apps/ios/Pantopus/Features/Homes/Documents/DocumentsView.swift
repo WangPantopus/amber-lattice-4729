@@ -18,7 +18,7 @@ struct DocumentsView: View {
 
     var body: some View {
         ListOfRowsView(dataSource: viewModel)
-            .opensBeside(placeholder: "Pick a document to see it here.") { row in
+            .opensBeside(placeholder: "Pick a document to see it here.", icon: .fileText) { row in
                 AnyView(OpenedBesideList { list in
                     DocumentDetailView(
                         homeId: viewModel.homeId,

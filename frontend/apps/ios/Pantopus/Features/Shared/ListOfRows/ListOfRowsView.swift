@@ -94,6 +94,10 @@ public struct ListOfRowsView<DataSource: ListOfRowsDataSource, Header: View>: Vi
     private var besidePlaceholder = ""
     /// The icon over it; nil for the rows' own.
     private var besideIcon: PantopusIcon?
+    /// Its tabs' counts show there too.
+    private var besideShowsCounts = true
+    /// The list has had a row since it was opened.
+    @State private var hasHadRows = false
     /// The rows' own icon, kept while another tab's rows are read.
     @State private var rowsIcon: PantopusIcon?
     /// The row open beside the list.
@@ -125,15 +129,18 @@ public struct ListOfRowsView<DataSource: ListOfRowsDataSource, Header: View>: Vi
     /// with the view `detail` gives for it; a row it gives none for pushes as before. Phones, the closed Duo and narrow
     /// windows keep the list alone and push. `placeholder` shows beside the list while nothing is open, unless the list
     /// is empty or couldn't be read, with the list's title, its tabs' counts and its + action (`BesideListNote`); `icon`
-    /// stands over it, the first row's own if nil. The opened view is told `\.isOpenedBesideList`, so a screen there
-    /// hides its own Back.
+    /// stands over it, the first row's own if nil; `showsCounts` false leaves the counts out, for tabs that count only the
+    /// rows read so far. A list that never had a row keeps the screen to itself. The opened view is told
+    /// `\.isOpenedBesideList`, so a screen there hides its own Back.
     public func opensBeside(
         placeholder: String = "Pick one to see it here.",
         icon: PantopusIcon? = nil,
+        showsCounts: Bool = true,
         _ detail: @escaping @MainActor (RowModel) -> AnyView?
     ) -> Self {
         var copy = self
         copy.besideIcon = icon
+        copy.besideShowsCounts = showsCounts
         copy.besideDetail = detail
         copy.besidePlaceholder = placeholder
         return copy
@@ -145,6 +152,7 @@ public struct ListOfRowsView<DataSource: ListOfRowsDataSource, Header: View>: Vi
                 ListBesideDetail(
                     opened: $openedRow,
                     hasRows: mayHaveRows,
+                    isNew: isNew,
                     onItemChanged: { openedItemChanged() },
                     list: { beside in listColumn(besideTap: openingTap(beside: beside)) },
                     detail: { opened in
@@ -155,7 +163,8 @@ public struct ListOfRowsView<DataSource: ListOfRowsDataSource, Header: View>: Vi
                 .onChange(of: BesideListNote.rowIcon(of: dataSource.state), initial: true) { _, icon in
                     if let icon { rowsIcon = icon }
                 }
-                .onChange(of: loadedRowIDs) { _, ids in
+                .onChange(of: loadedRowIDs, initial: true) { _, ids in
+                    if ids?.isEmpty == false { hasHadRows = true }
                     if let ids { closeOpenedRowOnceGone(from: ids) }
                 }
                 .onChange(of: rowFilter) {
@@ -285,6 +294,12 @@ public struct ListOfRowsView<DataSource: ListOfRowsDataSource, Header: View>: Vi
         return loadedRowIDs?.isEmpty != true
     }
 
+    /// Empty, and never had a row to open, in the other tabs either.
+    private var isNew: Bool {
+        guard case .empty = dataSource.state else { return false }
+        return !hasHadRows && !dataSource.tabs.contains { ($0.count ?? 0) > 0 }
+    }
+
     /// The tab, chip and search the list shows its rows for.
     private var rowFilter: [String?] {
         [dataSource.selectedTab, dataSource.chipStrip?.selectedId, dataSource.searchBar?.text]
@@ -341,7 +356,13 @@ public struct ListOfRowsView<DataSource: ListOfRowsDataSource, Header: View>: Vi
     }
 
     private var besidePlaceholderView: some View {
-        BesideListNote(list: dataSource, line: besidePlaceholder, icon: besideIcon ?? rowsIcon)
+        BesideListNote(
+            list: dataSource,
+            line: besidePlaceholder,
+            icon: besideIcon ?? rowsIcon,
+            // Zeros until the first rows are in.
+            showsCounts: besideShowsCounts && hasShownContent
+        )
     }
 
     @ViewBuilder private func stateBody(besideTap: (@MainActor (RowModel) -> Bool)?) -> some View {

@@ -20,7 +20,7 @@ struct MaintenanceListView: View {
 
     var body: some View {
         ListOfRowsView(dataSource: viewModel)
-            .opensBeside(openBeside, placeholder: "Pick an entry to see it here.") { row in
+            .opensBeside(openBeside, placeholder: "Pick an entry to see it here.", icon: .wrench) { row in
                 [
                     HubRoute.maintenanceDetail(homeId: viewModel.homeId, taskId: row.id),
                     YouRoute.maintenanceDetail(homeId: viewModel.homeId, taskId: row.id)

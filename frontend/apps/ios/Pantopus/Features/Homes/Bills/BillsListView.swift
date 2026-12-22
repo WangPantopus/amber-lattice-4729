@@ -18,7 +18,7 @@ struct BillsListView: View {
 
     var body: some View {
         ListOfRowsView(dataSource: viewModel)
-            .opensBeside(openBeside, placeholder: "Pick a bill to see it here.") { row in
+            .opensBeside(openBeside, placeholder: "Pick a bill to see it here.", icon: .receipt) { row in
                 [
                     HubRoute.billDetail(homeId: viewModel.homeId, billId: row.id),
                     YouRoute.billDetail(homeId: viewModel.homeId, billId: row.id)

@@ -31,7 +31,7 @@ struct EmergencyInfoView: View {
         ListOfRowsView(dataSource: viewModel) {
             EmergencyCall911Banner { viewModel.dialEmergencyNumber() }
         }
-        .opensBeside(placeholder: "Pick an item to see it here.") { row in
+        .opensBeside(placeholder: "Pick an item to see it here.", icon: .siren) { row in
             AnyView(OpenedBesideList { list in
                 EmergencyInfoDetailView(
                     homeId: viewModel.homeId,

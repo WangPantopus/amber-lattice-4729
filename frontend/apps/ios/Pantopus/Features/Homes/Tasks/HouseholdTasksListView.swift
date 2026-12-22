@@ -125,7 +125,7 @@ private extension ListOfRowsView {
     /// On a big screen a task opens beside the list, told its row's status: the row's checkbox changes it too.
     func opensTasks(beside openBeside: OpenBeside?, of viewModel: HouseholdTasksListViewModel) -> Self {
         guard let openBeside else { return self }
-        return opensBeside(placeholder: "Pick a task to see it here.") { row in
+        return opensBeside(placeholder: "Pick a task to see it here.", icon: .listChecks) { row in
             guard let screen = openBeside(
                 HubRoute.householdTaskDetail(homeId: viewModel.homeId, taskId: row.id),
                 YouRoute.householdTaskDetail(homeId: viewModel.homeId, taskId: row.id)

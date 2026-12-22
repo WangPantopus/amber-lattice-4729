@@ -20,7 +20,7 @@ struct MyListingsView: View {
 
     var body: some View {
         ListOfRowsView(dataSource: viewModel)
-            .opensBeside(openBeside, placeholder: "Pick a listing to see it here.") { row in
+            .opensBeside(openBeside, placeholder: "Pick a listing to see it here.", icon: .tag) { row in
                 [HubRoute.listingDetail(listingId: row.id), YouRoute.listingDetail(listingId: row.id)]
             }
             .offlineBanner(isOffline: !NetworkMonitor.shared.isOnline)

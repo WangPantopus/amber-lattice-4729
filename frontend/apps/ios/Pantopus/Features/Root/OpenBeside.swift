@@ -60,10 +60,11 @@ extension ListOfRowsView {
     func opensBeside(
         _ openBeside: OpenBeside?,
         placeholder: String,
+        icon: PantopusIcon? = nil,
         routes: @escaping @MainActor (RowModel) -> [AnyHashable]
     ) -> Self {
         guard let openBeside else { return self }
-        return opensBeside(placeholder: placeholder) { openBeside.first(of: routes($0)) }
+        return opensBeside(placeholder: placeholder, icon: icon) { openBeside.first(of: routes($0)) }
     }
 }
 

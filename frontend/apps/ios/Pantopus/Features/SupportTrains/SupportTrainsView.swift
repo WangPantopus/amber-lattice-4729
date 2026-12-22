@@ -20,7 +20,7 @@ public struct SupportTrainsView: View {
 
     public var body: some View {
         ListOfRowsView(dataSource: viewModel)
-            .opensBeside(openBeside, placeholder: "Pick a train to see it here.") { row in
+            .opensBeside(openBeside, placeholder: "Pick a train to see it here.", icon: .handCoins) { row in
                 [HubRoute.supportTrainDetail(supportTrainId: row.id), YouRoute.supportTrainDetail(supportTrainId: row.id)]
             }
             .accessibilityIdentifier("supportTrains")
