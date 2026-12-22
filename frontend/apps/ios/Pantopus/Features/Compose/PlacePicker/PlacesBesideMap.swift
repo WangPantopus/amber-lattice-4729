@@ -58,15 +58,22 @@ struct PlacesBesideMap<Card: View>: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .clipShape(shape)
         .overlay(shape.stroke(Theme.Color.appBorder, lineWidth: 1))
-        .onAppear { frame() }
-        .onChange(of: places) { old, _ in
-            if subject == framedSubject, !old.isEmpty, camera.positionedByUser { return }
-            frame()
+        .onAppear {
+            // Only the first time: back from another tab, the map is where the person left it.
+            if framedSubject == nil { frameMap() }
+        }
+        .onChange(of: places) { old, places in
+            if camera.positionedByUser {
+                // More of the same list, or a search that found nothing: the map stays where the person put it.
+                if subject == framedSubject, !old.isEmpty { return }
+                if places.isEmpty, center != nil { return }
+            }
+            frameMap()
         }
         .onChange(of: center.map { [$0.latitude, $0.longitude] }) { _, _ in
             guard places.isEmpty else { return }
             if subject == framedSubject, camera.positionedByUser { return }
-            frame()
+            frameMap()
         }
     }
 
@@ -114,7 +121,7 @@ struct PlacesBesideMap<Card: View>: View {
     }
 
     /// Shows the places, or what the list is around while there are none; with neither, the note.
-    private func frame() {
+    private func frameMap() {
         guard let region = Self.region(around: places, center: center) else {
             framedSubject = nil
             return
