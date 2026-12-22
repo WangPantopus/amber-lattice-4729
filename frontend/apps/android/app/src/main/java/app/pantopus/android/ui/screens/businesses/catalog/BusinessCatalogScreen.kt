@@ -256,7 +256,7 @@ fun BusinessCatalogScreen(
                     onRequestDelete = ({ row: BusinessCatalogItemRow -> pendingDelete = row }).takeIf { canManage },
                     storefront =
                         CatalogStorefrontActions(
-                            canImport = importing.available,
+                            canImport = importing.available && canEditItems,
                             onImport = importer::open,
                             onImportChoices = importer::openChoices,
                             connected = posUi.connected,

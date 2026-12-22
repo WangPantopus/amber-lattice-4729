@@ -265,7 +265,8 @@ fun MyOrdersScreen(
                 modifier = Modifier.fillMaxSize(),
             ) {
                 OrdersList(
-                    ui = ui.copy(items = ui.items.filterNot { it.kind == "quote" && it.id in onRequests }),
+                    ui = ui,
+                    onRequests = onRequests,
                     extraTop = extraTop,
                     listTitle = listTitle,
                     empty = empty,
@@ -342,6 +343,8 @@ private fun TabChips(
 @Suppress("LongParameterList")
 private fun OrdersList(
     ui: OrdersUi,
+    /** The quotes that belong to the requests on top: no rows of their own. */
+    onRequests: Set<String>,
     /** "What do you need?" requests (Track A 2A), first in the list; it draws nothing when there are none. */
     top: (@Composable () -> Unit)?,
     extraTop: (@Composable () -> Unit)? = null,
@@ -355,6 +358,7 @@ private fun OrdersList(
     onMore: () -> Unit,
     onRetry: () -> Unit,
 ) {
+    val rows = ui.items.filterNot { it.kind == "quote" && it.id in onRequests }
     LazyColumn(
         modifier = Modifier.fillMaxSize().testTag("customerHub.list"),
         contentPadding = PaddingValues(start = Spacing.s4, end = Spacing.s4, top = Spacing.s2, bottom = Spacing.s10),
@@ -364,7 +368,7 @@ private fun OrdersList(
         top?.let { block -> item(key = "requests") { block() } }
         when {
             ui.loading -> items(4) { Shimmer(width = 328.dp, height = 96.dp, cornerRadius = Radii.lg, modifier = Modifier.fillMaxWidth()) }
-            ui.items.isEmpty() && ui.failed ->
+            rows.isEmpty() && ui.failed ->
                 item {
                     EmptyState(
                         icon = PantopusIcon.AlertCircle,
@@ -374,14 +378,15 @@ private fun OrdersList(
                         onCta = onRetry,
                     )
                 }
-            ui.items.isEmpty() && !ui.hasMore && empty != null -> item(key = "empty") { empty() }
-            ui.items.isEmpty() && !ui.hasMore ->
+            rows.isEmpty() && !ui.hasMore && empty != null -> item(key = "empty") { empty() }
+            rows.isEmpty() && !ui.hasMore ->
                 item { EmptyState(icon = PantopusIcon.ReceiptText, headline = ui.tab.emptyTitle, subcopy = ui.tab.emptyText.orEmpty()) }
             else -> {
-                listTitle?.takeIf { ui.items.isNotEmpty() }?.let { block -> item(key = "listTitle") { block() } }
-                items(ui.items, key = { it.key }) { item -> OrderCard(item, sharing, onOpen, onReview, onShare) }
+                listTitle?.takeIf { rows.isNotEmpty() }?.let { block -> item(key = "listTitle") { block() } }
+                items(rows, key = { it.key }) { item -> OrderCard(item, sharing, onOpen, onReview, onShare) }
                 if (ui.hasMore) {
                     item(key = "more") {
+                        // By what was read, shown or not: a page of hidden quotes alone asks for the next one too.
                         LaunchedEffect(ui.items.size) { onMore() }
                         Box(modifier = Modifier.fillMaxWidth().padding(Spacing.s4), contentAlignment = Alignment.Center) {
                             if (ui.failed) {
