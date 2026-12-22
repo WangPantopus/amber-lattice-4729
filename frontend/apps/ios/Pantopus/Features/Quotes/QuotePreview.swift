@@ -125,7 +125,7 @@ struct QuotePreview: View {
         DraftPreviewCard(
             title: viewModel.title ?? "Quote",
             who: who,
-            date: "Good until \(QuoteTime.lastDayWords(viewModel.lastDay, in: viewModel.timeZone))",
+            date: viewModel.lastDay.map { "Good until \(QuoteTime.lastDayWords($0, in: viewModel.timeZone))" },
             lines: viewModel.typedLines,
             emptyNote: "What you quote shows here as you type.",
             memo: nil
@@ -171,10 +171,11 @@ struct QuotePreview: View {
                         .foregroundStyle(Theme.Color.appTextSecondary)
                         .frame(maxWidth: .infinity, alignment: .trailing)
                 }
-                if let deposit = viewModel.quotedDeposit, deposit <= total {
-                    QuoteAmountRow(label: "Deposit now", text: BusinessMoneyFormat.money(deposit), isQuiet: true)
-                    if deposit < total {
-                        QuoteAmountRow(label: "Balance later", text: BusinessMoneyFormat.money(total - deposit), isQuiet: true)
+                // From the same answer as the total, so the three always add up.
+                if viewModel.has(.deposit), let deposit = viewModel.preview?.depositText {
+                    QuoteAmountRow(label: "Deposit now", text: deposit, isQuiet: true)
+                    if let balance = viewModel.preview?.balanceText {
+                        QuoteAmountRow(label: "Balance later", text: balance, isQuiet: true)
                     }
                 }
             }
@@ -204,8 +205,9 @@ private extension QuoteSendViewModel {
     }
 
     /// The last day it can be accepted, as the server sets it: the one picked, else 14 days from now, and the job's own
-    /// day when it starts before that.
-    var lastDay: Date {
+    /// day when it starts before that. Nil for a Crew Day: its price stands until the day starts, whatever is picked here.
+    var lastDay: Date? {
+        guard dispatch?.isCrewDay != true else { return nil }
         let day = has(.goodUntil) ? goodUntil : Calendar.current.date(byAdding: .day, value: 14, to: Date()) ?? Date()
         return has(.when) ? min(day, startAt) : day
     }
@@ -218,13 +220,6 @@ private extension QuoteSendViewModel {
     /// What they pay in all, worked out by the server; nil until a line has a price.
     var quotedTotal: Int? {
         guard let cents = preview?.quote.customerPaysCents, cents > 0 else { return nil }
-        return cents
-    }
-
-    /// The deposit as typed, once it is one that can be asked for.
-    var quotedDeposit: Int? {
-        guard has(.deposit), depositError == nil,
-              case let .success(cents?) = QuoteDraft.amount(depositText, named: "deposit"), cents > 0 else { return nil }
         return cents
     }
 
