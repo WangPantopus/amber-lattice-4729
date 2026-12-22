@@ -127,15 +127,7 @@ public struct UnboxingView: View {
         }
         .acceptsDroppedPhotos(limit: 1, enabled: takesDrops) { photos in
             guard let photo = photos.first else { return }
-            Task {
-                // Sent as the JPEG the upload says it is (a dropped photo may be a HEIC), its place left out.
-                let made = await Task.detached(priority: .userInitiated) { HolidayCardAttachments.jpeg(from: photo.data) }.value
-                if let made {
-                    await viewModel.capture(photo: made.data)
-                } else {
-                    viewModel.toast = "Couldn't read that photo. Try another one."
-                }
-            }
+            Task { await viewModel.capture(dropped: photo.data) }
         }
     }
 

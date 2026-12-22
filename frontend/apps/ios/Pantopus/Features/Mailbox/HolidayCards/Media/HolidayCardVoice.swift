@@ -4,9 +4,9 @@
 //
 //  A card's own voice greeting (memories plan step 7, `holiday_card_memories`; wave 4 drawings 1-4): recorded here as
 //  AAC-LC in MP4 (mono, about 48 kbps, the server's one format: no converter), at most a frame under 60 seconds, the
-//  microphone asked for only when Record is tapped. An interruption or leaving the app stops it and keeps what was
-//  recorded; it never starts again by itself. Nothing plays by itself either: the player loads the bytes on the first
-//  press, through the card's reader-checked routes, and the length shown is always the server's.
+//  microphone asked for only when Record is tapped. An interruption, leaving the app or putting its window away stops
+//  it and keeps what was recorded; it never starts again by itself. Nothing plays by itself either: the player loads
+//  the bytes on the first press, through the card's reader-checked routes, and the length shown is always the server's.
 //
 
 import AVFoundation
@@ -118,6 +118,13 @@ final class HolidayCardVoiceRecorder {
                 Task { @MainActor in self?.stop() }
             }
         ]
+        // On an iPad its window can leave the screen while another of the app's stays: then the app doesn't leave.
+        guard let window = AppScenes.current else { return }
+        observers.append(
+            center.addObserver(forName: UIScene.willDeactivateNotification, object: window, queue: .main) { [weak self] _ in
+                Task { @MainActor in self?.stop() }
+            }
+        )
     }
 
     private func finish(_ url: URL) {

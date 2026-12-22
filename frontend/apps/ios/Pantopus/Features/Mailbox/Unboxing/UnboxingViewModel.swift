@@ -186,6 +186,24 @@ public final class UnboxingViewModel {
         }
     }
 
+    /// A photo dropped in from another app, the shutter's way: first redrawn as the JPEG the upload says it is (it may be
+    /// a HEIC), its place left out. Busy from then on, so nothing else starts meanwhile and makes the photo lost; what
+    /// had started while the photo came goes first.
+    func capture(dropped data: Data) async {
+        while isBusy {
+            if Task.isCancelled { return }
+            try? await Task.sleep(for: .milliseconds(100))
+        }
+        isBusy = true
+        let made = await Task.detached(priority: .userInitiated) { HolidayCardAttachments.jpeg(from: data) }.value
+        isBusy = false
+        guard let made else {
+            toast = "Couldn't read that photo. Try another one."
+            return
+        }
+        await capture(photo: made.data)
+    }
+
     /// Preview/test shutter: appends the next labeled fixture shot so the
     /// filmstrip still grows without a camera or the network.
     private func appendSeededShot() {

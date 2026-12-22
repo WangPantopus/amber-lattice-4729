@@ -164,6 +164,7 @@ struct ShareInLanding: ViewModifier {
 
     @State private var coordinator = ShareInCoordinator.shared
     @Environment(\.scenePhase) private var scenePhase
+    @Environment(\.appSceneID) private var sceneID
 
     private var published: String {
         "\(account ?? "")|\(name)|\(places)|\(ShareInCoordinator.studioIsPulse)"
@@ -178,15 +179,21 @@ struct ShareInLanding: ViewModifier {
             .onChange(of: scenePhase) { _, phase in
                 if phase == .active { arrive() }
             }
-            .onChange(of: coordinator.arrivals) { _, _ in arrive() }
+            .onChange(of: AppScenes.shared.waiting(coordinator.arrivals, in: sceneID)) { _, _ in arrive() }
             // A share that came while this cover was up waited for it: it opens once the cover has gone.
-            .fullScreenCover(item: $coordinator.presented, onDismiss: { arrive() }, content: { arrival in
-                ShareInCover(arrival: arrival) { coordinator.presented = nil }
-                    .readableColumn()
-            })
+            .fullScreenCover(
+                item: AppScenes.shared.oneWindow($coordinator.presented, "shareIn", in: sceneID),
+                onDismiss: { arrive() },
+                content: { arrival in
+                    ShareInCover(arrival: arrival) { coordinator.presented = nil }
+                        .readableColumn()
+                }
+            )
     }
 
     private func arrive() {
+        // With two windows, the one in use opens it.
+        guard AppScenes.shared.takesLinks(in: sceneID) else { return }
         // Whatever a share opens (a cover here, the Moments composer, the card flow), the tabs' own covers close: the
         // composer opened under the profile cover and was never seen.
         if coordinator.arrive(account: account, tabs: tabs, places: places) { closeCovers() }

@@ -321,6 +321,7 @@ struct MailLocalOffersSection: View {
 @MainActor
 struct MailLocalOffersNavigation: ViewModifier {
     @Bindable var viewModel: MailboxRootViewModel
+    @Environment(\.appSceneID) private var sceneID
 
     func body(content: Content) -> some View {
         content
@@ -349,8 +350,14 @@ struct MailLocalOffersNavigation: ViewModifier {
             }
             // A coupon on a business's Moment: the Home drawer, where the offers are.
             .onReceive(NotificationCenter.default.publisher(for: .mailboxShowOffers)) { _ in
-                viewModel.showOffersIfPending()
+                showOffersIfPending()
             }
-            .onAppear { viewModel.showOffersIfPending() }
+            .onAppear { showOffersIfPending() }
+    }
+
+    /// In the window the coupon was tapped in: another window's Mailbox leaves them be.
+    private func showOffersIfPending() {
+        guard AppScenes.shared.takesLinks(in: sceneID) else { return }
+        viewModel.showOffersIfPending()
     }
 }
