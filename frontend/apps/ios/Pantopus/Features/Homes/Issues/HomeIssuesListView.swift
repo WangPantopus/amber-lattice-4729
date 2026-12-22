@@ -28,7 +28,7 @@ public struct HomeIssuesListView: View {
 
     public var body: some View {
         ListOfRowsView(dataSource: viewModel)
-            .opensBeside(placeholder: "Pick an issue to see it here.") { row in
+            .opensBeside(placeholder: "Pick an issue to see it here.", icon: .wrench) { row in
                 AnyView(HomeIssuePage(viewModel: viewModel, issueId: row.id))
             }
             .accessibilityIdentifier("homeIssuesList")

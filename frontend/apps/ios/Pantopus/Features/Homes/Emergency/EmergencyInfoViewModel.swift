@@ -109,17 +109,30 @@ final class EmergencyInfoViewModel: ListOfRowsDataSource {
         guard emergencies?.isEmpty == false else { return nil }
         return TopBarAction(
             icon: .share,
-            accessibilityLabel: "Share emergency info"
+            accessibilityLabel: "Share emergency info",
+            dialogs: shareList
         ) { [weak self] in
             Task { @MainActor in
-                self?.shareRequested = true
+                self?.shareText = self?.shareSummaryText()
             }
         }
     }
 
-    /// Set by the top-bar share action; `EmergencyInfoView` observes this to
-    /// present the system share sheet, then clears it.
-    var shareRequested = false
+    /// The share list on an iPad, pointing at the Share button; nil where `EmergencyInfoView` opens it as a sheet.
+    private var shareList: (@MainActor @Sendable () -> AnyView)? {
+        guard WideLayout.isPad else { return nil }
+        return { [weak self] in
+            // Read here, so the button is drawn again once there is something to share.
+            let text = self?.shareText
+            return AnyView(Color.clear.systemShareSheet(isPresented: Binding(
+                get: { self?.shareText != nil },
+                set: { if !$0 { self?.shareText = nil } }
+            )) { text.map { [$0] } ?? [] })
+        }
+    }
+
+    /// What the top-bar share action shares, while its share list is open.
+    var shareText: String?
     /// Set by the banner's "Print card" CTA; `EmergencyInfoView` observes
     /// this to render + present the emergency-card PDF, then clears it.
     var printRequested = false
@@ -305,7 +318,7 @@ final class EmergencyInfoViewModel: ListOfRowsDataSource {
         fetchGeneration &+= 1
         emergencies = nil
         canManage = false
-        shareRequested = false
+        shareText = nil
         printRequested = false
         state = .loading
     }

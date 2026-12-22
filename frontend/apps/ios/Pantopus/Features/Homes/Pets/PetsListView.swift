@@ -26,7 +26,7 @@ public struct PetsListView: View {
 
     public var body: some View {
         ListOfRowsView(dataSource: viewModel)
-            .opensBeside(placeholder: "Pick a pet to see the vet and the notes here.") { row in
+            .opensBeside(placeholder: "Pick a pet to see the vet and the notes here.", icon: .pawPrint) { row in
                 AnyView(PetPage(viewModel: viewModel, petId: row.id))
             }
             .offlineBanner(isOffline: !NetworkMonitor.shared.isOnline)

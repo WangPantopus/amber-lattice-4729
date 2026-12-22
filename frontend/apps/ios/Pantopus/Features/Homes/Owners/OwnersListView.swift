@@ -49,7 +49,7 @@ public struct OwnersListView: View {
     public var body: some View {
         ListOfRowsView(dataSource: viewModel)
             // An owner's profile, as the members' list opens it; a tap on a phone does nothing, as before.
-            .opensBeside(openBeside, placeholder: "Pick an owner to see their profile here.") { row in
+            .opensBeside(openBeside, placeholder: "Pick an owner to see their profile here.", icon: .shield) { row in
                 guard let userId = viewModel.profile(ofRow: row.id) else { return [] }
                 return [HubRoute.publicProfile(userId: userId), YouRoute.publicProfile(userId: userId)]
             }
