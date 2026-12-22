@@ -466,22 +466,6 @@ async function main() {
     -- Row numbers in source-id order, so a rebuild from the same files numbers and ties every row the same way.
     CREATE TABLE src AS SELECT row_number() OVER (ORDER BY skey) AS rid, * FROM (${parts.join('\nUNION ALL BY NAME\n')});
     CREATE TABLE fake_brands AS ${fakeBrandsSql('src')};
-    -- Some chains' store finders put the branch in the name: "Grants Pass" for a KeyBank, "SE G St" for a Jiffy Lube.
-    -- A name that is just the town gives way to the chain's; where a finder names its stores so, every one of them does,
-    -- with what else the name says behind it. Agents, dealers and shops with a name of their own keep it.
-    CREATE TABLE branches AS SELECT rid, brand, source = 'alltheplaces' OR coalesce(ovt_dataset = 'AllThePlaces', FALSE) AS finder,
-      coalesce(starts_with(lower(name), lower(city)) AND regexp_full_match(lower(name)[length(city) + 1:], '(,? +[a-z]{2})?( *\\(.*\\))?'), FALSE)
-        OR regexp_full_match(name, '[^,]+, [A-Z]{2}') AS town,
-      coalesce(contains(lower(street), lower(name)), FALSE) AS street_only
-      FROM src WHERE brand_wikidata IS NOT NULL AND name IS NOT NULL
-        AND NOT contains(regexp_replace(lower(name), '[^a-z0-9]+', '', 'g'), left(regexp_replace(lower(brand), '[^a-z0-9]+', '', 'g'), 4));
-    CREATE TABLE branch_finders AS SELECT brand FROM branches
-      JOIN (SELECT brand, count(*) AS n FROM src WHERE brand_wikidata IS NOT NULL
-              AND (source = 'alltheplaces' OR ovt_dataset = 'AllThePlaces') GROUP BY 1) USING (brand)
-      WHERE finder GROUP BY brand, n HAVING count(*) >= n * 0.9 AND count(*) FILTER (WHERE town OR street_only) >= greatest(3, n * 0.08);
-    UPDATE src SET name = CASE WHEN b.town OR b.street_only THEN src.brand ELSE src.brand || ' – ' || src.name END
-      FROM branches b WHERE b.rid = src.rid AND (b.town OR (b.finder AND b.brand IN (SELECT brand FROM branch_finders)));
-    DROP TABLE branches; DROP TABLE branch_finders;
     CREATE VIEW src2 AS SELECT * EXCLUDE (region), ${stateCodeSql('region')} AS state,
       nullif(regexp_extract(postcode, '^\\s*(\\d{5})', 1), '') AS zip5,
       regexp_replace(coalesce(phone, ''), '[^0-9]', '', 'g') AS phone_digits

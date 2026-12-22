@@ -601,10 +601,6 @@ on purpose. That one build passes with 70% of a source's rows and with up to
   phone and no website, 0.2% to 0.35% of the places in seven areas measured.
   `fakeBrandsSql` finds the brands by that pattern.
 
-A few store finders put the branch in the name, "Grants Pass" for a KeyBank.
-Those stores get the chain's name (`branch_finders` in `build.cjs`); an agent,
-a dealer or a shop with a name of its own keeps it.
-
 ## 10. What it costs each month
 
 At AWS's list prices as known to this document's author, not re-read today:
