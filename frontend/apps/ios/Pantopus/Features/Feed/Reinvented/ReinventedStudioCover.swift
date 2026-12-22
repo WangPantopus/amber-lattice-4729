@@ -28,16 +28,21 @@ final class ReinventedStudioPresenter {
     /// The Studio's name among what the app's windows share (`AppScenes.oneWindow`).
     fileprivate static let name = "pulse.studio"
     /// The Studio that came up last, and the window it came up in: itself, not its id. A window iPadOS let go of comes back
-    /// with the same id and without the Studio.
-    private var up: UUID?
-    @ObservationIgnored private weak var upIn: UIWindowScene?
+    /// with the same id and without the Studio. One value, never equal to another: who asked `isOver` asks again each time
+    /// a Studio comes up, the same one too.
+    private struct UpStudio {
+        let request: UUID
+        weak var window: UIWindowScene?
+    }
+
+    private var up: UpStudio?
 
     /// The app window the Studio is up in. None is for a moment after it opened. Nor once its window has gone, until the
     /// person is where Pulse is in front: the next window may be noted for it (`AppScenes`) while it shows another tab.
     private var window: UIWindowScene? {
-        guard let composing, composing.id == up, let upIn,
-              AppScenes.shared.window(showing: composing, Self.name) === upIn else { return nil }
-        return upIn
+        guard let composing, let up, up.request == composing.id, let window = up.window,
+              AppScenes.shared.window(showing: composing, Self.name) === window else { return nil }
+        return window
     }
 
     /// The Studio is in the window the person is using: always, where the app has one window (every iPhone).
@@ -86,8 +91,7 @@ final class ReinventedStudioPresenter {
 
     /// The Studio's cover is up.
     fileprivate func cameUp(_ request: MomentsComposeRequest) {
-        upIn = AppScenes.shared.window(showing: request, Self.name)
-        up = request.id
+        up = UpStudio(request: request.id, window: AppScenes.shared.window(showing: request, Self.name))
     }
 
     /// Opens the Studio, for `context` if there is one. False when one is open already (`hasRoom`), unless this one is
