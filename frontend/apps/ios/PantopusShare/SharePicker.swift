@@ -6,14 +6,15 @@
 //  place in Pantopus the shared thing can go, each a small picture of how it
 //  will look there with its button underneath. A phone shows them in one row;
 //  the larger sheet on an iPad and the open iPhone Duo fills with them, in one
-//  row or two, none of them on the fold while the Duo is half folded. Nobody
+//  row or two, and with what is being shared above them where they leave room,
+//  nothing on the fold while the Duo is half folded (`ShareSheetPlan`). Nobody
 //  signed in: a line saying so and "Open Pantopus".
 //
 
 import SwiftUI
 
 /// The extension is its own bundle, without the app's design tokens: these are the same colours.
-private enum ShareColor {
+enum ShareColor {
     /// `Theme.Color.primaryFill`: white words on it in light and dark.
     static let fill = Color(red: 3 / 255, green: 105 / 255, blue: 161 / 255)
     static let line = Color(uiColor: .separator)
@@ -31,6 +32,12 @@ struct SharePicker: View {
 
     /// The half-folded iPhone Duo's fold where it crosses the cards' part of the sheet, else nil.
     @State private var fold: CGRect?
+    @State private var duoIsOpen = false
+
+    /// An iPad, or the iPhone Duo while it is open. Phones and the closed Duo keep their sheet as it was.
+    private var isBigScreen: Bool {
+        UIDevice.current.userInterfaceIdiom == .pad || duoIsOpen
+    }
 
     var body: some View {
         VStack(spacing: 0) {
@@ -92,13 +99,25 @@ struct SharePicker: View {
 
     private var cards: some View {
         GeometryReader { box in
-            if let grid = ShareCardGrid(count: model.destinations.count, box: box.size, fold: fold) {
-                gridCards(grid)
-            } else {
-                rowOfCards(box)
+            let thing = isBigScreen ? model.thing : nil
+            let plan = ShareSheetPlan(count: model.destinations.count, box: box.size, fold: fold, tallest: thing?.tallest)
+            ZStack(alignment: .topLeading) {
+                if let thing, let area = plan.thing {
+                    SharedThing(thing: thing, picture: model.thumbnail, isVideo: model.startsWithVideo, height: area.height)
+                        .frame(width: area.width, height: area.height)
+                        .offset(x: area.minX, y: area.minY)
+                }
+                if let grid = plan.grid {
+                    gridCards(grid)
+                } else {
+                    rowOfCards(box.size)
+                        .frame(width: plan.row.width, height: plan.row.height)
+                        .offset(x: plan.row.minX, y: plan.row.minY)
+                }
             }
         }
         .readsActiveFold($fold)
+        .readsOpenDuo($duoIsOpen)
     }
 
     /// The large sheet's cards: as large as fit, in one row or two, the last row centered.
@@ -122,10 +141,10 @@ struct SharePicker: View {
     }
 
     /// A phone's cards.
-    private func rowOfCards(_ box: GeometryProxy) -> some View {
+    private func rowOfCards(_ box: CGSize) -> some View {
         Group {
             let destinations = model.destinations
-            let row = ShareCardGrid.phoneRow(count: destinations.count, box: box.size)
+            let row = ShareCardGrid.phoneRow(count: destinations.count, box: box)
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(alignment: .top, spacing: row.gap) {
                     ForEach(destinations, id: \.self) { destination in
@@ -133,13 +152,17 @@ struct SharePicker: View {
                     }
                 }
                 .padding(.horizontal, 16)
-                .frame(minWidth: box.size.width)
+                .frame(minWidth: box.width)
             }
             .frame(maxHeight: .infinity)
         }
     }
 
-    private func card(_ destination: ShareInDestination, width: CGFloat, buttonHeight: CGFloat = 34) -> some View {
+    private func card(
+        _ destination: ShareInDestination,
+        width: CGFloat,
+        buttonHeight: CGFloat = ShareCardGrid.phoneButton
+    ) -> some View {
         Button {
             onPick(destination)
         } label: {
@@ -213,93 +236,21 @@ struct SharePicker: View {
     }
 }
 
-/// How the cards fill the large sheet an iPad and the open iPhone Duo give the extension: in one row, or in two when that
-/// makes them about as large or larger. Nil where it would gain nothing, and on every sheet of a phone and the closed Duo:
-/// none is both 500 pt wide and 440 pt tall under the header, whichever way up, so those keep their one row.
-struct ShareCardGrid: Equatable {
-    /// A phone card's width, the most it gets there.
-    static let phoneWidth: CGFloat = 96
-    /// A card's height for its width: a phone's screen.
-    static let shape: CGFloat = 1.75
-    static let aboveButton: CGFloat = 14
-    static let button: CGFloat = 38
-    static let gap: CGFloat = 20
-    static let rowGap: CGFloat = 20
-    private static let margin: CGFloat = 20
-    private static let widest: CGFloat = 200
-
-    let across: Int
-    let width: CGFloat
-    /// Where the rows are centered: in the whole sheet together, or one each side of the fold.
-    let areas: [CGRect]
-
-    /// `fold`: the iPhone Duo's while it is half folded across `box`; no card lies on it. Held like a laptop, the cards are a
-    /// row above it and a row below when that makes them no smaller (five do, four are larger in one row). Fewer, or with the
-    /// fold down the sheet, take the larger side together.
-    init?(count: Int, box: CGSize, fold: CGRect? = nil) {
-        guard count > 0 else { return nil }
-        if let fold, let sides = Self.sides(of: fold, in: box) {
-            let larger = sides[0].width * sides[0].height >= sides[1].width * sides[1].height ? sides[0] : sides[1]
-            let together = Self.largest(count: count, box: larger.size)
-            let half = (count + 1) / 2
-            let apart = sides.map { Self.width(across: half, rows: 1, box: $0.size) }.min() ?? 0
-            let splits = count > 3 && fold.width > fold.height && apart >= together.width
-            across = splits ? half : together.across
-            width = splits ? apart : together.width
-            areas = splits ? sides : [larger]
-            guard width > 0 else { return nil }
-            return
+private extension View {
+    /// `open`: this is an iPhone Duo, open: its fold is there, flat or half folded. Closed it has none, nor has any other phone.
+    @ViewBuilder
+    func readsOpenDuo(_ open: Binding<Bool>) -> some View {
+        #if compiler(>=6.4)
+        if #available(iOS 27.1, *) {
+            onGeometryChange(for: Bool.self) { proxy in
+                !proxy.reservedRegions(kind: .division, options: .includeInactive).isEmpty
+            } action: { open.wrappedValue = $0 }
+        } else {
+            self
         }
-        guard box.width >= 500, box.height >= 440 else { return nil }
-        (across, width) = Self.largest(count: count, box: box)
-        areas = [CGRect(origin: .zero, size: box)]
-        guard width > Self.phoneRow(count: count, box: box).width else { return nil }
-    }
-
-    /// The rows centered in one of `areas`.
-    func rows<Item>(of items: [Item], in area: Int) -> [[Item]] {
-        let rows = stride(from: 0, to: items.count, by: across).map { Array(items[$0..<min($0 + across, items.count)]) }
-        return areas.count == 1 ? rows : Array(rows.dropFirst(area).prefix(1))
-    }
-
-    /// A phone's row. All of them show at once: four across at the size of the phone's own share cards, five a little
-    /// smaller and closer. Sized for four when there are fewer, so two or three aren't oversized.
-    static func phoneRow(count: Int, box: CGSize) -> (width: CGFloat, gap: CGFloat) {
-        let across = CGFloat(min(max(count, 4), 5))
-        let gap: CGFloat = across > 4 ? 8 : 12
-        return (min(phoneWidth, (box.width - 32 - gap * (across - 1)) / across), gap)
-    }
-
-    /// One row, or two where that makes the cards about as large or larger.
-    private static func largest(count: Int, box: CGSize) -> (across: Int, width: CGFloat) {
-        let one = width(across: count, rows: 1, box: box)
-        let half = (count + 1) / 2
-        let two = width(across: half, rows: 2, box: box)
-        // Two rows fill the sheet: worth cards a little smaller.
-        return count > 3 && two >= one * 0.9 ? (half, two) : (count, one)
-    }
-
-    /// The sheet above and below a fold across it, or left and right of one down it; nil where it isn't inside the sheet.
-    private static func sides(of fold: CGRect, in box: CGSize) -> [CGRect]? {
-        if fold.height > fold.width {
-            guard fold.minX > 0, fold.maxX < box.width else { return nil }
-            return [
-                CGRect(x: 0, y: 0, width: fold.minX, height: box.height),
-                CGRect(x: fold.maxX, y: 0, width: box.width - fold.maxX, height: box.height)
-            ]
-        }
-        guard fold.minY > 0, fold.maxY < box.height else { return nil }
-        return [
-            CGRect(x: 0, y: 0, width: box.width, height: fold.minY),
-            CGRect(x: 0, y: fold.maxY, width: box.width, height: box.height - fold.maxY)
-        ]
-    }
-
-    private static func width(across: Int, rows: Int, box: CGSize) -> CGFloat {
-        let cards = CGFloat(across), lines = CGFloat(rows)
-        let byWidth = (box.width - 2 * margin - gap * (cards - 1)) / cards
-        let byHeight = ((box.height - 2 * margin - rowGap * (lines - 1)) / lines - aboveButton - button) / shape
-        return min(byWidth, byHeight, widest).rounded(.down)
+        #else
+        self
+        #endif
     }
 }
 
