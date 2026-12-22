@@ -283,9 +283,10 @@ private struct HomeAgendaList: View {
             }
             .refreshable { await viewModel.refresh() }
             // The month's first day with something comes to the top: when the month is turned, when a picked day is
-            // cleared, and when the agenda is drawn anew beside it (back from an event, or unfolded).
+            // cleared, and when the agenda is drawn anew beside it (back from an event). Whether the month is beside is
+            // asked, not watched: the month coming in beside the agenda (the Duo opened, an iPad turned) keeps its place.
             .onChange(of: monthOnShow, initial: true) { before, firstDay in
-                guard let firstDay,
+                guard besideMonth, let firstDay,
                       let first = viewModel.agendaSections.first(where: { $0.id >= firstDay }),
                       // Drawn anew, it is at its first day already.
                       before != firstDay || first.id != viewModel.agendaSections.first?.id else { return }
@@ -294,9 +295,9 @@ private struct HomeAgendaList: View {
         }
     }
 
-    /// The first day of the month beside the agenda; nil without it, and while one day is picked to see alone.
+    /// The first day of the month on show; nil while one day is picked to see alone.
     private var monthOnShow: String? {
-        besideMonth && viewModel.selectedDay == nil ? viewModel.month?.firstDay : nil
+        viewModel.selectedDay == nil ? viewModel.month?.firstDay : nil
     }
 
     /// Beside the month each day is one block, so a turned month finds it.

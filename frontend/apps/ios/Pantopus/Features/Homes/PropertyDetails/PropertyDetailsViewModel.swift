@@ -116,7 +116,9 @@ final class PropertyDetailsViewModel {
             // Named report.pdf on the way up: the file's own name stays on the phone.
             let file = MultipartFile(fieldName: "file", filename: "report.pdf", mimeType: "application/pdf", data: data)
             let answer = try await uploader.readDocumentFacts(homeId: homeId, file: file)
-            return HouseholdReadDocument(answer: answer, report: data)
+            // Kept only where it can be shown beside what was read in it.
+            let shown = WideLayout.mayBeBigScreen && answer.message == nil
+            return HouseholdReadDocument(answer: answer, report: shown ? data : nil)
         } catch {
             documents.error = (error as? LocalizedError)?.errorDescription ?? "Couldn't read that file. Please try again."
             return nil

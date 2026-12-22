@@ -14,8 +14,9 @@ struct BesidePanes<Pane: View, Page: View>: View {
     /// False keeps the page alone at any width (nothing to put beside it).
     var isOn = true
     @ViewBuilder let pane: () -> Pane
-    /// `beside` says whether the pane is there, or the page draws its contents itself. The page is the same view in
-    /// both, so a turn or a fold keeps what is scrolled to and open.
+    /// `beside` says whether the pane is there, or the page draws its contents itself. A page that is the same view in
+    /// both keeps its place through a turn or a fold (the calendar's agenda); one that draws two different trees keeps
+    /// what is open and starts it at the top (a file with its list above it, or beside it).
     @ViewBuilder let page: (_ beside: Bool) -> Page
 
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize

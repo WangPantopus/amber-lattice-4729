@@ -18,11 +18,11 @@ struct HouseholdDocumentsState {
     var notice: String?
 }
 
-/// A report just read: what it states, and its own pages to check that against. Only in memory, and only for as long
-/// as the sheet is open.
+/// A report just read: what it states, and on a big screen its own pages to check that against. Only in memory, and
+/// only for as long as the sheet is open.
 struct HouseholdReadDocument: Identifiable {
     let answer: DocumentFactsAnswerDTO
-    let report: Data
+    let report: Data?
 
     var id: DocumentFactsAnswerDTO.ID {
         answer.id
@@ -101,7 +101,7 @@ private let otherAnswer = "__other"
 struct DocumentFactsSheet: View {
     let answer: DocumentFactsAnswerDTO
     /// The PDF the facts were read from, beside them on a big screen.
-    let report: Data
+    let report: Data?
     let onSave: ([DocumentFactsSaveRequest.Fact]) async -> Bool
 
     @Environment(\.dismiss) private var dismiss
@@ -128,10 +128,10 @@ struct DocumentFactsSheet: View {
     var body: some View {
         NavigationStack {
             // On a big screen wide enough, the report itself stands beside what was read in it.
-            BesidePanes(isOn: answer.message == nil) {
+            BesidePanes(isOn: report != nil) {
                 facts
             } page: { beside in
-                if beside {
+                if beside, let report {
                     ReportPages(data: report)
                         .accessibilityLabel("The report")
                         .accessibilityIdentifier("documentFacts_report")

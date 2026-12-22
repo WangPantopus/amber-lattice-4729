@@ -366,12 +366,7 @@ public final class HomeCalendarViewModel: ListOfRowsDataSource {
         agenda.sort { $0.date < $1.date }
 
         monthStrip = makeMonthStripState(entries: agenda, now: nowDate, calendar: cal)
-        month = HomeCalendarMonth.containing(
-            monthDay,
-            counts: agenda.reduce(into: [:]) { $0[$1.isoDate, default: 0] += 1 },
-            now: nowDate,
-            calendar: cal
-        )
+        rebuildMonth()
 
         if agenda.isEmpty {
             state = .empty(
@@ -941,11 +936,6 @@ public final class HomeCalendarViewModel: ListOfRowsDataSource {
     func rebuildAgenda() {
         var cal = calendar
         cal.timeZone = timeZone
-        let onlyUser: String? = switch memberFilter {
-        case .all: nil
-        case .mine: resolvedUserId
-        case let .member(id, _): id
-        }
         let nowDate = now()
         let eventSections = HomeAgendaBuilder.sections(
             events: events,
@@ -954,7 +944,7 @@ public final class HomeCalendarViewModel: ListOfRowsDataSource {
             calendar: cal,
             timeZone: timeZone,
             selectedIsoDate: selectedIsoDate,
-            onlyUserId: onlyUser
+            onlyUserId: onlyUserId
         )
         // Derived task / bill / package due dates share the agenda with the
         // home's own events, under EVERY member filter including "Mine".
@@ -1109,11 +1099,38 @@ public final class HomeCalendarViewModel: ListOfRowsDataSource {
     func selectFilter(_ filter: MemberFilter) {
         memberFilter = filter
         rebuildAgenda()
+        rebuildMonth()
     }
 
     func clearMemberFilter() {
-        memberFilter = .all
-        rebuildAgenda()
+        selectFilter(.all)
+    }
+
+    /// Whose events the chip on shows; nil for everyone's.
+    private var onlyUserId: String? {
+        switch memberFilter {
+        case .all: nil
+        case .mine: resolvedUserId
+        case let .member(id, _): id
+        }
+    }
+
+    /// The month beside the agenda, a day marked where the agenda has something under the chip that is on (task, bill
+    /// and package due dates show under every chip).
+    private func rebuildMonth() {
+        var cal = calendar
+        cal.timeZone = timeZone
+        var counts: [String: Int] = [:]
+        for event in events {
+            if let onlyUserId, !(event.assignedTo ?? []).contains(onlyUserId) { continue }
+            guard let date = Self.parseIsoInstant(event.startAt) else { continue }
+            counts[Self.isoDay(date, calendar: cal), default: 0] += 1
+        }
+        for item in derived {
+            guard let date = Self.parseIsoInstant(item.dateISO, zone: cal.timeZone) else { continue }
+            counts[Self.isoDay(date, calendar: cal), default: 0] += 1
+        }
+        month = HomeCalendarMonth.containing(monthDay, counts: counts, now: now(), calendar: cal)
     }
 
     /// Tap an agenda row: booking-union rows deep-link to the Scheduling
