@@ -32,12 +32,12 @@ final class MyOrdersViewModel {
         orders.filter(\.status.isOpen)
     }
 
-    /// The one to follow now: ready to pick up, else the soonest to be, else the newest.
+    /// The one to follow now: ready to pick up, else the soonest to be. One without a time yet is as soon as possible, so
+    /// it comes before one booked for later; of two alike, the newest.
     var next: StorefrontOrderDTO? {
-        let timed = active.compactMap { order in
-            StorefrontTime.date(order.readyByAt ?? order.scheduledForAt).map { (order: order, at: $0) }
-        }
-        return active.first { $0.status == .ready } ?? timed.min { $0.at < $1.at }?.order ?? active.first
+        active.first { $0.status == .ready } ?? active
+            .map { (order: $0, due: StorefrontTime.date($0.readyByAt ?? $0.scheduledForAt) ?? .distantPast) }
+            .min { $0.due < $1.due }?.order
     }
 
     var past: [StorefrontOrderDTO] {
@@ -176,7 +176,7 @@ struct MyOrdersView: View {
         return BesideListNote(
             icon: .shoppingBag,
             title: Self.words(next),
-            line: [next.business.name, Self.inShort(next)].filter { !$0.isEmpty }.joined(separator: "\n"),
+            line: [next.business.name, Self.inShort(next), Self.pickup(next)].compactMap { $0 }.joined(separator: "\n"),
             // As under the list's own heading; past orders come in pages, so they aren't counted.
             counts: count > 1 ? [.init(label: "On their way", value: count)] : [],
             action: BesideListNote.Action(title: "Follow this order", identifier: "myOrders.openNext") { opened = next.id },
@@ -185,7 +185,8 @@ struct MyOrdersView: View {
     }
 
     /// "2× Iced Latte, 1× Sourdough loaf and 3 more".
-    private static func inShort(_ order: StorefrontOrderDTO) -> String {
+    private static func inShort(_ order: StorefrontOrderDTO) -> String? {
+        guard !order.items.isEmpty else { return nil }
         let more = order.items.count - 2
         let items = order.items.prefix(2).map { "\($0.quantity)\u{00D7} \($0.name)" }.joined(separator: ", ")
         return more > 0 ? "\(items) and \(more) more" : items
@@ -289,8 +290,12 @@ struct MyOrdersView: View {
     private func what(_ order: StorefrontOrderDTO) -> String {
         let items = order.items.map { "\($0.quantity)\u{00D7} \($0.name)" }.joined(separator: ", ")
         let day = StorefrontTime.date(order.placedAt ?? order.createdAt)?.formatted(.dateTime.month(.abbreviated).day())
-        let pickup = order.status == .placed ? order.scheduledPickupText.map { "Pickup \($0)" } : nil
-        return [items, pickup ?? day].compactMap { $0 }.joined(separator: " \u{00B7} ")
+        return [items, Self.pickup(order) ?? day].compactMap { $0 }.joined(separator: " \u{00B7} ")
+    }
+
+    /// When it was asked for, while the business hasn't answered; from then on `words` says it.
+    private static func pickup(_ order: StorefrontOrderDTO) -> String? {
+        order.status == .placed ? order.scheduledPickupText.map { "Pickup \($0)" } : nil
     }
 
     /// Where an order stands, in the words its row shows (the Active segment's pickup rows say the same).
