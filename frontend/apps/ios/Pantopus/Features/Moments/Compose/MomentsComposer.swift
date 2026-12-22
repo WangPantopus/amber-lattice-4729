@@ -66,7 +66,8 @@ struct MomentsComposer: View {
                 model.camera.stop()
             }
         }
-        .sheet(isPresented: Binding(get: { model.asksAdult }, set: { model.asksAdult = $0 })) {
+        // Only an answer puts it away (`confirmAdult`): gone with its window, it is asked again where the Moment goes on.
+        .sheet(isPresented: Binding(get: { model.asksAdult }, set: { _ in })) {
             MomentsAdultSheet(model: model, onDecline: close)
                 .presentationDetentsFittingContentOnIPad([.height(300)])
                 .interactiveDismissDisabled()

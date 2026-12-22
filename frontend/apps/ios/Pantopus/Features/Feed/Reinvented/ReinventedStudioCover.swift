@@ -83,9 +83,11 @@ final class ReinventedStudioPresenter {
         return hasRoom
     }
 
-    /// The open Studio comes up in the window in use, with the Moment as it was; it closes where it was. Asked for again,
-    /// it belongs to that window, and its cover is asked for again too.
+    /// The open Studio comes up in the window in use, with the Moment as it was; it closes where it was. What only its
+    /// screens held goes with them: a sound half recorded, a poll half typed, what was ticked in the library. Asked for
+    /// again, it belongs to that window, and its cover is asked for again too.
     func bringHere() {
+        saysWhere = false
         composing = composing.map { MomentsComposeRequest(model: $0.model, studio: $0.studio, shared: $0.shared) }
     }
 
@@ -177,7 +179,11 @@ struct ReinventedStudioCover: ViewModifier {
                 "You're making a Moment in another window",
                 isPresented: AppScenes.shared.oneWindow($presenter.saysWhere, "pulse.studio.where", in: sceneID)
             ) {
-                Button("Bring it here") { presenter.bringHere() }
+                Button("Bring it here") {
+                    // This window, also when it was asked by voice while another is the one in use.
+                    AppScenes.shared.use(sceneID.flatMap(AppScenes.scene(withID:)))
+                    presenter.bringHere()
+                }
                 Button("Go to it") { presenter.goThere() }
                 Button("Not now", role: .cancel) {}
             } message: {

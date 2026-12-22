@@ -298,6 +298,9 @@ struct MomentsStudioFrontBackEntry: View {
                 open = false
                 // Its window was closed: nothing shows the camera until the Studio comes up in another, which starts it.
                 if let sceneID, AppScenes.scene(withID: sceneID) == nil { return }
+                // Or the Studio was brought to another window, where the camera has started already.
+                let studio = ReinventedStudioPresenter.shared
+                if let open = studio.composing, open.model === model, !studio.isOver(sceneID) { return }
                 if model.wantsCamera { Task { await model.camera.start() } }
             }
         }
