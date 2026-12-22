@@ -92,7 +92,9 @@ final class UnsentReplies {
         words = [:]
     }
 
+    /// Nothing once the session has ended: a box can still write as the signed-in screens go away.
     private func waits(_ text: String) -> Bool {
-        WideLayout.isBigScreen && !text.isEmpty
+        guard case .signedIn = AuthManager.shared.state else { return false }
+        return WideLayout.isBigScreen && !text.isEmpty
     }
 }

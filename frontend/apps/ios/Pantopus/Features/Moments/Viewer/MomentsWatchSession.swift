@@ -55,14 +55,21 @@ final class MomentsWatchSession: Identifiable {
         guard let id = model.moment?.id, replyingTo != id else { return false }
         replyingTo = id
         defer { if replyingTo == id { replyingTo = nil } }
-        // On its way, the words no longer wait for this Moment to be opened again; they do if it doesn't go.
+        // On its way, the words no longer wait for this Moment to be opened again; they do if it doesn't go. Never once
+        // the session has ended: they are private, and the next account may open the same Moment.
         let unsent = UnsentReplies.shared
+        let generation = AuthManager.shared.requestSessionGeneration
         unsent.typed("", toAuthorOf: id)
         guard await model.reply(text) else {
+            guard AuthManager.shared.requestSessionGeneration == generation else { return false }
             if unsent.words(toAuthorOf: id).isEmpty { unsent.typed(text, toAuthorOf: id) }
             return false
         }
-        return model.brief?.id == id
+        if model.brief?.id == id { return true }
+        // It went, and another Moment is up. What was written to this one meanwhile waits without the words that went.
+        let kept = unsent.words(toAuthorOf: id)
+        unsent.typed(kept.hasPrefix(text) ? String(kept.dropFirst(text.count)) : "", toAuthorOf: id)
+        return false
     }
 
     /// The reply box had the keyboard a moment ago and nobody closed it: a fold took it.
