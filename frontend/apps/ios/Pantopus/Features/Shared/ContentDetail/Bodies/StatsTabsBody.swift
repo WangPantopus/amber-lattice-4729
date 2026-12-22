@@ -322,8 +322,7 @@ public struct StatsTabsBody: View {
         }
     }
 
-    /// Live `GET /api/gigs?user_id=…` panel; rows deep-link into gig
-    /// detail through the host's route stack.
+    /// Live `GET /api/gigs?user_id=…` panel; rows deep-link into gig detail through the host's route stack.
     @ViewBuilder private var gigsTabContent: some View {
         if let profileUserId {
             ProfileGigsSection(userId: profileUserId, onOpenGig: onOpenGig)
