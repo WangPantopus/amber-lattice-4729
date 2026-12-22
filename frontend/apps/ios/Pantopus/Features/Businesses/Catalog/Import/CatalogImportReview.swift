@@ -4,7 +4,8 @@
 //
 //  Everything the import found, on one screen (Wave D): what to keep, each price to correct in place, how customers
 //  will get each one, and the button that puts it live. Then what went live, and the one thing still to set up. The
-//  rest of an item is edited in `CatalogImportLineEditor`: beside the list on a wide sheet, in a card elsewhere.
+//  rest of an item is edited in `CatalogImportLineEditor`: beside the list on a wide sheet, in a card elsewhere. While
+//  none is open there, that side says what goes live (`CatalogImportOutlook`).
 //
 
 import SwiftUI
@@ -25,12 +26,7 @@ struct CatalogImportReview: View {
                 CatalogImportLineFields(line: $model.lines[index], categories: model.job?.categories ?? [])
             }
         } placeholder: {
-            Text("Pick an item to change its name, what it is or where it goes.")
-                .scaledFont(15)
-                .foregroundStyle(Theme.Color.appTextSecondary)
-                .multilineTextAlignment(.center)
-                .padding(Spacing.s6)
-                .accessibilityIdentifier("catalogImport.besidePlaceholder")
+            CatalogImportOutlook(model: model) { opened = $0 } toggles: { toggles }
         }
         .onReceive(NotificationCenter.default.publisher(for: UITextField.textDidBeginEditingNotification)) { note in
             // A price is typed over, not into: a tap left of its digits would put the cursor in front of them.
@@ -62,7 +58,8 @@ struct CatalogImportReview: View {
                 ForEach(Array(model.sections.enumerated()), id: \.offset) { _, section in
                     self.section(section.id, name: section.name, beside: beside)
                 }
-                toggles
+                // Beside the list while no item is open; one place at a time.
+                if !beside || opened != nil { toggles }
             }
             .padding(Spacing.s4)
             .frame(maxWidth: 720)
