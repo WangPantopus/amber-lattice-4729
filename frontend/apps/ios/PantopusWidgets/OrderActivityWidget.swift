@@ -25,8 +25,11 @@ struct OrderActivityWidget: Widget {
         } dynamicIsland: { context in
             let face = OrderCardFace(context)
             return DynamicIsland {
+                // Held in from the island's round corners, which cut the tile's corner and the ends of the bar.
                 DynamicIslandExpandedRegion(.leading) {
                     OrderCardTile(face: face, size: 40)
+                        .padding(.leading, 6)
+                        .padding(.top, 14)
                 }
                 DynamicIslandExpandedRegion(.center) {
                     OrderCardWords(face: face)
@@ -35,7 +38,8 @@ struct OrderActivityWidget: Widget {
                 DynamicIslandExpandedRegion(.bottom) {
                     if let reached = face.reached {
                         OrderCardSteps(reached: reached)
-                            .padding(.top, 4)
+                            .padding(.horizontal, 10)
+                            .padding(.vertical, 4)
                     }
                 }
             } compactLeading: {

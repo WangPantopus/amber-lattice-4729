@@ -8,7 +8,7 @@
 //
 
 import ActivityKit
-import Foundation
+import UIKit
 
 @MainActor
 final class LiveCardLink {
@@ -50,6 +50,20 @@ final class LiveCardLink {
         }
     }
 
+    /// The app is in front again: cards an earlier run put up are followed again, and catch up. One that had its last word
+    /// while the app was away goes: what it said is on the order's or the task's page.
+    func resume<Attributes: ActivityAttributes & Sendable>(
+        _ cards: [Activity<Attributes>], as kind: LiveCardKind, about subjectId: (Attributes) -> String
+    ) where Attributes.ContentState: Sendable {
+        for card in cards {
+            switch card.activityState {
+            case .active, .stale: follow(card, as: kind, about: subjectId(card.attributes))
+            case .ended: Task { await card.end(nil, dismissalPolicy: .immediate) }
+            default: break
+            }
+        }
+    }
+
     /// Sign-out: the server lets this phone's cards go with the session, so nothing is sent.
     func stop() {
         watches.values.forEach { $0.cancel() }
@@ -61,15 +75,29 @@ final class LiveCardLink {
     private func sendTokens<Attributes: ActivityAttributes & Sendable>(
         of card: Activity<Attributes>, as kind: LiveCardKind, about subjectId: String
     ) async where Attributes.ContentState: Sendable {
+        // A new card's token comes a second or two after it goes up, and people lock the phone as soon as they have
+        // ordered: without this time from iOS the app was paused before the server had it, and the card stood still.
+        var hold = Self.hold()
+        defer { hold.end() }
         var sent: Data?
         if let token = card.pushToken {
             await send(token, of: card, as: kind, about: subjectId)
             sent = token
+            hold.end()
         }
         for await token in card.pushTokenUpdates where token != sent {
+            if sent != nil { hold = Self.hold() }
             await send(token, of: card, as: kind, about: subjectId)
             sent = token
+            hold.end()
         }
+    }
+
+    /// The short time iOS gives to finish once the app is left. Handed back by `end()`, or when the time is up.
+    private static func hold() -> MomentsBackgroundHold {
+        let hold = MomentsBackgroundHold()
+        hold.id = UIApplication.shared.beginBackgroundTask(withName: "Live card") { hold.end() }
+        return hold
     }
 
     private func send<Attributes: ActivityAttributes & Sendable>(
@@ -99,6 +127,14 @@ final class LiveCardLink {
 
     // MARK: - The card
 
+    /// What a card says. Of several, iOS puts the one with the highest score on top: one that is going on, before one that
+    /// is over (a declined order's card lay over the next order's). The server's pushes carry the same score.
+    static func content<State: Codable & Hashable & Sendable>(
+        _ state: State, staleDate: Date?, over: Bool = false
+    ) -> ActivityContent<State> {
+        ActivityContent(state: state, staleDate: staleDate, relevanceScore: over ? 0 : 1)
+    }
+
     /// Puts a card up. Nil when iOS won't (the app isn't on screen, or the person has live cards off).
     static func put<Attributes: ActivityAttributes & Sendable>(
         up attributes: Attributes, _ content: ActivityContent<Attributes.ContentState>
@@ -116,7 +152,7 @@ final class LiveCardLink {
             if now.over { await card.end(nil, dismissalPolicy: .immediate) }
             return
         }
-        let content = ActivityContent(state: state, staleDate: now.staleAt)
+        let content = content(state, staleDate: now.staleAt, over: now.over)
         if now.over {
             await card.end(content, dismissalPolicy: .after(Date().addingTimeInterval(lingers)))
         } else if card.content.state != state {

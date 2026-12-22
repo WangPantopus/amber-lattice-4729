@@ -12,7 +12,8 @@ Android 16 it asks to be kept at the top of the lock screen, with the time in th
 - **The step and the time, nothing private.** Anyone near the phone can read it: never what was ordered, what it cost, an
   address or an order number.
 - **It never replaces a notice.** Someone who swiped a card away still hears that their order is ready.
-- **It goes when it should:** 20 minutes after the last step, at once when the app is open or the person signs out.
+- **It goes when it should:** 20 minutes after the last step, at once when the app is open or opened, or the person signs out.
+- **What is going on comes first.** Of several cards on an iPhone, one that is over lies under one that isn't.
 - **It says so when it may be old.** With no word by the time something should have happened, the iPhone's card says it may
   be out of date; Android's leaves.
 - An order's card goes up once on each phone: one that was swiped away doesn't come back.

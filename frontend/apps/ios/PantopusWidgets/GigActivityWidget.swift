@@ -25,8 +25,11 @@ struct GigActivityWidget: Widget {
         } dynamicIsland: { context in
             let accent = GigActivityPalette.color(for: context.attributes.categoryKey)
             return DynamicIsland {
+                // Held in from the island's round corner, which cut the tile's.
                 DynamicIslandExpandedRegion(.leading) {
                     GigActivityTile(categoryKey: context.attributes.categoryKey, size: 36)
+                        .padding(.leading, 6)
+                        .padding(.top, 14)
                 }
                 DynamicIslandExpandedRegion(.center) {
                     VStack(alignment: .leading, spacing: 2) {
@@ -36,15 +39,14 @@ struct GigActivityWidget: Widget {
                         Text(context.state.phase.label)
                             .font(.system(size: 12, weight: .semibold))
                             .foregroundStyle(accent)
+                        if let detail = GigActivityCopy.detailLine(for: context.state, isStale: context.isStale) {
+                            Text(detail)
+                                .font(.system(size: 12, weight: .medium))
+                                .foregroundStyle(.secondary)
+                                .lineLimit(1)
+                        }
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
-                }
-                DynamicIslandExpandedRegion(.bottom) {
-                    if let detail = GigActivityCopy.detailLine(for: context.state, isStale: context.isStale) {
-                        Text(detail)
-                            .font(.system(size: 12, weight: .medium))
-                            .foregroundStyle(.secondary)
-                    }
                 }
             } compactLeading: {
                 Image(systemName: GigActivityPalette.symbol(for: context.attributes.categoryKey))

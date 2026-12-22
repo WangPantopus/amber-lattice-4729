@@ -482,6 +482,8 @@ public struct RootTabView: View {
                 Task { await cardDoors.refresh(account: signedInUserID) }
                 // Mail may have come while the app was away.
                 mailBadgeStore.refresh()
+                // So may an order's or a task's last word, on its card on the Lock Screen.
+                ActiveNowStore.shared.cameBack()
             }
             .onChange(of: plansFlags.plans) { _, isOn in
                 // The Plans tab goes with the switch; a reader on it lands on Pulse

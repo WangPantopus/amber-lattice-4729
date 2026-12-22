@@ -43,7 +43,7 @@ final class OrderLiveActivityController {
     func follow(_ order: StorefrontOrderDTO) {
         // No words: it was never sent, or the server is from before live cards.
         guard !isSuppressed, let now = order.card, let state = now.state else { return }
-        let content = ActivityContent(state: state, staleDate: now.staleAt)
+        let content = LiveCardLink.content(state, staleDate: now.staleAt, over: now.over)
         if let card = Card.activities.first(where: { $0.attributes.orderId == order.id && $0.activityState != .dismissed }) {
             if now.over {
                 // The app is open and says it itself.
@@ -60,12 +60,10 @@ final class OrderLiveActivityController {
         link.follow(card, as: .order, about: order.id)
     }
 
-    /// The app is open again: cards an earlier run put up are followed again, and catch up.
+    /// The app is in front again (`LiveCardLink.resume`).
     func resume() {
         guard !isSuppressed else { return }
-        for card in Card.activities where card.activityState == .active || card.activityState == .stale {
-            link.follow(card, as: .order, about: card.attributes.orderId)
-        }
+        link.resume(Card.activities, as: .order) { $0.orderId }
     }
 
     /// Sign-out: nothing of the last account's stays on the Lock Screen.

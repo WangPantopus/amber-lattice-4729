@@ -78,10 +78,7 @@ final class ActiveNowStore {
     func signedIn(account: String?) {
         guard account != self.account else { return }
         self.account = account
-        if account != nil {
-            GigLiveActivityController.shared.resume()
-            OrderLiveActivityController.shared.resume()
-        }
+        cameBack()
         generation += 1
         refreshing?.cancel()
         pickups = []
@@ -91,6 +88,13 @@ final class ActiveNowStore {
         requestsWithQuotes = 0
         businesses = []
         rewardsReady = 0
+    }
+
+    /// The app is in front (opened, or back again): the cards on the Lock Screen are followed, and those that are over go.
+    func cameBack() {
+        guard account != nil else { return }
+        GigLiveActivityController.shared.resume()
+        OrderLiveActivityController.shared.resume()
     }
 
     /// Reads everything again; a newer read replaces one still in flight.

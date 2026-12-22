@@ -265,12 +265,14 @@ async function sendMany(tokens, message) {
  * The JSON of one step of a live card (an iPhone's Live Activity). `state` is the card's ContentState, key for key; the
  * times are epoch seconds, which is what ActivityKit reads. Apple keeps the update with the latest `timestamp`.
  * With an end, `dismissAt` is when the finished card leaves the Lock Screen, and without a `state` it keeps what it said.
+ * Of several cards an iPhone puts the one with the highest score on top: one that is going on, before one that is over.
  */
 function buildCardPayload({ state, timestamp, staleAt = null, over = false, dismissAt = null }) {
   return {
     aps: {
       timestamp,
       event: over ? 'end' : 'update',
+      'relevance-score': over ? 0 : 1,
       ...(state ? { 'content-state': state } : {}),
       ...(staleAt ? { 'stale-date': staleAt } : {}),
       ...(over && dismissAt ? { 'dismissal-date': dismissAt } : {}),

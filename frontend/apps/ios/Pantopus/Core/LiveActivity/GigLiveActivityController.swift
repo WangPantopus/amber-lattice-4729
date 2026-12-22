@@ -42,12 +42,10 @@ public final class GigLiveActivityController: GigLiveActivityControlling {
             || environment["XCODE_RUNNING_FOR_PREVIEWS"] == "1"
     }
 
-    /// The app is open again: cards an earlier run put up are followed again, and catch up.
+    /// The app is in front again (`LiveCardLink.resume`).
     func resume() {
         guard !isSuppressed else { return }
-        for card in Activity<GigActivityAttributes>.activities where card.activityState == .active || card.activityState == .stale {
-            LiveCardLink.shared.follow(card, as: .task, about: card.attributes.gigId)
-        }
+        LiveCardLink.shared.resume(Activity<GigActivityAttributes>.activities, as: .task) { $0.gigId }
     }
 
     /// Sign-out: nothing of the last account's stays on the Lock Screen.
@@ -81,7 +79,7 @@ public final class GigLiveActivityController: GigLiveActivityControlling {
             return
         }
         let moving = phase == .onMyWay || phase == .runningLate
-        let content = ActivityContent(state: state, staleDate: moving ? Date().addingTimeInterval(Self.onTheWay) : nil)
+        let content = LiveCardLink.content(state, staleDate: moving ? Date().addingTimeInterval(Self.onTheWay) : nil)
         if let existing {
             guard existing.content.state != state else { return }
             Task { await existing.update(content) }
