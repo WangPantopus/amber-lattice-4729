@@ -76,6 +76,7 @@ struct AddHomeResultsMap: View {
 struct AddHomeCheckedMap: View {
     let address: AddHomeGeocodedAddress?
     let isChecking: Bool
+    var height = AddHomeMap.height
     @Environment(\.wideColumnsSplit) private var isBeside
 
     var body: some View {
@@ -90,7 +91,7 @@ struct AddHomeCheckedMap: View {
                 onTap: { _ in },
                 card: {}
             )
-            .frame(height: AddHomeMap.height)
+            .frame(height: height)
             .accessibilityElement()
             .accessibilityLabel(place.map { "Map showing \($0.name)" } ?? "")
             .accessibilityIdentifier("addHomeMap")
