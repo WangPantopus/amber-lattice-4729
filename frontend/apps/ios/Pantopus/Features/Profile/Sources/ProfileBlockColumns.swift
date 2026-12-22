@@ -110,8 +110,8 @@ struct ProfileCardColumns<Item, ID: Hashable, Card: View>: View {
     }
 }
 
-/// The two halves of a page inside a stack: beside each other where two phone-wide columns fit (on the open Duo, one
-/// each side of the fold), else one under the other, `spacing` apart, as on a phone.
+/// The two halves of a page inside a stack: beside each other where two phone-wide columns fit, else one under the other,
+/// `spacing` apart, as on a phone and in the open Duo's sheets.
 struct ProfileHalves<Leading: View, Trailing: View>: View {
     /// The gap the stack around it leaves between its parts.
     var spacing: CGFloat = Spacing.s4

@@ -180,6 +180,16 @@ struct ProfileLinkCode: View {
     let name: String
     let onDone: () -> Void
 
+    /// The half-folded Duo's crease where it crosses this page.
+    @State private var fold: CGRect?
+
+    /// Held up across a table: larger on a big screen, but on the Duo standing half folded only as large as the half
+    /// it goes in, which holds the words under it too.
+    private var codeWidth: CGFloat {
+        let standing = fold.map { $0.width > $0.height } ?? false
+        return WideLayout.isBigScreen && !standing ? 440 : 280
+    }
+
     var body: some View {
         VStack(spacing: Spacing.s5) {
             HStack {
@@ -195,8 +205,7 @@ struct ProfileLinkCode: View {
                         .interpolation(.none)
                         .resizable()
                         .scaledToFit()
-                        // Held up across a table: larger on a big screen.
-                        .frame(maxWidth: WideLayout.isBigScreen ? 440 : 280)
+                        .frame(maxWidth: codeWidth)
                         .padding(Spacing.s4)
                         .background(Color.white, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
                         .accessibilityLabel("Code for \(name)'s profile link")
@@ -205,10 +214,13 @@ struct ProfileLinkCode: View {
                     .scaledFont(17, weight: .semibold)
                     .foregroundStyle(Theme.Color.appText)
             }
+            // A phone's least room over the code and under the words, which large text takes from the code.
+            .padding(.vertical, WideLayout.isBigScreen ? 0 : Spacing.s5 + Spacing.s2)
             // On the half-folded Duo, on one side of the fold: a code across the crease doesn't scan.
             .centeredClearOfFold()
         }
         .padding(Spacing.s5)
+        .readsActiveFold($fold)
         .background(Theme.Color.appBg)
     }
 

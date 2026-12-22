@@ -255,8 +255,15 @@ struct ProfileCreditAdder: View {
                         .foregroundStyle(Theme.Color.appTextSecondary)
                         .padding(Spacing.s3)
                 } else {
-                    personRow(name: "Add “\(typed)” as a name", detail: "Said: nobody is asked", portrait: nil, typed: true) {
-                        choose(Pick(userId: nil, name: String(typed.prefix(60)), portraitURL: nil, relation: nil, role: nil))
+                    let name = String(typed.prefix(60))
+                    personRow(
+                        name: "Add “\(typed)” as a name",
+                        detail: "Said: nobody is asked",
+                        portrait: nil,
+                        typed: true,
+                        picked: pick.map { $0.userId == nil && $0.name == name } ?? false
+                    ) {
+                        choose(Pick(userId: nil, name: name, portraitURL: nil, relation: nil, role: nil))
                     }
                 }
             }
