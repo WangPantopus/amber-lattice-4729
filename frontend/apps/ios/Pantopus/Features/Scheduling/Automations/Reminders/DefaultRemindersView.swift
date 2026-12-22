@@ -199,6 +199,7 @@ struct DefaultRemindersView: View {
             .clipShape(Capsule())
             .overlay(Capsule().stroke(style: StrokeStyle(lineWidth: 1.5, dash: [4, 3])).foregroundStyle(Theme.Color.appBorderStrong))
             .pointerLift(cornerRadius: Radii.pill)
+            .hitAreaOnBigScreens(vertical: 5)
         }
         .buttonStyle(.plain)
         .disabled(model.atCap)
@@ -247,6 +248,7 @@ struct DefaultRemindersView: View {
                         .font(.system(size: 11.5, weight: .bold))
                         .foregroundStyle(model.accent)
                         .pointerHighlight(outset: Spacing.s2)
+                        .hitAreaOnBigScreens(horizontal: Spacing.s2, vertical: 15)
                 }
                 .accessibilityIdentifier("reminderEnablePush")
             )

@@ -148,6 +148,7 @@ struct ScheduleVisitView: View {
                             SelectionCheck(isOn: viewModel.whoIsHome.contains(member.id))
                         }
                         .marginRowPointer()
+                        .hitAreaOnBigScreens(horizontal: Spacing.s2, vertical: 6)
                     }
                     .buttonStyle(.plain)
                     if index < viewModel.members.count - 1 {
@@ -251,6 +252,7 @@ struct SelectChipIcon: View {
             )
             .clipShape(RoundedRectangle(cornerRadius: Radii.pill, style: .continuous))
             .pointerCardHover(cornerRadius: Radii.pill)
+            .hitAreaOnBigScreens(vertical: Spacing.s2)
         }
         .buttonStyle(.plain)
         .accessibilityAddTraits(isOn ? [.isButton, .isSelected] : .isButton)

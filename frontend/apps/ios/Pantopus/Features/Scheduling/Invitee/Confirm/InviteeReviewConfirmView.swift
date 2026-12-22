@@ -212,6 +212,7 @@ struct InviteeReviewConfirmView: View {
                 Spacer(minLength: Spacing.s0)
             }
             .marginRowPointer()
+            .hitAreaOnBigScreens(horizontal: Spacing.s2, vertical: 15)
         }
         .buttonStyle(.plain)
         .frame(maxWidth: .infinity, alignment: .leading)

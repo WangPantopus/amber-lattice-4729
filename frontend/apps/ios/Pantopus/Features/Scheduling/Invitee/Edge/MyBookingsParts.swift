@@ -2,9 +2,9 @@
 //  MyBookingsParts.swift
 //  Pantopus
 //
-//  Two parts of My bookings (`MyBookingsView`): the "Session packages" row it
-//  shows in "Orders, bookings & rewards", and the rows it shows while it
-//  loads.
+//  Three parts of My bookings (`MyBookingsView`): the "Session packages" row it
+//  shows in "Orders, bookings & rewards", the "Book again" line under a past
+//  booking, and the rows it shows while it loads.
 //
 
 import SwiftUI
@@ -43,6 +43,37 @@ struct SessionPackagesRow: View {
         .accessibilityElement(children: .combine)
         .accessibilityAddTraits(.isButton)
         .accessibilityIdentifier("activityHub.packages")
+    }
+}
+
+/// "Book again" under a past booking, set off by a line.
+struct BookAgainFooter: View {
+    let identifier: String
+    let onBookAgain: @MainActor () -> Void
+
+    var body: some View {
+        Rectangle()
+            .fill(Theme.Color.appBorder)
+            .frame(height: 1)
+        HStack {
+            Spacer()
+            Button { onBookAgain() } label: {
+                HStack(spacing: 5) {
+                    Icon(.rotateCcw, size: 12, strokeWidth: 2.3, color: Theme.Color.primaryInk)
+                    Text("Book again")
+                        .font(.system(size: 11.5, weight: .bold))
+                        .foregroundStyle(Theme.Color.primaryInk)
+                        .tracking(-0.05)
+                }
+                .frame(minHeight: WideLayout.isBigScreen ? 28 : nil)
+                .pointerHighlightsWords()
+                .hitAreaOnBigScreens(horizontal: Spacing.s2, vertical: Spacing.s2)
+            }
+            .buttonStyle(.plain)
+            .accessibilityIdentifier(identifier)
+        }
+        .padding(.horizontal, 13)
+        .padding(.vertical, Spacing.s2)
     }
 }
 

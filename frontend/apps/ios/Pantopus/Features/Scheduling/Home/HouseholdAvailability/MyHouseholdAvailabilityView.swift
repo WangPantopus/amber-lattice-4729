@@ -277,6 +277,7 @@ private struct DeepLinkRow: View {
             }
             .contentShape(Rectangle())
             .marginRowPointer()
+            .hitAreaOnBigScreens(horizontal: Spacing.s2, vertical: 6)
         }
         .buttonStyle(.plain)
         .accessibilityIdentifier("householdAvailability_editSource")
@@ -361,6 +362,7 @@ private struct GreenSwitch: View {
                     .pantopusShadow(.sm)
             }
             .pointerLift(cornerRadius: Radii.pill)
+            .hitAreaOnBigScreens(horizontal: Spacing.s1, vertical: Spacing.s3)
         }
         .buttonStyle(.plain)
         .disabled(disabled)

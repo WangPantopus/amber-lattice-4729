@@ -112,6 +112,7 @@ struct TerminalStateView: View {
                             .foregroundStyle(Theme.Color.primaryInk)
                     }
                     .pointerHighlightsWords()
+                    .hitAreaOnBigScreens(horizontal: Spacing.s2, vertical: 14)
                 }
                 .buttonStyle(.plain)
                 .accessibilityIdentifier("scheduling.terminalState.bookAgain")

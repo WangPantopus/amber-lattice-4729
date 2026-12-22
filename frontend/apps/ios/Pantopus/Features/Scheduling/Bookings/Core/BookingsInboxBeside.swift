@@ -276,6 +276,34 @@ extension View {
     }
 }
 
+/// What went wrong with a booking's action, over the list until it is closed.
+struct BookingActionBanner: View {
+    let message: String
+    let onClose: () -> Void
+
+    var body: some View {
+        HStack(spacing: Spacing.s2) {
+            Icon(.alertCircle, size: 15, color: Theme.Color.error)
+            Text(message)
+                .font(.system(size: 12, weight: .semibold))
+                .foregroundStyle(Theme.Color.error)
+                .frame(maxWidth: .infinity, alignment: .leading)
+            Button(action: onClose) {
+                Icon(.x, size: 13, color: Theme.Color.error)
+                    .iconPointer()
+                    .hitAreaOnBigScreens(horizontal: 15, vertical: 15)
+            }
+            .buttonStyle(.plain)
+        }
+        .padding(.horizontal, Spacing.s3)
+        .padding(.vertical, Spacing.s2)
+        .background(Theme.Color.errorBg)
+        .clipShape(RoundedRectangle(cornerRadius: Radii.md, style: .continuous))
+        .padding(.horizontal, Spacing.s4)
+        .padding(.top, Spacing.s2)
+    }
+}
+
 /// Where a request stands among those that wait, and the ones above and below it in the list.
 struct BookingQueuePlace {
     let number: Int
@@ -315,6 +343,7 @@ struct BookingQueueSteps: View {
                 .frame(width: 34, height: 34)
                 .contentShape(Rectangle())
                 .pointerHighlight()
+                .hitAreaOnBigScreens(horizontal: 5, vertical: 5)
         }
         .buttonStyle(.plain)
         .disabled(request == nil)

@@ -218,6 +218,7 @@ struct PolicyBlockedView: View {
                     .foregroundStyle(Theme.Color.primaryInk)
             }
             .pointerHighlightsWords()
+            .hitAreaOnBigScreens(horizontal: Spacing.s2, vertical: 15)
             .frame(maxWidth: .infinity)
         }
         .buttonStyle(.plain)
@@ -231,6 +232,7 @@ struct PolicyBlockedView: View {
                 .font(.system(size: 12, weight: .semibold))
                 .foregroundStyle(Theme.Color.appTextSecondary)
                 .pointerHighlightsWords()
+                .hitAreaOnBigScreens(horizontal: Spacing.s2, vertical: 15)
                 .frame(maxWidth: .infinity)
         }
         .buttonStyle(.plain)

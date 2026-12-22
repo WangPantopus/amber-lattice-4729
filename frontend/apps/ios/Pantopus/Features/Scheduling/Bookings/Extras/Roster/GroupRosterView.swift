@@ -278,6 +278,7 @@ struct GroupRosterView: View {
                 )
                 .clickTakesAll()
                 .pointerHighlight(cornerRadius: Radii.md)
+                .hitAreaOnBigScreens(horizontal: Spacing.s2, vertical: Spacing.s2)
         }
         .buttonStyle(.plain)
     }

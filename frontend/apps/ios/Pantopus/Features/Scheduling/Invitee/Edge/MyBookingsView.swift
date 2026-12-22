@@ -256,6 +256,7 @@ struct MyBookingsView: View {
                 .edgeShadow(isSelected ? .sm : nil)
                 .clickTakesAll()
                 .pointerCardHover(cornerRadius: Radii.sm)
+                .hitAreaOnBigScreens(vertical: 7)
         }
         .buttonStyle(.plain)
         .accessibilityIdentifier("scheduling.myBookings.segment.\(title)")
@@ -318,26 +319,7 @@ extension MyBookingsView {
 
             // Past rows: Book again footer (design: my-bookings-frames.jsx:184-189)
             if showBookAgain {
-                Rectangle()
-                    .fill(Theme.Color.appBorder)
-                    .frame(height: 1)
-                HStack {
-                    Spacer()
-                    Button { viewModel.bookAgain(booking) } label: {
-                        HStack(spacing: 5) {
-                            Icon(.rotateCcw, size: 12, strokeWidth: 2.3, color: Theme.Color.primaryInk)
-                            Text("Book again")
-                                .font(.system(size: 11.5, weight: .bold))
-                                .foregroundStyle(Theme.Color.primaryInk)
-                                .tracking(-0.05)
-                        }
-                        .pointerHighlightsWords()
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityIdentifier("scheduling.myBookings.bookAgain.\(booking.id)")
-                }
-                .padding(.horizontal, 13)
-                .padding(.vertical, Spacing.s2)
+                BookAgainFooter(identifier: "scheduling.myBookings.bookAgain.\(booking.id)") { viewModel.bookAgain(booking) }
             }
 
             // Pay footer (design: my-bookings-frames.jsx:191-196), in the server's words.

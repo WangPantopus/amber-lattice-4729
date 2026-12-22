@@ -397,6 +397,7 @@ struct ConfirmBanner: View {
                         }
                         .foregroundStyle(darkForeground)
                         .pointerHighlightsWords()
+                        .hitAreaOnBigScreens(horizontal: Spacing.s2, vertical: 15)
                     }
                     .buttonStyle(.plain)
                     .padding(.top, Spacing.s1)
@@ -671,6 +672,7 @@ struct BookingSummaryCard: View {
                     Icon(answersOpen ? .chevronUp : .chevronDown, size: 15, color: Theme.Color.appTextMuted)
                 }
                 .marginRowPointer()
+                .hitAreaOnBigScreens(horizontal: Spacing.s2, vertical: 14)
             }
             .buttonStyle(.plain)
             if answersOpen {

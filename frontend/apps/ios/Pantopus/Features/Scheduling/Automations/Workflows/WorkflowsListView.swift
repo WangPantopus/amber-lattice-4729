@@ -35,6 +35,7 @@ struct WorkflowsListView: View {
                     Button { model.createWorkflow() } label: {
                         Icon(.plus, size: 19, strokeWidth: 2.2, color: Theme.Color.primaryInk)
                             .pointerHighlight(outset: Spacing.s2)
+                            .hitAreaOnBigScreens(horizontal: 13, vertical: 13)
                     }
                     .accessibilityLabel("New workflow")
                 )
@@ -121,6 +122,7 @@ struct WorkflowsListView: View {
                         .background(Theme.Color.primarySolid)
                         .clipShape(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
                         .pointerLift(cornerRadius: Radii.lg)
+                        .hitAreaOnBigScreens(vertical: 3)
                 }
                 .buttonStyle(.plain)
                 .accessibilityIdentifier("automationsRetry")

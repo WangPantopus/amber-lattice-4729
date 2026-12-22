@@ -117,10 +117,14 @@ struct RescheduleReassignSheet: View {
     private func loadError(_ message: String) -> some View {
         VStack(spacing: Spacing.s2) {
             inlineError(message)
-            Button("Try again") { Task { await viewModel.refresh() } }
-                .scaledFont(15, weight: .semibold)
-                .foregroundStyle(viewModel.accent)
-                .frame(minHeight: 44)
+            Button { Task { await viewModel.refresh() } } label: {
+                Text("Try again")
+                    .pointerHighlightsWords()
+                    .hitAreaOnBigScreens(horizontal: Spacing.s2, vertical: 13)
+            }
+            .scaledFont(15, weight: .semibold)
+            .foregroundStyle(viewModel.accent)
+            .frame(minHeight: 44)
         }
     }
 
@@ -166,6 +170,7 @@ struct RescheduleReassignSheet: View {
             )
             .clipShape(RoundedRectangle(cornerRadius: Radii.pill, style: .continuous))
             .pointerLift(cornerRadius: Radii.pill)
+            .hitAreaOnBigScreens(vertical: Spacing.s2)
         }
         .buttonStyle(.plain)
         .accessibilityIdentifier("scheduling.reschedule.timezone")

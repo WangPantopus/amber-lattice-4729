@@ -83,10 +83,14 @@ struct DateOverridesView: View {
                     .foregroundStyle(Theme.Color.appText)
             }
             Spacer()
-            Button("Done") { dismiss() }
-                .font(Theme.Font.body)
-                .fontWeight(.bold)
-                .foregroundStyle(Theme.Color.primaryInk)
+            Button { dismiss() } label: {
+                Text("Done")
+                    .pointerHighlightsWords()
+                    .hitAreaOnBigScreens(horizontal: Spacing.s2, vertical: 13)
+            }
+            .font(Theme.Font.body)
+            .fontWeight(.bold)
+            .foregroundStyle(Theme.Color.primaryInk)
         }
         .wideColumnsMargins()
         .padding(.vertical, Spacing.s2)
@@ -167,7 +171,8 @@ struct DateOverridesView: View {
                 .kerning(-0.2)
                 .foregroundStyle(Theme.Color.appText)
             Spacer()
-            HStack(spacing: Spacing.s1) {
+            // On a big screen the two are far enough apart for a full tap area each.
+            HStack(spacing: WideLayout.isBigScreen && !isRoomy ? Spacing.s4 : Spacing.s1) {
                 Button {
                     viewModel.stepMonth(-1)
                 } label: {
@@ -175,6 +180,7 @@ struct DateOverridesView: View {
                         .frame(width: isRoomy ? 44 : 28, height: isRoomy ? 44 : 28)
                         .contentShape(Rectangle())
                         .pointerHighlight(cornerRadius: Radii.md)
+                        .hitAreaOnBigScreens(horizontal: isRoomy ? 0 : Spacing.s2, vertical: isRoomy ? 0 : Spacing.s2)
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel("Previous month")
@@ -185,6 +191,7 @@ struct DateOverridesView: View {
                         .frame(width: isRoomy ? 44 : 28, height: isRoomy ? 44 : 28)
                         .contentShape(Rectangle())
                         .pointerHighlight(cornerRadius: Radii.md)
+                        .hitAreaOnBigScreens(horizontal: isRoomy ? 0 : Spacing.s2, vertical: isRoomy ? 0 : Spacing.s2)
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel("Next month")
@@ -397,7 +404,10 @@ struct DateOverridesView: View {
                         .font(.system(size: 12, weight: .semibold))
                         .foregroundStyle(Theme.Color.primaryInk)
                 }
+                // Right under the last block: some of its height is its own, so a tap on the block opens the block.
+                .frame(minHeight: WideLayout.isBigScreen ? 28 : nil)
                 .pointerHighlightsWords()
+                .hitAreaOnBigScreens(horizontal: Spacing.s2, vertical: Spacing.s2)
             }
             .buttonStyle(.plain)
             .accessibilityLabel("Add a time block to this day")
@@ -421,6 +431,7 @@ struct DateOverridesView: View {
             .background(Theme.Color.primary600)
             .clipShape(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
             .pointerLift(cornerRadius: Radii.lg)
+            .hitAreaOnBigScreens(vertical: 1)
         }
         .buttonStyle(.plain)
         .disabled(!viewModel.canAddCustom)
@@ -449,6 +460,7 @@ struct DateOverridesView: View {
             .padding(.vertical, Spacing.s1)
             .contentShape(Rectangle())
             .marginRowPointer()
+            .hitAreaOnBigScreens(horizontal: Spacing.s2, vertical: 3)
         }
         .buttonStyle(.plain)
         .accessibilityIdentifier("scheduling.dateOverrides.rangeLink")
@@ -474,9 +486,13 @@ struct DateOverridesView: View {
                         .foregroundStyle(Theme.Color.appText)
                 }
                 Spacer()
-                Button("Cancel") { viewModel.isRange = false }
-                    .font(Theme.Font.body)
-                    .foregroundStyle(Theme.Color.appTextSecondary)
+                Button { viewModel.isRange = false } label: {
+                    Text("Cancel")
+                        .pointerHighlightsWords()
+                        .hitAreaOnBigScreens(horizontal: Spacing.s2, vertical: 13)
+                }
+                .font(Theme.Font.body)
+                .foregroundStyle(Theme.Color.appTextSecondary)
             }
             .closesOnEscape("Cancel") { viewModel.isRange = false }
             DatePicker(
@@ -509,6 +525,7 @@ struct DateOverridesView: View {
                 .background(Theme.Color.primary600)
                 .clipShape(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
                 .pointerLift(cornerRadius: Radii.lg)
+                .hitAreaOnBigScreens(vertical: 1)
             }
             .buttonStyle(.plain)
             Spacer()
@@ -600,6 +617,7 @@ struct DateOverridesView: View {
                     .frame(width: 30, height: 30)
                     .clickTakesAll()
                     .pointerHighlight(cornerRadius: Radii.md)
+                    .hitAreaOnBigScreens(horizontal: 7, vertical: 7)
             }
             .buttonStyle(.plain)
             .accessibilityLabel("Delete override for \(OverrideFormatting.displayDate(entry.date))")

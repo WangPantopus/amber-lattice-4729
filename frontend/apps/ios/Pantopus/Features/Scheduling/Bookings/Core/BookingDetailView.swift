@@ -85,6 +85,7 @@ struct BookingDetailView: View {
                         .frame(width: 34, height: 34)
                         .clickTakesAll()
                         .pointerHighlight(cornerRadius: Radii.md)
+                        .hitAreaOnBigScreens(horizontal: 5, vertical: 5)
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel("Back")
@@ -108,8 +109,10 @@ struct BookingDetailView: View {
                         .frame(width: 34, height: 34)
                         .clickTakesAll()
                         .pointerHighlight(cornerRadius: Radii.md)
+                        .menuRoom(horizontal: 5, vertical: 5)
                 }
                 .accessibilityLabel("More actions")
+                .menuRoomBack(horizontal: 5, vertical: 5)
             }
         }
         .padding(.horizontal, Spacing.s2)
@@ -236,10 +239,14 @@ struct BookingDetailView: View {
                 let labels = ["going": "Going", "maybe": "Maybe", "declined": "Not going"]
                 Text("Your response: \(labels[participant.rsvpStatus ?? ""] ?? "Not answered")")
                 if booking.status == "pending" || booking.status == "confirmed" {
-                    HStack(spacing: Spacing.s3) {
+                    HStack(spacing: WideLayout.isBigScreen ? Spacing.s6 : Spacing.s3) {
                         ForEach(["going", "maybe", "declined"], id: \.self) { value in
-                            Button(labels[value] ?? value) {
+                            Button {
                                 Task { await viewModel.respond(value) }
+                            } label: {
+                                Text(labels[value] ?? value)
+                                    .pointerHighlightsWords()
+                                    .hitAreaOnBigScreens(horizontal: Spacing.s3, vertical: Spacing.s3)
                             }
                             .disabled(viewModel.savingRsvp)
                         }

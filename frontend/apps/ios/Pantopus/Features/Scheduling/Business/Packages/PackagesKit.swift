@@ -269,6 +269,26 @@ extension View {
         if WideLayout.isPad { contentShape(Rectangle()) } else { self }
     }
 
+    /// A menu opens only inside its label's own frame, where `hitAreaOnBigScreens` does nothing for it: on a big screen
+    /// this makes the label itself larger. Put it last in the label, and `menuRoomBack` with the same numbers on the menu,
+    /// so what stands around it stays where it was. An iPhone keeps the tap area it had.
+    @ViewBuilder
+    func menuRoom(horizontal: CGFloat = 0, vertical: CGFloat = 0) -> some View {
+        if WideLayout.mayBeBigScreen {
+            padding(.horizontal, WideLayout.isBigScreen ? horizontal : 0)
+                .padding(.vertical, WideLayout.isBigScreen ? vertical : 0)
+                .contentShape(Rectangle())
+        } else {
+            self
+        }
+    }
+
+    /// Takes back from the layout what `menuRoom` gave the menu's label.
+    func menuRoomBack(horizontal: CGFloat = 0, vertical: CGFloat = 0) -> some View {
+        padding(.horizontal, WideLayout.isBigScreen ? -horizontal : 0)
+            .padding(.vertical, WideLayout.isBigScreen ? -vertical : 0)
+    }
+
     /// `pointerRowHover` (or a card's, with its `cornerRadius`) only where a tap opens something: a row this person's
     /// role may only read stays plain under the pointer.
     @ViewBuilder

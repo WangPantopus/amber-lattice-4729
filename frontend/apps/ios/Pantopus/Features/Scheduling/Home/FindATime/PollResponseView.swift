@@ -223,6 +223,7 @@ struct PollResponseView: View {
                 .clipShape(RoundedRectangle(cornerRadius: Radii.sm, style: .continuous))
                 .contentShape(Rectangle())
                 .pointerCardHover(cornerRadius: Radii.sm)
+                .hitAreaOnBigScreens(vertical: 7)
         }
         .buttonStyle(.plain)
         .disabled(viewModel.isClosed)

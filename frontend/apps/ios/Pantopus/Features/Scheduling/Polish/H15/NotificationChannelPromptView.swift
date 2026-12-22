@@ -68,6 +68,7 @@ struct NotificationChannelPromptView: View {
                     Button { viewModel.dismiss() } label: {
                         Icon(.x, size: 18, color: Theme.Color.appTextSecondary)
                             .iconPointer()
+                            .hitAreaOnBigScreens(horizontal: 13, vertical: 13)
                     }
                     .buttonStyle(.plain)
                     .accessibilityLabel("Close")
@@ -116,11 +117,16 @@ struct NotificationChannelPromptView: View {
     private var codeEntry: some View {
         VStack(spacing: Spacing.s3) {
             CodeBoxField(code: $viewModel.code, accent: viewModel.accent)
-            Button("Resend code") { viewModel.resendCode() }
-                .font(Theme.Font.small)
-                .fontWeight(.semibold)
-                .foregroundStyle(viewModel.accent)
-                .accessibilityIdentifier("scheduling.notificationPrompt.resend")
+            Button { viewModel.resendCode() } label: {
+                Text("Resend code")
+                    .frame(minHeight: WideLayout.isBigScreen ? 20 : nil)
+                    .pointerHighlightsWords()
+                    .hitAreaOnBigScreens(horizontal: Spacing.s2, vertical: Spacing.s3)
+            }
+            .font(Theme.Font.small)
+            .fontWeight(.semibold)
+            .foregroundStyle(viewModel.accent)
+            .accessibilityIdentifier("scheduling.notificationPrompt.resend")
         }
     }
 

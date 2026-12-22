@@ -170,8 +170,10 @@ struct BookingRowView: View {
                 .frame(width: 28, height: 28)
                 .contentShape(Rectangle())
                 .pointerHighlight()
+                .menuRoom(horizontal: Spacing.s2, vertical: Spacing.s2)
         }
         .accessibilityLabel("More actions")
+        .menuRoomBack(horizontal: Spacing.s2, vertical: Spacing.s2)
     }
 
     private var quickActions: some View {
@@ -189,6 +191,7 @@ struct BookingRowView: View {
                 )
                 .clickTakesAll()
                 .pointerHighlight(cornerRadius: Radii.lg)
+                .hitAreaOnBigScreens(vertical: Spacing.s1)
             }
             .buttonStyle(.plain)
             .accessibilityLabel("Decline \(booking.inviteeName ?? "Guest")")
@@ -203,6 +206,7 @@ struct BookingRowView: View {
                 .background(mainButtonKind == .business ? Theme.Color.businessSolid : Theme.Color.primarySolid)
                 .clipShape(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
                 .pointerLift(cornerRadius: Radii.lg)
+                .hitAreaOnBigScreens(vertical: Spacing.s1)
             }
             .buttonStyle(.plain)
             .accessibilityLabel("Approve \(booking.inviteeName ?? "Guest")")

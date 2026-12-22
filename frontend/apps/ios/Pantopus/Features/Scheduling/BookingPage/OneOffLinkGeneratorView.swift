@@ -395,7 +395,7 @@ private struct OneOffAvailabilityCard: View {
                 }
                 .padding(.horizontal, Spacing.s3)
                 .padding(.vertical, Spacing.s2)
-                .frame(maxWidth: .infinity, alignment: .leading)
+                .frame(maxWidth: .infinity, minHeight: WideLayout.isBigScreen ? 44 : nil, alignment: .leading)
                 .contentShape(Rectangle())
                 .pointerRowHover()
             }
@@ -432,6 +432,7 @@ private struct OneOffSlotRow: View {
                     .frame(width: 28, height: 28)
                     .contentShape(Rectangle())
                     .pointerHighlight(cornerRadius: Radii.md)
+                    .hitAreaOnBigScreens(horizontal: Spacing.s2, vertical: Spacing.s2)
             }
             .buttonStyle(.plain)
             .accessibilityIdentifier("oneOffLinkGenerator.removeSlot")
@@ -604,6 +605,7 @@ private struct OneOffResultURL: View {
                 .background(copied ? Theme.Color.successSolid : Theme.Color.primarySolid)
                 .clipShape(RoundedRectangle(cornerRadius: Radii.md, style: .continuous))
                 .pointerLift(cornerRadius: Radii.md)
+                .hitAreaOnBigScreens(vertical: 6)
             }
             .buttonStyle(.plain)
             .accessibilityIdentifier("oneOffLinkGenerator.copy")
@@ -699,6 +701,7 @@ private struct OneOffCreateAnotherButton: View {
             .padding(.vertical, Spacing.s2)
             .contentShape(Rectangle())
             .pointerHighlight(cornerRadius: Radii.md)
+            .hitAreaOnBigScreens(vertical: 7)
         }
         .buttonStyle(.plain)
         .accessibilityIdentifier("oneOffLinkGenerator.createAnother")
@@ -736,6 +739,7 @@ private struct OneOffGenerateErrorNote: View {
                     .padding(.top, Spacing.s1)
                     .contentShape(Rectangle())
                     .pointerHighlightsWords()
+                    .hitAreaOnBigScreens(horizontal: Spacing.s2, vertical: 13)
                 }
                 .buttonStyle(.plain)
                 .accessibilityIdentifier("oneOffLinkGenerator.retryGenerate")

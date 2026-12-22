@@ -461,6 +461,7 @@ private struct VisitEditSheet: View {
                                 SelectionCheck(isOn: viewModel.editWhoIsHome.contains(member.id))
                             }
                             .marginRowPointer()
+                            .hitAreaOnBigScreens(horizontal: Spacing.s2, vertical: 7)
                         }
                         .buttonStyle(.plain)
                         if index < viewModel.members.count - 1 {

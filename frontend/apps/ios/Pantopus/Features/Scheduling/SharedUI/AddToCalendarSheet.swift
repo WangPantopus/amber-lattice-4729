@@ -238,6 +238,7 @@ struct AddToCalendarSheet: View {
                 } label: {
                     Icon(.chevronLeft, size: 18, color: Theme.Color.appTextStrong)
                         .iconPointer()
+                        .hitAreaOnBigScreens(horizontal: 13, vertical: 13)
                 }
                 .buttonStyle(.plain)
             }

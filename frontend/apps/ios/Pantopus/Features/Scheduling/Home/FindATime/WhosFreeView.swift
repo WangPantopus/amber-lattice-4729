@@ -365,6 +365,7 @@ struct WhosFreeView: View {
                 .foregroundStyle(Theme.Color.homeDark)
                 .padding(.horizontal, Spacing.s2)
                 .padding(.vertical, Spacing.s2)
+                .frame(minHeight: WideLayout.isBigScreen ? 44 : nil)
                 .background(Theme.Color.homeBg)
                 .clipShape(RoundedRectangle(cornerRadius: Radii.md, style: .continuous))
                 .pointerCardHover(cornerRadius: Radii.md)
@@ -384,6 +385,7 @@ struct WhosFreeView: View {
                 .foregroundStyle(Theme.Color.appTextStrong)
                 .padding(.horizontal, Spacing.s2)
                 .padding(.vertical, Spacing.s2)
+                .frame(minHeight: WideLayout.isBigScreen ? 44 : nil)
                 .background(Theme.Color.appSurface)
                 .clipShape(RoundedRectangle(cornerRadius: Radii.md, style: .continuous))
                 .overlay {

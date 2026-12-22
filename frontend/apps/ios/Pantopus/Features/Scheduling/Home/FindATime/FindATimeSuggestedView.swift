@@ -123,6 +123,7 @@ struct FindATimeSuggestedView: View {
                     .background(Theme.Color.appSurfaceSunken)
                     .clipShape(Capsule())
                     .pointerLift(cornerRadius: Radii.pill)
+                    .hitAreaOnBigScreens(horizontal: Spacing.s1, vertical: 11)
                 }
                 .buttonStyle(.plain)
                 .accessibilityIdentifier("scheduling.findATimeSuggested.timezone")

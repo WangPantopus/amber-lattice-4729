@@ -319,6 +319,7 @@ private struct ScheduleCard<MenuDialog: ViewModifier>: View {
                     .frame(width: 30, height: 30)
                     .clickTakesAll()
                     .pointerHighlight()
+                    .hitAreaOnBigScreens(horizontal: 7, vertical: 7)
             }
             .buttonStyle(.plain)
             .accessibilityLabel("More actions for \(row.name)")

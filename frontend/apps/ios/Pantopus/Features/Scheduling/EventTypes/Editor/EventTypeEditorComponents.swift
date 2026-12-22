@@ -276,7 +276,7 @@ struct PillarFieldGroup<Content: View>: View {
                 }
                 .contentShape(Rectangle())
                 .marginRowPointer()
-                .hitAreaOnBigScreens(vertical: 14)
+                .hitAreaOnBigScreens(horizontal: Spacing.s2, vertical: 14)
             }
             .buttonStyle(.plain)
             .accessibilityAddTraits(.isHeader)

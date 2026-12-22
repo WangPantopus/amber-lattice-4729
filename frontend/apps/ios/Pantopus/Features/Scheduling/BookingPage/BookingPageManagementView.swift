@@ -618,6 +618,7 @@ private struct BookingMgmtFooterButton: View {
             )
             .clipShape(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
             .pointerLift(cornerRadius: Radii.lg)
+            .hitAreaOnBigScreens(vertical: 2)
         }
         .buttonStyle(.plain)
         .disabled(disabled)

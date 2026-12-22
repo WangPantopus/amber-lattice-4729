@@ -175,6 +175,7 @@ struct MessageTemplateEditorView: View {
             .frame(maxWidth: .infinity, minHeight: 38)
             .clickTakesAll()
             .pointerHighlight()
+            .hitAreaOnBigScreens(vertical: 3)
         }
         .buttonStyle(.plain)
         .asks(deleteQuestion, from: .button)
@@ -249,6 +250,7 @@ struct MessageTemplateEditorView: View {
                                 .foregroundStyle(model.canPreview ? Theme.Color.primaryInk : Theme.Color.appTextMuted)
                         }
                         .pointerHighlight(outset: Spacing.s2)
+                        .hitAreaOnBigScreens(horizontal: Spacing.s2, vertical: 15)
                     }
                     .disabled(!model.canPreview)
                     .accessibilityIdentifier("templateEditor.preview")
@@ -280,6 +282,7 @@ struct MessageTemplateEditorView: View {
             .clipShape(Capsule())
             .overlay(Capsule().stroke(style: StrokeStyle(lineWidth: 1.5, dash: [4, 3])).foregroundStyle(Theme.Color.appBorderStrong))
             .pointerLift(cornerRadius: Radii.pill)
+            .hitAreaOnBigScreens(vertical: 7)
         }
         .buttonStyle(.plain)
         .accessibilityIdentifier("templateEditor.insertVariable")

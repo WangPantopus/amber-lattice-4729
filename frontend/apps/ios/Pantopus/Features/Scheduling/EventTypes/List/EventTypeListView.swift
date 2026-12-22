@@ -347,6 +347,7 @@ struct EventTypeListView: View {
                     .font(.system(size: 12, weight: .bold))
                     .foregroundStyle(Theme.Color.primary700)
                     .pointerHighlight(outset: Spacing.s2)
+                    .hitAreaOnBigScreens(horizontal: Spacing.s2, vertical: 15)
             }
             .accessibilityIdentifier("schedulingEventTypes_reorderDone")
         }
@@ -383,10 +384,14 @@ struct EventTypeListView: View {
                 .pantopusTextStyle(.caption)
                 .foregroundStyle(Theme.Color.appTextSecondary)
                 .multilineTextAlignment(.center)
-            Button("Retry") { Task { await viewModel.refresh() } }
-                .font(.system(size: 13, weight: .semibold))
-                .foregroundStyle(Theme.Color.primaryInk)
-                .padding(.top, Spacing.s1)
+            Button { Task { await viewModel.refresh() } } label: {
+                Text("Retry")
+                    .pointerHighlightsWords()
+                    .hitAreaOnBigScreens(horizontal: Spacing.s2, vertical: 14)
+            }
+            .font(.system(size: 13, weight: .semibold))
+            .foregroundStyle(Theme.Color.primaryInk)
+            .padding(.top, Spacing.s1)
         }
         .padding(.horizontal, Spacing.s8)
         .centeredClearOfFold()
@@ -457,6 +462,7 @@ private struct EventTypeSegmentedFilter: View {
                 .background(selectedBackground(on))
                 .clickTakesAll()
                 .pointerCardHover(cornerRadius: 7)
+                .hitAreaOnBigScreens(vertical: 7)
         }
         .buttonStyle(.plain)
         .accessibilityIdentifier("scheduling.eventTypes.filter.\(tab.rawValue)")
@@ -543,6 +549,7 @@ private struct EventTypeRowCard: View {
                         // Report this button's frame so the floating popover can
                         // position itself right-anchored below the tapped button.
                         .anchorPreference(key: OverflowAnchorKey.self, value: .bounds) { [eventType.id: $0] }
+                        .hitAreaOnBigScreens(horizontal: 9, vertical: 9)
                 }
                 .accessibilityLabel("More")
             }
@@ -581,6 +588,7 @@ private struct EventTypeToggle: View {
                     .padding(.horizontal, 2)
             }
             .pointerLift(cornerRadius: Radii.pill)
+            .hitAreaOnBigScreens(horizontal: Spacing.s1, vertical: Spacing.s3)
         }
         .buttonStyle(.plain)
     }
@@ -659,6 +667,7 @@ private struct EventTypesEmptyTemplates: View {
                 .clipShape(RoundedRectangle(cornerRadius: Radii.lg))
                 .pantopusShadow(.primary)
                 .pointerLift(cornerRadius: Radii.lg)
+                .hitAreaOnBigScreens(vertical: 3)
             }
             .buttonStyle(.plain)
             .accessibilityIdentifier("scheduling.eventTypes.create")
@@ -702,6 +711,7 @@ private struct EventTypesEmptyTemplates: View {
                     .overlay(Capsule().stroke(Theme.Color.appBorder, lineWidth: 1))
                     .background(Theme.Color.appSurface, in: Capsule())
                     .pointerLift(cornerRadius: Radii.pill)
+                    .hitAreaOnBigScreens(vertical: Spacing.s2)
                 }
                 .buttonStyle(.plain)
             }
@@ -777,6 +787,7 @@ private struct CalmEmptyState: View {
                     .overlay(RoundedRectangle(cornerRadius: Radii.md).stroke(Theme.Color.appBorder, lineWidth: 1))
                     .background(Theme.Color.appSurface, in: RoundedRectangle(cornerRadius: Radii.md))
                     .pointerLift(cornerRadius: Radii.md)
+                    .hitAreaOnBigScreens(vertical: 6)
                 }
                 .buttonStyle(.plain)
                 .padding(.top, Spacing.s4)
@@ -848,7 +859,7 @@ private struct EventTypeOverflowMenu: View {
 
     /// Estimated card height (4pt padding top+bottom + rows).
     private var cardHeight: CGFloat {
-        let rowH: CGFloat = 35 // 9pt + 10pt padding + icon height ~15
+        let rowH: CGFloat = WideLayout.isBigScreen ? 44 : 35 // 9pt + 10pt padding + icon height ~15
         let separatorH: CGFloat = items.contains(where: \.isSeparated) ? 7 : 0 // 1pt border + marginTop 3 + padding 3
         return 4 + CGFloat(items.count) * rowH + separatorH + 4
     }
@@ -916,7 +927,7 @@ private struct EventTypeOverflowMenu: View {
             }
             .padding(.horizontal, 10)
             .padding(.vertical, 9)
-            .frame(maxWidth: .infinity)
+            .frame(maxWidth: .infinity, minHeight: WideLayout.isBigScreen ? 44 : nil)
             .background(isFirst ? Theme.Color.primary50 : Color.clear)
             .clipShape(RoundedRectangle(cornerRadius: 8))
             .clickTakesAll()

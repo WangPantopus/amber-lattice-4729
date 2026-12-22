@@ -139,6 +139,7 @@ struct FindATimeSetupView: View {
                     .font(.system(size: 11, weight: .bold))
                     .foregroundStyle(Theme.Color.info)
                     .pointerHighlightsWords()
+                    .hitAreaOnBigScreens(horizontal: Spacing.s2, vertical: 15)
                 }
                 .buttonStyle(.plain)
             }
@@ -242,6 +243,7 @@ struct FindATimeSetupView: View {
                     .background(Theme.Color.homeBg)
                     .clipShape(RoundedRectangle(cornerRadius: Radii.md, style: .continuous))
                     .pointerLift(cornerRadius: Radii.md)
+                    .hitAreaOnBigScreens(vertical: 3)
                 }
                 .buttonStyle(.plain)
             }
@@ -318,6 +320,7 @@ struct FindATimeSetupView: View {
                 .clipShape(RoundedRectangle(cornerRadius: Radii.sm, style: .continuous))
                 .contentShape(Rectangle())
                 .pointerCardHover(cornerRadius: Radii.sm)
+                .hitAreaOnBigScreens(vertical: 10)
         }
         .buttonStyle(.plain)
     }
@@ -419,6 +422,7 @@ struct FindATimeSetupView: View {
                     .frame(width: 30, height: 32)
                     .clickTakesAll()
                     .pointerHighlight(cornerRadius: Radii.md)
+                    .hitAreaOnBigScreens(horizontal: 7, vertical: 6)
             }
             .buttonStyle(.plain)
             .hoverEffectDisabled(viewModel.customMinutes <= 5)
@@ -431,6 +435,7 @@ struct FindATimeSetupView: View {
                     .frame(width: 30, height: 32)
                     .clickTakesAll()
                     .pointerHighlight(cornerRadius: Radii.md)
+                    .hitAreaOnBigScreens(horizontal: 7, vertical: 6)
             }
             .buttonStyle(.plain)
             .hoverEffectDisabled(viewModel.customMinutes >= 480)
@@ -464,6 +469,7 @@ struct FindATimeSetupView: View {
                 }
                 .contentShape(Rectangle())
                 .pointerCardHover(cornerRadius: Radii.md)
+                .hitAreaOnBigScreens(vertical: 2)
             }
             .buttonStyle(.plain)
             .accessibilityIdentifier("scheduling.findATimeSetup.dateWindow")
@@ -489,6 +495,7 @@ struct FindATimeSetupView: View {
                             .strokeBorder(Theme.Color.appBorder, lineWidth: 1)
                     }
                     .pointerLift(cornerRadius: Radii.md)
+                    .hitAreaOnBigScreens(vertical: 3)
                 }
                 .buttonStyle(.plain)
             }

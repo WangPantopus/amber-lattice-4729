@@ -73,6 +73,7 @@ struct GatedSchedulerView: View {
                     Capsule().stroke(Theme.Color.home.opacity(0.25), lineWidth: 1)
                 )
                 .pointerLift(cornerRadius: Radii.pill)
+                .hitAreaOnBigScreens(horizontal: Spacing.s1, vertical: 11)
             }
             .buttonStyle(.plain)
             .accessibilityIdentifier("gatedScheduler_askToManage")

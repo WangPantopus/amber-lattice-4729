@@ -194,6 +194,7 @@ struct ResourceEditorView: View {
                     )
                 }
                 .marginRowPointer()
+                .hitAreaOnBigScreens(horizontal: Spacing.s2, vertical: 13)
             }
             .buttonStyle(.plain)
             .accessibilityIdentifier("scheduling.resourceEditor.rulesDisclosure")
@@ -264,6 +265,7 @@ struct ResourceEditorView: View {
             .frame(maxWidth: .infinity, minHeight: 38)
             .clickTakesAll()
             .pointerHighlight()
+            .hitAreaOnBigScreens(vertical: 3)
         }
         .buttonStyle(.plain)
         .padding(.horizontal, Spacing.s4)
@@ -355,6 +357,7 @@ struct SelectChip: View {
                 )
                 .clipShape(RoundedRectangle(cornerRadius: Radii.pill, style: .continuous))
                 .pointerCardHover(cornerRadius: Radii.pill)
+                .hitAreaOnBigScreens(vertical: Spacing.s2)
         }
         .buttonStyle(.plain)
         .accessibilityAddTraits(isOn ? [.isButton, .isSelected] : .isButton)
@@ -592,6 +595,7 @@ struct CounterRow: View {
                 .frame(width: 32, height: 34)
                 .clickTakesAll()
                 .pointerHighlight(cornerRadius: Radii.md)
+                .hitAreaOnBigScreens(horizontal: 6, vertical: 5)
         }
         .buttonStyle(.plain)
         .accessibilityLabel(icon == .plus ? "Increase \(label)" : "Decrease \(label)")
@@ -618,6 +622,7 @@ struct WeekdayPicker: View {
                         .background(isOn ? Theme.Color.homeSolid : Theme.Color.appSurfaceSunken)
                         .clipShape(RoundedRectangle(cornerRadius: Radii.sm, style: .continuous))
                         .pointerCardHover(cornerRadius: Radii.sm)
+                        .hitAreaOnBigScreens(vertical: 7)
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel(Self.dayName(index))

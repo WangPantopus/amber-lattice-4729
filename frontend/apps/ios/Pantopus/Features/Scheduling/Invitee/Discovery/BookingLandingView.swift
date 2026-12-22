@@ -240,6 +240,7 @@ struct BookingLandingView: View {
                     .fontWeight(.bold)
                     .foregroundStyle(Theme.Color.primaryInk)
                     .pointerHighlightsWords()
+                    .hitAreaOnBigScreens(horizontal: Spacing.s2, vertical: 13)
             }
             .buttonStyle(.plain)
             .padding(.top, Spacing.s2)
@@ -260,6 +261,7 @@ struct BookingLandingView: View {
                 .clipShape(Circle())
                 .shadow(color: .black.opacity(0.12), radius: 4, y: 1)
                 .pointerLift(cornerRadius: Radii.pill)
+                .hitAreaOnBigScreens(horizontal: 5, vertical: 5)
         }
         .buttonStyle(.plain)
         .accessibilityLabel("Back")

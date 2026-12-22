@@ -132,6 +132,7 @@ struct InviteeIntakeFormView: View {
                             .font(.system(size: 11.5, weight: .bold))
                             .foregroundStyle(viewModel.accent)
                             .pointerHighlightsWords()
+                            .hitAreaOnBigScreens(horizontal: Spacing.s2, vertical: 15)
                     }
                     .buttonStyle(.plain)
                     .accessibilityLabel("Edit time")
@@ -165,6 +166,7 @@ struct InviteeIntakeFormView: View {
             .background(Theme.Color.primary100)
             .clipShape(RoundedRectangle(cornerRadius: Radii.pill, style: .continuous))
             .pointerLift(cornerRadius: Radii.pill)
+            .hitAreaOnBigScreens(horizontal: Spacing.s1, vertical: 11)
         }
         .buttonStyle(.plain)
         .accessibilityLabel("Change timezone, currently \(viewModel.tzChipLabel)")
@@ -270,6 +272,7 @@ struct InviteeIntakeFormView: View {
                             .font(.system(size: 11, weight: .bold))
                             .foregroundStyle(viewModel.accent)
                             .pointerHighlightsWords()
+                            .hitAreaOnBigScreens(horizontal: Spacing.s2, vertical: 15)
                     }
                     .buttonStyle(.plain)
                 }
@@ -397,6 +400,7 @@ struct InviteeIntakeFormView: View {
                                         .strokeBorder(Theme.Color.appBorder, lineWidth: 1)
                                 )
                                 .pointerLift(cornerRadius: Radii.md)
+                                .hitAreaOnBigScreens(horizontal: 6, vertical: 6)
                         }
                         .buttonStyle(.plain)
                         .accessibilityLabel("Remove guest")
@@ -410,7 +414,10 @@ struct InviteeIntakeFormView: View {
                                 .font(.system(size: 12, weight: .bold))
                                 .foregroundStyle(viewModel.accent)
                         }
+                        // Right under the last guest's field: some of its height is its own, so a tap on the field types.
+                        .frame(minHeight: WideLayout.isBigScreen ? 28 : nil)
                         .pointerHighlightsWords()
+                        .hitAreaOnBigScreens(horizontal: Spacing.s2, vertical: Spacing.s2)
                     }
                     .buttonStyle(.plain)
                     .disabled(viewModel.guests.count >= 5)
@@ -703,6 +710,7 @@ private struct IntakeMultiSelect: View {
                                 .strokeBorder(on ? accent : Theme.Color.appBorder, lineWidth: on ? 1.5 : 1)
                         )
                         .pointerCardHover(cornerRadius: Radii.md)
+                        .hitAreaOnBigScreens(vertical: 3)
                     }
                     .buttonStyle(.plain)
                 }
@@ -740,6 +748,7 @@ private struct IntakeCheckbox: View {
                         )
                 )
                 .pointerCardHover(cornerRadius: Radii.md)
+                .hitAreaOnBigScreens(vertical: 1)
             }
             .buttonStyle(.plain)
             FieldFootnote(error: error, helper: nil)

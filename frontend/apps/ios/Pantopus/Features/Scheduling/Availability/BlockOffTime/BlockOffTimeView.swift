@@ -188,9 +188,11 @@ struct BlockOffTimeView: View {
                 } label: {
                     repeatsFieldButtonLabel
                         .pointerCardHover(cornerRadius: Radii.md)
+                        .menuRoom(vertical: Spacing.s1)
                 }
                 .disabled(viewModel.isSaving)
                 .accessibilityIdentifier("scheduling.blockOff.repeatsField")
+                .menuRoomBack(vertical: Spacing.s1)
                 if let caption = viewModel.repeatCaption {
                     Text(caption)
                         .font(.system(size: 11))
@@ -289,6 +291,8 @@ struct BlockOffTimeView: View {
                         .font(.system(size: 12, weight: .bold))
                         .foregroundStyle(Theme.Color.warning)
                 }
+                .pointerHighlightsWords()
+                .hitAreaOnBigScreens(horizontal: Spacing.s2, vertical: 15)
             }
             .accessibilityIdentifier("scheduling.blockOff.viewBooking")
         }

@@ -191,6 +191,7 @@ struct SchedulingNotificationPrefsScreen: View {
             .clipShape(Capsule())
             .overlay(Capsule().stroke(active ? accent : Theme.Color.appBorderStrong, lineWidth: 1))
             .pointerControl(filled: active, cornerRadius: Radii.pill)
+            .hitAreaOnBigScreens(vertical: Spacing.s2)
         }
         .disabled(disabled)
         .accessibilityIdentifier("reminderChip_\(minutes)")
@@ -238,6 +239,8 @@ struct SchedulingNotificationPrefsScreen: View {
                     .background(Theme.Color.appSurface)
                     .clipShape(Capsule())
                     .overlay(Capsule().stroke(Theme.Color.warningLight, lineWidth: 1))
+                    .pointerHighlight(cornerRadius: Radii.pill)
+                    .hitAreaOnBigScreens(horizontal: Spacing.s1, vertical: 10)
             }
             .accessibilityIdentifier("pauseBannerResume")
         }
@@ -269,6 +272,7 @@ struct SchedulingNotificationPrefsScreen: View {
                     .clipShape(Capsule())
                     .overlay(Capsule().stroke(Theme.Color.errorLight, lineWidth: 1))
                     .pointerHighlight(cornerRadius: Radii.pill)
+                    .hitAreaOnBigScreens(horizontal: Spacing.s1, vertical: 10)
             }
         }
         .padding(.horizontal, Spacing.s3)

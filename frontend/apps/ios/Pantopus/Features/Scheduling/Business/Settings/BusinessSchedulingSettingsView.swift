@@ -465,6 +465,7 @@ struct BizSegmented: View {
                         .pantopusShadow(on ? .sm : .init(color: .clear, opacity: 0, radius: 0, x: 0, y: 0))
                         .clickTakesAll()
                         .pointerCardHover(cornerRadius: 7)
+                        .hitAreaOnBigScreens(vertical: 6)
                 }
                 .buttonStyle(.plain)
             }
