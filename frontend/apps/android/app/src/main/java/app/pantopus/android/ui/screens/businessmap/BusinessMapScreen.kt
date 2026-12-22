@@ -42,6 +42,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -50,6 +51,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.ExperimentalComposeUiApi
@@ -58,11 +60,14 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -77,6 +82,7 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.unit.toSize
 import androidx.core.content.ContextCompat
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.Lifecycle
@@ -86,6 +92,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.pantopus.android.R
 import app.pantopus.android.data.businesses.BusinessBeaconEvent
 import app.pantopus.android.data.businesses.BusinessBeaconSource
+import app.pantopus.android.data.pulse.ReinventedPoint
 import app.pantopus.android.ui.components.InviteLinks
 import app.pantopus.android.ui.components.Toast
 import app.pantopus.android.ui.components.ToastMessage
@@ -124,6 +131,7 @@ import com.google.maps.android.compose.MapProperties
 import com.google.maps.android.compose.MapUiSettings
 import com.google.maps.android.compose.rememberCameraPositionState
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
@@ -135,6 +143,12 @@ const val BUSINESS_MAP_TAG = "businessMap"
 private val COUNTRY = CameraPosition.fromLatLngZoom(LatLng(39.5, -98.35), 3.5f)
 private const val GLIDE_MS = 1_200
 private const val FLY_MS = 600
+
+/** The frames it takes a new card or line to raise the sheet and the map to count it. */
+private const val SHEET_COUNTS_FRAMES = 3
+
+/** What a chosen pin needs over the sheet (its halo and the sources line) and under the top line. */
+private val PIN_ROOM = 48.dp
 private const val ZOOM_MS = 300
 
 /** The top line: 12 dp from the top and the sides, 48 dp tall; the chips 10 dp under it (the approved screens). */
@@ -273,14 +287,21 @@ fun BusinessMapScreen(
         rememberCameraPositionState {
             position = state.center?.let { CameraPosition.fromLatLngZoom(it.latLng(), state.openZoom) } ?: COUNTRY
         }
+    // A flight is under way from the moment it is asked for until it lands.
+    val flying = remember { mutableStateOf(false) }
     LaunchedEffect(viewModel, camera) {
         viewModel.flights.collect { flight ->
+            flying.value = true
+            // The card or the line that came with it brings the sheet up: the map lands in the middle of what stays open.
+            repeat(SHEET_COUNTS_FRAMES) { withFrameNanos { } }
             val at = flight.point.latLng()
             val update = flight.zoom?.let { CameraUpdateFactory.newLatLngZoom(at, it) } ?: CameraUpdateFactory.newLatLng(at)
             runCatching { camera.animate(update, FLY_MS) }
+            flying.value = false
         }
     }
-    var height by rememberSaveable { mutableStateOf(ReinventedHeight.Map) }
+    // Opened on a place, its card is up from the first frame, and its pin above it.
+    var height by rememberSaveable { mutableStateOf(if (state.card != null) ReinventedHeight.Middle else ReinventedHeight.Map) }
     // A pin opens its card in the sheet: up from peek to half, so the card is seen.
     LaunchedEffect(state.card?.pin?.key) { if (state.card != null && height == ReinventedHeight.Map) height = ReinventedHeight.Middle }
     // So does a search that had to look further out: the line over its rows says so.
@@ -312,7 +333,7 @@ fun BusinessMapScreen(
         var headerPx by remember { mutableIntStateOf(0) }
         val header = with(LocalDensity.current) { headerPx.toDp() }
         val map: @Composable (PaddingValues) -> Unit = { padding ->
-            BusinessGoogleMap(state, camera, padding, viewModel)
+            BusinessGoogleMap(state, camera, padding, viewModel, flying)
         }
         val body: @Composable (Modifier) -> Unit = { modifier ->
             BusinessSheetBody(
@@ -412,8 +433,9 @@ private fun BoxScope.PhoneLayout(
     Box(Modifier.matchParentSize().then(placed))
     val sheet = rememberReinventedSheet(height, onHeight, header, full, half)
     val settled = sheet.settledValue
+    // Where the sheet rests, or is on its way to when the screen itself raises it.
     val covered =
-        with(density) { full - reinventedSheetTop(settled, header.toPx(), full.toPx(), REINVENTED_SHEET_PEEK.toPx(), half).toDp() }
+        with(density) { full - reinventedSheetTop(height, header.toPx(), full.toPx(), REINVENTED_SHEET_PEEK.toPx(), half).toDp() }
     map(PaddingValues(top = minOf(header, (full - covered) / 2), bottom = covered))
     ReinventedSheet(
         sheet = sheet,
@@ -523,6 +545,7 @@ private fun BusinessGoogleMap(
     camera: CameraPositionState,
     padding: PaddingValues,
     viewModel: BusinessMapViewModel,
+    flying: State<Boolean>,
 ) {
     val context = LocalContext.current
     var size by remember { mutableStateOf(IntSize.Zero) }
@@ -538,6 +561,7 @@ private fun BusinessGoogleMap(
         }
     }
     val centered = rememberCentered(state, camera, ready)
+    if (ready) KeepCardPinInSight(state.card?.pin?.point, camera, padding, size, flying, viewModel::glideTo)
     // Each rest reads the whole map the screen shows (under the top line and the sheet too), as Pulse's does; nothing
     // is read for the far view on the way to the person's place.
     LaunchedEffect(camera.isMoving, ready, centered, size) {
@@ -575,6 +599,45 @@ private fun BusinessGoogleMap(
                 onPantopusGroup = viewModel::openPantopusGroup,
             )
         }
+    }
+}
+
+/**
+ * As on the iPhone, the sheet that comes up for a card (or a panel beside it) never leaves the card's own pin under it:
+ * the map glides until the pin stands in the part left open. A pin in the open stays where it is, and so does one a hand
+ * is moving.
+ */
+@Composable
+@Suppress("LongParameterList") // The pin, the map and what covers it, and the way there.
+private fun KeepCardPinInSight(
+    pin: ReinventedPoint?,
+    camera: CameraPositionState,
+    padding: PaddingValues,
+    size: IntSize,
+    flying: State<Boolean>,
+    glideTo: (ReinventedPoint) -> Unit,
+) {
+    val point by rememberUpdatedState(pin)
+    val density = LocalDensity.current
+    val direction = LocalLayoutDirection.current
+    LaunchedEffect(padding, size) {
+        if (camera.isMoving && camera.cameraMoveStartedReason == CameraMoveStartedReason.GESTURE) return@LaunchedEffect
+        // A flight lands in the open part by itself.
+        snapshotFlow { flying.value || camera.isMoving }.first { !it }
+        val at = point ?: return@LaunchedEffect
+        val spot = camera.projection?.toScreenLocation(at.latLng()) ?: return@LaunchedEffect
+        val open =
+            with(density) {
+                Rect(
+                    left = padding.calculateLeftPadding(direction).toPx(),
+                    top = (padding.calculateTopPadding() + PIN_ROOM).toPx(),
+                    right = size.width - padding.calculateRightPadding(direction).toPx(),
+                    bottom = size.height - (padding.calculateBottomPadding() + PIN_ROOM).toPx(),
+                )
+            }
+        val here = Offset(spot.x.toFloat(), spot.y.toFloat())
+        val onMap = Rect(Offset.Zero, size.toSize()).contains(here)
+        if (onMap && !open.isEmpty && !open.contains(here)) glideTo(at)
     }
 }
 
@@ -869,4 +932,4 @@ private fun locationAllowed(context: Context): Boolean =
         ContextCompat.checkSelfPermission(context, it) == PackageManager.PERMISSION_GRANTED
     }
 
-private fun app.pantopus.android.data.pulse.ReinventedPoint.latLng(): LatLng = LatLng(latitude, longitude)
+private fun ReinventedPoint.latLng(): LatLng = LatLng(latitude, longitude)

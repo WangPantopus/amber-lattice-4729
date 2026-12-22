@@ -999,7 +999,8 @@ class BusinessMapViewModel
             pin.point?.let { glideTo(it) }
         }
 
-        private fun glideTo(point: ReinventedPoint) {
+        /** The map glides to [point] at the zoom it has, and the list stays as it is. */
+        fun glideTo(point: ReinventedPoint) {
             keepListUntil = System.currentTimeMillis() + GLIDE_KEEPS_LIST_MS
             _flights.tryEmit(BusinessFlight(point, zoom = null))
         }
