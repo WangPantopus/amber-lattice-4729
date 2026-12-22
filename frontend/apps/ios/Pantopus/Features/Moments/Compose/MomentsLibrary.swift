@@ -128,8 +128,10 @@ struct MomentsLibraryScreen: View {
     /// "1 Post (stays)" was tapped: the picked ones are being read for the composer.
     @State private var readingPost = false
     @Environment(\.momentsDuoScreen) private var duo
-    private var columns: [GridItem] { // 3 across on phones and the closed Duo; as many as fit on the open Duo and iPads
-        WideLayout.gridColumns(phone: 3, minimum: 104, spacing: 2) // 3 across from 320 pt
+    /// 3 across on phones and the closed Duo; as many as fit on iPads and the open Duo upright (3 across from 320 pt), and
+    /// on the open Duo sideways so many each side of its fold.
+    private var columns: [GridItem] {
+        (picksBeside ? nil : duo.libraryColumns) ?? WideLayout.gridColumns(phone: 3, minimum: 104, spacing: 2)
     }
 
     var body: some View {
@@ -151,12 +153,14 @@ struct MomentsLibraryScreen: View {
                     .padding(.vertical, Spacing.s2)
                     .background(Capsule().fill(Theme.Color.errorSolid.opacity(0.9)))
                     .padding(.vertical, Spacing.s2)
+                    .padding(.leading, duo.pastFold)
             }
             if selecting, !picked.isEmpty {
                 if !picksBeside { pickedActions }
             } else {
                 MomentsModeTabs(model: model)
                     .padding(.bottom, Spacing.s1)
+                    .padding(.leading, duo.pastFold)
             }
         }
         .background(Color.black)
@@ -207,6 +211,8 @@ struct MomentsLibraryScreen: View {
                 }
             Spacer()
             selectButton
+                // Half folded like a book it has the half past the fold, so the title stands in the middle of the other.
+                .frame(width: duo.pastFold > 0 ? max(duo.libraryPicksWidth - Spacing.s2, 0) : nil, alignment: .trailing)
         }
         .padding(.horizontal, Spacing.s2)
         .frame(height: 48)
@@ -240,7 +246,7 @@ struct MomentsLibraryScreen: View {
     /// "Select" / "Cancel", across from Close: several at once, each its own Moment.
     private var selectButton: some View {
         Button(selecting ? "Cancel" : "Select") {
-            if duo.pose.isWide { place.keep() }
+            if duo.pose.isWide { place.keep(tiles: picksBeside ? nil : duo.libraryTiles) }
             selecting.toggle()
             picked = []
         }
@@ -320,7 +326,7 @@ struct MomentsLibraryScreen: View {
             }
         default:
             if !loaded {
-                ProgressView().tint(.white)
+                ProgressView().tint(.white).centeredClearOfFold()
             } else if let assets, !assets.isEmpty {
                 grid(assets)
                     // A new album starts at its top.
@@ -349,7 +355,7 @@ struct MomentsLibraryScreen: View {
                     .padding(.horizontal, Spacing.s4)
                     .padding(.vertical, Spacing.s2)
             }
-            LazyVGrid(columns: columns, spacing: 2) {
+            LazyVGrid(columns: columns, alignment: duo.libraryColumns == nil ? .center : .leading, spacing: 2) {
                 ForEach(0..<assets.count, id: \.self) { index in
                     let asset = assets.asset(at: index)
                     MomentsLibraryCell(
@@ -386,6 +392,7 @@ struct MomentsLibraryScreen: View {
         }
         .multilineTextAlignment(.center)
         .padding(.horizontal, Spacing.s8)
+        .centeredClearOfFold()
     }
 
     private func open() async {

@@ -126,6 +126,11 @@ final class ReinventedCreateSwitch {
         openPost(draft, by: .several)
     }
 
+    /// "Post · stays" in the Studio: its picture and caption, or the words of a card being written, go with the person.
+    func openPost(from studio: MomentsComposerModel) {
+        Task { await openPost(ReinventedPostDraft.from(studio: studio)) }
+    }
+
     /// The draft for the composer opening now, once.
     func take() -> ReinventedPostDraft? {
         defer { pending = nil }
@@ -319,6 +324,19 @@ extension ReinventedPostDraft {
         guard asset.mediaSubtypes.contains(.photoLive), let clip = await MomentsStudioMotionClip.copy(of: asset) else { return nil }
         defer { try? FileManager.default.removeItem(at: clip.file) }
         return await MomentsStudioLiveClip.mp4(clip.file)
+    }
+}
+
+private struct MomentOrPostUnderTabsKey: EnvironmentKey {
+    static let defaultValue = false
+}
+
+extension EnvironmentValues {
+    /// Library · Camera · Text carry Moment | Post themselves (`MomentsStudioComposer`): in a layout of two halves, where a
+    /// bar across the bottom would lie over the picture. 48 pt taller then; false wherever the switch stands under the page.
+    var momentOrPostUnderTabs: Bool {
+        get { self[MomentOrPostUnderTabsKey.self] }
+        set { self[MomentOrPostUnderTabsKey.self] = newValue }
     }
 }
 

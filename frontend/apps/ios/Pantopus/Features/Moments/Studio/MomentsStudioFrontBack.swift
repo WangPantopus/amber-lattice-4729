@@ -251,6 +251,7 @@ struct MomentsStudioFrontBackEntry: View {
     @State private var flags = PulseReinventedFlags.shared
     @State private var open = false
     @Environment(\.appSceneID) private var sceneID
+    @Environment(\.momentsDuoScreen) private var duo
 
     var body: some View {
         // Only once today's camera is running (the simulator's stand-in needs none): with the camera not allowed, the
@@ -258,7 +259,13 @@ struct MomentsStudioFrontBackEntry: View {
         if flags.isOn, MomentsFrontBack.available, model.wantsCamera, !model.camera.recording,
            model.camera.ready == true || MomentsFrontBackStandIn.isOn {
             VStack {
-                Spacer()
+                // In two halves (a big screen held sideways) it stands in the controls' half, under the flash: a third of
+                // the way down the screen it lay over the button that switches cameras, or over the shutter.
+                if duo.pose.isWide {
+                    Color.clear.frame(height: max(duo.card.minY + 76 - duo.insets.top, 0))
+                } else {
+                    Spacer()
+                }
                 HStack {
                     Spacer()
                     Button { pick() } label: {
@@ -280,7 +287,7 @@ struct MomentsStudioFrontBackEntry: View {
                     .accessibilityHint("Takes the back and front cameras in one shot")
                     .accessibilityIdentifier("moments.studio.frontBack.open")
                 }
-                .padding(.trailing, Spacing.s4)
+                .padding(.trailing, duo.pose.isWide ? duo.size.width - duo.insets.trailing - duo.card.maxX : Spacing.s4)
                 Spacer()
                 Spacer()
             }
