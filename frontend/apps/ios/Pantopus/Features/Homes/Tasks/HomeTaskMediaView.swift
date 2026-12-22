@@ -26,6 +26,7 @@ struct HomeTaskMediaView: View {
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .padding()
                 }
+                .returnsToOpenFile(model.visiblePreview?.record.id)
             } page: { beside in
                 if beside {
                     openAttachment

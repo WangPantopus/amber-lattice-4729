@@ -59,6 +59,16 @@ struct PrivateHomeFilePaneNote: View {
 }
 
 extension View {
+    /// For the list of files beside the open one: it comes back to the open file's card. The files are hidden while one
+    /// is fetched, which starts the list over at its top.
+    func returnsToOpenFile(_ id: String?) -> some View {
+        ScrollViewReader { proxy in
+            onChange(of: id) { _, id in
+                if let id { proxy.scrollTo(id, anchor: .center) }
+            }
+        }
+    }
+
     /// A file in the list beside the open one: a card, outlined while its file is the one open. Off beside nothing
     /// (`shown` false: phones, one column), where a file is plain lines.
     @ViewBuilder

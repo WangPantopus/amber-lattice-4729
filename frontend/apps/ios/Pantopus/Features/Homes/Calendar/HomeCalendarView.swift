@@ -282,13 +282,21 @@ private struct HomeAgendaList: View {
                 .padding(.bottom, 96)
             }
             .refreshable { await viewModel.refresh() }
-            // The month was turned: its first day with something comes to the top.
-            .onChange(of: viewModel.month?.firstDay) { _, firstDay in
-                guard besideMonth, let firstDay, viewModel.selectedDay == nil,
-                      let first = viewModel.agendaSections.first(where: { $0.id >= firstDay }) else { return }
-                withAnimation { proxy.scrollTo(first.id, anchor: .top) }
+            // The month's first day with something comes to the top: when the month is turned, when a picked day is
+            // cleared, and when the agenda is drawn anew beside it (back from an event, or unfolded).
+            .onChange(of: monthOnShow, initial: true) { before, firstDay in
+                guard let firstDay,
+                      let first = viewModel.agendaSections.first(where: { $0.id >= firstDay }),
+                      // Drawn anew, it is at its first day already.
+                      before != firstDay || first.id != viewModel.agendaSections.first?.id else { return }
+                withAnimation(before == firstDay ? nil : .default) { proxy.scrollTo(first.id, anchor: .top) }
             }
         }
+    }
+
+    /// The first day of the month beside the agenda; nil without it, and while one day is picked to see alone.
+    private var monthOnShow: String? {
+        besideMonth && viewModel.selectedDay == nil ? viewModel.month?.firstDay : nil
     }
 
     /// Beside the month each day is one block, so a turned month finds it.
