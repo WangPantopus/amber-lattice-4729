@@ -78,7 +78,7 @@ struct DispatchAccessSheet: View {
         .frame(idealHeight: cardHeight)
         .presentationDetentsFittingContentOnIPad([.large], dragIndicator: .visible)
         .keepsTypedWords(hasChanges)
-        .closesOnEscape(enabled: !hasChanges, perform: onClose)
+        .closesOnEscape("Cancel", enabled: !hasChanges, perform: onClose)
         .onAppear {
             if let raw = model.dispatch?.access?.kind, let known = DispatchAccessKind(rawValue: raw) { kind = known }
             note = model.dispatch?.access?.instructions ?? ""

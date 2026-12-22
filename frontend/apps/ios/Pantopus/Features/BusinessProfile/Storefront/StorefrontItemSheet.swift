@@ -79,6 +79,7 @@ struct StorefrontItemSheet: View {
         .dismissesKeyboardOnTapOutside()
         .keepsTypedWords(!note.isEmpty)
         .accessibilityIdentifier("storefront.itemSheet")
+        .closesOnEscape("Cancel", enabled: note.isEmpty) { dismiss() }
     }
 
     // MARK: - One column, or the photo beside the choices

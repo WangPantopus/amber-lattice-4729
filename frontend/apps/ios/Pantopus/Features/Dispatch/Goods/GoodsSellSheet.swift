@@ -56,6 +56,7 @@ struct GoodsSellSheet: View {
         .presentationSizingPageFittedOnIPad([.large], dragIndicator: .visible)
         .keepsTypedWords(model.isWorking || holdsUnlisted)
         .accessibilityIdentifier("goods.sell")
+        .closesOnEscape(enabled: !model.isWorking && !holdsUnlisted, perform: onClose)
         .task { await model.loadOptions() }
     }
 

@@ -114,6 +114,7 @@ struct EndorseSheet: View {
         .presentationDetentsFittingContentOnIPad([.medium, .large])
         .onDisappear { model.clearProblem() }
         .accessibilityIdentifier("endorse")
+        .closesOnEscape("Done") { dismiss() }
     }
 
     private func row(_ category: String) -> some View {

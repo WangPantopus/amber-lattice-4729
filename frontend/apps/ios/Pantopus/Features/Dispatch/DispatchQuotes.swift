@@ -315,6 +315,7 @@ struct DispatchApproveSheet: View {
         .presentationSizingPageFittedOnIPad([.large], dragIndicator: .visible)
         .keepsTypedWords(!note.isEmpty, isBusy: model.working != nil)
         .accessibilityIdentifier("dispatch.approve")
+        .closesOnEscape("Cancel", enabled: note.isEmpty && model.working == nil, perform: onClose)
     }
 
     private var terms: some View {
