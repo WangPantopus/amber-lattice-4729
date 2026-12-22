@@ -37,39 +37,62 @@ public extension View {
     /// side beside the fold, at that side's width, instead of running across the fold. Everywhere else it keeps the
     /// width offered.
     func besideFold() -> some View {
-        modifier(BesideFold())
+        modifier(BesideFold(keepsSize: false))
+    }
+
+    /// The same for a view that keeps its own size (a toast's banner, centred by what holds it): where the half-folded
+    /// Duo's fold runs down through it, it takes the width offered and keeps to the larger side; everywhere else it
+    /// lays out exactly as it would without this.
+    func besideFoldKeepingSize() -> some View {
+        modifier(BesideFold(keepsSize: true))
     }
 }
 
 private struct BesideFold: ViewModifier {
+    let keepsSize: Bool
     @State private var fold: CGRect?
 
     func body(content: Content) -> some View {
-        FoldSideLayout(fold: fold) { content }
+        FoldSideLayout(fold: fold, keepsSize: keepsSize) { content }
             .readsActiveFold($fold)
     }
 }
 
 /// Lays its one subview out across the width offered, or, where a fold runs down through it, in the larger side
-/// beside the fold (the leading one when they match) at that side's width.
+/// beside the fold (the leading one when they match) at that side's width. `keepsSize`: with no fold through it, the
+/// subview keeps its own size, as if this weren't there.
 private struct FoldSideLayout: Layout {
     let fold: CGRect?
+    var keepsSize = false
 
     func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache _: inout ()) -> CGSize {
         guard let content = subviews.first else { return .zero }
+        if keepsSize, !crossesFold(proposal: proposal) {
+            return content.sizeThatFits(proposal)
+        }
         let width = proposal.width ?? content.sizeThatFits(proposal).width
         let side = side(in: CGRect(x: 0, y: 0, width: width, height: proposal.height ?? 0))?.width ?? width
         return CGSize(width: width, height: content.sizeThatFits(ProposedViewSize(width: side, height: proposal.height)).height)
     }
 
-    func placeSubviews(in bounds: CGRect, proposal _: ProposedViewSize, subviews: Subviews, cache _: inout ()) {
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache _: inout ()) {
         guard let content = subviews.first else { return }
+        if keepsSize, side(in: bounds) == nil {
+            content.place(at: CGPoint(x: bounds.midX, y: bounds.midY), anchor: .center, proposal: proposal)
+            return
+        }
         let area = side(in: bounds) ?? bounds
         content.place(
             at: CGPoint(x: area.midX, y: bounds.midY),
             anchor: .center,
             proposal: ProposedViewSize(width: area.width, height: bounds.height)
         )
+    }
+
+    /// A fold runs down through the width offered.
+    private func crossesFold(proposal: ProposedViewSize) -> Bool {
+        guard let width = proposal.width, width.isFinite else { return false }
+        return side(in: CGRect(x: 0, y: 0, width: width, height: proposal.height ?? 0)) != nil
     }
 
     /// The larger side of `bounds` beside a fold that runs down through it; nil for no fold or one across it.
