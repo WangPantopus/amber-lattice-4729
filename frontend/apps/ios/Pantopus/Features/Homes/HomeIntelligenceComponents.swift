@@ -410,7 +410,7 @@ struct SeasonalChecklistCard: View {
             Button { if !done { onComplete(item.id) } } label: {
                 Icon(Self.statusIcon(item.status), size: 22, color: Self.statusTint(item.status))
                     .frame(width: 44, height: 44)
-                    .contentShape(Rectangle())
+                    .pointerClickArea()
                     .pointerHighlight()
             }
             .buttonStyle(.plain)
@@ -437,7 +437,7 @@ struct SeasonalChecklistCard: View {
                 Button { onSkip(item.id) } label: {
                     Icon(.x, size: 16, color: Theme.Color.appTextSecondary)
                         .frame(width: 44, height: 44)
-                        .contentShape(Rectangle())
+                        .pointerClickArea()
                         .pointerHighlight()
                 }
                 .buttonStyle(.plain)

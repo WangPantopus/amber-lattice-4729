@@ -413,7 +413,7 @@ private struct MemberPickerSheet: View {
                                 Spacer()
                             }
                             .padding(Spacing.s4)
-                            .contentShape(Rectangle())
+                            .pointerClickArea()
                             .pointerRowHover()
                         }
                         .buttonStyle(.plain)

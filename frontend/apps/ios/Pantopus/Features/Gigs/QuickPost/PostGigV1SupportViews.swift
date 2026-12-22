@@ -469,7 +469,7 @@ struct PostGigV1ItemsField: View {
                 } label: {
                     Icon(.x, size: 14, strokeWidth: 2.4, color: Theme.Color.error)
                         .frame(width: 28, height: 28)
-                        .contentShape(Rectangle())
+                        .pointerClickArea()
                         .pointerHighlight(cornerRadius: Radii.md)
                 }
                 .buttonStyle(.plain)

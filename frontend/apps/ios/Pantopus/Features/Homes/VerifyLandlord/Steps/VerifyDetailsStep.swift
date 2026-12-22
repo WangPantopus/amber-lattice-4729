@@ -549,7 +549,7 @@ private struct LeaseUploadDoneRow: View {
                 Button(action: onRemove) {
                     Icon(.trash2, size: 13, color: Theme.Color.appTextSecondary)
                         .frame(width: 26, height: 26)
-                        .contentShape(Rectangle())
+                        .pointerClickArea()
                         .pointerHighlight(cornerRadius: Radii.sm)
                 }
                 .accessibilityLabel("Remove lease")

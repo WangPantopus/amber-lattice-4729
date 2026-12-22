@@ -578,7 +578,7 @@ private struct ReceiptGroup: View {
                             label: {
                                 Icon(.x, size: 18, color: Theme.Color.appTextSecondary)
                                     .frame(width: 32, height: 32)
-                                    .contentShape(Rectangle())
+                                    .pointerClickArea()
                                     .pointerHighlight(cornerRadius: Radii.md)
                             }
                         )

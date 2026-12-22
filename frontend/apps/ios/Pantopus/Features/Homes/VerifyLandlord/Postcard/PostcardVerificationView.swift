@@ -597,7 +597,7 @@ private struct DeliveredSecondaryRow: View {
                 }
                 .padding(.horizontal, Spacing.s1)
                 .padding(.vertical, Spacing.s1)
-                .contentShape(Rectangle())
+                .pointerClickArea()
                 .pointerHighlight(cornerRadius: Radii.sm)
             }
             .accessibilityIdentifier("postcardResendCTA")

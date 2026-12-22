@@ -255,7 +255,7 @@ public struct FaceIDConfirmSheet: View {
                     .font(.system(size: 14, weight: .semibold))
                     .foregroundStyle(Theme.Color.appText)
                     .frame(maxWidth: .infinity, minHeight: 48)
-                    .contentShape(Rectangle())
+                    .pointerClickArea()
             }
             .background(Theme.Color.appSurface)
             .overlay(
@@ -282,7 +282,7 @@ public struct FaceIDConfirmSheet: View {
                     }
                 }
                 .frame(maxWidth: .infinity, minHeight: 48)
-                .contentShape(Rectangle())
+                .pointerClickArea()
             }
             .background(Theme.Color.primarySolid)
             .clipShape(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))

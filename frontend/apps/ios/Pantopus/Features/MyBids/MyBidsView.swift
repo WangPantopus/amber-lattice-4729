@@ -166,7 +166,7 @@ private struct WithdrawBidSheet: View {
                             RoundedRectangle(cornerRadius: Radii.md)
                                 .stroke(Theme.Color.appBorder, lineWidth: 1)
                         )
-                        .contentShape(Rectangle())
+                        .pointerClickArea()
                         .pointerHighlight(cornerRadius: Radii.md)
                 }
                 .buttonStyle(.plain)

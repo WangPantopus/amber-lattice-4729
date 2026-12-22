@@ -1139,7 +1139,7 @@ private struct GigsViewModeToggle: View {
             .frame(height: 32)
             .background(active ? Theme.Color.primarySolid : Color.clear)
             .clipShape(Capsule())
-            .contentShape(Rectangle())
+            .pointerClickArea()
             .pointerControl(filled: active, cornerRadius: Radii.pill)
         }
         .buttonStyle(.plain)

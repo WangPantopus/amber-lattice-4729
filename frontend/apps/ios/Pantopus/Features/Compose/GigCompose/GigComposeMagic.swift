@@ -512,7 +512,7 @@ private struct MagicDescribeCard: View {
                     RoundedRectangle(cornerRadius: Radii.sm, style: .continuous)
                         .stroke(Theme.Color.appBorder, lineWidth: 1)
                 )
-                .contentShape(Rectangle())
+                .pointerClickArea()
                 .pointerHighlight(cornerRadius: Radii.sm)
         }
         .buttonStyle(.plain)
