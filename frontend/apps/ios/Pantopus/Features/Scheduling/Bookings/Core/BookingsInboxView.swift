@@ -206,8 +206,8 @@ struct BookingsInboxView: View {
                         .pantopusShadow(.sm)
                 }
             }
-            .contentShape(Rectangle())
-            .pointerHighlight(cornerRadius: Radii.md)
+            .clickTakesAll()
+            .pointerCardHover(cornerRadius: Radii.md)
         }
         .buttonStyle(.plain)
         .accessibilityLabel(tab == .pending ? "Pending approval, \(viewModel.pendingCount)" : tab.title)
@@ -234,6 +234,7 @@ struct BookingsInboxView: View {
                     Task { await viewModel.submitSearch() }
                 } label: {
                     Icon(.x, size: 14, color: Theme.Color.appTextMuted)
+                        .hitArea(horizontal: 8, vertical: 8)
                         .iconPointer()
                 }
                 .buttonStyle(.plain)

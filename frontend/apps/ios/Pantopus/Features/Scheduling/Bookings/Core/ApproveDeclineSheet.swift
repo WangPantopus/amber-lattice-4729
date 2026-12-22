@@ -200,7 +200,7 @@ struct ApproveDeclineSheet: View {
                         .font(.system(size: 14, weight: .bold))
                         .foregroundStyle(Theme.Color.error)
                         .frame(maxWidth: .infinity, minHeight: 44)
-                        .contentShape(Rectangle())
+                        .clickTakesAll()
                         .pointerHighlight()
                 }
                 .buttonStyle(.plain)

@@ -293,7 +293,7 @@ public struct ShareLinkSheet: View {
                     .font(.system(size: 10.5, weight: .semibold))
                     .foregroundStyle(Theme.Color.appTextStrong)
             }
-            .contentShape(Rectangle())
+            .clickTakesAll()
             .pointerHighlight()
         }
         .buttonStyle(.plain)

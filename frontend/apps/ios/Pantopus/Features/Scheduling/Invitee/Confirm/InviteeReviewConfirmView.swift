@@ -211,7 +211,6 @@ struct InviteeReviewConfirmView: View {
                     .foregroundStyle(viewModel.accent)
                 Spacer(minLength: Spacing.s0)
             }
-            .contentShape(Rectangle())
             .marginRowPointer()
         }
         .buttonStyle(.plain)

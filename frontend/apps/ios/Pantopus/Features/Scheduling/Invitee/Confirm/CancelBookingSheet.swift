@@ -134,7 +134,7 @@ struct CancelBookingSheet: View {
                         .foregroundStyle(Theme.Color.appTextStrong)
                         .frame(maxWidth: .infinity)
                         .frame(height: 38)
-                        .contentShape(Rectangle())
+                        .clickTakesAll()
                         .pointerHighlight()
                 }
                 .buttonStyle(.plain)

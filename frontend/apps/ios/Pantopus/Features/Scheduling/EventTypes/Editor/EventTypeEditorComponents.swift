@@ -114,7 +114,8 @@ struct EventTypeSegmented<Option: Hashable>: View {
                 .frame(maxWidth: .infinity)
                 .frame(height: 30)
                 .background(selectedBackground(on))
-                .pointerCardHover(cornerRadius: Radii.sm)
+                .clickTakesAll()
+                .pointerCardHover(cornerRadius: 7)
         }
         .buttonStyle(.plain)
     }
@@ -295,12 +296,14 @@ struct CompactDurationStepper: View {
     var body: some View {
         HStack(spacing: Spacing.s2) {
             button(.minus) { value = max(range.lowerBound, value - step) }
+                .hoverEffectDisabled(value <= range.lowerBound)
             Text("\(value) \(unit)")
                 .font(.system(size: 13, weight: .semibold))
                 .foregroundStyle(Theme.Color.appText)
                 .monospacedDigit()
                 .frame(minWidth: 52)
             button(.plus) { value = min(range.upperBound, value + step) }
+                .hoverEffectDisabled(value >= range.upperBound)
         }
         .padding(.horizontal, Spacing.s2)
         .padding(.vertical, Spacing.s2)
@@ -324,7 +327,7 @@ struct CompactDurationStepper: View {
         Button(action: action) {
             Icon(icon, size: 14, strokeWidth: 2.2, color: Theme.Color.appTextSecondary)
                 .frame(width: 22, height: 22)
-                .contentShape(Rectangle())
+                .clickTakesAll()
                 .pointerHighlight(cornerRadius: Radii.md)
         }
         .buttonStyle(.plain)
@@ -349,7 +352,7 @@ struct QuickDurationChip: View {
             .padding(.horizontal, Spacing.s3)
             .padding(.vertical, Spacing.s2)
             .overlay(Capsule().stroke(Theme.Color.appBorder, lineWidth: 1))
-            .contentShape(Rectangle())
+            .clickTakesAll()
             .pointerHighlight(cornerRadius: Radii.pill)
         }
         .buttonStyle(.plain)

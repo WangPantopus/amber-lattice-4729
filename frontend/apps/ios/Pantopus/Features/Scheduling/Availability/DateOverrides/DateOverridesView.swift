@@ -275,7 +275,7 @@ struct DateOverridesView: View {
             }
             .frame(height: dayHeight)
             .frame(maxWidth: .infinity)
-            .contentShape(Rectangle())
+            .clickTakesAll()
             .pointerHighlight()
         }
         .buttonStyle(.plain)
@@ -598,7 +598,7 @@ struct DateOverridesView: View {
             } label: {
                 Icon(.trash, size: 15, color: Theme.Color.appTextMuted)
                     .frame(width: 30, height: 30)
-                    .contentShape(Rectangle())
+                    .clickTakesAll()
                     .pointerHighlight(cornerRadius: Radii.md)
             }
             .buttonStyle(.plain)

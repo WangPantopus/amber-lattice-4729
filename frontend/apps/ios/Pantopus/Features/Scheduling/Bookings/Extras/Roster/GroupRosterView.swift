@@ -36,7 +36,6 @@ struct GroupRosterView: View {
                         Button("Mark no-show", role: .destructive) { showNoShow = true }
                     } label: {
                         Icon(.moreVertical, size: 19, color: Theme.Color.appTextStrong)
-                            .iconPointer()
                     }
                     .accessibilityLabel("More actions")
                 }
@@ -231,7 +230,7 @@ struct GroupRosterView: View {
                     Icon(.chevronRight, size: 16, color: Theme.Color.appTextMuted)
                 }
                 .controlRowStyle()
-                .contentShape(Rectangle())
+                .clickTakesAll()
                 .pointerCardHover(cornerRadius: Radii.lg + 2)
             }
             .buttonStyle(.plain)
@@ -245,6 +244,7 @@ struct GroupRosterView: View {
                         .frame(maxWidth: .infinity, alignment: .leading)
                     HStack(spacing: Spacing.s3) {
                         stepperButton(.minus) { Task { await viewModel.adjustCapacity(by: -1) } }
+                            .hoverEffectDisabled(viewModel.seatTotal <= max(viewModel.filled, 1))
                         Text("\(viewModel.seatTotal)")
                             .font(.system(size: 14, weight: .bold))
                             .monospacedDigit()
@@ -275,7 +275,7 @@ struct GroupRosterView: View {
                     RoundedRectangle(cornerRadius: Radii.md, style: .continuous)
                         .strokeBorder(Theme.Color.appBorder, lineWidth: 1)
                 )
-                .contentShape(Rectangle())
+                .clickTakesAll()
                 .pointerHighlight(cornerRadius: Radii.md)
         }
         .buttonStyle(.plain)

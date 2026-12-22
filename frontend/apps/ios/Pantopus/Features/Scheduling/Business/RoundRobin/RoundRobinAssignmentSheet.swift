@@ -149,7 +149,7 @@ struct RoundRobinAssignmentSheet: View {
 
     private func seatRow(_ pick: RoundRobinAssignmentViewModel.Pick) -> some View {
         HStack(spacing: 11) {
-            // The whole row picks someone, up to their own controls, not only the small box.
+            // On a big screen the whole row picks someone, up to their own controls; on a phone the box does.
             Button { model.toggle(pick.id) } label: {
                 HStack(spacing: 11) {
                     BizCheckbox(on: pick.checked)
@@ -166,7 +166,8 @@ struct RoundRobinAssignmentSheet: View {
                 }
                 // Reaches into the row's own padding; the row stays as tall as it was.
                 .padding(.vertical, Spacing.s3)
-                .marginRowPointer()
+                .contentShape(BizPickArea(whole: WideLayout.isBigScreen))
+                .marginRowPointer(edges: hasControls(pick) ? .leading : .horizontal)
                 .padding(.vertical, -Spacing.s3)
             }
             .buttonStyle(.plain)
@@ -177,11 +178,15 @@ struct RoundRobinAssignmentSheet: View {
         .opacity(pick.checked ? 1 : 0.55)
     }
 
+    /// Someone's stepper or grip stands at the end of their row. Design's single-member frame passes `hideTrailing`:
+    /// with one member there's nothing to weight or reorder, so none renders.
+    private func hasControls(_ pick: RoundRobinAssignmentViewModel.Pick) -> Bool {
+        pick.checked && !model.isSingleMember && model.selectedRule != .strict
+    }
+
     @ViewBuilder
     private func trailing(_ pick: RoundRobinAssignmentViewModel.Pick) -> some View {
-        // Design's single-member frame passes `hideTrailing`: with one member
-        // there's nothing to weight or reorder, so no stepper/grip renders.
-        if pick.checked && !model.isSingleMember {
+        if hasControls(pick) {
             switch model.selectedRule {
             case .balanced:
                 BizStepper(
