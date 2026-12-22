@@ -327,12 +327,14 @@ struct MagicDescribeStep: View {
 
     private func handlePicked(_ items: [PhotosPickerItem]) {
         guard !items.isEmpty else { return }
+        viewModel.picksLoading += 1
         Task {
             for item in items {
                 if let data = try? await item.loadTransferable(type: Data.self), !data.isEmpty {
                     viewModel.addPhotoData(data)
                 }
             }
+            viewModel.picksLoading -= 1
             pickerItems = []
         }
     }

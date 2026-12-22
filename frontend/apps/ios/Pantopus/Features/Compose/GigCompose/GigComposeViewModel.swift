@@ -153,6 +153,11 @@ final class GigComposeViewModel: WizardModel, WizardDraftSaving {
 
     /// Photos dropped from another app are still coming in: they aren't in `attachments` yet.
     var isLoadingDrop = false
+    /// The same for photos chosen in the library: how many choices are still being read.
+    var picksLoading = 0
+    private var isLoadingPhotos: Bool {
+        isLoadingDrop || picksLoading > 0
+    }
 
     /// Work item G — nearby price benchmark for the budget step
     /// ("Similar handyman tasks nearby: $40–$120 · median $60"). Fetched
@@ -567,7 +572,7 @@ extension GigComposeViewModel {
     /// True while any photo upload is still in flight — gates the
     /// Continue / Post CTAs so a half-uploaded gig can't ship.
     var hasUploadsInFlight: Bool {
-        isLoadingDrop || attachments.contains { $0.status == .uploading }
+        isLoadingPhotos || attachments.contains { $0.status == .uploading }
     }
 
     /// Add a picked photo and immediately upload it in the background.
@@ -1319,7 +1324,7 @@ extension GigComposeViewModel {
     }
 
     private var dirtyForCloseConfirm: Bool {
-        currentStep != .success && (form.hasAnyData || isLoadingDrop || !attachments.isEmpty)
+        currentStep != .success && (form.hasAnyData || isLoadingPhotos || !attachments.isEmpty)
     }
 
     // MARK: - Helpers
