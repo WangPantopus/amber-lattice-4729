@@ -23,7 +23,7 @@
 const fs = require('node:fs');
 const path = require('node:path');
 const logger = require('../../utils/logger');
-const { encodeGeohash, decodeGeohashBbox } = require('../../utils/geohash');
+const { encodeGeohash, decodeGeohashBbox, countGeohashes } = require('../../utils/geohash');
 const { normalizeUsNumber } = require('../fastCheck/phoneProvider');
 const publicRecordSources = require('../../config/publicRecordSources');
 const { fold, stateWord, SCHEMA_VERSION, MAX_SCHEMA_VERSION } = require('./format');
@@ -906,8 +906,12 @@ function viewOf({ south, west, north, east }) {
   return { south: s, west: w, north: n, east: e };
 }
 
-/** The geohash cells of one precision that cover a view (each a contiguous range of the cell index). */
-function cellsCovering(view, precision) {
+/**
+ * The geohash cells of one precision that cover a view (each a contiguous range of the cell index), or null when there
+ * are more than `most`. They are counted before any is listed: a country's take seconds to list, the world's a minute.
+ */
+function cellsCovering(view, precision, most = Infinity) {
+  if (countGeohashes(view, precision) > most) return null;
   const { dLat, dLng } = geohashCellSize(precision);
   const cells = new Set();
   for (let lat = view.south; lat < view.north + dLat; lat += dLat) {

@@ -11,7 +11,7 @@
 // suppressions and overrides outlive monthly rebuilds.
 
 const logger = require('../../utils/logger');
-const { encodeGeohash } = require('../../utils/geohash');
+const { encodeGeohash, decodeGeohashBbox } = require('../../utils/geohash');
 const catalog = require('../businessCatalog');
 const cache = require('./cache');
 const { shapeSubmission } = require('./submissions');
@@ -277,6 +277,22 @@ function indexSubmissions(ex) {
   return byCell5;
 }
 
+/**
+ * The geohash-5 cells of an index (indexOverrides, indexSubmissions) that a view touches, south to north and west to
+ * east. The view's own cells are listed only when they are fewer than the index's; otherwise the index is walked, so
+ * a view of the whole world costs no more than the overrides or submissions there are.
+ */
+function indexedCellsIn(byCell5, view) {
+  const covering = catalog.cellsCovering(view, 5, byCell5.size);
+  if (covering) return covering.filter((cell) => byCell5.has(cell));
+  return [...byCell5.keys()]
+    .map((cell) => ({ cell, box: decodeGeohashBbox(cell) }))
+    .filter(({ box }) => box.minLat <= view.north && box.maxLat > view.south
+      && box.minLng <= view.east && box.maxLng > view.west)
+    .sort((a, b) => a.box.minLat - b.box.minLat || a.box.minLng - b.box.minLng)
+    .map(({ cell }) => cell);
+}
+
 /** Overlay non-null override fields onto a raw catalog SQLite row (for map.js / search.js). */
 function applyOverrideToRow(row, ov) {
   if (!ov) return row;
@@ -328,6 +344,7 @@ module.exports = {
   invalidate,
   hides,
   indexOverrides,
+  indexedCellsIn,
   indexSubmissions,
   applyOverrideToRow,
   applyOverrideToPlace,
