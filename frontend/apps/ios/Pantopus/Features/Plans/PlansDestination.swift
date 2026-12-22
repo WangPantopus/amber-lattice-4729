@@ -23,14 +23,15 @@ struct PlansDestination: View {
                     // plan's own screen is left.
                     .onDisappear { if !path.contains(route) { PlanBringHostClaim.shared.left(planId: id) } }
             case let .requests(planId):
-                PlanListBesideProfile(path: $path) { openProfile in
-                    PlanRequestsScreen(planId: planId, onOpenProfile: openProfile) { pop() }
+                PlanListBesideProfile(planId: planId, path: $path) { openProfile, personLeft in
+                    PlanRequestsScreen(planId: planId, onOpenProfile: openProfile, onPersonLeft: personLeft) { pop() }
                 }
             case let .whosComing(planId):
-                PlanListBesideProfile(path: $path) { openProfile in
+                PlanListBesideProfile(planId: planId, path: $path) { openProfile, personLeft in
                     PlanWhosComingScreen(
                         planId: planId,
                         onOpenProfile: openProfile,
+                        onPersonLeft: personLeft,
                         onOpenRequests: { path.append(.requests(planId: planId)) },
                         onBack: { pop() }
                     )

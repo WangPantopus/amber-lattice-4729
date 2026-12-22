@@ -17,6 +17,8 @@ struct PlanWhosComingScreen: View {
     @State private var model: PlanWhosComingModel
     let onBack: () -> Void
     let onOpenProfile: (String) -> Void
+    /// A person was taken off the list: their profile closes if it is open beside it.
+    let onPersonLeft: (_ person: String, _ next: String?) -> Void
     let onOpenRequests: () -> Void
     @State private var showsInvite = false
     @Environment(\.dynamicTypeSize) private var typeSize
@@ -30,11 +32,13 @@ struct PlanWhosComingScreen: View {
     init(
         planId: String,
         onOpenProfile: @escaping (String) -> Void,
+        onPersonLeft: @escaping (_ person: String, _ next: String?) -> Void,
         onOpenRequests: @escaping () -> Void,
         onBack: @escaping () -> Void
     ) {
         _model = State(initialValue: PlanWhosComingModel(planId: planId))
         self.onOpenProfile = onOpenProfile
+        self.onPersonLeft = onPersonLeft
         self.onOpenRequests = onOpenRequests
         self.onBack = onBack
     }
@@ -63,6 +67,8 @@ struct PlanWhosComingScreen: View {
         .toolbar(.hidden, for: .navigationBar)
         .task { await model.load() }
         .refreshesOnStoreChange(affects: { PlansStoreReads.affects($0) }, perform: { await model.load() })
+        // Read again once a person's profile beside the list is closed, as on the way back from a pushed one.
+        .onChange(of: personBeside) { _, person in if person == nil { Task { await model.load() } } }
         .sheet(
             isPresented: $showsInvite,
             onDismiss: { Task { await model.load() } },
@@ -73,7 +79,7 @@ struct PlanWhosComingScreen: View {
             isPresented: Binding(get: { model.confirmRemove != nil }, set: { if !$0 { model.confirmRemove = nil } }),
             presenting: model.confirmRemove
         ) { row in
-            Button("Remove", role: .destructive) { Task { await model.remove(row) } }
+            Button("Remove", role: .destructive) { remove(row) }
             Button("Not now", role: .cancel) {}
         } message: { _ in
             Text("Their invitation will stop working.")
@@ -172,7 +178,8 @@ struct PlanWhosComingScreen: View {
 
     private func waitingCards(_ rows: [PlanWhoRow]) -> some View {
         PlanGridLayout(columns: PlanPageWidth.columns(columns, for: rows.count), spacing: columns > 1 ? Spacing.s4 : Spacing.s1) {
-            ForEach(rows) { waitingCard($0) }
+            // Cards beside each other are read one person at a time.
+            ForEach(rows) { waitingCard($0).accessibilityElement(children: .contain) }
         }
     }
 
@@ -186,6 +193,7 @@ struct PlanWhosComingScreen: View {
                         if index >= across { Divider().overlay(Theme.Color.appBorder).padding(.leading, 66) }
                         personRow(row)
                     }
+                    .accessibilityElement(children: .contain)
                     .id(row.id)
                 }
             }
@@ -286,6 +294,14 @@ struct PlanWhosComingScreen: View {
     /// The account behind a row, for its profile; a guest without an account has none.
     private func accountId(_ row: PlanWhoRow) -> String? {
         model.list?.invites.first { $0.id == row.inviteId }?.person?.userId
+    }
+
+    private func remove(_ row: PlanWhoRow) {
+        let person = accountId(row)
+        Task {
+            await model.remove(row)
+            if let person, rowId(of: person) == nil { onPersonLeft(person, nil) }
+        }
     }
 
     private func rowId(of person: String) -> String? {
