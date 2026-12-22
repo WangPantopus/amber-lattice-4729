@@ -43,6 +43,9 @@ struct PickedFileViewer: View {
             ZStack {
                 if let document {
                     PickedFilePDF(document: document)
+                        // Half folded like a book, an upright page is read on one side of the Duo's fold; a wide photo
+                        // keeps the whole screen.
+                        .besideFold(isUpright(document))
                         .accessibilityIdentifier("pickedFilePages")
                 }
             }
@@ -51,6 +54,12 @@ struct PickedFileViewer: View {
         .background(Theme.Color.appSurfaceSunken)
         .closesOnEscape("Done", perform: onClose)
         .task { document = await read() }
+    }
+
+    private func isUpright(_ document: PDFDocument) -> Bool {
+        guard let page = document.page(at: 0) else { return true }
+        let size = page.bounds(for: .cropBox).size
+        return page.rotation % 180 == 0 ? size.height > size.width : size.width > size.height
     }
 
     /// A photo is read large enough for its small print, away from the main thread, and put on a page of one size, so how

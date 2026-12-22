@@ -12,6 +12,8 @@
 //  larger part beside it instead, when the content fits there. Open flat,
 //  closed and on every other iPhone, it centers as before.
 //
+//  Also compiled into the share extension (`project.yml`): SwiftUI only, nothing of the app's own.
+//
 
 import SwiftUI
 
@@ -35,9 +37,9 @@ public extension View {
     /// For a bar's button that stays put while the screen scrolls (a form's bottom button, a wizard's Continue):
     /// while the iPhone Duo is half folded like a book with the fold down through it, the button takes the larger
     /// side beside the fold, at that side's width, instead of running across the fold. Everywhere else it keeps the
-    /// width offered.
-    func besideFold() -> some View {
-        modifier(BesideFold(keepsSize: false))
+    /// width offered. `isOn` false keeps the width offered there too, and the view its state.
+    func besideFold(_ isOn: Bool = true) -> some View {
+        modifier(BesideFold(keepsSize: false, isOn: isOn))
     }
 }
 
@@ -53,10 +55,11 @@ extension View {
 
 private struct BesideFold: ViewModifier {
     let keepsSize: Bool
+    var isOn = true
     @State private var fold: CGRect?
 
     func body(content: Content) -> some View {
-        FoldSideLayout(fold: fold, keepsSize: keepsSize) { content }
+        FoldSideLayout(fold: isOn ? fold : nil, keepsSize: keepsSize) { content }
             .readsActiveFold($fold)
     }
 }
@@ -88,7 +91,8 @@ private struct FoldSideLayout: Layout {
         content.place(
             at: CGPoint(x: area.midX, y: bounds.midY),
             anchor: .center,
-            proposal: ProposedViewSize(width: area.width, height: bounds.height)
+            // As it was measured: the measured height itself would be shared out again and cut a text short.
+            proposal: ProposedViewSize(width: area.width, height: proposal.height)
         )
     }
 
@@ -206,7 +210,7 @@ extension View {
 
 #if compiler(>=6.4)
 /// The hinge is a division region. Lying open it is inactive (and left out here); half folded it is active. Its
-/// margins are the room Apple asks to keep clear beside it.
+/// frame takes in its margins, the room Apple asks to keep clear beside it.
 @available(iOS 27.1, *)
 private struct ActiveFoldReader: ViewModifier {
     @Binding var fold: CGRect?
@@ -214,16 +218,8 @@ private struct ActiveFoldReader: ViewModifier {
     func body(content: Content) -> some View {
         content.onGeometryChange(for: CGRect?.self) { proxy in
             let bounds = CGRect(origin: .zero, size: proxy.size)
-            guard let region = proxy.reservedRegions(kind: .division)
-                .first(where: { $0.isActive && $0.frame.intersects(bounds) }) else { return nil }
-            let frame = region.frame
-            let margins = region.margins
-            return CGRect(
-                x: frame.minX - margins.leading,
-                y: frame.minY - margins.top,
-                width: frame.width + margins.leading + margins.trailing,
-                height: frame.height + margins.top + margins.bottom
-            )
+            return proxy.reservedRegions(kind: .division)
+                .first { $0.isActive && $0.frame.intersects(bounds) }?.frame
         } action: { fold = $0 }
     }
 }

@@ -25,6 +25,8 @@ public struct MediaViewerView: View {
     /// A drag's direction, settled by its first few points: across pages, or
     /// down to close.
     @State private var pullAxis: PullAxis = .undecided
+    /// The photo shown is enlarged, or being pinched: a drag moves around it, and the arrow keys rest.
+    @State private var isZoomed = false
     @Environment(\.dismiss) private var dismiss
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
@@ -101,10 +103,13 @@ public struct MediaViewerView: View {
         .accessibilityAction(.escape) { dismiss() }
         // From an iPad's keyboard: Escape closes, the arrows go to the item before and after.
         .closesOnEscape { dismiss() }
-        .unseenShortcut("Previous", KeyboardShortcut(.leftArrow, modifiers: []), enabled: selection > 0) { selection -= 1 }
-        .unseenShortcut("Next", KeyboardShortcut(.rightArrow, modifiers: []), enabled: selection < items.count - 1) {
+        .unseenShortcut("Previous", KeyboardShortcut(.leftArrow, modifiers: []), enabled: selection > 0 && !isZoomed) { selection -= 1 }
+        .unseenShortcut("Next", KeyboardShortcut(.rightArrow, modifiers: []), enabled: selection < items.count - 1 && !isZoomed) {
             selection += 1
         }
+        .onChange(of: isZoomed) { _, zoomed in if zoomed { pullDown = 0 } }
+        // A photo that was left is at rest, also when a jump took its page away before it could say so.
+        .onChange(of: selection) { isZoomed = false }
         .accessibilityIdentifier("mediaViewer")
         .onReceive(NotificationCenter.default.publisher(for: ChatLocalStore.historyRetired)) { _ in
             if items.contains(where: { ChatMediaURL.isChatFile($0.url) }) { dismiss() }
@@ -148,9 +153,9 @@ public struct MediaViewerView: View {
         min(1, pullDown / 400)
     }
 
-    /// A document scrolls its own pages, so a drag down there scrolls it.
+    /// A document scrolls its own pages, so a drag down there scrolls it; an enlarged photo is moved around.
     private var closesOnPull: Bool {
-        items.indices.contains(selection) && items[selection].kind != .document
+        !isZoomed && items.indices.contains(selection) && items[selection].kind != .document
     }
 
     /// Drag the media down to close the viewer; sideways still pages. Let go
@@ -158,6 +163,8 @@ public struct MediaViewerView: View {
     private var pullToClose: some Gesture {
         DragGesture(minimumDistance: 12)
             .onChanged { value in
+                // A pinch stays one until every finger is up: the last of them doesn't pull.
+                if isZoomed { pullAxis = .horizontal }
                 if pullAxis == .undecided {
                     pullAxis = value.translation.height > abs(value.translation.width) ? .vertical : .horizontal
                 }
@@ -179,9 +186,10 @@ public struct MediaViewerView: View {
     private func slide(_ item: PostMediaItem, isActive: Bool, first: Bool) -> some View {
         switch item.kind {
         case .image:
-            viewerImage(item.url, layers: first ? cover : nil)
+            MediaPhotoSlide(url: item.url, layers: first ? cover : nil, isActive: isActive, isZoomed: $isZoomed)
         case .document:
-            PostPDFSlide(url: item.url)
+            // Half folded like a book, the pages are read on one side of the Duo's fold.
+            PostPDFSlide(url: item.url).besideFold()
         case .video:
             VideoSlideView(url: item.url, isActive: isActive)
         case .livePhoto:
@@ -195,31 +203,6 @@ public struct MediaViewerView: View {
                 showsReplayButton: true
             )
         }
-    }
-
-    private func viewerImage(_ url: URL, layers: PostMediaCover? = nil) -> some View {
-        CachedAsyncImage(url: url, keepsOnDisk: false) { phase in
-            switch phase {
-            case let .success(image):
-                image
-                    .resizable()
-                    .scaledToFit()
-                    // Over the photo's own frame: what its author placed on it ("Pulse, reinvented"; nil: nothing).
-                    .overlay {
-                        if let layers {
-                            ReinventedPostLayersOverlay(postId: layers.postId, authorId: layers.authorId)
-                        }
-                    }
-            case .failure:
-                Icon(.alertCircle, size: 32, color: Theme.Color.appTextMuted)
-            case .empty:
-                ProgressView().tint(Color.white)
-            @unknown default:
-                Color.black
-            }
-        }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .accessibilityLabel("Photo")
     }
 }
 
