@@ -33,7 +33,9 @@ struct MailCampaignComposerSheet: View {
                     if showsTicketBeside {
                         ScrollView {
                             Group {
-                                if viewModel.step == .format {
+                                if viewModel.prefill == .loading {
+                                    Shimmer(height: 220, cornerRadius: Radii.xl).accessibilityHidden(true)
+                                } else if viewModel.step == .format {
                                     MailComposerFormatSample(viewModel: viewModel)
                                 } else {
                                     LocalOfferTicket(model: viewModel.previewTicket)
@@ -89,10 +91,11 @@ struct MailCampaignComposerSheet: View {
         }
     }
 
-    /// The first two steps in a sheet wide enough for two columns (the shared rule): the ticket goes beside them.
+    /// The first two steps in a sheet wide enough for two columns (the shared rule): the ticket goes beside them, and its
+    /// shape while a saved one is read.
     private var showsTicketBeside: Bool {
-        [.format, .offer].contains(viewModel.step) && viewModel.prefill == .ready
-            && WideLayout.splits(width: width, dynamicTypeSize: typeSize)
+        if case .failed = viewModel.prefill { return false }
+        return [.format, .offer].contains(viewModel.step) && WideLayout.splits(width: width, dynamicTypeSize: typeSize)
     }
 
     /// Everything typed that has a limit.
@@ -299,9 +302,14 @@ private struct MailComposerOutcomeView: View {
     let outcome: MailCampaignComposerViewModel.Outcome
     let onDone: @MainActor () -> Void
 
+    /// On a big screen one block in the middle, Done right under its words; on a phone it is at the foot, by the thumb.
+    private var isOneBlock: Bool {
+        WideLayout.isBigScreen
+    }
+
     var body: some View {
         VStack(spacing: Spacing.s4) {
-            Spacer(minLength: Spacing.s6)
+            if !isOneBlock { Spacer(minLength: Spacing.s6) }
             Icon(isRefusal ? .alertTriangle : .checkCircle, size: 44, color: isRefusal ? Theme.Color.warning : Theme.Color.success)
                 .frame(width: 88, height: 88)
                 .background(isRefusal ? Theme.Color.warningBg : Theme.Color.successBg, in: Circle())
@@ -317,13 +325,16 @@ private struct MailComposerOutcomeView: View {
                 .foregroundStyle(Theme.Color.appTextSecondary)
                 .multilineTextAlignment(.center)
                 .fixedSize(horizontal: false, vertical: true)
-            Spacer(minLength: Spacing.s6)
+                .frame(maxWidth: isOneBlock ? 480 : nil)
+            if !isOneBlock { Spacer(minLength: Spacing.s6) }
             PrimaryButton(title: "Done") { onDone() }
                 .accessibilityIdentifier("mailOffers.composer.done")
                 .padBottomActionWidth()
+                .padding(.top, isOneBlock ? Spacing.s2 : Spacing.s0)
         }
         .padding(Spacing.s5)
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        // Fills the sheet; on the half-folded Duo the block keeps to one side of the crease.
+        .centeredClearOfFold()
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("mailOffers.composer.success")
     }

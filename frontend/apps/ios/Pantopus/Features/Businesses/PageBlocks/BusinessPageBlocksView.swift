@@ -308,6 +308,7 @@ public struct BusinessPageBlocksView: View {
                 VStack(spacing: Spacing.s0) {
                     PrimaryButton(title: "Exit preview") { viewModel.isPreviewing = false }
                         .accessibilityIdentifier("businessPageBlocks.exitPreview")
+                        .padBottomActionWidth()
                 }
                 .padding(Spacing.s4)
                 .background(Theme.Color.appSurface)
