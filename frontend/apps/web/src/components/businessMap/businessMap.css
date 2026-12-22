@@ -435,8 +435,15 @@
 }
 .bm-empty-actions {
   display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
   gap: 8px;
   margin-top: 8px;
+}
+.bm-empty-actions > .bm-action {
+  flex: none;
+  padding: 0 14px;
 }
 .bm-sources,
 .bm-sources-inline {
