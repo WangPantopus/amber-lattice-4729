@@ -150,12 +150,12 @@ public struct LegalIndexView: View {
     }
 
     private var besideNote: some View {
-        Text("Pick a document to read it here.")
-            .scaledFont(15)
-            .foregroundStyle(Theme.Color.appTextSecondary)
-            .multilineTextAlignment(.center)
-            .padding(Spacing.s6)
-            .accessibilityIdentifier("legalBesidePlaceholder")
+        BesideListNote(
+            icon: .fileText,
+            title: "Legal",
+            line: "Pick a document to read it here.",
+            identifier: "legalBesidePlaceholder"
+        )
     }
 }
 

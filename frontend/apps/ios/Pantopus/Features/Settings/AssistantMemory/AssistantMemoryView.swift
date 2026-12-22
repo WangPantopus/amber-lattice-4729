@@ -158,12 +158,12 @@ struct AssistantMemoryView: View {
     }
 
     private var besideNote: some View {
-        Text("Pick one to change its words here.")
-            .font(.system(size: 15))
-            .foregroundStyle(Theme.Color.appTextSecondary)
-            .multilineTextAlignment(.center)
-            .padding(Spacing.s6)
-            .accessibilityIdentifier("memory.besidePlaceholder")
+        BesideListNote(
+            icon: .bookmark,
+            title: "What Pantopus remembers",
+            line: "Pick one to change its words here.",
+            identifier: "memory.besidePlaceholder"
+        )
     }
 
     private var skeleton: some View {

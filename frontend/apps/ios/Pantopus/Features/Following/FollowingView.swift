@@ -225,13 +225,21 @@ public struct FollowingView: View {
         }
     }
 
+    /// The two numbers of the line under the title.
+    private var besideCounts: [BesideListNote.Count] {
+        guard case let .loaded(_, total, unread) = viewModel.state, total > 0 else { return [] }
+        let beacons = BesideListNote.Count(label: total == 1 ? "Beacon" : "Beacons", value: total)
+        return unread > 0 ? [beacons, .init(label: "With updates", value: unread)] : [beacons]
+    }
+
     private var besidePlaceholder: some View {
-        Text("Pick a Beacon to see its page here.")
-            .font(.system(size: 15))
-            .foregroundStyle(Theme.Color.appTextSecondary)
-            .multilineTextAlignment(.center)
-            .padding(Spacing.s6)
-            .accessibilityIdentifier("followingBesidePlaceholder")
+        BesideListNote(
+            icon: .radio,
+            title: "Following",
+            line: "Pick a Beacon to see its page here.",
+            counts: besideCounts,
+            identifier: "followingBesidePlaceholder"
+        )
     }
 
     private func open(_ row: FollowingRow, beside: Bool) {
