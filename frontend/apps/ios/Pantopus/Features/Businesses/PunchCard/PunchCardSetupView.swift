@@ -14,6 +14,8 @@ struct PunchCardSetupView: View {
     @Environment(\.dynamicTypeSize) private var typeSize
     /// The screen's width, for the side-by-side layout on a wide window.
     @State private var width: CGFloat = 0
+    /// The Duo's fold where it runs down the screen (held sideways): the card ends at it, its settings start past it.
+    @State private var hinge: PlaceHinge?
     @State private var asksToDiscard = false
     private let onBack: @MainActor () -> Void
 
@@ -40,8 +42,12 @@ struct PunchCardSetupView: View {
         .task { await model.load() }
         .toolbar(.hidden, for: .navigationBar)
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
-        // On a window that holds two columns the screen takes the window's whole width: the card beside its settings.
-        .wideColumnsScreen()
+        .readsPlaceHinge($hinge)
+        // Where the card stands beside its settings (an iPad window, the open Duo held sideways) the screen takes the
+        // window's whole width.
+        .readableColumnWidens(
+            from: WideLayout.isBigScreen && !typeSize.isAccessibilitySize ? WideLayout.minimumScreenWidth : .infinity
+        )
         .swipeBackDisabled(holdsChanges)
         .discardQuestion(isPresented: $asksToDiscard, discard: onBack)
         .accessibilityIdentifier("punchCardSetup")
@@ -55,12 +61,18 @@ struct PunchCardSetupView: View {
     @ViewBuilder private var content: some View {
         switch model.state {
         case .loading:
-            VStack(spacing: Spacing.s4) {
+            sides {
                 Shimmer(height: 150, cornerRadius: Radii.xl)
-                Shimmer(height: 260, cornerRadius: Radii.lg)
-                Spacer()
+                    .frame(maxWidth: 440)
+                    .padding(Spacing.s5)
+            } settings: {
+                VStack(spacing: Spacing.s4) {
+                    if !isWide { Shimmer(height: 150, cornerRadius: Radii.xl) }
+                    Shimmer(height: 260, cornerRadius: Radii.lg)
+                    Spacer()
+                }
+                .padding(Spacing.s4)
             }
-            .padding(Spacing.s4)
             .accessibilityIdentifier("punchCardSetup.loading")
         case let .failed(message):
             EmptyState(
@@ -71,19 +83,41 @@ struct PunchCardSetupView: View {
                 tint: Theme.Color.businessBg,
                 accent: Theme.Color.business
             )
-            .frame(maxHeight: .infinity)
+            .centeredClearOfFold()
         case .loaded:
-            let wide = WideLayout.splits(width: width, dynamicTypeSize: typeSize)
-            // A wide window: the card as customers see it stays in view on the left while its settings change on the
-            // right. The form keeps its place either way, so turning or resizing the window keeps where it was scrolled
-            // to and the field being typed in; only the card's pane comes and goes.
-            HStack(alignment: .top, spacing: Spacing.s0) {
-                if wide {
-                    previewPane
-                    Rectangle().fill(Theme.Color.appBorder).frame(width: 1).ignoresSafeArea(edges: .bottom)
-                }
-                form(showsPreview: !wide)
+            sides { previewPane } settings: { form(showsPreview: !isWide) }
+        }
+    }
+
+    /// The window holds the card beside its settings (the shared rule).
+    private var isWide: Bool {
+        WideLayout.splits(width: width, dynamicTypeSize: typeSize)
+    }
+
+    /// The card's side: up to the Duo's fold, else two fifths of the window, and what the settings don't need in a very
+    /// wide one.
+    private var cardWidth: CGFloat {
+        foldGap > 0
+            ? ListBesideDetailWidth.list(in: width, hinge: hinge)
+            : max(380, (width * 0.42).rounded(), width - 701)
+    }
+
+    /// Between the two sides: the Duo's fold; none elsewhere.
+    private var foldGap: CGFloat {
+        ListBesideDetailWidth.foldGap(in: width, hinge: hinge)
+    }
+
+    /// A wide window: the card as customers see it stays in view on the left while its settings change on the right, each
+    /// on its own side of the Duo's fold. The settings keep their place either way, so turning, folding or resizing the
+    /// window keeps where they were scrolled to and the field being typed in; only the card's pane comes and goes.
+    private func sides(@ViewBuilder card: () -> some View, @ViewBuilder settings: () -> some View) -> some View {
+        HStack(alignment: .top, spacing: Spacing.s0) {
+            if isWide {
+                card().frame(width: cardWidth)
+                if foldGap > 0 { Color.clear.frame(width: foldGap) }
+                Rectangle().fill(Theme.Color.appBorder).frame(width: 1).ignoresSafeArea(edges: .bottom)
             }
+            settings()
         }
     }
 
@@ -105,7 +139,6 @@ struct PunchCardSetupView: View {
             .padding(Spacing.s5)
             .frame(maxWidth: .infinity)
         }
-        .frame(width: max(380, (width * 0.42).rounded()))
     }
 
     private var previewNotes: some View {
@@ -229,10 +262,10 @@ struct PunchCardSetupView: View {
             }
             .accessibilityIdentifier("punchCardSetup.save")
         }
+        .padBottomActionWidth()
         .padding(.horizontal, Spacing.s4)
         .padding(.vertical, Spacing.s3)
-        .frame(maxWidth: 640)
-        .frame(maxWidth: .infinity)
+        .besideFold()
         .background(Theme.Color.appSurface.ignoresSafeArea(edges: .bottom))
         .overlay(alignment: .top) { Rectangle().fill(Theme.Color.appBorder).frame(height: 1) }
     }
