@@ -24,6 +24,7 @@ struct SlotTakenScreenView: View {
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(Theme.Color.appBg)
+        .readableColumnBesideFold()
         .navigationTitle("Pick a time")
         .navigationBarTitleDisplayMode(.inline)
         .task { await viewModel.load() }

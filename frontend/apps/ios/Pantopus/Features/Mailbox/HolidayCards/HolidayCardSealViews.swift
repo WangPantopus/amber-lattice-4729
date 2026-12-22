@@ -200,6 +200,7 @@ struct HolidayCardSealStep: View {
                     .strokeBorder(checked ? MailPaper.wax : MailPaper.cardRowEdge, lineWidth: checked ? 2 : 1)
             )
             .contentShape(Rectangle())
+            .mailPaperHover(cornerRadius: Radii.lg)
         }
         .buttonStyle(.plain)
         .accessibilityElement(children: .combine)
@@ -342,6 +343,7 @@ struct HolidayCardSentView: View {
                             }
                             .frame(maxWidth: .infinity, minHeight: 44)
                             .contentShape(Rectangle())
+                            .pointerRowHover(cornerRadius: Radii.md)
                         }
                         .buttonStyle(.plain)
                         .accessibilityElement(children: .combine)

@@ -39,6 +39,8 @@ struct AddressTodayTabView: View {
     /// Today's long brief (2026-12-04), read with Today's payload, in the briefs card under the sky.
     @State private var dayBrief = TodayDayBriefModel()
     @State private var half: TodayHalf = .home
+    /// The assistant, opened from the box at the end about this day.
+    @State private var askTopic: AIAskTopic?
     /// Around you's two pages (the open iPhone Duo held sideways): the room the tab's screens have, and only at
     /// the text sizes that leave a page room.
     @Environment(\.todayScreenSpace) private var screenSpace
@@ -53,9 +55,14 @@ struct AddressTodayTabView: View {
         return content(pages)
             // The day scrolls under the title, which slides away while it
             // scrolls down and comes back near the top (founder request 2026-11-07).
-            .scrollAwayHeader { header(pages) }
+            // On an iPad it runs the width beside the assistant, the menu in its corner.
+            .scrollAwayHeader { header(pages).topBarSpansWindow() }
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
             .background(Theme.Color.appBg)
+            // On the whole screen, its header with it: beside them, or over both where there is no room beside.
+            .askPantopus($askTopic)
+            // It is about the place Today shows.
+            .onChange(of: detail?.identity) { askTopic = nil }
             // Around you's open post, the page right of the hinge, the screen's whole height.
             .overlay(alignment: .topLeading) { aroundPageBeside(pages) }
             // A post's pictures and its story open over Today, whichever screen the post is on.
@@ -119,15 +126,6 @@ struct AddressTodayTabView: View {
         half == .around && aroundYou.available && detail != nil
     }
 
-    /// Around you in two pages: its posts on a screen that holds a list and a post side by side, at the text
-    /// sizes that leave a page room (as At home's two columns and Messages do).
-    private var aroundPages: TodayAroundYouColumns? {
-        guard showsAround, aroundYou.page?.hasPosts == true || aroundYou.page?.magazine != nil,
-              !dynamicTypeSize.isAccessibilitySize else { return nil }
-        guard let screenSpace else { return nil }
-        return TodayAroundYouColumns(width: screenSpace.width, hinge: screenSpace.hinge)
-    }
-
     private var currentUserID: String? {
         if case let .signedIn(user) = auth.state { user.id } else { nil }
     }
@@ -169,7 +167,7 @@ struct AddressTodayTabView: View {
             .padding(.trailing, Spacing.s2)
             // At home | Around you, only where there is something around to show.
             if aroundYou.available, detail != nil {
-                TodayHalfSwitch(half: $half)
+                TodayHalfSwitch(half: Binding(get: { half }, set: { turn(to: $0) }))
                     .padding(.horizontal, Spacing.s4)
             }
         }
@@ -261,6 +259,7 @@ struct AddressTodayTabView: View {
                 localBriefs: aroundYou.magazine,
                 // The server's brief is for the person's home or saved address, not a city kept on the phone.
                 dayBrief: detail.area == nil && claimInReview == nil ? dayBrief : nil,
+                askTopic: $askTopic,
                 onAddHome: onAddHome,
                 onAddAddress: detail.area == nil ? nil : { rootTabs.openAddressFirst() },
                 onResolvePlace: resolveHome,
@@ -402,6 +401,32 @@ struct AddressTodayTabView: View {
 }
 
 extension AddressTodayTabView {
+    /// The assistant takes the side of Around you's second page. Turning to Around you beside it closes the story or post
+    /// left open there, else the one page would push it over Today and the assistant; one with a reply half written is
+    /// kept all the same, with its words. Under At home both stay as they were.
+    private func turn(to half: TodayHalf) {
+        if half == .around, askTopic != nil {
+            let magazine = aroundYou.magazine
+            if let id = magazine.openedStoryId, !hasWords(magazine.reader(for: id).talk) { magazine.closeStory() }
+            if let id = aroundYou.openedPostId, !hasWords(aroundYou.model(forPost: id)) { aroundYou.closePost() }
+        }
+        self.half = half
+    }
+
+    private func hasWords(_ talk: PulsePostDetailViewModel?) -> Bool {
+        talk?.composerText.contains { !$0.isWhitespace } == true
+    }
+
+    /// Around you in two pages: its posts on a screen that holds a list and a post side by side, at the text
+    /// sizes that leave a page room (as At home's two columns and Messages do).
+    private var aroundPages: TodayAroundYouColumns? {
+        // The assistant beside Today takes the second page's side.
+        guard showsAround, askTopic == nil, aroundYou.page?.hasPosts == true || aroundYou.page?.magazine != nil,
+              !dynamicTypeSize.isAccessibilitySize else { return nil }
+        guard let screenSpace else { return nil }
+        return TodayAroundYouColumns(width: screenSpace.width, hinge: screenSpace.hinge)
+    }
+
     /// Could not ask which home is primary (offline, a dead spot, a 5xx).
     /// This is not "no home": say so and offer a retry rather than sending
     /// a verified resident off to claim an address they already own.
@@ -602,6 +627,8 @@ private struct AddressTodayLoaded: View {
     /// The place's Around you magazine: its first two stories are "Top local briefs around you".
     let localBriefs: AroundYouMagazineModel
     let dayBrief: TodayDayBriefModel?
+    /// The assistant about this day, opened over or beside the whole tab.
+    @Binding var askTopic: AIAskTopic?
     let onAddHome: () -> Void
     /// An area's "Add your address" (TABCARD 4a): Place's address-first screen.
     let onAddAddress: (() -> Void)?
@@ -611,8 +638,6 @@ private struct AddressTodayLoaded: View {
     @State private var scope = HomeClaimSessionScope(api: .shared)
     @State private var savedAnchorMatches = false
     @State private var sessionChanged = false
-    /// The assistant, opened from the box at the end about this day.
-    @State private var askTopic: AIAskTopic?
     /// An agenda task opened over Today: Back comes back here.
     @State private var openedTask: TodayOpenedTask?
 
@@ -644,7 +669,6 @@ private struct AddressTodayLoaded: View {
             }
         }
         .refreshFailureToast($viewModel.refreshFailureMessage)
-        .askPantopus($askTopic)
         .navigationDestination(item: $openedTask) { task in
             TodayTaskPage(task: task)
         }

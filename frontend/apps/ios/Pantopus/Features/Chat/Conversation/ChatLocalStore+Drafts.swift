@@ -13,6 +13,12 @@ extension ChatLocalStore {
         }
     }
 
+    /// Whether a draft has gone out as a message. Its id is the message's then, and no other message may take it: the
+    /// server answers a second one with the first.
+    func isDraftSent(_ id: String) -> Bool {
+        lock.withLock { consumedDraftIds.contains(id) }
+    }
+
     func saveDraft(
         _ draft: ChatComposerDraft, attachments: [ChatQueuedAttachment], reservation: UUID, scope: String, version: Int
     ) async throws {

@@ -8,7 +8,7 @@
 import { useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { useQuery } from '@tanstack/react-query';
+import { queryOptions, useQuery } from '@tanstack/react-query';
 import { ArrowLeft, Flag } from 'lucide-react';
 import * as api from '@pantopus/api';
 import {
@@ -28,6 +28,7 @@ import { bookPath, businessBookPath, useAskForQuote } from '@/components/busines
 import { colors as momentColors } from '@/components/moments/momentState';
 import { businessPagePath, trackBusinessTap } from '@/components/business/public/publicEvents';
 import { itemHref, offerWord } from '@/components/storefront/ItemResults';
+import { categoryLabel } from '@/components/discover/constants';
 import { groupOf } from './groups';
 import { clock, distanceLine, monthYear, phoneDisplay, priceLine, routeHref, websiteDisplay, websiteHref, weekdayIn, type Here } from './format';
 
@@ -54,7 +55,7 @@ function Actions({ items }: { items: Array<ActionItem | null | false> }) {
   const shown = items.filter(Boolean) as ActionItem[];
   if (!shown.length) return null;
   return (
-    <div className="bm-actions" style={{ gridTemplateColumns: shown.map((a) => (a.wide ? '2fr' : 'minmax(0, 1fr)')).join(' ') }}>
+    <div className="bm-actions" style={{ gridTemplateColumns: shown.map((a) => (a.wide ? 'minmax(0, 2fr)' : 'minmax(max-content, 1fr)')).join(' ') }}>
       {shown.map((a, i) =>
         a.href ? (
           <a
@@ -154,13 +155,17 @@ function ReportListing({ id }: { id: string }) {
 
 // ── A listing (not claimed yet) ──────────────────────────────────────────────────────────────────────────────────────
 
-export function ListingCard({ id, here, onBack, onClaimed }: { id: string; here: Here | null; onBack(): void; onClaimed(username: string): void }) {
-  const card = useQuery({
+/** A listing's card, one read for the card and for its pin on the map. */
+export const listingQuery = (id: string) =>
+  queryOptions({
     queryKey: ['businessMap', 'listing', id],
     queryFn: () => api.businesses.getBusinessListing(id),
     staleTime: 5 * 60_000,
     retry: false,
   });
+
+export function ListingCard({ id, here, onBack, onClaimed }: { id: string; here: Here | null; onBack(): void; onClaimed(username: string): void }) {
+  const card = useQuery(listingQuery(id));
   const l = card.data?.listing;
   // A listing a business has claimed opens that business's page instead (CONTRACT §6).
   const claimedBy = l?.claimed_by?.username ?? null;
@@ -248,7 +253,7 @@ export function ListingCard({ id, here, onBack, onClaimed }: { id: string; here:
           <li key={`${o.label}-${o.source_label}`}>
             {o.label}: {o.value}{' '}
             <span className="bm-muted">
-              · {[o.source_label?.charAt(0).toLowerCase() + o.source_label?.slice(1), monthYear(o.checked_on)].filter(Boolean).join(', ')}
+              · {[o.source_label, monthYear(o.checked_on)].filter(Boolean).join(', ')}
             </span>
           </li>
         ))}
@@ -376,7 +381,8 @@ export function PantopusCard({ marker, here, matched, onBack, onMessage }: {
   const name = b?.name || marker.name;
   // The marker's tick is the server's word that Pantopus verified the business; the public page carries no status.
   const verified = marker.verified;
-  const kind = profile?.categories?.[0] || marker.categories?.[0] || groupOf(marker.group).label || null;
+  const saved = profile?.categories?.[0] || marker.categories?.[0];
+  const kind = (saved && categoryLabel(saved)) || groupOf(marker.group).label || null;
   const distance = distanceLine(here, marker.latitude, marker.longitude);
   const phone = profile?.public_phone || location?.phone || null;
   const site = profile?.website ? websiteHref(profile.website) : null;

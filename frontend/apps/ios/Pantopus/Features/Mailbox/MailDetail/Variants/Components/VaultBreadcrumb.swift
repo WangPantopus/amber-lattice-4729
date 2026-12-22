@@ -56,6 +56,7 @@ struct VaultBreadcrumb: View {
                             .font(.system(size: 11, weight: .bold))
                             .foregroundStyle(Theme.Color.primaryInk)
                     }
+                    .mailWordHighlight(vertical: 4)
                 }
                 .buttonStyle(.plain)
                 .accessibilityIdentifier("mailDetail_records_changeFolder")

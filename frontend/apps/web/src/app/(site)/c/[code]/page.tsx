@@ -1,0 +1,26 @@
+// ============================================================
+// /c/[code] — the short link of a card made without an account (GuestCardMaker): the same page as /open/[mailId], with
+// the code as the link's token. Never indexed or cached, and sent with no referrer (next.config.js): the code opens the
+// card. Hidden with the card table (launch key card_table).
+// ============================================================
+
+import type { Metadata, Viewport } from 'next';
+import OpenLetterView, { CardLinkMissing } from '@/components/mailbox/OpenLetterView';
+import { cardByCode, cardLink, linkMetadata } from '../../open/_lib/cardLink';
+
+type CodeParams = { params: Promise<{ code: string }> };
+
+export async function generateMetadata({ params }: CodeParams): Promise<Metadata> {
+  const { code } = await params;
+  const { mailId } = await cardByCode(code);
+  const link = mailId ? await cardLink(mailId, code) : null;
+  return link ? linkMetadata(link) : { title: 'A card for you', robots: { index: false, follow: false } };
+}
+
+export const viewport: Viewport = { width: 'device-width', initialScale: 1, themeColor: '#171e2d' };
+
+export default async function ShortCardLinkPage({ params }: CodeParams) {
+  const { code } = await params;
+  const { mailId, answered } = await cardByCode(code);
+  return mailId ? <OpenLetterView mailId={mailId} token={code} isCard /> : <CardLinkMissing answered={answered} />;
+}

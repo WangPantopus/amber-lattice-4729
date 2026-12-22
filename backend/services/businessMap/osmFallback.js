@@ -46,6 +46,12 @@ const SAME_OSM_DISTANCE_M = 80;
 // Grid bucket (~220 m at mid-latitudes) for O(N+M) spatial dedup instead of O(N*M).
 const GRID_DEG = 0.002;
 const MAX_REMEMBERED = 50_000;
+// A metro area holds tens of thousands of elements: they are worked through in slices of this long, so other requests
+// are answered in between.
+const SLICE_MS = 12;
+// A search looks up at most this many stores in the catalog for each one it may add (`isCatalogDup`). Of 233 random
+// towns and counties none needed more than 17.
+const LOOKUPS_PER_STORE = 40;
 
 // Commercial storefront allowlist matching VENUES.SELECTORS (excludes parks, schools, worship, libraries,
 // government, transit, ATMs, natural landmarks and non-commercial venues).
@@ -133,7 +139,13 @@ function rememberListing(listing) {
     area: encodeGeohash(listing.lat, listing.lng, 5),
     listing,
   });
-  while (remembered.size > MAX_REMEMBERED) remembered.delete(remembered.keys().next().value);
+  // A thousand dropped at once, not one by one: each look for the oldest steps over all those dropped before it, which
+  // took up to a second for a city's stores.
+  if (remembered.size < MAX_REMEMBERED + 1000) return;
+  for (const id of remembered.keys()) {
+    if (remembered.size <= MAX_REMEMBERED) break;
+    remembered.delete(id);
+  }
 }
 
 function metres(lat1, lng1, lat2, lng2) {
@@ -141,6 +153,16 @@ function metres(lat1, lng1, lat2, lng2) {
   const a = Math.sin(((lat2 - lat1) * rad) / 2) ** 2
     + Math.cos(lat1 * rad) * Math.cos(lat2 * rad) * Math.sin(((lng2 - lng1) * rad) / 2) ** 2;
   return Math.round(6371000 * 2 * Math.asin(Math.min(1, Math.sqrt(a))));
+}
+
+/** `await turn()` inside a long loop gives way to other requests once this slice's time is up. */
+function slices() {
+  let started = performance.now();
+  return async () => {
+    if (performance.now() - started < SLICE_MS) return;
+    await new Promise((resolve) => setImmediate(resolve));
+    started = performance.now();
+  };
 }
 
 function houseNumberOf(street) {
@@ -264,23 +286,34 @@ function isDuplicateInGrid(grid, candidate, maxDistanceM = DEDUPE_DISTANCE_M) {
   return false;
 }
 
-/** Collapse OSM node + building-way duplicates for the same storefront (within 80 m + namesAgree). */
-function dedupeOsmSelf(candidates) {
+/**
+ * OpenStreetMap often has one storefront twice, as a point and as its building: of those within 80 m whose names agree,
+ * the richest is kept. Returns the stores richest first, and a check whether one is a copy of another. Only the stores
+ * asked about are compared: comparing the names of a whole city's takes seconds, and a page needs the nearest few.
+ */
+function osmCopies(stores) {
   const richness = (c) => (c.street ? 2 : 0) + (c.hours ? 2 : 0) + (c.city ? 1 : 0);
-  const sorted = [...candidates].sort((a, b) => richness(b) - richness(a));
-  const kept = [];
+  const ranked = [...stores].sort((a, b) => richness(b) - richness(a));
+  const rank = new Map(ranked.map((store, i) => [store, i]));
+  const squareOf = (store) => [Math.floor(store.lat / GRID_DEG), Math.floor(store.lng / GRID_DEG)];
   const grid = new Map();
-  for (const cand of sorted) {
-    if (isDuplicateInGrid(grid, cand, SAME_OSM_DISTANCE_M)) continue;
-    kept.push(cand);
-    const gx = Math.floor(cand.lat / GRID_DEG);
-    const gy = Math.floor(cand.lng / GRID_DEG);
-    const key = `${gx}:${gy}`;
-    let list = grid.get(key);
-    if (!list) { list = []; grid.set(key, list); }
-    list.push({ name: cand.name, lat: cand.lat, lng: cand.lng, streetNorm: null, houseNum: null });
+  for (const store of ranked) {
+    const key = squareOf(store).join(':');
+    if (!grid.has(key)) grid.set(key, []);
+    grid.get(key).push(store);
   }
-  return kept;
+  const answers = new Map();
+  const isCopy = (store) => {
+    if (!answers.has(store)) {
+      const [gx, gy] = squareOf(store);
+      const around = [-1, 0, 1].flatMap((dx) => [-1, 0, 1].flatMap((dy) => grid.get(`${gx + dx}:${gy + dy}`) || []));
+      answers.set(store, around.some((other) => rank.get(other) < rank.get(store)
+        && metres(store.lat, store.lng, other.lat, other.lng) <= SAME_OSM_DISTANCE_M
+        && namesAgree(store.name, other.name) && !isCopy(other)));
+    }
+    return answers.get(store);
+  };
+  return { ranked, isCopy };
 }
 
 function recordFailure(mode, isTimeout) {
@@ -361,6 +394,12 @@ function applyOverrideToOsm(listing, ov) {
   };
 }
 
+/** The listings around `view` that are claimed, hidden or moved away: OpenStreetMap's copy must not bring one back. */
+function takenNear(ex, view) {
+  return (ex?.taken || []).filter((place) => place.lat > view.south - GRID_DEG && place.lat < view.north + GRID_DEG
+    && place.lng > view.west - GRID_DEG && place.lng < view.east + GRID_DEG);
+}
+
 /**
  * Unique commercial OSM storefronts in `view` not already covered by `existingPins` or `markers`.
  * Returns pins in the exact CONTRACT §5 shape (`id`, `name`, `group`, `category`, `lat`, `lng`, `open_now`, `brand`).
@@ -373,12 +412,15 @@ async function fallbackPinsForMap({
   const elements = await readElementsBounded(view, 'pins');
   if (!elements || !elements.length) return [];
 
-  const grid = buildSpatialIndex([...existingPins, ...markers]);
+  const taken = takenNear(ex, view);
+  const turn = slices();
   const rawCommercial = [];
   for (const el of elements) {
+    await turn();
     const store = toCommercialStorefront(el);
     if (!store) continue;
-    if (ex && exclusions.hides(ex, store.id)) continue;
+    // The same shop is often there twice, as a point and as its building: hiding one hides both.
+    if (ex && exclusions.hides(ex, store.id)) { taken.push(store); continue; }
     const ov = ex?.overrides?.get(store.id) || null;
     const effective = applyOverrideToOsm(store, ov);
     if (effective.serves_area) continue;
@@ -387,11 +429,13 @@ async function fallbackPinsForMap({
     rawCommercial.push(effective);
   }
 
-  const dedupedSelf = dedupeOsmSelf(rawCommercial);
+  const grid = buildSpatialIndex([...existingPins, ...markers, ...taken]);
+  const { ranked, isCopy } = osmCopies(rawCommercial);
   const out = [];
-  for (const store of dedupedSelf) {
+  for (const store of ranked) {
     if (out.length >= maxAdd) break;
-    if (isDuplicateInGrid(grid, store, DEDUPE_DISTANCE_M)) continue;
+    await turn();
+    if (isCopy(store) || isDuplicateInGrid(grid, store, DEDUPE_DISTANCE_M)) continue;
     const open = store.hours ? openState(store.hours, store.lat, store.lng, now).open_now : null;
     if (openNow && open !== true) continue;
     out.push({
@@ -428,12 +472,15 @@ async function fallbackListingsForSearch({
   if (!elements || !elements.length) return [];
 
   const stems = fold(q).split(' ').filter(Boolean).slice(0, 6).map(stemOf);
-  const grid = buildSpatialIndex([...existingListings, ...pantopusResults]);
+  const taken = takenNear(ex, view);
+  const turn = slices();
   const rawCommercial = [];
   for (const el of elements) {
+    await turn();
     const store = toCommercialStorefront(el);
     if (!store) continue;
-    if (ex && exclusions.hides(ex, store.id)) continue;
+    // The same shop is often there twice, as a point and as its building: hiding one hides both.
+    if (ex && exclusions.hides(ex, store.id)) { taken.push(store); continue; }
     const ov = ex?.overrides?.get(store.id) || null;
     const effective = applyOverrideToOsm(store, ov);
     if (effective.lat < view.south || effective.lat > view.north || effective.lng < view.west || effective.lng > view.east) continue;
@@ -442,14 +489,25 @@ async function fallbackListingsForSearch({
     rawCommercial.push(effective);
   }
 
-  const dedupedSelf = dedupeOsmSelf(rawCommercial);
+  const grid = buildSpatialIndex([...existingListings, ...pantopusResults, ...taken]);
+  const { ranked, isCopy } = osmCopies(rawCommercial);
+  // Nearest first, so the loop stops at a page's worth: `isCatalogDup` reads the catalog on this thread, about a
+  // millisecond a store downtown, and asking it about every store of a city held up every other request for seconds.
+  const nearestFirst = ranked.map((store) => ({
+    store, distance: store.serves_area ? null : metres(center.lat, center.lng, store.lat, store.lng),
+  })).sort((a, b) => (a.distance ?? Infinity) - (b.distance ?? Infinity));
   const matched = [];
-  for (const store of dedupedSelf) {
-    if (isDuplicateInGrid(grid, store, DEDUPE_DISTANCE_M)) continue;
-    if (isCatalogDup && isCatalogDup(store)) continue;
+  let lookups = 0;
+  for (const { store, distance } of nearestFirst) {
+    if (matched.length >= maxAdd || lookups >= maxAdd * LOOKUPS_PER_STORE) break;
+    await turn();
+    if (isCopy(store) || isDuplicateInGrid(grid, store, DEDUPE_DISTANCE_M)) continue;
     const open = store.hours ? openState(store.hours, store.lat, store.lng, now).open_now : null;
     if (openNow && open !== true) continue;
-    const distance = metres(center.lat, center.lng, store.lat, store.lng);
+    if (isCatalogDup) {
+      lookups += 1;
+      if (isCatalogDup(store)) continue;
+    }
     const servesArea = Boolean(store.serves_area);
     matched.push({
       id: store.id,
@@ -464,8 +522,7 @@ async function fallbackListingsForSearch({
       distance_m: servesArea ? null : distance,
     });
   }
-  matched.sort((a, b) => (a.distance_m ?? Infinity) - (b.distance_m ?? Infinity));
-  return matched.slice(0, maxAdd);
+  return matched;
 }
 
 /**

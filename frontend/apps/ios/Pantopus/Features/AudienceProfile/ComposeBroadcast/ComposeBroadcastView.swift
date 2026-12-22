@@ -146,18 +146,31 @@ public struct ComposeBroadcastView: View {
                 if case let .error(message) = viewModel.state {
                     errorBanner(message)
                 }
-                editor
-                locationRow
-                scheduleRow
-                recentBroadcastsSection
+                // On a big screen wide enough: the composer, with the broadcast as it will look and the earlier ones
+                // beside it. One stack elsewhere.
+                PadSectionStack {
+                    VStack(alignment: .leading, spacing: Spacing.s4) {
+                        editor
+                        locationRow
+                        scheduleRow
+                    }
+                    .padSectionColumn(.leading, order: 0)
+                    ComposeBroadcastPreview(draft: viewModel.draft)
+                        .padSectionColumn(.trailing, order: 1)
+                    recentBroadcastsSection
+                        .padding(.top, Spacing.s4)
+                        .padSectionColumn(.trailing, order: 2)
+                }
+                .accessibilityElement(children: .contain)
             }
-            .padding(.horizontal, Spacing.s4)
+            .wideColumnsMargins()
             .padding(.top, Spacing.s3)
             .padding(.bottom, Spacing.s4)
         }
         .scrollDismissesKeyboard(.interactively)
         .overlay { if viewModel.isSending { sendingOverlay } }
         .safeAreaInset(edge: .bottom, spacing: Spacing.s0) { stickyActions }
+        .padSectionScreen()
         .accessibilityIdentifier("composeBroadcastScroll")
     }
 
@@ -579,6 +592,8 @@ public struct ComposeBroadcastView: View {
             .accessibilityLabel(viewModel.primaryActionTitle)
             .accessibilityIdentifier("composeBroadcastSend")
         }
+        .padBottomActionWidth()
+        .besideFold()
         .padding(.horizontal, Spacing.s4)
         .padding(.top, Spacing.s3)
         .padding(.bottom, Spacing.s2)

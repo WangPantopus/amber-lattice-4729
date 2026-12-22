@@ -66,11 +66,11 @@ public struct MarketplaceTabRoot: View {
                     .modifier(OwnHeaderBar(drawsOwnHeader: !Self.usesSystemBar(route)))
             }
         }
-        .onChange(of: router.pending) { _, pending in
+        .onChange(of: router.pending(in: rootTabs?.sceneID)) { _, pending in
             consumeDeepLinkIfNeeded(pending: pending)
         }
         .task {
-            consumeDeepLinkIfNeeded(pending: router.pending)
+            consumeDeepLinkIfNeeded(pending: router.pending(in: rootTabs?.sceneID))
         }
         .sheet(item: $systemSheet) { request in request.makeView() }
     }

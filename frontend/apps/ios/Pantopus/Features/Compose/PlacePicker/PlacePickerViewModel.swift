@@ -281,6 +281,26 @@ public final class PlacePickerViewModel {
         }
     }
 
+    /// What the list is around, for the map beside it: the photo's spot or the person's own; nil without either.
+    var anchorPoint: (latitude: Double, longitude: Double)? {
+        guard let latitude = searchProximity.latitude, let longitude = searchProximity.longitude else { return nil }
+        return (latitude, longitude)
+    }
+
+    /// What the listed places are of, for the same map: the words searched, or the chip they are around.
+    var listSubject: String {
+        hasActiveQuery ? "\(activeAnchor.rawValue) \(trimmedQuery)" : activeAnchor.rawValue
+    }
+
+    /// The places listed now, as the map beside the list pins them.
+    var listedPlaces: [GeoPlace] {
+        switch state {
+        case let .loaded(nearby, _): nearby
+        case let .searchResults(places): places
+        case .loading, .empty, .error: []
+        }
+    }
+
     /// Proximity bias for the place search — always the ACTIVE anchor's
     /// coords (media capture point when the photo chip is selected, the
     /// device fix otherwise).

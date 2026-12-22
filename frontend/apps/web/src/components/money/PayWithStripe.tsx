@@ -65,7 +65,8 @@ function Form<T>({ sheet, returnUrl, purchaseScope, confirm, onPaid, onCancel, o
         if (!accepted) {
           const { error } = await leavingForBank(purchaseScope, () => stripe.confirmPayment({ elements, confirmParams: { return_url: returnUrl }, redirect: 'if_required' }));
           if (error) {
-            setMessage(error.message || 'Your card was not charged. Check it and try again.');
+            // No words from Stripe: it may have gone through. A reload isn't suggested, since not every page with this form shows the payment after one.
+            setMessage(error.message || 'We couldn’t confirm this payment yet. Check whether it went through before paying again.');
             return;
           }
           setAccepted(true);

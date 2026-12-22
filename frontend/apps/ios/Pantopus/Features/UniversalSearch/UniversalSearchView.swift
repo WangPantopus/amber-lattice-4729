@@ -66,6 +66,7 @@ public struct UniversalSearchView: View {
                     Icon(.chevronLeft, size: 22, color: Theme.Color.appText)
                         .frame(width: 44, height: 44)
                         .contentShape(Rectangle())
+                        .pointerHighlight(cornerRadius: Radii.pill)
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel("Back")
@@ -123,6 +124,7 @@ public struct UniversalSearchView: View {
                     Icon(.x, size: 16, color: Theme.Color.appTextSecondary)
                         .frame(width: 32, height: 32)
                         .contentShape(Rectangle())
+                        .pointerHighlight(cornerRadius: Radii.pill)
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel("Clear search")
@@ -168,6 +170,7 @@ public struct UniversalSearchView: View {
                         .stroke(isActive ? .clear : Theme.Color.appBorder, lineWidth: 1)
                 )
                 .clipShape(RoundedRectangle(cornerRadius: Radii.pill, style: .continuous))
+                .pointerHighlight(cornerRadius: Radii.pill)
         }
         .buttonStyle(.plain)
         .accessibilityLabel(tab.title)
@@ -252,7 +255,8 @@ public struct UniversalSearchView: View {
 
     private var shimmerSection: some View {
         ScrollView {
-            VStack(spacing: Spacing.s3) {
+            // Two across where they fit.
+            FittingColumns(minimum: 288, spacing: Spacing.s3) {
                 ForEach(0..<6, id: \.self) { _ in
                     HStack(spacing: Spacing.s3) {
                         Shimmer(width: 40, height: 40, cornerRadius: Radii.lg)

@@ -99,9 +99,11 @@ struct ProfilePieceEditor: View {
         }
         .navigationDestination(item: $proving) { link in
             ProfileLinkProofView(model: model, link: link)
+                .profileColumn()
         }
         .navigationDestination(isPresented: $addingCredit) {
             ProfileCreditAdder(model: model)
+                .profileColumn()
         }
         .confirmationDialog("Leave without saving?", isPresented: $confirmingDiscard, titleVisibility: .visible) {
             Button("Leave without saving", role: .destructive) { onFinished(.cancelled) }

@@ -454,9 +454,18 @@ function photoCardMood(front) {
 // picture. An opened card's "Read the verse" (cardView) and the public card pages still carry every verse whole.
 const PICK_A_CARD_VERSE_MAX = VERSES.get('matthew-2-11').length;
 function pickACardDesign(design) {
-  if (!design.verse || design.verse.length <= PICK_A_CARD_VERSE_MAX) return design;
-  const { verse, ...rest } = design;
+  const listed = { ...design, credit: listedCredit(design) };
+  if (!design.verse || design.verse.length <= PICK_A_CARD_VERSE_MAX) return listed;
+  const { verse, ...rest } = listed;
   return rest;
+}
+
+// Where a person chooses a picture, it says who or what made it, in the line every app already shows beside a museum
+// painting: the artist, the date and the museum, or that the picture was made with AI (people noticed, and nothing said
+// so; December 21, 2026). Not on a card someone was sent, which keeps only a painting's own credit (cardView).
+const MADE_WITH_AI = 'Picture made with AI';
+function listedCredit(design) {
+  return design.credit || MADE_WITH_AI;
 }
 
 // When a card comes: with the next morning's mail, the next morning sealed until Christmas, or on Christmas morning.
@@ -637,7 +646,7 @@ function thankYouControls(timeZone, now = new Date()) {
     closes_on: open.some((collection) => !collection.closes_on) ? null
       : open.map((collection) => collection.closes_on).sort().pop(),
     collections: open.map(thankYouCollectionView),
-    designs: THANK_YOU_DESIGNS.filter((design) => ids.has(design.id)),
+    designs: THANK_YOU_DESIGNS.filter((design) => ids.has(design.id)).map((design) => ({ ...design, credit: listedCredit(design) })),
     // Nothing sealed: thank-you cards open after Christmas morning. A link goes when its sender shares it.
     arrivals: { person: ['next_morning', 'now'], email: ['next_morning', 'now'], link: ['now'] },
   };
@@ -650,7 +659,7 @@ function thankYouPublic(timeZone, now = new Date()) {
   return {
     collections: collections.map((collection) => ({ ...thankYouCollectionView(collection),
       open: collectionWindow(collection, timeZone, now) === 'open' })),
-    designs: THANK_YOU_DESIGNS.filter((design) => ids.has(design.id)),
+    designs: THANK_YOU_DESIGNS.filter((design) => ids.has(design.id)).map((design) => ({ ...design, credit: listedCredit(design) })),
   };
 }
 /**
@@ -1016,6 +1025,56 @@ function cleanToName(raw) {
   const name = typeof raw === 'string' ? raw.replace(/[\u0000-\u001f\u007f]/g, ' ').replace(/\s+/g, ' ').trim() : '';
   return [...name].length > TO_NAME_LIMIT ? { refusal: 'CARD_TO_NAME_TOO_LONG' } : { name };
 }
+
+// ---- A card sent before signing up (featureFlags cardGuestSendEnabled) ----
+// A visitor makes it on a card's public page and signs it with a name they type. It is a card by link like any other,
+// with no sender account (`sender_user_id` null, `card.guest`): Pantopus emails and texts nobody for it, and its sender
+// shares the link. Its link is short (pantopus.com/c/<code>); the row keeps only the code's hash, as for every link.
+const GUEST_CODE_LENGTH = 12;
+// No letters or digits that read alike (0 O, 1 I l), so a code can be read out or typed.
+const GUEST_CODE_LETTERS = '23456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz';
+const GUEST_CODE = new RegExp(`^[${GUEST_CODE_LETTERS}]{${GUEST_CODE_LENGTH}}$`);
+
+/** The code in a guest card's link, made from its id and the server's secret (57^12 of them). Empty without a secret. */
+function guestLinkCode(mailId) {
+  const made = cardLinkToken(mailId, 'card-guest-link');
+  if (!made) return '';
+  let left = BigInt(`0x${Buffer.from(made, 'base64url').toString('hex')}`);
+  const base = BigInt(GUEST_CODE_LETTERS.length);
+  let code = '';
+  while (code.length < GUEST_CODE_LENGTH) {
+    code += GUEST_CODE_LETTERS[Number(left % base)];
+    left /= base;
+  }
+  return code;
+}
+const isGuestCode = (value) => typeof value === 'string' && GUEST_CODE.test(value);
+
+/** What shows a guest card is its sender's: kept only in the browser that made it, to take it back. */
+const guestKeepToken = (mailId) => cardLinkToken(mailId, 'card-guest-keep');
+
+/** A card made before signing up, whoever has it now. */
+const isGuestCard = (mail) => mail?.mail_extracted?.card?.guest === true;
+
+// Characters that show nothing, or turn the text after them around. The names typed on a guest card go into its link's
+// preview, so its words keep none of them (the joiner inside an emoji family stays), and words nobody can see are none.
+const UNSEEN = /[\u200b\u202a-\u202e\u2060-\u2064\u2066-\u2069\ufeff]/g;
+function seenText(text) {
+  const seen = typeof text === 'string' ? text.replace(UNSEEN, '') : '';
+  return /[\p{L}\p{N}\p{P}\p{S}]/u.test(seen) ? seen : '';
+}
+
+// Nobody stands behind the words on a guest card, so it can't carry a way to reach anyone: a web or email address, or
+// a phone number. Endings that are also words ("Miss you.Me too") count only with a path after them.
+const GUEST_REACH = [
+  /https?:|www\./i,
+  /[^\s@]@[^\s@]+\.[a-z]{2,}/i,
+  /[a-z0-9-]\.(?:com|net|org|io|info|biz|app|dev|xyz|icu|cc|ly|gl|gg|ru|cn|tk|ml|ga|cf|uk|ca|de)(?![a-z0-9])/i,
+  /[a-z0-9-]\.[a-z]{2,12}\/\S/i,
+  /\d{9,}/,
+  /\(?\d{3}\)?[\s.-]?\d{3}[\s.-]\d{4}(?!\d)/,
+];
+const guestCanReach = (text) => GUEST_REACH.some((pattern) => pattern.test(String(text || '')));
 
 /** When a card by email's email is set to go, while it waits for that time (services/cardEmail), else null. */
 function emailSendAt(mail) {
@@ -1396,8 +1455,9 @@ async function setCardKeys(mailId, { set = {}, unset = [] } = {}) {
 module.exports = {
   setCardKeys,
   REPLY_TAG, REPLY_SUBJECT, isReply, replyRowId, replyDigest, replyView, uuidOf,
-  CARD_TAG, MESSAGE_LIMIT, SUBJECT, SEALED_NOTE, SEASON, COLLECTIONS, OPENING, DESIGNS, pickACardDesign, PERSON_ARRIVALS, EMAIL_ARRIVALS,
+  CARD_TAG, MESSAGE_LIMIT, SUBJECT, SEALED_NOTE, SEASON, COLLECTIONS, OPENING, DESIGNS, pickACardDesign, listedCredit, PERSON_ARRIVALS, EMAIL_ARRIVALS,
   EMAIL_ARRIVALS_ALL, PERSON_ARRIVALS_ALL, TO_NAME_LIMIT, cleanToName,
+  guestLinkCode, isGuestCode, guestKeepToken, isGuestCard, seenText, guestCanReach,
   PHOTO_CARD, isPhotoCardDesign, photoCardControls, photoCardShape, cleanFront, photoCardMood, frontOf, designOf, joinedFor,
   THANK_YOU, isThankYouDesign, isThankYou, thankYouOpen, thankYouSendable, sendingOpen, thankYouControls, thankYouPublic,
   kindFields, cardWords, subjectOf, replySubjectOf, collectionOf, pictureDesign, sendThankYou,

@@ -20,10 +20,14 @@
 //                 repeat hosts, auto-rule accepts, the same per plan kind
 //   plan_venues   plans and guests per public place a host chose from the
 //                 picker (Plan.place_ref), busiest first
-//   cards         Christmas cards (December card push): sent, taken back,
+//   cards         Christmas cards (December card push): who looked, wrote,
+//                 sealed and handed a link on before that, sent, taken back,
 //                 link pages seen, codes, claimed, joined, replies,
 //                 pass-ons, joiners who sent their own, stamp books sold,
 //                 and the loop number; for the window and per UTC day
+//   pulse         Pulse, the way in: how the list gets opened, and Moments and
+//                 posts begun, refused (for what), left (at which step) and
+//                 sent, by kind and platform
 //   around_you    Around you (Today's second half): people who opened it
 //                 in the last 7 and 30 days, and the reactions, replies,
 //                 saves and reposts its posts got in those days
@@ -36,7 +40,7 @@
 
 const supabaseAdmin = require('../config/supabaseAdmin');
 const logger = require('../utils/logger');
-const { FUNNEL_EVENT_TYPES } = require('./funnelEvents');
+const { FUNNEL_EVENT_TYPES, PULSE_EVENT_VALUES } = require('./funnelEvents');
 const { currentOccupancy, resolveHomeRole, NON_RESIDENT_ROLES } = require('../utils/homeAccessPolicy');
 
 const MAX_ROWS = 50000;
@@ -62,6 +66,51 @@ const PLAN_STEPS = Object.freeze({
   plan_invited: 'invited',
   plan_invite_joined: 'invite_joined',
 });
+
+/**
+ * Pure: the Pulse block, for the report's window: events and distinct people (counted, never listed) per step, what
+ * opened the list, what a refused post still needed, where one was left, and how many of the Moments and Posts begun were
+ * sent, by platform.
+ */
+function summarizePulse(rows) {
+  const steps = Object.keys(PULSE_EVENT_VALUES);
+  const nameOf = (type) => type.replace(/^pulse_(post_)?/, '');
+  const none = () => Object.fromEntries(steps.map((type) => [nameOf(type), 0]));
+  const counts = (type, key) => Object.fromEntries(PULSE_EVENT_VALUES[type][key].map((value) => [value, 0]));
+  const events = none();
+  const people = Object.fromEntries(steps.map((type) => [nameOf(type), new Set()]));
+  const openedBy = counts('pulse_list_opened', 'trigger');
+  const refusedFor = counts('pulse_post_refused', 'decision');
+  const leftAt = counts('pulse_post_left', 'action');
+  const made = new Map();
+  for (const row of rows || []) {
+    if (!steps.includes(row.event_type)) continue;
+    const meta = row.meta && typeof row.meta === 'object' ? row.meta : {};
+    const step = nameOf(row.event_type);
+    events[step] += 1;
+    if (row.user_id) people[step].add(String(row.user_id));
+    if (step === 'list_opened' && meta.trigger in openedBy) openedBy[meta.trigger] += 1;
+    if (step === 'refused' && meta.decision in refusedFor) refusedFor[meta.decision] += 1;
+    if (step === 'left' && meta.action in leftAt) leftAt[meta.action] += 1;
+    if (step !== 'started' && step !== 'sent') continue;
+    // By what was chosen from the +. A post opens the full form and a Moment the Studio, so what was sent counts for the
+    // screen it was made on: "+ Ask / Kind" sends a post from the Studio, which was begun as a Moment.
+    const begunAs = step === 'sent' ? { form: 'post', studio: 'moment' }[meta.action] : null;
+    const [kind, platform] = [begunAs || shortLabel(meta.kind), shortLabel(meta.platform)];
+    const key = `${kind}|${platform}`;
+    if (!made.has(key)) made.set(key, { kind, platform, started: 0, sent: 0 });
+    made.get(key)[step] += 1;
+  }
+  return {
+    events,
+    people: Object.fromEntries(Object.entries(people).map(([step, set]) => [step, set.size])),
+    opened_by: openedBy,
+    refused_for: refusedFor,
+    left_at: leftAt,
+    made: [...made.values()].map((row) => ({ ...row, rate: rate(row.sent, row.started) }))
+      .sort((a, b) => b.started - a.started || a.kind.localeCompare(b.kind) || a.platform.localeCompare(b.platform)),
+  };
+}
 
 function emptyLadder() {
   return {
@@ -204,7 +253,11 @@ function summarizePlans(rows) {
 }
 
 const CARD_EVENTS = Object.freeze(['card_sent', 'card_taken_back', 'card_page_seen', 'card_code_sent', 'card_claimed',
-  'card_reply_sent', 'card_passed_on']);
+  'card_reply_sent', 'card_passed_on', 'card_door_viewed', 'card_write_started', 'card_table_reached', 'card_link_shared',
+  'card_opened', 'card_reported']);
+// The steps before a card is sent, each counted by distinct visitor (the browser's anonymous id): looked at a public card
+// page, wrote on a card, laid it on the table, handed its link on.
+const CARD_STEPS = Object.freeze({ card_door_viewed: 'looked', card_write_started: 'wrote', card_table_reached: 'on_table', card_link_shared: 'handed_on' });
 const CARD_VIAS = Object.freeze(['person', 'email', 'link']);
 const BOOK_SIZES = Object.freeze([5, 20, 50]);
 
@@ -213,6 +266,7 @@ function emptyCardCounts() {
     senders: new Set(), sent: 0, by_via: Object.fromEntries(CARD_VIAS.map((v) => [v, 0])), by_stamp: { free: 0, paid: 0, none: 0 },
     travels: 0, taken_back: 0, pages_seen: 0, page_server_reads: 0, codes_sent: 0, claimed: 0, joined: 0, replies: 0, passed_on: 0,
     passers: new Set(), joiners_who_sent: new Set(),
+    steps: Object.fromEntries(Object.values(CARD_STEPS).map((step) => [step, new Set()])), guest_sent: 0, opened: 0, reported: 0,
     books: Object.fromEntries(BOOK_SIZES.map((n) => [n, 0])), refunded: Object.fromEntries(BOOK_SIZES.map((n) => [n, 0])), sales_cents: 0,
   };
 }
@@ -221,7 +275,10 @@ function finishCardCounts(c) {
   const senders = c.senders.size;
   const joinersWhoSent = c.joiners_who_sent.size;
   return {
-    senders, cards_sent: c.sent, cards_per_sender: senders > 0 ? Math.round((c.sent / senders) * 100) / 100 : null,
+    // A card made without an account has no sender to count, so it is left out of cards per sender.
+    senders, cards_sent: c.sent, cards_per_sender: senders > 0 ? Math.round(((c.sent - c.guest_sent) / senders) * 100) / 100 : null,
+    ...Object.fromEntries(Object.entries(c.steps).map(([step, people]) => [step, people.size])),
+    guest_sent: c.guest_sent, opened: c.opened, reported: c.reported,
     by_via: c.by_via, by_stamp: c.by_stamp, travels: c.travels, taken_back: c.taken_back, pages_seen: c.pages_seen,
     page_server_reads: c.page_server_reads,
     codes_sent: c.codes_sent, claimed: c.claimed, joined: c.joined, replies: c.replies, passed_on: c.passed_on,
@@ -261,9 +318,14 @@ function summarizeCards(rows, purchases = [], { since, now = Date.now(), prices 
   for (const row of cardRows) {
     const meta = row.meta && typeof row.meta === 'object' ? row.meta : {};
     for (const c of [total, dayOf(row.created_at)]) {
+      const step = CARD_STEPS[row.event_type];
+      if (step && row.anon_id) c.steps[step].add(String(row.anon_id));
       switch (row.event_type) {
+        case 'card_opened': c.opened += 1; break;
+        case 'card_reported': c.reported += 1; break;
         case 'card_sent':
           c.sent += 1;
+          if (meta.guest === true) c.guest_sent += 1;
           if (row.user_id) c.senders.add(String(row.user_id));
           if (CARD_VIAS.includes(meta.via)) c.by_via[meta.via] += 1;
           c.by_stamp[['free', 'paid'].includes(meta.stamp) ? meta.stamp : 'none'] += 1;
@@ -407,6 +469,7 @@ function summarizeFunnel(rows) {
     by_route: byRoute,
     by_layout: summarizeLayouts(rows),
     plans: summarizePlans(rows),
+    pulse: summarizePulse(rows),
     rows: (rows || []).length,
     truncated: (rows || []).length >= MAX_ROWS,
   };

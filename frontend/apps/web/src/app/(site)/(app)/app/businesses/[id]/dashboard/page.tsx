@@ -37,6 +37,7 @@ import { useInsightsV2 } from '@/components/business/insights/useBusinessInsight
 import { BUSINESS_TABS, businessSectionOf, businessSectionsFor, businessTabHref, businessTabsFor, catalogTitle, isBusinessTabKey, type BusinessTabKey } from '@/components/business/workspaceTabs';
 import { isLaunchCutPath } from '@/lib/featureFlags';
 import { safeRedirectPath } from '@/lib/auth-utils';
+import { schedulingHref } from '@/components/scheduling/schedulingOwner';
 import { loyaltyThere, useLoyaltySetup } from '@/components/loyalty/useLoyaltySetup';
 import { useBusinessOrdersLive } from '@/components/business/orders/useOrderQueue';
 import { toast } from '@/components/ui/toast-store';
@@ -148,6 +149,8 @@ export default function BusinessDashboardPage() {
     window.history.replaceState(window.history.state, '', `${url.pathname}${url.search}`);
   }, [searchParams]);
   const forgetCatalogLink = useCallback(() => setCatalogLink(NO_CATALOG_LINK), []);
+  // Booking setup is the business's booking page, services and team hours: for whoever runs its bookings, as on the phones.
+  const bookingSetup = can('bookings.manage') && !isLaunchCutPath('/app/scheduling/event-types');
   const payoutsHref = !access.isOwner ? null : money ? `${businessTabHref(businessId, 'money')}&section=payouts` : businessTabHref(businessId, 'payments');
   const blockedTabLabel = BUSINESS_TABS.find((t) => t.key === tab)?.label || 'this section';
 
@@ -334,7 +337,7 @@ export default function BusinessDashboardPage() {
           </div>
         )}
         {/* Hours & booking: the hours (Locations & Hours), and one tap to the ordering settings and the booking setup. */}
-        {tabAllowed && tab === 'locations' && ((commerceSettings && access.permissions.includes('orders.manage')) || (tabs.some((t) => t.key === 'bookings') && !isLaunchCutPath('/app/scheduling/event-types'))) && (
+        {tabAllowed && tab === 'locations' && ((commerceSettings && access.permissions.includes('orders.manage')) || bookingSetup) && (
           <div className="mb-4 grid gap-3 sm:grid-cols-2" data-testid="hours-booking-links">
             {commerceSettings && access.permissions.includes('orders.manage') && (
               <button type="button" onClick={() => setOrderingOpen(true)} data-testid="hours-ordering-settings"
@@ -347,8 +350,8 @@ export default function BusinessDashboardPage() {
                 <ChevronRight className="h-4 w-4 shrink-0 text-app-muted" aria-hidden />
               </button>
             )}
-            {tabs.some((t) => t.key === 'bookings') && !isLaunchCutPath('/app/scheduling/event-types') && (
-              <Link href={`/app/scheduling/event-types?ot=business&oid=${encodeURIComponent(businessId)}`} data-testid="hours-booking-setup"
+            {bookingSetup && (
+              <Link href={schedulingHref('/app/scheduling', { ownerType: 'business', ownerId: businessId })} data-testid="hours-booking-setup"
                 className="flex items-center gap-3 rounded-xl border border-app bg-surface px-4 py-3 transition hover:bg-surface-raised">
                 <CalendarClock className="h-5 w-5 shrink-0 text-violet-600" aria-hidden />
                 <span className="min-w-0 flex-1">

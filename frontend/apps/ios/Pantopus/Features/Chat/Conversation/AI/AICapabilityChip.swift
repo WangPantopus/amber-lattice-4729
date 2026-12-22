@@ -28,8 +28,10 @@ public struct AICapabilityChip: View {
                 Text(chip.label)
                     .font(.system(size: 12, weight: .medium))
                     .foregroundStyle(Theme.Color.appTextStrong)
-                    .lineLimit(1)
+                    // Beside its screen the thread is as narrow as a phone's: a long prompt takes a second line.
+                    .lineLimit(WideLayout.isBigScreen ? 2 : 1)
                     .minimumScaleFactor(0.85)
+                    .multilineTextAlignment(.leading)
                 Spacer(minLength: Spacing.s0)
             }
             .padding(.horizontal, 10)

@@ -108,6 +108,7 @@ struct CardTableVerseBookmark: View {
                     .underline(color: MailPaper.tableSlipLine.opacity(0.5))
                     .frame(minWidth: 88, minHeight: 44)
                     .contentShape(Rectangle())
+                    .pointerHighlight()
             }
             .buttonStyle(.plain)
             // A keyboard's Escape closes it too.

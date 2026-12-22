@@ -156,7 +156,7 @@ final class BillsListViewModel: ListOfRowsDataSource {
     /// without re-fetching.
     private var bills: [BillDTO]?
 
-    private let homeId: String
+    let homeId: String
     private let api: APIClient
     private let financeAccess: HomeFinanceAccess
     private let onOpenBill: @Sendable (String) -> Void

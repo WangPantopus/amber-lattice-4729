@@ -48,6 +48,7 @@ struct FallbackRow: View {
                             .frame(height: 1)
                     }
                 }
+                .pointerRowHover()
             }
         )
         .buttonStyle(.plain)

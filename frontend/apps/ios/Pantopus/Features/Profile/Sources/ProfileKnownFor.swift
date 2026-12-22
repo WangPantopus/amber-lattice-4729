@@ -176,8 +176,7 @@ struct ProfileKnownForScreen: View {
                     intro
                     switch model.state {
                     case .loading:
-                        Shimmer(height: 140, cornerRadius: 20)
-                        Shimmer(height: 140, cornerRadius: 20)
+                        ProfileCardColumns(items: [0, 1], id: \.self) { _ in Shimmer(height: 140, cornerRadius: 20) }
                     case .failed:
                         VStack(spacing: Spacing.s3) {
                             Text("Couldn't open the lines.").scaledFont(15).foregroundStyle(Theme.Color.appTextSecondary)
@@ -240,7 +239,7 @@ struct ProfileKnownForScreen: View {
                 .fixedSize(horizontal: false, vertical: true)
                 .padding(.horizontal, Spacing.s1)
         } else {
-            ForEach(model.lines) { line in
+            ProfileCardColumns(items: model.lines, id: \.id) { line in
                 ProfileKnownForLineCard(line: line, onOpenTied: line.tiedLink.map { link in { onOpenLink(link) } }) {
                     if model.isOwner {
                         ProfileLineChoices(

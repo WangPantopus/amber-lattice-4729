@@ -312,7 +312,7 @@ struct BookResourceView: View {
             .padding(.top, Spacing.s2)
         }
         .padding(Spacing.s6)
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .centeredClearOfFold()
     }
 
     private var loadingBody: some View {
@@ -341,7 +341,7 @@ struct BookResourceView: View {
             .frame(maxWidth: 200)
         }
         .padding(Spacing.s6)
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .centeredClearOfFold()
     }
 
     // MARK: Cell + status styling

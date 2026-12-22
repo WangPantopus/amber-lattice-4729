@@ -182,4 +182,8 @@ class ChatAIReplyActions(
     val canOpen: (String) -> Boolean = { false },
     /** "Verify it's me": the identity check, then the question again. */
     val onVerifyIdentity: () -> Unit = {},
+    /** Moments are on for the person: off, a drafted Moment keeps its words but has nothing to open. */
+    val momentsOn: Boolean = true,
+    /** Christmas cards are over for the year: a drafted one says so in place of its button. */
+    val christmasOver: Boolean = false,
 )
