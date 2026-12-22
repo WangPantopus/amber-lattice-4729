@@ -53,6 +53,8 @@ struct HouseholdTaskBesideSchedule<Page: View>: View {
                 Group {
                     if let schedule {
                         HomeTaskRecurrenceView(model: schedule, isPane: true, onChanged: onChanged)
+                            // Beside the list of tasks, another row asks before what was picked here goes.
+                            .hasUnsavedChanges(schedule.holdsUnsavedPicks)
                     } else {
                         Color.clear
                     }
