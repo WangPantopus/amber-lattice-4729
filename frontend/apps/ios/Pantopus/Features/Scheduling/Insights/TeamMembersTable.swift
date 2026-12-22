@@ -114,6 +114,8 @@ struct TeamMembersTable: View {
                             .monospacedDigit()
                             .foregroundStyle(Theme.Color.appTextSecondary)
                             .fixedSize()
+                            // As wide as "100% of bookings", so the bars end at one line from row to row.
+                            .frame(minWidth: 96, alignment: .trailing)
                     }
                 }
             }
@@ -126,7 +128,7 @@ struct TeamMembersTable: View {
         .padding(.vertical, Spacing.s3)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(
-            "\(row.name), \(row.bookings) bookings, \(row.completed) completed, \(row.cancelled) cancelled, "
+            "\(row.name), \(bookingsInWords(row.bookings)), \(row.completed) completed, \(row.cancelled) cancelled, "
                 + "\(InsightsFormat.percent(row.noShowRate)) no-show, \(share) percent of bookings"
         )
     }
@@ -150,8 +152,12 @@ struct TeamMembersTable: View {
         .padding(.vertical, Spacing.s3)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(
-            "Total, \(bookings) bookings, \(completed) completed, \(cancelled) cancelled, \(rate) no-show"
+            "Total, \(bookingsInWords(bookings)), \(completed) completed, \(cancelled) cancelled, \(rate) no-show"
         )
+    }
+
+    private func bookingsInWords(_ count: Int) -> String {
+        "\(count) booking\(count == 1 ? "" : "s")"
     }
 
     private func number(_ value: String, isStrong: Bool = false) -> some View {

@@ -129,7 +129,7 @@ struct BookingLandingView: View {
     private func eventTypeSection(_ eventTypes: [PublicEventTypeView]) -> some View {
         VStack(alignment: .leading, spacing: Spacing.s0) {
             // Beside the host's card the list starts under the banner: its label is words on the page, not on the picture.
-            SchedulingSplitOnly { Color.clear.frame(height: Self.bannerOverlap) }
+            SchedulingSplitOnly { Color.clear.frame(height: Self.bannerOverlap + Spacing.s2) }
             VStack(alignment: .leading, spacing: Spacing.s2) {
                 sectionLabel("Book a time")
                 ForEach(eventTypes) { eventType in

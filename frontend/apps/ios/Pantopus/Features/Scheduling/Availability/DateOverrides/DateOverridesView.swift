@@ -47,7 +47,7 @@ struct DateOverridesView: View {
         }
         .wideColumnsScreen()
         .navigationTitle(usesPageBar ? "Date overrides" : "")
-        .navigationBarTitleDisplayMode(usesPageBar ? .inline : .automatic)
+        .navigationBarTitleDisplayMode(.inline)
         .background(Theme.Color.appSurface)
         .offlineBanner(isOffline: !NetworkMonitor.shared.isOnline)
         .task { await viewModel.load() }

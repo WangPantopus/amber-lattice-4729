@@ -563,7 +563,7 @@ private struct NotifSkeleton: View {
                 )
                 // The table where the page is one, else its two cards.
                 SchedulingWideTable { _ in
-                    Shimmer(height: 640, cornerRadius: Radii.lg)
+                    Shimmer(height: 696, cornerRadius: Radii.lg)
                 } stack: {
                     VStack(spacing: 14) {
                         ForEach(0..<2, id: \.self) { _ in Shimmer(height: 220, cornerRadius: Radii.lg) }
