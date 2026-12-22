@@ -138,6 +138,7 @@ struct FindATimeSegmented: View {
                         .clipShape(RoundedRectangle(cornerRadius: Radii.sm, style: .continuous))
                         .contentShape(Rectangle())
                         .pointerCardHover(cornerRadius: Radii.sm)
+                        .hitAreaOnBigScreens(vertical: max(0, (44 - height) / 2))
                 }
                 .buttonStyle(.plain)
             }

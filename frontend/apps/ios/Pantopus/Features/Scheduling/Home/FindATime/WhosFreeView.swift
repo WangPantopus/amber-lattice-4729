@@ -233,7 +233,15 @@ struct WhosFreeView: View {
                     }
                 }
             }
+            .padding(.vertical, chipReach)
         }
+        .padding(.vertical, -chipReach)
+    }
+
+    /// How far past a chip a tap still counts on a big screen. The strip takes none outside itself, so it is that much
+    /// taller there and gives the room back.
+    private var chipReach: CGFloat {
+        WideLayout.isBigScreen ? 10 : 0
     }
 
     private func chip(title: String, isOn: Bool, action: @escaping () -> Void) -> some View {
@@ -249,6 +257,7 @@ struct WhosFreeView: View {
                     Capsule().strokeBorder(isOn ? Color.clear : Theme.Color.appBorder, lineWidth: 1)
                 }
                 .pointerCardHover(cornerRadius: Radii.pill)
+                .hitAreaOnBigScreens(vertical: chipReach)
         }
         .buttonStyle(.plain)
     }

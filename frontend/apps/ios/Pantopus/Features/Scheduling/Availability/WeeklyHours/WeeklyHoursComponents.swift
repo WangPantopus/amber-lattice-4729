@@ -81,7 +81,8 @@ private struct DayCopyPopover: View {
                             }
                             .padding(.horizontal, Spacing.s3)
                             .padding(.vertical, 7)
-                            .frame(maxWidth: .infinity, alignment: .leading)
+                            // The days stand right under each other, so on a big screen each is as tall as its tap.
+                            .frame(maxWidth: .infinity, minHeight: WideLayout.isBigScreen ? 44 : nil, alignment: .leading)
                             .contentShape(Rectangle())
                             .pointerRowHover()
                         }
@@ -90,7 +91,7 @@ private struct DayCopyPopover: View {
                     }
                 }
             }
-            .frame(maxHeight: 168)
+            .frame(maxHeight: WideLayout.isBigScreen ? 264 : 168)
 
             // Confirm button
             Divider()
@@ -106,6 +107,7 @@ private struct DayCopyPopover: View {
                     .background(Theme.Color.primarySolid)
                     .clipShape(RoundedRectangle(cornerRadius: Radii.md, style: .continuous))
                     .pointerLift(cornerRadius: Radii.md)
+                    .hitAreaOnBigScreens(vertical: 5)
             }
             .buttonStyle(.plain)
             .disabled(checkedDays.isEmpty)
@@ -238,6 +240,7 @@ struct WeekdayHoursRow: View {
                 .frame(width: 30, height: 30)
                 .contentShape(Rectangle())
                 .pointerHighlight(cornerRadius: Radii.md)
+                .hitAreaOnBigScreens(horizontal: 7, vertical: 7)
         }
         .buttonStyle(.plain)
         .disabled(disabled)
@@ -263,6 +266,10 @@ struct WeekdayHoursRow: View {
                     .foregroundStyle(Theme.Color.primaryInk)
             }
             .pointerHighlightsWords()
+            // On a big screen a tap counts further below the words than above, where the day's last times stand.
+            .padding(.bottom, WideLayout.isBigScreen ? 13 : 0)
+            .hitAreaOnBigScreens(horizontal: Spacing.s2, vertical: Spacing.s2)
+            .padding(.bottom, WideLayout.isBigScreen ? -13 : 0)
         }
         .buttonStyle(.plain)
         .accessibilityLabel("Add a time block to \(Weekday.longName(day.weekday))")
@@ -291,6 +298,7 @@ struct QuickDefaultButton: View {
                     .stroke(Theme.Color.primary200, lineWidth: 1)
             )
             .pointerLift(cornerRadius: Radii.md)
+            .hitAreaOnBigScreens(vertical: 1)
         }
         .buttonStyle(.plain)
         .accessibilityLabel("Use 9 to 5, Monday to Friday")
@@ -424,6 +432,7 @@ struct SchedulingLinkRow: View {
             }
             .contentShape(Rectangle())
             .marginRowPointer()
+            .hitAreaOnBigScreens(vertical: 5)
         }
         .buttonStyle(.plain)
     }

@@ -34,6 +34,7 @@ struct EventTypeColorPicker: View {
                     }
                     .frame(width: 30, height: 30)
                     .pointerLift(cornerRadius: Radii.pill)
+                    .hitAreaOnBigScreens(horizontal: Spacing.s1, vertical: 7)
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel("\(swatch.rawValue.capitalized) colour")
@@ -116,6 +117,7 @@ struct EventTypeSegmented<Option: Hashable>: View {
                 .background(selectedBackground(on))
                 .clickTakesAll()
                 .pointerCardHover(cornerRadius: 7)
+                .hitAreaOnBigScreens(vertical: 7)
         }
         .buttonStyle(.plain)
     }
@@ -154,6 +156,7 @@ struct DurationChip: View {
             .background(isSelected ? Theme.Color.primarySolid : Theme.Color.appSurfaceSunken)
             .clipShape(Capsule())
             .pointerCardHover(cornerRadius: Radii.pill)
+            .hitAreaOnBigScreens(vertical: 7)
         }
         .buttonStyle(.plain)
         .accessibilityLabel("\(EventTypeFormat.duration(minutes))\(isDefault ? ", default" : "")")
@@ -273,6 +276,7 @@ struct PillarFieldGroup<Content: View>: View {
                 }
                 .contentShape(Rectangle())
                 .marginRowPointer()
+                .hitAreaOnBigScreens(vertical: 14)
             }
             .buttonStyle(.plain)
             .accessibilityAddTraits(.isHeader)
@@ -329,6 +333,7 @@ struct CompactDurationStepper: View {
                 .frame(width: 22, height: 22)
                 .clickTakesAll()
                 .pointerHighlight(cornerRadius: Radii.md)
+                .hitAreaOnBigScreens(horizontal: 11, vertical: 11)
         }
         .buttonStyle(.plain)
     }
@@ -354,6 +359,7 @@ struct QuickDurationChip: View {
             .overlay(Capsule().stroke(Theme.Color.appBorder, lineWidth: 1))
             .clickTakesAll()
             .pointerHighlight(cornerRadius: Radii.pill)
+            .hitAreaOnBigScreens(vertical: 7)
         }
         .buttonStyle(.plain)
         .accessibilityLabel("Set length to \(minutes) minutes")

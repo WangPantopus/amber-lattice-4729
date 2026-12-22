@@ -38,6 +38,7 @@ struct InsightsTopBar<Trailing: View>: View {
                 Icon(.chevronLeft, size: 21, color: Theme.Color.appText).frame(width: 36, height: 36)
                     .pointerClickArea()
                     .pointerHighlight(cornerRadius: Radii.md)
+                    .hitAreaOnBigScreens(horizontal: Spacing.s1, vertical: Spacing.s1)
             }
             .accessibilityLabel("Back")
             Text(title)
@@ -90,6 +91,7 @@ struct InsightsPeriodChip: View {
             .overlay(Capsule().stroke(Theme.Color.appBorder, lineWidth: 1))
             .clipShape(Capsule())
             .pointerLift(cornerRadius: Radii.pill)
+            .hitAreaOnBigScreens(vertical: 7)
         }
         .buttonStyle(.plain)
         .accessibilityLabel("Period: \(label)")
@@ -119,6 +121,7 @@ struct InsightsSortChip: View {
             .overlay(Capsule().stroke(Theme.Color.appBorder, lineWidth: 1))
             .clipShape(Capsule())
             .pointerLift(cornerRadius: Radii.pill)
+            .hitAreaOnBigScreens(vertical: 7)
         }
         .buttonStyle(.plain)
         .accessibilityLabel("Sort by \(label)")
@@ -499,6 +502,7 @@ struct InsightsErrorView: View {
                 .overlay(Capsule().stroke(Theme.Color.appBorder, lineWidth: 1))
                 .pointerClickArea()
                 .pointerHighlight(cornerRadius: Radii.pill)
+                .hitAreaOnBigScreens(vertical: Spacing.s1)
             }
             .accessibilityIdentifier("scheduling.insights.retry")
             Spacer()

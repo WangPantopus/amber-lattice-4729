@@ -137,6 +137,7 @@ struct InlineHomeButton: View {
             )
             .clipShape(RoundedRectangle(cornerRadius: Radii.sm, style: .continuous))
             .pointerLift(cornerRadius: Radii.sm)
+            .hitAreaOnBigScreens(vertical: 5)
         }
         .buttonStyle(.plain)
         .accessibilityLabel(title)
