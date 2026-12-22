@@ -44,6 +44,7 @@ struct BusinessMapBusinessPin: View {
             }
         }
         .shadow(color: Theme.Color.primarySolid.opacity(chosen ? 0 : 0.4), radius: 5, y: 3)
+        .pointerLift(cornerRadius: Radii.pill)
         .animation(.spring(response: 0.3), value: chosen)
     }
 
@@ -87,6 +88,8 @@ struct BusinessMapListingPin: View {
             if chosen { Circle().fill(group.color.opacity(0.25)).padding(-5) }
         }
         .shadow(color: .black.opacity(chosen ? 0 : 0.3), radius: 2, y: 1)
+        // The dot alone, which is what takes the tap; the name beside it stays put.
+        .pointerLift(cornerRadius: Radii.pill)
         .overlay(alignment: .leading) {
             if showsName || chosen {
                 Text(listing.name)
@@ -126,6 +129,7 @@ struct BusinessMapCountBubble: View {
             .overlay(Circle().stroke(.white, lineWidth: 4))
             .shadow(color: .black.opacity(0.28), radius: 5, y: 3)
             .environment(\.colorScheme, .light)
+            .pointerLift(cornerRadius: Radii.pill)
     }
 }
 
@@ -142,5 +146,6 @@ struct BusinessMapPantopusGather: View {
             .background(Capsule().fill(Theme.Color.primarySolid))
             .overlay(Capsule().stroke(.white, lineWidth: 2))
             .shadow(color: Theme.Color.primarySolid.opacity(0.4), radius: 5, y: 3)
+            .pointerLift(cornerRadius: Radii.pill)
     }
 }
