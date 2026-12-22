@@ -127,6 +127,13 @@ final class ReinventedCreateSwitch {
         ReinventedStudioPresenter.shared.composing = request
     }
 
+    /// "Open in Moments" on a Moment the assistant wrote: the Studio, as + opens it, with it filled in.
+    func openMoment(from draft: AIMomentDraft) {
+        let model = MomentsComposerModel(assistantDraft: draft)
+        offered = model
+        ReinventedStudioPresenter.shared.composing = MomentsComposeRequest(model: model, studio: true)
+    }
+
     /// A composer picture as a file, for the Studio to take as it takes one shared from another app.
     private static func file(of photo: PulseComposePhoto) -> URL? {
         let video = photo.mimeType?.hasPrefix("video") == true
