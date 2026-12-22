@@ -274,8 +274,7 @@ public struct NewMessageView: View {
                 WideColumns {
                     ForEach(Array(section.rows.enumerated()), id: \.element.id) { index, row in
                         contactCard {
-                            NewMessageContactRowView(row: row) { viewModel.tap(row: row) }
-                                .frame(minHeight: 68)
+                            NewMessageContactRowView(row: row, minHeight: 68) { viewModel.tap(row: row) }
                         }
                         .padding(.bottom, 10)
                         .placeColumn(index.isMultiple(of: 2) ? .leading : .trailing, order: index)

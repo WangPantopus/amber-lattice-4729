@@ -122,6 +122,13 @@ extension MomentsComposerModel {
         use(marked: url, video: shown, MomentMarks(), placement: .cover(aspect: aspect))
     }
 
+    /// Still where `keepToTallFrame` put it.
+    var isAsFramed: Bool {
+        guard WideLayout.mayBeBigScreen, live.takenAt != nil, takenAt == nil, let placement = marking.placement,
+              let shown = marking.video?.size else { return false }
+        return placement.isCover(aspect: shown.width / max(shown.height, 1))
+    }
+
     /// The camera made the draft just now: keep when and where, and ask the weather where it isn't home.
     private func tookShot() {
         live.took(at: fix?.coordinate)

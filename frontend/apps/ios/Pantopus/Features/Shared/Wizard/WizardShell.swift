@@ -72,6 +72,8 @@ public struct WizardShell<Content: View>: View {
             stickyCTA(chrome: chrome)
         }
         .background(Theme.Color.appBg)
+        // Half folded like a book, a step with nothing beside it keeps to one page instead of running across the crease.
+        .readableColumnBesideFoldWhereAlone()
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("wizardShell")
         .wizardCloseConfirm(
@@ -87,6 +89,13 @@ public struct WizardShell<Content: View>: View {
         // wizard's swipe from the left edge both stay off.
         .interactiveDismissDisabled(chrome.dirty || chrome.leading == .back)
         .swipeBackDisabled(chrome.dirty || chrome.leading == .back)
+        // From an iPad's keyboard: Escape is the X, its question included, and Command-Return the step's own button. Held,
+        // it takes one step, never one nobody has seen; Escape waits while a step sends.
+        .closesOnEscape(enabled: chrome.leading == .close && !chrome.isSubmitting, perform: handleLeading)
+        .sendsOnCommandReturn(chrome.primaryCTALabel, enabled: chrome.primaryCTAEnabled, isSending: chrome.isSubmitting) {
+            dismissKeyboard()
+            model.primaryTapped()
+        }
     }
 
     /// The step's own scrolling content.
@@ -278,6 +287,7 @@ public struct WizardShell<Content: View>: View {
                         .multilineTextAlignment(.center)
                         .frame(maxWidth: .infinity, minHeight: 44)
                         .contentShape(Rectangle())
+                        .pointerHighlight()
                 }
                 .buttonStyle(.plain)
                 .disabled(chrome.isSubmitting)
@@ -390,87 +400,5 @@ private struct WizardTopBar: View {
         case .close: "Close"
         case .back: "Back"
         }
-    }
-}
-
-/// Content-hugging outlined ghost with a leading icon — the A12.8 dual
-/// CTA's "Pick category" affordance. Distinct from `GhostButton` (full
-/// width, text only) so the adjacent primary keeps the wider flex.
-private struct WizardIconGhostCTA: View {
-    let title: String
-    let icon: PantopusIcon
-    let action: () -> Void
-
-    var body: some View {
-        Button(action: action) {
-            HStack(spacing: Spacing.s2) {
-                Icon(icon, size: 16, strokeWidth: 2.2, color: Theme.Color.appTextSecondary)
-                Text(title)
-                    .scaledFont(PantopusTextStyle.body.size)
-                    .foregroundStyle(Theme.Color.appText)
-            }
-            .padding(.horizontal, Spacing.s4)
-            .frame(minHeight: 44)
-            .background(Theme.Color.appSurface)
-            .clipShape(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
-            .overlay(
-                RoundedRectangle(cornerRadius: Radii.lg, style: .continuous)
-                    .stroke(Theme.Color.appBorder, lineWidth: 1)
-            )
-        }
-        .buttonStyle(.plain)
-        .accessibilityLabel(title)
-        .accessibilityAddTraits(.isButton)
-    }
-}
-
-/// Primary CTA used by the wizard sticky row. Mirrors the geometry and
-/// loading/disabled behaviour of `PrimaryButton` but takes an explicit
-/// `tint` + `shadow` so the wizard can paint the button in the current
-/// identity pillar (sky / home / business / warm-amber).
-@MainActor
-private struct WizardPrimaryCTA: View {
-    let title: String
-    let isLoading: Bool
-    let isEnabled: Bool
-    let tint: Color
-    let shadow: PantopusShadow
-    var style: WizardPrimaryCTAStyle = .filled
-    let action: () async -> Void
-
-    var body: some View {
-        Button {
-            Task { await action() }
-        } label: {
-            ZStack {
-                Text(title)
-                    .scaledFont(PantopusTextStyle.body.size)
-                    .multilineTextAlignment(.center)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .opacity(isLoading ? 0 : 1)
-                if isLoading {
-                    ProgressView().tint(style == .filled ? Theme.Color.appTextInverse : tint)
-                }
-            }
-            .foregroundStyle(style == .filled ? Theme.Color.appTextInverse : Theme.Color.appText)
-            .frame(maxWidth: .infinity)
-            .padding(.horizontal, Spacing.s4)
-            .padding(.vertical, Spacing.s2)
-            .frame(minHeight: 44)
-            .background(style == .filled ? tint : Theme.Color.appSurface)
-            .clipShape(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
-            .overlay {
-                if style == .outlined {
-                    RoundedRectangle(cornerRadius: Radii.lg, style: .continuous)
-                        .strokeBorder(Theme.Color.appBorder, lineWidth: 1)
-                }
-            }
-            .pantopusShadow(style == .filled ? shadow : PantopusShadow(color: .clear, opacity: 0, radius: 0, x: 0, y: 0))
-            .opacity(isEnabled ? 1 : 0.5)
-        }
-        .buttonStyle(.plain)
-        .disabled(!isEnabled || isLoading)
-        .accessibilityLabel(title)
-        .accessibilityAddTraits(.isButton)
     }
 }

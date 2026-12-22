@@ -355,6 +355,7 @@ extension ReinventedPulseView {
                     .lineLimit(1)
                     .frame(minHeight: 44)
                     .contentShape(Rectangle())
+                    .pointerHighlight(cornerRadius: Radii.md)
             }
             .buttonStyle(.plain)
             .accessibilityIdentifier("reinventedPulse.retry")
@@ -455,6 +456,7 @@ extension ReinventedPulseView {
                 onAskCitation: openAskCitation,
                 onSwitchAllTime: switchAskToAllTime
             )
+            .keysRest(while: postWindow.watching != nil) // the arrow keys are the playing Moment's
             .onChange(of: ReinventedMapAsk.shared.lit?.answer?.headline) { _, headline in
                 if headline != nil, height == .peek { setHeight(.half) }
             }

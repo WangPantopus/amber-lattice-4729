@@ -41,6 +41,8 @@ struct ResourceEditorView: View {
         )
         .opacity(viewModel.isSaving ? 0.45 : 1)
         .allowsHitTesting(!viewModel.isSaving)
+        // The question drawn over the form has the keys while it is up.
+        .keysRest(while: viewModel.showDeleteConfirm)
         .overlay {
             if viewModel.isSaving {
                 savingOverlay

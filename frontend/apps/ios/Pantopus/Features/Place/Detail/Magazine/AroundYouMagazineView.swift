@@ -32,6 +32,7 @@ struct AroundYouMagazineView: View {
     /// A calendar add that needs the person's answer: access is off.
     @State private var calendarDenied: MagazineCalendarEvent?
     @Environment(\.todayScreenSpace) private var screenSpace
+    @Environment(\.appSceneID) private var sceneID
 
     var body: some View {
         ZStack(alignment: .bottom) {
@@ -345,7 +346,7 @@ struct AroundYouMagazineView: View {
     private func keepKeyboard() {
         Task { @MainActor in
             try? await Task.sleep(for: .milliseconds(1300))
-            if !TextEditingState.shared.isEditing { model.giveKeyboardAgainIfLost() }
+            if !TextEditingState.shared.isEditing(in: sceneID) { model.giveKeyboardAgainIfLost() }
         }
     }
 }

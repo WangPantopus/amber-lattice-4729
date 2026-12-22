@@ -440,6 +440,11 @@ public final class PulseComposeViewModel {
     /// successful fetch.
     public private(set) var prefillState: PulseComposePrefillState
 
+    /// What a post already saved has that an edit doesn't send, for the preview beside the fields; nil for a new post.
+    private(set) var savedPost: PulseComposePostFacts?
+    /// The name and photo other people see on the person's posts, for the preview; nil until read.
+    private(set) var publicProfile: OwnLocalProfileResponse.Profile?
+
     /// Selector + identity baselines. Updated to the prefilled values
     /// after a successful edit-mode fetch so `isDirty` compares against
     /// the post's saved pose, not the create-mode defaults.
@@ -968,6 +973,8 @@ public final class PulseComposeViewModel {
     // MARK: - Submit
 
     private func retainSavedPost(_ postId: String, visibility savedVisibility: String?) {
+        // An edit's request names neither the place nor the quote the post went out with: the preview keeps them.
+        if savedPost == nil { savedPost = previewFacts(for: buildRequest()) }
         editingPostId = postId
         if let savedVisibility, let value = PulseComposeVisibility(rawValue: savedVisibility) {
             visibility = value
@@ -1171,9 +1178,18 @@ public final class PulseComposeViewModel {
         }
     }
 
+    /// Reads the name and photo other people see on the person's posts (their Local Profile), for the preview. The
+    /// account's own name stays private, so the preview says "You" until this answers. A saved post carries its own.
+    func loadPublicProfile() async {
+        guard publicProfile == nil, !isEditing else { return }
+        let own: OwnLocalProfileResponse? = try? await api.request(LocalProfileEndpoints.me)
+        if let own { publicProfile = own.profile }
+    }
+
     /// Seed every field + selector from the saved post. Re-baselines so
     /// the form starts in a non-dirty pose.
     private func apply(prefill post: PostDetailDTO) {
+        savedPost = PulseComposePostFacts(saved: post)
         if let penNameId = post.penNameId, let author = post.author ?? post.creator {
             editedPenName = PenNameDTO(id: penNameId, name: author.displayName, avatarURL: author.profilePictureURL)
         }
@@ -1756,7 +1772,7 @@ public final class PulseComposeViewModel {
     /// Where a Place post would go: the tagged place when there is one
     /// (it wins in `buildRequest`), else a place target's own point. Nil
     /// when the draft isn't going to a place.
-    private func eligibilityPoint() -> (latitude: Double, longitude: Double)? {
+    func eligibilityPoint() -> (latitude: Double, longitude: Double)? {
         guard !isEditing, businessAuthorId == nil, effectiveAudience == "nearby" else { return nil }
         if postingTarget.map({ !$0.isPlaceTarget }) == true { return nil }
         if let tag = selectedPlaceTag { return (tag.latitude, tag.longitude) }

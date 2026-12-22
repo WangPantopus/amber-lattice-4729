@@ -252,12 +252,13 @@ final class ReinventedPulseWindowPlace {
 }
 
 /// What one window's Pulse keeps for itself where an iPad shows Pulse in two (`ReinventedMapModel.inWindow`): where its
-/// list window rests, and the place searched in its lens.
+/// list window rests, the place searched in its lens, and the box, time and light of its map.
 @Observable
 @MainActor
 final class ReinventedPulseInWindow {
     let list = ReinventedPulseWindowPlace()
     var searched = ReinventedSearchedPlace.shared
+    var living = ReinventedLivingMap.shared
 }
 
 extension ReinventedMapModel {
@@ -278,7 +279,11 @@ struct ReinventedPulseOwnWindow: ViewModifier {
 
     func body(content: Content) -> some View {
         content
-            .onChange(of: sceneID, initial: true) { _, id in map.inWindow.searched = .of(window: id) }
+            .onChange(of: sceneID, initial: true) { _, id in
+                map.inWindow.searched = .of(window: id)
+                map.inWindow.living = .of(window: id)
+            }
+            .environment(\.reinventedLiving, map.inWindow.living)
             // Post was chosen (a long press on +, or "Post · stays" in the Studio): today's composer, on the Pulse stack.
             .onChange(of: ReinventedCreateSwitch.shared.postOpenings) { _, _ in
                 if AppScenes.shared.takesLinks(in: sceneID) { onPost() }

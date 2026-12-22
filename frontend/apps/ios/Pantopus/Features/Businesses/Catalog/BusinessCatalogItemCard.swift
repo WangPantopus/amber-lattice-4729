@@ -23,6 +23,8 @@ struct BusinessCatalogItemCard: View {
     let onDelete: @MainActor () -> Void
     /// Open in the editor beside the list, on a big screen.
     var isOpen = false
+    /// Asked at the card's own archive button on a big screen; phones ask from the screen.
+    var archiveQuestion: (@MainActor (DialogPlace) -> CatalogArchiveQuestion)?
 
     var body: some View {
         HStack(alignment: .center, spacing: Spacing.s2) {
@@ -45,6 +47,7 @@ struct BusinessCatalogItemCard: View {
             .buttonStyle(.plain)
             .accessibilityLabel("Archive \(row.name)")
             .accessibilityIdentifier("businessCatalog.delete.\(row.id)")
+            .dialogsOpenHere { if let archiveQuestion { $0.modifier(archiveQuestion(.button(row.id))) } }
         }
         .padding(.horizontal, Spacing.s3)
         .padding(.vertical, 10)
@@ -162,5 +165,30 @@ struct BusinessCatalogItemCard: View {
             .padding(.vertical, 1)
             .background(bg)
             .clipShape(RoundedRectangle(cornerRadius: Radii.xs, style: .continuous))
+    }
+}
+
+/// What archiving an item asks first.
+struct CatalogArchiveQuestion: ViewModifier {
+    /// The one being asked about; nil once answered.
+    @Binding var target: BusinessCatalogItemRow?
+    let place: DialogPlace
+    let onArchive: @MainActor (String) -> Void
+
+    func body(content: Content) -> some View {
+        content.confirmationDialog(
+            "Archive item",
+            isPresented: place.isPresented($target),
+            titleVisibility: .visible,
+            presenting: target
+        ) { row in
+            Button("Archive", role: .destructive) {
+                target = nil
+                onArchive(row.id)
+            }
+            Button("Cancel", role: .cancel) { target = nil }
+        } message: { row in
+            Text("Archive “\(row.name)”? It disappears from your page but stays in your records.")
+        }
     }
 }

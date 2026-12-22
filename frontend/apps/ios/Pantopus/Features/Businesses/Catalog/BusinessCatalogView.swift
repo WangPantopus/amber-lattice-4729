@@ -132,23 +132,11 @@ public struct BusinessCatalogView: View {
         }
         .onChange(of: editorTarget?.id) { _, _ in viewModel.clearMutationError() }
         .onChange(of: showsCategories) { _, _ in viewModel.clearMutationError() }
-        .confirmationDialog(
-            "Archive item",
-            isPresented: Binding(
-                get: { pendingDelete != nil },
-                set: { if !$0 { pendingDelete = nil } }
-            ),
-            titleVisibility: .visible,
-            presenting: pendingDelete
-        ) { row in
-            Button("Archive", role: .destructive) {
-                pendingDelete = nil
-                archive(row.id)
-            }
-            Button("Cancel", role: .cancel) { pendingDelete = nil }
-        } message: { row in
-            Text("Archive “\(row.name)”? It disappears from your page but stays in your records.")
-        }
+        .modifier(archiveQuestion(.screen))
+    }
+
+    private func archiveQuestion(_ place: DialogPlace) -> CatalogArchiveQuestion {
+        CatalogArchiveQuestion(target: $pendingDelete, place: place) { archive($0) }
     }
 
     private func catalog(beside: Bool) -> some View {
@@ -266,7 +254,8 @@ public struct BusinessCatalogView: View {
                         onMoveUp: { Task { await viewModel.move(itemId: row.id, direction: .up) } },
                         onMoveDown: { Task { await viewModel.move(itemId: row.id, direction: .down) } },
                         onDelete: { pendingDelete = row },
-                        isOpen: beside && form.item?.id == row.id
+                        isOpen: beside && form.item?.id == row.id,
+                        archiveQuestion: archiveQuestion
                     )
                 }
             }

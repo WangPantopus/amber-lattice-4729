@@ -81,7 +81,7 @@ public struct IdentitySwitcherSheet: View {
                         Button {
                             onSelect(card)
                         } label: {
-                            cardBody(card)
+                            cardBody(card).pointerCardHover(cornerRadius: 14)
                         }
                         .buttonStyle(.plain)
                         .accessibilityIdentifier("identitySwitcherCard_\(card.kind.rawValue)")

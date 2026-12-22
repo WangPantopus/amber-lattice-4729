@@ -151,30 +151,84 @@ struct DispatchScopeRows: View {
     }
 }
 
-/// Photos the server already stripped of their location, in a row. Not kept on the phone's disk.
+/// Photos the server already stripped of their location, in a row to scroll; on a big screen in rows, so all are seen.
 struct DispatchPhotoStrip: View {
     let photos: [DispatchPhotoDTO]
     var size: CGFloat = 76
+    /// On a big screen a tile is at least this wide.
+    var wideSize: CGFloat = 92
 
     var body: some View {
-        ScrollView(.horizontal, showsIndicators: false) {
-            HStack(spacing: Spacing.s2) {
-                ForEach(photos) { photo in
-                    Color.clear
-                        .frame(width: size, height: size)
-                        .overlay {
-                            CachedAsyncImage(url: URL(string: photo.url), keepsOnDisk: false) { image in
-                                image.resizable().scaledToFill()
-                            } placeholder: {
-                                Theme.Color.appSurfaceSunken
-                            }
+        Group {
+            if WideLayout.isBigScreen {
+                LazyVGrid(
+                    columns: [GridItem(.adaptive(minimum: wideSize), spacing: Spacing.s2)],
+                    alignment: .leading,
+                    spacing: Spacing.s2
+                ) {
+                    ForEach(photos) { photo in
+                        DispatchPhotoTile(photo: photo)
+                            .aspectRatio(1, contentMode: .fit)
+                    }
+                }
+            } else {
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: Spacing.s2) {
+                        ForEach(photos) { photo in
+                            DispatchPhotoTile(photo: photo)
+                                .frame(width: size, height: size)
                         }
-                        .clipShape(RoundedRectangle(cornerRadius: Radii.md, style: .continuous))
-                        .accessibilityLabel("Photo")
+                    }
                 }
             }
         }
         .accessibilityIdentifier("dispatch.photos")
+    }
+}
+
+/// An item's photos on a big screen: the first one large, the others in a row under it.
+struct DispatchLeadPhotos: View {
+    let photos: [DispatchPhotoDTO]
+
+    var body: some View {
+        if let first = photos.first {
+            VStack(spacing: Spacing.s2) {
+                DispatchPhotoTile(photo: first)
+                    .aspectRatio(4 / 3, contentMode: .fit)
+                if photos.count > 1 {
+                    HStack(spacing: Spacing.s2) {
+                        ForEach(photos.dropFirst()) { photo in
+                            DispatchPhotoTile(photo: photo)
+                                .aspectRatio(1, contentMode: .fit)
+                        }
+                        // One alone takes half the row.
+                        if photos.count == 2 { Color.clear.aspectRatio(1, contentMode: .fit) }
+                    }
+                }
+            }
+            .frame(maxWidth: 480)
+            .accessibilityIdentifier("dispatch.photos")
+        }
+    }
+}
+
+/// One photo, filling the frame it is given. Not kept on the phone's disk.
+private struct DispatchPhotoTile: View {
+    let photo: DispatchPhotoDTO
+
+    var body: some View {
+        Color.clear
+            .overlay {
+                CachedAsyncImage(url: URL(string: photo.url), keepsOnDisk: false) { image in
+                    image.resizable().scaledToFill()
+                } placeholder: {
+                    Theme.Color.appSurfaceSunken
+                }
+            }
+            .clipShape(RoundedRectangle(cornerRadius: Radii.md, style: .continuous))
+            // What fills past the tile isn't there to tap: it would cover a button next to it.
+            .allowsHitTesting(false)
+            .accessibilityLabel("Photo")
     }
 }
 

@@ -24,7 +24,7 @@ final class AppScenes {
     /// body asks again. It never moves while the app has one window.
     private var linkTurn = 0
 
-    /// The window the person last touched, or the one the app came forward with.
+    /// The window the person last touched or moved the focus in, or the one the app came forward with.
     @ObservationIgnored private weak var inUse: UIWindowScene?
     /// A window was told that a waiting link isn't its to take.
     @ObservationIgnored private var linkWaits = false
@@ -38,7 +38,7 @@ final class AppScenes {
     /// come back at once.
     @ObservationIgnored private var openings: [(path: String, sceneID: String)] = []
     /// The window that shows what shared state opened, by name (`oneWindow`).
-    @ObservationIgnored private var presenters: [String: String] = [:]
+    @ObservationIgnored private var presenters: [String: Presenter] = [:]
     @ObservationIgnored private var observers: [NSObjectProtocol] = []
 
     private init() {
@@ -51,11 +51,56 @@ final class AppScenes {
         observers.append(center.addObserver(forName: UIScene.didDisconnectNotification, object: nil, queue: .main) { note in
             MainActor.assumeIsolated {
                 if let closed = (note.object as? UIScene)?.session.persistentIdentifier {
-                    AppScenes.shared.presenters = AppScenes.shared.presenters.filter { $0.value != closed }
+                    AppScenes.shared.presenters = AppScenes.shared.presenters.filter { $0.value.sceneID != closed }
                 }
                 AppScenes.shared.lookAgain()
             }
         })
+        followUse()
+    }
+
+    /// Use the tabs' own touches don't tell of. A window the app puts over its screens (a checkout, the password prompt,
+    /// the lock, a tip) is touched on its own. VoiceOver, Switch Control and a keyboard press buttons without a touch:
+    /// the window their focus goes to is the one in use. Where the app has one window nothing is added.
+    private func followUse() {
+        guard UIApplication.shared.supportsMultipleScenes else { return }
+        let center = NotificationCenter.default
+        observers.append(center.addObserver(forName: UIWindow.didBecomeVisibleNotification, object: nil, queue: .main) { note in
+            MainActor.assumeIsolated {
+                if let window = note.object as? UIWindow, window.isMadeByApp { AppSceneProbe.follow(window) }
+            }
+        })
+        observers.append(center.addObserver(forName: UIAccessibility.elementFocusedNotification, object: nil, queue: .main) { note in
+            MainActor.assumeIsolated {
+                AppScenes.shared.use(Self.windowScene(of: note.userInfo?[UIAccessibility.focusedElementUserInfoKey]))
+            }
+        })
+        observers.append(center.addObserver(forName: UIFocusSystem.didUpdateNotification, object: nil, queue: .main) { note in
+            MainActor.assumeIsolated {
+                let move = note.userInfo?[UIFocusSystem.focusUpdateContextUserInfoKey] as? UIFocusUpdateContext
+                // Moved by a key, not by a page that changed under it.
+                guard let move, !move.focusHeading.isEmpty else { return }
+                AppScenes.shared.use(Self.windowScene(of: move.nextFocusedItem))
+            }
+        })
+    }
+
+    /// The window of a view, or of something that isn't one and says what it is in: SwiftUI's accessibility elements
+    /// (plain objects, no `UIAccessibilityElement`) and its focus items.
+    private static func windowScene(of focused: Any?) -> UIWindowScene? {
+        let container = #selector(getter: UIAccessibilityElement.accessibilityContainer)
+        var place = focused as AnyObject?
+        // Further up than any screen is deep there is nothing to find.
+        for _ in 0..<200 {
+            guard let here = place else { return nil }
+            if let view = here as? UIView { return view.window?.windowScene }
+            if let parent = (here as? any UIFocusEnvironment)?.parentFocusEnvironment {
+                place = parent
+            } else {
+                place = here.responds(to: container) ? here.perform(container)?.takeUnretainedValue() : nil
+            }
+        }
+        return nil
     }
 
     // MARK: The windows
@@ -212,43 +257,75 @@ final class AppScenes {
     // MARK: What every window shares
 
     /// For a sheet, cover or alert that state shared by the whole app opens (`SomePrompt.shared.request`): the window in
-    /// use when it opened shows it, the others don't. Pass the shared state's binding, a name for it, and the window
-    /// (`\.appSceneID`). With one window this is the binding itself.
-    func oneWindow<Item>(_ item: Binding<Item?>, _ name: String, in sceneID: String?) -> Binding<Item?> {
+    /// use when it opened shows it, the others don't. If the page that shows it isn't open there, the next window the
+    /// person uses that has it does. Another item (another id) opened under the same name belongs to the window in use
+    /// when that one came, and the one before it closes where it was. Pass the shared state's binding, a name for it, and
+    /// the window (`\.appSceneID`). With one window this is the binding itself.
+    func oneWindow<Item: Identifiable>(_ item: Binding<Item?>, _ name: String, in sceneID: String?) -> Binding<Item?> {
+        oneWindow(item, name, in: sceneID) { AnyHashable($0.id) }
+    }
+
+    /// `oneWindow` for an alert or sheet shown by a flag. It stays in its window until it is put away: a flag that is up
+    /// can't say that another window asks for it too (an item whose id is the window can).
+    func oneWindow(_ isPresented: Binding<Bool>, _ name: String, in sceneID: String?) -> Binding<Bool> {
+        let item = Binding<Bool?> { isPresented.wrappedValue ? true : nil } set: { isPresented.wrappedValue = $0 ?? false }
+        let here = oneWindow(item, name, in: sceneID) { AnyHashable($0) }
+        return Binding { here.wrappedValue ?? false } set: { here.wrappedValue = $0 ? true : nil }
+    }
+
+    private func oneWindow<Item>(
+        _ item: Binding<Item?>,
+        _ name: String,
+        in sceneID: String?,
+        id: @escaping (Item) -> AnyHashable
+    ) -> Binding<Item?> {
         Binding {
             guard let value = item.wrappedValue else {
                 self.presenters[name] = nil
                 return nil
             }
-            return self.presents(name, in: sceneID) ? value : nil
+            return self.presents(name, id(value), in: sceneID) ? value : nil
         } set: { value in
-            if self.presents(name, in: sceneID) { item.wrappedValue = value }
+            // A sheet that has just closed says so by this too. By then another window may have opened something new here.
+            if let shown = item.wrappedValue, !self.presents(name, id(shown), in: sceneID) { return }
+            item.wrappedValue = value
         }
     }
 
-    /// `oneWindow` for an alert or sheet shown by a flag.
-    func oneWindow(_ isPresented: Binding<Bool>, _ name: String, in sceneID: String?) -> Binding<Bool> {
-        let item = Binding<Bool?> { isPresented.wrappedValue ? true : nil } set: { isPresented.wrappedValue = $0 ?? false }
-        let here = oneWindow(item, name, in: sceneID)
-        return Binding { here.wrappedValue ?? false } set: { here.wrappedValue = $0 ? true : nil }
+    /// The window that shows `item` under `name` (`oneWindow`): to bring it forward, or so that nothing opened in another
+    /// window takes the item's place. Nil while no window shows it: for a moment after it opened, and after its window
+    /// closed, until the person is where it can show.
+    func window(showing item: some Identifiable, _ name: String) -> UIWindowScene? {
+        guard let presenter = presenters[name], presenter.item == AnyHashable(item.id) else { return nil }
+        return Self.scene(withID: presenter.sceneID)
     }
 
-    /// Whether the window `sceneID` is the one showing `name`: the window in use when it was first asked, until it is
-    /// put away or that window closes.
-    private func presents(_ name: String, in sceneID: String?) -> Bool {
+    /// A window, and the id of the item it shows.
+    private struct Presenter {
+        let sceneID: String
+        let item: AnyHashable
+    }
+
+    /// Whether the window `sceneID` is the one showing `item` under `name`: the first window in use that asked, until the
+    /// item is put away or that window closes.
+    private func presents(_ name: String, _ item: AnyHashable, in sceneID: String?) -> Bool {
         // Asked again when that window closes.
         _ = linkTurn
-        guard Self.windowScenes.count > 1 else {
-            // The only window shows it, whether or not the view that asks knows its window yet. Noted, so it stays there
-            // when a second window opens.
-            presenters[name] = Self.current?.session.persistentIdentifier
-            return true
+        // A window that is closing says that its sheet has closed too: what was open in it is the others' to show.
+        if UIApplication.shared.supportsMultipleScenes, let sceneID, Self.scene(withID: sceneID) == nil { return false }
+        let severalWindows = Self.windowScenes.count > 1
+        if severalWindows {
+            linkWaits = true
+            if let presenter = presenters[name], presenter.item == item, Self.scene(withID: presenter.sceneID) != nil {
+                return presenter.sceneID == sceneID
+            }
         }
-        linkWaits = true
-        if let presenter = presenters[name], Self.scene(withID: presenter) != nil { return presenter == sceneID }
         let current = Self.current?.session.persistentIdentifier
-        presenters[name] = current
-        return current == sceneID
+        // The only window shows it, whether or not the view that asks knows its window yet. It is noted, so it stays there
+        // when a second window opens. Of several, the one in use is noted only once it asks: it may not have the page open.
+        guard !severalWindows || current == sceneID else { return false }
+        presenters[name] = current.map { Presenter(sceneID: $0, item: item) }
+        return true
     }
 
     /// Have the windows ask again for what none of them has taken.
@@ -274,7 +351,14 @@ private extension DeepLinkRouter.Destination {
     }
 }
 
-private extension UIWindowScene {
+private extension UIWindow {
+    /// Not one of the system's (the keyboard's).
+    var isMadeByApp: Bool {
+        type(of: self) == UIWindow.self || Bundle(for: type(of: self)) == .main
+    }
+}
+
+extension UIWindowScene {
     /// Up in front of the person, or about to be.
     var isOnScreen: Bool {
         activationState == .foregroundActive || activationState == .foregroundInactive
@@ -292,7 +376,8 @@ extension EnvironmentValues {
 
 extension View {
     /// Put once on a window's root: carries the window's scene id down (`\.appSceneID`), and tells `AppScenes` when
-    /// the person touches this window, so "the window in use" follows them between windows side by side.
+    /// the person touches this window, so "the window in use" follows them between windows side by side (`followUse`
+    /// does it for the app's other windows, and for those who don't touch the screen).
     func carriesAppScene() -> some View {
         modifier(CarriesAppScene())
     }
@@ -334,10 +419,13 @@ private struct AppSceneProbe: UIViewRepresentable {
             // Not in the middle of SwiftUI's own update, which put this view in the window.
             Task { [weak self] in self?.onScene?(id) }
             // One window (every iPhone): nothing to follow, nothing added.
-            guard UIApplication.shared.supportsMultipleScenes,
-                  !(window.gestureRecognizers ?? []).contains(where: { $0 is UseTouch }) else { return }
-            window.addGestureRecognizer(UseTouch())
+            if UIApplication.shared.supportsMultipleScenes { AppSceneProbe.follow(window) }
         }
+    }
+
+    static func follow(_ window: UIWindow) {
+        guard !(window.gestureRecognizers ?? []).contains(where: { $0 is UseTouch }) else { return }
+        window.addGestureRecognizer(UseTouch())
     }
 
     /// Notes the window a touch or a click starts in, then fails at once: it never takes a touch or delays one.

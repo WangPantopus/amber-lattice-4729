@@ -322,6 +322,7 @@ struct MailLocalOffersSection: View {
 @MainActor
 struct MailLocalOffersNavigation: ViewModifier {
     @Bindable var viewModel: MailboxRootViewModel
+    @Environment(\.appSceneID) private var sceneID
 
     func body(content: Content) -> some View {
         content
@@ -350,8 +351,8 @@ struct MailLocalOffersNavigation: ViewModifier {
             }
             // A coupon on a business's Moment: the Home drawer, where the offers are.
             .onReceive(NotificationCenter.default.publisher(for: .mailboxShowOffers)) { _ in
-                viewModel.showOffersIfPending()
+                viewModel.showOffersIfPending(in: sceneID)
             }
-            .onAppear { viewModel.showOffersIfPending() }
+            .onAppear { viewModel.showOffersIfPending(in: sceneID) }
     }
 }

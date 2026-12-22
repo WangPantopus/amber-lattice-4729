@@ -31,6 +31,8 @@ struct ManualBookingView: View {
             stepContent
         }
         .livePreview { ManualBookingLivePreview(viewModel: viewModel) }
+        // The question drawn over the form has the keys while it is up.
+        .keysRest(while: viewModel.showDoubleBook)
         .toolbar(.hidden, for: .navigationBar)
         .task { await viewModel.load() }
         .onChange(of: viewModel.shouldDismiss) { _, shouldDismiss in

@@ -499,6 +499,7 @@ public struct AIElfStripView: View {
                                 .font(.system(size: 11, weight: .semibold))
                                 .foregroundStyle(Theme.Color.primaryInkStrong)
                         }
+                        .pointerHighlightsWords()
                     }
                     .buttonStyle(.plain)
                     .accessibilityIdentifier("mailItemDetail_aiElfRedo")
@@ -634,6 +635,7 @@ private struct AttachmentRow: View {
             .padding(.horizontal, Spacing.s3)
             .padding(.vertical, Spacing.s2)
             .contentShape(Rectangle())
+            .pointerRowHover()
         }
         .buttonStyle(.plain)
         .accessibilityIdentifier("mailItemDetail_attachment_\(item.id)")

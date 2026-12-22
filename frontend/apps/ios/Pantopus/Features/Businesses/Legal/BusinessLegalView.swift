@@ -79,10 +79,11 @@ public struct BusinessLegalView: View {
         case let .loaded(payload):
             ScrollView {
                 // On a big screen wide enough for two columns the proof is on the left and the private details, the only
-                // fields to type in, beside it; elsewhere one column, in this order. The fields keep their place.
+                // fields to type in, beside it under the note that they are private; elsewhere one column, in this order.
+                // The fields keep their place.
                 WideColumns {
                     privacyNotice
-                        .placeColumn(.leading, order: 0)
+                        .placeColumn(.trailing, order: 0)
                     verificationCard(payload)
                         .padding(.top, Spacing.s3)
                         .placeColumn(.leading, order: 1, trimsTop: Spacing.s3)
@@ -122,7 +123,7 @@ public struct BusinessLegalView: View {
     private var loadingSkeleton: some View {
         WideColumns {
             Shimmer(height: 56, cornerRadius: Radii.lg)
-                .placeColumn(.leading, order: 0)
+                .placeColumn(.trailing, order: 0)
             Shimmer(height: 210, cornerRadius: Radii.lg)
                 .padding(.top, Spacing.s3)
                 .placeColumn(.leading, order: 1, trimsTop: Spacing.s3)
@@ -542,6 +543,7 @@ public struct BusinessLegalView: View {
             .background(background)
             .clipShape(RoundedRectangle(cornerRadius: Radii.md, style: .continuous))
             .padding(Spacing.s4)
+            .besideFoldKeepingSize()
             .accessibilityIdentifier("businessLegal.actionToast")
             .onTapGesture { viewModel.clearAction() }
             .task {

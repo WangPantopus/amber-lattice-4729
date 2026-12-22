@@ -26,6 +26,7 @@ public struct MailboxRootView: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     /// The piece open beside the Mailbox on the open Duo.
     @Environment(\.openMailPieceId) private var openPieceId
+    @Environment(\.appSceneID) private var sceneID
     private static let heroAnchor = "mailboxHero"
 
     /// Split init (see GigsFeedView): avoids a Swift 6.1.2 / Xcode 16.4 SILGen
@@ -141,7 +142,7 @@ public struct MailboxRootView: View {
         }
         // A card notice opened the card's page over the Mailbox: Back lands on Sent.
         .onReceive(NotificationCenter.default.publisher(for: .mailboxShowSent)) { _ in
-            viewModel.showSentIfPending()
+            viewModel.showSentIfPending(in: sceneID)
         }
         // A card taken back on its page: gone from Sent; the flag follows.
         .onReceive(NotificationCenter.default.publisher(for: .mailboxSentChanged)) { note in
@@ -150,7 +151,7 @@ public struct MailboxRootView: View {
         }
         .onAppear {
             Analytics.track(.screenMailboxRootViewed)
-            viewModel.showSentIfPending()
+            viewModel.showSentIfPending(in: sceneID)
         }
         // The Mail tab's card, on the tab's own Mailbox once it has loaded (after Face ID when the lock is on).
         .guidanceScreen(

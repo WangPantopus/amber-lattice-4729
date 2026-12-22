@@ -18,6 +18,8 @@ struct QuoteFormBeside<Fields: View, Outcome: View, Bar: View>: View {
     let identifier: String
     /// Told the height of what is shown, for a card sized to it (`quoteCardHeight(_:)`).
     var contentHeight: Binding<CGFloat>?
+    /// There is something to show beside the fields; without it they keep one column.
+    var hasResult = true
     /// Told whether the result is beside them; where it isn't, they show it themselves.
     @ViewBuilder let fields: (_ isBeside: Bool) -> Fields
     @ViewBuilder let result: () -> Outcome
@@ -36,7 +38,7 @@ struct QuoteFormBeside<Fields: View, Outcome: View, Bar: View>: View {
     }
 
     private var layout: WizardWideLayout {
-        let allowed = WideLayout.isBigScreen && !dynamicTypeSize.isAccessibilitySize
+        let allowed = hasResult && WideLayout.isBigScreen && !dynamicTypeSize.isAccessibilitySize
         return WizardWideLayout(width: allowed ? width : 0, hinge: hinge, hasRail: false, hasPreview: true)
     }
 
@@ -63,11 +65,11 @@ struct QuoteFormBeside<Fields: View, Outcome: View, Bar: View>: View {
             }
         }
         .safeAreaInset(edge: .bottom, spacing: 0) {
-            // The button sits under the fields it sends.
-            bar()
+            // The button sits under the fields it sends. In a stack, so a step without one is measured too.
+            VStack(spacing: Spacing.s0) { bar() }
                 .padding(.trailing, layout.previewRoom)
                 .background(isBeside ? Theme.Color.appSurface : Color.clear)
-                .overlay(alignment: .top) { if isBeside { Divider() } }
+                .overlay(alignment: .top) { if isBeside, heights.bar > 0 { Divider() } }
                 .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { heights.bar = $0 }
         }
         .onChange(of: height) { _, height in contentHeight?.wrappedValue = height }

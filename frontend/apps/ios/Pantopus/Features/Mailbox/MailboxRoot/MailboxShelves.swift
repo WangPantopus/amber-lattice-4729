@@ -174,6 +174,7 @@ struct MailVaultShelf: View {
     let hasMore: Bool
     /// The search box has the keyboard: a tap on the shelf below only closes it.
     @FocusState private var searchFocused: Bool
+    @Environment(\.mailListTakesKeys) private var takesKeys
 
     var body: some View {
         VStack(alignment: .leading, spacing: Spacing.s4) {
@@ -221,6 +222,8 @@ struct MailVaultShelf: View {
         }
         .padding(.horizontal, Spacing.s4)
         .padding(.top, 14)
+        // ⌘F types in the shelf's own box; all mail's search while something covers the Mailbox.
+        .offersKeys(search: takesKeys ? AppCommandAction(title: "Search Vault") { searchFocused = true } : nil)
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("mailboxVault")
     }

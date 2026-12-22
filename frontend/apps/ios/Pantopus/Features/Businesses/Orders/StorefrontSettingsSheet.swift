@@ -64,36 +64,22 @@ struct StorefrontSettingsSheet: View {
 
     var body: some View {
         NavigationStack {
-            // On a wide sheet: whether orders are taken, how people pay and tax on the left; how fast, when and the
-            // text beside them. Elsewhere one form, in this order, as on a phone. The left form keeps its place either
-            // way, and everything typed is the sheet's own, so a turn or a narrower window loses none of it.
-            HStack(spacing: Spacing.s0) {
-                Form {
-                    ordering
-                    paying
-                    if !isWide {
-                        answering
-                        gettingReady
-                        later
+            Group {
+                if WideLayout.mayBeBigScreen {
+                    // On a wide sheet: whether orders are taken, how people pay and tax on the left; how fast, when and
+                    // the text beside them. Elsewhere one form, in this order, as on a phone. The left form keeps its
+                    // place either way, and everything typed is the sheet's own, so a turn or a narrower window loses
+                    // none of it.
+                    HStack(spacing: Spacing.s0) {
+                        mainForm
+                        if isWide { besideForm }
                     }
-                    salesTax
-                    if !isWide { texting }
-                    if let error {
-                        Section { StorefrontNotice(icon: .alertCircle, text: error, tone: .error) }
-                            .listRowInsets(EdgeInsets())
-                    }
-                }
-                if isWide {
-                    Form {
-                        answering
-                        gettingReady
-                        later
-                        texting
-                    }
+                    .frame(minWidth: 0, maxWidth: .infinity, alignment: .leading)
+                    .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
+                } else {
+                    mainForm
                 }
             }
-            .frame(minWidth: 0, maxWidth: .infinity, alignment: .leading)
-            .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
             .tint(Theme.Color.business)
             .navigationTitle("Storefront settings")
             .navigationBarTitleDisplayMode(.inline)
@@ -116,6 +102,37 @@ struct StorefrontSettingsSheet: View {
         .interactiveDismissDisabled(isSaving)
         .dismissesKeyboardOnTapOutside()
         .accessibilityIdentifier("storefrontSettings")
+    }
+
+    private var mainForm: some View {
+        Form {
+            ordering
+            paying
+            if !isWide {
+                answering
+                gettingReady
+                later
+            }
+            salesTax
+            if !isWide { texting }
+            if let error, !isWide || error != Self.phoneMissing { problem(error) }
+        }
+    }
+
+    private var besideForm: some View {
+        Form {
+            answering
+            gettingReady
+            later
+            texting
+            // Under the number it is about, not at the foot of the other form.
+            if error == Self.phoneMissing { problem(Self.phoneMissing) }
+        }
+    }
+
+    private func problem(_ words: String) -> some View {
+        Section { StorefrontNotice(icon: .alertCircle, text: words, tone: .error) }
+            .listRowInsets(EdgeInsets())
     }
 
     private var ordering: some View {
@@ -244,6 +261,8 @@ struct StorefrontSettingsSheet: View {
 
     // MARK: - Saving
 
+    private static let phoneMissing = "Enter the phone number for the texts."
+
     private func save() async {
         guard let patch = changes() else { return }
         guard patch != CommerceSettingsPatch() else {
@@ -291,7 +310,7 @@ struct StorefrontSettingsSheet: View {
         guard settings.smsAlertAvailable else { return patch }
         let number = Self.e164(phone)
         guard !texts || number.count >= 9 else {
-            error = "Enter the phone number for the texts."
+            error = Self.phoneMissing
             return nil
         }
         var patch = patch

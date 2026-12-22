@@ -67,16 +67,9 @@ struct BusinessOrdersView: View {
         .task { await viewModel.follow() }
         .sensoryFeedback(.warning, trigger: viewModel.arrivals)
         .sheet(item: $sheet) { sheetBody($0) }
-        .confirmationDialog(
-            "Not picked up?",
-            isPresented: Binding(get: { missed != nil }, set: { if !$0 { missed = nil } }),
-            titleVisibility: .visible,
-            presenting: missed
-        ) { order in
-            Button("Mark as not picked up", role: .destructive) { Task { await viewModel.move(order, to: .noShow) } }
-            Button("Cancel", role: .cancel) {}
-        } message: { order in
-            Text("\(order.customer.firstName) ordered to pay at pickup and didn't come.")
+        .modifier(missedQuestion(.screen))
+        .onChange(of: missedHasLeft) { _, hasLeft in
+            if hasLeft { missed = nil }
         }
         .toolbar(.hidden, for: .navigationBar)
         .accessibilityIdentifier("businessOrders")
@@ -486,7 +479,19 @@ private extension BusinessOrdersView {
             onDecline: { sheet = .decline(order) },
             onMove: { status in Task { await viewModel.move(order, to: status) } },
             onMissed: { missed = order },
-            onRefund: { sheet = .refund(order) }
+            onRefund: { sheet = .refund(order) },
+            missedQuestion: missedQuestion
         )
+    }
+
+    /// The order "Not picked up?" asks about is no longer under Ready, and the button it was asked at went with it. On a
+    /// phone the question stays until it is answered.
+    var missedHasLeft: Bool {
+        guard WideLayout.isBigScreen, let missed else { return false }
+        return !viewModel.orders(.ready).contains { $0.id == missed.id }
+    }
+
+    func missedQuestion(_ place: DialogPlace) -> OrderMissedQuestion {
+        OrderMissedQuestion(target: $missed, place: place) { order in Task { await viewModel.move(order, to: .noShow) } }
     }
 }
