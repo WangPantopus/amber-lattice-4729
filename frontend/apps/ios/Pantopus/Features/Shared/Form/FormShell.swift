@@ -330,6 +330,7 @@ private struct FormTopBar: View {
                 Button(action: onClose) {
                     Icon(leading == .back ? .chevronLeft : .x, size: 22, color: Theme.Color.appText)
                         .frame(width: 44, height: 44)
+                        .pointerHighlight()
                 }
                 .accessibilityLabel(leading == .back ? "Back" : "Close")
                 .accessibilityIdentifier(leading == .back ? "formBackButton" : "formCloseButton")
@@ -343,10 +344,9 @@ private struct FormTopBar: View {
                         } else {
                             Text(rightActionLabel)
                                 .pantopusTextStyle(.body)
-                                .foregroundStyle(
-                                    rightActionEnabled ? Theme.Color.primaryInk : Theme.Color.appTextMuted
-                                )
+                                .foregroundStyle(rightActionEnabled ? Theme.Color.primaryInk : Theme.Color.appTextMuted)
                                 .frame(minWidth: 60, minHeight: 44)
+                                .pointerHighlight()
                         }
                     }
                     .disabled(!rightActionEnabled)

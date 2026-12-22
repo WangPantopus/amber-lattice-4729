@@ -779,12 +779,14 @@ private struct LoadedList: View {
         switch section.style {
         case .flat:
             ForEach(section.rows) { row in
-                flatRow(opening(row))
+                let drawn = opening(row)
+                let custom = rowOverride?(drawn)
+                flatRow(drawn, custom: custom)
                     .closesKeyboardFirst(isTyping)
                     .listRowInsets(EdgeInsets())
                     .listRowSeparator(.hidden)
                     // The open row's own card is tinted (`RowView`); a screen's own view for a row gets the tint around it.
-                    .listRowBackground(rowOverride != nil && row.id == openedRowID ? Theme.Color.primary100 : Color.clear)
+                    .listRowBackground(custom != nil && row.id == openedRowID ? Theme.Color.primary100 : Color.clear)
                     .rowDestructiveSwipe(row.destructiveAction)
             }
             if let footer = section.footer {
@@ -839,8 +841,8 @@ private struct LoadedList: View {
         return drawn
     }
 
-    @ViewBuilder private func flatRow(_ row: RowModel) -> some View {
-        if let custom = rowOverride?(row) {
+    @ViewBuilder private func flatRow(_ row: RowModel, custom: AnyView?) -> some View {
+        if let custom {
             custom
         } else {
             RowView(row: row, isOpen: row.id == openedRowID)

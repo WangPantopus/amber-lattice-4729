@@ -113,6 +113,7 @@ public struct FilterSheetShell: View {
                         .frame(width: 44, height: 44)
                         // A plain button only takes taps on what it draws; the whole square is the target.
                         .contentShape(Rectangle())
+                        .pointerHighlight()
                 }
             )
             .buttonStyle(.plain)
