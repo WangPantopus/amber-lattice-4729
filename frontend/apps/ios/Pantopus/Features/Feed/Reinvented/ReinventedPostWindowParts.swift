@@ -26,7 +26,6 @@ struct ReinventedPostWindowViewer: View, Equatable {
         MomentsViewer(
             session: session,
             systemScheme: scheme,
-            stopsOnDisappear: true,
             presentation: .card,
             onShowPlace: onShowPlace,
             onHideAuthor: { _ in ReinventedViewerPresenter.shared.authorChanged() },
@@ -38,6 +37,9 @@ struct ReinventedPostWindowViewer: View, Equatable {
         .onChange(of: ReinventedStudioPresenter.shared.isOver(sceneID), initial: true) { _, isOver in
             session.isUnderStudio = isOver
         }
+        // It stops with its window, but not once the full screen has taken the same watching over (the Duo closed, turned or
+        // stood on a table; an iPad's window made narrow): it plays on there, with what is open over it.
+        .onDisappear { if ReinventedViewerPresenter.shared.watching !== session { session.end() } }
         // Another Moment opened in the window is a viewer of its own, started from its beginning.
         .id(session.id)
     }
@@ -48,6 +50,11 @@ extension ReinventedPostWindowModel {
     /// for any other row, instead of playing on under it. A post being read stays.
     func momentMakesWay() {
         if watching != nil { close() }
+    }
+
+    /// One's own kept Moment, from My Atlas: in the window as anybody else's, or in a sheet on the phone's shape.
+    func open(own moment: MomentDTO, in atlas: ReinventedAtlasModel, orIn sheet: Binding<MomentDTO?>) {
+        if !open(kept: moment, in: atlas) { sheet.wrappedValue = moment }
     }
 }
 
@@ -140,6 +147,22 @@ extension ReinventedPostWindowHost {
             beside: beside,
             column: beside ? 0 : below
         )
+    }
+
+    /// A kept Moment: anybody else's, or one's own from My Atlas.
+    @ViewBuilder
+    func keptCard(_ moment: MomentDTO) -> some View {
+        if let atlas = model.atlas {
+            ReinventedAtlasItem(moment: moment, model: atlas, inWindow: true, laid: keptLayout) { model.close() }
+        } else {
+            ReinventedKeptItem(
+                moment: moment,
+                onClose: { model.close() },
+                onAuthor: keptAuthor(moment),
+                inWindow: true,
+                laid: keptLayout
+            )
+        }
     }
 
     /// A kept Moment's name in the window: the window closes and the profile opens on the Pulse tab's stack, as a post's

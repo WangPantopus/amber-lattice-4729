@@ -31,6 +31,8 @@ final class ReinventedPostWindowModel {
     /// The post showing, read here too, so the window knows its pictures before it draws them beside the post.
     private(set) var postModel: PulsePostDetailViewModel?
     private(set) var kept: MomentDTO?
+    /// The kept Moment is one's own, opened from this Atlas: it can be deleted for good.
+    private(set) var atlas: ReinventedAtlasModel?
     /// A pinboard (its first Moment's id): its pieces play in the window and close back to it.
     private(set) var board: String?
     /// What a Moment playing in the window was opened from inside it (a face in a post, a board's piece): its close
@@ -61,11 +63,13 @@ final class ReinventedPostWindowModel {
         return true
     }
 
-    /// Someone's kept Moment that has ended (`ReinventedKeptItem`), in the window when the screen is wide.
-    func open(kept moment: MomentDTO) -> Bool {
+    /// A kept Moment that has ended, in the window when the screen is wide: someone's (`ReinventedKeptItem`), or one's own
+    /// from My Atlas (`ReinventedAtlasItem`).
+    func open(kept moment: MomentDTO, in atlas: ReinventedAtlasModel? = nil) -> Bool {
         guard wide else { return false }
         clear()
         kept = moment
+        self.atlas = atlas
         return true
     }
 
@@ -126,6 +130,7 @@ final class ReinventedPostWindowModel {
         post = nil
         postModel = nil
         kept = nil
+        atlas = nil
         board = nil
         back = nil
     }
@@ -295,8 +300,7 @@ struct ReinventedPostWindowHost: View {
                     MomentPinboardView(id: board, window: model) { opened in leave { PinboardPrompt.shared.addPiece(to: opened) } }
                         .id(board)
                 } else if let kept = model.kept {
-                    ReinventedKeptItem(moment: kept, onClose: { model.close() }, onAuthor: keptAuthor(kept), laid: keptLayout)
-                        .id(kept.id)
+                    keptCard(kept).id(kept.id)
                 }
             }
             .frame(width: frame.width, height: frame.height - Self.bar)
