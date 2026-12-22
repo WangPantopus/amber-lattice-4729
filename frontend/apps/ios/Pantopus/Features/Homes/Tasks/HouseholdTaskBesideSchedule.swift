@@ -22,6 +22,8 @@ struct HouseholdTaskBesideSchedule<Page: View>: View {
     @ViewBuilder let page: (_ beside: Bool) -> Page
 
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    @Environment(\.besideList) private var besideList
+    @Environment(\.householdTaskIsGone) private var isGone
     @State private var width: CGFloat = 0
     @State private var hinge: PlaceHinge?
     @State private var schedule: HomeTaskRecurrenceViewModel?
@@ -69,6 +71,10 @@ struct HouseholdTaskBesideSchedule<Page: View>: View {
         .readableColumnWidens(from: allowed ? minimum : .infinity)
         .onChange(of: beside, initial: true) { _, isBeside in
             if isBeside, schedule == nil { schedule = HomeTaskRecurrenceViewModel(homeId: homeId, taskId: taskId) }
+        }
+        .onChange(of: isGone) { _, gone in
+            // The list keeps an item open for what isn't saved in it; a deleted task has nothing left to save.
+            if gone, schedule?.holdsUnsavedPicks == true { besideList?.close() }
         }
         .onChange(of: taskVersion) { before, now in
             // Not the first read, nor after a change made in the schedule itself, which has read this version already.

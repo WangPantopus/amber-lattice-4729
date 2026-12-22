@@ -130,7 +130,11 @@ private extension ListOfRowsView {
                 HubRoute.householdTaskDetail(homeId: viewModel.homeId, taskId: row.id),
                 YouRoute.householdTaskDetail(homeId: viewModel.homeId, taskId: row.id)
             ) else { return nil }
-            return AnyView(screen.environment(\.householdTaskRowStatus, viewModel.status(ofTask: row.id)))
+            return AnyView(
+                screen
+                    .environment(\.householdTaskRowStatus, viewModel.status(ofTask: row.id))
+                    .environment(\.householdTaskIsGone, viewModel.isGone(task: row.id))
+            )
         }
     }
 }

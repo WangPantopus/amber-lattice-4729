@@ -3,6 +3,8 @@ import SwiftUI
 extension EnvironmentValues {
     /// The status the task's row shows, for a task open beside its list (`HouseholdTasksListView`).
     @Entry var householdTaskRowStatus: String?
+    /// The list beside the task no longer has it: it was deleted.
+    @Entry var householdTaskIsGone = false
 }
 
 /// Task browsing is independent of the editable creation form.
