@@ -715,8 +715,9 @@ extension AuthManager {
         MomentRepliesPrompt.shared.signedOut()
         CustomerPapers.clear()
         CheckoutWindow.shared.closeAll()
-        // What it had in its bags at businesses.
+        // What it had in its bags at businesses, and a coupon riding along with a booking.
         StorefrontBags.shared.signedOut()
+        BookingCoupon.shared.signedOut()
     }
 
     // MARK: - Helpers
