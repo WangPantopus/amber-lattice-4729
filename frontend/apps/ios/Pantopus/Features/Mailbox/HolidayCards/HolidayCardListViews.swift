@@ -75,6 +75,7 @@ struct HolidayCardListContinueBar: View {
             .padding(.horizontal, Spacing.s4)
             .padding(.vertical, Spacing.s3)
             .frame(maxWidth: .infinity)
+            .besideFold()
             .background(HolidayCardDesk.background(scheme).ignoresSafeArea(edges: .bottom))
             .overlay(alignment: .top) {
                 Rectangle().fill(MailPaper.cardRowLine).frame(height: 1)
@@ -96,8 +97,8 @@ struct HolidayCardListLookStep: View {
     var body: some View {
         VStack(alignment: .leading, spacing: Spacing.s6) {
             if let preview = look.look, let first = viewModel.listFirst {
-                if WideLayout.isPad {
-                    // On an iPad the lines and the end go at the foot of the first card's second column when it has two.
+                if WideLayout.mayBeBigScreen {
+                    // The lines and the end go at the foot of the first card's second column when it has two.
                     HolidayCardLookStep(
                         viewModel: viewModel,
                         cards: cards,

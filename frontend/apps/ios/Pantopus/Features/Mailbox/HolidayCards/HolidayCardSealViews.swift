@@ -21,8 +21,8 @@ struct HolidayCardSealStep: View {
     @Environment(\.colorScheme) private var scheme
 
     var body: some View {
-        if WideLayout.isPad {
-            // On an iPad window wide enough the envelope as it will go in one column, and when it arrives beside it in the
+        if WideLayout.mayBeBigScreen {
+            // On a big screen wide enough the envelope as it will go in one column, and when it arrives beside it in the
             // other; one column, in this order, in a narrower window and at the accessibility sizes.
             WideColumns {
                 VStack(alignment: .leading, spacing: Spacing.s0) { envelope }
