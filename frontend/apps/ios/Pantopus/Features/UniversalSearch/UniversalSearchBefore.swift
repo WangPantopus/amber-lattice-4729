@@ -1,0 +1,277 @@
+//
+//  UniversalSearchBefore.swift
+//  Pantopus
+//
+//  The main search on a big screen before anything is typed: what was searched for lately, and what can be found.
+//  iPhones and the closed Duo keep the short prompt.
+//
+
+import SwiftUI
+
+/// The searches a person made on this device, kept for their account only and gone when they sign out.
+@MainActor
+struct UniversalSearchRecents {
+    private static let keyPrefix = "pantopus.universalSearch.recents"
+    private let store: RecentQueriesStore?
+
+    /// Nothing is kept where the page never shows it (an iPhone), or for nobody.
+    init() {
+        guard WideLayout.mayBeBigScreen, case let .signedIn(user) = AuthManager.shared.state, !user.id.isEmpty else {
+            store = nil
+            return
+        }
+        store = RecentQueriesStore(userDefaultsKey: "\(Self.keyPrefix).\(user.id)")
+    }
+
+    func load() -> [String] {
+        store?.load() ?? []
+    }
+
+    func record(_ query: String) {
+        store?.record(query)
+    }
+
+    func remove(_ query: String) {
+        store?.remove(query)
+    }
+
+    func clear() {
+        store?.clear()
+    }
+
+    static func signedOut(defaults: UserDefaults = .standard) {
+        for key in defaults.dictionaryRepresentation().keys where key.hasPrefix(keyPrefix) {
+            defaults.removeObject(forKey: key)
+        }
+    }
+}
+
+/// Two columns where they fit: the recent searches, and the kinds of things there are to find.
+struct UniversalSearchBefore: View {
+    let recents: [String]
+    let activeTab: UniversalSearchTab
+    let onRecent: @MainActor (String) -> Void
+    let onRemoveRecent: @MainActor (String) -> Void
+    let onClearRecents: @MainActor () -> Void
+    let onKind: @MainActor (UniversalSearchTab) -> Void
+    let onBrowseNearbyBusinesses: @MainActor () -> Void
+
+    var body: some View {
+        ScrollView {
+            VStack(spacing: Spacing.s0) {
+                if activeTab == .businesses {
+                    UniversalSearchBrowseNearbyCard(onTap: onBrowseNearbyBusinesses)
+                        .padding(.top, Spacing.s3)
+                        .readableWidth()
+                        .frame(maxWidth: .infinity)
+                }
+                WideColumns {
+                    if !recents.isEmpty {
+                        recentSearches.placeColumn(.leading, order: 0)
+                    }
+                    kinds.placeColumn(.trailing, order: 1)
+                }
+            }
+            .wideColumnsMargins()
+            .padding(.bottom, Spacing.s4)
+        }
+        .scrollDismissesKeyboard(.immediately)
+        .background(Theme.Color.appBg)
+        .accessibilityIdentifier("universalSearchBefore")
+    }
+
+    private var recentSearches: some View {
+        VStack(alignment: .leading, spacing: Spacing.s0) {
+            header("Recent searches") {
+                Button(action: onClearRecents) {
+                    Text("Clear")
+                        .font(.system(size: 13, weight: .semibold))
+                        .foregroundStyle(Theme.Color.primaryInk)
+                        .frame(minWidth: 44, minHeight: 44, alignment: .trailing)
+                        .contentShape(Rectangle())
+                        .pointerHighlight()
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Clear recent searches")
+                .accessibilityIdentifier("universalSearchClearRecents")
+            }
+            card(recents) { entry in
+                HStack(spacing: Spacing.s0) {
+                    Button { onRecent(entry) } label: {
+                        row(icon: .history, tint: Theme.Color.appTextSecondary, title: entry)
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("Search for \(entry)")
+                    .accessibilityIdentifier("universalSearchRecent_\(entry)")
+                    Button { onRemoveRecent(entry) } label: {
+                        Icon(.x, size: 14, color: Theme.Color.appTextSecondary)
+                            .frame(width: 44, height: 44)
+                            .contentShape(Rectangle())
+                            .pointerHighlight(cornerRadius: Radii.pill)
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("Remove \(entry) from recent searches")
+                    .accessibilityIdentifier("universalSearchRemoveRecent_\(entry)")
+                }
+            }
+        }
+    }
+
+    private var kinds: some View {
+        VStack(alignment: .leading, spacing: Spacing.s0) {
+            header("What you can find") { EmptyView() }
+            card(UniversalSearchTab.launchCases.filter { $0.kind != nil }) { tab in
+                if let kind = tab.kind {
+                    Button { onKind(tab) } label: {
+                        row(
+                            icon: kind.icon,
+                            tint: kind.accent,
+                            title: tab.title,
+                            subtitle: kind.searchedBy,
+                            isChosen: tab == activeTab
+                        )
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityAddTraits(tab == activeTab ? .isSelected : [])
+                    .accessibilityIdentifier("universalSearchKind_\(tab.rawValue)")
+                }
+            }
+        }
+    }
+
+    /// The same height with and without a button, so the two cards start level.
+    private func header(_ title: String, @ViewBuilder trailing: () -> some View) -> some View {
+        HStack(spacing: Spacing.s2) {
+            Text(title, style: .overline)
+                .foregroundStyle(Theme.Color.appTextStrong)
+                .accessibilityAddTraits(.isHeader)
+            Spacer(minLength: Spacing.s0)
+            trailing()
+        }
+        .frame(minHeight: 44)
+        .padding(.top, Spacing.s2)
+    }
+
+    private func card<Item: Hashable>(_ items: [Item], @ViewBuilder row: @escaping (Item) -> some View) -> some View {
+        VStack(spacing: Spacing.s0) {
+            ForEach(items, id: \.self) { item in
+                if item != items.first {
+                    Divider()
+                        .background(Theme.Color.appBorderSubtle)
+                        .padding(.leading, Spacing.s12 + Spacing.s3)
+                }
+                row(item)
+            }
+        }
+        .background(Theme.Color.appSurface)
+        .overlay(
+            RoundedRectangle(cornerRadius: Radii.xl, style: .continuous)
+                .stroke(Theme.Color.appBorder, lineWidth: 1)
+        )
+        .clipShape(RoundedRectangle(cornerRadius: Radii.xl, style: .continuous))
+    }
+
+    private func row(
+        icon: PantopusIcon,
+        tint: Color,
+        title: String,
+        subtitle: String? = nil,
+        isChosen: Bool = false
+    ) -> some View {
+        HStack(spacing: Spacing.s3) {
+            Icon(icon, size: 18, color: tint)
+                .frame(width: 36)
+            VStack(alignment: .leading, spacing: Spacing.s0) {
+                Text(title)
+                    .pantopusTextStyle(.body)
+                    .foregroundStyle(Theme.Color.appText)
+                    .lineLimit(2)
+                if let subtitle {
+                    Text(subtitle)
+                        .pantopusTextStyle(.caption)
+                        .foregroundStyle(Theme.Color.appTextSecondary)
+                }
+            }
+            .multilineTextAlignment(.leading)
+            Spacer(minLength: Spacing.s0)
+            if isChosen {
+                Icon(.check, size: 16, color: Theme.Color.primaryInk)
+            }
+        }
+        .padding(.horizontal, Spacing.s3)
+        .padding(.vertical, Spacing.s2)
+        .frame(minHeight: 52)
+        .contentShape(Rectangle())
+        .pointerRowHover()
+    }
+}
+
+private extension UniversalSearchKind {
+    /// What the server compares the words with.
+    var searchedBy: String {
+        switch self {
+        case .task: "By what needs doing"
+        case .person: "By name or username"
+        case .beacon: "By name or handle"
+        case .business: "By name or city"
+        case .home: "By name, address, city or ZIP code"
+        }
+    }
+}
+
+// MARK: - What was searched for
+
+extension UniversalSearchViewModel {
+    /// The words are kept once a search was meant: Return was pressed, or something it found was opened.
+    func keepSearch() {
+        guard trimmedQuery.count >= Self.minimumQueryLength else { return }
+        recents.record(trimmedQuery)
+        recentSearches = recents.load()
+    }
+
+    func readRecentSearches() {
+        recentSearches = recents.load()
+    }
+
+    func removeRecentSearch(_ words: String) {
+        recents.remove(words)
+        recentSearches = recents.load()
+    }
+
+    func clearRecentSearches() {
+        recents.clear()
+        recentSearches = []
+    }
+}
+
+// MARK: - Words
+
+extension UniversalSearchView {
+    /// Launch cuts #4 / #1 / #6: the field prompt names only the sources
+    /// still searched ("Search people…" with all three hidden).
+    static var searchPrompt: String {
+        let names = [
+            LaunchFeatures.openGigs ? "tasks" : nil,
+            "people",
+            LaunchFeatures.beacon ? "Beacons" : nil,
+            LaunchFeatures.businessDirectory ? "businesses" : nil
+        ].compactMap { $0 }
+        return "Search \(names.joined(separator: ", "))…"
+    }
+
+    /// Launch cuts #4 / #1 / #6: the idle copy names only the sources still
+    /// searched ("Find people and homes nearby." with all three hidden).
+    static var idleSubcopy: String {
+        let names = [
+            LaunchFeatures.openGigs ? "tasks" : nil,
+            "people",
+            LaunchFeatures.beacon ? "Beacons" : nil,
+            LaunchFeatures.businessDirectory ? "businesses" : nil,
+            "homes"
+        ].compactMap { $0 }
+        let list = names.count > 2
+            ? names.dropLast().joined(separator: ", ") + ", and " + names[names.count - 1]
+            : names.joined(separator: " and ")
+        return "Find \(list) nearby."
+    }
+}
