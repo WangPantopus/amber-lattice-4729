@@ -149,8 +149,10 @@ internal fun ContextCard(
             }
             if (state != null) {
                 // Under the name; from the card's edge where the phone is narrow or its text large.
-                val underName = width >= STATE_UNDER_NAME * LocalDensity.current.fontScale
-                BusinessStateLine(state, start = if (underName) Spacing.s3 + AVATAR + Spacing.s3 else Spacing.s3)
+                val room = width - Spacing.s3 * 2
+                val line = STATE_MARKS + STATE_WORDS * LocalDensity.current.fontScale
+                val name = AVATAR + Spacing.s3
+                BusinessStateLine(state, start = Spacing.s3 + if (line + name <= room) name else 0.dp, oneLine = line <= room)
             }
         }
     }
@@ -230,6 +232,8 @@ private fun SwitchCue(
 private fun BusinessStateLine(
     state: NavigationDrawerBusinessState,
     start: Dp,
+    /** Both parts fit on one line, with the dot between them. */
+    oneLine: Boolean,
 ) {
     FlowRow(
         horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -249,7 +253,7 @@ private fun BusinessStateLine(
                     StateText("Orders paused", PantopusColors.warningStrong)
                 }
             }
-            if (state.published != null) {
+            if (state.published != null && oneLine) {
                 StateText("·", PantopusColors.appTextMuted, Modifier.padding(vertical = STATE_PADDING).clearAndSetSemantics {})
             }
         }
@@ -340,7 +344,7 @@ private fun AvatarLetters(
         } else {
             // Sized with the circle, not with the phone's text size, so two letters always fit in it.
             val size = with(LocalDensity.current) { 14.dp.toSp() }
-            Text(text = letters, fontSize = size, fontWeight = FontWeight.Bold, color = ink, maxLines = 1)
+            Text(text = letters, fontSize = size, lineHeight = size * 1.2f, fontWeight = FontWeight.Bold, color = ink, maxLines = 1)
         }
     }
 }
@@ -389,5 +393,6 @@ private val CARD_GAPS = 79.dp
 /** Above and below the state line's words, so "Live page" is an easy tap. */
 private val STATE_PADDING = 8.dp
 
-/** From this width, at the usual text size, "● Open for orders · Live page ↗" fits past the avatar. */
-private val STATE_UNDER_NAME = 288.dp
+/** "● Open for orders · Live page ↗": its words at the usual text size, and its marks and gaps, which don't grow. */
+private val STATE_WORDS = 146.dp
+private val STATE_MARKS = 40.dp

@@ -33,6 +33,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.semantics
@@ -911,22 +912,39 @@ private fun MoreGroup(
     if (open) items.forEach { row -> DrawerRow(item = row, onSelect = onSelect) }
 }
 
-/** `[⚙ Settings]  [? Help]`: one compact line under the menu. */
+/**
+ * `[⚙ Settings]  [? Help]`: one compact line under the menu; one above the other at the largest text sizes, where half
+ * the menu's width would break "Settings" in two.
+ */
 @Composable
 private fun SettingsHelpFooter(onSelect: (NavigationDrawerDestination) -> Unit) {
-    Box(modifier = Modifier.fillMaxWidth().height(1.dp).background(PantopusColors.appBorderSubtle))
-    Row(
-        horizontalArrangement = Arrangement.spacedBy(Spacing.s2),
-        modifier = Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = Spacing.s3, vertical = Spacing.s2),
-    ) {
-        FooterButton(PantopusIcon.SlidersHorizontal, "Settings", "navDrawer.item.settings", Modifier.weight(1f)) {
+    val settings: @Composable (Modifier) -> Unit = { modifier ->
+        FooterButton(PantopusIcon.SlidersHorizontal, "Settings", "navDrawer.item.settings", modifier) {
             onSelect(NavigationDrawerDestination.Settings)
         }
-        FooterButton(PantopusIcon.HelpCircle, "Help", "navDrawer.item.help", Modifier.weight(1f)) {
+    }
+    val help: @Composable (Modifier) -> Unit = { modifier ->
+        FooterButton(PantopusIcon.HelpCircle, "Help", "navDrawer.item.help", modifier) {
             onSelect(NavigationDrawerDestination.HelpSupport)
         }
     }
+    val frame = Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = Spacing.s3, vertical = Spacing.s2)
+    Box(modifier = Modifier.fillMaxWidth().height(1.dp).background(PantopusColors.appBorderSubtle))
+    if (LocalDensity.current.fontScale <= FOOTER_ONE_LINE_TEXT) {
+        Row(horizontalArrangement = Arrangement.spacedBy(Spacing.s2), modifier = frame) {
+            settings(Modifier.weight(1f))
+            help(Modifier.weight(1f))
+        }
+    } else {
+        Column(verticalArrangement = Arrangement.spacedBy(Spacing.s1), modifier = frame) {
+            settings(Modifier.fillMaxWidth())
+            help(Modifier.fillMaxWidth())
+        }
+    }
 }
+
+/** Up to this text size "Settings" fits beside "Help" on a narrow phone. */
+private const val FOOTER_ONE_LINE_TEXT = 1.4f
 
 @Composable
 private fun FooterButton(
