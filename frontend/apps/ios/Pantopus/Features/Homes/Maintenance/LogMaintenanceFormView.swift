@@ -27,6 +27,8 @@ struct LogMaintenanceFormView: View {
     /// couldn't complete (Save stays available and checks again first).
     @State private var canManage: Bool? = false
     @State private var isConfirmingPermission = false
+    /// A dropped receipt is still coming in: the entry waits for it.
+    @State private var isLoadingReceipt = false
     private let onClose: @Sendable () -> Void
     private let onSubmitted: @Sendable (String) -> Void
 
@@ -44,8 +46,8 @@ struct LogMaintenanceFormView: View {
         FormShell(
             title: viewModel.screenTitle,
             rightActionLabel: viewModel.submitLabel,
-            isValid: canManage != false && viewModel.canSubmit && !isConfirmingPermission,
-            isDirty: viewModel.isDirty,
+            isValid: canManage != false && viewModel.canSubmit && !isConfirmingPermission && !isLoadingReceipt,
+            isDirty: viewModel.isDirty || isLoadingReceipt,
             isSaving: viewModel.isSubmitting,
             onClose: onClose,
             onCommit: commit
@@ -61,7 +63,11 @@ struct LogMaintenanceFormView: View {
             ReceiptGroup(
                 viewModel: viewModel
             ) { receiptPickerShown = true }
-                .acceptsDroppedPhotos(limit: 1, enabled: !viewModel.isReadingReceipt && !viewModel.isSubmitting) { photos in
+                .acceptsDroppedPhotos(
+                    limit: 1,
+                    enabled: !viewModel.isReadingReceipt && !viewModel.isSubmitting,
+                    isLoading: $isLoadingReceipt
+                ) { photos in
                     if let photo = photos.first { viewModel.takeReceipt(photo) }
                 }
             if let err = viewModel.submitError {

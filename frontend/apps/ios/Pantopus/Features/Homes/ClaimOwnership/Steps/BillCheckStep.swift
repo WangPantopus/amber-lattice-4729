@@ -40,7 +40,7 @@ struct BillCheckStep: View {
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .acceptsDroppedPhotos(limit: 1, enabled: viewModel.canPick) { photos in
+        .acceptsDroppedPhotos(limit: 1, enabled: viewModel.canPick, isLoading: $viewModel.isLoadingDrop) { photos in
             if let photo = photos.first, let image = UIImage(data: photo.data) { use(image) }
         }
         .accessibilityElement(children: .contain)

@@ -138,7 +138,7 @@ public struct SavePlaceSheet: View {
         )
         .interactiveDismissDisabled(isSaving)
         .accessibilityIdentifier("savePlace.sheet")
-        .sendsOnCommandReturn("Save", enabled: !isSaving, perform: save)
+        .sendsOnCommandReturn("Save", enabled: true, isSending: isSaving, perform: save)
         .closesOnEscape(enabled: !isSaving && name == pending.label, perform: onClose)
     }
 
