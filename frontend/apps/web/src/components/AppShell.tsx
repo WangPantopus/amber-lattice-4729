@@ -79,6 +79,7 @@ import { isSwitchedOff } from '@/components/reinvented/switchOff';
 import { useFeatureFlagState } from '@/hooks/useFeatureFlag';
 import { useShellReadsReleased } from '@/lib/shellReads';
 import { hubTodayQuery } from '@/lib/hubToday';
+import { doorwayHref } from '@/lib/doorway';
 import { useCardsOpenInChrome, useChristmasMail, useWaitingCardLanding } from '@/components/mailbox/cards/cardDoors';
 import type { CSSProperties } from 'react';
 import { Search, Menu, X, ChevronsLeft, ChevronsRight, WifiOff, UserRound, Store, PlusCircle, Plus, Wallet, Building2, House, HelpCircle, MoreHorizontal, ChevronDown, type LucideIcon } from 'lucide-react';
@@ -492,10 +493,7 @@ function AppShellInner({ children, publicPage = false }: { children: React.React
     });
   }, [router, queryClient]);
 
-  const openDiscover = () => {
-    const q = discoverQuery.trim();
-    router.push(q ? `/app/discover?q=${encodeURIComponent(q)}` : '/app/discover');
-  };
+  const openDiscover = () => router.push(doorwayHref(discoverQuery));
 
   const creatingFeedPost = useRef(false);
   const handleCreateFeedPost = async (data: PostComposerSubmitData) => {
@@ -632,8 +630,8 @@ function AppShellInner({ children, publicPage = false }: { children: React.React
         </form>
 
         {/* Search icon (mobile) */}
-        {/* While the business map is on this opens the map, with its own search box; otherwise today's search. */}
-        <button onClick={() => router.push('/app/discover')} className="md:hidden shrink-0 p-[8px] hover-bg-app rounded-lg" aria-label="Search">
+        {/* Order, book & shop: the list, with the business map one tap from it while it is on (lib/doorway.ts). */}
+        <button onClick={() => router.push(doorwayHref())} className="md:hidden shrink-0 p-[8px] hover-bg-app rounded-lg" aria-label="Search">
           <Search className="w-[20px] h-[20px] text-app-muted" />
         </button>
 
@@ -1117,7 +1115,7 @@ function PersonalMenuSections({ rows, showLabels, phone, onNavigate }: { rows: P
   return (
     <div className="space-y-0.5" data-testid="personal-menu-sections">
       <SidebarSectionLabel label="Do" showLabel={showLabels} />
-      <SidebarItem icon={Store} label="Order, book & shop" active={onDoorway} onClick={() => go('/app/discover')} onPrefetch={() => router.prefetch('/app/discover', { kind: 'full' })} showLabel={showLabels} testId="menu-order-book-shop" />
+      <SidebarItem icon={Store} label="Order, book & shop" active={onDoorway} onClick={() => go(doorwayHref())} onPrefetch={() => router.prefetch(doorwayHref(), { kind: 'full' })} showLabel={showLabels} testId="menu-order-book-shop" />
       <SidebarItem icon={PlusCircle} label="Post or ask" onClick={() => { onNavigate(); openCreateSheet(); }} showLabel={showLabels} testId="menu-post-or-ask" />
       <SidebarItem icon={Wallet} label="Pay & Wallet" active={onWallet} onClick={() => go('/app/wallet')} onPrefetch={() => router.prefetch('/app/wallet', { kind: 'full' })} showLabel={showLabels} count={rows.toPayCount} countLabel="to pay" testId="menu-pay-wallet" />
 
