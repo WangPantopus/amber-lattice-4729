@@ -250,6 +250,7 @@ private struct LoadingBody: View {
                 .padding(.horizontal, Spacing.s4)
             }
         )
+        .headerBeside()
     }
 }
 
@@ -337,6 +338,8 @@ private struct LoadedBody: View {
                 .padding(.horizontal, Spacing.s4)
             }
         )
+        // On a big screen: the job and its cost in a panel, its details, notes and receipt beside it.
+        .headerBeside()
     }
 }
 

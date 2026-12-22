@@ -14,6 +14,7 @@ import SwiftUI
 struct HomeDashboardView: View {
     @Environment(AuthManager.self) private var auth
     @Environment(\.scenePhase) private var scenePhase
+    @Environment(\.isOpenedBesideList) private var isOpenedBesideList
     @State private var viewModel: HomeDashboardViewModel
     @State private var showsInviteOwner = false
     @State private var isVisible = false
@@ -235,7 +236,8 @@ struct HomeDashboardView: View {
                 viewModel.retireSession()
             }
         }
-        .toolbar(onBack == nil ? .automatic : .hidden, for: .navigationBar)
+        // Beside My homes the bar is that list's, with its title and Back.
+        .toolbar(onBack == nil || isOpenedBesideList ? .automatic : .hidden, for: .navigationBar)
     }
 
     /// Room below the last card for the floating + button and its margin.
@@ -254,7 +256,7 @@ struct HomeDashboardView: View {
 
     private func limitedEntry(_ content: HomeDashboardLimitedContent) -> some View {
         VStack(alignment: .leading, spacing: Spacing.s4) {
-            if let onBack {
+            if let onBack, !isOpenedBesideList {
                 // Back in the window's top-left corner on an iPad, where the system's bar puts it, not mid-screen at
                 // the reading column's edge. The bar carries the page's margin inside it (and gives it back outside),
                 // so on an iPad Back keeps that margin from the window's edge; on a phone the two cancel.
@@ -337,9 +339,10 @@ struct HomeDashboardView: View {
                         overview: {
                             if let brandNew {
                                 BrandNewHomeSection(brandNew: brandNew) { handleQuickAction($0) }
-                            } else if WideLayout.isPad {
-                                // On an iPad the home's intelligence cards and its overview sit side by side where
-                                // the page holds two columns; one column, in this order, where it doesn't.
+                            } else if WideLayout.mayBeBigScreen, showsIntelligence {
+                                // On an iPad and the open Duo the home's intelligence cards and its overview sit side
+                                // by side where the page holds two columns; one column, in this order, where it
+                                // doesn't.
                                 WideColumns {
                                     VStack(alignment: .leading, spacing: Spacing.s4) {
                                         homeIntelligenceStack
@@ -409,6 +412,14 @@ struct HomeDashboardView: View {
             .padding(.horizontal, Spacing.s4)
             .accessibilityIdentifier("homeDashboard.record")
         }
+    }
+
+    /// This person has an intelligence card. Someone who may read none of them has the overview alone, rather than
+    /// beside an empty column.
+    private var showsIntelligence: Bool {
+        if case .forbidden = viewModel.healthScore, case .forbidden = viewModel.checklist,
+           case .forbidden = viewModel.billTrends, viewModel.access?.isOwner != true { return false }
+        return true
     }
 
     /// H1 — health-score ring + seasonal checklist + property value +

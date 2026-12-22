@@ -69,6 +69,8 @@ struct BookingRowView: View {
     /// it from a best-effort event-types map). Nil hides the subtitle.
     var eventName: String?
     var showQuickActions = false
+    /// Its booking is open beside the list (a big screen).
+    var isOpened = false
     let onTap: () -> Void
     var onApprove: (() -> Void)?
     var onDecline: (() -> Void)?
@@ -78,6 +80,7 @@ struct BookingRowView: View {
         VStack(spacing: showQuickActions ? Spacing.s3 : Spacing.s0) {
             Button(action: onTap) { rowBody }
                 .buttonStyle(.plain)
+                .accessibilityAddTraits(isOpened ? .isSelected : [])
             if showQuickActions {
                 quickActions
             }
@@ -85,7 +88,7 @@ struct BookingRowView: View {
         .padding(Spacing.s3)
         .background(
             RoundedRectangle(cornerRadius: Radii.xl, style: .continuous)
-                .fill(Theme.Color.appSurface)
+                .fill(isOpened ? Theme.Color.primary50 : Theme.Color.appSurface)
                 .overlay(
                     RoundedRectangle(cornerRadius: Radii.xl, style: .continuous)
                         .strokeBorder(Theme.Color.appBorder, lineWidth: 1)

@@ -49,6 +49,7 @@ struct SetNewPasswordView: View {
             }
             .frame(maxWidth: .infinity)
             .padding(.vertical, Spacing.s10)
+            .fillsRoomBesideAuthBrand()
         }
         .background(Theme.Color.appSurface)
         .navigationBarHidden(true)
@@ -61,8 +62,11 @@ struct SetNewPasswordView: View {
 
     private var formBody: some View {
         VStack(spacing: Spacing.s0) {
+            // Room only beside the brand panel, where the form is centred: the one before the footer shares it.
+            Spacer(minLength: Spacing.s0)
             SetPasswordBrandLockup()
                 .padding(.bottom, Spacing.s10)
+                .hiddenBesideAuthBrand()
 
             VStack(spacing: Spacing.s2) {
                 Text("Almost done", style: .overline)

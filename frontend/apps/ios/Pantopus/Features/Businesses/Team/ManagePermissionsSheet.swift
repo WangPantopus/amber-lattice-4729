@@ -51,6 +51,12 @@ enum BusinessPermissionCatalog {
     /// `plans_business` is on for the viewer, so the sheet is today's otherwise.
     static let plansGroup = "Plans"
 
+    /// On a sheet wide enough for two columns: what the business shows and who runs it on the left, its customers and
+    /// its money on the right. In one column the groups follow each other in `groupOrder`.
+    static func column(of group: String) -> PlaceColumn {
+        ["Customers", "Money"].contains(group) ? .trailing : .leading
+    }
+
     /// The groups to draw: Plans only while Plans with businesses is on.
     static func visibleGroups(plansBusiness: Bool) -> [String] {
         plansBusiness ? groupOrder : groupOrder.filter { $0 != plansGroup }
@@ -130,12 +136,15 @@ public struct ManagePermissionsSheet: View {
     @ViewBuilder private var content: some View {
         switch load {
         case .loading:
-            VStack(spacing: Spacing.s3) {
-                ForEach(0..<6, id: \.self) { _ in
+            WideColumns {
+                ForEach(0..<6, id: \.self) { index in
                     Shimmer(height: 48, cornerRadius: Radii.md)
+                        .padding(.top, index == 0 ? Spacing.s0 : Spacing.s3)
+                        .placeColumn(index < 3 ? .leading : .trailing, order: index, trimsTop: index == 0 ? Spacing.s0 : Spacing.s3)
                 }
             }
-            .padding(Spacing.s4)
+            .padding(.vertical, Spacing.s4)
+            .wideColumnsMargins()
             .frame(maxHeight: .infinity, alignment: .top)
         case let .error(message):
             VStack(spacing: Spacing.s4) {
@@ -155,50 +164,62 @@ public struct ManagePermissionsSheet: View {
     }
 
     private var loadedList: some View {
-        ScrollView {
+        let groups = BusinessPermissionCatalog.visibleGroups(plansBusiness: PlansFlags.shared.business)
+        return ScrollView {
             VStack(alignment: .leading, spacing: Spacing.s4) {
                 Text("Fine-tune what \(memberName) can do. These override their role defaults.")
                     .pantopusTextStyle(.caption)
                     .foregroundStyle(Theme.Color.appTextSecondary)
 
-                ForEach(BusinessPermissionCatalog.visibleGroups(plansBusiness: PlansFlags.shared.business), id: \.self) { group in
-                    let options = BusinessPermissionCatalog.visibleOptions(
-                        in: group,
-                        publicScheduling: LaunchFeatures.publicScheduling,
-                        takesOrders: takesOrders || granted.contains(BusinessPermissionCatalog.ordersKey)
-                    )
-                    if !options.isEmpty {
-                        VStack(alignment: .leading, spacing: Spacing.s2) {
-                            Text(group.uppercased())
-                                .font(.system(size: 10.5, weight: .bold))
-                                .tracking(0.8)
-                                .foregroundStyle(Theme.Color.appTextSecondary)
-                            VStack(spacing: Spacing.s0) {
-                                ForEach(Array(options.enumerated()), id: \.element.id) { index, option in
-                                    PermissionToggleRow(
-                                        option: option,
-                                        isOn: granted.contains(option.key),
-                                        isBusy: inFlight.contains(option.key)
-                                    ) { newValue in
-                                        Task { await apply(option: option, newValue: newValue) }
-                                    }
-                                    if index < options.count - 1 {
-                                        Divider().background(Theme.Color.appBorderSubtle)
-                                            .padding(.leading, Spacing.s3)
-                                    }
-                                }
-                            }
-                            .background(Theme.Color.appSurface)
-                            .clipShape(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
-                            .overlay(
-                                RoundedRectangle(cornerRadius: Radii.lg, style: .continuous)
-                                    .stroke(Theme.Color.appBorder, lineWidth: 1)
-                            )
+                WideColumns {
+                    ForEach(Array(groups.enumerated()), id: \.element) { index, group in
+                        let options = BusinessPermissionCatalog.visibleOptions(
+                            in: group,
+                            publicScheduling: LaunchFeatures.publicScheduling,
+                            takesOrders: takesOrders || granted.contains(BusinessPermissionCatalog.ordersKey)
+                        )
+                        if !options.isEmpty {
+                            // The gap under the group above it; a column's first group starts level with the other's.
+                            let gap = index == 0 ? Spacing.s0 : Spacing.s4
+                            groupCard(group, options: options)
+                                .padding(.top, gap)
+                                .placeColumn(BusinessPermissionCatalog.column(of: group), order: index, trimsTop: gap)
                         }
                     }
                 }
             }
-            .padding(Spacing.s4)
+            .padding(.vertical, Spacing.s4)
+            .wideColumnsMargins()
+        }
+    }
+
+    private func groupCard(_ group: String, options: [BusinessPermissionOption]) -> some View {
+        VStack(alignment: .leading, spacing: Spacing.s2) {
+            Text(group.uppercased())
+                .font(.system(size: 10.5, weight: .bold))
+                .tracking(0.8)
+                .foregroundStyle(Theme.Color.appTextSecondary)
+            VStack(spacing: Spacing.s0) {
+                ForEach(Array(options.enumerated()), id: \.element.id) { index, option in
+                    PermissionToggleRow(
+                        option: option,
+                        isOn: granted.contains(option.key),
+                        isBusy: inFlight.contains(option.key)
+                    ) { newValue in
+                        Task { await apply(option: option, newValue: newValue) }
+                    }
+                    if index < options.count - 1 {
+                        Divider().background(Theme.Color.appBorderSubtle)
+                            .padding(.leading, Spacing.s3)
+                    }
+                }
+            }
+            .background(Theme.Color.appSurface)
+            .clipShape(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
+            .overlay(
+                RoundedRectangle(cornerRadius: Radii.lg, style: .continuous)
+                    .stroke(Theme.Color.appBorder, lineWidth: 1)
+            )
         }
     }
 

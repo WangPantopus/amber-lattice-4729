@@ -192,6 +192,7 @@ recordBusinessContact({ businessUserId, userId, feature, wayIn, basis, broughtBy
 | A plan spot is paid, or a free business plan is joined | `plan` | From the Plans way in (its contract, section 6.2) |
 | A booking is made with a business (`bookingService.js`) | `booking` | `own` when the person came by the business's own link; `pantopus` when they came from a Pantopus list |
 | A business is chosen for a task (`Gig.accepted_by`) | `task` | `pantopus`. The task board brought them together |
+| An admin marks a household of a Crew Day arranged by hand (`crewDayHouseholds.js`, added December 21) | `task` | `pantopus`. Until they have paid, the mark also changes a record that says `own`: the one exception to S4 |
 
 ### 4.4 The first fill
 

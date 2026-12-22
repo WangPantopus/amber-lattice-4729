@@ -68,9 +68,14 @@ struct InviteeIntakeFormView: View {
 
     private var formScroll: some View {
         ScrollView {
-            VStack(spacing: Spacing.s3) {
-                summaryHeader
-                if viewModel.isPrefilled { bookingAsChip } else { yourInfoSection }
+            // Where the screen holds two phone-wide columns: what they're booking on the left, their details on the
+            // right; elsewhere one column in this order.
+            WideColumns {
+                summaryHeader.schedulingSection(.leading, order: 0, spacing: Spacing.s3, alignment: .center)
+                Group {
+                    if viewModel.isPrefilled { bookingAsChip } else { yourInfoSection }
+                }
+                .schedulingSection(.trailing, order: 1, spacing: Spacing.s3, alignment: .center)
                 if viewModel.needsAddress {
                     IntakeField(
                         label: "Your address",
@@ -82,9 +87,10 @@ struct InviteeIntakeFormView: View {
                         textContentType: .fullStreetAddress
                     )
                     .accessibilityIdentifier("scheduling.inviteeIntakeForm.address")
+                    .schedulingSection(.trailing, order: 2, spacing: Spacing.s3, alignment: .center)
                 }
-                questionsSection
-                addGuestsSection
+                questionsSection.schedulingSection(.trailing, order: 3, spacing: Spacing.s3, alignment: .center)
+                addGuestsSection.schedulingSection(.trailing, order: 4, spacing: Spacing.s3, alignment: .center)
             }
             .padding(.horizontal, 13)
             .padding(.vertical, Spacing.s3)

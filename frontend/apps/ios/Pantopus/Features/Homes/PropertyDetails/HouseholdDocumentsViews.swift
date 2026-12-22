@@ -8,6 +8,7 @@
 //  without them, nothing new is drawn.
 //
 
+import PDFKit
 import SwiftUI
 
 /// Where "Add from a document" stands on this visit.
@@ -15,6 +16,17 @@ struct HouseholdDocumentsState {
     var reading = false
     var error: String?
     var notice: String?
+}
+
+/// A report just read: what it states, and on a big screen its own pages to check that against. Only in memory, and
+/// only for as long as the sheet is open.
+struct HouseholdReadDocument: Identifiable {
+    let answer: DocumentFactsAnswerDTO
+    let report: Data?
+
+    var id: DocumentFactsAnswerDTO.ID {
+        answer.id
+    }
 }
 
 /// "From your papers", in the style of the "Add details" card.
@@ -88,6 +100,8 @@ private let otherAnswer = "__other"
 /// "Fix something".
 struct DocumentFactsSheet: View {
     let answer: DocumentFactsAnswerDTO
+    /// The PDF the facts were read from, beside them on a big screen.
+    let report: Data?
     let onSave: ([DocumentFactsSaveRequest.Fact]) async -> Bool
 
     @Environment(\.dismiss) private var dismiss
@@ -113,42 +127,18 @@ struct DocumentFactsSheet: View {
 
     var body: some View {
         NavigationStack {
-            ScrollView {
-                VStack(alignment: .leading, spacing: Spacing.s5) {
-                    Text(answer.subtitle)
-                        .pantopusTextStyle(.caption)
-                        .foregroundStyle(Theme.Color.appTextSecondary)
-                    if let message = answer.message {
-                        Text(message)
-                            .pantopusTextStyle(.small)
-                            .foregroundStyle(Theme.Color.appText)
-                            .fixedSize(horizontal: false, vertical: true)
-                            .accessibilityIdentifier("documentFacts_message")
-                    } else {
-                        Text(answer.lead)
-                            .pantopusTextStyle(.small)
-                            .foregroundStyle(Theme.Color.appTextSecondary)
-                            .fixedSize(horizontal: false, vertical: true)
-                        if failed {
-                            Text("Couldn't save that. Check it and try again.")
-                                .pantopusTextStyle(.small)
-                                .foregroundStyle(Theme.Color.error)
-                                .accessibilityIdentifier("documentFacts_error")
-                        }
-                        ForEach(answer.facts) { fact in
-                            factRow(fact)
-                        }
-                        if let missing = answer.missing {
-                            Text(missing)
-                                .pantopusTextStyle(.caption)
-                                .foregroundStyle(Theme.Color.appTextMuted)
-                        }
-                    }
+            // On a big screen wide enough, the report itself stands beside what was read in it.
+            BesidePanes(isOn: report != nil) {
+                facts
+            } page: { beside in
+                if beside, let report {
+                    ReportPages(data: report)
+                        .accessibilityLabel("The report")
+                        .accessibilityIdentifier("documentFacts_report")
+                } else {
+                    facts
                 }
-                .padding(Spacing.s4)
-                .frame(maxWidth: .infinity, alignment: .leading)
             }
-            .scrollDismissesKeyboard(.interactively)
             .background(Theme.Color.appBg.ignoresSafeArea())
             .navigationTitle(answer.message == nil ? "Check what we found" : answer.title)
             .navigationBarTitleDisplayMode(.inline)
@@ -166,6 +156,45 @@ struct DocumentFactsSheet: View {
                 }
             }
         }
+    }
+
+    private var facts: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: Spacing.s5) {
+                Text(answer.subtitle)
+                    .pantopusTextStyle(.caption)
+                    .foregroundStyle(Theme.Color.appTextSecondary)
+                if let message = answer.message {
+                    Text(message)
+                        .pantopusTextStyle(.small)
+                        .foregroundStyle(Theme.Color.appText)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .accessibilityIdentifier("documentFacts_message")
+                } else {
+                    Text(answer.lead)
+                        .pantopusTextStyle(.small)
+                        .foregroundStyle(Theme.Color.appTextSecondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                    if failed {
+                        Text("Couldn't save that. Check it and try again.")
+                            .pantopusTextStyle(.small)
+                            .foregroundStyle(Theme.Color.error)
+                            .accessibilityIdentifier("documentFacts_error")
+                    }
+                    ForEach(answer.facts) { fact in
+                        factRow(fact)
+                    }
+                    if let missing = answer.missing {
+                        Text(missing)
+                            .pantopusTextStyle(.caption)
+                            .foregroundStyle(Theme.Color.appTextMuted)
+                    }
+                }
+            }
+            .padding(Spacing.s4)
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .scrollDismissesKeyboard(.interactively)
     }
 
     private func save() async {
@@ -262,4 +291,22 @@ struct DocumentFactsSheet: View {
             }
         }
     }
+}
+
+/// The report's pages in the system's PDF view, which scrolls and zooms by itself. One report for as long as the sheet
+/// is open, so nothing to update.
+private struct ReportPages: UIViewRepresentable {
+    let data: Data
+
+    func makeUIView(context _: Context) -> PDFView {
+        let view = PDFView()
+        view.autoScales = true
+        view.displayMode = .singlePageContinuous
+        view.displayDirection = .vertical
+        view.backgroundColor = .clear
+        view.document = PDFDocument(data: data)
+        return view
+    }
+
+    func updateUIView(_: PDFView, context _: Context) {}
 }

@@ -219,6 +219,7 @@ struct HolidayCardFlowView: View {
                     Icon(.chevronLeft, size: 24, color: HolidayCardDesk.text(desk))
                         .frame(width: 44, height: 44)
                         .contentShape(Rectangle())
+                        .pointerHighlight(cornerRadius: Radii.pill)
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel("Back")

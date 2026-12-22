@@ -128,6 +128,11 @@ struct TeamBookingAvailabilityView: View {
 
                     Group { coverageView }.schedulingSection(.trailing, order: 2, spacing: Spacing.s3)
 
+                    if let week = model.weekHours {
+                        // Its gap is its own, so one column, where it draws nothing, has none.
+                        TeamWeekHeatMapBeside(week: week).schedulingSection(.trailing, order: 3, isFirst: true)
+                    }
+
                     if model.isGated {
                         HStack(spacing: 7) {
                             Icon(.lock, size: 13, color: Theme.Color.appTextMuted)
@@ -136,7 +141,7 @@ struct TeamBookingAvailabilityView: View {
                                 .foregroundStyle(Theme.Color.appTextMuted)
                         }
                         .padding(.horizontal, Spacing.s1)
-                        .schedulingSection(.trailing, order: 3, spacing: Spacing.s3)
+                        .schedulingSection(.trailing, order: 4, spacing: Spacing.s3)
                     }
                 }
 
@@ -267,7 +272,7 @@ struct TeamBookingAvailabilityView: View {
             }
             Spacer()
         }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .centeredClearOfFold()
         .padding(.horizontal, Spacing.s8)
         .background(Theme.Color.appBg)
     }

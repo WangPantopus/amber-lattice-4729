@@ -71,7 +71,8 @@ extension MomentsViewerModel {
 /// on and the Moment is a guess-the-spot one.
 struct MomentsViewerPills: View {
     let model: MomentsViewerModel
-    private let prompt = MomentGuessPrompt.shared
+    @State private var prompt = MomentGuessPrompt.shared
+    @Environment(\.appSceneID) private var sceneID
 
     var body: some View {
         if let meta = model.metaPills {
@@ -89,7 +90,7 @@ struct MomentsViewerPills: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(.leading, 58)
                 .padding(.top, 2)
-                .sheet(item: Binding(get: { prompt.open }, set: { prompt.open = $0 })) { opened in
+                .sheet(item: AppScenes.shared.oneWindow($prompt.open, "moments.guess", in: sceneID)) { opened in
                     MomentGuessSheet(moment: opened) { result in
                         prompt.open = nil
                         model.guessed(result, momentId: opened.id)

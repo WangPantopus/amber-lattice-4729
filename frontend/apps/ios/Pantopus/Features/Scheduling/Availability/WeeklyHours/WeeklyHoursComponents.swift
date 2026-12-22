@@ -451,8 +451,7 @@ struct TimeRangePickerSheet: View {
             Spacer(minLength: 0)
         }
         .background(Theme.Color.appBg)
-        .presentationDetents([.height(error == nil ? 500 : 540)])
-        .presentationDragIndicator(.visible)
+        .presentationDetentsFittingContentOnIPad([.height(error == nil ? 500 : 540)], dragIndicator: .visible)
         .accessibilityIdentifier("scheduling.weeklyHours.timeRangeSheet")
     }
 

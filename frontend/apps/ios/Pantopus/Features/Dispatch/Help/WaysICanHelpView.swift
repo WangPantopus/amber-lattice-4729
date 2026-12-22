@@ -12,13 +12,16 @@ import SwiftUI
 
 struct WaysICanHelpView: View {
     @State private var model = WaysICanHelpModel()
+    @State private var asksToDiscard = false
+    /// "Set up payouts" was tapped with changes: Payments takes this page's place, so they would go too.
+    @State private var asksBeforePayouts = false
     let onBack: @MainActor () -> Void
     /// Settings → Payments, for payouts.
     let onOpenPayouts: @MainActor () -> Void
 
     var body: some View {
         VStack(spacing: Spacing.s0) {
-            SettingsTopBar(title: "Ways I Can Help", onBack: onBack)
+            SettingsTopBar(title: "Ways I Can Help") { if holdsChanges { asksToDiscard = true } else { onBack() } }
             content
         }
         .background(Theme.Color.appBg)
@@ -26,6 +29,15 @@ struct WaysICanHelpView: View {
         .accessibilityIdentifier("waysICanHelp")
         .task { await model.load() }
         .dispatchToast($model.toast)
+        .swipeBackDisabled(holdsChanges)
+        .discardQuestion(isPresented: $asksToDiscard, discard: onBack)
+        .discardQuestion(isPresented: $asksBeforePayouts, discard: onOpenPayouts)
+    }
+
+    /// On a big screen the menu is one tap away: it, Back and "Set up payouts" ask before changes are dropped. A phone is
+    /// as before.
+    private var holdsChanges: Bool {
+        WideLayout.isBigScreen && model.isDirty
     }
 
     @ViewBuilder private var content: some View {
@@ -86,7 +98,9 @@ struct WaysICanHelpView: View {
                 VStack(alignment: .leading, spacing: Spacing.s4) {
                     WaysICanHelpPoolPanel(model: model, paidPool: false)
                     if model.saved?.showsPaid == true {
-                        WaysICanHelpPoolPanel(model: model, paidPool: true, onOpenPayouts: onOpenPayouts)
+                        WaysICanHelpPoolPanel(model: model, paidPool: true) {
+                            if holdsChanges { asksBeforePayouts = true } else { onOpenPayouts() }
+                        }
                     }
                 }
                 // In one column the gap under Pause; beside it, level with the note.

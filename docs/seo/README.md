@@ -25,7 +25,7 @@ Read from `dev` and from the live site on November 23, 2026; kept up to date by 
 | App links | `public/.well-known/apple-app-site-association`, `assetlinks.json` | A shared link opens the app when it is installed. |
 | For AI assistants & feeds | `src/app/llms.txt/route.ts`, `src/app/llms-full.txt/route.ts`, `src/app/(public)/guides/feed.xml/route.ts`, `src/app/(site)/news/feed.xml/route.ts`, `src/app/(site)/news/[state]/[city]/feed.xml/route.ts` | `/llms.txt` (concise index covering pages, pillars, topics, guides, `/news`, `/businesses` and feeds), `/llms-full.txt` (complete structured Markdown reference with FAQs, official sources, local news and businesses), `/guides/feed.xml`, global `/news/feed.xml` (latest 50 briefs) and per-place `/news/<state>/<city>/feed.xml`. |
 | For AI assistants that act (MCP) | `backend/mcp/` (mounted in `backend/app.js`), `GET /.well-known/mcp.json` on the API | A public, read-only [Model Context Protocol](https://modelcontextprotocol.io) server on the API: `POST https://api.pantopus.com/mcp` (stateless Streamable HTTP, no sign-in). An assistant such as Claude or ChatGPT can call five tools: `search_local_businesses`, `search_local_items`, `get_business_storefront`, `check_booking_slots` and `build_order_handoff`. They answer only what a signed-out visitor to pantopus.com can see, and less: published businesses and active items; never the street of a home-based business, a stock count, a phone, an email or anything about a customer. Nothing is ordered, booked or paid through it: `build_order_handoff` prices a bag and answers a `pantopus.com/b/<username>?order=1&bag=1&prefill=…&source=mcp_agent` link, `check_booking_slots` answers `pantopus.com/book/…?slot=…&source=mcp_agent` links, and the person finishes on Pantopus. Every link carries `source=mcp_agent`, so a business's Insights counts those visits and orders as "AI assistants". Limits: 30 requests a minute and 500 a day per IP address; the stop switch is the API's `MCP_PUBLIC_ENABLED` ([launch checklist](../release/prod-config-checklist.md), Appendix A). The answers are marked `X-Robots-Tag: noindex`: they are for assistants, not for a search index. |
-| Launch cuts | `src/middleware.ts`, `isLaunchCutPath` in `src/lib/featureFlags.ts` | A switched-off feature's public addresses redirect to `/`, so search engines hold nothing for it. |
+| Launch cuts | `src/proxy.ts`, `isLaunchCutPath` in `src/lib/featureFlags.ts` | A switched-off feature's public addresses redirect to `/`, so search engines hold nothing for it. |
 
 ## What each part of the app has
 
@@ -57,7 +57,7 @@ reaches search engines when the founder promotes.
    which never are (anything reached by a private link, anything that shows a home). The first kind says
    `robots: { index: true }`, has a canonical link and structured data of its kind; the second says `index: false`
    and gets the `X-Robots-Tag: noindex` header in `next.config.js`. A link-token path also goes in `PRIVATE_PATHS`
-   (`src/app/robots.ts`) unless it is shared publicly or needs a link preview: `/open/`, `/cards/journey/`,
+   (`src/app/robots.ts`) unless it is shared publicly or needs a link preview: `/open/`, `/c/`, `/cards/journey/`,
    `/plan-link/` and `/plan-invitation/` stay out of it on purpose, because a crawler sees noindex only on a page it
    may fetch (a blocked path that is linked publicly can still be listed as a bare address).
 3. **The sitemap.** Add its pages to `PUBLIC_PAGES`. A list of content comes from one cached backend answer, the way

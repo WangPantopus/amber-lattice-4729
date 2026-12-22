@@ -471,6 +471,8 @@ struct AutoSheetHeader: View {
         .padding(.top, Spacing.s2)
         .padding(.bottom, Spacing.s2)
         .modifier(AutoSheetHeaderSpan(spans: spansWindow))
+        // Esc on an iPad's keyboard does what Close does.
+        .closesOnEscape { onClose() }
     }
 }
 
@@ -672,7 +674,7 @@ struct AutoErrorView: View {
             .accessibilityIdentifier("automationsRetry")
             Spacer()
         }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .centeredClearOfFold()
         .padding(.horizontal, Spacing.s8)
         .background(Theme.Color.appBg)
     }

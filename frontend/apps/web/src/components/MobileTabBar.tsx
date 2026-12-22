@@ -78,7 +78,7 @@ export function activeMobileTab(pathname: string): Tab['key'] | null {
 // person's, a group's, a business's with a customer or the assistant's: leaving it brings the bar back on the
 // screen underneath. The Messages list keeps the bar, with no tab lit.
 export function isConversation(pathname: string): boolean {
-  return pathname.startsWith('/app/chat/') || /^\/app\/businesses\/[^/]+\/chat\/[^/]+/.test(pathname);
+  return pathname.startsWith('/app/chat/') || /^\/app\/business(?:es)?\/[^/]+\/(?:chat|inbox)\/[^/]+/.test(pathname);
 }
 
 // Sending a Christmas card is a full-screen flow on a phone too (launch key
@@ -119,9 +119,9 @@ export default function MobileTabBar({ unreadMail = 0, accountId }: { unreadMail
   // The sidebar prefetches each tab on hover; phones have no hover, so
   // warm every tab once instead of giving the slowest connections the
   // coldest navigation. A cold Messages inbox paints its rows first (lib/shellReads.ts), and AppShell
-  // prefetches Messages for the top bar's chat button.
+  // prefetches Messages for the top bar's chat button. `kind: 'full'`: the whole page, not only its frame.
   useEffect(() => afterInboxRows(() => {
-    tabs.forEach((tab) => router.prefetch(tab.href));
+    tabs.forEach((tab) => router.prefetch(tab.href, { kind: 'full' }));
   }), [router, tabs]);
 
   return (

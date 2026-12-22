@@ -5,6 +5,7 @@
 // ============================================================
 
 import { get, post } from '../client';
+import { getFunnelAnonId } from './funnel';
 import apiClient from '../client';
 import type { Mail } from '@pantopus/types';
 import type { MailIntent, InkSelection } from '@pantopus/types';
@@ -44,6 +45,10 @@ export interface EscrowedMailView {
       /** A thank-you card (Wave 5). */
       kind?: CardKind; name?: string; strip?: string; envelope?: 'cream';
       by_link?: boolean; guest_open?: boolean; to_name?: string | null;
+      /** Made before signing up: `senderName` is the name its sender typed, and it can be reported from its link. */
+      guest?: boolean;
+      /** Someone signed out can send a card of their own from its public page (server switch CARD_GUEST_SEND). */
+      guest_send?: boolean;
       /** A card that travels (server key card_travel): its envelope's postmarks, the towns and the miles it came. */
       travel?: { postmarks: { town: string; state: string | null; on: string }[]; towns: number; miles: number } } | null;
   };
@@ -82,6 +87,8 @@ export interface GuestOpenCardResponse {
   };
   journey: string | null;
   by_link: boolean;
+  /** Made before signing up: its sender has no account to write back to. */
+  guest?: boolean;
 }
 
 /** Why a letter's link can't be opened or claimed: the `code` of a claim route's error. */
@@ -266,6 +273,37 @@ export async function openEscrowedCardGuest(
     `/api/mailbox/claim/${encodeURIComponent(mailId)}/open`,
     { token },
   );
+}
+
+/** A card made on its public page before signing up (POST /api/mailbox/cards/guest). */
+export interface GuestCardDraft {
+  design: string;
+  message: string;
+  /** The name its sender signs it with; Pantopus doesn't check it. */
+  from_name: string;
+  /** The name on the envelope, if any. */
+  to_name?: string | null;
+  signature?: CardSignature | null;
+  time_zone?: string | null;
+  /** One per card: a repeat (a double tap, a lost answer) answers the card it made. */
+  request_id: string;
+}
+/** Its short link to share, and `keep`, the sender's own key to take it back, kept only in their browser. */
+export interface GuestCardMade { card: { id: string; design: string | null; to_name: string | null; status: string }; link: string; keep: string }
+
+/** Make a card without an account and get its link. Nothing is emailed or texted to anyone. */
+export async function makeGuestCard(draft: GuestCardDraft): Promise<GuestCardMade> {
+  return post<GuestCardMade>('/api/mailbox/cards/guest', { ...draft, anon_id: getFunnelAnonId() });
+}
+
+/** Take back a card made without an account, from the browser that made it, until someone saves it. */
+export async function takeBackGuestCard(cardId: string, keep: string): Promise<{ taken_back: true }> {
+  return post<{ taken_back: true }>(`/api/mailbox/cards/guest/${encodeURIComponent(cardId)}/take-back`, { keep });
+}
+
+/** "Report this card" on a card made without an account: it closes for everyone with its link, and an admin is told. */
+export async function reportGuestCard(mailId: string, token: string): Promise<{ reported: true }> {
+  return post<{ reported: true }>(`/api/mailbox/claim/${encodeURIComponent(mailId)}/report`, { token });
 }
 
 /**

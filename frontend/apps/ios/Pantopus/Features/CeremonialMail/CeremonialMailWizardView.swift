@@ -166,6 +166,7 @@ public struct CeremonialMailWizardView: View {
                     .padding(.vertical, 10)
                     // The whole row picks the recipient, not only its name and chevron.
                     .contentShape(Rectangle())
+                    .pointerRowHover()
                 }
                 .buttonStyle(.plain)
                 .accessibilityIdentifier("ceremonialRecipient_\(recipient.userId)")
@@ -242,6 +243,7 @@ public struct CeremonialMailWizardView: View {
                     .stroke(isSelected ? Theme.Color.primary600 : Theme.Color.appBorder, lineWidth: 1)
             )
             .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+            .pointerCardHover(cornerRadius: 10)
         }
         .buttonStyle(.plain)
         .accessibilityIdentifier("ceremonialIntent_\(intent.rawValue)")
@@ -417,6 +419,7 @@ public struct CeremonialMailWizardView: View {
                                     )
                                 )
                                 .clipShape(Capsule())
+                                .pointerLift(cornerRadius: Radii.pill)
                         }
                         .buttonStyle(.plain)
                         .accessibilityIdentifier("\(identifier)_\(id)")
@@ -482,6 +485,7 @@ public struct CeremonialMailWizardView: View {
                 // its native recorder.
             } label: {
                 voiceChip(label: "Record a postscript", icon: .send, accent: false)
+                    .pointerLift(cornerRadius: Radii.pill)
             }
             .buttonStyle(.plain)
             .accessibilityIdentifier("ceremonialVoiceRecord")
@@ -499,6 +503,7 @@ public struct CeremonialMailWizardView: View {
                 Button("Remove") { viewModel.clearVoicePostscript() }
                     .font(.system(size: 12, weight: .semibold))
                     .foregroundStyle(Theme.Color.appTextSecondary)
+                    .mailWordHighlight(vertical: 6)
             }
         case let .error(message):
             VStack(alignment: .leading, spacing: Spacing.s1) {
@@ -506,6 +511,7 @@ public struct CeremonialMailWizardView: View {
                 Button("Try again") { viewModel.clearVoicePostscript() }
                     .font(.system(size: 12, weight: .semibold))
                     .foregroundStyle(Theme.Color.primaryInk)
+                    .mailWordHighlight(vertical: 6)
             }
         }
     }
@@ -610,6 +616,7 @@ public struct CeremonialMailWizardView: View {
                     .stroke(isActive ? Theme.Color.primary600 : Theme.Color.appBorder, lineWidth: 1)
             )
             .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+            .pointerCardHover(cornerRadius: 10)
         }
         .buttonStyle(.plain)
         .accessibilityIdentifier("ceremonialTiming_\(timing.id)")

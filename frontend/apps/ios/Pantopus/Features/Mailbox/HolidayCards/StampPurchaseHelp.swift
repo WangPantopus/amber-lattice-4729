@@ -35,6 +35,7 @@ struct StampPurchaseHelp: View {
                                     .frame(maxWidth: .infinity, alignment: .leading)
                                     .padding(.vertical, Spacing.s2)
                                     .contentShape(Rectangle())
+                                    .mailRowHover(onPaper: true)
                                 }
                                 .buttonStyle(.plain)
                                 .disabled(store.busy)
@@ -44,6 +45,7 @@ struct StampPurchaseHelp: View {
                 }
                 Link("Apple purchase support", destination: URL(string: "https://reportaproblem.apple.com")!)
                     .fontWeight(.semibold)
+                    .mailWordHighlight(vertical: 6)
             }
             .font(.system(size: 13.5))
             .foregroundStyle(MailPaper.cardTextSoft)

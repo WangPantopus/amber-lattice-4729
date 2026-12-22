@@ -257,6 +257,7 @@ struct TranslationChip: View {
                     .stroke(Theme.Color.appBorder, lineWidth: 1)
             )
             .clipShape(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
+            .pointerLift()
         }
         .buttonStyle(.plain)
         .accessibilityLabel(label)
@@ -288,6 +289,7 @@ struct TranslationMachineActions: View {
                 .clipShape(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
                 .pantopusShadow(.primary)
                 .opacity(confirmInFlight ? 0.6 : 1)
+                .pointerLift()
             }
             .buttonStyle(.plain)
             .disabled(confirmInFlight)
@@ -326,6 +328,7 @@ struct TranslationConfirmedActions: View {
                 .background(Theme.Color.primarySolid)
                 .clipShape(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
                 .pantopusShadow(.primary)
+                .pointerLift()
             }
             .buttonStyle(.plain)
             .accessibilityIdentifier("translation_reply")

@@ -227,7 +227,7 @@ struct ProfileShareSheet: View {
     /// The City track's "Change it": Edit profile, where this app keeps "Who sees your city".
     var onChangeCity: (() -> Void)?
 
-    @State private var sendItems: [Any]?
+    @State private var isSending = false
     /// Who sees what (board 15), pushed over the sheet.
     @State private var whoSeesWhat = false
     @State private var showCode = false
@@ -284,9 +284,6 @@ struct ProfileShareSheet: View {
                     .padding(.bottom, Spacing.s10)
                     .dismissToast(after: toast, minimum: 2) { model.toast = nil }
             }
-        }
-        .sheet(isPresented: Binding(get: { sendItems != nil }, set: { if !$0 { sendItems = nil } })) {
-            if let sendItems { SystemShareSheet(items: sendItems) }
         }
         .sheet(item: $editing) { item in
             if let share = model.share {
@@ -386,8 +383,9 @@ struct ProfileShareSheet: View {
                             }
                             .accessibilityIdentifier("profileShareCopy")
                         ProfileActionButton(title: "Send", icon: nil, style: .secondary)
-                            .button { sendItems = [url] }
+                            .button { isSending = true }
                             .accessibilityIdentifier("profileShareSend")
+                            .systemShareSheet(isPresented: $isSending) { [url] }
                         ProfileActionButton(title: "Show code", icon: nil, style: .secondary)
                             .button(spoken: "Show a code for your link") { showCode = true }
                             .accessibilityIdentifier("profileShareCode")

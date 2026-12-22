@@ -50,6 +50,7 @@ struct MailboxRootHeader: View {
             .frame(minHeight: 44)
             .frame(maxWidth: .infinity)
             .background(Theme.Color.warningBg)
+            .pointerRowHover()
         }
         .buttonStyle(.plain)
         .overlay(alignment: .bottom) {
@@ -183,6 +184,7 @@ private struct MailboxDrawerChip: View {
                 Capsule().stroke(isActive ? Color.clear : Theme.Color.appBorder, lineWidth: 1)
             )
             .clipShape(Capsule())
+            .pointerLift(cornerRadius: Radii.pill)
             .frame(minHeight: 44, alignment: .center)
             .contentShape(Rectangle())
         }
@@ -260,6 +262,7 @@ private struct MailboxTabSegment: View {
             .padding(.top, Spacing.s3)
             .frame(maxWidth: .infinity, minHeight: 44)
             .contentShape(Rectangle())
+            .pointerHighlight()
         }
         .buttonStyle(.plain)
         .accessibilityIdentifier("mailboxRootTab.\(id)")

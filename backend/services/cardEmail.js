@@ -52,10 +52,12 @@ const ROW = 'id, sender_user_id, sender_display, created_at, escrow_status, escr
  * (frontend/apps/web/src/app/open), on the same base as the other public pages' links
  * (services/residencyLetterService webBaseUrl). routes/mailbox uses it for letters too.
  */
+const webBase = () => (process.env.PUBLIC_WEB_URL || process.env.APP_URL || 'https://pantopus.com').trim().replace(/\/+$/, '');
 function escrowClaimLink(mailId, token) {
-  const base = (process.env.PUBLIC_WEB_URL || process.env.APP_URL || 'https://pantopus.com').trim().replace(/\/+$/, '');
-  return `${base}/open/${mailId}?token=${token}`;
+  return `${webBase()}/open/${mailId}?token=${token}`;
 }
+/** The short link of a card made before signing up (holidayCards.guestLinkCode): the same page, frontend src/app/c. */
+const guestCardLink = (code) => `${webBase()}/c/${code}`;
 
 let running = 0;
 const queue = [];
@@ -401,4 +403,4 @@ async function dueToRemind(now = new Date(), { offset = 0, limit = 200 } = {}) {
   return { fresh: fresh.data || [], again: (again.data || []).filter((mail) => remindable(mail, now)) };
 }
 
-module.exports = { deliver, cardRow, dueToSend, tellSender, escrowClaimLink, remind, dueToRemind, AT_ONCE, RETRY_EVERY_MS };
+module.exports = { deliver, cardRow, dueToSend, tellSender, escrowClaimLink, guestCardLink, remind, dueToRemind, AT_ONCE, RETRY_EVERY_MS };

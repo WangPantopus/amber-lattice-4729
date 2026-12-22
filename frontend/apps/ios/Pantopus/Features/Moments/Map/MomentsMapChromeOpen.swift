@@ -150,3 +150,21 @@ struct MomentsPostingPinButton: View {
         }
     }
 }
+
+// MARK: - The map's notice and its key
+
+extension MomentsMapView {
+    /// The uploader's notice, in the window the person is using.
+    var saysNotice: Binding<Bool> {
+        AppScenes.shared.oneWindow(
+            Binding(get: { uploads.notice != nil }, set: { if !$0 { uploads.notice = nil } }),
+            "moments.notice",
+            in: sceneID
+        )
+    }
+
+    /// ⌘N while the map's + shows.
+    var newMomentKey: AppCommandAction? {
+        viewModel.phase == .ready ? AppCommandAction(title: "New Moment", perform: actions.compose) : nil
+    }
+}

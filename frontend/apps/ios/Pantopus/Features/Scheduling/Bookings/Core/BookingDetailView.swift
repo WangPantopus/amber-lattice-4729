@@ -15,6 +15,8 @@ import SwiftUI
 struct BookingDetailView: View {
     @State var viewModel: BookingDetailViewModel
     @Environment(\.dismiss) private var dismiss
+    /// Beside its list, where a row read since would show that this page is old.
+    @Environment(\.isOpenedBesideList) private var isBesideList
 
     init(viewModel: BookingDetailViewModel) {
         _viewModel = State(wrappedValue: viewModel)
@@ -25,12 +27,17 @@ struct BookingDetailView: View {
         return VStack(spacing: Spacing.s0) {
             topBar
             content
+                .notBesideList()
         }
         .background(Theme.Color.appBg)
         .navigationBarBackButtonHidden(true)
         .toolbar(.hidden, for: .navigationBar)
-        .task(id: viewModel.actorId) { await viewModel.load() }
+        .task(id: viewModel.actorId) {
+            if isBesideList { await viewModel.reread() } else { await viewModel.load() }
+        }
+        .onMoneyChanged { if isBesideList { await viewModel.reread() } }
         .refreshesBookingsOnClose()
+        .tellsListBeside(booking: viewModel.detail)
         .offlineBanner(isOffline: !NetworkMonitor.shared.isOnline)
         .sheet(item: $viewModel.activeSheet) { sheet in
             BookingActionSheetView(
@@ -43,6 +50,7 @@ struct BookingDetailView: View {
                 onCompleted: { await viewModel.handleSheetCompleted() },
                 onSwitchToReschedule: viewModel.rescheduler
             )
+            .notBesideList()
         }
         .navigationDestination(item: $viewModel.chat) { BookingChatScreen(chat: $0).readableColumn() }
         .alert("Mark as a no-show?", isPresented: $viewModel.asksNoShow) {
@@ -64,6 +72,7 @@ struct BookingDetailView: View {
             }
             .buttonStyle(.plain)
             .accessibilityLabel("Back")
+            .backHiddenBesideList()
             Spacer()
             if viewModel.booking != nil {
                 SchedulingStatusPill(viewModel.status)

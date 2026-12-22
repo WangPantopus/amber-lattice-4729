@@ -47,6 +47,7 @@ struct EarnTaxDocsRow: View {
             )
             .clipShape(RoundedRectangle(cornerRadius: Radii.lg + 2, style: .continuous))
             .pantopusShadow(.sm)
+            .pointerCardHover(cornerRadius: Radii.lg + 2)
         }
         .buttonStyle(.plain)
         .accessibilityIdentifier("earnTaxDocsRow")

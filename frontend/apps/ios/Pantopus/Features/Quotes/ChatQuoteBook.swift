@@ -154,6 +154,7 @@ final class ChatQuoteBook {
         guard cards[card.id] != card || solved else { return }
         cards[card.id] = card
         onChange?()
+        NotificationCenter.default.post(name: .quoteCardChanged, object: nil)
     }
 
     /// Whether the card still offers what a Try again would send (nothing to send: true).
@@ -250,7 +251,7 @@ final class ChatQuoteBook {
         if case let .error(message) = payment.state { return .failed(message: message) }
         await payment.payNow()
         switch payment.paymentStatus {
-        case .paid:
+        case .paid, .unconfirmed:
             // Accepted only when the server has said so.
             return await isAcceptedSoon(quoteId)
                 ? .done(message: "Deposit paid. Quote accepted.")
@@ -351,4 +352,9 @@ final class ChatQuoteBook {
             return .failed(message: message)
         }
     }
+}
+
+extension Notification.Name {
+    /// A quote's card in a conversation is new or changed: the business's list of quotes beside it reads its rows again.
+    static let quoteCardChanged = Notification.Name("pantopus.quotes.cardChanged")
 }
