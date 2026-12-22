@@ -89,9 +89,7 @@ struct CardTablePassOnPage: View {
                             CardPassOnSheet(model: model)
                                 .padding(.top, aboveSheet(beside, card: topCard))
                                 .frame(maxWidth: Self.sheetWidth)
-                                // In the book from past the fold, which Apple keeps 20 pt clear each side of the hinge.
-                                .padding(.leading, beside.map { $0.isBook ? Spacing.s5 : Spacing.s4 } ?? 0)
-                                .padding(.trailing, beside.map { $0.isBook ? 0 : Spacing.s4 } ?? 0)
+                                .padding(beside?.sheetMargins ?? EdgeInsets())
                         }
                         .frame(maxWidth: .infinity)
                     }

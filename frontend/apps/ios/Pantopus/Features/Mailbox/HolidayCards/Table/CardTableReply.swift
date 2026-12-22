@@ -93,7 +93,7 @@ struct CardTableReplySheet: View {
                             .padding(.top, beside.isBook ? Spacing.s0 : Spacing.s16)
                             .frame(width: beside.cardPage, height: beside.isBook ? geo.size.height : nil)
                     }
-                    desk
+                    desk(margins: beside?.sheetMargins ?? EdgeInsets(top: 0, leading: Spacing.s4, bottom: 0, trailing: Spacing.s4))
                         .frame(width: beside?.sheetPage)
                 }
                 .frame(width: geo.size.width, height: geo.size.height, alignment: .top)
@@ -121,7 +121,7 @@ struct CardTableReplySheet: View {
 
     /// The reply's own column: the sheet and what goes under it, then, once it's gone, the words and Done on the empty
     /// table.
-    private var desk: some View {
+    private func desk(margins: EdgeInsets) -> some View {
         ZStack(alignment: .top) {
             ScrollView {
                 VStack(spacing: Spacing.s3) {
@@ -134,7 +134,7 @@ struct CardTableReplySheet: View {
                     }
                 }
                 .frame(maxWidth: Self.deskWidth)
-                .padding(.horizontal, Spacing.s4)
+                .padding(margins)
                 .padding(.top, 64)
                 .padding(.bottom, Spacing.s8)
                 .frame(maxWidth: .infinity)
@@ -150,7 +150,7 @@ struct CardTableReplySheet: View {
                     goneButtons
                 }
                 .frame(maxWidth: Self.deskWidth)
-                .padding(.horizontal, Spacing.s4)
+                .padding(margins)
                 .padding(.top, 64)
                 .padding(.bottom, Spacing.s4)
                 .transition(.opacity)

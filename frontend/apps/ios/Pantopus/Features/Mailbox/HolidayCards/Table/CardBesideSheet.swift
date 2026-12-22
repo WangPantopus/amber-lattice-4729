@@ -21,6 +21,12 @@ struct CardBesideSheet {
     /// The two are the open Duo's pages.
     let isBook: Bool
 
+    /// The sheet's margins on its page. In the book it starts past the fold, which Apple keeps 20 pt clear each side of
+    /// the hinge.
+    var sheetMargins: EdgeInsets {
+        EdgeInsets(top: 0, leading: isBook ? Spacing.s5 : Spacing.s4, bottom: 0, trailing: Spacing.s4)
+    }
+
     /// The card's margins on its page, both sides together.
     private static let cardMargins: CGFloat = 48
     /// The narrowest page for the sheet: a phone's.
