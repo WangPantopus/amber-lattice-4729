@@ -88,7 +88,7 @@ public struct MailboxRootView: View {
                 // today's mail lies, wherever the list was left.
                 .onChange(of: viewModel.hero.roundKey) { _, key in
                     guard MailboxHero.isNew(roundKey: key, accountId: accountId) else { return }
-                    viewModel.keptPieceId = nil
+                    viewModel.keptPieceIds = []
                     withAnimation(reduceMotion ? nil : .easeOut(duration: 0.25)) {
                         proxy.scrollTo(Self.heroAnchor, anchor: .top)
                     }
