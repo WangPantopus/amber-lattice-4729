@@ -42,9 +42,16 @@ extension ReinventedPulseModel {
         }
     }
 
-    /// The row first on the screen is in these pages (or there is no row to keep).
+    /// The row first on the screen can stay where it is with these pages (or there is no row to keep).
     private func holdFirstOnScreen(_ pages: [ReinventedListResponse]) -> Bool {
-        place.startsAtTop || hold(pages, Array(place.onScreen.prefix(1)))
+        place.startsAtTop || holdInPlace(pages, Array(place.onScreen.prefix(1)))
+    }
+
+    /// One of these lines' rows is in these pages, with a screenful after it: at their very end the list was too short to
+    /// scroll that far, and the row slid down the screen.
+    private func holdInPlace(_ pages: [ReinventedListResponse], _ spots: [ReinventedListPlace.Spot]) -> Bool {
+        let items = pages.flatMap(\.items)
+        return spots.isEmpty || items.firstIndex { Self.shows($0, on: spots) }.map { items.count - $0 > 6 } ?? false
     }
 
     /// One of these lines' rows is in these pages (or there are none).
@@ -199,8 +206,8 @@ extension ReinventedPulseModel {
         while true {
             let spots = again ? place.onScreen : Array(place.onScreen.prefix(1))
             // (At its top, a row that is not on the first page is not in the new list at all: the newest comes first.)
-            if pages.count < 4, !place.isAtTop, !hold(pages, spots), mayFollow(pages, spots), let cursor = pages.last?.nextCursor,
-               let next = await pageAside(of: box, after: cursor, from: place.point) {
+            if pages.count < 4, !place.isAtTop, !holdInPlace(pages, spots), hold(pages, spots) || mayFollow(pages, spots),
+               let cursor = pages.last?.nextCursor, let next = await pageAside(of: box, after: cursor, from: place.point) {
                 pages.append(next)
                 continue
             }
