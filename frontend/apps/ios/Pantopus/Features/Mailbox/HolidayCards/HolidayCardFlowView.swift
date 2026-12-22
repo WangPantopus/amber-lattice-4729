@@ -174,7 +174,6 @@ struct HolidayCardFlowView: View {
                 forMedia: viewModel.stampsForMedia,
                 season: StampSeasonWords(viewModel.cards)
             )
-            .presentationSizingPageFittedOnIPad([.large], dragIndicator: .visible)
         }
         // Stamps bought (or spent elsewhere): whether a photo and greeting can go, read again without leaving the step.
         .onChange(of: viewModel.stamps.balance?.paidRemaining) { old, _ in

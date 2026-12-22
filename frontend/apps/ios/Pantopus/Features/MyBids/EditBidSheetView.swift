@@ -114,6 +114,7 @@ public struct EditBidSheetView: View {
     @State private var terms: String
     @State private var submitting: Bool = false
     @State private var errorText: String?
+    @State private var contentHeight: CGFloat = 0
 
     public init(
         target: EditBidSheetTarget,
@@ -181,6 +182,7 @@ public struct EditBidSheetView: View {
                 actions
             }
             .padding(Spacing.s4)
+            .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { contentHeight = $0 }
         }
         .background(Theme.Color.appBg)
         .sendsOnCommandReturn(target.isEditing ? "Save Bid" : "Submit Bid", enabled: canSubmit && !submitting) {
@@ -189,6 +191,7 @@ public struct EditBidSheetView: View {
         .closesOnEscape(enabled: isUntouched && !submitting, perform: onCancel)
         .accessibilityIdentifier("edit-bid-sheet")
         .onAppear { failure?.clear() }
+        .presentationDetentsFittingContentOnIPad(MailPadLayout.sheetDetents(contentHeight: contentHeight))
     }
 
     // MARK: - Sections
