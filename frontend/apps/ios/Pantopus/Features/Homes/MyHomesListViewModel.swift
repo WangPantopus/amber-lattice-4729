@@ -471,6 +471,14 @@ private extension MyHomesListViewModel {
         loadingHistory && WideLayout.isBigScreen && !entries.isEmpty
     }
 
+    func homesSection(revision: Int) -> RowSection {
+        RowSection(
+            id: "homes",
+            footer: checksRequestsUnderHomes ? Self.checkingRequests : nil,
+            rows: entries.map { row(for: $0, revision: revision) }
+        )
+    }
+
     func render(revision: Int) {
         guard current(revision) else { return }
         if homesError != nil, historyError != nil, entries.isEmpty, requests.isEmpty, shownClaims.isEmpty {
@@ -479,11 +487,7 @@ private extension MyHomesListViewModel {
         }
         var sections = claimSections(revision: revision)
         if !entries.isEmpty {
-            sections.append(RowSection(
-                id: "homes",
-                footer: checksRequestsUnderHomes ? Self.checkingRequests : nil,
-                rows: entries.map { row(for: $0, revision: revision) }
-            ))
+            sections.append(homesSection(revision: revision))
         }
         if let homesError {
             sections.append(RowSection(id: "homes-error", rows: [
