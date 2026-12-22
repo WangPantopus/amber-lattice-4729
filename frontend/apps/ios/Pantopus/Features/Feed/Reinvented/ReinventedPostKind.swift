@@ -13,7 +13,7 @@
 import Foundation
 
 /// A post's kind as the server stored it, with what its card's line says about it.
-struct ReinventedPostKind: Sendable, Hashable {
+struct ReinventedPostKind: Hashable {
     /// The stored `post_type`.
     var postType: String?
     /// A plan's own post (`post_metadata.plan`).
