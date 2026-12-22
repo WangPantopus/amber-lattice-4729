@@ -3,7 +3,8 @@
 // every effort to keep the data accurate, that use is the user's sole responsibility and that it takes no liability; it states no license and no
 // limit on use. Year built, living area, bedrooms, baths, style, stories, roof, finished basement, garage, parcel size, actual (market) values
 // and the last sale. Owner, care-of and owner address columns are never asked for. Condominium accounts carry no building facts here. Parcels
-// carry no site city or ZIP, so the county's ZIPs come from the Census.
+// carry no site city or ZIP: each is looked up by those of its address in Pantopus's own address registry (lib/address-places.cjs), beside the
+// Census's ZIPs for the county.
 
 const path = require('node:path');
 const { layerRows, cached } = require('../lib/services.cjs');
@@ -11,6 +12,7 @@ const { streetParts, year, isoDate, onRecord } = require('../lib/addresses.cjs')
 const { positive, put, word } = require('../lib/values.cjs');
 const { hold, mapLot } = require('../lib/held.cjs');
 const { zipsByCounty } = require('../lib/zcta.cjs');
+const { placeRecords } = require('../lib/address-places.cjs');
 const { condoBuildings } = require('../lib/condos.cjs');
 const { isHomeSale } = require('../lib/sales.cjs');
 const { log } = require('../lib/log.cjs');
@@ -102,17 +104,22 @@ function fromRow(row) {
 
 async function* build({ work, today }) {
   const records = new Map();
+  const points = new Map();
   let noAddress = 0;
   let repeated = 0;
-  for await (const row of cached(path.join(work, 'co-broomfield', 'parcels.jsonl.gz'), () => layerRows(LAYER, COLUMNS))) {
+  for await (const row of cached(path.join(work, 'co-broomfield', 'parcels.jsonl.gz'), () => layerRows(LAYER, COLUMNS, { centroids: '4326' }))) {
     const record = fromRow(row);
     if (!record) noAddress += 1;
     else if (records.has(record.id)) repeated += 1;
-    else records.set(record.id, record);
+    else {
+      records.set(record.id, record);
+      points.set(record.id, row.centroid);
+    }
   }
   const list = [...records.values()];
   log(`${COUNTY}: ${list.length} accounts, ${noAddress} without a street number, ${repeated} repeated`);
   for (const building of condoBuildings(list, { fips: FIPS, county: COUNTY })) list.push(building);
+  placeRecords(list, ({ id }) => points.get(id), { work, fips: FIPS, state: 'CO', name: COUNTY });
   yield {
     fips: FIPS, state: 'CO', name: COUNTY, publisher: 'City and County of Broomfield', dataset: 'parcels with Assessor data, open data', method: 'county', source: 'co-broomfield', as_of: isoDate(today.getTime()), stale_after_days: 450, extra_zips: zipsByCounty(work, ['08']).get(FIPS) || [], records: list,
   };
