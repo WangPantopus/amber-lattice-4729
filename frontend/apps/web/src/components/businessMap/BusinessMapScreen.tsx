@@ -905,7 +905,11 @@ function BusinessMap({ account }: { account: string }) {
       )}
 
       {missingModalOpen && (
-        <SuggestBusinessModal initialName={words} onClose={() => setMissingModalOpen(false)} />
+        <SuggestBusinessModal
+          initialName={words}
+          near={map?.openCenter ? { lat: map.openCenter.latitude, lng: map.openCenter.longitude } : null}
+          onClose={() => setMissingModalOpen(false)}
+        />
       )}
     </div>
   );

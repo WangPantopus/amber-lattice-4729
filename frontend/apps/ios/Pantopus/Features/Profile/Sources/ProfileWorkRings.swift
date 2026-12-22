@@ -111,10 +111,7 @@ struct ProfileWorkRingsBlock: View {
             (kind == nil || piece.kind == kind) && (year == nil || piece.year == year)
         }
         VStack(alignment: .leading, spacing: Spacing.s0) {
-            ForEach(Array(shown.enumerated()), id: \.element.id) { index, piece in
-                if index > 0 { ProfileRowDivider(inset: 0) }
-                ProfilePieceRow(piece: piece, context: context)
-            }
+            ProfilePieceList(pieces: shown, context: context)
             if shown.isEmpty {
                 // A year and a kind with nothing in common: say so in the list's place, so nothing looks missing.
                 Text(emptyLine)

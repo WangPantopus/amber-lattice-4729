@@ -332,7 +332,8 @@ private struct AddressClaimedModal: View {
             content()
         }
         .padding(Spacing.s5)
-        .frame(maxWidth: .infinity)
+        // A card in the middle of a big screen, not a banner across it.
+        .frame(maxWidth: 440)
         .background(Theme.Color.appSurface)
         .clipShape(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
     }

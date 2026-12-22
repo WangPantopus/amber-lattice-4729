@@ -1117,6 +1117,11 @@
   text-decoration: underline;
 }
 .bm-modal-backdrop {
+  /* On document.body, outside .bm-board: the colors its buttons read there. */
+  --bm-brand: #0369a1;
+  --bm-line: #cbd5dd;
+  --rp-paper: #fff;
+  --rp-ink: #0f172a;
   position: fixed;
   inset: 0;
   z-index: 60;

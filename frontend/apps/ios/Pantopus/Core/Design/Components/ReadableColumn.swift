@@ -55,8 +55,14 @@ public extension View {
 
     /// For a screen inside `readableColumn()` that lays out its own readable columns on a wide screen: where the
     /// screen is at least `width` wide, the column leaves this screen the whole width.
+    ///
+    /// Asks combine, and the narrowest one wins, whichever view it is on: `.infinity` says only that this view asks for
+    /// nothing, and never switches off the ask of a layout inside it. (`preference(key:value:)` would: it replaces what
+    /// the views inside set, so on the open Duo `wideColumnsScreen()` kept the sections in it to one column.)
     func readableColumnWidens(from width: CGFloat) -> some View {
-        preference(key: ReadableColumnWidensKey.self, value: width)
+        transformPreference(ReadableColumnWidensKey.self) { asked in
+            asked = min(asked ?? width, width)
+        }
     }
 
     /// For a screen inside `readableColumn()` that is one column of fields and buttons: while the iPhone Duo is half

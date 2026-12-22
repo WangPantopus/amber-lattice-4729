@@ -160,6 +160,7 @@ struct MomentsStudioComposer: View {
                     case .text: MomentsTextCardEditor(model: model, onClose: close)
                     }
                 }
+                .takesDroppedPhoto(model)
                 // Moment | Post (the new Pulse's +): one capsule under Library · Camera · Text. A Moment is made here
                 // and fades in 24 hours; Post opens today's Pulse composer, where a post stays.
                 .safeAreaInset(edge: .bottom, spacing: 0) {

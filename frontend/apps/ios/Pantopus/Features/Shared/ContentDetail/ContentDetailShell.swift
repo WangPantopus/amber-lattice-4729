@@ -15,11 +15,21 @@ public struct ContentDetailTopBarAction: Sendable {
     public let accessibilityLabel: String
     public let text: String?
     public let handler: @Sendable () -> Void
+    /// The dialogs this button opens, on a clear view drawn behind it: on a big screen a dialog is a bubble pointing at
+    /// the view it is attached to. Nil draws nothing.
+    public let dialogs: (@MainActor @Sendable () -> AnyView)?
 
-    public init(icon: PantopusIcon, accessibilityLabel: String, text: String? = nil, handler: @escaping @Sendable () -> Void) {
+    public init(
+        icon: PantopusIcon,
+        accessibilityLabel: String,
+        text: String? = nil,
+        dialogs: (@MainActor @Sendable () -> AnyView)? = nil,
+        handler: @escaping @Sendable () -> Void
+    ) {
         self.icon = icon
         self.accessibilityLabel = accessibilityLabel
         self.text = text
+        self.dialogs = dialogs
         self.handler = handler
     }
 }
@@ -41,6 +51,10 @@ public struct ContentDetailShell<HeaderView: View, BodyView: View, CTAView: View
     private let scrollOverlay: AnyView?
     /// Where the reader was down the page, when the screen's model keeps it through a fold (`ScrollPlace`).
     private let scrollPlace: ScrollPlace?
+    /// Kept at the foot of the body (a reply box): under the whole page on one page, under the body beside the panel.
+    /// Pass it for the page's whole life, or never (with and without are two view trees), on a page with no button
+    /// at its foot (beside or not, the button would float over it).
+    private let bodyBottomInset: AnyView?
     private let headerContent: HeaderView
     private let bodyContent: BodyView
     private let ctaContent: CTAView
@@ -48,9 +62,12 @@ public struct ContentDetailShell<HeaderView: View, BodyView: View, CTAView: View
     @Environment(\.opensWithItemZoom) private var opensWithItemZoom
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @Environment(\.readableColumnWidth) private var columnWidth
+    @Environment(\.isOpenedBesideList) private var isOpenedBesideList
     /// On a big screen, the header and the main button in a panel beside the body (`headerBeside()`).
     private var headerBesideOnBigScreens = false
     @State private var hinge: PlaceHinge?
+    /// The header's height on one page, above the body in the same scroll view (`ScrollPlace`).
+    @State private var headerHeight: CGFloat = 0
 
     public init(
         title: String? = nil,
@@ -61,6 +78,7 @@ public struct ContentDetailShell<HeaderView: View, BodyView: View, CTAView: View
         scalesType: Bool = false,
         scrollOverlay: AnyView? = nil,
         scrollPlace: ScrollPlace? = nil,
+        bodyBottomInset: AnyView? = nil,
         @ViewBuilder header: () -> HeaderView,
         @ViewBuilder body: () -> BodyView,
         @ViewBuilder cta: () -> CTAView = { EmptyView() }
@@ -73,6 +91,7 @@ public struct ContentDetailShell<HeaderView: View, BodyView: View, CTAView: View
         self.scalesType = scalesType
         self.scrollOverlay = scrollOverlay
         self.scrollPlace = scrollPlace
+        self.bodyBottomInset = bodyBottomInset
         headerContent = header()
         bodyContent = body()
         ctaContent = cta()
@@ -91,16 +110,22 @@ public struct ContentDetailShell<HeaderView: View, BodyView: View, CTAView: View
     public var body: some View {
         if headerBesideOnBigScreens, WideLayout.mayBeBigScreen {
             let allowed = WideLayout.isBigScreen && !dynamicTypeSize.isAccessibilitySize
+            let minimum = isOpenedBesideList ? ListBesideDetailWidth.minimumDetailWithPanel : ContentDetailBeside.minimumWidth
             // Read in layout, so the first pass already picks; one tree for both layouts (`adaptivePage`).
             GeometryReader { proxy in
-                adaptivePage(width: proxy.size.width, beside: allowed && proxy.size.width >= ContentDetailBeside.minimumWidth)
+                adaptivePage(width: proxy.size.width, beside: allowed && proxy.size.width >= minimum)
             }
             .readsPlaceHinge($hinge)
             // Beside, the page takes the screen's whole width (the body keeps a reading width in it).
-            .readableColumnWidens(from: allowed ? ContentDetailBeside.minimumWidth : .infinity)
+            .readableColumnWidens(from: allowed ? minimum : .infinity)
         } else {
             onePage
         }
+    }
+
+    /// The page has a button at its foot: not none, and not the post page's reply (`InlineReplyCTA`, in its body).
+    private static var hasCTA: Bool {
+        !(CTAView.self == EmptyView.self || CTAView.self == NoCTA.self || CTAView.self == InlineReplyCTA.self)
     }
 
     /// The header, body and button down one page, as on a phone.
@@ -125,7 +150,7 @@ public struct ContentDetailShell<HeaderView: View, BodyView: View, CTAView: View
                 }
             // A bar keeps a button's width on a big screen and stays off the half-folded Duo's crease; a round button
             // stays in its corner.
-            if CTAView.self == EmptyView.self || CTAView.self == NoCTA.self {
+            if !Self.hasCTA {
                 ctaContent
             } else {
                 ContentDetailCTADock { ctaContent }
@@ -133,6 +158,7 @@ public struct ContentDetailShell<HeaderView: View, BodyView: View, CTAView: View
             }
         }
         .background(Theme.Color.appBg)
+        .bottomInset(bodyBottomInset)
     }
 
     /// A page that opts into `headerBeside()`, on an iPad or a Duo: one page, or beside it the header in a panel on the
@@ -142,7 +168,7 @@ public struct ContentDetailShell<HeaderView: View, BodyView: View, CTAView: View
     private func adaptivePage(width: CGFloat, beside: Bool) -> some View {
         let panelWidth = ContentDetailBeside.panel(in: width, hinge: hinge)
         let foldGap = beside ? ContentDetailBeside.foldGap(in: width, hinge: hinge) : 0
-        let hasCTA = !(CTAView.self == EmptyView.self || CTAView.self == NoCTA.self)
+        let hasCTA = Self.hasCTA
         return ZStack(alignment: .bottom) {
             HStack(spacing: Spacing.s0) {
                 if beside {
@@ -168,6 +194,8 @@ public struct ContentDetailShell<HeaderView: View, BodyView: View, CTAView: View
                     .overlay(alignment: .top) {
                         scrollOverlay?.padding(Spacing.s3)
                     }
+                    // Under the body only: beside, the panel runs to the bottom.
+                    .bottomInset(bodyBottomInset)
             }
             .background(Theme.Color.appBg)
             .scrollAwayHeader {
@@ -187,6 +215,7 @@ public struct ContentDetailShell<HeaderView: View, BodyView: View, CTAView: View
             }
         }
         .background(Theme.Color.appBg)
+        .environment(\.contentDetailIsBeside, beside)
     }
 
     /// The body (and, on one page, the header above it), pulled down to refresh. Beside the panel the body keeps a
@@ -198,6 +227,7 @@ public struct ContentDetailShell<HeaderView: View, BodyView: View, CTAView: View
                 if showsHeader {
                     headerContent
                         .closesKeyboardFirst()
+                        .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { headerHeight = $0 }
                 }
                 bodyContent
                 Spacer(minLength: Spacing.s10)
@@ -205,7 +235,7 @@ public struct ContentDetailShell<HeaderView: View, BodyView: View, CTAView: View
             .frame(maxWidth: readingWidth ? ContentDetailBeside.bodyReadingWidth : .infinity, alignment: .leading)
             .frame(maxWidth: .infinity)
             .padding(.vertical, Spacing.s4)
-            .keepsScrollPlace(scrollPlace)
+            .keepsScrollPlace(scrollPlace, bodyTop: showsHeader ? Spacing.s4 + headerHeight + Spacing.s4 : 0)
         }
         if let onRefresh, !opensWithItemZoom {
             scroll.refreshable { await onRefresh() }
@@ -235,92 +265,6 @@ public struct ContentDetailShell<HeaderView: View, BodyView: View, CTAView: View
             .padding(.vertical, Spacing.s4)
             .keepsScrollPlace(scrollPlace)
         }
-    }
-}
-
-/// The widths of a detail page's panel beside its body.
-enum ContentDetailBeside {
-    /// The narrowest page that holds the panel beside a body a phone wide.
-    static let minimumWidth: CGFloat = 760
-
-    /// The body's widest beside the panel: Apple's reading width, centred in the rest of a wide window.
-    static let bodyReadingWidth: CGFloat = 672
-
-    /// The panel: a phone's width, up to the Duo's fold where it runs down the page and leaves the body room.
-    static func panel(in width: CGFloat, hinge: PlaceHinge?) -> CGFloat {
-        if let hinge, hinge.minX >= 320, width - hinge.maxX >= 360 {
-            return hinge.minX
-        }
-        return width >= 1100 ? 400 : 360
-    }
-
-    /// The room between a panel that ends at the Duo's fold and the body: the fold itself; none elsewhere.
-    static func foldGap(in width: CGFloat, hinge: PlaceHinge?) -> CGFloat {
-        guard let hinge, panel(in: width, hinge: hinge) == hinge.minX else { return 0 }
-        return hinge.maxX - hinge.minX
-    }
-}
-
-/// A detail page's bottom button: a bar (one that takes the width offered) is no wider than 560 pt on a big screen and
-/// keeps to one side of the half-folded Duo's fold; a round button keeps its own size, in its corner. On phones a
-/// bar keeps the whole width, as before.
-struct ContentDetailCTADock<Content: View>: View {
-    @ViewBuilder let content: () -> Content
-    @State private var fold: CGRect?
-
-    var body: some View {
-        ContentDetailCTADockLayout(capsBar: WideLayout.isBigScreen, fold: fold) { content() }
-            .readsActiveFold($fold)
-    }
-}
-
-private struct ContentDetailCTADockLayout: Layout {
-    let capsBar: Bool
-    let fold: CGRect?
-
-    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache _: inout ()) -> CGSize {
-        guard let content = subviews.first else { return .zero }
-        let natural = content.sizeThatFits(proposal)
-        guard let width = proposal.width, isBar(natural, in: width) else { return natural }
-        let area = barArea(in: CGRect(x: 0, y: 0, width: width, height: natural.height))
-        return CGSize(width: width, height: content.sizeThatFits(ProposedViewSize(width: area.width, height: proposal.height)).height)
-    }
-
-    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache _: inout ()) {
-        guard let content = subviews.first else { return }
-        let natural = content.sizeThatFits(proposal)
-        guard isBar(natural, in: bounds.width) else {
-            content.place(at: CGPoint(x: bounds.maxX, y: bounds.midY), anchor: .trailing, proposal: proposal)
-            return
-        }
-        let area = barArea(in: bounds)
-        content.place(
-            at: CGPoint(x: area.midX, y: bounds.midY),
-            anchor: .center,
-            proposal: ProposedViewSize(width: area.width, height: bounds.height)
-        )
-    }
-
-    /// A bar takes the whole width it is offered.
-    private func isBar(_ natural: CGSize, in width: CGFloat) -> Bool {
-        natural.width >= width - 0.5
-    }
-
-    /// Where a bar goes: the larger side of a fold down through it, else the width, capped on a big screen.
-    private func barArea(in bounds: CGRect) -> CGRect {
-        var area = bounds
-        if let fold {
-            let crease = fold.offsetBy(dx: bounds.minX, dy: bounds.minY)
-            if crease.height > crease.width, crease.minX > bounds.minX, crease.maxX < bounds.maxX {
-                let leading = CGRect(x: bounds.minX, y: bounds.minY, width: crease.minX - bounds.minX, height: bounds.height)
-                let trailing = CGRect(x: crease.maxX, y: bounds.minY, width: bounds.maxX - crease.maxX, height: bounds.height)
-                area = leading.width >= trailing.width ? leading : trailing
-            }
-        }
-        if capsBar, area.width > 560 {
-            area = area.insetBy(dx: (area.width - 560) / 2, dy: 0)
-        }
-        return area
     }
 }
 
@@ -389,6 +333,7 @@ public struct ContentDetailTopBar: View {
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel(secondaryAction.accessibilityLabel)
+                .background { secondaryAction.dialogs?() }
             }
             if let action {
                 Button(action: action.handler) {
@@ -398,6 +343,7 @@ public struct ContentDetailTopBar: View {
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel(action.accessibilityLabel)
+                .background { action.dialogs?() }
             } else {
                 Spacer().frame(width: 44, height: 44)
             }
@@ -474,5 +420,18 @@ public struct ContentDetailTopBar: View {
         }
         .buttonStyle(.plain)
         .accessibilityLabel(action.accessibilityLabel)
+        .background { action.dialogs?() }
+    }
+}
+
+private extension View {
+    /// `inset` kept at this view's foot (`safeAreaInset`), or the view as it is with none.
+    @ViewBuilder
+    func bottomInset(_ inset: AnyView?) -> some View {
+        if let inset {
+            safeAreaInset(edge: .bottom, spacing: 0) { inset }
+        } else {
+            self
+        }
     }
 }

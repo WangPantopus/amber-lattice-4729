@@ -499,7 +499,8 @@ struct HolidayCardHoldPreview: ViewModifier {
                     }
                 }
                 .clipped()
-                .frame(width: 340)
+                // Larger where a big screen has the room; the system fits it to the window.
+                .frame(width: WideLayout.isBigScreen ? 460 : 340)
         }
     }
 }

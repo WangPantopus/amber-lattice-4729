@@ -64,6 +64,8 @@ struct VisitDetailView: View {
         .task { await viewModel.load() }
         .sheet(isPresented: $viewModel.isEditing) {
             VisitEditSheet(viewModel: viewModel)
+                // A card sized to the form on iPad; the phone keeps its full-height sheet.
+                .presentationDetentsFittingContentOnIPad([.large])
         }
         .alert("Couldn't update", isPresented: actionErrorPresented) {
             Button("OK", role: .cancel) {}

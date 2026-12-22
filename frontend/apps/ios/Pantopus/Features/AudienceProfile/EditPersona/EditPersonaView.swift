@@ -88,10 +88,12 @@ public struct EditPersonaView: View {
         }
     }
 
+    /// Each section is the form's own, so they flow into two columns on a big screen.
     private var editor: some View {
-        VStack(alignment: .leading, spacing: Spacing.s5) {
+        Group {
             if viewModel.isCreate {
                 EditPersonaCreateHero()
+                    .padding(.horizontal, Spacing.s4)
             }
             mediaSection
             identitySection
@@ -102,7 +104,6 @@ public struct EditPersonaView: View {
                 shareSection
             }
         }
-        .padding(.horizontal, Spacing.s4)
         .accessibilityIdentifier("editPersonaContent")
     }
 
@@ -330,13 +331,14 @@ public struct EditPersonaView: View {
 
 private struct EditPersonaLoadingBody: View {
     var body: some View {
-        VStack(spacing: Spacing.s5) {
+        Group {
             Shimmer(height: 120, cornerRadius: Radii.lg)
             Shimmer(height: 160, cornerRadius: Radii.lg)
             Shimmer(height: 200, cornerRadius: Radii.lg)
             Shimmer(height: 120, cornerRadius: Radii.lg)
         }
         .padding(.horizontal, Spacing.s4)
+        .formColumnGroup()
         .accessibilityIdentifier("editPersonaLoading")
     }
 }
@@ -429,6 +431,8 @@ private struct PersonaSection<Content: View>: View {
             content
         }
         .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.horizontal, Spacing.s4)
+        .formColumnGroup()
     }
 }
 

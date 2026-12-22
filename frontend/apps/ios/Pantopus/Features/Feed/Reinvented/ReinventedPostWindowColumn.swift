@@ -22,6 +22,25 @@ struct ReinventedPostWindowColumn: View {
     }
 
     var body: some View {
+        reportDialog(column, at: .screen)
+    }
+
+    /// The report reasons: over the column on the closed Duo, from the reply's own Report on a big screen.
+    private func reportDialog(_ view: some View, at place: DialogPlace) -> some View {
+        view.confirmationDialog(
+            "Why are you reporting this reply?",
+            isPresented: place.isPresented($reporting),
+            titleVisibility: .visible,
+            presenting: reporting
+        ) { reply in
+            ForEach(MomentsViewer.reportReasons, id: \.token) { reason in
+                Button(reason.label) { Task { await replies?.report(reply, reason: reason.token) } }
+            }
+            Button("Cancel", role: .cancel) {}
+        }
+    }
+
+    private var column: some View {
         VStack(alignment: .leading, spacing: Spacing.s0) {
             header
             Divider()
@@ -45,17 +64,6 @@ struct ReinventedPostWindowColumn: View {
         // Another Moment in the viewer: its own replies. And the same Moment once its replies are shown, or no longer
         // (I-M6): watched by the Moment alone, the column kept what it had read before the change.
         .task(id: "\(model.moment?.id ?? "")|\(model.shownReplies != nil)") { await readReplies() }
-        .confirmationDialog(
-            "Why are you reporting this reply?",
-            isPresented: Binding(get: { reporting != nil }, set: { if !$0 { reporting = nil } }),
-            titleVisibility: .visible,
-            presenting: reporting
-        ) { reply in
-            ForEach(MomentsViewer.reportReasons, id: \.token) { reason in
-                Button(reason.label) { Task { await replies?.report(reply, reason: reason.token) } }
-            }
-            Button("Cancel", role: .cancel) {}
-        }
         // Typing here holds the Moment still, as the viewer's own reply box does.
         .onChange(of: typing) { _, focused in model.replying = focused }
         .accessibilityElement(children: .contain)
@@ -206,6 +214,7 @@ struct ReinventedPostWindowColumn: View {
                             Text("Reported. We\u{2019}ll review it.").foregroundStyle(Theme.Color.appTextSecondary)
                         } else {
                             Button("Report") { reporting = reply }
+                                .dialogsOpenHere { reportDialog($0, at: .button(reply.id)) }
                         }
                     }
                 }
@@ -248,6 +257,7 @@ struct ReinventedPostWindowColumn: View {
             }
             .buttonStyle(.plain)
             .disabled(replies.sending || empty)
+            .sendsOnCommandReturn(enabled: !(replies.sending || empty)) { Task { await replies.send() } }
             .accessibilityIdentifier("reinventedPulse.window.replySend")
         }
         .padding(.horizontal, Spacing.s3)

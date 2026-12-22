@@ -74,8 +74,10 @@ public struct BookingPageManagementView: View {
             onClose: { dismiss() },
             onCommit: { Task { await viewModel.save() } },
             content: {
+                PillarHeaderChip(theme: viewModel.theme)
+                    .padding(.horizontal, Spacing.s4)
+                // The page's cards flow into two columns on a big screen (`FormShell`), as field groups do.
                 Group {
-                    PillarHeaderChip(theme: viewModel.theme)
                     BookingMgmtStatusCard(viewModel: viewModel)
                     BookingMgmtSlugCard(viewModel: viewModel)
                     BookingMgmtHeaderCard(viewModel: viewModel)
@@ -83,6 +85,10 @@ public struct BookingPageManagementView: View {
                     BookingMgmtCopyCard(viewModel: viewModel)
                     BookingMgmtVisibilityCard(viewModel: viewModel)
                     linksCard
+                }
+                .padding(.horizontal, Spacing.s4)
+                .formColumnGroup()
+                Group {
                     BookingMgmtFooterButtons(
                         disabled: viewModel.isDraft,
                         onCopy: { BookingLinkActions.copy(viewModel.shareURL) },
@@ -96,6 +102,7 @@ public struct BookingPageManagementView: View {
                 .padding(.horizontal, Spacing.s4)
             }
         )
+        .livePreview { BookingMgmtLivePreview(viewModel: viewModel) }
         .overlay(alignment: .bottom) {
             if viewModel.showSavedToast {
                 BookingMgmtSavedToast().padding(.bottom, Spacing.s16)
@@ -292,19 +299,68 @@ private struct BookingMgmtSlugCard: View {
     }
 }
 
+/// The page as visitors will see it with the edits so far, beside the form on a big screen.
+private struct BookingMgmtLivePreview: View {
+    let viewModel: BookingPageManagementViewModel
+
+    private var isPaused: Bool {
+        viewModel.statusTone == .paused
+    }
+
+    var body: some View {
+        BookingPageLivePreview(
+            accent: viewModel.theme.accent,
+            accentBg: viewModel.theme.accentBg,
+            name: viewModel.titleText.isEmpty ? "Host" : viewModel.titleText,
+            avatarURL: viewModel.previewAvatarURL,
+            tagline: viewModel.taglineText,
+            intro: viewModel.introText,
+            link: viewModel.displaySlugURL,
+            services: isPaused ? [] : viewModel.previewServices,
+            facts: [LivePreviewFact(icon: statusIcon, text: viewModel.statusCopy)],
+            afterBooking: viewModel.confirmationText.isEmpty ? nil : viewModel.confirmationText,
+            placeholder: isPaused ? "This page isn't taking bookings right now." : "No services are visible yet."
+        )
+    }
+
+    private var statusIcon: PantopusIcon {
+        switch viewModel.statusTone {
+        case .live: .globe
+        case .paused: .pause
+        case .draft: .eyeOff
+        }
+    }
+}
+
 private struct BookingMgmtSuggestionChips: View {
     let suggestions: [String]
     let onTap: (String) -> Void
 
     var body: some View {
-        HStack(spacing: Spacing.s2) {
-            ForEach(suggestions, id: \.self) { suggestion in
-                BookingPillChip(title: suggestion, isSelected: false, mono: true) {
-                    onTap(suggestion)
-                }
-                .accessibilityIdentifier("bookingPageManagement.slugSuggestion")
+        if WideLayout.isBigScreen {
+            // A card a column wide may not hold three long handles in a row: they go one under the other there.
+            ViewThatFits(in: .horizontal) {
+                row
+                VStack(alignment: .leading, spacing: Spacing.s2) { chips }
             }
+        } else {
+            row
+        }
+    }
+
+    private var row: some View {
+        HStack(spacing: Spacing.s2) {
+            chips
             Spacer(minLength: Spacing.s0)
+        }
+    }
+
+    private var chips: some View {
+        ForEach(suggestions, id: \.self) { suggestion in
+            BookingPillChip(title: suggestion, isSelected: false, mono: true) {
+                onTap(suggestion)
+            }
+            .accessibilityIdentifier("bookingPageManagement.slugSuggestion")
         }
     }
 }

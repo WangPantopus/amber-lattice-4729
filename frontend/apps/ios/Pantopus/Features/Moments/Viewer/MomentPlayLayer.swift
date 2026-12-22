@@ -120,6 +120,7 @@ struct MomentPlayOverlay: View {
     /// The Moment viewer's name row and caption lie over the picture; false over a post's photo, which has neither.
     var bands = true
     private let store = MomentPlayStore.shared
+    @Environment(\.momentAnswersBeside) private var answersBeside
     /// Each card's own height as laid out (before its scale), to keep it inside what shows.
     @State private var heights: [String: CGFloat] = [:]
 
@@ -160,8 +161,8 @@ struct MomentPlayOverlay: View {
             }
         }
         .sheet(isPresented: Binding(
-            get: { store.answersOf?.moment == moment.id },
-            set: { if !$0 { store.answersOf = nil } }
+            get: { !answersBeside && store.answersOf?.moment == moment.id },
+            set: { if !$0, !answersBeside { store.answersOf = nil } }
         )) {
             if let item = store.answersOf?.item {
                 MomentPlayAnswersList(momentId: moment.id, item: item) { store.answersOf = nil }
@@ -298,85 +299,6 @@ struct MomentPlayNote: View {
             .font(.system(size: 12.5))
             .foregroundStyle(Color.white.opacity(0.75))
             .fixedSize(horizontal: false, vertical: true)
-    }
-}
-
-/// The author's list of a question box's answers or a board's notes, newest first; each can be removed.
-struct MomentPlayAnswersList: View {
-    let momentId: String
-    let item: MomentPlayItem
-    let onClose: () -> Void
-    @State private var rows: [MomentPlayAnswersPage.Row] = []
-    @State private var next: String?
-    @State private var loading = true
-    @State private var failed = false // the last read failed: said so with "Try again", never as "No answers yet."
-
-    var body: some View {
-        // No NavigationStack: shown as a sheet from inside the viewer, one was shown again about once a second (as
-        // the field guide was); a plain header with Done holds still.
-        VStack(spacing: 0) {
-            HStack(spacing: Spacing.s2) {
-                Text(item.prompt ?? item.question ?? "Answers")
-                    .font(.system(size: 17, weight: .semibold))
-                    .foregroundStyle(Theme.Color.appText)
-                    .lineLimit(2)
-                    .accessibilityAddTraits(.isHeader)
-                Spacer(minLength: 0)
-                Button("Done", action: onClose)
-                    .font(.system(size: 17, weight: .semibold))
-                    .accessibilityIdentifier("moments.play.answers.done")
-            }
-            .padding(.horizontal, Spacing.s4)
-            .frame(minHeight: 52)
-            List {
-                if !loading, rows.isEmpty {
-                    Text(failed ? "Couldn't load the answers." : "No answers yet.").foregroundStyle(Theme.Color.appTextSecondary)
-                }
-                ForEach(rows) { row in
-                    HStack(alignment: .top, spacing: Spacing.s2) {
-                        VStack(alignment: .leading, spacing: 4) {
-                            Text(row.text ?? row.note ?? "")
-                                .font(.system(size: 15))
-                                .foregroundStyle(Theme.Color.appText)
-                            Text(row.person?.name ?? "Someone")
-                                .font(.system(size: 12.5))
-                                .foregroundStyle(Theme.Color.appTextSecondary)
-                        }
-                        Spacer(minLength: 0)
-                        // Also as a swipe; here so it can be found.
-                        Button("Remove", role: .destructive) { Task { await remove(row) } }
-                            .font(.system(size: 13.5, weight: .semibold))
-                            .buttonStyle(.borderless)
-                            .accessibilityIdentifier("moments.play.answers.remove")
-                        MomentPlayReportButton(momentId: momentId, item: item, answerId: row.id) { Task { await load(reset: true) } }
-                    }
-                    .swipeActions { Button("Remove", role: .destructive) { Task { await remove(row) } } }
-                }
-                if next != nil || failed {
-                    Button(failed ? "Try again" : "Show more") { Task { await load(reset: next == nil) } }
-                }
-            }
-        }
-        .background(Theme.Color.appBg.ignoresSafeArea())
-        .task { await load(reset: true) }
-        .accessibilityIdentifier("moments.play.answers")
-    }
-
-    private func load(reset: Bool) async {
-        (loading, failed) = (true, false)
-        defer { loading = false }
-        guard let page = try? await StudioPlayAPI.send(
-            StudioPlayEndpoints.answers(postId: momentId, item: item.id, cursor: reset ? nil : next),
-            as: MomentPlayAnswersPage.self
-        ) else { return failed = true }
-        rows = reset ? page.answers : rows + page.answers
-        next = page.nextCursor
-    }
-
-    private func remove(_ row: MomentPlayAnswersPage.Row) async {
-        guard await (try? StudioPlayAPI.send(StudioPlayEndpoints.removeAnswer(postId: momentId, item: item.id, answer: row.id))) != nil
-        else { return }
-        rows.removeAll { $0.id == row.id }
     }
 }
 

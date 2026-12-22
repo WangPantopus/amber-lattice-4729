@@ -2,14 +2,9 @@
 //  BillDetailView.swift
 //  Pantopus
 //
-//  Read-mostly Bill detail. Built on the shared `ContentDetailShell`
-//  (T2.6 archetype). Fetches the parent bills list to find the matching
-//  row by id, then renders payee + amount header, status / due / paid
-//  meta rows, and the splits (read-only — backend has no POST for
-//  splits today, see parity audit).
-//
-//  Actions: "Mark paid" + "Remove" — both go via
-//  `PUT /api/homes/:id/bills/:billId`. Remove is a soft delete with
+//  Read-mostly Bill detail on the shared `ContentDetailShell`: finds the row by id in the parent bills list, then
+//  renders the payee + amount header, the status / due / paid rows and the splits (read-only: the backend has no POST
+//  for splits). "Mark paid" and "Remove" both go via `PUT /api/homes/:id/bills/:billId`; Remove is a soft delete with
 //  `status: "cancelled"` because there's no DELETE handler.
 //
 
@@ -226,6 +221,7 @@ private struct LoadingShell: View {
                 .padding(.horizontal, Spacing.s4)
             }
         )
+        .headerBeside()
     }
 }
 
@@ -245,7 +241,7 @@ private struct ErrorShell: View {
                     subcopy: message,
                     cta: EmptyState.CTA(title: "Try again") { onRetry() }
                 )
-                .frame(height: 400)
+                .homeStateFrame()
             }
         )
     }
@@ -336,6 +332,8 @@ private struct LoadedShell: View {
                 }
             }
         )
+        // On a big screen: the bill and its button in a panel, its details and split beside it.
+        .headerBeside()
     }
 }
 

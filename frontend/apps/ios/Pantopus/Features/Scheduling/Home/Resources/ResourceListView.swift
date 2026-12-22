@@ -88,11 +88,13 @@ struct ResourceListView: View {
 
     private var loadedFrame: some View {
         ScrollView {
-            VStack(spacing: 9) {
-                ForEach(viewModel.items) { item in
+            // Two across where the window holds two phone-wide columns; one under another elsewhere.
+            WideColumns {
+                ForEach(Array(viewModel.items.enumerated()), id: \.element.id) { index, item in
                     ResourceRow(item: item, dim: isOffline) {
                         viewModel.openDetail(item.id)
                     }
+                    .schedulingSection(index.isMultiple(of: 2) ? .leading : .trailing, order: index, spacing: 9)
                 }
             }
             .padding(.horizontal, Spacing.s3)
@@ -106,20 +108,24 @@ struct ResourceListView: View {
 
     private var emptyFrame: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 9) {
-                explainerCard
-                Text("Templates")
-                    .font(.system(size: 11, weight: .bold))
-                    .tracking(0.6)
-                    .foregroundStyle(Theme.Color.appTextSecondary)
-                    .padding(.horizontal, 2)
-                    .padding(.top, Spacing.s1)
-                    .accessibilityAddTraits(.isHeader)
-                ForEach(ResourceListViewModel.templates) { template in
-                    TemplateRow(template: template) {
-                        viewModel.openTemplate(template)
+            // What it is for on the left and the templates on the right where the window holds two phone-wide columns.
+            WideColumns {
+                explainerCard.schedulingSection(.leading, order: 0)
+                VStack(alignment: .leading, spacing: 9) {
+                    Text("Templates")
+                        .font(.system(size: 11, weight: .bold))
+                        .tracking(0.6)
+                        .foregroundStyle(Theme.Color.appTextSecondary)
+                        .padding(.horizontal, 2)
+                        .padding(.top, Spacing.s1)
+                        .accessibilityAddTraits(.isHeader)
+                    ForEach(ResourceListViewModel.templates) { template in
+                        TemplateRow(template: template) {
+                            viewModel.openTemplate(template)
+                        }
                     }
                 }
+                .schedulingSection(.trailing, order: 1, spacing: 9)
             }
             .padding(.horizontal, Spacing.s3)
             .padding(.top, Spacing.s3)
@@ -159,8 +165,8 @@ struct ResourceListView: View {
 
     private var loadingFrame: some View {
         ScrollView {
-            VStack(spacing: 9) {
-                ForEach(0..<5, id: \.self) { _ in
+            WideColumns {
+                ForEach(0..<5, id: \.self) { index in
                     HStack(spacing: 11) {
                         Shimmer(width: 40, height: 40, cornerRadius: 11)
                         VStack(alignment: .leading, spacing: 7) {
@@ -178,6 +184,7 @@ struct ResourceListView: View {
                             .stroke(Theme.Color.appBorder, lineWidth: 1)
                     )
                     .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+                    .schedulingSection(index.isMultiple(of: 2) ? .leading : .trailing, order: index, spacing: 9)
                 }
             }
             .padding(.horizontal, Spacing.s3)
@@ -208,7 +215,7 @@ struct ResourceListView: View {
             .frame(maxWidth: 160)
             .padding(.top, Spacing.s2)
         }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .centeredClearOfFold()
         .padding(.horizontal, Spacing.s6)
     }
 }

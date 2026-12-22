@@ -16,10 +16,13 @@ struct BusinessLocationEditorView: View {
     @State private var confirmsStreet = false
     @State private var confirmsRemoval = false
     @State private var holiday: HolidayDraft?
+    /// Closes the editor where it is open beside the list; nil in its sheet, which it dismisses.
+    private let onClose: (@MainActor () -> Void)?
     @Environment(\.dismiss) private var dismiss
 
-    init(viewModel: BusinessLocationEditorViewModel) {
+    init(viewModel: BusinessLocationEditorViewModel, onClose: (@MainActor () -> Void)? = nil) {
         _viewModel = State(initialValue: viewModel)
+        self.onClose = onClose
     }
 
     var body: some View {
@@ -29,7 +32,7 @@ struct BusinessLocationEditorView: View {
             isValid: true,
             isDirty: viewModel.hasChanges,
             isSaving: viewModel.isSaving,
-            onClose: { dismiss() },
+            onClose: close,
             onCommit: {},
             content: { content }
         )
@@ -38,7 +41,8 @@ struct BusinessLocationEditorView: View {
             suggestions.findNear()
             await viewModel.load()
         }
-        .onChange(of: viewModel.isRemoved) { _, gone in if gone { dismiss() } }
+        .onChange(of: viewModel.isRemoved) { _, gone in if gone { close() } }
+        .hasUnsavedChanges(viewModel.hasChanges)
         .interactiveDismissDisabled(viewModel.hasChanges || viewModel.isSaving || viewModel.isSavingHours)
         .sheet(item: $holiday) { draft in
             HolidayHoursSheet(draft: draft, viewModel: viewModel)
@@ -57,6 +61,14 @@ struct BusinessLocationEditorView: View {
                 + (viewModel.saved.isMain ? " Another location becomes your main one." : ""))
         }
         .accessibilityIdentifier("locationEditor")
+    }
+
+    private func close() {
+        if let onClose {
+            onClose()
+        } else {
+            dismiss()
+        }
     }
 
     @ViewBuilder private var content: some View {
@@ -247,6 +259,8 @@ struct BusinessLocationEditorView: View {
                     suggestions.dismiss()
                     await viewModel.save()
                 }
+                // In two columns it spans both: a button's width, not a banner's.
+                .padBottomActionWidth()
                 .accessibilityIdentifier("locationEditor.save")
             } else {
                 Text("You can see this location but not change it.")

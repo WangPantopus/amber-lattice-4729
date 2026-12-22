@@ -21,6 +21,8 @@ struct PulseConversationReplyView: View {
     let onHelpful: () -> Void
     let onThank: () -> Void
     let onMenu: () -> Void
+    /// The dialogs of that menu on a big screen, on a clear view that sits behind the ⋯. `nil`: the page presents them.
+    var menuDialogs: AnyView?
 
     private var authorName: String {
         let name = reply.author?.displayName ?? ""
@@ -109,6 +111,7 @@ struct PulseConversationReplyView: View {
             .buttonStyle(.plain)
             .accessibilityLabel("Reply options")
             .accessibilityIdentifier("pulseReplyMenu_\(reply.id)")
+            .background { menuDialogs }
         }
     }
 

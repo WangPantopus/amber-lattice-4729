@@ -240,6 +240,8 @@ struct PayWalletPersonPicker: View {
             }
             .searchable(text: $search, prompt: "Search your connections")
             .refreshable { await load() }
+            // Page-sized on an iPad: the list in a reading column, not the sheet's whole width.
+            .readableColumn()
             .navigationTitle(mode == .pay ? "Pay someone" : "Request money")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {

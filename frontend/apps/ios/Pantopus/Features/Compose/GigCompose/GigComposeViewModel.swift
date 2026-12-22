@@ -1533,3 +1533,14 @@ public struct GigChecklistLink: Hashable, Sendable {
         self.itemId = itemId
     }
 }
+
+// MARK: - Steps listed beside the wizard on a big screen
+
+extension GigComposeViewModel: WizardStepNaming {
+    /// The steps' short names, listed down the left of the wizard on a big screen (`WizardShell`).
+    var stepNames: [String] {
+        Self.stepNameList
+    }
+
+    private static let stepNameList = ["Describe it", "Details", "Budget", "Review"]
+}

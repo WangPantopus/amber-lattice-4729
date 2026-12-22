@@ -7,7 +7,8 @@
 //  total · kind badge · status pill · line items · platform fee), the Send
 //  sheet (named invoice · pay-link · counter QR), a paid row's payment and
 //  refund sheet, and a destructive Void behind a confirm. Sending, voiding
-//  and refunding follow the server's `finance.manage`.
+//  and refunding follow the server's `finance.manage`. On a big screen the
+//  picked one opens beside the list: its lines and actions, or its payment.
 //
 //  Mirrors RN `src/components/business/tabs/InvoicesTab.tsx` and Android
 //  `BusinessInvoicesScreen.kt`.
@@ -21,7 +22,11 @@ public struct BusinessInvoicesView: View {
     @State private var sendModel: BusinessSendViewModel?
     @State private var voidTarget: BusinessInvoiceRow?
     @State private var paymentTarget: MoneyPaymentTarget?
-    @State private var shareItem: MoneyShareItem?
+    /// The one open beside the list, on a big screen, and the filter it was listed under.
+    @State private var opened: BusinessInvoiceRow?
+    @State private var openedUnder = BusinessInvoiceFilter.all
+    /// Its payment has a refund in flight: it stays open until the answer is in.
+    @State private var isRefunding = false
     private let onOpenPayouts: (@MainActor () -> Void)?
 
     public init(businessId: String, onOpenPayouts: (@MainActor () -> Void)? = nil) {
@@ -36,82 +41,74 @@ public struct BusinessInvoicesView: View {
     }
 
     public var body: some View {
-        content
-            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
-            .background(Theme.Color.appBg)
-            .navigationTitle(viewModel.showsPayLinks ? "Invoices & links" : "Invoices")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                if viewModel.canManage {
-                    ToolbarItem(placement: .topBarTrailing) {
-                        Button { openSend() } label: {
-                            Icon(.plus, size: 18, strokeWidth: 2.4, color: Theme.Color.business)
-                        }
-                        .accessibilityLabel("New invoice")
-                        .accessibilityIdentifier("businessInvoices.new")
+        ListBesideDetail(opened: openedId) { beside in
+            list(beside: beside)
+        } detail: { _ in
+            if let opened { detail(opened).readableColumn() }
+        } placeholder: {
+            placeholder
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+        .background(Theme.Color.appBg)
+        .navigationTitle(viewModel.showsPayLinks ? "Invoices & links" : "Invoices")
+        .navigationBarTitleDisplayMode(.inline)
+        // Beside the list too a refund finishes before its payment can be left, as in its sheet.
+        .navigationBarBackButtonHidden(isRefunding)
+        .swipeBackDisabled(isRefunding)
+        .toolbar {
+            if viewModel.canManage {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button { openSend() } label: {
+                        Icon(.plus, size: 18, strokeWidth: 2.4, color: Theme.Color.business)
                     }
+                    .disabled(isRefunding)
+                    .accessibilityLabel("New invoice")
+                    .accessibilityIdentifier("businessInvoices.new")
                 }
             }
-            .offlineBanner(isOffline: !NetworkMonitor.shared.isOnline)
-            .accessibilityIdentifier("businessInvoices.screen")
-            .task { await viewModel.load() }
-            // Its own task: the iOS 18 SDK cancels a refresh task when the list redraws (PR 4536).
-            .refreshable { await Task { await viewModel.refresh() }.value }
-            .sheet(item: $sendModel) { model in
-                CreateBusinessInvoiceSheet(
-                    viewModel: model,
-                    onSent: { message in
+        }
+        .offlineBanner(isOffline: !NetworkMonitor.shared.isOnline)
+        .accessibilityIdentifier("businessInvoices.screen")
+        .task { await viewModel.load() }
+        .onChange(of: viewModel.state) { _, state in follow(state) }
+        .sheet(item: $sendModel) { model in
+            CreateBusinessInvoiceSheet(
+                viewModel: model,
+                onSent: { message in
+                    sendModel = nil
+                    Task { await viewModel.didSend(message) }
+                },
+                onDismiss: {
+                    sendModel = nil
+                    Task { await viewModel.refresh() }
+                },
+                onOpenPayouts: onOpenPayouts.map { open in
+                    {
                         sendModel = nil
-                        Task { await viewModel.didSend(message) }
-                    },
-                    onDismiss: {
-                        sendModel = nil
-                        Task { await viewModel.refresh() }
-                    },
-                    onOpenPayouts: onOpenPayouts.map { open in
-                        {
-                            sendModel = nil
-                            open()
-                        }
+                        open()
                     }
-                )
-                // A long editor: a page-sized sheet on an iPad; phones keep their sheet.
-                .presentationSizingPageOnIPad()
-            }
-            .sheet(item: $paymentTarget) { target in
-                BusinessPaymentDetailSheet(
-                    businessId: viewModel.businessId,
-                    paymentId: target.id,
-                    canRefund: viewModel.canRefund
-                ) { Task { await viewModel.refresh() } }
-            }
-            .sheet(item: $shareItem) { item in
-                SystemShareSheet(items: item.items)
-            }
-            .confirmationDialog(
-                voidTarget?.voidWords.title ?? "Void invoice?",
-                isPresented: voidBinding,
-                titleVisibility: .visible,
-                presenting: voidTarget
-            ) { row in
-                Button(row.voidWords.confirm, role: .destructive) {
-                    let id = row.id
-                    voidTarget = nil
-                    Task { await viewModel.voidInvoice(id: id) }
                 }
-                .accessibilityIdentifier("businessInvoices_voidConfirm")
-                Button(row.voidWords.keep, role: .cancel) { voidTarget = nil }
-            } message: { row in
-                Text(row.voidWords.message)
-            }
-            .overlay(alignment: .bottom) { actionToast }
+            )
+        }
+        .sheet(item: $paymentTarget) { target in
+            BusinessPaymentDetailSheet(
+                businessId: viewModel.businessId,
+                paymentId: target.id,
+                canRefund: viewModel.canRefund
+            ) { Task { await viewModel.refresh() } }
+        }
+        .modifier(asksToVoid(when: opened == nil))
+        .overlay(alignment: .bottom) { actionToast }
     }
 
-    private var voidBinding: Binding<Bool> {
-        Binding(
-            get: { voidTarget != nil },
-            set: { if !$0 { voidTarget = nil } }
-        )
+    /// The Void confirmation: on an iPad it points at what it is on, so one open beside the list asks from its own card.
+    private func asksToVoid(when here: Bool) -> VoidConfirmation {
+        VoidConfirmation(target: $voidTarget, isHere: here) { id in
+            Task {
+                // Not in what was read again: it has left this filter, or is on a later page. Nothing left to do with it.
+                if await viewModel.voidInvoice(id: id), opened?.id == id, !isListed(id) { opened = nil }
+            }
+        }
     }
 
     /// Void follows the server's `finance.manage`.
@@ -174,57 +171,38 @@ public struct BusinessInvoicesView: View {
     /// The chips and every state sit in one vertical scroll view, so the chips scroll with the list. Pinned above the
     /// list in a horizontal scroll view of their own they were the first scroll view under the navigation bar and
     /// were laid out (the accessibility tree lists them) but never painted on iOS 26.
-    private var content: some View {
+    private func list(beside: Bool) -> some View {
         ScrollView {
             VStack(spacing: Spacing.s3) {
                 filterRail
-                stateBody
+                stateBody(beside: beside)
             }
             .padding(.bottom, Spacing.s10)
         }
+        // Its own task: the iOS 18 SDK cancels a refresh task when the list redraws (PR 4536).
+        .refreshable { await Task { await viewModel.refresh() }.value }
         .accessibilityIdentifier("businessInvoices.list")
     }
 
-    @ViewBuilder private var stateBody: some View {
+    @ViewBuilder private func stateBody(beside: Bool) -> some View {
         switch viewModel.state {
         case .loading:
             loadingSkeleton
         case let .loaded(rows):
             LazyVStack(spacing: Spacing.s3) {
                 ForEach(rows) { row in
-                    BusinessInvoiceCard(
-                        row: row,
-                        showsPayLinks: viewModel.showsPayLinks,
-                        showsExtras: viewModel.showsExtras,
-                        onVoid: voidAction,
-                        onOpenPayment: openPaymentAction,
-                        onCopied: { viewModel.didCopyLink() },
-                        onShare: { shareItem = $0 }
-                    )
-                    .onAppear {
-                        if row.id == rows.last?.id {
-                            Task { await viewModel.loadMoreIfNeeded() }
+                    card(row, beside: beside)
+                        .onAppear {
+                            if row.id == rows.last?.id {
+                                Task { await viewModel.loadMoreIfNeeded() }
+                            }
                         }
-                    }
                 }
             }
             .padding(.horizontal, Spacing.s4)
         case .empty:
-            EmptyState(
-                icon: .receiptText,
-                headline: viewModel.filter == .all
-                    ? "No invoices yet"
-                    : "No \(viewModel.filter.label.lowercased()) invoices",
-                subcopy: viewModel.showsPayLinks
-                    ? "Send an invoice or a pay-link to get paid for your work."
-                    : "Create an invoice to bill a customer after service delivery.",
-                cta: viewModel.canManage
-                    ? EmptyState.CTA(title: "New invoice") { await MainActor.run { openSend() } }
-                    : nil,
-                tint: Theme.Color.businessBg,
-                accent: Theme.Color.business
-            )
-            .accessibilityIdentifier("businessInvoices.empty")
+            // Beside the list it has the other side to itself (`placeholder`), unless something is still open there.
+            if !beside || opened != nil { nothingYet }
         case let .error(message):
             EmptyState(
                 icon: .alertCircle,
@@ -236,6 +214,43 @@ public struct BusinessInvoicesView: View {
             )
             .accessibilityIdentifier("businessInvoices.error")
         }
+    }
+
+    /// Beside the list a tap opens it, with its lines and actions; elsewhere the card has them.
+    private func card(_ row: BusinessInvoiceRow, beside: Bool) -> BusinessInvoiceCard {
+        if beside {
+            return BusinessInvoiceCard(
+                row: row,
+                showsPayLinks: viewModel.showsPayLinks,
+                onOpen: { open(row) },
+                isOpen: opened?.id == row.id
+            )
+        }
+        return BusinessInvoiceCard(
+            row: row,
+            showsPayLinks: viewModel.showsPayLinks,
+            showsExtras: viewModel.showsExtras,
+            onVoid: voidAction,
+            onOpenPayment: openPaymentAction
+        ) { viewModel.didCopyLink() }
+    }
+
+    private var nothingYet: some View {
+        EmptyState(
+            icon: .receiptText,
+            headline: viewModel.filter == .all
+                ? "No invoices yet"
+                : "No \(viewModel.filter.label.lowercased()) invoices",
+            subcopy: viewModel.showsPayLinks
+                ? "Send an invoice or a pay-link to get paid for your work."
+                : "Create an invoice to bill a customer after service delivery.",
+            cta: viewModel.canManage
+                ? EmptyState.CTA(title: "New invoice") { await MainActor.run { openSend() } }
+                : nil,
+            tint: Theme.Color.businessBg,
+            accent: Theme.Color.business
+        )
+        .accessibilityIdentifier("businessInvoices.empty")
     }
 
     private var loadingSkeleton: some View {
@@ -267,9 +282,11 @@ public struct BusinessInvoicesView: View {
             .foregroundStyle(Theme.Color.appTextInverse)
             .padding(.horizontal, Spacing.s4)
             .padding(.vertical, Spacing.s3)
-            .frame(maxWidth: .infinity, alignment: .leading)
+            // Across a phone; no wider than any toast on a big screen, and on one side of the Duo's fold.
+            .frame(maxWidth: ToastView.maximumWidth, alignment: .leading)
             .background(background)
             .clipShape(RoundedRectangle(cornerRadius: Radii.md, style: .continuous))
+            .besideFold()
             .padding(Spacing.s4)
             .accessibilityIdentifier("businessInvoices.actionToast")
             .onTapGesture { viewModel.clearAction() }
@@ -277,6 +294,124 @@ public struct BusinessInvoicesView: View {
                 try? await Task.sleep(nanoseconds: 3_000_000_000)
                 viewModel.clearAction()
             }
+    }
+}
+
+// MARK: - Beside the list
+
+private extension BusinessInvoicesView {
+    var openedId: Binding<String?> {
+        Binding(get: { opened?.id }, set: { if $0 == nil, !isRefunding { opened = nil } })
+    }
+
+    func open(_ row: BusinessInvoiceRow) {
+        guard !isRefunding else { return }
+        opened = row
+        openedUnder = viewModel.filter
+    }
+
+    func isListed(_ id: String) -> Bool {
+        guard case let .loaded(rows) = viewModel.state else { return false }
+        return rows.contains { $0.id == id }
+    }
+
+    /// The list was read again: the open one shows as it is now. One another filter leaves out closes, and so does an
+    /// invoice this one no longer has, once there is no later page it could be on (reading again brings the first). A
+    /// payment stays, with what its refund answered, though a refund can take it out of "Paid".
+    func follow(_ state: BusinessInvoicesState) {
+        guard let open = opened, !isRefunding else { return }
+        let listed: [BusinessInvoiceRow]
+        switch state {
+        case let .loaded(rows): listed = rows
+        case .empty: listed = []
+        case .loading, .error: return
+        }
+        if let now = listed.first(where: { $0.id == open.id }) {
+            opened = now
+            openedUnder = viewModel.filter
+        } else if openedUnder != viewModel.filter || (open.paymentId == nil && !viewModel.hasMore) {
+            opened = nil
+        }
+    }
+
+    /// A paid one's payment, with its refund; any other with its lines and what can be done with it.
+    @ViewBuilder func detail(_ row: BusinessInvoiceRow) -> some View {
+        if let paymentId = row.paymentId, viewModel.opensPayments {
+            BusinessPaymentDetailSheet(
+                businessId: viewModel.businessId,
+                paymentId: paymentId,
+                canRefund: viewModel.canRefund,
+                isBesideList: true,
+                items: row.lineItems,
+                onChanged: { Task { await viewModel.refresh() } },
+                onRefunding: { isRefunding = $0 }
+            )
+        } else {
+            ScrollView {
+                VStack(alignment: .leading, spacing: Spacing.s4) {
+                    Text("\(row.kindLabel) · \(row.recipientName)")
+                        .scaledFont(22, weight: .bold)
+                        .foregroundStyle(Theme.Color.appText)
+                        .accessibilityAddTraits(.isHeader)
+                    BusinessInvoiceCard(
+                        row: row,
+                        showsPayLinks: viewModel.showsPayLinks,
+                        showsExtras: viewModel.showsExtras,
+                        onVoid: voidAction,
+                        onOpenPayment: nil
+                    ) { viewModel.didCopyLink() }
+                        .modifier(asksToVoid(when: opened != nil))
+                }
+                .padding(Spacing.s4)
+            }
+            .accessibilityIdentifier("businessInvoices.opened")
+        }
+    }
+
+    /// Beside the list while none is open.
+    @ViewBuilder var placeholder: some View {
+        switch viewModel.state {
+        case .loaded:
+            Text(viewModel.showsPayLinks
+                ? "Pick an invoice, a pay-link or a payment to see it here."
+                : "Pick an invoice to see it here.")
+                .scaledFont(15)
+                .foregroundStyle(Theme.Color.appTextSecondary)
+                .multilineTextAlignment(.center)
+                .padding(Spacing.s6)
+                .accessibilityIdentifier("businessInvoices.besidePlaceholder")
+        case .empty:
+            nothingYet
+        case .loading, .error:
+            EmptyView()
+        }
+    }
+}
+
+/// The confirmation a Void asks for, with the words of the one being voided.
+private struct VoidConfirmation: ViewModifier {
+    @Binding var target: BusinessInvoiceRow?
+    /// Asked from this view.
+    let isHere: Bool
+    let onVoid: @MainActor (String) -> Void
+
+    func body(content: Content) -> some View {
+        content.confirmationDialog(
+            target?.voidWords.title ?? "Void invoice?",
+            isPresented: Binding(get: { isHere && target != nil }, set: { if !$0 { target = nil } }),
+            titleVisibility: .visible,
+            presenting: target
+        ) { row in
+            Button(row.voidWords.confirm, role: .destructive) {
+                let id = row.id
+                target = nil
+                onVoid(id)
+            }
+            .accessibilityIdentifier("businessInvoices_voidConfirm")
+            Button(row.voidWords.keep, role: .cancel) { target = nil }
+        } message: { row in
+            Text(row.voidWords.message)
+        }
     }
 }
 

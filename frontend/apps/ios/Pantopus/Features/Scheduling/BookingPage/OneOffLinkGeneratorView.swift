@@ -154,6 +154,7 @@ public struct OneOffLinkGeneratorView: View {
                         .fill(.ultraThinMaterial)
                 }
                 .background(Theme.Color.appSurface.opacity(0.6))
+                .topBarSpansWindow()
             }
             .accessibilityIdentifier("oneOffLinkGenerator.generate")
     }

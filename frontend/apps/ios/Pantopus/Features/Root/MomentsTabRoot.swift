@@ -102,7 +102,9 @@ public struct MomentsTabRoot: View {
         }
         .sheet(isPresented: $showsAreaPicker) {
             MomentsAreaPicker(viewModel: map) { showsAreaPicker = false }
-                .presentationDetents([.medium])
+                // The card's height on an iPad: a list has none of its own.
+                .frame(idealHeight: 280)
+                .presentationDetentsFittingContentOnIPad([.medium])
                 .presentationBackground(Theme.Color.appSurface)
         }
         // Everywhere else it's full screen. A fold that moves it into the card takes the cover down without ending
