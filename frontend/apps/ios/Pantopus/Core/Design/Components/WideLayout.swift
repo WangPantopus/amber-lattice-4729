@@ -146,7 +146,8 @@ struct WideColumns<Content: View>: View {
             gap: WideLayout.gap,
             minimumColumn: WideLayout.columnMinimum(hinge: hinge),
             oneColumnWhenOneSided: true,
-            oneSidedWidth: columnWidth - 2 * Spacing.s4
+            oneSidedWidth: columnWidth - 2 * Spacing.s4,
+            oneSidedMargins: 2 * Spacing.s4
         ) {
             content()
         }

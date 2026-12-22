@@ -177,6 +177,7 @@ public struct SearchListShell<Result: Hashable & Sendable, Row: View>: View {
                 Icon(.chevronLeft, size: 22, color: Theme.Color.appText)
                     .frame(width: 44, height: 44)
                     .contentShape(Rectangle())
+                    .pointerHighlight()
             }
             .buttonStyle(.plain)
             .accessibilityLabel("Cancel search")
@@ -200,6 +201,7 @@ public struct SearchListShell<Result: Hashable & Sendable, Row: View>: View {
                         Icon(.x, size: 16, color: Theme.Color.appTextSecondary)
                             .frame(width: 32, height: 32)
                             .contentShape(Rectangle())
+                            .pointerHighlight(cornerRadius: Radii.pill)
                     }
                     .buttonStyle(.plain)
                     .accessibilityLabel("Clear search")

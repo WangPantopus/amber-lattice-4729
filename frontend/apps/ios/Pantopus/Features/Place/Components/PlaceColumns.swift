@@ -140,11 +140,18 @@ struct PlaceColumnsLayout: Layout {
     /// written order instead of the other side squeezed beside a blank half. Off for Your Place and At home, as before.
     var oneColumnWhenOneSided = false
     /// The widest that one column gets, centred (`oneColumnWhenOneSided`): a reading width on a screen that took the
-    /// window's width for its two columns.
+    /// window's width for its two columns. A screen no wider than its reading column (`oneSidedWidth` and its margins,
+    /// `oneSidedMargins`) keeps its width, so the column's edges stay in line with what stands around it.
     var oneSidedWidth: CGFloat = .infinity
+    var oneSidedMargins: CGFloat = 0
 
     private func split(width: CGFloat) -> PlaceColumnsSplit? {
         PlaceColumnsSplit(width: width, hinge: hinge, gap: gap, minimumColumn: minimumColumn)
+    }
+
+    /// The one column's width in a screen this wide.
+    private func oneSidedColumn(in width: CGFloat) -> CGFloat {
+        width > oneSidedWidth + oneSidedMargins ? oneSidedWidth : width
     }
 
     /// Which column each balanced section went in, kept while the columns and the sections stay, so a section that
@@ -169,7 +176,7 @@ struct PlaceColumnsLayout: Layout {
         }
         let columns = columns(subviews, split: split, width: width, cache: &cache)
         if oneSided(columns, split: split) {
-            return CGSize(width: width, height: Self.frames(subviews[...], width: min(width, oneSidedWidth), trims: false).height)
+            return CGSize(width: width, height: Self.frames(subviews[...], width: oneSidedColumn(in: width), trims: false).height)
         }
         let leading = Self.frames(columns.leading, width: split.leadingWidth, trims: true)
         let trailing = Self.frames(columns.trailing, width: split.trailingWidth, trims: true)
@@ -183,7 +190,7 @@ struct PlaceColumnsLayout: Layout {
         }
         let columns = columns(subviews, split: split, width: bounds.width, cache: &cache)
         if oneSided(columns, split: split) {
-            let column = min(bounds.width, oneSidedWidth)
+            let column = oneSidedColumn(in: bounds.width)
             Self.place(
                 subviews[...],
                 at: CGPoint(x: bounds.minX + ((bounds.width - column) / 2).rounded(.down), y: bounds.minY),
@@ -241,11 +248,13 @@ struct PlaceColumnsLayout: Layout {
         return (leading, trailing)
     }
 
-    /// `oneColumnWhenOneSided` and a column with no section of any height.
+    /// `oneColumnWhenOneSided` and a column with nothing in it: no section taller than the gap it keeps above itself.
     private func oneSided(_ columns: (leading: [LayoutSubview], trailing: [LayoutSubview]), split: PlaceColumnsSplit) -> Bool {
         guard oneColumnWhenOneSided else { return false }
         func empty(_ column: [LayoutSubview], width: CGFloat) -> Bool {
-            !column.contains { $0.sizeThatFits(ProposedViewSize(width: width, height: nil)).height > 0 }
+            !column.contains {
+                $0.sizeThatFits(ProposedViewSize(width: width, height: nil)).height > $0[PlaceColumnKey.self].trimsTop
+            }
         }
         return empty(columns.leading, width: split.leadingWidth) || empty(columns.trailing, width: split.trailingWidth)
     }

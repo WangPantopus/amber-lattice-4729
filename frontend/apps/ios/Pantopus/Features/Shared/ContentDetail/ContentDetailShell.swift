@@ -305,6 +305,7 @@ public struct ContentDetailTopBar: View {
                     Icon(.chevronLeft, size: 22, color: Theme.Color.appText)
                         .frame(width: 44, height: 44)
                         .contentShape(Rectangle())
+                        .pointerHighlight()
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel("Back")
@@ -330,6 +331,7 @@ public struct ContentDetailTopBar: View {
                     Icon(secondaryAction.icon, size: 22, color: Theme.Color.appText)
                         .frame(width: 44, height: 44)
                         .contentShape(Rectangle())
+                        .pointerHighlight()
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel(secondaryAction.accessibilityLabel)
@@ -340,6 +342,7 @@ public struct ContentDetailTopBar: View {
                     Icon(action.icon, size: 22, color: Theme.Color.appText)
                         .frame(width: 44, height: 44)
                         .contentShape(Rectangle())
+                        .pointerHighlight()
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel(action.accessibilityLabel)
@@ -400,6 +403,7 @@ public struct ContentDetailTopBar: View {
         Button { onBack?() } label: {
             Icon(.chevronLeft, size: 22, color: Theme.Color.appText)
                 .frame(width: 44, height: 44)
+                .pointerHighlight()
         }
         .buttonStyle(.plain)
         .accessibilityLabel("Back")
@@ -413,9 +417,11 @@ public struct ContentDetailTopBar: View {
                 Text(text).pulseFont(.button)
                     .padding(.horizontal, Spacing.s2)
                     .frame(minHeight: 44)
+                    .pointerHighlight()
             } else {
                 Icon(action.icon, size: 22, color: Theme.Color.appText)
                     .frame(width: 44, height: 44)
+                    .pointerHighlight()
             }
         }
         .buttonStyle(.plain)
