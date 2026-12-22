@@ -178,7 +178,7 @@ struct MomentsStudioEdit: View {
     let onClose: () -> Void
     @FocusState private var writing: Bool
     /// How the screen is held: on the open Duo sideways and a wide iPad window the picture keeps the left half and the
-    /// controls the right, as in the Studio (`MomentsStudioDuo`).
+    /// controls the right, as in the Studio (`MomentsStudioDuo`); on a table the picture has the half that stands.
     @State private var duo = MomentsDuoScreen()
 
     init(moment: MomentDTO, picture: UIImage?, onSaved: @escaping (MomentDTO) -> Void, onClose: @escaping () -> Void) {
@@ -202,15 +202,13 @@ struct MomentsStudioEdit: View {
                 width: geo.size.width + geo.safeAreaInsets.leading + geo.safeAreaInsets.trailing,
                 height: geo.size.height + geo.safeAreaInsets.top + geo.safeAreaInsets.bottom
             )
-            // Beside the fold (or a big window's middle) the picture has the left half and the controls the right.
-            let divide = duo.pose.isWide ? duo.divide.flatMap { $0.minX > 120 ? $0 : nil } : nil
-            let full = divide.map { CGSize(width: $0.minX, height: screen.height) } ?? screen
-            let controlsLeading = divide.map { $0.maxX + 7.5 } ?? 0
+            let halves = MomentsStudioEditHalves(duo, moment: model.moment, screen: screen, safe: geo.safeAreaInsets)
+            let full = halves.picture
             // Whole as posted (phase 5 A), else today's fill: the stamps sit on the frame the picture is drawn in.
             let frame = MomentsStudioEditWhole.frame(of: model.moment, picture: pictureSize, in: full)
             let aspect = frame.width / max(frame.height, 1)
             let safe = MomentsStudioEditWhole.safe(of: model.moment, aspect: aspect)
-            let startScale = min(max(Double(full.width / max(frame.width, 1)), 0.25), 4)
+            let startScale = min(max(Double(halves.stampWidth / max(frame.width, 1)), 0.25), 4)
             ZStack {
                 Color.black
                 if model.moment.kind == .text {
@@ -246,11 +244,11 @@ struct MomentsStudioEdit: View {
                 }
             }
             .frame(width: full.width, height: full.height)
-            .frame(width: screen.width, height: screen.height, alignment: .leading)
+            .frame(width: screen.width, height: screen.height, alignment: halves.alignment)
             .background(Color.black)
-            .overlay(alignment: .top) { topRow(safeTop: geo.safeAreaInsets.top).padding(.leading, controlsLeading) }
+            .overlay(alignment: .top) { topRow(safeTop: halves.controlsTop).padding(.leading, halves.controlsLeading) }
             .onChange(of: frame, initial: true) { _, _ in model.placing = StudioEditPlacing(startScale: startScale, safe: safe) }
-            .overlay(alignment: .bottom) { lower(safeBottom: geo.safeAreaInsets.bottom).padding(.leading, controlsLeading) }
+            .overlay(alignment: .bottom) { lower(safeBottom: halves.controlsBottom).padding(.leading, halves.controlsLeading) }
             .ignoresSafeArea()
         }
         .environment(\.colorScheme, .dark)

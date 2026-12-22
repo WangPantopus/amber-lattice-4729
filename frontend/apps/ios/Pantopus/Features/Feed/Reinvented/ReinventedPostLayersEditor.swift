@@ -4,7 +4,8 @@
 //
 //  The page that Stamp, Play and Illuminate open from the Post composer (`ReinventedPostLayers.swift`): the post's first
 //  photo, whole, with what was placed on it, and the two tools. On a phone the words are above the photo and the tools
-//  under it; on a big screen held sideways the photo has the left half to itself.
+//  under it; on a big screen held sideways the photo has the left half to itself, and on the Duo standing on a table the
+//  half that stands.
 //
 
 import SwiftUI
@@ -22,7 +23,8 @@ struct ReinventedPostLayersEditor: View {
     @State private var shownTool: PulseComposeLayerTool = .stamp
     @State private var opened = false
     /// How the screen is held: on the open Duo sideways and a wide iPad window the photo has the left half and the words,
-    /// Done and the tools the right one, where a tool opens as a panel over them (`studioToolSheet`), as in the Studio.
+    /// Done and the tools the right one, where a tool opens as a panel over them (`studioToolSheet`), as in the Studio;
+    /// standing on a table, the photo has the half that stands and the rest the flat one.
     @State private var duo = MomentsDuoScreen()
 
     var body: some View {
@@ -132,16 +134,26 @@ struct ReinventedPostLayersEditor: View {
     }
 }
 
-/// The editor on a big screen held sideways: the photo as large as the half before the fold (or the middle) lets it be,
-/// and at the top of the other half the words with Done, then the two tools. Nil elsewhere: the photo between them.
+/// The editor in two halves, on a big screen held sideways and on the Duo standing on a table: the photo as large as the
+/// half before the fold (or the middle) lets it be, and at the top of the other half the words with Done, then the two
+/// tools. Nil elsewhere: the photo between them.
 private struct PostLayersHalves: Layout {
-    private let photoWidth: CGFloat
-    private let controlsLeading: CGFloat
+    /// Where the photo ends, and where the controls start; nil across the way the halves share.
+    private let photoWidth: CGFloat?
+    private let photoHeight: CGFloat?
+    private let controls: CGPoint
 
     init?(_ duo: MomentsDuoScreen) {
+        if duo.pose == .table, let fold = duo.fold {
+            photoWidth = nil
+            photoHeight = max(fold.minY - duo.insets.top, 0)
+            controls = CGPoint(x: 0, y: fold.maxY + 7.5 - duo.insets.top)
+            return
+        }
         guard duo.pose.isWide, let divide = duo.divide, divide.minX > 120 else { return nil }
         photoWidth = divide.minX - duo.insets.leading
-        controlsLeading = divide.maxX + 7.5 - duo.insets.leading
+        photoHeight = nil
+        controls = CGPoint(x: divide.maxX + 7.5 - duo.insets.leading, y: 0)
     }
 
     func sizeThatFits(proposal: ProposedViewSize, subviews _: Subviews, cache _: inout ()) -> CGSize {
@@ -151,10 +163,12 @@ private struct PostLayersHalves: Layout {
     /// The words, the photo, the tools: the order they are read in, and the phone's from top to bottom.
     func placeSubviews(in bounds: CGRect, proposal _: ProposedViewSize, subviews: Subviews, cache _: inout ()) {
         guard subviews.count == 3 else { return }
-        let side = ProposedViewSize(width: max(bounds.width - controlsLeading, 0), height: nil)
-        let left = bounds.minX + controlsLeading
-        subviews[0].place(at: CGPoint(x: left, y: bounds.minY), proposal: side)
-        subviews[1].place(at: bounds.origin, proposal: ProposedViewSize(width: photoWidth, height: bounds.height))
-        subviews[2].place(at: CGPoint(x: left, y: bounds.minY + subviews[0].sizeThatFits(side).height), proposal: side)
+        let side = ProposedViewSize(width: max(bounds.width - controls.x, 0), height: nil)
+        let photo = ProposedViewSize(width: photoWidth ?? bounds.width, height: photoHeight ?? bounds.height)
+        let left = bounds.minX + controls.x
+        let top = bounds.minY + controls.y
+        subviews[0].place(at: CGPoint(x: left, y: top), proposal: side)
+        subviews[1].place(at: bounds.origin, proposal: photo)
+        subviews[2].place(at: CGPoint(x: left, y: top + subviews[0].sizeThatFits(side).height), proposal: side)
     }
 }

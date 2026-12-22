@@ -129,6 +129,22 @@ struct MomentsDuoScreen: Equatable {
         CGRect(x: 0, y: 0, width: fold?.minX ?? size.width / 2, height: size.height)
     }
 
+    // MARK: - Standing on a table (boards T1–T3)
+
+    /// The Moment's tall shape in the middle of the half that stands, as tall as it is; nil in every other pose.
+    var tableFrame: CGRect? {
+        guard pose == .table, let fold else { return nil }
+        let width = min((fold.minY * 9 / 16).rounded(), size.width)
+        return CGRect(x: ((size.width - width) / 2).rounded(), y: 0, width: width, height: fold.minY)
+    }
+
+    /// The half that lies flat, 16 pt in from the fold and the screen's edges.
+    var flatHalf: CGRect {
+        let top = (fold?.maxY ?? size.height / 2) + Spacing.s4
+        let bottom = size.height - max(insets.bottom, Spacing.s4)
+        return CGRect(x: Spacing.s4, y: top, width: max(size.width - 2 * Spacing.s4, 0), height: max(bottom - top, 0))
+    }
+
     /// Half folded like a book: how far in the controls centred under a whole-screen page start, so they stand past the
     /// fold, in the half that has the camera's and the text card's; 0 in every other pose.
     var pastFold: CGFloat {
