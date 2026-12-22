@@ -54,7 +54,7 @@ struct SharedThing: View {
         ZStack {
             switch thing {
             case .media:
-                if let picture { photo(picture).transition(.opacity) }
+                if let picture { photo(picture).transition(.opacity) } else { waiting.transition(.opacity) }
             case let .link(title, site):
                 if let words = title ?? site { page(words, site: title == nil ? nil : site).transition(.opacity) }
             case let .words(words):
@@ -69,6 +69,22 @@ struct SharedThing: View {
         // A link has no words until it is read.
         .accessibilityHidden(thing.spoken.isEmpty)
         .accessibilityIdentifier("shareIn.thing")
+    }
+
+    /// Until the picture is there, and where none can be made from the file: its place, quietly.
+    private var waiting: some View {
+        Self.corner
+            .fill(ShareColor.ghost)
+            .overlay {
+                Image(systemName: isOnlyVideo ? "video" : "photo")
+                    .font(.system(size: 28))
+                    .foregroundStyle(.secondary)
+            }
+            .aspectRatio(4 / 3, contentMode: .fit)
+    }
+
+    private var isOnlyVideo: Bool {
+        if case .media(photos: 0, _) = thing { true } else { false }
     }
 
     /// Whole, and never larger than its own pixels. What is drawn on it goes by the picture, so the most it may take comes
