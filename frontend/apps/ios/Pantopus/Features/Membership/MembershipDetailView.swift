@@ -765,7 +765,8 @@ public struct MembershipDetailView: View {
         .padding(Spacing.s5)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(Theme.Color.appSurface)
-        .closesOnEscape("Not now") { viewModel.isRefundSheetPresented = false }
+        // Not while it is on its way: only this card says when it failed.
+        .closesOnEscape("Not now", enabled: !viewModel.isRequestingRefund) { viewModel.isRefundSheetPresented = false }
         .presentationDetentsFittingContentOnIPad([.medium, .large])
         .accessibilityIdentifier("membershipRefundSheet")
     }
@@ -823,7 +824,7 @@ public struct MembershipDetailView: View {
         .padding(Spacing.s5)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(Theme.Color.appSurface)
-        .closesOnEscape("Cancel") { viewModel.isTierPickerPresented = false }
+        .closesOnEscape("Cancel", enabled: !viewModel.isChangingTier) { viewModel.isTierPickerPresented = false }
         .presentationDetentsFittingContentOnIPad([.medium, .large])
         .accessibilityIdentifier("membershipTierPicker")
     }

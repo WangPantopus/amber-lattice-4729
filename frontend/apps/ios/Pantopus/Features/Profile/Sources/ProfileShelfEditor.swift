@@ -238,7 +238,7 @@ struct ProfileShelfEditor: View {
                 .accessibilityLabel("Close")
             }
         }
-        .closesOnEscape(perform: close)
+        .closesOnEscape(enabled: !model.saving, perform: close)
         .addsDroppedPhotos(
             limit: model.room,
             enabled: !model.loading && !model.loadFailed && !model.saving,

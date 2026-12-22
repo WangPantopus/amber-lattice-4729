@@ -1172,14 +1172,18 @@ public struct ChatConversationView: View {
         mode == .creatorThread && (resolvedCreatorContext.quota?.isMaxed ?? false)
     }
 
-    /// What Esc puts away here, one thing at a time: the messages picked, the reply or the edit (its words stay in the
-    /// box), then the details beside the conversation or the Ask panel or sheet this is.
+    /// What Esc puts away here, one thing at a time: the emoji, the messages picked, the reply or the edit (its words stay
+    /// in the box), then the details beside the conversation (not while a block is on its way: only they say when it
+    /// failed) or the Ask panel or sheet this is.
     private var escape: ChatEscape? {
+        if emojiPickerPresented { return ChatEscape(title: "Close", whileTyping: true, perform: dismissComposerInput) }
         if isSelecting { return ChatEscape(title: "Cancel", whileTyping: true, perform: exitSelection) }
         if viewModel.replyingTo != nil || viewModel.editingMessageId != nil {
             return ChatEscape(title: "Cancel", whileTyping: true) { viewModel.cancelMessageAction() }
         }
-        if viewModel.isShowingDetails { return ChatEscape(title: "Close") { viewModel.isShowingDetails = false } }
+        if viewModel.isShowingDetails, !viewModel.isBlocking {
+            return ChatEscape(title: "Close") { viewModel.isShowingDetails = false }
+        }
         if viewModel.aiTopic != nil { return ChatEscape(title: "Close", perform: onBack) }
         return nil
     }

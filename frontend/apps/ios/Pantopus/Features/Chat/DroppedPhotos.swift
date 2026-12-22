@@ -43,7 +43,10 @@ private struct AddsDroppedPhotos: ViewModifier {
                 perform: read
             )
             .onChange(of: isLoading || isReading) { _, busy in isAdding?.wrappedValue = busy }
-            .onDisappear { reading?.cancel() }
+            .onDisappear {
+                reading?.cancel()
+                isAdding?.wrappedValue = false
+            }
     }
 
     private func read(_ dropped: [DroppedPhoto]) {

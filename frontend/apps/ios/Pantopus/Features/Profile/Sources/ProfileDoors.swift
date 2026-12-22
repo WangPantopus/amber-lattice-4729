@@ -335,7 +335,7 @@ struct ProfileDoorsEditor: View {
                 .accessibilityLabel("Close")
             }
         }
-        .closesOnEscape(perform: close)
+        .closesOnEscape(enabled: !model.saving, perform: close)
         .alert("Leave without saving your doors?", isPresented: $confirmingDiscard) {
             Button("Leave without saving", role: .destructive) { onFinished() }
             Button("Keep changing", role: .cancel) {}

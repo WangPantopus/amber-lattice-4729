@@ -62,7 +62,8 @@ public struct ComposeBroadcastView: View {
             viewModel.attachMedia(photos.map(ComposeMediaPreview.init(dropped:)))
             if someFailed { viewModel.photosWereUnreadable() }
         }
-        .mailClosesOnEscape(dropsWords: viewModel.isDirty || viewModel.isSending, perform: onClose)
+        // "Save draft" keeps nothing once the page closes, so Esc asks what is written, not what is unsaved.
+        .mailClosesOnEscape(dropsWords: !viewModel.draft.isEmpty || viewModel.isSending, perform: onClose)
         .sheet(isPresented: choosesAudience(atChip: false)) { audienceSheet }
         .sheet(isPresented: $showsScheduleSheet) { scheduleSheet }
         .sheet(isPresented: $showsPlacePicker) {

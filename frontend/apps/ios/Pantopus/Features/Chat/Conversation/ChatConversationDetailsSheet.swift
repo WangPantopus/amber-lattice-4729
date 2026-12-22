@@ -68,7 +68,8 @@ struct ChatConversationDetailsSheet: View {
             ChatReportUserSheet(viewModel: viewModel, firstName: firstName)
                 .presentationDetentsFittingContentOnIPad([.medium, .large])
         }
-        .closesOnEscape(enabled: !isInPanel, perform: close)
+        // A block on its way keeps the details: only they say when that failed.
+        .closesOnEscape(enabled: !isInPanel && !viewModel.isBlocking, perform: close)
         .accessibilityIdentifier("chatConversationDetails")
     }
 
@@ -294,8 +295,9 @@ struct ChatReportUserSheet: View {
         .sendsOnCommandReturn("Submit report", enabled: !submitted && selectedReason != nil, isSending: viewModel.isReporting) {
             Task { await submit() }
         }
-        // The thread keeps what was typed, so closing drops nothing.
-        .mailClosesOnEscape { dismiss() }
+        // The thread keeps what was typed, so closing drops nothing. A report on its way keeps the form: only it says
+        // when that failed.
+        .mailClosesOnEscape(dropsWords: viewModel.isReporting) { dismiss() }
         .accessibilityIdentifier("chatReportUserSheet")
     }
 
