@@ -22,7 +22,10 @@ struct ReinventedCirclesPage: View {
         } detail: { route in
             switch route {
             case .new:
-                ReinventedNewCircleView { opened = .circle($0) }
+                ReinventedNewCircleView { made in
+                    // Another circle opened while this one was being made stays open; the new one is in the list.
+                    if opened == .new { opened = .circle(made) }
+                }
             case let .circle(id):
                 ReinventedCircleDetail(circleId: id, path: $path)
             case .circles, .magazine:
