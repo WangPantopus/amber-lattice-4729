@@ -193,6 +193,7 @@ struct EventTypeListView: View {
             EventTypeSegmentedFilter(
                 selected: viewModel.currentTab
             ) { viewModel.selectTab($0) }
+                .overLeadingColumn()
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(.horizontal, Spacing.s3)
