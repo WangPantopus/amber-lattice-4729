@@ -131,9 +131,6 @@ public struct ManageTrainView: View {
                 onSave: { edited in Task { await viewModel.saveSlot(edited) } },
                 onCancel: { viewModel.dismissSlotEditor() }
             )
-            // A card as wide as the calendar and the form beside it in the middle of an iPad window; a full sheet on a
-            // phone, as before.
-            .presentationSizingPageFittedOnIPad([.large])
             .interactiveDismissDisabled(viewModel.isSubmitting)
             .alert("Something went wrong", isPresented: Binding(
                 get: { viewModel.actionError != nil },
