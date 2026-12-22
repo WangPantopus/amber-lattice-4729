@@ -2236,7 +2236,25 @@ It is for everyone with the new Pulse on, which is everyone in production, so th
 - [x] **One name for each kind of post,** said once on its card, and the author reads "Omar wants to go, thanks to your post".
 - [x] **A post from the Studio says where it is, safely:** only the town at home, under a made-up name or on a plain street.
 - [x] **The admin Funnel page counts** how the list is opened, and how many Moments and Posts that are begun get posted, are refused or are left, and where.
-YOURS-PLACEHOLDER
+
+**Checked** by using all three apps on one local server with made-up people; the page above says how. **Not checked:** real phones, real pushes, and staging and production in use.
+
+These are yours:
+
+- [ ] **Try it on staging** with the website on a phone: swipe up in the list, open a post with one tap, post something and see it come first.
+- [ ] **Promote `dev` to `master`** when it looks right. The website changes for everyone with it.
+- [ ] **New store builds, after that promotion,** carry the iPhone and Android parts. Apps already in the stores keep working as they do now.
+- [ ] **Look at the admin Funnel page** about two weeks after the new builds are out: how many of the Moments and Posts that people begin get posted, and where the others stop.
+
+**Decide.** None of this is built.
+
+- [ ] **Step 2, one way to post:** Post opens a short writing screen like a Moment's, set to stay, instead of the full form. It changes your November 29 choice.
+- [ ] **Step 3, a reason to come back:** a question from someone you know waits at the top until it's answered, "Mark solved" comes to the phones, and a card offers only the reactions that fit. It changes the order our public page prints, and your five words of November 26.
+
+**Found on the way, older than this work, not changed:**
+
+- [ ] **The website asks for the location by itself on a first visit.** Until the switch's answer is known, a new device shows the older Pulse for a moment, and that one asks at once. On November 30 you decided that Pulse asks only on a tap.
+- [ ] **On the iPhone, the page is cut off at the right after a place search.** With the searched place in the top line, Pulse is wider than the phone.
 
 ## Big screens: iPad and the iPhone Duo (added December 21)
 

@@ -58,13 +58,14 @@ Five signed-in events, sent once and forgotten, with no words, ids, places or na
 
 - `GET /api/reinvented/list` takes two new, optional parameters. `order=place`, with the map's box and `reach=around`, gives the whole list's order and `bands`. `first=<id>` puts the reader's own new post or Moment first. Without them the answer is what it was, so apps already in the stores work as before, and the new apps work against an older server.
 - A next page can answer `INVALID_CURSOR` when the list it belongs to changed (the reader's place, the order). Read the first page again.
+- When the map moves or the list opens, the row being read is looked for on the new list's first page and up to three more (two seconds at most on the web and Android). A row further down than that, past about the 80th, is not found and the list starts at its top.
 - The reader's place counts when it is on the map or within 25 miles of its middle. Farther off, the small list is measured from the middle of the map and has no headings.
 - Migration `20261222053000_pulse_way_in_funnel_events.sql` adds the five events. No new table and no new switch.
 
 | | Pull requests |
 |---|---|
 | Server | [#6581](https://github.com/WangPantopus/amber-lattice-4729/pull/6581), [#6582](https://github.com/WangPantopus/amber-lattice-4729/pull/6582), [#6627](https://github.com/WangPantopus/amber-lattice-4729/pull/6627) |
-| Web | [#6585](https://github.com/WangPantopus/amber-lattice-4729/pull/6585), [#6586](https://github.com/WangPantopus/amber-lattice-4729/pull/6586), [#6590](https://github.com/WangPantopus/amber-lattice-4729/pull/6590), [#6595](https://github.com/WangPantopus/amber-lattice-4729/pull/6595), [#6603](https://github.com/WangPantopus/amber-lattice-4729/pull/6603), [#6615](https://github.com/WangPantopus/amber-lattice-4729/pull/6615) |
+| Web | [#6585](https://github.com/WangPantopus/amber-lattice-4729/pull/6585), [#6586](https://github.com/WangPantopus/amber-lattice-4729/pull/6586), [#6590](https://github.com/WangPantopus/amber-lattice-4729/pull/6590), [#6595](https://github.com/WangPantopus/amber-lattice-4729/pull/6595), [#6603](https://github.com/WangPantopus/amber-lattice-4729/pull/6603), [#6615](https://github.com/WangPantopus/amber-lattice-4729/pull/6615), [#6652](https://github.com/WangPantopus/amber-lattice-4729/pull/6652) |
 | iPhone | [#6587](https://github.com/WangPantopus/amber-lattice-4729/pull/6587), [#6588](https://github.com/WangPantopus/amber-lattice-4729/pull/6588), [#6596](https://github.com/WangPantopus/amber-lattice-4729/pull/6596), [#6597](https://github.com/WangPantopus/amber-lattice-4729/pull/6597) |
 | Android | [#6583](https://github.com/WangPantopus/amber-lattice-4729/pull/6583), [#6584](https://github.com/WangPantopus/amber-lattice-4729/pull/6584), [#6593](https://github.com/WangPantopus/amber-lattice-4729/pull/6593), [#6594](https://github.com/WangPantopus/amber-lattice-4729/pull/6594) |
 
@@ -72,4 +73,14 @@ Five signed-in events, sent once and forgotten, with no words, ids, places or na
 
 These came out of the same research and wait for the founder's yes: a writing screen of its own for Posts, a friend's question pinned on top, fewer reactions, changes to Close circle, and quieter pop-ups beyond "Set your Home once…".
 
-CHECKED-PLACEHOLDER
+## How it was checked
+
+By using the apps on one local server and database with made-up people: one with a home and about a hundred posts nearby, a neighbor who posts for connections and for people nearby, and one with the switch off, for whom nothing changed.
+
+- **Web:** Chrome from 360 to 1,440 px wide with a finger's real touch events, and Safari on an iPhone simulator. The new website also ran on production's server code (`master`): the small list has no headings there, and everything else works.
+- **iPhone app:** a simulator (iOS 27) and an iPad, upright and sideways, with the largest text, Reduce Motion, a slow network and restarts.
+- **Android app:** ANDROID-PLACEHOLDER
+- **Together on `dev`:** JOINT-PLACEHOLDER
+- **What others can read:** a post made at home was read by another person through both lists, both maps, its page and the older feed. Only its author gets the exact spot, and no list says how far away anything is.
+
+**Not checked:** real phones, real pushes, and the staging and production sites in use. A place picked far from where a Studio post then goes was checked on the iPhone by reading the code only.
