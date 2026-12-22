@@ -195,6 +195,13 @@ final class PinboardPrompt {
         overBoard = nil
     }
 
+    /// The viewer the board is open over has gone, or stands on a table: the board closes, and the piece playing over it
+    /// with it (its sheet doesn't say so when the board goes from under it), or it came up over the next board.
+    func viewerGone() {
+        if let overBoard, isPiece(overBoard.model) { piece = nil }
+        (inViewer, viewer, overBoard) = (nil, nil, nil)
+    }
+
     /// That piece's sheet has gone (`onDismiss`): not when it only went to another window, where it still shows.
     func overBoardGone() {
         if overBoard == nil { piece = nil }

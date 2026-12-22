@@ -430,7 +430,7 @@ enum MomentTogetherSheets {
         if ConvergencePrompt.shared.viewer == gone {
             (ConvergencePrompt.shared.inViewer, ConvergencePrompt.shared.viewer) = (nil, nil)
         }
-        if PinboardPrompt.shared.viewer == gone { (PinboardPrompt.shared.inViewer, PinboardPrompt.shared.viewer) = (nil, nil) }
+        if PinboardPrompt.shared.viewer == gone { PinboardPrompt.shared.viewerGone() }
         if MomentRepliesPrompt.shared.viewer == gone { (MomentRepliesPrompt.shared.open, MomentRepliesPrompt.shared.viewer) = (nil, nil) }
         if MomentGuessPrompt.shared.viewer == gone { (MomentGuessPrompt.shared.open, MomentGuessPrompt.shared.viewer) = (nil, nil) }
     }

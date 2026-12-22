@@ -101,6 +101,9 @@ final class MomentsWatchSession: Identifiable {
         guard onTable else { return paused = false }
         MomentCrowdPrompt.shared.close(over: model)
         MomentTogetherSheets.viewerGone(model)
+        // A pin with no spot yet: its Cancel is a chip too. One with a spot has its card on the picture.
+        let pins = MomentPinsStore.shared
+        if let id = model.moment?.id, pins.dropping == id, pins.spot == nil { pins.closeCard() }
     }
 
     /// The real close: the viewer stops (a screen going away never stops it).
