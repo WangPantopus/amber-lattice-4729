@@ -96,6 +96,7 @@ struct MomentsMapView: View {
                     MomentsMapOpenBottom(
                         viewModel: viewModel,
                         postings: uploads.postings,
+                        me: me,
                         actions: actions,
                         hidden: cardOpen
                     ) { leftCardHeight = $0 }
