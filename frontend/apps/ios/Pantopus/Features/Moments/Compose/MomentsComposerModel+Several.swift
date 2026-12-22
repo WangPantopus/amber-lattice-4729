@@ -99,8 +99,22 @@ extension MomentsComposerModel {
         "pantopus.moments.lastShowWeather.\(account)"
     }
 
+    /// Opens on a Moment the assistant wrote ("Open in Moments" in the Pantopus AI thread): its words on a text card, or
+    /// the camera with its caption waiting for the picture. Everything else, and Post, is the person's, as ever.
+    convenience init(assistantDraft: AIMomentDraft) {
+        self.init()
+        self.assistantDraft = assistantDraft
+        if let words = assistantDraft.text {
+            text = words
+            mode = .text
+        }
+        if let background = assistantDraft.background, Self.backgrounds.contains(background) { self.background = background }
+        caption = assistantDraft.caption ?? ""
+    }
+
     /// The sheet opens with the last "How long", "Who sees it", "Show elevation" and "Show the weather" (kept on the
-    /// phone, per account; the weather starts on). "Show the area instead" always starts off.
+    /// phone, per account; the weather starts on). "Show the area instead" always starts off. A Moment the assistant
+    /// wrote keeps its own hours and who it is for.
     func restoreChoices() {
         guard let account = Self.account else { return }
         let savedHours = defaults.integer(forKey: Self.hoursKey(account))
@@ -108,6 +122,8 @@ extension MomentsComposerModel {
         if !keepsAudience, let saved = defaults.string(forKey: Self.audienceKey(account)).flatMap(MomentAudience.init(rawValue:)) {
             audience = saved
         }
+        if let hours = assistantDraft?.hours, [1, 6, 24, 48].contains(hours) { self.hours = hours }
+        if let audience = assistantDraft?.audience { self.audience = audience }
         showHeight = defaults.bool(forKey: Self.showHeightKey(account))
         live.showWeather = defaults.object(forKey: Self.showWeatherKey(account)) as? Bool ?? true
     }

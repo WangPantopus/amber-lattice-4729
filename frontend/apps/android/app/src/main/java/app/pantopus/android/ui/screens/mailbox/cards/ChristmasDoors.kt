@@ -50,6 +50,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import java.time.LocalDate
@@ -118,6 +119,13 @@ class ChristmasCardDoorsViewModel
         /** Only thank-you cards are open (cards-next Wave 5): the side menu's row says so; null otherwise. */
         val thankYouOnly: StateFlow<ThankYouCardEntry?> =
             cards.thankYouEntry.stateIn(viewModelScope, SharingStarted.Eagerly, cards.rememberedThankYouEntry())
+
+        /**
+         * The last read said Christmas cards are over for the year (thank-you cards may still go): a Christmas card the
+         * assistant drafted can't be sent any more. False until something is read.
+         */
+        val christmasOver: StateFlow<Boolean> =
+            cards.latest.map { it?.open == false }.stateIn(viewModelScope, SharingStarted.Eagerly, cards.latest.value?.open == false)
 
         private val _sendableTo = MutableStateFlow<String?>(null)
 

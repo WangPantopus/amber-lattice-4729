@@ -361,6 +361,12 @@ function applyOverrideToOsm(listing, ov) {
   };
 }
 
+/** The listings around `view` that are claimed, hidden or moved away: OpenStreetMap's copy must not bring one back. */
+function takenNear(ex, view) {
+  return (ex?.taken || []).filter((place) => place.lat > view.south - GRID_DEG && place.lat < view.north + GRID_DEG
+    && place.lng > view.west - GRID_DEG && place.lng < view.east + GRID_DEG);
+}
+
 /**
  * Unique commercial OSM storefronts in `view` not already covered by `existingPins` or `markers`.
  * Returns pins in the exact CONTRACT §5 shape (`id`, `name`, `group`, `category`, `lat`, `lng`, `open_now`, `brand`).
@@ -373,12 +379,13 @@ async function fallbackPinsForMap({
   const elements = await readElementsBounded(view, 'pins');
   if (!elements || !elements.length) return [];
 
-  const grid = buildSpatialIndex([...existingPins, ...markers]);
+  const taken = takenNear(ex, view);
   const rawCommercial = [];
   for (const el of elements) {
     const store = toCommercialStorefront(el);
     if (!store) continue;
-    if (ex && exclusions.hides(ex, store.id)) continue;
+    // The same shop is often there twice, as a point and as its building: hiding one hides both.
+    if (ex && exclusions.hides(ex, store.id)) { taken.push(store); continue; }
     const ov = ex?.overrides?.get(store.id) || null;
     const effective = applyOverrideToOsm(store, ov);
     if (effective.serves_area) continue;
@@ -387,6 +394,7 @@ async function fallbackPinsForMap({
     rawCommercial.push(effective);
   }
 
+  const grid = buildSpatialIndex([...existingPins, ...markers, ...taken]);
   const dedupedSelf = dedupeOsmSelf(rawCommercial);
   const out = [];
   for (const store of dedupedSelf) {
@@ -428,12 +436,13 @@ async function fallbackListingsForSearch({
   if (!elements || !elements.length) return [];
 
   const stems = fold(q).split(' ').filter(Boolean).slice(0, 6).map(stemOf);
-  const grid = buildSpatialIndex([...existingListings, ...pantopusResults]);
+  const taken = takenNear(ex, view);
   const rawCommercial = [];
   for (const el of elements) {
     const store = toCommercialStorefront(el);
     if (!store) continue;
-    if (ex && exclusions.hides(ex, store.id)) continue;
+    // The same shop is often there twice, as a point and as its building: hiding one hides both.
+    if (ex && exclusions.hides(ex, store.id)) { taken.push(store); continue; }
     const ov = ex?.overrides?.get(store.id) || null;
     const effective = applyOverrideToOsm(store, ov);
     if (effective.lat < view.south || effective.lat > view.north || effective.lng < view.west || effective.lng > view.east) continue;
@@ -442,6 +451,7 @@ async function fallbackListingsForSearch({
     rawCommercial.push(effective);
   }
 
+  const grid = buildSpatialIndex([...existingListings, ...pantopusResults, ...taken]);
   const dedupedSelf = dedupeOsmSelf(rawCommercial);
   const matched = [];
   for (const store of dedupedSelf) {
