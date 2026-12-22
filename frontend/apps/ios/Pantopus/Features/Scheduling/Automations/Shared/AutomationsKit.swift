@@ -60,6 +60,7 @@ struct AutoTopBar: View {
             Button { onLeading?() } label: {
                 Icon(leading == .back ? .chevronLeft : .x, size: 21, color: Theme.Color.appText)
                     .frame(width: 40, height: 40)
+                    .contentShape(Rectangle())
                     .pointerHighlight()
             }
             .accessibilityIdentifier(leading == .back ? "automationsTopBarBack" : "automationsTopBarClose")
@@ -297,6 +298,7 @@ struct AutoUnderlineTabs: View {
                                 .fill(on ? accent : Color.clear)
                                 .frame(height: 2)
                         }
+                        .contentShape(Rectangle())
                         .pointerHighlight()
                 }
                 .buttonStyle(.plain)

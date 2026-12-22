@@ -119,7 +119,10 @@ struct PkgTopBar<Trailing: View>: View {
         HStack(spacing: Spacing.s0) {
             if let onBack {
                 Button(action: onBack) {
-                    Icon(.chevronLeft, size: 21, color: Theme.Color.appText).frame(width: 36, height: 36).pointerHighlight()
+                    Icon(.chevronLeft, size: 21, color: Theme.Color.appText)
+                        .frame(width: 36, height: 36)
+                        .contentShape(Rectangle())
+                        .pointerHighlight()
                 }
                 .accessibilityLabel("Back")
                 .backHiddenBesideList()
@@ -154,7 +157,10 @@ struct PkgTopBarIconButton: View {
 
     var body: some View {
         Button(action: action) {
-            Icon(icon, size: 21, color: tint).frame(width: 36, height: 36).pointerHighlight()
+            Icon(icon, size: 21, color: tint)
+                .frame(width: 36, height: 36)
+                .contentShape(Rectangle())
+                .pointerHighlight()
         }
         .accessibilityLabel(accessibilityLabel)
     }

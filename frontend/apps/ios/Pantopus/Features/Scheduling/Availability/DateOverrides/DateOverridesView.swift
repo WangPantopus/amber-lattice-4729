@@ -275,6 +275,7 @@ struct DateOverridesView: View {
             }
             .frame(height: dayHeight)
             .frame(maxWidth: .infinity)
+            .contentShape(Rectangle())
             .pointerHighlight()
         }
         .buttonStyle(.plain)

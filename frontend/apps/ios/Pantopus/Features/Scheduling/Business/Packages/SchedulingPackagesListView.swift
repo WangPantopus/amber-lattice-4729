@@ -366,7 +366,10 @@ private struct PackagePill: View {
                 }
                 }
             } label: {
-                Icon(.moreVertical, size: 18, color: Theme.Color.appTextMuted).frame(width: 32, height: 32).pointerHighlight()
+                Icon(.moreVertical, size: 18, color: Theme.Color.appTextMuted)
+                    .frame(width: 32, height: 32)
+                    .contentShape(Rectangle())
+                    .pointerHighlight()
             }
             .accessibilityLabel("More actions for \(package.name)")
         }

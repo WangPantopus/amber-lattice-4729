@@ -676,6 +676,7 @@ private struct OneOffShareTile: View {
                     .foregroundStyle(Theme.Color.appTextSecondary)
             }
             .frame(maxWidth: .infinity)
+            .contentShape(Rectangle())
             .pointerHighlight()
         }
         .buttonStyle(.plain)
