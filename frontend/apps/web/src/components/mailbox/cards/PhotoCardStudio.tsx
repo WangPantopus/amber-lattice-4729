@@ -363,8 +363,8 @@ export default function PhotoCardStudio({ config, year, strip = null, cardName =
         />
         <span id={`${titleId}-left`} className="sr-only">{left} letters left</span>
 
-        {problem || error ? <p role="alert" className="mt-3 text-center text-[14px] text-[#ffd9cf]">{problem ?? error}</p> : null}
         <div className={`mt-auto pt-6 ${styles.use} ${initial ? styles.near : ''}`}>
+          {problem || error ? <p role="alert" className="mb-3 text-center text-[14px] text-[#ffd9cf]">{problem ?? error}</p> : null}
           <button type="button" disabled={!photo || making || busy} onClick={() => void use()} data-testid="photoCardUse"
             className="flex h-12 w-full items-center justify-center gap-2 rounded-xl text-[16px] font-semibold text-[#fff7ed] transition hover:brightness-110 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#d8b76f] disabled:opacity-50"
             style={{ backgroundColor: WAX }}>

@@ -15,6 +15,8 @@ December 22, 2026. The founder asked for cards for every occasion. The [New Year
 
 **Making one.** Pick a front, write on the back (a few beginnings are offered, never a finished note), sign it, seal it by hand, send the link. "See how it opens" plays the real opening with a sample card.
 
+**Your own picture.** The first tile, "Yours", opens the phone's own photo picker, then the studio signed-in people make a photo card in: move it, zoom it, choose its shape, one of three frames and a line under it. Nothing leaves the device before the card is sealed; the picture goes with the card in one request. The reader sees "Tap to view Ana's photo" first, since nobody has checked who Ana is.
+
 **Opening one (`/c/<code>`).** The page says what it is and who signed it, over the one thing to do. Every opening has a plain button too, and the candle and the key can be skipped. Then the card lies on the table that every card uses. With less motion asked for, it opens straight away. A birthday card offers "Thank Ana", which starts a thank-you card.
 
 **A sealed card.** Its page is the shut envelope, stamped with the day, with how long is left and a calendar file. The day and hour are by the reader's own clock. Until then the server sends no words, no picture and no hint of either.
@@ -27,6 +29,7 @@ December 22, 2026. The founder asked for cards for every occasion. The [New Year
 - The reader's page is `CardDay.tsx` and what they do is `DayScenes.tsx`; New Year keeps its own page.
 - A card's link works for 90 days from the day it can be opened.
 - They are stored as any card made without an account is, and everything that protects those protects these. No new table and no migration.
+- A sender's own picture is `services/guestCardPhoto.js`. A `File` row needs an account, so there is none: it is one private object whose name begins with the card's id, and the card's private copy says the rest. It is cleaned as every card photo is, read only with the link once the card can be opened, and removed on take-back or by the nightly card media cleanup after the card's 90 days. The picture on a reported card stays until then: look in `CARD_MEDIA_BUCKET` under `card-guest-photo/<card id>_`. Pictures aren't screened; "Report this card" closes one at once.
 - They open on the website alone and can't be saved to a mailbox: the app builds in the stores print "CHRISTMAS" on a card they don't know.
 - The thank-you cards people send from the app (`thank_you`) are a different kind and haven't changed. This one is `thanks`.
 
@@ -36,7 +39,7 @@ Each kind has two drawings, the picture on its stamp and a front door, and four 
 
 ## The switch
 
-`CARD_OCCASIONS=0` on the server takes every page away and stops new cards; cards already made keep opening. It is on otherwise, and counts only while `CARD_GUEST_SEND` is on. The website also needs the launch key `card_table`.
+`CARD_OCCASIONS=0` on the server takes every page away and stops new cards; cards already made keep opening. It is on otherwise, and counts only while `CARD_GUEST_SEND` is on. `CARD_GUEST_PHOTO=0` takes away only the sender's own picture, which also needs the launch key `holiday_card_memories`. The website also needs the launch key `card_table`.
 
 ## Every year
 

@@ -2,7 +2,7 @@
 .rowWaiting { height: 132px; margin-top: 8px; border-radius: 12px; background: rgba(255, 255, 255, 0.05); }
 
 /* Opened with the photo already chosen, often all that's left is to use it: the button stays on a phone's screen. */
-.near { position: sticky; bottom: 0; z-index: 2; margin-inline: -16px; padding: 1.25rem 16px max(0.75rem, env(safe-area-inset-bottom, 0px)); background: linear-gradient(to top, #15110f 62%, rgba(21, 17, 15, 0)); }
+.near { position: sticky; bottom: 0; z-index: 2; margin-inline: -16px; padding: 1.25rem 16px max(0.75rem, env(safe-area-inset-bottom, 0px)); background: linear-gradient(to top, #15110f calc(100% - 1.25rem), rgba(21, 17, 15, 0)); }
 
 /* The photo-card studio on a wide window (big-screens build, approved by the founder on November 29, 2026): the photo
    card large at the left, never larger than 520 px wide nor taller than the window allows; its shape, style, caption and
