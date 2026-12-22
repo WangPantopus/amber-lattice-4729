@@ -274,7 +274,8 @@ extension ReinventedMapModel {
 /// Tells the map which app window it is in, and opens the composer in the window Post was chosen in.
 struct ReinventedPulseOwnWindow: ViewModifier {
     let map: ReinventedMapModel
-    let onPost: () -> Void
+    /// Which opening it is (`ReinventedCreateSwitch.postOpenings`): its place on the stack.
+    let onPost: (Int) -> Void
     @Environment(\.appSceneID) private var sceneID
 
     func body(content: Content) -> some View {
@@ -285,8 +286,8 @@ struct ReinventedPulseOwnWindow: ViewModifier {
             }
             .environment(\.reinventedLiving, map.inWindow.living)
             // Post was chosen (a long press on +, or "Post · stays" in the Studio): today's composer, on the Pulse stack.
-            .onChange(of: ReinventedCreateSwitch.shared.postOpenings) { _, _ in
-                if AppScenes.shared.takesLinks(in: sceneID) { onPost() }
+            .onChange(of: ReinventedCreateSwitch.shared.postOpenings) { _, opening in
+                if AppScenes.shared.takesLinks(in: sceneID) { onPost(opening) }
             }
     }
 }
