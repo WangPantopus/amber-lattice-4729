@@ -1,0 +1,173 @@
+/* The page a card for another day opens on (CardDay, DayScenes). Always dark at its edges. The stage takes the room between
+   the words and the buttons, and what's on it is sized from --stage; the page scrolls where large text needs more. */
+.day {
+  position: relative; display: flex; flex-direction: column; min-height: 100dvh; overflow: hidden; box-sizing: border-box; color-scheme: dark; color: var(--cream); background: var(--edge);
+  --cream: #f6ecd9; --cream-soft: rgba(246, 236, 217, 0.86); --cream-faint: rgba(246, 236, 217, 0.76); --ink: #2a1c14; --gold: #f0cd85; --glass: rgba(20, 10, 12, 0.42); --glass-line: rgba(246, 236, 217, 0.28);
+  --serif: ui-serif, 'New York', Georgia, 'Times New Roman', serif; --stage: min(74vw, 43dvh, 24rem);
+  padding: max(1.25rem, env(safe-area-inset-top, 0px)) max(1.25rem, env(safe-area-inset-right, 0px)) max(1rem, env(safe-area-inset-bottom, 0px)) max(1.25rem, env(safe-area-inset-left, 0px));
+  font: 0.9375rem/1.4 -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Segoe UI', Roboto, sans-serif;
+}
+.day[data-sample] { position: fixed; inset: 0; z-index: 998; overflow-y: auto; }
+.day img { display: block; width: 100%; height: auto; -webkit-user-drag: none; user-select: none; }
+.words { position: relative; z-index: 3; width: 100%; max-width: 30rem; min-height: 4.25rem; margin: 0.5rem auto 0; text-align: center; text-shadow: 0 1px 0.5rem rgba(20, 8, 10, 0.55); }
+.words h1 { margin: 0; font: 400 1.875rem/1.15 var(--serif); color: #fbf1dc; text-wrap: balance; overflow-wrap: anywhere; }
+.words p { margin: 0.25rem 0 0; font: italic 1.125rem/1.3 var(--serif); color: var(--cream-soft); overflow-wrap: anywhere; }
+.stage { position: relative; z-index: 1; flex: 1 0 auto; display: flex; align-items: center; justify-content: center; min-height: calc(var(--stage) * 1.16); padding: 0.75rem 0; }
+.foot { position: relative; z-index: 3; width: 100%; max-width: 26.25rem; margin: 0 auto; display: flex; flex-direction: column; align-items: center; gap: 0.5rem; }
+.line { margin: 0 0 0.25rem; font: 400 1.0625rem/1.4 var(--serif); text-align: center; text-wrap: balance; text-shadow: 0 1px 0.4rem rgba(20, 8, 10, 0.6); }
+.primary, .secondary {
+  display: flex; align-items: center; justify-content: center; gap: 0.5rem; width: 100%; min-height: 3rem; padding: 0.5rem 1rem; box-sizing: border-box; border: 0; border-radius: 0.75rem; cursor: pointer;
+  font: 600 1rem/1.2 -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Segoe UI', Roboto, sans-serif; text-decoration: none; text-align: center; overflow-wrap: anywhere; transition: filter 0.15s ease, opacity 0.3s ease;
+}
+.primary { background: var(--cream); color: var(--ink); }
+.secondary { background: var(--glass); box-shadow: inset 0 0 0 1px var(--glass-line); color: var(--cream); font-size: 0.9375rem; -webkit-backdrop-filter: blur(10px); backdrop-filter: blur(10px); }
+.primary:hover, .secondary:hover { filter: brightness(1.08); }
+.primary:disabled { opacity: 0.6; cursor: default; }
+.textButton { padding: 0; border: 0; background: none; color: var(--cream); font: inherit; font-weight: 600; text-decoration: underline; text-underline-offset: 0.2em; cursor: pointer; }
+.foot > .textButton { min-height: 2.75rem; }
+.textButton:disabled { opacity: 0.5; cursor: default; }
+.alert { width: 100%; box-sizing: border-box; padding: 0.75rem 0.875rem; border-radius: 0.75rem; background: #fdf3e3; color: #8b1d1d; font-weight: 600; text-align: center; }
+.small { margin-top: 0.25rem; font-size: 0.8125rem; line-height: 1.45; color: var(--cream-faint); text-align: center; overflow-wrap: anywhere; text-shadow: 0 1px 0.25rem rgba(20, 8, 10, 0.6); }
+.small p { margin: 0; }
+.small p + p { margin-top: 0.375rem; }
+.small a { color: var(--cream); font-weight: 600; text-underline-offset: 0.2em; }
+.status { display: flex; align-items: center; gap: 0.5rem; margin: 0; color: var(--cream-soft); }
+.close { position: absolute; z-index: 5; left: max(0.75rem, env(safe-area-inset-left, 0px)); top: max(0.75rem, env(safe-area-inset-top, 0px)); width: 2.75rem; height: 2.75rem; padding: 0.625rem; border: 0; border-radius: 50%; background: var(--glass); color: var(--cream); cursor: pointer; }
+.close svg { display: block; width: 100%; height: 100%; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; }
+.day[data-sample] .words { padding: 0 2.5rem; box-sizing: border-box; }
+.day a:focus-visible, .day button:focus-visible { outline: 2px solid var(--gold); outline-offset: 3px; border-radius: 0.375rem; }
+.primary:focus-visible, .secondary:focus-visible { border-radius: 0.75rem !important; }
+.target { padding: 0; border: 0; background: none; color: inherit; font: inherit; cursor: pointer; -webkit-tap-highlight-color: transparent; touch-action: manipulation; }
+
+/* On the table: the one grey cloth in this card's colour, and the light from the window. */
+.cloth, .room { position: absolute; inset: 0; overflow: hidden; pointer-events: none; }
+.cloth > div { position: absolute; inset: 0; background-size: cover; background-position: 50% 50%; }
+.cloth > div:first-child { background-blend-mode: multiply; }
+.cloth > div:last-child { inset: -2.5rem; background-size: 100% 100%; mix-blend-mode: soft-light; opacity: 0.88; }
+.cloth::after { content: ''; position: absolute; inset: 0; background: radial-gradient(120% 80% at 50% 42%, rgba(0, 0, 0, 0) 40%, rgba(10, 4, 6, 0.56) 100%); }
+
+/* What the cake or the door stands on, at the very bottom: Safari paints the strip behind its floating bar with the colour of
+   what is fixed there, and the one behind the clock with the page's own. It has to be something a finger could reach. */
+.ledge { position: fixed; z-index: 1; left: 0; right: 0; bottom: 0; height: 6px; background: #4a241c; }
+.day[data-kind='moved'] .ledge { background: #4f4b45; }
+
+/* ---- A birthday: a dark room, a cake, one candle ---- */
+.day[data-kind='birthday'] .room { background: radial-gradient(90% 58% at 50% 48%, #8a4532 0%, #56282c 38%, #2e141f 72%, #241019 100%); }
+.day[data-kind='birthday'] .room::after { content: ''; position: absolute; inset: 0; background: linear-gradient(#e07a56 0%, #cf5f43 52%, #a8452f 100%); opacity: 0; }
+.bunting { position: absolute; z-index: 1; left: 0; right: 0; top: max(-0.25rem, calc(env(safe-area-inset-top, 0px) - 0.75rem)); height: 7rem; background: url('/holiday-cards/day/bunting.svg') 50% 0 / max(30rem, min(104vw, 38rem)) auto repeat-x; filter: brightness(0.62) saturate(0.85); transition: filter 0.6s ease 0.75s; }
+.cakeStand { position: relative; z-index: 2; width: calc(var(--stage) * 0.86); align-self: flex-end; margin-bottom: 1.75rem; }
+.cake { position: relative; filter: brightness(0.9) drop-shadow(0 0.5rem 0.5rem rgba(30, 8, 10, 0.4)); transition: filter 0.5s ease; }
+/* The flame's own box: the cake's width, with the candle's tip where the cake picture starts. */
+.flameBox { position: absolute; z-index: 1; left: 0; bottom: 0; display: block; width: 100%; height: auto; overflow: visible; }
+.flame { transform-origin: 18px 9.6px; animation: flicker 1.1s ease-in-out infinite alternate; }
+@keyframes flicker { 0% { transform: scale(1, 0.94) skewX(-2deg); } 35% { transform: scale(0.96, 1.05) skewX(2deg); } 70% { transform: scale(1.03, 0.98) skewX(-1deg); } 100% { transform: scale(0.98, 1.06) skewX(3deg); } }
+.glow { position: absolute; z-index: 0; left: 50%; top: -52%; width: 210%; aspect-ratio: 1; transform: translateX(-50%); border-radius: 50%; background: radial-gradient(circle, rgba(255, 208, 120, 0.62) 0%, rgba(255, 176, 90, 0.26) 26%, rgba(255, 160, 80, 0) 62%); animation: glow 1.7s ease-in-out infinite alternate; pointer-events: none; }
+@keyframes glow { from { opacity: 0.8; scale: 0.97; } to { opacity: 1; scale: 1.03; } }
+.smoke path { stroke-dasharray: 16; stroke-dashoffset: 16; opacity: 0; }
+.board { position: absolute; z-index: 1; left: 50%; bottom: 0; width: 100vw; height: 3.5rem; transform: translateX(-50%); background: linear-gradient(#6b3a2a, #4a241c); box-shadow: inset 0 0.1875rem 0 rgba(255, 220, 170, 0.22), 0 60dvh 0 60dvh #4a241c; }
+.confetti { position: absolute; z-index: 4; left: 50%; top: -9rem; width: 100vw; height: 0; transform: translateX(-50%); pointer-events: none; }
+.confetti i { position: absolute; top: 0; height: 0.4375rem; border-radius: 1px; opacity: 0; animation: confetti 2.6s cubic-bezier(0.3, 0.3, 0.6, 1) both; }
+@keyframes confetti { 0% { opacity: 0; transform: translate3d(0, 0, 0) rotate(0); } 8% { opacity: 1; } 82% { opacity: 1; } 100% { opacity: 0; transform: translate3d(var(--drift), 92dvh, 0) rotate(var(--turn)); } }
+.day[data-kind='birthday'] .words { margin-top: clamp(3.25rem, 7dvh, 5.25rem); }
+.day[data-kind='birthday'] .stage { min-height: calc(var(--stage) * 1.12); }
+/* Opened before: everything is as it was left, with nothing moving. */
+.day[data-moment='past'] * , .day[data-moment='past'] *::before, .day[data-moment='past'] *::after { animation-duration: 1ms !important; animation-delay: 0s !important; }
+/* Blown out: the flame leans and goes, the smoke rises in the dark, then the lights come on. */
+.day:not([data-moment='still']) .flame { animation: blown 0.34s ease-in both; }
+@keyframes blown { 0% { transform: none; } 55% { transform: scale(0.9, 0.8) skewX(-34deg); opacity: 1; } 100% { transform: scale(0.3, 0.1) skewX(-40deg); opacity: 0; } }
+.day:not([data-moment='still']) .glow { animation: dark 0.4s ease-in both; }
+@keyframes dark { to { opacity: 0; } }
+.day:not([data-moment='still']) .smoke path { animation: smoke 1.7s ease-out 0.3s both; }
+.day:not([data-moment='still']) .smoke path + path { animation-delay: 0.5s; }
+@keyframes smoke { 0% { stroke-dashoffset: 16; opacity: 0; } 22% { opacity: 0.75; } 60% { stroke-dashoffset: 0; opacity: 0.5; } 100% { stroke-dashoffset: -9; opacity: 0; transform: translateY(-1.4px); } }
+.day[data-kind='birthday']:not([data-moment='still']) .room::after { animation: lights 0.6s ease 0.85s both; }
+@keyframes lights { to { opacity: 1; } }
+.day:not([data-moment='still']) .bunting { filter: none; }
+.day:not([data-moment='still']) .cake { filter: drop-shadow(0 0.5rem 0.5rem rgba(90, 24, 12, 0.35)); transition-delay: 0.85s; }
+.day[data-kind='birthday']:not([data-moment='still']) .words h1 { animation: rise 0.6s cubic-bezier(0.2, 0.8, 0.3, 1) 0.9s both; }
+@keyframes rise { from { opacity: 0; transform: translateY(0.5rem) scale(0.96); } to { opacity: 1; transform: none; } }
+
+/* ---- "We've moved": a front door at dusk ---- */
+.day[data-kind='moved'] .room { background: linear-gradient(rgba(16, 24, 44, 0.72), rgba(16, 24, 44, 0.46) 60%, rgba(12, 18, 30, 0.6)), repeating-linear-gradient(#a5b596 0 1.375rem, #8d9d80 1.375rem 1.5rem); }
+.day[data-kind='moved'] { --stage: min(86vw, 50dvh, 30rem); }
+.day[data-kind='moved'] .stage { min-height: calc(var(--stage) * 1.08); }
+.porch { position: relative; z-index: 2; width: var(--stage); align-self: flex-end; }
+.porchArt { position: relative; filter: brightness(0.86); }
+.lamp { position: absolute; z-index: 0; left: 87%; top: 28.5%; width: 74%; aspect-ratio: 1; transform: translate(-50%, -50%); border-radius: 50%; background: radial-gradient(circle, rgba(255, 220, 140, 0.55), rgba(255, 210, 120, 0.16) 40%, rgba(255, 210, 120, 0) 68%); pointer-events: none; }
+.doorway { position: absolute; left: 31.683%; top: 10.93%; width: 36.634%; height: 77.907%; perspective: calc(var(--stage) * 2.4); }
+.door { position: absolute; inset: 0; transform-origin: 0 50%; transform: rotateY(0); backface-visibility: hidden; filter: brightness(0.9); }
+.door > img { height: 100%; }
+/* The lock is at 90.5% across and 66% down the door. */
+.keyBox { position: absolute; left: 90.5%; top: 66%; width: 0; height: 0; }
+.key { position: absolute; left: calc(var(--stage) * -0.0495); top: calc(var(--stage) * -0.03465); width: calc(var(--stage) * 0.099) !important; max-width: none; transform-origin: 50% 18.42%; filter: drop-shadow(0 1px 1px rgba(0, 0, 0, 0.45)); }
+.tag { position: absolute; left: calc(var(--stage) * -0.03465); top: calc(var(--stage) * 0.062); width: calc(var(--stage) * 0.0693) !important; max-width: none; transform-origin: 50% 0; animation: sway 3.2s ease-in-out infinite alternate; filter: drop-shadow(0 2px 1px rgba(0, 0, 0, 0.35)); }
+@keyframes sway { from { transform: rotate(-3.5deg); } to { transform: rotate(3.5deg); } }
+.spill { position: absolute; left: 50%; top: 60%; width: 150%; aspect-ratio: 1.25; transform: translate(-50%, -50%); border-radius: 50%; background: radial-gradient(closest-side, rgba(255, 214, 140, 0.6), rgba(255, 214, 140, 0)); opacity: 0; mix-blend-mode: screen; pointer-events: none; }
+.path { position: absolute; z-index: 1; left: 50%; bottom: 0; width: 100vw; height: calc(var(--stage) * 0.064 + 0.75rem); transform: translateX(-50%); background: #4f4b45; box-shadow: 0 60dvh 0 60dvh #4f4b45; }
+.day:not([data-moment='still']) .key { animation: turn 0.42s cubic-bezier(0.5, 0, 0.3, 1.3) both; }
+@keyframes turn { to { transform: rotate(90deg); } }
+.day:not([data-moment='still']) .tag { animation: fling 0.9s ease-out both; }
+@keyframes fling { 0% { transform: none; } 30% { transform: rotate(-38deg); } 60% { transform: rotate(16deg); } 100% { transform: none; } }
+.day:not([data-moment='still']) .door { animation: swing 1.05s cubic-bezier(0.45, 0, 0.2, 1) 0.5s both; }
+@keyframes swing { to { transform: rotateY(74deg); filter: brightness(0.7); } }
+.day:not([data-moment='still']) .spill { animation: spill 1s ease 0.6s both; }
+@keyframes spill { to { opacity: 1; } }
+
+/* ---- An envelope: its front, or a valentine's back ---- */
+.letter { position: relative; z-index: 2; display: block; width: var(--stage); aspect-ratio: 1200 / 1392; transform: rotate(-2.5deg); filter: drop-shadow(3px 10px 14px rgba(20, 6, 8, 0.55)); }
+.letter > img { position: absolute; inset: 0; height: 100%; }
+.day[data-kind='thanks'], .day[data-kind='waiting'] { --stage: min(72vw, 40dvh, 23rem); }
+.paper { position: absolute; inset: 0; display: block; }
+.wobble { animation: wobble 0.5s ease; }
+@keyframes wobble { 0%, 100% { transform: none; } 20% { transform: rotate(-2.6deg) translateX(-1%); } 45% { transform: rotate(2.2deg) translateX(1%); } 70% { transform: rotate(-1.2deg); } }
+.day .stamp { position: absolute; right: 4.33%; top: 3.45%; width: 20.17%; }
+.postmark { position: absolute; left: 34.5%; top: 3.16%; width: 51.83%; }
+.postmark svg { position: absolute; inset: 0; width: 100%; height: 100%; }
+.sender, .addressee, .mark { position: absolute; white-space: nowrap; }
+.sender { left: 6.6%; top: 6.2%; line-height: 1.15; color: #2c3a64; transform: rotate(-0.8deg); }
+.addressee { left: 12%; top: 46%; line-height: 1.1; color: #1b2a5c; transform: rotate(-1.6deg); }
+.front[data-envelope='red'] .sender, .front[data-envelope='red'] .addressee { color: #fbeed2; }
+.mark { left: 50%; top: 77%; transform: translate(-50%, -50%) rotate(-6deg); padding: 0.4em 0.75em; border: 0.16em double #a5352b; border-radius: 0.3em; color: #a5352b; font: 700 calc(var(--stage) * 0.043) / 1.22 var(--serif); letter-spacing: 0.09em; text-align: center; text-transform: uppercase; white-space: pre; }
+.day[data-kind='thanks']:not([data-moment='still']) .letter { animation: lift 0.42s ease both; }
+@keyframes lift { to { transform: rotate(0) translateY(-3%) scale(1.05); } }
+
+/* The kiss: pressed and held, it warms, and the flap comes up. */
+.day[data-kind='valentines'] .stage { padding-top: calc(var(--stage) * 0.2); }
+.day[data-kind='valentines'] { --stage: min(70vw, 38dvh, 22rem); }
+.day[data-kind='valentines'] .letter { touch-action: none; -webkit-touch-callout: none; }
+.flapUp, .flapDown { position: absolute; left: 0; width: 100%; aspect-ratio: 1200 / 512; }
+.flapDown { top: 0; transform-origin: 50% 0; }
+.flapUp { bottom: 100%; transform-origin: 50% 100%; transform: perspective(60rem) rotateX(-90deg); }
+.kiss { position: absolute; left: 50%; top: 86%; width: 37%; transform: translate(-50%, -50%) rotate(-9deg); mix-blend-mode: multiply; transition: scale 0.85s cubic-bezier(0.2, 0.7, 0.3, 1); }
+.kiss::before { content: ''; position: absolute; z-index: -1; left: 50%; top: 50%; width: 190%; aspect-ratio: 1; transform: translate(-50%, -50%) scale(0.4); border-radius: 50%; background: radial-gradient(closest-side, rgba(255, 92, 120, 0.75), rgba(255, 92, 120, 0)); opacity: 0; transition: opacity 0.85s ease, transform 0.85s ease; }
+.holding .kiss { scale: 1.14; }
+.holding .kiss::before { opacity: 1; transform: translate(-50%, -50%) scale(1); }
+.day[data-kind='valentines'][data-moment='still'] .letter:not(.holding) .kiss { animation: beat 2.4s ease-in-out infinite; }
+@keyframes beat { 0%, 30%, 100% { scale: 1; } 10% { scale: 1.06; } 20% { scale: 1.01; } 25% { scale: 1.05; } }
+.peek { position: absolute; left: 4%; right: 4%; top: 2%; height: 96%; border-radius: 0.125rem; background: #f7f0e2; box-shadow: inset 0 0 1rem rgba(110, 80, 30, 0.2); opacity: 0; }
+.hearts { position: absolute; left: 50%; top: 24%; width: 0; height: 0; pointer-events: none; }
+.hearts i { position: absolute; left: 0; top: 0; width: 1.125rem; height: 1.125rem; margin: -0.5625rem; background: #ff9fae; -webkit-mask: var(--heart) center / contain no-repeat; mask: var(--heart) center / contain no-repeat; opacity: 0; animation: heart 1.1s ease-out infinite;
+  --heart: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='-12 -10 24 22'%3E%3Cpath d='M0 9.6C-10 2.6-11.4-3.2-8.2-6.6C-5.2-9.8-1.2-8.2 0-4.8C1.2-8.2 5.2-9.8 8.2-6.6C11.4-3.2 10 2.6 0 9.6Z'/%3E%3C/svg%3E"); }
+.hearts i:nth-child(1) { --x: -5rem; --y: -5.5rem; } .hearts i:nth-child(2) { --x: 4.5rem; --y: -6.5rem; animation-delay: 0.12s; } .hearts i:nth-child(3) { --x: -1.5rem; --y: -8rem; animation-delay: 0.26s; scale: 0.8; }
+.hearts i:nth-child(4) { --x: 6.5rem; --y: -3rem; animation-delay: 0.4s; scale: 0.7; } .hearts i:nth-child(5) { --x: -7rem; --y: -2rem; animation-delay: 0.5s; scale: 0.9; } .hearts i:nth-child(6) { --x: 1.75rem; --y: -7.5rem; animation-delay: 0.62s; }
+@keyframes heart { 0% { opacity: 0; transform: scale(0.3); } 25% { opacity: 1; } 100% { opacity: 0; transform: translate(var(--x), var(--y)) scale(1.15); } }
+.day[data-kind='valentines']:not([data-moment='still']) .flapDown { animation: flapOff 0.26s ease-in both; }
+@keyframes flapOff { to { transform: perspective(60rem) rotateX(90deg); visibility: hidden; } }
+.day[data-kind='valentines']:not([data-moment='still']) .flapUp { animation: flapOn 0.3s ease-out 0.26s both; }
+@keyframes flapOn { to { transform: perspective(60rem) rotateX(0); } }
+.day[data-kind='valentines']:not([data-moment='still']) .peek { animation: peek 0.5s ease-out 0.4s both; }
+@keyframes peek { from { opacity: 1; } to { opacity: 1; transform: translateY(-22%); } }
+.day[data-moment='past'] .peek { visibility: hidden; }
+
+@media (min-width: 900px) and (min-height: 560px) {
+  .words h1 { font-size: 2.375rem; }
+  .day { --stage: min(46vw, 46dvh, 27rem); }
+  .day[data-kind='birthday'] { --stage: min(44vw, 44dvh, 25rem); }
+  .day[data-kind='birthday'] .words { margin-top: 4.75rem; }
+  .day[data-kind='valentines'] { --stage: min(38vw, 35dvh, 22rem); }
+  .day[data-kind='valentines'] .stage { padding-top: calc(var(--stage) * 0.36); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .day *, .day *::before, .day *::after { animation-duration: 0.01ms !important; animation-delay: 0s !important; animation-iteration-count: 1 !important; transition: none !important; }
+  .confetti { display: none; }
+}

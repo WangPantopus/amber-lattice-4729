@@ -51,10 +51,10 @@ const PARTS: { name: string; path: string; head: string; body: string }[] = [
     body: 'A mailbox for your home, on your phone. Mail comes once each morning, stamped and sealed. No paper, no truck, no pile on the counter, and nothing lost in a feed.',
   },
   {
-    name: 'Christmas cards',
+    name: 'Cards',
     path: '/cards',
-    head: 'A Christmas card they open by hand.',
-    body: 'Write a few words, sign it yourself, seal it by hand. It stays sealed until 7:00 a.m. on Christmas morning, wherever they live.',
+    head: 'A card they open by hand.',
+    body: 'For a birthday, a thank-you, a new address or Christmas. Write a few words, sign it yourself, seal it by hand. It can stay sealed until the day, wherever they live.',
   },
   {
     name: 'Pulse',

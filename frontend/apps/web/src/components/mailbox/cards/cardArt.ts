@@ -110,6 +110,9 @@ export function firstNameOf(name: string | null | undefined): string {
   return whole.split(' ')[0] || 'Someone';
 }
 
+/** A name typed on a card made without an account, for a line that may wrap: the server joins its words so the apps say it whole. */
+export const looseName = (name: string | null | undefined): string => (name || '').replace(/\u00a0/g, ' ');
+
 /** A small repeatable random: the same seed draws the same numbers in every app. */
 export function seededRandom(seed: number): () => number {
   let state = seed >>> 0;

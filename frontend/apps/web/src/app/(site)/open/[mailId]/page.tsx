@@ -39,5 +39,5 @@ export default async function OpenLetterPage({ params, searchParams }: OpenLette
   const { token } = await searchParams;
   const claimToken = typeof token === 'string' ? token : '';
   const link = await cardLink(mailId, claimToken);
-  return <OpenLetterView mailId={mailId} token={claimToken} isCard={Boolean(link)} night={Boolean(link?.night)} />;
+  return <OpenLetterView mailId={mailId} token={claimToken} isCard={Boolean(link)} day={link?.day?.kind ?? null} />;
 }

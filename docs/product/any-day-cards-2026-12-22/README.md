@@ -1,0 +1,43 @@
+# Cards for any day
+
+December 22, 2026. The founder asked for cards for every occasion. The [New Year card](../new-year-card-2026-12-22/README.md) was the first; this round adds birthday, thank-you, "We've moved" and Valentine's Day. All of them are on the website only, made on one page and sent by link, with no account for either person.
+
+## What it does
+
+**Where they are.** `/cards` starts with "What's it for?" and a stamp for each kind of card. While Christmas cards can be sent, they follow under the stamps. Once they are over the stamps are the page, and a Christmas card's own page leads there instead of offering something that can't be sent. The website's Mail screen has one row for all of these: the next holiday from three weeks before it, otherwise "Cards for any day". The homepage's card demo ends with "Write one like this".
+
+| Page | Opens | What its reader does |
+|---|---|---|
+| `/cards/birthday` | Right away, or at 7 a.m. on a day its sender picks, up to 60 days ahead | Blows out a candle |
+| `/cards/thank-you` | Right away | Taps the envelope |
+| `/cards/weve-moved` | Right away | Turns a key and the door opens |
+| `/cards/valentines-day` | At 7 a.m. on February 14, or right away if its sender says so. It can be sent through that day | Presses and holds a kiss |
+
+**Making one.** Pick a front, write on the back (a few beginnings are offered, never a finished note), sign it, seal it by hand, send the link. "See how it opens" plays the real opening with a sample card.
+
+**Opening one (`/c/<code>`).** The page says what it is and who signed it, over the one thing to do. Every opening has a plain button too, and the candle and the key can be skipped. Then the card lies on the table that every card uses. With less motion asked for, it opens straight away. A birthday card offers "Thank Ana", which starts a thank-you card.
+
+**A sealed card.** Its page is the shut envelope, stamped with the day, with how long is left and a calendar file. The day and hour are by the reader's own clock. Until then the server sends no words, no picture and no hint of either.
+
+**The new address.** "We've moved" is the one card where the address is the message. The sender types it on a slip, and can leave it out. The reader sees it beside the card once it's turned over, with a Copy button. It is never on the page before the card is opened, in the link's preview, in a log or in a count, and the maker is told that anyone with the link can read it.
+
+## How it works
+
+- `backend/services/cardOccasions.js` has a row for each: its days, the hour it opens (`sealed_hour`), how far ahead its sender may choose a day (`pick_days`), whether it can carry an address (`address`) and which kind of card answers it (`reply`). Its words are in `frontend/apps/web/src/components/mailbox/cards/cardOccasions.ts`.
+- The reader's page is `CardDay.tsx` and what they do is `DayScenes.tsx`; New Year keeps its own page.
+- A card's link works for 90 days from the day it can be opened.
+- They are stored as any card made without an account is, and everything that protects those protects these. No new table and no migration.
+- They open on the website alone and can't be saved to a mailbox: the app builds in the stores print "CHRISTMAS" on a card they don't know.
+- The thank-you cards people send from the app (`thank_you`) are a different kind and haven't changed. This one is `thanks`.
+
+## The pictures
+
+Each kind has two drawings, the picture on its stamp and a front door, and four museum paintings that other cards already use, each with a line of its own. The drawings, stamps, envelopes, link pictures and the parts that move all come from `frontend/apps/web/scripts/draw-occasion-art.mjs`. An AI drew them, and the page says "Picture made with AI" under each.
+
+## The switch
+
+`CARD_OCCASIONS=0` on the server takes every page away and stops new cards; cards already made keep opening. It is on otherwise, and counts only while `CARD_GUEST_SEND` is on. The website also needs the launch key `card_table`.
+
+## Every year
+
+`year`, `opens_on`, `closes_on` and `sealed_day` on the New Year and Valentine's rows are for 2027. Each needs its next dates before it can be sent again, and its words and picture where they name the year.

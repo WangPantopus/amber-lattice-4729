@@ -14,7 +14,7 @@ import CardTableSandbox from './CardTableSandbox';
 import styles from './mailCards.module.css';
 
 export default function MailCardsSection({ data }: { data: HomePageData }) {
-  const { stats, spotlight } = data;
+  const { stats, spotlight, cardPages } = data;
   return (
     <section id="mail" className={styles.section} aria-labelledby="mail-cards-title">
       <div className={styles.wrap}>
@@ -30,7 +30,7 @@ export default function MailCardsSection({ data }: { data: HomePageData }) {
         </div>
 
         <div className={styles.layout}>
-          <CardTableSandbox spotlight={spotlight} mailDeliveryTime={stats.mailDeliveryTime} />
+          <CardTableSandbox spotlight={spotlight} mailDeliveryTime={stats.mailDeliveryTime} cardPages={cardPages} />
 
           <div className={styles.mailbox}>
             <div className={`${styles.glass} ${styles.info}`}>

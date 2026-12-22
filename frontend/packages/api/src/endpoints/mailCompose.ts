@@ -9,7 +9,7 @@ import { getFunnelAnonId } from './funnel';
 import apiClient from '../client';
 import type { Mail } from '@pantopus/types';
 import type { MailIntent, InkSelection } from '@pantopus/types';
-import type { CardKind, CardPhoto, CardSignature, CardTravel, CardVoice, StructuredMailSendPayload } from './mailbox';
+import type { CardEnvelope, CardKind, CardPhoto, CardSignature, CardTravel, CardVoice, StructuredMailSendPayload } from './mailbox';
 
 // ─── Escrow types ──────────────────────────────────────────
 
@@ -42,17 +42,17 @@ export interface EscrowedMailView {
      * /cards/<slug> page draws it), null while it's sealed until Christmas. Never its note, signature, photo or voice.
      */
     card?: { holiday: string; year: number; sealed: boolean; sealed_until?: string | null; front?: CardLinkFront | null;
-      /** A thank-you card (Wave 5). */
-      kind?: CardKind; name?: string; strip?: string; envelope?: 'cream';
+      /** A thank-you card (Wave 5), or a card for another day. */
+      kind?: CardKind; name?: string; strip?: string; envelope?: CardEnvelope;
       by_link?: boolean; guest_open?: boolean; to_name?: string | null;
       /** Made before signing up: `senderName` is the name its sender typed, and it can be reported from its link. */
       guest?: boolean;
       /** Someone signed out can send a card of their own from its public page (server switch CARD_GUEST_SEND). */
       guest_send?: boolean;
       /**
-       * A card for another day (`kind: 'new_year'`): it opens on its link's page and is never saved to a mailbox. Sealed,
-       * its `sealed_until` is midnight where the reader is, as `opens_day` begins; `now` is the server's clock to count
-       * down by, and `send` is the page to make one of these cards on, while they can be sent.
+       * A card for another day (`new_year`, `birthday`, …): it opens on its link's page and is never saved to a mailbox.
+       * Sealed, its `sealed_until` is when `opens_day` reaches its hour where the reader is; `now` is the server's clock to
+       * count down by, and `send` is the page to make its sender one back on, while there is one and it's open.
        */
       web_only?: boolean; now?: string; send?: string; opens_day?: string;
       /** A card that travels (server key card_travel): its envelope's postmarks, the towns and the miles it came. */
@@ -90,8 +90,10 @@ export interface GuestOpenCardResponse {
     travel?: Pick<CardTravel, 'postmarks' | 'miles' | 'towns'> | null;
     /** A photo card's front (Wave 4.2): its `photo` in this frame. */
     front?: { frame: 'heirloom' | 'midnight' | 'arch'; style?: string; caption: string | null } | null;
-    /** A thank-you card (Wave 5): what to call it, what prints under its picture, its envelope. */
-    kind?: CardKind; name?: string; strip?: string; envelope?: 'cream';
+    /** A thank-you card (Wave 5) or a card for another day: what to call it, what prints under its picture, its envelope. */
+    kind?: CardKind; name?: string; strip?: string; envelope?: CardEnvelope;
+    /** "We've moved" (`moved`): its sender's new address, a line each, as they typed it. Absent: they left it out. */
+    new_address?: string;
   };
   journey: string | null;
   by_link: boolean;
@@ -296,9 +298,13 @@ export interface GuestCardDraft {
   to_name?: string | null;
   signature?: CardSignature | null;
   time_zone?: string | null;
-  /** A card for another day ("new_year"), sealed until it begins where the reader is unless `seal` is false. */
+  /** A card for another day ("new_year"), sealed until that day where the reader is unless `seal` is false. */
   occasion?: string;
   seal?: boolean;
+  /** The day it opens ("2027-01-16"), where its sender may choose one (a birthday); none: as soon as its link is sent. */
+  opens_day?: string | null;
+  /** "We've moved": the new address, as typed. Kept with the note, and shown only once the card is opened. */
+  new_address?: string | null;
   /** One per card: a repeat (a double tap, a lost answer) answers the card it made. */
   request_id: string;
 }
