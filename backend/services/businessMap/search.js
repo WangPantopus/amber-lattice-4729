@@ -63,8 +63,8 @@ function wordsOf(q, { typing = false } = {}) {
   return { terms, stems: searchWords.pack(terms), street: terms.length > 0 && searchWords.readsAsAddress(q) };
 }
 
-/** May a row be listed at all: a live business with a place, of a kind the map shows (businessCatalog, LISTABLE)? */
-const listable = ({ row, group }) => Boolean(group) && row.has_place_listing !== 0 && row.is_individual !== 1 && row.open_status !== 'closed';
+/** May a row be listed at all: a live business the map can show (businessCatalog, `listable`), of a kind it shows? */
+const listable = ({ handle, row, group }) => Boolean(group) && catalog.onMap(handle, row) && row.open_status !== 'closed';
 
 /**
  * Rows of the file with what was said about them since: hidden ones left out, corrected ones as corrected (found by the
@@ -402,7 +402,7 @@ async function listingsAnywhere({ q, groups = null, openNow = false, want = NEAR
     if (renamed && listable(renamed)) add(exclusions.applyOverrideToRow(renamed.row, ov), renamed.group);
   }
   for (const place of await catalog.search({ q, limit: Math.min(50, want * 2), placeOnly: true })) {
-    if (place.is_individual || place.has_place_listing === false || place.open_status === 'closed') continue;
+    if (!place.on_map || place.open_status === 'closed') continue;
     const asNow = exclusions.applyOverrideToPlace(place, ex.overrides?.get(place.pantopus_id));
     add({ ...asNow, is_home_like: asNow.home_like ? 1 : 0 }, businessGroups.groupOf([asNow.category, ...(asNow.categories || [])]));
   }

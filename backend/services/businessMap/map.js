@@ -11,7 +11,7 @@ const { submissionToRow } = require('./submissions');
 const cache = require('./cache');
 const { openState } = require('./hours');
 
-const ATTRIBUTION = 'Listings: Overture Maps Foundation, AllThePlaces, © OpenStreetMap contributors';
+const ATTRIBUTION = 'Listings: Overture Maps Foundation, AllThePlaces, public permits, © OpenStreetMap contributors';
 
 // Set from the December 10 measurements (CONTRACT.md §5; New York, Washington and Oregon): pins from zoom 13 when the
 // view's cells hold at most PIN_ROUGH_MOST rows (an index-only count, a few ms) and the view itself at most READ_MOST
@@ -154,7 +154,7 @@ function injectOverridesForCells(handle, cells5, ex, { view = null, groups = nul
       const found = catalog.rawByIdInHandle(handle, ov.pantopus_id);
       if (!found) continue;
       const { row: baseRow, group } = found;
-      if (handle.schema >= 2 && (baseRow.has_place_listing !== 1 || baseRow.is_individual === 1)) continue;
+      if (!catalog.onMap(handle, baseRow)) continue;
       if (baseRow.open_status === 'closed' || !group) continue;
       if (groups && !groups.includes(group)) continue;
       // Never pin a home-like row unless the admin explicitly cleared serves_area to false.

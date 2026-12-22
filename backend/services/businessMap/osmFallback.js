@@ -240,22 +240,24 @@ function buildSpatialIndex(items) {
   return grid;
 }
 
-/** @param {object} candidate  a storefront as osmTwins.js tells it (`told`), like those of the grid */
-function isDuplicateInGrid(grid, candidate, maxDistanceM = DEDUPE_DISTANCE_M) {
+/** The same shop among a grid's, or null. A name's telling words are worked out (osmTwins.js) only when something is near. */
+function sameInGrid(grid, candidate, maxDistanceM = DEDUPE_DISTANCE_M) {
   const gx = Math.floor(candidate.lat / GRID_DEG);
   const gy = Math.floor(candidate.lng / GRID_DEG);
+  let named = candidate.words ? candidate : null;
   for (let dx = -1; dx <= 1; dx += 1) {
     for (let dy = -1; dy <= 1; dy += 1) {
       for (const other of grid.get(`${gx + dx}:${gy + dy}`) || []) {
-        if (mayAgree(candidate, other) && metres(candidate.lat, candidate.lng, other.lat, other.lng) <= maxDistanceM
-          && namesAgree(candidate.name, other.name)) return true;
+        if (metres(candidate.lat, candidate.lng, other.lat, other.lng) > maxDistanceM) continue;
+        named = named || told(candidate);
+        if (mayAgree(named, other) && namesAgree(named.name, other.name)) return other;
       }
     }
   }
-  return false;
+  return null;
 }
 
-/** Collapse OSM node + building-way duplicates for the same storefront (within 80 m + namesAgree). */
+/** Collapse OSM node + building-way duplicates for the same storefront (within 80 m + namesAgree). `same`: the ids left out. */
 function dedupeOsmSelf(candidates) {
   const richness = (c) => (c.street ? 2 : 0) + (c.opening_hours_raw ? 2 : 0) + (c.city ? 1 : 0);
   const sorted = [...candidates].sort((a, b) => richness(b) - richness(a));
@@ -263,11 +265,13 @@ function dedupeOsmSelf(candidates) {
   const grid = new Map();
   for (const cand of sorted) {
     const named = told(cand);
-    if (isDuplicateInGrid(grid, named, SAME_OSM_DISTANCE_M)) continue;
+    const twin = sameInGrid(grid, named, SAME_OSM_DISTANCE_M);
+    if (twin) { twin.store.same.push(cand.id); continue; }
+    cand.same = [];
     kept.push(cand);
     const key = `${Math.floor(cand.lat / GRID_DEG)}:${Math.floor(cand.lng / GRID_DEG)}`;
     if (!grid.has(key)) grid.set(key, []);
-    grid.get(key).push(named);
+    grid.get(key).push({ ...named, store: cand });
   }
   return kept;
 }
@@ -451,6 +455,12 @@ function applyOverrideToOsm(listing, ov) {
   };
 }
 
+/** The listings around `view` that are claimed, hidden or moved away: OpenStreetMap's copy must not bring one back. */
+function takenNear(ex, view) {
+  return (ex?.taken || []).filter((place) => place.lat > view.south - GRID_DEG && place.lat < view.north + GRID_DEG
+    && place.lng > view.west - GRID_DEG && place.lng < view.east + GRID_DEG);
+}
+
 /**
  * Was a storefront's business added or corrected since the catalog was made? A listing somebody moved or renamed to what
  * OpenStreetMap has, or added, is shown by its own row.
@@ -468,15 +478,17 @@ function addedSince(ex, store) {
 
 /** The storefronts of a view as they are to be shown: hidden ones left out, corrected ones as corrected. */
 function shown(stores, { view, groups: wantedGroups, ex, keep = null }) {
+  const taken = buildSpatialIndex(takenNear(ex, view));
   const out = [];
   for (const store of stores) {
-    if (ex && exclusions.hides(ex, store.id)) continue;
+    // The same shop is often there twice, as a point and as its building: hiding one hides both.
+    if (ex && [store.id, ...store.same].some((id) => exclusions.hides(ex, id))) continue;
     const ov = ex?.overrides?.get(store.id) || null;
     const effective = ov ? applyOverrideToOsm(store, ov) : store;
     if (effective.lat < view.south || effective.lat > view.north || effective.lng < view.west || effective.lng > view.east) continue;
     if (wantedGroups && !wantedGroups.includes(effective.group)) continue;
     if (keep && !keep(effective)) continue;
-    if (ex && addedSince(ex, effective)) continue;
+    if (ex && (sameInGrid(taken, effective) || addedSince(ex, effective))) continue;
     out.push(effective);
   }
   return out;
@@ -495,7 +507,7 @@ async function fallbackPinsForMap({
   const out = [];
   for (const store of shown(stores, { view, groups: wantedGroups, ex })) {
     if (out.length >= maxAdd) break;
-    if (store.serves_area || isDuplicateInGrid(grid, told(store))) continue;
+    if (store.serves_area || sameInGrid(grid, store)) continue;
     const open = store.hours ? openState(store.hours, store.lat, store.lng, now).open_now : null;
     if (openNow && open !== true) continue;
     out.push({
