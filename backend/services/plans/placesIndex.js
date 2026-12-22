@@ -116,6 +116,8 @@ function createIndexReader({
     localTriedAt = 0;
     areas.clear();
     if (prev) closeLocalState(prev);
+    // Read now: the map waits a tenth of a second for these places, less than the first read takes.
+    if (localPaths) currentLocal();
   }
 
   async function currentLocal() {
