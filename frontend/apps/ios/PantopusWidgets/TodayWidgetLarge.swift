@@ -55,16 +55,19 @@ struct TodayWidgetBig: View {
 
     /// The reading over the sky, left of the house, as on the medium widget.
     private func reading(_ line: TodayWidgetLine) -> some View {
-        TodayWidgetClearOfHouse {
+        // Large has no room to spare over its sky.
+        TodayWidgetClearOfHouse(bottom: wide ? 13 : 9) {
             ViewThatFits(in: .vertical) {
-                reading(line, compact: false)
-                reading(line, compact: true)
+                reading(line, compact: false, source: snapshot.weather?.source)
+                reading(line, compact: true, source: snapshot.weather?.source)
+                reading(line, compact: true, source: nil)
             }
         }
     }
 
-    private func reading(_ line: TodayWidgetLine, compact: Bool) -> some View {
-        VStack(alignment: .leading, spacing: 2) {
+    /// `source`: whose weather it is, on a line of its own.
+    private func reading(_ line: TodayWidgetLine, compact: Bool, source: String?) -> some View {
+        VStack(alignment: .leading, spacing: 0) {
             Text(line.headline)
                 .font(.system(size: compact ? 15 : 18, weight: .bold))
                 .lineLimit(3)
@@ -75,8 +78,9 @@ struct TodayWidgetBig: View {
                     .opacity(0.88)
                     .lineLimit(2)
                     .minimumScaleFactor(0.8)
+                    .padding(.top, 2)
             }
-            Spacer(minLength: 4)
+            Spacer(minLength: 0)
             // The bottom lines stand beside the house, so they stop short of its roof too; the last, of the bins at its curb.
             if let weather = snapshot.weather {
                 HStack(alignment: .firstTextBaseline, spacing: 6) {
@@ -90,13 +94,22 @@ struct TodayWidgetBig: View {
                 .opacity(0.8)
                 .lineLimit(1)
                 .minimumScaleFactor(0.8)
-                .padding(.trailing, bins == 0 ? 18 : CGFloat(bins) * 9 + 12)
+                .padding(.trailing, source == nil ? curb : 18)
+            if let source {
+                Text(source)
+                    .font(.system(size: 11))
+                    .opacity(0.8)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.9)
+                    .padding(.trailing, curb)
+            }
         }
     }
 
-    /// How many bins the sky has at the curb, each 9 pt wide (`TodaySkyGround`).
-    private var bins: Int {
-        TodayWidgetSky.bins(snapshot, at: date, calendar: TodayWidgetDates.calendar)?.bins.count ?? 0
+    /// What the last line leaves free: the roof's room, or that of the bins at the curb, each 9 pt wide (`TodaySkyGround`).
+    private var curb: CGFloat {
+        let bins = TodayWidgetSky.bins(snapshot, at: date, calendar: TodayWidgetDates.calendar)?.bins.count ?? 0
+        return bins == 0 ? 18 : CGFloat(bins) * 9 + 12
     }
 
     // MARK: Beside or under the sky
@@ -115,18 +128,22 @@ struct TodayWidgetBig: View {
         // has to make way for them.
         return ViewThatFits(in: .vertical) {
             if !days.isEmpty { details(hours: hours, days: days, dates: rows, height: roomy...roomy) }
-            if !hours.isEmpty { details(hours: hours, dates: rows, height: (wide ? 0 : whole)...(.infinity)) }
+            if !hours.isEmpty {
+                details(hours: hours, dates: rows, height: (wide ? 0 : whole)...(.infinity))
+                if rows.isEmpty { details(hours: hours, dates: rows, explains: false) }
+            }
             details(dates: rows)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
     }
 
-    /// `height`: what the list of dates may take.
+    /// `height`: what the list of dates may take. `explains`: says what will stand there while there are none at all.
     private func details(
         hours: [TodayWidgetSnapshot.Hour] = [],
         days: [TodayWidgetSnapshot.Day] = [],
         dates rows: [TodayWidgetDates.Row],
-        height: ClosedRange<CGFloat> = 0...(.infinity)
+        height: ClosedRange<CGFloat> = 0...(.infinity),
+        explains: Bool = true
     ) -> some View {
         VStack(alignment: .leading, spacing: 0) {
             // Its full height first: squeezed by the dates below, the values would shrink.
@@ -144,7 +161,7 @@ struct TodayWidgetBig: View {
             if !rows.isEmpty {
                 comingUp
                 dates(rows).frame(minHeight: height.lowerBound, maxHeight: height.upperBound)
-            } else if hasNoDates {
+            } else if explains, hasNoDates {
                 comingUp
                 // Never "nothing on the calendar": a calendar that couldn't be read, or an address with no Home yet, has no
                 // dates here either.
@@ -437,9 +454,10 @@ enum TodayWidgetDates {
 /// Over the sky, clear of the house, which stands at 70% of the sky's width: the medium widget's 128 pt, kept in
 /// proportion on every big size.
 struct TodayWidgetClearOfHouse<Content: View>: View {
+    var bottom: CGFloat = 13
+    @ViewBuilder let content: () -> Content
     /// A tinted or clear home screen draws no sky and paints every colour white, the shadow too: none there.
     @Environment(\.widgetRenderingMode) private var renderingMode
-    @ViewBuilder let content: () -> Content
 
     var body: some View {
         GeometryReader { proxy in
@@ -449,7 +467,7 @@ struct TodayWidgetClearOfHouse<Content: View>: View {
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
                 .padding(.leading, 16)
                 .padding(.top, 15)
-                .padding(.bottom, 13)
+                .padding(.bottom, bottom)
                 .padding(.trailing, proxy.size.width * 0.3 + 14)
         }
     }

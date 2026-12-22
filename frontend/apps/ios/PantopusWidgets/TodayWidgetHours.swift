@@ -29,7 +29,8 @@ extension TodayWidgetSnapshot {
                 windMph: hour.windMph,
                 windDirection: weather.windDirection,
                 hours: weather.hours,
-                days: weather.days
+                days: weather.days,
+                source: weather.source
             ),
             sun: sun,
             air: air,

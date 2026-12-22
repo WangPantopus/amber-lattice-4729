@@ -18,7 +18,7 @@ extension TodayWidgetSnapshot.Day: Identifiable {
 
 enum TodayWidgetDays {
     /// Fewer than this aren't worth a list.
-    static let fewest = 3
+    static let fewest = 2
 
     /// From tomorrow on: today's high and low stand above.
     static func ahead(_ snapshot: TodayWidgetSnapshot, at date: Date) -> [TodayWidgetSnapshot.Day] {

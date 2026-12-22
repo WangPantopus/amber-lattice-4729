@@ -50,6 +50,9 @@ public struct TodayWidgetSnapshot: Codable, Sendable, Equatable {
         /// snapshots.
         public let hours: [Hour]?
         public let days: [Day]?
+        /// Where it comes from and when it was read, as the Now card says it ("Apple WeatherKit · 1:21 AM"); nil in older
+        /// snapshots.
+        public let source: String?
 
         public init(
             tempF: Double,
@@ -60,7 +63,8 @@ public struct TodayWidgetSnapshot: Codable, Sendable, Equatable {
             windMph: Double? = nil,
             windDirection: String? = nil,
             hours: [Hour]? = nil,
-            days: [Day]? = nil
+            days: [Day]? = nil,
+            source: String? = nil
         ) {
             self.tempF = tempF
             self.condition = condition
@@ -71,6 +75,7 @@ public struct TodayWidgetSnapshot: Codable, Sendable, Equatable {
             self.windDirection = windDirection
             self.hours = hours.map { Array($0.prefix(TodayWidgetSnapshotContract.maxHours)) }
             self.days = days.map { Array($0.prefix(TodayWidgetSnapshotContract.maxDays)) }
+            self.source = source
         }
     }
 
