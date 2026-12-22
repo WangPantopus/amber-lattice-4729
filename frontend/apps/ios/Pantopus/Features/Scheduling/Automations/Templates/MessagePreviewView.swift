@@ -66,7 +66,7 @@ struct MessagePreviewView: View {
     private var content: some View {
         switch model.phase {
         case .loading:
-            ProgressView().tint(model.accent).frame(maxWidth: .infinity, maxHeight: .infinity)
+            ProgressView().tint(model.accent).centeredClearOfFold()
         case .loaded:
             loadedBody
         case let .error(message):

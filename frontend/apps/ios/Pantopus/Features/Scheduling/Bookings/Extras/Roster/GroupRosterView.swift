@@ -123,7 +123,7 @@ struct GroupRosterView: View {
                 Task { await viewModel.refresh() }
             }
         }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .centeredClearOfFold()
         .padding(.horizontal, Spacing.s8 - 2)
     }
 

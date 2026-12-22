@@ -3,6 +3,7 @@
 import { useQueries, useQuery } from '@tanstack/react-query';
 import * as api from '@pantopus/api';
 import { storefrontOrders } from '@pantopus/api';
+import { isRefusal } from '@/lib/optionalRead';
 import { queryKeys } from '@/lib/query-keys';
 import { queueKey } from '@/components/business/orders/useOrderQueue';
 
@@ -40,7 +41,7 @@ export function rememberBusiness(businessId: string): void {
 }
 
 /** The person's businesses, from the switcher's read (shared key, so it is made once). */
-export function useMyBusinessList(enabled = true): { list: OwnedBusiness[]; known: boolean } {
+export function useMyBusinessList(enabled = true): { list: OwnedBusiness[]; known: boolean; answered: boolean; failed: boolean } {
   const query = useQuery({
     queryKey: queryKeys.myBusinesses(),
     queryFn: () => api.businesses.getMyBusinesses(),
@@ -57,7 +58,7 @@ export function useMyBusinessList(enabled = true): { list: OwnedBusiness[]; know
       name: (m.business as { name?: string } | undefined)?.name || (m.business as { username?: string } | undefined)?.username || 'Business',
       username: (m.business as { username?: string } | undefined)?.username ?? null,
     }));
-  return { list, known: query.isSuccess };
+  return { list, known: query.isSuccess, answered: query.isFetched, failed: query.isError };
 }
 
 /** The business the chip opens: the last one used here, else the only one. Null with none or several and no memory. */
@@ -71,13 +72,15 @@ async function readPending(businessId: string): Promise<number | null> {
   try {
     const page = await storefrontOrders.listQueue(businessId, { status: 'active', limit: 1 });
     return typeof page.pending_orders_count === 'number' ? page.pending_orders_count : page.counts ? page.counts.placed ?? null : null;
-  } catch {
-    return null;
+  } catch (error) {
+    // Someone who may not see its orders has an answer too: none for them.
+    if (isRefusal(error)) return null;
+    throw error;
   }
 }
 
 /** The new orders of each of the person's businesses (up to `most`), under the same entries as the chip's. */
-export function useBusinessesPending(list: OwnedBusiness[], enabled = true, most = 3): { business: OwnedBusiness; pending: number }[] {
+export function useBusinessesPending(list: OwnedBusiness[], enabled = true, most = 3): { waiting: { business: OwnedBusiness; pending: number }[]; answered: boolean; failed: boolean } {
   const shown = list.slice(0, most);
   const results = useQueries({
     queries: shown.map((business) => ({
@@ -89,7 +92,11 @@ export function useBusinessesPending(list: OwnedBusiness[], enabled = true, most
       retry: false,
     })),
   });
-  return shown.map((business, i) => ({ business, pending: results[i]?.data ?? 0 })).filter((row) => row.pending > 0);
+  return {
+    waiting: shown.map((business, i) => ({ business, pending: results[i]?.data ?? 0 })).filter((row) => row.pending > 0),
+    answered: results.every((result) => result.isFetched),
+    failed: results.some((result) => result.isError),
+  };
 }
 
 /** How many of the business's orders wait for a yes; null when the person may not handle its orders (or no answer). */

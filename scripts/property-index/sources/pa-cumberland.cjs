@@ -1,8 +1,9 @@
 'use strict';
 // Cumberland County, Pennsylvania: the county's tax parcel layer with its assessment facts, which the county publishes as a public information service
 // with a no-warranty notice and no limit on use. Year built, living area, bedrooms, baths, rooms, stories, deeded acres, assessed values (on the
-// county's base year, never market), taxes and last sale. Owner, homestead and farmstead columns are never asked for. Some site addresses carry no
-// ZIP, so the county's ZIPs from the Census fill in.
+// county's base year, never market), taxes and last sale. Owner, homestead and farmstead columns are never asked for. Most site addresses carry no
+// ZIP: each is looked up by the ZIP and town of its address in Pantopus's own address registry (lib/address-places.cjs), beside the Census's ZIPs for
+// the county.
 
 const path = require('node:path');
 const { parse } = require('../../../backend/services/propertyRecords/addressKey');
@@ -11,6 +12,7 @@ const { year, isoDate, zipCode, onRecord } = require('../lib/addresses.cjs');
 const { positive, put, word } = require('../lib/values.cjs');
 const { hold, mapLot } = require('../lib/held.cjs');
 const { zipsByCounty } = require('../lib/zcta.cjs');
+const { placeRecords } = require('../lib/address-places.cjs');
 const { condoBuildings } = require('../lib/condos.cjs');
 const { isHomeSale } = require('../lib/sales.cjs');
 const { log } = require('../lib/log.cjs');
@@ -96,17 +98,22 @@ async function* build({ work }) {
   const asOf = isoDate(info.editingInfo?.dataLastEditDate || info.editingInfo?.lastEditDate);
   if (!asOf) throw new Error('The parcel layer no longer says when it changed');
   const records = new Map();
+  const points = new Map();
   let noAddress = 0;
   let repeated = 0;
-  for await (const row of cached(path.join(work, 'pa-cumberland', 'parcels.jsonl.gz'), () => layerRows(LAYER, COLUMNS))) {
+  for await (const row of cached(path.join(work, 'pa-cumberland', 'parcels.jsonl.gz'), () => layerRows(LAYER, COLUMNS, { centroids: '4326' }))) {
     const record = fromRow(row);
     if (!record) noAddress += 1;
     else if (records.has(record.id)) repeated += 1;
-    else records.set(record.id, record);
+    else {
+      records.set(record.id, record);
+      points.set(record.id, row.centroid);
+    }
   }
   const list = [...records.values()];
   log(`${COUNTY}: ${list.length} parcels, ${noAddress} without a street number, ${repeated} repeated`);
   for (const building of condoBuildings(list, { fips: FIPS, county: COUNTY })) list.push(building);
+  placeRecords(list, ({ id }) => points.get(id), { work, fips: FIPS, state: 'PA', name: COUNTY });
   yield {
     fips: FIPS, state: 'PA', name: COUNTY, publisher: 'Cumberland County', dataset: 'tax parcels', method: 'county', source: 'pa-cumberland', as_of: asOf, stale_after_days: 60, extra_zips: zipsByCounty(work, ['42']).get(FIPS) || [], records: list,
   };

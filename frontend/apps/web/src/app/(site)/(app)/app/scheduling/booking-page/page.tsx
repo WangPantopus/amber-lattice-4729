@@ -2,7 +2,7 @@
 // The scheduling layout supplies AppShell chrome, the section nav, and the
 // SchedulingOwnerProvider; this route owns the management surface itself.
 
-import Link from "next/link";
+import Link from "@/components/scheduling/OwnerLink";
 import { ExternalLink, Eye } from "lucide-react";
 import PageManager from "@/components/scheduling/booking-page/PageManager";
 

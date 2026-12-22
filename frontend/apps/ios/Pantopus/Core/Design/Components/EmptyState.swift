@@ -75,6 +75,7 @@ public struct EmptyState: View {
 
             if let cta {
                 PrimaryButton(title: cta.title, action: cta.action)
+                    .padBottomActionWidth()
                     .padding(.top, Spacing.s2)
             }
         }

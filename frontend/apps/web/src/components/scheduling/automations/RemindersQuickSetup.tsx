@@ -5,7 +5,7 @@
 // shared with native reminder settings and the delivery worker.
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import Link from "next/link";
+import Link from "@/components/scheduling/OwnerLink";
 import clsx from "clsx";
 import { Bell, BellOff, Check, CheckCircle2, Circle, Mail, Plus, X } from "lucide-react";
 import * as api from "@pantopus/api";

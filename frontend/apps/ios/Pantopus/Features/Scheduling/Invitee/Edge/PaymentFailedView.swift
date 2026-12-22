@@ -22,6 +22,7 @@ struct PaymentFailedView: View {
         content
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .background(Theme.Color.appBg)
+            .readableColumnBesideFold()
             .navigationTitle("Payment")
             .navigationBarTitleDisplayMode(.inline)
             .task { await viewModel.load() }
@@ -61,7 +62,7 @@ struct PaymentFailedView: View {
             Shimmer(width: 200, height: 16)
             Shimmer(width: 240, height: 12)
         }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .centeredClearOfFold()
         .accessibilityLabel("Checking your payment")
     }
 

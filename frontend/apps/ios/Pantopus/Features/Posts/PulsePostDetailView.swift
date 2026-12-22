@@ -58,10 +58,7 @@ public struct PulsePostDetailView: View {
         onOpenPost: (@MainActor (String) -> Void)? = nil,
         onContentLoaded: @escaping @MainActor () -> Void = {}
     ) {
-        _viewModel = State(initialValue: viewModel ?? PulsePostDetailViewModel(
-            postId: postId,
-            currentUserId: currentUserId
-        ))
+        _viewModel = State(initialValue: viewModel ?? UnsentReplies.shared.page(postId: postId, viewerId: currentUserId))
         self.onBack = onBack
         self.onOpenProfile = onOpenProfile
         self.onEdit = onEdit
@@ -168,6 +165,7 @@ public struct PulsePostDetailView: View {
             isVisible = false
             showsShareSheet = false
             viewModel.screens.screenDidDisappear()
+            UnsentReplies.shared.left(viewModel)
         }
         .task(id: canPollReplies) {
             guard canPollReplies else { return }
