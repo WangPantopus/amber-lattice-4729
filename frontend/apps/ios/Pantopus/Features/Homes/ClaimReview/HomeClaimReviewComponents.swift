@@ -313,11 +313,16 @@ struct HomeClaimOwnershipCard: View {
     }
 
     /// The claimant's account age, method, risk and evidence: one line, or
-    /// one under another at the accessibility sizes.
+    /// one under another at the accessibility sizes. Two cards beside each other on a big screen are narrower than a
+    /// phone's: there a fact that doesn't fit goes to the next line whole.
     private var signalRow: some View {
-        let layout = isLarge
-            ? AnyLayout(VStackLayout(alignment: .leading, spacing: Spacing.s1))
-            : AnyLayout(HStackLayout(spacing: Spacing.s2))
+        let layout = if isLarge {
+            AnyLayout(VStackLayout(alignment: .leading, spacing: Spacing.s1))
+        } else if WideLayout.isBigScreen {
+            AnyLayout(FilterSheetFlowLayout(spacing: Spacing.s2))
+        } else {
+            AnyLayout(HStackLayout(spacing: Spacing.s2))
+        }
         return layout {
             ForEach(signals, id: \.self) { signal in
                 Text(signal)
