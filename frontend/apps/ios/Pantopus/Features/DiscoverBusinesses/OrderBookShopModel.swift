@@ -198,7 +198,7 @@ final class OrderBookShopModel {
         loading = true
         failed = false
         let client = api, around = here ?? Self.homePoint()
-        let withPlaces = BusinessMapFlags.shared.isOn
+        let withPlaces = BusinessMapFlags.shared.isOn, openNow = intent == .openNow
         // Nothing typed: the places are of the intent's kinds, a read of their own (asked for with the businesses, the
         // kinds would narrow those too).
         let kinds = withPlaces && text.isEmpty ? intent?.placeKinds ?? [] : []
@@ -206,7 +206,7 @@ final class OrderBookShopModel {
             q: text.isEmpty ? nil : text,
             sort: text.isEmpty ? "distance" : nil,
             pageSize: Self.pageSize,
-            openNow: intent == .openNow,
+            openNow: openNow,
             lat: around?.latitude,
             lng: around?.longitude,
             listings: withPlaces && kinds.isEmpty
@@ -234,9 +234,12 @@ final class OrderBookShopModel {
         if withPlaces, listings.isEmpty, found.places != nil {
             try? await Task.sleep(for: .milliseconds(600))
             guard read == reads, !Task.isCancelled else { return }
-            let again = await Self.places(ofKinds: kinds, matching: text, around: around, api: client)
+            let again = await Self.places(ofKinds: kinds, matching: text, around: around, openNow: openNow, api: client)
             guard read == reads, !Task.isCancelled else { return }
-            if let again { places = again }
+            if let again {
+                places = again
+                settle(unread: matched == nil)
+            }
         }
         loading = false
     }
@@ -263,8 +266,13 @@ final class OrderBookShopModel {
             places = Places()
         }
         needsPlace = found == .nowhere
-        failed = (found == .failed || matched == nil || nearby == nil)
-            && businesses.isEmpty && items.isEmpty && shownListings.isEmpty
+        settle(unread: found == .failed || matched == nil || nearby == nil)
+    }
+
+    /// Something couldn't be read and there is nothing to show instead. Nowhere to look is no failure: the page asks for
+    /// a place.
+    private func settle(unread: Bool) {
+        failed = unread && !needsPlace && businesses.isEmpty && items.isEmpty && shownListings.isEmpty
     }
 
     /// The default Home, for a person with several: left to itself the server looks around the one they have had longest.
@@ -327,18 +335,20 @@ final class OrderBookShopModel {
         }
     }
 
-    /// The nearest places not on Pantopus yet, of these kinds (every kind with none) or matching the words; nil when they
-    /// can't be read.
+    /// The nearest places not on Pantopus yet, of these kinds or matching the words; nil when they can't be read. With no
+    /// kinds it is the question the businesses were asked with.
     private static func places(
         ofKinds kinds: [String],
         matching text: String,
         around: UserCoordinate?,
+        openNow: Bool = false,
         api: APIClient
     ) async -> Places? {
         let endpoint = BusinessDiscoveryEndpoints.search(
             q: text.isEmpty ? nil : text,
             sort: text.isEmpty ? "distance" : nil,
-            pageSize: mostListings,
+            pageSize: kinds.isEmpty ? pageSize : mostListings,
+            openNow: openNow,
             lat: around?.latitude,
             lng: around?.longitude,
             listings: true,

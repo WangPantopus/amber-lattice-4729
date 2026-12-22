@@ -161,10 +161,14 @@ struct BusinessReviewsTab: View {
     private let businessName: String
     /// The person may answer for the business; without it the reviews read as they are.
     private let canReply: Bool
+    /// The last notice or link that asked for the reviews: they are read again for it.
+    private let asked: UUID?
     @State private var model: BusinessReviewRepliesModel
+    @Environment(\.scenePhase) private var scenePhase
 
     init(context: BusinessTabContext) {
         businessName = context.businessName
+        asked = context.asked?.subTab == .reviews ? context.asked?.id : nil
         canReply = context.access?.business("reviews.respond") == true
         _model = State(initialValue: BusinessReviewRepliesModel(businessId: context.businessId))
     }
@@ -190,7 +194,11 @@ struct BusinessReviewsTab: View {
         }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("businessReviews")
-        .task { await model.read() }
+        // As the tab shows, for each ask, and back in the app: a new review is there without a pull.
+        .task(id: "\(asked?.uuidString ?? "") \(scenePhase == .active)") {
+            guard scenePhase == .active else { return }
+            await model.read()
+        }
     }
 
     private var list: some View {

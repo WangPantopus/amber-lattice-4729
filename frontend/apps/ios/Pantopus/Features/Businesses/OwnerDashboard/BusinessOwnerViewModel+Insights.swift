@@ -52,13 +52,13 @@ extension BusinessOwnerViewModel {
         ] + salesTiles(from: insights)
     }
 
-    /// The last 7 days' orders (the bookings of a business without any) and revenue, and the paying customers who paid
+    /// The last 7 days' orders (the bookings of a business that takes none) and revenue, and the paying customers who paid
     /// again, all-time: the words of web and Android.
     private func salesTiles(from insights: BusinessInsightsResponse) -> [OwnerInsightTile] {
         let week = BusinessInsightsPeriod.week
         var tiles: [OwnerInsightTile] = []
-        if let services = insights.services, services.hasOrders || services.bookingsCompleted > 0 {
-            let orders = services.hasOrders
+        if let services = insights.services, takesOrders || services.hasOrders || services.bookingsCompleted > 0 {
+            let orders = takesOrders || services.hasOrders
             let done = orders ? services.ordersCompleted : services.bookingsCompleted
             tiles.append(OwnerInsightTile(
                 id: orders ? "orders" : "bookings",

@@ -222,6 +222,9 @@ struct OrderBookShopView: View {
     @ViewBuilder private var results: some View {
         if model.loading, model.businesses.isEmpty, model.items.isEmpty, model.listings.isEmpty {
             ForEach(0..<3, id: \.self) { _ in Shimmer(height: 76, cornerRadius: Radii.lg) }
+        } else if model.needsPlace {
+            needsPlace
+            globalSearch
         } else if model.failed {
             EmptyState(
                 icon: .alertCircle,
@@ -229,9 +232,6 @@ struct OrderBookShopView: View {
                 subcopy: "Check your connection and try again.",
                 cta: EmptyState.CTA(title: "Try again") { await model.search() }
             )
-        } else if model.needsPlace {
-            needsPlace
-            globalSearch
         } else {
             if !model.shownItems.isEmpty {
                 heading("Items")

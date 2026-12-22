@@ -38,6 +38,8 @@ public final class BusinessOwnerViewModel {
     public private(set) var canViewMoney = false
     /// What founding gives, in the server's words (`fee_rule.founding_text`); nil says nothing about money.
     public private(set) var foundingMoneyText: String?
+    /// The business takes orders (its dashboard's settings): its week counts orders, also when there were none.
+    @ObservationIgnored private(set) var takesOrders = false
 
     private let businessId: String
     private let injectedContent: BusinessOwnerContent?
@@ -270,6 +272,7 @@ public final class BusinessOwnerViewModel {
         if let waiting = dashboard.pendingOrders {
             ActiveNowStore.shared.keep(newOrders: waiting, businessId: businessId, name: publicProfile.header.displayName)
         }
+        takesOrders = dashboard.commerceSettings?.orderingEnabled == true
         var content = makeContent(
             publicProfile: publicProfile,
             dashboard: dashboard,

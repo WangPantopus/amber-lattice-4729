@@ -292,8 +292,8 @@ extension CustomerHubViewModel {
     /// Pickup orders first (what to go and get), then requests with quotes, what waits for the person, and what is
     /// coming up that doesn't wait for them.
     private func showActive(_ mine: RowSection?) {
-        // A request's quotes are compared on the request, listed above: they aren't listed a second time.
-        let compared = Set(requests.flatMap(\.openQuotes).compactMap(\.quoteId))
+        // A request's quotes are compared, and paid for, on the request listed above: none is listed a second time.
+        let compared = Set(requests.flatMap(\.quotes).compactMap(\.quoteId))
         let waits = items.filter { $0.kind != "quote" || !compared.contains($0.itemId) }
         let waiting = Set(items.map(\.key))
         let later = comingUp.filter { !waiting.contains($0.key) && ($0.kind != "quote" || !compared.contains($0.itemId)) }

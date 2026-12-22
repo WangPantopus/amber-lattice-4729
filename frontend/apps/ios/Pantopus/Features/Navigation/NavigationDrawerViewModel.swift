@@ -127,10 +127,11 @@ final class NavigationDrawerViewModel {
         if case let .personal(name) = context { personalName = name }
     }
 
-    /// Personal for this launch only: the kept business was read too late, or its read failed.
+    /// Personal for this launch only: the kept business was read too late, its read failed, or its own link opened a screen
+    /// before the person's businesses were known. A Home the menu is on stays.
     func stayPersonalForNow() {
         isPersonalForNow = true
-        context = .personal(name: personalName)
+        if case .business = context { context = .personal(name: personalName) }
     }
 
     /// The person's name changed (sign-in, an edit): the Personal pill follows it.
@@ -145,7 +146,6 @@ final class NavigationDrawerViewModel {
     /// menu opens on it again after a relaunch.
     func pick(_ choice: NavigationDrawerSwitchChoice) {
         isSwitcherOpen = false
-        isPersonalForNow = false
         switch choice {
         case .personal:
             context = .personal(name: personalName)
@@ -157,6 +157,7 @@ final class NavigationDrawerViewModel {
         case .addHome, .addBusiness:
             return
         }
+        isPersonalForNow = false
         saveContext()
     }
 

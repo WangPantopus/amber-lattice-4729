@@ -230,6 +230,12 @@ extension ActiveNowStore {
         if askedByBusiness[businessId] != now { askedByBusiness[businessId] = now }
     }
 
+    /// The booking requests a business's own list has, once it was read or one was answered there.
+    func keep(bookingRequests: Int, businessId: String) {
+        guard account != nil, asked(businessId: businessId).bookings != bookingRequests else { return }
+        askedByBusiness[businessId, default: Asked()].bookings = bookingRequests
+    }
+
     /// A notice about a business's orders (a new one, one called off): the counts already shown are read again.
     func ordersMoved() {
         guard account != nil else { return }
@@ -359,7 +365,8 @@ extension ActiveNowStore {
         if let requests {
             requestsWithQuotes = requests.count { $0.waits == .quotes }
             requestsToAnswer = requests.count { $0.waits == .answer }
-            requestQuotes = Set(requests.flatMap(\.openQuotes).compactMap(\.quoteId))
+            // All of them: the one just approved waits on its request too, for its deposit.
+            requestQuotes = Set(requests.flatMap(\.quotes).compactMap(\.quoteId))
         }
         if let waiting {
             waitingQuotes = waiting.filter { $0.kind == "quote" }
