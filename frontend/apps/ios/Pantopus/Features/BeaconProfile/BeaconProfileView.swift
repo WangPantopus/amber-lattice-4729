@@ -163,8 +163,6 @@ public struct BeaconProfileView: View {
                 .padding(.top, Spacing.s4)
             }
         )
-        // On a big screen wide enough: who it is beside the tabs.
-        .headerBeside()
     }
 
     @ViewBuilder
