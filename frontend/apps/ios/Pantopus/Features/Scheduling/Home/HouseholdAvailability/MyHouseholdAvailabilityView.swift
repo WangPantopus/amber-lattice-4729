@@ -27,18 +27,17 @@ struct MyHouseholdAvailabilityView: View {
             .accessibilityIdentifier("householdAvailability")
             .offlineBanner(isOffline: !NetworkMonitor.shared.isOnline)
             .task { await viewModel.load() }
-            .confirmationDialog(
-                "Hide your free/busy from \(viewModel.homeName)?",
-                isPresented: $optOutConfirm,
-                titleVisibility: .visible
-            ) {
-                Button("Hide", role: .destructive) {
-                    Task { await viewModel.setExposure(.shareFreeBusy, to: false) }
-                }
-                Button("Keep sharing", role: .cancel) {}
-            } message: {
-                Text("They won't be able to include you in Find a time.")
-            }
+            .asks(hideQuestion, from: .page)
+    }
+
+    private var hideQuestion: SchedulingQuestion {
+        SchedulingQuestion(
+            title: "Hide your free/busy from \(viewModel.homeName)?",
+            message: "They won't be able to include you in Find a time.",
+            yes: "Hide",
+            no: "Keep sharing",
+            isAsked: $optOutConfirm
+        ) { Task { await viewModel.setExposure(.shareFreeBusy, to: false) } }
     }
 
     @ViewBuilder private var content: some View {
@@ -138,6 +137,7 @@ struct MyHouseholdAvailabilityView: View {
                             optOutConfirm = true
                         }
                     }
+                    .asks(hideQuestion, from: .button)
                     HouseholdToggleRow(
                         icon: .arrowsRepeat,
                         label: "Include me in round-robin rotation",
