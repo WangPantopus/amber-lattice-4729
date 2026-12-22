@@ -351,6 +351,37 @@ export interface CrewDay {
   /** What Pantopus keeps of a marked household's first invoice, as the crew's own send form will show it. */
   rate: { fee_pct: number; text: string };
   households: CrewDayHousehold[];
+  /** What the crew still needs before a payment link works; null when it can be paid. */
+  links_missing: string | null;
+  /** Its streets' payment links, newest first. */
+  links: CrewDayLink[];
+}
+
+/** One link every house on a street can pay, with no account. The words are the server's. */
+export interface CrewDayLink {
+  id: string;
+  url: string;
+  what: string;
+  price_text: string;
+  where: string | null;
+  /** Houses can pay it now. */
+  open: boolean;
+  state_text: string;
+  keeps_text: string;
+  paid_text: string;
+  /** The houses that have paid, in the order they did. */
+  paid: { id: string; who: string; on: string | null; text: string }[];
+}
+
+export interface NewCrewDayLink {
+  what: string;
+  price_cents: number;
+  /** Sales tax the crew collects on each house. */
+  tax_cents: number;
+  /** The street and the day, as houses will read them. */
+  where: string;
+  /** YYYY-MM-DD, or null for no last day. */
+  last_day: string | null;
 }
 
 /** What came of one line typed: who it matched, and whether they were marked. */
@@ -376,6 +407,16 @@ export async function markCrewDayHouseholds(crew: string, people: string[]): Pro
 /** Takes a mark back, until they have paid the crew. */
 export async function unmarkCrewDayHousehold(crew: string, userId: string): Promise<CrewDay> {
   return del(`${crewDayPath(crew)}/households/${encodeURIComponent(userId)}`);
+}
+
+/** Makes a payment link for the crew's street. A refusal's `field` names what to put right. */
+export async function makeCrewDayLink(crew: string, link: NewCrewDayLink): Promise<CrewDay> {
+  return post(`${crewDayPath(crew)}/links`, link);
+}
+
+/** Stops a link. A payment already started on it can still finish. */
+export async function stopCrewDayLink(crew: string, linkId: string): Promise<CrewDay> {
+  return del(`${crewDayPath(crew)}/links/${encodeURIComponent(linkId)}`);
 }
 
 // ── Funnel summary (platform admins) ───────────────────────────

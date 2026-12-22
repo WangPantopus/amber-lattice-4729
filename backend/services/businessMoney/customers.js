@@ -12,6 +12,7 @@
  */
 
 const supabaseAdmin = require('../../config/supabaseAdmin');
+const { cameBy } = require('./invoicePayments');
 const shared = require('./shared');
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -45,21 +46,20 @@ async function blockedWith(businessId) {
 }
 
 // An invoice-rail sale's words by how it was paid (BusinessInvoice.way_in): the customer record keeps 'invoice' for all.
-const INVOICE_WAY_WORDS = { invoice: 'an invoice', pay_link: 'a payment link', counter_qr: 'a counter payment' };
+const INVOICE_WAY_WORDS = { invoice: 'an invoice', pay_link: 'a payment link', counter_qr: 'a counter payment', crew_day: 'a Crew Day' };
 
 /** For customers whose last dealing was on the invoice rail: user id → how their latest paid one was paid, in words. */
 async function lastInvoiceWords(businessId, rows) {
   const ids = rows.filter((c) => c.last_feature === 'invoice').map((c) => c.user_id);
   if (!ids.length) return new Map();
-  const { data, error } = await supabaseAdmin.from('BusinessInvoice').select('recipient_user_id, way_in, pay_link_token, paid_at')
+  const { data, error } = await supabaseAdmin.from('BusinessInvoice').select('recipient_user_id, way_in, pay_link_token, crew_day_link_id, paid_at')
     .eq('business_user_id', businessId).eq('status', 'paid').in('recipient_user_id', ids)
     .order('paid_at', { ascending: false }).limit(1000);
   if (error) return new Map();
   const out = new Map();
   for (const inv of data || []) {
     if (out.has(inv.recipient_user_id)) continue;
-    const way = inv.way_in || (inv.pay_link_token ? 'pay_link' : 'invoice');
-    out.set(inv.recipient_user_id, INVOICE_WAY_WORDS[way] || INVOICE_WAY_WORDS.invoice);
+    out.set(inv.recipient_user_id, INVOICE_WAY_WORDS[cameBy(inv)] || INVOICE_WAY_WORDS.invoice);
   }
   return out;
 }
@@ -375,7 +375,7 @@ async function history(businessId, userId) {
     const kind = p.metadata?.way_in === 'counter_qr' ? 'counter_qr'
       : p.sold_type || (p.payment_type === 'booking_payment' ? 'booking' : p.payment_type === 'package_payment' ? 'package' : 'invoice');
     items.push({
-      at: p.captured_at, kind, what: kind === 'counter_qr' ? 'At the counter' : (kindWords[kind] || 'Sale'),
+      at: p.captured_at, kind, what: { counter_qr: 'At the counter', crew_day: 'Crew Day' }[p.metadata?.way_in] || kindWords[kind] || 'Sale',
       amount_cents: p.amount_total, amount_text: shared.money(p.amount_total), tip_cents: p.tip_cents || 0,
       refunded_cents: p.refunded_amount || 0, status: p.payment_status === 'refunded_full' ? 'refunded' : 'paid',
       payment_id: p.id, invoice_id: p.metadata?.type === 'invoice_payment' ? p.metadata.invoice_id : null,

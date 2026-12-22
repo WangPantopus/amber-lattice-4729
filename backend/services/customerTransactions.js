@@ -59,7 +59,7 @@ function kindsFrom(value) {
 // ── What the page's rows say ─────────────────────────────────
 
 const INVOICE_COLUMNS = 'id, business_user_id, recipient_user_id, line_items, memo, total_cents, refunded_cents, status, due_date, created_at, paid_at, way_in, '
-  + 'pay_link_token, plan_post_id, quote_id, quote_part';
+  + 'pay_link_token, plan_post_id, quote_id, quote_part, crew_day_link_id';
 const PAYMENT_COLUMNS = 'id, amount_total, refunded_amount, payment_status, captured_at, payer_id';
 
 /** Everything the page's rows need: each table once, by the page's ids. */
@@ -131,7 +131,7 @@ const BOOKING_WORDS = { to_pay: 'Pay to book', new_time: 'New time suggested', r
   cancelled: 'Cancelled', declined: 'Declined' };
 const PACKAGE_WORDS = { used_up: 'Used up', expired: 'Expired', refunded: 'Refunded' };
 const PLAN_WORDS = { going: 'Going', ended: 'Done', cancelled: 'Cancelled', left: 'You left' };
-const WAY_WORDS = { invoice: 'Invoice', pay_link: 'Payment link', counter_qr: 'Paid at the counter', person_request: 'Request', plan_check: 'Plan check' };
+const WAY_WORDS = { invoice: 'Invoice', pay_link: 'Payment link', counter_qr: 'Paid at the counter', person_request: 'Request', plan_check: 'Plan check', crew_day: 'Crew Day' };
 const PART_WORDS = { deposit: 'Deposit', balance: 'Final bill' };
 
 const receipt = (label, kind, id, cents, paidAt) => ({ label, amount_cents: cents, amount_text: money(cents), paid_at: new Date(paidAt).toISOString(), url: receiptPath(kind, id) });
@@ -141,6 +141,7 @@ function invoiceParts(row, page) {
   const invoice = page.invoices.get(row.id);
   if (!invoice) return null;
   const way = invoice.plan_post_id ? 'plan_check' : invoice.way_in || (invoice.pay_link_token ? 'pay_link' : 'invoice');
+  const wayText = WAY_WORDS[invoice.crew_day_link_id ? 'crew_day' : way];
   const paid = Boolean(invoice.paid_at);
   const total = invoice.total_cents;
   const back = row.status === 'refunded' ? total : invoice.refunded_cents || 0;
@@ -148,8 +149,8 @@ function invoiceParts(row, page) {
   const due = dayText(invoice.due_date, 'UTC');
   const path = `/api/invoices/${invoice.id}/receipt.pdf`;
   return {
-    kind_text: PART_WORDS[invoice.quote_part] || WAY_WORDS[way], way_in: way,
-    title: moneyCards.whatFor(invoice) || WAY_WORDS[way],
+    kind_text: PART_WORDS[invoice.quote_part] || wayText, way_in: way,
+    title: moneyCards.whatFor(invoice) || wayText,
     status_text: INVOICE_WORDS[row.status],
     detail_text: paid ? (back > 0 && back < total ? `${money(back)} refunded` : null) : due && (row.status === 'overdue' ? `Was due ${due}` : `Due ${due}`),
     amount: total, paid: paid ? total : 0, refunded: back, due: paid ? 0 : total, due_at: paid ? null : iso(invoice.due_date),

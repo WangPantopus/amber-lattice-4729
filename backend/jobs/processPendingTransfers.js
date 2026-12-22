@@ -91,6 +91,7 @@ function saleWords(payment) {
   if (payment.sold_type === 'catalog_order') return 'A storefront order';
   if (payment.sold_type === 'gift_card') return 'A gift card sale';
   if (payment.sold_type === 'dispatch') return 'A request payment';
+  if (payment.metadata?.way_in === 'crew_day') return 'A Crew Day payment';
   return 'An invoice payment';
 }
 

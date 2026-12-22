@@ -176,7 +176,7 @@ async function settleInvoiceAfterRefund(payment) {
   const full = payment.payment_status === 'refunded_full';
   if (!full && !(payment.refunded_amount > 0)) return;
   const { data: invoice, error } = await db.from('BusinessInvoice')
-    .select('id, status, paid_at, refunded_cents, business_user_id, recipient_user_id, total_cents, way_in, pay_link_token, quote_id, guest_name')
+    .select('id, status, paid_at, refunded_cents, business_user_id, recipient_user_id, total_cents, way_in, pay_link_token, quote_id, guest_name, crew_day_link_id, customer_label')
     .eq('id', invoiceId).eq('payment_id', payment.id).maybeSingle();
   if (error) logger.warn('Refunded invoice could not be read', { paymentId: payment.id, invoiceId, error: error.message });
   if (!invoice) return;
@@ -256,9 +256,9 @@ async function notifyInvoiceRefunded(invoice, payment) {
     payerName = people.get(String(invoice.recipient_user_id))?.displayName || 'A customer';
   } else {
     // eslint-disable-next-line global-require
-    payerName = invoice.recipient_user_id ? await require('./businessMoney/shared').payerShortName(invoice.recipient_user_id)
-      // eslint-disable-next-line global-require
-      : require('./guestCheckout').guestShortName(invoice.guest_name);
+    const { payerShortName, withHouse } = require('./businessMoney/shared');
+    // eslint-disable-next-line global-require
+    payerName = withHouse(invoice, invoice.recipient_user_id ? await payerShortName(invoice.recipient_user_id) : require('./guestCheckout').guestShortName(invoice.guest_name));
   }
   const total = `$${(invoice.total_cents / 100).toFixed(2)}`;
   const paidOut = Boolean(payment.transfer_completed_at);

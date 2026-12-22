@@ -15,12 +15,15 @@
  *  - A rate the crew was shown never goes up. An invoice sent before the mark keeps its own (invoicePayments.startPayment);
  *    a quote is priced only when it is accepted or billed, so nobody is marked while one stands at the crew's own rate.
  *  - A mark can be taken back until they pay.
+ *  - A house without an account can't be marked or invoiced: it pays the street's payment link (crewDayLinks), at the same
+ *    rate. The page shows and makes those too.
  */
 
 const supabaseAdmin = require('../../config/supabaseAdmin');
 const { findAccounts } = require('../creatorLinks');
 const { recordBusinessContact, recountBusinessCustomer } = require('../businessCustomers');
 const { audit } = require('../businessActing');
+const crewDayLinks = require('./crewDayLinks');
 const { senderQuote } = require('./senderQuote');
 const shared = require('./shared');
 
@@ -164,17 +167,20 @@ function standingText(invoices, paid) {
     + `Pantopus kept ${sum((p) => (p.payment_status === 'refunded_full' ? 0 : p.amount_platform_fee))}.`;
 }
 
-/** The crew, what a marked household's invoice costs it, and everyone Pantopus brought it, newest first. */
+/** The crew, what a marked household's invoice costs it, its payment links, and everyone Pantopus brought it, newest first. */
 async function crewDay(crew) {
-  const [quote, records] = await Promise.all([
+  const [quote, street, records] = await Promise.all([
     senderQuote({ payeeUserId: crew.id, amountCents: EXAMPLE_CENTS, basis: 'pantopus' }),
+    crewDayLinks.linksOf(crew.id),
     read(supabaseAdmin.from('BusinessCustomer').select('user_id, paid_count, first_way_in, person:user_id(name, first_name, username)')
       .eq('business_user_id', crew.id).eq('first_basis', 'pantopus').order('first_met_at', { ascending: false }).order('user_id').limit(MAX_LISTED),
     'Customer records read failed'),
   ]);
   const invoices = await shared.readByIds((records || []).map((r) => r.user_id), (ids) => supabaseAdmin.from('BusinessInvoice')
     .select('recipient_user_id, status, total_cents, fee_cents, fee_basis, paid_at, payment:payment_id(amount_total, refunded_amount, amount_platform_fee, payment_status)')
-    .eq('business_user_id', crew.id).in('recipient_user_id', ids).or('way_in.is.null,way_in.eq.invoice').is('plan_post_id', null)
+    .eq('business_user_id', crew.id).in('recipient_user_id', ids).is('plan_post_id', null)
+    // Its invoices, and what they paid on a Crew Day's link.
+    .or('way_in.is.null,way_in.eq.invoice,and(crew_day_link_id.not.is.null,paid_at.not.is.null)')
     // One refunded in full is void with when it was paid kept; one called off before it was paid is left out.
     .or('status.neq.void,paid_at.not.is.null').order('created_at', { ascending: false }));
   return {
@@ -184,6 +190,9 @@ async function crewDay(crew) {
       text: `Pantopus keeps ${quote.fee_pct}% of a marked household's first invoice, card processing included. `
         + `${quote.customer_pays_text} pays the crew ${quote.you_get_text}.`,
     },
+    // What the crew still needs before a payment link works; null when it can be paid.
+    links_missing: street.missing,
+    links: street.links.map((link) => ({ ...link, paid: link.paid.map((row) => ({ id: row.id, who: row.who, on: row.on, text: standingText([row], true) })) })),
     households: (records || []).map((r) => {
       const paid = Number(r.paid_count) > 0;
       return {
@@ -199,4 +208,16 @@ async function crewDay(crew) {
 
 const readCrewDay = async (username) => crewDay(await readCrew(username));
 
-module.exports = { readCrewDay, markHouseholds, unmarkHousehold };
+async function makeLink(username, body, adminId) {
+  const crew = await readCrew(username);
+  await crewDayLinks.makeLink(crew, body, adminId);
+  return crewDay(crew);
+}
+
+async function stopLink(username, linkId, adminId) {
+  const crew = await readCrew(username);
+  await crewDayLinks.stopLink(crew, linkId, adminId);
+  return crewDay(crew);
+}
+
+module.exports = { readCrewDay, markHouseholds, unmarkHousehold, makeLink, stopLink };

@@ -354,7 +354,7 @@ const kindOf = {
     title: (row) => String(row.line_items?.[0]?.description || 'Payment').slice(0, 120),
     async afterClaim(row, payment) {
       await require('./businessCustomers').recordBusinessContact({ businessUserId: row.business_user_id, userId: payment.payer_id, feature: 'invoice',
-        wayIn: row.way_in || 'pay_link', basis: payment.fee_basis || 'own', at: row.paid_at });
+        wayIn: require('./businessMoney/invoicePayments').cameBy(row), basis: payment.fee_basis || 'own', at: row.paid_at });
       await require('./businessMoney/invoicePayments').fileReceipt(row, payment);
     },
     review: (row, name) => require('./businessMoney/payLinks').reviewFor(row, name),

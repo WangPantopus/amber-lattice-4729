@@ -6,8 +6,9 @@
  * page that shows these numbers can't promise one the payment doesn't keep.
  *
  * The standard rate is the most a business pays; a sole proprietor, a franchise location, a verified nonprofit or other
- * reduced type, and a rate Pantopus agreed with a business, are lower. Someone who pays by link or at the counter is
- * always the business's own customer. The words (`text`, `summary`) are made from the same numbers.
+ * reduced type, and a rate Pantopus agreed with a business, are lower. Someone who pays by a business's own link or at its
+ * counter is always its own customer; a house on the link Pantopus makes for a Crew Day it arranged (crewDayLinks) is one
+ * Pantopus brought. The words (`text`, `summary`) are made from the same numbers.
  */
 
 const { FOUNDING_FEE_CAP_PCT } = require('../../utils/businessConstants');
@@ -38,7 +39,7 @@ function publicFees() {
     return {
       key, label, sold_types: types, own_customer: own, pantopus_customer: brought,
       own_text: `${own.standard_pct}% ${card(own)}; ${own.founding_pct}% in a founding business's first year`,
-      pantopus_text: !brought ? 'Always your own customer' : `Up to ${brought.standard_pct}% ${card(brought)}${brought.founding_pct < brought.standard_pct ? `; ${brought.founding_pct}% for founding businesses` : ''}`,
+      pantopus_text: !brought ? 'Always your own customer. The one exception is the link Pantopus makes for a Crew Day it arranges: it is charged as an invoice to a customer Pantopus brings' : `Up to ${brought.standard_pct}% ${card(brought)}${brought.founding_pct < brought.standard_pct ? `; ${brought.founding_pct}% for founding businesses` : ''}`,
     };
   });
   const by = Object.fromEntries(sales.map((sale) => [sale.key, sale]));

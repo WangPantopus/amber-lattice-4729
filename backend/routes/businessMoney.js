@@ -94,7 +94,7 @@ function sendError(res, err, fallback, logLine) {
 // What the payer may see of an invoice: never the staff's note, the address a link was emailed to, the link's
 // secret, or who holds its checkout.
 const PAYER_HIDDEN = ['pay_link_token', 'recipient_email', 'customer_label', 'checkout_payer_id', 'checkout_hold_until',
-  'offer_redemption_id', 'fee_cents', 'fee_basis', 'after_paid_at', 'repeat_ids', 'guest_token_hash', 'claimed_by_user_id'];
+  'offer_redemption_id', 'fee_cents', 'fee_basis', 'after_paid_at', 'repeat_ids', 'guest_token_hash', 'claimed_by_user_id', 'crew_day_link_id'];
 function payerView(invoice) {
   const out = { ...invoice };
   for (const key of PAYER_HIDDEN) delete out[key];
@@ -478,7 +478,8 @@ router.post('/:businessId/invoices', verifyToken, validate(createInvoiceSchema),
 /**
  * An invoice row as the business's finance staff see it. A named invoice shows its recipient by their Local Profile, as
  * the recipient picker did. Someone who paid a pay-link or the counter shows as a first name and last initial only
- * (money invariant 8). An open pay-link carries its URL to copy.
+ * (money invariant 8). An open pay-link carries its URL to copy. What a house paid on a Crew Day's link is a pay-link
+ * here, named by its house.
  */
 async function businessRows(invoices) {
   const namedIds = [...new Set((invoices || []).filter((inv) => invoicePayments.wayOf(inv) === 'invoice' && inv.recipient_user_id)
@@ -492,15 +493,15 @@ async function businessRows(invoices) {
   const accountOf = new Map((accounts || []).map((u) => [u.id, u]));
   return Promise.all((invoices || []).map(async (inv) => {
     const way = invoicePayments.wayOf(inv);
-    const out = { ...inv, kind: way };
+    const out = { ...inv, kind: way, ...(invoicePayments.isCrewDay(inv) ? { kind: 'pay_link', kind_text: 'Crew Day' } : {}) };
     delete out.checkout_payer_id;
     delete out.after_paid_at;
     delete out.guest_token_hash;
     // Someone paying right now without an account is the business's to see only once they have paid.
     if (!inv.paid_at) { delete out.guest_email; delete out.guest_name; }
     if (way === 'invoice') out.recipient = inv.recipient_user_id ? chatPersonRow(accountOf.get(inv.recipient_user_id) || { id: inv.recipient_user_id }, people) : null;
-    else if (inv.recipient_user_id) out.recipient = { id: inv.recipient_user_id, name: short.get(String(inv.recipient_user_id))?.first || 'A customer' };
-    else out.recipient = out.guest_email ? { id: null, name: guestShortName(inv.guest_name), guest: true } : null;
+    else if (inv.recipient_user_id) out.recipient = { id: inv.recipient_user_id, name: shared.withHouse(inv, short.get(String(inv.recipient_user_id))?.first || 'A customer') };
+    else out.recipient = out.guest_email ? { id: null, name: shared.withHouse(inv, guestShortName(inv.guest_name)), guest: true } : null;
     out.pay_link_url = inv.pay_link_token && ['sent', 'viewed', 'overdue'].includes(inv.status) ? payLinkUrl(inv.pay_link_token) : null;
     delete out.pay_link_token;
     return out;
@@ -527,9 +528,10 @@ router.get('/:businessId/invoices', verifyToken, async (req, res) => {
     if (req.query.status === 'refunded') query = query.eq('status', 'void').not('paid_at', 'is', null);
     else if (req.query.status === 'voided') query = query.eq('status', 'void').is('paid_at', null);
     else if (req.query.status) query = query.eq('status', String(req.query.status));
-    if (['invoice', 'pay_link', 'counter_qr'].includes(req.query.way)) {
-      query = req.query.way === 'invoice' ? query.or('way_in.is.null,way_in.eq.invoice') : query.eq('way_in', req.query.way);
-    }
+    // As businessRows names them: a Crew Day's payment is a pay-link's, not the counter's.
+    if (req.query.way === 'invoice') query = query.or('way_in.is.null,way_in.eq.invoice');
+    else if (req.query.way === 'pay_link') query = query.or('way_in.eq.pay_link,crew_day_link_id.not.is.null');
+    else if (req.query.way === 'counter_qr') query = query.eq('way_in', 'counter_qr').is('crew_day_link_id', null);
     const { data: invoices, error, count } = await query;
     if (error) {
       logger.error('List invoices error', { error: error.message });

@@ -119,6 +119,8 @@ export interface LineItem {
 export interface MoneyInvoiceRow {
   id: string;
   kind: 'invoice' | 'pay_link' | 'counter_qr';
+  /** Set where the kind alone doesn't say it: "Crew Day", for a house on a Crew Day's link. */
+  kind_text?: string;
   status: 'draft' | 'sent' | 'viewed' | 'paid' | 'void' | 'overdue';
   line_items: LineItem[];
   subtotal_cents: number;
@@ -440,15 +442,20 @@ export interface PayLinkPreview {
   pay?: Quote;
   checkout?: { state: 'available' | 'held_by_someone_else' | 'own_business'; text?: string };
   paid_screen?: PaidScreen;
+  /** A Crew Day's link: every house on the street pays it, saying which house it is. `closed_text` once nobody can. */
+  crew_day?: { closed_text?: string };
 }
+
+/** Which house pays on a Crew Day's link. The same `client_request_id` is the same payment; another house needs another. */
+export interface CrewDayHouse { house: string; client_request_id: string }
 
 export const getPayLink = (token: string) => get<PayLinkPreview>(`/api/pay-links/${encodeURIComponent(token)}`);
 export const claimPayLink = (token: string) =>
   post<{ hold_until: string; preview: PayLinkPreview }>(`/api/pay-links/${encodeURIComponent(token)}/claim`, {});
 export const quotePayLink = (token: string, tipCents: number, offerRedemptionId?: string | null) =>
   post<{ pay: Quote }>(`/api/pay-links/${encodeURIComponent(token)}/quote`, { tip_cents: tipCents, ...coupon(offerRedemptionId) });
-export const payPayLink = (token: string, tipCents: number, expectedTotalCents: number, offerRedemptionId?: string | null) =>
-  post<PaymentSheet>(`/api/pay-links/${encodeURIComponent(token)}/pay`, { tip_cents: tipCents, expected_total_cents: expectedTotalCents, ...coupon(offerRedemptionId) });
+export const payPayLink = (token: string, tipCents: number, expectedTotalCents: number, offerRedemptionId?: string | null, crewDay?: CrewDayHouse) =>
+  post<PaymentSheet>(`/api/pay-links/${encodeURIComponent(token)}/pay`, { tip_cents: tipCents, expected_total_cents: expectedTotalCents, ...coupon(offerRedemptionId), ...crewDay });
 export const confirmPayLink = (token: string) =>
   post<{ paid_screen: PaidScreen }>(`/api/pay-links/${encodeURIComponent(token)}/confirm`, {});
 export const stopPayLinkEmails = (token: string) =>
