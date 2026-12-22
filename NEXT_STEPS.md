@@ -2226,7 +2226,7 @@ These are yours:
 
 ## Pulse, made simple: step 1 (added December 21)
 
-You asked for Pulse and Moments to be easy to use and good to scroll and post in. The walk through all three apps found that people couldn't get to the list or trust its order. You approved the first step, built the same day on the web, iPhone and Android. [What was wrong, what changed and the rules that hold now](docs/product/pulse-made-simple-2026-12-21/README.md).
+You asked for Pulse and Moments to be easy to use and good to scroll and post in. The walk through all three apps found that people couldn't get to the list or trust its order. You approved the first step the same day, and it is built on the web, iPhone and Android. [What was wrong, what changed and the rules that hold now](docs/product/pulse-made-simple-2026-12-21/README.md).
 
 It is for everyone with the new Pulse on, which is everyone in production, so the website changes with your next promotion and the phones with their next store builds. The older Pulse is as it was.
 
@@ -2255,7 +2255,7 @@ These are yours:
 **Found on the way, not from this work and not changed:**
 
 - [ ] **The website asks for the location by itself on a first visit.** Until the switch's answer is known, a new device shows the older Pulse for a moment, and that one asks at once. On November 30 you decided that Pulse asks only on a tap.
-- [ ] **On the iPhone, the page is cut off at the right after a place search,** so + and Reply are out of reach. The shopping bag that joined the top row on December 20 made the row too wide ([#6276](https://github.com/WangPantopus/amber-lattice-4729/pull/6276)). Today's store version doesn't have it; the next one will, unless this is fixed first.
+- [ ] **On the iPhone, the page is cut off at the right after a place search,** so + and Reply are out of reach. The searched place's name never shrinks, and with "Battle Ground" the page was a fifth wider than the phone. By the code, longer names do this in today's store version too; the shopping bag that joined the row on December 20 makes short ones do it as well, so it is best fixed before the next store build.
 
 ## Big screens: iPad and the iPhone Duo (added December 21)
 
