@@ -155,8 +155,8 @@ struct EditProfilePromptSheets: ViewModifier {
                 ProfilePromptPicker(usedKeys: Set((viewModel.prompts ?? []).map(\.key))) { prompt in
                     viewModel.setPrompt(prompt)
                 }
-                // A list to choose from: page-sized on an iPad, in a reading column.
-                .presentationSizingPageOnIPad()
+                // A short list to choose from: on an iPad a card as tall as its rows.
+                .presentationFitsRowsOnIPad(ProfilePromptCatalog.all.count, rowHeight: 55, rest: 125)
             }
             .sheet(item: $editing) { prompt in
                 NavigationStack {

@@ -430,6 +430,7 @@ extension PublicProfileView {
                     isOwnProfile: payload.isOwner,
                     joinedRecently: payload.header.joinedRecently,
                     isLoading: viewModel.postsLoading,
+                    twoAcross: true,
                     pulseCards: viewModel.postCards,
                     onOpenPost: openPostFromSheet
                 )

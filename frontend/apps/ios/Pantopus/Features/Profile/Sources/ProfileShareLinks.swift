@@ -250,7 +250,6 @@ struct ProfileShareLinkEditor: View {
                     Section { Text(error).foregroundStyle(Theme.Color.error) }
                 }
             }
-            // Page-sized on an iPad: the list in a reading column, not the sheet's whole width.
             .readableColumn()
             .navigationTitle(link == nil ? "New link" : link?.name ?? "")
             .navigationBarTitleDisplayMode(.inline)
@@ -281,6 +280,13 @@ struct ProfileShareLinkEditor: View {
         .fullScreenCover(isPresented: $showCode) {
             if let url = link?.appURL { ProfileLinkCode(url: url, name: link?.name ?? "") { showCode = false } }
         }
+        // On an iPad a card as tall as the form it opens with: the name, a switch a part, the end date, and for a link
+        // already made the rows to send it and to switch it off or delete it. It scrolls when a choice adds rows.
+        .presentationFitsRowsOnIPad(
+            3 + share.parts.filter { $0.hasContent || link?.parts[$0.key] == true }.count + (link == nil ? 0 : 7),
+            rowHeight: 50,
+            rest: link == nil ? 220 : 300
+        )
     }
 
     /// Parts with something in them, and any this link already shows.

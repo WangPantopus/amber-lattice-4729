@@ -31,7 +31,7 @@ struct ProfilePieceEditor: View {
     @State var newSkill = ""
     @State private var confirmingDiscard = false
     @State var confirmingRemove = false
-    @State private var proving: ProfilePieceEditorModel.Link?
+    @State private var proving: ProfileLinkProving?
     @State private var addingCredit = false
     /// Photos dropped in are still loading: Save waits for them.
     @State private var isAddingDrops = false
@@ -108,10 +108,7 @@ struct ProfilePieceEditor: View {
             isAdding: $isAddingDrops,
             add: attach
         )
-        .navigationDestination(item: $proving) { link in
-            ProfileLinkProofView(model: model, link: link)
-                .profileColumn()
-        }
+        .provesLink($proving, model: model)
         .navigationDestination(isPresented: $addingCredit) {
             ProfileCreditAdder(model: model)
                 .profileColumn()
@@ -227,7 +224,11 @@ struct ProfilePieceEditor: View {
                     }
                 }
                 ForEach(model.links) { link in
-                    ProfileEditorLinkCard(link: link, onProve: { proving = link }, onRemove: { model.remove(link) })
+                    ProfileEditorLinkCard(
+                        link: link,
+                        onProve: { proving = ProfileLinkProving(link: link) },
+                        onRemove: { model.remove(link) }
+                    )
                 }
             }
         }

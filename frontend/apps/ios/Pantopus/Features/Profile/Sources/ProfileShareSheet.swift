@@ -295,7 +295,6 @@ struct ProfileShareSheet: View {
         .sheet(item: $editing) { item in
             if let share = model.share {
                 ProfileShareLinkEditor(model: model, share: share, link: item.link) { editing = nil }
-                    .presentationSizingPageOnIPad() // A system form: page-sized on an iPad, in a reading column.
             }
         }
         .fullScreenCover(isPresented: $showCode) {
