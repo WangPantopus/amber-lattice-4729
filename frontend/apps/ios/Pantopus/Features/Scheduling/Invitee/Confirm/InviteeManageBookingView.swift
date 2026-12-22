@@ -28,7 +28,6 @@ struct InviteeManageBookingView: View {
         @Bindable var viewModel = viewModel
         return content
             .background(Theme.Color.appBg)
-            .navigationTitle("Your booking")
             .navigationBarTitleDisplayMode(.inline)
             .task { await viewModel.load() }
             .onMoneyChanged { await viewModel.load() }
@@ -46,6 +45,9 @@ struct InviteeManageBookingView: View {
             .invoiceSheet($bill)
             .bookingCalendar(isPresented: $showAddToCalendar, event: viewModel.calendarEvent)
             .navigationDestination(item: $viewModel.chat) { BookingChatScreen(chat: $0).readableColumn() }
+            .notBesideList()
+            .navigationTitleUnlessBesideList("Your booking")
+            .tellsListBeside(booking: viewModel.response)
     }
 
     @ViewBuilder
