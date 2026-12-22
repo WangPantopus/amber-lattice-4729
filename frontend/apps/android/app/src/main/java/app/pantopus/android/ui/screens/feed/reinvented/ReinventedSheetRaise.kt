@@ -53,6 +53,9 @@ internal class ReinventedSheetRaise(
     var touched by mutableStateOf(false)
         private set
 
+    /** The sheet is open, and not on its way down (Back, a tap that shows the map). */
+    val staysOpen: Boolean get() = sheet.targetValue == ReinventedHeight.List
+
     /** How far the list drawn may still go up before its last row leaves empty space under it; the list sets it. */
     var room: () -> Float = { Float.POSITIVE_INFINITY }
 

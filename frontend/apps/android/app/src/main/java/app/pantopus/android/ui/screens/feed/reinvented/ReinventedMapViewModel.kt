@@ -86,6 +86,8 @@ sealed interface ReinventedMapItem {
 data class ReinventedMapState(
     /** Where the map opens: the phone's place, else the person's home; null until known. */
     val center: ReinventedPoint? = null,
+    /** Where the phone was when the map was last taken to it (the chip, "Show my place", location just allowed); null before. */
+    val phone: ReinventedPoint? = null,
     /**
      * Neither is coming (2026-11-30): no place from the phone and no home, as for a newcomer. The map then follows from
      * where it opened, far out, instead of waiting for a place ([ReinventedPulseMap]); "See what's near me" asks for one.
@@ -410,9 +412,10 @@ class ReinventedMapViewModel
         fun flyTo(
             point: ReinventedPoint,
             zoomIn: Boolean = false,
+            elsewhere: Boolean = false,
         ) {
             flights += 1
-            _flight.value = ReinventedFlight(point, flights, zoomIn)
+            _flight.value = ReinventedFlight(point, flights, zoomIn, elsewhere)
         }
 
         /**
@@ -431,7 +434,7 @@ class ReinventedMapViewModel
         /** "See what's near me" found the phone: the map glides there, and that is its place from now on. */
         fun nearMe(point: ReinventedPoint) {
             took(point)
-            flyTo(point, zoomIn = true)
+            flyTo(point, zoomIn = true, elsewhere = true)
         }
 
         /**
@@ -450,11 +453,11 @@ class ReinventedMapViewModel
                     val held = location.cachedCoordinate()?.asPoint()
                     val first = held ?: _state.value.center
                     if (held != null) took(held)
-                    if (first != null) flyTo(first, close)
+                    if (first != null) flyTo(first, close, elsewhere = true)
                     if (!places.hasLocationPermission()) return@launch
                     val fresh = location.requestCurrent(START_FIX_MS)?.asPoint() ?: return@launch
                     took(fresh)
-                    if (first == null || !first.near(fresh)) flyTo(fresh, close)
+                    if (first == null || !first.near(fresh)) flyTo(fresh, close, elsewhere = true)
                 }
         }
 
@@ -482,7 +485,7 @@ class ReinventedMapViewModel
         /** The map has been taken to the phone's place: it is the map's place now. */
         private fun took(point: ReinventedPoint) {
             withoutLocation = false
-            _state.update { it.copy(center = point, placeless = false) }
+            _state.update { it.copy(center = point, phone = point, placeless = false) }
         }
 
         private fun readSoon(waitMs: Long) {
@@ -549,7 +552,7 @@ class ReinventedMapViewModel
 private fun UserCoordinate.asPoint() = ReinventedPoint(latitude, longitude)
 
 /** Within about a hundred metres: the map is already there. */
-private fun ReinventedPoint.near(other: ReinventedPoint): Boolean =
+internal fun ReinventedPoint.near(other: ReinventedPoint): Boolean =
     abs(latitude - other.latitude) + abs(longitude - other.longitude) < NEAR_DEGREES
 
 private const val NEAR_DEGREES = 0.001
@@ -625,6 +628,8 @@ data class ReinventedFlight(
     val serial: Int,
     /** "See what's near me" (2026-11-30): in to the zoom the map opens at, not the zoom it is at. */
     val zoomIn: Boolean = false,
+    /** To another place (to where the person is), not to a pin or a row's: the list there starts at its top (2026-12-22). */
+    val elsewhere: Boolean = false,
 )
 
 /**
