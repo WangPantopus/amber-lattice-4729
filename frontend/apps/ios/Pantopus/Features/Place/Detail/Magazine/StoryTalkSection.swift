@@ -262,8 +262,10 @@ struct StoryTalkSection: View {
             onReport: report
         )
     }
+}
 
-    private func composer(_ ink: ReaderInk) -> some View {
+private extension StoryTalkSection {
+    func composer(_ ink: ReaderInk) -> some View {
         VStack(alignment: .leading, spacing: Spacing.s2) {
             if let target = talk.replyTarget {
                 HStack(spacing: Spacing.s2) {
@@ -281,6 +283,7 @@ struct StoryTalkSection: View {
                     .buttonStyle(.plain)
                     .accessibilityLabel("Cancel reply")
                     .accessibilityIdentifier("storyCancelReply")
+                    .closesOnEscape("Cancel reply") { talk.cancelReply() }
                 }
                 .padding(.leading, Spacing.s3)
                 .background(ink.surfaceSunken, in: RoundedRectangle(cornerRadius: Radii.md, style: .continuous))
@@ -328,11 +331,12 @@ struct StoryTalkSection: View {
                 .keepsKeyboardOnTap()
                 .accessibilityLabel("Send reply")
                 .accessibilityIdentifier("storySendReply")
+                .sendsOnCommandReturn("Reply", enabled: canSend) { Task { await talk.sendComment() } }
             }
         }
     }
 
-    private var canSend: Bool {
+    var canSend: Bool {
         !talk.isSendingComment && !talk.composerText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
     }
 }

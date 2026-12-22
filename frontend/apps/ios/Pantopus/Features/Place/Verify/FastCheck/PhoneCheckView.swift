@@ -314,6 +314,8 @@ struct FastCheckTopBar: View {
                 .padding(.horizontal, 52)
                 .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
                 .accessibilityAddTraits(.isHeader)
+                // On one page, not across the fold, while the iPhone Duo is half folded like a book.
+                .besideFold()
             HStack {
                 Button(action: onBack) {
                     Icon(.chevronLeft, size: 22, color: Theme.Color.appText)

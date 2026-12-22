@@ -224,6 +224,7 @@ struct AddressTodayTabView: View {
             atHome
                 .opacity(showsAround ? 0 : 1)
                 .allowsHitTesting(!showsAround)
+                .keysRest(while: showsAround)
                 .accessibilityHidden(showsAround)
             if showsAround, let page = aroundYou.page {
                 Group {
@@ -457,7 +458,7 @@ extension AddressTodayTabView {
             .padding(.horizontal, Spacing.s4)
             .padding(.bottom, Spacing.s10)
         }
-        .readableColumnWidens(from: PlaceColumnsSplit.minimumScreenWidth)
+        .placeColumnsWiden()
     }
 
     /// Could not ask which home is primary (offline, a dead spot, a 5xx).
@@ -516,12 +517,13 @@ private struct TodayStoryLinkOpener: ViewModifier {
     @State private var pushed: TodayStoryLinkRequest?
     /// The link being waited for, so one wait runs per link.
     @State private var waiting: TodayStoryLinkRequest?
+    @Environment(\.appSceneID) private var sceneID
 
     private static let longestWait: Duration = .seconds(4)
 
     func body(content: Content) -> some View {
         content
-            .onChange(of: links.request, initial: true) { _, _ in take() }
+            .onChange(of: request, initial: true) { _, _ in take() }
             .onChange(of: resolved) { _, _ in take() }
             .onChange(of: aroundYou.page?.magazine != nil) { _, _ in take() }
             .navigationDestination(item: $pushed) { request in
@@ -530,8 +532,13 @@ private struct TodayStoryLinkOpener: ViewModifier {
             }
     }
 
+    /// The link for this window's Today: with two windows, the one in use opens it.
+    private var request: TodayStoryLinkRequest? {
+        AppScenes.shared.waiting(links.request, in: sceneID)
+    }
+
     private func take() {
-        guard let request = links.request else { return }
+        guard let request else { return }
         if aroundYou.available, aroundYou.page?.magazine != nil {
             links.taken(request)
             half = .around
@@ -552,8 +559,9 @@ private struct TodayStoryLinkOpener: ViewModifier {
         waiting = request
         Task { @MainActor in
             try? await Task.sleep(for: Self.longestWait)
-            // Taken meanwhile (the magazine came), or another link came after it.
-            guard links.request == request else { return }
+            waiting = nil
+            // Taken meanwhile (the magazine came), another link came after it, or another window has it now.
+            guard self.request == request else { return }
             links.taken(request)
             pushed = request
         }
@@ -713,7 +721,7 @@ private struct AddressTodayLoaded: View {
             .padding(.horizontal, 16)
             .padding(.bottom, Spacing.s10)
         }
-        .readableColumnWidens(from: PlaceColumnsSplit.minimumScreenWidth)
+        .placeColumnsWiden()
         // The home-screen widget shows what Today just showed for this place.
         .task(id: WidgetSource(intel: intel, fallback: viewModel.fallbackCalendar)) {
             // Not for an area: the widget shows a Home or a saved address.
@@ -784,22 +792,22 @@ private struct AddressTodayLoaded: View {
 private struct TodaySkeleton: View {
     var body: some View {
         ScrollView {
-            PlaceColumns {
+            PlaceColumns(groupsOnPhones: true) {
                 VStack(alignment: .leading, spacing: 10) {
                     PlaceSkeleton(width: 96, height: 11)
                         .padding(.top, 26)
                     PlaceSkeleton(widthFraction: 1, height: 96, radius: 16)
                     PlaceSkeleton(widthFraction: 1, height: 96, radius: 16)
                 }
-                .placeColumn(.leading, order: 0)
+                .placeColumn(.leading, order: 0, trimsTop: 26)
                 // Level with the first card beside it in two columns.
                 PlaceSkeleton(widthFraction: 1, height: 96, radius: 16)
-                    .modifier(PlaceColumnGap(oneColumn: 10, twoColumns: 47))
+                    .modifier(PlaceColumnGap(oneColumn: 10, twoColumns: 21))
                     .placeColumn(.trailing, order: 1)
             }
             .padding(.horizontal, 16)
         }
-        .readableColumnWidens(from: PlaceColumnsSplit.minimumScreenWidth)
+        .placeColumnsWiden()
         .accessibilityLabel("Loading section details")
     }
 }

@@ -60,6 +60,11 @@ struct PlanChangeScreen: View {
                         .planPageSection(.leading, order: 2, spacing: Spacing.s5)
                     } else {
                         Shimmer(width: nil, height: 120, cornerRadius: Radii.xl).planPageSection(.leading, order: 0)
+                        // What else the plan has comes in beside the time.
+                        if WideLayout.isBigScreen, error == nil {
+                            Shimmer(width: nil, height: 120, cornerRadius: Radii.xl)
+                                .planPageSection(.trailing, order: 1, spacing: Spacing.s5)
+                        }
                     }
                     if let error, plan == nil {
                         PlanChangeErrorLine(text: error).planPageSection(.leading, order: 3, spacing: Spacing.s5)
@@ -248,12 +253,12 @@ struct PlanChangeScreen: View {
             .planButton(.primary)
             .disabled(isSaving)
             .accessibilityIdentifier("planChangeSave")
-            .padBottomActionWidth()
             if let original = card.startsAtDate, !times.isPicking {
                 Button("Keep \(PlanFormat.time(original, calendar: PlanFormat.calendar(for: card.timezone)))", action: onBack)
                     .planButton(.text, size: .extraSmall)
             }
         }
+        .padBottomActionWidth()
         .besideFold()
         .padding(.horizontal, Spacing.s4)
         .padding(.vertical, Spacing.s3)

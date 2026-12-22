@@ -311,22 +311,43 @@ private struct StoryReaderTalkSurfaces: ViewModifier {
     }
 }
 
-/// The reader's placeholder while the story is read (a story opened from a link, with no card to show first).
+/// The reader's placeholder while the story is read (a story opened from a link, with no card to show first). Where the
+/// page will have the sources and the replies beside the story, so has this.
 private struct StoryReaderSkeleton: View {
     let ink: ReaderInk
+    @State private var width: CGFloat = 0
+    @State private var hinge: PlaceHinge?
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
-        VStack(alignment: .leading, spacing: Spacing.s4) {
-            Shimmer(height: 180, cornerRadius: Radii.xl)
-            Shimmer(width: 140, height: 14, cornerRadius: Radii.xs)
-            Shimmer(height: 26, cornerRadius: Radii.sm)
-            Shimmer(height: 26, cornerRadius: Radii.sm).padding(.trailing, Spacing.s16)
-            Shimmer(height: 14, cornerRadius: Radii.xs)
-            Shimmer(height: 14, cornerRadius: Radii.xs).padding(.trailing, Spacing.s10)
+        let aside = StoryAsideRoom(width: width, hinge: hinge, typeSize: typeSize)
+        HStack(spacing: aside?.gap ?? 0) {
+            VStack(alignment: .leading, spacing: Spacing.s4) {
+                Shimmer(height: 180, cornerRadius: Radii.xl)
+                Shimmer(width: 140, height: 14, cornerRadius: Radii.xs)
+                Shimmer(height: 26, cornerRadius: Radii.sm)
+                Shimmer(height: 26, cornerRadius: Radii.sm).padding(.trailing, Spacing.s16)
+                Shimmer(height: 14, cornerRadius: Radii.xs)
+                Shimmer(height: 14, cornerRadius: Radii.xs).padding(.trailing, Spacing.s10)
+            }
+            .padding(Spacing.s5)
+            .frame(maxWidth: 680, maxHeight: .infinity, alignment: .top)
+            .frame(maxWidth: .infinity)
+            if let aside {
+                VStack(alignment: .leading, spacing: Spacing.s4) {
+                    Shimmer(width: 120, height: 14, cornerRadius: Radii.xs)
+                    Shimmer(height: 96, cornerRadius: Radii.lg)
+                    Shimmer(height: 140, cornerRadius: Radii.lg)
+                }
+                .padding(Spacing.s5)
+                .frame(maxHeight: .infinity, alignment: .top)
+                .frame(width: aside.width)
+                .overlay(alignment: .leading) { Rectangle().fill(ink.border).frame(width: 1) }
+            }
         }
-        .padding(Spacing.s5)
-        .frame(maxWidth: 680, maxHeight: .infinity, alignment: .top)
-        .frame(maxWidth: .infinity)
+        .frame(minWidth: 0, maxWidth: .infinity)
+        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
+        .readsPlaceHinge($hinge)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("Loading the story")
     }

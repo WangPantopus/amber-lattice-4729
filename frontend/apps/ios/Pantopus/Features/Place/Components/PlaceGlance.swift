@@ -255,16 +255,18 @@ struct PlaceEvidenceRow: View {
     var verifiesFirst = false
     var nextStep: PlaceNextStep?
     var onOpen: (() -> Void)?
+    var openHint = "Opens the full result, its source and its limits."
     var onUnlock: (() -> Void)?
+    @Environment(\.placeColumnsSplit) private var twoColumns
 
     var body: some View {
         let cfg = PlacePresentation.config(for: env.id)
         Group {
-            // A row that opens the page is a button; on the Risk page itself it's plain text.
+            // A row that opens the page, or goes to its card beside the list, is a button; else it's plain text.
             if let onOpen {
                 Button(action: onOpen) { content }
                     .buttonStyle(.plain)
-                    .accessibilityHint("Opens the full result, its source and its limits.")
+                    .accessibilityHint(openHint)
             } else {
                 content
             }
@@ -302,7 +304,8 @@ struct PlaceEvidenceRow: View {
                     .fixedSize(horizontal: false, vertical: true)
             }
             if let evidence = Self.evidenceLine(env) {
-                Text(evidence)
+                // In a column beside another one it often wraps: there each dot ends its line, never starts the next.
+                Text(twoColumns ? evidence.replacingOccurrences(of: " \u{B7} ", with: "\u{A0}\u{B7} ") : evidence)
                     .font(Theme.Font.caption)
                     .foregroundStyle(Theme.Color.appTextMuted)
                     .fixedSize(horizontal: false, vertical: true)

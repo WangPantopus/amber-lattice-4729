@@ -139,6 +139,7 @@ struct CreateOrAskSheet: View {
                     .frame(maxWidth: .infinity, minHeight: 46, alignment: .leading)
                     .background(Theme.Color.businessBg, in: RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
                     .contentShape(Rectangle())
+                    .pointerRowHover(cornerRadius: Radii.lg)
                 }
                 .buttonStyle(.plain)
                 .accessibilityIdentifier("createOrAsk.business")
@@ -169,6 +170,7 @@ struct CreateOrAskSheet: View {
             .background(Theme.Color.appSurface, in: RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
             .overlay(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous).stroke(Theme.Color.appBorder, lineWidth: 1))
             .contentShape(Rectangle())
+            .pointerCardHover()
         }
         .buttonStyle(.plain)
         .accessibilityElement(children: .combine)
@@ -237,6 +239,7 @@ struct TopActionButtons: View {
                     Circle().fill(Theme.Color.appSurfaceSunken)
                 }
             }
+            .pointerLift(cornerRadius: Radii.pill)
             .frame(width: floating ? 40 : 38, height: 44)
             .hitArea(horizontal: floating ? 2 : 3)
         }

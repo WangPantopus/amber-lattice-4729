@@ -29,6 +29,7 @@ struct PlaceLaunchHost: View {
 
     @State private var authEntry: AuthEntry?
     @State private var deepLink = DeepLinkRouter.shared
+    @Environment(\.appSceneID) private var sceneID
 
     var body: some View {
         PlaceLaunchView(
@@ -57,15 +58,20 @@ struct PlaceLaunchHost: View {
             _ = PlacePendingStore.read()
             presentLoginIfRequested()
         }
-        .onChange(of: deepLink.prefersLoginPresentation) { _, _ in
+        .onChange(of: loginIsAskedHere) { _, _ in
             presentLoginIfRequested()
         }
         // A link opened on the web before the install, copied there, is offered back here.
         .refreshesInstallLinkPaste(true)
     }
 
+    /// With two windows, a link opens Sign in in the one in use.
+    private var loginIsAskedHere: Bool {
+        deepLink.prefersLoginPresentation && AppScenes.shared.takesLinks(in: sceneID)
+    }
+
     private func presentLoginIfRequested() {
-        guard deepLink.prefersLoginPresentation else { return }
+        guard loginIsAskedHere else { return }
         openAuth(.logIn)
         deepLink.acknowledgeLoginPresentation()
     }
@@ -217,6 +223,7 @@ struct PlaceLaunchView: View {
                     }
                     .buttonStyle(.plain)
                     .accessibilityLabel("Menu")
+                    .menuButtonHint()
                     .accessibilityIdentifier("place.menu")
                     .guidanceAnchor(.tipMenu)
                     Spacer()
@@ -522,8 +529,6 @@ extension PlaceLaunchView {
                     }
                 }
             }
-            // Under the privacy line in one column, as before; level with the form's top beside it.
-            .modifier(PlaceColumnGap(oneColumn: 16 + Spacing.s2, twoColumns: 0))
             .placeColumn(.trailing, order: 1)
         }
     }
@@ -537,6 +542,11 @@ private struct PlaceLaunchExample<Content: View>: View {
     @Environment(\.placeColumnsSplit) private var split
 
     var body: some View {
-        if split || !hidesInOneColumn { content() }
+        if split || !hidesInOneColumn {
+            content()
+                // Under the privacy line in one column, as before; level with the form's top beside it. Hidden with the
+                // example, so the suggestions keep the end they had.
+                .padding(.top, split ? 0 : 16 + Spacing.s2)
+        }
     }
 }

@@ -25,6 +25,8 @@ struct PlanNavBar: View {
     var plan: String?
     var leading: Leading = .back
     var trailing: String?
+    /// False while Close would drop something typed, or while it is being sent: Esc does nothing then; the ✕ still closes.
+    var escapeCloses = true
     var onLeading: () -> Void = {}
     var trailingButton: TrailingButton?
     @Environment(\.planPageNextTo) private var nextTo
@@ -50,6 +52,8 @@ struct PlanNavBar: View {
             }
             .frame(maxWidth: .infinity)
             .lineLimit(1)
+            // In the middle of one page, not across the fold, while the iPhone Duo is half folded like a book.
+            .besideFold()
             if let trailingButton {
                 Button(action: trailingButton.action) {
                     Icon(trailingButton.icon, size: 20, color: Theme.Color.appText)
@@ -81,6 +85,8 @@ struct PlanNavBar: View {
         .buttonStyle(.plain)
         .accessibilityLabel(label)
         .accessibilityIdentifier("planNav.\(label.lowercased())")
+        // Esc is Close; Back has no key.
+        .closesOnEscape(enabled: leading == .close && escapeCloses, perform: onLeading)
     }
 }
 

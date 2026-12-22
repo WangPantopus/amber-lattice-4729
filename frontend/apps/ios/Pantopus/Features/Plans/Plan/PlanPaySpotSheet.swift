@@ -97,6 +97,8 @@ struct PlanPaySpotSheet: View {
             }
             .buttonStyle(.plain)
             .accessibilityLabel("Close")
+            // Not while the payment runs: its answer would never be seen.
+            .closesOnEscape(enabled: !isPaying) { dismiss() }
         }
     }
 

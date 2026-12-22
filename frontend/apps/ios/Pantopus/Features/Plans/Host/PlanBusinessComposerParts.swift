@@ -183,6 +183,8 @@ struct PlanWhoGetsInField: View {
 
 struct PlanBusinessPreviewCard: View {
     let model: PlanComposerModel
+    /// As in the list of plans; nil on a phone, whose preview has never had it.
+    var dealTag: String?
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -203,10 +205,7 @@ struct PlanBusinessPreviewCard: View {
                 .allowsHitTesting(false)
             }
             VStack(alignment: .leading, spacing: Spacing.s2) {
-                HStack(spacing: Spacing.s2) {
-                    PlanBusinessLabelTag(kind: model.kind, text: model.businessLabelText ?? model.kind.title)
-                    PlanPriceChip(text: model.previewPrice ?? "Free")
-                }
+                tags
                 Text(model.title).planFont(.h3).foregroundStyle(Theme.Color.appText).fixedSize(horizontal: false, vertical: true)
                 Text("\(PlanFormat.when(start: model.start, end: model.end)) · \(model.spots) spots")
                     .planFont(.small)
@@ -235,6 +234,24 @@ struct PlanBusinessPreviewCard: View {
         .clipShape(RoundedRectangle(cornerRadius: Radii.xl2, style: .continuous))
         .accessibilityElement(children: .combine)
         .accessibilityIdentifier("planBusinessPreview")
+    }
+
+    @ViewBuilder
+    private var tags: some View {
+        if let dealTag {
+            PlanTagRow {
+                labelAndPrice
+                PlanDealTag(text: dealTag)
+            }
+        } else {
+            HStack(spacing: Spacing.s2) { labelAndPrice }
+        }
+    }
+
+    @ViewBuilder
+    private var labelAndPrice: some View {
+        PlanBusinessLabelTag(kind: model.kind, text: model.businessLabelText ?? model.kind.title)
+        PlanPriceChip(text: model.previewPrice ?? "Free")
     }
 }
 

@@ -41,8 +41,8 @@ struct TodayQuickStrip: View {
             row
             spread(.snug)
             spread(.close)
-            if twoColumns {
-                // Beside another column the row can't run on to the screen's edge: two rows of two.
+            if twoColumns || WideLayout.isBigScreen {
+                // Beside another column, Ask or the side menu the row can't run on to the screen's edge: two rows of two.
                 VStack(spacing: 2) {
                     HStack(spacing: Fit.roomy.gap) {
                         ask(.roomy, fills: true)
@@ -53,6 +53,8 @@ struct TodayQuickStrip: View {
                         post(.roomy, fills: true)
                     }
                 }
+                // The largest text sizes: a row that scrolls inside its column, no word cut.
+                ScrollView(.horizontal, showsIndicators: false) { row }
             } else {
                 ScrollView(.horizontal, showsIndicators: false) { row }
                     .scrollClipDisabled()
