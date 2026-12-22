@@ -256,14 +256,20 @@ struct PlanBusinessPostedScreen: View {
     var body: some View {
         VStack(spacing: 0) {
             ScrollView {
-                VStack(alignment: .leading, spacing: Spacing.s4) {
-                    PlanBanner(tone: .success, icon: .check, title: postedTitle, message: PlanScreenLines.when(card))
-                        .accessibilityIdentifier("planPostedBusiness")
-                    Text.planOverline("What guests see")
-                    guestCard
+                PlanPageSections {
+                    Group {
+                        PlanBanner(tone: .success, icon: .check, title: postedTitle, message: PlanScreenLines.when(card))
+                            .accessibilityIdentifier("planPostedBusiness")
+                        Text.planOverline("What guests see")
+                        guestCard
+                    }
+                    .planPageSection(.leading, order: 0)
                     if card.invites?.canInvite == true || card.shareUrl != nil {
-                        Text.planOverline("Bring your regulars")
-                        regulars
+                        Group {
+                            Text.planOverline("Bring your regulars")
+                            regulars
+                        }
+                        .planPageSection(.trailing, order: 1)
                     }
                 }
                 .padding(.horizontal, Spacing.s4)
@@ -274,10 +280,12 @@ struct PlanBusinessPostedScreen: View {
                 Button("Done", action: onDone)
                     .planButton(.primary)
                     .accessibilityIdentifier("planPostedDone")
+                    .padBottomActionWidth()
                 Button("See your plan", action: onSeePlan)
                     .planButton(.text, size: .extraSmall)
                     .accessibilityIdentifier("planPostedSee")
             }
+            .besideFold()
             .padding(.horizontal, Spacing.s4)
             .padding(.vertical, Spacing.s3)
             .background(Theme.Color.appSurface)

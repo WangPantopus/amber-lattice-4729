@@ -6,7 +6,8 @@
 //  Pushed from the host form's "Bring list" row and from the plan's bring
 //  card. The items with who is bringing each; an X that removes one; "Add
 //  something"; tap a name to change it, add a short note, or bring it
-//  yourself; "Guests can add their own"; "Done".
+//  yourself; "Guests can add their own"; "Done". On a big screen the list is
+//  on one side and "Add something" stays beside it.
 //
 
 import SwiftUI
@@ -25,26 +26,32 @@ struct PlanBringListScreen: View {
         VStack(spacing: 0) {
             PlanNavBar(title: "Bring list", plan: editor.planTitle, leading: .back, onLeading: onBack)
             ScrollView {
-                VStack(alignment: .leading, spacing: Spacing.s4) {
-                    Text("List what's needed. Guests pick what they'll bring, in the app or in a browser.")
-                        .planFont(.small)
-                        .foregroundStyle(Theme.Color.appTextSecondary)
-                        .fixedSize(horizontal: false, vertical: true)
-                    if !editor.items.isEmpty { items }
-                    addField
-                    PlanSwitchRow(
-                        title: "Guests can add their own",
-                        subtitle: "\u{201C}I'll bring something else\u{201D}",
-                        isOn: $editor.guestsCanAdd
-                    )
-                    .accessibilityIdentifier("planBringGuestsCanAdd")
-                    if let error = editor.error {
-                        Text(error)
+                PlanPageSections {
+                    Group {
+                        Text("List what's needed. Guests pick what they'll bring, in the app or in a browser.")
                             .planFont(.small)
-                            .foregroundStyle(Theme.Color.error)
+                            .foregroundStyle(Theme.Color.appTextSecondary)
                             .fixedSize(horizontal: false, vertical: true)
-                            .accessibilityIdentifier("planBringError")
+                        if !editor.items.isEmpty { items }
                     }
+                    .planPageSection(.leading, order: 0)
+                    Group {
+                        addField
+                        PlanSwitchRow(
+                            title: "Guests can add their own",
+                            subtitle: "\u{201C}I'll bring something else\u{201D}",
+                            isOn: $editor.guestsCanAdd
+                        )
+                        .accessibilityIdentifier("planBringGuestsCanAdd")
+                        if let error = editor.error {
+                            Text(error)
+                                .planFont(.small)
+                                .foregroundStyle(Theme.Color.error)
+                                .fixedSize(horizontal: false, vertical: true)
+                                .accessibilityIdentifier("planBringError")
+                        }
+                    }
+                    .planPageSection(.trailing, order: 1)
                 }
                 .padding(.horizontal, Spacing.s4)
                 .padding(.top, Spacing.s2)
@@ -155,10 +162,12 @@ struct PlanBringListScreen: View {
             .planButton(.primary)
             .disabled(editor.isSaving)
             .accessibilityIdentifier("planBringDone")
+            .padBottomActionWidth()
             Text("\(editor.items.count == 1 ? "1 thing" : "\(editor.items.count) things") · up to \(PlanBringEditor.maxItems)")
                 .planFont(.caption)
                 .foregroundStyle(Theme.Color.appTextSecondary)
         }
+        .besideFold()
         .padding(.horizontal, Spacing.s4)
         .padding(.vertical, Spacing.s3)
         .background(Theme.Color.appSurface)
