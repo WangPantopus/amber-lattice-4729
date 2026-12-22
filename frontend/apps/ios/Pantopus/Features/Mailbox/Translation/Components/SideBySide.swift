@@ -219,6 +219,7 @@ struct TranslationReadingView: View {
                         .foregroundStyle(Theme.Color.primaryInk)
                 }
                 .contentShape(Rectangle())
+                .mailWordHighlight(vertical: 4)
             }
             .buttonStyle(.plain)
             .accessibilityIdentifier("translation_readingView_swap")
@@ -274,6 +275,7 @@ struct ListenButton: View {
                 .frame(width: buttonSize, height: buttonSize)
                 .background(accent ? Theme.Color.categoryTranslationBg : Theme.Color.appSurfaceSunken)
                 .clipShape(Circle())
+                .pointerLift(cornerRadius: Radii.pill)
         }
         .buttonStyle(.plain)
         .frame(minWidth: 44, minHeight: 44)

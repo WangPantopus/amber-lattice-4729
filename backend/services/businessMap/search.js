@@ -111,7 +111,7 @@ async function searchRowsInCells({ cells, stems = [], groups = null, ex: given =
           const found = catalog.rawByIdInHandle(handle, ov.pantopus_id);
           if (!found) continue;
           const { row: baseRow, group } = found;
-          if (handle.schema >= 2 && (baseRow.has_place_listing !== 1 || baseRow.is_individual === 1)) continue;
+          if (!catalog.onMap(handle, baseRow)) continue;
           if (baseRow.open_status === 'closed' || !group) continue;
           if (groups && !groups.includes(group)) continue;
           const row = exclusions.applyOverrideToRow(baseRow, ov);
@@ -276,13 +276,13 @@ async function listingsFrom(handle, { q = '', view, center, groups = null, page 
   if (byCell5 && byCell5.size > 0) {
     const candidates = byCell5.size <= 64
       ? [...byCell5.values()].flat()
-      : catalog.cellsCovering(view, 5).flatMap((c5) => byCell5.get(c5) || []);
+      : exclusions.indexedCellsIn(byCell5, view).flatMap((c5) => byCell5.get(c5));
     for (const ov of candidates) {
       if (seenIds.has(ov.pantopus_id) || exclusions.hides(ex, ov.pantopus_id)) continue;
       const found = catalog.rawByIdInHandle(handle, ov.pantopus_id);
       if (!found) continue;
       const { row: baseRow, group } = found;
-      if (handle.schema >= 2 && (baseRow.has_place_listing !== 1 || baseRow.is_individual === 1)) continue;
+      if (!catalog.onMap(handle, baseRow)) continue;
       if (baseRow.open_status === 'closed' || !group) continue;
       if (groups && !groups.includes(group)) continue;
       const row = exclusions.applyOverrideToRow(baseRow, ov);
@@ -304,7 +304,7 @@ async function listingsFrom(handle, { q = '', view, center, groups = null, page 
   if (subsByCell5 && subsByCell5.size > 0 && !openNow) {
     const candidates = subsByCell5.size <= 64
       ? [...subsByCell5.values()].flat()
-      : catalog.cellsCovering(view, 5).flatMap((c5) => subsByCell5.get(c5) || []);
+      : exclusions.indexedCellsIn(subsByCell5, view).flatMap((c5) => subsByCell5.get(c5));
     for (const sub of candidates) {
       if (seenIds.has(sub.pantopus_id) || exclusions.hides(ex, sub.pantopus_id)) continue;
       const group = sub.category_group || 'other';

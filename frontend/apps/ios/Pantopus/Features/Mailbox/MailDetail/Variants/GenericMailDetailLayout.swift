@@ -616,6 +616,7 @@ private struct SenderCard: View {
                     onOpenProfile(userId)
                 }
             }
+            .mailSenderHover(opens: onOpenProfile != nil && content.senderUserId != nil)
         }
         .padding(Spacing.s3)
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -816,6 +817,7 @@ private struct ActionsRow: View {
             .background(isPrimary ? content.category.accent : Theme.Color.appSurfaceSunken)
             .clipShape(RoundedRectangle(cornerRadius: 10))
             .opacity(isBusy ? 0.5 : 1)
+            .pointerLift(cornerRadius: 10)
             .hitArea(vertical: 4)
         }
         .buttonStyle(.plain)
@@ -852,6 +854,7 @@ private struct ActionsRow: View {
             )
             .clipShape(RoundedRectangle(cornerRadius: 14))
             .opacity(ackInFlight ? 0.6 : 1)
+            .pointerLift(cornerRadius: 14)
         }
         .buttonStyle(.plain)
         .disabled(ackInFlight || content.isAcknowledged)
@@ -886,6 +889,7 @@ private struct ActionsRow: View {
                     .stroke(Theme.Color.appBorder, lineWidth: 1)
             )
             .clipShape(RoundedRectangle(cornerRadius: Radii.lg))
+            .pointerLift()
         }
         .buttonStyle(.plain)
         .accessibilityLabel(label)

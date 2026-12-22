@@ -75,13 +75,19 @@ final class ReinventedTownSound {
     /// The sound playing reached its end: it starts again, for as long as the map stays on it (I-H7).
     @ObservationIgnored private var ended: (any NSObjectProtocol)?
     @ObservationIgnored private var left: (any NSObjectProtocol)?
+    /// The window Listen was tapped in.
+    @ObservationIgnored private weak var window: UIWindowScene?
 
     private init() {
-        // Left the app: iOS stops the sound, so listening ends with it instead of the button saying it still hears.
+        // Its window put away (with one window, the app left: iOS stops the sound): listening ends with it instead of the
+        // button saying it still hears.
         left = NotificationCenter.default.addObserver(
-            forName: UIApplication.didEnterBackgroundNotification, object: nil, queue: .main
-        ) { [weak self] _ in
-            Task { @MainActor in self?.stop() }
+            forName: UIScene.didEnterBackgroundNotification, object: nil, queue: .main
+        ) { [weak self] note in
+            MainActor.assumeIsolated {
+                guard let self, self.window == nil || note.object as? UIWindowScene === self.window else { return }
+                self.stop()
+            }
         }
     }
 
@@ -97,6 +103,7 @@ final class ReinventedTownSound {
 
     private func start() {
         listening = true
+        window = AppScenes.current
         try? AVAudioSession.sharedInstance().setCategory(.playback, mode: .default, options: [.mixWithOthers])
         try? AVAudioSession.sharedInstance().setActive(true)
         if let region = ReinventedLivingMap.shared.region { moved(region: region, time: ReinventedLivingMap.shared.time) }

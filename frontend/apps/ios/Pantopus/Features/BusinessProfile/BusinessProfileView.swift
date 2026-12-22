@@ -444,6 +444,8 @@ struct BusinessProfileLoadedView: View {
     /// The status bar's height. The banner runs under it, so the floating Back, Share and More buttons sit on the
     /// banner instead of on the logo (no status bar above the screen, as on the iPhone Duo's side strip: 0).
     @State private var topInset: CGFloat = 0
+    /// Beside a list the bar above is the list's: the banner starts under it.
+    @Environment(\.isOpenedBesideList) private var isOpenedBesideList
 
     var body: some View {
         ZStack(alignment: .top) {
@@ -461,7 +463,7 @@ struct BusinessProfileLoadedView: View {
                         status: bannerStatus,
                         // No shield on the chip for an unverified business.
                         chipIcon: content.header.isVerified ? .shieldCheck : nil,
-                        topInset: topInset
+                        topInset: isOpenedBesideList ? 0 : topInset
                     )
                     StatStrip(stats: stats)
                     BusinessProfileNamedPageSection(state: namedPage)
@@ -484,7 +486,7 @@ struct BusinessProfileLoadedView: View {
                     .padding(.bottom, bag == nil ? 132 : 132 + 56)
                 }
             }
-            .ignoresSafeArea(edges: .top)
+            .ignoresSafeArea(edges: isOpenedBesideList ? [] : .top)
             .onGeometryChange(for: CGFloat.self) { $0.safeAreaInsets.top } action: { topInset = $0 }
 
             FloatingControls(
@@ -1027,7 +1029,7 @@ private struct OtherLocationCards: View {
 // MARK: - Service area card
 
 @MainActor
-private struct ServiceAreaCard: View {
+struct ServiceAreaCard: View {
     let area: BusinessServiceArea
     /// Another location's own number. The main place's is on the dock's Call.
     var phoneNumber: String?
@@ -1150,6 +1152,7 @@ private struct FloatingControls: View {
     var body: some View {
         HStack {
             control(.chevronLeft, label: "Back", action: onBack)
+                .backHiddenBesideList()
             Spacer()
             HStack(spacing: Spacing.s2) {
                 if showsSave {

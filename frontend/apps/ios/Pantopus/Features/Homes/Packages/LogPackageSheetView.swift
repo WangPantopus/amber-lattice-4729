@@ -86,6 +86,9 @@ final class LogPackageViewModel {
 struct LogPackageSheetView: View {
     @State private var viewModel: LogPackageViewModel
     @FocusState private var focused: Field?
+    /// The page's width: two fields stand side by side on a big screen wide enough for them.
+    @State private var width: CGFloat = 0
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     private let onClose: () -> Void
 
     private enum Field { case carrier, tracking, description, drop }
@@ -110,37 +113,39 @@ struct LogPackageSheetView: View {
                     .foregroundStyle(Theme.Color.appTextSecondary)
                     .padding(.top, Spacing.s2)
 
-                field(
-                    label: "Carrier",
-                    placeholder: "Amazon · UPS · USPS · FedEx",
-                    text: $viewModel.carrier,
-                    focus: .carrier,
-                    identifier: "logPackage_carrier"
-                )
+                pair {
+                    field(
+                        label: "Carrier",
+                        placeholder: "Amazon · UPS · USPS · FedEx",
+                        text: $viewModel.carrier,
+                        focus: .carrier,
+                        identifier: "logPackage_carrier"
+                    )
+                    field(
+                        label: "Tracking number",
+                        placeholder: "1Z9X4… or TBA303…",
+                        text: $viewModel.trackingNumber,
+                        focus: .tracking,
+                        identifier: "logPackage_tracking"
+                    )
+                }
 
-                field(
-                    label: "Tracking number",
-                    placeholder: "1Z9X4… or TBA303…",
-                    text: $viewModel.trackingNumber,
-                    focus: .tracking,
-                    identifier: "logPackage_tracking"
-                )
-
-                field(
-                    label: "What's inside",
-                    placeholder: "Side table · Lego set · Dog food",
-                    text: $viewModel.description,
-                    focus: .description,
-                    identifier: "logPackage_description"
-                )
-
-                field(
-                    label: "Drop instructions",
-                    placeholder: "Front porch · Side door · Mailbox",
-                    text: $viewModel.deliveryInstructions,
-                    focus: .drop,
-                    identifier: "logPackage_drop"
-                )
+                pair {
+                    field(
+                        label: "What's inside",
+                        placeholder: "Side table · Lego set · Dog food",
+                        text: $viewModel.description,
+                        focus: .description,
+                        identifier: "logPackage_description"
+                    )
+                    field(
+                        label: "Drop instructions",
+                        placeholder: "Front porch · Side door · Mailbox",
+                        text: $viewModel.deliveryInstructions,
+                        focus: .drop,
+                        identifier: "logPackage_drop"
+                    )
+                }
 
                 if let saveError = viewModel.submitError {
                     Text(saveError)
@@ -164,6 +169,7 @@ struct LogPackageSheetView: View {
             .padding(.horizontal, Spacing.s4)
             .padding(.bottom, Spacing.s10)
         }
+        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
         .background(Theme.Color.appBg.ignoresSafeArea())
         .navigationTitle("Log a package")
         .navigationBarTitleDisplayMode(.inline)
@@ -177,6 +183,16 @@ struct LogPackageSheetView: View {
             }
         }
         .accessibilityIdentifier("logPackageSheet")
+    }
+
+    /// Two fields side by side where the page is wide enough on a big screen, else one under the other. The fields keep
+    /// what is typed when the layout changes.
+    private func pair(@ViewBuilder _ fields: () -> some View) -> some View {
+        let across = WideLayout.isBigScreen && width >= 600 && !dynamicTypeSize.isAccessibilitySize
+        let layout = across
+            ? AnyLayout(HStackLayout(alignment: .top, spacing: Spacing.s4))
+            : AnyLayout(VStackLayout(alignment: .leading, spacing: Spacing.s4))
+        return layout { fields() }
     }
 
     private func field(

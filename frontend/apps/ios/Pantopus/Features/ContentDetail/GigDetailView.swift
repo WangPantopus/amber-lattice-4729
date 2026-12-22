@@ -50,6 +50,9 @@ public struct GigDetailView: View {
     @State private var showWorkerBusinessPrompt = false
     @State private var gigPromptDismissed = UserDefaults.standard.bool(forKey: "pantopus.wave4.gigPromptDismissed")
     @State private var invitingWorker = false
+    /// The first read is done, so a change after it is news to the list this page may be open beside.
+    @State private var hasLoaded = false
+    @Environment(\.besideList) private var besideList
     private let onBack: @MainActor () -> Void
     private let onOpenChat: (@MainActor (InboxConversationDestination) -> Void)?
     /// The poster's profile, from the Posted By card.
@@ -96,6 +99,7 @@ public struct GigDetailView: View {
         }
         .task {
             await viewModel.load()
+            hasLoaded = true
             viewModel.startRealtime()
             await viewModel.prepareRetainedTip()
         }
@@ -245,6 +249,9 @@ public struct GigDetailView: View {
         } message: {
             Text("The bid will revert to its original amount.")
         }
+        .onChange(of: listedFacts) { old, new in
+            if old != nil, new != nil { besideList?.itemChanged() }
+        }
         .overlay(alignment: .bottom) { toastOverlay }
         .overlay(alignment: .top) { tipMarkers }
         .onChange(of: viewModel.tipStatus) { _, status in handleTip(status) }
@@ -262,6 +269,16 @@ public struct GigDetailView: View {
             )
             .readableColumn()
         }
+    }
+
+    /// What My bids, My tasks and My offers show of this task: a change here (a bid placed or taken back, one accepted, a new
+    /// time or price, the work confirmed) reads the rows beside it again.
+    private var listedFacts: [String?]? {
+        guard hasLoaded, let gig = viewModel.rawGig else { return nil }
+        let bid = viewModel.viewerBid
+        let mine = [bid?.status, bid?.counterStatus, bid?.bidAmount.map { String($0) }]
+        let facts = [gig.title, gig.status, gig.price.map { String($0) }, gig.scheduledStart, gig.ownerConfirmedAt]
+        return facts + mine + viewModel.ownerBids.flatMap { [$0.id, $0.status, $0.counterStatus] }
     }
 
     // MARK: - Share live status / share to feed

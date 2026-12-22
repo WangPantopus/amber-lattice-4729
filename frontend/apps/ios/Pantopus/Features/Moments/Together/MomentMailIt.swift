@@ -122,12 +122,14 @@ final class MomentMailItPrompt {
 /// The new Pulse hosts the form (`ReinventedPulseView`).
 struct MomentMailItHost: ViewModifier {
     @State private var prompt = MomentMailItPrompt.shared
+    @Environment(\.appSceneID) private var sceneID
 
     func body(content: Content) -> some View {
-        content.sheet(item: $prompt.moment) { moment in
+        content.sheet(item: AppScenes.shared.oneWindow($prompt.moment, "moments.mailIt", in: sceneID)) { moment in
             // Closes its own form only: "Mailed" closes it a moment later, and by then another Moment's form may be open.
             MomentMailItForm(moment: moment) { if prompt.moment?.id == moment.id { prompt.moment = nil } }
-                .presentationDetentsFittingContentOnIPad([.medium, .large], dragIndicator: .visible)
+                // Page-wide on an iPad, where the letter as it will read stands beside the form.
+                .presentationSizingPageFittedOnIPad([.medium, .large], dragIndicator: .visible)
         }
     }
 }

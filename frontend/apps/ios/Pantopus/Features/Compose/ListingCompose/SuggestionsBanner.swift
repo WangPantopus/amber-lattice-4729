@@ -118,7 +118,7 @@ private struct PhotoStripGrid: View {
             let heroWidth = smallWidth * 2 + gap
             HStack(spacing: gap) {
                 PhotoStripTile(index: 0, photo: photos.first, isHero: true)
-                    .frame(width: heroWidth, height: 168)
+                    .frame(width: heroWidth, height: proxy.size.height)
                 VStack(spacing: gap) {
                     HStack(spacing: gap) {
                         PhotoStripTile(index: 1, photo: photo(at: 1))
@@ -133,14 +133,26 @@ private struct PhotoStripGrid: View {
                         }
                     }
                 }
-                .frame(width: heroWidth, height: 168)
+                .frame(width: heroWidth, height: proxy.size.height)
             }
         }
-        .frame(height: 168)
+        .modifier(ListingPhotoStripHeight())
     }
 
     private func photo(at index: Int) -> ListingComposePhoto? {
         photos.indices.contains(index) ? photos[index] : nil
+    }
+}
+
+/// The photo strip's height: 168 on a phone. On a big screen it grows with the step's width, so the photos keep their
+/// shape. The strip's placeholder takes it too, so nothing jumps when the photos come.
+struct ListingPhotoStripHeight: ViewModifier {
+    @State private var width: CGFloat = 0
+
+    func body(content: Content) -> some View {
+        content
+            .frame(height: WideLayout.isBigScreen ? max(168, width * 0.42) : 168)
+            .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
     }
 }
 
@@ -203,6 +215,7 @@ private struct AddMorePhotoTile: View {
                             .foregroundStyle(Theme.Color.appTextSecondary)
                     }
                 }
+                .pointerLift(cornerRadius: Radii.lg)
         }
         .buttonStyle(.plain)
         .accessibilityIdentifier("listingComposeSnapAddPhoto")
@@ -312,6 +325,7 @@ private struct CategoryChip: View {
                     Capsule()
                         .stroke(isSelected ? Theme.Color.business : Theme.Color.appBorder, lineWidth: 1)
                 )
+                .pointerLift(cornerRadius: Radii.pill)
         }
         .buttonStyle(.plain)
         .accessibilityIdentifier("listingComposeSnapCategory_\(category.rawValue)")
@@ -457,6 +471,7 @@ private struct SuggestedConditionControl: View {
                                         lineWidth: viewModel.form.condition == condition ? 1.5 : 1
                                     )
                             )
+                            .pointerLift(cornerRadius: Radii.md)
                     }
                     .buttonStyle(.plain)
                     .accessibilityIdentifier("listingComposeSnapCondition_\(condition.rawValue)")
@@ -511,6 +526,7 @@ private struct PickupDeliveryPanel: View {
                         Icon(.chevronRight, size: 14, color: Theme.Color.appTextMuted)
                     }
                     .padding(Spacing.s3)
+                    .pointerRowHover()
                 }
                 .buttonStyle(.plain)
                 .accessibilityIdentifier("listingComposeSnapLocation")

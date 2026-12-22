@@ -64,6 +64,7 @@ struct MailEarnWalletCard: View {
             // White words on the dark hero in either appearance.
             .environment(\.colorScheme, .light)
             .contentShape(Rectangle())
+            .pointerLift(cornerRadius: Radii.xl)
         }
         .buttonStyle(.plain)
         .accessibilityElement(children: .ignore)
@@ -177,6 +178,7 @@ struct MailEarnWalletView: View {
                 Icon(.chevronLeft, size: 22, color: Theme.Color.appText)
                     .frame(width: 44, height: 44)
                     .contentShape(Rectangle())
+                    .pointerHighlight(cornerRadius: Radii.pill)
             }
             .buttonStyle(.plain)
             .accessibilityLabel("Back")

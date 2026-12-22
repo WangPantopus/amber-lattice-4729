@@ -255,6 +255,7 @@ struct HolidayCardShelves: View {
                             .fixedSize(horizontal: false, vertical: true)
                             .frame(maxWidth: .infinity, minHeight: 32)
                             .contentShape(Rectangle())
+                            .pointerHighlight()
                     }
                     .buttonStyle(.plain)
                     .accessibilityLabel("\(collection.name), \(all.count) cards")
@@ -308,6 +309,7 @@ struct HolidayCardShelves: View {
                         .fixedSize()
                         .frame(minHeight: 44)
                         .contentShape(Rectangle())
+                        .mailWordHighlight()
                 }
                 .buttonStyle(.plain)
                 .padding(.bottom, -Spacing.s3)
@@ -355,6 +357,7 @@ struct HolidayCardShelves: View {
                 // On an iPad page, the cards' own frame.
                 .aspectRatio(widePage ? HolidayCardPad.frameAspect : 15 / 16, contentMode: .fit)
                 .contentShape(Rectangle())
+                .pointerLift(cornerRadius: 4)
         }
         .buttonStyle(.plain)
         .id("sendCardSeeAll.\(collection.id)")

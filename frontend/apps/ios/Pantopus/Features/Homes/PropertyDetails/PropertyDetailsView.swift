@@ -26,7 +26,7 @@ public struct PropertyDetailsView: View {
     @State private var editing: HouseholdGroupDTO?
     @State private var reporting: PropertyRecordSection?
     @State private var pickingDocument = false
-    @State private var foundDocument: DocumentFactsAnswerDTO?
+    @State private var foundDocument: HouseholdReadDocument?
 
     public init(
         homeId: String,
@@ -63,11 +63,11 @@ public struct PropertyDetailsView: View {
                 HouseholdFactEditorSheet(group: group, checkGroup: group.id == viewModel.countyCheckGroup ? group.id : nil) { changes in
                     await viewModel.saveFacts(changes)
                 }
-                // A card in the middle of an iPad window, tall enough for the facts (they scroll past it); the full
-                // sheet on phones, as before. The height is set because the sheet's NavigationStack may not pass its
-                // content's height to the card.
+                // A card in the middle of an iPad window, page-wide when its facts go two across, tall enough for them (they
+                // scroll past it); the full sheet on phones, as before. The height is set because the sheet's
+                // NavigationStack may not pass its content's height to the card.
                 .cardIdealHeight(640)
-                .presentationDetentsFittingContentOnIPad([.large])
+                .modifier(HouseholdFactEditorCard(isPageWide: HouseholdFactEditorSheet.laysOutAcross(group)))
             }
             .sheet(item: $reporting) { section in
                 HouseholdReportSheet(section: section) { field, note in
@@ -83,9 +83,9 @@ public struct PropertyDetailsView: View {
                 guard case let .success(url) = result else { return }
                 Task { foundDocument = await viewModel.readDocument(at: url) }
             }
-            .sheet(item: $foundDocument) { answer in
-                DocumentFactsSheet(answer: answer) { facts in
-                    await viewModel.saveDocumentFacts(kind: answer.kind, facts: facts)
+            .sheet(item: $foundDocument) { found in
+                DocumentFactsSheet(answer: found.answer, report: found.report) { facts in
+                    await viewModel.saveDocumentFacts(kind: found.answer.kind, facts: facts)
                 }
                 // A long page in a sheet: Apple's page-sized sheet on an iPad, so more of it shows; phones as before.
                 .presentationSizingPageOnIPad()
@@ -711,4 +711,17 @@ private struct ErrorBody: View {
             throw PreviewError()
         }
     )
+}
+
+/// The fact editor's sheet: decided once by the group it opens for.
+private struct HouseholdFactEditorCard: ViewModifier {
+    let isPageWide: Bool
+
+    func body(content: Content) -> some View {
+        if isPageWide {
+            content.presentationSizingPageFittedOnIPad([.large])
+        } else {
+            content.presentationDetentsFittingContentOnIPad([.large])
+        }
+    }
 }

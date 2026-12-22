@@ -278,6 +278,7 @@ public struct MailDayView: View {
                 }
                 .padding(.horizontal, 10)
                 .padding(.vertical, 6)
+                .pointerHighlight()
             }
         )
         .buttonStyle(.plain)
@@ -517,6 +518,7 @@ public struct MailDayView: View {
                             .padding(.vertical, 9)
                             .background(active ? Theme.Color.appText : Theme.Color.appSurfaceSunken)
                             .clipShape(RoundedRectangle(cornerRadius: Radii.md, style: .continuous))
+                            .pointerLift(cornerRadius: Radii.md)
                     }
                     .buttonStyle(.plain)
                     .accessibilityAddTraits(active ? [.isSelected] : [])
@@ -606,6 +608,7 @@ public struct MailDayView: View {
                     .frame(height: 44)
                     .background(Theme.Color.primarySolid)
                     .clipShape(RoundedRectangle(cornerRadius: Radii.md, style: .continuous))
+                    .pointerLift(cornerRadius: Radii.md)
             }
             .buttonStyle(.plain)
             .accessibilityIdentifier("mailDayRetry")
@@ -744,6 +747,7 @@ struct FinishDayBar: View {
                     x: 0,
                     y: isEnabled ? 6 : 0
                 )
+                .pointerLift()
             }
         )
         .buttonStyle(.plain)

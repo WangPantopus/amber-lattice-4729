@@ -45,6 +45,8 @@ struct RootTabHostedRoot: View {
             .environment(environment.tabs)
             .environment(AppLockManager.shared)
             .environment(\.scenePhase, environment.scenePhase)
+            // The window these tabs are in, for what opens in one window only (`AppScenes`).
+            .environment(\.appSceneID, environment.tabs.sceneID)
             .environment(\.itemZoomNamespace, itemZoom)
             // The app-wide tint, as `RootTabView` sets it on the system tab view.
             .tint(Theme.Color.primaryTint)

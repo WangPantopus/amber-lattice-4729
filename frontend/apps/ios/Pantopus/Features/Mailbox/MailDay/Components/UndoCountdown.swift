@@ -32,6 +32,7 @@ struct UndoCountdown: View {
                 Capsule().stroke(Theme.Color.warningLight, lineWidth: 1)
             )
             .clipShape(Capsule())
+            .pointerLift(cornerRadius: Radii.pill)
             .frame(minHeight: 28)
         }
         .buttonStyle(.plain)

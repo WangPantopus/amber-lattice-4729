@@ -421,7 +421,7 @@ public final class DiscoverBusinessesViewModel: ListOfRowsDataSource {
         let businessId = item.businessUserId
         let name = item.name
         return RowModel(
-            id: "business-\(businessId)",
+            id: Self.rowPrefix + businessId,
             title: name,
             subtitle: Self.subtitle(for: item),
             template: .fileChevron,
@@ -438,6 +438,13 @@ public final class DiscoverBusinessesViewModel: ListOfRowsDataSource {
     }
 
     // MARK: - Helpers (pure)
+
+    private static let rowPrefix = "business-"
+
+    /// The business a row is for.
+    static func businessId(ofRow id: String) -> String? {
+        id.hasPrefix(rowPrefix) ? String(id.dropFirst(rowPrefix.count)) : nil
+    }
 
     /// Pick the row's primary category key. Returns the first category
     /// from the backend `categories[]` that maps to a known chip id;

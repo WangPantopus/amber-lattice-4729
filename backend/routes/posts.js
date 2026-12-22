@@ -3992,9 +3992,10 @@ router.post('/:id/like', verifyToken, async (req, res) => {
     // on a repeated request), in the words the apps use ("Ben reacted ❤️ to your post", "Ben is going to your event").
     const started = setsReaction ? data.added === true : data.liked && data.changed !== false;
     if (started && post.user_id !== userId) {
-      getUserDisplayName(userId).then(name => {
+      // An author whose switch is off sees emoji on the post, so the notice says the emoji too.
+      Promise.all([getUserDisplayName(userId), reinventedFor(post.user_id).catch(() => false)]).then(([name, signals]) => {
         const { link, extraMeta } = postEngagementNotificationLink(post, id);
-        const { title, icon } = reactionNotice(post.post_type, name, reaction);
+        const { title, icon } = reactionNotice(post.post_type, name, reaction, { signals });
         notificationService.createNotification({
           userId: post.user_id,
           type: 'post_liked',

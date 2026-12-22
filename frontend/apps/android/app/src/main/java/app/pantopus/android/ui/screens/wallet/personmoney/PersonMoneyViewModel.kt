@@ -104,7 +104,6 @@ class PersonMoneyViewModel
         private val _events = MutableSharedFlow<PersonMoneyEvent>(extraBufferCapacity = 4)
         val events: SharedFlow<PersonMoneyEvent> = _events.asSharedFlow()
 
-        private var pendingRequest: Pair<PersonMoneyRequest, String>? = null
         private var quoteJob: Job? = null
 
         /**
@@ -160,7 +159,6 @@ class PersonMoneyViewModel
             _error.value = null
             _needsAdultConfirm.value = false
             _quote.value = SendQuoteUi()
-            pendingRequest = null
         }
 
         @OptIn(FlowPreview::class)
@@ -252,6 +250,7 @@ class PersonMoneyViewModel
         private suspend fun sendRequest(body: PersonMoneyRequest) {
             when (val result = money.createRequest(body)) {
                 is NetworkResult.Success -> {
+                    pendingRequest = null
                     reset()
                     _events.emit(PersonMoneyEvent.Done("Request sent."))
                 }
@@ -269,7 +268,11 @@ class PersonMoneyViewModel
                     payingInvoiceId = result.data.invoiceId
                     _events.emit(PersonMoneyEvent.PresentCheckout(result.data))
                 }
-                is NetworkResult.Failure -> refused(result.error, "Couldn't start the payment. Try again.")
+                is NetworkResult.Failure -> {
+                    // That payment is over (it went through after all, or was closed): the next one is new.
+                    if (result.error.moneyCode() in PAY_OVER_CODES) pendingRequest = null
+                    refused(result.error, "Couldn't start the payment. Try again.")
+                }
             }
         }
 
@@ -289,23 +292,38 @@ class PersonMoneyViewModel
             when (outcome) {
                 CheckoutOutcome.Paid -> {
                     payingInvoiceId = null
+                    _sending.value = true
                     viewModelScope.launch {
-                        // The server may refuse at this moment (a total would be passed): nothing was taken
-                        // then, and its sentence says so. Any other failed confirm is not a failed payment:
-                        // Stripe's webhook settles it too.
-                        val confirmed = invoices.confirmInvoicePayment(invoiceId)
-                        val refusal = (confirmed as? NetworkResult.Failure)?.error?.confirmRefusal()
-                        if (refusal != null) {
-                            _error.value = refusal
-                            return@launch
-                        }
-                        reset()
-                        _events.emit(PersonMoneyEvent.Done("Paid."))
+                        confirmPay(invoiceId)
+                        _sending.value = false
                     }
                 }
                 CheckoutOutcome.Canceled -> _events.tryEmit(PersonMoneyEvent.Notice("Payment canceled."))
                 is CheckoutOutcome.Declined -> _error.value = outcome.message ?: "Your card was declined."
             }
+        }
+
+        /**
+         * The card was accepted; the server says whether the payment went through. It may refuse at this moment (a total
+         * would be passed): nothing was taken then, and its sentence says so. Any other failed confirm leaves the answer
+         * open (Stripe's webhook settles it too): it was paid only if the card, read once more, says so.
+         */
+        private suspend fun confirmPay(invoiceId: String) {
+            val error = (invoices.confirmInvoicePayment(invoiceId) as? NetworkResult.Failure)?.error
+            val refusal = error?.confirmRefusal()
+            if (refusal != null) {
+                _error.value = refusal
+                return
+            }
+            if (error != null && (money.card(invoiceId) as? NetworkResult.Success)?.data?.state != "paid") {
+                _error.value = PAYMENT_UNCONFIRMED
+                // The sheet is gone when the phone was turned or the app restarted meanwhile: the chat says it then.
+                _events.emit(PersonMoneyEvent.Notice(PAYMENT_UNCONFIRMED))
+                return
+            }
+            pendingRequest = null
+            reset()
+            _events.emit(PersonMoneyEvent.Done("Paid."))
         }
 
         private fun NetworkError.moneyCode(): String? {
@@ -320,6 +338,15 @@ class PersonMoneyViewModel
         }
 
         companion object {
+            /**
+             * One id per draft, so a retry is the same request. It outlives the chat's screen: a Pay nobody could confirm,
+             * left to look at the chat and made again, is still that payment and never a second charge.
+             */
+            private var pendingRequest: Pair<PersonMoneyRequest, String>? = null
+
+            /** The payment may have gone through, so nothing is claimed either way. The same words as iOS's. */
+            private const val PAYMENT_UNCONFIRMED = "We couldn't confirm this payment yet. Check the chat before paying again."
+            private val PAY_OVER_CODES = setOf("ALREADY_PAID", "ALREADY_CLOSED")
             const val PAYOUTS_NOT_READY = "PAYOUTS_NOT_READY"
             const val THEY_CANNOT_RECEIVE = "THEY_CANNOT_RECEIVE"
             private const val ADULT_CONFIRM_NEEDED = "ADULT_CONFIRM_NEEDED"

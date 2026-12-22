@@ -3,13 +3,23 @@
 // W14 · Scheduling Payments home — G6 (Stripe Connect & Tax) + G7 (Payouts &
 // Earnings), scheduling-scoped. The entire surface sits behind
 // webFeatureFlags.schedulingPaid (Stripe TEST mode) and themes to the business
-// (violet) pillar. A segmented control switches Setup ↔ Earnings; the
-// cancellation/refund policy editor (G14) is one tap away.
+// (violet) pillar. A person's own page has a segmented control, Setup ↔
+// Earnings; the cancellation/refund policy editor (G14) is one tap away.
+// Opened from a business it is that business's own payout account, the screen
+// its Money opens: its bookings are paid into that one, not into the account of
+// whoever is signed in.
 
 import { Suspense, useState } from "react";
-import { WalletCards } from "lucide-react";
+import Link from "next/link";
+import { useQuery } from "@tanstack/react-query";
+import { ChevronRight, Lock, WalletCards } from "lucide-react";
 import clsx from "clsx";
+import { PaymentsTab } from "@/components/business/tabs";
+import { businessAccessQuery } from "@/components/business/useBusinessData";
+import { businessTabHref } from "@/components/business/workspaceTabs";
 import BusinessOwnerBoundary from "@/components/scheduling/business/BusinessOwnerBoundary";
+import { useSchedulingOwner } from "@/components/scheduling/SchedulingOwnerProvider";
+import { ShimmerBlock } from "@/components/ui/Shimmer";
 import { webFeatureFlags } from "@/lib/featureFlags";
 import {
   PayoutsEarnings,
@@ -40,8 +50,73 @@ function PaymentsDisabled() {
   );
 }
 
+function BusinessPayments({ businessId }: { businessId: string }) {
+  const { data: access, isError } = useQuery(businessAccessQuery(businessId));
+  if (!access && !isError) return <ShimmerBlock className="h-40 rounded-xl" />;
+  const seesMoney =
+    !access || access.isOwner || access.permissions.includes("finance.view");
+  return (
+    <div className="space-y-4">
+      {access && !access.isOwner ? (
+        <p
+          role="note"
+          className="flex items-center gap-2 rounded-xl border border-app-border bg-app-surface px-4 py-3 text-sm text-app-text-secondary"
+        >
+          <Lock className="h-4 w-4 shrink-0" aria-hidden />
+          Only the business&apos;s owner can open its payout account.
+        </p>
+      ) : (
+        <PaymentsTab businessId={businessId} />
+      )}
+      {seesMoney && (
+        <Link
+          href={businessTabHref(businessId, "money")}
+          data-testid="payments-see-money"
+          className="flex min-h-[44px] items-center gap-3 rounded-xl border border-app-border bg-app-surface px-4 py-3 transition hover:bg-app-hover"
+        >
+          <WalletCards
+            className="h-5 w-5 shrink-0 text-app-business"
+            strokeWidth={1.8}
+            aria-hidden
+          />
+          <span className="flex-1 text-sm font-semibold text-app-text">
+            See every payment in Money
+          </span>
+          <ChevronRight
+            className="h-4 w-4 shrink-0 text-app-text-muted"
+            aria-hidden
+          />
+        </Link>
+      )}
+    </div>
+  );
+}
+
 function PaymentsContent() {
   const [tab, setTab] = useState<Tab>("setup");
+  const owner = useSchedulingOwner();
+
+  if (owner.ownerType === "business") {
+    return (
+      <div className="pb-8">
+        <header className="mb-5">
+          <h1 className="text-xl font-bold text-app-text">Payments</h1>
+          <p className="mt-0.5 text-sm text-app-text-secondary">
+            Connect Stripe to take booking payments. They are paid out to the
+            business.
+          </p>
+        </header>
+        <BusinessOwnerBoundary>
+          {(business) => (
+            <BusinessPayments
+              key={business.ownerId}
+              businessId={business.ownerId!}
+            />
+          )}
+        </BusinessOwnerBoundary>
+      </div>
+    );
+  }
 
   return (
     <div className="pb-8">
@@ -80,16 +155,11 @@ function PaymentsContent() {
         })}
       </div>
 
-      <BusinessOwnerBoundary>
-        {(owner) =>
-          tab === "setup" ? (
-            <SchedulingConnectPanel owner={owner} />
-          ) : (
-            <PayoutsEarnings owner={owner} />
-          )
-        }
-      </BusinessOwnerBoundary>
-
+      {tab === "setup" ? (
+        <SchedulingConnectPanel owner={owner} />
+      ) : (
+        <PayoutsEarnings owner={owner} />
+      )}
     </div>
   );
 }

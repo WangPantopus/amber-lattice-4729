@@ -183,6 +183,8 @@ public enum RootTab: Hashable, CaseIterable {
 enum MailTabRequest: Equatable {
     case top
     case route(HubRoute)
+    /// Mail's search, over what is open there (⌘F).
+    case search
 }
 
 /// Observable state for the root tab view. Holds the selected tab and a
@@ -244,6 +246,9 @@ public final class RootTabModel {
     /// "See it in Today" after a pickup schedule is saved on Place: the Today tab shows
     /// "Coming up at home" with this Home's next pickup lit once, then clears it.
     public var todayPickupLitHomeId: String?
+    /// The window these tabs are in (`\.appSceneID`, handed on to each tab's own hosting controller): with more than
+    /// one window on an iPad, a link opens in the one the person is using (`AppScenes`).
+    var sceneID: String?
     /// The side menu is open (each tab's menu button sets it; the drawer,
     /// hosted by `RootTabView`, clears it when it closes). Where the menu is a sidebar, ☰ folds that instead.
     public var showsNavigationMenu = false {
@@ -299,6 +304,8 @@ public final class RootTabModel {
     var askingForHelp = false
     /// A "Create or ask" tile picked elsewhere (the new Pulse's own + chooser): `RootTabView` opens it.
     var createRequest: CreateOrAskTile?
+    /// A draft the assistant wrote, its button tapped in the Pantopus AI thread: `RootTabView` opens its composer.
+    var assistantDraft: AIComposerDraft?
     /// The person's first business, for "Posting for <Business>?" lines outside the side menu.
     var ownerBusiness: NavigationDrawerSwitchTarget?
     /// A side-menu choice waiting for the Place tab's stack (`HubTabRoot`),
@@ -306,6 +313,10 @@ public final class RootTabModel {
     var pendingMenuAction: NavigationMenuAction?
     /// A screen for the Mail tab's stack, taken when the Mail tab shows.
     var pendingMailRequest: MailTabRequest?
+    /// A key pressed in Messages, taken by its stack (`RootTabView.Keys`).
+    var messagesRequest: MessagesTabRequest?
+    /// What the pages that are showing do on ⌘F and ⌘N, the newest last (`offersKeys(search:create:)`).
+    var pageKeys: [RootTabPageKeys] = []
     /// Screens showing that hide the drawn bar (`hidesTabBar()`).
     var barHiders: Set<UUID> = []
     /// The drawn bar has slid away while a page scrolls down
@@ -420,6 +431,8 @@ public struct RootTabView: View {
     @Environment(AuthManager.self) private var auth
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.layoutDirection) private var layoutDirection
+    /// This window, for the tabs' model: which window opens a link (`AppScenes`).
+    @Environment(\.appSceneID) private var appSceneID
     /// Nearby Plans' two server flags, read at launch and on foreground.
     @State private var plansFlags = PlansFlags.shared
     /// The Moments switch, read the same way.
@@ -551,7 +564,8 @@ public struct RootTabView: View {
             .onChange(of: chatBadgeStore.unreadMessages) { _, unread in
                 model.messagesBadge = unread
             }
-            .onChange(of: router.pending) { _, pending in
+            .onChange(of: appSceneID, initial: true) { _, id in model.sceneID = id }
+            .onChange(of: pendingLink) { _, pending in
                 // No guidance card over a link or notification that is opening.
                 GuidanceCenter.shared.noteLinkOpening()
                 consumeInviteDeepLinkIfNeeded(pending: pending)
@@ -562,7 +576,7 @@ public struct RootTabView: View {
                 presentProfile(at: YouTabRoot.route(for: destination))
             }
             .task {
-                consumeInviteDeepLinkIfNeeded(pending: router.pending)
+                consumeInviteDeepLinkIfNeeded(pending: pendingLink)
             }
             .fullScreenCover(
                 isPresented: $showProfile,
@@ -717,7 +731,7 @@ public struct RootTabView: View {
     /// than dropping the plan someone was sent.
     private func openPlans(_ route: PlansRoute?) {
         _ = router.consume()
-        Task { @MainActor in
+        AppScenes.shared.handsOver {
             await plansFlags.ready(account: signedInUserID)
             guard plansFlags.plans else { return }
             if let route {
@@ -782,7 +796,7 @@ public struct RootTabView: View {
 
     /// A link is waiting to open in the signed-in tabs, or its invitation is showing.
     private var linkIsOpening: Bool {
-        router.pending.map(WaitingCardLanding.opens) == true || pendingInviteToken != nil
+        pendingLink.map(WaitingCardLanding.opens) == true || pendingInviteToken != nil
     }
 
     /// Links that leave the profile cover in place: the monthly receipt
@@ -828,6 +842,11 @@ public struct RootTabView: View {
 }
 
 private extension RootTabView {
+    /// The waiting link, while this window is the one to open it.
+    var pendingLink: DeepLinkRouter.Destination? {
+        router.pending(in: model.sceneID)
+    }
+
     /// First-launch scope: a link (URL, push tap, in-app) into a feature hidden for the first launch is dropped, and
     /// the app stays where it is. A booking page while booking isn't in this build opens on the web, which has it. For any
     /// other screen, a checkout that is open steps aside first: its window is above the tabs.
@@ -1029,7 +1048,7 @@ extension RootTabView {
     /// Mode where they have a seat (spec 3.1); any other is handed to its tab, and a personal one (not Messages) keeps a
     /// relaunch kept in Business Mode in Personal.
     func consumeInviteDeepLinkIfNeeded(pending: DeepLinkRouter.Destination?) {
-        guard let pending, pending == router.pending else { return }
+        guard let pending, pending == pendingLink else { return }
         guard isInThisBuild(pending), model.businessesKnown || !pending.isBusinessLink, !opensInBusinessMode(pending) else { return }
         dispatchLink(pending)
         if !pending.isBusinessLink, model.selected != .messages { openedPersonalLink = true }
@@ -1039,11 +1058,11 @@ extension RootTabView {
     /// Mode where the person has a seat, before the tabs may take it the old way; any other then opens as before.
     func businessesAreKnown() {
         guard !model.businessesKnown else { return }
-        if let pending = router.pending, pending.isBusinessLink, isInThisBuild(pending) {
+        if let pending = pendingLink, pending.isBusinessLink, isInThisBuild(pending) {
             _ = opensInBusinessMode(pending)
         }
         model.businessesKnown = true
-        consumeInviteDeepLinkIfNeeded(pending: router.pending)
+        consumeInviteDeepLinkIfNeeded(pending: pendingLink)
     }
 
     /// A business's link (a push, a notice, a universal link) for a business the person has a seat in opens Business
@@ -1161,6 +1180,32 @@ extension RootTabView {
             if let target = drawerModel.businesses.first(where: { $0.id == id }) { enterBusiness(target) }
         }
     }
+
+    /// "Open in Moments", "Open in Mail" or "Open the card" on a draft the assistant wrote: the app's own composer with
+    /// the draft filled in, where the person sends it. A Moment opens where Moments are for this person: Pulse's Studio
+    /// while "Pulse, reinvented" is on, else the composer over the Moments tab. A letter and a card open in the Mail
+    /// tab, behind its Face ID, as every way into Mail does. Choosing one of those tabs closes Business Mode.
+    private func openAssistantDraft(_ draft: AIComposerDraft) {
+        // The profile cover sits above every tab: it closes, or the composer would open hidden under it.
+        showProfile = false
+        switch draft {
+        case let .moment(moment) where ShareInCoordinator.studioIsPulse:
+            model.selected = RootTab.pulseHome
+            Task { @MainActor in
+                await Task.yield()
+                ReinventedCreateSwitch.shared.openMoment(from: moment)
+            }
+        case let .moment(moment):
+            MomentsNavigator.shared.pendingDraft = moment
+            model.selected = .moments
+        case let .letter(letter):
+            model.pendingMailRequest = .route(.ceremonialMail(draft: letter))
+            model.selected = .mail
+        case let .christmasCard(card):
+            model.pendingMailRequest = .route(.christmasCards(draft: card))
+            model.selected = .mail
+        }
+    }
 }
 
 /// "Create or ask" and the screens its tiles open, above every tab.
@@ -1217,6 +1262,11 @@ extension RootTabView {
                 guard let tile else { return }
                 model.createRequest = nil
                 openCreated(tile)
+            }
+            .onChange(of: model.assistantDraft) { _, draft in
+                guard let draft else { return }
+                model.assistantDraft = nil
+                openAssistantDraft(draft)
             }
             .onChange(of: drawerModel.businesses, initial: true) { _, businesses in model.ownerBusiness = businesses.first }
             .onChange(of: model.showsNavigationMenu) { _, open in if open { menuOpened() } }
@@ -1283,6 +1333,8 @@ extension RootTabView {
         // The keyboard covers the bar, as it covers the system one; each
         // tab's screens make room for it in their own hosting controller.
         .ignoresSafeArea(.keyboard)
+        // A hardware keyboard's ⌘1–⌘9, ⌘F and ⌘N.
+        .modifier(Keys(model: model, onBar: onBar, select: select))
         // Another tab, or the bar back after a screen that hid it, starts
         // with the bar and the header in view.
         .onChange(of: model.selected) { _, _ in showChrome() }
@@ -1453,14 +1505,14 @@ public struct TodayTabRoot: View {
         }
         .id(generation)
         .sheet(item: $systemSheet) { request in request.makeView() }
-        .onChange(of: router.pending) { _, pending in
+        .onChange(of: router.pending(in: rootTabs.sceneID)) { _, pending in
             consumeDeepLinkIfNeeded(pending: pending)
         }
         .onChange(of: rootTabs.selected) { _, _ in
-            consumeDeepLinkIfNeeded(pending: router.pending)
+            consumeDeepLinkIfNeeded(pending: router.pending(in: rootTabs.sceneID))
         }
         .task {
-            consumeDeepLinkIfNeeded(pending: router.pending)
+            consumeDeepLinkIfNeeded(pending: router.pending(in: rootTabs.sceneID))
         }
     }
 
