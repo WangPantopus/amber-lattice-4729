@@ -76,6 +76,9 @@ final class InviteeIntakeFormViewModel {
     /// open in app" info banner below the email field in `yourInfoSection`.
     var existingAccountDetected = false
 
+    /// Who the customer picked for this time, taken as the form opens and handed on with it: in another window they may
+    /// be picking somebody else for the same service meanwhile.
+    private var host: BookingHostDTO?
     private var didLoad = false
     private var isFetching = false
 
@@ -162,6 +165,7 @@ final class InviteeIntakeFormViewModel {
     func load() async {
         guard !didLoad else { return }
         didLoad = true
+        host = InviteeBookingDraftStore.shared.host(slug: slug, eventTypeSlug: eventTypeSlug)
         await fetch()
     }
 
@@ -427,7 +431,8 @@ final class InviteeIntakeFormViewModel {
             tz: selectedTz,
             eventType: event,
             page: page,
-            draft: draft
+            draft: draft,
+            host: host
         )
         InviteeBookingDraftStore.shared.set(context)
         push(.inviteeReviewConfirm(slug: slug, eventTypeSlug: eventTypeSlug, start: start, tz: selectedTz))

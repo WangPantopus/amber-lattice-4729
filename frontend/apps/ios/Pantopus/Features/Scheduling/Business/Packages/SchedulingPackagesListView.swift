@@ -34,6 +34,7 @@ struct SchedulingPackagesListView: View {
         .background(Theme.Color.appBg)
         .navigationBarBackButtonHidden(true)
         .task { await model.load() }
+        .offersKeys(create: model.phase == .comingSoon ? nil : AppCommandAction(title: "New Package") { model.createPackage() })
         .offlineBanner(isOffline: !NetworkMonitor.shared.isOnline)
         .accessibilityIdentifier("scheduling.packages.list")
     }
@@ -316,6 +317,7 @@ private struct PackagePill: View {
             trailing
         }
         .padding(.vertical, 12)
+        .cardRowKeysAndPointer(inset: PkgRowCardInset.side)
         .opacity(isArchived ? 0.6 : 1)
         .contentShape(Rectangle())
         .onTapGesture { if !isArchived { onTap() } }
@@ -347,7 +349,7 @@ private struct PackagePill: View {
                 }
                 }
             } label: {
-                Icon(.moreVertical, size: 18, color: Theme.Color.appTextMuted).frame(width: 32, height: 32)
+                Icon(.moreVertical, size: 18, color: Theme.Color.appTextMuted).frame(width: 32, height: 32).pointerHighlight()
             }
             .accessibilityLabel("More actions for \(package.name)")
         }

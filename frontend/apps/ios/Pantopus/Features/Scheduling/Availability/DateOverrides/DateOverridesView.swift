@@ -75,6 +75,7 @@ struct DateOverridesView: View {
         }
         .padding(.horizontal, Spacing.s4)
         .padding(.vertical, Spacing.s2)
+        .closesOnEscape("Done") { dismiss() }
     }
 
     @ViewBuilder
@@ -444,6 +445,7 @@ struct DateOverridesView: View {
                     .font(Theme.Font.body)
                     .foregroundStyle(Theme.Color.appTextSecondary)
             }
+            .closesOnEscape("Cancel") { viewModel.isRange = false }
             DatePicker(
                 "From",
                 selection: $viewModel.selectedDate,

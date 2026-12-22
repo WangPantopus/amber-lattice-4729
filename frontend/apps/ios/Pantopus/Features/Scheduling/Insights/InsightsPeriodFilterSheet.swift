@@ -66,6 +66,8 @@ struct InsightsPeriodFilterSheet: View {
             applyBar
         }
         .background(Theme.Color.appBg)
+        .closesOnEscape { dismiss() }
+        .sendsOnCommandReturn(applyLabel, perform: apply)
         .accessibilityIdentifier("scheduling.insights.filterSheet")
     }
 
@@ -93,6 +95,7 @@ struct InsightsPeriodFilterSheet: View {
                 Button(action: { dismiss() }, label: {
                     Icon(.x, size: 18, color: Theme.Color.appTextSecondary)
                         .frame(width: 32, height: 32)
+                        .pointerHighlight()
                 })
                 .accessibilityLabel("Close")
             }
@@ -222,10 +225,7 @@ struct InsightsPeriodFilterSheet: View {
     private var applyBar: some View {
         VStack(spacing: 0) {
             Rectangle().fill(Theme.Color.appBorder).frame(height: 1)
-            Button(action: {
-                onApply(working)
-                dismiss()
-            }, label: {
+            Button(action: apply) {
                 Text(applyLabel)
                     .font(.system(size: 15, weight: .bold))
                     .foregroundStyle(Theme.Color.appTextInverse)
@@ -233,11 +233,16 @@ struct InsightsPeriodFilterSheet: View {
                     .frame(height: 50)
                     .background(accent)
                     .clipShape(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
-            })
+            }
             .padding(Spacing.s3)
             .accessibilityIdentifier("scheduling.insights.filterApply")
         }
         .background(Theme.Color.appSurface)
+    }
+
+    private func apply() {
+        onApply(working)
+        dismiss()
     }
 
     private var applyLabel: String {

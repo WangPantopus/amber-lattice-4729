@@ -510,6 +510,7 @@ struct ResourceDeleteDialog: View {
             .padding(.horizontal, Spacing.s5)
             .centeredClearOfFold()
         }
+        .closesOnEscape("Keep") { isPresented = false }
         .accessibilityElement(children: .contain)
     }
 }

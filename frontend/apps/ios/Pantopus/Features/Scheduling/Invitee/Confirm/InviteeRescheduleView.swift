@@ -35,6 +35,7 @@ struct InviteeRescheduleView: View {
                             .foregroundStyle(Theme.Color.appTextStrong)
                     }
                 }
+                .closesOnEscape("Cancel", perform: onClose)
                 .task { await viewModel.load() }
                 .accessibilityIdentifier("scheduling.inviteeReschedule")
                 .sheet(isPresented: $showTimezoneSheet) {
@@ -57,6 +58,7 @@ struct InviteeRescheduleView: View {
                         onSelect: { viewModel.selectAlternative($0) },
                         onPickAnotherTime: { viewModel.showSlotTakenSheet = false }
                     )
+                    .dismissesOnEscape()
                     .presentationDetentsFittingContentOnIPad([.medium, .large], dragIndicator: .visible)
                 }
         }

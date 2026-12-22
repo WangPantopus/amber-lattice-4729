@@ -639,6 +639,7 @@ struct ManualBookingView: View {
             onSelect: { viewModel.selectAlternative($0) },
             onPickAnotherTime: { viewModel.dismissSlotTaken() }
         )
+        .dismissesOnEscape()
         // A card sized to what it says on iPad; the phone keeps its full-height sheet.
         .presentationDetentsFittingContentOnIPad([.large])
     }

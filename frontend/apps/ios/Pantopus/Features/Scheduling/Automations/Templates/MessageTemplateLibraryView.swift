@@ -17,6 +17,10 @@ struct MessageTemplateLibraryView: View {
     /// The search box has the keyboard: a tap on the templates only closes
     /// it (founder request 2026-10-29).
     @FocusState private var searchFocused: Bool
+    /// Command-F opened the search box, which then takes the keyboard.
+    @State private var typesInSearch = false
+    /// The template of the person's own the arrow keys are on. A starter isn't opened but copied, so they pass it by.
+    @State private var keyedId: String?
     @Environment(\.dismiss) private var dismiss
 
     init(
@@ -62,8 +66,25 @@ struct MessageTemplateLibraryView: View {
         } message: { template in
             Text("\u{201C}\(template.name)\u{201D} will be removed. This can't be undone.")
         }
+        .offersKeys(search: AppCommandAction(title: "Search Templates") { search() }, create: createKey)
         .offlineBanner(isOffline: !NetworkMonitor.shared.isOnline)
         .accessibilityIdentifier("scheduling.templates.library")
+    }
+
+    /// Command-F: the search box, with the keyboard in it.
+    private func search() {
+        if model.searchActive {
+            searchFocused = true
+        } else {
+            typesInSearch = true
+            withAnimation { model.searchActive = true }
+        }
+    }
+
+    /// Command-N: what the + does, while it is there.
+    private var createKey: AppCommandAction? {
+        guard case .loaded = model.phase else { return nil }
+        return AppCommandAction(title: "New Template") { model.createNew() }
     }
 
     private var searchField: some View {
@@ -84,6 +105,10 @@ struct MessageTemplateLibraryView: View {
         .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).stroke(Theme.Color.appBorder, lineWidth: 1))
         .padding(.horizontal, Spacing.s3)
         .padding(.vertical, Spacing.s2)
+        .onAppear {
+            if typesInSearch { searchFocused = true }
+            typesInSearch = false
+        }
     }
 
     @ViewBuilder
@@ -99,6 +124,15 @@ struct MessageTemplateLibraryView: View {
     }
 
     private var loadedBody: some View {
+        let templates = model.visibleTemplates
+        return ScrollViewReader { proxy in
+            groups.arrowKeysMove(selection: $keyedId, through: templates.map(\.id), scrollingWith: proxy) { id in
+                if let template = templates.first(where: { $0.id == id }) { model.openTemplate(template) }
+            }
+        }
+    }
+
+    private var groups: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 18) {
                 // Where the screen holds two phone-wide columns: the starters beside your own templates; elsewhere
@@ -147,6 +181,7 @@ struct MessageTemplateLibraryView: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+        .cardRowKeysAndPointer(inset: 14)
         .accessibilityIdentifier("starterRow_\(starter.id)")
         .accessibilityLabel("Duplicate starter \(starter.name)")
     }
@@ -177,7 +212,7 @@ struct MessageTemplateLibraryView: View {
                 AutoCard(padding: EdgeInsets(top: Spacing.s0, leading: 14, bottom: Spacing.s0, trailing: 14)) {
                     VStack(spacing: Spacing.s0) {
                         ForEach(Array(model.visibleTemplates.enumerated()), id: \.element.id) { idx, template in
-                            myRow(template)
+                            myRow(template).id(template.id)
                             if idx < model.visibleTemplates.count - 1 { AutoRowDivider() }
                         }
                     }
@@ -202,11 +237,12 @@ struct MessageTemplateLibraryView: View {
                 Button("Duplicate") { Task { await model.duplicate(template) } }
                 Button("Delete", role: .destructive) { model.deleteTarget = template }
             } label: {
-                Icon(.moreHorizontal, size: 18, color: Theme.Color.appTextMuted).frame(width: 36, height: 36)
+                Icon(.moreHorizontal, size: 18, color: Theme.Color.appTextMuted).frame(width: 36, height: 36).pointerHighlight()
             }
             .accessibilityLabel("More actions for \(template.name)")
         }
         .padding(.vertical, 11)
+        .cardRowKeysAndPointer(inset: 14, isKeyed: keyedId == template.id)
         .accessibilityIdentifier("templateRow_\(template.id)")
     }
 

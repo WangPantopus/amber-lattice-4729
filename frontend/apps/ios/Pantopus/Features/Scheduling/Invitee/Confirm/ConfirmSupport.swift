@@ -181,6 +181,8 @@ struct InviteeReviewContext {
     /// Nil for a link made for one booking, which has no page of its own.
     let page: PublicPageView?
     var draft: InviteeBookingDraft
+    /// Who the customer picked for this booking; nil is anyone.
+    var host: BookingHostDTO?
 }
 
 /// In-memory bridge for the D1 → D2 hand-off (not persisted — this is a

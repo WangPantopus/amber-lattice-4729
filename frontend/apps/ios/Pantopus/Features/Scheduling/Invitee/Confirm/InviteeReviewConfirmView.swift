@@ -267,6 +267,7 @@ struct InviteeReviewConfirmView: View {
                 dismiss()
             }
         )
+        .dismissesOnEscape()
         .presentationDetentsFittingContentOnIPad([.medium, .large], dragIndicator: .visible)
     }
 

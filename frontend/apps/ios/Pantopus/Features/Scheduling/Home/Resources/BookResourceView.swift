@@ -47,6 +47,7 @@ struct BookResourceView: View {
                 onSelect: { viewModel.applyAlternative($0) },
                 onPickAnotherTime: { viewModel.dismissConflict() }
             )
+            .dismissesOnEscape()
             .presentationDetentsFittingContentOnIPad([.medium, .large])
         }
         .alert("Couldn't book", isPresented: saveErrorPresented) {
