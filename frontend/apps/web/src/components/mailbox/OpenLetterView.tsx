@@ -899,10 +899,13 @@ export default function OpenLetterView({ mailId, token, isCard = false, night = 
   // Came in by a card (Growth G6.1): kept on this device, so nothing asks this person for a home address unprompted.
   const cardArrival = state.phase === 'ready' && Boolean(state.letter.card);
   useEffect(() => { if (cardArrival) stampEntryIntent('card'); }, [cardArrival]);
+  // A New Year card is never saved, so it asks nothing of an account: reading the profile with a sign-in that has run out
+  // would send its reader to the sign-in page instead of their card.
+  const webOnly = state.phase === 'ready' && Boolean(state.letter.card?.web_only);
   useEffect(() => {
-    if (signedIn !== true || !ready || hasName !== null) return;
+    if (signedIn !== true || !ready || webOnly || hasName !== null) return;
     void readName();
-  }, [signedIn, ready, hasName]);
+  }, [signedIn, ready, webOnly, hasName]);
 
   // "Skip the envelope": the card starts out on the table; "Open it again" plays the envelope as usual.
   const [straight, setStraight] = useState(false);
