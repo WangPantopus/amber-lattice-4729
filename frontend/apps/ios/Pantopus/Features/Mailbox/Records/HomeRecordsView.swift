@@ -20,6 +20,8 @@ public struct HomeRecordsView: View {
     @State private var viewModel: HomeRecordsViewModel
     /// How many assets lie side by side, for the arrow keys.
     @State private var across = 1
+    /// What the suggestions to link take in their sheet, margins included.
+    @State private var suggestionsHeight: CGFloat = 0
 
     public init(viewModel: HomeRecordsViewModel) {
         _viewModel = State(initialValue: viewModel)
@@ -417,21 +419,23 @@ public struct HomeRecordsView: View {
         NavigationStack {
             Group {
                 if viewModel.isLoadingSuggestions {
-                    VStack(spacing: Spacing.s3) {
-                        if WideLayout.mayBeBigScreen {
+                    if WideLayout.isBigScreen {
+                        ScrollView {
                             suggestionGrid(count: viewModel.detections.count) {
                                 ForEach(0..<max(1, viewModel.detections.count), id: \.self) { _ in
                                     Shimmer(height: 56, cornerRadius: Radii.lg)
                                 }
                             }
-                        } else {
+                        }
+                    } else {
+                        VStack(spacing: Spacing.s3) {
                             ForEach(0..<4, id: \.self) { _ in
                                 Shimmer(height: 46, cornerRadius: Radii.lg)
                             }
+                            Spacer(minLength: Spacing.s0)
                         }
-                        Spacer(minLength: Spacing.s0)
+                        .padding(Spacing.s4)
                     }
-                    .padding(Spacing.s4)
                 } else if viewModel.suggestions.isEmpty {
                     EmptyState(
                         icon: .fileSearch,
@@ -450,7 +454,6 @@ public struct HomeRecordsView: View {
                                 suggestionRow(suggestion)
                             }
                         }
-                        .padding(Spacing.s4)
                     }
                 }
             }
@@ -464,7 +467,7 @@ public struct HomeRecordsView: View {
                 }
             }
         }
-        .frame(idealHeight: suggestionsHeight)
+        .frame(idealHeight: suggestionsCardHeight)
         .closesOnEscape("Done") { viewModel.dismissSuggestions() }
         // A page-wide card as tall as its suggestions on an iPad, half the open Duo's height to begin with; a phone's
         // full sheet as before.
@@ -472,18 +475,25 @@ public struct HomeRecordsView: View {
         .accessibilityIdentifier("homeRecords_suggestions")
     }
 
-    /// The navigation stack doesn't pass its content's height on, so the card is told it: the title bar and about 64 pt
-    /// a line of two suggestions, as many as the scan found while they load; the note's where nothing is left to link.
-    private var suggestionsHeight: CGFloat {
+    /// The navigation stack doesn't pass its content's height on, so the card is told it: the title bar and what the
+    /// suggestions take, about 64 pt a line of two until they are measured; the note's where nothing is left to link.
+    private var suggestionsCardHeight: CGFloat {
         let count = viewModel.isLoadingSuggestions ? viewModel.detections.count : viewModel.suggestions.count
-        return count == 0 ? 400 : CGFloat((count + 1) / 2) * 64 + 100
+        if count == 0 { return 400 }
+        return 64 + (suggestionsHeight > 0 ? suggestionsHeight : CGFloat((count + 1) / 2) * 64 + Spacing.s8)
     }
 
     /// One under the other on a phone, two across where the card holds them, so a name and its sender keep to a line
     /// each; a single one isn't stretched across the card.
-    private func suggestionGrid(count: Int, @ViewBuilder rows: @escaping () -> some View) -> some View {
-        MailCardGrid(minimum: MailPadLayout.sheetColumn, spacing: Spacing.s2, most: count == 1 ? 1 : 2, content: rows)
-            .mailPadFormWidth(count == 1 ? MailPadLayout.barWidth : .infinity)
+    private func suggestionGrid(count: Int, @ViewBuilder rows: () -> some View) -> some View {
+        LazyVGrid(
+            columns: WideLayout.gridColumns(phone: 1, minimum: MailPadLayout.sheetRow, spacing: Spacing.s2),
+            spacing: Spacing.s2,
+            content: rows
+        )
+        .mailPadFormWidth(count == 1 ? MailPadLayout.barWidth : .infinity)
+        .padding(Spacing.s4)
+        .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { suggestionsHeight = $0 }
     }
 
     private func suggestionRow(_ suggestion: HomeRecordSuggestion) -> some View {

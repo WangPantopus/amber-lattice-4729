@@ -65,6 +65,9 @@ enum MailPadLayout {
     /// The narrowest column of two in a sheet (`MailSheetColumns`): the smallest iPhone's content width, zoomed, where
     /// every section already fits.
     static let sheetColumn: CGFloat = 288
+    /// The narrowest of a sheet's rows laid in a grid: two across in every page-wide card (694 to 952 pt) and in the open
+    /// Duo's sheet (651 pt), never three, which would break their words.
+    static let sheetRow: CGFloat = 304
 }
 
 /// A sheet's sections in two columns where its card holds them: Apple's page-wide card on an iPad (about 770 pt,
