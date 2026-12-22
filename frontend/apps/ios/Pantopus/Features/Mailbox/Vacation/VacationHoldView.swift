@@ -76,12 +76,12 @@ public struct VacationHoldView: View {
                     }
                 }
                 .padding(.bottom, Spacing.s6)
+                // Two dates and a line about them: one column no wider than a form on a big screen.
+                .mailPadFormWidth(MailPadLayout.barWidth)
             }
             .background(Theme.Color.appBg)
         }
         .background(Theme.Color.appBg)
-        // On an iPad window wide enough, the dates and what a hold does sit side by side across the window.
-        .wideColumnsScreen()
         .accessibilityIdentifier("vacationHold")
         .offlineBanner(isOffline: !NetworkMonitor.shared.isOnline)
         .task { await viewModel.load() }
@@ -194,28 +194,13 @@ private struct VacationSchedulingBody: View {
     let onTapEmergency: () -> Void
 
     var body: some View {
-        if WideLayout.mayBeBigScreen {
-            // Two columns on a big screen wide enough (one each side of the open Duo's fold): the dates, and what a hold does beside them.
-            WideColumns {
-                whenSection
-                    .placeColumn(.leading, order: 0)
-                VStack(alignment: .leading, spacing: Spacing.s0) {
-                    holdHelp
-                }
-                // Level with the dates' card, past its "When" overline.
-                .mailTopPaddingWhenSplit(Spacing.s8)
-                .placeColumn(.trailing, order: 1)
-            }
-            .wideColumnsMargins(Spacing.s0)
-        } else {
-            VStack(alignment: .leading, spacing: Spacing.s0) {
-                whenSection
-                holdHelp
-            }
+        VStack(alignment: .leading, spacing: Spacing.s0) {
+            whenSection
+            holdHelp
         }
     }
 
-    /// What a hold does, under the dates (beside them on an iPad).
+    /// What a hold does, under the dates.
     @ViewBuilder
     private var holdHelp: some View {
         // What a hold does (Mail build contract, SRV-5).
@@ -358,25 +343,9 @@ private struct VacationActiveBody: View {
     let onEndHold: () -> Void
 
     var body: some View {
-        if WideLayout.mayBeBigScreen {
-            // Two columns on a big screen wide enough: the hold, and ending it beside it.
-            WideColumns {
-                VStack(alignment: .leading, spacing: Spacing.s0) {
-                    holdStatus
-                }
-                .placeColumn(.leading, order: 0)
-                VStack(alignment: .leading, spacing: Spacing.s0) {
-                    endHold
-                }
-                // Level with the hero at the top of the other column.
-                .placeColumn(.trailing, order: 1, trimsTop: 4)
-            }
-            .wideColumnsMargins(Spacing.s0)
-        } else {
-            VStack(alignment: .leading, spacing: Spacing.s0) {
-                holdStatus
-                endHold
-            }
+        VStack(alignment: .leading, spacing: Spacing.s0) {
+            holdStatus
+            endHold
         }
     }
 
