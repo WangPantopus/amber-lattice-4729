@@ -22,7 +22,7 @@ struct PlanSideColumn<Side: View, Main: View>: View {
         PlanSideColumnLayout(columns: columns, spacing: spacing) {
             VStack(alignment: .leading, spacing: spacing) { side() }
                 .frame(maxWidth: .infinity, alignment: .leading)
-                .modifier(PlanSectionStaysInView(stays: true, isBeside: columns > 1))
+                .modifier(PlanSectionStaysInView(stays: true, isBeside: columns > 1, showsItsEnd: true))
                 .accessibilityElement(children: .contain)
             VStack(alignment: .leading, spacing: spacing) { main() }
                 .frame(maxWidth: .infinity, alignment: .leading)

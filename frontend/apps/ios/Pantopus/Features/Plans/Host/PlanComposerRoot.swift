@@ -270,13 +270,21 @@ struct PlanTypePicker: View {
     /// Zoom included); three or four on the open iPhone Duo and an iPad. One at the largest text sizes.
     private var columns: [GridItem] {
         guard !typeSize.isAccessibilitySize else { return [GridItem(.flexible())] }
-        if let fold = gridHinge {
-            // Across the open Duo: as many cards each side of the fold as fit, none on it.
-            let side = max(1, fits(in: fold.minX))
-            return (0..<(2 * side)).map { GridItem(.flexible(), spacing: $0 == side - 1 ? fold.maxX - fold.minX : Spacing.s3) }
+        if let fold = gridHinge, gridWidth > fold.maxX {
+            // Across the open Duo: as many cards each side of the fold as fit, none on it. The sides aren't equally wide.
+            var across = cards(in: fold.minX)
+            across[across.count - 1].spacing = fold.maxX - fold.minX
+            return across + cards(in: gridWidth - fold.maxX)
         }
         let across = max(2, fits(in: gridWidth))
         return Array(repeating: GridItem(.flexible(), spacing: Spacing.s3), count: across)
+    }
+
+    /// The columns that fill one side of the fold.
+    private func cards(in side: CGFloat) -> [GridItem] {
+        let count = max(1, fits(in: side))
+        let width = (side - Spacing.s3 * CGFloat(count - 1)) / CGFloat(count)
+        return Array(repeating: GridItem(.fixed(max(0, width)), spacing: Spacing.s3), count: count)
     }
 
     private func fits(in width: CGFloat) -> Int {

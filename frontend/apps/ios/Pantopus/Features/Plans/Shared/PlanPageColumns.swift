@@ -191,21 +191,28 @@ struct PlanSectionStaysInView: ViewModifier {
     var above: CGFloat = 0
     /// False while it stands over the rest of the page, not beside it.
     var isBeside = true
+    /// Taller than the screen, it scrolls until its end shows and stays there, so all of it is reached beside a longer
+    /// list.
+    var showsItsEnd = false
 
     func body(content: Content) -> some View {
         if stays, WideLayout.mayBeBigScreen {
-            content.visualEffect { [above, isBeside] content, proxy in
-                content.offset(y: isBeside ? Self.offset(proxy, above: above) : 0)
+            content.visualEffect { [above, isBeside, showsItsEnd] content, proxy in
+                content.offset(y: isBeside ? Self.offset(proxy, above: above, showsItsEnd: showsItsEnd) : 0)
             }
         } else {
             content
         }
     }
 
-    private nonisolated static func offset(_ proxy: GeometryProxy, above: CGFloat) -> CGFloat {
+    private nonisolated static func offset(_ proxy: GeometryProxy, above: CGFloat, showsItsEnd: Bool) -> CGFloat {
         guard let sections = proxy.bounds(of: .named(page)) else { return 0 }
         let scrolledPast = -proxy.frame(in: .scrollView(axis: .vertical)).minY - above + Spacing.s1
-        return max(0, min(scrolledPast, sections.maxY - proxy.size.height))
+        var below: CGFloat = 0
+        if showsItsEnd, let visible = proxy.bounds(of: .scrollView(axis: .vertical)) {
+            below = max(0, proxy.size.height - above + 2 * Spacing.s1 - visible.height)
+        }
+        return max(0, min(scrolledPast - below, sections.maxY - proxy.size.height))
     }
 }
 

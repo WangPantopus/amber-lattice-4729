@@ -72,7 +72,7 @@ public struct PlansTabRoot: View {
             ZStack(alignment: .topLeading) {
                 if beside {
                     PlansMapBeside(viewModel: map, selectedId: planBesideMap, onOpen: openFromMap)
-                        .safeAreaPadding(.leading, max(0, besideColumn + columnOffset(column: besideColumn, stowed: stowed)))
+                        .safeAreaPadding(.leading, max(0, besideColumn + columnOffset(column: besideColumn, stowed: listStowed)))
                         // Kept where it is under a plan's page, and shown again when the page closes.
                         .allowsHitTesting(!pages.isOpen)
                         .accessibilityHidden(pages.isOpen)

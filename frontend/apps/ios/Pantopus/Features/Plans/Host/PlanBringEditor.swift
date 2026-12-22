@@ -54,6 +54,11 @@ final class PlanBringEditor {
     private(set) var planTitle: String?
     /// The list as the plan has it; nil until it is read.
     private var saved: PlanBringBody?
+    /// What the list holds is known: a new plan's, or a posted plan's once it is read.
+    var isRead: Bool {
+        planId == nil || saved != nil
+    }
+
     /// Every thing read here, by the server's id: one that isn't among them came since.
     @ObservationIgnored private var known: Set<String> = []
 

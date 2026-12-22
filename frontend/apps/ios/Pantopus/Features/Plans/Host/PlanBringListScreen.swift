@@ -67,7 +67,7 @@ struct PlanBringListScreen: View {
                         .planFont(.small)
                         .foregroundStyle(Theme.Color.appTextSecondary)
                         .fixedSize(horizontal: false, vertical: true)
-                    if !editor.items.isEmpty { items } else if columns > 1 { nothingYet }
+                    if !editor.items.isEmpty { items } else if columns > 1, editor.isRead { nothingYet }
                 }
                 .planPageSection(.leading, order: 0)
                 Group {
