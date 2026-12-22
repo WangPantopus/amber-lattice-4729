@@ -253,8 +253,7 @@ extension BusinessMapView {
     /// The map came to a place just picked, opened or searched for. A flight set off before the map's own first frame can
     /// end with the pin at the sheet's edge, under the sources line: it glides on into the part left open.
     func keepInSight(in geo: GeometryProxy, wide: Bool) {
-        let address = map.searchedAddress.flatMap { $0.isAddress ? $0.coordinate : nil }
-        guard let point = map.chosen?.coordinate ?? address, let region = map.region,
+        guard let point = map.arrivedAt, let region = map.region,
               geo.size.height > 0, !map.position.positionedByUser else { return }
         let part = openPart(in: geo, wide: wide)
         let edge = (part.bottom - part.top) / 4

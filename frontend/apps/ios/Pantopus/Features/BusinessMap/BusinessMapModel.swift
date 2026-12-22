@@ -40,8 +40,9 @@ final class BusinessMapModel {
     var moving = false
     /// Counts the map's rests, so the list can follow the area.
     private(set) var rests = 0
-    /// Counts the times it came to a place just picked, opened or searched for, so its pin can be seen to.
+    /// Counts the times it came to a place just picked, opened or searched for (`arrivedAt`), so its pin can be seen to.
     private(set) var arrivals = 0
+    @ObservationIgnored private(set) var arrivedAt: CLLocationCoordinate2D?
     /// The area of the last rest the person moved the map to (a glide to a swiped card is not one).
     private(set) var restedBox: ReinventedMapBox?
 
@@ -81,7 +82,7 @@ final class BusinessMapModel {
     @ObservationIgnored private var readTask: Task<Void, Never>?
     @ObservationIgnored private var glidingUntil: Date?
     /// Where the map is on its way to, close in: a business just picked, a listing just opened or an address searched for.
-    /// Nil once it rests.
+    /// Nil once it is there, or on its way elsewhere.
     @ObservationIgnored private var spot: CLLocationCoordinate2D?
     /// Something the person tapped moved the map (a pin, a count, the rail): MapKit's `positionedByUser` is only for fingers.
     @ObservationIgnored private var flew = false
@@ -190,8 +191,7 @@ final class BusinessMapModel {
     func moved(to region: MKCoordinateRegion) {
         guard region.span.latitudeDelta > 0, region.span.longitudeDelta > 0,
               region.span.latitudeDelta.isFinite, region.span.longitudeDelta.isFinite else { return }
-        if spot != nil { arrivals += 1 }
-        spot = nil
+        arrive(in: region)
         if let last = self.region, ReinventedMapBox(last).isAbout(ReinventedMapBox(region)) { return }
         self.region = region
         // A glide to a swiped card keeps the pins it had (the deck would change under the finger); a move of the
@@ -362,6 +362,7 @@ final class BusinessMapModel {
     func fly(_ target: MKCoordinateRegion, seconds: Double = 0.6) {
         flew = true
         glidingUntil = nil
+        spot = nil
         withAnimation(.easeInOut(duration: seconds)) { position = .region(target) }
     }
 
@@ -371,6 +372,7 @@ final class BusinessMapModel {
     func glide(to coordinate: CLLocationCoordinate2D, openTop: CGFloat, openBottom: CGFloat) {
         if let spot, ReinventedMapBox.near(spot, coordinate) {
             fly(to: coordinate, span: Self.addressSpan, openTop: openTop, openBottom: openBottom)
+            self.spot = coordinate
             return
         }
         guard let region else { return }
@@ -432,9 +434,9 @@ extension BusinessMapModel {
         searchedAddress = address
         chosen = nil
         searchPins = nil
-        spot = address.isAddress ? address.coordinate : nil
         let span = address.isAddress ? Self.addressSpan : Self.areaSpan
         fly(MKCoordinateRegion(center: address.coordinate, span: span))
+        if address.isAddress { spot = address.coordinate }
     }
 
     func clearSearchedAddress() {
@@ -446,8 +448,22 @@ extension BusinessMapModel {
     func pick(_ item: BusinessMapItem) {
         picked = item
         chosen = item
-        spot = item.coordinate
         fly(MKCoordinateRegion(center: item.coordinate, span: Self.addressSpan))
+        spot = item.coordinate
+    }
+
+    /// The map came to rest: close in on the place it was on its way to, or a finger took it elsewhere. A rest from before
+    /// the flight (the map's first frame, when a card answers sooner) is neither.
+    private func arrive(in region: MKCoordinateRegion) {
+        guard let spot else { return }
+        let closeIn = min(region.span.latitudeDelta, region.span.longitudeDelta) < Self.addressSpan.latitudeDelta * 1.25
+        if closeIn, ReinventedMapBox(region).holds(spot) {
+            arrivedAt = spot
+            arrivals += 1
+            self.spot = nil
+        } else if position.positionedByUser {
+            self.spot = nil
+        }
     }
 
     /// A listing opened by its id (a link, a search elsewhere in the app), now that its card has been read: its pin says
