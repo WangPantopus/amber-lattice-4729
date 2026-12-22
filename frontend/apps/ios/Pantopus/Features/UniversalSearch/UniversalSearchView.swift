@@ -434,6 +434,8 @@ private extension UniversalSearchView {
             },
             onBrowseNearbyBusinesses: onBrowseNearbyBusinesses
         )
+        // Another window may have searched or cleared since.
+        .onAppear { viewModel.readRecentSearches() }
     }
 
     var shimmerSection: some View {

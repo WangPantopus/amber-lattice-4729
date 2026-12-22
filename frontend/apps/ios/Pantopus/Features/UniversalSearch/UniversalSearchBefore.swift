@@ -229,6 +229,10 @@ extension UniversalSearchViewModel {
         recentSearches = recents.load()
     }
 
+    func readRecentSearches() {
+        recentSearches = recents.load()
+    }
+
     func removeRecentSearch(_ words: String) {
         recents.remove(words)
         recentSearches = recents.load()
