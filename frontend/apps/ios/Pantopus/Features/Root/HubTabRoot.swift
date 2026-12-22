@@ -1425,17 +1425,7 @@ public struct HubTabRoot: View {
     @ViewBuilder
     private func businessRoot(_ tab: RootTab) -> some View {
         if let business = rootTabs.businessMode {
-            let context = BusinessTabContext(
-                businessId: business.id,
-                businessName: business.name,
-                access: business.access,
-                accessFailed: business.accessFailed,
-                retryAccess: { [rootTabs] in rootTabs.businessAccessRetry = UUID() },
-                push: { path.append($0) },
-                asked: businessAsked,
-                openPublicPage: business.isPublished == true ? { path.append(.businessProfile(businessId: business.id)) } : nil,
-                shareText: business.shareText
-            )
+            let context = businessTabContext(business)
             Group {
                 switch tab {
                 case .businessOrders: BusinessOrdersTabRoot(context: context)
@@ -1459,6 +1449,25 @@ public struct HubTabRoot: View {
             }
             .id(business.id)
         }
+    }
+
+    /// What a business tab's screens are told, and what they may ask of this stack.
+    private func businessTabContext(_ business: BusinessModeState) -> BusinessTabContext {
+        var context = BusinessTabContext(
+            businessId: business.id,
+            businessName: business.name,
+            access: business.access,
+            accessFailed: business.accessFailed,
+            retryAccess: { [rootTabs] in rootTabs.businessAccessRetry = UUID() },
+            push: { path.append($0) },
+            asked: businessAsked,
+            shareText: business.shareText
+        )
+        // The page as people see it, once it is published.
+        if business.isPublished == true {
+            context.openPublicPage = { path.append(.businessProfile(businessId: business.id)) }
+        }
+        return context
     }
 
     /// Home's command center buttons (spec 3.2 tab 1), each where the person may: what waits and the stock open the tab
