@@ -7,6 +7,7 @@ struct HomeResidencyReviewView: View {
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.isOpenedBesideList) private var isOpenedBesideList
     @Environment(\.besideList) private var besideList
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @State var model: HomeResidencyReviewViewModel
     /// The decision the queue beside was last told of: reading the review again says it anew.
     @Binding var toldOf: String?
@@ -47,9 +48,9 @@ struct HomeResidencyReviewView: View {
         }
     }
 
-    /// Beside the queue: its own bar, and the decision past the facts from the width that holds both.
+    /// Beside the queue: its own bar, and the decision past the facts from the width that holds a phone's column of each.
     private var pane: some View {
-        let splits = width >= ListBesideDetailWidth.minimumDetailWithPanel
+        let splits = width >= FormColumns.minimumWidth && !dynamicTypeSize.isAccessibilitySize
         return VStack(spacing: Spacing.s0) {
             HStack(spacing: Spacing.s3) {
                 Text("Residency review")
