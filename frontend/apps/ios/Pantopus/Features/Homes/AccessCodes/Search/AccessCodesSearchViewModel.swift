@@ -47,9 +47,9 @@ final class AccessCodesSearchViewModel {
     init(
         homeId: String,
         api: APIClient = .shared,
+        clipboard: @escaping @MainActor (String) -> Void = { SensitivePasteboard.copy($0) },
         onOpenCode: @escaping @MainActor (String) -> Void = { _ in },
-        onCancel: @escaping @MainActor () -> Void = {},
-        clipboard: @escaping @MainActor (String) -> Void = { SensitivePasteboard.copy($0) }
+        onCancel: @escaping @MainActor () -> Void = {}
     ) {
         self.homeId = homeId
         self.api = api
@@ -160,6 +160,14 @@ final class AccessCodesSearchViewModel {
 extension AccessCodesSearchViewModel: AccessCodeReader {
     var isReadingCodes: Bool {
         isLoading
+    }
+
+    var readFailure: String? {
+        errorMessage
+    }
+
+    func readAgain() async {
+        await load()
     }
 
     func code(_ secretId: String) -> HomeAccessSecretDTO? {

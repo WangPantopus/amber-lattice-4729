@@ -16,6 +16,9 @@ protocol AccessCodeReader: AnyObject {
     /// Nil while the codes are read, and when they couldn't be.
     func code(_ secretId: String) -> HomeAccessSecretDTO?
     var isReadingCodes: Bool { get }
+    /// Why the codes couldn't be read, in the screen's words; nil when they were.
+    var readFailure: String? { get }
+    func readAgain() async
     var revealedIds: Set<String> { get }
     var canManage: Bool { get }
     /// The one code to read: it shows and the others hide.
@@ -40,6 +43,14 @@ struct AccessCodePage<Reader: AccessCodeReader>: View {
                     page(code)
                 } else if viewModel.isReadingCodes {
                     loading
+                } else if let failure = viewModel.readFailure {
+                    EmptyState(
+                        icon: .alertCircle,
+                        headline: "Couldn't show this code",
+                        subcopy: failure,
+                        cta: EmptyState.CTA(title: "Try again") { await viewModel.readAgain() }
+                    )
+                    .accessibilityIdentifier("accessCodePage_failure")
                 }
             }
             .padding(Spacing.s5)

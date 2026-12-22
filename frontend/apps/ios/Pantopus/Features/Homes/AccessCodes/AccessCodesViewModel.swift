@@ -443,6 +443,15 @@ extension AccessCodesViewModel: AccessCodeReader {
         return false
     }
 
+    var readFailure: String? {
+        if case let .error(message) = state { return message }
+        return nil
+    }
+
+    func readAgain() async {
+        await load()
+    }
+
     func editCode(_ secretId: String) {
         openKebab(for: secretId)
     }

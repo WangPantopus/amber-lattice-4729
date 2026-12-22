@@ -16,7 +16,7 @@ struct GuestPassPage: View {
     var body: some View {
         ScrollView {
             if let pass = viewModel.pass(passId) {
-                page(pass, isCurrent: viewModel.isListedAsActive(passId))
+                page(pass, isCurrent: viewModel.isCurrent(pass))
                     .padding(Spacing.s5)
                     .frame(maxWidth: 560, alignment: .leading)
                     .frame(maxWidth: .infinity)
@@ -63,7 +63,7 @@ struct GuestPassPage: View {
                     .pantopusTextStyle(.small)
                     .foregroundStyle(Theme.Color.appTextSecondary)
                 if isCurrent {
-                    let hasStarted = pass.status != "scheduled"
+                    let hasStarted = viewModel.hasStarted(pass)
                     StatusChip(hasStarted ? "Active" : "Scheduled", variant: hasStarted ? .home : .info)
                 } else {
                     StatusChip(GuestPassesListViewModel.pastStatusLabel(pass), variant: .neutral)
