@@ -43,17 +43,7 @@ struct HomeInvitationDecisionView: View {
             accountSwitchLifetime = nil
             model.suspend()
         }
-        .confirmationDialog(
-            "Use another account?",
-            isPresented: Binding(get: { accountSwitchLifetime != nil }, set: { if !$0 { accountSwitchLifetime = nil } }),
-            titleVisibility: .visible,
-            presenting: accountSwitchLifetime
-        ) { lifetime in
-            Button("Sign out and continue") { Task { await model.switchAccount(lifetime: lifetime) } }
-                .accessibilityIdentifier("homeInvitationConfirmSwitchAccount")
-        } message: { _ in
-            Text("You'll be signed out. Any answer you already gave stays with this account.")
-        }
+        .modifier(switchQuestion(.screen))
         // An alert, not a confirmation dialog: the dialog's popover is dismissed by a tap outside it, and a double-tapped
         // opener's second tap landed there while it was still opening, leaving a shown dialog whose confirm did nothing.
         // An alert ignores outside taps (Android shows this confirmation as a modal dialog too).
@@ -78,6 +68,12 @@ struct HomeInvitationDecisionView: View {
         }
     }
 
+    private func switchQuestion(_ place: DialogPlace) -> SwitchAccountQuestion {
+        SwitchAccountQuestion(lifetime: $accountSwitchLifetime, place: place) { lifetime in
+            Task { await model.switchAccount(lifetime: lifetime) }
+        }
+    }
+
     /// Every state in one column: a phone, and on a big screen a card in the middle of the page.
     private var page: some View {
         VStack(alignment: .leading, spacing: Spacing.s4) {
@@ -99,6 +95,7 @@ struct HomeInvitationDecisionView: View {
                 .frame(minHeight: 44)
                 .disabled(model.isWorking)
                 .accessibilityIdentifier("homeInvitationSwitchAccount")
+                .dialogsOpenHere { $0.modifier(switchQuestion(.button("account"))) }
         }
         .padding(Spacing.s5)
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -302,6 +299,7 @@ extension HomeInvitationDecisionView {
                 .pointerHighlightsWords()
                 .disabled(model.isWorking)
                 .accessibilityIdentifier("homeInvitationSwitchAccount")
+                .dialogsOpenHere { $0.modifier(switchQuestion(.button("account"))) }
         }
     }
 
@@ -350,5 +348,26 @@ private struct InvitationCard<Content: View>: View {
             // Under each other, as wide as the page is while an answer is checked (`shortPageCard`), so it doesn't jump.
             .frame(maxWidth: isBeside ? .infinity : 520)
             .frame(maxWidth: .infinity)
+    }
+}
+
+/// "Use another account?": from the screen on a phone, at the button on a big screen (`DialogPlace`).
+private struct SwitchAccountQuestion: ViewModifier {
+    @Binding var lifetime: Int?
+    let place: DialogPlace
+    let switchAccount: @MainActor (Int) -> Void
+
+    func body(content: Content) -> some View {
+        content.confirmationDialog(
+            "Use another account?",
+            isPresented: place.isPresented(lifetime == nil ? nil : "account") { lifetime = nil },
+            titleVisibility: .visible,
+            presenting: lifetime
+        ) { lifetime in
+            Button("Sign out and continue") { switchAccount(lifetime) }
+                .accessibilityIdentifier("homeInvitationConfirmSwitchAccount")
+        } message: { _ in
+            Text("You'll be signed out. Any answer you already gave stays with this account.")
+        }
     }
 }
