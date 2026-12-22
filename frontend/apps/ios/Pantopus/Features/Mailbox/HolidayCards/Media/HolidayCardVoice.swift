@@ -78,6 +78,7 @@ final class HolidayCardVoiceRecorder {
             let recorder = try AVAudioRecorder(url: url, settings: settings)
             guard recorder.record(forDuration: Self.longest) else { throw CocoaError(.fileWriteUnknown) }
             self.recorder = recorder
+            MomentsVoiceAudio.recorder = recorder // a Moment played in another window leaves it alone
             recording = true
             elapsed = 0
             watch()

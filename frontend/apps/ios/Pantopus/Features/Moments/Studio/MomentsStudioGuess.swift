@@ -42,6 +42,7 @@ struct MomentsStudioGuessRow: View {
                 .background(Capsule().fill(on ? Theme.Color.primarySolid : Theme.Color.appSurfaceRaised))
                 .overlay(Capsule().stroke(Theme.Color.appBorder, lineWidth: on ? 0 : 1))
                 .contentShape(Capsule())
+                .pointerLift(cornerRadius: Radii.pill)
             }
             .buttonStyle(.plain)
             .accessibilityAddTraits(on ? [.isButton, .isSelected] : .isButton)

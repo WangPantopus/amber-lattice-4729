@@ -301,6 +301,7 @@ struct MomentsAlbumsSheet: View {
             .padding(.horizontal, Spacing.s4)
             .padding(.vertical, 6)
             .contentShape(Rectangle())
+            .pointerHighlight(cornerRadius: Radii.md)
         }
         .buttonStyle(.plain)
         .accessibilityElement(children: .ignore)

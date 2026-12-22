@@ -102,6 +102,7 @@ extension MomentsPostStage {
                 .frame(height: 40)
                 .background(Capsule().fill(Color.black.opacity(0.42)))
                 .contentShape(Capsule())
+                .pointerHighlight(cornerRadius: Radii.pill)
         }
         .buttonStyle(.plain)
         .accessibilityElement(children: .ignore)
@@ -123,6 +124,7 @@ extension MomentsPostStage {
             .frame(height: 40)
             .background(Capsule().fill(Color.black.opacity(isText ? 0.25 : 0.42)))
             .contentShape(Capsule())
+            .pointerHighlight(cornerRadius: Radii.pill)
         }
         .buttonStyle(.plain)
         // Off from the request that makes the Moment until that Post ends; before that it cancels the Post.

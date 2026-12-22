@@ -175,6 +175,7 @@ struct PulseConversationDetailContent: View {
                     }
                     .pulseFont(.button)
                     .frame(minHeight: 44)
+                    .pointerHighlight(cornerRadius: Radii.md)
                 }
                 .buttonStyle(.plain)
                 .foregroundStyle(Theme.Color.primaryInk)

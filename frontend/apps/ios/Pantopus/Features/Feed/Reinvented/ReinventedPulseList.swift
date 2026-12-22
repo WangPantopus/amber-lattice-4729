@@ -41,13 +41,14 @@ struct ReinventedPulseList: View {
 
     /// Where the phone is, for "380 ft away" beside a Moment with a row to itself.
     @State private var here: CLLocation?
+    @State private var keys = ReinventedListKeys()
     @Environment(\.dynamicTypeSize) private var textSize
     private let mapAsk = ReinventedMapAsk.shared
 
     var body: some View {
         switch model.load {
         case .loading:
-            ScrollView { ReinventedTilesSkeleton() }
+            ScrollView { ReinventedTilesSkeleton().modifier(ReinventedRaisesSheet()) }
                 .accessibilityLabel("Loading Pulse")
         case let .failed(message):
             EmptyState(
@@ -98,19 +99,29 @@ struct ReinventedPulseList: View {
     }
 
     private var list: some View {
-        ScrollViewReader { proxy in
-            scroll
+        let lines = lines
+        return ScrollViewReader { proxy in
+            scroll(lines)
+                .modifier(ReinventedListArrowKeys(keys: keys, lines: lines, proxy: proxy) { row in
+                    lines.lazy.compactMap { $0.opens(row) }.first?.open(post: onOpenPost, moment: onOpenMoment)
+                })
                 // A pin tapped on the map (PHASE-6 B): the list goes to the line that shows its row.
                 .onChange(of: model.scrollTarget) { _, target in
                     guard let target else { return }
+                    model.place.leavesOff(gliding: model.landings)
                     let line = lines.first { $0.shows(target) }?.id ?? target
                     withAnimation(.easeInOut(duration: 0.3)) { proxy.scrollTo(line, anchor: .top) }
                     model.scrollTarget = nil
                 }
-                // A new area's first page (PHASE-6 B, H): back to the top, unless a pin's row is about to be shown.
-                .onChange(of: model.areasShown) { _, _ in
-                    guard model.scrollTarget == nil else { return }
-                    proxy.scrollTo(Self.top, anchor: .top)
+                // Another list's rows (PHASE-6 B, H): the row first on the screen stays where it is (founder, 2026-12-21),
+                // or the list starts at its top.
+                .onChange(of: model.landings) { _, _ in
+                    // Asked for in the same moment, the glide to a pin's row has the last word.
+                    guard model.place.glided != model.landings else { return }
+                    guard let spot = model.place.landing, let row = spot.rows.first,
+                          let line = lines.first(where: { $0.shows(row) }) else { return proxy.scrollTo(Self.top, anchor: .top) }
+                    proxy.scrollTo(line.id, anchor: model.place.anchor(keeping: spot))
+                    model.place.check(spot)
                 }
         }
     }
@@ -123,42 +134,52 @@ struct ReinventedPulseList: View {
         ReinventedPulseFilterStore.shared.filters.kinds
     }
 
-    private var scroll: some View {
+    /// What the list shows above its rows, each part only where it has something to say.
+    @ViewBuilder private var aboveRows: some View {
+        // "See what's near me" (2026-11-30): no Home and no location shared yet; the location is asked on a tap.
+        if let nearMeMap, ReinventedNearMeChip.offered(reach: model.reach, searched: nearMeMap.searched.place) {
+            ReinventedNearMeChip(map: nearMeMap).padding(.horizontal, Spacing.s3)
+        }
+        // The place searched in the lens, at the top of its list (2026-11-29).
+        if model.reach == "around", let place = nearMeMap?.searched.place {
+            ReinventedPlacePill(place: place, onClear: onClearPlace).padding(.horizontal, Spacing.s3)
+        }
+        // "Alive right now" is Moments: with only other kinds picked (Posts, the original Pulse), it steps aside,
+        // and so do the day's own photos and the town's film of Moments.
+        let momentsShow = ReinventedPulseFilterStore.shared.filters.showsMoments
+        if let strip, !strip.isEmpty, model.reach != "explore", momentsShow {
+            ReinventedAliveStrip(strip: strip, onOpenMoment: onOpenMoment, onOpenRing: onOpenRing)
+        }
+        // Your day (CONTRACT 8k): in the evening, the person's own photos of the day, private until they share.
+        if model.reach == "around", model.chip == "all", momentsShow { YourDayCard() }
+        // Tonight in <town> (CONTRACT 8k): in the evening, on Around me's whole list, read once the list has come.
+        if model.reach == "around", model.chip == "all", momentsShow { ReinventedTownFilmCard(onPlay: onOpenRun) }
+        // Eyes on near you (CONTRACT 8f): read only once the Ask chip is picked.
+        // (By the Filters sheet's "Asks": the chip row this once hung on was replaced by Filters, so nothing set
+        // `model.chip` any more and the section could never show.)
+        if filterKinds.contains("ask") { EyesOnNearSection(viewer: model.viewer) }
+        // Relics near you (CONTRACT 8g): read only once the Spots chip is picked.
+        if filterKinds.contains("spots") { RelicsNearSection() }
+        // Places you follow (CONTRACT 9c, phase 4): at the top of Explore.
+        if model.reach == "explore" { ReinventedFollowedPlacesSection(pulse: model, moment: onOpenMoment, post: onOpenPost) }
+        if model.reach == "close" { ReinventedWindowsRow() } // phase 4: homes talk to homes (CONTRACT 9f)
+    }
+
+    private func scroll(_ lines: [ReinventedPulseLine]) -> some View {
         ScrollView {
             LazyVStack(alignment: .leading, spacing: Spacing.s3) {
                 Color.clear.frame(height: 0).id(Self.top)
-                // "See what's near me" (2026-11-30): no Home and no location shared yet; the location is asked on a tap.
-                if let nearMeMap, ReinventedNearMeChip.offered(reach: model.reach, searched: nearMeMap.searched.place) {
-                    ReinventedNearMeChip(map: nearMeMap).padding(.horizontal, Spacing.s3)
-                }
-                // The place searched in the lens, at the top of its list (2026-11-29).
-                if model.reach == "around", let place = nearMeMap?.searched.place {
-                    ReinventedPlacePill(place: place, onClear: onClearPlace).padding(.horizontal, Spacing.s3)
-                }
-                // "Alive right now" is Moments: with only other kinds picked (Posts, the original Pulse), it steps aside,
-                // and so do the day's own photos and the town's film of Moments.
-                let momentsShow = ReinventedPulseFilterStore.shared.filters.showsMoments
-                if let strip, !strip.isEmpty, model.reach != "explore", momentsShow {
-                    ReinventedAliveStrip(strip: strip, onOpenMoment: onOpenMoment, onOpenRing: onOpenRing)
-                }
-                // Your day (CONTRACT 8k): in the evening, the person's own photos of the day, private until they share.
-                if model.reach == "around", model.chip == "all", momentsShow { YourDayCard() }
-                // Tonight in <town> (CONTRACT 8k): in the evening, on Around me's whole list, read once the list has come.
-                if model.reach == "around", model.chip == "all", momentsShow { ReinventedTownFilmCard(onPlay: onOpenRun) }
-                // Eyes on near you (CONTRACT 8f): read only once the Ask chip is picked.
-                // (By the Filters sheet's "Asks": the chip row this once hung on was replaced by Filters, so nothing set
-                // `model.chip` any more and the section could never show.)
-                if filterKinds.contains("ask") { EyesOnNearSection(viewer: model.viewer) }
-                // Relics near you (CONTRACT 8g): read only once the Spots chip is picked.
-                if filterKinds.contains("spots") { RelicsNearSection() }
-                // Places you follow (CONTRACT 9c, phase 4): at the top of Explore.
-                if model.reach == "explore" { ReinventedFollowedPlacesSection(pulse: model, moment: onOpenMoment, post: onOpenPost) }
-                if model.reach == "close" { ReinventedWindowsRow() } // phase 4: homes talk to homes (CONTRACT 9f)
+                aboveRows
                 if model.isLocallyEmpty {
                     emptyNote
                 }
                 ForEach(lines) { line in
-                    lineView(line).id(line.id)
+                    lineView(line)
+                        .reinventedKeyLine(line.id, keys)
+                        .modifier(ReinventedOwnLight(rows: line.things))
+                        // A heading is no row to keep a place by.
+                        .background { if !line.things.isEmpty { ReinventedLineMark(rows: line.things, place: model.place) } }
+                        .id(line.id)
                 }
                 // After the last placed item: the reader's people's posts and Moments without a place (2026-11-29).
                 if !model.isLocallyEmpty, !model.hasMore { ReinventedNoPlaceRow(model: model).padding(.horizontal, Spacing.s3) }
@@ -168,9 +189,10 @@ struct ReinventedPulseList: View {
             .opacity(model.stale ? 0.6 : 1)
             .animation(.easeOut(duration: 0.2), value: model.stale)
             .padding(.bottom, 120)
+            .modifier(ReinventedRaisesSheet { model.place.found($0) })
         }
         .refreshable {
-            await model.refresh()
+            await model.pulled()
             await onRefreshStrip()
         }
         // Tonight in <town> (8k): only in the evening, only once the list's first page is here (this view is the loaded list).
@@ -220,7 +242,7 @@ struct ReinventedPulseList: View {
                 // Once per page: a row that stays on screen after a page came (or after the area's first page came back)
                 // reads the next one, instead of spinning. And again when a read ends without a page (one of an area the
                 // list had left was dropped): the row is still here and nothing else asked.
-                .task(id: "\(model.nextPage ?? "")|\(model.loadingMore)") { await model.loadMore() }
+                .task(id: "\(model.nextPage ?? "")|\(model.loadingMore)|\(model.counting)") { await model.loadMore() }
         } else if let end = model.end, !model.isEmpty {
             Text(end)
                 .pulseFont(14, weight: .semibold)
@@ -242,13 +264,14 @@ struct ReinventedPulseList: View {
                 .foregroundStyle(Theme.Color.primaryTint)
                 .padding(.horizontal, Spacing.s3)
                 .padding(.top, Spacing.s3)
-            ReinventedMomentLead(cell: cell, kept: true, here: here, onOpen: { onOpenMoment(moment) }, onAuthor: authorTap(moment))
+            ReinventedMomentLead(cell: cell, kept: true, here: here, onOpen: { open(cell) }, onAuthor: authorTap(moment))
                 .padding(.horizontal, Spacing.s3)
                 .padding(.bottom, Spacing.s3)
         }
         .background(Theme.Color.appSurface)
         .clipShape(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
         .overlay(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous).stroke(Theme.Color.appBorder, lineWidth: 1))
+        .reinventedKeyRing(keys, row: cell.rowId)
         .padding(.horizontal, Spacing.s3)
         .accessibilityIdentifier("reinventedPulse.kept.\(moment.id)")
     }
@@ -260,42 +283,6 @@ struct ReinventedPulseList: View {
             .padding(.horizontal, Spacing.s3)
             .padding(.top, Spacing.s2)
             .accessibilityAddTraits(.isHeader)
-    }
-
-    /// Nothing here: what there is to do.
-    private var emptyNote: some View {
-        VStack(spacing: Spacing.s2) {
-            Text(Self.emptyTitle(model.reach))
-                .pulseFont(17, weight: .bold)
-                .foregroundStyle(Theme.Color.appText)
-            Text(Self.emptyLine(model.reach, following: model.box != nil, plans: plansHere))
-                .pulseFont(14)
-                .foregroundStyle(Theme.Color.appTextSecondary)
-                .multilineTextAlignment(.center)
-            ReinventedNoPlaceRow(model: model).padding(.top, Spacing.s1)
-            ReinventedEmptyActions(
-                model: model,
-                map: nearMeMap,
-                onClearFilters: onClearFilters
-            ) {
-                Task { await widen() }
-            }
-        }
-        .frame(maxWidth: .infinity)
-        .padding(.horizontal, Spacing.s5)
-        .padding(.top, Spacing.s5)
-        .accessibilityIdentifier("reinventedPulse.empty")
-    }
-
-    /// One step wider: Close circle to Around me, Around me to its farthest, then Explore.
-    private func widen() async {
-        if model.reach == "close" {
-            await model.pick(reach: "around", miles: model.miles)
-        } else if model.miles < 25 {
-            await model.pick(reach: "around", miles: 25)
-        } else {
-            await model.pick(reach: "explore", miles: model.miles)
-        }
     }
 
     /// The band's label, at the list's left edge like "Alive right now".
@@ -334,7 +321,10 @@ struct ReinventedPulseList: View {
             PulsePostCard(
                 content: card,
                 showsKind: false,
-                onTap: { onOpenPost(postId) },
+                onTap: {
+                    keys.opened("post-\(postId)")
+                    onOpenPost(postId)
+                },
                 onPickReaction: { emoji in Task { await cards.pickReaction(postId: postId, emoji: emoji) } },
                 onRSVP: card.attendees == nil ? nil : going,
                 onToggleSave: { Task { await cards.toggleSave(postId: postId) } },
@@ -358,6 +348,7 @@ struct ReinventedPulseList: View {
         .background(Theme.Color.appSurface)
         .clipShape(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
         .overlay(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous).stroke(Theme.Color.appBorder, lineWidth: 1))
+        .reinventedKeyRing(keys, row: "post-\(postId)")
         .padding(.horizontal, Spacing.s3)
     }
 
@@ -375,6 +366,42 @@ struct ReinventedPulseList: View {
 // MARK: - Nothing here
 
 extension ReinventedPulseList {
+    /// Nothing here: what there is to do.
+    private var emptyNote: some View {
+        VStack(spacing: Spacing.s2) {
+            Text(Self.emptyTitle(model.reach))
+                .pulseFont(17, weight: .bold)
+                .foregroundStyle(Theme.Color.appText)
+            Text(Self.emptyLine(model.reach, following: model.box != nil, plans: plansHere))
+                .pulseFont(14)
+                .foregroundStyle(Theme.Color.appTextSecondary)
+                .multilineTextAlignment(.center)
+            ReinventedNoPlaceRow(model: model).padding(.top, Spacing.s1)
+            ReinventedEmptyActions(
+                model: model,
+                map: nearMeMap,
+                onClearFilters: onClearFilters
+            ) {
+                Task { await widen() }
+            }
+        }
+        .frame(maxWidth: .infinity)
+        .padding(.horizontal, Spacing.s5)
+        .padding(.top, Spacing.s5)
+        .accessibilityIdentifier("reinventedPulse.empty")
+    }
+
+    /// One step wider: Close circle to Around me, Around me to its farthest, then Explore.
+    private func widen() async {
+        if model.reach == "close" {
+            await model.pick(reach: "around", miles: model.miles)
+        } else if model.miles < 25 {
+            await model.pick(reach: "around", miles: 25)
+        } else {
+            await model.pick(reach: "explore", miles: model.miles)
+        }
+    }
+
     /// `following`: the list is what the map shows (PHASE-6 B), so moving the map or searching a place finds more.
     /// `plans`: the plans' tickets on that part of the map, which open from the map.
     static func emptyLine(_ reach: String, following: Bool = false, plans: Int = 0) -> String {
@@ -440,7 +467,8 @@ extension ReinventedPulseList {
             }
             .padding(.horizontal, Spacing.s3)
         case let .lead(cell):
-            ReinventedMomentLead(cell: cell, here: here, onOpen: { onOpenMoment(cell.moment) }, onAuthor: authorTap(cell.moment))
+            ReinventedMomentLead(cell: cell, here: here, onOpen: { open(cell) }, onAuthor: authorTap(cell.moment))
+                .reinventedKeyRing(keys, row: cell.rowId, outset: Spacing.s1)
                 .padding(.horizontal, Spacing.s3)
         case let .waiting(cell):
             HStack(alignment: .top, spacing: Spacing.s2) {
@@ -452,8 +480,15 @@ extension ReinventedPulseList {
     }
 
     private func tile(_ cell: ReinventedMomentCell) -> some View {
-        ReinventedMomentTile(cell: cell, onOpen: { onOpenMoment(cell.moment) }, onAuthor: authorTap(cell.moment))
+        ReinventedMomentTile(cell: cell, onOpen: { open(cell) }, onAuthor: authorTap(cell.moment))
             .frame(maxWidth: .infinity, alignment: .topLeading)
+            .reinventedKeyRing(keys, row: cell.rowId, outset: Spacing.s1 - 1)
+    }
+
+    /// A Moment opened by hand.
+    private func open(_ cell: ReinventedMomentCell) {
+        keys.opened(cell.rowId)
+        onOpenMoment(cell.moment)
     }
 
     /// A Moment's face and name open its author's profile (none for the Pantopus account or a made-up name).

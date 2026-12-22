@@ -267,6 +267,7 @@ struct MomentsMarksEditor: View {
                     .frame(minHeight: 40)
                     .background(Capsule().fill(Color.white))
                     .contentShape(Capsule())
+                    .pointerLift(cornerRadius: Radii.pill)
             }
             .buttonStyle(.plain)
             .accessibilityIdentifier("moments.marks.done")
@@ -279,6 +280,7 @@ struct MomentsMarksEditor: View {
             Icon(icon, size: size, strokeWidth: 2.4, color: .white)
                 .frame(width: 44, height: 44)
                 .background(Circle().fill(Color.black.opacity(0.42)))
+                .pointerHighlight(cornerRadius: Radii.pill)
                 .contentShape(Circle())
         }
         .buttonStyle(.plain)
@@ -298,6 +300,7 @@ private struct MomentsMarksUndo: View {
             Icon(.undo2, size: 20, strokeWidth: 2.4, color: .white)
                 .frame(width: 44, height: 44)
                 .background(Circle().fill(Color.black.opacity(0.42)))
+                .pointerHighlight(cornerRadius: Radii.pill)
                 .contentShape(Circle())
         }
         .buttonStyle(.plain)

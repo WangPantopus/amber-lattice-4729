@@ -115,6 +115,7 @@ struct PulseFollowSettingsView: View {
                 Text(title).pulseFont(.body)
             }
             .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+            .pointerHighlight(cornerRadius: Radii.md)
         }
         .buttonStyle(.plain)
         .accessibilityAddTraits(follow.ends == value ? .isSelected : [])

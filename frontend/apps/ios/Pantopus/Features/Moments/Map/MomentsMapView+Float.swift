@@ -37,7 +37,7 @@ extension MomentsMapView {
     }
 
     private func ringButton(_ ring: MomentRingDTO, plan: MomentsHeightTagPlan, @ViewBuilder label: () -> some View) -> some View {
-        Button { open(ring) } label: { label() }
+        Button { open(ring) } label: { label().pointerHighlight(cornerRadius: Radii.md) }
             .buttonStyle(.plain)
             .accessibilityLabel(MomentsSpeech.label(for: ring, height: plan.spoken(ring)))
             .accessibilityHint("Plays their Moments")

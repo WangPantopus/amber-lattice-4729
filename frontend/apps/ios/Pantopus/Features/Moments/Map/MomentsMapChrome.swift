@@ -78,6 +78,7 @@ struct MomentsMapTopBar: View {
             .frame(height: 48)
             .momentsGlass(Capsule())
             .contentShape(Capsule())
+            .pointerLift(cornerRadius: Radii.pill)
         }
         .buttonStyle(.plain)
         .accessibilityLabel("Area: \(areaName). Change the area")
@@ -100,6 +101,7 @@ struct MomentsMapTopBar: View {
             .frame(height: 48)
             .momentsGlass(Capsule())
             .contentShape(Capsule())
+            .pointerLift(cornerRadius: Radii.pill)
         }
         .buttonStyle(.plain)
         .accessibilityLabel("Back to \(areaName)")
@@ -194,6 +196,7 @@ enum MomentsRoundButton {
                 .frame(width: Spacing.s12, height: Spacing.s12)
                 .momentsGlass(Circle())
                 .contentShape(Circle())
+                .pointerLift(cornerRadius: Radii.pill)
         }
         .buttonStyle(.plain)
         .accessibilityLabel("Show my location")
@@ -207,6 +210,7 @@ enum MomentsRoundButton {
                 .background(Circle().fill(Theme.Color.primarySolid))
                 .shadow(color: Theme.Color.primarySolid.opacity(0.45), radius: 7, x: 0, y: 4)
                 .contentShape(Circle())
+                .pointerLift(cornerRadius: Radii.pill)
         }
         .buttonStyle(.plain)
         .accessibilityLabel("Add a Moment")
@@ -266,10 +270,12 @@ struct MomentsStrip: View {
                     if viewModel.focus == nil { MomentsScheduledCells() }
                     // One face per person: someone at three spots is one face, not three.
                     ForEach(viewModel.rowPeople) { person in
-                        Button { actions.watch(viewModel.watchQueue(from: person), 0, false) } label: { MomentStripFace(ring: person.face) }
-                            .buttonStyle(.plain)
-                            .accessibilityLabel(MomentsSpeech.label(for: person))
-                            .accessibilityIdentifier("moments.strip.ring.\(person.face.id)")
+                        Button { actions.watch(viewModel.watchQueue(from: person), 0, false) } label: {
+                            MomentStripFace(ring: person.face).pointerCardHover(cornerRadius: Radii.md)
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel(MomentsSpeech.label(for: person))
+                        .accessibilityIdentifier("moments.strip.ring.\(person.face.id)")
                     }
                 }
                 .padding(.horizontal, Spacing.s2)
@@ -337,6 +343,7 @@ struct MomentsStrip: View {
                     .padding(.horizontal, 10)
                     .frame(height: 44)
                     .contentShape(Rectangle())
+                    .pointerHighlight(cornerRadius: Radii.md)
                 }
                 .buttonStyle(.plain)
                 .accessibilityIdentifier("moments.playAll")
@@ -371,6 +378,7 @@ struct MomentsStrip: View {
                     .lineLimit(1)
             }
             .frame(width: 62)
+            .pointerHighlight(cornerRadius: Radii.md)
         }
         .buttonStyle(.plain)
         .disabled(isLive)
@@ -399,24 +407,6 @@ struct MomentsEmptyCard: View {
             action: onAdd
         )
         .accessibilityIdentifier("moments.empty")
-    }
-}
-
-/// The first read of the rings failed (offline, the server busy).
-struct MomentsLoadFailedCard: View {
-    let onRetry: @MainActor () -> Void
-
-    var body: some View {
-        MomentsMapCard(
-            icon: .wifiOff,
-            title: "Couldn't load Moments",
-            line: "Check your connection and try again.",
-            button: "Try again",
-            buttonIcon: nil,
-            buttonId: "moments.retry",
-            action: onRetry
-        )
-        .accessibilityIdentifier("moments.loadFailed")
     }
 }
 
@@ -477,6 +467,7 @@ struct MomentsMapCard: View {
                 .frame(maxWidth: .infinity, minHeight: 48)
                 .background(Capsule().fill(Theme.Color.primarySolid))
                 .contentShape(Capsule())
+                .pointerLift(cornerRadius: Radii.pill)
             }
             .buttonStyle(.plain)
             .accessibilityIdentifier(buttonId)

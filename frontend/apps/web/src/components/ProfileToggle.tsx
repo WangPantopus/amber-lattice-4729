@@ -14,6 +14,7 @@ import { launchFeatures } from '@/lib/featureFlags';
 import { afterInboxRows, useShellReadsReleased } from '@/lib/shellReads';
 import { useMe } from '@/lib/me';
 import { chosenUsername } from '@pantopus/utils';
+import { BusinessStateLine } from './nav/BusinessState';
 import ContextAvatar from './nav/ContextAvatar';
 
 export type HomeOption = {
@@ -261,6 +262,7 @@ export default function ProfileToggle({
     : 'bg-blue-50 dark:bg-primary-900/30';
 
   return (
+    <>
     <div className="relative">
       {/* Toggle Button */}
       {compact ? (
@@ -332,5 +334,8 @@ export default function ProfileToggle({
         />
       )}
     </div>
+    {/* Not in the narrow sidebar, where every row keeps its place as it opens. */}
+    {!compact && !low && isBusinessMode && <BusinessStateLine businessId={activeBusiness.id} />}
+    </>
   );
 }

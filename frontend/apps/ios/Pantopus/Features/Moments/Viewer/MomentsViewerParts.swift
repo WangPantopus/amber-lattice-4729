@@ -77,6 +77,7 @@ struct MomentsViewerHeader: View {
                     Icon(.chevronLeft, size: 24, strokeWidth: 2.25, color: .white)
                         .frame(width: 44, height: 44)
                         .contentShape(Rectangle())
+                        .pointerHighlight(cornerRadius: Radii.md)
                 }
                 .buttonStyle(.plain)
                 .padding(.leading, -6)
@@ -122,6 +123,7 @@ struct MomentsViewerHeader: View {
                             .padding(.vertical, 10)
                             .contentShape(Rectangle())
                             .padding(.vertical, -10)
+                            .pointerHighlight(cornerRadius: Radii.md)
                         }
                         .buttonStyle(.plain)
                     } else {
@@ -184,7 +186,7 @@ struct MomentsViewerHeader: View {
     @ViewBuilder
     private func opensAuthor(id: String, @ViewBuilder label: () -> some View) -> some View {
         if let onAuthor, !compact {
-            Button(action: onAuthor) { label().contentShape(Rectangle()) }
+            Button(action: onAuthor) { label().contentShape(Rectangle()).pointerHighlight(cornerRadius: Radii.md) }
                 .buttonStyle(.plain)
                 .accessibilityIdentifier(id)
         } else {
@@ -200,6 +202,7 @@ struct MomentsViewerHeader: View {
             Icon(icon, size: icon == .x ? 24 : 22, color: .white)
                 .frame(width: width, height: 44)
                 .contentShape(Rectangle())
+                .pointerHighlight(cornerRadius: Radii.md)
         }
         .buttonStyle(.plain)
         .accessibilityLabel(label)
@@ -273,6 +276,7 @@ struct MomentsReplyBar: View {
                     Icon(.send, size: 20, strokeWidth: 2.4, color: .white)
                         .frame(width: 44, height: 44)
                         .background(Circle().fill(Theme.Color.primarySolid))
+                        .pointerLift(cornerRadius: Radii.pill)
                         .contentShape(Circle())
                 }
                 .buttonStyle(.plain)
@@ -293,6 +297,7 @@ struct MomentsReplyBar: View {
                     }
                     .frame(width: 44, height: 44)
                     .contentShape(Rectangle())
+                    .pointerHighlight(cornerRadius: Radii.md)
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel(signal.map { "Your signal \($0.title). Change" } ?? reaction
@@ -325,6 +330,7 @@ struct MomentsSeenByBar: View {
             .frame(height: 44)
             .background { if floating { MomentsFloatingGlass(shape: Capsule()) } }
             .overlay(Capsule().stroke(Color.white.opacity(0.45), lineWidth: 1))
+            .pointerLift(cornerRadius: Radii.pill)
             .contentShape(Capsule())
         }
         .buttonStyle(.plain)
@@ -360,6 +366,7 @@ struct MomentsQuickReactions: View {
                                     .fill(Color.white.opacity(isChosen(emoji) ? 0.22 : 0))
                             )
                             .contentShape(Rectangle())
+                            .pointerLift(cornerRadius: 14)
                     }
                     .buttonStyle(.plain)
                     .frame(maxWidth: .infinity)
@@ -396,6 +403,7 @@ struct MomentsToastView: View {
                     .font(.system(size: 14, weight: .semibold))
                     .foregroundStyle(Theme.Color.primary300)
                     .buttonStyle(.plain)
+                    .pointerHighlight(cornerRadius: Radii.md)
                     .accessibilityIdentifier("moments.viewer.toastAction")
             }
         }

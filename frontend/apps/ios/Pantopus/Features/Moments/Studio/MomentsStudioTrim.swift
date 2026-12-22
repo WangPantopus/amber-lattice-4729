@@ -208,6 +208,7 @@ struct MomentsStudioTrimSheet: View {
                 .foregroundStyle(primary ? Color.white : Theme.Color.appText)
                 .frame(maxWidth: .infinity, minHeight: 44)
                 .background(Capsule().fill(primary ? Theme.Color.primarySolid : Theme.Color.appSurfaceRaised))
+                .pointerLift(cornerRadius: Radii.pill)
         }
         .buttonStyle(.plain)
         .accessibilityIdentifier(id)

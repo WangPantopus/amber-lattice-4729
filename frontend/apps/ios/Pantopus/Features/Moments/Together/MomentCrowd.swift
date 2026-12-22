@@ -121,6 +121,7 @@ struct MomentCrowdChip: View {
                 .background(Capsule().fill(Color.black.opacity(0.45)))
                 .overlay(Capsule().stroke(Color.white.opacity(0.35), lineWidth: 1))
                 .contentShape(Capsule())
+                .pointerHighlight(cornerRadius: Radii.pill)
             }
             .buttonStyle(.plain)
             .accessibilityHint("Opens the scene from every phone")
@@ -264,7 +265,7 @@ extension MomentCrowdView {
             .padding(.vertical, 5)
             .background(Capsule().fill(Color.black.opacity(0.5)))
         if let open = MomentsViewerProfile(moment.author) {
-            Button { profile = open } label: { words }
+            Button { profile = open } label: { words.pointerLift(cornerRadius: Radii.pill) }
                 .buttonStyle(.plain)
                 .padding(Spacing.s2)
                 .accessibilityLabel("\(moment.author.name)'s profile")

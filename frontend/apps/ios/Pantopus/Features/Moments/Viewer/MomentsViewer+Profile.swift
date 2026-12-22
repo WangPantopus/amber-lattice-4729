@@ -101,6 +101,7 @@ extension MomentsViewer {
                     Capsule().fill(inactive ? Color.black.opacity(0.55) : Theme.Color.businessSolid.opacity(0.92))
                 )
                 .overlay(Capsule().stroke(Color.white.opacity(0.24), lineWidth: 1))
+                .pointerLift(cornerRadius: Radii.pill)
             }
             .buttonStyle(.plain)
             .disabled(inactive)

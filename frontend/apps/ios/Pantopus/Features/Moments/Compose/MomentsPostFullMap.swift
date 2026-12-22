@@ -99,6 +99,7 @@ struct MomentsPostFullMap: View {
                 .background(Circle().fill(Theme.Color.appSurface))
                 .overlay(Circle().stroke(Theme.Color.appBorder, lineWidth: 1))
                 .shadow(color: .black.opacity(0.16), radius: 6, x: 0, y: 3)
+                .pointerLift(cornerRadius: Radii.pill)
                 .contentShape(Circle())
         }
         .buttonStyle(.plain)
@@ -118,6 +119,7 @@ struct MomentsPostFullMap: View {
                 .background(Circle().fill(Theme.Color.appSurface))
                 .overlay(Circle().stroke(Theme.Color.appBorder, lineWidth: 1))
                 .shadow(color: .black.opacity(0.16), radius: 6, x: 0, y: 3)
+                .pointerLift(cornerRadius: Radii.pill)
                 .contentShape(Circle())
         }
         .buttonStyle(.plain)

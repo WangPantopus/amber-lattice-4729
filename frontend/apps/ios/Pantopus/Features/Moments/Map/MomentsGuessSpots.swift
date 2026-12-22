@@ -74,6 +74,7 @@ struct MomentsGuessSpotsChip: View {
                     .frame(height: 36)
                     .momentsGlass(Capsule())
                     .contentShape(Capsule())
+                    .pointerLift(cornerRadius: Radii.pill)
                 }
                 .buttonStyle(.plain)
                 .accessibilityIdentifier("moments.guessSpots")

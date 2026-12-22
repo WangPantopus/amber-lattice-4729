@@ -33,6 +33,10 @@ final class ShareInCoordinator {
     var presented: ShareInArrival?
     /// Counts the extension's link arriving, for the tabs to read the App Group again.
     private(set) var arrivals = 0
+    /// The shares (their ids) that wait for the Studio open in another window to close; the person was told of each.
+    @ObservationIgnored private var waiting: Set<String> = []
+    /// Counts the shares told to wait: the tabs' own covers close, so the message about it can come up over Pulse.
+    private(set) var waits = 0
 
     private init() {}
 
@@ -41,6 +45,20 @@ final class ShareInCoordinator {
         guard url.scheme == "pantopus", url.host == ShareInbox.linkHost else { return false }
         arrivals += 1
         return true
+    }
+
+    /// The Studio closed: a share that waited for it opens, once its cover has gone.
+    func studioClosed() {
+        guard keepsShare else { return }
+        Task {
+            try? await Task.sleep(for: .milliseconds(600))
+            arrivals += 1
+        }
+    }
+
+    /// Something shared waits for the Studio to close.
+    var keepsShare: Bool {
+        !waiting.isEmpty
     }
 
     /// "Pulse, reinvented" is on for the person: Moments are made in Pulse's Studio and the Moments tab isn't drawn.
@@ -67,6 +85,8 @@ final class ShareInCoordinator {
     func arrive(account: String?, tabs: RootTabModel, places: ShareInPlaces) -> Bool {
         guard let account, presented == nil else { return false }
         guard let payload = ShareInbox.latest() else {
+            // The hour of one that waited passed, or another account signed in: nothing waits any more.
+            waiting = []
             ShareInbox.sweep()
             return false
         }
@@ -95,8 +115,9 @@ final class ShareInCoordinator {
             // nobody opened goes after the hour.
             opened = false
         }
-        // Older shares nobody saw open go with the one taken, or each would open by itself at a later return.
-        if opened { ShareInbox.removeOthers(keeping: payload.id) }
+        // Older shares nobody saw open go with the one taken, or each would open by itself at a later return. Not the ones
+        // that wait for the Studio.
+        if opened { ShareInbox.removeOthers(keeping: waiting.union([payload.id])) }
         return opened
     }
 
@@ -121,6 +142,18 @@ final class ShareInCoordinator {
 
     /// The Moments composer (or the Studio from Pulse) with the first photo or video as its draft.
     private func openComposer(_ payload: ShareInPayload, tabs: RootTabModel) -> Bool {
+        let studio = ReinventedStudioPresenter.shared
+        if Self.studioIsPulse, studio.composing != nil, !studio.isHere || waiting.contains(payload.id) {
+            // It isn't put in the place of the Moment being made there: it stays in the App Group, and opens once that
+            // Studio has closed, also when the person has gone to its window by then.
+            if AppScenes.shared.takesLinks(in: tabs.sceneID), waiting.insert(payload.id).inserted {
+                waits += 1
+                tabs.selected = RootTab.pulseHome
+                sayWhereStudioIs()
+            }
+            return false
+        }
+        waiting.remove(payload.id)
         defer { ShareInbox.remove(id: payload.id) }
         guard let first = payload.files.first, let folder = ShareInbox.folder(id: payload.id) else { return false }
         // Out of the App Group, which is emptied now: the composer reads it when its gate opens.
@@ -130,14 +163,20 @@ final class ShareInCoordinator {
         let shared = MomentsSharedMedia(file: copy, isVideo: first.kind == .video)
         if Self.studioIsPulse {
             tabs.selected = RootTab.pulseHome
-            ReinventedStudioPresenter.shared.composing = MomentsComposeRequest(
-                model: MomentsComposerModel(), studio: true, shared: shared
-            )
+            studio.open(MomentsComposeRequest(model: MomentsComposerModel(), studio: true, shared: shared), replacing: true)
         } else {
             tabs.selected = .moments
             MomentsNavigator.shared.pendingShare = shared
         }
         return true
+    }
+
+    /// Once what covered the tabs has gone (`waits`).
+    private func sayWhereStudioIs() {
+        Task {
+            try? await Task.sleep(for: .milliseconds(600))
+            _ = ReinventedStudioPresenter.shared.hasRoomOrShowsIt()
+        }
     }
 }
 
@@ -171,6 +210,9 @@ struct ShareInLanding: ViewModifier {
 
     func body(content: Content) -> some View {
         content
+            .onChange(of: coordinator.waits) { _, _ in
+                if AppScenes.shared.takesLinks(in: tabs.sceneID) { closeCovers() }
+            }
             .task(id: published) {
                 ShareInCoordinator.publish(account: account, places: places)
                 arrive()
