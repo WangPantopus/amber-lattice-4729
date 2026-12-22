@@ -133,6 +133,13 @@ public struct BusinessPagesView: View {
             Text("Restoring v\(revision) replaces the draft you're editing.")
         }
         .accessibilityIdentifier("businessPages.screen")
+        // On a big screen the menu is one tap away: it asks before a page being named is dropped.
+        .swipeBackDisabled(WideLayout.isBigScreen && isNamingPage)
+    }
+
+    /// The Add page form is open with something typed in it.
+    private var isNamingPage: Bool {
+        viewModel.showsAddForm && !(viewModel.draftTitle.isEmpty && viewModel.draftSlug.isEmpty)
     }
 
     /// The list, as the whole screen or in its column.

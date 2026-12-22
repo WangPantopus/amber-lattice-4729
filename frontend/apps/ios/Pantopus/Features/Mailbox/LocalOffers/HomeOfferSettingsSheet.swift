@@ -152,6 +152,7 @@ struct HomeOfferSettingsSheet: View {
             }
         }
         .task { await viewModel.load() }
+        .closesOnEscape("Done") { dismiss() }
         // The iPad card's height: the title bar and the settings (a navigation stack doesn't pass its content's on).
         .frame(idealHeight: 620)
         .presentationDetentsFittingContentOnIPad([.medium, .large])
@@ -264,6 +265,7 @@ struct HomeOfferSettingsSheet: View {
                                 Button("Allow again") { Task { await viewModel.unblock(business) } }
                                     .font(.system(size: 13, weight: .semibold))
                                     .frame(minHeight: 44)
+                                    .mailWordHighlight()
                                     .disabled(viewModel.isSaving)
                                     .accessibilityIdentifier("homeOfferSettings.unblock.\(business.id)")
                             }
@@ -319,6 +321,7 @@ private struct HomeOfferCategoryChips: View {
                         .clipShape(Capsule())
                         .overlay(Capsule().stroke(isOn ? Color.clear : Theme.Color.appBorder, lineWidth: 1))
                         .contentShape(Rectangle())
+                        .pointerLift(cornerRadius: Radii.pill)
                 }
                 .buttonStyle(.plain)
                 .disabled(!enabled)

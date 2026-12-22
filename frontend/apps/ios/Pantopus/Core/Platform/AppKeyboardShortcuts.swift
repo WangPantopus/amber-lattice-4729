@@ -5,7 +5,8 @@
 //  Keys for an iPad's hardware keyboard: ⌘1–⌘9 the tabs, and ⌘F search and
 //  ⌘N new post where the screen in use offers them (the app's menus: the iPad
 //  menu bar and the list held ⌘ shows); on the screens that have them, ⌘↩
-//  sends, Esc closes, ↑ ↓ move through a list and ↩ opens the row.
+//  sends, Esc closes, ↑ ↓ (and ← → in columns) move through a list and ↩
+//  opens the row.
 //
 //  The menus are the app's (`AppCommands`, in `PantopusApp`); what each key
 //  does comes from the window in use, whose tab bar view offers the tabs, and
@@ -340,7 +341,7 @@ private struct KeyPlaceProbe: UIViewRepresentable {
     }
 }
 
-// MARK: - ↑ ↓ through a list
+// MARK: - Arrows through a list
 
 extension View {
     /// ↑ and ↓ move the highlighted row of a list, ↩ opens it, from an iPad's keyboard. `selection` is the highlighted
@@ -354,17 +355,29 @@ extension View {
         scrollingWith proxy: ScrollViewProxy? = nil,
         open: @escaping @MainActor (ID) -> Void
     ) -> some View {
-        let move: @MainActor (Int) -> Void = { offset in
-            let next = arrowKeyStep(selection.wrappedValue, in: order, by: offset)
-            selection.wrappedValue = next
-            if let next, let proxy {
-                withAnimation(.easeOut(duration: 0.15)) { proxy.scrollTo(next) }
-            }
-        }
-        return unseenShortcut("Previous", KeyboardShortcut(.upArrow, modifiers: [])) { move(-1) }
-            .unseenShortcut("Next", KeyboardShortcut(.downArrow, modifiers: [])) { move(1) }
-            .unseenShortcut("Open", KeyboardShortcut(.return, modifiers: []), enabled: selection.wrappedValue != nil) {
-                if let current = selection.wrappedValue, order.contains(current) { open(current) }
+        arrowKeys(ArrowKeyRows(lines: order.map { [$0] }, selection: selection, proxy: proxy), open: open)
+    }
+
+    /// The same for a list that lies in columns. `lines` holds the rows' ids line by line, each as it reads: ↑ and ↓ go to
+    /// the same column of the line above or below (its last row where that line is shorter), ← and → to the row before or
+    /// after. While each line has one row this is the list above, and ← and → aren't taken.
+    func arrowKeysMove<ID: Hashable>(
+        selection: Binding<ID?>,
+        through lines: [[ID]],
+        scrollingWith proxy: ScrollViewProxy? = nil,
+        open: @escaping @MainActor (ID) -> Void
+    ) -> some View {
+        let rows = ArrowKeyRows(lines: lines, selection: selection, proxy: proxy)
+        return arrowKeys(rows, open: open)
+            .unseenShortcut("Left", KeyboardShortcut(.leftArrow, modifiers: []), enabled: rows.inColumns) { rows.move(rows: -1) }
+            .unseenShortcut("Right", KeyboardShortcut(.rightArrow, modifiers: []), enabled: rows.inColumns) { rows.move(rows: 1) }
+    }
+
+    private func arrowKeys<ID: Hashable>(_ rows: ArrowKeyRows<ID>, open: @escaping @MainActor (ID) -> Void) -> some View {
+        unseenShortcut(rows.inColumns ? "Up" : "Previous", KeyboardShortcut(.upArrow, modifiers: [])) { rows.move(lines: -1) }
+            .unseenShortcut(rows.inColumns ? "Down" : "Next", KeyboardShortcut(.downArrow, modifiers: [])) { rows.move(lines: 1) }
+            .unseenShortcut("Open", KeyboardShortcut(.return, modifiers: []), enabled: rows.selection.wrappedValue != nil) {
+                if let current = rows.selection.wrappedValue, rows.lines.contains(where: { $0.contains(current) }) { open(current) }
             }
     }
 
@@ -380,8 +393,51 @@ extension View {
     }
 }
 
-private func arrowKeyStep<ID: Hashable>(_ current: ID?, in order: [ID], by offset: Int) -> ID? {
-    guard !order.isEmpty else { return nil }
-    guard let current, let index = order.firstIndex(of: current) else { return order.first }
-    return order[min(max(index + offset, 0), order.count - 1)]
+/// A list's rows as they lie on the page, for the arrow keys.
+private struct ArrowKeyRows<ID: Hashable> {
+    let lines: [[ID]]
+    let selection: Binding<ID?>
+    let proxy: ScrollViewProxy?
+
+    var inColumns: Bool {
+        lines.contains { $0.count > 1 }
+    }
+
+    /// Goes some lines down (or up), or some rows on (or back), as far as the list goes.
+    @MainActor
+    func move(lines down: Int = 0, rows on: Int = 0) {
+        let next = down == 0 ? row(on) : line(down)
+        selection.wrappedValue = next
+        guard let next, let proxy else { return }
+        // A held key moves faster than the list could glide after it, and would leave it behind.
+        withAnimation(ArrowKeyPace.isHeld() ? nil : .easeOut(duration: 0.15)) { proxy.scrollTo(next) }
+    }
+
+    private func row(_ on: Int) -> ID? {
+        let rows = lines.flatMap(\.self)
+        guard let current = selection.wrappedValue, let index = rows.firstIndex(of: current) else { return rows.first }
+        return rows[min(max(index + on, 0), rows.count - 1)]
+    }
+
+    private func line(_ down: Int) -> ID? {
+        let lines = lines.filter { !$0.isEmpty }
+        guard let current = selection.wrappedValue, let line = lines.firstIndex(where: { $0.contains(current) }),
+              let column = lines[line].firstIndex(of: current) else { return lines.first?.first }
+        let next = line + down
+        guard lines.indices.contains(next) else { return current }
+        return lines[next][min(column, lines[next].count - 1)]
+    }
+}
+
+/// How fast the arrow keys come.
+@MainActor
+private enum ArrowKeyPace {
+    private static var last: TimeInterval = 0
+
+    /// A step sooner after the last one than a glide takes: the key is held down.
+    static func isHeld() -> Bool {
+        let now = ProcessInfo.processInfo.systemUptime
+        defer { last = now }
+        return now - last < 0.2
+    }
 }

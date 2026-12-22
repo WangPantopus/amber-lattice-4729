@@ -40,6 +40,7 @@ struct HolidayCardListChips: View {
                             .background(MailPaper.cardField, in: Capsule())
                             .overlay(Capsule().strokeBorder(MailPaper.cardFieldEdge, lineWidth: 1))
                             .contentShape(Capsule())
+                            .pointerLift(cornerRadius: Radii.pill)
                         }
                         .buttonStyle(.plain)
                         .accessibilityLabel("Take \(entry.name) off the list")
@@ -307,6 +308,7 @@ struct HolidayCardListSentView: View {
                             }
                             .frame(maxWidth: .infinity, minHeight: 44)
                             .contentShape(Rectangle())
+                            .pointerRowHover(cornerRadius: Radii.md)
                         }
                         .buttonStyle(.plain)
                         .accessibilityElement(children: .combine)

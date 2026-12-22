@@ -76,6 +76,7 @@ public struct PackageGigView: View {
                         .foregroundStyle(Theme.Color.primaryInk)
                 }
                 .frame(minHeight: 44)
+                .mailWordHighlight()
             })
             .buttonStyle(.plain)
             .accessibilityIdentifier("packageGig_back")
@@ -250,6 +251,7 @@ public struct PackageGigView: View {
                     .stroke(selected ? Theme.Color.business : Color.clear, lineWidth: 2)
             )
             .clipShape(RoundedRectangle(cornerRadius: Radii.md, style: .continuous))
+            .pointerCardHover(cornerRadius: Radii.md)
         })
         .buttonStyle(.plain)
         .accessibilityIdentifier("packageGig_option_\(option.type.rawValue)")
@@ -320,9 +322,11 @@ public struct PackageGigView: View {
             .background(Theme.Color.businessSolid)
             .clipShape(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
             .opacity(viewModel.canSubmit ? 1 : 0.5)
+            .pointerLift()
         })
         .buttonStyle(.plain)
         .disabled(!viewModel.canSubmit)
+        .sendsOnCommandReturn("Post", enabled: viewModel.canSubmit) { Task { await viewModel.create() } }
         .accessibilityIdentifier("packageGig_submit")
     }
 
@@ -374,6 +378,7 @@ public struct PackageGigView: View {
                         .padding(.vertical, 13)
                         .background(Theme.Color.businessSolid)
                         .clipShape(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
+                        .pointerLift()
                 })
                 .buttonStyle(.plain)
                 .accessibilityIdentifier("packageGig_backToPackage")
@@ -386,6 +391,7 @@ public struct PackageGigView: View {
                         .padding(.vertical, 11)
                         .background(Theme.Color.appSurfaceSunken)
                         .clipShape(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
+                        .pointerLift()
                 })
                 .buttonStyle(.plain)
                 .accessibilityIdentifier("packageGig_viewListing")

@@ -50,6 +50,8 @@ struct BusinessCustomerMetaEditor: View {
         .accessibilityIdentifier("customerHistory.meta")
         .onAppear(perform: takeSaved)
         .onChange(of: viewModel.customer) { _, _ in takeSaved() }
+        // On a big screen the menu is one tap away: it asks before typing here is dropped.
+        .swipeBackDisabled(WideLayout.isBigScreen && canEdit && holdsTyping)
     }
 
     // MARK: - Read-only
@@ -220,6 +222,11 @@ struct BusinessCustomerMetaEditor: View {
     private var isDirty: Bool {
         let saved = viewModel.customer
         return tags != saved.tags || note.trimmingCharacters(in: .whitespacesAndNewlines) != (saved.privateNote ?? "")
+    }
+
+    /// Something here isn't saved, a tag typed and not added included.
+    private var holdsTyping: Bool {
+        isDirty || !typedTag.trimmingCharacters(in: .whitespaces).isEmpty
     }
 
     private func takeSaved() {

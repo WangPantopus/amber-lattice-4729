@@ -26,7 +26,7 @@ public struct PropertyDetailsView: View {
     @State private var editing: HouseholdGroupDTO?
     @State private var reporting: PropertyRecordSection?
     @State private var pickingDocument = false
-    @State private var foundDocument: DocumentFactsAnswerDTO?
+    @State private var foundDocument: HouseholdReadDocument?
 
     public init(
         homeId: String,
@@ -83,9 +83,9 @@ public struct PropertyDetailsView: View {
                 guard case let .success(url) = result else { return }
                 Task { foundDocument = await viewModel.readDocument(at: url) }
             }
-            .sheet(item: $foundDocument) { answer in
-                DocumentFactsSheet(answer: answer) { facts in
-                    await viewModel.saveDocumentFacts(kind: answer.kind, facts: facts)
+            .sheet(item: $foundDocument) { found in
+                DocumentFactsSheet(answer: found.answer, report: found.report) { facts in
+                    await viewModel.saveDocumentFacts(kind: found.answer.kind, facts: facts)
                 }
                 // A long page in a sheet: Apple's page-sized sheet on an iPad, so more of it shows; phones as before.
                 .presentationSizingPageOnIPad()
