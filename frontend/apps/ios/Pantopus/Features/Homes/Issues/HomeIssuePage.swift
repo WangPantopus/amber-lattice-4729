@@ -84,6 +84,8 @@ struct HomeIssuePage: View {
                 viewModel.keep(saved)
                 // Before the rows are read again, so the page isn't closed with the row that leaves this tab.
                 besideList?.itemChanged()
+                // The next step stands in this button's place now: the rest of a double tap isn't meant for it.
+                try? await Task.sleep(for: .milliseconds(700))
             }
             isSaving = false
         }

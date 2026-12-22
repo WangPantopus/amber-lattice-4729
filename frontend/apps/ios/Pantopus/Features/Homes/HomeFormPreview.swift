@@ -64,6 +64,28 @@ struct HomeFormNextSteps: View {
     }
 }
 
+/// A group of a form's fields while the form is read, where and as wide as the group that comes (`FormFieldGroup`).
+struct HomeFormLoadingGroup: View {
+    var fields = 2
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: Spacing.s2) {
+            Shimmer(width: 96, height: 12)
+                .padding(.horizontal, Spacing.s4)
+            VStack(spacing: Spacing.s3) {
+                ForEach(0..<fields, id: \.self) { _ in
+                    Shimmer(height: 44, cornerRadius: Radii.md)
+                }
+            }
+            .padding(Spacing.s4)
+            .background(Theme.Color.appSurface)
+            .clipShape(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
+            .padding(.horizontal, Spacing.s4)
+        }
+        .formColumnGroup()
+    }
+}
+
 extension View {
     /// The card a preview's parts stand in.
     func homeFormPreviewCard() -> some View {

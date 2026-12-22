@@ -37,13 +37,21 @@ public struct HomeClaimReviewView: View {
     @State private var relationshipTarget: HomeRelationshipViewModel?
     @State private var savedDecisions = SavedReviewDecisions()
 
+    /// Opened over a screen (Members), where Esc is its Back; pushed, it isn't.
+    private let closesOnEscape: Bool
     private let onBack: @MainActor () -> Void
 
-    public init(homeId: String, initialTab: HomeClaimReviewTab = .ownership, onBack: @escaping @MainActor () -> Void) {
+    public init(
+        homeId: String,
+        initialTab: HomeClaimReviewTab = .ownership,
+        closesOnEscape: Bool = false,
+        onBack: @escaping @MainActor () -> Void
+    ) {
         let model = HomeClaimReviewViewModel(homeId: homeId)
         model.selectedTab = initialTab
         _viewModel = State(initialValue: model)
         _queue = State(initialValue: .live(homeId: homeId))
+        self.closesOnEscape = closesOnEscape
         self.onBack = onBack
     }
 
@@ -99,10 +107,8 @@ public struct HomeClaimReviewView: View {
             queue.suspend()
             residencyBeside.close()
         }
-        .sheet(item: $evidenceTarget, onDismiss: { Task { await viewModel.refresh() } }, content: { target in
+        .homeSheet(item: $evidenceTarget, onDismiss: { Task { await viewModel.refresh() } }, page: { target in
             PrivateClaimEvidenceView(model: target)
-                // A long page in a sheet: Apple's page-sized sheet on an iPad, so more of it shows; phones as before.
-                .presentationSizingPageOnIPad()
         })
         .sheet(item: $relationshipTarget, onDismiss: { Task { await viewModel.refresh() } }, content: { target in
             HomeRelationshipView(model: target)
@@ -221,12 +227,7 @@ public struct HomeClaimReviewView: View {
 
     private var topBar: some View {
         HStack(spacing: Spacing.s0) {
-            Button {
-                leaveReview {
-                    queue.suspend()
-                    onBack()
-                }
-            } label: {
+            Button(action: goBack) {
                 Icon(.chevronLeft, size: 22, color: Theme.Color.appText)
                     .frame(width: 44, height: 44)
             }
@@ -271,6 +272,14 @@ public struct HomeClaimReviewView: View {
         }
         // On an iPad the bar runs the window's width: Back in its top-left corner, the actions in its top-right.
         .topBarSpansWindow()
+        .closesOnEscape("Back", enabled: closesOnEscape, perform: goBack)
+    }
+
+    private func goBack() {
+        leaveReview {
+            queue.suspend()
+            onBack()
+        }
     }
 
     private var tabItems: [HomeClaimReviewTabItem] {
