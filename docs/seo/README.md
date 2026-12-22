@@ -57,7 +57,7 @@ reaches search engines when the founder promotes.
    which never are (anything reached by a private link, anything that shows a home). The first kind says
    `robots: { index: true }`, has a canonical link and structured data of its kind; the second says `index: false`
    and gets the `X-Robots-Tag: noindex` header in `next.config.js`. A link-token path also goes in `PRIVATE_PATHS`
-   (`src/app/robots.ts`) unless it is shared publicly or needs a link preview: `/open/`, `/cards/journey/`,
+   (`src/app/robots.ts`) unless it is shared publicly or needs a link preview: `/open/`, `/c/`, `/cards/journey/`,
    `/plan-link/` and `/plan-invitation/` stay out of it on purpose, because a crawler sees noindex only on a page it
    may fetch (a blocked path that is linked publicly can still be listed as a bare address).
 3. **The sitemap.** Add its pages to `PUBLIC_PAGES`. A list of content comes from one cached backend answer, the way
