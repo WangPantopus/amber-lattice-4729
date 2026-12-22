@@ -33,6 +33,8 @@ final class PlanPastPeopleModel {
     var error: String?
     var asksAboutAddress = false
 
+    /// Who was taken out of each plan looked at beside the others: another plan opened in between puts nobody back.
+    private var takenOut: [String: Set<String>] = [:]
     private var addressAgreed = false
     private var namesTask: Task<Void, Never>?
     private let api: APIClient
@@ -54,6 +56,7 @@ final class PlanPastPeopleModel {
     }
 
     func open() {
+        takenOut = [:]
         chosenPlan = nil
         done = nil
         error = nil
@@ -61,9 +64,10 @@ final class PlanPastPeopleModel {
     }
 
     func choose(_ plan: PlanPastPlanDTO) {
+        if let chosenPlan { takenOut[chosenPlan.postId] = skipped }
         chosenPlan = plan
         people = []
-        skipped = []
+        skipped = takenOut[plan.postId] ?? []
         done = nil
         error = nil
         namesPhase = .loading
@@ -76,6 +80,8 @@ final class PlanPastPeopleModel {
             isOpen = false
         } else {
             namesTask?.cancel()
+            // Back at the plans, a plan opened again starts with everyone.
+            if let chosenPlan { takenOut[chosenPlan.postId] = nil }
             chosenPlan = nil
             error = nil
         }
@@ -195,7 +201,7 @@ struct PlanPastPeopleScreen: View {
             if beside {
                 PlanNavBar(title: "People from a past plan", leading: .back) { model.isOpen = false }
                 HStack(spacing: 0) {
-                    page { plansList }
+                    page { plansList(beside: true) }
                         .frame(maxWidth: .infinity)
                         // The answer to one plan's invitations never lands under another's names.
                         .disabled(model.isSending)
@@ -209,7 +215,7 @@ struct PlanPastPeopleScreen: View {
                     if let plan = model.chosenPlan {
                         PlanPastNames(model: model, plan: plan)
                     } else {
-                        plansList
+                        plansList(beside: false)
                     }
                 }
                 if model.chosenPlan != nil, model.namesPhase == .loaded { sendBar }
@@ -259,7 +265,7 @@ struct PlanPastPeopleScreen: View {
         }
     }
 
-    private var plansList: some View {
+    private func plansList(beside: Bool) -> some View {
         VStack(alignment: .leading, spacing: Spacing.s4) {
             Text("Invite everyone who came to one of your plans, in one tap.")
                 .planFont(.small)
@@ -269,7 +275,11 @@ struct PlanPastPeopleScreen: View {
                 VStack(spacing: 0) {
                     ForEach(Array(model.plans.enumerated()), id: \.element.id) { index, plan in
                         if index > 0 { Divider().overlay(Theme.Color.appBorder) }
-                        planRow(plan)
+                        if beside {
+                            planRow(plan, beside: true).pointerTextRowHover()
+                        } else {
+                            planRow(plan, beside: false)
+                        }
                     }
                 }
             }
@@ -283,44 +293,37 @@ struct PlanPastPeopleScreen: View {
         }
     }
 
-    private func planRow(_ plan: PlanPastPlanDTO) -> some View {
+    /// `beside`: its names open beside the list, and then the whole row opens them, as the note there says.
+    private func planRow(_ plan: PlanPastPlanDTO, beside: Bool) -> some View {
         // At the accessibility text sizes the button goes under the words, so the title keeps its width.
         let layout = typeSize.isAccessibilitySize
             ? AnyLayout(VStackLayout(alignment: .leading, spacing: Spacing.s2))
             : AnyLayout(HStackLayout(spacing: Spacing.s3))
+        let isChosen = model.chosenPlan?.postId == plan.postId
         return layout {
-            HStack(spacing: Spacing.s3) {
-                RoundedRectangle(cornerRadius: 12, style: .continuous)
-                    .fill(plan.kind?.tint ?? Theme.Color.appSurfaceSunken)
-                    .frame(width: 40, height: 40)
-                    .overlay(Icon(plan.kind?.icon ?? .users, size: 20, color: plan.kind?.color ?? Theme.Color.appTextSecondary))
-                    .accessibilityHidden(true)
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(plan.title)
-                        .planFont(.bodyStrong)
-                        .foregroundStyle(Theme.Color.appText)
-                        .fixedSize(horizontal: false, vertical: true)
-                    Text(PlanPastLines.planLine(plan)).planFont(.small).foregroundStyle(Theme.Color.appTextSecondary)
+            if beside {
+                Button { openNames(of: plan) } label: {
+                    planWords(plan)
+                        .padding(.vertical, 10)
+                        .contentShape(Rectangle())
                 }
-                .frame(maxWidth: .infinity, alignment: .leading)
+                .buttonStyle(.plain)
+                .accessibilityAddTraits(isChosen ? .isSelected : [])
+                .accessibilityIdentifier("planPastPick")
+            } else {
+                planWords(plan)
+                    .accessibilityElement(children: .combine)
             }
-            .accessibilityElement(children: .combine)
-            // Its names are open beside the list.
-            .accessibilityAddTraits(model.chosenPlan?.postId == plan.postId ? .isSelected : [])
-            Button("Invite all") {
-                // Its names are already open beside the list: who was taken out stays out.
-                guard model.chosenPlan?.postId != plan.postId || model.done != nil else { return }
-                model.choose(plan)
-            }
-            .planButton(.secondary, size: .small)
-            .fixedSize()
-            .accessibilityLabel("Invite all from \(plan.title)")
-            .accessibilityIdentifier("planPastInviteAll")
+            Button("Invite all") { openNames(of: plan) }
+                .planButton(.secondary, size: .small)
+                .fixedSize()
+                .accessibilityLabel("Invite all from \(plan.title)")
+                .accessibilityIdentifier("planPastInviteAll")
         }
-        .padding(.vertical, 10)
+        .padding(.vertical, beside ? 0 : 10)
         .background {
             // Its names are open beside the list.
-            if model.chosenPlan?.postId == plan.postId {
+            if isChosen {
                 RoundedRectangle(cornerRadius: Radii.md, style: .continuous)
                     .fill(Theme.Color.primary50)
                     .padding(.horizontal, -Spacing.s2)
@@ -328,6 +331,30 @@ struct PlanPastPeopleScreen: View {
         }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("planPastPlanRow")
+    }
+
+    private func planWords(_ plan: PlanPastPlanDTO) -> some View {
+        HStack(spacing: Spacing.s3) {
+            RoundedRectangle(cornerRadius: 12, style: .continuous)
+                .fill(plan.kind?.tint ?? Theme.Color.appSurfaceSunken)
+                .frame(width: 40, height: 40)
+                .overlay(Icon(plan.kind?.icon ?? .users, size: 20, color: plan.kind?.color ?? Theme.Color.appTextSecondary))
+                .accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(plan.title)
+                    .planFont(.bodyStrong)
+                    .foregroundStyle(Theme.Color.appText)
+                    .fixedSize(horizontal: false, vertical: true)
+                Text(PlanPastLines.planLine(plan)).planFont(.small).foregroundStyle(Theme.Color.appTextSecondary)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
+    }
+
+    /// Names already open beside the list stay as they are: who was taken out stays out.
+    private func openNames(of plan: PlanPastPlanDTO) {
+        guard model.chosenPlan?.postId != plan.postId || model.done != nil else { return }
+        model.choose(plan)
     }
 
     private var sendBar: some View {

@@ -34,6 +34,15 @@ final class MyOrdersViewModel {
         orders.filter(\.status.isOpen)
     }
 
+    /// The one to follow now: ready to pick up, else the soonest to be. One the business hasn't given a time yet counts as
+    /// half an hour away: after one about to be ready, before one booked for later. Of two alike, the newest.
+    var next: StorefrontOrderDTO? {
+        let soon = Date(timeIntervalSinceNow: 30 * 60)
+        return active.first { $0.status == .ready } ?? active
+            .map { (order: $0, due: StorefrontTime.date($0.readyByAt ?? $0.scheduledForAt) ?? soon) }
+            .min { $0.due < $1.due }?.order
+    }
+
     var past: [StorefrontOrderDTO] {
         orders.filter { !$0.status.isOpen }
     }
@@ -159,15 +168,39 @@ struct MyOrdersView: View {
             } detail: { id in
                 OrderTrackerView(orderId: id, onBack: closeOpened)
             } placeholder: {
-                BesideListNote(
-                    icon: .shoppingBag,
-                    line: "Pick an order to follow it here.",
-                    // As under the list's own heading; past orders come in pages, so they aren't counted.
-                    counts: viewModel.active.isEmpty ? [] : [.init(label: "On their way", value: viewModel.active.count)],
-                    identifier: "myOrders.besidePlaceholder"
-                )
+                besideNote
             }
         }
+    }
+
+    /// The order to follow now, in its row's words, with a button that opens it: its pickup code stays behind the tap.
+    /// With none on its way, what a tap does.
+    private var besideNote: BesideListNote {
+        guard let next = viewModel.next else {
+            return BesideListNote(
+                icon: .shoppingBag,
+                line: "Pick an order to follow it here.",
+                identifier: "myOrders.besidePlaceholder"
+            )
+        }
+        let count = viewModel.active.count
+        return BesideListNote(
+            icon: .shoppingBag,
+            title: Self.words(next),
+            line: [next.business.name, Self.inShort(next), Self.pickup(next)].compactMap { $0 }.joined(separator: "\n"),
+            // As under the list's own heading; past orders come in pages, so they aren't counted.
+            counts: count > 1 ? [.init(label: "On their way", value: count)] : [],
+            action: BesideListNote.Action(title: "Follow this order", identifier: "myOrders.openNext") { opened = next.id },
+            identifier: "myOrders.besidePlaceholder"
+        )
+    }
+
+    /// "2× Iced Latte, 1× Sourdough loaf and 3 more".
+    private static func inShort(_ order: StorefrontOrderDTO) -> String? {
+        guard !order.items.isEmpty else { return nil }
+        let more = order.items.count - 2
+        let items = order.items.prefix(2).map { "\($0.quantity)\u{00D7} \($0.name)" }.joined(separator: ", ")
+        return more > 0 ? "\(items) and \(more) more" : items
     }
 
     private func closeOpened() {
@@ -270,8 +303,12 @@ struct MyOrdersView: View {
     private func what(_ order: StorefrontOrderDTO) -> String {
         let items = order.items.map { "\($0.quantity)\u{00D7} \($0.name)" }.joined(separator: ", ")
         let day = StorefrontTime.date(order.placedAt ?? order.createdAt)?.formatted(.dateTime.month(.abbreviated).day())
-        let pickup = order.status == .placed ? order.scheduledPickupText.map { "Pickup \($0)" } : nil
-        return [items, pickup ?? day].compactMap { $0 }.joined(separator: " \u{00B7} ")
+        return [items, Self.pickup(order) ?? day].compactMap { $0 }.joined(separator: " \u{00B7} ")
+    }
+
+    /// When it was asked for, while the business hasn't answered; from then on `words` says it.
+    private static func pickup(_ order: StorefrontOrderDTO) -> String? {
+        order.status == .placed ? order.scheduledPickupText.map { "Pickup \($0)" } : nil
     }
 
     /// Where an order stands, in the words its row shows (the Active segment's pickup rows say the same).
