@@ -24,8 +24,11 @@ import app.pantopus.android.data.api.services.StorefrontOrdersApi
 import app.pantopus.android.data.realtime.SocketManager
 import com.squareup.moshi.Moshi
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.mapNotNull
 import kotlinx.coroutines.flow.merge
@@ -177,16 +180,25 @@ open class StorefrontOrdersRepository
         open suspend fun settings(businessId: String): NetworkResult<CommerceSettingsDto> =
             safeApiCall { api.settings(businessId).commerceSettings }
 
+        private val _savedSettings = MutableSharedFlow<Pair<String, CommerceSettingsDto>>(extraBufferCapacity = 4)
+
+        /** By business id, as the server answered a change made on this phone: the side menu's line follows at once. */
+        open val savedSettings: SharedFlow<Pair<String, CommerceSettingsDto>> = _savedSettings.asSharedFlow()
+
         /** Sends only the keys in [changes]; a null value goes as an explicit null, which clears it. */
         open suspend fun updateSettings(
             businessId: String,
             changes: Map<String, Any?>,
-        ): NetworkResult<CommerceSettingsDto> =
-            safeApiCall {
-                val json = JSONObject()
-                changes.forEach { (key, value) -> json.put(key, value ?: JSONObject.NULL) }
-                api.updateSettings(businessId, json.toString().toRequestBody(JSON)).commerceSettings
-            }
+        ): NetworkResult<CommerceSettingsDto> {
+            val result =
+                safeApiCall {
+                    val json = JSONObject()
+                    changes.forEach { (key, value) -> json.put(key, value ?: JSONObject.NULL) }
+                    api.updateSettings(businessId, json.toString().toRequestBody(JSON)).commerceSettings
+                }
+            (result as? NetworkResult.Success)?.let { _savedSettings.tryEmit(businessId to it.data) }
+            return result
+        }
 
         // ---- the business's live room ----
 

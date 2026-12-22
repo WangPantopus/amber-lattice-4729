@@ -9,6 +9,8 @@ import app.pantopus.android.data.api.net.NetworkResult
 import app.pantopus.android.data.auth.AuthRepository
 import app.pantopus.android.data.businesses.BusinessesRepository
 import app.pantopus.android.data.homes.HomesRepository
+import app.pantopus.android.data.orders.StorefrontOrdersRepository
+import app.pantopus.android.ui.components.BusinessOrdersNow
 import app.pantopus.android.ui.components.NavigationDrawerAccess
 import app.pantopus.android.ui.components.NavigationDrawerAccessReader
 import app.pantopus.android.ui.components.NavigationDrawerContext
@@ -75,6 +77,7 @@ class NavigationDrawerSwitcherViewModel
         private val homesRepository: HomesRepository,
         private val businessesRepository: BusinessesRepository,
         private val accessReader: NavigationDrawerAccessReader,
+        orders: StorefrontOrdersRepository,
         @ApplicationContext context: Context,
     ) : ViewModel() {
         private val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
@@ -92,6 +95,15 @@ class NavigationDrawerSwitcherViewModel
                         _state.value = NavigationDrawerSwitcherState()
                         if (signedIn != null) load()
                     }
+            }
+            // Orders paused or taken again here: the line under the business's name says so before its next read.
+            viewModelScope.launch {
+                orders.savedSettings.collect { (businessId, saved) ->
+                    val key = "business:$businessId"
+                    val state = _state.value
+                    val known = state.access[key] ?: return@collect
+                    _state.value = state.copy(access = state.access + (key to known.copy(ordersNow = BusinessOrdersNow.of(saved))))
+                }
             }
         }
 
