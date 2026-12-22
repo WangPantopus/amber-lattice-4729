@@ -26,6 +26,8 @@ public struct BusinessPagesView: View {
     @State private var viewModel: BusinessPagesViewModel
     /// The page open beside the list, on a big screen. Elsewhere the host pushes it (`onOpenPage`).
     @State private var form = BesideForm<OpenPage>()
+    /// The list has its column beside the open page.
+    @State private var isBeside = false
     /// The open page is being saved or published: it stays, and the list waits, until that is done.
     @State private var isSavingOpenPage = false
     /// An older version of the open page, while the person is asked about the unsaved edits it would replace.
@@ -69,6 +71,7 @@ public struct BusinessPagesView: View {
                 list(beside: false)
             }
         }
+        .overlay(alignment: .bottom) { if listIsCovered { toast } }
         .background(Theme.Color.appBg)
         .offlineBanner(isOffline: !NetworkMonitor.shared.isOnline)
         .navigationTitle("Pages")
@@ -82,15 +85,18 @@ public struct BusinessPagesView: View {
                 .accessibilityLabel("Back")
                 .accessibilityIdentifier("businessPages.back")
             }
-            ToolbarItem(placement: .topBarTrailing) {
-                Button {
-                    viewModel.showsAddForm.toggle()
-                } label: {
-                    Text(viewModel.showsAddForm ? "Cancel" : "Add page")
-                        .pantopusTextStyle(.small)
-                        .foregroundStyle(Theme.Color.primaryInk)
+            // Its form opens in the list, so not while the open page covers that.
+            if !listIsCovered {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button {
+                        viewModel.showsAddForm.toggle()
+                    } label: {
+                        Text(viewModel.showsAddForm ? "Cancel" : "Add page")
+                            .pantopusTextStyle(.small)
+                            .foregroundStyle(Theme.Color.primaryInk)
+                    }
+                    .accessibilityIdentifier("businessPages.toggleAdd")
                 }
-                .accessibilityIdentifier("businessPages.toggleAdd")
             }
         }
         .task { await viewModel.load() }
@@ -133,16 +139,21 @@ public struct BusinessPagesView: View {
     private func list(beside: Bool) -> some View {
         ZStack(alignment: .bottom) {
             content(beside: beside)
-            if let toast = viewModel.toastMessage {
-                ToastView(message: ToastMessage(text: toast, kind: .neutral))
-                    .padding(.bottom, Spacing.s16)
-                    .dismissToast(after: toast, minimum: 2) {
-                        viewModel.toastMessage = nil
-                    }
-            }
+            if !listIsCovered { toast }
         }
         .refreshable { await viewModel.refresh() }
         .disabled(isSavingOpenPage)
+        .onChange(of: beside, initial: true) { _, now in isBeside = now }
+    }
+
+    @ViewBuilder private var toast: some View {
+        if let toast = viewModel.toastMessage {
+            ToastView(message: ToastMessage(text: toast, kind: .neutral))
+                .padding(.bottom, Spacing.s16)
+                .dismissToast(after: toast, minimum: 2) {
+                    viewModel.toastMessage = nil
+                }
+        }
     }
 
     // MARK: - States
@@ -351,6 +362,11 @@ private extension BusinessPagesView {
         }
     }
 
+    /// The window has become too narrow for both: the open page is over the list, which waits behind it.
+    var listIsCovered: Bool {
+        form.item != nil && !isBeside
+    }
+
     var opened: Binding<OpenPage?> {
         Binding(get: { form.item }, set: { page in if canMove() { form.show(page) } })
     }
@@ -381,7 +397,7 @@ private extension BusinessPagesView {
     /// Beside the list while no page is open.
     @ViewBuilder var placeholder: some View {
         if case .loaded = viewModel.state {
-            Text("Pick a page to change what's on it and see how it looks.")
+            Text("Pick a page to see what's on it.")
                 .scaledFont(15)
                 .foregroundStyle(Theme.Color.appTextSecondary)
                 .multilineTextAlignment(.center)

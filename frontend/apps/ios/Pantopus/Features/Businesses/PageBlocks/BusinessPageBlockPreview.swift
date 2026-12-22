@@ -58,6 +58,7 @@ extension BusinessPageBlock {
 public struct BusinessPageBlockPreview: View {
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
+    @State private var statsWidth: CGFloat = 0
     private let block: BusinessPageBlock
     private let forVisitors: Bool
 
@@ -203,14 +204,16 @@ public struct BusinessPageBlockPreview: View {
                 .clipShape(RoundedRectangle(cornerRadius: Radii.md, style: .continuous))
             }
         }
+        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { statsWidth = $0 }
     }
 
-    /// Two across on a phone, as many as fit on a big screen.
+    /// Two across on a phone. On a big screen as many as fit, but no more columns than there are numbers.
     private var statColumns: [GridItem] {
-        guard dynamicTypeSize.isAccessibilitySize else {
-            return WideLayout.gridColumns(phone: 2, minimum: 140, spacing: Spacing.s2)
+        var count = usesVerticalActions ? 1 : 2
+        if WideLayout.isBigScreen, !dynamicTypeSize.isAccessibilitySize {
+            count = max(2, min(block.stats.count, Int((statsWidth + Spacing.s2) / (140 + Spacing.s2))))
         }
-        return Array(repeating: GridItem(spacing: Spacing.s2), count: usesVerticalActions ? 1 : 2)
+        return Array(repeating: GridItem(spacing: Spacing.s2), count: count)
     }
 
     @ViewBuilder private var embed: some View {

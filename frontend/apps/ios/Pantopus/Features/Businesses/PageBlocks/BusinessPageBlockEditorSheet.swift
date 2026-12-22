@@ -562,18 +562,24 @@ public struct BusinessPageBlockEditorSheet: View {
     }
 }
 
-/// The block as visitors get it, following its fields. Beside them only: on a phone the page's own preview shows it.
+/// The block as visitors would get it, following its fields. Beside them only: on a phone the page's own preview shows it.
 @MainActor
 private struct BlockDraftPreview: View {
     let block: BusinessPageBlock
     @Environment(\.wideColumnsSplit) private var isBeside
 
+    /// It is still being typed, so never "on your page".
+    private var words: String {
+        if !block.isVisible { return "Hidden from visitors" }
+        return block.showsToVisitors ? "How it will look" : "Visitors don't see this block"
+    }
+
     var body: some View {
         if isBeside {
             VStack(alignment: .leading, spacing: Spacing.s3) {
                 HStack(spacing: Spacing.s2) {
-                    Icon(block.isVisible ? .eye : .eyeOff, size: 16, color: Theme.Color.appTextSecondary)
-                    Text(block.isVisible ? "On your page" : "Hidden from visitors")
+                    Icon(block.isVisible && block.showsToVisitors ? .eye : .eyeOff, size: 16, color: Theme.Color.appTextSecondary)
+                    Text(words)
                         .scaledFont(12)
                         .foregroundStyle(Theme.Color.appTextSecondary)
                 }
