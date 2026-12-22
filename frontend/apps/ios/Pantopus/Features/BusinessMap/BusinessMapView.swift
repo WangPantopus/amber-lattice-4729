@@ -85,7 +85,7 @@ struct BusinessMapView: View {
                 }
             }
             // Opened on a place: its pin is above the sheet from the first frame.
-            .onAppear { if !aimed { aim(in: geo, wide: wide) } }
+            .onAppear { aim(in: geo, wide: wide) }
             .onChange(of: map.chosen?.id) { _, _ in glide(to: map.chosen?.coordinate, in: geo, wide: wide) }
             .onChange(of: map.searchedAddress) { _, now in
                 if let now, now.isAddress { glide(to: now.coordinate, in: geo, wide: wide) }

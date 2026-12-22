@@ -36,6 +36,9 @@ final class BusinessMapModel {
         didSet { if mapSize != oldValue { regroup() } }
     }
 
+    /// The part of the map its sheet leaves open, as fractions of its height: known when the screen appears.
+    @ObservationIgnored var openPart: (top: CGFloat, bottom: CGFloat) = (0, 1)
+
     /// The map is being moved (the rail fades meanwhile).
     var moving = false
     /// Counts the map's rests, so the list can follow the area.
@@ -380,29 +383,6 @@ final class BusinessMapModel {
         if ReinventedMapBox.near(middle, region.center) { return }
         fly(MKCoordinateRegion(center: middle, span: region.span), seconds: 0.45)
         glidingUntil = Date().addingTimeInterval(1.2)
-    }
-
-    /// Flies to a place at `span`, drawn in the middle of the part of the map left open. Before the map's first frame it
-    /// opens there.
-    func fly(to coordinate: CLLocationCoordinate2D, span: MKCoordinateSpan, openTop: CGFloat, openBottom: CGFloat) {
-        // MapKit widens what it is asked for to the screen's shape: on a phone held upright, taller.
-        let shape = mapSize.width > 0 ? Double(mapSize.height / mapSize.width) * cos(coordinate.latitude * .pi / 180) : 1
-        let tall = max(span.latitudeDelta, span.longitudeDelta * shape)
-        let middle = centre(putting: coordinate, tall: tall, openTop: openTop, openBottom: openBottom)
-        let target = MKCoordinateRegion(center: middle, span: span)
-        if region == nil { position = .region(target) } else { fly(target) }
-    }
-
-    /// Where the map's middle goes for a place to be drawn in the middle of the part left open, with `tall` degrees of
-    /// latitude on the screen.
-    private func centre(
-        putting coordinate: CLLocationCoordinate2D,
-        tall: Double,
-        openTop: CGFloat,
-        openBottom: CGFloat
-    ) -> CLLocationCoordinate2D {
-        let latitude = coordinate.latitude - (0.5 - Double((openTop + openBottom) / 2)) * tall
-        return CLLocationCoordinate2D(latitude: min(max(latitude, -85), 85), longitude: coordinate.longitude)
     }
 
     /// Locate me: the phone's own location, asked for the first time as the Pulse map asks; refused, the Pulse map's

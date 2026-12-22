@@ -50,7 +50,7 @@ final class BusinessMapListModel {
     /// A search made before the map had an area to search: it goes out with the map's first one.
     @ObservationIgnored private var waitsForArea = false
     /// Where the map is on its way to: the waiting search goes out once it rests there, not on the way.
-    @ObservationIgnored private var arrival: CLLocationCoordinate2D?
+    @ObservationIgnored private var arrival: ReinventedMapBox?
     @ObservationIgnored private var page = 1
     @ObservationIgnored private var filters = BusinessMapEndpoints.Filters()
     @ObservationIgnored private var readTask: Task<Void, Never>?
@@ -120,12 +120,19 @@ final class BusinessMapListModel {
     }
 
     /// What is typed, looked for where the map is going, once it is there.
-    func search(onArrivalAt point: CLLocationCoordinate2D) {
+    func search(onArrivalAt area: ReinventedMapBox) {
         searched = text
         forget()
         loading = true
         waitsForArea = true
-        arrival = point
+        arrival = area
+    }
+
+    /// The flight there is over by now. One the map never made (a finger held it, its first frame came late) isn't
+    /// waited for: looked for where the map stands, once that is a town.
+    func stopWaiting(at box: ReinventedMapBox?) {
+        guard waitsForArea, arrival != nil, let box, box.showsATown else { return }
+        read(box: box, page: 1)
     }
 
     /// What is typed, looked for now if the map is on a town, else on the first one it comes to.
@@ -140,8 +147,8 @@ final class BusinessMapListModel {
             if text != words || searched != nil { waitsForTown = nil } else if box.showsATown { search(in: box) }
         }
         guard waitsForArea else { return }
-        // Not on the country the map opens with, which holds the place too, nor on the way there.
-        if let arrival, !(box.showsATown && (byHand || box.holds(arrival))) { return }
+        // Not on what the map opens with, the country or the streets it was left on last time, nor on the way there.
+        if let arrival, !(box.showsATown && (byHand || box.shows(arrival))) { return }
         read(box: box, page: 1)
     }
 
@@ -346,5 +353,18 @@ private extension ReinventedMapBox {
         let up = (north - south) / 2 * 69
         let across = (east - west) / 2 * 69 * cos((south + north) / 2 * .pi / 180)
         return (up * up + across * across).squareRoot()
+    }
+}
+
+extension ReinventedMapBox {
+    /// The map came to rest on `asked`. MapKit widens what it is asked for to the screen's shape: the same middle, one side
+    /// as long as asked, the other longer.
+    func shows(_ asked: ReinventedMapBox) -> Bool {
+        let height = asked.north - asked.south, width = asked.east - asked.west
+        guard height > 0, width > 0 else { return false }
+        let zoom = min((north - south) / height, (east - west) / width)
+        return (0.8...1.3).contains(zoom)
+            && abs(north + south - asked.north - asked.south) < (north - south) / 10
+            && abs(east + west - asked.east - asked.west) < (east - west) / 10
     }
 }

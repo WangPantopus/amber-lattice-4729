@@ -40,7 +40,10 @@ extension BusinessMapView {
             guard !words.isEmpty else { return }
             list.text = words
             // With no place known there is nowhere to go: the words wait in the box until the map is on a town.
-            if let target { list.search(onArrivalAt: target) } else { list.searchOnATown(in: map.box) }
+            guard let target else { return list.searchOnATown(in: map.box) }
+            list.search(onArrivalAt: target)
+            try? await Task.sleep(for: .seconds(2))
+            if !Task.isCancelled { list.stopWaiting(at: map.box) }
         }
     }
 
@@ -239,6 +242,7 @@ extension BusinessMapView {
     /// Before the map's first frame: at the place it opens on, drawn in the middle of the part left open.
     func aim(in geo: GeometryProxy, wide: Bool) {
         map.mapSize = geo.size
+        map.openPart = openPart(in: geo, wide: wide)
         glide(to: map.chosen?.coordinate, in: geo, wide: wide)
         aimed = true
     }

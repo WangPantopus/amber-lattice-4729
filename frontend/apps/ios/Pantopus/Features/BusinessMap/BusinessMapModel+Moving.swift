@@ -11,12 +11,47 @@ import MapKit
 extension BusinessMapModel {
     /// Goes around `place` (else the person's home, else the phone); `wide` for a search, which looks further. Returns
     /// where it is going, nil when there is nowhere to go or the map is there already.
-    func fly(around place: CLLocationCoordinate2D?, wide: Bool) -> CLLocationCoordinate2D? {
+    func fly(around place: CLLocationCoordinate2D?, wide: Bool) -> ReinventedMapBox? {
         guard let centre = place ?? origin?.coordinate else { return nil }
-        let target = MKCoordinateRegion(center: centre, span: wide ? Self.areaSpan : Self.townSpan)
-        if let region, ReinventedMapBox(region).isAbout(ReinventedMapBox(target)) { return nil }
+        let span = wide ? Self.areaSpan : Self.townSpan
+        let target = area(putting: centre, span: span, openTop: openPart.top, openBottom: openPart.bottom)
+        let asked = ReinventedMapBox(target)
+        if let region, ReinventedMapBox(region).shows(asked) { return nil }
         fly(target)
-        return centre
+        return asked
+    }
+
+    /// Flies to a place at `span`, drawn in the middle of the part of the map left open. Before the map's first frame it
+    /// opens there.
+    func fly(to coordinate: CLLocationCoordinate2D, span: MKCoordinateSpan, openTop: CGFloat, openBottom: CGFloat) {
+        let target = area(putting: coordinate, span: span, openTop: openTop, openBottom: openBottom)
+        if region == nil { position = .region(target) } else { fly(target) }
+    }
+
+    /// What the map is asked to show at `span` for a place to be drawn in the middle of the part left open.
+    private func area(
+        putting coordinate: CLLocationCoordinate2D,
+        span: MKCoordinateSpan,
+        openTop: CGFloat,
+        openBottom: CGFloat
+    ) -> MKCoordinateRegion {
+        // MapKit widens what it is asked for to the screen's shape: on a phone held upright, taller.
+        let shape = mapSize.width > 0 ? Double(mapSize.height / mapSize.width) * cos(coordinate.latitude * .pi / 180) : 1
+        let tall = max(span.latitudeDelta, span.longitudeDelta * shape)
+        let middle = centre(putting: coordinate, tall: tall, openTop: openTop, openBottom: openBottom)
+        return MKCoordinateRegion(center: middle, span: span)
+    }
+
+    /// Where the map's middle goes for a place to be drawn in the middle of the part left open, with `tall` degrees of
+    /// latitude on the screen.
+    func centre(
+        putting coordinate: CLLocationCoordinate2D,
+        tall: Double,
+        openTop: CGFloat,
+        openBottom: CGFloat
+    ) -> CLLocationCoordinate2D {
+        let latitude = coordinate.latitude - (0.5 - Double((openTop + openBottom) / 2)) * tall
+        return CLLocationCoordinate2D(latitude: min(max(latitude, -85), 85), longitude: coordinate.longitude)
     }
 
     /// A count bubble or a gathered pill: the map flies in, centred on it.
