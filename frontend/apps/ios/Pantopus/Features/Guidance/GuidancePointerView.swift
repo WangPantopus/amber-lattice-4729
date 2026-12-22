@@ -140,6 +140,7 @@ struct GuidancePointerView: View {
                         .padding(.horizontal, Spacing.s4)
                         .background(Theme.Color.appTextInverse.opacity(0.2), in: Capsule())
                         .contentShape(Capsule())
+                        .pointerLift(cornerRadius: Radii.pill)
                 }
                 .buttonStyle(.plain)
                 .accessibilityIdentifier("guidance.pointer.\(card.id.rawValue).ok")

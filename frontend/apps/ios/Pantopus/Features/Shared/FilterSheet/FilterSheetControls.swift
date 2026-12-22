@@ -125,6 +125,7 @@ struct FilterRadioControl: View {
                     .padding(.vertical, Spacing.s3)
                     .frame(minHeight: 44)
                     .contentShape(Rectangle())
+                    .pointerRowHover(cornerRadius: Radii.sm)
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel(option.label)
@@ -187,6 +188,7 @@ struct FilterMultiSelectControl: View {
                     .padding(.vertical, Spacing.s3)
                     .frame(minHeight: 44)
                     .contentShape(Rectangle())
+                    .pointerRowHover(cornerRadius: Radii.sm)
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel(option.label)
