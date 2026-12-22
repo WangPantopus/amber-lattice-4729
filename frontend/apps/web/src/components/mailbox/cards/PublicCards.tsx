@@ -486,6 +486,7 @@ function HowSendingWorks({
       <ul className={`${styles.how} ${className}`} data-testid="publicCardsHow">
         <li>Free, with no account and no app, for you or for them.</li>
         <li>You send the link yourself, so it comes from you. We don’t contact anyone.</li>
+        <li>Or print it at home: one sheet of paper folds twice into a card.</li>
         {ownPicture ? <li>Pick one of our pictures, or put your own on the front.</li> : null}
         {media ? <li>To put your own photo or voice in a card, sign in.{mediaFreeLimit ? ` Your first ${mediaFreeLimit} are free.` : ''}</li> : null}
       </ul>

@@ -33,7 +33,7 @@ function opensAt(until: string): string {
   return `${at.toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric' })}, at ${hour}`;
 }
 
-export default function CardDay({ kind, letter, readAt = 0, reminderHref, opening = false, openedOnce: opened = false, problem = null, reporting = false, sample = false, covered = false, hidden = false, onOpen, onReport, onSend, onStale, onClose }: {
+export default function CardDay({ kind, letter, readAt = 0, reminderHref, opening = false, openedOnce: opened = false, problem = null, reporting = false, sample = false, covered = false, hidden = false, onOpen, onReport, onSend, onStale, onClose, onKeep }: {
   /** What the link said it is before the card was read, so its own room is there from the first paint. */
   kind: string;
   /** What the server says of the card; null while it's being read. */
@@ -60,6 +60,8 @@ export default function CardDay({ kind, letter, readAt = 0, reminderHref, openin
   onStale?: () => void;
   /** Closes the sample. */
   onClose?: () => void;
+  /** Saves or prints it (CardKeep), once it's been opened. */
+  onKeep?: () => void;
 }) {
   const words = occasionWords(kind);
   const card = letter?.card ?? null;
@@ -206,7 +208,7 @@ export default function CardDay({ kind, letter, readAt = 0, reminderHref, openin
             </p>
             <p>
               {openedOnce && letter.expiresAt
-                ? `You can read it here again until ${new Date(letter.expiresAt).toLocaleDateString('en-US', { month: 'long', day: 'numeric' })}.`
+                ? <>You can read it here again until {new Date(letter.expiresAt).toLocaleDateString('en-US', { month: 'long', day: 'numeric' })}.{onKeep ? <>{' '}<button type="button" className={styles.textButton} onClick={onKeep} data-testid="cardDayKeep">Save or print it</button></> : null}</>
                 : 'Opening a card here never takes a password or a code.'}
               {' '}<Link href="/start">What is Pantopus?</Link>
             </p>

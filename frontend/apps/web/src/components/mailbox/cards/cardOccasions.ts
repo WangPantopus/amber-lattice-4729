@@ -69,7 +69,8 @@ const SEND = 'Pick a picture, write up to 300 letters on the back, sign it and s
 const NEEDS = { q: 'What do they need to open it?', a: 'Only the link. It opens in any browser, on a phone or a computer.' };
 const WHO = { q: 'Who can read it?', a: 'Anyone who has the link, so send it only to the person it’s for. You can take the card back from the browser you made it in.' };
 const OWN_PICTURE = { q: 'Can I put my own picture on it?', a: 'Yes. Choose the first picture, “Yours”, and place your photo in a frame. Only people with the link can see it, and it’s removed after the card’s 90 days, or as soon as you take the card back.' };
-const LASTS = { q: 'How long does it last?', a: 'The link works for 90 days from the day the card can be opened.' };
+const PRINT = { q: 'Can I print it?', a: 'Yes. Once it’s sealed, choose “Save or print”. It’s one sheet of ordinary paper, printed on one side, that folds twice into a card for an A2 envelope. Whoever you send it to can print it too.' };
+const LASTS = { q: 'How long does it last?', a: 'The link works for 90 days from the day the card can be opened. To keep the card, save it as a picture or print it.' };
 const free = (what: string) => ({ q: 'Is it free?', a: `Yes. Making ${what}, sending it and opening it are free, with no account and no app for either of you.` });
 const ANY_POSTMARK = 'postmark-any.webp';
 
@@ -107,7 +108,7 @@ const NEW_YEAR: OccasionWords = {
   },
   open: { button: 'Open your card' },
   back: (first) => `Send ${first} one back`,
-  questions: [free('a New Year card'), { q: 'When does it open?', a: null }, { q: 'How do I send it?', a: SEND }, NEEDS, WHO, LASTS],
+  questions: [free('a New Year card'), { q: 'When does it open?', a: null }, { q: 'How do I send it?', a: SEND }, NEEDS, WHO, PRINT, LASTS],
 };
 
 const VALENTINES: OccasionWords = {
@@ -144,14 +145,14 @@ const VALENTINES: OccasionWords = {
   },
   open: { button: 'Open your valentine', hint: 'Sealed with a kiss. Press and hold it.' },
   back: (first) => `Send ${first} one back`,
-  questions: [free('a valentine'), { q: 'When does it open?', a: null }, { q: 'How do I send it?', a: SEND }, NEEDS, WHO, LASTS],
+  questions: [free('a valentine'), { q: 'When does it open?', a: null }, { q: 'How do I send it?', a: SEND }, NEEDS, WHO, PRINT, LASTS],
 };
 
 const BIRTHDAY: OccasionWords = {
   after: {
     pageTitle: 'Free birthday card to write and send online | Pantopus',
     shareTitle: 'Send a birthday card they open with a candle',
-    description: 'Write a birthday card and send its link. They blow out the candle and it opens, right away or on the day. Free, with no account and no app.',
+    description: 'Write a birthday card with your own photo or a picture of ours. They blow out a candle to open it, or you print it at home. Free, with no account.',
     heading: 'A birthday card, written by you',
     lead: 'Pick a front and write on the back. They blow out a candle to open it.',
     opens: 'As soon as they tap the link you send, or at 7 a.m. on their birthday where they are, if you choose the day. Until then its page shows who it’s from, and nobody can read it.',
@@ -172,14 +173,14 @@ const BIRTHDAY: OccasionWords = {
   open: { button: 'Blow out the candle', hint: 'Make a wish.' },
   cheer: (to) => (to ? `Happy birthday, ${to}!` : 'Happy birthday!'),
   back: (first) => `Thank ${first}`,
-  questions: [free('a birthday card'), { q: 'When does it open?', a: null }, { q: 'How do I send it?', a: SEND }, NEEDS, WHO, LASTS],
+  questions: [free('a birthday card'), { q: 'When does it open?', a: null }, { q: 'How do I send it?', a: SEND }, NEEDS, WHO, PRINT, LASTS],
 };
 
 const THANKS: OccasionWords = {
   after: {
     pageTitle: 'Free thank-you card to write and send online | Pantopus',
     shareTitle: 'Send a thank-you card',
-    description: 'Write a thank-you card, sign it and send its link. It opens with one tap, in any browser. Free, with no account and no app.',
+    description: 'Write a thank-you card with your own photo or a picture of ours. Send its link, or print it at home. Free, with no account and no app.',
     heading: 'A thank-you card, in your own words',
     lead: 'Say what it was for. It opens with one tap.',
     opens: 'As soon as they tap the link you send. Thanks shouldn’t wait.',
@@ -194,7 +195,7 @@ const THANKS: OccasionWords = {
   questions: [
     free('a thank-you card'),
     { q: 'What should I write?', a: 'What it was for, and what you did with it or how it felt. One true sentence is enough. If you’re stuck, start with “It meant a lot that…”.' },
-    { q: 'How do I send it?', a: SEND }, NEEDS, WHO, LASTS,
+    { q: 'How do I send it?', a: SEND }, NEEDS, WHO, PRINT, LASTS,
   ],
 };
 
@@ -202,7 +203,7 @@ const MOVED: OccasionWords = {
   after: {
     pageTitle: 'Free “We’ve moved” card with your new address | Pantopus',
     shareTitle: 'Tell people you’ve moved',
-    description: 'Write one card, add your new address and send its link. They turn the key, read it and copy the address. Free, with no account and no app.',
+    description: 'Write one card with your new address, and your own photo if you like. Send its link, or print it at home. Free, with no account and no app.',
     heading: 'We’ve moved',
     lead: 'Write one card, add your new address and send it to the people who should have it.',
     opens: 'As soon as they tap the link you send.',
@@ -219,7 +220,7 @@ const MOVED: OccasionWords = {
     free('a “We’ve moved” card'),
     { q: 'Who sees my new address?', a: 'Anyone who opens the card. It isn’t in the message preview, or on the page before the card is opened. Leave it off if you’d rather people ask you for it.' },
     { q: 'Can I send one card to everyone?', a: 'Yes. One link works for as many people as you like, in a group chat or one at a time. Send it only to people you’d give your address to.' },
-    { q: 'How do I send it?', a: SEND }, NEEDS, LASTS,
+    { q: 'How do I send it?', a: SEND }, NEEDS, PRINT, LASTS,
   ],
 };
 
@@ -253,6 +254,16 @@ export function dayFromHere(days: number): string {
   const at = new Date();
   at.setDate(at.getDate() + days);
   return calendarDay(at);
+}
+
+/** When a birthday ("2027-01-16", any year) comes round after the one that is about now: at least half a year from today. */
+export function nextBirthday(day: string): string {
+  const [, month, born] = day.split('-').map(Number);
+  // February 29 is kept on the 28th: a calendar repeats the 29th only every fourth year.
+  const date = month === 2 ? Math.min(born, 28) : born;
+  let year = new Date().getFullYear();
+  while (new Date(year, month - 1, date).getTime() < Date.now() + 183 * 86_400_000) year += 1;
+  return `${year}-${String(month).padStart(2, '0')}-${String(date).padStart(2, '0')}`;
 }
 
 /** Whether this day hasn't come yet by Pacific time, for what the server draws; the browser goes by its own clock. */
