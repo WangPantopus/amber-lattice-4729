@@ -292,6 +292,7 @@ private struct ChangeEmailSheet: View {
         .onAppear { draft = current }
         .sendsOnCommandReturn("Submit", enabled: AuthValidation.email(draft) == nil) { onSubmit(draft) }
         .mailClosesOnEscape("Cancel", dropsWords: draft != current, perform: onCancel)
+        .keepsTypedWords(draft != current)
         .presentationDetentsFittingContentOnIPad([.medium])
     }
 }

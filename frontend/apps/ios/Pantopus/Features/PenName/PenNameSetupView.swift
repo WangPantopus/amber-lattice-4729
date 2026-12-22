@@ -158,6 +158,7 @@ struct PenNameSetupView: View {
             }
         }
         .task { await viewModel.load() }
+        .keepsTypedWords(!viewModel.trimmed.isEmpty)
         .accessibilityIdentifier("penNameSetup")
     }
 

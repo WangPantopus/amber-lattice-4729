@@ -94,6 +94,7 @@ struct ConnectSheet: View {
         .background(Theme.Color.appSurface)
         .presentationDragIndicator(.visible)
         .mailClosesOnEscape(dropsWords: !note.isEmpty || isWorking) { dismiss() }
+        .keepsTypedWords(!note.isEmpty || isWorking)
         .accessibilityIdentifier("connectSheet")
     }
 

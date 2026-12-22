@@ -18,9 +18,19 @@ struct CollectiveEventSetupSheet: View {
         self.onClose = onClose
     }
 
+    /// On a big screen neither Esc nor a tap beside the card drops what was changed; the ✕ does.
+    private var holdsChanges: Bool {
+        WideLayout.isBigScreen && !model.isUntouched
+    }
+
     var body: some View {
         VStack(spacing: Spacing.s0) {
-            BizSheetHeader(title: "Collective booking", subhead: "Every required member must be free at the same time.", onClose: onClose)
+            BizSheetHeader(
+                title: "Collective booking",
+                subhead: "Every required member must be free at the same time.",
+                escCloses: !holdsChanges,
+                onClose: onClose
+            )
             content
             if case .ready = model.phase {
                 BizSheetFooter {
@@ -36,6 +46,7 @@ struct CollectiveEventSetupSheet: View {
         .background(Theme.Color.appBg)
         // A page's width on an iPad, so the members stand beside the rules; as tall as what it holds.
         .presentationSizingPageFittedOnIPad([.large], dragIndicator: .visible)
+        .keepsTypedWords(holdsChanges)
         .task { await model.load() }
     }
 

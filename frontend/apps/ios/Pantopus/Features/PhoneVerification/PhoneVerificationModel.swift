@@ -34,6 +34,8 @@ final class PhoneVerificationModel: Identifiable {
     private(set) var againFrom = Date.distantPast
 
     private let api: APIClient
+    /// The number the form opened with: the account's own, or none.
+    private let numberAtFirst: String
     private let onVerified: @MainActor () -> Void
     /// When the first code for this number was asked for; nil until one goes out.
     private var firstSentAt: ContinuousClock.Instant?
@@ -45,6 +47,7 @@ final class PhoneVerificationModel: Identifiable {
     /// `number` is the one already on the account, when there is one to prove.
     init(number: String? = nil, api: APIClient = .shared, onVerified: @escaping @MainActor () -> Void) {
         phone = number ?? ""
+        numberAtFirst = number ?? ""
         self.api = api
         self.onVerified = onVerified
     }
@@ -52,6 +55,11 @@ final class PhoneVerificationModel: Identifiable {
     /// Ten digits or more: which numbers can be reached is the server's to say.
     var canSend: Bool {
         phone.filter(\.isNumber).count >= 10 && !isWorking
+    }
+
+    /// Closing would drop something: a number typed here, or a code already on its way.
+    var holdsWork: Bool {
+        step == .code || phone != numberAtFirst
     }
 
     func wait(now: Date) -> Int {

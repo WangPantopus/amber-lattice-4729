@@ -211,6 +211,7 @@ struct ProfileAskRecordScreen: View {
             }
             .mailClosesOnEscape(dropsWords: !model.text.isEmpty, perform: onClose)
         }
+        .keepsTypedWords(!model.text.isEmpty)
         .task { await model.load() }
         .accessibilityIdentifier("profileAskRecord")
     }

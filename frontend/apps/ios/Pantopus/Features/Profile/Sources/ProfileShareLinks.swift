@@ -266,6 +266,7 @@ struct ProfileShareLinkEditor: View {
             }
             .mailClosesOnEscape("Cancel", dropsWords: working || trimmedName != (link?.name ?? ""), perform: onClose)
         }
+        .keepsTypedWords(working || trimmedName != (link?.name ?? ""))
         .onAppear(perform: fill)
         .alert("Delete \(link?.name ?? "this link")?", isPresented: $confirmDelete) {
             Button("Cancel", role: .cancel) {}
