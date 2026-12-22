@@ -418,6 +418,7 @@ private struct AssistantMemoryEditor: View {
             }
         }
         .frame(idealHeight: formHeight)
+        .keepsTypedWords(text != row.fact)
         .presentationDetentsFittingContentOnIPad([.medium, .large])
         .onAppear { focused = true }
         .onChange(of: text) { _, _ in error = nil }

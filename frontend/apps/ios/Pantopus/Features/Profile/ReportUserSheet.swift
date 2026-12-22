@@ -267,6 +267,7 @@ public struct ReportUserSheet: View {
             }
         }
         .modifier(ReportCardSize())
+        .keepsTypedWords(!viewModel.details.isEmpty || viewModel.state == .submitting)
         .presentationDetentsFittingContentOnIPad([.large])
     }
 

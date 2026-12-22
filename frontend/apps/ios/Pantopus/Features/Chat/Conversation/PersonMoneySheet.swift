@@ -57,7 +57,7 @@ struct PersonMoneySheet: View {
             )
         }
         .frame(idealHeight: viewModel.mode == .request ? formHeight + quoteHeight : formHeight)
-        .interactiveDismissDisabled(viewModel.isSending)
+        .keepsTypedWords(!viewModel.amountText.isEmpty || !viewModel.whatFor.isEmpty, isBusy: viewModel.isSending)
         .accessibilityIdentifier("personMoney.sheet")
     }
 
