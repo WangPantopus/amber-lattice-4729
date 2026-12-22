@@ -176,7 +176,8 @@ struct SavedPlaceRootView: View {
     }
 
     /// The one next step: make the saved address their Home. On a wide screen the buttons sit beside the words, so they
-    /// don't run across the window.
+    /// don't run across the window. Each part has the card's side padding, not the card, so its columns are the facts'
+    /// columns: they split at the same width, on the same side of the open iPhone Duo's fold.
     private var nextStep: some View {
         PlaceColumns {
             HStack(alignment: .top, spacing: 12) {
@@ -199,6 +200,7 @@ struct SavedPlaceRootView: View {
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.horizontal, Spacing.s4)
             .placeColumn(.leading, order: 0)
             VStack(spacing: Spacing.s3) {
                 PrimaryButton(title: "Set up this Home") { onSetUpHome() }
@@ -214,6 +216,7 @@ struct SavedPlaceRootView: View {
                 .accessibilityIdentifier("place.savedRoot.lookUp")
             }
             .modifier(PlaceColumnGap(oneColumn: Spacing.s3, twoColumns: 0))
+            .padding(.horizontal, Spacing.s4)
             .placeColumn(.trailing, order: 1)
             HStack(spacing: 6) {
                 Icon(.shieldCheck, size: 14, strokeWidth: 2.25, color: Theme.Color.home)
@@ -223,10 +226,13 @@ struct SavedPlaceRootView: View {
             }
             .accessibilityElement(children: .combine)
             .padding(.top, Spacing.s3)
+            .padding(.horizontal, Spacing.s4)
             .placeColumn(.leading, order: 2)
         }
-        .padding(Spacing.s4)
+        .padding(.vertical, Spacing.s4)
         .placeCard()
+        // One place in VoiceOver's order: its parts and the facts' sections below count from the same number.
+        .accessibilityElement(children: .contain)
     }
 
     /// The facts, in the server's order; a glance row's tap scrolls to its card.

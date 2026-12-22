@@ -219,7 +219,8 @@ final class PlanComposerModel {
             latitude: point.latitude,
             longitude: point.longitude
         )),
-            let city = reply.normalized.city, !city.isEmpty {
+            // Another place may have been picked while this one's area was read.
+            previewAreaPlace == place, let city = reply.normalized.city, !city.isEmpty {
             previewArea = "Near \(city)"
         }
     }
