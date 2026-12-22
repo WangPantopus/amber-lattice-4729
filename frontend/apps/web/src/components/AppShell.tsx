@@ -211,9 +211,14 @@ const INITIAL_APP_STATE: AppShellState = {
 // page in the same keyed <main>, so the page mounts once.
 function shellFrame(content: React.ReactNode) {
   return (
-    // The script sets --desktop-sidebar on this element before React loads.
+    // The script sets --desktop-sidebar on this element before React loads. Only the server's HTML runs it: one that
+    // React draws in the browser never runs, so there it is plain text, which React doesn't warn about.
     <div className="min-h-screen bg-app text-app" suppressHydrationWarning>
-      <script dangerouslySetInnerHTML={{ __html: COLLAPSED_SIDEBAR_SCRIPT }} />
+      <script
+        type={typeof window === 'undefined' ? undefined : 'text/plain'}
+        suppressHydrationWarning
+        dangerouslySetInnerHTML={{ __html: COLLAPSED_SIDEBAR_SCRIPT }}
+      />
       <header className="fixed top-0 left-0 right-0 md:left-[64px] lg:left-[var(--desktop-sidebar,240px)] h-14 bg-surface border-b border-app z-50" />
       <aside className="hidden md:block fixed top-0 left-0 bottom-0 md:w-[64px] lg:w-[var(--desktop-sidebar,240px)] bg-surface border-r border-app z-40">
         <div className="h-14 border-b border-app" />
@@ -461,7 +466,7 @@ function AppShellInner({ children, publicPage = false }: { children: React.React
 
   // Prefetch notifications when user hovers/focuses the bell in the top bar.
   const prefetchNotifications = useCallback(() => {
-    router.prefetch('/app/notifications');
+    router.prefetch('/app/notifications', { kind: 'full' });
     // Must match useInfiniteQuery on /app/notifications: same key + InfiniteData shape.
     // Older prefetchQuery used this key family with a flat API payload and crashed hasNextPage (pages.length).
     queryClient.prefetchInfiniteQuery({
@@ -967,7 +972,9 @@ export function PersonalSidebarContent({ currentPath, showLabels, chatUnread, ma
 
   // ── Prefetch on hover/focus of primary nav items ──────────
   // Each prefetcher:
-  //  1. router.prefetch() → warms the Next.js route bundle + RSC payload
+  //  1. router.prefetch() → warms the Next.js route bundle + RSC payload. `kind: 'full'`
+  //     asks for the whole page, so opening it waits for nothing; on its own the call
+  //     loads only a page's frame, up to its first loading screen.
   //  2. queryClient.prefetchQuery() → warms the React Query cache (where
   //     the destination page's query key is known ahead of time)
   // Place, Today and Messages warm their screen's own query definition, so
@@ -979,28 +986,28 @@ export function PersonalSidebarContent({ currentPath, showLabels, chatUnread, ma
   // Place — warm the route bundle + the primary-home query (the
   // intelligence query key needs the home id, not known on hover).
   const prefetchPlace = useCallback(() => {
-    router.prefetch('/app/place');
+    router.prefetch('/app/place', { kind: 'full' });
     queryClient.prefetchQuery(primaryHomeQuery());
   }, [router, queryClient]);
 
   // Today — the briefing tab; the query key is known ahead of time.
   const prefetchToday = useCallback(() => {
-    router.prefetch('/app/today');
+    router.prefetch('/app/today', { kind: 'full' });
     queryClient.prefetchQuery(hubTodayQuery());
   }, [router, queryClient]);
 
   const prefetchNearby = useCallback(() => {
-    router.prefetch('/app/feed');
+    router.prefetch('/app/feed', { kind: 'full' });
   }, [router]);
 
   // Mail — the Mailbox's Me drawer (launch cut #10: only while Mailbox is on).
   const prefetchMail = useCallback(() => {
-    router.prefetch('/app/mailbox/personal');
+    router.prefetch('/app/mailbox/personal', { kind: 'full' });
   }, [router]);
 
   // Messages — the conversation list.
   const prefetchMessages = useCallback(() => {
-    router.prefetch('/app/chat');
+    router.prefetch('/app/chat', { kind: 'full' });
     // The list's reads and its encrypted copy load with Messages, so a first hover waits for them.
     void import('@/lib/conversations')
       .then(({ conversationsQuery }) => queryClient.prefetchQuery(conversationsQuery())).catch(() => {});
@@ -1009,14 +1016,14 @@ export function PersonalSidebarContent({ currentPath, showLabels, chatUnread, ma
   // Scheduling hub — the hub query key needs the active owner (resolved client-side
   // via the in-hub pillar switcher), so warm just the route bundle on hover.
   const prefetchScheduling = useCallback(() => {
-    router.prefetch('/app/scheduling');
+    router.prefetch('/app/scheduling', { kind: 'full' });
   }, [router]);
 
   // Audience destination — unified-IA §3.1 + §3.6. Gated per-user behind
   // audience_profile (P0.8) so users without access don't see a 6th tab. Asked only while Beacon is on.
   const audienceFlag = useFeatureFlagState('audience_profile', { enabled: launchFeatures.beacon });
   const prefetchAudience = useCallback(() => {
-    router.prefetch('/app/audience');
+    router.prefetch('/app/audience', { kind: 'full' });
     queryClient.prefetchQuery({
       queryKey: queryKeys.audienceMe(),
       queryFn: () => api.personas.getMyPersona().catch(() => null),
@@ -1040,8 +1047,8 @@ export function PersonalSidebarContent({ currentPath, showLabels, chatUnread, ma
       <SidebarItem icon={NavIcons.today} label="Today" active={startsWith('/app/today') || startsWith('/app/hub/today')} onClick={() => go('/app/today')} onPrefetch={prefetchToday} showLabel={showLabels} testId="sidebar-today" />
       {/* The Pulse tab, named Nearby until the founder's November 7 decision (its test id stays). */}
       <SidebarItem icon={NavIcons.pulse} label="Pulse" active={startsWith('/app/feed') || startsWith('/app/beacons') || startsWith('/app/gigs') || startsWith('/app/marketplace')} onClick={() => go('/app/feed')} onPrefetch={prefetchNearby} showLabel={showLabels} testId="sidebar-nearby" />
-      {momentsOn && !reinventedOn && <SidebarItem icon={NavIcons.moments} label="Moments" active={startsWith('/app/moments')} onClick={() => go('/app/moments')} onPrefetch={() => router.prefetch('/app/moments')} showLabel={showLabels} accent="teal" accessory={newMoments ? <span aria-label="New Moments" className="h-2 w-2 rounded-full bg-teal-500"/> : undefined} testId="sidebar-moments" />}
-      {plansOn && <SidebarItem icon={NavIcons.plans} label="Plans" active={startsWith('/app/plans')} onClick={() => go('/app/plans')} onPrefetch={() => router.prefetch('/app/plans')} showLabel={showLabels} testId="sidebar-plans" />}
+      {momentsOn && !reinventedOn && <SidebarItem icon={NavIcons.moments} label="Moments" active={startsWith('/app/moments')} onClick={() => go('/app/moments')} onPrefetch={() => router.prefetch('/app/moments', { kind: 'full' })} showLabel={showLabels} accent="teal" accessory={newMoments ? <span aria-label="New Moments" className="h-2 w-2 rounded-full bg-teal-500"/> : undefined} testId="sidebar-moments" />}
+      {plansOn && <SidebarItem icon={NavIcons.plans} label="Plans" active={startsWith('/app/plans')} onClick={() => go('/app/plans')} onPrefetch={() => router.prefetch('/app/plans', { kind: 'full' })} showLabel={showLabels} testId="sidebar-plans" />}
       {launchFeatures.mailbox ? <SidebarItem icon={christmasMail ? NavIcons.christmasMail : NavIcons.mail} label="Mail" active={startsWith('/app/mailbox') && !(cardsOpen && onCards)} onClick={() => go('/app/mailbox/personal')} onPrefetch={prefetchMail} showLabel={showLabels} count={mailUnread} countLabel="unopened" testId="sidebar-mail" /> : null}
       {/* While Christmas cards are open (Mail's "Send a Christmas card" row shows), the send flow is one step away,
           right under Mail (TABCARD 2d, founder 2026-11-13). */}
@@ -1110,12 +1117,12 @@ function PersonalMenuSections({ rows, showLabels, phone, onNavigate }: { rows: P
   return (
     <div className="space-y-0.5" data-testid="personal-menu-sections">
       <SidebarSectionLabel label="Do" showLabel={showLabels} />
-      <SidebarItem icon={Store} label="Order, book & shop" active={onDoorway} onClick={() => go('/app/discover')} onPrefetch={() => router.prefetch('/app/discover')} showLabel={showLabels} testId="menu-order-book-shop" />
+      <SidebarItem icon={Store} label="Order, book & shop" active={onDoorway} onClick={() => go('/app/discover')} onPrefetch={() => router.prefetch('/app/discover', { kind: 'full' })} showLabel={showLabels} testId="menu-order-book-shop" />
       <SidebarItem icon={PlusCircle} label="Post or ask" onClick={() => { onNavigate(); openCreateSheet(); }} showLabel={showLabels} testId="menu-post-or-ask" />
-      <SidebarItem icon={Wallet} label="Pay & Wallet" active={onWallet} onClick={() => go('/app/wallet')} onPrefetch={() => router.prefetch('/app/wallet')} showLabel={showLabels} count={rows.toPayCount} countLabel="to pay" testId="menu-pay-wallet" />
+      <SidebarItem icon={Wallet} label="Pay & Wallet" active={onWallet} onClick={() => go('/app/wallet')} onPrefetch={() => router.prefetch('/app/wallet', { kind: 'full' })} showLabel={showLabels} count={rows.toPayCount} countLabel="to pay" testId="menu-pay-wallet" />
 
       <SidebarSectionLabel label="Activity" showLabel={showLabels} />
-      <SidebarItem icon={NavIcons.myOrders} label="Orders, bookings & rewards" wrap active={rows.isActivityRoute} onClick={() => go(activityHref())} onPrefetch={() => router.prefetch(activityHref())} showLabel={showLabels} count={rows.activityCount} countLabel="active" testId="menu-activity" />
+      <SidebarItem icon={NavIcons.myOrders} label="Orders, bookings & rewards" wrap active={rows.isActivityRoute} onClick={() => go(activityHref())} onPrefetch={() => router.prefetch(activityHref(), { kind: 'full' })} showLabel={showLabels} count={rows.activityCount} countLabel="active" testId="menu-activity" />
 
       <SidebarSectionLabel label="My places" showLabel={showLabels} />
       <SidebarItem icon={House} label={noHome ? 'Add your home' : 'My Homes'} active={onHomes} onClick={() => go(noHome ? '/app/homes/new' : '/app/homes')} showLabel={showLabels} testId="menu-my-homes" />

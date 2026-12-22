@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
-// The refresh cookie is path-scoped to /api/users/refresh, so this middleware
+// Next's proxy: it runs before every request the matcher below names. Next 15 called it the middleware, and so
+// do many comments elsewhere. The refresh cookie is path-scoped to /api/users/refresh, so this file
 // cannot see it and must never treat "access cookie missing" as "signed out".
 // An app document in that state renders with a recovery hint: its first script
 // refreshes the session in place (lib/session-refresh.ts) before anyone clears
@@ -100,7 +101,7 @@ function withRecoveryHint(req: NextRequest, res: NextResponse, onFail: string | 
 // page reads it on the server with the visitor's session. No other request may
 // ask for it, so client navigations and prefetches, whose payloads the router
 // keeps, never carry account data. Next hides its own navigation headers (RSC,
-// Next-Router-Prefetch) from middleware, and browsers before Sec-Fetch send none
+// Next-Router-Prefetch) from this file, and browsers before Sec-Fetch send none
 // of those either; a document navigation is also the only request that accepts HTML.
 function renderAppPage(req: NextRequest, pathname: string): NextResponse {
   const firstContent = isFirstContentRoute(pathname) && isDocumentRequest(req)
@@ -173,7 +174,7 @@ function appRoute(req: NextRequest, pathname: string): NextResponse {
   return renderAppPage(req, pathname);
 }
 
-export function middleware(req: NextRequest) {
+export function proxy(req: NextRequest) {
   const { pathname, search } = req.nextUrl;
 
   // Requests next.config.js rewrites to the API carry the edge secret, so the API trusts
