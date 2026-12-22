@@ -96,118 +96,13 @@ struct HomeInvitationDecisionView: View {
             }
             Button("Use another account") { accountSwitchLifetime = model.generation }
                 .shortPageButton()
-                .frame(minHeight: 44).disabled(model.isWorking).accessibilityIdentifier("homeInvitationSwitchAccount")
+                .frame(minHeight: 44)
+                .disabled(model.isWorking)
+                .accessibilityIdentifier("homeInvitationSwitchAccount")
         }
         .padding(Spacing.s5)
         .frame(maxWidth: .infinity, alignment: .leading)
         .shortPageCard()
-    }
-
-    /// The invitation on a big screen: what it is on the left, what it means and the answer on the right, a card each
-    /// (one each side of the Duo's fold); under each other where the window is narrow.
-    private func decision(_ context: HomeInvitationDecisionContext) -> some View {
-        WideColumns {
-            invitationCard(facts(context))
-                .placeColumn(.leading, order: 0)
-            invitationCard(answer(context))
-                .padding(.top, Spacing.s4)
-                .placeColumn(.trailing, order: 1, trimsTop: Spacing.s4)
-        }
-        .frame(maxWidth: 1040)
-        .wideColumnsMargins()
-        .padding(.vertical, Spacing.s5)
-        .frame(maxWidth: .infinity, minHeight: pageHeight)
-        .wideColumnsScreen()
-    }
-
-    private func invitationCard(_ content: some View) -> some View {
-        let shape = RoundedRectangle(cornerRadius: Radii.xl, style: .continuous)
-        return content
-            .padding(Spacing.s5)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .background(shape.fill(Theme.Color.appSurface))
-            .overlay(shape.strokeBorder(Theme.Color.appBorder, lineWidth: 1))
-    }
-
-    private func facts(_ context: HomeInvitationDecisionContext) -> some View {
-        VStack(alignment: .leading, spacing: Spacing.s4) {
-            Text(title).scaledFont(24, weight: .semibold).accessibilityIdentifier("homeInvitationHeading")
-            VStack(alignment: .leading, spacing: Spacing.s1) {
-                Text(context.homeLabel).scaledFont(20, weight: .semibold).accessibilityIdentifier("homeInvitationHome")
-                Text(context.city).scaledFont(16).foregroundStyle(Theme.Color.appTextSecondary)
-            }
-            fact("Invited by", context.inviter)
-            fact("Offered role", TokenAcceptViewModel.humanRole(context.role))
-            ForEach(Self.dates, id: \.0) { key, label in
-                if let raw = context.invitation[key]?.stringValue, let date = HomeInvitationValidation.date(raw) {
-                    fact(label, date.formatted(date: .abbreviated, time: .shortened))
-                }
-            }
-        }
-    }
-
-    private func fact(_ label: String, _ value: String) -> some View {
-        VStack(alignment: .leading, spacing: 2) {
-            Text(label).scaledFont(13).foregroundStyle(Theme.Color.appTextSecondary)
-            Text(value).scaledFont(16).foregroundStyle(Theme.Color.appText)
-        }
-        .accessibilityElement(children: .combine)
-    }
-
-    private func answer(_ context: HomeInvitationDecisionContext) -> some View {
-        VStack(alignment: .leading, spacing: Spacing.s4) {
-            Text(Self.meaning).scaledFont(16)
-            Text("Signed in as \(model.accountLabel)")
-                .scaledFont(14)
-                .foregroundStyle(Theme.Color.appTextSecondary)
-                .accessibilityIdentifier("homeInvitationAccount")
-            if let error = model.error {
-                Text(error).foregroundStyle(Theme.Color.error).accessibilityIdentifier("homeInvitationError")
-            }
-            VStack(spacing: Spacing.s3) {
-                acceptButton(context)
-                declineButton(context)
-                if model.error != nil {
-                    control("Reload", "homeInvitationReopen") { await onReopen() }
-                }
-            }
-            if model.isWorking { ProgressView("Checking your invitation…").accessibilityIdentifier("homeInvitationLoading") }
-            Button("Use another account") { accountSwitchLifetime = model.generation }
-                .frame(minHeight: 44)
-                .pointerHighlightsWords()
-                .disabled(model.isWorking)
-                .accessibilityIdentifier("homeInvitationSwitchAccount")
-        }
-    }
-
-    private static let dates = [
-        ("access_start_at", "Access starts"), ("access_end_at", "Access ends"), ("expires_at", "Invitation expires")
-    ]
-
-    private static let meaning = """
-    Household permissions determine what you can open or manage. \
-    This invitation gives you household access. To send messages between homes \
-    or get a residency letter, verify the address yourself.
-    """
-
-    private func acceptButton(_ context: HomeInvitationDecisionContext) -> some View {
-        Button("Accept invitation") {
-            confirm(.accept, context)
-        }
-        .shortPageButton(.primary)
-        .frame(minHeight: 44)
-        .disabled(!model.canDecide)
-        .accessibilityIdentifier("homeInvitationAccept")
-    }
-
-    private func declineButton(_ context: HomeInvitationDecisionContext) -> some View {
-        Button("Decline invitation") {
-            confirm(.decline, context)
-        }
-        .shortPageButton()
-        .frame(minHeight: 44)
-        .disabled(!model.canDecide)
-        .accessibilityIdentifier("homeInvitationDecline")
     }
 
     private func confirmationMessage(_ selected: Confirmation) -> String {
@@ -336,5 +231,116 @@ struct HomeInvitationDecisionView: View {
             .frame(minHeight: 44)
             .disabled(model.isWorking)
             .accessibilityIdentifier(identifier)
+    }
+}
+
+// MARK: - The invitation on a big screen
+
+extension HomeInvitationDecisionView {
+    /// The invitation on a big screen: what it is on the left, what it means and the answer on the right, a card each
+    /// (one each side of the Duo's fold); under each other where the window is narrow.
+    private func decision(_ context: HomeInvitationDecisionContext) -> some View {
+        WideColumns {
+            invitationCard(facts(context))
+                .placeColumn(.leading, order: 0)
+            invitationCard(answer(context))
+                .padding(.top, Spacing.s4)
+                .placeColumn(.trailing, order: 1, trimsTop: Spacing.s4)
+        }
+        .frame(maxWidth: 1040)
+        .wideColumnsMargins()
+        .padding(.vertical, Spacing.s5)
+        .frame(maxWidth: .infinity, minHeight: pageHeight)
+        .wideColumnsScreen()
+    }
+
+    private func invitationCard(_ content: some View) -> some View {
+        let shape = RoundedRectangle(cornerRadius: Radii.xl, style: .continuous)
+        return content
+            .padding(Spacing.s5)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(shape.fill(Theme.Color.appSurface))
+            .overlay(shape.strokeBorder(Theme.Color.appBorder, lineWidth: 1))
+    }
+
+    private func facts(_ context: HomeInvitationDecisionContext) -> some View {
+        VStack(alignment: .leading, spacing: Spacing.s4) {
+            Text(title).scaledFont(24, weight: .semibold).accessibilityIdentifier("homeInvitationHeading")
+            VStack(alignment: .leading, spacing: Spacing.s1) {
+                Text(context.homeLabel).scaledFont(20, weight: .semibold).accessibilityIdentifier("homeInvitationHome")
+                Text(context.city).scaledFont(16).foregroundStyle(Theme.Color.appTextSecondary)
+            }
+            fact("Invited by", context.inviter)
+            fact("Offered role", TokenAcceptViewModel.humanRole(context.role))
+            ForEach(Self.dates, id: \.0) { key, label in
+                if let raw = context.invitation[key]?.stringValue, let date = HomeInvitationValidation.date(raw) {
+                    fact(label, date.formatted(date: .abbreviated, time: .shortened))
+                }
+            }
+        }
+    }
+
+    private func fact(_ label: String, _ value: String) -> some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text(label).scaledFont(13).foregroundStyle(Theme.Color.appTextSecondary)
+            Text(value).scaledFont(16).foregroundStyle(Theme.Color.appText)
+        }
+        .accessibilityElement(children: .combine)
+    }
+
+    private func answer(_ context: HomeInvitationDecisionContext) -> some View {
+        VStack(alignment: .leading, spacing: Spacing.s4) {
+            Text(Self.meaning).scaledFont(16)
+            Text("Signed in as \(model.accountLabel)")
+                .scaledFont(14)
+                .foregroundStyle(Theme.Color.appTextSecondary)
+                .accessibilityIdentifier("homeInvitationAccount")
+            if let error = model.error {
+                Text(error).foregroundStyle(Theme.Color.error).accessibilityIdentifier("homeInvitationError")
+            }
+            VStack(spacing: Spacing.s3) {
+                acceptButton(context)
+                declineButton(context)
+                if model.error != nil {
+                    control("Reload", "homeInvitationReopen") { await onReopen() }
+                }
+            }
+            if model.isWorking { ProgressView("Checking your invitation…").accessibilityIdentifier("homeInvitationLoading") }
+            Button("Use another account") { accountSwitchLifetime = model.generation }
+                .frame(minHeight: 44)
+                .pointerHighlightsWords()
+                .disabled(model.isWorking)
+                .accessibilityIdentifier("homeInvitationSwitchAccount")
+        }
+    }
+
+    private static let dates = [
+        ("access_start_at", "Access starts"), ("access_end_at", "Access ends"), ("expires_at", "Invitation expires")
+    ]
+
+    private static let meaning = """
+    Household permissions determine what you can open or manage. \
+    This invitation gives you household access. To send messages between homes \
+    or get a residency letter, verify the address yourself.
+    """
+
+    private func acceptButton(_ context: HomeInvitationDecisionContext) -> some View {
+        Button("Accept invitation") {
+            confirm(.accept, context)
+        }
+        .shortPageButton(.primary)
+        .frame(minHeight: 44)
+        .disabled(!model.canDecide)
+        .accessibilityIdentifier("homeInvitationAccept")
+    }
+
+    private func declineButton(_ context: HomeInvitationDecisionContext) -> some View {
+        Button("Decline invitation") {
+            confirm(.decline, context)
+        }
+        .shortPageButton()
+        .frame(minHeight: 44)
+        .disabled(!model.canDecide)
+        .accessibilityIdentifier("homeInvitationDecline")
     }
 }
