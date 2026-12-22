@@ -408,25 +408,6 @@ final class FocusedTextKeeper {
     }
 }
 
-/// The responder the keyboard is typing into, found by asking the responder
-/// chain (an action sent to no target goes to the first responder).
-@MainActor
-private enum FirstResponder {
-    weak static var found: UIResponder?
-
-    static var current: UIResponder? {
-        found = nil
-        UIApplication.shared.sendAction(#selector(UIResponder.pantopusReportFirstResponder), to: nil, from: nil, for: nil)
-        return found
-    }
-}
-
-private extension UIResponder {
-    @objc func pantopusReportFirstResponder() {
-        FirstResponder.found = self
-    }
-}
-
 /// An area where a tap leaves the keyboard up, and with `alsoWhileScrolling`
 /// a drag too. Only touches on this screen count, not ones on a sheet that
 /// covers it.
