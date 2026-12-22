@@ -393,8 +393,9 @@ public final class PostGigV1ViewModel {
         state.form.photos.contains { $0.status == .uploading }
     }
 
-    public var isPostEnabled: Bool {
-        canAttemptSubmit && (state.form.hasAnyInput || !state.validationErrors.isEmpty)
+    /// Something is in the form that closing would lose. A photo on its way up, or a save that failed, doesn't change that.
+    public var hasUnsavedInput: Bool {
+        state.form.hasAnyInput || !state.validationErrors.isEmpty
     }
 
     public var canAttemptSubmit: Bool {
