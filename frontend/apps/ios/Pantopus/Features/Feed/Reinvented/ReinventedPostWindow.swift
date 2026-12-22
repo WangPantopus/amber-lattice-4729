@@ -205,7 +205,7 @@ struct ReinventedPostWindowHost: View {
     static let rail: CGFloat = 56
     /// The column of words, signals and replies (`ReinventedPostWindowColumn`).
     static let column: CGFloat = 360
-    /// A post with words only, a plan, a Heads-up, a kept card: a window this wide (PHASE-6 §8 O).
+    /// A post with words only, a plan, a Heads-up: a window this wide (PHASE-6 §8 O).
     static let postWidth: CGFloat = 520
     /// The narrowest phone today's viewer is drawn for: its card in the window is at least this wide.
     static let phone: CGFloat = 375
@@ -260,7 +260,7 @@ struct ReinventedPostWindowHost: View {
         .modifier(chrome(size: frame))
     }
 
-    /// A post in today's post screen (unedited), or a kept Moment's card, in a window 520 pt wide.
+    /// A post in today's post screen (unedited), a pinboard or a kept Moment (`shownSize`).
     private func pageWindow(size frame: CGSize) -> some View {
         VStack(spacing: Spacing.s0) {
             topBar(width: frame.width)
@@ -295,7 +295,7 @@ struct ReinventedPostWindowHost: View {
                     MomentPinboardView(id: board, window: model) { opened in leave { PinboardPrompt.shared.addPiece(to: opened) } }
                         .id(board)
                 } else if let kept = model.kept {
-                    ReinventedKeptItem(moment: kept, onClose: { model.close() }, onAuthor: keptAuthor(kept))
+                    ReinventedKeptItem(moment: kept, onClose: { model.close() }, onAuthor: keptAuthor(kept), laid: keptLayout)
                         .id(kept.id)
                 }
             }
@@ -434,22 +434,15 @@ struct ReinventedPostWindowHost: View {
         )
     }
 
-    /// A post's or a kept card's window: 520 pt wide (less on a narrow room), as tall as a Moment's.
-    private var pageSize: CGSize {
-        let room = halves.window
-        let height = max(min(room.height - 2 * Self.margin, Self.tallest), 320)
-        return CGSize(width: min(Self.postWidth, room.width - 2 * Self.gap), height: height)
-    }
-
     /// The open Duo's fold in this view's own points (the screen's, less the safe area's corner), nil on other screens.
-    private var fold: CGRect? {
+    var fold: CGRect? {
         guard duo.pose.isOpen, let fold = duo.fold else { return nil }
         return fold.offsetBy(dx: -duo.insets.leading, dy: -duo.insets.top)
     }
 
     /// Where the window may open: on the open Duo the screen half away from the list (held wide the right one, clear of
     /// the rail at its right edge; held tall the upper one), else the whole screen.
-    private var halves: (window: CGRect, whole: CGRect) {
+    var halves: (window: CGRect, whole: CGRect) {
         let whole = CGRect(origin: .zero, size: size)
         guard let fold else { return (whole, whole) }
         if fold.height > fold.width {
@@ -480,7 +473,7 @@ struct ReinventedPostWindowHost: View {
     /// under the tab bar or off an edge);
     /// on the open Duo a window dropped across the fold settles on the nearer screen.
     private func place(moved: CGSize) -> CGRect {
-        let window = model.watching == nil && model.postModel?.windowMedia == nil ? pageSize : layout.size
+        let window = shownSize
         let start = home(window).origin
         var x = start.x + moved.width
         var y = start.y + moved.height

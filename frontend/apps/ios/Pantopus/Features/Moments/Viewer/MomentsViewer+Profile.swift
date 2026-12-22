@@ -246,7 +246,7 @@ struct MomentsProfilePage: View {
         }
         // A ring tapped here would open a second viewer over the first: the Moment under this page is one close away.
         .environment(\.momentsRingsPlay, false)
-        .sheet(item: $shared) { SystemShareSheet(items: [$0.link]) }
+        .systemShareSheet(item: $shared) { [$0.link] }
         .accessibilityIdentifier("moments.viewer.profile")
     }
 

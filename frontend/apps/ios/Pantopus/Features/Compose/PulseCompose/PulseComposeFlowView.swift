@@ -70,6 +70,11 @@ public final class PulseComposeSession {
         studioDraft?.making?.closed(at: at)
     }
 
+    /// Something is written or picked in it that its own ✕ asks about, also while "Change" on a quote shows the first step.
+    var holdsChanges: Bool {
+        draft?.model.isDirty == true
+    }
+
     /// The post is going out: "Moment" waits. Taken then, the composer closed over a send that went on behind it, and
     /// the Studio offered the same picture and words again.
     fileprivate var isSending: Bool {

@@ -39,6 +39,8 @@ final class ReinventedCreateSwitch {
     /// "Moment or Post?", asked in the app window `id`: asked in another one, it moves there.
     struct Asking: Identifiable {
         let id: String
+        /// The button it was asked at, while that is in view: on a big screen it hangs from there. Nil for ⌘N.
+        var button: UUID?
     }
 
     static let shared = ReinventedCreateSwitch()
@@ -53,30 +55,39 @@ final class ReinventedCreateSwitch {
     @ObservationIgnored fileprivate weak var givenAudience: MomentsComposerModel?
     /// + was tapped: the new Pulse asks "Moment or Post?" (`ReinventedCreateChooser`), in the window it was tapped in.
     var choosing: Asking?
-    /// What was picked there; it opens once the sheet has gone (`openChosen`).
+    /// What was picked there; it opens once the question has gone (`openChosen`).
     @ObservationIgnored private var chosen: ReinventedCreateKind?
+    /// Or the row below Moment and Post that was.
+    @ObservationIgnored private var chosenTile: CreateOrAskTile?
 
     /// + was tapped: the new Pulse asks whether this is a Moment that disappears or a Post that stays.
-    func ask() {
-        chosen = nil
-        choosing = Asking(id: AppScenes.current?.session.persistentIdentifier ?? "")
+    func ask(at button: UUID? = nil) {
+        (chosen, chosenTile) = (nil, nil)
+        choosing = Asking(id: AppScenes.current?.session.persistentIdentifier ?? "", button: button)
     }
 
-    /// A choice in the sheet: it closes, and what was picked opens once it has gone (`openChosen`).
+    /// A choice in it: it closes, and what was picked opens once it has gone (`openChosen`).
     func choose(_ kind: ReinventedCreateKind) {
         chosen = kind
         choosing = nil
     }
 
-    /// The sheet has gone: the Studio (a Moment) or the composer (a Post) opens, or nothing when it was swiped away.
-    func openChosen() {
-        let kind = chosen
-        chosen = nil
+    func choose(_ tile: CreateOrAskTile) {
+        chosenTile = tile
+        choosing = nil
+    }
+
+    /// The question has gone: the Studio (a Moment) or the composer (a Post) opens, or nothing when it was put away. A row
+    /// below those two is given back, for the tabs to open.
+    func openChosen() -> CreateOrAskTile? {
+        let (kind, tile) = (chosen, chosenTile)
+        (chosen, chosenTile) = (nil, nil)
         switch kind {
         case .moment: openMoment(by: .chooser)
         case .post: startPost(by: .chooser)
         case nil: break
         }
+        return tile
     }
 
     /// Post was chosen from + itself: an empty composer.
@@ -185,6 +196,8 @@ extension MomentsComposerModel {
 struct ReinventedAddButton: View {
     /// In the sheet's header at full (PHASE-6 A4), still 44 pt to the finger.
     var small = false
+    /// This +: what it asks hangs from it on a big screen.
+    @State private var id = UUID()
 
     var body: some View {
         Icon(.plus, size: small ? 18 : 26, strokeWidth: 2.6, color: .white)
@@ -199,16 +212,17 @@ struct ReinventedAddButton: View {
                         UIImpactFeedbackGenerator(style: .medium).impactOccurred()
                         ReinventedCreateSwitch.shared.startPost(by: .hold)
                     }
-                    .exclusively(before: TapGesture().onEnded { ReinventedCreateSwitch.shared.ask() })
+                    .exclusively(before: TapGesture().onEnded { ReinventedCreateSwitch.shared.ask(at: id) })
             )
             .accessibilityElement()
             .accessibilityAddTraits(.isButton)
             .accessibilityLabel("Create")
             .accessibilityHint("Choose a Moment, which disappears in 24 hours, or a Post, which stays.")
-            .accessibilityAction { ReinventedCreateSwitch.shared.ask() }
+            .accessibilityAction { ReinventedCreateSwitch.shared.ask(at: id) }
             .accessibilityAction(named: "Moment") { ReinventedCreateSwitch.shared.openMoment(by: .chooser) }
             .accessibilityAction(named: "Post") { ReinventedCreateSwitch.shared.startPost(by: .chooser) }
             .accessibilityIdentifier("reinventedPulse.add")
+            .holdsCreateQuestion(askedAt: id)
     }
 }
 

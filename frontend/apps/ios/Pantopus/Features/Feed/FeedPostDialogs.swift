@@ -4,7 +4,7 @@
 //
 //  A Pulse card's ⋯ menu and the questions it leads to: the report reasons, "Delete post?" and "Mute …?". On phones the
 //  feed shows them, as before; on an iPad and the open Duo each card's ⋯ does, so they point at the post they are about
-//  (`DialogPlace`). Split out of `FeedPostActionSurfaces`.
+//  (`DialogPlace`). Split out of `FeedPostActionSurfaces`, and with it the share list its "Share…" opens.
 //
 
 import SwiftUI
@@ -209,5 +209,40 @@ struct FeedPostDialogs: ViewModifier {
         let _: Task<Void, Never> = Task(priority: nil) { @MainActor in
             await operation()
         }
+    }
+}
+
+/// A post's share: on an iPad Apple's list, from the card's own ⋯; on phones, the iPhone Duo included, the feed's sheet.
+@MainActor
+struct FeedPostShare: ViewModifier {
+    let viewModel: PulseFeedViewModel
+    @Binding var target: FeedShareTarget?
+    let place: DialogPlace
+
+    func body(content: Content) -> some View {
+        switch place {
+        case .screen:
+            content.sheet(item: Binding(get: { WideLayout.isPad ? nil : target }, set: { target = $0 })) { target in
+                SystemShareSheet(items: [target.url]) { record(target) }
+            }
+        case let .button(id):
+            if WideLayout.isPad {
+                content
+                    .systemShareSheet(
+                        isPresented: place.isPresented($target),
+                        // By the time it is done, nothing is being shared any more.
+                        onCompleted: { [target = target] in if let target { record(target) } },
+                        items: { target.map { [$0.url] } ?? [] }
+                    )
+                    // The card had scrolled away when its link was ready: nothing opens once it is back.
+                    .onAppear { if target?.id == id { target = nil } }
+            } else {
+                content
+            }
+        }
+    }
+
+    private func record(_ target: FeedShareTarget) {
+        Task { await viewModel.recordShare(postId: target.id, sessionId: target.sessionId) }
     }
 }
