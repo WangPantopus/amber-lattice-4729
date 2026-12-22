@@ -51,6 +51,10 @@ struct ProfileSourcesPage<Actions: View, OwnerTop: View, OwnerBottom: View>: Vie
     @State private var barHeight: CGFloat = 52
     /// Where the header's top is now in the scroll view (0 at rest, negative as the page scrolls up).
     @State private var headerTop: CGFloat = 0
+    /// The page's width, for whether its blocks go in two columns.
+    @State private var pageWidth: CGFloat = 0
+    /// The profile's reading width, grown with the text size as the profile's column is: the tabs keep it.
+    @ScaledMetric(relativeTo: .body) private var readingWidth: CGFloat = ProfileWidth.reading
     @Environment(\.dynamicTypeSize) private var typeSize
     @Environment(RootTabModel.self) private var rootTabs: RootTabModel?
 
@@ -116,6 +120,12 @@ struct ProfileSourcesPage<Actions: View, OwnerTop: View, OwnerBottom: View>: Vie
         sky == nil || headerTop < -(ProfileSourcesHeader<Actions>.skyBelowBar - 24)
     }
 
+    /// On a window that holds two phone-wide columns (an iPad), the page takes the whole width and its blocks go in two
+    /// columns under the header; one column everywhere else, as before.
+    private var blocksSplit: Bool {
+        WideLayout.splits(width: pageWidth, dynamicTypeSize: typeSize)
+    }
+
     /// The first tab (or the only content) is showing: it opens with the lead blocks and your tips.
     private var onFirstTab: Bool {
         selected == nil || selected?.key == content.tabs.first?.key
@@ -157,7 +167,11 @@ struct ProfileSourcesPage<Actions: View, OwnerTop: View, OwnerBottom: View>: Vie
                                     tabsPinned = $0 < topRoom
                                 }
                         }
-                        VStack(alignment: .leading, spacing: Spacing.s3) {
+                        // Two columns on a wide window, the blocks dealt in turn; a stack everywhere else.
+                        let blocksLayout = blocksSplit
+                            ? AnyLayout(ProfileBlockColumns(spacing: Spacing.s3))
+                            : AnyLayout(VStackLayout(alignment: .leading, spacing: Spacing.s3))
+                        blocksLayout {
                             if onFirstTab {
                                 ProfileBlockList(blocks: leadBlocks, context: context)
                                     .padding(.horizontal, Spacing.s4)
@@ -168,10 +182,21 @@ struct ProfileSourcesPage<Actions: View, OwnerTop: View, OwnerBottom: View>: Vie
                             tabContent
                         }
                         .padding(.top, Spacing.s3)
-                        .padding(.bottom, Spacing.s10)
+                        .padding(.bottom, footerText == nil ? Spacing.s10 : Spacing.s0)
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .background(Theme.Color.appBg)
+                        // A link's footer, under both columns on a wide window.
+                        if let footerText {
+                            Text(footerText)
+                                .scaledFont(13)
+                                .foregroundStyle(Theme.Color.appTextSecondary)
+                                .frame(maxWidth: .infinity)
+                                .padding(.top, Spacing.s4 + Spacing.s3)
+                                .padding(.bottom, Spacing.s10)
+                                .background(Theme.Color.appBg)
+                        }
                     }
+                    .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { pageWidth = $0 }
                 }
                 .ignoresSafeArea(edges: hasBar ? .top : [])
                 .onGeometryChange(for: CGFloat.self) { $0.safeAreaInsets.top } action: { topInset = $0 }
@@ -201,6 +226,9 @@ struct ProfileSourcesPage<Actions: View, OwnerTop: View, OwnerBottom: View>: Vie
                 }
             }
         }
+        // On a window wide enough for two columns the page takes the whole width (the header and tabs keep the
+        // profile's reading width inside it); else the profile's column.
+        .wideColumnsScreen()
         .profileColumn()
         .background(Theme.Color.appBg)
         .accessibilityIdentifier("profileSourcesPage")
@@ -247,13 +275,11 @@ struct ProfileSourcesPage<Actions: View, OwnerTop: View, OwnerBottom: View>: Vie
         ownerBottom()
             .padding(.horizontal, Spacing.s4)
             .padding(.top, Spacing.s3)
-        if let footer = content.page.footer {
-            Text(footer.text)
-                .scaledFont(13)
-                .foregroundStyle(Theme.Color.appTextSecondary)
-                .frame(maxWidth: .infinity)
-                .padding(.top, Spacing.s4)
-        }
+    }
+
+    /// A link's footer, under the page's blocks.
+    private var footerText: String? {
+        content.page.footer?.text
     }
 
     // MARK: - Tabs
@@ -279,6 +305,9 @@ struct ProfileSourcesPage<Actions: View, OwnerTop: View, OwnerBottom: View>: Vie
                 .accessibilityIdentifier("profileSourcesTab_\(tab.key.rawValue)")
             }
         }
+        // The tabs keep the profile's reading width on a page as wide as the window; the bar runs across it.
+        .frame(maxWidth: readingWidth)
+        .frame(maxWidth: .infinity)
         .background(Theme.Color.appSurface)
         .overlay(alignment: .top) { Rectangle().fill(Theme.Color.appBorder).frame(height: 1) }
         .overlay(alignment: .bottom) { Rectangle().fill(Theme.Color.appBorder).frame(height: 1) }
@@ -381,10 +410,65 @@ extension ProfileSourcesPage {
     }
 }
 
+enum ProfileWidth {
+    /// The profile's column: Apple's reading width, as the web holds its profile.
+    static let reading: CGFloat = 672
+}
+
 extension View {
     /// The profile's screens on a wide screen (an iPad, the open iPhone Duo): one centred column of Apple's reading
     /// width, as the web holds its profile, instead of the app's wider iPad column. On a phone nothing changes.
     @MainActor func profileColumn() -> some View {
-        readableColumn(width: 672)
+        readableColumn(width: ProfileWidth.reading)
+    }
+}
+
+/// The profile's blocks in two columns on a wide window, dealt in turn: the first left, the second right, the third
+/// left, and so on. A block keeps its column when one above it grows or shrinks (a filter, a picked month, a picture
+/// loading), and reading by position, as VoiceOver does, follows the written order row by row. The blocks bring their
+/// own 16-pt sides, which make the page's margins and the gap between the columns.
+struct ProfileBlockColumns: Layout {
+    /// Between blocks in a column, as the one-column stack has.
+    let spacing: CGFloat
+
+    /// The width asked for when none is offered: two phone-wide columns (`WideLayout.minimumColumn` each, which a
+    /// layout can't read off the main actor).
+    private static let idealWidth: CGFloat = 720
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache _: inout ()) -> CGSize {
+        let width = proposal.width ?? Self.idealWidth
+        return CGSize(width: width, height: arrange(width: width, subviews: subviews).height)
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal _: ProposedViewSize, subviews: Subviews, cache _: inout ()) {
+        let frames = arrange(width: bounds.width, subviews: subviews).frames
+        for (subview, frame) in zip(subviews, frames) {
+            subview.place(
+                at: CGPoint(x: bounds.minX + frame.minX, y: bounds.minY + frame.minY),
+                proposal: ProposedViewSize(width: frame.width, height: frame.height)
+            )
+        }
+    }
+
+    /// Each block's frame and the taller column's height. A block with no height (nothing to show) takes no room and
+    /// no turn.
+    private func arrange(width: CGFloat, subviews: Subviews) -> (frames: [CGRect], height: CGFloat) {
+        let column = (width / 2).rounded(.down)
+        var heights: [CGFloat] = [0, 0]
+        var started = [false, false]
+        var dealt = 0
+        var frames: [CGRect] = []
+        for subview in subviews {
+            let height = subview.sizeThatFits(ProposedViewSize(width: column, height: nil)).height
+            let side = dealt % 2
+            let top = started[side] && height > 0 ? heights[side] + spacing : heights[side]
+            frames.append(CGRect(x: side == 0 ? 0 : width - column, y: top, width: column, height: height))
+            if height > 0 {
+                heights[side] = top + height
+                started[side] = true
+                dealt += 1
+            }
+        }
+        return (frames, max(heights[0], heights[1]))
     }
 }

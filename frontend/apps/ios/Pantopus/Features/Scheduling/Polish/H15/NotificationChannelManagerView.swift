@@ -419,8 +419,7 @@ struct NotificationChannelManagerView: View {
         let promptVM = makePromptViewModel(for: frame)
         return NotificationChannelPromptView(viewModel: promptVM, showsCloseButton: true)
             .task { await promptVM.onAppear() }
-            .presentationDetents([.large, .fraction(0.75)])
-            .presentationDragIndicator(.visible)
+            .presentationDetentsFittingContentOnIPad([.large, .fraction(0.75)], dragIndicator: .visible)
     }
 
     /// Wraps `NotificationPermissionViewModel.init` with a `@MainActor` result

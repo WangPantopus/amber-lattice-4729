@@ -70,8 +70,7 @@ private struct SlotTakenSheetModifier: ViewModifier {
                 }
                 }
             )
-            .presentationDetents([.medium, .large])
-            .presentationDragIndicator(.visible)
+            .presentationDetentsFittingContentOnIPad([.medium, .large], dragIndicator: .visible)
         }
     }
 }
@@ -126,8 +125,7 @@ private struct AddToCalendarSheetModifier: ViewModifier {
                 onICSReady: { data in EdgeShare.presentICS(data) },
                 onDone: { item = nil }
             )
-            .presentationDetents([.medium, .large])
-            .presentationDragIndicator(.visible)
+            .presentationDetentsFittingContentOnIPad([.medium, .large], dragIndicator: .visible)
         }
     }
 

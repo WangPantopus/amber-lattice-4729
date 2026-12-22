@@ -440,7 +440,7 @@ public struct PublicProfileView: View {
                 onSend: { note in await viewModel.sendConnectionRequest(note: note) },
                 onFollow: { await viewModel.followFromConnectSheet() }
             )
-            .presentationDetents(typeSize.isAccessibilitySize ? [.large] : [.fraction(0.78), .large])
+            .presentationDetentsFittingContentOnIPad(typeSize.isAccessibilitySize ? [.large] : [.fraction(0.78), .large])
         }
     }
 

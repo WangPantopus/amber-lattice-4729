@@ -46,8 +46,7 @@ struct PhoneVerificationSheet: View {
             }
         }
         .interactiveDismissDisabled(model.isWorking)
-        .presentationDetents([.medium, .large])
-        .presentationDragIndicator(.visible)
+        .presentationDetentsFittingContentOnIPad([.medium, .large], dragIndicator: .visible)
         .dismissesKeyboardOnTapOutside()
         .accessibilityIdentifier("phoneVerify")
     }

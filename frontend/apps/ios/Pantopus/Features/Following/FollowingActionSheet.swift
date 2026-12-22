@@ -35,8 +35,7 @@ struct FollowingActionSheet: View {
         .padding(.vertical, Spacing.s3)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
         .background(Theme.Color.appSurfaceMuted)
-        .presentationDetents([.medium, .large])
-        .presentationDragIndicator(.visible)
+        .presentationDetentsFittingContentOnIPad([.medium, .large], dragIndicator: .visible)
     }
 
     // MARK: - Actions step (Frame 2)

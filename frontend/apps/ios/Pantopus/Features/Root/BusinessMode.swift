@@ -13,6 +13,17 @@
 
 import SwiftUI
 
+extension DeepLinkRouter.Destination {
+    /// A business's own link (its owner screens, orders, quotes, inbox, `?tab=` sections): it opens in Business Mode
+    /// for a person with a seat there (`RootTabView.opensInBusinessMode`).
+    var isBusinessLink: Bool {
+        switch self {
+        case .businessOwner, .businessOrders, .businessDispatch, .businessConversation, .businessOwnerSection: true
+        default: false
+        }
+    }
+}
+
 /// The business Business Mode is in, and what the person may open there.
 public struct BusinessModeState: Equatable {
     let id: String
@@ -69,6 +80,26 @@ enum BusinessSubTab: String, CaseIterable, Hashable {
         case .reviews: "Reviews"
         case .loyalty: "Loyalty & Offers"
         case .insights: "Insights"
+        }
+    }
+
+    /// Its icon in the sidebar: the one its row had in the business's side menu.
+    var icon: PantopusIcon {
+        switch self {
+        case .orders: .shoppingBag
+        case .bookings: .calendarCheck
+        case .quotes: .fileText
+        case .inbox: .inbox
+        case .items: .tag
+        case .hours: .calendarClock
+        case .registers: .monitor
+        case .money: .wallet
+        case .invoices: .receiptText
+        case .payments: .creditCard
+        case .customers: .usersRound
+        case .reviews: .star
+        case .loyalty: .ribbon
+        case .insights: .trendingUp
         }
     }
 

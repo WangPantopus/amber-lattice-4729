@@ -86,13 +86,16 @@ struct EdgeDock<Content: View>: View {
         VStack(spacing: Spacing.s2) {
             content
         }
+        // On an iPad the buttons keep a button's width; half folded like a book, they sit beside the Duo's fold.
+        .padBottomActionWidth()
+        .besideFold()
         .padding(.horizontal, Spacing.s4)
         .padding(.top, Spacing.s3)
         .padding(.bottom, Spacing.s2)
         .frame(maxWidth: .infinity)
         .background(.regularMaterial)
         .overlay(alignment: .top) {
-            Rectangle().fill(Theme.Color.appBorder).frame(height: 1)
+            Rectangle().fill(Theme.Color.appBorder).frame(height: 1).topBarSpansWindow()
         }
     }
 }

@@ -252,8 +252,7 @@ extension View {
     func penNameCardSheet(_ target: Binding<PenNameCardTarget?>, onDismiss: (() -> Void)? = nil) -> some View {
         sheet(item: target, onDismiss: onDismiss) { target in
             PenNameCardSheet(target: target)
-                .presentationDetents([.medium])
-                .presentationDragIndicator(.visible)
+                .presentationDetentsFittingContentOnIPad([.medium], dragIndicator: .visible)
         }
     }
 }

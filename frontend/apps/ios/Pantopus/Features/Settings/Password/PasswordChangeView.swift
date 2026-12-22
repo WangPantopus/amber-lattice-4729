@@ -53,6 +53,8 @@ public struct PasswordChangeView: View {
             .background(Theme.Color.appBg)
         }
         .background(Theme.Color.appBg)
+        // Half folded like a book, the form keeps to one page of the iPhone Duo instead of the crease.
+        .readableColumnBesideFold()
         .accessibilityIdentifier("passwordChange")
         .task { await viewModel.load() }
         .overlay(alignment: .bottom) {

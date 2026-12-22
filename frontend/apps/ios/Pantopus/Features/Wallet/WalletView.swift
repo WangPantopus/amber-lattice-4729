@@ -43,6 +43,9 @@ public struct WalletView: View {
     @State private var scanning = false
     /// A Pantopus link the scanner read, opened once the scanner is gone.
     @State private var scannedLink: URL?
+    /// Wave 4 (Step 6b): non-nil when the person received 2+ service payments and has no business page yet.
+    @State private var walletBusinessPromptCount: Int?
+    @State private var walletPromptDismissed = UserDefaults.standard.bool(forKey: "pantopus.wave4.walletPromptDismissed")
     private let onBack: () -> Void
     private let onOpenHistory: () -> Void
     private let onOpenTaxDocs: () -> Void
@@ -108,6 +111,7 @@ public struct WalletView: View {
         .offlineBanner(isOffline: !NetworkMonitor.shared.isOnline)
         .task { await viewModel.load() }
         .task { await toPay.load() }
+        .task { await loadBusinessUpgradePrompt() }
         .onReceive(NotificationCenter.default.publisher(for: .moneyCardsChanged)) { _ in
             Task { await toPay.load() }
         }
@@ -178,7 +182,66 @@ public struct WalletView: View {
                 onScan: { scanning = true }
             )
             PayWalletToPayCard(model: toPay, onOpenInvoice: openInvoice, onSeeAll: onOpenInvoices)
+            if !walletPromptDismissed, let paidCount = walletBusinessPromptCount {
+                walletBusinessUpgradeCard(paidCount: paidCount)
+            }
         }
+    }
+
+    private func loadBusinessUpgradePrompt() async {
+        guard !walletPromptDismissed else { return }
+        if let res = try? await APIClient.shared.request(
+            BusinessMapEndpoints.ownerPrompt(),
+            as: BusinessOwnerPromptResponse.self
+        ), res.showWalletPrompt {
+            walletBusinessPromptCount = res.receivedPersonPayments
+        }
+    }
+
+    private func walletBusinessUpgradeCard(paidCount: Int) -> some View {
+        VStack(alignment: .leading, spacing: Spacing.s2) {
+            HStack(alignment: .top, spacing: Spacing.s3) {
+                Icon(.store, size: 20, strokeWidth: 2, color: Theme.Color.primaryTint)
+                    .padding(Spacing.s2)
+                    .background(RoundedRectangle(cornerRadius: Radii.md).fill(Theme.Color.primary50))
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Upgrade to a Pantopus Business page")
+                        .pulseFont(sized: 14, weight: .bold)
+                        .foregroundStyle(Theme.Color.appText)
+                    Text(
+                        "You\u{2019}ve been paid \(paidCount) times for services here. "
+                            + "Make a free business page for branded invoices, a public profile, and verification."
+                    )
+                    .pulseFont(sized: 12)
+                    .foregroundStyle(Theme.Color.appTextSecondary)
+                }
+                Spacer(minLength: 0)
+                Button {
+                    walletPromptDismissed = true
+                    UserDefaults.standard.set(true, forKey: "pantopus.wave4.walletPromptDismissed")
+                } label: {
+                    Icon(.x, size: 16, strokeWidth: 2, color: Theme.Color.appTextSecondary)
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Dismiss")
+            }
+            Button {
+                DeepLinkRouter.shared.handle(path: "/businesses/new")
+            } label: {
+                Text("Create free business page")
+                    .pulseFont(sized: 13, weight: .semibold)
+                    .foregroundStyle(.white)
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, Spacing.s2)
+                    .background(RoundedRectangle(cornerRadius: Radii.md).fill(Theme.Color.primarySolid))
+            }
+            .buttonStyle(.plain)
+        }
+        .padding(Spacing.s4)
+        .background(RoundedRectangle(cornerRadius: Radii.lg).fill(Theme.Color.appSurface))
+        .overlay(RoundedRectangle(cornerRadius: Radii.lg).stroke(Theme.Color.appBorder, lineWidth: 1))
+        .padding(.top, Spacing.s3)
+        .accessibilityIdentifier("wallet.businessUpgradePrompt")
     }
 
     private func openInvoice(_ id: String) {
@@ -638,7 +701,7 @@ public struct WalletView: View {
         }
         .padding(Spacing.s5)
         .frame(maxWidth: .infinity)
-        .presentationDetents([.height(400)])
+        .presentationDetentsFittingContentOnIPad([.height(400)])
         .accessibilityIdentifier("wallet.withdrawSheet")
     }
 

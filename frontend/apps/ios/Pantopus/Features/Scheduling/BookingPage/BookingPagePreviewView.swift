@@ -126,6 +126,8 @@ private struct BookingPreviewBar: View {
         .background(Theme.Color.appText)
         // Dark under white words in dark mode too (appText is near white there).
         .environment(\.colorScheme, .light)
+        // On an iPad the exit x sits in the window's corner and the dark bar runs the window's width.
+        .topBarSpansWindow()
     }
 }
 

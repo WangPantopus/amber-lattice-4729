@@ -28,7 +28,8 @@ public enum BusinessDiscoveryEndpoints {
         openNow: Bool? = nil,
         ratingMin: Double? = nil,
         lat: Double? = nil,
-        lng: Double? = nil
+        lng: Double? = nil,
+        listings: Bool = false
     ) -> Endpoint {
         var query: [String: String] = [
             "page": String(page),
@@ -44,6 +45,7 @@ public enum BusinessDiscoveryEndpoints {
         if let ratingMin { query["rating_min"] = String(ratingMin) }
         if let lat { query["lat"] = String(lat) }
         if let lng { query["lon"] = String(lng) }
+        if listings { query["listings"] = "1" }
         return Endpoint(method: .get, path: "/api/businesses/search", query: query)
     }
 }

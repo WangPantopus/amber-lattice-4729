@@ -164,8 +164,10 @@ extension NavigationDrawerView {
     }
 
     private func pick(_ choice: NavigationDrawerSwitchChoice) {
-        viewModel.pick(choice)
-        dismiss()
-        onSwitch(choice)
+        clearing(NavigationDrawerClearing(switchTo: choice, from: viewModel.context)) {
+            viewModel.pick(choice)
+            dismiss()
+            onSwitch(choice)
+        }
     }
 }

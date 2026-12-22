@@ -50,6 +50,7 @@ struct MessageTemplateEditorView: View {
                 channel: model.channel
             ) { model.showPreview = false }
                 .presentationDetents([.large])
+                .presentationSizingPageOnIPad()
                 .presentationDragIndicator(.visible)
         }
         .confirmationDialog(

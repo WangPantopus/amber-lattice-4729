@@ -65,6 +65,12 @@ jobs:
           rm -rf "$work"
           ls -la "$RUNNER_TEMP/places-index"
 
+      - name: Check S3 venues mirror dry-run
+        if: github.event_name == 'pull_request'
+        run: |
+          node --check scripts/places/mirror-venues-s3.cjs
+          node scripts/places/mirror-venues-s3.cjs "$RUNNER_TEMP/places-index"
+
       - uses: actions/upload-artifact@v6
         with:
           name: places-index
@@ -90,3 +96,11 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: scripts/places/publish-index.sh "$RUNNER_TEMP/places-index"
+
+      - name: Mirror venues index to private S3 bucket
+        env:
+          BUSINESS_CATALOG_BUCKET: ${{ vars.BUSINESS_CATALOG_BUCKET }}
+          AWS_ACCESS_KEY_ID: ${{ secrets.BUSINESS_CATALOG_AWS_ACCESS_KEY_ID }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.BUSINESS_CATALOG_AWS_SECRET_ACCESS_KEY }}
+          AWS_DEFAULT_REGION: us-west-2
+        run: node scripts/places/mirror-venues-s3.cjs "$RUNNER_TEMP/places-index"

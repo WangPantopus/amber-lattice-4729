@@ -47,7 +47,7 @@ struct BookResourceView: View {
                 onSelect: { viewModel.applyAlternative($0) },
                 onPickAnotherTime: { viewModel.dismissConflict() }
             )
-            .presentationDetents([.medium, .large])
+            .presentationDetentsFittingContentOnIPad([.medium, .large])
         }
         .alert("Couldn't book", isPresented: saveErrorPresented) {
             Button("OK", role: .cancel) {}
@@ -238,12 +238,15 @@ struct BookResourceView: View {
         ) {
             Task { await viewModel.submit() }
         }
+        // On an iPad the buttons keep a button's width; half folded like a book, they sit beside the Duo's fold.
+        .padBottomActionWidth()
+        .besideFold()
         .padding(.horizontal, Spacing.s4)
         .padding(.top, Spacing.s2)
         .padding(.bottom, Spacing.s3)
         .background(Theme.Color.appSurface)
         .overlay(alignment: .top) {
-            Rectangle().fill(Theme.Color.appBorderSubtle).frame(height: 1)
+            Rectangle().fill(Theme.Color.appBorderSubtle).frame(height: 1).topBarSpansWindow()
         }
     }
 

@@ -160,7 +160,7 @@ class AddressSuggestions(
     }
 
     private companion object {
-        const val MIN_QUERY = 4
+        const val MIN_QUERY = 3
         const val DEBOUNCE_MS = 250L
     }
 }

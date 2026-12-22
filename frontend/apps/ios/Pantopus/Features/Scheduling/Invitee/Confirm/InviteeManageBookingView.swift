@@ -45,7 +45,7 @@ struct InviteeManageBookingView: View {
             .sheet(isPresented: $viewModel.showCancelSheet) { cancelSheet }
             .invoiceSheet($bill)
             .bookingCalendar(isPresented: $showAddToCalendar, event: viewModel.calendarEvent)
-            .navigationDestination(item: $viewModel.chat) { BookingChatScreen(chat: $0) }
+            .navigationDestination(item: $viewModel.chat) { BookingChatScreen(chat: $0).readableColumn() }
     }
 
     @ViewBuilder
@@ -398,8 +398,7 @@ struct InviteeManageBookingView: View {
             onConfirm: { reason in Task { await viewModel.cancel(reason: reason) } },
             onKeep: { viewModel.showCancelSheet = false }
         )
-        .presentationDetents([.fraction(0.65), .large])
-        .presentationDragIndicator(.visible)
+        .presentationDetentsFittingContentOnIPad([.fraction(0.65), .large], dragIndicator: .visible)
     }
 
     // MARK: - Loading / error

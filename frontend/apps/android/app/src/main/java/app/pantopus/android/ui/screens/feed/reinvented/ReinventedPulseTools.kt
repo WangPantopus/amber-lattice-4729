@@ -88,7 +88,8 @@ internal fun rememberPhoneTools(input: ReinventedToolsInput): ReinventedPhoneToo
                 input.onPlace(place)
                 if (input.height == ReinventedHeight.List) input.onHeight(ReinventedHeight.Middle)
                 scope.launch {
-                    input.camera.animate(CameraUpdateFactory.newLatLngZoom(LatLng(place.latitude, place.longitude), OPEN_ZOOM), MY_PLACE_MS)
+                    val zoom = if (place.isAddress) ADDRESS_PLACE_ZOOM else OPEN_ZOOM
+                    input.camera.animate(CameraUpdateFactory.newLatLngZoom(LatLng(place.latitude, place.longitude), zoom), MY_PLACE_MS)
                 }
             },
         )
@@ -205,3 +206,4 @@ internal fun BoxScope.ReinventedPhoneOverMap(
 }
 
 private const val MY_PLACE_MS = 600
+private const val ADDRESS_PLACE_ZOOM = 16f

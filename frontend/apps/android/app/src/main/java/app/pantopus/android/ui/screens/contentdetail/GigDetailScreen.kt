@@ -82,6 +82,8 @@ fun GigDetailScreen(
     onOpenPayouts: () -> Unit = {},
     /** The poster's profile, from the Posted by card. */
     onOpenProfile: ((String) -> Unit)? = null,
+    /** Wave 4 (Step 6b): opens Create Business from the post-Gig 60-second worker prompt. */
+    onCreateBusiness: () -> Unit = {},
     viewModel: GigDetailViewModel = hiltViewModel(),
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
@@ -362,6 +364,18 @@ fun GigDetailScreen(
         scrollFooter = {
             if (state is ContentDetailUiState.Loaded) {
                 GigLifecycleSections(viewModel)
+                if (viewModel.isCompletedWorker()) {
+                    app.pantopus.android.ui.components.GigWorkerBusinessPromptCard(
+                        onCreateBusiness = onCreateBusiness,
+                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp),
+                    )
+                }
+                if (viewModel.isCompletedOwner()) {
+                    app.pantopus.android.ui.components.GigOwnerInviteWorkerCard(
+                        workerName = null,
+                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp),
+                    )
+                }
                 // Bidder side — "Your bid" with Update / Withdraw and,
                 // while a counter-offer is live, Accept / Decline.
                 // Launch cut #4 (Open Gigs): bids and task Q&A are hidden.

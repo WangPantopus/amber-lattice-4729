@@ -42,8 +42,7 @@ struct TeamPerformanceView: View {
                 memberOptions: model.memberOptions,
                 accent: model.accent
             ) { applied in Task { await model.apply(applied) } }
-                .presentationDetents([.medium, .large])
-                .presentationDragIndicator(.visible)
+                .presentationDetentsFittingContentOnIPad([.medium, .large], dragIndicator: .visible)
         }
         .offlineBanner(isOffline: !NetworkMonitor.shared.isOnline)
     }

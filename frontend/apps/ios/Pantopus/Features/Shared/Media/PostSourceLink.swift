@@ -53,7 +53,8 @@ extension View {
     /// The browser sheet a `PostSourceLink` opens: the story at its outlet.
     func postSourceBrowser(_ opened: Binding<PostSource?>) -> some View {
         sheet(item: opened) { source in
-            PostSourceBrowser(url: source.url).ignoresSafeArea()
+            // Page-sized on an iPad, so a web page isn't phone-sized there.
+            PostSourceBrowser(url: source.url).ignoresSafeArea().presentationSizingPageOnIPad()
         }
     }
 }

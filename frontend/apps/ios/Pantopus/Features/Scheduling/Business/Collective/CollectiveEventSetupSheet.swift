@@ -32,8 +32,7 @@ struct CollectiveEventSetupSheet: View {
             }
         }
         .background(Theme.Color.appBg)
-        .presentationDetents([.large])
-        .presentationDragIndicator(.visible)
+        .presentationDetentsFittingContentOnIPad([.large], dragIndicator: .visible)
         .task { await model.load() }
     }
 

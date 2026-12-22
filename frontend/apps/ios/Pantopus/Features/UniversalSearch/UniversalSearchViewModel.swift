@@ -364,23 +364,6 @@ public final class UniversalSearchViewModel {
             }
     }
 
-    private func fetchBusinesses(query text: String, limit: Int) async throws -> [UniversalSearchResult] {
-        let response: UniversalSearchBusinessesResponse = try await api.request(
-            UniversalSearchEndpoints.businesses(query: text, limit: limit)
-        )
-        return response.businesses.map { business in
-            UniversalSearchResult(
-                id: business.id,
-                kind: .business,
-                title: business.name?.nonEmpty ?? business.username?.nonEmpty ?? "Business",
-                subtitle: business.businessType?.nonEmpty,
-                meta: Self.locality(city: business.city, state: business.state),
-                imageURL: business.profilePictureURL.flatMap(URL.init(string:)),
-                destination: .business(businessId: business.id)
-            )
-        }
-    }
-
     private func fetchHomes(query text: String, limit: Int) async throws -> [UniversalSearchResult] {
         let response: UniversalSearchHomesResponse = try await api.request(
             UniversalSearchEndpoints.homes(query: text, limit: limit)
@@ -466,5 +449,37 @@ extension UniversalSearchViewModel {
 
     func showItemsFailed(_ message: String) {
         state = .error(message: message)
+    }
+
+    func fetchBusinesses(query text: String, limit: Int) async throws -> [UniversalSearchResult] {
+        let includeListings = BusinessMapFlags.shared.isOn
+        let response: UniversalSearchBusinessesResponse = try await api.request(
+            UniversalSearchEndpoints.businesses(query: text, limit: limit, includeListings: includeListings)
+        )
+        let accounts = response.businesses.map { business in
+            UniversalSearchResult(
+                id: business.id,
+                kind: .business,
+                title: business.name?.nonEmpty ?? business.username?.nonEmpty ?? "Business",
+                subtitle: business.businessType?.nonEmpty,
+                meta: Self.locality(city: business.city, state: business.state),
+                imageURL: business.profilePictureURL.flatMap(URL.init(string:)),
+                destination: .business(businessId: business.id)
+            )
+        }
+        let catalogRows = (response.listings ?? []).map { listing in
+            let dist = listing.distanceM.map { BusinessMapWords.distance(meters: $0) }
+            let meta = listing.servesArea ? (listing.city ?? "Serves this area") : (dist ?? listing.city)
+            return UniversalSearchResult(
+                id: "listing:\(listing.id)",
+                kind: .business,
+                title: listing.name,
+                subtitle: listing.category,
+                meta: meta,
+                imageURL: nil,
+                destination: .businessListing(listingId: listing.id)
+            )
+        }
+        return Array((accounts + catalogRows).prefix(limit))
     }
 }

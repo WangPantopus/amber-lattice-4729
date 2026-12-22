@@ -57,8 +57,7 @@ public struct PrivacyView: View {
                 onCancel: { viewModel.dismissDeleteSheet() },
                 onConfirm: { await viewModel.confirmDeleteAccount() }
             )
-            .presentationDetents([.large])
-            .presentationDragIndicator(.visible)
+            .presentationDetentsFittingContentOnIPad([.large], dragIndicator: .visible)
             .interactiveDismissDisabled(viewModel.isDeletingAccount)
         }
         .overlay(alignment: .bottom) {

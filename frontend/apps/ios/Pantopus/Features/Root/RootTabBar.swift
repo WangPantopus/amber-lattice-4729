@@ -68,6 +68,13 @@ struct RootTabBar: View {
     /// How far the bar slides down when it steps aside: past the screen's edge.
     static let awayDistance: CGFloat = 120
 
+    /// The floating capsule's widest on a big screen, 96 points a tab: stretched across an iPad window its few tabs would
+    /// sit far apart. Nil on phones and the closed Duo, where it runs the screen's width.
+    @MainActor
+    static func capsuleMaxWidth(tabs: Int) -> CGFloat? {
+        WideLayout.isBigScreen ? CGFloat(max(tabs, 3)) * 96 : nil
+    }
+
     /// The room this bar takes.
     static var space: RootTabBarSpace {
         isFloating
@@ -156,6 +163,7 @@ struct RootTabBar: View {
     private var floatingBar: some View {
         RootTabFloatingRow(tabs: tabs, selected: selected, badges: badges, christmasMail: christmasMail, onSelect: onSelect)
             .frame(height: Self.capsuleHeight)
+            .frame(maxWidth: Self.capsuleMaxWidth(tabs: tabs.count))
             .glassEffect(.regular.interactive(), in: Capsule())
             .padding(.horizontal, Self.edgeInset)
             .padding(.bottom, Self.edgeInset)

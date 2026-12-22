@@ -25,9 +25,11 @@ extension View {
 
     /// Keeps the edge swipe off on this pushed screen while `disabled`, as
     /// `interactiveDismissDisabled` does for a sheet's swipe down: the
-    /// screen's own Back stays the way out.
-    func swipeBackDisabled(_ disabled: Bool = true) -> some View {
-        background(SwipeBackScreenProbe(isDisabled: disabled))
+    /// screen's own Back stays the way out. `onlyStepsBack`: it goes back a
+    /// step inside the screen and nothing typed is lost, so taking the screen
+    /// away needs no "Discard changes?".
+    func swipeBackDisabled(_ disabled: Bool = true, onlyStepsBack: Bool = false) -> some View {
+        background(SwipeBackScreenProbe(isDisabled: disabled, holdsUnfinished: disabled && !onlyStepsBack))
     }
 }
 
@@ -54,6 +56,7 @@ private final class SwipeBackStackView: UIView {
 /// Marks the pushed screen it sits in while the swipe is to stay off.
 private struct SwipeBackScreenProbe: UIViewRepresentable {
     let isDisabled: Bool
+    let holdsUnfinished: Bool
 
     func makeUIView(context _: Context) -> SwipeBackScreenView {
         let view = SwipeBackScreenView()
@@ -64,16 +67,36 @@ private struct SwipeBackScreenProbe: UIViewRepresentable {
 
     func updateUIView(_ view: SwipeBackScreenView, context _: Context) {
         view.keepsSwipeOff = isDisabled
+        view.holdsUnfinished = holdsUnfinished
     }
 }
 
 private final class SwipeBackScreenView: UIView {
     var keepsSwipeOff = false
+    var holdsUnfinished = false
 
     /// Whether a probe in this screen's views keeps the swipe off.
     static func isSwipeOff(in view: UIView) -> Bool {
-        if let probe = view as? SwipeBackScreenView { return probe.keepsSwipeOff }
-        return view.subviews.contains { isSwipeOff(in: $0) }
+        anyProbe(in: view) { $0.keepsSwipeOff }
+    }
+
+    /// Whether a probe in this screen's views marks something that would be lost with the screen.
+    static func isUnfinished(in view: UIView) -> Bool {
+        anyProbe(in: view) { $0.holdsUnfinished }
+    }
+
+    private static func anyProbe(in view: UIView, where matches: (SwipeBackScreenView) -> Bool) -> Bool {
+        if let probe = view as? SwipeBackScreenView { return matches(probe) }
+        return view.subviews.contains { anyProbe(in: $0, where: matches) }
+    }
+}
+
+extension UINavigationController {
+    /// A screen on this stack keeps the edge swipe off because its own Back asks first (unsaved typing) or goes back a
+    /// step of a flow, so taking the screen off the stack another way would lose what is in it. The stack's own first
+    /// screen counts only with `countingFirst`: it stays when the stack is emptied.
+    func holdsUnfinishedScreen(countingFirst: Bool) -> Bool {
+        viewControllers.dropFirst(countingFirst ? 0 : 1).contains { $0.viewIfLoaded.map(SwipeBackScreenView.isUnfinished) ?? false }
     }
 }
 

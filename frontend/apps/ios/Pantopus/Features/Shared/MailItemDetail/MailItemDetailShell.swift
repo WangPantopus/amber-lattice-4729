@@ -31,13 +31,13 @@
 //  used by ≥ 2 variants; for now the AI elf strip and attachments row
 //  meet that bar (used by all 4 detail variants per the design files).
 //
-//  On an iPad page wide enough (founder, 2026-11-23: "take advantage of the
+//  On a big-screen page wide enough (an iPad, the open iPhone Duo) (founder, 2026-11-23: "take advantage of the
 //  iPad screen"), the piece keeps the page's main column (hero and body) and
 //  the rest sits in a side panel beside it, as an inspector does: the
 //  actions first, then Pantopus's read, the key facts, the attachments and
 //  the sender. The panel stays put while the piece scrolls, so the actions
 //  are always at hand, as the pinned shelf keeps them on a phone, without a
-//  shelf stretched across the page. Phones, the iPhone Duo, narrow panes and
+//  shelf stretched across the page. Phones, the closed iPhone Duo, narrow panes and
 //  the largest text sizes keep the one column with the pinned shelf.
 //
 
@@ -92,6 +92,7 @@ public struct MailItemDetailShell<
     private let actionsContent: Actions
     private let wideLayout: MailItemWideLayout
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    @Environment(\.readableColumnWidth) private var columnWidth
     /// Measured height of the sticky actions shelf; the scroll content leaves at least this much room below the last
     /// card so it can scroll clear of the shelf.
     @State private var actionsShelfHeight: CGFloat = 0
@@ -121,7 +122,8 @@ public struct MailItemDetailShell<
     }
 
     public var body: some View {
-        if WideLayout.isPad {
+        // The Duo keeps the GeometryReader folded too, so folding to a page without the panel keeps the same tree.
+        if WideLayout.mayBeBigScreen {
             // Read in layout, so the first pass already picks one column or the panel.
             GeometryReader { proxy in
                 if showsSidePanel(width: proxy.size.width) {
@@ -130,6 +132,11 @@ public struct MailItemDetailShell<
                     oneColumn
                 }
             }
+            // Where the reading column is narrower than the piece beside its panel (the open Duo's), the page asks it
+            // for the screen's width from there. An iPad's column holds both already.
+            .readableColumnWidens(
+                from: hasSidePanel && columnWidth < Self.sidePanelMinimumWidth ? Self.sidePanelMinimumWidth : .infinity
+            )
         } else {
             oneColumn
         }
@@ -203,8 +210,13 @@ public struct MailItemDetailShell<
     /// Whether the page lays the piece beside the panel: an iPad page wide enough, short of the largest text sizes,
     /// with something for the panel.
     private func showsSidePanel(width: CGFloat) -> Bool {
-        guard wideLayout != .oneColumn, !dynamicTypeSize.isAccessibilitySize,
-              width >= Self.sidePanelMinimumWidth else { return false }
+        WideLayout.isBigScreen && hasSidePanel && width >= Self.sidePanelMinimumWidth
+    }
+
+    /// Whether the page lays the piece beside the panel where it is wide enough: short of the largest text sizes, with
+    /// something for the panel.
+    private var hasSidePanel: Bool {
+        guard wideLayout != .oneColumn, !dynamicTypeSize.isAccessibilitySize else { return false }
         return wideLayout == .letterBeside || Actions.self != EmptyView.self || aiElf != nil || attachments != nil
             || KeyFacts.self != EmptyView.self || Sender.self != EmptyView.self
     }

@@ -13,9 +13,9 @@ import dynamic from 'next/dynamic';
 import { useRouter } from 'next/navigation';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { keepPreviousData, useInfiniteQuery, useQuery } from '@tanstack/react-query';
-import { Menu, Search, Store, X } from 'lucide-react';
+import { MapPin, Menu, Search, Store, X } from 'lucide-react';
 import * as api from '@pantopus/api';
-import type { BusinessMapGroup, DiscoverySearchResult, MapBusinessMarker, MapBusinessesResponse, MapListing, SearchListing } from '@pantopus/api';
+import type { BusinessMapGroup, BusinessSuggestion, DiscoverySearchResult, MapBusinessMarker, MapBusinessesResponse, MapListing, SearchListing } from '@pantopus/api';
 import { useMe } from '@/lib/me';
 import { useMyHomeCenter } from '@/lib/myHomes';
 import { shareBusinessInvite } from '@/lib/businessInvite';
@@ -27,11 +27,13 @@ import { openSideMenu } from '@/components/reinvented/pulse/sideMenu';
 import type { Box, Point } from '@/components/reinvented/pulse/listApi';
 import type { MapEngine } from '@/components/reinvented/pulse/pulseMapEngine';
 import { ListingCard, PantopusCard } from './BusinessCard';
+import SuggestBusinessModal from './SuggestBusinessModal';
 import { businessPagePath } from '@/components/business/public/publicEvents';
 import ItemResults, { offerWord, ResultKinds } from '@/components/storefront/ItemResults';
 import { FILTER_CHIPS, GROUP_CHIPS, groupOf, type FilterChip } from './groups';
 import { distanceLine, metresBetween, type Here } from './format';
 import type { FlyTarget, MapState } from './BusinessMapView';
+import BusinessSearchSuggest, { clearRecents, readRecents, saveRecent, type RecentSearch } from './BusinessSearchSuggest';
 
 const BusinessMapView = dynamic(() => import('./BusinessMapView'), { ssr: false, loading: () => <div className="rp-map" /> });
 
@@ -156,6 +158,15 @@ function BusinessMap({ account }: { account: string }) {
   const [groups, setGroups] = useState<BusinessMapGroup[]>(kept?.groups ?? []);
   const [filters, setFilters] = useState<Filters>(kept?.filters ?? NO_FILTERS);
   const [typed, setTyped] = useState(kept?.find ?? '');
+  const [suggestOpen, setSuggestOpen] = useState(false);
+  const [activeSuggest, setActiveSuggest] = useState(-1);
+  const [liveSuggestions, setLiveSuggestions] = useState<BusinessSuggestion[]>([]);
+  const [recents, setRecents] = useState<RecentSearch[]>(() => readRecents(account));
+  /** Street address or city/ZIP chosen from autocomplete: flies map there with a clearable pin & pill. */
+  const [searchedAddress, setSearchedAddress] = useState<{ label: string; shortLabel: string; latitude: number; longitude: number; isAddress: boolean } | null>(null);
+  const searchWrap = useRef<HTMLDivElement>(null);
+  const searchInput = useRef<HTMLInputElement>(null);
+  const lastExpandedKey = useRef<string>('');
   /** The words searched, and the part of the map they were searched in. */
   const [searched, setSearched] = useState<{ q: string; box: Box | null } | null>(kept?.find ? { q: kept.find, box: null } : null);
   const [chosen, setChosen] = useState<Chosen | null>(kept?.chosen ?? null);
@@ -164,6 +175,7 @@ function BusinessMap({ account }: { account: string }) {
   /** A listing chosen from the list, kept so its pin is drawn even where the map's last read didn't hold it. */
   const [chosenPin, setChosenPin] = useState<MapListing | null>(null);
   const [chatWith, setChatWith] = useState<{ id: string; name: string } | null>(null);
+  const [missingModalOpen, setMissingModalOpen] = useState(false);
   const [map, setMap] = useState<MapState | null>(null);
   const [fly, setFly] = useState<FlyTarget | null>(null);
   const engine = useRef<MapEngine | null>(null);
@@ -184,9 +196,15 @@ function BusinessMap({ account }: { account: string }) {
     setFly({ latitude: home.lat, longitude: home.lng, zoom: HOME_ZOOM, serial: Date.now() });
   }, [home]);
 
-  // Where distances are measured from: the home, else where the device said it is.
+  // Where distances are measured from: chosen address when active, else home, else device.
   const [device, setDevice] = useState<Point | null>(null);
-  const here: Here | null = home ? { lat: home.lat, lng: home.lng, from: 'home' } : device ? { lat: device.latitude, lng: device.longitude, from: 'you' } : null;
+  const here: Here | null = searchedAddress
+    ? { lat: searchedAddress.latitude, lng: searchedAddress.longitude, from: 'you' }
+    : home
+    ? { lat: home.lat, lng: home.lng, from: 'home' }
+    : device
+    ? { lat: device.latitude, lng: device.longitude, from: 'you' }
+    : null;
 
   // Kept on the device, so a reload opens the same view, chips, words and card.
   useEffect(() => {
@@ -282,6 +300,24 @@ function BusinessMap({ account }: { account: string }) {
     return out;
   }, [list.data, markerById, filters]);
   const firstPage = list.data?.pages?.[0];
+  const expandedSearch = Boolean(firstPage?.expanded_search);
+  // If a named search found nothing inside the zoomed-in box and the server expanded outward, glide to the closest match.
+  useEffect(() => {
+    if (!words || !expandedSearch || !rows.length) return;
+    const key = `${words}|${listBox ? boxKey(listBox) : ''}`;
+    if (lastExpandedKey.current === key) return;
+    lastExpandedKey.current = key;
+    const firstPointRow = rows.find((r) =>
+      r.kind === 'listing' ? !r.listing.serves_area && r.listing.lat != null && r.listing.lng != null : r.kind === 'business' && !!r.marker,
+    );
+    if (!firstPointRow) return;
+    const pt = firstPointRow.kind === 'listing'
+      ? { latitude: firstPointRow.listing.lat!, longitude: firstPointRow.listing.lng! }
+      : firstPointRow.kind === 'business' && firstPointRow.marker
+      ? { latitude: firstPointRow.marker.latitude, longitude: firstPointRow.marker.longitude }
+      : null;
+    if (pt) setFly({ ...pt, zoom: 14, serial: Date.now() });
+  }, [words, expandedSearch, rows, listBox]);
   // A server that searches items says on every business it found which of its items matched; one that doesn't is older.
   // Where it found none on Pantopus, there are no items of theirs either.
   const itemsKnown = words.length >= 2 && (firstPage?.results ?? []).some((r) => Array.isArray(r.matched_items));
@@ -346,16 +382,126 @@ function BusinessMap({ account }: { account: string }) {
     return () => window.removeEventListener('keydown', key);
   }, [chosen]);
 
+  // Close autocomplete popover on outside click.
+  useEffect(() => {
+    if (!suggestOpen) return undefined;
+    const down = (e: MouseEvent) => {
+      if (searchWrap.current && !searchWrap.current.contains(e.target as Node)) setSuggestOpen(false);
+    };
+    window.addEventListener('mousedown', down);
+    return () => window.removeEventListener('mousedown', down);
+  }, [suggestOpen]);
+
   // ── Search ──
-  const submit = () => {
-    const q = typed.trim();
+  const submit = (override?: string) => {
+    const q = (override ?? typed).trim();
+    setSuggestOpen(false);
+    setActiveSuggest(-1);
+    searchInput.current?.blur();
     setChosen(null);
+    if (q) {
+      setTyped(q);
+      setRecents(saveRecent(account, { id: `q:${q.toLowerCase()}`, label: q, kind: 'query' }));
+    }
     setSearched(q ? { q, box: map?.open ?? null } : null);
     if (!wide && rest === 'peek') setRest('half');
   };
   const clearSearch = () => {
     setTyped('');
     setSearched(null);
+    setSuggestOpen(false);
+    setActiveSuggest(-1);
+  };
+  const flyToAddress = (label: string, shortLabel: string, latitude: number, longitude: number, isAddress: boolean) => {
+    setSuggestOpen(false);
+    setActiveSuggest(-1);
+    searchInput.current?.blur();
+    setTyped('');
+    setSearched(null);
+    setChosen(null);
+    setSearchedAddress({ label, shortLabel, latitude, longitude, isAddress });
+    setRecents(saveRecent(account, { id: `${isAddress ? 'addr' : 'place'}:${label.toLowerCase()}`, label, kind: isAddress ? 'address' : 'place', latitude, longitude }));
+    setFly({ latitude, longitude, zoom: isAddress ? 16 : 13, serial: Date.now() });
+    if (!wide && rest === 'full') setRest('half');
+  };
+  const pickSuggestion = (s: BusinessSuggestion) => {
+    if (s.kind === 'address' || s.kind === 'place') {
+      if (s.lat != null && s.lng != null) {
+        const full = s.subtitle ? `${s.title}, ${s.subtitle}` : s.title;
+        flyToAddress(full, s.title, s.lat, s.lng, s.kind === 'address');
+      }
+      return;
+    }
+    if (s.kind === 'category') {
+      setSuggestOpen(false);
+      setActiveSuggest(-1);
+      searchInput.current?.blur();
+      setChosen(null);
+      if (s.group && GROUP_CHIPS.some((c) => c.key === s.group)) {
+        setGroups([s.group]);
+      }
+      const q = (s.query_text || s.title).trim();
+      setTyped(q);
+      setSearched({ q, box: map?.open ?? null });
+      setRecents(saveRecent(account, { id: `q:${q.toLowerCase()}`, label: q, kind: 'query' }));
+      if (!wide && rest === 'peek') setRest('half');
+      return;
+    }
+    if (s.kind === 'listing' && s.listing_id) {
+      setSuggestOpen(false);
+      setActiveSuggest(-1);
+      searchInput.current?.blur();
+      setTyped(s.title);
+      setRecents(saveRecent(account, { id: `q:${s.title.toLowerCase()}`, label: s.title, kind: 'query' }));
+      const point = !s.serves_area && s.lat != null && s.lng != null ? { latitude: s.lat, longitude: s.lng } : null;
+      setChosenPin(
+        point
+          ? { id: s.listing_id, name: s.title, group: s.group ?? 'other', category: s.category, lat: point.latitude, lng: point.longitude, open_now: s.open_now, brand: null }
+          : null,
+      );
+      choose({ kind: 'listing', id: s.listing_id }, point);
+      return;
+    }
+    if (s.kind === 'business' && s.business_user_id) {
+      setSuggestOpen(false);
+      setActiveSuggest(-1);
+      searchInput.current?.blur();
+      setTyped(s.title);
+      setRecents(saveRecent(account, { id: `q:${s.title.toLowerCase()}`, label: s.title, kind: 'query' }));
+      const existing = markerById.get(s.business_user_id);
+      if (existing) {
+        choose({ kind: 'business', marker: existing }, { latitude: existing.latitude, longitude: existing.longitude });
+      } else if (s.lat != null && s.lng != null) {
+        const synthetic: MapBusinessMarker = {
+          business_user_id: s.business_user_id,
+          username: s.username || '',
+          name: s.title,
+          profile_picture_url: undefined,
+          latitude: s.lat,
+          longitude: s.lng,
+          categories: s.category ? [s.category] : [],
+          business_type: '',
+          average_rating: null,
+          review_count: 0,
+          completed_gigs: 0,
+          is_open_now: s.open_now,
+          is_new_business: false,
+          pin_tier: 'small',
+          verified: s.verified,
+          group: s.group ?? 'other',
+        };
+        choose({ kind: 'business', marker: synthetic }, { latitude: s.lat, longitude: s.lng });
+      } else if (s.username) {
+        router.push(businessPagePath(s.username, 'business_map'));
+      }
+    }
+  };
+  const pickRecent = (item: RecentSearch) => {
+    if ((item.kind === 'address' || item.kind === 'place') && item.latitude != null && item.longitude != null) {
+      flyToAddress(item.label, item.label.split(',')[0] || item.label, item.latitude, item.longitude, item.kind === 'address');
+    } else {
+      submit(item.label);
+    }
   };
   const searchArea = words && searched?.box && map && movedFrom(searched.box, map.open);
 
@@ -413,8 +559,10 @@ function BusinessMap({ account }: { account: string }) {
     sub = markers.length ? `${markers.length} on Pantopus` : null;
   } else {
     const total = listingsTotal + pantopusTotal;
-    line = list.data ? (total ? `${total.toLocaleString('en-US')} business${total === 1 ? '' : 'es'} here` : 'No businesses here') : 'Finding businesses…';
-    sub = list.data && total ? `${pantopusTotal} on Pantopus · ${words ? `“${words}”` : 'nearest first'}` : null;
+    line = list.data ? (total ? `${total.toLocaleString('en-US')} business${total === 1 ? '' : 'es'} ${expandedSearch ? 'nearby' : 'here'}` : 'No businesses here') : 'Finding businesses…';
+    sub = list.data && total
+      ? `${pantopusTotal} on Pantopus · ${words ? `“${words}”${expandedSearch ? ' · widened' : ''}` : 'nearest first'}`
+      : null;
   }
   const tabCount = !words && mode === 'cells' ? viewTotal.toLocaleString('en-US') : list.data ? String(listingsTotal + pantopusTotal) : undefined;
 
@@ -474,6 +622,9 @@ function BusinessMap({ account }: { account: string }) {
             <button type="button" className="bm-action" onClick={clearSearch}>
               Clear the search
             </button>
+            <button type="button" className="bm-missing-link" onClick={() => setMissingModalOpen(true)}>
+              Suggest a missing business
+            </button>
           </Empty>
         );
       return (
@@ -483,6 +634,9 @@ function BusinessMap({ account }: { account: string }) {
               Clear the chips
             </button>
           )}
+          <button type="button" className="bm-missing-link" onClick={() => setMissingModalOpen(true)}>
+            Suggest a missing business
+          </button>
         </Empty>
       );
     }
@@ -517,6 +671,11 @@ function BusinessMap({ account }: { account: string }) {
           ))}
         </ul>
         {list.isFetchingNextPage && <p className="bm-hint">Loading more…</p>}
+        <div className="bm-missing-footer">
+          <button type="button" className="bm-missing-link" onClick={() => setMissingModalOpen(true)}>
+            Missing a local business? Suggest it
+          </button>
+        </div>
       </>
     );
   };
@@ -582,36 +741,98 @@ function BusinessMap({ account }: { account: string }) {
               <Menu size={20} aria-hidden />
             </button>
           )}
-          <form
-            className="bm-search"
-            role="search"
-            onSubmit={(e) => {
-              e.preventDefault();
-              submit();
-            }}
-          >
-            <Search size={18} aria-hidden />
-            <input
-              type="search"
-              value={typed}
-              placeholder="Coffee, plumber, a name…"
-              aria-label="Search businesses"
-              enterKeyHint="search"
-              autoComplete="off"
-              onChange={(e) => {
-                setTyped(e.target.value);
-                if (!e.target.value && searched) setSearched(null);
+          <div className="bm-search-wrap" ref={searchWrap}>
+            <form
+              className="bm-search"
+              role="search"
+              onSubmit={(e) => {
+                e.preventDefault();
+                if (suggestOpen && activeSuggest >= 0 && liveSuggestions[activeSuggest]) {
+                  pickSuggestion(liveSuggestions[activeSuggest]);
+                } else {
+                  submit();
+                }
               }}
+            >
+              <Search size={18} aria-hidden />
+              <input
+                ref={searchInput}
+                type="search"
+                role="combobox"
+                aria-controls="bm-suggest-listbox"
+                value={typed}
+                placeholder="Search businesses, services, or addresses…"
+                aria-label="Search businesses or addresses"
+                aria-expanded={suggestOpen}
+                aria-autocomplete="list"
+                enterKeyHint="search"
+                autoComplete="off"
+                onFocus={() => setSuggestOpen(true)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Escape') {
+                    setSuggestOpen(false);
+                    setActiveSuggest(-1);
+                  } else if (e.key === 'ArrowDown' && liveSuggestions.length) {
+                    e.preventDefault();
+                    setSuggestOpen(true);
+                    setActiveSuggest((i) => (i + 1) % liveSuggestions.length);
+                  } else if (e.key === 'ArrowUp' && liveSuggestions.length) {
+                    e.preventDefault();
+                    setSuggestOpen(true);
+                    setActiveSuggest((i) => (i <= 0 ? liveSuggestions.length - 1 : i - 1));
+                  }
+                }}
+                onChange={(e) => {
+                  setTyped(e.target.value);
+                  setSuggestOpen(true);
+                  setActiveSuggest(-1);
+                  if (!e.target.value && searched) setSearched(null);
+                }}
+              />
+              {typed && (
+                <button type="button" className="bm-search-clear" aria-label="Clear the search" onClick={clearSearch}>
+                  <X size={16} aria-hidden />
+                </button>
+              )}
+            </form>
+            <BusinessSearchSuggest
+              account={account}
+              open={suggestOpen}
+              typed={typed}
+              center={map?.openCenter ?? (here ? { latitude: here.lat, longitude: here.lng } : null)}
+              box={map?.open ?? null}
+              groups={groups}
+              filters={filters}
+              recents={recents}
+              activeIndex={activeSuggest}
+              onActiveIndex={setActiveSuggest}
+              onPickSuggestion={pickSuggestion}
+              onPickRecent={pickRecent}
+              onClearRecents={() => {
+                clearRecents(account);
+                setRecents([]);
+              }}
+              onSubmitQuery={(q) => submit(q)}
+              onSuggestionsChange={setLiveSuggestions}
             />
-            {typed && (
-              <button type="button" className="bm-search-clear" aria-label="Clear the search" onClick={clearSearch}>
-                <X size={16} aria-hidden />
-              </button>
-            )}
-          </form>
+          </div>
           {wide && chips}
         </div>
         {!wide && chips}
+        {searchedAddress && (
+          <div className="bm-address-pill" role="status" data-testid="business-map-address-pill">
+            <MapPin size={14} aria-hidden />
+            <span>{`Near ${searchedAddress.shortLabel}`}</span>
+            <button
+              type="button"
+              className="bm-address-pill-clear"
+              aria-label={`Clear ${searchedAddress.label}`}
+              onClick={() => setSearchedAddress(null)}
+            >
+              <X size={13} aria-hidden />
+            </button>
+          </div>
+        )}
       </div>
 
       {searchArea && (
@@ -664,6 +885,7 @@ function BusinessMap({ account }: { account: string }) {
             layer={layer}
             chosenBusiness={chosenBusiness}
             gather={!words && mode !== 'pins'}
+            searchedPin={searchedAddress?.isAddress ? searchedAddress : null}
             flyTo={fly}
             layoutKey={`${wide}|${floating}|${wide ? folded : rest}|${topInset}|${coverKey}`}
             onState={setMap}
@@ -680,6 +902,10 @@ function BusinessMap({ account }: { account: string }) {
         <div data-covers-shell="">
           <InquiryChatDrawer businessUserId={chatWith.id} businessName={chatWith.name} source="business_map" onClose={() => setChatWith(null)} />
         </div>
+      )}
+
+      {missingModalOpen && (
+        <SuggestBusinessModal initialName={words} onClose={() => setMissingModalOpen(false)} />
       )}
     </div>
   );

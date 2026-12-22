@@ -44,7 +44,7 @@ struct BookingDetailView: View {
                 onSwitchToReschedule: viewModel.rescheduler
             )
         }
-        .navigationDestination(item: $viewModel.chat) { BookingChatScreen(chat: $0) }
+        .navigationDestination(item: $viewModel.chat) { BookingChatScreen(chat: $0).readableColumn() }
         .alert("Mark as a no-show?", isPresented: $viewModel.asksNoShow) {
             Button("Mark no-show", role: .destructive) { Task { await viewModel.markNoShow() } }
             Button("Not now", role: .cancel) {}
@@ -278,11 +278,14 @@ struct BookingDetailView: View {
 
     private func dockBar(@ViewBuilder _ content: () -> some View) -> some View {
         HStack(spacing: Spacing.s2) { content() }
+            // On an iPad the buttons keep a button's width; half folded like a book, they sit beside the Duo's fold.
+            .padBottomActionWidth()
+            .besideFold()
             .padding(.horizontal, Spacing.s4)
             .padding(.top, Spacing.s3)
             .padding(.bottom, Spacing.s5)
             .background(Theme.Color.appSurface)
-            .overlay(alignment: .top) { Rectangle().fill(Theme.Color.appBorder).frame(height: 1) }
+            .overlay(alignment: .top) { Rectangle().fill(Theme.Color.appBorder).frame(height: 1).topBarSpansWindow() }
     }
 
     /// Neutral ghost button — design `BtnGhost` (no tone): `fg2` text + icon,

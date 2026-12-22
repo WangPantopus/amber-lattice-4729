@@ -36,6 +36,7 @@ struct DefaultRemindersView: View {
             AutoSheetHeader(
                 title: "Default reminders",
                 subhead: "Times come from each event you own. Per-event overrides stay.",
+                spansWindow: true,
                 onClose: close
             )
             content

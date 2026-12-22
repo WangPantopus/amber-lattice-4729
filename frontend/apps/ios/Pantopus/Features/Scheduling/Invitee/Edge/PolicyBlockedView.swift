@@ -96,7 +96,7 @@ struct PolicyBlockedView: View {
                 policy: viewModel.policyDisplay(response),
                 accent: EdgeOwnerTheme.accent(forOwnerType: response.page?.ownerType)
             ) { viewModel.showPolicySheet = false }
-                .presentationDetents([.medium, .large])
+                .presentationDetentsFittingContentOnIPad([.medium, .large])
         }
     }
 
