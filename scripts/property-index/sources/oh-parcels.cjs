@@ -14,16 +14,14 @@ const { measure, pointFinder, pointsAlone } = require('../lib/parcel-points.cjs'
 const { condoBuildings } = require('../lib/condos.cjs');
 const { mapLot } = require('../lib/held.cjs');
 const { log } = require('../lib/log.cjs');
-const { ohioPoints, placeParcels, landUse, useName } = require('../lib/oh-addresses.cjs');
+const { PARCELS, ohioPoints, placeParcels, landUse, useName } = require('../lib/oh-addresses.cjs');
 
-const LAYER = 'https://services2.arcgis.com/MlJ0G8iWUyC7jAmu/arcgis/rest/services/OhioStatewidePacels_full_view/FeatureServer/0';
 const COLUMNS = ['LocalParcelID', 'StateLUC', 'SitusAddressAll', 'LandArea', 'Shape__Area', 'CurrentTo'];
 
 const COUNTIES = {
-  39003: 'Allen', 39011: 'Auglaize', 39013: 'Belmont', 39015: 'Brown', 39017: 'Butler', 39019: 'Carroll', 39029: 'Columbiana', 39031: 'Coshocton', 39033: 'Crawford', 39043: 'Erie', 39047: 'Fayette', 39051: 'Fulton',
-  39063: 'Hancock', 39065: 'Hardin', 39067: 'Harrison', 39069: 'Henry', 39075: 'Holmes', 39077: 'Huron', 39081: 'Jefferson', 39085: 'Lake', 39091: 'Logan', 39115: 'Morgan', 39121: 'Noble',
-  39123: 'Ottawa', 39131: 'Pike', 39133: 'Portage', 39135: 'Preble', 39139: 'Richland', 39143: 'Sandusky', 39145: 'Scioto', 39147: 'Seneca', 39149: 'Shelby', 39155: 'Trumbull', 39157: 'Tuscarawas', 39163: 'Vinton',
-  39165: 'Warren', 39173: 'Wood', 39175: 'Wyandot',
+  39003: 'Allen', 39011: 'Auglaize', 39017: 'Butler', 39029: 'Columbiana', 39033: 'Crawford', 39043: 'Erie', 39051: 'Fulton', 39063: 'Hancock', 39065: 'Hardin', 39067: 'Harrison', 39069: 'Henry', 39081: 'Jefferson',
+  39085: 'Lake', 39115: 'Morgan', 39121: 'Noble', 39131: 'Pike', 39133: 'Portage', 39135: 'Preble', 39139: 'Richland', 39143: 'Sandusky', 39145: 'Scioto', 39155: 'Trumbull', 39163: 'Vinton', 39165: 'Warren', 39173: 'Wood',
+  39175: 'Wyandot',
 };
 // These sent the state no addresses, or few: a parcel takes the address point standing on it, so its shape is read too.
 const NO_ADDRESSES = new Set(['39065', '39069', '39081']);
@@ -37,9 +35,9 @@ async function parcelsOf(dir, fips, points) {
   const shaped = NO_ADDRESSES.has(fips);
   const read = shaped
     ? async function* shapes() {
-      for await (const { attributes, rings } of layerShapes(LAYER, COLUMNS, { where })) yield { ...attributes, rings };
+      for await (const { attributes, rings } of layerShapes(PARCELS, COLUMNS, { where })) yield { ...attributes, rings };
     }
-    : () => layerRows(LAYER, COLUMNS, { where, pageSize: 32000, standard: true });
+    : () => layerRows(PARCELS, COLUMNS, { where, pageSize: 32000, standard: true });
   const pointsIn = shaped ? pointFinder(points, SQUARE) : null;
   const parcels = new Map();
   for await (const { rings, ...row } of cached(path.join(dir, `${fips}.jsonl.gz`), read)) {
@@ -95,7 +93,7 @@ async function* build({ work }) {
     pointsBy.delete(fips);
     const parcels = await parcelsOf(dir, fips, points);
     if (!parcels.length || !points.length) throw new Error(`${name} has ${parcels.length} parcels in the state's file and ${points.length} address points`);
-    const count = await placeParcels(parcels, points, { layer: LAYER, oid: 'OBJECTID', file: path.join(dir, `${fips}-middles.jsonl.gz`) });
+    const count = await placeParcels(parcels, points, { layer: PARCELS, oid: 'OBJECTID', file: path.join(dir, `${fips}-middles.jsonl.gz`) });
     log(`${name}: ${parcels.length} parcels; ${count.theirs} with their own address (${count.matched} of them on the state's list), ${count.points} with an address point's, ${count.none} with none; ${count.asked} asked where they stand`);
     const found = parcels.filter(({ place }) => place).map((parcel) => recordOf(parcel, { fips, name }));
     for (const building of condoBuildings(found, { fips, county: name })) found.push(building);

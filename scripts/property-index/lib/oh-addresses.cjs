@@ -9,12 +9,14 @@ const { execFileSync } = require('node:child_process');
 const { parse } = require('../../../backend/services/propertyRecords/addressKey');
 const { download } = require('./tables.cjs');
 const { catalog, rows } = require('./fgdb.cjs');
-const { getJson, cached } = require('./services.cjs');
+const { getJson, layerRows, cached } = require('./services.cjs');
 const { streetParts, zipCode, onRecord } = require('./addresses.cjs');
-const { word } = require('./values.cjs');
+const { positive, word } = require('./values.cjs');
 const { addressFinder } = require('./parcel-points.cjs');
 
 const POINTS = 'https://www.arcgis.com/sharing/rest/content/items/fac474ddf27c4386955a5bdc0e91c7e7/data';
+// The state's parcel file, put together from its counties' own.
+const PARCELS = 'https://services2.arcgis.com/MlJ0G8iWUyC7jAmu/arcgis/rest/services/OhioStatewidePacels_full_view/FeatureServer/0';
 const POINT_COLUMNS = ['COUNTY', 'HOUSENUM', 'UNITNUM', 'ST_PREFIX', 'ST_NAME', 'ST_TYPE', 'ST_SUFFIX', 'ZIPCODE', 'USPS_CITY', 'X', 'Y'];
 
 // Ohio's numbered roads by one name each, however a county writes them: "S R 56", "STATE RTE 56", "56 SR", "CO 9 RD", "JACKSON TWP RD 7".
@@ -191,8 +193,9 @@ async function* middlesOf(layer, oid, ids) {
 /**
  * Gives a county's parcels their addresses, with the ZIP and town of the state's list. A home whose address the list has in two places, or in none, and
  * whose line names no ZIP, is asked for on its map (`layer`): the nearest address there says which town it's in.
- * @param {object[]} parcels  Changed in place: each has `text` (its line as the county writes it), `home`, `condo`, `id` (its number on the map layer),
- *   and may have `middle` ([longitude, latitude]) and `here` (the points inside it); each gets `own` and `line`, or `place`: { address, matched, line }
+ * @param {object[]} parcels  Changed in place: each has `text` (its line as the county writes it) or `own` (its address, already read, with any `zip`),
+ *   `home`, `condo`, `id` (its number on the map layer), and may have `middle` ([longitude, latitude]) and `here` (the points inside it); each gets
+ *   `place`: { address, matched, line }
  * @param {object[]} points   The county's address points
  * @param {object} map        { layer, oid: its number column, file: where the answers are kept while the build runs }
  * @returns {Promise<{ theirs: number, matched: number, points: number, none: number, asked: number }>}
@@ -202,11 +205,14 @@ async function placeParcels(parcels, points, { layer, oid, file }) {
   const read = lineReader(points);
   const unsure = new Map();
   for (const parcel of parcels) {
-    const { address, line, zip } = read(parcel.text, { condo: parcel.condo }) || {};
-    Object.assign(parcel, { own: address, line });
-    if (!address || parcel.middle) continue;
-    parcel.place = onlyPlace(address, zip) || unmapped({ ...address, zip });
-    if (!parcel.place && parcel.home) unsure.set(parcel.id, parcel);
+    if (!parcel.own) {
+      const { address, line, zip } = read(parcel.text, { condo: parcel.condo }) || {};
+      Object.assign(parcel, { own: address, line, zip });
+    }
+    const { own, zip } = parcel;
+    if (!own || parcel.middle) continue;
+    parcel.place = onlyPlace(own, zip) || unmapped({ ...own, zip });
+    if (!parcel.place && parcel.home && parcel.id) unsure.set(parcel.id, parcel);
   }
   for await (const { id, middle } of cached(file, () => middlesOf(layer, oid, [...unsure.keys()]))) if (unsure.has(id)) unsure.get(id).middle = middle;
   const count = { theirs: 0, matched: 0, points: 0, none: 0, asked: unsure.size };
@@ -217,12 +223,25 @@ async function placeParcels(parcels, points, { layer, oid, file }) {
       count.none += 1;
       continue;
     }
-    if (own) parcel.place.line = onRecord(line);
+    if (own && line) parcel.place.line = onRecord(line);
     count[own ? 'theirs' : 'points'] += 1;
     if (parcel.place.matched) count.matched += 1;
   }
   return count;
 }
+
+/** A county's parcels on the state's map: Map(number, letters and digits only -> { id, sqft }), a parcel's area its pieces' together. */
+async function mapParcels(file, name) {
+  const parcels = new Map();
+  for await (const row of cached(file, () => layerRows(PARCELS, ['LocalParcelID', 'Shape__Area'], { where: `County='${name}'`, pageSize: 32000, standard: true }))) {
+    const key = parcelKey(row.LocalParcelID);
+    if (!key) continue;
+    if (parcels.has(key)) parcels.get(key).sqft += positive(row.Shape__Area) || 0;
+    else parcels.set(key, { id: row.OBJECTID, sqft: positive(row.Shape__Area) || 0 });
+  }
+  return parcels;
+}
+const parcelKey = (number) => String(number ?? '').toUpperCase().replace(/[^A-Z0-9]/g, '');
 
 /**
  * Ohio's land use codes (Ohio Administrative Code 5703-25-10): 510-519 a one-family dwelling (by lot size, in some counties), 520-539 two and three
@@ -245,4 +264,4 @@ const USES = { 50: 'Residential vacant land', 51: 'One-family dwelling', 52: 'Tw
 /** What a code is called, for the codes every county uses one way. */
 const useName = (code) => (/^56[89]$/.test(code) ? null : USES[String(code).slice(0, 2)] || null);
 
-module.exports = { ohioPoints, placeParcels, landUse, useName, lineReader, pointOf };
+module.exports = { PARCELS, ohioPoints, placeParcels, mapParcels, parcelKey, landUse, useName, lineReader, pointOf };
