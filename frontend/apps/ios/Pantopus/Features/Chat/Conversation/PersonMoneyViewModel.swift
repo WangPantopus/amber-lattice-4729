@@ -18,11 +18,15 @@
 import Foundation
 import Observation
 
-public enum PersonMoneyMode: String, Sendable, Hashable {
+public enum PersonMoneyMode: String, Sendable, Hashable, Identifiable {
     /// "Request money": I ask you.
     case request
     /// "Pay": I pay you.
     case pay
+
+    public var id: String {
+        rawValue
+    }
 }
 
 @Observable

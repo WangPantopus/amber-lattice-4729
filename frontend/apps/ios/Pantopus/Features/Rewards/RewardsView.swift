@@ -108,6 +108,7 @@ struct RewardsView: View {
                     )
                     .accessibilityIdentifier("rewards.empty")
                 }
+                if model.hasNothing { ActivityHubStartButtons().padding(.top, Spacing.s2) }
             }
             .padding(Spacing.s4)
         }

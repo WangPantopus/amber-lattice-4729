@@ -1,12 +1,13 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import dynamic from 'next/dynamic';
 import { useRouter } from 'next/navigation';
 import { Ban, ChevronRight, ClipboardList, Inbox, QrCode, Receipt, Sparkles, type LucideIcon } from 'lucide-react';
 import type { businessMoney } from '@pantopus/api';
 import BottomSheet from '@/components/ui/BottomSheet';
 import { toast } from '@/components/ui/toast-store';
+import { useKeptHeight } from '@/hooks/useKeptHeight';
 import type { InvoiceStart } from '@/components/business/money/InvoiceForm';
 import { businessTabHref } from '@/components/business/workspaceTabs';
 import { useCanShareMoment } from '@/components/business/insights/useCanShareMoment';
@@ -18,8 +19,8 @@ const InvoiceForm = dynamic(() => import('@/components/business/money/InvoiceFor
 const RecipientPicker = dynamic(() => import('@/components/business/money/RecipientPicker'), { ssr: false });
 const QuoteForms = dynamic(() => import('@/components/quotes/QuoteForms'), { ssr: false });
 
-/** What waits for an answer, counted. */
-export interface BusinessWaiting { orders: number; bookings: number; quotes: number }
+/** What waits for an answer, counted. Bookings and quotes come after the page has drawn: [reading] until they are in, [failed] when one couldn't be read. */
+export interface BusinessWaiting { orders: number; bookings: number; quotes: number; reading: boolean; failed: boolean }
 
 /** What a tile opens over Home. */
 type Sheet = 'counter' | 'which' | 'quote' | 'moment' | null;
@@ -100,20 +101,22 @@ export default function BusinessCommandCenter({ businessId, businessName, waitin
   if (lines.length === 0 && tiles.length === 0) return null;
   return (
     <div className="mb-6 space-y-3" data-testid="business-command-center">
-      {lines.length > 0 && (
-        <nav aria-label="Waiting for you" className="space-y-2">
-          {lines.map((line) => (
-            <button key={line.key} type="button" onClick={line.open} data-testid={line.key === 'orders' ? 'pending-orders' : `waiting-${line.key}`}
-              className={`flex min-h-[48px] w-full items-center gap-2.5 rounded-xl border px-4 py-2.5 text-left transition ${line.urgent
-                ? 'border-red-200 bg-red-50 text-red-900 hover:bg-red-100 dark:border-red-500/40 dark:bg-red-500/15 dark:text-red-100'
-                : 'border-amber-300 bg-amber-50 text-amber-900 hover:bg-amber-100 dark:border-amber-500/40 dark:bg-amber-500/15 dark:text-amber-100'}`}>
-              <span className={`h-2.5 w-2.5 shrink-0 rounded-full ${line.urgent ? 'animate-pulse bg-red-600' : 'bg-amber-500'}`} aria-hidden />
-              <span className="min-w-0 flex-1 text-[15px] font-bold">{line.text}</span>
-              <span className="shrink-0 text-sm font-bold">Open <span aria-hidden>→</span></span>
-            </button>
-          ))}
-        </nav>
-      )}
+      <WaitingPlace key={businessId} businessId={businessId} reading={waiting.reading} failed={waiting.failed}>
+        {lines.length > 0 && (
+          <nav aria-label="Waiting for you" className="space-y-2">
+            {lines.map((line) => (
+              <button key={line.key} type="button" onClick={line.open} data-testid={line.key === 'orders' ? 'pending-orders' : `waiting-${line.key}`}
+                className={`flex min-h-[48px] w-full items-center gap-2.5 rounded-xl border px-4 py-2.5 text-left transition ${line.urgent
+                  ? 'border-red-200 bg-red-50 text-red-900 hover:bg-red-100 dark:border-red-500/40 dark:bg-red-500/15 dark:text-red-100'
+                  : 'border-amber-300 bg-amber-50 text-amber-900 hover:bg-amber-100 dark:border-amber-500/40 dark:bg-amber-500/15 dark:text-amber-100'}`}>
+                <span className={`h-2.5 w-2.5 shrink-0 rounded-full ${line.urgent ? 'animate-pulse bg-red-600' : 'bg-amber-500'}`} aria-hidden />
+                <span className="min-w-0 flex-1 text-[15px] font-bold">{line.text}</span>
+                <span className="shrink-0 text-sm font-bold">Open <span aria-hidden>→</span></span>
+              </button>
+            ))}
+          </nav>
+        )}
+      </WaitingPlace>
       {tiles.length > 0 && (
         <div role="group" aria-label="Quick actions" className="grid grid-cols-2 gap-3 sm:grid-cols-4">
           {tiles.map((tile) => (
@@ -155,6 +158,16 @@ export default function BusinessCommandCenter({ businessId, businessName, waitin
       {sheet === 'moment' && meId && (
         <MomentComposer account={meId} initialBusinessId={businessId} onClose={close} onDone={(message: string) => { close(); toast.success(message); }} />
       )}
+    </div>
+  );
+}
+
+/** Where Home's lines go. Until all are in, it is as tall as it came to last time for this business, so that the buttons under it don't slide away under a finger. */
+function WaitingPlace({ businessId, reading, failed, children }: { businessId: string; reading: boolean; failed: boolean; children: ReactNode }) {
+  const { box, height } = useKeptHeight(`pantopus_business_waiting_height_${businessId}`, { reading, failed });
+  return (
+    <div ref={box} hidden={!children && !height} style={height ? { minHeight: height } : undefined} className={children ? undefined : 'animate-pulse rounded-xl bg-surface-muted'}>
+      {children}
     </div>
   );
 }

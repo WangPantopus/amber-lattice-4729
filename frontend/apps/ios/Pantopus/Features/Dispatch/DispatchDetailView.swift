@@ -28,6 +28,9 @@ struct DispatchDetailView: View {
     @Environment(\.besideList) private var besideList
     private let onBack: @MainActor () -> Void
 
+    /// Opens the business's chat with the customer over this page, so Back comes back to the job; nil goes by its link.
+    var onOpenBusinessChat: (@MainActor (_ businessId: String, _ roomId: String) -> Void)?
+
     init(dispatchId: String, businessId: String? = nil, onBack: @escaping @MainActor () -> Void) {
         _model = State(initialValue: DispatchDetailModel(dispatchId: dispatchId, businessId: businessId))
         self.onBack = onBack
@@ -364,7 +367,11 @@ extension DispatchDetailView {
                 GhostButton(title: dispatch.role == "fulfiller" && !dispatch.asksPeople ? "Message the customer" : "Message them") {
                     // A business's team writes from the business's own inbox.
                     if dispatch.role == "fulfiller", let business = model.businessId {
-                        DeepLinkRouter.shared.handle(path: "/app/businesses/\(business)/chat/\(room)")
+                        if let onOpenBusinessChat {
+                            onOpenBusinessChat(business, room)
+                        } else {
+                            DeepLinkRouter.shared.handle(path: "/app/businesses/\(business)/chat/\(room)")
+                        }
                     } else {
                         DeepLinkRouter.shared.handle(path: "/chat/\(room)")
                     }

@@ -158,12 +158,12 @@ public struct BusinessCustomersView: View {
                     Button { Task { await viewModel.select(option) } } label: {
                         Text(option.count(in: viewModel.counts).map { "\(option.label) · \($0)" } ?? option.label)
                             .font(.system(size: 15, weight: .semibold))
-                            .foregroundStyle(isOn ? Theme.Color.primary700 : Theme.Color.appText)
+                            .foregroundStyle(isOn ? Theme.Color.business : Theme.Color.appText)
                             .padding(.horizontal, Spacing.s4)
                             .padding(.vertical, Spacing.s2)
-                            .background(isOn ? Theme.Color.primary50 : Theme.Color.appSurface)
+                            .background(isOn ? Theme.Color.businessBg : Theme.Color.appSurface)
                             .clipShape(Capsule())
-                            .overlay(Capsule().stroke(isOn ? Theme.Color.primary600 : Theme.Color.appBorderStrong, lineWidth: 1))
+                            .overlay(Capsule().stroke(isOn ? Theme.Color.business : Theme.Color.appBorderStrong, lineWidth: 1))
                     }
                     .buttonStyle(.plain)
                     .accessibilityAddTraits(isOn ? .isSelected : [])
@@ -366,7 +366,8 @@ struct CustomerRow: View {
                     Text(["\(customer.paidCount) paid", paidTotal, customer.lastText].compactMap { $0 }.joined(separator: " · "))
                         .font(.system(size: 15))
                         .foregroundStyle(Theme.Color.appTextSecondary)
-                    // The way in reads whole ("You · the Business Map"): "since" moves under it when both don't fit.
+                    // The way in reads whole ("You brought them · the Business Map"): "since" moves under it when both
+                    // don't fit.
                     ViewThatFits(in: .horizontal) {
                         HStack(spacing: Spacing.s2) { wayInLine }
                         VStack(alignment: .leading, spacing: Spacing.s1) { wayInLine }
@@ -397,7 +398,7 @@ struct CustomerRow: View {
     }
 }
 
-/// "Pantopus · the map" (blue) or "You · your invoice" (grey).
+/// "Pantopus · the map" (blue) or "You brought them · your invoice" (grey).
 @MainActor
 struct CustomerBadge: View {
     let broughtBy: String?
