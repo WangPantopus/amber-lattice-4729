@@ -92,6 +92,11 @@ function looksLikeVideo(buffer, declared) {
   return !STILL_BRANDS.has(buffer.toString('latin1', 8, 12).trim());
 }
 
+// What a camera, a phone or a screenshot makes. A drawing (SVG) is none: it takes as long to render as its text asks for.
+const PHOTO_FORMATS = new Set(['jpeg', 'png', 'webp', 'heif', 'gif', 'tiff']);
+// The longest one photo may take to be made ready, with every other card's photo waiting behind it: far more than the
+// largest one from a phone needs on a busy server.
+const PHOTO_SECONDS = 45;
 // One photo is decoded at a time: a large one takes a few hundred MB while it's read.
 let photoQueue = Promise.resolve();
 function oneAtATime(work) {
@@ -115,6 +120,7 @@ async function cardPhoto(buffer, declared) {
       if (/pixel limit/i.test(error.message)) throw photoTooLarge();
       throw looksLikeVideo(buffer, declared) ? photoNotStill() : photoUnreadable();
     }
+    if (!PHOTO_FORMATS.has(info.format)) throw photoUnreadable();
     if ((info.pages || 1) > 1) throw photoNotStill();
     let source = buffer;
     if (info.format === 'heif' && info.compression === 'hevc') {
@@ -132,6 +138,7 @@ async function cardPhoto(buffer, declared) {
         .resize(PHOTO.long_side, PHOTO.long_side, { fit: 'inside', withoutEnlargement: true })
         .flatten({ background: '#ffffff' })
         .jpeg({ quality: PHOTO_QUALITY, mozjpeg: true })
+        .timeout({ seconds: PHOTO_SECONDS })
         .toBuffer({ resolveWithObject: true });
       return { buffer: data, width: out.width, height: out.height };
     } catch (error) {

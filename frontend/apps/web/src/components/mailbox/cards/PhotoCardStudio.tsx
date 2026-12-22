@@ -25,7 +25,10 @@ import styles from './PhotoCardStudio.module.css';
 /** The Christmas photo card's `photo_card`, or the year-round one's `photo_card_everyday` (its `styles` is empty). */
 type PhotoCardConfig = Pick<NonNullable<HolidayCards['photo_card']>, 'design' | 'frames' | 'default_frame' | 'caption_limit' | 'shapes' | 'styles'>;
 /** `frame` is the style's fallback when a decorated `style` is chosen (sent with it, for a server without styles). */
-export type PhotoCardMade = { file: File; frame: CardFrame; style: string | null; caption: string; shape: CardShape; aspect: number };
+export type PhotoCardMade = { file: File; frame: CardFrame; style: string | null; caption: string; shape: CardShape; aspect: number;
+  /** The photo it was cut from, and how: what the studio opens with again. */
+  cut: { from: File; crop: Crop };
+};
 
 const SHAPE_NAMES: Record<CardShape, string> = { portrait: 'Portrait', square: 'Square', landscape: 'Landscape' };
 
@@ -166,7 +169,7 @@ export default function PhotoCardStudio({ config, year, strip = null, cardName =
   action?: string;
   frameNames?: Record<CardFrame, string>;
   /** Opens with a photo already chosen, and the frame and line it had. */
-  initial?: { file: File; frame?: CardFrame; caption?: string } | null;
+  initial?: { file: File; frame?: CardFrame; caption?: string; shape?: CardShape; crop?: Crop } | null;
   /** The upload that follows "Use this photo card" (the flow's own). */
   busy?: boolean;
   error?: string | null;
@@ -177,7 +180,7 @@ export default function PhotoCardStudio({ config, year, strip = null, cardName =
   const titleId = useId();
   const input = useRef<HTMLInputElement>(null);
   const image = useRef<HTMLImageElement | null>(null);
-  const [photo, setPhoto] = useState<{ url: string; ratio: number; name: string } | null>(null);
+  const [photo, setPhoto] = useState<{ url: string; ratio: number; file: File } | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
   const [shape, setShape] = useState<CardShape>(config.shapes[0]?.id ?? 'portrait');
   const [frame, setFrame] = useState<CardFrame>(initial?.frame ?? config.default_frame);
@@ -201,23 +204,23 @@ export default function PhotoCardStudio({ config, year, strip = null, cardName =
     return () => window.removeEventListener('keydown', onKey);
   }, [onClose]);
 
-  const choose = (file: File | undefined) => {
+  const choose = (file: File | undefined, as: { shape?: CardShape; crop?: Crop } = {}) => {
     if (!file) return;
     setProblem(null);
     const url = URL.createObjectURL(file);
     const probe = new Image();
     probe.onload = () => {
-      setPhoto({ url, ratio: probe.naturalWidth / probe.naturalHeight, name: file.name });
-      setShape(shapeFor(probe.naturalWidth, probe.naturalHeight, config.shapes));
-      setCrop({ zoom: 1, x: 0, y: 0 });
+      setPhoto({ url, ratio: probe.naturalWidth / probe.naturalHeight, file });
+      setShape(as.shape ?? shapeFor(probe.naturalWidth, probe.naturalHeight, config.shapes));
+      setCrop(as.crop ?? { zoom: 1, x: 0, y: 0 });
     };
     probe.onerror = () => { URL.revokeObjectURL(url); setProblem('This photo can’t be opened here. Choose a JPEG or PNG.'); };
     probe.src = url;
   };
-  const first = useRef(initial?.file);
+  const first = useRef(initial);
   const chooseNow = useRef(choose);
   chooseNow.current = choose;
-  useEffect(() => { chooseNow.current(first.current); }, []);
+  useEffect(() => { if (first.current) chooseNow.current(first.current.file, first.current); }, []);
   const onCrop = useCallback((next: Crop) => setCrop(next), []);
   const changeShape = (next: CardShape) => { setShape(next); setCrop({ zoom: 1, x: 0, y: 0 }); };
   // A style with a shape of its own (a round wreath, an arch) re-fits the crop to it; the shapes it can't take go.
@@ -238,7 +241,7 @@ export default function PhotoCardStudio({ config, year, strip = null, cardName =
     try {
       const blob = await cropToShape(image.current, clampCrop(crop, photo.ratio, boxRatio), shapeSpec, 2400);
       const file = new File([blob], 'photo-card.jpg', { type: 'image/jpeg' });
-      onUse({ file, frame: chosen ? chosen.fallback : frame, style: chosen ? chosen.id : null, caption: caption.trim(), shape, aspect: boxRatio });
+      onUse({ file, frame: chosen ? chosen.fallback : frame, style: chosen ? chosen.id : null, caption: caption.trim(), shape, aspect: boxRatio, cut: { from: photo.file, crop } });
     } catch {
       setProblem('Couldn’t make the photo card from this photo. Try another photo.');
     } finally {

@@ -14,15 +14,18 @@
  */
 const crypto = require('crypto');
 const supabaseAdmin = require('../config/supabaseAdmin');
-const { CARD_MEDIA_BUCKET } = require('../config/aws');
+const { S3_BUCKET, CARD_MEDIA_BUCKET } = require('../config/aws');
 const s3 = require('./s3Service');
 const holidayCards = require('./holidayCards');
+const mailObjects = require('./mailObjectStorage');
 const logger = require('../utils/logger');
 
 const PREFIX = 'card-guest-photo/';
 const DAY_MS = 24 * 60 * 60 * 1000;
-// More than there will be cards waiting at once for a long while; what a night doesn't reach, the next one does.
-const CLEANUP_MAX = 20000;
+// How each pass over the picture begins inside a JPEG. Its own bytes can't look like this: an FF in them is always followed by 00.
+const PASS = Buffer.from([0xff, 0xda]);
+// Where a picture can be: cards made before CARD_MEDIA_BUCKET was set have theirs in the main bucket.
+const BUCKETS = [...new Set([CARD_MEDIA_BUCKET, S3_BUCKET])];
 
 /** Whether this card's front is its sender's own picture, kept here (not a signed-in person's photo card). */
 const isOn = (mail) => holidayCards.isGuestCard(mail) && holidayCards.isPhotoCardDesign(mail.mail_extracted.card.design);
@@ -33,6 +36,17 @@ const keyOf = (mailId) => {
 };
 /** The id its card's read names it by: always the same for a card, and it opens nothing by itself. */
 const fileIdOf = (mailId) => holidayCards.requestRowId('guest_photo', mailId);
+/**
+ * Whether these bytes are what the card's own page sends: a plain JPEG, which it has drawn itself. Asked before anything
+ * decodes them, since whoever sends a form may put any file in it: a drawing (SVG) takes as long to render as its text
+ * asks for, and a JPEG of thousands of passes as long to read, while every other card's photo waits its turn.
+ */
+function isPlainJpeg(buffer) {
+  if (!Buffer.isBuffer(buffer) || buffer.length < 128 || buffer[0] !== 0xff || buffer[1] !== 0xd8 || buffer[2] !== 0xff) return false;
+  let passes = 0;
+  for (let at = buffer.indexOf(PASS); at !== -1 && passes <= 24; at = buffer.indexOf(PASS, at + 2)) passes += 1;
+  return passes > 0 && passes <= 24;
+}
 /** What a send's digest counts of it: the same picture sent again is the same card. */
 const hashOf = (buffer) => crypto.createHash('sha256').update(buffer).digest('hex');
 
@@ -56,12 +70,17 @@ function fileOf(mail, payload) {
     metadata: { kind: 'photo', storage_bucket: photo.bucket } };
 }
 
-/** Removes a card's picture. Best effort: what stays has no reader, and the nightly cleanup removes it. */
-async function remove(mailId) {
+/**
+ * Removes the picture of a card its sender took back (`mail`: its id, object_id and mail_extracted), from where its private
+ * copy says it is. Best effort: what stays has no reader, and the nightly cleanup removes it.
+ */
+async function remove(mail) {
   try {
-    await s3.deleteFromS3(keyOf(mailId), CARD_MEDIA_BUCKET);
+    const { payload } = mail.object_id ? await mailObjects.readPayload(mail.object_id) : { payload: null };
+    const picture = fileOf(mail, payload);
+    await s3.deleteFromS3(picture?.file_path ?? keyOf(mail.id), picture?.metadata.storage_bucket ?? CARD_MEDIA_BUCKET);
   } catch (error) {
-    logger.warn('Guest card photo not removed', { mailId, error: error.message });
+    logger.warn('Guest card photo not removed', { mailId: mail.id, error: error.message });
   }
 }
 
@@ -77,18 +96,23 @@ function stillNeeded(mail, now) {
  * One stored in the last day is left, as its card may be on its way. Answers how many went.
  */
 async function cleanup(now = new Date()) {
-  const keys = await s3.listKeysWrittenBefore(PREFIX, now.getTime() - DAY_MS, CLEANUP_MAX, CARD_MEDIA_BUCKET);
   let removed = 0;
-  for (let i = 0; i < keys.length; i += 200) {
-    const byCard = new Map(keys.slice(i, i + 200)
-      .map((key) => [/^card-guest-photo\/([0-9a-f-]{36})_[A-Za-z0-9_-]+\.jpg$/.exec(key)?.[1], key]).filter(([id]) => id));
-    if (!byCard.size) continue;
-    const { data, error } = await supabaseAdmin.from('Mail').select('id, escrow_status, escrow_expires_at, mail_extracted').in('id', [...byCard.keys()]);
-    if (error) throw new Error(error.message);
-    const kept = new Set((data || []).filter((mail) => stillNeeded(mail, now)).map((mail) => String(mail.id)));
-    for (const [id, key] of byCard) if (!kept.has(id) && await s3.deleteFromS3(key, CARD_MEDIA_BUCKET)) removed += 1;
+  for (const bucket of BUCKETS) {
+    for await (const keys of s3.pagesOfKeysWrittenBefore(PREFIX, now.getTime() - DAY_MS, bucket)) {
+      for (let i = 0; i < keys.length; i += 200) removed += await removeUnneeded(keys.slice(i, i + 200), bucket, now);
+    }
   }
   return removed;
 }
+async function removeUnneeded(keys, bucket, now) {
+  const byCard = new Map(keys.map((key) => [/^card-guest-photo\/([0-9a-f-]{36})_[A-Za-z0-9_-]+\.jpg$/.exec(key)?.[1], key]).filter(([id]) => id));
+  if (!byCard.size) return 0;
+  const { data, error } = await supabaseAdmin.from('Mail').select('id, escrow_status, escrow_expires_at, mail_extracted').in('id', [...byCard.keys()]);
+  if (error) throw new Error(error.message);
+  const kept = new Set((data || []).filter((mail) => stillNeeded(mail, now)).map((mail) => String(mail.id)));
+  let removed = 0;
+  for (const [id, key] of byCard) if (!kept.has(id) && await s3.deleteFromS3(key, bucket)) removed += 1;
+  return removed;
+}
 
-module.exports = { PREFIX, isOn, fileIdOf, hashOf, store, fileOf, remove, cleanup };
+module.exports = { PREFIX, isOn, isPlainJpeg, fileIdOf, hashOf, store, fileOf, remove, cleanup };

@@ -3261,7 +3261,8 @@ const whileCardGuestSendOn = (req, res, next) => (cardGuestSendOn() ? next() : s
 // same fields as JSON, and `photo`, the file. A picture is read whole and made again here, so those are counted apart too.
 const cardGuestPhotoOn = () => cardGuestSendOn() && cardGuestPhotoEnabled() && cardMedia.memoriesOn();
 const cardGuestPhotoNetworkLimiter = rateLimit({ windowMs: 60 * 60 * 1000, max: 40, keyGenerator: (req) => `guest-photo:${clientIpKey(req)}`, message: CARD_GUEST_SEND_LIMIT });
-const cardGuestPhotoAllLimiter = rateLimit({ windowMs: 60 * 60 * 1000, max: 600, keyGenerator: () => 'guest-photo:all', message: CARD_GUEST_SEND_LIMIT });
+// All of them together, only the ones that were made: refused forms can't use it up for others.
+const cardGuestPhotoAllLimiter = rateLimit({ windowMs: 60 * 60 * 1000, max: 600, skipFailedRequests: true, keyGenerator: () => 'guest-photo:all', message: CARD_GUEST_SEND_LIMIT });
 const guestCardParts = multer({ storage: multer.memoryStorage(), limits: { fileSize: cardMedia.PHOTO.max_bytes, files: 1, fields: 1, parts: 2, fieldSize: 64 * 1024 } }).single('photo');
 const isForm = (req) => Boolean(req.is('multipart/form-data'));
 const ifForm = (step) => (req, res, next) => (isForm(req) ? step(req, res, next) : next());
@@ -3277,7 +3278,8 @@ function guestCardForm(req, res, next) {
     } catch {
       return wrong();
     }
-    return req.file?.buffer?.length && req.body && typeof req.body === 'object' ? next() : wrong();
+    // The page sends the JPEG it drew; anything else is refused before it's decoded.
+    return req.body && typeof req.body === 'object' && guestCardPhoto.isPlainJpeg(req.file?.buffer) ? next() : wrong();
   });
 }
 const guestCardSchema = Joi.object({
@@ -3482,10 +3484,10 @@ router.post('/cards/guest/:id/take-back', cardGuestSendNetworkLimiter, validate(
   }
   try {
     const { data, error } = await supabaseAdmin.from('Mail').update({ escrow_status: 'withdrawn' })
-      .eq('id', id).eq('escrow_status', 'pending').contains('mail_extracted', { card: { guest: true } }).select('id, mail_extracted');
+      .eq('id', id).eq('escrow_status', 'pending').contains('mail_extracted', { card: { guest: true } }).select('id, object_id, mail_extracted');
     if (error) throw new Error(error.message);
     if (data?.length) {
-      if (guestCardPhoto.isOn(data[0])) void guestCardPhoto.remove(id);
+      if (guestCardPhoto.isOn(data[0])) void guestCardPhoto.remove(data[0]);
       void recordFunnelEvent('card_taken_back', { meta: { via: 'link', guest: true, ...cardOccasionMeta(data[0]) } });
       return res.json({ taken_back: true });
     }
@@ -6053,7 +6055,9 @@ const cardGuestOpenNetworkLimiter = rateLimit({ windowMs: 15 * 60 * 1000, max: 1
 const cardGuestOpenCardLimiter = rateLimit({ windowMs: 60 * 60 * 1000, max: 200, keyGenerator: (req) => `guest-open:${req.params.mailId}`, message: CARD_GUEST_OPEN_LIMIT });
 // A card's photo, Live Photo clip and voice are counted apart from its opens: each open reads up to three of them, and
 // counted together a link several people opened (a family's group chat) stopped opening after the seventh.
-const cardGuestMediaCardLimiter = rateLimit({ windowMs: 60 * 60 * 1000, max: 120, keyGenerator: (req) => `guest-media:${req.params.mailId}`, message: CARD_GUEST_OPEN_LIMIT });
+// A card with its sender's own picture on the front, in a large family's chat, is read once for each of them who opens it
+// and again by whoever saves it.
+const cardGuestMediaCardLimiter = rateLimit({ windowMs: 60 * 60 * 1000, max: 400, keyGenerator: (req) => `guest-media:${req.params.mailId}`, message: CARD_GUEST_OPEN_LIMIT });
 // The same for one network address: counted with the opens, a family on one Wi-Fi ran out after a few opens of a card
 // with a photo, a clip and a voice (four requests each).
 const cardGuestMediaNetworkLimiter = rateLimit({ windowMs: 15 * 60 * 1000, max: 120, keyGenerator: clientIpKey, message: CARD_GUEST_OPEN_LIMIT });

@@ -7,7 +7,7 @@
 // strip are the server's (lib/publicShare `occasions`); the words are cardOccasions'. And the stamps that lead here.
 // ============================================================
 
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type ComponentProps } from 'react';
 import Link from 'next/link';
 import { ImagePlus } from 'lucide-react';
 import * as api from '@pantopus/api';
@@ -25,8 +25,8 @@ import { Foot, TablePage, withRef } from './PublicCards';
 import styles from './PublicCards.module.css';
 
 type OccasionDesign = PublicOccasion['designs'][number];
-/** The sender's own picture as they framed it, the photo it was cut from, and its address on this device. */
-type OwnPicture = PhotoCardMade & { from: File; url: string };
+/** The sender's own picture as they framed it, and its address on this device. */
+type OwnPicture = PhotoCardMade & { url: string };
 /** On a card for any day of the year, its third frame is no winter's. */
 const FRAMES = { ...FRAME_NAMES, arch: 'Soft Arch' };
 
@@ -88,7 +88,7 @@ export function OccasionCardPage({ occasion, inviteCode, before: server, today }
   // Their own picture on the front, while the server offers it: nothing of it leaves this device before the card is sealed.
   const { photo } = occasion;
   const [own, setOwn] = useState<OwnPicture | null>(null);
-  const [framing, setFraming] = useState<{ file: File; frame?: PhotoCardMade['frame']; caption?: string } | null>(null);
+  const [framing, setFraming] = useState<ComponentProps<typeof PhotoCardStudio>['initial']>(null);
   const chooser = useRef<HTMLInputElement>(null);
   useEffect(() => () => { if (own) URL.revokeObjectURL(own.url); }, [own]);
   const [sampleOpen, setSampleOpen] = useState(false);
@@ -147,7 +147,7 @@ export function OccasionCardPage({ occasion, inviteCode, before: server, today }
               {design.credit ? <p className={styles.credit} data-testid="publicCardCredit">{design.credit}</p> : null}
               {mine ? (
                 <p className={styles.ownLinks}>
-                  <button type="button" className={styles.link} onClick={() => setFraming({ file: mine.from, frame: mine.frame, caption: mine.caption })} data-testid="occasionOwnAdjust">Move or reframe it</button>
+                  <button type="button" className={styles.link} onClick={() => setFraming({ file: mine.cut.from, crop: mine.cut.crop, shape: mine.shape, frame: mine.frame, caption: mine.caption })} data-testid="occasionOwnAdjust">Move or reframe it</button>
                   <button type="button" className={styles.link} onClick={() => chooser.current?.click()} data-testid="occasionOwnChange">Use another photo</button>
                 </p>
               ) : null}
@@ -177,7 +177,7 @@ export function OccasionCardPage({ occasion, inviteCode, before: server, today }
       {framing && photo ? (
         <PhotoCardStudio key={`${framing.file.name}-${framing.file.lastModified}`} config={photo} year={occasion.year} strip={occasion.strip} title="Your picture on the front" action="Use this picture"
           frameNames={FRAMES} initial={framing} onClose={() => setFraming(null)}
-          onUse={(made) => { setOwn({ ...made, from: framing.file, url: URL.createObjectURL(made.file) }); setPicked(photo.design); setFraming(null); }} />
+          onUse={(made) => { setOwn({ ...made, url: URL.createObjectURL(made.file) }); setPicked(photo.design); setFraming(null); }} />
       ) : null}
     </TablePage>
   );

@@ -15,7 +15,7 @@
 
 import { createContext, useContext, type CSSProperties, type ReactNode } from 'react';
 import type { CardFrame } from '@pantopus/api';
-import { PAPER_SERIF, postmarkDay } from './cardArt';
+import { PAPER_SERIF, postmarkDay, postmarkYear } from './cardArt';
 import { cardHand } from './cardFont';
 import { CardStripContext } from './cardKind';
 import paper from './CardPaper.module.css';
@@ -166,7 +166,7 @@ export default function PhotoCardFront({
         ) : null}
         <div className={`${styles.year} ${styles[`year_${frame}`]}`} data-testid="photoCardStrip">{pageStrip ?? `CHRISTMAS, ${year}`}</div>
         {frame === 'arch' ? null : (
-          <div className={paper.pm}><Postmark day={day} year={year} ink={frame === 'midnight' ? '#d8b76f' : '#b2413a'} /></div>
+          <div className={paper.pm}><Postmark day={day} year={postmarkYear(mailedOn || new Date().toISOString(), year)} ink={frame === 'midnight' ? '#d8b76f' : '#b2413a'} /></div>
         )}
         <div className={`${paper.grain} ${frame === 'midnight' ? styles.grainDark : paper.grainFront}`} />
         <div className={paper.edges} />
