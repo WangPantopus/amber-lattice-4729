@@ -207,7 +207,9 @@ What earlier rounds recorded about these, which still binds:
 - **Lee FL.** The layer is the county government's nightly copy of the Property Appraiser's attributes. The
   Appraiser's own policy allows only "personal, non-business use" and forbids redistribution, so under the November 8
   rule the copy can't be used without the Appraiser's yes. The letter can now ask for exactly that.
-- **Orange, Volusia, Marion, Bay and Walton FL.** Each Appraiser's own site refuses scripts, so its terms were never
+- **Volusia, Marion and Bay FL**: built December 22, once their Appraisers' terms had been read
+  ([cost-and-rights.md](cost-and-rights.md)).
+- **Orange and Walton FL.** Each Appraiser's own site refuses scripts, so its terms were never
   read. A person has to read them before the county's copy is used. Orange's county copy was last edited in 2021; the
   Appraiser posts its own parcels layer with bedrooms and baths in the same catalog.
 - **Utah County UT.** Its file host and map services answer scripts with "access restricted" and weren't worked

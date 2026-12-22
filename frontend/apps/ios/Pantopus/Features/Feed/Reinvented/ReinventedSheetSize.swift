@@ -35,7 +35,8 @@ enum ReinventedSheetSize {
 
 extension ReinventedPulseView {
     /// The size the person's own hand chose is the one Pulse opens at next time.
-    func choseByHand(_: Height, _ next: Height, _: ReinventedSheetHand) {
+    func choseByHand(_ from: Height, _ next: Height, _ hand: ReinventedSheetHand) {
         ReinventedSheetSize.keep(next)
+        if next == .full, from != .full { ReinventedListOpened.note(hand == .list ? .swipe : .header) }
     }
 }

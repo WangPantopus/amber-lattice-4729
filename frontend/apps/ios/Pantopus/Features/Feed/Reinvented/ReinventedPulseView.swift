@@ -97,6 +97,7 @@ struct ReinventedPulseView: View {
             // The list window let go in a new place (PHASE-6 §8 M): asked again for the part it leaves open.
             .onChange(of: ReinventedPulseWindowPlace.shared.frame) { _, _ in follow(in: geo, sideBySide: sideBySide) }
             .onChange(of: sideBySide, initial: true) { _, now in wide = now }
+            .modifier(ReinventedOpenedRemembered(open: height == .full && !sideBySide))
         }
         .modifier(ReinventedKeyboardAside(on: !wide && !inAtlas))
         // The tab keeps its pages to a reading column: where the map fits beside the list, Pulse takes the width.
@@ -114,7 +115,7 @@ struct ReinventedPulseView: View {
         }
         .task { await strip.read() }
         // A post made in the composer: the list it is in opens (Close circle or Around me) and says where it went.
-        .modifier(ReinventedPostedNote(pulse: model, map: map))
+        .modifier(ReinventedPostedNote(pulse: model, map: map, busy: lensOpen || postWindow.isOpen))
         .modifier(ReinventedMomentPostingHost(
             model: model,
             map: map,
@@ -189,6 +190,7 @@ struct ReinventedPulseView: View {
 
     /// The filters on (or the When moved): the list and the map read again with them.
     private func applyFilters() {
+        model.filtersChanged()
         map.apply(filters: filterStore.params(time: map.time, forList: false))
         Task { await model.apply(filters: filterStore.params(time: map.time, forList: true)) }
     }
