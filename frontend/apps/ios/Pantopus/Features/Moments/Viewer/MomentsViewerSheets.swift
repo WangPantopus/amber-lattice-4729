@@ -3,9 +3,10 @@
 //  Pantopus
 //
 //  What a chip under the viewer's header opens over it ("Pulse, reinvented"): the replies, a guess, a Retake, a sky piece, a
-//  pinboard, the scene from every phone; one at a time, and the Moment holds still under it. The viewer says what is open
-//  and shows it, not the chip: a fold, a turn or a table draws the chips anew, and what was open closed with its chip or
-//  held the Moment still with nothing over it (I-H11). With two windows each viewer has its own.
+//  pinboard, the scene from every phone; and what an item's or a dot's card opens: writing on it, "Not right?", the field
+//  guide. One at a time, and the Moment holds still under it. The viewer says what is open and shows it, not the chip or the
+//  card: a fold, a turn or a table draws them anew, and what was open closed with its chip or held the Moment still with
+//  nothing over it (I-H11). With two windows each viewer has its own.
 //
 
 import SwiftUI
@@ -17,6 +18,11 @@ enum MomentOver: Identifiable, Equatable {
     case sky(String)
     case pinboard(String)
     case crowd(String)
+    /// An answer to a question box, or a board's note (`MomentWritten` holds the words).
+    case write(MomentDTO, MomentPlayItem)
+    /// "Not right?" on what a dot named.
+    case fix(MomentDTO, MomentDotDTO)
+    case guide
 
     var id: String {
         switch self {
@@ -26,6 +32,9 @@ enum MomentOver: Identifiable, Equatable {
         case let .sky(id): "sky.\(id)"
         case let .pinboard(id): "pinboard.\(id)"
         case let .crowd(id): "crowd.\(id)"
+        case let .write(moment, item): "write.\(moment.id).\(item.id)"
+        case let .fix(moment, dot): "fix.\(moment.id).\(dot.id)"
+        case .guide: "guide"
         }
     }
 }
@@ -37,13 +46,15 @@ extension MomentsViewerModel {
     }
 }
 
-/// On the viewer's layout, inside its dark, where the chips are.
+/// On the viewer's layout, inside its dark, where the chips and the cards are.
 struct MomentsViewerSheets: ViewModifier {
     let model: MomentsViewerModel
     @Environment(RootTabModel.self) private var rootTabs: RootTabModel?
 
     func body(content: Content) -> some View {
-        content.sheet(item: Binding(get: { model.shownOver }, set: { model.over = $0 })) { sheet($0) }
+        content
+            .environment(\.momentsViewer, model)
+            .sheet(item: Binding(get: { model.shownOver }, set: { model.over = $0 })) { sheet($0) }
     }
 
     @ViewBuilder
@@ -82,7 +93,19 @@ struct MomentsViewerSheets: ViewModifier {
             MomentCrowdView(id: id)
                 .presentationSizingPageOnIPad()
                 .presentationDragIndicator(.visible)
+        case let .write(moment, item):
+            MomentPlayWriteSheet(moment: moment, item: item, written: model.written) { close(over) }
+        case let .fix(moment, dot):
+            MomentFixSheet(moment: moment, dot: dot, written: model.written) { close(over) }
+        case .guide:
+            MomentsFieldGuide { close(over) }
+                .overViewerSheet()
         }
+    }
+
+    /// Only the one that is done: closed by hand while it sent, another may be open by the time its answer comes.
+    private func close(_ over: MomentOver) {
+        if model.over?.id == over.id { model.over = nil }
     }
 
     /// The Pulse tab presents the Studio: from a viewer over another tab (a profile's ring, a chat) nothing opened, and the

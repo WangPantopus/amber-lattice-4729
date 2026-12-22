@@ -59,6 +59,8 @@ struct ReinventedPostLayersEditor: View {
             opened = true
             sheet = layers.editing
         }
+        // Closed from outside with a tool still open (a link, the window): the microphone is let go.
+        .onDisappear(perform: model.studioToolClosed)
         .closesOnEscape("Done", enabled: sheet == nil, perform: onDone)
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("composePulseLayers.editor")

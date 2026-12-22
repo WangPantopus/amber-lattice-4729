@@ -46,6 +46,8 @@ final class MomentsViewerModel {
     }
 
     var boardPiece: MomentsWatchSession?
+    /// What is typed or picked on the Moment showing and not sent.
+    let written = MomentWritten()
     /// It plays a piece of a pinboard: no pinboard chip, the board is where it came from.
     @ObservationIgnored var isPiece = false
     var muted = false {
@@ -193,11 +195,6 @@ final class MomentsViewerModel {
         guard rings.indices.contains(ringIndex), moments.indices.contains(index) else { return }
         rings[ringIndex].moments = moments
         momentIndex = index
-    }
-
-    /// Tries the one showing again after a failure.
-    func retry() {
-        show()
     }
 
     private func show() {
@@ -403,6 +400,11 @@ final class MomentsViewerModel {
 // MARK: - Reacting, replying, the … menu and your own
 
 extension MomentsViewerModel {
+    /// Tries the one showing again after a failure.
+    func retry() {
+        show()
+    }
+
     /// A quick reaction; the one already chosen takes it back.
     func react(_ emoji: PostReactionEmoji) async {
         guard let moment else { return }

@@ -15,17 +15,25 @@ struct MomentFieldCardView: View {
     let moment: MomentDTO
     let dot: MomentDotDTO
     @Environment(\.openURL) private var openURL
+    @Environment(\.momentsViewer) private var viewer
     @State private var card: MomentFieldCardDTO?
     @State private var busy = false
     @State private var problem: String?
+    @State private var own = MomentWritten()
+    /// "Not right?" and the reader's field guide, on a post's photo: this card's own sheets (one hung on the dots' layer
+    /// kept being shown again, about once a second). In the viewer both are the viewer's (`MomentsViewerSheets`).
     @State private var fixing = false
-    @State private var name = ""
-    @State private var note = ""
-    @FocusState private var typing: Bool
-    /// The reader's field guide over the viewer, from this card (a sheet hung on the dots' layer kept being shown
-    /// again, about once a second).
     @State private var guiding = false
     private let prompt = MomentDotPrompt.shared
+
+    private var written: MomentWritten {
+        viewer?.written ?? own
+    }
+
+    /// "Not right?" is open over the card: it says itself what went wrong.
+    private var isFixing: Bool {
+        fixing || viewer?.over == .fix(moment, dot)
+    }
 
     init(moment: MomentDTO, dot: MomentDotDTO) {
         self.moment = moment
@@ -53,6 +61,8 @@ struct MomentFieldCardView: View {
         // Opening reads the card: a kept one shows at once and is read again (no model call) for this reader's own
         // Collect and correction; without one, this first tap makes it.
         .task { await run { try await open() } }
+        .onChange(of: written.fix.card) { _, answer in if let answer { card = answer } }
+        .onChange(of: written.fix.problem) { _, words in problem = words }
         // One sheet per view: "Not right?" hangs on the actions, the guide here.
         .sheet(isPresented: $guiding) {
             MomentsFieldGuide { guiding = false }
@@ -109,8 +119,8 @@ struct MomentFieldCardView: View {
             .foregroundStyle(Color.white.opacity(0.72))
             .fixedSize(horizontal: false, vertical: true)
         actions(card)
-            .sheet(isPresented: $fixing) { correctionSheet }
-        if let problem, !fixing {
+            .sheet(isPresented: $fixing) { MomentFixSheet(moment: moment, dot: dot, written: written) { fixing = false } }
+        if let problem, !isFixing {
             Text(problem)
                 .font(.system(size: 13))
                 .foregroundStyle(Color.white.opacity(0.85))
@@ -135,121 +145,21 @@ struct MomentFieldCardView: View {
                 .accessibilityIdentifier("moments.viewer.fieldCard.collect")
             }
             if card.collected == true {
-                button("Open the guide") { guiding = true }
-                    .accessibilityIdentifier("moments.viewer.fieldCard.guide")
+                button("Open the guide") {
+                    if let viewer { viewer.over = .guide } else { guiding = true }
+                }
+                .accessibilityIdentifier("moments.viewer.fieldCard.guide")
             }
             button(card.myCorrection.map { "You said: \($0.name)" } ?? "Not right?") {
-                name = card.myCorrection?.name ?? ""
-                note = card.myCorrection?.note ?? ""
-                fixing = true
+                written.fix = MomentWritten.Fix(from: card.myCorrection)
+                if let viewer { viewer.over = .fix(moment, dot) } else { fixing = true }
             }
             .accessibilityIdentifier("moments.viewer.fieldCard.correct")
         }
     }
 
-    /// "Not right?": what it is and how they know, in a sheet of its own over the viewer.
-    private var correctionSheet: some View {
-        VStack(alignment: .leading, spacing: Spacing.s3) {
-            Text("Not right?")
-                .font(.system(size: 17, weight: .bold))
-                .foregroundStyle(.white)
-                .accessibilityAddTraits(.isHeader)
-            Text("Say what you think it is. The card stays as it is; its author sees what people say.")
-                .font(.system(size: 13.5))
-                .foregroundStyle(Color.white.opacity(0.75))
-                .fixedSize(horizontal: false, vertical: true)
-            correctionForm
-            if let problem {
-                Text(problem)
-                    .font(.system(size: 13))
-                    .foregroundStyle(Color.white.opacity(0.85))
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-            Spacer(minLength: 0)
-        }
-        .padding(Spacing.s4)
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-        .background(Color(white: 0.11).ignoresSafeArea())
-        .environment(\.colorScheme, .dark)
-        .presentationDetentsFittingContentOnIPad([.medium, .large], dragIndicator: .visible)
-        // On a big screen a tap beside the sheet doesn't drop them; Cancel does.
-        .keepsTypedWords(holdsCorrection)
-        .onAppear { typing = true }
-        .mailClosesOnEscape("Cancel", dropsWords: holdsCorrection) { fixing = false }
-    }
-
-    /// Typed, and not sent yet.
-    private var holdsCorrection: Bool {
-        name != (card?.myCorrection?.name ?? "") || note != (card?.myCorrection?.note ?? "")
-    }
-
-    private var correctionForm: some View {
-        VStack(alignment: .leading, spacing: Spacing.s2) {
-            input("What it is", text: $name, limit: 60, id: "name")
-                .focused($typing)
-            input("How you know (optional)", text: $note, limit: 140, id: "note")
-            HStack(spacing: Spacing.s2) {
-                button("Cancel") { fixing = false }
-                button("Send", action: sendCorrection)
-                    .disabled(isUnnamed)
-                    .sendsOnCommandReturn(enabled: !isUnnamed, isSending: busy, perform: sendCorrection)
-                    .accessibilityIdentifier("moments.viewer.fieldCard.send")
-            }
-        }
-    }
-
-    private var isUnnamed: Bool {
-        name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-    }
-
-    private func sendCorrection() {
-        let named = name.trimmingCharacters(in: .whitespacesAndNewlines)
-        let how = note.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !named.isEmpty else { return }
-        Task {
-            await run {
-                try await StudioPlayAPI.send(
-                    StudioPlayEndpoints.correctCard(postId: moment.id, dot: dot.id, name: named, note: how.isEmpty ? nil : how),
-                    as: FieldCardEnvelope.self
-                ).card
-            }
-            if problem == nil { fixing = false }
-        }
-    }
-
-    private func input(_ placeholder: String, text: Binding<String>, limit: Int, id: String) -> some View {
-        TextField("", text: text, prompt: Text(placeholder).foregroundColor(Color.white.opacity(0.6)))
-            .font(.system(size: 14.5))
-            .foregroundStyle(.white)
-            .tint(.white)
-            .padding(.horizontal, 12)
-            .frame(height: 40)
-            .typesInFieldOnTap()
-            .background(RoundedRectangle(cornerRadius: 10).fill(Color.white.opacity(0.14)))
-            .onChange(of: text.wrappedValue) { _, typed in
-                if typed.count > limit { text.wrappedValue = String(typed.prefix(limit)) }
-            }
-            .accessibilityLabel(placeholder)
-            .accessibilityIdentifier("moments.viewer.fieldCard.\(id)")
-    }
-
     private func button(_ words: String, icon: PantopusIcon? = nil, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            HStack(spacing: 5) {
-                if let icon { Icon(icon, size: 13, strokeWidth: 2.4, color: .white) }
-                Text(words)
-                    .font(.system(size: 13.5, weight: .semibold))
-                    .foregroundStyle(.white)
-                    .lineLimit(1)
-            }
-            .padding(.horizontal, 11)
-            .frame(height: 32)
-            .background(Capsule().fill(Color.white.opacity(0.18)))
-            .contentShape(Capsule())
-            .pointerHighlight(cornerRadius: Radii.pill)
-        }
-        .buttonStyle(.plain)
-        .disabled(busy)
+        MomentFieldCardButton(words: words, icon: icon, action: action).disabled(busy || written.fix.isSending)
     }
 
     // MARK: - Requests
@@ -272,13 +182,17 @@ struct MomentFieldCardView: View {
         defer { busy = false }
         do {
             if let answer = try await work() { card = answer }
-        } catch is CancellationError {
-            // Let go (the card closed, another read took its place): nothing to say.
-        } catch let failure as StudioPlayFailure {
-            problem = Self.refusal(failure.code) ?? failure.message("Couldn't do that. Try again.")
         } catch {
-            problem = "Couldn't do that. Try again."
+            problem = Self.words(for: error)
         }
+    }
+
+    /// What went wrong. Nil for a request that was let go (the card closed, another read took its place).
+    static func words(for error: any Error) -> String? {
+        if error is CancellationError { return nil }
+        let words = "Couldn't do that. Try again."
+        guard let failure = error as? StudioPlayFailure else { return words }
+        return refusal(failure.code) ?? failure.message(words)
     }
 
     /// The words for a card the server won't make (CONTRACT 7d's codes).
@@ -291,5 +205,105 @@ struct MomentFieldCardView: View {
         case "FIELD_CARD_FAILED", "PANTOPUS_AI_UNAVAILABLE": "Couldn't name it this time. Try again."
         default: nil
         }
+    }
+}
+
+/// "Not right?": what it is and how they know, in a sheet of its own over the viewer.
+struct MomentFixSheet: View {
+    let moment: MomentDTO
+    let dot: MomentDotDTO
+    @Bindable var written: MomentWritten
+    let onDone: () -> Void
+    @FocusState private var typing: Bool
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: Spacing.s3) {
+            Text("Not right?")
+                .font(.system(size: 17, weight: .bold))
+                .foregroundStyle(.white)
+                .accessibilityAddTraits(.isHeader)
+            Text("Say what you think it is. The card stays as it is; its author sees what people say.")
+                .font(.system(size: 13.5))
+                .foregroundStyle(Color.white.opacity(0.75))
+                .fixedSize(horizontal: false, vertical: true)
+            correctionForm
+            if let problem = written.fix.problem {
+                Text(problem)
+                    .font(.system(size: 13))
+                    .foregroundStyle(Color.white.opacity(0.85))
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            Spacer(minLength: 0)
+        }
+        .padding(Spacing.s4)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .background(Color(white: 0.11).ignoresSafeArea())
+        .environment(\.colorScheme, .dark)
+        .presentationDetentsFittingContentOnIPad([.medium, .large], dragIndicator: .visible)
+        // On a big screen a tap beside the sheet doesn't drop them; Cancel does.
+        .keepsTypedWords(written.fix.isChanged)
+        .onAppear { typing = true }
+        .mailClosesOnEscape("Cancel", dropsWords: written.fix.isChanged, perform: onDone)
+    }
+
+    private var correctionForm: some View {
+        VStack(alignment: .leading, spacing: Spacing.s2) {
+            input("What it is", text: $written.fix.name, limit: 60, id: "name")
+                .focused($typing)
+            input("How you know (optional)", text: $written.fix.note, limit: 140, id: "note")
+            HStack(spacing: Spacing.s2) {
+                MomentFieldCardButton(words: "Cancel", action: onDone)
+                    .disabled(written.fix.isSending)
+                MomentFieldCardButton(words: "Send", action: send)
+                    .disabled(written.fix.isSending || written.fix.isUnnamed)
+                    .sendsOnCommandReturn(enabled: !written.fix.isUnnamed, isSending: written.fix.isSending, perform: send)
+                    .accessibilityIdentifier("moments.viewer.fieldCard.send")
+            }
+        }
+    }
+
+    private func send() {
+        Task { if await written.sendFix(of: dot, on: moment) { onDone() } }
+    }
+
+    private func input(_ placeholder: String, text: Binding<String>, limit: Int, id: String) -> some View {
+        TextField("", text: text, prompt: Text(placeholder).foregroundColor(Color.white.opacity(0.6)))
+            .font(.system(size: 14.5))
+            .foregroundStyle(.white)
+            .tint(.white)
+            .padding(.horizontal, 12)
+            .frame(height: 40)
+            .typesInFieldOnTap()
+            .background(RoundedRectangle(cornerRadius: 10).fill(Color.white.opacity(0.14)))
+            .onChange(of: text.wrappedValue) { _, typed in
+                if typed.count > limit { text.wrappedValue = String(typed.prefix(limit)) }
+            }
+            .accessibilityLabel(placeholder)
+            .accessibilityIdentifier("moments.viewer.fieldCard.\(id)")
+    }
+}
+
+/// A small filled button on the card and in its sheet.
+private struct MomentFieldCardButton: View {
+    let words: String
+    var icon: PantopusIcon?
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            HStack(spacing: 5) {
+                if let icon { Icon(icon, size: 13, strokeWidth: 2.4, color: .white) }
+                Text(words)
+                    .font(.system(size: 13.5, weight: .semibold))
+                    .foregroundStyle(.white)
+                    .lineLimit(1)
+            }
+            .padding(.horizontal, 11)
+            .frame(height: 32)
+            .background(Capsule().fill(Color.white.opacity(0.18)))
+            .contentShape(Capsule())
+            .pointerHighlight(cornerRadius: Radii.pill)
+        }
+        .buttonStyle(.plain)
     }
 }
