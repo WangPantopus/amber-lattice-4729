@@ -12,10 +12,15 @@ const { download } = require('./tables.cjs');
 const { catalog, tableRows } = require('./fgdb.cjs');
 
 const BUCKET = 'https://dit-cgia-gis-data.s3.amazonaws.com';
+// The state plane's code, for a layer asked where its parcels are in it.
+const STATE_PLANE_FEET = '2264';
 // The list and the parcels share the state plane, in feet. Addresses are kept in squares an eighth of a mile wide and looked for up to five miles away.
 const SQUARE = 660;
 const SQUARES_AWAY = 40;
 const MILE = 5280;
+// Two listings of one line nearer than this are one place listed twice (Camden's draft list has 568, all but five within 50 feet). Farther apart
+// they're two places.
+const ONE_PLACE = 500;
 
 // How the server matches a line to a record (identity.js onStreet): the number without the zeros some counties pad it with (Carteret's "000123"), the
 // street's name, and its direction and type the same or one side not saying.
@@ -77,7 +82,7 @@ function addressList(work, county) {
     const bare = line.replace(townAtEnd, '');
     return bare !== line && streets.has(parse(bare)?.name) && !streets.has(parse(line)?.name) ? bare : line;
   };
-  const feet = (listed, point) => Math.hypot(listed.x - point[0], listed.y - point[1]);
+  const feet = (listed, [x, y]) => Math.hypot(listed.x - x, listed.y - y);
   const nearest = (point) => {
     const [column, row] = point.map((value) => Math.floor(value / SQUARE));
     let best = null;
@@ -98,7 +103,7 @@ function addressList(work, county) {
     if (!own) return null;
     // The same line somewhere else in the same town, under another ZIP (around Hickory, 221 times): only the ZIP tells them apart, and a town would
     // answer for either (identity.js inZip).
-    const twice = same.some((listed) => listed.city === own.city && listed.zip !== own.zip && feet(listed, point) > MILE);
+    const twice = same.some((listed) => listed.city === own.city && listed.zip !== own.zip && feet(listed, [own.x, own.y]) > ONE_PLACE);
     return { zip: own.zip, city: twice ? '' : own.city };
   };
   return { street, placeOf };
@@ -118,4 +123,4 @@ function fillPlaces(records, places) {
   }
 }
 
-module.exports = { addressList, fillPlaces };
+module.exports = { addressList, fillPlaces, STATE_PLANE_FEET };
