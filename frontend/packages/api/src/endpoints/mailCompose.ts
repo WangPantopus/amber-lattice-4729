@@ -9,7 +9,7 @@ import { getFunnelAnonId } from './funnel';
 import apiClient from '../client';
 import type { Mail } from '@pantopus/types';
 import type { MailIntent, InkSelection } from '@pantopus/types';
-import type { CardEnvelope, CardKind, CardPhoto, CardSignature, CardTravel, CardVoice, StructuredMailSendPayload } from './mailbox';
+import type { CardEnvelope, CardFrame, CardKind, CardPhoto, CardSignature, CardTravel, CardVoice, StructuredMailSendPayload } from './mailbox';
 
 // ─── Escrow types ──────────────────────────────────────────
 
@@ -305,15 +305,25 @@ export interface GuestCardDraft {
   opens_day?: string | null;
   /** "We've moved": the new address, as typed. Kept with the note, and shown only once the card is opened. */
   new_address?: string | null;
+  /** Its sender's own picture on the front (`design` "photo-card", the file beside it): its frame and the line under it. */
+  front?: { frame: CardFrame; caption: string | null };
   /** One per card: a repeat (a double tap, a lost answer) answers the card it made. */
   request_id: string;
 }
 /** Its short link to share, and `keep`, the sender's own key to take it back, kept only in their browser. */
 export interface GuestCardMade { card: { id: string; design: string | null; to_name: string | null; status: string; opens_at?: string | null }; link: string; keep: string }
 
-/** Make a card without an account and get its link. Nothing is emailed or texted to anyone. */
-export async function makeGuestCard(draft: GuestCardDraft): Promise<GuestCardMade> {
-  return post<GuestCardMade>('/api/mailbox/cards/guest', { ...draft, anon_id: getFunnelAnonId() });
+/**
+ * Make a card without an account and get its link. Nothing is emailed or texted to anyone. `picture`: its sender's own, on
+ * the front of a card for another day; it goes with the card in one request, so nothing is uploaded before it's sealed.
+ */
+export async function makeGuestCard(draft: GuestCardDraft, picture: File | null = null): Promise<GuestCardMade> {
+  const card = { ...draft, anon_id: getFunnelAnonId() };
+  if (!picture) return post<GuestCardMade>('/api/mailbox/cards/guest', card);
+  const form = new FormData();
+  form.append('card', JSON.stringify(card));
+  form.append('photo', picture, 'photo.jpg');
+  return post<GuestCardMade>('/api/mailbox/cards/guest', form);
 }
 
 /** Take back a card made without an account, from the browser that made it, until someone saves it. */

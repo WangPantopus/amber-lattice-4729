@@ -68,6 +68,7 @@ export const monthDay = (day: string): string => new Date(`${day}T12:00:00`).toL
 const SEND = 'Pick a picture, write up to 300 letters on the back, sign it and seal it. You get a link to send by text, email or any chat. We don’t contact anyone.';
 const NEEDS = { q: 'What do they need to open it?', a: 'Only the link. It opens in any browser, on a phone or a computer.' };
 const WHO = { q: 'Who can read it?', a: 'Anyone who has the link, so send it only to the person it’s for. You can take the card back from the browser you made it in.' };
+const OWN_PICTURE = { q: 'Can I put my own picture on it?', a: 'Yes. Choose the first picture, “Yours”, and place your photo in a frame. Only people with the link can see it, and it’s removed after the card’s 90 days, or as soon as you take the card back.' };
 const LASTS = { q: 'How long does it last?', a: 'The link works for 90 days from the day the card can be opened.' };
 const free = (what: string) => ({ q: 'Is it free?', a: `Yes. Making ${what}, sending it and opening it are free, with no account and no app for either of you.` });
 const ANY_POSTMARK = 'postmark-any.webp';
@@ -235,8 +236,11 @@ export function occasionShareWords(name: string, to: string, opens: string | nul
 }
 
 /** The questions with their answers, before the day or after it. */
-export const occasionAnswers = (words: OccasionWords, before: boolean): { q: string; a: string }[] =>
-  words.questions.map(({ q, a }) => ({ q, a: a ?? dayWords(words, before).opens }));
+export const occasionAnswers = (words: OccasionWords, before: boolean, ownPicture = false): { q: string; a: string }[] => {
+  const all = words.questions.map(({ q, a }) => ({ q, a: a ?? dayWords(words, before).opens }));
+  // Right after "Is it free?", where its front can be the sender's own picture.
+  return ownPicture ? [...all.slice(0, 1), OWN_PICTURE, ...all.slice(1)] : all;
+};
 
 /** This hour of this day ("2027-02-14", 7) by this browser's clock, in ms. */
 export const dayOpensHere = (day: string, hour = 0): number => new Date(`${day}T${String(hour).padStart(2, '0')}:00:00`).getTime();

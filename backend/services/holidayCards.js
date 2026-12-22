@@ -730,8 +730,17 @@ function occasionDesign(occasion, id) {
   const design = row && pictureDesign(row.id);
   return design ? { ...design, caption: row.caption } : null;
 }
-/** The public list's `occasions` (GET /cards/designs): each with its pictures, and whether it can be sent by `timeZone`. */
-function occasionsPublic(timeZone, now = new Date()) {
+/**
+ * An occasion's card with its sender's own picture on the front (services/guestCardPhoto): the year-round photo card's
+ * design, on the table this occasion's cards lie on. The line under the picture is its sender's, so it has none here.
+ */
+const ownPictureDesign = (occasion) => ({ ...EVERYDAY_PHOTO_CARD, caption: null,
+  table: pictureDesign(occasion?.designs[0]?.id)?.table || EVERYDAY_PHOTO_CARD.table });
+/**
+ * The public list's `occasions` (GET /cards/designs): each with its pictures, and whether it can be sent by `timeZone`.
+ * `photo`: its front can also be the sender's own picture, and how one is made.
+ */
+function occasionsPublic(timeZone, now = new Date(), { photo = false } = {}) {
   return cardOccasions.occasions().map((occasion) => {
     const { kind, slug, name, plural, entry, envelope, opens_on, closes_on, sealed_day, sealed_hour } = occasion;
     const year = occasion.year || DateTime.fromJSDate(now, { zone: timeZone }).year;
@@ -739,6 +748,8 @@ function occasionsPublic(timeZone, now = new Date()) {
       // How many days ahead its sender may choose the day it opens, and whether it can carry their new address.
       ...(occasion.pick_days ? { pick_days: occasion.pick_days } : {}), ...(occasion.address ? { address: true } : {}),
       open: cardOccasions.sendingWindow(occasion, timeZone, now) === 'open',
+      ...(photo ? { photo: { design: EVERYDAY_PHOTO_CARD.id, paper: EVERYDAY_PHOTO_CARD.paper, table: ownPictureDesign(occasion).table, mood: EVERYDAY_PHOTO_CARD.mood,
+        frames: PHOTO_CARD_FRAMES, default_frame: PHOTO_CARD_FRAMES[0], styles: [], caption_limit: PHOTO_CARD_CAPTION_LIMIT, shapes: PHOTO_CARD_SHAPES } } : {}),
       designs: occasion.designs.map((row) => occasionDesign(occasion, row.id))
         .map((design) => ({ id: design.id, number: design.number, caption: design.caption, paper: design.paper, table: design.table, mood: design.mood, credit: listedCredit(design) })) };
   });
@@ -1140,7 +1151,7 @@ function emailSendAt(mail) {
 function cardView(mail, now = new Date(), timeZone = null) {
   if (!isCard(mail)) return null;
   const card = mail.mail_extracted.card;
-  const design = designOf(card.design);
+  const design = card.occasion && isPhotoCardDesign(card.design) ? ownPictureDesign(cardOccasions.occasionOf(card.occasion)) : designOf(card.design);
   const sealed = isSealed(mail, now, timeZone);
   return {
     design: card.design,
@@ -1515,7 +1526,7 @@ module.exports = {
   PHOTO_CARD, isPhotoCardDesign, photoCardControls, photoCardShape, cleanFront, photoCardMood, frontOf, designOf, joinedFor,
   THANK_YOU, isThankYouDesign, isThankYou, thankYouOpen, thankYouSendable, sendingOpen, thankYouControls, thankYouPublic,
   kindFields, cardWords, subjectOf, replySubjectOf, collectionOf, pictureDesign, sendThankYou,
-  occasionDesign, occasionsPublic, isWebOnly, sealLifts, newAddressOf,
+  occasionDesign, occasionsPublic, ownPictureDesign, isWebOnly, sealLifts, newAddressOf,
   EVERYDAY_PHOTO_CARD, EVERYDAY_PHOTO, isEverydayPhotoDesign, everydayPhotoOpen, everydayPhotoControls, everydayPhotoPublic,
   kindOf, tagOf, stripOf,
   SIGNATURE_BOX, SIGNATURE_MAX_BYTES, cleanSignature, signatureOf, mediaOf, mediaView,

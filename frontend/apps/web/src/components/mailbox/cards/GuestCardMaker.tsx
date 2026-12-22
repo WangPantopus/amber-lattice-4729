@@ -27,6 +27,7 @@ import {
   cardToHere, cardsMadeHere, forgetMadeCard, forgetMadeCards, handOn, keepFromName, keepMadeCard, lastFromName, markHandedOn, onMadeCardsChange, plainLink, rememberCardTo, type MadeCard,
 } from './guestCards';
 import type { PublicOccasion } from '@/lib/publicShare';
+import type { PhotoCardMade } from './PhotoCardStudio';
 import type { PublicDesign } from './PublicCards';
 import styles from './PublicCards.module.css';
 
@@ -56,7 +57,7 @@ const shareWords = (card: MadeCard) =>
 /** A new address as it's typed: up to five short lines (the server checks it again). */
 const ADDRESS_MAX = 240;
 
-export default function GuestCardMaker({ design, table, year, mailedOn, words, after, onPreview, begin = 0, occasion = null, beforeDay = false }: {
+export default function GuestCardMaker({ design, table, year, mailedOn, words, after, onPreview, begin = 0, occasion = null, beforeDay = false, own = null }: {
   design: PublicDesign;
   /** The card as the table draws it (its cloth, strip and envelope). */
   table: TableCard;
@@ -74,6 +75,8 @@ export default function GuestCardMaker({ design, table, year, mailedOn, words, a
   /** A card for another day (cardOccasions): its words, and whether it stays sealed until that day begins. */
   occasion?: PublicOccasion | null;
   beforeDay?: boolean;
+  /** Its front is their own picture (the page draws it, PhotoFrontContext): the file goes with the card as it's sealed. */
+  own?: Pick<PhotoCardMade, 'file' | 'frame' | 'caption'> | null;
 }) {
   const thanks = design.kind === 'thank_you';
   const day = occasionWords(occasion?.kind);
@@ -122,7 +125,7 @@ export default function GuestCardMaker({ design, table, year, mailedOn, words, a
     if (writing && !made) savePublicCardDraft({ designId: draftKey, message: note, toName: to, address });
   }, [writing, made, draftKey, note, to, address]);
   // Another picture is another card to the server, whatever the words.
-  useEffect(() => { requestId.current = null; }, [design.id]);
+  useEffect(() => { requestId.current = null; }, [design.id, own]);
 
   // For counting: the day it's for. Nothing of what they wrote.
   const counting: Record<string, string> = occasion ? { occasion: occasion.kind } : {};
@@ -188,7 +191,8 @@ export default function GuestCardMaker({ design, table, year, mailedOn, words, a
         ...(occasion ? { occasion: occasion.kind, seal: seals } : {}),
         ...(picksDay && sealedTo ? { opens_day: sealedTo } : {}),
         ...(occasion?.address && address.trim() ? { new_address: address } : {}),
-      });
+        ...(own ? { front: { frame: own.frame, caption: own.caption || null } } : {}),
+      }, own?.file);
       const card: MadeCard = { id: answer.card.id, link: answer.link, keep: answer.keep, design: design.id, to: to.trim(), at: Date.now(),
         ...(occasion?.address && address.trim() ? { address: true } : {}),
         ...(occasion ? { kind: occasion.kind, name: occasion.name, ...(answer.card.opens_at ? { opensAt: answer.card.opens_at, opensDay: sealedTo } : {}) } : {}) };
@@ -249,7 +253,7 @@ export default function GuestCardMaker({ design, table, year, mailedOn, words, a
             showBack={writing && showBack}
             front={(
               <button type="button" className={styles.lyingButton} onClick={() => start()} tabIndex={writing && showBack ? -1 : 0}
-                aria-label={`Write on this card: ${design.caption}`} data-testid="guestCardFront">
+                aria-label={`Write on this card: ${design.caption || 'your picture'}`} data-testid="guestCardFront">
                 <PaperFront design={design.id} caption={design.caption} paper={design.paper} year={year} mailedOn={mailedOn} strip={strip} />
               </button>
             )}
@@ -357,7 +361,7 @@ export default function GuestCardMaker({ design, table, year, mailedOn, words, a
         <div className={styles.actions}>
           {writing ? (
             <p className={styles.small}>
-              Next you get a link to send{who ? ` to ${who}` : ''}. We don’t contact anyone. {address.trim() ? 'Anyone with the link can read your address, so send it only to people you’d give it to.' : 'Only people with the link can read it.'}
+              Next you get a link to send{who ? ` to ${who}` : ''}. We don’t contact anyone. {address.trim() ? 'Anyone with the link can read your address, so send it only to people you’d give it to.' : own ? 'Only people with the link can read it and see your picture.' : 'Only people with the link can read it.'}
               {' '}By making a card you agree to the <Link href="/terms">Terms</Link>.
             </p>
           ) : (

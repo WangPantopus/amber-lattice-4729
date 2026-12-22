@@ -336,7 +336,11 @@ export function PaperFront({
   const captionSize = Math.min(4.8, 70 / Math.max(1, text.length * 0.53));
   const day = postmarkDay(mailedOn || new Date().toISOString());
   if (photoFront && photoFront.design === design) {
-    return <PhotoCardFront front={photoFront} year={year} mailedOn={mailedOn} className={className} style={style}>{children}</PhotoCardFront>;
+    return (
+      <CardStripContext.Provider value={strip ?? pageStrip}>
+        <PhotoCardFront front={photoFront} year={year} mailedOn={mailedOn} className={className} style={style}>{children}</PhotoCardFront>
+      </CardStripContext.Provider>
+    );
   }
   return (
     <div className={`${styles.face} ${className}`} style={{ ...SERIF_VAR, ...style }}>

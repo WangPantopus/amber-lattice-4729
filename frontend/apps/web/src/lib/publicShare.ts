@@ -2,7 +2,7 @@ import type { plans } from '@pantopus/api';
 import type { PublicPackage } from '@pantopus/types';
 import { cache } from 'react';
 import type { Metadata } from 'next';
-import type { CardEnvelope, CardJourneyGoal } from '@pantopus/api';
+import type { CardEnvelope, CardJourneyGoal, HolidayCards } from '@pantopus/api';
 import { ANDROID_PLAY_STORE_URL, API_BASE_URL, APP_NAME, IOS_APP_STORE_APP_ID, IOS_APP_STORE_URL, chosenUsername } from '@pantopus/utils';
 import { occasionWords } from '@/components/mailbox/cards/cardOccasions';
 
@@ -122,6 +122,9 @@ export type PublicOccasion = {
   opens_on: string | null; closes_on: string | null; sealed_day: string | null; sealed_hour?: number; pick_days?: number; address?: boolean; open: boolean;
   designs: { id: string; number: number | null; caption: string; paper: string; table: string;
     mood?: 'reverence' | 'santa' | 'nostalgia' | null; credit?: string | null }[];
+  /** Its front can also be the sender's own picture: the design it is then, and how one is framed. Absent while it can't. */
+  photo?: { design: string; paper: string; table: string; mood: 'reverence' | 'santa' | 'nostalgia' | null }
+    & Pick<NonNullable<HolidayCards['photo_card']>, 'frames' | 'default_frame' | 'caption_limit' | 'shapes' | 'styles'>;
 };
 
 /** The days cards can be made for now, of those this build has words for (cardOccasions); and one by its page's name. */
