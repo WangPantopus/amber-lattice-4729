@@ -37,6 +37,8 @@ struct StorefrontSection: View {
     @State private var showsAll = false
     @FocusState private var searching: Bool
     @Environment(\.dynamicTypeSize) private var typeSize
+    @Environment(\.scrollToMenuSearch) private var scrollToMenuSearch
+    @Environment(\.isOpenedBesideList) private var isOpenedBesideList
     /// How many rows show before "See all".
     static let rowsFirst = 8
 
@@ -71,7 +73,7 @@ struct StorefrontSection: View {
                 seeAll: hidesSome ? (showsAll ? "Show fewer" : "See all \(found.count)") : nil
             ) { withAnimation(.easeInOut(duration: 0.2)) { showsAll.toggle() } }
             notice
-            if storefront.isLong { searchBox.padding(.bottom, Spacing.s2) }
+            if storefront.isLong { searchBox.id(MenuSearch.mark).padding(.bottom, Spacing.s2) }
             if storefront.categories.count > 1 { pills.padding(.bottom, Spacing.s2) }
             let shown = hidesSome && !showsAll ? Array(found.prefix(shownFirst)) : found
             if found.isEmpty {
@@ -82,8 +84,18 @@ struct StorefrontSection: View {
                 StorefrontRows(items: shown, actions: actions) { bags.count($0.id, at: businessId) }
             }
         }
+        .offersKeys(search: searchKey)
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("storefront")
+    }
+
+    /// What ⌘F does on the page of a business with a long menu. Beside a list it stays the list's own search.
+    private var searchKey: AppCommandAction? {
+        guard storefront.isLong, !isOpenedBesideList else { return nil }
+        return AppCommandAction(title: "Search the Menu") {
+            scrollToMenuSearch?()
+            searching = true
+        }
     }
 
     @ViewBuilder private var notice: some View {

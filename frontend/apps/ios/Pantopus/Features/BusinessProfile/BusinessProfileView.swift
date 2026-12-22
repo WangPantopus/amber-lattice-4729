@@ -514,6 +514,7 @@ struct BusinessProfileLoadedView: View {
             .onGeometryChange(for: CGFloat.self) { $0.safeAreaInsets.top } action: { topInset = $0 }
             .readsBusinessPageSize($page)
             .readsPlaceHinge($hinge)
+            .scrollsToMenuSearch()
 
             FloatingControls(
                 onBack: onBack,

@@ -884,6 +884,8 @@ private struct EditBusinessTopBar: View {
                 } label: {
                     Icon(.chevronLeft, size: 22, color: Theme.Color.appText)
                         .frame(width: 44, height: 44)
+                        .contentShape(Rectangle())
+                        .pointerHighlight()
                 }
                 .accessibilityLabel("Back")
                 .accessibilityIdentifier("editBusinessPage.back")
@@ -896,6 +898,8 @@ private struct EditBusinessTopBar: View {
                         .foregroundStyle(rightEnabled ? Theme.Color.business : Theme.Color.appTextMuted)
                         .padding(.horizontal, Spacing.s3)
                         .frame(minHeight: 44)
+                        .contentShape(Rectangle())
+                        .pointerHighlight()
                 }
                 .disabled(!rightEnabled)
                 .accessibilityIdentifier("editBusinessPage.preview")
