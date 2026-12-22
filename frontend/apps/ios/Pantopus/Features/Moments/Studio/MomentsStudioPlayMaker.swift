@@ -88,7 +88,8 @@ struct MomentsStudioPlayMaker: View {
                             .accessibilityIdentifier("moments.studio.play.make.\(kind.rawValue)")
                     }
                 }
-                if let making = draft.making { form(making) }
+                // One kept from before may be of a kind that this picture, a video by now, no longer takes.
+                if let making = draft.making, kinds.contains(making) { form(making) }
             }
         }
         .onAppear {

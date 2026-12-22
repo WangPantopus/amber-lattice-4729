@@ -178,7 +178,7 @@ struct MomentsStudioTrimSheet: View {
 
     private func begin() async {
         // Read already: a fold made this view again, and the sliders stay where they were put.
-        guard pick.seconds == nil, let source = await model.trimSource() else { return }
+        guard pick.seconds == nil, let source = await model.trimSource(), !Task.isCancelled, pick.seconds == nil else { return }
         pick.seconds = source.video.seconds
         if let trim = model.studioTrim {
             (pick.start, pick.end) = (trim.start, trim.end)

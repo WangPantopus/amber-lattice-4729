@@ -219,6 +219,8 @@ struct MomentsStudioLoopSheet: View {
         // Read already: a fold made this view again, and the sliders stay where they were put.
         guard pick.seconds == nil else { return }
         let shown = await model.loopSource()?.video.seconds ?? 0
+        // A fold ends this view's reading, and the next view's may be done first.
+        guard !Task.isCancelled, pick.seconds == nil else { return }
         if let loop = model.studioLoop {
             (pick.start, pick.length, pick.bounce) = (loop.start, loop.length, loop.bounce)
         } else {
