@@ -25,7 +25,8 @@ struct PickCategorySearchStep: View {
             query: query
         ) { viewModel.searchText = "" }
 
-        VStack(spacing: Spacing.s2) {
+        // One under the other on a phone, two across where a big screen has the room.
+        LazyVGrid(columns: WideLayout.gridColumns(phone: 1, minimum: 300, spacing: Spacing.s2), spacing: Spacing.s2) {
             ForEach(viewModel.searchHits) { hit in
                 SearchResultRow(
                     hit: hit,
@@ -125,7 +126,8 @@ private struct SearchResultRow: View {
                 }
             }
             .padding(Spacing.s3)
-            .frame(maxWidth: .infinity, alignment: .leading)
+            // Two side by side are as tall as the taller one.
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
             .background(Theme.Color.appSurface)
             .overlay(
                 RoundedRectangle(cornerRadius: Radii.lg, style: .continuous)

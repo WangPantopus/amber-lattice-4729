@@ -139,7 +139,7 @@ struct BusinessIdentityChip: View {
     }
 }
 
-// MARK: - Category grid (2 × 4)
+// MARK: - Category grid (2 × 4; more across on a big screen)
 
 struct BusinessCategoryGrid: View {
     let selectedId: BusinessCategory?
@@ -147,13 +147,8 @@ struct BusinessCategoryGrid: View {
     let pickedDetail: (BusinessCategory) -> String?
     let onPick: (BusinessCategory) -> Void
 
-    private let columns = [
-        GridItem(.flexible(), spacing: Spacing.s3),
-        GridItem(.flexible(), spacing: Spacing.s3)
-    ]
-
     var body: some View {
-        LazyVGrid(columns: columns, spacing: Spacing.s3) {
+        LazyVGrid(columns: WideLayout.gridColumns(phone: 2, minimum: 156, spacing: Spacing.s3), spacing: Spacing.s3) {
             ForEach(BusinessCategory.allCases) { category in
                 BusinessCategoryCard(
                     category: category,

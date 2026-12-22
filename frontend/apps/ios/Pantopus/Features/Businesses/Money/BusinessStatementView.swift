@@ -37,34 +37,40 @@ public struct BusinessStatementView: View {
         .navigationTitle("Statement")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
-            ToolbarItem(placement: .topBarTrailing) {
-                Button {
-                    Task {
-                        if let url = await viewModel.exportCSV() { shareItem = StatementFile(url: url) }
-                    }
-                } label: {
-                    if viewModel.isExporting {
-                        ProgressView()
-                    } else {
-                        Icon(.download, size: 18, strokeWidth: 2.2, color: Theme.Color.appText)
-                    }
-                }
-                .disabled(viewModel.statement == nil || viewModel.isExporting)
-                .accessibilityLabel("Share the month as a spreadsheet")
-                .accessibilityIdentifier("statement.csv")
-            }
+            ToolbarItem(placement: .topBarTrailing) { downloadButton }
         }
         .offlineBanner(isOffline: !NetworkMonitor.shared.isOnline)
         .accessibilityIdentifier("statement.screen")
         .task { await viewModel.load() }
         // Its own task: the iOS 18 SDK cancels a refresh task on redraw (PR 4536).
         .refreshable { await Task { await viewModel.refresh() }.value }
-        .sheet(item: $shareItem) { file in
-            SystemShareSheet(items: [file.url]) { viewModel.discardExport(file.url) }
-        }
         .sheet(item: $newCustomers) { list in
             StatementNewCustomersSheet(month: list.month, customers: list.customers)
         }
+    }
+
+    /// Makes the month's file, then shares it from here. Once shared, the file goes.
+    private var downloadButton: some View {
+        let file = shareItem?.url
+        return Button {
+            Task {
+                if let url = await viewModel.exportCSV() { shareItem = StatementFile(url: url) }
+            }
+        } label: {
+            if viewModel.isExporting {
+                ProgressView()
+            } else {
+                Icon(.download, size: 18, strokeWidth: 2.2, color: Theme.Color.appText)
+            }
+        }
+        .disabled(viewModel.statement == nil || viewModel.isExporting)
+        .accessibilityLabel("Share the month as a spreadsheet")
+        .accessibilityIdentifier("statement.csv")
+        .systemShareSheet(
+            isPresented: Binding(get: { shareItem != nil }, set: { if !$0 { shareItem = nil } }),
+            onCompleted: { if let file { viewModel.discardExport(file) } },
+            items: { [file].compactMap { $0 } }
+        )
     }
 
     private var monthSwitcher: some View {

@@ -107,15 +107,7 @@ struct BusinessMapListContent: View {
         .scrollDismissesKeyboard(.immediately)
         // A card opens at its top, and back from it the list starts at its own (each its own scroll view).
         .id(card?.id ?? "list")
-        .sheet(isPresented: $inviting) {
-            if let text = BusinessMapOpen.inviteText(name: "") {
-                SystemShareSheet(items: [text]).presentationDetents([.medium, .large])
-            }
-        }
-        .sheet(isPresented: $suggesting) {
-            BusinessMapSuggestSheet(initialName: list.searched)
-                .presentationDetents([.large])
-        }
+        .sheet(isPresented: $suggesting) { BusinessMapSuggestSheet(initialName: list.searched) }
         .accessibilityIdentifier("businessMap.list")
     }
 
@@ -301,6 +293,15 @@ struct BusinessMapListContent: View {
                 subcopy: "Know one nearby? Invite them to make their free page. Pantopus sends nothing.",
                 cta: .init(title: "Invite a business") { inviting = true }
             )
+            // Over the button, its last line: the share opens from there.
+            .overlay(alignment: .bottom) {
+                Color.clear
+                    .frame(height: 44)
+                    .allowsHitTesting(false)
+                    .systemShareSheet(isPresented: $inviting, detents: [.medium, .large]) {
+                        [BusinessMapOpen.inviteText(name: "")].compactMap { $0 }
+                    }
+            }
         } else if !map.filters.isEmpty {
             EmptyState(
                 icon: .filter,
