@@ -53,9 +53,9 @@ final class QuoteVisitViewModel: Identifiable {
         duration = card.durationMin
     }
 
-    /// The lengths offered, with the quote's own.
+    /// The lengths offered, with the quote's own, also once another is picked.
     var durations: [Int] {
-        QuoteTime.durations(with: duration)
+        QuoteTime.durations(with: card.durationMin)
     }
 
     /// `POST …/visit`. The quote's card with its visit on it, or nil when it isn't booked (`sendError` says why).

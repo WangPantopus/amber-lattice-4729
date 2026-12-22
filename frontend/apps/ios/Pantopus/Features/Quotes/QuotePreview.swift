@@ -3,11 +3,11 @@
 //  Pantopus
 //
 //  The quote sheet and the final bill where the sheet is wide enough
-//  (page-sized on an iPad held sideways): the fields on the left and, beside
-//  them, in view while they scroll, the quote as the customer will read it or
-//  the bill as it will go out, over the server's "Customer pays" and "You
-//  get". The same layout as the shared forms' live preview. On a phone and a
-//  narrower sheet the fields are alone, in one column, as before.
+//  (page-sized on an iPad): the fields on the left and, beside them, in view
+//  while they scroll, the quote as the customer will read it or the bill as it
+//  will go out, over the server's "Customer pays" and "You get". The same
+//  layout as the shared forms' live preview. On a phone and a narrower sheet
+//  the fields are alone, in one column, as before.
 //
 
 import SwiftUI
@@ -117,36 +117,31 @@ private struct QuoteCardHeight: ViewModifier {
     }
 }
 
-/// The quote as whoever gets it will read it, as far as it is typed. The total and what the business gets are the
-/// server's, in the figures under it.
+/// The quote as whoever gets it will read it, as far as it is typed, in the words of its card in their conversation. The
+/// total is the server's.
 @MainActor
 struct QuotePreview: View {
     let viewModel: QuoteSendViewModel
 
     var body: some View {
         DraftPreviewCard(
-            title: "Quote",
-            who: viewModel.dispatch?.forText ?? "For \(viewModel.customer?.name ?? "your customer")",
-            date: "Good until \(QuoteTime.dayWords(viewModel.goodUntil, in: viewModel.timeZone))",
+            title: viewModel.title ?? "Quote",
+            who: who,
+            date: viewModel.lastDay.map { "Good until \(QuoteTime.lastDayWords($0, in: viewModel.timeZone))" },
             lines: viewModel.typedLines,
             emptyNote: "What you quote shows here as you type.",
             memo: nil
         ) {
+            totals
             if viewModel.has(.when) {
                 HStack(alignment: .firstTextBaseline, spacing: Spacing.s1) {
                     Icon(.calendar, size: 13, strokeWidth: 2, color: Theme.Color.appTextSecondary)
                         .accessibilityHidden(true)
-                    Text(QuoteTime.words(viewModel.startAt, minutes: viewModel.duration, in: viewModel.timeZone))
+                    Text(QuoteTime.words(viewModel.startAt, minutes: viewModel.sentDuration, in: viewModel.timeZone))
                         .scaledFont(13)
                         .foregroundStyle(Theme.Color.appText)
                         .fixedSize(horizontal: false, vertical: true)
                 }
-            }
-            if let deposit = viewModel.typedDeposit {
-                Text("\(BusinessMoneyFormat.money(deposit)) deposit when they accept")
-                    .scaledFont(13)
-                    .foregroundStyle(Theme.Color.appTextSecondary)
-                    .fixedSize(horizontal: false, vertical: true)
             }
             if let note = viewModel.typedNote {
                 Text(note)
@@ -155,6 +150,39 @@ struct QuotePreview: View {
                     .foregroundStyle(Theme.Color.appTextSecondary)
                     .fixedSize(horizontal: false, vertical: true)
             }
+        }
+    }
+
+    /// Who it is for; nobody for a request, whose words on the form ("For a request in Camas, WA") are only the business's.
+    private var who: String? {
+        guard viewModel.dispatch == nil else { return nil }
+        let name = viewModel.customer?.name ?? "your customer"
+        return viewModel.title == nil ? "For \(name)" : "Quote for \(name)"
+    }
+
+    /// What it comes to, what it was before a change, and what is due when.
+    @ViewBuilder private var totals: some View {
+        if let total = viewModel.quotedTotal {
+            Rectangle().fill(Theme.Color.appBorderSubtle).frame(height: 1)
+            VStack(alignment: .leading, spacing: Spacing.s2) {
+                QuoteAmountRow(label: "Total", text: BusinessMoneyFormat.money(total), isTotal: true)
+                if let before = viewModel.replacing, before.totalCents != total {
+                    Text("was \(before.totalText)")
+                        .scaledFont(12.5)
+                        .monospacedDigit()
+                        .foregroundStyle(Theme.Color.appTextSecondary)
+                        .frame(maxWidth: .infinity, alignment: .trailing)
+                }
+                // From the same answer as the total, so the three always add up.
+                if viewModel.has(.deposit), let deposit = viewModel.preview?.depositText {
+                    QuoteAmountRow(label: "Deposit now", text: deposit, isQuiet: true)
+                    if let balance = viewModel.preview?.balanceText {
+                        QuoteAmountRow(label: "Balance later", text: balance, isQuiet: true)
+                    }
+                }
+            }
+            // Still the last figures while the new ones are worked out.
+            .opacity(viewModel.isPreviewing ? 0.5 : 1)
         }
     }
 }
@@ -178,8 +206,22 @@ private extension QuoteSendViewModel {
         return typed
     }
 
-    var typedDeposit: Int? {
-        guard has(.deposit), case let .success(cents) = QuoteDraft.amount(depositText, named: "deposit") else { return nil }
+    /// The last day it can be accepted, as the server sets it: the one picked, else 14 days from now, and the job's own
+    /// day when it starts before that. Nil for a Crew Day: its price stands until the day starts, whatever is picked here.
+    var lastDay: Date? {
+        guard dispatch?.isCrewDay != true else { return nil }
+        let day = has(.goodUntil) ? goodUntil : Calendar.current.date(byAdding: .day, value: 14, to: Date()) ?? Date()
+        return has(.when) ? min(day, startAt) : day
+    }
+
+    /// The length that goes out with its time: an answer to a request with none set is sent as an hour.
+    var sentDuration: Int? {
+        duration ?? (dispatch == nil ? nil : 60)
+    }
+
+    /// What they pay in all, worked out by the server; nil until a line has a price.
+    var quotedTotal: Int? {
+        guard let cents = preview?.quote.customerPaysCents, cents > 0 else { return nil }
         return cents
     }
 

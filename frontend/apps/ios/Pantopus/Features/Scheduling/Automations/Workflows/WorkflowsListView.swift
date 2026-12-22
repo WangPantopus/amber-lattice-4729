@@ -45,10 +45,12 @@ struct WorkflowsListView: View {
             ) { model.selectScope($0) }
             content
         }
+        // The tabs and the loading rows have the window's width from the start, as the list does.
+        .wideColumnsScreen()
         .background(Theme.Color.appBg)
         .navigationBarBackButtonHidden(true)
         .overlay(alignment: .bottomTrailing) { fab }
-        .overlay(alignment: .bottom) { actionToast }
+        .overlay(alignment: .bottom) { actionToast.besideFold() }
         .task { await model.load() }
         .task(id: model.actionError) {
             // Android-parity auto-dismiss (2.2s warning AutoToast).
@@ -129,6 +131,7 @@ struct WorkflowsListView: View {
                     .stroke(Theme.Color.appBorder, lineWidth: 1)
             )
             .pantopusShadow(.sm)
+            .readableWidth()
         }
         .centeredClearOfFold()
         .padding(.horizontal, Spacing.s5)
@@ -156,7 +159,6 @@ struct WorkflowsListView: View {
             .wideColumnsMargins(Spacing.s3)
             .padding(.top, Spacing.s3)
         }
-        .wideColumnsScreen()
     }
 
     private var remindersGroup: some View {
@@ -311,7 +313,8 @@ struct WorkflowsListView: View {
 
     private var loadingBody: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: Spacing.s3) {
+            // The workflows in the column they come in, beside a card for the reminders where there are two.
+            WideColumns {
                 AutoCard {
                     VStack(spacing: Spacing.s0) {
                         ForEach(0..<4, id: \.self) { idx in
@@ -320,8 +323,13 @@ struct WorkflowsListView: View {
                         }
                     }
                 }
+                .schedulingSection(.trailing, order: 0)
+                SchedulingSplitOnly {
+                    AutoCard { AutoSkeletonRow(showTrailingPill: false) }
+                }
+                .schedulingSection(.leading, order: 1, isFirst: true)
             }
-            .padding(.horizontal, Spacing.s3)
+            .wideColumnsMargins(Spacing.s3)
             .padding(.top, Spacing.s3)
         }
     }

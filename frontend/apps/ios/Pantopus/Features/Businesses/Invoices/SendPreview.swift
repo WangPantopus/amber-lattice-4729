@@ -103,7 +103,7 @@ struct SendPreview: View {
 @MainActor
 struct DraftPreviewCard<Notes: View>: View {
     let title: String
-    let who: String
+    let who: String?
     /// When it is due, or how long it stands.
     let date: String?
     let lines: [BusinessInvoiceRow.LineItem]
@@ -120,9 +120,11 @@ struct DraftPreviewCard<Notes: View>: View {
                     Text(title)
                         .scaledFont(17, weight: .bold)
                         .foregroundStyle(Theme.Color.appText)
-                    Text(who)
-                        .scaledFont(13)
-                        .foregroundStyle(Theme.Color.appTextSecondary)
+                    if let who {
+                        Text(who)
+                            .scaledFont(13)
+                            .foregroundStyle(Theme.Color.appTextSecondary)
+                    }
                 }
                 Spacer(minLength: Spacing.s2)
                 if let date {

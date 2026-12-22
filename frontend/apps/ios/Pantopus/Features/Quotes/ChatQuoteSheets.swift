@@ -76,6 +76,12 @@ final class ChatQuotePresenter {
         detail = QuoteDetailTarget(id: card.id)
     }
 
+    /// A changed quote is a new one: where the old one stands beside the conversation, the new one takes its place.
+    func follow(from old: BusinessQuoteCardDTO?, to new: BusinessQuoteCardDTO) {
+        guard let old, detail?.id == old.id else { return }
+        detail = QuoteDetailTarget(id: new.id)
+    }
+
     /// Opens what comes after the full quote, once it has closed.
     func detailClosed() {
         let open = next
@@ -172,7 +178,10 @@ struct ChatQuoteSheets: ViewModifier {
                     viewModel: model,
                     onSent: { sent in
                         presenter.sent(model)
-                        if let card = sent.card { chat.quotes.note(card) }
+                        if let card = sent.card {
+                            chat.quotes.note(card)
+                            presenter.follow(from: model.replacing, to: card)
+                        }
                         presenter.toast = ToastMessage(text: "Quote sent.", kind: .success)
                         // The server writes the quote's card into this thread.
                         Task { await chat.refresh() }
@@ -248,12 +257,23 @@ private struct ChatQuoteDetail: ViewModifier {
     let chat: ChatConversationViewModel
     let openInvoice: @MainActor (String) -> Void
 
+    /// One panel beside the conversation at a time: its own details, or a quote. It makes room for the details in the
+    /// same step, so they are laid out in the whole width.
+    private var isPresented: Binding<Bool> {
+        Binding(
+            get: { presenter.detail != nil && !chat.isShowingDetails },
+            set: { if !$0 { presenter.detail = nil } }
+        )
+    }
+
     func body(content: Content) -> some View {
         if WideLayout.mayBeBigScreen {
             content
                 .panelBesideOrSheet(
-                    isPresented: Binding(get: { presenter.detail != nil }, set: { if !$0 { presenter.detail = nil } }),
-                    idealWidth: 360,
+                    isPresented: isPresented,
+                    // With the 375 pt a conversation keeps, 725: what a 13-inch iPad has beside the quotes and the side
+                    // menu.
+                    idealWidth: 350,
                     onSheetDismiss: { presenter.detailClosed() },
                     panel: { inPanel in
                         if let target = presenter.lastDetail {
@@ -263,8 +283,11 @@ private struct ChatQuoteDetail: ViewModifier {
                     }
                 )
                 .environment(\.quoteOpenBeside, presenter.detailIsBeside ? presenter.detail?.id : nil)
-                // One panel beside the conversation at a time: its own details, or a quote.
+                .onAppear {
+                    if presenter.detail == nil { presenter.detail = chat.quotes.openDetail }
+                }
                 .onChange(of: presenter.detail) { _, detail in
+                    chat.quotes.openDetail = detail
                     if detail != nil { chat.isShowingDetails = false }
                 }
                 .onChange(of: chat.isShowingDetails) { _, isShowing in
