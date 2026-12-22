@@ -37,8 +37,6 @@ struct PlaceVerifyStatusView: View {
             }
         }
         .background(Theme.Color.appBg)
-        // Half folded like a book, the iPhone Duo's larger page, not across the fold.
-        .readableColumnBesideFold()
         .navigationBarBackButtonHidden(true)
         .toolbar(.hidden, for: .navigationBar)
     }
