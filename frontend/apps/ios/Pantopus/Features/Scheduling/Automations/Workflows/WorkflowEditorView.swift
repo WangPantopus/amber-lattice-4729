@@ -118,23 +118,33 @@ struct WorkflowEditorView: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 16) {
                     // Where the screen holds two phone-wide columns: the name, trigger and action on the left, the
-                    // message and its switch on the right; elsewhere one column in this order.
+                    // message, how it arrives and its switch on the right; elsewhere one column in this order, without
+                    // how it arrives (Preview shows it).
                     WideColumns {
                         nameSection.schedulingSection(.leading, order: 0, spacing: 16)
                         triggerSection.schedulingSection(.leading, order: 1, spacing: 16)
                         actionSection.schedulingSection(.leading, order: 2, spacing: 16)
                         messageSection.schedulingSection(.trailing, order: 3, spacing: 16)
-                        enableSection.schedulingSection(.trailing, order: 4, spacing: 16)
+                        SchedulingSplitOnly {
+                            MessageAsItArrives(
+                                channel: model.channel,
+                                message: model.message,
+                                accent: model.accent,
+                                accentBg: model.accentBg
+                            )
+                        }
+                        .schedulingSection(.trailing, order: 4, spacing: 16)
+                        enableSection.schedulingSection(.trailing, order: 5, spacing: 16)
                         if let saveError = model.saveError {
                             AutoNote(tone: .error, icon: .alertTriangle, text: saveError)
-                                .schedulingSection(.trailing, order: 5, spacing: 16)
+                                .schedulingSection(.trailing, order: 6, spacing: 16)
                         }
                         if let deleteError = model.deleteError {
                             AutoNote(tone: .error, icon: .alertTriangle, text: deleteError)
-                                .schedulingSection(.trailing, order: 6, spacing: 16)
+                                .schedulingSection(.trailing, order: 7, spacing: 16)
                         }
                         if !model.isNew {
-                            deleteWorkflowButton.schedulingSection(.leading, order: 7, spacing: 16)
+                            deleteWorkflowButton.schedulingSection(.leading, order: 8, spacing: 16)
                         }
                     }
                     Color.clear.frame(height: Spacing.s4)

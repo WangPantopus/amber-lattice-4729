@@ -115,109 +115,13 @@ struct MessagePreviewView: View {
     }
 
     private func stage(_ channel: WorkflowChannel) -> some View {
-        VStack {
-            channelMock(channel)
-        }
-        .frame(maxWidth: .infinity)
-        .padding(Spacing.s4)
-        .background(Theme.Color.appSurfaceSunken)
-        .clipShape(RoundedRectangle(cornerRadius: Radii.xl, style: .continuous))
-    }
-
-    @ViewBuilder
-    private func channelMock(_ channel: WorkflowChannel) -> some View {
-        switch channel {
-        case .push: pushMock
-        case .email: emailMock
-        case .inApp: inAppMock
-        case .sms: smsMock
-        }
-    }
-
-    // MARK: Mocks
-
-    private var pushMock: some View {
-        HStack(alignment: .top, spacing: 10) {
-            autoIconTile(.bell, bg: model.accent, fg: Theme.Color.appTextInverse, size: 34, glyph: 17)
-            VStack(alignment: .leading, spacing: 2) {
-                HStack {
-                    Text("Pantopus").font(.system(size: 12.5, weight: .bold)).foregroundStyle(Theme.Color.appText)
-                    Spacer()
-                    Text("now").font(.system(size: 10.5)).foregroundStyle(Theme.Color.appTextMuted)
-                }
-                Text(model.filledBody).pantopusTextStyle(.caption).foregroundStyle(Theme.Color.appTextStrong).lineLimit(3)
-            }
-        }
-        .padding(12)
-        .background(Theme.Color.appSurface)
-        .clipShape(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
-        .pantopusShadow(.sm)
-    }
-
-    private var emailMock: some View {
-        VStack(alignment: .leading, spacing: Spacing.s0) {
-            HStack(spacing: Spacing.s2) {
-                autoIconTile(.mail, bg: model.accent, fg: Theme.Color.appTextInverse, size: 30, glyph: 14)
-                VStack(alignment: .leading, spacing: 1) {
-                    Text("Pantopus").font(.system(size: 12, weight: .bold)).foregroundStyle(Theme.Color.appText)
-                    Text("hi@pantopus.co").font(.system(size: 10.5)).foregroundStyle(Theme.Color.appTextMuted)
-                }
-                Spacer()
-            }
-            .padding(.bottom, Spacing.s2)
-            if let subject = model.filledSubject, !subject.isEmpty {
-                Text(subject).font(.system(size: 14, weight: .bold)).foregroundStyle(Theme.Color.appText).padding(.bottom, Spacing.s1)
-            }
-            AutoRowDivider().padding(.vertical, Spacing.s2)
-            Text(model.filledBody).font(.system(size: 12.5)).foregroundStyle(Theme.Color.appTextStrong).fixedSize(
-                horizontal: false,
-                vertical: true
-            )
-            AutoRowDivider().padding(.vertical, Spacing.s2)
-            Text("Sent by Pantopus scheduling").font(.system(size: 10)).foregroundStyle(Theme.Color.appTextMuted)
-        }
-        .padding(12)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Theme.Color.appSurface)
-        .clipShape(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
-        .pantopusShadow(.sm)
-    }
-
-    private var inAppMock: some View {
-        HStack(alignment: .bottom, spacing: Spacing.s2) {
-            autoIconTile(.messageSquare, bg: model.accentBg, fg: model.accent, size: 28, glyph: 14)
-            Text(model.filledBody)
-                .font(.system(size: 12.5))
-                .foregroundStyle(Theme.Color.appText)
-                .fixedSize(horizontal: false, vertical: true)
-                .padding(.horizontal, 12)
-                .padding(.vertical, 9)
-                .background(Theme.Color.appSurface)
-                .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
-                .pantopusShadow(.sm)
-            Spacer(minLength: Spacing.s6)
-        }
-    }
-
-    private var smsMock: some View {
-        VStack(alignment: .leading, spacing: Spacing.s2) {
-            HStack(alignment: .bottom, spacing: Spacing.s2) {
-                Text(model.filledBody)
-                    .font(.system(size: 12.5))
-                    .foregroundStyle(Theme.Color.appText)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .padding(.horizontal, 12)
-                    .padding(.vertical, 9)
-                    .background(Theme.Color.appSurfaceSunken)
-                    .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
-                Spacer(minLength: Spacing.s6)
-            }
-            let msgCount = model.filledBody.count > WorkflowChannel.smsSegmentLimit ? "2 messages" : "1 message"
-            Text("\(model.filledBody.count) characters · \(msgCount)")
-                .font(.system(size: 10.5))
-                .foregroundStyle(Theme.Color.appTextMuted)
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
+        MessageMock(
+            channel: channel,
+            subject: model.filledSubject,
+            message: model.filledBody,
+            accent: model.accent,
+            accentBg: model.accentBg
+        )
     }
 
     private var footer: some View {

@@ -143,8 +143,8 @@ struct GroupRosterView: View {
 
     private var loaded: some View {
         ScrollView {
-            // Where the screen holds two phone-wide columns: the capacity and who's seated on the left, the waitlist
-            // and the host's controls on the right; elsewhere one column in this order.
+            // Where the screen holds two phone-wide columns: who's seated on the left (while nobody is, who waits), the
+            // seats, the waitlist and the host's controls on the right; elsewhere one column in this order.
             WideColumns {
                 CapacityHeaderCard(
                     filled: viewModel.filled,
@@ -155,7 +155,7 @@ struct GroupRosterView: View {
                     pending: viewModel.pendingCount,
                     accent: theme.accent
                 )
-                .schedulingSection(.leading, order: 0, alignment: .center)
+                .schedulingSection(.trailing, order: 0, alignment: .center)
 
                 if !viewModel.seated.isEmpty {
                     section("Seated · \(viewModel.filled)") {
@@ -191,7 +191,7 @@ struct GroupRosterView: View {
                             )
                         }
                     }
-                    .schedulingSection(.trailing, order: 2, alignment: .center)
+                    .schedulingSection(viewModel.seated.isEmpty ? .leading : .trailing, order: 2, alignment: .center)
                 }
 
                 hostControls.schedulingSection(.trailing, order: 3, spacing: Spacing.s4 - 1, alignment: .center)
@@ -302,10 +302,10 @@ struct GroupRosterView: View {
 
     private var loadingSkeleton: some View {
         ScrollView {
-            // In the roster's columns: the capacity and who's seated on the left, the waitlist and controls on the right.
+            // In the roster's columns: who's seated on the left, the seats and controls on the right.
             WideColumns {
                 Shimmer(height: 118, cornerRadius: Radii.xl)
-                    .schedulingSection(.leading, order: 0)
+                    .schedulingSection(.trailing, order: 0)
                 ForEach(0..<3, id: \.self) { index in
                     Shimmer(height: 60, cornerRadius: Radii.lg + 2)
                         .schedulingSection(index < 2 ? .leading : .trailing, order: 1 + index, spacing: Spacing.s3)
