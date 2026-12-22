@@ -19,13 +19,13 @@ public struct MailboxRootView: View {
     /// pushed anywhere else it has Back.
     private let showsMenuButton: Bool
     @Environment(\.dismiss) private var dismiss
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    /// The piece open beside the Mailbox on the open Duo.
-    @Environment(\.openMailPieceId) private var openPieceId
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     /// The open Duo's fold where it runs down the Mailbox: opened from another tab it has both halves, one piece of mail
     /// on each. In the Mail tab it lies on one half, beside the open piece.
     @State private var hinge: PlaceHinge?
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    /// The piece open beside the Mailbox on the open Duo.
+    @Environment(\.openMailPieceId) private var openPieceId
     private static let heroAnchor = "mailboxHero"
 
     /// Split init (see GigsFeedView): avoids a Swift 6.1.2 / Xcode 16.4 SILGen
