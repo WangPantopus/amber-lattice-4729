@@ -882,11 +882,16 @@ private struct PostsTwoAcross<Card: View>: View {
     let cards: [PulsePostCardContent]
     @ViewBuilder let card: (PulsePostCardContent) -> Card
     @State private var shown = 12
+    @State private var width: CGFloat = 0
 
     var body: some View {
         LazyVStack(spacing: Spacing.s0) {
             ProfileCardColumns(items: Array(cards.prefix(shown).enumerated()), id: \.element.id, spacing: Spacing.s0) { post in
-                PostInColumns(isFirst: post.offset == 0, isLeading: post.offset.isMultiple(of: 2)) { card(post.element) }
+                PostInColumns(
+                    isFirst: post.offset == 0,
+                    isLeading: post.offset.isMultiple(of: 2),
+                    margin: WideLayout.margin(in: width)
+                ) { card(post.element) }
             }
             if shown < cards.count {
                 Color.clear
@@ -895,6 +900,7 @@ private struct PostsTwoAcross<Card: View>: View {
                     .onAppear { shown += 12 }
             }
         }
+        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
         .wideColumnsScreen()
     }
 }
@@ -906,6 +912,8 @@ private struct PostInColumns<Card: View>: View {
     let isFirst: Bool
     /// In the leading of the two columns.
     let isLeading: Bool
+    /// The page's, beside the two columns.
+    let margin: CGFloat
     @ViewBuilder let card: () -> Card
     @Environment(\.wideColumnsSplit) private var split
 
@@ -917,7 +925,7 @@ private struct PostInColumns<Card: View>: View {
                     .frame(height: 1)
             }
             .cardLook(split, cornerRadius: Radii.xl)
-            .padding(isLeading ? .leading : .trailing, split ? WideLayout.margin : Spacing.s0)
+            .padding(isLeading ? .leading : .trailing, split ? margin : Spacing.s0)
             .padding(.bottom, split ? Spacing.s3 : Spacing.s0)
     }
 }
