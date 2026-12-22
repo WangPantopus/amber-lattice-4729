@@ -22,6 +22,20 @@ final class ReinventedListPlace {
         let height: CGFloat
     }
 
+    /// Rows to go to when the next list's first page is here, the first of them it holds: a pin tapped with the sheet
+    /// lowered, "Without a place" opened.
+    struct Sought {
+        let rows: [String]
+        /// How many more pages may be read to find one.
+        let pages: Int
+        /// The map flies on to show the pin as the sheet rises: the list follows it from one area to the next, and each
+        /// that lands until then is looked through. In the past: the next list only.
+        var until = Date.distantPast
+        /// The list last looked through, and whether one of them had a row.
+        var lookedIn: String?
+        var found = false
+    }
+
     /// Where the person was as the first page of the rows shown was read: their later pages are measured from there too.
     var point: CLLocationCoordinate2D?
     /// The server no longer knows a next page's place in the list; and when the list was last read again for that.
@@ -33,9 +47,7 @@ final class ReinventedListPlace {
     var shown: (list: String, box: ReinventedMapBox?)?
     /// With other rows, the line that stays where it was, by its row in the new list; nil: the list starts at its top.
     var landing: Spot?
-    /// Rows to go to when the next list's first page is here, the first of them it holds, and how many more pages may be
-    /// read to find one: a pin tapped with the sheet lowered, "Without a place" opened.
-    var sought: (rows: [String], pages: Int)?
+    var sought: Sought?
     var seeking: Task<Void, Never>?
     private var checking: Task<Void, Never>?
     /// The landing whose rows the list last glided in.
@@ -116,6 +128,12 @@ final class ReinventedListPlace {
     var isStill: Bool {
         guard let list else { return true }
         return !list.isTracking && !list.isDragging && !list.isDecelerating
+    }
+
+    /// At its top, or pulled down past it (its first line starts a little under the edge).
+    var isAtTop: Bool {
+        guard let list else { return true }
+        return list.contentOffset.y + list.adjustedContentInset.top <= Spacing.s3 + 1
     }
 
     /// A finger is on the list.

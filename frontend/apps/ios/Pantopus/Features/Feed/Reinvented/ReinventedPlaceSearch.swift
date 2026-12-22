@@ -383,8 +383,9 @@ extension ReinventedPulseView {
     /// map to follow. That part's first page keeps the pin's row in view, and a pin the sheet would cover is flown into
     /// what stays open (`half`). Without these the list went back to its top and the pin ended under the sheet.
     func raise(for item: ReinventedMapModel.Item, rows: [String], into half: ReinventedMapBox?) {
-        model.goTo(rows: rows)
+        let flies = half.map { !$0.holds(item.coordinate) } ?? false
+        model.goTo(rows: rows, flies: flies)
         setHeight(.half)
-        if let half, !half.holds(item.coordinate) { map.light(item, in: half) }
+        if flies { map.light(item, in: half) }
     }
 }
