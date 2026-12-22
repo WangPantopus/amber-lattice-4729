@@ -31,25 +31,41 @@ public struct ConnectionsView: View {
             .refreshesOnStoreChange(affects: { $0.names(topic: ScreenTopic.connections) }, perform: { await viewModel.load() })
             .confirmationDialog(
                 "Remove connection?",
-                isPresented: Binding(
-                    get: { viewModel.pendingRemoval != nil },
-                    set: { presented in if !presented { viewModel.cancelRemoval() } }
-                ),
+                isPresented: asksRemoval(at: .screen),
                 titleVisibility: .visible,
-                presenting: viewModel.pendingRemoval
-            ) { request in
-                Button("Remove", role: .destructive) {
-                    Task { @MainActor in await viewModel.confirmRemoval(request) }
-                }
-                .accessibilityIdentifier("connections.removeConfirm")
-                Button("Cancel", role: .cancel) { viewModel.cancelRemoval() }
-                    .accessibilityIdentifier("connections.removeCancel")
-            } message: { request in
-                Text(
-                    "\(request.displayName) will be removed from your connections. " +
-                        "You can send a new request later."
-                )
-            }
+                presenting: viewModel.pendingRemoval,
+                actions: removalAnswers,
+                message: removalMessage
+            )
+            // On a big screen, where a dialog is a bubble at the list's middle without its Cancel, an alert.
+            .alert(
+                "Remove connection?",
+                isPresented: asksRemoval(at: .itsButton),
+                presenting: viewModel.pendingRemoval,
+                actions: removalAnswers,
+                message: removalMessage
+            )
+    }
+
+    private func asksRemoval(at place: DialogPlace) -> Binding<Bool> {
+        place.isPresented(viewModel.pendingRemoval == nil ? nil : "its") { viewModel.cancelRemoval() }
+    }
+
+    @ViewBuilder
+    private func removalAnswers(_ request: ConnectionRemovalRequest) -> some View {
+        Button("Remove", role: .destructive) {
+            Task { @MainActor in await viewModel.confirmRemoval(request) }
+        }
+        .accessibilityIdentifier("connections.removeConfirm")
+        Button("Cancel", role: .cancel) { viewModel.cancelRemoval() }
+            .accessibilityIdentifier("connections.removeCancel")
+    }
+
+    private func removalMessage(_ request: ConnectionRemovalRequest) -> some View {
+        Text(
+            "\(request.displayName) will be removed from your connections. " +
+                "You can send a new request later."
+        )
     }
 }
 

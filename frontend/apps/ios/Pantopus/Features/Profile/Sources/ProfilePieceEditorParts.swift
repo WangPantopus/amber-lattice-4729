@@ -384,3 +384,24 @@ extension ProfilePieceEditor {
         }
     }
 }
+
+extension View {
+    /// Asked before a piece's changes are dropped: from the screen on a phone. On a big screen, where a dialog is a
+    /// bubble at the page's middle without its "Keep changing", an alert.
+    func leaveQuestion(isPresented: Binding<Bool>, leave: @escaping @MainActor () -> Void) -> some View {
+        confirmationDialog(
+            "Leave without saving?",
+            isPresented: DialogPlace.screen.isPresented(isPresented),
+            titleVisibility: .visible
+        ) { leaveAnswers(leave) }
+            .alert("Leave without saving?", isPresented: DialogPlace.itsButton.isPresented(isPresented)) {
+                leaveAnswers(leave)
+            }
+    }
+}
+
+@MainActor @ViewBuilder
+private func leaveAnswers(_ leave: @escaping @MainActor () -> Void) -> some View {
+    Button("Leave without saving", role: .destructive, action: leave)
+    Button("Keep changing", role: .cancel) {}
+}

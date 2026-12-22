@@ -253,8 +253,6 @@ struct PayWalletPersonPicker: View {
                         .accessibilityIdentifier("payWallet.picker.problem")
                 }
             }
-            // Page-sized on an iPad: the list in a reading column, not the sheet's whole width.
-            .readableColumn()
             .mailClosesOnEscape("Cancel", perform: onClose)
             .navigationTitle(mode == .pay ? "Pay someone" : "Request money")
             .navigationBarTitleDisplayMode(.inline)
@@ -267,6 +265,8 @@ struct PayWalletPersonPicker: View {
         }
         .task { await load() }
         .accessibilityIdentifier("payWallet.picker")
+        // On an iPad a card as tall as the people in it (a search changes nothing about it), up to the window's height.
+        .presentationFitsRowsOnIPad(max(4, people.count), rowHeight: 60, rest: mode == .request ? 190 : onBusiness == nil ? 275 : 320)
     }
 
     private var shown: [RelationshipDTO] {

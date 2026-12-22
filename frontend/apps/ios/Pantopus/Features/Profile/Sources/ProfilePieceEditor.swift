@@ -113,10 +113,7 @@ struct ProfilePieceEditor: View {
             ProfileCreditAdder(model: model)
                 .profileColumn()
         }
-        .confirmationDialog("Leave without saving?", isPresented: $confirmingDiscard, titleVisibility: .visible) {
-            Button("Leave without saving", role: .destructive) { onFinished(.cancelled) }
-            Button("Keep changing", role: .cancel) {}
-        }
+        .leaveQuestion(isPresented: $confirmingDiscard) { onFinished(.cancelled) }
         .dialogsOpenFromScreen { removeDialog($0, at: .screen) }
         .photosPicker(isPresented: $pickingPhotos, selection: $photoItems, maxSelectionCount: max(1, room), matching: .images)
         .photosPicker(isPresented: $pickingVideo, selection: $videoItem, maxSelectionCount: 1, matching: .videos)
