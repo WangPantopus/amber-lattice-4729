@@ -95,6 +95,7 @@ public struct MailTaskListView: View {
                         .foregroundStyle(Theme.Color.primaryInk)
                 }
                 .frame(minHeight: 44)
+                .contentShape(Rectangle())
                 .mailWordHighlight()
             })
             .buttonStyle(.plain)
@@ -232,6 +233,7 @@ public struct MailTaskListView: View {
                 )
             }
             .frame(minHeight: 44)
+            .contentShape(Rectangle())
             .mailRowHover()
         })
         .buttonStyle(.plain)

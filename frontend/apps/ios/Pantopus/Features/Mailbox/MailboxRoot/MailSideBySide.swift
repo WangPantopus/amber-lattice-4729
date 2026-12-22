@@ -237,6 +237,9 @@ struct MailSplitView<Mailbox: View, Placeholder: View, Destination: View>: View 
                 Group {
                     if let first {
                         destination(first)
+                            // Another task, offer or package opened in this one's place is another page. Without a name of its
+                            // own it kept showing the first.
+                            .id(first)
                             .readableColumn()
                             .environment(\.mailPieceShowsBack, false)
                             .environment(\.mailBookletLayOpen, first.mailId.map { id in

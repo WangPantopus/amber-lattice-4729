@@ -194,6 +194,7 @@ struct MailVaultShelf: View {
                             .font(.system(size: 14, weight: .semibold))
                             .foregroundStyle(Theme.Color.primaryInk)
                             .frame(minHeight: 44)
+                            .contentShape(Rectangle())
                             .mailWordHighlight()
                         }
                         .buttonStyle(.plain)
@@ -415,6 +416,7 @@ struct MailClosedHomeDrawer: View {
                     .font(.system(size: 13))
                     .foregroundStyle(Theme.Color.appTextSecondary)
                     .frame(minHeight: 44)
+                    .contentShape(Rectangle())
                     .mailWordHighlight()
             }
             .buttonStyle(.plain)

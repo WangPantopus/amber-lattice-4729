@@ -468,6 +468,7 @@ private struct UnboxNav: View {
                 }
                 .padding(.horizontal, Spacing.s1)
                 .frame(minHeight: 44)
+                .contentShape(Rectangle())
                 .mailWordHighlight()
             }
             .buttonStyle(.plain)

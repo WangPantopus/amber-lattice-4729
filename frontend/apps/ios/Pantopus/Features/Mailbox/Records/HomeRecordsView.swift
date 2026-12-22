@@ -385,6 +385,7 @@ public struct HomeRecordsView: View {
                 Icon(.chevronRight, size: 14, color: Theme.Color.appBorderStrong)
             }
             .frame(minHeight: 44)
+            .contentShape(Rectangle())
             .mailRowHover()
         })
         .buttonStyle(.plain)
