@@ -34,8 +34,6 @@ export type ShareCard = {
   name?: string | null;
   strip?: string | null;
   envelope?: string | null;
-  /** Its front is the sender's own picture, in this frame: where this device has it, and the line under it. */
-  front?: { frame: CardFrame; caption: string | null; src: string; aspect: number | null } | null;
 };
 
 export type ShareDetails = {
@@ -53,6 +51,10 @@ export type ShareDetails = {
   travel?: ShareTravel | null;
   /** "We've moved": the new address, on its slip under the note (drawKeepsake alone). */
   address?: string | null;
+  /** Its front is the sender's own picture, in this frame: where this device has it, and the line under it (drawKeepsake alone). */
+  front?: { frame: CardFrame; caption: string | null; src: string; aspect: number | null } | null;
+  /** On the printer's own white paper: no cream of its own, no grain, no shadows (drawPrintSheet). */
+  plain?: boolean;
 };
 
 export type ShareTravel = { journey: string | null; postmarks: CardTravelPostmark[]; towns: number; miles: number; travelling?: boolean };
@@ -180,7 +182,8 @@ function gradedPicture(picture: HTMLImageElement, width: number, height: number)
   return canvas;
 }
 
-function paperFinish(ctx: Ctx, paperArt: HTMLImageElement, w: number, h: number, u: number) {
+function paperFinish(ctx: Ctx, paperArt: HTMLImageElement, w: number, h: number, u: number, plain = false) {
+  if (plain) return;
   ctx.save();
   ctx.globalCompositeOperation = 'multiply';
   ctx.globalAlpha = 0.7;
@@ -199,7 +202,7 @@ function paperFinish(ctx: Ctx, paperArt: HTMLImageElement, w: number, h: number,
 }
 
 /** The paper itself: its two shadows, then everything on it, clipped to its corners. */
-function cardSheet(ctx: Ctx, paper: string, width: number, x: number, y: number, turn: number, draw: (u: number, h: number) => void) {
+function cardSheet(ctx: Ctx, paper: string, width: number, x: number, y: number, turn: number, draw: (u: number, h: number) => void, plain = false) {
   const u = width / 100;
   const height = u * 120;
   ctx.save();
@@ -207,7 +210,7 @@ function cardSheet(ctx: Ctx, paper: string, width: number, x: number, y: number,
   ctx.rotate((turn * Math.PI) / 180);
   ctx.translate(-width / 2, -height / 2);
   ctx.fillStyle = paper;
-  for (const [ox, oy, blur, alpha] of [[1.6, 3.2, 9, 0.45], [0.6, 1.1, 2, 0.42]]) {
+  for (const [ox, oy, blur, alpha] of plain ? [] : [[1.6, 3.2, 9, 0.45], [0.6, 1.1, 2, 0.42]]) {
     ctx.save();
     setShadow(ctx, u * ox, u * oy, u * blur, `rgba(0, 0, 0, ${alpha})`, turn);
     roundedRect(ctx, 0, 0, width, height, u * 0.7);
@@ -255,8 +258,10 @@ const FRAME_INK: Record<CardFrame, { paper: string; under: string; caption: stri
 /** The card's front with its sender's own picture, as PhotoCardFront lays it out. */
 function photoFront(ctx: Ctx, details: ShareDetails, art: Art, width: number, x: number, y: number, turn: number) {
   const { card } = details;
-  const { frame, caption: line, aspect } = card.front!;
-  const ink = FRAME_INK[frame];
+  const { frame, caption: line, aspect } = details.front!;
+  // On the printer's white paper the dark frame keeps its gold line and turns its words navy: a page of navy would take a
+  // home printer's ink with it.
+  const ink = details.plain ? { ...FRAME_INK[frame], paper: '#ffffff', ...(frame === 'midnight' ? { caption: '#1c2233', strip: '#3a4260' } : {}) } : FRAME_INK[frame];
   const box = photoBox(frame, aspect);
   cardSheet(ctx, ink.paper, width, x, y, turn, (u, h) => {
     const [bx, by, bw, bh] = [box.left * u, box.top * u, box.width * u, box.height * u];
@@ -299,14 +304,14 @@ function photoFront(ctx: Ctx, details: ShareDetails, art: Art, width: number, x:
     spacedText(ctx, cardStrip(card) ?? `CHRISTMAS, ${card.year}`, frame === 'arch' ? width / 2 : u * (hand ? 4.2 : 5), baselineIn(ctx, stripTop, stripSize, stripSize), spacing, frame === 'arch');
     const at = details.mailedOn || new Date().toISOString();
     if (frame !== 'arch') drawPostmark(ctx, u, postmarkDay(at), postmarkYear(at, card.year), frame === 'midnight' ? ['rgba(216, 183, 111, 0.86)', '#d8b76f'] : undefined);
-    if (frame !== 'midnight') paperFinish(ctx, art.paper, width, h, u);
-  });
+    if (frame !== 'midnight') paperFinish(ctx, art.paper, width, h, u, details.plain);
+  }, details.plain);
 }
 
 function cardFront(ctx: Ctx, details: ShareDetails, art: Art, width: number, x: number, y: number, turn: number) {
   const { card } = details;
-  if (card.front) { photoFront(ctx, details, art, width, x, y, turn); return; }
-  cardSheet(ctx, card.paper, width, x, y, turn, (u, h) => {
+  if (details.front) { photoFront(ctx, details, art, width, x, y, turn); return; }
+  cardSheet(ctx, details.plain ? '#ffffff' : card.paper, width, x, y, turn, (u, h) => {
     const photoW = u * 96.6;
     const photoH = u * 103;
     ctx.drawImage(gradedPicture(art.picture, photoW, photoH), u * 1.7, u * 1.7, photoW, photoH);
@@ -328,8 +333,8 @@ function cardFront(ctx: Ctx, details: ShareDetails, art: Art, width: number, x: 
 
     const at = details.mailedOn || new Date().toISOString();
     drawPostmark(ctx, u, postmarkDay(at), postmarkYear(at, card.year));
-    paperFinish(ctx, art.paper, width, h, u);
-  });
+    paperFinish(ctx, art.paper, width, h, u, details.plain);
+  }, details.plain);
 }
 
 type PlacedWord = { text: string; x: number; width: number; line: number; shift: number; turn: number; ink: number };
@@ -377,9 +382,9 @@ function layOutNote(ctx: Ctx, note: string, number: number | null | undefined, l
 }
 
 function cardBack(ctx: Ctx, details: ShareDetails, art: Art, fit: NoteFit, width: number, x: number, y: number, turn: number) {
-  const { card, note } = details;
-  cardSheet(ctx, card.paper, width, x, y, turn, (u, h) => {
-    if (fit.rules) {
+  const { card, note, plain = false } = details;
+  cardSheet(ctx, plain ? '#ffffff' : card.paper, width, x, y, turn, (u, h) => {
+    if (fit.rules && !plain) {
       // Ruled at the pen's line height: 9, 10 or 11 lines in the same 83.6u (Part 1).
       ctx.fillStyle = 'rgba(74, 84, 118, 0.2)';
       const count = Math.round(NOTE_HEIGHT / fit.line);
@@ -448,8 +453,8 @@ function cardBack(ctx: Ctx, details: ShareDetails, art: Art, fit: NoteFit, width
     ctx.fillStyle = '#8a7f70';
     spacedText(ctx, card.strip ? `PANTOPUS POST · ${stripFooter(card.strip)}` : `PANTOPUS POST · CHRISTMAS ${card.year}`, width / 2, baselineIn(ctx, h - (u * 3.2) - footSize, footSize, footSize), footSize * 0.3, true);
 
-    paperFinish(ctx, art.paper, width, h, u);
-  });
+    paperFinish(ctx, art.paper, width, h, u, plain);
+  }, plain);
 }
 
 /** A group of art, drawn off to one side, then laid on the table with one shadow under the whole of it. */
@@ -789,8 +794,8 @@ function addressSlip(ctx: Ctx, art: Art, address: string, x: number, y: number, 
  * note: 1600 pixels wide. For whoever it was written to, or by, on their own device: everything on the card is in it.
  */
 export async function drawKeepsake(details: ShareDetails): Promise<Blob> {
-  const { card, address } = details;
-  const [art] = await Promise.all([loadArt(card.design, false, creamEnvelope(card), card.front?.src ?? null), loadFonts()]);
+  const { card, address, front } = details;
+  const [art] = await Promise.all([loadArt(card.design, false, creamEnvelope(card), front?.src ?? null), loadFonts()]);
   const [width, height] = [800, address ? 640 : 590];
   const [canvas, ctx] = canvasOf(width, height);
   tableCloth(ctx, art, tableTint(card.table), width, height);
@@ -802,6 +807,58 @@ export async function drawKeepsake(details: ShareDetails): Promise<Blob> {
     drawSlip(ctx, art, details, 84, 516, -1.2, 262, 46, 12, 12);
   } else drawSlip(ctx, art, details, 261, 494, -1.2, 262, 46, 12, 12);
   tableLight(ctx, art, width, height);
+  return toJpeg(canvas);
+}
+
+/** A US Letter sheet at 300 dots an inch. */
+export const PRINT_SHEET = { width: 2550, height: 3300 } as const;
+/**
+ * The card as one sheet of paper, printed on one side, that folds twice into a card 4¼ by 5½ inches (an A2 envelope):
+ * the cover in the lower right quarter, the back beside it, and above them, upside down, what is inside. With the top
+ * half folded back and then the left half, the cover is in front and the note is on the right as it opens, with a new
+ * address across from it. `credit`: whose picture it is, in small print on the back.
+ */
+export async function drawPrintSheet(details: ShareDetails, credit: string | null = null): Promise<Blob> {
+  const { card, address, front } = details;
+  const [art] = await Promise.all([loadArt(card.design, false, creamEnvelope(card), front?.src ?? null), loadFonts()]);
+  const [width, height] = [PRINT_SHEET.width / SCALE, PRINT_SHEET.height / SCALE];
+  const [canvas, ctx] = canvasOf(width, height);
+  ctx.fillStyle = '#ffffff';
+  ctx.fillRect(0, 0, width, height);
+  const [quarterW, quarterH] = [width / 2, height / 2];
+  const face = quarterW * 0.83;
+  const [left, top] = [(quarterW - face) / 2, (quarterH - face * 1.2) / 2];
+  const onPaper = { ...details, plain: true };
+  cardFront(ctx, onPaper, art, face, quarterW + left, quarterH + top, 0);
+  cardBack(ctx, onPaper, art, measureNote(details.note), face, left, top, 180);
+  ctx.textAlign = 'center';
+  if (address) {
+    ctx.save();
+    ctx.translate(quarterW * 1.5, quarterH / 2);
+    ctx.rotate(Math.PI);
+    const lines = address.split('\n').slice(0, 5);
+    const lineBox = 38;
+    let y = -((lines.length * lineBox) + 40) / 2;
+    ctx.fillStyle = '#8b1d1d';
+    ctx.font = `600 15px ${SERIF}`;
+    ctx.textAlign = 'left';
+    spacedText(ctx, 'OUR NEW ADDRESS', 0, y + 14, 2, true);
+    ctx.textAlign = 'center';
+    y += 40;
+    ctx.fillStyle = '#2b2622';
+    for (const line of lines) {
+      let size = 27;
+      ctx.font = `${size}px ${SERIF}`;
+      while (size > 13 && ctx.measureText(line).width > quarterW * 0.84) { size -= 1; ctx.font = `${size}px ${SERIF}`; }
+      ctx.fillText(line, 0, y + 26);
+      y += lineBox;
+    }
+    ctx.restore();
+  }
+  ctx.fillStyle = '#6b5f52';
+  ctx.font = `13.5px ${SERIF}`;
+  const small = [...(credit ? [credit] : []), 'Made at pantopus.com/cards'];
+  small.forEach((line, i) => ctx.fillText(line, quarterW / 2, height - 78 - ((small.length - 1 - i) * 20), quarterW * 0.86));
   return toJpeg(canvas);
 }
 

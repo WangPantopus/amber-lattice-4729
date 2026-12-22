@@ -21,6 +21,8 @@ December 22, 2026. The founder asked for cards for every occasion. The [New Year
 
 **A sealed card.** Its page is the shut envelope, stamped with the day, with how long is left and a calendar file. The day and hour are by the reader's own clock. Until then the server sends no words, no picture and no hint of either.
 
+**Keeping one.** "Save or print" is there for the sender once a card is sealed and for the reader once it's opened (its link stops after 90 days). The picture is the card lying open, front beside note, with a new address under it. The print is one US Letter sheet on one side: fold the top half back, then the left half back, and it's a card 4¼ by 5½ inches that fits an A2 envelope, cover in front and note inside. A card with the sender's own picture offers it only once its reader has chosen to see that picture. "Remind me next year", after a birthday card, puts the day in the sender's own calendar every year, with alerts a week before and that morning. All of it is made on the device: no name, note, address or day goes anywhere.
+
 **The new address.** "We've moved" is the one card where the address is the message. The sender types it on a slip, and can leave it out. The reader sees it beside the card once it's turned over, with a Copy button. It is never on the page before the card is opened, in the link's preview, in a log or in a count, and the maker is told that anyone with the link can read it.
 
 ## How it works
@@ -29,6 +31,7 @@ December 22, 2026. The founder asked for cards for every occasion. The [New Year
 - The reader's page is `CardDay.tsx` and what they do is `DayScenes.tsx`; New Year keeps its own page.
 - A card's link works for 90 days from the day it can be opened.
 - They are stored as any card made without an account is, and everything that protects those protects these. No new table and no migration.
+- Keeping a card is `CardKeep.tsx`; both pictures are drawn by `sharePicture.ts` (`drawKeepsake`, `drawPrintSheet`). An iPhone prints a web page small, with its link and the date under it, so there the sheet goes to the phone's own list as a PDF (`letterPdf.ts`), where Print is; a computer prints the picture.
 - A sender's own picture is `services/guestCardPhoto.js`. A `File` row needs an account, so there is none: it is one private object whose name begins with the card's id, and the card's private copy says the rest. It is cleaned as every card photo is, read only with the link once the card can be opened, and removed on take-back or by the nightly card media cleanup after the card's 90 days. The picture on a reported card stays until then: look in `CARD_MEDIA_BUCKET` under `card-guest-photo/<card id>_`. Pictures aren't screened; "Report this card" closes one at once.
 - They open on the website alone and can't be saved to a mailbox: the app builds in the stores print "CHRISTMAS" on a card they don't know.
 - The thank-you cards people send from the app (`thank_you`) are a different kind and haven't changed. This one is `thanks`.

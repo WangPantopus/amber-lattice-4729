@@ -69,7 +69,8 @@ const SEND = 'Pick a picture, write up to 300 letters on the back, sign it and s
 const NEEDS = { q: 'What do they need to open it?', a: 'Only the link. It opens in any browser, on a phone or a computer.' };
 const WHO = { q: 'Who can read it?', a: 'Anyone who has the link, so send it only to the person it’s for. You can take the card back from the browser you made it in.' };
 const OWN_PICTURE = { q: 'Can I put my own picture on it?', a: 'Yes. Choose the first picture, “Yours”, and place your photo in a frame. Only people with the link can see it, and it’s removed after the card’s 90 days, or as soon as you take the card back.' };
-const LASTS = { q: 'How long does it last?', a: 'The link works for 90 days from the day the card can be opened.' };
+const PRINT = { q: 'Can I print it?', a: 'Yes. Once it’s sealed, choose “Save or print”. It’s one sheet of ordinary paper, printed on one side, that folds twice into a card for an A2 envelope. Whoever you send it to can print it too.' };
+const LASTS = { q: 'How long does it last?', a: 'The link works for 90 days from the day the card can be opened. To keep the card, save it as a picture or print it.' };
 const free = (what: string) => ({ q: 'Is it free?', a: `Yes. Making ${what}, sending it and opening it are free, with no account and no app for either of you.` });
 const ANY_POSTMARK = 'postmark-any.webp';
 
@@ -107,7 +108,7 @@ const NEW_YEAR: OccasionWords = {
   },
   open: { button: 'Open your card' },
   back: (first) => `Send ${first} one back`,
-  questions: [free('a New Year card'), { q: 'When does it open?', a: null }, { q: 'How do I send it?', a: SEND }, NEEDS, WHO, LASTS],
+  questions: [free('a New Year card'), { q: 'When does it open?', a: null }, { q: 'How do I send it?', a: SEND }, NEEDS, WHO, PRINT, LASTS],
 };
 
 const VALENTINES: OccasionWords = {
@@ -144,7 +145,7 @@ const VALENTINES: OccasionWords = {
   },
   open: { button: 'Open your valentine', hint: 'Sealed with a kiss. Press and hold it.' },
   back: (first) => `Send ${first} one back`,
-  questions: [free('a valentine'), { q: 'When does it open?', a: null }, { q: 'How do I send it?', a: SEND }, NEEDS, WHO, LASTS],
+  questions: [free('a valentine'), { q: 'When does it open?', a: null }, { q: 'How do I send it?', a: SEND }, NEEDS, WHO, PRINT, LASTS],
 };
 
 const BIRTHDAY: OccasionWords = {
@@ -172,7 +173,7 @@ const BIRTHDAY: OccasionWords = {
   open: { button: 'Blow out the candle', hint: 'Make a wish.' },
   cheer: (to) => (to ? `Happy birthday, ${to}!` : 'Happy birthday!'),
   back: (first) => `Thank ${first}`,
-  questions: [free('a birthday card'), { q: 'When does it open?', a: null }, { q: 'How do I send it?', a: SEND }, NEEDS, WHO, LASTS],
+  questions: [free('a birthday card'), { q: 'When does it open?', a: null }, { q: 'How do I send it?', a: SEND }, NEEDS, WHO, PRINT, LASTS],
 };
 
 const THANKS: OccasionWords = {
@@ -194,7 +195,7 @@ const THANKS: OccasionWords = {
   questions: [
     free('a thank-you card'),
     { q: 'What should I write?', a: 'What it was for, and what you did with it or how it felt. One true sentence is enough. If you’re stuck, start with “It meant a lot that…”.' },
-    { q: 'How do I send it?', a: SEND }, NEEDS, WHO, LASTS,
+    { q: 'How do I send it?', a: SEND }, NEEDS, WHO, PRINT, LASTS,
   ],
 };
 
@@ -219,7 +220,7 @@ const MOVED: OccasionWords = {
     free('a “We’ve moved” card'),
     { q: 'Who sees my new address?', a: 'Anyone who opens the card. It isn’t in the message preview, or on the page before the card is opened. Leave it off if you’d rather people ask you for it.' },
     { q: 'Can I send one card to everyone?', a: 'Yes. One link works for as many people as you like, in a group chat or one at a time. Send it only to people you’d give your address to.' },
-    { q: 'How do I send it?', a: SEND }, NEEDS, LASTS,
+    { q: 'How do I send it?', a: SEND }, NEEDS, PRINT, LASTS,
   ],
 };
 
