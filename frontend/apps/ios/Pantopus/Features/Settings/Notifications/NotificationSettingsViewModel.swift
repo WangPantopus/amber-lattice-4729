@@ -445,6 +445,12 @@ public final class NotificationSettingsViewModel: GroupedListDataSource {
 
     // MARK: - Group projection
 
+    /// The Duo opened or closed: the Push card's words are made for one or the other (`pushGroup`).
+    func screenChanged() {
+        guard preferences != nil, case .loaded = state else { return }
+        state = .loaded(groups())
+    }
+
     private func groups() -> [GroupedListGroup] {
         guard let prefs = preferences else { return [] }
         var groups: [GroupedListGroup] = []
