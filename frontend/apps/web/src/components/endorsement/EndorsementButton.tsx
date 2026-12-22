@@ -14,13 +14,16 @@
  *   - Expanded: category checklist popover
  */
 
-import { useState, useEffect, useRef, useCallback } from 'react';
+import { useState, useEffect, useLayoutEffect, useRef, useCallback } from 'react';
 import { usePathname, useRouter } from 'next/navigation';
 import * as api from '@pantopus/api';
 import { getAuthToken } from '@pantopus/api';
-import { CATEGORY_MAP } from '@/components/discover/constants';
+import { categoryLabel } from '@/components/discover/constants';
 import { toast } from '@/components/ui/toast-store';
 import { authPageHref } from '@/lib/auth-utils';
+
+/** The least room between the open menu and the window's edge. */
+const VIEWPORT_PADDING = 8;
 
 interface EndorsementButtonProps {
   /** The business user id to endorse */
@@ -49,6 +52,7 @@ export default function EndorsementButton({
   const [loading, setLoading] = useState(true);
   const [toggling, setToggling] = useState<string | null>(null);
   const popRef = useRef<HTMLDivElement>(null);
+  const menuRef = useRef<HTMLDivElement>(null);
 
   // Load current user's endorsements for this business
   useEffect(() => {
@@ -92,6 +96,24 @@ export default function EndorsementButton({
       document.removeEventListener('keydown', escHandler);
     };
   }, [open]);
+
+  // The menu opens under the button's left edge, moved left as far as it takes to keep all of it inside the window.
+  // Placed again when a box around the button changes size (the window's or the sidebar's change can move the button),
+  // and when a category's spinner comes or goes, which can change the menu's width.
+  useLayoutEffect(() => {
+    if (!open) return;
+    const place = () => {
+      const menu = menuRef.current;
+      if (!menu) return;
+      menu.style.left = '';
+      const past = menu.getBoundingClientRect().right + VIEWPORT_PADDING - document.documentElement.clientWidth;
+      if (past > 0) menu.style.left = `${-past}px`;
+    };
+    place();
+    const observer = new ResizeObserver(place);
+    for (let box = popRef.current?.parentElement; box; box = box.parentElement) observer.observe(box);
+    return () => observer.disconnect();
+  }, [open, toggling]);
 
   const toggleCategory = useCallback(async (category: string) => {
     const token = getAuthToken();
@@ -167,7 +189,7 @@ export default function EndorsementButton({
 
       {/* Category popover */}
       {open && (
-        <div className="absolute top-full left-0 mt-1.5 z-50 bg-app-surface rounded-xl shadow-xl border border-app-border py-2 min-w-[200px] animate-fade-in" role="menu">
+        <div ref={menuRef} className="absolute top-full left-0 mt-1.5 z-50 bg-app-surface rounded-xl shadow-xl border border-app-border py-2 min-w-[200px] max-w-[calc(100vw-1rem)] animate-fade-in" role="menu">
           <div className="px-3 pb-1.5 border-b border-app-border-subtle">
             <p className="text-[11px] font-semibold text-app-text-secondary uppercase tracking-wider">
               Endorse for…
@@ -177,7 +199,7 @@ export default function EndorsementButton({
             {categories.map((cat) => {
               const isChecked = endorsedCategories.includes(cat);
               const isTogglingThis = toggling === cat;
-              const label = CATEGORY_MAP[cat] || cat;
+              const label = categoryLabel(cat);
 
               return (
                 <button

@@ -228,7 +228,7 @@ export function businessSectionHref(businessId: string, row: VisibleSection): st
 /** Food, bakery and cafe businesses call their catalog "Menu & Hours"; everyone else "Catalog & Services" (R7). */
 export function catalogTitle(profile: { business_type?: string | null; categories?: string[] | null } | null | undefined): string {
   const words = [profile?.business_type ?? '', ...(profile?.categories ?? [])].join(' ');
-  return /food|bakery|baker|cafe|café|coffee|restaurant|catering|deli|pizza|bistro|kitchen/i.test(words) ? 'Menu & Hours' : 'Catalog & Services';
+  return /food|bakery|baker|cafe|café|coffee|restaurant|catering|pizza|bistro|(?:^|[^a-z])delis?(?![a-z])/i.test(words) ? 'Menu & Hours' : 'Catalog & Services';
 }
 
 /** The pillar or setup row a business page belongs to: the dashboard by its tab, the business's other pages by what they are. */
@@ -237,9 +237,12 @@ export function businessSectionForPath(pathname: string, businessId: string, tab
   const base = [`/app/businesses/${businessId}`, `/app/business/${businessId}`].find((prefix) => pathname === prefix || pathname.startsWith(`${prefix}/`));
   if (!base) return null;
   const rest = pathname.slice(base.length);
-  if (/^\/(chat|dispatch|orders|crew-days)(\/|$)/.test(rest)) return 'work';
-  if (/^\/catalog(\/|$)/.test(rest)) return 'catalog';
-  if (/^\/(pages|page-editor)(\/|$)/.test(rest)) return 'page';
+  if (/^\/(chat|inbox|dispatch|orders|crew-days)(\/|$)/.test(rest)) return 'work';
+  if (/^\/(catalog|locations)(\/|$)/.test(rest)) return 'catalog';
+  if (/^\/(insights|reviews)(\/|$)/.test(rest)) return 'customers';
+  if (/^\/(pages|page-editor|settings\/profile)(\/|$)/.test(rest)) return 'page';
+  if (/^\/team(\/|$)/.test(rest)) return 'team';
+  if (/^\/(activity|settings\/legal)(\/|$)/.test(rest)) return 'records';
   if (/^\/settings(\/|$)/.test(rest)) return 'settings';
   return null;
 }

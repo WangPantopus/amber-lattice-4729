@@ -121,7 +121,7 @@ export default function ChildSafetyPage() {
               Pantopus lets people tell us about child safety concerns inside the app, without leaving it:
             </p>
             <PolicyList items={[
-              { label: 'Send feedback (Android)', detail: 'In the Pantopus app for Android, open the side menu, tap Help & Support, tap "Send feedback" at the top and choose "Report a child safety concern". The form is part of the app: it needs no email app or browser, and it goes straight to our child safety contact.' },
+              { label: 'Send feedback (Android)', detail: 'In the Pantopus app for Android, open the side menu, tap Help (Help & Support in older versions), tap "Send feedback" at the top and choose "Report a child safety concern". The form is part of the app: it needs no email app or browser, and it goes straight to our child safety contact.' },
               { label: 'Report a post', detail: 'Tap the menu icon (•••) on a post and select "Report", then choose "Safety concern".' },
               { label: 'Report a person', detail: 'Open the person\'s profile, tap the menu icon (•••), select "Report" and describe the concern. Our team reviews every report, and reports about children are reviewed first.' },
               { label: 'Block', detail: 'Block anyone from their profile so they cannot contact you.' },

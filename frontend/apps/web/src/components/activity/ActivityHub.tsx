@@ -10,6 +10,7 @@ import { getAuthToken, storefrontOrders } from '@pantopus/api';
 import { apiError } from '@/components/money/money';
 import { TRANSACTIONS_KEY } from '@/components/money/useToPay';
 import { useSocketEvent } from '@/hooks/useSocket';
+import { doorwayHref } from '@/lib/doorway';
 import { isLaunchCutPath, webFeatureFlags } from '@/lib/featureFlags';
 import { ACTIVITY_TABS, activityHref, isActivityTab, type ActivityTab, type HistoryView } from '@/lib/activityHub';
 import MyDispatches from '@/components/dispatch/MyDispatches';
@@ -44,7 +45,7 @@ function WarmEmpty({ title, body, icon: Icon = ShoppingBag, testId }: { title: s
       <p className="text-base font-semibold text-app-text">{title}</p>
       <p className="mx-auto mt-1 max-w-md text-sm text-app-text-secondary">{body}</p>
       <div className="mx-auto mt-5 grid max-w-md gap-2 sm:grid-cols-2">
-        <Link href="/app/discover" className="rounded-xl bg-emerald-600 px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-emerald-700">Explore local shops &amp; services</Link>
+        <Link href={doorwayHref()} className="rounded-xl bg-emerald-600 px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-emerald-700">Explore local shops &amp; services</Link>
         <Link href="/app/wallet" className="rounded-xl border border-app-border bg-app-surface px-4 py-2.5 text-sm font-semibold text-app-text transition hover:bg-app-hover">Pay or request money</Link>
       </div>
     </div>

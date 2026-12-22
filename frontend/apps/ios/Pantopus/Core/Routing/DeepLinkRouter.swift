@@ -841,6 +841,12 @@ final class DeepLinkRouter {
             // `/app/today/around/:storyId`: the story in Around you's reader.
             if segments.count == 3, segments[1] == "around", !segments[2].isEmpty { return .todayStory(key: segments[2]) }
             return .unknown(url)
+        case "hub" where rawSegments.first == "app" || (url.scheme != "http" && url.scheme != "https"):
+            // The Hub left the apps. Its web addresses open what replaced it:
+            // `/app/hub` Your Place (as on the web), `/app/hub/today` the Today tab.
+            // `pantopus.com/hub` can be a person's own address (`ProfileWebLink`).
+            if segments.count == 1 { return .place(homeId: nil, slug: nil) }
+            return segments.count == 2 && segments[1] == "today" ? .todayTab : .unknown(url)
         case "news":
             // A public story, `/news/:state/:city/:slug` (`statewide` for a state's own stories): opened in the reader.
             guard segments.count == 4, !segments[3].isEmpty else { return .unknown(url) }

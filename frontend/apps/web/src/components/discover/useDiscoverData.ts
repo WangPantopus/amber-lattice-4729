@@ -2,7 +2,7 @@
 
 import { useEffect, useState, useCallback, useRef, useMemo } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
-import { useInfiniteQuery, type InfiniteData } from '@tanstack/react-query';
+import { useInfiniteQuery, useQueryClient, type InfiniteData } from '@tanstack/react-query';
 import * as api from '@pantopus/api';
 import { getAuthToken } from '@pantopus/api';
 import type { DiscoverySearchResult, DiscoverySearchResponse, MapBusinessMarker } from '@pantopus/api';
@@ -17,12 +17,40 @@ import type { MapLayerKey, MeasureFrom } from './DiscoverMap';
 import type { ViewMode, SearchScope, UnifiedResult } from './discoverTypes';
 import { PAGE_SIZE, isSearchScopeAvailable } from './discoverTypes';
 import { launchFeatures } from '@/lib/featureFlags';
+import { DISCOVER_PATH, doorwayHref, doorwayListHref, doorwayMapHref } from '@/lib/doorway';
 import { useUniversalSearch } from './useUniversalSearch';
+import { DOORWAY_INTENTS, type DoorwayIntent } from './doorwayIntents';
 
 const URL_SEARCH_SCOPES: SearchScope[] = ['all', 'local_profiles', 'public_profiles', 'businesses', 'items', 'tasks', 'listings'];
 // Launch cuts: a link to a hidden scope opens the search across the rest.
 const isUrlSearchScope = (scope: string) =>
   URL_SEARCH_SCOPES.includes(scope as SearchScope) && isSearchScopeAvailable(scope as SearchScope);
+
+/** What the page shows that its address says too: the words, where they are looked for, and (over the businesses) the doorway's chips. */
+interface Shown {
+  words: string;
+  scope: SearchScope;
+  intent: DoorwayIntent | null;
+  openNow: boolean;
+}
+
+function shownBy(params: { get(name: string): string | null }): Shown {
+  const words = params.get('q')?.trim() ?? '';
+  const asked = params.get('scope') ?? '';
+  // Words alone are looked for everywhere; in a map's address (opened with the map switched off) they are for businesses.
+  const everywhere = !!words && params.get('view') !== 'map';
+  // Launch cut #6 (Business directory): without it the page opens on people search.
+  const scope = isUrlSearchScope(asked) ? (asked as SearchScope) : everywhere || !launchFeatures.businessDirectory ? 'all' : 'businesses';
+  if (scope !== 'businesses') return { words, scope, intent: null, openNow: false };
+  const intent = DOORWAY_INTENTS.find((option) => option.key !== 'open' && option.key === params.get('intent'))?.key ?? null;
+  return { words, scope, intent, openNow: params.get('open') === '1' };
+}
+
+function hrefOf({ words, scope, intent, openNow }: Shown): string {
+  if (scope === 'businesses') return doorwayListHref(words, { intent, openNow });
+  if (scope === 'all' && words) return doorwayHref(words);
+  return `${DISCOVER_PATH}?scope=${scope}${words ? `&q=${encodeURIComponent(words)}` : ''}`;
+}
 
 function loadTrustLens(): DiscoverySort {
   if (typeof window === 'undefined') return 'relevance';
@@ -37,27 +65,23 @@ function loadTrustLens(): DiscoverySort {
 
 export function useDiscoverData() {
   const router = useRouter();
+  const queryClient = useQueryClient();
   const searchParams = useSearchParams();
-  const urlQuery = searchParams.get('q')?.trim() ?? '';
-  const urlScope = searchParams.get('scope') ?? '';
-  // Launch cut #6 (Business directory): without it the page opens on people search.
-  const initialScope = isUrlSearchScope(urlScope)
-    ? (urlScope as SearchScope)
-    : urlQuery || !launchFeatures.businessDirectory
-      ? 'all'
-      : 'businesses';
+  const asked = shownBy(searchParams);
   const { viewerHome, loading: homeLoading, hasHome } = useViewerHome();
 
   // ── Search ────────────────────────────────────────────────
-  const [query, setQuery] = useState(urlQuery);
-  const [debouncedQuery, setDebouncedQuery] = useState(urlQuery);
-  const [scope, setScope] = useState<SearchScope>(initialScope);
+  const [query, setQuery] = useState(asked.words);
+  const [debouncedQuery, setDebouncedQuery] = useState(asked.words);
+  const [scope, setScope] = useState<SearchScope>(asked.scope);
+  // "Order, book & shop": one intent at a time over the businesses ("Open now" is the filter panel's own, below).
+  const [intent, setIntent] = useState<DoorwayIntent | null>(asked.intent);
 
   // ── Trust Lens ────────────────────────────────────────────
   const [sort, setSort] = useState<DiscoverySort>('relevance');
 
   // ── Filters ───────────────────────────────────────────────
-  const [filters, setFilters] = useState<DiscoveryFilters>(DEFAULT_FILTERS);
+  const [filters, setFilters] = useState<DiscoveryFilters>({ ...DEFAULT_FILTERS, openNow: asked.openNow });
   const [filtersCollapsed, setFiltersCollapsed] = useState(true);
 
   const area = useAreaPicker(() => {});
@@ -80,7 +104,6 @@ export function useDiscoverData() {
   const [measureFrom, setMeasureFrom] = useState<MeasureFrom>('home');
 
   const sentinelRef = useRef<HTMLDivElement>(null);
-  const handledUrlSearchRef = useRef('');
 
   // Determine whether we're in "business discovery" mode vs "universal search" mode
   const isBusinessMode = scope === 'businesses' && !debouncedQuery.trim();
@@ -95,23 +118,41 @@ export function useDiscoverData() {
     setSort(loadTrustLens());
   }, []);
 
+  // The page and its address say the same. A door tapped or a search made while the page is up (the menu's Order, book &
+  // shop, the top bar's search, Back to an earlier one) changes the page; what is typed or picked here goes in the address,
+  // so Back from the map or a business's page, and a reload, bring the page back as it was.
+  const askedKey = JSON.stringify(asked);
+  const inStep = useRef(askedKey);
   useEffect(() => {
-    const key = `${urlQuery}\n${urlScope}`;
-    if (!urlQuery && !urlScope) return;
-    if (handledUrlSearchRef.current === key) return;
-    handledUrlSearchRef.current = key;
+    if (askedKey === inStep.current) return;
+    // Behind the address bar: an earlier change of the page's own, still on its way through the router.
+    if (searchParams.toString() !== new URLSearchParams(window.location.search).toString()) return;
+    inStep.current = askedKey;
+    const next: Shown = JSON.parse(askedKey);
+    setQuery(next.words);
+    setDebouncedQuery(next.words);
+    setScope(next.scope);
+    setIntent(next.intent);
+    setFilters((was) => (was.openNow === next.openNow ? was : { ...was, openNow: next.openNow }));
+  }, [askedKey, searchParams]);
 
-    if (urlQuery) {
-      setQuery(urlQuery);
-      setDebouncedQuery(urlQuery);
-    }
-
-    if (isUrlSearchScope(urlScope)) {
-      setScope(urlScope as SearchScope);
-    } else if (urlQuery) {
-      setScope('all');
-    }
-  }, [urlQuery, urlScope]);
+  const keepAddress = useCallback((words: string) => {
+    const shown: Shown = scope === 'businesses'
+      ? { words: words.trim(), scope, intent, openNow: filters.openNow }
+      : { words: words.trim(), scope, intent: null, openNow: false };
+    const key = JSON.stringify(shown);
+    // The older map page (/app/map) reads its businesses here too, and keeps its own address.
+    if (key === inStep.current || window.location.pathname !== DISCOVER_PATH) return;
+    inStep.current = key;
+    window.history.replaceState(null, '', hrefOf(shown));
+  }, [scope, intent, filters.openNow]);
+  useEffect(() => { keepAddress(debouncedQuery); }, [keepAddress, debouncedQuery]);
+  // Before a tap, with the words typed a moment ago: written after it, the address would call off the page the tap opens.
+  useEffect(() => {
+    const beforeTap = () => keepAddress(query);
+    window.addEventListener('pointerdown', beforeTap, true);
+    return () => window.removeEventListener('pointerdown', beforeTap, true);
+  }, [keepAddress, query]);
 
   // Debounce search query 300ms
   useEffect(() => {
@@ -122,6 +163,11 @@ export function useDiscoverData() {
   // Resolve center coordinates
   const centerLat = measureFrom === 'here' ? gpsLat ?? area.viewingLat : area.viewingLat;
   const centerLng = measureFrom === 'here' ? gpsLng ?? area.viewingLng : area.viewingLng;
+
+  // The business map opened from here (Map, a place's View) looks around the same point.
+  useEffect(() => {
+    if (centerLat != null && centerLng != null) queryClient.setQueryData(queryKeys.discoverCenter(), { lat: centerLat, lng: centerLng });
+  }, [centerLat, centerLng, queryClient]);
 
   // Map center helpers
   const homeCenter = useMemo<[number, number] | null>(
@@ -267,6 +313,9 @@ export function useDiscoverData() {
     return () => observer.disconnect();
   }, [businessesQuery, loading, loadingMore, hasMore, showBusinessUI]);
 
+  // ── The business map, on what the list shows ──────────────
+  const openBusinessMap = (miles: number | null) => router.push(doorwayMapHref({ words: query, intent, openNow: filters.openNow, miles }));
+
   // ── Contact handler ───────────────────────────────────────
   const handleContact = (businessUserId: string) => {
     const biz = results.find((r) => r.business_user_id === businessUserId);
@@ -302,7 +351,8 @@ export function useDiscoverData() {
     return groups.filter((g) => g.items.length > 0);
   }, [scope, uniResults]);
 
-  const showLoading = showBusinessUI && (loading || homeLoading);
+  // Finding where the person is counts too: "No results found" showed until it was known.
+  const showLoading = showBusinessUI && (loading || homeLoading || (area.areaStatus === 'resolving' && centerLat == null));
 
   // When switching scope, force map to list for non-business scopes
   useEffect(() => {
@@ -327,6 +377,8 @@ export function useDiscoverData() {
     debouncedQuery,
     scope,
     setScope,
+    intent,
+    setIntent,
 
     // Trust Lens
     sort,
@@ -374,6 +426,7 @@ export function useDiscoverData() {
     setMeasureFrom,
     handleMapBusinessSelect,
     handleMapGigSelect,
+    openBusinessMap,
 
     // Derived
     isBusinessMode,

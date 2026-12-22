@@ -13,7 +13,7 @@ interface BottomSheetProps {
   className?: string;
   /** Id of a heading inside the children that names the sheet, for sheets drawn without `title`. */
   labelledBy?: string;
-  /** Opened over a full-screen moment (the card on the table, z 999) or a panel (an order opened from its notice): drawn above it. */
+  /** Opened over a full-screen moment (the card on the table, z 999), a panel (an order opened from its notice) or the open side menu: drawn above it. */
   overTable?: boolean;
 }
 
@@ -143,7 +143,7 @@ export default function BottomSheet({
       >
         {/* Drag handle (mobile feel) */}
         <div className="flex justify-center pt-2 pb-1 sm:hidden">
-          <div className="w-8 h-1 rounded-full bg-app-muted/40" />
+          <div className="w-8 h-1 rounded-full bg-app-border-strong" />
         </div>
 
         {(title || subhead) && (

@@ -525,7 +525,7 @@ export default function ConfirmedView({ token }: { token: string }) {
         {/* Create-account nudge, for someone without one */}
         {guest && (
           <GuestReceiptActions receiptToken={guest.receiptToken} claimToken={guest.claimToken} email={guest.email}
-            saveText="See this booking in My bookings, keep the receipt, and review the business after your visit." />
+            saveText="See this booking in Orders, bookings & rewards, keep the receipt, and review the business after your visit." />
         )}
         {!guest && getAuthToken() === null && <Link
           href={authPageHref("/register", "/app/scheduling/my-bookings")}
