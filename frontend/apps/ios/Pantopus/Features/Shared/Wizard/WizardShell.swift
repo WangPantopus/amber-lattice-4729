@@ -27,6 +27,7 @@ public struct WizardShell<Content: View>: View {
     @State private var showsDiscard = false
     /// What the wizard shows beside its step on a big screen (`livePreview(_:)`), nil for none.
     private var preview: (@MainActor () -> AnyView)?
+    private var previewContentWidth = WizardWideLayout.previewContentWidth
     /// What the wizard's main button shares (`mainButtonShares(item:items:)`), nil for none.
     private var share: WizardShare?
     /// The middle area's width and the Duo's fold across it, for the wide layout.
@@ -47,9 +48,11 @@ public struct WizardShell<Content: View>: View {
 
     /// On a big screen wide enough, `preview` shows beside the step (what is being made, as it will look), and a wizard
     /// that names its steps (`WizardStepNaming`) lists them down the left. Phones, the closed Duo and narrow windows
-    /// keep the step alone, as before.
-    public func livePreview(_ preview: @escaping @MainActor () -> some View) -> Self {
+    /// keep the step alone, as before. The preview is as wide as a card or a post in its column; a page that is read
+    /// (a document) passes a larger `contentWidth`, or `.infinity` for the whole column.
+    public func livePreview(contentWidth: CGFloat? = nil, _ preview: @escaping @MainActor () -> some View) -> Self {
         var copy = self
+        if let contentWidth { copy.previewContentWidth = contentWidth }
         copy.preview = { AnyView(preview()) }
         return copy
     }
@@ -184,7 +187,12 @@ public struct WizardShell<Content: View>: View {
                 .frame(maxWidth: showsRail && !showsPreview ? WizardWideLayout.stepReadingWidth : nil)
                 .frame(maxWidth: .infinity)
             if showsPreview, let preview {
-                LivePreviewColumn(layout: layout, identifier: "wizardLivePreview", preview: preview)
+                LivePreviewColumn(
+                    layout: layout,
+                    identifier: "wizardLivePreview",
+                    contentWidth: previewContentWidth,
+                    preview: preview
+                )
             }
         }
         // Takes the room it is offered, not the room its parts add up to: they get their widths from this one, so measured
