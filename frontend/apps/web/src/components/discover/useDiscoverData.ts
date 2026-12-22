@@ -37,8 +37,10 @@ interface Shown {
 function shownBy(params: { get(name: string): string | null }): Shown {
   const words = params.get('q')?.trim() ?? '';
   const asked = params.get('scope') ?? '';
+  // Words alone are looked for everywhere; in a map's address (opened with the map switched off) they are for businesses.
+  const everywhere = !!words && params.get('view') !== 'map';
   // Launch cut #6 (Business directory): without it the page opens on people search.
-  const scope = isUrlSearchScope(asked) ? (asked as SearchScope) : words || !launchFeatures.businessDirectory ? 'all' : 'businesses';
+  const scope = isUrlSearchScope(asked) ? (asked as SearchScope) : everywhere || !launchFeatures.businessDirectory ? 'all' : 'businesses';
   if (scope !== 'businesses') return { words, scope, intent: null, openNow: false };
   const intent = DOORWAY_INTENTS.find((option) => option.key !== 'open' && option.key === params.get('intent'))?.key ?? null;
   return { words, scope, intent, openNow: params.get('open') === '1' };
