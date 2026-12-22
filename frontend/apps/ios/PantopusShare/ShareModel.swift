@@ -195,7 +195,7 @@ final class ShareModel {
         throw CocoaError(.fileReadUnknown)
     }
 
-    /// The small copy's long side in pixels: sharp above the cards on an iPad, and 3 MB at most in memory.
+    /// The small copy's long side in pixels: sharp above the cards on an iPad, and 4 MB at most in memory.
     private static let longSide = 1000
 
     /// The picture small, turned upright, without decoding the whole file.
