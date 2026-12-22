@@ -136,7 +136,7 @@ public struct SavePlaceSheet: View {
             dynamicTypeSize.isAccessibilitySize ? [.large] : [.height(420), .large],
             dragIndicator: .visible
         )
-        .interactiveDismissDisabled(isSaving)
+        .keepsTypedWords(name != pending.label, isBusy: isSaving)
         .accessibilityIdentifier("savePlace.sheet")
         .sendsOnCommandReturn("Save", enabled: true, isSending: isSaving, perform: save)
         .closesOnEscape(enabled: !isSaving && name == pending.label, perform: onClose)
