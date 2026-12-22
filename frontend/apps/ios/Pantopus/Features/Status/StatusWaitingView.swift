@@ -50,6 +50,9 @@ public struct StatusWaitingView: View {
                 }
                 .padding(Spacing.s4)
                 .frame(maxWidth: .infinity)
+                // Signed out on a big screen ("Check your email", the reset link's page): a form's column in the room
+                // beside the brand panel, on this page's own colour across that room.
+                .fillsRoomBesideAuthBrand(centred: false)
             }
             bottomChrome
         }

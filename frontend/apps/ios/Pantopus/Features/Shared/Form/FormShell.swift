@@ -195,8 +195,9 @@ public struct FormShell<Content: View>: View {
         .interactiveDismissDisabled(isDirty && asksBeforeDiscarding)
         .swipeBackDisabled(isDirty && asksBeforeDiscarding)
         // From an iPad's keyboard: Escape is the X, its question included, and Command-Return the form's own button.
-        .closesOnEscape(enabled: leading == .close, perform: handleClose)
-        .sendsOnCommandReturn(bottomActionLabel ?? rightActionLabel ?? title, enabled: canCommit) {
+        // Escape waits while the form saves: "Discard" would close a form whose save goes through.
+        .closesOnEscape(enabled: leading == .close && !isSaving, perform: handleClose)
+        .sendsOnCommandReturn(bottomActionLabel ?? rightActionLabel ?? title, enabled: canCommit, isSending: isSaving) {
             dismissKeyboard()
             onCommit()
         }

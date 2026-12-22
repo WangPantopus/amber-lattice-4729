@@ -81,26 +81,66 @@ extension View {
     ///
     /// Put it on a screen, inside its reading column. Closed, the screen is laid out as if there were no panel. The
     /// panel is part of the screen, so a stack of its own would sit inside the screen's: what it opens goes in a sheet
-    /// or a cover.
+    /// or a cover. `onSheetDismiss` runs once the sheet has gone, for what can only open then; a panel lies over
+    /// nothing, so it isn't called for one.
     func panelBesideOrSheet(
         isPresented: Binding<Bool>,
         idealWidth: CGFloat,
+        onSheetDismiss: @escaping () -> Void = {},
         @ViewBuilder panel: @escaping (_ inPanel: Bool) -> some View
     ) -> some View {
-        modifier(PanelBesideOrSheet(isPresented: isPresented, idealWidth: idealWidth, panel: panel))
+        modifier(
+            PanelBesideOrSheet(isPresented: isPresented, idealWidth: idealWidth, onSheetDismiss: onSheetDismiss, panel: panel)
+        )
+    }
+}
+
+extension EnvironmentValues {
+    /// Set in what a panel shows beside or over its screen (`panelBesideOrSheet`), not in a sheet.
+    @Entry var isInPanel = false
+}
+
+extension View {
+    /// Put it on a panel's title. VoiceOver goes to a sheet by itself when it opens, and stays on the screen when a
+    /// panel does: the title takes it there, once.
+    func titlesPanel() -> some View {
+        modifier(TitlesPanel())
+    }
+}
+
+private struct TitlesPanel: ViewModifier {
+    @Environment(\.isInPanel) private var isInPanel
+    @Environment(\.accessibilityVoiceOverEnabled) private var voiceOverEnabled
+    @AccessibilityFocusState private var isFocused: Bool
+    /// Not again on the way back from a page that covered the panel.
+    @State private var hasOpened = false
+
+    func body(content: Content) -> some View {
+        content
+            .accessibilityFocused($isFocused)
+            .task {
+                guard isInPanel, !hasOpened else { return }
+                hasOpened = true
+                // The panel has slid in by then.
+                guard voiceOverEnabled, await (try? Task.sleep(for: .milliseconds(400))) != nil else { return }
+                isFocused = true
+            }
     }
 }
 
 private struct PanelBesideOrSheet<Panel: View>: ViewModifier {
     @Binding var isPresented: Bool
     let idealWidth: CGFloat
+    let onSheetDismiss: () -> Void
     let panel: (Bool) -> Panel
 
     func body(content: Content) -> some View {
         if WideLayout.mayBeBigScreen {
-            content.modifier(PanelBeside(isPresented: $isPresented, idealWidth: idealWidth, panel: panel))
+            content.modifier(
+                PanelBeside(isPresented: $isPresented, idealWidth: idealWidth, onSheetDismiss: onSheetDismiss, panel: panel)
+            )
         } else {
-            content.sheet(isPresented: $isPresented) { panel(false) }
+            content.sheet(isPresented: $isPresented, onDismiss: onSheetDismiss) { panel(false) }
         }
     }
 }
@@ -119,6 +159,7 @@ private struct PanelReach: Equatable {
 private struct PanelBeside<Panel: View>: ViewModifier {
     @Binding var isPresented: Bool
     let idealWidth: CGFloat
+    let onSheetDismiss: () -> Void
     let panel: (Bool) -> Panel
 
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
@@ -198,6 +239,7 @@ private struct PanelBeside<Panel: View>: ViewModifier {
                 ZStack {
                     if isBeside {
                         panel(true)
+                            .environment(\.isInPanel, true)
                             .frame(maxWidth: .infinity, maxHeight: .infinity)
                             .padding(.leading, splits ? edges.panel - edges.screen : 0)
                             .background(Theme.Color.appSurface)
@@ -220,7 +262,10 @@ private struct PanelBeside<Panel: View>: ViewModifier {
                 .padding(.trailing, -margins.trailing)
                 .animation(reduceMotion ? nil : .snappy(duration: 0.25), value: isBeside)
             }
-            .sheet(isPresented: Binding(get: { isOpen && !isBeside }, set: { if !$0 { isPresented = false } })) {
+            .sheet(
+                isPresented: Binding(get: { isOpen && !isBeside }, set: { if !$0 { isPresented = false } }),
+                onDismiss: onSheetDismiss
+            ) {
                 panel(false).sheetLeavesScreenColumn()
             }
             .onChange(of: isOpen, initial: true) { _, isOpen in openedBeside = isOpen ? isBeside : nil }

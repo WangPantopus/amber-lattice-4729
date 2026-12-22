@@ -1,9 +1,10 @@
 'use client';
 
 // The list as a sheet over the map (Pulse, reinvented, PHASE-6 A3 and D). At a phone's width it rests at three heights:
-// peek (its header and one line), half (about 45% of the board) and full (up to under the top line). It moves only when
-// its header is dragged, flung or tapped: scrolling the list inside it never moves it, at any rest, and it never closes by
-// itself. While a finger drags it, it follows the finger with no React render (the list's rows and the map's pins are not
+// peek (its header and one line), half (about 45% of the board) and full (up to under the top line). Its header is
+// dragged, flung or tapped to move it both ways, and it never closes by itself. Scrolling the list inside never moves it,
+// but with `listOpens` (Pulse; founder, 2026-12-21) a swipe up in the small list opens it, and then scrolls (listPull.ts).
+// While a finger drags it, it follows the finger with no React render (the list's rows and the map's pins are not
 // built again); on release it springs to the rest the finger's speed points at. At 700 px wide or more (PHASE-6 E) it is
 // a floating panel at the left of the map instead, 380 px wide, with a tab on its right edge that folds it to a 28 px peek.
 // From 1,024 px wide (PHASE-6 M, the web) it is a window on the map: moved anywhere by its header, kept on the screen and
@@ -12,6 +13,7 @@
 
 import { useCallback, useEffect, useLayoutEffect, useRef, type KeyboardEvent, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent, type ReactNode, type Ref } from 'react';
 import { ChevronLeft, ChevronRight } from 'lucide-react';
+import { pullList } from './listPull';
 
 export type Rest = 'peek' | 'half' | 'full';
 
@@ -74,6 +76,12 @@ interface Win {
 interface Props {
   rest: Rest;
   onRest(rest: Rest): void;
+  /** At half, a swipe up (or a wheel down) on the list opens it. Off, only the header moves the sheet (the business map). */
+  listOpens?: boolean;
+  /** A hand chose this rest: a swipe in the list, or the header (its drag, its tap, its keys, a screen reader). */
+  onHand?(rest: Rest, by: 'swipe' | 'header'): void;
+  /** Where the sheet rests isn't known yet (whose it is hasn't been read): it waits below the screen, where it comes from. */
+  hold?: boolean;
   /** A floating panel at the left (the board is 700 px wide or more). */
   wide: boolean;
   folded: boolean;
@@ -106,6 +114,9 @@ interface Props {
 export default function PulseSheet({
   rest,
   onRest,
+  listOpens = false,
+  onHand,
+  hold = false,
   wide,
   folded,
   onFold,
@@ -130,6 +141,14 @@ export default function PulseSheet({
   const drag = useRef<{ id: number; y0: number; d0: number; moved: boolean; trail: { y: number; t: number }[] } | null>(null);
   const restRef = useRef(rest);
   restRef.current = rest;
+  /** The finger or the wheel has the sheet by its list. */
+  const pulling = useRef(false);
+  const handed = useRef({ onRest, onHand });
+  handed.current = { onRest, onHand };
+  const byHand = useCallback((to: Rest, by: 'swipe' | 'header') => {
+    handed.current.onRest(to);
+    handed.current.onHand?.(to, by);
+  }, []);
 
   /** How far below full each rest sits, in pixels (full is 0). */
   const offsets = useCallback((): Record<Rest, number> => {
@@ -163,10 +182,11 @@ export default function PulseSheet({
       el.style.removeProperty('--rp-sheet-below');
       return;
     }
+    if (hold) return;
     const d = offsets()[restRef.current];
     place(d, true);
     el.style.setProperty('--rp-sheet-below', `${d}px`);
-  }, [offsets, place, wide]);
+  }, [offsets, place, wide, hold]);
 
   useLayoutEffect(() => {
     const el = sheet.current?.parentElement;
@@ -176,14 +196,65 @@ export default function PulseSheet({
     const watch = new ResizeObserver(() => {
       if (boardH.current === el.clientHeight) return;
       boardH.current = el.clientHeight;
-      if (!drag.current) settle();
+      if (!drag.current && !pulling.current) settle();
     });
     watch.observe(el);
     return () => watch.disconnect();
   }, [settle]);
   useEffect(() => {
-    if (!drag.current) settle();
+    if (!drag.current && !pulling.current) settle();
   }, [rest, settle]);
+
+  /** The rest the sheet goes to, let go `now` pixels below open at `v` px per ms (down is positive): the nearest, or where a
+   *  fling points. */
+  const restFrom = useCallback(
+    (now: number, v: number, rests: Rest[]): Rest => {
+      const o = offsets();
+      const aim = now + v * FLING_MS;
+      const to = rests.reduce((best, r) => (Math.abs(o[r] - aim) < Math.abs(o[best] - aim) ? r : best), rests[0]);
+      // A clear fling never stays where it started.
+      const on = to === restRef.current && Math.abs(v) > 0.5 ? (v < 0 ? UP[to] : DOWN[to]) : to;
+      return rests.includes(on) ? on : to;
+    },
+    [offsets],
+  );
+
+  // ── The small list opens by a swipe up (listPull.ts). Only the header lowers it further than half. ──
+  const list = useRef<HTMLDivElement | null>(null);
+  const setList = useCallback(
+    (el: HTMLDivElement | null) => {
+      list.current = el;
+      if (typeof scrollerRef === 'function') scrollerRef(el);
+      else if (scrollerRef) scrollerRef.current = el;
+    },
+    [scrollerRef],
+  );
+  const pull = useRef<ReturnType<typeof pullList> | null>(null);
+  useEffect(() => {
+    const el = list.current;
+    if (!el || !listOpens || wide) return undefined;
+    const pulled = pullList(el, {
+      from: () => (restRef.current === 'half' && !drag.current ? offsets().half : null),
+      place: (d) => {
+        pulling.current = true;
+        place(d, false);
+      },
+      letGo: (d, v) => {
+        pulling.current = false;
+        const to = d <= 0 ? 'full' : restFrom(d, v, ['full', 'half']);
+        if (to === restRef.current) settle();
+        else byHand(to, 'swipe');
+      },
+    });
+    pulled.arm(restRef.current === 'half');
+    pull.current = pulled;
+    return () => {
+      pulled.off();
+      pull.current = null;
+      pulling.current = false;
+    };
+  }, [listOpens, wide, offsets, place, settle, restFrom, byHand]);
+  useEffect(() => pull.current?.arm(rest === 'half'), [rest]);
 
   // ── The list window (PHASE-6 M) ──
   const win = useRef<Win | null>(null);
@@ -506,15 +577,10 @@ export default function PulseSheet({
     window.setTimeout(() => (swallow.current = false), 300);
     const first = g.trail[0], last = g.trail[g.trail.length - 1];
     const v = last.t > first.t ? (last.y - first.y) / (last.t - first.t) : 0; // px per ms, down is positive
-    const o = offsets();
-    const now = Math.min(o.peek, Math.max(0, g.d0 + (e.clientY - g.y0)));
-    const aim = now + v * FLING_MS;
-    const rests: Rest[] = ['full', 'half', 'peek'];
-    let to = rests.reduce((best, r) => (Math.abs(o[r] - aim) < Math.abs(o[best] - aim) ? r : best), rests[0]);
-    // A clear fling never stays where it started.
-    if (to === restRef.current && Math.abs(v) > 0.5) to = v < 0 ? UP[to] : DOWN[to];
+    const now = Math.min(offsets().peek, Math.max(0, g.d0 + (e.clientY - g.y0)));
+    const to = restFrom(now, v, ['full', 'half', 'peek']);
     if (to === restRef.current) settle();
-    else onRest(to);
+    else byHand(to, 'header');
   };
   const onCancel = (e: PointerEvent) => {
     if (drag.current?.id !== e.pointerId) return;
@@ -531,15 +597,15 @@ export default function PulseSheet({
     if (wide) return;
     // A tap on one of the header's own controls is that control's.
     if ((e.target as HTMLElement).closest('button, a, input, label, [role="switch"]')) return;
-    onRest(TAP[restRef.current]);
+    byHand(TAP[restRef.current], 'header');
   };
   const onKey = (e: KeyboardEvent<HTMLButtonElement>) => {
     if (e.key === 'ArrowUp') {
       e.preventDefault();
-      onRest(UP[restRef.current]);
+      byHand(UP[restRef.current], 'header');
     } else if (e.key === 'ArrowDown') {
       e.preventDefault();
-      onRest(DOWN[restRef.current]);
+      byHand(DOWN[restRef.current], 'header');
     }
   };
 
@@ -578,7 +644,7 @@ export default function PulseSheet({
             aria-keyshortcuts="ArrowUp ArrowDown"
             onClick={(e) => {
               e.stopPropagation();
-              onRest(TAP[rest]);
+              byHand(TAP[rest], 'header');
             }}
             onKeyDown={onKey}
           >
@@ -591,7 +657,7 @@ export default function PulseSheet({
         </div>
       </div>
       <div
-        ref={scrollerRef}
+        ref={setList}
         className="rp-list"
         aria-busy={busy || undefined}
         aria-hidden={(!wide && rest === 'peek') || (wide && folded) || undefined}
