@@ -240,9 +240,7 @@ public struct PulseTabRoot: View {
                 viewMode: $feedViewMode,
                 onOpenPost: { path.open(.post(postId: $0), sideBySide: isSideBySide) },
                 onOpenAuthor: { path.open($0, sideBySide: isSideBySide) },
-                onCompose: { intent in
-                    path.append(.compose(intent: intent.rawValue))
-                },
+                onCompose: { compose($0) },
                 onBack: onClose,
                 mapSwitchOnTop: mapSwitchOnTop,
                 scrollToTop: rootTabs.pulseHomeReselected,
@@ -411,6 +409,12 @@ public struct PulseTabRoot: View {
 }
 
 private extension PulseTabRoot {
+    /// ✎ or ⌘N on the feed. Side by side the feed stays in view while a post is written: that one stays as it is.
+    func compose(_ intent: PulseIntent) {
+        if case .compose = path.last { return }
+        path.append(.compose(intent: intent.rawValue))
+    }
+
     /// The link waiting, while this window is the one to open it.
     var pendingLink: DeepLinkRouter.Destination? {
         router.pending(in: rootTabs.sceneID)
