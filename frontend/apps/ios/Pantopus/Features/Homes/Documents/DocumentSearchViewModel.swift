@@ -44,6 +44,16 @@ final class DocumentSearchViewModel {
     /// Pop the search surface — wired to the shell's back control.
     let onCancel: @Sendable () -> Void
 
+    /// Every document, for a search that opens on all of them (a big screen).
+    var allDocuments: [HomeDocumentDTO] {
+        corpus
+    }
+
+    /// Nothing typed yet.
+    var isBlank: Bool {
+        query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    }
+
     private var corpus: [HomeDocumentDTO] = []
     private var didLoad = false
 

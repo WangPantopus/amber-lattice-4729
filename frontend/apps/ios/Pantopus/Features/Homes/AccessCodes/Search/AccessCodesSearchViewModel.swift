@@ -65,6 +65,16 @@ final class AccessCodesSearchViewModel {
         return corpus.filter { Self.searchableText(for: $0).contains(needle) }
     }
 
+    /// Every code, for a search that opens on all of them (a big screen).
+    var allCodes: [HomeAccessSecretDTO] {
+        corpus
+    }
+
+    /// Nothing typed yet.
+    var isBlank: Bool {
+        query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    }
+
     // MARK: - Lifecycle
 
     func load() async {
