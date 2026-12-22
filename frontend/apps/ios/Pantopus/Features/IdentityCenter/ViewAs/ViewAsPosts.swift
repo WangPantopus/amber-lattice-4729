@@ -83,6 +83,9 @@ struct ViewAsPhoto: View {
         CachedAsyncImage(url: url) { phase in
             if case let .success(image) = phase {
                 image.resizable().scaledToFill()
+            } else {
+                // Not nothing: the download starts from what is drawn here.
+                Color.clear
             }
         }
         .frame(width: 60, height: 60)
