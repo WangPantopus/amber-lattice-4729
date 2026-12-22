@@ -35,6 +35,7 @@ struct PostSourceLink: View {
                     .strokeBorder(Theme.Color.appBorder, lineWidth: 1)
             )
             .contentShape(Rectangle())
+            .pointerCardHover(cornerRadius: Radii.md)
         }
         .buttonStyle(.plain)
         .accessibilityLabel(source.label)

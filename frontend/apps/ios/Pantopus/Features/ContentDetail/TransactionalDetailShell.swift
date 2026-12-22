@@ -157,6 +157,7 @@ public struct TransactionalDetailShell: View {
                     .frame(height: 44)
                     .background(Theme.Color.primarySolid)
                     .clipShape(Capsule())
+                    .pointerLift(cornerRadius: Radii.pill)
             }
             .buttonStyle(.plain)
             .accessibilityIdentifier("contentDetailRetry")
@@ -372,7 +373,7 @@ public struct TransactionalDetailShell: View {
             .background(Color.white.opacity(0.85))
             .clipShape(Circle())
         if let onGlassAction {
-            Button { onGlassAction(icon) } label: { chip }
+            Button { onGlassAction(icon) } label: { chip.pointerLift(cornerRadius: Radii.pill) }
                 .buttonStyle(.plain)
                 .accessibilityLabel(Self.glassActionLabel(icon, active: active))
                 .accessibilityIdentifier("contentDetailGlassAction.\(icon.rawValue)")
@@ -438,6 +439,7 @@ public struct TransactionalDetailShell: View {
                     .frame(width: 36, height: 36)
                     .background(transparent ? Color.white.opacity(0.85) : Color.clear)
                     .clipShape(Circle())
+                    .pointerOnTopBarCircle(filled: transparent)
             }
             .buttonStyle(.plain)
             .accessibilityLabel("Back")
@@ -737,6 +739,7 @@ public struct TransactionalDetailShell: View {
                         .frame(width: 36, height: 36)
                         .background(Theme.Color.primary50)
                         .clipShape(Circle())
+                        .pointerLift(cornerRadius: Radii.pill)
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel("Message")
@@ -784,7 +787,7 @@ public struct TransactionalDetailShell: View {
         }
         if let userId = party.userId, let onOpenCounterparty {
             Button { onOpenCounterparty(userId) } label: {
-                identity.contentShape(Rectangle())
+                identity.contentShape(Rectangle()).pointerRowHover(cornerRadius: Radii.md)
             }
             .buttonStyle(.plain)
             .accessibilityElement(children: .combine)
@@ -1415,6 +1418,7 @@ public struct TransactionalDetailShell: View {
                             .stroke(Theme.Color.appBorder, lineWidth: 1)
                     )
                     .clipShape(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
+                    .pointerLift(cornerRadius: Radii.lg)
                 }
                 .buttonStyle(.plain)
                 .accessibilityIdentifier("contentDetailDockSecondary")
@@ -1447,6 +1451,7 @@ public struct TransactionalDetailShell: View {
                     x: 0,
                     y: 6
                 )
+                .pointerLift(cornerRadius: Radii.lg)
             }
             .buttonStyle(.plain)
             .disabled(!dock.primary.enabled)
@@ -1609,8 +1614,21 @@ private struct OverflowMenuButton: View {
                 .frame(width: 36, height: 36)
                 .background(transparent ? Color.white.opacity(0.85) : Color.clear)
                 .clipShape(Circle())
+                .pointerOnTopBarCircle(filled: transparent)
         }
         .accessibilityLabel("More actions")
         .accessibilityIdentifier("contentDetailOverflowMenu")
+    }
+}
+
+private extension View {
+    /// The iPad pointer on a top bar's circle: one drawn over the cover (`filled`) lifts, a bare icon is highlighted.
+    @ViewBuilder
+    func pointerOnTopBarCircle(filled: Bool) -> some View {
+        if filled {
+            pointerLift(cornerRadius: Radii.pill)
+        } else {
+            pointerHighlight(cornerRadius: Radii.pill)
+        }
     }
 }

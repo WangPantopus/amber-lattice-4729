@@ -129,6 +129,8 @@ private enum AppKeys {
         if let presented = scene?.keyWindow?.rootViewController?.presentedViewController, !presented.isBeingDismissed {
             return
         }
+        // Nor under a guidance card, which is a window of its own.
+        guard !GuidanceCenter.shared.coversWindow(scene?.session.persistentIdentifier) else { return }
         action.perform()
     }
 }
@@ -198,7 +200,9 @@ extension View {
 
     /// A key that does `action` with no button to show: an unseen button, so it does not show or speak (the visible
     /// controls do the same for touch and VoiceOver). It shows in the list held ⌘ shows under `title`. It rests while
-    /// the app is locked, while its screen isn't showing, and while a sheet, a cover or the side menu is over it.
+    /// the app is locked, while its screen isn't showing, and while a sheet, a cover or the side menu is over it: under
+    /// the menu, Esc closes the menu. Under a guidance card it is off, so the card's own Esc and ↩ are the only ones
+    /// (`GuidanceKeys`).
     func unseenShortcut(
         _ title: String,
         _ shortcut: KeyboardShortcut,
@@ -216,6 +220,7 @@ private struct UnseenShortcut: ViewModifier {
     let action: @MainActor (KeyPlace) -> Void
     @State private var place = KeyPlace()
     @Environment(RootTabModel.self) private var tabs: RootTabModel?
+    @Environment(\.appSceneID) private var sceneID
 
     func body(content: Content) -> some View {
         content.background {
@@ -223,17 +228,26 @@ private struct UnseenShortcut: ViewModifier {
                 KeyPlaceProbe(place: place)
                 Button(title) {
                     // The key may have been pressed just as the app locked.
-                    guard place.isInUse, !place.isUnderMenu(of: tabs), !AppLockManager.shared.isLocked else { return }
+                    guard place.isInUse, !AppLockManager.shared.isLocked else { return }
+                    guard !place.isUnderMenu(of: tabs) else {
+                        // Esc is the menu's then, but of two buttons with one key SwiftUI presses the first it finds.
+                        if shortcut.key.character == KeyEquivalent.escape.character { tabs?.showsNavigationMenu = false }
+                        return
+                    }
                     AppScenes.shared.use(place.view?.window?.windowScene)
                     action(place)
                 }
                 .buttonStyle(.plain)
-                .keyboardShortcut(enabled && !AppLockManager.shared.isLocked ? shortcut : nil)
+                .keyboardShortcut(isOn ? shortcut : nil)
                 .opacity(0)
             }
             .frame(width: 1, height: 1)
             .accessibilityHidden(true)
         }
+    }
+
+    private var isOn: Bool {
+        enabled && !AppLockManager.shared.isLocked && !GuidanceCenter.shared.coversWindow(sceneID)
     }
 }
 

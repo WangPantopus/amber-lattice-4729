@@ -262,6 +262,7 @@ struct LivePhotoTileView: View {
             .frame(height: 26)
             .background(Color.black.opacity(0.55))
             .clipShape(Capsule())
+            .pointerLift(cornerRadius: Radii.pill)
         }
         .buttonStyle(.plain)
         .padding(Spacing.s3)
@@ -677,6 +678,8 @@ public struct PostMediaGridView: View {
             },
             onFailure: onFailure
         )
+        // Every tile opens the viewer; the grid's own corners cut the tint.
+        .pointerCardHover(cornerRadius: 0)
         // A tile that takes a dropped picture's place is that picture's own, not the dropped one's.
         .id(item.url)
     }
