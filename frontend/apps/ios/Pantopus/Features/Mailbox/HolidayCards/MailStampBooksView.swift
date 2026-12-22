@@ -364,12 +364,13 @@ struct StampBooksSheet: View {
                                 .foregroundStyle(MailPaper.cardTextSoft)
                                 .accessibilityAddTraits(.updatesFrequently)
                         }
-                        Button("Already paid? Check for your stamps") { Task { await store.recover() } }
-                            .font(.system(size: 13.5, weight: .semibold))
-                            .foregroundStyle(MailPaper.wax)
-                            .mailWordHighlight(vertical: 6)
-                            .disabled(store.busy)
-                            .accessibilityIdentifier("stampBooksCheck")
+                        Button { Task { await store.recover() } } label: {
+                            Text("Already paid? Check for your stamps").mailWordHighlight(vertical: 6)
+                        }
+                        .font(.system(size: 13.5, weight: .semibold))
+                        .foregroundStyle(MailPaper.wax)
+                        .disabled(store.busy)
+                        .accessibilityIdentifier("stampBooksCheck")
                         StampPurchaseHelp(store: store)
                     }
                     .padding(.top, Spacing.s3)

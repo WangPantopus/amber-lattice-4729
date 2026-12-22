@@ -106,6 +106,7 @@ struct PotluckList: View {
                     )
                     .clipShape(RoundedRectangle(cornerRadius: Radii.pill))
                     .pointerLift(cornerRadius: Radii.pill)
+                    .mailTapReach(vertical: 9)
             })
             .buttonStyle(.plain)
             .accessibilityIdentifier("partyPotluckList_claim_\(index)")

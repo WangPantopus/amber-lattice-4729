@@ -49,18 +49,40 @@ extension View {
     }
 
     /// A word or an icon drawn without a background: the pointer's platter is a little larger than it. `vertical` is for
-    /// one whose frame is no taller than its letters.
+    /// one whose frame is no taller than its letters: in a button's label it also takes a finger's tap around them on a
+    /// big screen (about 44 pt high), and nothing moves.
     @ViewBuilder
     func mailWordHighlight(vertical: CGFloat = 0, cornerRadius: CGFloat = Radii.md) -> some View {
-        if WideLayout.mayBeBigScreen {
-            padding(.horizontal, reach)
-                .padding(.vertical, vertical)
-                .pointerHighlight(cornerRadius: cornerRadius)
-                .padding(.vertical, -vertical)
-                .padding(.horizontal, -reach)
+        if WideLayout.mayBeBigScreen, vertical > 0 {
+            mailPlatter(vertical: vertical, cornerRadius: cornerRadius)
+                .mailTapReach(horizontal: 8, vertical: 14)
+        } else if WideLayout.mayBeBigScreen {
+            mailPlatter(vertical: vertical, cornerRadius: cornerRadius)
         } else {
             self
         }
+    }
+
+    /// A small button of Mail's (a chip, a stepper, a word) on a big screen: taps this far around it count too, and
+    /// nothing moves. Nothing on phones and the closed Duo. In the button's label.
+    @ViewBuilder
+    func mailTapReach(horizontal: CGFloat = 0, vertical: CGFloat = 0) -> some View {
+        if WideLayout.mayBeBigScreen {
+            hitArea(
+                horizontal: WideLayout.isBigScreen ? horizontal : 0,
+                vertical: WideLayout.isBigScreen ? vertical : 0
+            )
+        } else {
+            self
+        }
+    }
+
+    private func mailPlatter(vertical: CGFloat, cornerRadius: CGFloat) -> some View {
+        padding(.horizontal, reach)
+            .padding(.vertical, vertical)
+            .pointerHighlight(cornerRadius: cornerRadius)
+            .padding(.vertical, -vertical)
+            .padding(.horizontal, -reach)
     }
 }
 
