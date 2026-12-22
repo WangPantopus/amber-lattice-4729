@@ -334,6 +334,50 @@ export async function giveCreatorCode(userId: string, code: string): Promise<{ a
   return post('/api/admin/creators', { user_id: userId, code });
 }
 
+// ── Households of a Crew Day arranged by hand (platform admins) ──
+
+/** Someone Pantopus brought to the crew. The words are the server's: where their invoice stands and what Pantopus keeps. */
+export interface CrewDayHousehold {
+  user_id: string;
+  name: string | null;
+  username: string | null;
+  /** Marked here and not paid yet. Someone Pantopus brought another way, or who has paid, stays as they are. */
+  can_take_back: boolean;
+  text: string;
+}
+
+export interface CrewDay {
+  crew: { id: string; name: string | null; username: string | null };
+  /** What Pantopus keeps of a marked household's first invoice, as the crew's own send form will show it. */
+  rate: { fee_pct: number; text: string };
+  households: CrewDayHousehold[];
+}
+
+/** What came of one line typed: who it matched, and whether they were marked. */
+export interface CrewDayMark {
+  typed: string;
+  outcome: 'marked' | 'already' | 'no_account' | 'several' | 'not_a_person' | 'team' | 'hidden' | 'blocked' | 'paid_before' | 'quoted';
+  text: string;
+  name: string | null;
+}
+
+const crewDayPath = (crew: string) => `/api/admin/crew-days/${encodeURIComponent(crew)}`;
+
+/** A crew by its exact business username, with everyone Pantopus brought it. */
+export async function getCrewDay(crew: string): Promise<CrewDay> {
+  return get(crewDayPath(crew));
+}
+
+/** Marks people (exact email addresses or usernames, sent in the body) as brought by Pantopus to this crew. */
+export async function markCrewDayHouseholds(crew: string, people: string[]): Promise<CrewDay & { results: CrewDayMark[] }> {
+  return post(`${crewDayPath(crew)}/households`, { people });
+}
+
+/** Takes a mark back, until they have paid the crew. */
+export async function unmarkCrewDayHousehold(crew: string, userId: string): Promise<CrewDay> {
+  return del(`${crewDayPath(crew)}/households/${encodeURIComponent(userId)}`);
+}
+
 // ── Funnel summary (platform admins) ───────────────────────────
 
 /** Book sizes (5, 20, 50) to how many; null when the books couldn't be read. */
@@ -341,6 +385,18 @@ export type FunnelBookCounts = Record<string, number> | null;
 
 /** Christmas cards for a window or one UTC day. Counts only: nobody is listed. */
 export interface FunnelCardCounts {
+  /**
+   * The steps before a card is sent, by distinct visitor (absent from older servers): looked at a public card page, wrote
+   * on a card, laid it on the table, handed its link on.
+   */
+  looked?: number;
+  wrote?: number;
+  on_table?: number;
+  handed_on?: number;
+  /** Cards made without an account, in `cards_sent` too; and cards opened from a link or email without signing in. */
+  guest_sent?: number;
+  opened?: number;
+  reported?: number;
   senders: number;
   cards_sent: number;
   cards_per_sender: number | null;
@@ -387,6 +443,21 @@ export interface FunnelLadder {
   record_opens?: number; ask_opens?: number; ends_reached?: number;
 }
 
+type PulseStep = 'list_opened' | 'started' | 'refused' | 'left' | 'sent';
+/** The new Pulse (Pulse step 1), for the window: counts only. */
+export interface FunnelPulse {
+  events: Record<PulseStep, number>;
+  /** Distinct people per step. */
+  people: Record<PulseStep, number>;
+  opened_by: Record<'swipe' | 'header' | 'remembered', number>;
+  /** What a refused post still needed. */
+  refused_for: Record<'kind' | 'place' | 'title' | 'words' | 'details' | 'server', number>;
+  /** Where one was closed without posting. */
+  left_at: Record<'where' | 'what_for' | 'form' | 'studio', number>;
+  /** Only what happened. `rate`: posted over begun, 0 to 1. */
+  made: { kind: string; platform: string; started: number; sent: number; rate: number | null }[];
+}
+
 export interface FunnelSummary {
   days: number;
   since: string;
@@ -405,6 +476,8 @@ export interface FunnelSummary {
   cards: FunnelCardCounts & { days: (FunnelCardCounts & { day: string })[] };
   /** Null when it couldn't be read; absent from older servers. */
   around_you?: { last_7_days: FunnelAroundYouCounts; last_30_days: FunnelAroundYouCounts } | null;
+  /** Absent from older servers. */
+  pulse?: FunnelPulse;
 }
 
 export async function getFunnelSummary(days = 30): Promise<FunnelSummary> {

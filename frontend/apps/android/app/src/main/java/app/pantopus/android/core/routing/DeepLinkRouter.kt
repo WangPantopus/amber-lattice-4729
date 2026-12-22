@@ -1253,6 +1253,15 @@ object DeepLinkRouter {
                     segments.size == 3 && segments[1] == "around" -> Destination.AroundStory(segments[2])
                     else -> Destination.Unknown(raw)
                 }
+            // The Hub left the apps. Its web addresses open what replaced it: `/app/hub` Your Place (as on the web),
+            // `/app/hub/today` the Today tab. `pantopus.com/hub` can be a person's own address ([ProfileWebLink]).
+            "hub" ->
+                when {
+                    scheme.startsWith("http") && rawSegments.first() != "app" -> Destination.Unknown(raw)
+                    segments.size == 1 -> Destination.Place()
+                    segments.size == 2 && segments[1] == "today" -> Destination.TodayTab
+                    else -> Destination.Unknown(raw)
+                }
             // A public story page, `/news/<state>/<city>/<slug>` (`statewide` is a state's own city slug).
             "news" -> if (segments.size == NEWS_STORY_SEGMENTS) Destination.AroundStory(segments.last()) else Destination.Unknown(raw)
             "assistant" ->

@@ -11,6 +11,7 @@
 
 import { ImageResponse } from 'next/og';
 import type { NextRequest } from 'next/server';
+import { cardFonts } from '../_font';
 
 export const runtime = 'edge';
 
@@ -129,6 +130,6 @@ export async function GET(req: NextRequest) {
         </div>
       </div>
     ),
-    { width: 1200, height: 630 },
+    { width: 1200, height: 630, fonts: await cardFonts(), headers: { 'Cache-Control': 'public, immutable, no-transform, max-age=31536000' } },
   );
 }

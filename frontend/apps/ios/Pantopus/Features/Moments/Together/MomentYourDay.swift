@@ -248,10 +248,7 @@ final class YourDayModel {
     func postAsMoment(_ photo: YourDayAside) {
         guard phase == .invites || phase == .ready || isPosted, aside.contains(where: { $0.id == photo.id }) else { return }
         // A Moment is being made in another window: the photo stays on the card, and the person is told.
-        guard !ReinventedStudioPresenter.shared.isInAnotherWindow else {
-            ReinventedStudioPresenter.shared.saysWhere = true
-            return
-        }
+        guard ReinventedStudioPresenter.shared.hasRoomOrShowsIt() else { return }
         // The Studio's own copy: this card's files go when it is put away, which may be before the Studio reads it.
         let copy = FileManager.default.temporaryDirectory.appendingPathComponent("shared-\(UUID().uuidString)-your-day")
         guard (try? FileManager.default.copyItem(at: photo.file, to: copy)) != nil else { return }

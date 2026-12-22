@@ -50,8 +50,9 @@ struct BusinessCustomerMetaEditor: View {
         .accessibilityIdentifier("customerHistory.meta")
         .onAppear(perform: takeSaved)
         .onChange(of: viewModel.customer) { _, _ in takeSaved() }
-        // On a big screen the menu is one tap away: it asks before typing here is dropped.
+        // On a big screen the menu and the list are one tap away: they ask before typing here is dropped.
         .swipeBackDisabled(WideLayout.isBigScreen && canEdit && holdsTyping)
+        .hasUnsavedChanges(canEdit && holdsTyping)
     }
 
     // MARK: - Read-only
