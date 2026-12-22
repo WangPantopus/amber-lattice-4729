@@ -2217,7 +2217,7 @@ Easier now:
 
 Repaired:
 
-- **A business's booking setup belonged to the person signed in.** "Connect Stripe" there set up the owner's own payout account instead of the shop's. **This is in production today, on the web and the phones,** until this is promoted and the new apps are out ([6611](https://github.com/WangPantopus/amber-lattice-4729/pull/6611)).
+- **A business's booking setup belonged to the person signed in.** "Connect Stripe" there set up the owner's own payout account instead of the shop's, and its reminders and booking limits opened the owner's own. **This is in production today, on the web and the phones,** until this is promoted and the new apps are out ([6611](https://github.com/WangPantopus/amber-lattice-4729/pull/6611)).
 - **Order, book & shop on the web** ran off the side of a phone screen, and with the business map on, every way in opened the bare map instead of the page. Only on staging, never in production.
 - **The business map could stop the server.** Opened by somebody without a home, it asked for the whole country at once, and the server answered nobody meanwhile. It came with the new business catalog, so it was on staging and never in production ([6544](https://github.com/WangPantopus/amber-lattice-4729/pull/6544)).
 - **The narrow icon menu on a computer** opened under the pointer with its rows moved, so a click could open the page above the one you aimed at ([6546](https://github.com/WangPantopus/amber-lattice-4729/pull/6546)).
