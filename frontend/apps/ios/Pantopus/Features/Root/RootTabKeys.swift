@@ -33,11 +33,20 @@ extension RootTabView {
         func body(content: Content) -> some View {
             content
                 .appTabCommands(onBar.map { tab in AppTabCommand(title: tab.label) { choose(tab) } })
-                .appSearchCommand(pageSearch?.title ?? "Search", perform: pageSearch?.perform ?? search)
+                .appSearchCommand(pageSearch?.title ?? "Search", perform: closingMenu(pageSearch?.perform ?? search))
                 .appNewPostCommand(
                     pageCreate?.title ?? (model.selected == .messages ? "New Message" : "Create or Ask…"),
-                    perform: pageCreate?.perform ?? create
+                    perform: closingMenu(pageCreate?.perform ?? create)
                 )
+        }
+
+        /// A side menu slid over the page closes first: what the key does would happen beneath it.
+        private func closingMenu(_ action: (@MainActor () -> Void)?) -> (@MainActor () -> Void)? {
+            guard let action else { return nil }
+            return {
+                model.showsNavigationMenu = false
+                action()
+            }
         }
 
         /// The page that is showing says what the key does there.
@@ -68,7 +77,6 @@ extension RootTabView {
                 case .messages: model.messagesRequest = .search
                 case .mail: model.pendingMailRequest = .search
                 default:
-                    model.showsNavigationMenu = false
                     model.pendingMenuAction = .open(.search)
                     model.selected = .place
                 }
@@ -79,10 +87,7 @@ extension RootTabView {
         private var create: (@MainActor () -> Void)? {
             if model.selected.isBusinessTab { return nil }
             if model.selected == .messages { return { model.messagesRequest = .newMessage } }
-            return {
-                model.showsNavigationMenu = false
-                model.showsCreateSheet = true
-            }
+            return { model.showsCreateSheet = true }
         }
     }
 }
