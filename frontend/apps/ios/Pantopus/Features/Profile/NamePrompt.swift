@@ -227,7 +227,7 @@ struct NamePromptSheet: View {
         .onChange(of: model.firstName) { _, _ in model.clearFirstNameError() }
         .onChange(of: model.lastName) { _, _ in model.clearLastNameError() }
         .mailClosesOnEscape("Not now", dropsWords: model.holdsWords || model.isSaving, perform: onDone)
-        .interactiveDismissDisabled(model.isSaving)
+        .keepsTypedWords(model.holdsWords, isBusy: model.isSaving)
         .presentationDetentsFittingContentOnIPad([.large])
     }
 }

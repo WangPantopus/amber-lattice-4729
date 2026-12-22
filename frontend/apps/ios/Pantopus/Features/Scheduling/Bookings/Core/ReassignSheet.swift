@@ -115,6 +115,7 @@ struct ReassignSheet: View {
                             .pantopusTextStyle(.caption)
                             .foregroundStyle(Theme.Color.appTextSecondary)
                     }
+                    .closesSheetAtCorner()
                     people
                 }
                 .padding(Spacing.s4)

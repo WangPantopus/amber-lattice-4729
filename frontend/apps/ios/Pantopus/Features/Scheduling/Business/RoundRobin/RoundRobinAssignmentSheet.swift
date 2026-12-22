@@ -22,9 +22,19 @@ struct RoundRobinAssignmentSheet: View {
         self.onClose = onClose
     }
 
+    /// On a big screen neither Esc nor a tap beside the card drops what was changed; the ✕ does.
+    private var holdsChanges: Bool {
+        WideLayout.isBigScreen && !model.isUntouched
+    }
+
     var body: some View {
         VStack(spacing: Spacing.s0) {
-            BizSheetHeader(title: "Assign bookings", subhead: "New bookings rotate across the members you pick.", onClose: onClose)
+            BizSheetHeader(
+                title: "Assign bookings",
+                subhead: "New bookings rotate across the members you pick.",
+                escCloses: !holdsChanges,
+                onClose: onClose
+            )
             content
             if case .ready = model.phase {
                 BizSheetFooter {
@@ -39,6 +49,7 @@ struct RoundRobinAssignmentSheet: View {
         .background(Theme.Color.appBg)
         // A page's width on an iPad, so the members stand beside the rule; as tall as what it holds.
         .presentationSizingPageFittedOnIPad([.large], dragIndicator: .visible)
+        .keepsTypedWords(holdsChanges)
         .task { await model.load() }
     }
 

@@ -35,6 +35,7 @@ struct BookingFollowUpSheet: View {
             Task { await viewModel.send() }
         }
         .dismissesOnEscape(enabled: viewModel.message.isEmpty && viewModel.privateNote.isEmpty && !viewModel.isSending)
+        .keepsTypedWords(!viewModel.didSend && !(viewModel.message.isEmpty && viewModel.privateNote.isEmpty))
         .accessibilityIdentifier("scheduling.followUp")
         .task(id: viewModel.didSend) {
             guard viewModel.didSend else { return }
@@ -50,7 +51,7 @@ struct BookingFollowUpSheet: View {
                 // Where the sheet holds two phone-wide columns: what is sent on the left, the private note and how it is
                 // sent on the right; elsewhere one column in this order.
                 VStack(alignment: .leading, spacing: Spacing.s4) {
-                    header
+                    header.closesSheetAtCorner()
                     WideColumns {
                         outcomeSection.schedulingSection(.leading, order: 0)
                         composer.schedulingSection(.leading, order: 1)
