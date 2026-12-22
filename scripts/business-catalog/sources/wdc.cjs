@@ -28,6 +28,7 @@ const { lines } = require('../lib/lines.cjs');
 const { STATES } = require('../lib/states.cjs');
 const { normalizePhone } = require('../../../backend/utils/businessTieRule.js');
 const { compactKey } = require('../../../backend/services/propertyRecords/compactKey');
+const { isSharedSite } = require('../../../backend/services/businessClaim/proofs.js');
 
 const DEFAULT_RELEASE = '2024-12';
 const WDC_BASE = (release) => `https://data.dws.informatik.uni-mannheim.de/structureddata/${release}/quads/classspecific/LocalBusiness`;
@@ -39,23 +40,7 @@ const STATE_BY_NAME = new Map(
   ])
 );
 
-const SHARED_DOMAINS = new Set([
-  'facebook.com', 'm.facebook.com', 'instagram.com', 'twitter.com', 'x.com', 'linkedin.com', 'tiktok.com',
-  'youtube.com', 'youtu.be', 'yelp.com', 'google.com', 'maps.google.com', 'business.site', 'linktr.ee',
-  'square.site', 'wixsite.com', 'wordpress.com', 'blogspot.com', 'tumblr.com', 'pinterest.com', 'nextdoor.com',
-  'tripadvisor.com', 'yellowpages.com', 'bbb.org', 'mapquest.com', 'foursquare.com', 'apple.com',
-]);
-
 const US_COUNTRIES = new Set(['', 'US', 'USA', 'U.S.', 'U.S.A.', 'UNITED STATES', 'UNITED STATES OF AMERICA']);
-
-function isSharedDomain(domain) {
-  if (!domain) return true;
-  if (SHARED_DOMAINS.has(domain)) return true;
-  for (const shared of SHARED_DOMAINS) {
-    if (domain.endsWith(`.${shared}`)) return true;
-  }
-  return false;
-}
 
 /** Normalize a URL to lowercase `host/path` (no scheme, no `www.`, no query/fragment, no trailing slash). */
 function normalizeUrl(raw) {
@@ -80,7 +65,7 @@ function domainOfUrl(raw) {
   if (!norm) return null;
   const slash = norm.indexOf('/');
   const host = slash >= 0 ? norm.slice(0, slash) : norm;
-  return isSharedDomain(host) ? null : host;
+  return isSharedSite(host) ? null : host;
 }
 
 /** Normalize US state code or full name -> 2-letter code, or null. */
@@ -544,7 +529,7 @@ if (require.main === module) {
         fs.readFileSync(opts.domainsFile, 'utf8')
           .split(/\r?\n/)
           .map((d) => d.trim().toLowerCase().replace(/^www\./, ''))
-          .filter((d) => d && !isSharedDomain(d))
+          .filter((d) => d && !isSharedSite(d))
       );
       if (!opts.localFiles.length && !opts.shards.length) {
         opts.shards = await shardsForDomains(domainFilter, { release: opts.release });

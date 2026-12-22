@@ -238,7 +238,7 @@ async function isPantopusHomeAddress(addressHash) {
 }
 
 /** Check for an existing duplicate business within 100 m with an agreeing name. */
-async function findDuplicateNearby({ name, lat, lng, addressHash }) {
+async function findDuplicateNearby({ name, lat, lng, addressHash, except = null }) {
   // 1. Check catalog SQLite (~150 m bounding box around the point)
   const dLat = 0.0014;
   const dLng = 0.0014 / Math.max(0.2, Math.cos((lat * Math.PI) / 180));
@@ -248,7 +248,7 @@ async function findDuplicateNearby({ name, lat, lng, addressHash }) {
     if (view) {
       const { rows } = catalog.rowsInView(map.handle, view, { most: 200 });
       for (const { row } of rows) {
-        if (row.open_status === 'closed') continue;
+        if (row.open_status === 'closed' || row.pantopus_id === except) continue;
         if (!Number.isFinite(row.lat) || !Number.isFinite(row.lng)) continue;
         if (haversineMeters(lat, lng, row.lat, row.lng) <= DUPLICATE_RADIUS_M && namesAgree(name, row.name)) {
           return row.pantopus_id;
@@ -487,5 +487,6 @@ module.exports = {
   submissionToCatalogPlace,
   getApprovedSubmission,
   isPantopusHome,
+  findDuplicateNearby,
   createSubmission,
 };

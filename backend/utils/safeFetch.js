@@ -190,8 +190,8 @@ const DECODERS = {
  * @param {number} [p.maxBytes]         Byte ceiling (2 MB by default, never more; with `bytes`, up to 10 MB).
  * @param {boolean} [p.bytes]           Hand the reader the decoded body as Buffers, not text (a photo, a PDF).
  * @returns {Promise<{ location: string|undefined } | { status: number, contentType: string, bytes: number,
- *   complete: boolean }>} `location` for a redirect; otherwise the page was read into the reader. `complete` is
- *   false when reading stopped at the ceiling or when the reader said done.
+ *   complete: boolean, lastModified: string|null, etag: string|null }>} `location` for a redirect; otherwise the page
+ *   was read into the reader. `complete` is false when reading stopped at the ceiling or when the reader said done.
  */
 function fetchOnce(url, { signal, reader, accept = HTML_ACCEPT, contentType = HTML_TYPE, headers = {}, maxBytes = MAX_BODY_BYTES, bytes = false }) {
   const ceiling = Math.min(maxBytes, bytes ? MAX_FILE_BYTES : MAX_BODY_BYTES);
@@ -232,7 +232,10 @@ function fetchOnce(url, { signal, reader, accept = HTML_ACCEPT, contentType = HT
         done = true;
         response.destroy();
         decoder?.destroy();
-        resolve({ status: response.statusCode, contentType: type, bytes: size, complete: ended });
+        resolve({
+          status: response.statusCode, contentType: type, bytes: size, complete: ended,
+          lastModified: response.headers['last-modified'] || null, etag: response.headers.etag || null,
+        });
       };
       let body = response;
       if (encoding !== 'identity') {

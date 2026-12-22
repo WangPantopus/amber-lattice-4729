@@ -450,21 +450,29 @@ async function checkOnce(store, dir) {
   }
 }
 
+/** Both files opened, or neither: { primary, registries }. */
+function openBoth(primary, openRegistries) {
+  try {
+    return { primary, registries: openRegistries() };
+  } catch (err) {
+    primary.db.close();
+    throw err;
+  }
+}
+
+/** The files a state names as live. */
+const openLive = (dir, live) => openBoth(catalog.openFile(path.join(dir, live.file), { sha256: live.sha256 }), () => (live.registries_file
+  ? catalog.openFile(path.join(dir, live.registries_file), { sha256: live.registries_sha256 }) : null));
+
+/** BUSINESS_CATALOG_PATH's file, with the registries beside it if there are any. */
+const openLocal = (file) => openBoth(catalog.openFile(file), () => catalog.openSiblingRegistries(file));
+
 /** Opens the file(s) this server last swapped to, so a restart serves at once instead of waiting for the bucket. */
 async function openLastGood(dir) {
   const state = await readState(dir);
   if (!state.live || !state.live.file) return;
   try {
-    const opened = catalog.openFile(path.join(dir, state.live.file), { sha256: state.live.sha256 });
-    let openedReg = null;
-    if (state.live.registries_file) {
-      try {
-        openedReg = catalog.openFile(path.join(dir, state.live.registries_file), { sha256: state.live.registries_sha256 });
-      } catch (err) {
-        opened.db.close();
-        throw err;
-      }
-    }
+    const { primary: opened, registries: openedReg } = openLive(dir, state.live);
     const warmup = catalog.warmupHandle(opened);
     catalog.swap(opened, openedReg);
     const freeAfter = await freeBytes(dir).catch(() => null);
@@ -505,16 +513,8 @@ function start() {
   const localFile = env('BUSINESS_CATALOG_PATH');
   if (localFile) {
     try {
-      const resolved = path.resolve(localFile);
-      const primary = catalog.openFile(resolved);
-      let reg = null;
-      try {
-        reg = catalog.openSiblingRegistries(resolved);
-      } catch (err) {
-        primary.db.close();
-        throw err;
-      }
-      catalog.swap(primary, reg);
+      const { primary, registries } = openLocal(path.resolve(localFile));
+      catalog.swap(primary, registries);
       logger.info('business_catalog.opened', catalog.status());
     } catch (err) {
       logger.warn('business_catalog.open_failed', { error: err.message });
@@ -545,10 +545,29 @@ function start() {
   timer.unref();
 }
 
+/**
+ * Runs a job with the catalog open. The API has it open all the time (start). The worker, which runs the nightly jobs,
+ * opens the API's current file for as long as the job takes; one job at a time, since it closes the file afterwards.
+ * With no file yet the job runs all the same, and the catalog answers unavailable.
+ */
+async function withCatalog(job) {
+  if (catalog.status().available) return job();
+  const localFile = env('BUSINESS_CATALOG_PATH');
+  const { live } = await readState(dirOf());
+  if (!localFile && !live?.file) return job();
+  const { primary, registries } = localFile ? openLocal(path.resolve(localFile)) : openLive(dirOf(), live);
+  catalog.swap(primary, registries);
+  try {
+    return await job();
+  } finally {
+    catalog.close();
+  }
+}
+
 function stop() {
   if (timer) clearInterval(timer);
   timer = null;
   catalog.close();
 }
 
-module.exports = { start, stop, _checkNow: async () => { const s = storeFromEnv(); if (s) await checkOnce(s, dirOf()); } };
+module.exports = { start, stop, withCatalog, _checkNow: async () => { const s = storeFromEnv(); if (s) await checkOnce(s, dirOf()); } };

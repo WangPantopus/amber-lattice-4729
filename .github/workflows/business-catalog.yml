@@ -35,6 +35,7 @@ on:
     paths:
       - scripts/business-catalog/**
       - backend/services/businessCatalog/**
+      - backend/services/businessClaim/proofs.js
       - backend/services/publicRecords/**
       - backend/services/propertyRecords/addressKey.js
       - backend/services/propertyRecords/compactKey.js

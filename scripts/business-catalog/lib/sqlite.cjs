@@ -76,7 +76,8 @@ const PLACES = `CREATE TABLE places (
   phone_is_registry INTEGER NOT NULL DEFAULT 0,
   category_group TEXT,
   address_status TEXT,
-  permit_key TEXT
+  permit_key TEXT,
+  flag_reason TEXT
 )`;
 
 const REGISTRY_META = `CREATE TABLE registry_meta (
@@ -141,6 +142,8 @@ function finishSearchFile(file, stageFile, meta, log, { registryOnly = false } =
     addMapTables(db, (label, sql) => (sql ? step(label, sql) : log(`${tag}: ${label}`)));
     // The server looks up the storefronts at each Pantopus home's address (businessMap/exclusions.js).
     step('permit index', 'CREATE INDEX places_permit ON places (permit_key) WHERE permit_key IS NOT NULL');
+    // The website check goes through its states' in id order (backend/jobs/verifyFlaggedListings.js).
+    step('flagged index', 'CREATE INDEX places_flagged ON places (pantopus_id, state) WHERE flag_reason IS NOT NULL AND website_domain IS NOT NULL');
   }
   step('phone index', `CREATE INDEX places_phone ON places (phone_e164) WHERE phone_e164 IS NOT NULL;
     CREATE INDEX registry_meta_phone ON registry_meta (reg_phone_e164) WHERE reg_phone_e164 IS NOT NULL;`);

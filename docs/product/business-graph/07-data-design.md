@@ -332,7 +332,8 @@ Google. Google's terms forbid us from reading that, so "no listing" means
    Ave", not "Se" and not all capitals). A page about a shop on a money
    desk's, an ordering service's or a directory's site isn't the shop's own
    website: another list's comes first, and it never proves who owns the shop
-   (`SHARED_DOMAINS` in `build.cjs`).
+   (`SHARED_SITES` in `businessClaim/proofs.js`, one list for the claim check,
+   the nightly website check and the build).
 
 ## 4. How each source is fetched, and how often
 
