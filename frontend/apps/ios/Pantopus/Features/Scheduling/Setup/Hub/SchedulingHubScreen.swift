@@ -314,6 +314,7 @@ struct SchedulingHubScreen: View {
                 .environment(\.colorScheme, .light)
                 .pantopusShadow(.lg)
                 .padding(.top, Spacing.s3)
+                .besideFold()
                 .transition(.move(edge: .top).combined(with: .opacity))
             }
         }
@@ -429,7 +430,7 @@ private extension SchedulingHubScreen {
             .accessibilityIdentifier("schedulingHubRetry")
             Spacer()
         }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .centeredClearOfFold()
         .padding(.horizontal, Spacing.s8)
         .background(Theme.Color.appBg)
     }
