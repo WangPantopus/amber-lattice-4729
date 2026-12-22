@@ -275,6 +275,10 @@ serves. Universal Search asks `GET /api/businesses/discover?include_listings=1` 
 kind in words, which every app prints under the name) and Pulse `POST /api/reinvented/suggest` and `/map/ask`; the listings in
 their answers are these too, while the switch is on for the caller.
 
+**Tagging a place** (`GET /api/geo/places/search`, the place picker of posts, Moments and plans) lists the same businesses
+among OpenStreetMap's venues, 50 km around at most and only those with a point: on Pantopus (`business:<user id>`) and
+listings (`cat:<pantopus_id>`). A shop hidden here, moved or renamed is not among the venues either.
+
 ## 8. Claim, invite, report
 
 - **Claim from a card.** The apps open Create business at "Is this you?" with `claim_candidate_id`. The server answers
