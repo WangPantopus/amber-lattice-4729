@@ -73,30 +73,19 @@ struct HomeCalendarMonth: Equatable {
 struct HomeCalendarMonthPane: View {
     let viewModel: HomeCalendarViewModel
 
-    private var columns: [GridItem] {
-        Array(repeating: GridItem(.flexible(), spacing: 0), count: 7)
-    }
-
-    /// The month answers once the first load is in, when the phone's week strip comes in too.
-    private var hasLoaded: Bool {
-        viewModel.monthStrip != nil
-    }
-
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: Spacing.s4) {
                 if let month = viewModel.month {
-                    VStack(spacing: Spacing.s2) {
-                        titleRow(month)
-                        weekdayRow
-                        LazyVGrid(columns: columns, spacing: Spacing.s1) {
-                            ForEach(month.days) { day in
-                                dayCell(day, in: month)
-                            }
-                        }
-                    }
-                    .accessibilityElement(children: .contain)
-                    .accessibilityIdentifier("homeCalendar_month")
+                    HomeCalendarMonthGrid(
+                        month: month,
+                        selectedDay: viewModel.selectedDay,
+                        // The month answers once the first load is in, when the phone's week strip comes in too.
+                        isReady: viewModel.monthStrip != nil,
+                        onSelectDay: { viewModel.selectDay(isoDate: $0) },
+                        onShift: { viewModel.shiftMonth($0) },
+                        onToday: { viewModel.jumpToToday() }
+                    )
                 }
                 Rectangle().fill(Theme.Color.appBorderSubtle).frame(height: 1)
                 ContentDetailFlowLayout(spacing: Spacing.s2, lineSpacing: Spacing.s2) {
@@ -111,8 +100,38 @@ struct HomeCalendarMonthPane: View {
         }
         .background(Theme.Color.appSurface)
     }
+}
 
-    private func titleRow(_ month: HomeCalendarMonth) -> some View {
+/// The month itself: its name and arrows, the weekdays and the days. It takes values, so any calendar can show it.
+struct HomeCalendarMonthGrid: View {
+    let month: HomeCalendarMonth
+    /// The day picked, ISO yyyy-MM-dd; nil fills today.
+    let selectedDay: String?
+    /// False while the calendar's first load is on its way: the days and arrows show and don't answer.
+    let isReady: Bool
+    let onSelectDay: @MainActor (_ isoDate: String) -> Void
+    let onShift: @MainActor (HomeCalendarViewModel.WeekShift) -> Void
+    let onToday: @MainActor () -> Void
+
+    private var columns: [GridItem] {
+        Array(repeating: GridItem(.flexible(), spacing: 0), count: 7)
+    }
+
+    var body: some View {
+        VStack(spacing: Spacing.s2) {
+            titleRow
+            weekdayRow
+            LazyVGrid(columns: columns, spacing: Spacing.s1) {
+                ForEach(month.days) { day in
+                    dayCell(day)
+                }
+            }
+        }
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("homeCalendar_month")
+    }
+
+    private var titleRow: some View {
         HStack(spacing: Spacing.s1) {
             Text(month.label)
                 .font(.system(size: 17, weight: .bold))
@@ -122,8 +141,8 @@ struct HomeCalendarMonthPane: View {
                 .accessibilityAddTraits(.isHeader)
                 .accessibilityIdentifier("homeCalendar_monthLabel")
             Spacer(minLength: Spacing.s2)
-            if viewModel.selectedDay != nil || !month.isCurrent {
-                Button { viewModel.jumpToToday() } label: {
+            if selectedDay != nil || !month.isCurrent {
+                Button { onToday() } label: {
                     Text("Today")
                         .font(.system(size: 13, weight: .semibold))
                         .foregroundStyle(Theme.Color.homeDark)
@@ -145,7 +164,7 @@ struct HomeCalendarMonthPane: View {
         id: String,
         direction: HomeCalendarViewModel.WeekShift
     ) -> some View {
-        Button { if hasLoaded { viewModel.shiftMonth(direction) } } label: {
+        Button { if isReady { onShift(direction) } } label: {
             Icon(icon, size: 19, color: Theme.Color.appTextSecondary)
                 .frame(width: 36, height: 36)
                 .contentShape(Rectangle())
@@ -168,10 +187,10 @@ struct HomeCalendarMonthPane: View {
     }
 
     /// As on the week strip: the picked day is filled, else today is; today beside another picked day keeps a ring.
-    private func dayCell(_ day: HomeCalendarMonth.Day, in month: HomeCalendarMonth) -> some View {
+    private func dayCell(_ day: HomeCalendarMonth.Day) -> some View {
         let isToday = day.id == month.todayIsoDate
-        let isPicked = day.id == (viewModel.selectedDay ?? month.todayIsoDate)
-        return Button { if hasLoaded { viewModel.selectDay(isoDate: day.id) } } label: {
+        let isPicked = day.id == (selectedDay ?? month.todayIsoDate)
+        return Button { if isReady { onSelectDay(day.id) } } label: {
             VStack(spacing: 3) {
                 Text("\(day.number)")
                     .font(.system(size: 15, weight: isPicked ? .bold : .medium))
