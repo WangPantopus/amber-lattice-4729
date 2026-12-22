@@ -60,41 +60,69 @@ struct NeighborMessageReceivedView: View {
 
     private func loaded(_ message: ReceivedNeighborMessage) -> some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 0) {
-                ReceivedCard(message: message)
+            // One column on a phone; on a big screen the message and the reply, and what to do about it beside them.
+            PlaceColumns {
+                VStack(alignment: .leading, spacing: 0) {
+                    ReceivedCard(message: message)
 
-                PlaceDetailSectionLabel(text: "Reply")
-                replySection(message)
-                    .disabled(viewModel.isUpdating)
+                    PlaceDetailSectionLabel(text: "Reply")
+                    replySection(message)
+                        .disabled(viewModel.isUpdating)
 
-                if let error = viewModel.actionError {
-                    NeighborErrorBanner(message: error)
-                        .padding(.top, 12)
+                    if viewModel.replyFailed { actionError }
                 }
-
-                PlaceDetailSectionLabel(text: "Manage this message")
-                ManageCard(
-                    flags: viewModel.flags,
-                    onNotHelpful: { Task { await viewModel.markNotHelpful() } },
-                    onBlock: { Task { await viewModel.block() } },
-                    onReport: { Task { await viewModel.report() } }
-                )
-                .disabled(viewModel.isUpdating || viewModel.replying)
-
-                HStack(alignment: .top, spacing: 8) {
-                    Icon(.shield, size: 14, strokeWidth: 2, color: Theme.Color.appTextMuted)
-                    Text("You're in control. This sender doesn't know who you are, and you can stop messages from them at any time.")
-                        .font(.system(size: 12.5))
-                        .lineSpacing(2)
-                        .foregroundStyle(Theme.Color.appTextMuted)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-                .padding(.horizontal, 2)
-                .padding(.top, 14)
+                .placeColumn(.leading, order: 0)
+                manageSection
+                    .placeColumn(
+                        .trailing,
+                        order: 1,
+                        trimsTop: manageFailed ? Self.errorTopSpace : PlaceDetailSectionLabel.topSpace
+                    )
             }
             .padding(.horizontal, 16)
             .padding(.top, 8)
             .padding(.bottom, 40)
+        }
+        .placeColumnsWiden()
+    }
+
+    /// Above the banner of an action that failed.
+    private static let errorTopSpace: CGFloat = 12
+
+    private var manageFailed: Bool {
+        viewModel.actionError != nil && !viewModel.replyFailed
+    }
+
+    @ViewBuilder private var actionError: some View {
+        if let error = viewModel.actionError {
+            NeighborErrorBanner(message: error)
+                .padding(.top, Self.errorTopSpace)
+        }
+    }
+
+    private var manageSection: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            // In one column that is right under the reply, where a reply's own shows.
+            if manageFailed { actionError }
+            PlaceDetailSectionLabel(text: "Manage this message")
+            ManageCard(
+                flags: viewModel.flags,
+                onNotHelpful: { Task { await viewModel.markNotHelpful() } },
+                onBlock: { Task { await viewModel.block() } },
+                onReport: { Task { await viewModel.report() } }
+            )
+            .disabled(viewModel.isUpdating || viewModel.replying)
+
+            HStack(alignment: .top, spacing: 8) {
+                Icon(.shield, size: 14, strokeWidth: 2, color: Theme.Color.appTextMuted)
+                Text("You're in control. This sender doesn't know who you are, and you can stop messages from them at any time.")
+                    .font(.system(size: 12.5))
+                    .lineSpacing(2)
+                    .foregroundStyle(Theme.Color.appTextMuted)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            .padding(.horizontal, 2)
+            .padding(.top, 14)
         }
     }
 
@@ -397,24 +425,47 @@ private struct ManageCard: View {
 
 private struct ReceivedSkeleton: View {
     var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            VStack(alignment: .leading, spacing: 12) {
-                HStack(spacing: 12) {
-                    PlaceSkeleton(width: 44, height: 44, radius: 22)
-                    VStack(alignment: .leading, spacing: 8) {
-                        PlaceSkeleton(widthFraction: 0.66, height: 14)
-                        PlaceSkeleton(widthFraction: 0.33, height: 12)
+        VStack(spacing: 0) {
+            // In two columns where the page has two.
+            PlaceColumns {
+                VStack(alignment: .leading, spacing: 12) {
+                    VStack(alignment: .leading, spacing: 12) {
+                        HStack(spacing: 12) {
+                            PlaceSkeleton(width: 44, height: 44, radius: 22)
+                            VStack(alignment: .leading, spacing: 8) {
+                                PlaceSkeleton(widthFraction: 0.66, height: 14)
+                                PlaceSkeleton(widthFraction: 0.33, height: 12)
+                            }
+                        }
+                        PlaceSkeleton(height: 14)
+                        PlaceSkeleton(widthFraction: 0.83, height: 14)
                     }
+                    .padding(17)
+                    .placeCard()
+                    PlaceSkeleton(height: 36, radius: 18).padding(.top, 12)
                 }
-                PlaceSkeleton(height: 14)
-                PlaceSkeleton(widthFraction: 0.83, height: 14)
+                .placeColumn(.leading, order: 0)
+                ReceivedSkeletonBeside()
+                    .placeColumn(.trailing, order: 1)
             }
-            .padding(17)
-            .placeCard()
-            PlaceSkeleton(height: 36, radius: 18).padding(.top, 12)
             Spacer(minLength: 0)
         }
         .padding(.horizontal, 16)
         .padding(.top, 8)
+        .placeColumnsWiden()
+    }
+}
+
+/// The place of "Manage this message", only where it has a column of its own.
+private struct ReceivedSkeletonBeside: View {
+    @Environment(\.placeColumnsSplit) private var split
+
+    var body: some View {
+        if split {
+            VStack(alignment: .leading, spacing: 12) {
+                PlaceSkeleton(widthFraction: 0.5, height: 12)
+                PlaceSkeleton(height: 190, radius: 16)
+            }
+        }
     }
 }
