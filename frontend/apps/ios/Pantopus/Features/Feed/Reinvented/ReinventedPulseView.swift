@@ -454,9 +454,9 @@ extension ReinventedPulseView {
                 plansHere: plansHere,
                 onBackToOwnPlace: backToOwnPlace,
                 onAskCitation: openAskCitation,
-                onSwitchAllTime: switchAskToAllTime,
-                keysRest: postWindow.watching != nil
+                onSwitchAllTime: switchAskToAllTime
             )
+            .keysRest(while: postWindow.watching != nil) // the arrow keys are the playing Moment's
             .onChange(of: ReinventedMapAsk.shared.lit?.answer?.headline) { _, headline in
                 if headline != nil, height == .peek { setHeight(.half) }
             }

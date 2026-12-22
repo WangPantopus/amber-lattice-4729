@@ -3,16 +3,12 @@
 //  Pantopus
 //
 //  The new Pulse's list from an iPad's keyboard: ↑ and ↓ go from line to line, ← and → between two Moments side by side,
-//  ↩ opens what is marked. The keys start at the reader's place in the list, not back at its top. They rest while the
-//  list is put away or lowered, and while a Moment plays in the window over the map, whose own keys ← and → are.
+//  ↩ opens what is marked. The keys start at the reader's place in the list, not back at its top. They rest
+//  (`keysRest(while:)`) while the list is put away or lowered, and while a Moment plays in the window over the map, whose
+//  own keys ← and → are.
 //
 
 import SwiftUI
-
-extension EnvironmentValues {
-    /// The list is put away at the map's edge, or its sheet is at its lowest: nothing of it shows.
-    @Entry var reinventedListAway = false
-}
 
 /// Which row the arrow keys have marked, and which lines are on the screen.
 @MainActor
@@ -82,15 +78,12 @@ struct ReinventedListArrowKeys: ViewModifier {
     let keys: ReinventedListKeys
     let lines: [ReinventedPulseLine]
     let proxy: ScrollViewProxy
-    /// A Moment plays beside the list.
-    let rests: Bool
     let onOpen: (String) -> Void
-    @Environment(\.reinventedListAway) private var isAway
 
     func body(content: Content) -> some View {
         content.arrowKeysMove(
             selection: Binding(get: { place }, set: { go(to: $0) }),
-            through: rests || isAway ? [] : lines.map(\.keyRows).filter { !$0.isEmpty }
+            through: lines.map(\.keyRows).filter { !$0.isEmpty }
         ) { row in
             // Only a marked row opens, not the place the keys would start from.
             if row == keys.row { onOpen(row) }

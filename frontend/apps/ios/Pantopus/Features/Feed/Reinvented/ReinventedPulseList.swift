@@ -38,8 +38,6 @@ struct ReinventedPulseList: View {
     var onAskCitation: ((PulseAskCitation) -> Void)?
     /// 1-tap recovery when Ask-the-Map found matches in All time.
     var onSwitchAllTime: (() -> Void)?
-    /// A Moment plays in the window over the map: the arrow keys are its own.
-    var keysRest = false
 
     /// Where the phone is, for "380 ft away" beside a Moment with a row to itself.
     @State private var here: CLLocation?
@@ -104,7 +102,7 @@ struct ReinventedPulseList: View {
         let lines = lines
         return ScrollViewReader { proxy in
             scroll(lines)
-                .modifier(ReinventedListArrowKeys(keys: keys, lines: lines, proxy: proxy, rests: keysRest) { row in
+                .modifier(ReinventedListArrowKeys(keys: keys, lines: lines, proxy: proxy) { row in
                     lines.lazy.compactMap { $0.opens(row) }.first?.open(post: onOpenPost, moment: onOpenMoment)
                 })
                 // A pin tapped on the map (PHASE-6 B): the list goes to the line that shows its row.
