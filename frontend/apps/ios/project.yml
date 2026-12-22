@@ -301,6 +301,8 @@ targets:
       - path: Pantopus/Core/LiveActivity/GigActivityAttributes.swift
       # The posting card (a Moment's photo or video on its way).
       - path: Pantopus/Core/LiveActivity/PostingActivityAttributes.swift
+      # A pickup order's card.
+      - path: Pantopus/Core/LiveActivity/OrderActivityAttributes.swift
       - path: Pantopus/Core/Widgets/GigWidgetSnapshot.swift
       # "Today at your address": its snapshot, and the living sky the Today
       # tab draws (the widget draws the same picture, still).

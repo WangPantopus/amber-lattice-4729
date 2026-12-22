@@ -2300,11 +2300,14 @@ The iPhone app only; ordinary iPhones look as they do today. The plan is `docs/i
 
 ## An order or a task on the lock screen (added December 21)
 
-While a pickup order or a task moves on, its card on the lock screen keeps up with the app closed: Live Activities on the iPhone, an ongoing notification on Android. The card shows the step and the time, never items, prices or addresses.
+While a pickup order or a task moves on, its card on the lock screen keeps up with the app closed: Live Activities on the iPhone, an ongoing notification on Android. The card shows the step and the time, never items, prices or addresses. How it works, and how to add another kind: [docs/product/live-cards](docs/product/live-cards/README.md).
 
-- [ ] **Server** ([#6496](https://github.com/WangPantopus/amber-lattice-4729/pull/6496), open): one new table, `LiveCard`, which the pull request records as approved by you. Older apps see nothing new.
-- [ ] **iPhone and Android:** their own pull requests, not open yet.
-- [ ] Not checked: real Apple and Google delivery from a hosted server.
+- [x] **Server** ([#6496](https://github.com/WangPantopus/amber-lattice-4729/pull/6496)): one new table, `LiveCard`, which you approved on December 21. Older apps see nothing new.
+- [x] **iPhone** ([#6514](https://github.com/WangPantopus/amber-lattice-4729/pull/6514)): the order's card on the Lock Screen and in the Dynamic Island. The task card now keeps up with the app closed, a tap opens the task, and signing out takes both away.
+- [x] **Android** ([#6517](https://github.com/WangPantopus/amber-lattice-4729/pull/6517)): the order's card as an ongoing notification, and the task notification keeps up with the app closed.
+- [ ] **Yours, once both apps have new store builds:** order something for pickup on your own phones, lock them, and have the shop move the order on. On Android 16 or later the card should sit at the top of the lock screen, with the time in the status bar.
+- [ ] Not checked: real phones, and real Apple and Google delivery from a hosted server.
+- [ ] Next, if you want it: starting a card while the app is closed. Until then an order for a later day, or one placed on the web, gets its card when the app is next opened. A plan about to start and new orders for a business need the same piece.
 
 ## County home records: sources that stopped (added December 21)
 
