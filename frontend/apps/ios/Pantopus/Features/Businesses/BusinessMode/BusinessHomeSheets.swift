@@ -2,7 +2,7 @@
 //  BusinessHomeSheets.swift
 //  Pantopus
 //
-//  What Home's "Take payment" and "Send invoice or quote" open, over Home itself (spec 3.2 tab 1; lead ruling L23):
+//  What Home's "Take payment" and "Send invoice or quote" open, over Home itself (spec 3.2 tab 1):
 //  the counter's QR or a pay link, an invoice, or a quote, each the sheet its own screen shows, so closing it is back
 //  on Home. Android: `BusinessHome.kt`.
 //
