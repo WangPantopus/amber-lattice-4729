@@ -137,7 +137,6 @@ struct ReinventedFollowedPlacesSection: View {
     let moment: (MomentDTO) -> Void
     let post: (String) -> Void
     private let model = ReinventedPlacesYouFollow.shared
-    @State private var finding = false
 
     private static let followNote = "Follow a hometown or a far place, and what people there share with everyone comes into "
         + "Explore. Nobody sees what you follow."
@@ -178,7 +177,10 @@ struct ReinventedFollowedPlacesSection: View {
                         .overlay(Capsule().stroke(Theme.Color.appBorder, lineWidth: 1))
                     }
                     if model.places.count < ReinventedPlacesYouFollow.most {
-                        Button { finding = true } label: {
+                        Button {
+                            pulse.followSearch = ReinventedPlaceSearch()
+                            pulse.followsPlace = true
+                        } label: {
                             HStack(spacing: 5) {
                                 Icon(.plus, size: 13, strokeWidth: 2.4, color: .white)
                                 Text("Follow a place")
@@ -237,17 +239,20 @@ struct ReinventedFollowedPlacesSection: View {
 
     private func finderOpen(popover: Bool) -> Binding<Bool> {
         Binding(
-            get: { finding && WideLayout.isBigScreen == popover },
-            set: { shown in if !shown, WideLayout.isBigScreen == popover { finding = false } }
+            get: { pulse.followsPlace && WideLayout.isBigScreen == popover },
+            set: { shown in if !shown, WideLayout.isBigScreen == popover { pulse.followsPlace = false } }
         )
     }
 
+    @ViewBuilder
     private func finder(note: String?) -> some View {
-        ReinventedPlaceFinder(note: note) { label, coordinate in
-            Task {
-                if await model.follow(label: label, at: coordinate) { await pulse.refresh() }
+        if let search = pulse.followSearch {
+            ReinventedPlaceFinder(search: search, note: note) { label, coordinate in
+                Task {
+                    if await model.follow(label: label, at: coordinate) { await pulse.refresh() }
+                }
+                pulse.followsPlace = false
             }
-            finding = false
         }
     }
 
@@ -290,10 +295,10 @@ struct ReinventedFollowedPlacesSection: View {
 
 /// The phone's own place search (MapKit): type a town, pick it, follow it.
 private struct ReinventedPlaceFinder: View {
+    @Bindable var search: ReinventedPlaceSearch
     /// What following does, said until something is typed; nil leaves the list empty, as on a phone.
     let note: String?
     let onPick: (String, CLLocationCoordinate2D) -> Void
-    @State private var search = ReinventedPlaceSearch()
     @Environment(\.dismiss) private var dismiss
 
     var body: some View {

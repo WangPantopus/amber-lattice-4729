@@ -70,6 +70,10 @@ final class ReinventedPulseModel {
     @ObservationIgnored let place = ReinventedListPlace()
     /// The sheet is open, and what the map showed is still drawn: everything within reach is on its way (`openWhole`).
     @ObservationIgnored private var opening = false
+    /// "Follow a place" is open, and its search. Kept here, not in the row that opens it: a fold or a narrower window
+    /// draws the list again, and the search goes on there with what was typed.
+    var followsPlace = false
+    @ObservationIgnored var followSearch: ReinventedPlaceSearch?
     let cards: ProfilePostCardsModel
 
     /// Read by the list as drawn (`rows`, in `ReinventedPulseRows.swift`), as the three values under it are.

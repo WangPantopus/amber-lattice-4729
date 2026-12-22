@@ -33,12 +33,13 @@ struct ReinventedPostWindowViewer: View, Equatable {
             onShowAuthor: { _ in ReinventedViewerPresenter.shared.authorChanged() },
             onClose: onClose
         )
-        // Another Moment opened in the window is a viewer of its own, started from its beginning.
-        .id(session.id)
-        // + over the window: the Moment under the Studio waits, and plays on when it closes.
+        // + over the window: the Moment under the Studio waits, and plays on when it closes; so does one that takes its
+        // place meanwhile (a notification tapped).
         .onChange(of: ReinventedStudioPresenter.shared.isOver(sceneID), initial: true) { _, isOver in
             session.isUnderStudio = isOver
         }
+        // Another Moment opened in the window is a viewer of its own, started from its beginning.
+        .id(session.id)
     }
 }
 
