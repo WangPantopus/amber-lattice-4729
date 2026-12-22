@@ -26,7 +26,7 @@ public struct OffersView: View {
     public var body: some View {
         @Bindable var bindable = viewModel
         return ListOfRowsView(dataSource: viewModel)
-            .opensBeside(openBeside, placeholder: "Pick an offer to see its task here.") { row in
+            .opensBeside(openBeside, placeholder: "Pick an offer to see its task here.", icon: .handCoins) { row in
                 guard let gigId = viewModel.gigId(ofOffer: row.id) else { return [] }
                 return [HubRoute.gigDetail(gigId: gigId), YouRoute.gigDetail(gigId: gigId)]
             }

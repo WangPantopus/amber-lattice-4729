@@ -23,7 +23,7 @@ public struct ListingOffersView: View {
     public var body: some View {
         @Bindable var bindable = viewModel
         return ListOfRowsView(dataSource: viewModel)
-            .opensBeside(openBeside, placeholder: "Pick an offer to see who made it.") { row in
+            .opensBeside(openBeside, placeholder: "Pick an offer to see who made it.", icon: .handCoins) { row in
                 guard let buyerId = viewModel.buyerId(ofOffer: row.id) else { return [] }
                 return [HubRoute.publicProfile(userId: buyerId), YouRoute.publicProfile(userId: buyerId)]
             }

@@ -109,22 +109,36 @@ private struct TypesInFieldInsideOnTap: ViewModifier {
 
 private struct ClosesKeyboardFirstWhileTyping: ViewModifier {
     @Environment(\.accessibilityVoiceOverEnabled) private var voiceOverEnabled
+    @Environment(\.appSceneID) private var sceneID
     var isTyping: Bool?
 
     func body(content: Content) -> some View {
         // Disabling hit testing also removes the controls from VoiceOver.
         // Its explicit activation can open a result while the field is focused.
-        content.allowsHitTesting(voiceOverEnabled || !(isTyping ?? TextEditingState.shared.isEditing))
+        content.allowsHitTesting(voiceOverEnabled || !(isTyping ?? TextEditingState.shared.isEditing(in: sceneID)))
     }
 }
 
-/// Whether a text box anywhere in the app is being typed in.
+/// Whether a text box is being typed in: anywhere in the app, or in one of its windows.
 @Observable
 @MainActor
 final class TextEditingState {
     static let shared = TextEditingState()
 
+    /// Anywhere in the app. A view asks for its own window (`isEditing(in:)`): typing in one of two side by side
+    /// leaves the other's buttons and keys alone.
     private(set) var isEditing = false
+    /// The windows with a text box being typed in; each keeps its own.
+    private var typedIn: Set<String> = []
+    /// The text boxes that were typed in.
+    @ObservationIgnored private let boxes = NSHashTable<UIView>.weakObjects()
+
+    /// The same for the window `sceneID` (`\.appSceneID`). With one window, or while it isn't known, it is `isEditing`.
+    func isEditing(in sceneID: String?) -> Bool {
+        guard isEditing || !typedIn.isEmpty else { return false }
+        guard let sceneID, AppScenes.windowScenes.count > 1 else { return isEditing }
+        return typedIn.contains(sceneID)
+    }
 
     private init() {
         let center = NotificationCenter.default
@@ -135,7 +149,10 @@ final class TextEditingState {
         for name in changes {
             // The observers live as long as the app; typing can move straight
             // from one box to another, so ask the responder chain each time.
-            _ = center.addObserver(forName: name, object: nil, queue: .main) { _ in
+            _ = center.addObserver(forName: name, object: nil, queue: .main) { note in
+                MainActor.assumeIsolated {
+                    if let box = note.object as? UIView { TextEditingState.shared.boxes.add(box) }
+                }
                 Task { @MainActor in TextEditingState.shared.refresh() }
             }
         }
@@ -144,6 +161,10 @@ final class TextEditingState {
     private func refresh() {
         let editing = FirstResponder.current is UITextInput
         if editing != isEditing { isEditing = editing }
+        let scenes = Set(boxes.allObjects.filter(\.isFirstResponder).compactMap {
+            $0.window?.windowScene?.session.persistentIdentifier
+        })
+        if scenes != typedIn { typedIn = scenes }
     }
 }
 

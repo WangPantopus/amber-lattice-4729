@@ -69,7 +69,7 @@ private extension ListOfRowsView {
     /// form, or lives in another tab, opens there as before.
     func opensNotifications(beside openBeside: OpenBeside?, of viewModel: NotificationsViewModel) -> Self {
         guard let openBeside else { return self }
-        return opensBeside(placeholder: "Pick a notification to see what it's about.") { row in
+        return opensBeside(placeholder: "Pick a notification to see what it's about.", icon: .bell, showsCounts: false) { row in
             guard let page = viewModel.page(of: row.id),
                   let screen = openBeside(page.hubRoute, page.youRoute) else { return nil }
             return AnyView(screen.onAppear { viewModel.openedBesideList(row.id) })

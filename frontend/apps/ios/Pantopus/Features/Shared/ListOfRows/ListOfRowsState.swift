@@ -451,15 +451,20 @@ public struct TopBarAction: Sendable {
     /// (e.g. number of active filters). `nil` or `0` hides the badge.
     /// Only honoured by the icon variant.
     public let badgeCount: Int?
+    /// The dialogs or share list this button opens, on a clear view drawn behind it: on a big screen they point at the
+    /// view they are attached to. Nil draws nothing.
+    public let dialogs: (@MainActor @Sendable () -> AnyView)?
     public let handler: @Sendable () -> Void
 
     public init(
         icon: PantopusIcon,
         accessibilityLabel: String,
         badgeCount: Int? = nil,
+        dialogs: (@MainActor @Sendable () -> AnyView)? = nil,
         handler: @escaping @Sendable () -> Void
     ) {
         self.icon = icon
+        self.dialogs = dialogs
         label = nil
         self.accessibilityLabel = accessibilityLabel
         isEnabled = true
@@ -481,6 +486,7 @@ public struct TopBarAction: Sendable {
         self.accessibilityLabel = accessibilityLabel
         self.isEnabled = isEnabled
         badgeCount = nil
+        dialogs = nil
         self.handler = handler
     }
 }

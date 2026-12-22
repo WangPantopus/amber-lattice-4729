@@ -18,7 +18,7 @@ struct PollsListView: View {
 
     var body: some View {
         ListOfRowsView(dataSource: viewModel)
-            .opensBeside(placeholder: "Pick a poll to see it here.") { row in
+            .opensBeside(placeholder: "Pick a poll to see it here.", icon: .vote) { row in
                 AnyView(OpenedBesideList { list in
                     PollDetailView(
                         homeId: viewModel.homeId,

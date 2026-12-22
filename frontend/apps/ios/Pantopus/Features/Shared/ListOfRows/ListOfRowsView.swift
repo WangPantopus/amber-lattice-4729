@@ -84,12 +84,26 @@ public struct ListOfRowsView<DataSource: ListOfRowsDataSource, Header: View>: Vi
     @State private var hasShownContent = false
     /// The search bar has the keyboard: a tap on the rows only closes it.
     @FocusState private var searchFocused: Bool
+    /// Kept alive behind another page: the keys are that page's.
+    @Environment(\.isHiddenSubTab) private var isHiddenSubTab
     /// A screen's own view for a row, nil for the shell's (`rowContent(_:)`).
     private var rowOverride: (@MainActor (RowModel) -> AnyView?)?
     /// The opened row's view beside the list on a big screen, nil for a row that pushes as before (`opensBeside`).
     private var besideDetail: (@MainActor (RowModel) -> AnyView?)?
     /// What shows beside the list while nothing is open.
     private var besidePlaceholder = ""
+    /// The icon over it; nil for the rows' own.
+    private var besideIcon: PantopusIcon?
+    /// Its tabs' counts show there too.
+    private var besideShowsCounts = true
+    /// A list's only row opens beside it by itself, once.
+    private var besideOpensOnlyRow = false
+    /// It did, or there was more than one to pick from.
+    @State private var isPastOnlyRow = false
+    /// The list has had a row since it was opened.
+    @State private var hasHadRows = false
+    /// The rows' own icon, kept while another tab's rows are read.
+    @State private var rowsIcon: PantopusIcon?
     /// The row open beside the list.
     @State private var openedRow: OpenedRow?
     /// Where the open row was last seen in the rows.
@@ -118,12 +132,22 @@ public struct ListOfRowsView<DataSource: ListOfRowsDataSource, Header: View>: Vi
     /// On a big screen wide enough, the list keeps a column and a tapped row opens beside it (`ListBesideDetail`)
     /// with the view `detail` gives for it; a row it gives none for pushes as before. Phones, the closed Duo and narrow
     /// windows keep the list alone and push. `placeholder` shows beside the list while nothing is open, unless the list
-    /// is empty or couldn't be read. The opened view is told `\.isOpenedBesideList`, so a screen there hides its own Back.
+    /// is empty or couldn't be read, with the list's title, its tabs' counts and its + action (`BesideListNote`); `icon`
+    /// stands over it, the first row's own if nil; `showsCounts` false leaves the counts out, for tabs that count only the
+    /// rows read so far. A list that never had a row keeps the screen to itself. `opensOnlyRow`: where the whole list is
+    /// one row, it opens beside it by itself, once, instead of asking to pick it. The opened view is told
+    /// `\.isOpenedBesideList`, so a screen there hides its own Back.
     public func opensBeside(
         placeholder: String = "Pick one to see it here.",
+        icon: PantopusIcon? = nil,
+        showsCounts: Bool = true,
+        opensOnlyRow: Bool = false,
         _ detail: @escaping @MainActor (RowModel) -> AnyView?
     ) -> Self {
         var copy = self
+        copy.besideIcon = icon
+        copy.besideShowsCounts = showsCounts
+        copy.besideOpensOnlyRow = opensOnlyRow
         copy.besideDetail = detail
         copy.besidePlaceholder = placeholder
         return copy
@@ -135,14 +159,25 @@ public struct ListOfRowsView<DataSource: ListOfRowsDataSource, Header: View>: Vi
                 ListBesideDetail(
                     opened: $openedRow,
                     hasRows: mayHaveRows,
+                    isNew: isNew,
                     onItemChanged: { openedItemChanged() },
-                    list: { beside in listColumn(besideTap: openingTap(beside: beside)) },
+                    list: { beside in
+                        listColumn(besideTap: openingTap(beside: beside))
+                            .onChange(of: beside ? onlyRow?.id : nil, initial: true) { _, id in
+                                if id != nil { openOnlyRow() }
+                            }
+                    },
                     detail: { opened in
                         besideDetail(opened.row) ?? AnyView(besidePlaceholderView)
                     },
                     placeholder: { besidePlaceholderView }
                 )
-                .onChange(of: loadedRowIDs) { _, ids in
+                .onChange(of: BesideListNote.rowIcon(of: dataSource.state), initial: true) { _, icon in
+                    if let icon { rowsIcon = icon }
+                }
+                .onChange(of: loadedRowIDs, initial: true) { _, ids in
+                    if ids?.isEmpty == false { hasHadRows = true }
+                    if let ids, ids.count > 1 { isPastOnlyRow = true }
                     if let ids { closeOpenedRowOnceGone(from: ids) }
                 }
                 .onChange(of: rowFilter) {
@@ -204,6 +239,7 @@ public struct ListOfRowsView<DataSource: ListOfRowsDataSource, Header: View>: Vi
                     .disabled(!action.isEnabled)
                     .accessibilityLabel(action.accessibilityLabel)
                     .accessibilityIdentifier("listOfRowsTopBarAction")
+                    .background { action.dialogs?() }
                 }
             }
         }
@@ -247,6 +283,8 @@ public struct ListOfRowsView<DataSource: ListOfRowsDataSource, Header: View>: Vi
                     .padding(Spacing.s4)
             }
         }
+        // Not while the opened row covers the list in a narrow window: its search bar isn't seen.
+        .offersKeys(search: besideTap != nil || openedRow == nil ? searchKey : nil)
     }
 
     /// The ids of the rows the list shows now, none when it is empty; nil while it loads or after it failed to.
@@ -258,10 +296,22 @@ public struct ListOfRowsView<DataSource: ListOfRowsDataSource, Header: View>: Vi
         }
     }
 
+    /// ⌘F types in the list's own search bar.
+    private var searchKey: AppCommandAction? {
+        guard dataSource.searchBar != nil, !isHiddenSubTab else { return nil }
+        return AppCommandAction(title: "Search \(dataSource.title)") { searchFocused = true }
+    }
+
     /// Rows to pick one from, or still reading them.
     private var mayHaveRows: Bool {
         if case .error = dataSource.state { return false }
         return loadedRowIDs?.isEmpty != true
+    }
+
+    /// Empty, and never had a row to open, in the other tabs either.
+    private var isNew: Bool {
+        guard case .empty = dataSource.state else { return false }
+        return !hasHadRows && !dataSource.tabs.contains { ($0.count ?? 0) > 0 }
     }
 
     /// The tab, chip and search the list shows its rows for.
@@ -320,12 +370,13 @@ public struct ListOfRowsView<DataSource: ListOfRowsDataSource, Header: View>: Vi
     }
 
     private var besidePlaceholderView: some View {
-        Text(besidePlaceholder)
-            .font(.system(size: 15))
-            .foregroundStyle(Theme.Color.appTextSecondary)
-            .multilineTextAlignment(.center)
-            .padding(Spacing.s6)
-            .accessibilityIdentifier("listOfRowsBesidePlaceholder")
+        BesideListNote(
+            list: dataSource,
+            line: besidePlaceholder,
+            icon: besideIcon ?? rowsIcon,
+            // Zeros until the first rows are in.
+            showsCounts: besideShowsCounts && hasShownContent
+        )
     }
 
     @ViewBuilder private func stateBody(besideTap: (@MainActor (RowModel) -> Bool)?) -> some View {
@@ -350,7 +401,9 @@ public struct ListOfRowsView<DataSource: ListOfRowsDataSource, Header: View>: Vi
                 isTyping: searchFocused,
                 rowOverride: rowOverride,
                 besideTap: besideTap,
-                openedRowID: besideTap == nil ? nil : openedRow?.id
+                openedRowID: besideTap == nil ? nil : openedRow?.id,
+                // The opened row covers the list in a narrow window: its keys are the opened screen's.
+                takesKeys: besideTap != nil || openedRow == nil
             )
             .onAppear { hasShownContent = true }
         case let .empty(content):
@@ -390,6 +443,24 @@ public struct ListOfRowsView<DataSource: ListOfRowsDataSource, Header: View>: Vi
                 }
             }
         }
+    }
+}
+
+private extension ListOfRowsView {
+    /// The one row there is, in every tab and without a search, for a list that opens it by itself.
+    var onlyRow: RowModel? {
+        guard besideOpensOnlyRow, !isPastOnlyRow, dataSource.searchBar?.text.isEmpty != false,
+              case let .loaded(sections, hasMore: false) = dataSource.state,
+              !dataSource.tabs.contains(where: { $0.id != dataSource.selectedTab && ($0.count ?? 0) > 0 })
+        else { return nil }
+        let rows = sections.flatMap(\.rows)
+        return rows.count == 1 ? rows.first : nil
+    }
+
+    func openOnlyRow() {
+        guard openedRow == nil, let row = onlyRow else { return }
+        isPastOnlyRow = true
+        _ = openBeside(row)
     }
 }
 
@@ -690,8 +761,25 @@ private struct LoadedList: View {
     var besideTap: (@MainActor (RowModel) -> Bool)?
     /// The row open beside the list, tinted.
     var openedRowID: String?
+    /// ↑ ↓ ↩ from an iPad's keyboard go through the rows (`ListOfRowsKeys`).
+    var takesKeys = true
 
     var body: some View {
+        if WideLayout.mayBeBigScreen {
+            ScrollViewReader { proxy in
+                list.modifier(ListOfRowsKeys(
+                    rows: sections.flatMap(\.rows),
+                    openedRowID: openedRowID,
+                    isOn: takesKeys && !isTyping,
+                    proxy: proxy
+                ) { opening($0).onTap() })
+            }
+        } else {
+            list
+        }
+    }
+
+    private var list: some View {
         List {
             if let listingContext {
                 Section {
@@ -785,6 +873,7 @@ private struct LoadedList: View {
                 let drawn = opening(row)
                 let custom = rowOverride?(drawn)
                 flatRow(drawn, custom: custom)
+                    .listOfRowsKeyHighlight(row.id)
                     .closesKeyboardFirst(isTyping)
                     .listRowInsets(EdgeInsets())
                     .listRowSeparator(.hidden)
@@ -807,6 +896,7 @@ private struct LoadedList: View {
                             cardContext: .grouped(isLast: index == section.rows.count - 1),
                             isOpen: row.id == openedRowID
                         )
+                        .listOfRowsKeyHighlight(row.id, cornerRadius: 0)
                         .closesKeyboardFirst(isTyping)
                         if index < section.rows.count - 1 {
                             Divider().background(Theme.Color.appBorder)
