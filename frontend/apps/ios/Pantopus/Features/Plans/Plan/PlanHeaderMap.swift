@@ -281,6 +281,9 @@ struct PlanHeaderMap: View {
             areaOffset = delta
             areaScale = 0.3
             areaOpacity = 0
+            // The low map has little room around its middle: the place comes there while the area closes into it, so
+            // the pin lands in sight.
+            if size.isLow { frame() }
         }
         withAnimation(.spring(response: 0.22, dampingFraction: 0.55).delay(0.2)) {
             pinScale = 1
