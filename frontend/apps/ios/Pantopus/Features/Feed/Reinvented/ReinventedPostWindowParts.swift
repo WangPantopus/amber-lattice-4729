@@ -43,6 +43,14 @@ struct ReinventedPostWindowViewer: View, Equatable {
     }
 }
 
+extension ReinventedPostWindowModel {
+    /// A Retake or a sky piece opened from a row, in a sheet over everything: a Moment that plays here makes way for it, as
+    /// for any other row, instead of playing on under it. A post being read stays.
+    func momentMakesWay() {
+        if watching != nil { close() }
+    }
+}
+
 /// The window's rounded frame, shadow, the top bar's handle over it, and its name for VoiceOver and the tools.
 struct ReinventedPostWindowChrome<Handle: View>: ViewModifier {
     let size: CGSize

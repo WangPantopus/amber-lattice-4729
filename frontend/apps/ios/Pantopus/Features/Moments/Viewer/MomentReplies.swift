@@ -99,7 +99,6 @@ extension MomentsViewerModel {
 struct MomentRepliesChip: View {
     let model: MomentsViewerModel
     @State private var prompt = MomentRepliesPrompt.shared
-    @Environment(\.appSceneID) private var sceneID
 
     var body: some View {
         // Phase 3's chips under the header: the replies and pins where replies show (8a, 8b), a Retake's (8e).
@@ -121,7 +120,7 @@ struct MomentRepliesChip: View {
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(.leading, 58)
             .padding(.top, Spacing.s1)
-            .sheet(item: AppScenes.shared.oneWindow($prompt.open, "moments.replies", in: sceneID)) { opened in
+            .sheet(item: model.own($prompt.open) { prompt.viewer }) { opened in
                 MomentRepliesSheet(moment: opened, canReply: opened.together.replies?.canReply ?? false)
                     .presentationDetentsFittingContentOnIPad([.medium, .large], dragIndicator: .visible)
             }

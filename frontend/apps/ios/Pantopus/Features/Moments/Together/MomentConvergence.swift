@@ -385,7 +385,6 @@ enum SkyBand {
 struct MomentConvergenceChip: View {
     let model: MomentsViewerModel
     @State private var prompt = ConvergencePrompt.shared
-    @Environment(\.appSceneID) private var sceneID
 
     var body: some View {
         if PulseReinventedFlags.shared.isOn, let sky = model.moment?.together.convergence {
@@ -409,7 +408,7 @@ struct MomentConvergenceChip: View {
             .buttonStyle(.plain)
             .accessibilityHint("Opens every photo of this sky")
             .accessibilityIdentifier("moments.viewer.convergence")
-            .sheet(item: AppScenes.shared.oneWindow($prompt.inViewer, "moments.sky.viewer", in: sceneID)) { open in
+            .sheet(item: model.own($prompt.inViewer) { prompt.viewer }) { open in
                 MomentConvergenceView(id: open.id)
                     .presentationSizingPageOnIPad()
                     .presentationDragIndicator(.visible)
@@ -436,9 +435,11 @@ enum MomentTogetherSheets {
         if MomentGuessPrompt.shared.viewer == gone { (MomentGuessPrompt.shared.open, MomentGuessPrompt.shared.viewer) = (nil, nil) }
     }
 
-    /// A viewer goes from the Moment `momentId` to `showing`, or closes (nil): a pin's card, a pin being dropped, a dot and
-    /// an item's answers close with the Moment they are on. With several windows, another viewer's stay open.
-    static func left(_ momentId: String?, for showing: String?) {
+    /// A viewer goes from the Moment `momentId` to `showing`, or closes (nil): the scene from every phone, a pin's card, a
+    /// pin being dropped, a dot and an item's answers close with the Moment they are on. With several windows, another
+    /// viewer's stay open.
+    static func left(_ momentId: String?, for showing: String?, by model: MomentsViewerModel) {
+        MomentCrowdPrompt.shared.close(over: model)
         let others = AppScenes.windowScenes.count > 1
         let pins = MomentPinsStore.shared
         if !others || pins.cardOn == nil || pins.cardOn == momentId { pins.closeCard() }
@@ -448,6 +449,16 @@ enum MomentTogetherSheets {
 }
 
 extension MomentsViewerModel {
+    /// What is open over this viewer, for its own sheet. The same Moment can play in two viewers, one in each window: the
+    /// one it was opened from shows it, holds still for it and closes it. Opened from the other one, it moves there.
+    func own<Item>(_ open: Binding<Item?>, over viewer: @escaping () -> ObjectIdentifier?) -> Binding<Item?> {
+        Binding {
+            viewer() == ObjectIdentifier(self) ? open.wrappedValue : nil
+        } set: { value in
+            if viewer() == ObjectIdentifier(self) { open.wrappedValue = value }
+        }
+    }
+
     /// The viewer holds still while a piece is open over it.
     var convergenceOpen: Bool {
         ConvergencePrompt.shared.inViewer != nil && ConvergencePrompt.shared.viewer == ObjectIdentifier(self)
