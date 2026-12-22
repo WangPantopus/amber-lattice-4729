@@ -4,29 +4,42 @@
 //
 //  The composer's form steps on a big screen (the big screens build, founder
 //  2026-12-20): what the host fills in on the left, the plan as others will
-//  see it on the right, following what is typed. On the open iPhone Duo each
-//  has its own side of the fold. On a phone, in a narrow window and at the
-//  accessibility text sizes the form is alone, and Preview shows the plan.
+//  see it on the right, following what is typed, to the window's edge. The
+//  step's button is under the form, as in the app's other forms with a preview
+//  (`FormShell`). On the open iPhone Duo each has its own side of the fold. On
+//  a phone, in a narrow window and at the accessibility text sizes the form is
+//  alone, and Preview shows the plan.
 //
 
 import SwiftUI
 
-struct PlanFormBesidePreview<Form: View>: View {
+struct PlanFormBesidePreview<Form: View, Footer: View>: View {
     let model: PlanComposerModel
     @ViewBuilder let form: () -> Form
+    /// What stays under the form while it scrolls: the step's button. Its bar runs across the window.
+    @ViewBuilder let footer: () -> Footer
     @State private var width: CGFloat = 0
     @State private var hinge: PlaceHinge?
     @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
         let split = PlanFormPreviewSplit(width: width, hinge: hinge, typeSize: typeSize)
-        HStack(alignment: .top, spacing: 0) {
-            form()
-                .frame(maxWidth: split?.form ?? .infinity)
-            if let split {
-                PlanDetailsPreviewColumn(model: model, foldRoom: split.foldRoom)
-                    .frame(width: split.preview)
+        VStack(spacing: 0) {
+            HStack(alignment: .top, spacing: 0) {
+                // In the middle of the room the preview leaves it.
+                form()
+                    .frame(maxWidth: split?.form ?? .infinity)
+                    .frame(maxWidth: .infinity)
+                if let split {
+                    PlanDetailsPreviewColumn(model: model, foldRoom: split.foldRoom)
+                        .frame(width: split.preview)
+                }
             }
+            .frame(maxHeight: .infinity)
+            footer()
+                .padding(.trailing, split?.preview ?? 0)
+                .background(Theme.Color.appSurface)
+                .overlay(alignment: .top) { Divider().overlay(Theme.Color.appBorder) }
         }
         .frame(minWidth: 0, maxWidth: .infinity, maxHeight: .infinity)
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }

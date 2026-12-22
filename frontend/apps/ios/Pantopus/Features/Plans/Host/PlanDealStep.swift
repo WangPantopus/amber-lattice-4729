@@ -32,8 +32,9 @@ struct PlanDealStepScreen: View {
                     .padding(.bottom, Spacing.s6)
                 }
                 .scrollDismissesKeyboard(.interactively)
+            } footer: {
+                footer
             }
-            footer
         }
         .background(Theme.Color.appBg)
         .task(id: previewKey) {
@@ -79,13 +80,11 @@ struct PlanDealStepScreen: View {
                 .multilineTextAlignment(.center)
                 .fixedSize(horizontal: false, vertical: true)
         }
-        // A phone's button under the deal and its preview, not one across the window.
+        // A phone's button under the deal, not one across the window.
         .padBottomActionWidth()
         .besideFold()
         .padding(.horizontal, Spacing.s4)
         .padding(.vertical, Spacing.s3)
-        .background(Theme.Color.appSurface)
-        .overlay(alignment: .top) { Divider().overlay(Theme.Color.appBorder) }
     }
 
     /// The server refused what is chosen (its words are under the field).

@@ -159,14 +159,16 @@ struct PlanChecksScreen: View {
         .accessibilityIdentifier(identifier)
     }
 
+    /// The page's columns from the start: the totals beside the table where it has them there.
     private var loading: some View {
-        VStack(alignment: .leading, spacing: Spacing.s3) {
+        PlanSideColumn(columns: columns > 2 ? columns : 1, spacing: Spacing.s3) {
             HStack(spacing: Spacing.s2) {
-                ForEach(0..<3, id: \.self) { _ in Shimmer(width: 110, height: 64, cornerRadius: 14) }
+                ForEach(0..<3, id: \.self) { _ in Shimmer(width: columns > 2 ? nil : 110, height: 64, cornerRadius: 14) }
             }
+        } main: {
             ForEach(0..<4, id: \.self) { _ in Shimmer(width: nil, height: 56, cornerRadius: Radii.lg) }
-            Spacer()
         }
+        .frame(maxHeight: .infinity, alignment: .top)
         .padding(Spacing.s4)
         .accessibilityElement()
         .accessibilityLabel("Loading the guest list")

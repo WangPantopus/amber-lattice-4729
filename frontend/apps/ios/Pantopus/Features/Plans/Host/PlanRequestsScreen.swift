@@ -288,7 +288,9 @@ struct PlanRequestsScreen: View {
                 .fixedSize(horizontal: false, vertical: true)
             Button("Try again") { Task { await viewModel.load() } }.planButton(.secondary, size: .small)
         } else {
-            Shimmer(width: nil, height: 140, cornerRadius: Radii.xl2)
+            PlanGridLayout(columns: columns) {
+                ForEach(0..<columns, id: \.self) { _ in Shimmer(width: nil, height: 140, cornerRadius: Radii.xl2) }
+            }
         }
     }
 

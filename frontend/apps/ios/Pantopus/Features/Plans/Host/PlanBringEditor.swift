@@ -151,8 +151,10 @@ final class PlanBringEditor {
         let claimed = items.last { $0.mine && !$0.wasMine }?.label
         do {
             // What came since the list was read (a guest's own thing) goes along: what isn't sent is gone from the plan.
-            let now = try await PlansStoreReads.detail(id: planId).card.bring?.items ?? []
-            items += now.filter { known.insert($0.id).inserted }.map { Self.item($0) }
+            let now = try await PlansStoreReads.detail(id: planId).card.bring
+            items += (now?.items ?? []).filter { known.insert($0.id).inserted }.map { Self.item($0) }
+            // The list couldn't be read before: the switch showed its starting value (on), not the plan's.
+            if saved == nil, guestsCanAdd, let now { guestsCanAdd = now.guestsCanAdd }
             let reply: PlanBringResponse = try await api.request(PlansEndpoints.putBring(planId: planId, body))
             if let bring = reply.bring { take(bring) } else { items = [] }
             saved = body
@@ -190,6 +192,8 @@ final class PlanBringEditor {
         // A thing read again keeps its row, and the sheet open on it.
         let rows = Dictionary(items.compactMap { item in item.serverId.map { ($0, item.id) } }) { first, _ in first }
         items = bring.items.map { Self.item($0, row: rows[$0.id]) }
+        // The thing open to be changed as it is now; gone from the list, it closes.
+        changing = changing.flatMap { open in items.first { $0.id == open.id } }
         known.formUnion(bring.items.map(\.id))
     }
 

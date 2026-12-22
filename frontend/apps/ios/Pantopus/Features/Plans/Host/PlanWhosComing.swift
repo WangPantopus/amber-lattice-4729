@@ -357,7 +357,10 @@ private extension PlanWhosComingScreen {
             HStack(spacing: Spacing.s2) {
                 ForEach(0..<3, id: \.self) { _ in Shimmer(width: 110, height: 72, cornerRadius: 14) }
             }
-            ForEach(0..<4, id: \.self) { _ in Shimmer(width: nil, height: 56, cornerRadius: Radii.lg) }
+            // As many across as the people will be.
+            PlanGridLayout(columns: columns, spacing: Spacing.s3) {
+                ForEach(0..<(4 * columns), id: \.self) { _ in Shimmer(width: nil, height: 56, cornerRadius: Radii.lg) }
+            }
             Spacer()
         }
         .padding(Spacing.s4)

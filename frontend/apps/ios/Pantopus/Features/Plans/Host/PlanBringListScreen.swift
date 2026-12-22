@@ -44,7 +44,7 @@ struct PlanBringListScreen: View {
             PlanBringItemEditor(item: item, onChange: type) { editor.keepChanging() }
         }
         // Left without Save (Back, a swipe): what was typed beside the list is in it.
-        .onDisappear { editor.keepChanging() }
+        .onDisappear { if columns > 1 { editor.keepChanging() } }
         .alert(
             "Remove \(confirmRemove?.label ?? "")?",
             isPresented: Binding(get: { confirmRemove != nil }, set: { if !$0 { confirmRemove = nil } }),

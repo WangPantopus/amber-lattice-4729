@@ -30,8 +30,7 @@ struct PlanDetailsForm: View {
                 trailing: step,
                 onLeading: onBack
             )
-            PlanFormBesidePreview(model: model) { form }
-            footer
+            PlanFormBesidePreview(model: model) { form } footer: { footer }
         }
         .background(Theme.Color.appBg)
         .sheet(isPresented: $showsPlacePicker) {
@@ -330,13 +329,11 @@ struct PlanDetailsForm: View {
                 .disabled(model.problem != nil)
                 .accessibilityIdentifier("planPreviewButton")
         }
-        // A phone's button under the form and its preview, not one across the window.
+        // A phone's button under the form, not one across the window.
         .padBottomActionWidth()
         .besideFold()
         .padding(.horizontal, Spacing.s4)
         .padding(.vertical, Spacing.s3)
-        .background(Theme.Color.appSurface)
-        .overlay(alignment: .top) { Divider().overlay(Theme.Color.appBorder) }
     }
 }
 
