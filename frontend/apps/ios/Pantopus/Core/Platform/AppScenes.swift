@@ -131,9 +131,10 @@ final class AppScenes {
         return scene.keyWindow ?? scene.windows.first { !$0.isHidden }
     }
 
-    /// The person is using `scene` now.
+    /// The person is using `scene` now. Only one of the app's own windows: the focus can also be on a screen the iPad is
+    /// mirrored to, or on the system's keyboard.
     func use(_ scene: UIWindowScene?) {
-        guard let scene, scene !== inUse else { return }
+        guard let scene, scene !== inUse, scene.session.role == .windowApplication else { return }
         inUse = scene
         lookAgain()
     }
