@@ -60,6 +60,7 @@ public struct GigSearchView: View {
             row: { GigSearchRow(content: $0, onOpenGig: onOpenGig) },
             onCancel: onBack
         )
+        .opensFromKeys { onOpenGig($0.id) }
         // No tab root to ask for the task's screen (the Tasks tab): it pushes there, as on a phone.
         guard let openBeside else { return search }
         return search.opensBeside(
@@ -90,6 +91,7 @@ private struct GigSearchRow: View {
                             .strokeBorder(content.category.color, lineWidth: 2)
                     }
                 }
+                .searchResultKeyTint(cornerRadius: Radii.xl)
                 .pointerCardHover(cornerRadius: Radii.xl)
                 .padding(.horizontal, Spacing.s3)
                 .padding(.vertical, Spacing.s1)

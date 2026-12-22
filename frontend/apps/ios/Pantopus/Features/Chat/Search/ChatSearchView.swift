@@ -60,6 +60,7 @@ public struct ChatSearchView: View {
             },
             onCancel: onCancel
         )
+        .opensFromKeys { onOpenResult($0) }
         .offlineBanner(isOffline: !NetworkMonitor.shared.isOnline)
         .refreshFailureToast($viewModel.failureMessage)
         .task { await viewModel.load() }
@@ -103,6 +104,7 @@ private struct ChatSearchResultRow: View {
             .padding(.vertical, Spacing.s3)
             .frame(minHeight: 56)
             .background(Theme.Color.appSurface)
+            .searchResultKeyTint(cornerRadius: 0)
             .overlay(alignment: .bottom) {
                 Rectangle().fill(Theme.Color.appBorderSubtle).frame(height: 1)
             }

@@ -50,3 +50,21 @@ struct SearchResultShimmerRow: View {
         .padding(.vertical, Spacing.s3 / 2)
     }
 }
+
+/// The grey rows while a search is read.
+struct SearchResultsShimmer: View {
+    let columns: [GridItem]?
+
+    var body: some View {
+        ScrollView {
+            SearchResultRows(columns: columns) {
+                ForEach(0..<6, id: \.self) { _ in
+                    SearchResultShimmerRow()
+                }
+            }
+            .padding(.vertical, Spacing.s4 - Spacing.s3 / 2)
+        }
+        .background(Theme.Color.appBg)
+        .accessibilityIdentifier("searchListShimmer")
+    }
+}

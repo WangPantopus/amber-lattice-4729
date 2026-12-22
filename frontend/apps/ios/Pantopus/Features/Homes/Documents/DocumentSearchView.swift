@@ -34,6 +34,7 @@ struct DocumentSearchView: View {
             },
             onCancel: { viewModel.onCancel() }
         )
+        .opensFromKeys { viewModel.rowModel(for: $0).onTap() }
         .opensBeside(placeholder: "Pick a document to see it here.", onItemChanged: { await viewModel.reload() }, { dto in
             AnyView(OpenedBesideList { list in
                 DocumentDetailView(

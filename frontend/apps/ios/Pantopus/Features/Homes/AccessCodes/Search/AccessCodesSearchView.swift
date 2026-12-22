@@ -59,6 +59,7 @@ struct AccessCodesSearchView: View {
             },
             onCancel: { viewModel.cancel() }
         )
+        .opensFromKeys { viewModel.openResult($0) }
         // Nothing on the code's page changes it: Edit pushes, and the codes are read again on the way back.
         .opensBeside(
             placeholder: "Pick a code to see it here.",
