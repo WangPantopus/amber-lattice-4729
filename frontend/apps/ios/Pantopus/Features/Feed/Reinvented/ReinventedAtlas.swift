@@ -188,7 +188,7 @@ struct ReinventedAtlasView: View {
                 .frame(maxWidth: .infinity, minHeight: 160)
             case .loaded:
                 ScrollViewReader { proxy in
-                    ScrollView { loaded.modifier(ReinventedRaisesSheet()) }
+                    ScrollView { loaded(proxy).modifier(ReinventedRaisesSheet()) }
                         .refreshable {
                             await model.load()
                             await strands.load()
@@ -204,7 +204,7 @@ struct ReinventedAtlasView: View {
         .accessibilityIdentifier("reinventedAtlas")
     }
 
-    private var loaded: some View {
+    private func loaded(_ proxy: ScrollViewProxy) -> some View {
         LazyVStack(alignment: .leading, spacing: Spacing.s3) {
             ReinventedAtlasSearch(onOpenOwn: onOpen) // phase 4: Atlas search (CONTRACT 9b)
             Text("My Atlas: every Moment you take is kept here for you alone, after it fades for everyone else.")
@@ -231,7 +231,9 @@ struct ReinventedAtlasView: View {
                     // which a photo in a day's own lazy grid is not.
                     ForEach(photoLines(of: day.moments)) { line in
                         lineOfPhotos(line)
-                            .padding(.top, line.id == day.moments.first?.id ? 0 : 6 - Spacing.s3)
+                            // 6 pt between two lines, half of it each one's: the keys' ring is whole at both edges.
+                            .padding(.top, line.id == day.moments.first?.id ? 0 : (6 - Spacing.s3) / 2)
+                            .padding(.bottom, line.photos.last?.id == day.moments.last?.id ? 0 : (6 - Spacing.s3) / 2)
                     }
                 } else {
                     LazyVGrid(columns: columns, spacing: 6) {
@@ -243,9 +245,20 @@ struct ReinventedAtlasView: View {
                 ProgressView().frame(maxWidth: .infinity)
             }
         }
-        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { if WideLayout.mayBeBigScreen { gridWidth = $0 } }
+        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { if WideLayout.mayBeBigScreen { measured($0, proxy) } }
         .padding(.horizontal, Spacing.s4)
         .padding(.bottom, Spacing.s6)
+    }
+
+    /// With another number of photos in a line nearly every line is a new one: the list goes back to the photo that was first
+    /// on the screen. Near its top it keeps its head.
+    private func measured(_ width: CGFloat, _ proxy: ScrollViewProxy) {
+        let was = across
+        let first = gridWidth > 0 ? model.moments.first { keys.onScreen.contains($0.id) }?.id : nil
+        gridWidth = width
+        guard let first, first != model.moments.first?.id, across != was,
+              let line = keyLines.first(where: { $0.rows.contains(first) }) else { return }
+        Task { proxy.scrollTo(line.id, anchor: .top) }
     }
 
     /// As `columns` lays a line: the last one's photos are as wide as the others'.

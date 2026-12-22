@@ -160,7 +160,7 @@ public struct PulseTabRoot: View {
     private var navigationLayout: some View {
         Group {
             if isSideBySide {
-                PulseSplitView(path: $path, map: mapBeside) {
+                PulseSplitView(path: $path, map: mapBeside, mayHavePosts: feed.mayHavePosts) {
                     feedPage
                 } destination: { route in
                     destination(for: route)
@@ -372,6 +372,8 @@ public struct PulseTabRoot: View {
                 onCancel: { pop() },
                 onPosted: { _ in pop() }
             )
+            // Another kind picked in its place is a composer of its own.
+            .id(route)
         case let .quote(quote):
             quoteComposer(quote, route: route)
         case let .editPost(postId):
@@ -412,10 +414,15 @@ public struct PulseTabRoot: View {
 }
 
 private extension PulseTabRoot {
-    /// ✎ or ⌘N on the feed. Side by side the feed stays in view while a post is written: that one stays as it is.
+    /// ✎ or ⌘N on the feed. Side by side the feed stays in view while a post is written: that one stays as it is, and one
+    /// nothing is written in gives its place to the kind picked now.
     func compose(_ intent: PulseIntent) {
-        if case .compose = path.last { return }
-        path.append(.compose(intent: intent.rawValue))
+        let next = PulseRoute.compose(intent: intent.rawValue)
+        if case .compose = path.last {
+            guard path.last != next, !detailModels.losesWords(in: Array(path.routes.suffix(1))) else { return }
+            path.removeLast()
+        }
+        path.append(next)
     }
 
     /// The link waiting, while this window is the one to open it.
@@ -433,7 +440,11 @@ extension PulseTabRoot {
     /// "Repost with your words" from a feed card, on this stack as ✎'s composer is: a composer the feed presented
     /// itself lost every sheet it opened (the photo picker closed again at once).
     private var quoteOpener: @MainActor (PulseComposeQuote) -> Void {
-        { quote in path.append(.quote(quote)) }
+        { quote in
+            // Side by side the card stays in view: its repost being written isn't opened a second time.
+            if case let .quote(open) = path.last, open.id == quote.id { return }
+            path.append(.quote(quote))
+        }
     }
 
     private func quoteComposer(_ quote: PulseComposeQuote, route: PulseRoute) -> some View {
