@@ -208,6 +208,14 @@ data class BusinessMapState(
     val distanceOrigin: BusinessOrigin?
         get() = searchedAddress?.let { BusinessOrigin(it.point, home = false) } ?: origin
 
+    /** The box on screen while it shows a region; null while it shows a good part of the country. */
+    val regionalBox: ReinventedBox?
+        get() = box?.takeIf { it.north - it.south < REGIONAL_BOX_LAT_SPAN }
+
+    /** The middle of [regionalBox]. */
+    val regionCenter: ReinventedPoint?
+        get() = regionalBox?.let { ReinventedPoint((it.north + it.south) / 2, (it.east + it.west) / 2) }
+
     /**
      * The peek deck: one card per business on the map, Pantopus businesses first, the list's order (nearest first). A
      * search's cards wait for [placesComing], so that no card is put in before the one in front.
@@ -250,6 +258,9 @@ data class BusinessMapState(
 }
 
 private const val DECK_MAX = 50
+
+/** A box taller than this (in degrees) shows a good part of the country, not a region. */
+private const val REGIONAL_BOX_LAT_SPAN = 4.0
 
 private fun searchLine(
     q: String,
@@ -548,14 +559,13 @@ class BusinessMapViewModel
                 viewModelScope.launch {
                     delay(SUGGEST_DEBOUNCE_MS)
                     val s = _state.value
-                    val regionalBox = s.box?.takeIf { it.north - it.south < REGIONAL_BOX_LAT_SPAN }
                     val biasCenter =
                         s.searchedAddress?.point
-                            ?: regionalBox?.let { ReinventedPoint(mid(it.north, it.south), mid(it.east, it.west)) }
+                            ?: s.regionCenter
                             ?: s.origin?.point
                             ?: s.center
                             ?: s.box?.let { ReinventedPoint(mid(it.north, it.south), mid(it.east, it.west)) }
-                    when (val answer = repository.suggest(query, biasCenter, regionalBox, includeAddresses = true)) {
+                    when (val answer = repository.suggest(query, biasCenter, s.regionalBox, includeAddresses = true)) {
                         is NetworkResult.Success -> {
                             if (_state.value.typed.trim() == query) {
                                 _state.update { it.copy(suggestions = answer.data.suggestions, suggestLoading = false) }
@@ -1035,7 +1045,7 @@ class BusinessMapViewModel
             }
         }
 
-        /** Submit a neighbor suggestion for a missing commercial storefront (Step 6a). */
+        /** Suggest a business the map is missing (Step 6a). */
         suspend fun submitMissingBusiness(request: BusinessListingSubmissionRequest): Result<Unit> =
             when (val result = repository.submitMissingBusiness(request)) {
                 is NetworkResult.Success -> {
@@ -1246,7 +1256,6 @@ class BusinessMapViewModel
             private const val SUGGEST_DEBOUNCE_MS = 180L
             private const val MIN_SUGGEST_QUERY = 2
             private const val MAX_RECENTS = 5
-            private const val REGIONAL_BOX_LAT_SPAN = 4.0
 
             /** How long after the app glides to a business its rest is the glide's (the glide takes 600 ms). */
             private const val GLIDE_KEEPS_LIST_MS = 2_000L

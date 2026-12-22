@@ -133,7 +133,7 @@ public enum BusinessMapEndpoints {
         )
     }
 
-    /// `POST /api/businesses/listings/submissions` — neighbor suggestion for a missing commercial storefront (Step 6a).
+    /// `POST /api/businesses/listings/submissions` — someone suggests a business the map is missing (Step 6a).
     public static func submitMissingBusiness(_ body: BusinessListingSubmissionBody) -> Endpoint {
         Endpoint(method: .post, path: "/api/businesses/listings/submissions", body: body)
     }

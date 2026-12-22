@@ -5,6 +5,7 @@ import app.pantopus.android.data.api.models.businesses.BusinessEnrichPreviewResp
 import app.pantopus.android.data.api.models.businesses.BusinessFilePatchRequest
 import app.pantopus.android.data.api.models.businesses.BusinessFileResponse
 import app.pantopus.android.data.api.models.businesses.BusinessFindResponse
+import app.pantopus.android.data.api.models.businesses.BusinessWebsiteCheck
 import app.pantopus.android.data.api.models.businesses.ClaimConfirmRequest
 import app.pantopus.android.data.api.models.businesses.ClaimDomainStartRequest
 import app.pantopus.android.data.api.models.businesses.ClaimPhoneStartRequest
@@ -188,4 +189,8 @@ open class BusinessClaimRepository
             businessId: String,
             body: BusinessFilePatchRequest,
         ): NetworkResult<BusinessFileResponse> = safeApiCall(surfaceForbiddenBody = true) { api.updateBusinessFile(businessId, body) }
+
+        /** What the business's own website says differently from its page. */
+        open suspend fun checkWebsite(businessId: String): NetworkResult<BusinessWebsiteCheck> =
+            safeApiCall(surfaceForbiddenBody = true) { api.checkWebsite(businessId) }
     }

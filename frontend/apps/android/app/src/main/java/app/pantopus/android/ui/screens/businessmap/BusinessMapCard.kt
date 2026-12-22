@@ -183,11 +183,7 @@ private fun ListingCard(
             site?.let { add { FactLine(siteWords(it), onClick = { actions.website(it) }) } }
             listing.officialLines.forEach { line ->
                 add {
-                    val source =
-                        listOfNotNull(
-                            line.sourceLabel?.replaceFirstChar { it.lowercase(Locale.US) },
-                            monthWords(line.checkedOn),
-                        ).joinToString(", ")
+                    val source = listOfNotNull(line.sourceLabel, monthWords(line.checkedOn)).joinToString(", ")
                     FactLine(
                         buildAnnotatedString {
                             append("${line.label}: ${line.value}")

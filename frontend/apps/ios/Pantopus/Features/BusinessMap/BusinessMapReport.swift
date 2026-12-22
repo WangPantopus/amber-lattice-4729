@@ -8,6 +8,7 @@
 //  map changes until an admin accepts it.
 //
 
+import CoreLocation
 import SwiftUI
 
 struct BusinessMapReportDialog: ViewModifier {
@@ -63,8 +64,12 @@ struct BusinessMapReportDialog: ViewModifier {
 
 /// Lightweight sheet for suggesting a missing physical commercial storefront (`POST /api/businesses/listings/submissions`,
 /// business-catalog-v2 Step 6a). Server blocks residential addresses and duplicates within 100 m before admin review.
+/// The street field suggests addresses, the ones near the map first; picking one fills the city, state and ZIP.
 struct BusinessMapSuggestSheet: View {
     @Environment(\.dismiss) private var dismiss
+    /// The middle of the map while it shows a region; nil on the whole country, where your own home's area is used.
+    private let near: CLLocationCoordinate2D?
+    @State private var suggestions = AddressSuggestions()
     @State private var name: String
     @State private var group: BusinessMapGroup = .foodDrink
     @State private var street = ""
@@ -78,7 +83,8 @@ struct BusinessMapSuggestSheet: View {
     @State private var errorMessage: String?
     @State private var submittedName: String?
 
-    init(initialName: String? = nil) {
+    init(initialName: String? = nil, near: CLLocationCoordinate2D? = nil) {
+        self.near = near
         _name = State(initialValue: initialName?.trimmingCharacters(in: .whitespacesAndNewlines) ?? "")
     }
 
@@ -138,6 +144,15 @@ struct BusinessMapSuggestSheet: View {
                     Section("Storefront address") {
                         TextField("Street address (e.g. 1700 Main St)", text: $street)
                             .textContentType(.streetAddressLine1)
+                            .autocorrectionDisabled()
+                            .onChange(of: street) { _, typed in suggestions.textChanged(typed) }
+                            .accessibilityIdentifier("businessMap.suggest.street")
+                        if !suggestions.suggestions.isEmpty {
+                            AddressSuggestionList(suggestions: suggestions, identifier: "businessMap.suggest.addressSuggestion") { picked in
+                                Task { await fill(from: picked) }
+                            }
+                            .listRowSeparator(.hidden)
+                        }
                         TextField("City", text: $city)
                             .textContentType(.addressCity)
                         HStack(spacing: Spacing.s3) {
@@ -176,6 +191,14 @@ struct BusinessMapSuggestSheet: View {
                         }
                     }
                 }
+                .task {
+                    guard suggestions.near == nil else { return }
+                    if let near {
+                        suggestions.near = (near.latitude, near.longitude)
+                    } else {
+                        suggestions.near = await AddressSuggestions.anyHomePoint()
+                    }
+                }
                 .navigationTitle("Suggest a business")
                 .navigationBarTitleDisplayMode(.inline)
                 .toolbar {
@@ -190,6 +213,15 @@ struct BusinessMapSuggestSheet: View {
             }
         }
         .accessibilityIdentifier("businessMap.suggestSheet")
+    }
+
+    private func fill(from suggestion: GeoSuggestion) async {
+        guard let picked = await suggestions.choose(suggestion) else { return }
+        if let line = picked.address, !line.isEmpty { street = line }
+        if let town = picked.city, !town.isEmpty { city = town }
+        if let code = picked.state, !code.isEmpty { stateCode = code }
+        if let zip = picked.zipcode, !zip.isEmpty { zipcode = zip }
+        Keyboard.close()
     }
 
     private func submit() {
@@ -221,8 +253,8 @@ struct BusinessMapSuggestSheet: View {
                 )
                 submittedName = trimmedName
             } catch let apiError as APIError {
-                if case let .clientError(_, message) = apiError, let message, !message.isEmpty {
-                    errorMessage = message
+                if case let .clientError(_, body) = apiError, let said = APIError.friendlyClientMessage(body) {
+                    errorMessage = said
                 } else {
                     errorMessage = "Could not send your suggestion. Check the address and try again."
                 }

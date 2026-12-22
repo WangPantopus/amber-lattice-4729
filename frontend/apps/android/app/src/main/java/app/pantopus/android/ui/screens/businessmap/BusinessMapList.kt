@@ -67,10 +67,13 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.pantopus.android.data.api.models.businessdiscovery.BusinessListingSubmissionRequest
 import app.pantopus.android.data.businessdiscovery.BusinessMapFilters
+import app.pantopus.android.data.pulse.ReinventedPoint
+import app.pantopus.android.ui.components.AddressSuggestionList
 import app.pantopus.android.ui.components.EmptyState
 import app.pantopus.android.ui.components.InviteLinks
 import app.pantopus.android.ui.components.Shimmer
 import app.pantopus.android.ui.components.keepsKeyboard
+import app.pantopus.android.ui.components.rememberAddressSuggestions
 import app.pantopus.android.ui.components.shareText
 import app.pantopus.android.ui.components.sheetKeyboardRules
 import app.pantopus.android.ui.theme.BusinessMapPalette
@@ -583,15 +586,33 @@ private fun SuggestBusinessLink(onClick: () -> Unit) {
 
 private val SUGGEST_GROUPS = BUSINESS_GROUPS + ("other" to "Other business")
 
-/** Lightweight bottom sheet for suggesting a missing physical storefront (business-catalog-v2 Step 6a). */
+private fun isWholeAddress(
+    street: String,
+    city: String,
+    state: String,
+    zipcode: String,
+): Boolean =
+    street.length >= 3 &&
+        city.length >= 2 &&
+        state.length == 2 &&
+        state.all { it.isLetter() } &&
+        zipcode.length == 5 &&
+        zipcode.all { it.isDigit() }
+
+/**
+ * Lightweight bottom sheet for suggesting a missing physical storefront (business-catalog-v2 Step 6a). The street field
+ * suggests addresses, the ones around [near] (the middle of the map) first; picking one fills the city, state and ZIP.
+ */
 @Composable
 @Suppress("LongMethod")
 internal fun BusinessSuggestSheet(
     initialName: String?,
+    near: ReinventedPoint?,
     onSubmit: suspend (BusinessListingSubmissionRequest) -> Result<Unit>,
     onDismiss: () -> Unit,
 ) {
     val scope = rememberCoroutineScope()
+    val addressSuggestions = rememberAddressSuggestions(near = near?.let { it.latitude to it.longitude })
     var name by rememberSaveable { mutableStateOf(initialName?.trim().orEmpty()) }
     var categoryGroup by rememberSaveable { mutableStateOf("food_drink") }
     var street by rememberSaveable { mutableStateOf("") }
@@ -606,14 +627,7 @@ internal fun BusinessSuggestSheet(
 
     val cleanState = stateCode.trim().uppercase()
     val cleanZip = zipcode.trim()
-    val ready =
-        name.trim().length >= 2 &&
-            street.trim().length >= 3 &&
-            city.trim().length >= 2 &&
-            cleanState.length == 2 &&
-            cleanState.all { it.isLetter() } &&
-            cleanZip.length == 5 &&
-            cleanZip.all { it.isDigit() }
+    val ready = name.trim().length >= 2 && isWholeAddress(street.trim(), city.trim(), cleanState, cleanZip)
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
@@ -656,6 +670,17 @@ internal fun BusinessSuggestSheet(
             }
             SuggestField("Street address *", street, "e.g. 1700 Main St", "businessMap.suggest.street") {
                 street = it.take(200)
+                addressSuggestions?.onTextChanged(street)
+            }
+            AddressSuggestionList(
+                addressSuggestions,
+                testTagPrefix = "businessMap.suggest.addressSuggestion",
+                keepAboveKeyboard = true,
+            ) { picked ->
+                picked.address?.takeIf { it.isNotBlank() }?.let { street = it.take(200) }
+                picked.city?.takeIf { it.isNotBlank() }?.let { city = it.take(120) }
+                picked.state?.takeIf { it.isNotBlank() }?.let { stateCode = it.uppercase().filter { c -> c.isLetter() }.take(2) }
+                picked.zipcode?.takeIf { it.isNotBlank() }?.let { zipcode = it.filter { c -> c.isDigit() }.take(5) }
             }
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Box(Modifier.weight(2f)) {
