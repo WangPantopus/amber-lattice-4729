@@ -249,7 +249,8 @@ home-like, so **Home services** shows few pins (0.9%) and most of its businesses
   its middle.
 - `listings` hold the file's rows as corrected since, the businesses people added, and the OpenStreetMap storefronts the
   file doesn't have (read apart and never stored). One that a business on Pantopus claimed, or that is the same business
-  as one of `results`, is left out.
+  as one of `results`, is left out. A shop the file has under another name is found by OpenStreetMap's name too, and the
+  answer is the file's listing ("Costco Pharmacy", the file's "Costco").
 - When nothing in view holds the words, neither in `results` nor in `listings`, the answer is the closest that do, both
   kinds, nearest first, and it says so: `"expanded_search": true` and `"expanded_near": { "city", "state", "lat", "lng" }`,
   the nearest one's town and point (the point is null when that one keeps its address private or serves an area). The apps

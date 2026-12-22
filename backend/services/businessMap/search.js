@@ -182,14 +182,17 @@ async function searchRowsInCells({ cells, stems = [], street = false, groups = n
 /**
  * Format exact search response from cached geohash-5 candidate entries: filters to exact `view`, computes exact
  * `distance_m` from `center`, sorts nearest-first, and computes fresh `open_now` only for the returned page.
- * `extra`: matching rows the catalog doesn't have, each { row, group } (osmFallback.js), listed among the others.
+ * `extra`: matching rows from beside the catalog, each { row, group } (osmFallback.js), listed among the others.
  */
 function finishSearchFromEntries(entries, { view, center, page = 1, pageSize = 20, now = new Date(), extra = [] }) {
   const size = Math.max(1, Math.min(Number(pageSize) || 20, MAX_PAGE_SIZE));
   const pageNo = Math.max(1, Number(page) || 1);
   const matched = [];
+  const seen = new Set();
   const add = (row, group) => {
-    if (inView(row.lat, row.lng, view)) matched.push({ row, group, distance: metres(center.lat, center.lng, row.lat, row.lng) });
+    if (seen.has(row.pantopus_id) || !inView(row.lat, row.lng, view)) return;
+    seen.add(row.pantopus_id);
+    matched.push({ row, group, distance: metres(center.lat, center.lng, row.lat, row.lng) });
   };
   for (const row of entries) add(row, row.group);
   for (const { row, group } of extra) add(row, group);
@@ -260,11 +263,13 @@ async function listingsFrom(handle, { q = '', view, center, groups = null, page 
     radius = best ? best.half : 0;
   }
   const entries = [];
+  const seen = new Set();
   for (const { row, group } of [...corrected(handle, read.rows, ex, {
     terms, street, groups, inside: (r) => inView(r.lat, r.lng, view), touches: touching(view),
   }), ...extra]) {
     const distance = metres(center.lat, center.lng, row.lat, row.lng);
-    if (distance > radius) continue;
+    if (distance > radius || seen.has(row.pantopus_id)) continue;
+    seen.add(row.pantopus_id);
     // Open now: evaluate every row only when filtering by openNow; otherwise evaluate just the returned page.
     if (openNow && openNowOf(row, now) !== true) continue;
     entries.push({ row, group, distance });
