@@ -7,6 +7,7 @@
 //  over a result opens nothing. Phones have none of this.
 //
 
+import GameController
 import SwiftUI
 
 extension EnvironmentValues {
@@ -35,9 +36,38 @@ struct SearchListKeyPlace<Result: Hashable>: ViewModifier {
 }
 
 extension View {
+    /// Once, as the screen opens with a keyboard attached. Not on the way back to it, nor for one attached later.
+    func onOpeningWithKeyboard(perform: @escaping @MainActor () -> Void) -> some View {
+        modifier(OpeningWithKeyboard(perform: perform))
+    }
+
     /// A result's tint while the keys are on it. On its card, inside the row's own margins.
     func searchResultKeyTint(cornerRadius: CGFloat = Radii.lg) -> some View {
         modifier(SearchResultKeyTint(cornerRadius: cornerRadius))
+    }
+}
+
+private struct OpeningWithKeyboard: ViewModifier {
+    let perform: @MainActor () -> Void
+    /// The screen is just opening, and still shows.
+    @State private var isOpening = true
+
+    func body(content: Content) -> some View {
+        content
+            .onAppear { performIfAttached() }
+            .onDisappear { isOpening = false }
+            // The first time the app asks for the attached keyboard, the answer comes a moment later, as this.
+            .onReceive(NotificationCenter.default.publisher(for: .GCKeyboardDidConnect)) { _ in performIfAttached() }
+            .task {
+                try? await Task.sleep(for: .seconds(2))
+                isOpening = false
+            }
+    }
+
+    private func performIfAttached() {
+        guard isOpening, GCKeyboard.coalesced != nil else { return }
+        isOpening = false
+        perform()
     }
 }
 
