@@ -1,0 +1,103 @@
+//
+//  PlanMonthBesideTimes.swift
+//  Pantopus
+//
+//  A plan's day on an open month, beside its times (the big screens build).
+//  On a phone the day is in the "Starts" row and a tap opens the month over
+//  the page. A big screen has the room to leave it open: beside the times
+//  where the card holds both, and over them in an iPad's narrower column on a
+//  page that is about the time. "Starts" then asks for the time alone.
+//
+
+import SwiftUI
+
+/// Where a plan's day is picked: in the "Starts" row, or on a month beside the times or over them.
+private enum PlanMonthPlace {
+    case inRow, beside, over
+
+    /// The system's month at its narrowest, and as wide as it gets beside the times.
+    static let narrowest: CGFloat = 280
+    static let widest: CGFloat = 320
+}
+
+struct PlanMonthBesideTimes<Times: View>: View {
+    @Binding var start: Date
+    /// The days to pick from: those of the "Starts" row.
+    let range: ClosedRange<Date>
+    /// False while there is no start to pick ("Now").
+    var picksDay = true
+    /// The page is about the time: on an iPad, a column too narrow for the two side by side has the month over the times.
+    var stacks = false
+    /// The rows under each other: told whether the month is open.
+    @ViewBuilder let times: (_ hasMonth: Bool) -> Times
+
+    @State private var width: CGFloat = 0
+    /// Holds "Starts" and its time, or "Repeats" and what it says, on one line; grows with the text.
+    @ScaledMetric(relativeTo: .body) private var timesWidth: CGFloat = 210
+    @Environment(\.dynamicTypeSize) private var typeSize
+    @Environment(\.calendar) private var calendar
+
+    var body: some View {
+        if WideLayout.mayBeBigScreen {
+            let place = place
+            let layout = place == .beside
+                ? AnyLayout(HStackLayout(alignment: .top, spacing: Spacing.s5))
+                : AnyLayout(VStackLayout(spacing: 0))
+            layout {
+                if place != .inRow {
+                    month
+                        .frame(maxWidth: place == .beside ? PlanMonthPlace.widest : PlanMonth.width)
+                        .layoutPriority(1)
+                }
+                if place == .over { Divider().overlay(Theme.Color.appBorder) }
+                VStack(spacing: 0) { times(place != .inRow) }
+                    .frame(maxWidth: .infinity)
+            }
+            .frame(minWidth: 0, maxWidth: .infinity)
+            .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
+        } else {
+            times(false)
+        }
+    }
+
+    private var place: PlanMonthPlace {
+        guard picksDay, PlanMonth.isDrawn(at: typeSize) else { return .inRow }
+        if width >= PlanMonthPlace.narrowest + Spacing.s5 + timesWidth { return .beside }
+        return stacks && WideLayout.isPad && width >= PlanMonthPlace.narrowest ? .over : .inRow
+    }
+
+    private var month: some View {
+        DatePicker("Day", selection: day, in: range, displayedComponents: .date)
+            .datePickerStyle(.graphical)
+            .labelsHidden()
+            .tint(Theme.Color.primary700)
+            .accessibilityIdentifier("planWhenMonth")
+    }
+
+    /// The day tapped, at the time the plan has: only "Starts" changes the time.
+    private var day: Binding<Date> {
+        Binding(get: { start }, set: { picked in
+            let time = calendar.dateComponents([.hour, .minute], from: start)
+            let moved = calendar.date(bySettingHour: time.hour ?? 0, minute: time.minute ?? 0, second: 0, of: picked) ?? picked
+            start = min(max(moved, range.lowerBound), range.upperBound)
+        })
+    }
+}
+
+/// A date row's "Starts", with the day under it while the month is open: the arrows can take the chosen day out of sight.
+struct PlanDateLabel: View {
+    let text: String
+    var day: Date?
+    @Environment(\.calendar) private var calendar
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            Text(text).planFont(.body)
+            if let day {
+                Text(PlanRepeatRules.dayName(day, calendar))
+                    .planFont(.small)
+                    .foregroundStyle(Theme.Color.appTextSecondary)
+            }
+        }
+    }
+}

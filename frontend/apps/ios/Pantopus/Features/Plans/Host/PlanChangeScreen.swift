@@ -179,38 +179,42 @@ struct PlanChangeScreen: View {
     }
 
     private func when(_ card: PlanCardDTO) -> some View {
-        VStack(alignment: .leading, spacing: Spacing.s2) {
+        // A repeating plan's later date may already be further out (a monthly one): the picker keeps it.
+        let days = Date()...max(
+            Date().addingTimeInterval(TimeInterval(business?.limits.daysAhead ?? (card.isPrivate ? 60 : 14)) * 86400),
+            card.startsAtDate ?? Date()
+        )
+        return VStack(alignment: .leading, spacing: Spacing.s2) {
             Text.planOverline("When")
             VStack(spacing: 0) {
-                DatePicker(
-                    selection: $start,
-                    // A repeating plan's later date may already be further out (a monthly one): the picker keeps it.
-                    in: Date()...max(
-                        Date().addingTimeInterval(TimeInterval(business?.limits.daysAhead ?? (card.isPrivate ? 60 : 14)) * 86400),
-                        card.startsAtDate ?? Date()
-                    ),
-                    displayedComponents: [.date, .hourAndMinute]
-                ) {
-                    Text("Starts").planFont(.body)
-                }
-                .tint(Theme.Color.primary700)
-                .padding(.vertical, 10)
-                .onChange(of: start) { old, new in
-                    // Keep the length when the start moves.
-                    end = end.addingTimeInterval(new.timeIntervalSince(old))
-                }
-                Divider().overlay(Theme.Color.appBorder)
-                DatePicker(
-                    selection: $end,
-                    in: start.addingTimeInterval(15 * 60)...start.addingTimeInterval(8 * 3600),
-                    displayedComponents: [.hourAndMinute]
-                ) {
-                    Text("Ends").planFont(.body)
-                }
-                .padding(.vertical, 10)
-                if let repeating {
+                PlanMonthBesideTimes(start: $start, range: days, stacks: true) { hasMonth in
+                    DatePicker(
+                        selection: $start,
+                        in: days,
+                        displayedComponents: hasMonth ? .hourAndMinute : [.date, .hourAndMinute]
+                    ) {
+                        PlanDateLabel(text: "Starts", day: hasMonth ? start : nil)
+                    }
+                    .id(hasMonth)
+                    .tint(Theme.Color.primary700)
+                    .padding(.vertical, 10)
+                    .onChange(of: start) { old, new in
+                        // Keep the length when the start moves.
+                        end = end.addingTimeInterval(new.timeIntervalSince(old))
+                    }
                     Divider().overlay(Theme.Color.appBorder)
-                    PlanChangeRepeatsRow(draft: repeating, card: card, start: start, end: end)
+                    DatePicker(
+                        selection: $end,
+                        in: start.addingTimeInterval(15 * 60)...start.addingTimeInterval(8 * 3600),
+                        displayedComponents: [.hourAndMinute]
+                    ) {
+                        Text("Ends").planFont(.body)
+                    }
+                    .padding(.vertical, 10)
+                    if let repeating {
+                        Divider().overlay(Theme.Color.appBorder)
+                        PlanChangeRepeatsRow(draft: repeating, card: card, start: start, end: end)
+                    }
                 }
             }
             .padding(.horizontal, 14)
