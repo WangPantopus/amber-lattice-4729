@@ -69,7 +69,7 @@ struct AssistantMemoryPane: View {
     @FocusState private var focused: Bool
 
     private var text: Binding<String> {
-        Binding(get: { draft ?? row.fact }, set: { draft = $0 })
+        Binding(get: { draft ?? row.fact }, set: { draft = $0 == row.fact ? nil : $0 })
     }
 
     private var trimmed: String {
@@ -139,7 +139,8 @@ struct AssistantMemoryPane: View {
         isSaving = true
         defer { isSaving = false }
         if let message = await onSave(sent) {
-            error = message
+            // Cancelled meanwhile: no words are left for the reason to be about.
+            if draft != nil { error = message }
             return
         }
         // Words typed while it saved stay in the open editor, to be saved too.

@@ -24,6 +24,10 @@ public final class CreatorInboxViewModel {
     public private(set) var state: CreatorInboxState = .loading
     public var activeFilter: CreatorInboxFilter = .all
 
+    /// The thread showing beside the list.
+    @ObservationIgnored public var shownThreadId: String?
+    var toast: ToastMessage?
+
     private let api: APIClient
     private var threads: [PersonaThreadDTO] = []
     /// The thread opened beside the list from the filter it shows: it keeps its row there though it is read now.
@@ -123,8 +127,18 @@ public final class CreatorInboxViewModel {
     func threadModel(personaId: String, threadId: String) -> PersonaDmThreadViewModel {
         if let kept = threadModels[threadId] { return kept }
         let model = PersonaDmThreadViewModel(personaId: personaId, threadId: threadId, api: api)
+        model.onSendFailed = { [weak self] in self?.replyFailed(threadId: threadId) }
         threadModels[threadId] = model
         return model
+    }
+
+    /// A reply failed after another thread was opened: its own thread keeps the words and the reason, and the list says so.
+    private func replyFailed(threadId: String) {
+        guard shownThreadId != threadId else { return }
+        let row = threads.first { $0.id == threadId }.flatMap { Self.row($0, personaId: personaId) }
+        let name = [row?.displayName, row?.handle].compactMap(\.self).first { !$0.isEmpty }
+        let reply = name.map { "Your reply to \($0)" } ?? "A reply"
+        toast = ToastMessage(text: "\(reply) wasn't sent. It's still in the chat.", kind: .error)
     }
 
     public func selectFilter(_ filter: CreatorInboxFilter) {

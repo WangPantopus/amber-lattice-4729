@@ -5175,7 +5175,7 @@ private final class ChatComposerReturnKey {
     /// after Send, as it always has.
     func submit() {
         send()
-        guard UIDevice.current.userInterfaceIdiom == .pad || GCKeyboard.coalesced != nil else { return }
+        guard WideLayout.isPad || GCKeyboard.coalesced != nil else { return }
         // After the field has let the cursor go (and focus reads false), or setting it again changes nothing.
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) { [weak self] in self?.keepTyping() }
     }
