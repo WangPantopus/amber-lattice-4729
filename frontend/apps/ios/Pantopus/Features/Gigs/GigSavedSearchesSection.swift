@@ -90,6 +90,11 @@ struct GigSavedSearchRow: View {
     let row: GigSavedSearchRowContent
     let viewModel: GigSavedSearchesViewModel
 
+    /// Delete takes a tap in 44 points on a big screen. Beside the switch on a phone it keeps the 36 it had.
+    private var deleteReach: CGFloat {
+        WideLayout.isBigScreen ? 4 : 0
+    }
+
     var body: some View {
         HStack(alignment: .center, spacing: Spacing.s3) {
             VStack(alignment: .leading, spacing: 3) {
@@ -125,7 +130,7 @@ struct GigSavedSearchRow: View {
                 Icon(.trash2, size: 16, strokeWidth: 2, color: Theme.Color.error)
                     .frame(width: 36, height: 36)
                     .pointerHighlight(cornerRadius: Radii.md)
-                    .hitArea(horizontal: 4, vertical: 4)
+                    .hitArea(horizontal: deleteReach, vertical: deleteReach)
             }
             .buttonStyle(.plain)
             .accessibilityLabel("Delete saved search")

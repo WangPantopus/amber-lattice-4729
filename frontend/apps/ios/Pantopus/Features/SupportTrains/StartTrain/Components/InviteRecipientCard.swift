@@ -48,17 +48,26 @@ struct InviteRecipientCard: View {
                 .font(.system(size: 14, weight: .medium))
                 .foregroundStyle(Theme.Color.appText)
                 .frame(maxWidth: .infinity, alignment: .leading)
-            Button(action: onClear) {
-                Icon(.x, size: 12, color: Theme.Color.appTextSecondary)
-                    .frame(width: 32, height: 32)
-                    .contentShape(Rectangle())
-                    .pointerHighlight()
-            }
-            .accessibilityLabel("Clear recipient search")
-            .accessibilityIdentifier("startSupportTrainClearInviteSearch")
+            Button(action: onClear) { clearIcon }
+                .accessibilityLabel("Clear recipient search")
+                .accessibilityIdentifier("startSupportTrainClearInviteSearch")
         }
         .padding(.horizontal, Spacing.s3)
         .padding(.vertical, Spacing.s2)
+    }
+
+    /// It clears the name that was typed, so only a big screen gives it 44 points; a phone's takes the taps it did.
+    @ViewBuilder private var clearIcon: some View {
+        let icon = Icon(.x, size: 12, color: Theme.Color.appTextSecondary)
+            .frame(width: 32, height: 32)
+        if WideLayout.mayBeBigScreen {
+            let reach: CGFloat = WideLayout.isBigScreen ? 6 : 0
+            icon
+                .hitArea(horizontal: reach, vertical: reach)
+                .pointerHighlight()
+        } else {
+            icon
+        }
     }
 
     private var noMatchSection: some View {
