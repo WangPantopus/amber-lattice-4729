@@ -1254,11 +1254,11 @@ public final class ChatConversationViewModel {
     }
 
     /// Another window or tab on this chat took this composer's draft up and has sent it. Left here as it was, it has gone
-    /// with the message; words typed here since stay, as a message of their own.
+    /// with the message; words typed here since stay, as a message of their own, and so does an edit: no message takes one.
     private func letGoOfSentDraft() {
         guard let sent = ChatOutbox.shared.sentDrafts[draftId] else { return }
         draftId = Self.newClientMessageId()
-        guard let here = composerDraft(), sent.contains(where: here.holdsTheSame) else {
+        guard editingMessageId == nil, let here = composerDraft(), sent.contains(where: here.holdsTheSame) else {
             scheduleDraftSave()
             return
         }
