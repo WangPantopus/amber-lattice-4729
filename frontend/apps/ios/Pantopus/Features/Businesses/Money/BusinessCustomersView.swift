@@ -71,10 +71,22 @@ public struct BusinessCustomersView: View {
     }
 
     private func list(beside: Bool) -> some View {
+        ScrollViewReader { page in
+            rows(beside: beside)
+                .offersKeys(search: AppCommandAction(title: "Search by First Name") {
+                    page.scrollTo(Self.fieldMark)
+                    isSearching = true
+                })
+        }
+    }
+
+    private static let fieldMark = "businessCustomers.field"
+
+    private func rows(beside: Bool) -> some View {
         ScrollView {
             VStack(alignment: .leading, spacing: Spacing.s4) {
                 intro
-                searchField
+                searchField.id(Self.fieldMark)
                 chips
                 tagChips
                 stateBody(beside: beside)
@@ -88,7 +100,6 @@ public struct BusinessCustomersView: View {
         // Its own task: the iOS 18 SDK cancels a refresh task on redraw (PR 4536).
         .refreshable { await Task { await viewModel.refresh() }.value }
         .listKeys(people, opened: form.item?.id) { open($0, beside: beside) }
-        .offersKeys(search: AppCommandAction(title: "Search by First Name") { isSearching = true })
     }
 
     private var people: [BusinessCustomerDTO] {

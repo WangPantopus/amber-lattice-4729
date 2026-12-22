@@ -565,14 +565,15 @@ private struct ClaimHoursDayRow: View {
                     .foregroundStyle(Theme.Color.appTextSecondary)
                     .frame(minHeight: 44)
                     .contentShape(Rectangle())
+                    .pointerHighlightsWords()
             } else {
                 Icon(.x, size: 16, color: Theme.Color.appTextSecondary)
                     .frame(minWidth: 44, minHeight: 44)
                     .contentShape(Rectangle())
+                    .pointerHighlight()
             }
         }
         .buttonStyle(.plain)
-        .pointerHighlight()
         .accessibilityLabel("Remove \(Self.dayName(dayOfWeek))'s second opening")
     }
 

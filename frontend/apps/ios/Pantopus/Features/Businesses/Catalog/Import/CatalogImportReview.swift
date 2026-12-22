@@ -57,7 +57,7 @@ struct CatalogImportReview: View {
     /// `beside`: a tap on an item opens it beside the list.
     private func list(beside: Bool) -> some View {
         ScrollView {
-            LazyVStack(alignment: .leading, spacing: Spacing.s4) {
+            ListKeySections(spacing: Spacing.s4) {
                 heading
                 ForEach(Array(model.sections.enumerated()), id: \.offset) { _, section in
                     self.section(section.id, name: section.name, beside: beside)
@@ -120,25 +120,34 @@ struct CatalogImportReview: View {
                     .frame(minHeight: 36)
                     .pointerHighlightsWords()
             }
-            VStack(spacing: Spacing.s0) {
-                ForEach(lines) { line in
-                    // One view an item: the arrow keys scroll to the item, not to the line under it.
-                    VStack(spacing: Spacing.s0) {
-                        if let index = model.lines.firstIndex(where: { $0.id == line.id }) {
-                            CatalogImportRow(line: $model.lines[index], isOpen: beside && opened == line.id) {
-                                open(line.id, beside: beside)
-                            }
-                            .listKeyHighlight(line.id, cornerRadius: 0)
-                        }
-                        if line.id != lines.last?.id {
-                            Rectangle().fill(Theme.Color.appBorderSubtle).frame(height: 1).padding(.leading, 48)
-                        }
-                    }
+            Group {
+                // Lazy where the page around the categories isn't.
+                if WideLayout.mayBeBigScreen {
+                    LazyVStack(spacing: Spacing.s0) { rows(lines, beside: beside) }
+                } else {
+                    VStack(spacing: Spacing.s0) { rows(lines, beside: beside) }
                 }
             }
             .background(Theme.Color.appSurface)
             .clipShape(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
             .overlay(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous).stroke(Theme.Color.appBorder, lineWidth: 1))
+        }
+    }
+
+    private func rows(_ lines: [CatalogImportLine], beside: Bool) -> some View {
+        ForEach(lines) { line in
+            // One view an item: the arrow keys scroll to the item, not to the line under it.
+            VStack(spacing: Spacing.s0) {
+                if let index = model.lines.firstIndex(where: { $0.id == line.id }) {
+                    CatalogImportRow(line: $model.lines[index], isOpen: beside && opened == line.id) {
+                        open(line.id, beside: beside)
+                    }
+                    .listKeyHighlight(line.id, cornerRadius: 0)
+                }
+                if line.id != lines.last?.id {
+                    Rectangle().fill(Theme.Color.appBorderSubtle).frame(height: 1).padding(.leading, 48)
+                }
+            }
         }
     }
 

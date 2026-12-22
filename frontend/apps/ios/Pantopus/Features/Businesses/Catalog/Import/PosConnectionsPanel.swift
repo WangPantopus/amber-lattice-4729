@@ -10,9 +10,8 @@ import SwiftUI
 
 @MainActor
 struct PosConnectionsPanel: View {
-    let model: PosConnectionsModel
+    @Bindable var model: PosConnectionsModel
     let onOpenPayments: (@MainActor () -> Void)?
-    @State private var shop = ""
     @State private var leaving: PosConnectionDTO?
 
     var body: some View {
@@ -124,7 +123,7 @@ struct PosConnectionsPanel: View {
         if provider.needsShopDomain, !provider.connected {
             PantopusTextField(
                 "Your shop's address",
-                text: $shop,
+                text: $model.shop,
                 placeholder: "your-shop.myshopify.com",
                 keyboardType: .URL,
                 identifier: "posSync.shop"
@@ -136,10 +135,10 @@ struct PosConnectionsPanel: View {
             title: provider.needsReconnect ? "Connect again" : "Connect \(provider.label)",
             kind: .business,
             isLoading: model.busy == provider.provider,
-            isEnabled: !provider.needsShopDomain || provider.connected || !shop.trimmingCharacters(in: .whitespaces).isEmpty
+            isEnabled: !provider.needsShopDomain || provider.connected || !model.shop.trimmingCharacters(in: .whitespaces).isEmpty
         ) {
             Keyboard.close()
-            await model.connect(provider, shop: provider.needsShopDomain ? shop : nil)
+            await model.connect(provider, shop: provider.needsShopDomain ? model.shop : nil)
         }
         .accessibilityIdentifier("posSync.connect.\(provider.provider.rawValue)")
     }

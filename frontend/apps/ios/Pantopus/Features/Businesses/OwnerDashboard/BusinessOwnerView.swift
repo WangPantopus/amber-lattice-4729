@@ -1117,9 +1117,8 @@ struct OwnerSectionHeader: View {
             Spacer()
             if let actionLabel {
                 if let onAction {
-                    Button { onAction() } label: { actionContent(actionLabel) }
+                    Button { onAction() } label: { actionContent(actionLabel).pointerHighlight(outset: Spacing.s2) }
                         .buttonStyle(.plain)
-                        .pointerHighlight(outset: Spacing.s2)
                         .accessibilityIdentifier("businessOwner.section.\(title).action")
                 } else {
                     actionContent(actionLabel)
@@ -1157,9 +1156,8 @@ struct ManageServicesList: View {
     var body: some View {
         VStack(spacing: Spacing.s0) {
             ForEach(Array(shown.enumerated()), id: \.element.id) { index, service in
-                Button { onManage() } label: { row(service) }
+                Button { onManage() } label: { row(service).pointerRowHover() }
                     .buttonStyle(.plain)
-                    .pointerRowHover()
                 if index < shown.count - 1 {
                     Rectangle()
                         .fill(Theme.Color.appBorderSubtle)

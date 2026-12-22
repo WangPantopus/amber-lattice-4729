@@ -198,7 +198,7 @@ private extension CatalogImportSheet {
     /// Close drops a typed address and the photos without asking, so Esc is Close only while there are none.
     var leavesByKey: Bool {
         switch model.phase {
-        case .choosing: website.isEmpty && photos.isEmpty && !isAddingPhotos && !isLoadingDrop
+        case .choosing: website.isEmpty && tills.shop.isEmpty && photos.isEmpty && !isAddingPhotos && !isLoadingDrop
         case .publishing: false
         case .reading, .reviewing, .published: true
         }

@@ -54,7 +54,7 @@ struct MailCampaignComposerSheet: View {
         .background(Theme.Color.appBg)
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
         // A swipe never takes what was written with it: Close asks first.
-        .interactiveDismissDisabled(viewModel.isWorking || viewModel.hasUnsavedAnswers)
+        .interactiveDismissDisabled(viewModel.isWorking || hasUnsaved)
         .alert(viewModel.isEditingDraft ? "Discard your changes?" : "Discard this mailer?", isPresented: $asksToDiscard) {
             Button("Discard", role: .destructive) { onClose() }
             Button("Keep editing", role: .cancel) {}
@@ -136,8 +136,13 @@ struct MailCampaignComposerSheet: View {
 
     // MARK: - Header
 
+    /// What was typed or picked, or a photo dropped here and still being read.
+    private var hasUnsaved: Bool {
+        viewModel.hasUnsavedAnswers || isLoadingDrop
+    }
+
     private func close() {
-        if viewModel.hasUnsavedAnswers {
+        if hasUnsaved {
             asksToDiscard = true
         } else {
             onClose()

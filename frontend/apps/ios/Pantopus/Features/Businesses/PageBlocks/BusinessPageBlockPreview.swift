@@ -304,8 +304,7 @@ public struct BusinessPageBlockPreview: View {
             buttonLayout {
                 ForEach(Array(shown.enumerated()), id: \.offset) { index, button in
                     if forVisitors, let address = BusinessPageBlockButton.webAddress(button.url) {
-                        Link(destination: address) { pill(button, index: index, onDark: onDark) }
-                            .pointerLift(cornerRadius: Radii.sm)
+                        Link(destination: address) { pill(button, index: index, onDark: onDark).pointerLift(cornerRadius: Radii.sm) }
                             .accessibilityIdentifier("businessPageBlocks.buttonLink.\(index)")
                     } else {
                         pill(button, index: index, onDark: onDark)

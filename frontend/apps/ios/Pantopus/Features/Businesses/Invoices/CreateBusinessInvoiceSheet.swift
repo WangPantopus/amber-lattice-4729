@@ -31,7 +31,8 @@ struct CreateBusinessInvoiceSheet: View {
     var onOpenPayouts: (@MainActor () -> Void)?
 
     @State private var toast: ToastMessage?
-    /// What was filled in as it opened: a booking's pay-link comes with its lines and who it is for.
+    /// What has nothing left to lose: the form as it opened (a booking's pay-link comes with its lines and who it is
+    /// for), then what was typed for a link that is made.
     @State private var asOpened: [String]?
 
     var body: some View {
@@ -83,7 +84,7 @@ struct CreateBusinessInvoiceSheet: View {
         // Cancel drops what was typed without asking, so Esc is Cancel only while nothing was.
         .closesOnEscape(
             closeTitle,
-            enabled: !viewModel.isSending && (viewModel.madePayLink != nil || viewModel.typed == asOpened),
+            enabled: !viewModel.isSending && viewModel.typed == asOpened,
             perform: close
         )
         .sendsOnCommandReturn(
@@ -92,6 +93,7 @@ struct CreateBusinessInvoiceSheet: View {
             isSending: viewModel.isSending
         ) { Task { await send() } }
         .onAppear { if asOpened == nil { asOpened = viewModel.typed } }
+        .onChange(of: viewModel.madePayLink == nil) { _, _ in asOpened = viewModel.typed }
         .task { await viewModel.load() }
         .onChange(of: viewModel.recipientQuery) { _, _ in viewModel.searchRecipients() }
     }
@@ -351,8 +353,9 @@ struct CreateBusinessInvoiceSheet: View {
 extension BusinessSendViewModel {
     /// Everything typed in its tabs: a form as it opened has nothing to lose.
     var typed: [String] {
-        let fields = [taxText, memo, recipientQuery, customerLabel, recipientEmail] + lineItems.flatMap { [$0.description, $0.amount] }
-        return fields.filter { !$0.isEmpty }
+        // Every line starts at a quantity of 1.
+        let lines = lineItems.flatMap { [$0.description, $0.amount, $0.quantity == "1" ? "" : $0.quantity] }
+        return ([taxText, memo, recipientQuery, customerLabel, recipientEmail] + lines).filter { !$0.isEmpty }
     }
 
     /// The open tab's own button can be used.

@@ -67,6 +67,7 @@ struct BusinessInboxRoomCard: View {
             }
             .padding(14)
             .contentShape(Rectangle())
+            .pointerCardHover()
         }
         .buttonStyle(.plain)
         .background(Theme.Color.appSurface)
@@ -75,7 +76,6 @@ struct BusinessInboxRoomCard: View {
             RoundedRectangle(cornerRadius: Radii.lg, style: .continuous)
                 .stroke(isOpen ? Theme.Color.business : Theme.Color.appBorder, lineWidth: isOpen ? 2 : 1)
         )
-        .pointerCardHover()
         .accessibilityAddTraits(isOpen ? .isSelected : [])
         .accessibilityIdentifier("businessInbox.room.\(room.id)")
     }

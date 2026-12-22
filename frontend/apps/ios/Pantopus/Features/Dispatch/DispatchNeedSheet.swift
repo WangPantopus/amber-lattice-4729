@@ -384,16 +384,19 @@ extension DispatchNeedSheet {
                 DispatchChipRow {
                     ForEach(DispatchNeedModel.When.allCases) { choice in
                         let on = model.when == choice
-                        Button(choice.label) { model.when = on ? nil : choice }
-                            .scaledFont(13.5, weight: .medium)
-                            .foregroundStyle(on ? Theme.Color.appTextInverse : Theme.Color.appText)
-                            .padding(.horizontal, Spacing.s3)
-                            .frame(minHeight: 36)
-                            .background(on ? Theme.Color.primarySolid : Theme.Color.appSurfaceSunken, in: Capsule())
-                            .pointerLift(cornerRadius: Radii.pill)
-                            .buttonStyle(.plain)
-                            .accessibilityAddTraits(on ? .isSelected : [])
-                            .accessibilityIdentifier("dispatch.need.when.\(choice.rawValue)")
+                        Button { model.when = on ? nil : choice } label: {
+                            Text(choice.label)
+                                .scaledFont(13.5, weight: .medium)
+                                .foregroundStyle(on ? Theme.Color.appTextInverse : Theme.Color.appText)
+                                .padding(.horizontal, Spacing.s3)
+                                .frame(minHeight: 36)
+                                .background(on ? Theme.Color.primarySolid : Theme.Color.appSurfaceSunken, in: Capsule())
+                                .contentShape(Capsule())
+                                .pointerLift(cornerRadius: Radii.pill)
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityAddTraits(on ? .isSelected : [])
+                        .accessibilityIdentifier("dispatch.need.when.\(choice.rawValue)")
                     }
                 }
             }

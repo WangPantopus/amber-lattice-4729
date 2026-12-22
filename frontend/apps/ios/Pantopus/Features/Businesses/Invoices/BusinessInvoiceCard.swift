@@ -63,9 +63,8 @@ struct BusinessInvoiceCard: View {
     private var everything: some View {
         VStack(alignment: .leading, spacing: Spacing.s2) {
             if let paymentId = row.paymentId, let onOpenPayment {
-                Button { onOpenPayment(paymentId) } label: { summary(opens: true) }
+                Button { onOpenPayment(paymentId) } label: { summary(opens: true).pointerRowHover(outset: Spacing.s2) }
                     .buttonStyle(.plain)
-                    .pointerRowHover(outset: Spacing.s2)
                     .accessibilityHint("Opens the payment")
                     .accessibilityIdentifier("businessInvoices.open.\(row.id)")
             } else {

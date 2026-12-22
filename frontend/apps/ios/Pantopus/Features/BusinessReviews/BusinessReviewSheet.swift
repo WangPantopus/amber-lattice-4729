@@ -87,8 +87,13 @@ struct BusinessReviewSheet: View {
         .frame(idealHeight: cardHeight)
         .presentationDetentsFittingContentOnIPad([.large], dragIndicator: .visible)
         .accessibilityIdentifier("reviewSheet")
-        // What was written is kept for the next time, so Esc closes it as Cancel does.
-        .closesOnEscape(model.posted == nil ? "Cancel" : "Done", enabled: !model.isPosting, perform: leave)
+        .closesOnEscape(model.posted == nil ? "Cancel" : "Done", enabled: leavesByKey, perform: leave)
+    }
+
+    /// A review not posted yet is kept for the next time. Once it is, photos that didn't go with it are kept nowhere else.
+    private var leavesByKey: Bool {
+        guard !model.isPosting else { return false }
+        return model.posted == nil || (model.photos.isEmpty && !model.isReadingPhotos)
     }
 
     private func leave() {

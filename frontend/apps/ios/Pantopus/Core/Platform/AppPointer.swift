@@ -27,6 +27,14 @@ extension View {
         modifier(PointerEffect(effect: .highlight, cornerRadius: cornerRadius))
     }
 
+    /// The highlight for an icon or a few words drawn without a frame of their own (a small ✕, "Void link"): the platter
+    /// goes `outset` past them on every side, and the layout stays as it was. Put it before their `hitArea`.
+    func pointerHighlight(outset: CGFloat) -> some View {
+        padding(outset)
+            .pointerHighlight(cornerRadius: Radii.md)
+            .padding(-outset)
+    }
+
     /// A small filled control or tile (a solid button, a photo tile, an icon tile) lifts a little under the pointer,
     /// with a soft shadow, the pointer sliding under it. Put it after the control's background and clip shape, with its
     /// own corner radius. A large card with text and buttons of its own takes `pointerCardHover` instead, so the
@@ -35,12 +43,10 @@ extension View {
         modifier(PointerEffect(effect: .lift, cornerRadius: cornerRadius))
     }
 
-    /// The highlight for an icon or a few words drawn without a frame of their own (a small ✕, "Void link"): the platter
-    /// goes `outset` past them on every side, and the layout stays as it was. Put it before their `hitArea`.
-    func pointerHighlight(outset: CGFloat) -> some View {
-        padding(outset)
-            .pointerHighlight(cornerRadius: Radii.md)
-            .padding(-outset)
+    /// One of a pair or a row of choices (List | Map, a timer): it lifts while it is the chosen, filled one, and takes the
+    /// highlight otherwise. Only the effect changes when it is picked, never the view.
+    func pointerControl(filled: Bool, cornerRadius: CGFloat = Radii.lg) -> some View {
+        modifier(PointerEffect(effect: filled ? .lift : .highlight, cornerRadius: cornerRadius))
     }
 
     /// A list row tints while the pointer is over it (the whole row, edge to edge of the row's frame), the way rows

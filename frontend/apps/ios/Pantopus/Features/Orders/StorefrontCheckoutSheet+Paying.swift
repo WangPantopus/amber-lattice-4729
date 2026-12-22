@@ -158,16 +158,18 @@ extension StorefrontCheckoutSheet {
                         keyboardType: .decimalPad,
                         identifier: "checkout.tip.amount"
                     )
-                    Button("Set") {
+                    Button {
                         Keyboard.close()
                         typesTip = false
                         model.setTip(BusinessMoneyFormat.cents(fromDollars: tipText).map { .custom(cents: $0) } ?? .none)
+                    } label: {
+                        Text("Set")
+                            .scaledFont(14, weight: .semibold)
+                            .foregroundStyle(Theme.Color.business)
+                            .frame(minWidth: 44, minHeight: 44)
+                            .contentShape(Rectangle())
+                            .pointerHighlight(cornerRadius: Radii.md)
                     }
-                    .scaledFont(14, weight: .semibold)
-                    .foregroundStyle(Theme.Color.business)
-                    .frame(minWidth: 44, minHeight: 44)
-                    .pointerHighlight(cornerRadius: Radii.md)
-                    .contentShape(Rectangle())
                     .accessibilityIdentifier("checkout.tip.set")
                 }
             }

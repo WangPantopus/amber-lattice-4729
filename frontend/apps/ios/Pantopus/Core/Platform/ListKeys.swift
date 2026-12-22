@@ -42,6 +42,23 @@ extension View {
     }
 }
 
+/// A page of several lists or grids one under the other, for `listKeys`: a plain stack where there are keys, since a lazy one
+/// can't be scrolled to a row of a list it hasn't made yet, or has let go. Its lists and grids stay lazy. A phone keeps the
+/// lazy stack.
+struct ListKeySections<Content: View>: View {
+    var spacing: CGFloat = Spacing.s0
+    @ViewBuilder let content: () -> Content
+
+    var body: some View {
+        if WideLayout.mayBeBigScreen {
+            VStack(alignment: .leading, spacing: spacing, content: content)
+                .frame(maxWidth: .infinity, alignment: .leading)
+        } else {
+            LazyVStack(alignment: .leading, spacing: spacing, content: content)
+        }
+    }
+}
+
 private extension EnvironmentValues {
     /// What ↑ ↓ are on in this list; nil for nothing.
     @Entry var listKeyRow: String?

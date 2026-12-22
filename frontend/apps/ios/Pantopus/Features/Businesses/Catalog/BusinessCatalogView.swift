@@ -262,8 +262,10 @@ public struct BusinessCatalogView: View {
             }
             .padding(.horizontal, Spacing.s4)
             .padding(.top, Spacing.s3)
-            .padding(.bottom, 96)
+            .padding(.bottom, WideLayout.mayBeBigScreen ? Spacing.s0 : 96)
         }
+        // The room of the bar over the list's end, as an inset: the arrow keys scroll an item clear of it.
+        .safeAreaPadding(.bottom, WideLayout.mayBeBigScreen ? 96 : Spacing.s0)
         .refreshable { await viewModel.refresh() }
         .accessibilityIdentifier("businessCatalog.list")
         .listKeys(content.items, opened: form.item?.id) { open(.edit($0), beside: beside) }

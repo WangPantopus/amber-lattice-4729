@@ -176,24 +176,12 @@ struct OrderBookShopView: View {
     @FocusState private var fieldFocused: Bool
 
     var body: some View {
-        ScrollView {
-            LazyVStack(alignment: .leading, spacing: Spacing.s3) {
-                searchBox
-                chips
-                shortcuts
-                if model.intent == .quote, DispatchFlags.shared.isOn {
-                    dispatchCard
-                }
-                results
-            }
-            .padding(.horizontal, Spacing.s4)
-            .padding(.top, Spacing.s3)
-            .padding(.bottom, Spacing.s10)
+        ScrollViewReader { page in
+            list.offersKeys(search: AppCommandAction(title: "Search Food, Items and Businesses") {
+                page.scrollTo(Self.boxMark)
+                fieldFocused = true
+            })
         }
-        .scrollDismissesKeyboard(.interactively)
-        .refreshable { await model.search() }
-        .listKeys(lines: resultLines, open: openResult)
-        .offersKeys(search: AppCommandAction(title: "Search Food, Items and Businesses") { fieldFocused = true })
         .background(Theme.Color.appBg)
         .navigationTitle("Order, book & shop")
         .navigationBarTitleDisplayMode(.inline)
@@ -209,6 +197,28 @@ struct OrderBookShopView: View {
             DispatchNeedSheet(homeId: nil) { asking = false }
         }
         .accessibilityIdentifier("orderBookShop")
+    }
+
+    private static let boxMark = "orderBookShop.box"
+
+    private var list: some View {
+        ScrollView {
+            ListKeySections(spacing: Spacing.s3) {
+                searchBox.id(Self.boxMark)
+                chips
+                shortcuts
+                if model.intent == .quote, DispatchFlags.shared.isOn {
+                    dispatchCard
+                }
+                results
+            }
+            .padding(.horizontal, Spacing.s4)
+            .padding(.top, Spacing.s3)
+            .padding(.bottom, Spacing.s10)
+        }
+        .scrollDismissesKeyboard(.interactively)
+        .refreshable { await model.search() }
+        .listKeys(lines: resultLines, open: openResult)
     }
 
     // MARK: Search box

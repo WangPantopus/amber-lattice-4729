@@ -111,6 +111,8 @@ struct ServiceBookingFlow: View {
                             .accessibilityIdentifier("serviceBooking.cancel")
                     }
                 }
+                // Its first page's own key: the pages opened over it, the chat with the business too, go back with theirs.
+                .closesOnEscape(start.isBooked ? "Close" : "Cancel", perform: onClose)
                 .navigationDestination(for: SchedulingRoute.self) { screen($0) }
         }
         // A cover over a page that may be open beside a list: its screens aren't, so they keep their Back and title.
@@ -120,8 +122,6 @@ struct ServiceBookingFlow: View {
             if new.isEmpty, case .inviteeConfirmed? = old.last { onClose() }
         }
         .accessibilityIdentifier("serviceBooking")
-        // Its own first page; the pages after it go back with their own.
-        .closesOnEscape(start.isBooked ? "Close" : "Cancel", enabled: path.isEmpty, perform: onClose)
     }
 
     /// Each screen keeps the reading column on a big screen, as a tab's pushed screens do: this cover has its own stack,

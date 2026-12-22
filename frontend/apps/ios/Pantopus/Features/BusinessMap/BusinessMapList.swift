@@ -163,6 +163,7 @@ struct BusinessMapListContent: View {
             ForEach(list.items) { item in
                 BusinessItemRow(item: item) { open(item) }
                     .listKeyHighlight(item.id, cornerRadius: 0)
+                    .onAppear { if item.id == list.items.last?.id { list.loadMore() } }
             }
             if list.failed {
                 retryRow
@@ -203,17 +204,23 @@ struct BusinessMapListContent: View {
         } else {
             if list.isSearching {
                 ForEach(list.results) { result in
-                    if let marker = marker(of: result) {
-                        row(.business(marker))
-                    } else {
-                        BusinessMapRow(result: result, map: map) { actions.openBusiness(result.businessUserId) }
-                            .listKeyHighlight(result.id, cornerRadius: 0)
+                    Group {
+                        if let marker = marker(of: result) {
+                            row(.business(marker))
+                        } else {
+                            BusinessMapRow(result: result, map: map) { actions.openBusiness(result.businessUserId) }
+                                .listKeyHighlight(result.id, cornerRadius: 0)
+                        }
                     }
+                    .onAppear { if list.listings.isEmpty, result.id == list.results.last?.id { list.loadMore() } }
                 }
             } else {
                 ForEach(inView) { marker in row(.business(marker)) }
             }
-            ForEach(list.listings) { found in row(.listing(BusinessMapListingRef(found)), servesArea: found.servesArea, city: found.city) }
+            ForEach(list.listings) { found in
+                row(.listing(BusinessMapListingRef(found)), servesArea: found.servesArea, city: found.city)
+                    .onAppear { if found.id == list.listings.last?.id { list.loadMore() } }
+            }
             if list.failed {
                 retryRow
             } else if list.loading, list.listings.isEmpty {

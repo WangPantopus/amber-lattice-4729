@@ -326,16 +326,14 @@ extension BusinessCustomerHistorySheet {
         .contentShape(Rectangle())
 
         if opensPayment, let paymentId = entry.paymentId {
-            Button { paymentTarget = MoneyPaymentTarget(id: paymentId) } label: { content }
+            Button { paymentTarget = MoneyPaymentTarget(id: paymentId) } label: { content.pointerRowHover() }
                 .buttonStyle(.plain)
-                .pointerRowHover()
                 .accessibilityElement(children: .combine)
                 .accessibilityAddTraits(.isButton)
                 .accessibilityIdentifier("customerHistory.payment.\(paymentId)")
         } else if opensChat, let roomId = entry.chatRoomId {
-            Button { Task { await openChat(roomId: roomId) } } label: { content }
+            Button { Task { await openChat(roomId: roomId) } } label: { content.pointerRowHover() }
                 .buttonStyle(.plain)
-                .pointerRowHover()
                 .accessibilityElement(children: .combine)
                 .accessibilityAddTraits(.isButton)
                 .accessibilityHint("Opens the quote's chat")

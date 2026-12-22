@@ -176,7 +176,12 @@ struct MyOrdersView: View {
                 }
                 if !viewModel.past.isEmpty {
                     header("Past orders")
-                    ForEach(viewModel.past) { row($0, beside: beside).listKeyHighlight($0.id) }
+                    ForEach(viewModel.past) { order in
+                        row(order, beside: beside)
+                            .listKeyHighlight(order.id)
+                            // As the last one shows, so ↓ goes on into the next page.
+                            .onAppear { if order.id == viewModel.past.last?.id { Task { await viewModel.loadMore() } } }
+                    }
                 }
                 if viewModel.hasMore {
                     Shimmer(height: 92, cornerRadius: Radii.lg)

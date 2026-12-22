@@ -136,9 +136,8 @@ struct LocationHolidaySection: View {
                     .frame(maxWidth: .infinity, alignment: .leading)
             }
             ForEach(viewModel.holidays) { day in
-                Button { if let draft = HolidayDraft(day) { onEdit(draft) } } label: { row(day) }
+                Button { if let draft = HolidayDraft(day) { onEdit(draft) } } label: { row(day).pointerRowHover(outset: Spacing.s2) }
                     .buttonStyle(.plain)
-                    .pointerRowHover(outset: Spacing.s2)
                     .disabled(!viewModel.canEditHours)
                     .accessibilityIdentifier("locationEditor.holiday.\(day.date)")
             }

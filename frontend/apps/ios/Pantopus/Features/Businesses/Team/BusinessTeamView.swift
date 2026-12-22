@@ -358,10 +358,11 @@ private struct MemberRowCard: View {
             if let onOpenProfile {
                 // The member's photo and name open their profile; the role menu stays on its own button.
                 Button { onOpenProfile(row.userId) } label: {
-                    identity.contentShape(Rectangle())
+                    identity
+                        .contentShape(Rectangle())
+                        .pointerRowHover(outset: Spacing.s2)
                 }
                 .buttonStyle(.plain)
-                .pointerRowHover(outset: Spacing.s2)
                 .accessibilityElement(children: .combine)
                 .accessibilityHint("Opens their profile")
             } else {
