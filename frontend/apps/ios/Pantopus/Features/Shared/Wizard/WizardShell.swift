@@ -165,6 +165,7 @@ public struct WizardShell<Content: View>: View {
             // Beside a preview the step takes its share; beside the steps' list alone it keeps a reading width,
             // centered in the room left. Elsewhere it takes the column, as every wizard's step does.
             stepScroll
+                .environment(\.livePreviewIsShown, showsPreview)
                 .frame(width: showsPreview ? layout.step : nil)
                 .frame(maxWidth: showsRail && !showsPreview ? WizardWideLayout.stepReadingWidth : nil)
                 .frame(maxWidth: .infinity)

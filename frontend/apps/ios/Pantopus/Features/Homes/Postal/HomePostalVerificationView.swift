@@ -23,7 +23,8 @@ struct HomePostalVerificationView: View {
             // Where the page holds two columns: what this is and where the card goes on the left, what to do now (the
             // code, the address, the steps) on the right. One column (phones, narrow windows) keeps this order.
             WideColumns { columns }
-                .padding(Spacing.s5)
+                .wideColumnsMargins(Spacing.s5)
+                .padding(.vertical, Spacing.s5)
                 .frame(maxWidth: .infinity, alignment: .leading)
         }
         .scrollDismissesKeyboard(.interactively)
@@ -93,7 +94,11 @@ struct HomePostalVerificationView: View {
             section(oneTapSteps, .trailing, order: 3, gap: Spacing.s4)
         } else if let status = viewModel.status {
             section(VStack(alignment: .leading, spacing: Spacing.s5) { postcardStatus(status) }, .leading, order: 2)
-            section(VStack(alignment: .leading, spacing: Spacing.s5) { currentActions(status) }, .trailing, order: 3)
+            // The card as it will be addressed, while its address is typed beside it.
+            if status.canRequest, WideLayout.isBigScreen {
+                section(writtenPostcard, .leading, order: 3)
+            }
+            section(VStack(alignment: .leading, spacing: Spacing.s5) { currentActions(status) }, .trailing, order: 4)
         } else {
             section(
                 Button("Try again") { Task { await viewModel.open() } }
@@ -245,6 +250,19 @@ struct HomePostalVerificationView: View {
         }
     }
 
+    /// Addressed as the real one is, to whoever lives there.
+    private var writtenPostcard: some View {
+        let address = viewModel.address
+        return Postcard(
+            recipientName: "Current Resident",
+            street: [address.line1, address.line2].filter { !$0.isEmpty }.joined(separator: ", "),
+            cityZip: [address.city, [address.state, address.postalCode].filter { !$0.isEmpty }.joined(separator: " ")]
+                .filter { !$0.isEmpty }.joined(separator: ", ")
+        )
+        .frame(maxWidth: .infinity)
+        .accessibilityIdentifier("homePostalWrittenCard")
+    }
+
     private var mailingForm: some View {
         VStack(alignment: .leading, spacing: Spacing.s3) {
             Text("Confirm your mailing address").scaledFont(20, weight: .semibold)
@@ -261,27 +279,30 @@ struct HomePostalVerificationView: View {
                 contentType: .streetAddressLine2,
                 identifier: "homePostalLine2"
             )
-            PantopusTextField(
-                "City",
-                text: $viewModel.address.city,
-                isRequired: true,
-                contentType: .addressCity,
-                identifier: "homePostalCity"
-            )
-            PantopusTextField(
-                "State",
-                text: $viewModel.address.state,
-                isRequired: true,
-                contentType: .addressState,
-                identifier: "homePostalState"
-            )
-            PantopusTextField(
-                "ZIP or postal code",
-                text: $viewModel.address.postalCode,
-                isRequired: true,
-                contentType: .postalCode,
-                identifier: "homePostalZip"
-            )
+            // One row where they fit, as an address is written; under each other on a phone.
+            FittingColumns(minimum: 136, most: 3, spacing: Spacing.s3) {
+                PantopusTextField(
+                    "City",
+                    text: $viewModel.address.city,
+                    isRequired: true,
+                    contentType: .addressCity,
+                    identifier: "homePostalCity"
+                )
+                PantopusTextField(
+                    "State",
+                    text: $viewModel.address.state,
+                    isRequired: true,
+                    contentType: .addressState,
+                    identifier: "homePostalState"
+                )
+                PantopusTextField(
+                    "ZIP or postal code",
+                    text: $viewModel.address.postalCode,
+                    isRequired: true,
+                    contentType: .postalCode,
+                    identifier: "homePostalZip"
+                )
+            }
             PantopusTextField(
                 "Country",
                 text: $viewModel.address.country,

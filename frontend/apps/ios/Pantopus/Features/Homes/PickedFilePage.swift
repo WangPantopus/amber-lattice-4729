@@ -16,6 +16,10 @@ struct PickedFilePage: View {
     let filename: String
     /// Said in its place for a file that can't be drawn (a spreadsheet).
     let unavailable: String
+    /// The tallest its page is drawn, whole.
+    var tallest: CGFloat = 460
+    /// A tap opens it over the whole screen (`PickedFileViewer`).
+    var opens = false
 
     private struct Drawn {
         var image: UIImage?
@@ -24,15 +28,28 @@ struct PickedFilePage: View {
 
     /// The file is drawn once when it changes, away from the main thread, not each time a field is typed in.
     @State private var drawn: Drawn?
+    @State private var showsWhole = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: Spacing.s2) {
-            page
+            if opens, drawn?.image != nil {
+                Button { showsWhole = true } label: {
+                    page.pointerCardHover(cornerRadius: Radii.lg)
+                }
+                .buttonStyle(.plain)
+                .accessibilityHint("Opens it larger")
+                .accessibilityIdentifier("pickedFileOpen")
+            } else {
+                page
+            }
             if let drawn, drawn.pages > 1 {
                 Text("Page 1 of \(drawn.pages)")
                     .pantopusTextStyle(.caption)
                     .foregroundStyle(Theme.Color.appTextSecondary)
             }
+        }
+        .fullScreenCover(isPresented: $showsWhole) {
+            PickedFileViewer(data: data, mimeType: mimeType, filename: filename) { showsWhole = false }
         }
         .task(id: data) {
             drawn = nil
@@ -49,7 +66,7 @@ struct PickedFilePage: View {
                 .resizable()
                 .scaledToFit()
                 // A tall page keeps to about a screenful, whole; a wide photo takes the column.
-                .frame(maxWidth: .infinity, maxHeight: 460)
+                .frame(maxWidth: .infinity, maxHeight: tallest)
                 .padding(Spacing.s3)
                 .background(Theme.Color.appSurfaceSunken)
                 .clipShape(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))

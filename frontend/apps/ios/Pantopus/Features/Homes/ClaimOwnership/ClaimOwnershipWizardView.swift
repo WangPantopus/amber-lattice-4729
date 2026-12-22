@@ -67,69 +67,76 @@ public struct ClaimOwnershipWizardView: View {
     }
 
     private var wizard: some View {
-        WizardShell(model: viewModel, scrollResetID: viewModel.currentStep) {
-            stepContent
+        shell
+            .onChange(of: viewModel.pendingEvent) { _, event in
+                handle(event)
+            }
+            .onChange(of: viewModel.currentStep) { _, step in
+                Analytics.track(.screenClaimOwnershipStepViewed(stepName: step.rawValue))
+            }
+            // Not `.task`: the view model counts appearances and loads on its own task (see `appeared()`).
+            .onAppear {
+                viewModel.appeared()
+                Analytics.track(.screenClaimOwnershipStepViewed(stepName: viewModel.currentStep.rawValue))
+            }
+            .onDisappear { viewModel.disappeared() }
+            .onChange(of: viewModel.hasCurrentSession) { _, current in if !current { viewModel.retire() } }
+            .alert(
+                "Request sent",
+                isPresented: Binding(
+                    get: { viewModel.askRequestConfirmation != nil },
+                    set: { if !$0 { viewModel.acknowledgeAskConfirmation() } }
+                )
+            ) {
+                Button("OK") { viewModel.acknowledgeAskConfirmation() }
+            } message: {
+                Text(viewModel.askRequestConfirmation ?? "")
+            }
+            .alert(
+                "Could not send request",
+                isPresented: Binding(
+                    get: { viewModel.askRequestError != nil },
+                    set: { if !$0 { viewModel.acknowledgeAskError() } }
+                )
+            ) {
+                Button("OK", role: .cancel) { viewModel.acknowledgeAskError() }
+            } message: {
+                Text(viewModel.askRequestError ?? "")
+            }
+            .alert(
+                "Unable to submit",
+                isPresented: Binding(
+                    get: { viewModel.blockedByOtherClaimPrompt != nil },
+                    set: { if !$0 { viewModel.dismissBlockedByOtherClaim() } }
+                )
+            ) {
+                Button("OK", role: .cancel) { viewModel.dismissBlockedByOtherClaim() }
+                Button("Search homes") { viewModel.openFindHomeFromBlockedClaim() }
+            } message: {
+                Text(viewModel.blockedByOtherClaimPrompt ?? "")
+            }
+            .alert(
+                viewModel.routingWarning?.title ?? "",
+                isPresented: Binding(
+                    get: { viewModel.routingWarning != nil },
+                    set: { if !$0 { viewModel.acknowledgeRoutingWarning() } }
+                )
+            ) {
+                Button("Continue") { viewModel.acknowledgeRoutingWarning() }
+                    .accessibilityIdentifier("claimOwnership_routingWarningContinue")
+            } message: {
+                Text(viewModel.routingWarning?.message ?? "")
+            }
+            .accessibilityIdentifier("claimOwnershipWizard")
+    }
+
+    /// The upload step has the picked document beside it on a big screen; the other steps keep the room.
+    private var shell: WizardShell<some View> {
+        let shell = WizardShell(model: viewModel, scrollResetID: viewModel.currentStep) { stepContent }
+        guard viewModel.currentStep == .upload else { return shell }
+        return shell.livePreview {
+            ClaimFilesBeside(files: viewModel.activeSlots.compactMap { viewModel.slots[$0]?.pickedFile })
         }
-        .onChange(of: viewModel.pendingEvent) { _, event in
-            handle(event)
-        }
-        .onChange(of: viewModel.currentStep) { _, step in
-            Analytics.track(.screenClaimOwnershipStepViewed(stepName: step.rawValue))
-        }
-        // Not `.task`: the view model counts appearances and loads on its own task (see `appeared()`).
-        .onAppear {
-            viewModel.appeared()
-            Analytics.track(.screenClaimOwnershipStepViewed(stepName: viewModel.currentStep.rawValue))
-        }
-        .onDisappear { viewModel.disappeared() }
-        .onChange(of: viewModel.hasCurrentSession) { _, current in if !current { viewModel.retire() } }
-        .alert(
-            "Request sent",
-            isPresented: Binding(
-                get: { viewModel.askRequestConfirmation != nil },
-                set: { if !$0 { viewModel.acknowledgeAskConfirmation() } }
-            )
-        ) {
-            Button("OK") { viewModel.acknowledgeAskConfirmation() }
-        } message: {
-            Text(viewModel.askRequestConfirmation ?? "")
-        }
-        .alert(
-            "Could not send request",
-            isPresented: Binding(
-                get: { viewModel.askRequestError != nil },
-                set: { if !$0 { viewModel.acknowledgeAskError() } }
-            )
-        ) {
-            Button("OK", role: .cancel) { viewModel.acknowledgeAskError() }
-        } message: {
-            Text(viewModel.askRequestError ?? "")
-        }
-        .alert(
-            "Unable to submit",
-            isPresented: Binding(
-                get: { viewModel.blockedByOtherClaimPrompt != nil },
-                set: { if !$0 { viewModel.dismissBlockedByOtherClaim() } }
-            )
-        ) {
-            Button("OK", role: .cancel) { viewModel.dismissBlockedByOtherClaim() }
-            Button("Search homes") { viewModel.openFindHomeFromBlockedClaim() }
-        } message: {
-            Text(viewModel.blockedByOtherClaimPrompt ?? "")
-        }
-        .alert(
-            viewModel.routingWarning?.title ?? "",
-            isPresented: Binding(
-                get: { viewModel.routingWarning != nil },
-                set: { if !$0 { viewModel.acknowledgeRoutingWarning() } }
-            )
-        ) {
-            Button("Continue") { viewModel.acknowledgeRoutingWarning() }
-                .accessibilityIdentifier("claimOwnership_routingWarningContinue")
-        } message: {
-            Text(viewModel.routingWarning?.message ?? "")
-        }
-        .accessibilityIdentifier("claimOwnershipWizard")
     }
 
     @ViewBuilder

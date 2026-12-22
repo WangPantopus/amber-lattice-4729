@@ -691,3 +691,16 @@ public struct ClaimRoutingWarning: Sendable, Equatable {
         self.message = message
     }
 }
+
+extension ClaimOwnershipWizardViewModel: WizardStepNaming {
+    /// The steps' short names, listed down the left of the wizard on a big screen (`WizardShell`).
+    var stepNames: [String] {
+        verificationType.steps.map { step in
+            switch step {
+            case .start: "Your home"
+            case .upload: isBillCheck ? "Your bill" : "Your document"
+            case .success: "Sent for review"
+            }
+        }
+    }
+}

@@ -42,11 +42,14 @@ struct ClaimUploadStepContent: View {
     var documentOptions: [ClaimDocumentOption] = []
     var selectedDocumentType: String?
     var submitError: String?
-    /// The files picked so far, shown beside the slots on a big screen.
+    /// The files picked so far, shown under the step on a big screen too narrow for the wizard's own preview beside it.
     var pickedFiles: [ClaimPickedFile] = []
     var onPick: (String) -> Void = { _ in }
     var onRemove: (String) -> Void = { _ in }
     var onSelectDocumentType: (String) -> Void = { _ in }
+
+    /// The wizard shows the files beside the step already.
+    @Environment(\.livePreviewIsShown) private var showsPreviewBeside
 
     private var attachedCount: Int {
         slots.filter(\.state.isAttached).count
@@ -94,7 +97,7 @@ struct ClaimUploadStepContent: View {
                 .padding(.top, Spacing.s4)
                 .placeColumn(.trailing, order: 6, trimsTop: Spacing.s4)
         }
-        if WideLayout.isBigScreen {
+        if WideLayout.isBigScreen, !showsPreviewBeside {
             ForEach(Array(pickedFiles.enumerated()), id: \.offset) { index, file in
                 ClaimFilePreview(file: file)
                     .padding(.top, Spacing.s4)
