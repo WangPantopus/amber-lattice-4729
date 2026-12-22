@@ -99,9 +99,9 @@ struct DiscoveryEmptyCard: View {
                 }
                 .buttonStyle(.plain)
                 if let secondaryTitle, let secondaryAction {
+                    // Its one use, "Get notified when times open", does nothing yet, so it stays flat under the pointer.
                     Button(action: secondaryAction) {
                         actionLabel(secondaryTitle, icon: secondaryIcon, filled: false)
-                            .pointerLift(cornerRadius: Radii.lg)
                     }
                     .buttonStyle(.plain)
                 }
