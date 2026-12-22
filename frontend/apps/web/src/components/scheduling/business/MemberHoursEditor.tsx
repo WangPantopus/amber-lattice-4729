@@ -9,7 +9,7 @@
 // override · blocked · inherits (read-only) · saving · loading.
 
 import { useCallback, useEffect, useMemo, useState } from "react";
-import Link from "next/link";
+import Link from "@/components/scheduling/OwnerLink";
 import {
   Ban,
   CalendarClock,
@@ -30,6 +30,7 @@ import type {
   TeamAvailability,
 } from "@pantopus/types";
 import { PillarThemeProvider } from "@/components/scheduling/PillarThemeProvider";
+import { SchedulingOwnerProvider } from "@/components/scheduling/SchedulingOwnerProvider";
 import {
   detectTimezone,
   zoneLabel,
@@ -47,6 +48,7 @@ import {
   PrimaryButton,
   Skeleton,
 } from "./ui";
+import AccessNeeded from "@/components/scheduling/AccessNeeded";
 import { useBusinessOwner } from "./owner";
 import { rosterFromMembers, type TeamMemberView } from "./members";
 import {
@@ -383,6 +385,15 @@ export default function MemberHoursEditor({ memberId }: { memberId: string }) {
 
   if (biz.loading || (loading && owner)) return <MemberHoursSkeleton />;
 
+  if (biz.problem) {
+    return (
+      <div className="mx-auto max-w-2xl">
+        <Header name="Member hours" />
+        <AccessNeeded problem={biz.problem} onRetry={biz.retry} />
+      </div>
+    );
+  }
+
   if (biz.unavailable || !owner) {
     return (
       <div className="mx-auto max-w-2xl">
@@ -423,6 +434,7 @@ export default function MemberHoursEditor({ memberId }: { memberId: string }) {
     const readonlyWeek = weekFromFree(avail?.freeByMember?.[member.id]);
     return (
       <PillarThemeProvider pillar="business">
+        <SchedulingOwnerProvider owner={owner}>
         <div className="mx-auto max-w-2xl space-y-3">
           <Header name={title} member={member} />
           <Note tone="info" icon={Info}>
@@ -446,6 +458,7 @@ export default function MemberHoursEditor({ memberId }: { memberId: string }) {
             </Card>
           </div>
         </div>
+        </SchedulingOwnerProvider>
       </PillarThemeProvider>
     );
   }
@@ -453,6 +466,7 @@ export default function MemberHoursEditor({ memberId }: { memberId: string }) {
   // Editable: the viewer's own hours.
   return (
     <PillarThemeProvider pillar="business">
+      <SchedulingOwnerProvider owner={owner}>
       <div className="mx-auto max-w-2xl space-y-3 pb-24">
         <Header name={title} member={member} />
 
@@ -544,6 +558,7 @@ export default function MemberHoursEditor({ memberId }: { memberId: string }) {
           </PrimaryButton>
         </div>
       </div>
+      </SchedulingOwnerProvider>
     </PillarThemeProvider>
   );
 }

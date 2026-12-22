@@ -367,7 +367,7 @@ async function readFacts(zip, records, today) {
   // Every line, for recorded history, and how many accounts each deed (change of owner) covers.
   const lines = new Map();
   const accounts = new Map();
-  for await (const row of zipTable(zip, 'PropSalesInfoOnlyVw.txt', ['prop_id', 'chg_of_owner_id', 'SalePrice', 'SaleDate', 'deed_num', 'sl_ratio_desc', 'deed_type_cd'], TABLE)) {
+  for await (const row of zipTable(zip, 'PropSalesInfoOnlyVw.txt', ['prop_id', 'chg_of_owner_id', 'SalePrice', 'SaleDate', 'deed_num', 'sl_ratio_desc', 'deed_type_cd', 'invalid_sale'], TABLE)) {
     accounts.set(row.chg_of_owner_id, (accounts.get(row.chg_of_owner_id) || 0) + 1);
     if (!records.has(row.prop_id)) continue;
     const date = dateOnly(row.SaleDate);
@@ -395,12 +395,21 @@ async function readFacts(zip, records, today) {
     withHistory += 1;
   }
   log(`${FIPS}: recorded history for ${withHistory} accounts; lines with no word for what they are, left out, by deed type: ${Object.entries(leftOut).sort((a, b) => b[1] - a[1]).slice(0, 12).map(([type, n]) => `${type} ${n}`).join(', ') || 'none'}`);
+  let marketSales = 0;
   for (const [id, { date, row }] of sales) {
     const { facts } = records.get(id);
     facts.sale_date = date;
     facts.sale_price = positive(row.SalePrice);
     put(facts, 'sale_document', word(row.deed_num));
+    // The county's own mark on a sale it doesn't take as market value: estate and family sales, new houses, and many it gives
+    // no reason for ("OTHER"). For its January 1, 2026 values the Assessor used 84% of the unmarked house sales of 2025 and 7%
+    // of the rest. A deed for several accounts isn't this home's price.
+    if (row.invalid_sale !== '1' && accounts.get(row.chg_of_owner_id) === 1) {
+      facts.sale_market = true;
+      marketSales += 1;
+    }
   }
+  log(`${FIPS}: ${sales.size} accounts with a last sale; ${marketSales} not marked as other than market value, of that account alone`);
   for (const record of records.values()) {
     if (record.layerSale && !record.facts.sale_price && record.layerSale.date < SALES_TABLE_STARTS) {
       record.facts.sale_price = record.layerSale.price;

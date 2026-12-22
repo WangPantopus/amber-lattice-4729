@@ -8,7 +8,7 @@
 // disabled placeholder (as on native).
 
 import { type ReactNode, useCallback, useEffect, useState } from "react";
-import { useRouter } from "next/navigation";
+import { useOwnerRouter } from "@/components/scheduling/OwnerLink";
 import { AlertCircle, Minus, Plus, SlidersHorizontal } from "lucide-react";
 import clsx from "clsx";
 import * as api from "@pantopus/api";
@@ -265,7 +265,7 @@ export default function BookingLimitsForm({
 }: {
   owner: SchedulingOwnerRef;
 }) {
-  const router = useRouter();
+  const router = useOwnerRouter();
   const [phase, setPhase] = useState<"loading" | "error" | "empty" | "ready">(
     "loading",
   );

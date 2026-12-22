@@ -4,6 +4,8 @@ import { useState, type ComponentProps } from 'react';
 import dynamic from 'next/dynamic';
 import type { MomentChatDraft } from '@pantopus/types';
 import type { FeedComposerDraft } from '@/lib/feedComposerEvents';
+import type { Making } from '@/lib/pulseCounts';
+import type { StudioPosted } from './studio/Studio';
 import MomentComposer from '@/components/moments/MomentComposer';
 import { usePulseReinvented } from './usePulseReinvented';
 import { useRereadSwitch } from './switchOff';
@@ -23,10 +25,14 @@ export default function MomentComposerEntry({
   onHandBack,
   onPost,
   startWith,
+  making,
   ...props
-}: ComponentProps<typeof MomentComposer> & {
+}: Omit<ComponentProps<typeof MomentComposer>, 'onDone'> & {
+  onDone(msg: string, posted?: StudioPosted | null): void;
   /** The new Pulse's "+" (Moment | Post): the Studio shows the way to a Post that stays, and hands it what it holds. */
-  onPost?(draft: FeedComposerDraft): void;
+  onPost?(draft: FeedComposerDraft, several?: boolean): void;
+  /** Begun from the new Pulse's "+": the Studio counts what becomes of it (lib/pulseCounts.ts). */
+  making?: Making | null;
   /** Came from the Pulse composer ("Moment · 24h"): the pictures and words it held, for the Studio. */
   startWith?: FeedComposerDraft | null;
   /**
@@ -48,6 +54,7 @@ export default function MomentComposerEntry({
       {...props}
       onPost={onPost}
       startWith={startWith}
+      making={making}
       onAsBusiness={(id, words, files) => {
         setKept(words);
         setAsBusiness({ id, files });
