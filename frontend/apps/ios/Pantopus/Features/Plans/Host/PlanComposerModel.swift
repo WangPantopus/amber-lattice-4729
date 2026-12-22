@@ -217,13 +217,15 @@ final class PlanComposerModel {
     }
 
     func post() async -> Bool {
+        // Set before the first wait: finding where the person is can take 4 seconds, and a second tap posted the plan twice.
+        guard !isPosting else { return false }
+        isPosting = true
+        defer { isPosting = false }
+        postError = nil
         guard problem == nil, let body = await makeBody() else {
             postError = problem ?? "Choose a place."
             return false
         }
-        isPosting = true
-        postError = nil
-        defer { isPosting = false }
         do {
             let reply: PlanCreatedResponse = if let fromMoment {
                 try await api.request(MomentPlanEndpoints.start(momentId: fromMoment, body), as: MomentPlanStartedResponse.self).plan
