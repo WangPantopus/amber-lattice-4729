@@ -45,8 +45,8 @@ const OSM_WAIT_MS = 600;
 
 /**
  * A live catalog row or read-time OSM storefront fallback the business map may show (CONTRACT.md §4), or null:
- * a place listing of a live business, not an individual, not closed, not a kind that is never on the map,
- * not hidden by an accepted report.
+ * a place listing of a live business or a storefront pinned from a public permit, not an individual, not closed, not a
+ * kind that is never on the map, not hidden by an accepted report or by a home at its address.
  */
 async function showableRow(id) {
   const osmParsed = osmFallback.parseOsmListingId(id);
@@ -67,7 +67,7 @@ async function showableRow(id) {
   const found = catalog.rawById(id);
   if (!found) return null;
   const { handle, row, group } = found;
-  if (handle.schema >= 2 && (row.has_place_listing !== 1 || row.is_individual === 1)) return null;
+  if (!catalog.onMap(handle, row)) return null;
   if (row.open_status === 'closed' || !group) return null;
   const ex = await exclusions.current();
   if (ex.suppressed.has(row.pantopus_id)) return null;
@@ -86,7 +86,8 @@ async function officialLines(place) {
         && !/(unsatisfactory|conditional|fail|closed|re-?inspect)/i.test(line.text)))
     .map((line) => ({
       label: LINE_LABELS[line.kind] || 'Official record',
-      value: line.text,
+      // The label already says "Registration".
+      value: line.kind === 'registration' ? line.text.replace(/ registration ·/, ' ·') : line.text,
       source_label: line.source_label || value.trust_source || null,
       checked_on: line.checked_on || value.trust_checked_on || null,
     }));

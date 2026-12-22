@@ -44,7 +44,7 @@ internal class SendCardTown(
     private fun startsOff(): Boolean = cards.value?.let { it.improved && it.travel?.defaultOn == false } == true
 
     /** The card would travel but its sender has no town yet. */
-    private fun needsTown(form: SendCardForm): Boolean = travels(form) && cards.value?.travel?.town.isNullOrBlank()
+    fun needsTown(form: SendCardForm): Boolean = travels(form) && cards.value?.travel?.town.isNullOrBlank()
 
     /** "Let it travel" turned on or off; on with no town yet asks for it. */
     fun set(on: Boolean) {

@@ -13,7 +13,7 @@
 import SwiftUI
 import UIKit
 
-/// How far down its page the reader scrolled, as a share of the page's height: a fold re-wraps the page at another
+/// How far down its page the reader scrolled, as a share of its body's height: a fold re-wraps the page at another
 /// width, and the same share keeps about the same part of it in view. Kept by a screen's model; the page applies
 /// `keepsScrollPlace(_:)`.
 @MainActor
@@ -97,10 +97,10 @@ private final class ScrollPlacePage {
     /// Scrolls the page to `place` over its first frames (a new screen lays out over a few), unless the reader is
     /// scrolling it.
     func returnTo(_ place: ScrollPlace) async {
-        guard let share = place.share else { return }
         for delayMs: UInt64 in [16, 80, 250] {
             try? await Task.sleep(nanoseconds: delayMs * 1_000_000)
-            guard !Task.isCancelled, !isScrolledByReader else { return }
+            // Read each time: the reader may have scrolled and let go in between.
+            guard !Task.isCancelled, !isScrolledByReader, let share = place.share else { return }
             guard let scrollView, scrollView.contentSize.height > bodyTop else { continue }
             let inset = scrollView.adjustedContentInset
             let lowest = scrollView.contentSize.height + inset.bottom - scrollView.bounds.height

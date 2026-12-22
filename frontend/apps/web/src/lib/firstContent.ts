@@ -9,11 +9,11 @@
  * (next.config.js staleTimes) never carry account data, and a request without the
  * access cookie (an expired session, recovered in place) renders as before.
  *
- * Keep this file dependency-free: the middleware (Edge), the server pages, the
+ * Keep this file dependency-free: the proxy (src/proxy.ts), the server pages, the
  * layout's inline script and the browser all read it.
  */
 
-/** Set by the middleware on a tab's document request; removed from every other request. */
+/** Set by the proxy on a tab's document request; removed from every other request. */
 export const FIRST_CONTENT_HEADER = 'x-pantopus-first-content';
 
 /**

@@ -300,10 +300,10 @@ app.use(compression({
 // Public bearer-code URLs are redacted before logging: a fridge card,
 // (case-INSENSITIVE, because Express routing is — /API/Public/... reaches
 // the same handler and must not log the code either.)
-// residency claim/letter, or invite opt-out code IS the credential, and
-// writing it next to an IP + user agent would turn the log stream into
-// a directory of live codes.
-const BEARER_CODE_PATH = /^(\/api\/public\/(?:fridge-cards|residency-claims|residency-letters|block-invites\/opt-out))\/[^/]+/i;
+// residency claim/letter, invite opt-out code or a card's short link
+// (/c/<code> on the web) IS the credential, and writing it next to an IP +
+// user agent would turn the log stream into a directory of live codes.
+const BEARER_CODE_PATH = /^(\/api\/public\/(?:fridge-cards|residency-claims|residency-letters|block-invites\/opt-out)|\/api\/mailbox\/claim\/code)\/[^/]+/i;
 
 // Paths where the REQUEST ITSELF is the sensitive fact, so no caller
 // identifiers are recorded alongside it.

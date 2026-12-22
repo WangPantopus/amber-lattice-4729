@@ -70,8 +70,7 @@ struct ProfileHandshakesList: View {
                     .fixedSize(horizontal: false, vertical: true)
                     switch model.state {
                     case .loading:
-                        Shimmer(height: 72, cornerRadius: 20)
-                        Shimmer(height: 72, cornerRadius: 20)
+                        ProfileCardColumns(items: [0, 1], id: \.self) { _ in Shimmer(height: 72, cornerRadius: 20) }
                     case .failed:
                         Text("Couldn't open your handshakes.").scaledFont(15).foregroundStyle(Theme.Color.appTextSecondary)
                         GhostButton(title: "Try again") { await model.load() }
@@ -143,7 +142,7 @@ struct ProfileHandshakesList: View {
                 .scaledFont(15)
                 .foregroundStyle(Theme.Color.appTextSecondary)
         }
-        ForEach(mine.handshakes) { met in
+        ProfileCardColumns(items: mine.handshakes, id: \.id) { met in
             row(met)
         }
     }

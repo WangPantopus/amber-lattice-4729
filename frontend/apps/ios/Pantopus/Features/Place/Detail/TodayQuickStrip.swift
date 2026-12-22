@@ -12,34 +12,78 @@ import SwiftUI
 struct TodayQuickStrip: View {
     let onAsk: () -> Void
     @Environment(RootTabModel.self) private var rootTabs: RootTabModel?
+    @Environment(\.placeColumnsSplit) private var twoColumns
 
     var body: some View {
-        ScrollView(.horizontal, showsIndicators: false) {
-            HStack(spacing: Spacing.s2) {
-                pill(title: "Ask Pantopus", magic: true, identifier: "today.quick.ask", action: onAsk) {
-                    AskPantopusGlyph(size: 15)
+        Group {
+            if twoColumns {
+                // Beside another column the row can't run on to the screen's edge: two rows of two where four don't fit.
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: Spacing.s2) {
+                        ask()
+                        orderAndBook()
+                        pay()
+                        post()
+                    }
+                    VStack(spacing: Spacing.s2) {
+                        HStack(spacing: Spacing.s2) {
+                            ask(fills: true)
+                            orderAndBook(fills: true)
+                        }
+                        HStack(spacing: Spacing.s2) {
+                            pay(fills: true)
+                            post(fills: true)
+                        }
+                    }
                 }
-                pill(title: "Order & Book", identifier: "today.quick.order") { rootTabs?.openOrderBookShop() } icon: {
-                    Icon(.shoppingBag, size: 15, strokeWidth: 2.2, color: Theme.Color.primaryInk)
+                .padding(.vertical, 2)
+                .frame(maxWidth: .infinity, alignment: .leading)
+            } else {
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: Spacing.s2) {
+                        ask()
+                        orderAndBook()
+                        pay()
+                        post()
+                    }
+                    .padding(.vertical, 2)
                 }
-                pill(title: "Pay", identifier: "today.quick.pay") { rootTabs?.openPayAndWallet() } icon: {
-                    Icon(.creditCard, size: 15, strokeWidth: 2.2, color: Theme.Color.primaryInk)
-                }
-                pill(title: "Post", identifier: "today.quick.post") { rootTabs?.showsCreateSheet = true } icon: {
-                    Icon(.plusCircle, size: 15, strokeWidth: 2.2, color: Theme.Color.primaryInk)
-                }
+                .scrollClipDisabled()
             }
-            .padding(.vertical, 2)
         }
-        .scrollClipDisabled()
         .padding(.top, Spacing.s3)
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("today.quickStrip")
     }
 
+    private func ask(fills: Bool = false) -> some View {
+        pill(title: "Ask Pantopus", magic: true, fills: fills, identifier: "today.quick.ask", action: onAsk) {
+            AskPantopusGlyph(size: 15)
+        }
+    }
+
+    private func orderAndBook(fills: Bool = false) -> some View {
+        pill(title: "Order & Book", fills: fills, identifier: "today.quick.order") { rootTabs?.openOrderBookShop() } icon: {
+            Icon(.shoppingBag, size: 15, strokeWidth: 2.2, color: Theme.Color.primaryInk)
+        }
+    }
+
+    private func pay(fills: Bool = false) -> some View {
+        pill(title: "Pay", fills: fills, identifier: "today.quick.pay") { rootTabs?.openPayAndWallet() } icon: {
+            Icon(.creditCard, size: 15, strokeWidth: 2.2, color: Theme.Color.primaryInk)
+        }
+    }
+
+    private func post(fills: Bool = false) -> some View {
+        pill(title: "Post", fills: fills, identifier: "today.quick.post") { rootTabs?.showsCreateSheet = true } icon: {
+            Icon(.plusCircle, size: 15, strokeWidth: 2.2, color: Theme.Color.primaryInk)
+        }
+    }
+
     private func pill(
         title: String,
         magic: Bool = false,
+        fills: Bool = false,
         identifier: String,
         action: @escaping () -> Void,
         @ViewBuilder icon: () -> some View
@@ -53,7 +97,7 @@ struct TodayQuickStrip: View {
                     .lineLimit(1)
             }
             .padding(.horizontal, Spacing.s3)
-            .frame(minHeight: 38)
+            .frame(maxWidth: fills ? .infinity : nil, minHeight: 38)
             .background(magic ? Theme.Color.magicBg : Theme.Color.appSurface, in: Capsule())
             .overlay(Capsule().stroke(magic ? Color.clear : Theme.Color.appBorder, lineWidth: 1))
             .contentShape(Capsule())

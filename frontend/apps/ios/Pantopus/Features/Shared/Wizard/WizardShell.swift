@@ -336,6 +336,7 @@ private struct WizardTopBar: View {
             Button(action: onLeading) {
                 Icon(leadingIcon, size: 22, color: Theme.Color.appText)
                     .frame(width: 44, height: 44)
+                    .pointerHighlight()
             }
             .accessibilityLabel(leadingA11y)
             .accessibilityIdentifier("wizardLeadingButton")
