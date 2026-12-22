@@ -41,9 +41,9 @@ import com.stripe.android.paymentsheet.rememberPaymentSheet
  * `GET api/businesses/invoices/{id}`; the "Pay" CTA runs the real
  * pay → PaymentSheet → confirm sequence. PaymentSheet (created in composition
  * — it registers an ActivityResult launcher) collects the card + handles SCA,
- * and the outcome drives a success / declined / canceled toast. On success
- * the VM confirms with the backend and re-reads the invoice, so the paid
- * frame is whatever the server says it is.
+ * and the outcome drives a success / not confirmed yet / declined / canceled
+ * toast. On success the VM confirms with the backend and re-reads the invoice,
+ * so the paid frame is whatever the server says it is.
  */
 @Composable
 fun InvoiceDetailScreen(
@@ -90,6 +90,7 @@ fun InvoiceDetailScreen(
     LaunchedEffect(paymentStatus) {
         when (val status = paymentStatus) {
             is InvoicePaymentStatus.Paid -> toastController.success("Payment complete.")
+            is InvoicePaymentStatus.Unconfirmed -> toastController.info(PAYMENT_UNCONFIRMED)
             is InvoicePaymentStatus.Canceled -> toastController.info("Payment canceled.")
             is InvoicePaymentStatus.Declined -> toastController.error(status.message)
             else -> Unit
@@ -154,6 +155,9 @@ fun InvoiceDetailScreen(
     }
 }
 
+/** The payment may have gone through, so nothing is claimed either way. The same words as iOS's. */
+private const val PAYMENT_UNCONFIRMED = "We couldn't confirm this payment yet. Check the invoice before paying again."
+
 /** How far past the notice the page scrolls, so the dock over the page's foot doesn't cover it. */
 private val DockClearance = 120.dp
 
@@ -185,6 +189,7 @@ private fun PaymentResultMarker(status: InvoicePaymentStatus) {
     val tag =
         when (status) {
             is InvoicePaymentStatus.Paid -> "checkout.paySuccess"
+            is InvoicePaymentStatus.Unconfirmed -> "checkout.payUnconfirmed"
             is InvoicePaymentStatus.Declined -> "checkout.payDeclined"
             is InvoicePaymentStatus.Canceled -> "checkout.cancel"
             else -> null

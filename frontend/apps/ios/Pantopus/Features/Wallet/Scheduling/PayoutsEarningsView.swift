@@ -86,43 +86,67 @@ extension PayoutsEarningsView {
 
     private var scroll: some View {
         ScrollView {
-            LazyVStack(alignment: .leading, spacing: Spacing.s0) {
-                if model.payoutState == .onHold {
-                    HoldBanner(
-                        headline: "Your bank needs re-verifying",
-                        bodyText: "A 2-minute check unlocks payouts. Earnings keep landing — they're safe."
-                    )
-                    .padding(.bottom, Spacing.s3)
+            Group {
+                if WideLayout.mayBeBigScreen {
+                    WideColumns { sections }
+                        .wideColumnsMargins(Spacing.s4)
+                } else {
+                    LazyVStack(alignment: .leading, spacing: Spacing.s0) { sections }
+                        .padding(.horizontal, Spacing.s4)
                 }
-
-                hero
-                    .padding(.bottom, Spacing.s3)
-
-                filterRow
-                    .padding(.bottom, Spacing.s2)
-
-                sectionOverline(
-                    model.source == .all ? "Recent activity" : model.source.label,
-                    action: model.isEmpty ? nil : "See all"
-                )
-                if model.isEmpty { emptyEarnings } else { earningsList }
-
-                sectionOverline("Payout method").padding(.top, Spacing.s4)
-                payoutSection
-
-                if model.payoutState == .enabled, !model.isEmpty {
-                    sectionOverline("Taxes").padding(.top, Spacing.s4)
-                    TaxDocsRow(
-                        docs: WalletTaxDocs(ready: false, bodyText: "Documents are issued in mid-January.")
-                    ) { Task { await model.openDashboard() } }
-                }
-
-                Color.clear.frame(height: 112)
             }
-            .padding(.horizontal, Spacing.s4)
             .padding(.top, Spacing.s3)
+            // Room for the Withdraw bar.
+            .padding(.bottom, 112)
         }
+        .padSectionScreen()
         .refreshable { await model.refresh() }
+    }
+
+    /// In the written order down one column; where two fit, the balance, payout method and taxes on the left and the
+    /// earnings beside them.
+    @ViewBuilder private var sections: some View {
+        if model.payoutState == .onHold {
+            HoldBanner(
+                headline: "Your bank needs re-verifying",
+                bodyText: "A 2-minute check unlocks payouts. Earnings keep landing — they're safe."
+            )
+            .padding(.bottom, Spacing.s3)
+            .padSectionColumn(.leading, order: 0)
+        }
+
+        hero
+            .padding(.bottom, Spacing.s3)
+            .padSectionColumn(.leading, order: 1)
+
+        filterRow
+            .padding(.bottom, Spacing.s2)
+            .padSectionColumn(.trailing, order: 2)
+
+        VStack(alignment: .leading, spacing: Spacing.s0) {
+            sectionOverline(
+                model.source == .all ? "Recent activity" : model.source.label,
+                action: model.isEmpty ? nil : "See all"
+            )
+            if model.isEmpty { emptyEarnings } else { earningsList }
+        }
+        .padSectionColumn(.trailing, order: 3)
+
+        VStack(alignment: .leading, spacing: Spacing.s0) {
+            sectionOverline("Payout method").padding(.top, Spacing.s4)
+            payoutSection
+        }
+        .padSectionColumn(.leading, order: 4)
+
+        if model.payoutState == .enabled, !model.isEmpty {
+            VStack(alignment: .leading, spacing: Spacing.s0) {
+                sectionOverline("Taxes").padding(.top, Spacing.s4)
+                TaxDocsRow(
+                    docs: WalletTaxDocs(ready: false, bodyText: "Documents are issued in mid-January.")
+                ) { Task { await model.openDashboard() } }
+            }
+            .padSectionColumn(.leading, order: 5)
+        }
     }
 
     private var hero: some View {
@@ -334,6 +358,8 @@ extension PayoutsEarningsView {
                         .accessibilityIdentifier("scheduling.payoutsEarnings.withdrawFootnote")
                 }
             }
+            .padBottomActionWidth()
+            .besideFold()
             .padding(.horizontal, Spacing.s4)
             .padding(.top, Spacing.s2)
             .padding(.bottom, Spacing.s5)
@@ -353,15 +379,23 @@ extension PayoutsEarningsView {
 
     private var loadingShell: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: Spacing.s4) {
+            PadSectionStack {
                 Shimmer(height: 188, cornerRadius: Radii.xl2)
+                    .padSectionColumn(.leading, order: 0)
                 Shimmer(height: 30, cornerRadius: Radii.pill)
+                    .padding(.top, Spacing.s4)
+                    .padSectionColumn(.trailing, order: 1, trimsTop: Spacing.s4)
                 Shimmer(height: 200, cornerRadius: Radii.xl)
+                    .padding(.top, Spacing.s4)
+                    .padSectionColumn(.trailing, order: 2)
                 Shimmer(height: 66, cornerRadius: Radii.xl)
+                    .padding(.top, Spacing.s4)
+                    .padSectionColumn(.leading, order: 3)
             }
             .padding(.horizontal, Spacing.s4)
             .padding(.top, Spacing.s3)
         }
+        .padSectionScreen()
         .accessibilityIdentifier("scheduling.payoutsEarnings.loading")
     }
 

@@ -84,12 +84,9 @@ final class ReinventedCreateSwitch {
         // or a second tap's draft comes after the first opened the composer): nothing opens a second time.
         if let from = draft.studio, studio.composing.map({ ObjectIdentifier($0.model) }) != from { return }
         pending = draft
-        // One open in another window stays as it is there: this Post didn't come from it.
-        if let composing = studio.composing, draft.studio != nil || !studio.isInAnotherWindow {
-            // The pictures were read into the draft already: what the Studio made ready for a Moment goes.
-            composing.model.abandon()
-            studio.close()
-        }
+        // The pictures were read into the draft already: what the Studio made ready for a Moment goes. A Studio that this
+        // Post didn't come from stays open (`hasRoom`).
+        if studio.composing != nil, draft.studio != nil || studio.hasRoom { studio.abandon() }
         postOpenings += 1
     }
 
@@ -115,10 +112,7 @@ final class ReinventedCreateSwitch {
     /// Moment was chosen in the composer: the Studio opens with the first picture and the words, or the words as a
     /// card when there is no picture.
     func openMoment(_ draft: ReinventedPostDraft? = nil) {
-        guard !ReinventedStudioPresenter.shared.isInAnotherWindow else {
-            ReinventedStudioPresenter.shared.saysWhere = true
-            return
-        }
+        guard ReinventedStudioPresenter.shared.hasRoomOrShowsIt() else { return }
         let model = MomentsComposerModel()
         offered = model
         givenAudience = draft == nil ? nil : model
@@ -135,6 +129,14 @@ final class ReinventedCreateSwitch {
             }
         }
         ReinventedStudioPresenter.shared.open(request)
+    }
+
+    /// "Open in Moments" on a Moment the assistant wrote: the Studio, as + opens it, with it filled in.
+    func openMoment(from draft: AIMomentDraft) {
+        guard ReinventedStudioPresenter.shared.hasRoomOrShowsIt() else { return }
+        let model = MomentsComposerModel(assistantDraft: draft)
+        offered = model
+        ReinventedStudioPresenter.shared.open(MomentsComposeRequest(model: model, studio: true))
     }
 
     /// A composer picture as a file, for the Studio to take as it takes one shared from another app.
@@ -435,64 +437,5 @@ struct ReinventedPickedChoice: View {
         }
         .buttonStyle(.plain)
         .accessibilityIdentifier(id)
-    }
-}
-
-extension ReinventedPulseModel {
-    /// A post was just made: the list it is in opens with it at its top. One sent to connections only is in Close
-    /// circle, one sent to people nearby in Around me; on the other list it was missing, as if it hadn't posted. Moved,
-    /// the answer is the line that says where it went; on its own list already, the list reads again so the post shows,
-    /// and there is no line. `moves` is false in an app window it wasn't posted from: that one keeps its list.
-    func showPosted(_ created: PulsePostCreated, moves: Bool) async -> String? {
-        let home = created.toConnections ? "close" : "around"
-        guard reach != home else {
-            await refresh()
-            return nil
-        }
-        guard moves else { return nil }
-        Task { await pick(reach: home, miles: miles) }
-        return created.toConnections
-            ? "Posted to your connections. It's here in Close circle."
-            : "Posted for people near you. It's here in Around me."
-    }
-}
-
-/// A post made in the composer (`PulsePostsRefresh.notifyPostCreated`): the new Pulse opens the list it is in (Close
-/// circle or Around me, `ReinventedPulseModel.showPosted`) and, when that moved the list, says where it went until the
-/// line fades.
-struct ReinventedPostedNote: ViewModifier {
-    let pulse: ReinventedPulseModel
-    let map: ReinventedMapModel
-    @State private var note: String?
-    @Environment(\.appSceneID) private var sceneID
-
-    func body(content: Content) -> some View {
-        content
-            .onReceive(NotificationCenter.default.publisher(for: .pulsePostsDidChange)) { change in
-                guard let created = change.userInfo?[PulsePostsRefresh.createdKey] as? PulsePostCreated else {
-                    // A post deleted on its own page (in its window, the list stays beside it), or one edited, closed
-                    // or its author blocked: the list reads again, as today's feed does. One changed where it is (a
-                    // reaction, a save, a reply) leaves the list and the reader's place in it alone.
-                    let changed = change.userInfo?[PulsePostsRefresh.changeKey] as? PulsePostChange
-                    // The loaded list hears this itself (`ReinventedPulseList`): read here only when it is not drawn
-                    // (its skeleton or failure, or My Atlas in its place). Both reading, one cancelled the other.
-                    let listHears = pulse.load == .loaded && !map.atlas
-                    if !listHears, changed == nil || changed?.removed == true {
-                        Task { await pulse.refresh(forgettingKept: true) }
-                    }
-                    return
-                }
-                let moves = AppScenes.shared.takesLinks(in: sceneID)
-                Task { note = await pulse.showPosted(created, moves: moves) }
-            }
-            .overlay(alignment: .bottom) {
-                if let note {
-                    ToastView(message: ToastMessage(text: note, kind: .success))
-                        .padding(.bottom, Spacing.s10)
-                        .transition(.move(edge: .bottom).combined(with: .opacity))
-                        .dismissToast(after: note, minimum: 4) { self.note = nil }
-                        .accessibilityIdentifier("reinventedPulse.postedNote")
-                }
-            }
     }
 }

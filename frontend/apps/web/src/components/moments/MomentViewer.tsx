@@ -139,6 +139,17 @@ export default function MomentViewer(props: Props) {
   const seen = useRef(false);
   const elapsed = useRef(0);
   const gesture = useRef<{ x: number; y: number; start: number } | null>(null);
+  // Only with `studio`: how tall the bottom row is (a video's sound button and a note make it taller), so the caption
+  // stands over it (moments.css, .mo-watch-over).
+  const footRef = useCallback((el: HTMLDivElement | null) => {
+    const view = el?.parentElement;
+    if (!el || !view) return undefined;
+    const read = () => view.style.setProperty('--mo-foot-h', `${el.offsetHeight}px`);
+    read();
+    const watch = new ResizeObserver(read);
+    watch.observe(el);
+    return () => watch.disconnect();
+  }, []);
   const query = useQuery({
     queryKey: ['moments', 'watch', account, id],
     queryFn: ({ signal }) => moments.read(id, signal),
@@ -564,7 +575,7 @@ export default function MomentViewer(props: Props) {
               </div>
             )}
           </div>
-          <div className="mo-watch-bottom">
+          <div className="mo-watch-bottom" ref={props.studio ? footRef : undefined}>
             {note && (
               <div role="status" className="mo-note">
                 {room && note === 'Reply sent in Messages' ? (

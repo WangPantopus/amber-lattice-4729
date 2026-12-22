@@ -220,6 +220,7 @@ private struct MemoryFactsCard: View {
         if fact.linkHint != nil, let onOpenThread {
             Button(action: { onOpenThread() }) {
                 factRow(fact, showHint: true)
+                    .mailRowHover()
             }
             .buttonStyle(.plain)
             .accessibilityIdentifier("memoryBody.openThread")
@@ -376,6 +377,7 @@ private struct MemoryVaultCard: View {
                 RoundedRectangle(cornerRadius: Radii.md)
                     .stroke(Theme.Color.appBorder, lineWidth: 1)
             )
+            .pointerLift(cornerRadius: Radii.md)
         }
         .buttonStyle(.plain)
         .accessibilityIdentifier("memoryBody.openVault")

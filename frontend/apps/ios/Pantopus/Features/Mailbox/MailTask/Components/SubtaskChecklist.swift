@@ -47,6 +47,7 @@ struct SubtaskChecklist: View {
                         .font(.system(size: 11, weight: .bold))
                         .foregroundStyle(Theme.Color.categoryTask)
                 }
+                .mailWordHighlight(vertical: 4)
             }
             .buttonStyle(.plain)
             .accessibilityIdentifier("mailTask_checklist_addStep")
@@ -78,6 +79,7 @@ struct SubtaskChecklist: View {
             }
             .padding(.vertical, Spacing.s3 - 1)
             .contentShape(Rectangle())
+            .mailRowHover()
         }
         .buttonStyle(.plain)
         .disabled(allDone)

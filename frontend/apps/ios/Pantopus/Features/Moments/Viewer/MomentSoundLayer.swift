@@ -28,6 +28,13 @@ enum MomentsVoiceAudio {
         recorder?.isRecording == true
     }
 
+    /// Something of the app's has the phone's sound: a viewer's video, a voice, a place sound or a whisper, a voice pin,
+    /// or Listen on the map.
+    static var isPlaying: Bool {
+        MomentsVideoController.anyLoaded || ReinventedTownSound.shared.listening
+            || MomentSoundPlayer.shared.playingOn != nil || MomentPinsStore.shared.hearing
+    }
+
     static func begin() {
         letGo?.cancel()
         guard !isRecording else { return }
@@ -52,12 +59,11 @@ enum MomentsVoiceAudio {
         }
     }
 
-    /// Gives the phone's sound back, unless something of the app's still has it: a viewer's video, a voice, a place
-    /// sound or a whisper, a voice pin, or Listen on the map. A viewer that closed asks here too: asked on its own,
-    /// its hand-back silenced Listen (its button still lit) and cut off the voice of the Moment opened next.
+    /// Gives the phone's sound back, unless something of the app's still has it (`isPlaying`). A viewer that closed asks
+    /// here too: asked on its own, its hand-back silenced Listen (its button still lit) and cut off the voice of the
+    /// Moment opened next.
     static func giveBack() {
-        guard !isRecording, !MomentsVideoController.anyLoaded, !ReinventedTownSound.shared.listening,
-              MomentSoundPlayer.shared.playingOn == nil, !MomentPinsStore.shared.hearing else { return }
+        guard !isRecording, !isPlaying else { return }
         // Asked off the main thread: giving the sound back can take a few tenths of a second.
         Task.detached(priority: .utility) {
             try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)

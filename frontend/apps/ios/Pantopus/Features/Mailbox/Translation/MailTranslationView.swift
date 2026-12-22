@@ -239,6 +239,7 @@ private struct TranslationNav: View {
                         .foregroundStyle(Theme.Color.primaryInk)
                 }
                 .frame(minHeight: 44)
+                .mailWordHighlight()
             }
             .buttonStyle(.plain)
             .accessibilityLabel("Back to Mailbox")
@@ -269,6 +270,7 @@ private struct TranslationNav: View {
                     Icon(.moreHorizontal, size: 18, color: Theme.Color.appTextStrong)
                         .frame(width: iconButtonSize, height: iconButtonSize)
                         .background(Circle().fill(Theme.Color.appSurfaceSunken))
+                        .pointerLift(cornerRadius: Radii.pill)
                 }
                 .accessibilityLabel("More actions")
                 .accessibilityIdentifier("translation_nav_more")
@@ -288,6 +290,7 @@ private struct TranslationNav: View {
             Icon(icon, size: 18, color: Theme.Color.appTextStrong)
                 .frame(width: iconButtonSize, height: iconButtonSize)
                 .background(Circle().fill(Theme.Color.appSurfaceSunken))
+                .pointerLift(cornerRadius: Radii.pill)
         }
         .buttonStyle(.plain)
         .accessibilityLabel(label)

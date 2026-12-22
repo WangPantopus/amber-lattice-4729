@@ -70,6 +70,10 @@ struct CardTableControls: View {
         }
         .animation(.easeInOut(duration: 0.3), value: model.bookmark)
         .environment(\.colorScheme, .dark)
+        // Esc does what ✕ does, once what lies over the table (a bookmark, a photo, the menu) is away.
+        .closesOnEscape(closeLabel, enabled: model.bookmark == nil && model.openedPhoto == nil) {
+            if model.menuOpen { model.menuOpen = false } else { onClose() }
+        }
         .onChange(of: dynamicTypeSize, initial: true) { _, size in
             model.largerText = size > .large
         }
@@ -128,6 +132,7 @@ struct CardTableControls: View {
                         .frame(maxWidth: .infinity, minHeight: 42, alignment: .leading)
                         .padding(.horizontal, 12)
                         .contentShape(Rectangle())
+                        .pointerRowHover(cornerRadius: Radii.md)
                 }
                 .buttonStyle(.plain)
                 .accessibilityIdentifier(item.identifier)
@@ -382,6 +387,7 @@ private extension CardTableAct {
                     }
                 }
                 .contentShape(Capsule())
+                .pointerLift(cornerRadius: Radii.pill)
         }
         .buttonStyle(.plain)
         .accessibilityIdentifier(identifier)
@@ -398,6 +404,7 @@ private extension CardTableAct {
                 .underline(color: MailPaper.tableCream.opacity(0.45))
                 .padding(.vertical, 12)
                 .contentShape(Rectangle())
+                .mailWordHighlight()
                 .padding(.vertical, -12)
         }
         .buttonStyle(.plain)
@@ -457,6 +464,7 @@ private extension CardTableAct {
                     .padding(.horizontal, 12)
                     .frame(minHeight: 44)
                     .contentShape(Rectangle())
+                    .pointerHighlight()
             }
             .buttonStyle(.plain)
             .accessibilityLabel(item.spoken ?? item.title)
@@ -474,25 +482,5 @@ struct CardTableGlass<S: InsettableShape>: View {
             .fill(.ultraThinMaterial)
             .overlay(shape.fill(MailPaper.tableGlass))
             .overlay(shape.strokeBorder(MailPaper.tableGlassLine, lineWidth: 0.5))
-    }
-}
-
-/// A round glass button at the top.
-struct CardTableRoundButton: View {
-    let icon: PantopusIcon
-    let label: String
-    let identifier: String
-    let action: () -> Void
-
-    var body: some View {
-        Button(action: action) {
-            Icon(icon, size: 18, strokeWidth: 1.8, color: MailPaper.tableCream)
-                .frame(width: 40, height: 40)
-                .background { CardTableGlass(shape: Circle()) }
-                .contentShape(Circle())
-        }
-        .buttonStyle(.plain)
-        .accessibilityLabel(label)
-        .accessibilityIdentifier(identifier)
     }
 }

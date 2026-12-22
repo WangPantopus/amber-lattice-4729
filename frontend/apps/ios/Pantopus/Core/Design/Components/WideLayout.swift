@@ -100,9 +100,10 @@ enum WideLayout {
         return Array(repeating: GridItem(.flexible(), spacing: spacing, alignment: alignment), count: max(1, phone))
     }
 
-    /// Whether a screen this wide, on this screen at this text size, lays its sections out in two columns.
-    static func splits(width: CGFloat, dynamicTypeSize: DynamicTypeSize) -> Bool {
-        isBigScreen && !dynamicTypeSize.isAccessibilitySize && width >= minimumScreenWidth
+    /// Whether a screen this wide, on this screen at this text size, lays its sections out in two columns. `margin`:
+    /// what the screen keeps each side of them; a page-sized sheet with a phone's 16 pt margins holds two from 772 pt.
+    static func splits(width: CGFloat, margin: CGFloat = Spacing.s5, dynamicTypeSize: DynamicTypeSize) -> Bool {
+        isBigScreen && !dynamicTypeSize.isAccessibilitySize && width >= 2 * minimumColumn + gap + 2 * margin
     }
 }
 
@@ -139,14 +140,16 @@ struct WideColumns<Content: View>: View {
         // One column, in the written order, when one side would have nothing in it (a card list with one card, a page
         // whose right-hand cards are all absent), not half the screen beside a blank half: as wide as the screen's one
         // column is in the reading column (its width less a phone's margins), centred, since the screen took the
-        // window's width for two.
+        // window's width for two; on one side of the fold while the Duo is half folded like a book.
         PlaceColumnsLayout(
             splits: allowed,
             hinge: hinge,
             gap: WideLayout.gap,
             minimumColumn: WideLayout.columnMinimum(hinge: hinge),
             oneColumnWhenOneSided: true,
-            oneSidedWidth: columnWidth - 2 * Spacing.s4
+            oneSidedWidth: columnWidth - 2 * Spacing.s4,
+            oneSidedMargins: 2 * Spacing.s4,
+            oneSidedKeepsOffFold: true
         ) {
             content()
         }

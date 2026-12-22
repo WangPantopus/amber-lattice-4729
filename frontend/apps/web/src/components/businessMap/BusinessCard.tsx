@@ -253,7 +253,7 @@ export function ListingCard({ id, here, onBack, onClaimed }: { id: string; here:
           <li key={`${o.label}-${o.source_label}`}>
             {o.label}: {o.value}{' '}
             <span className="bm-muted">
-              · {[o.source_label?.charAt(0).toLowerCase() + o.source_label?.slice(1), monthYear(o.checked_on)].filter(Boolean).join(', ')}
+              · {[o.source_label, monthYear(o.checked_on)].filter(Boolean).join(', ')}
             </span>
           </li>
         ))}

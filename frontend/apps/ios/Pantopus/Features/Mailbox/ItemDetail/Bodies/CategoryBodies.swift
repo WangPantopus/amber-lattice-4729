@@ -504,7 +504,7 @@ private struct PackageSplitDock: View {
     @ViewBuilder
     private var trackButton: some View {
         if let url = ExternalLink.webURL(content.trackingUrl) {
-            Link(destination: url) { trackLabel }
+            Link(destination: url) { trackLabel.pointerLift() }
                 .accessibilityIdentifier("mailDetail_package_trackOnCarrier")
         } else {
             Button(action: {}, label: { trackLabel })
@@ -570,6 +570,7 @@ private struct PackageSplitDock: View {
                 .background(Theme.Color.primarySolid)
                 .clipShape(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
                 .opacity(isEnabled ? 1 : 0.6)
+                .pointerLift()
             }
             .buttonStyle(.plain)
             .disabled(!isEnabled || isLoading)
