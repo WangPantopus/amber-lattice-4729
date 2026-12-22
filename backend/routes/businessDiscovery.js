@@ -1306,11 +1306,9 @@ function listedSpelling(category, listed) {
 }
 
 /**
- * The home a person endorses for: the first active home they're verified at. Endorsing, "mine" and taking back all ask
- * here, so what one of them saves the others find, whatever other homes the person has.
- *   first      that home, even where they're a guest: endorsing refuses a guest there.
- *   household  the first where they aren't a guest, for "mine" and taking back: the same home for anyone who may
- *              endorse, and never one whose endorsements a guest's access would show or remove.
+ * The home a person endorses for: the first active home they're verified at or, where they're only a guest there, the
+ * first one they live in. Endorsing, "mine" and taking back all ask here, so what one of them saves the others find,
+ * whatever other homes the person has. `guestOnly`: they're a guest there, and verified at no home they live in.
  */
 async function getEndorserHome(userId) {
   const { data, error } = await supabaseAdmin
@@ -1321,7 +1319,10 @@ async function getEndorserHome(userId) {
     .eq('verification_status', 'verified')
     .order('created_at', { ascending: true });
   const homes = data || [];
-  return { first: homes[0], household: homes.find((occ) => resolveHomeRole(occ) !== 'guest'), error };
+  const occupancy = resolveHomeRole(homes[0]) === 'guest'
+    ? homes.find((occ) => !NON_RESIDENT_ROLES.has(resolveHomeRole(occ)))
+    : homes[0];
+  return { occupancy, guestOnly: homes.length > 0 && !occupancy, error };
 }
 
 /**
@@ -1419,6 +1420,7 @@ router.post('/:businessId/endorsements', verifyToken, async (req, res) => {
     let businessUser;
     let onTeam;
     let occupancy;
+    let guestOnly;
     let occErr;
     try {
       const [userRead, membership, seat, endorserHome] = await Promise.all([
@@ -1434,7 +1436,7 @@ router.post('/:businessId/endorsements', verifyToken, async (req, res) => {
       ]);
       businessUser = userRead.data;
       onTeam = Boolean(membership || seat);
-      ({ first: occupancy, error: occErr } = endorserHome);
+      ({ occupancy, guestOnly, error: occErr } = endorserHome);
     } catch (readErr) {
       logger.warn('create endorsement: team check unavailable', { error: readErr.message });
       return res.status(503).json({ error: 'Could not check this endorsement right now. Please try again.' });
@@ -1449,16 +1451,16 @@ router.post('/:businessId/endorsements', verifyToken, async (req, res) => {
       return res.status(400).json({ error: 'Cannot endorse your own business' });
     }
 
-    if (occErr || !occupancy) {
+    // Must not be only a guest: someone who also lives in a home they're verified at endorses for that one.
+    if (guestOnly) {
       return res.status(403).json({
-        error: 'You need a verified home address to endorse businesses',
+        error: 'Guests cannot endorse businesses. Ask a household member.',
       });
     }
 
-    // Must not be guest
-    if (occupancy.role_base === 'guest') {
+    if (occErr || !occupancy) {
       return res.status(403).json({
-        error: 'Guests cannot endorse businesses. Ask a household member.',
+        error: 'You need a verified home address to endorse businesses',
       });
     }
 
@@ -1537,7 +1539,7 @@ router.delete('/:businessId/endorsements/:category', verifyToken, async (req, re
 
     // The home they endorse for. A guest or service provider there doesn't speak for the household, so their access
     // never removes its endorsement.
-    const { household: occupancy } = await getEndorserHome(userId);
+    const { occupancy } = await getEndorserHome(userId);
 
     if (!occupancy || NON_RESIDENT_ROLES.has(resolveHomeRole(occupancy))) {
       return res.status(404).json({ error: 'No active home found' });
@@ -1591,7 +1593,7 @@ router.get('/:businessId/endorsements/mine', verifyToken, async (req, res) => {
     const { businessId } = req.params;
     const userId = req.user.id;
 
-    const { household: occupancy } = await getEndorserHome(userId);
+    const { occupancy } = await getEndorserHome(userId);
 
     if (!occupancy) {
       return res.json({ endorsed_categories: [] });
