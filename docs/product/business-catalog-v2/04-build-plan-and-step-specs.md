@@ -12,7 +12,7 @@ flowchart LR
   S15 --> S2["Step 2<br/>wrong_place Overrides +<br/>L1 Cache & LISTEN/NOTIFY (2.5–3.5d)"]
   S15 --> S3["Step 3<br/>Read-Time OSM Fallback +<br/>Local SSD venues.bin (3–4d)"]
   S1 --> S4["Step 4<br/>Build-Time NAD Validation &<br/>Bad-Pin Dedupe (3–5d)"]
-  S4 --> S5["Step 5<br/>Commercial Permit Pins<br/>(Legal-gated, 4–6d)"]
+  S4 --> S5["Step 5<br/>Commercial Permit Pins<br/>(4–6d)"]
   S2 --> S6["Step 6<br/>Community Submissions &<br/>Wave 4 Prompts (4–6d + 3–4d)"]
   S4 --> S7["Step 7<br/>Website JSON-LD Verification<br/>(7a WDC 3–5d / 7b Bot 5–8d)"]
   S5 & S6 & S7 -. "Only if gaps remain" .-> S8["Step 8<br/>Commercial POI Benchmark"]
@@ -20,8 +20,8 @@ flowchart LR
 
 - **Ready today with zero blockers:** Step 1 (`build.cjs` merge fix), Step 1.5 (code; volume resize before Foursquare national publish), Step 3 (OSM fallback + local SSD mirror), Step 4 (NAD validation).
 - **Needs founder table approval:** Step 2 (`BusinessListingOverride` vs. columns on `BusinessListingReport`), Step 6a (`BusinessListingSubmission`).
-- **Needs founder secret/infra action:** `FSQ_PORTAL_TOKEN` (Step 1b), 100 GB gp3 volume resize (Step 1.5), `PROPERTY_INDEX_BUCKET` read access in catalog workflow (Step 4).
-- **Needs legal sign-off:** Step 5 (unclaimed commercial registry pins + no-label feeds), Step 7b (automated polite website verifier outside claim flow).
+- **Needs founder secret/infra action:** `FSQ_PORTAL_TOKEN` (Step 1b), 100 GB gp3 volume resize (Step 1.5), `PROPERTY_INDEX_BUCKET` read access in catalog workflow (Step 4; in place since December 22: the job uses GitHub's `property-index` environment on `master`).
+- **Legal sign-off:** given by the founder on December 21 for Step 5 (unclaimed commercial registry pins + no-label feeds) and Step 7b (automated polite website verifier outside claim flow). Both are built; [06-handoff-and-status.md](06-handoff-and-status.md) says how each turned out.
 
 ---
 
@@ -114,7 +114,7 @@ flowchart LR
 ## Step 5 — Pin Verified Commercial Storefronts from Public Permits & Inspections
 
 - **Effort:** 4–6 days for the firewall + initial feeds; +1–2 days per additional metro batch.
-- **Gate:** Founder legal sign-off on publishing unclaimed commercial registry pins + no-label open-data feeds.
+- **Gate:** Founder legal sign-off on publishing unclaimed commercial registry pins + no-label open-data feeds. Given December 21.
 - **Files:** `backend/config/publicRecordSources.js`, `scripts/business-catalog/sources/registries.cjs`, `scripts/business-catalog/build.cjs`, new metro food-permit readers (starting with Clark County WA & Multnomah/OR), `backend/services/businessMap/listing.js`.
 - **Implementation spec:**
   1. Add `publishable_pin: true` allowlist in `publicRecordSources.js` (food inspections, liquor/restaurant licences, USDA SNAP, FDIC/NCUA, commercial retail sales-tax permits only).
@@ -142,7 +142,7 @@ flowchart LR
 ## Step 7 — Website Verification (`schema.org` JSON-LD) for Stale / Flagged Listings
 
 - **Effort:** 3–5 days (Step 7a: Web Data Commons bulk join) / 5–8 days (Step 7b: targeted polite verifier).
-- **Gate:** Step 7b requires lawyer sign-off ([07-data-design.md](../business-graph/07-data-design.md)).
+- **Gate:** Step 7b requires lawyer sign-off ([07-data-design.md](../business-graph/07-data-design.md)). Given December 21.
 - **Files:** New `scripts/business-catalog/sources/wdc.cjs` (7a), new `backend/jobs/verifyFlaggedListings.js` reusing `backend/services/businessEnrichment/index.js` Stage 1 (`safeFetch.js`, `robots.js`, `jsonLd.js`, **no LLM calls**) (7b).
 - **Implementation spec:**
   - **7a:** Match WDC `LocalBusiness` JSON-LD extracts by domain/URL in `build.cjs` for stale/unverified listings only; enforce NAD existence + same-state + <=5 km (or same-city/zip3) guard so corporate HQs never overwrite local branches.
