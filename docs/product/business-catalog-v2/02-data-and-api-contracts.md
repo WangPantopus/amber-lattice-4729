@@ -143,8 +143,8 @@ Exported beside `index/registry/` by `scripts/property-index/build-registry.cjs`
 | --- | --- | --- |
 | `state` | `VARCHAR` | Two-letter state code |
 | `zip5` | `VARCHAR` | 5-digit ZIP |
-| `house_num` | `VARCHAR` | Leading house number token (e.g., `4011`) |
-| `street_norm` | `VARCHAR` | Same normalized street key as `backend/utils/businessTieRule.js#normalizeStreet` |
+| `house_num` | `VARCHAR` | House number without padding (e.g., `4011`) |
+| `street_norm` | `VARCHAR` | `pre\|name\|suffix\|post` as the registry's own parser (`backend/services/propertyRecords/addressKey.js`) reads it, with one name for a highway (`HWY 101`). Made only by `exportCompact.cjs#compactKey`, which the catalog also reads a listing's street with. `businessTieRule.js#normalizeStreet` is a different key and doesn't match the registry: it keeps "172nd" where county records say "172" |
 | `lat` | `DOUBLE` | Best-quality point (`rooftop` > `entrance` > `structure` > `site` > `parcel`) |
 | `lng` | `DOUBLE` | Best-quality longitude |
 | `quality` | `VARCHAR` | From `registryFormat.js` `QUALITIES` |

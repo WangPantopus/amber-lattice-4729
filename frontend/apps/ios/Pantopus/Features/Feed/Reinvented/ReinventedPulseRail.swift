@@ -241,16 +241,19 @@ struct ReinventedFilterPill: View {
     }
 }
 
-/// The search lens opened: one field for both jobs. Its first suggestion asks the map; the next searches the Atlas.
+/// The search lens opened: unified 5-type autocomplete + starter chips + Ask the map + Atlas search.
 struct ReinventedLensField: View {
     let map: ReinventedMapModel
     let onClose: () -> Void
     let onSearchAtlas: (String) -> Void
     /// A place or street address picked: the map goes there. Nil offers no places.
     var onPlace: ((String, CLLocationCoordinate2D, Bool) -> Void)?
+    /// Callbacks for businesses, posts/moments, plans, and people picked from unified autocomplete.
+    var pickers = ReinventedPulseLensPickers()
     /// Where nothing on the map can be asked (Explore): the field finds places only.
     var placesOnly = false
     @State private var text = ""
+    @State private var suggest = ReinventedPulseSuggestModel()
     @FocusState private var typing: Bool
     private let ask = ReinventedMapAsk.shared
 
@@ -258,16 +261,22 @@ struct ReinventedLensField: View {
         VStack(alignment: .leading, spacing: 6) {
             HStack(spacing: Spacing.s2) {
                 Icon(.search, size: 16, strokeWidth: 2.2, color: Theme.Color.appTextSecondary)
-                TextField(placesOnly ? "Find a town, place, or address" : "Ask the map, place, or address", text: $text)
+                TextField(placesOnly ? "Find a town, place, or address" : "Ask the map, or search places, posts, businesses…", text: $text)
                     .pulseFont(sized: 14)
                     .foregroundStyle(Theme.Color.appText)
                     .submitLabel(.search)
                     .focused($typing)
-                    .onSubmit(askMap)
+                    .onSubmit { askMap(text) }
+                    .onChange(of: text) { _, now in
+                        if !placesOnly {
+                            suggest.update(query: now, region: map.shownRegion ?? ReinventedLivingMap.shared.region, time: map.time)
+                        }
+                    }
                     .accessibilityIdentifier("reinventedPulse.lens.field")
-                if ask.asking { ProgressView().controlSize(.small) }
+                if ask.asking || suggest.loading { ProgressView().controlSize(.small) }
                 Button("Cancel") {
                     text = ""
+                    suggest.reset()
                     onClose()
                 }
                 .pulseFont(sized: 14, weight: .semibold)
@@ -278,28 +287,73 @@ struct ReinventedLensField: View {
             .padding(.trailing, Spacing.s2)
             .frame(height: 40)
             .background(Capsule().fill(.regularMaterial))
+
             let words = text.trimmingCharacters(in: .whitespacesAndNewlines)
-            if !words.isEmpty {
-                VStack(alignment: .leading, spacing: 0) {
-                    // Places first (2026-11-29), then the words' own actions, unchanged.
-                    if let onPlace { ReinventedLensPlaces(words: words, onPlace: onPlace) }
-                    if !placesOnly {
-                        suggestion(icon: .sparkles, "Ask the map: \u{201C}\(words)\u{201D}", id: "ask", action: askMap)
-                        Divider()
-                    }
-                    suggestion(icon: .bookmark, "Search your Atlas for \u{201C}\(words)\u{201D}", id: "atlas") {
-                        onSearchAtlas(words)
+            if words.isEmpty, !placesOnly {
+                ReinventedPulseStarterChips(
+                    recents: suggest.recents,
+                    onPickQuery: { query in askMap(query) },
+                    onClearRecents: { suggest.clearRecents() }
+                )
+            } else if !words.isEmpty {
+                let isQuestion = suggest.result?.isQuestionIntent == true
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 0) {
+                        if !placesOnly, isQuestion {
+                            suggestion(icon: .sparkles, "Ask the map: \u{201C}\(words)\u{201D}", id: "ask") { askMap(words) }
+                            Divider()
+                        }
+                        if let onPlace, !isQuestion { ReinventedLensPlaces(words: words, onPlace: onPlace) }
+                        if !placesOnly, let res = suggest.result, res.hasResults {
+                            ReinventedPulseSuggestRows(response: res, pickers: wrappedPickers)
+                        }
+                        if !placesOnly, !isQuestion {
+                            suggestion(icon: .sparkles, "Ask the map: \u{201C}\(words)\u{201D}", id: "ask") { askMap(words) }
+                            Divider()
+                        }
+                        suggestion(icon: .bookmark, "Search your Atlas for \u{201C}\(words)\u{201D}", id: "atlas") {
+                            onSearchAtlas(words)
+                        }
                     }
                 }
+                .frame(maxHeight: 340)
                 .background(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous).fill(.regularMaterial))
             }
         }
-        .onAppear { typing = true }
+        .onAppear {
+            suggest.loadRecents()
+            typing = true
+        }
     }
 
-    private func askMap() {
-        let words = text.trimmingCharacters(in: .whitespacesAndNewlines)
+    private var wrappedPickers: ReinventedPulseLensPickers {
+        ReinventedPulseLensPickers(
+            onPickBusiness: { biz in
+                suggest.recordRecent(biz.title)
+                onClose()
+                pickers.onPickBusiness?(biz)
+            },
+            onPickPost: { post in
+                suggest.recordRecent(post.title)
+                onClose()
+                pickers.onPickPost?(post)
+            },
+            onPickPlan: { plan in
+                suggest.recordRecent(plan.title)
+                onClose()
+                pickers.onPickPlan?(plan)
+            },
+            onPickPerson: { person in
+                onClose()
+                pickers.onPickPerson?(person)
+            }
+        )
+    }
+
+    private func askMap(_ raw: String) {
+        let words = raw.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !words.isEmpty, !placesOnly else { return }
+        suggest.recordRecent(words)
         ask.ask(words, items: map.items)
         onClose()
     }
@@ -309,7 +363,7 @@ struct ReinventedLensField: View {
             HStack(spacing: Spacing.s2) {
                 Icon(icon, size: 16, strokeWidth: 2.2, color: Theme.Color.primaryTint)
                 Text(title)
-                    .pulseFont(sized: 14)
+                    .pulseFont(sized: 14, weight: .semibold)
                     .foregroundStyle(Theme.Color.appText)
                     .lineLimit(1)
                 Spacer(minLength: 0)

@@ -285,10 +285,12 @@ internal fun reinventedAskWords(state: LivingAskState): String? {
                 now + if (state.headphones) "" else " Best with headphones."
             }
         }
+    val headline = state.answer?.headline?.takeIf { it.isNotBlank() }
     return when {
         state.error != null -> state.error
         state.lit == null -> heard
         q == null -> heard
+        headline != null -> if (state.shown > 0) "$headline · ${state.shown} lit" else headline
         state.shown == 0 -> "Nothing here for “$q”. Move the map or try other words."
         else -> "${state.shown} lit for “$q”" + if (state.more) ", and more beyond these" else ""
     }

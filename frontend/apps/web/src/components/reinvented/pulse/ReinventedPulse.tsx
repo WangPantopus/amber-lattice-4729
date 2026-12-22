@@ -51,7 +51,9 @@ import { useLinkedMoment, useLinkedSky } from './momentLinks';
 import { useHandBackToMoments } from '../handBack';
 import { FEED_POST_CREATED_EVENT, PULSE_STUDIO_OPEN_EVENT, openFeedComposer, type FeedComposerDraft, type FeedPostCreatedDetail } from '@/lib/feedComposerEvents';
 import { readBeams, readSounds } from './mapLight';
-import AskTheMap, { litFor, type FoundPlace, type Lit } from './AskTheMap';
+import { post } from '@pantopus/api/client';
+import AskTheMap, { litFor, type FoundPlace, type Lit, type PulseSuggestBusiness, type PulseSuggestPerson } from './AskTheMap';
+import PulseAnswerCard, { type PulseAnswer, type PulseCitation } from './PulseAnswerCard';
 import FollowedPlaces, { useFollow } from './FollowedPlaces';
 import Constellations from './Constellations';
 import Echoes from '../echoes/Echoes';
@@ -1921,17 +1923,37 @@ export default function ReinventedPulse() {
           {/* One field for both jobs: the typed words ask the map, or search people and places in today's Discover (as the
               app's own search does); at a phone's width, where that search stepped aside, it is offered with no words too. */}
           <AskTheMap
+            account={account}
             box={canFilter ? box : null}
             time={time}
             data={map.data}
             lit={lit}
             shown={litHere ? pins.filter((p) => litHere.pins.has(p.key)).length : 0}
-            onLit={setLit}
+            onLit={(next) => {
+              setLit(next);
+              if (next?.answer && rest === 'peek') setRest('half');
+            }}
             onSearch={(words) => router.push(words ? `/app/discover?q=${encodeURIComponent(words)}` : '/app/discover')}
             searchAlways={phoneTop}
             near={fallback ? { lat: fallback.latitude, lng: fallback.longitude } : null}
             onPlace={view === 'pulse' ? pickPlace : undefined}
             onFollow={account ? follow : undefined}
+            onOpenPost={openPost}
+            onOpenMoment={(id) => setViewing({ id, ids: [id] })}
+            onOpenPlan={openPlan}
+            onOpenBusiness={(b: PulseSuggestBusiness) => {
+              if (b.username) router.push(`/app/businesses/${encodeURIComponent(b.username)}`);
+              else if (b.business_user_id) router.push(`/app/businesses/${encodeURIComponent(b.business_user_id)}`);
+              else if (b.lat != null && b.lng != null) {
+                pickPlace({ label: b.title, latitude: b.lat, longitude: b.lng, kind: 'address' });
+              } else {
+                router.push('/app/businesses/map');
+              }
+            }}
+            onOpenPerson={(person: PulseSuggestPerson) => {
+              router.push(`/app/u/${encodeURIComponent(person.username)}`);
+            }}
+            onCloseLens={() => setLensOpen(false)}
             placesOnly={!canFilter}
             scope={reach}
           />
@@ -2261,6 +2283,58 @@ export default function ReinventedPulse() {
             </div>
           ) : (
             <>
+              {/* Grounded Ask-the-map answer card at the top of the sheet when active. */}
+              {litHere?.answer && (
+                <PulseAnswerCard
+                  query={litHere.q}
+                  answer={litHere.answer}
+                  fallbackTime={litHere.fallbackTime}
+                  fallbackCount={litHere.fallbackCount}
+                  onCitation={(c: PulseCitation) => {
+                    if (c.kind === 'post') openPost(c.id);
+                    else if (c.kind === 'moment') setViewing({ id: c.id, ids: [c.id] });
+                    else if (c.kind === 'plan') openPlan(c.id);
+                    else if (c.username) router.push(`/app/businesses/${encodeURIComponent(c.username)}`);
+                    else if (c.business_user_id) router.push(`/app/businesses/${encodeURIComponent(c.business_user_id)}`);
+                    else if (c.lat != null && c.lng != null) {
+                      pickPlace({ label: c.title, latitude: c.lat, longitude: c.lng, kind: 'address' });
+                    }
+                  }}
+                  onSwitchTime={(nextTime) => {
+                    const prevQ = litHere.q;
+                    setTime(nextTime);
+                    if (box) {
+                      void post<{
+                        matches: Array<{ type: 'moment' | 'post' | 'plan'; id: string; words: string[] }>;
+                        more: boolean;
+                        intent?: string;
+                        answer?: PulseAnswer | null;
+                        fallback_time?: string | null;
+                        fallback_count?: number;
+                      }>('/api/reinvented/map/ask', { q: prevQ, ...box, time: nextTime })
+                        .then((ans) => {
+                          const pinMap = new Map<string, string[]>();
+                          for (const m of ans.matches || []) {
+                            const k = m.type === 'post' ? `mark:${m.id}` : m.type === 'plan' ? `ticket:${m.id}` : `kept:${m.id}`;
+                            pinMap.set(k, m.words || []);
+                          }
+                          setLit({
+                            q: prevQ,
+                            pins: pinMap,
+                            more: !!ans.more,
+                            box,
+                            intent: ans.intent,
+                            answer: ans.answer ?? null,
+                            fallbackTime: ans.fallback_time ?? null,
+                            fallbackCount: ans.fallback_count ?? 0,
+                          });
+                        })
+                        .catch(() => {});
+                    }
+                  }}
+                  onClear={() => setLit(null)}
+                />
+              )}
               {/* Homes talk to homes (CONTRACT 9f): the circles' windows, at the top of Close circle. */}
               {reach === 'close' && account && <Windows account={account} />}
               {/* Echoes (CONTRACT 9e): nothing is pushed; in the evening, by the reader's own clock, they show here too. */}

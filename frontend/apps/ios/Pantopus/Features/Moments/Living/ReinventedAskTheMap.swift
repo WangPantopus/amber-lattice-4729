@@ -30,15 +30,23 @@ private struct ReinventedMapAskAnswer: Decodable {
 
     let matches: [Match]
     let more: Bool
+    let intent: String?
+    let answer: PulseAskAnswer?
+    let fallbackTime: String?
+    let fallbackCount: Int
 
     private enum CodingKeys: String, CodingKey {
-        case matches, more
+        case matches, more, intent, answer, fallbackTime, fallbackCount
     }
 
     init(from decoder: any Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         matches = (try? c.decodeIfPresent(LossyList<Match>.self, forKey: .matches))?.items ?? []
         more = (try? c.decodeIfPresent(Bool.self, forKey: .more)) ?? false
+        intent = try? c.decodeIfPresent(String.self, forKey: .intent)
+        answer = try? c.decodeIfPresent(PulseAskAnswer.self, forKey: .answer)
+        fallbackTime = try? c.decodeIfPresent(String.self, forKey: .fallbackTime)
+        fallbackCount = (try? c.decodeIfPresent(Int.self, forKey: .fallbackCount)) ?? 0
     }
 }
 
@@ -55,9 +63,13 @@ private extension ReinventedEndpoints {
 final class ReinventedMapAsk {
     struct Lit {
         let q: String
-        /// The map's pin ids (`ring-…`, `mark-…`, `kept-…`) that matched, with the words each matched.
+        /// The map's pin ids (`ring-…`, `mark-…`, `kept-…`, `ticket-…`) that matched, with the words each matched.
         let pins: [String: [String]]
         let more: Bool
+        let intent: String?
+        let answer: PulseAskAnswer?
+        let fallbackTime: String?
+        let fallbackCount: Int
     }
 
     static let shared = ReinventedMapAsk()
@@ -91,7 +103,7 @@ final class ReinventedMapAsk {
     }
 
     /// Asks for the map's box and time as last answered, and lights the pins of `items` that match.
-    func ask(_ text: String, items: [ReinventedMapModel.Item]) {
+    func ask(_ text: String, items: [ReinventedMapModel.Item], timeOverride: String? = nil) {
         let q = String(text.trimmingCharacters(in: .whitespacesAndNewlines).prefix(100))
         // Said, not passed over (I-M5): Search on one letter, or before the map had answered once, did nothing at all.
         guard q.count >= 2 else {
@@ -109,7 +121,7 @@ final class ReinventedMapAsk {
             west: box.west,
             north: box.north,
             east: box.east,
-            time: ReinventedLivingMap.shared.time
+            time: timeOverride ?? ReinventedLivingMap.shared.time
         )
         task?.cancel()
         asking = true
@@ -118,7 +130,15 @@ final class ReinventedMapAsk {
             do {
                 let answer: ReinventedMapAskAnswer = try await APIClient.shared.request(ReinventedEndpoints.askMap(body))
                 guard !Task.isCancelled, let self else { return }
-                lit = Lit(q: q, pins: Self.pins(answer.matches, items: items), more: answer.more)
+                lit = Lit(
+                    q: q,
+                    pins: Self.pins(answer.matches, items: items),
+                    more: answer.more,
+                    intent: answer.intent,
+                    answer: answer.answer,
+                    fallbackTime: answer.fallbackTime,
+                    fallbackCount: answer.fallbackCount
+                )
             } catch {
                 guard !Task.isCancelled, let self else { return }
                 self.error = await Self.words(for: error)
@@ -127,10 +147,11 @@ final class ReinventedMapAsk {
         }
     }
 
-    /// A Moment lights its ring (or the reader's own kept pin); a post lights its mark.
+    /// A Moment lights its ring (or the reader's own kept pin); a post lights its mark; a plan lights its ticket.
     private static func pins(_ matches: [ReinventedMapAskAnswer.Match], items: [ReinventedMapModel.Item]) -> [String: [String]] {
         var byMoment: [String: String] = [:]
         var byPost: [String: String] = [:]
+        var byPlan: [String: String] = [:]
         for item in items {
             switch item {
             case let .ring(ring): for brief in ring.moments {
@@ -138,12 +159,17 @@ final class ReinventedMapAsk {
                 }
             case let .kept(kept): byMoment[kept.id] = item.id
             case let .mark(mark): byPost[mark.post.id] = item.id
-            case .ticket: break
+            case let .ticket(ticket): byPlan[ticket.id] = item.id
             }
         }
         var out: [String: [String]] = [:]
         for match in matches {
-            guard let pin = match.type == "post" ? byPost[match.id] : byMoment[match.id] else { continue }
+            let pin: String? = switch match.type {
+            case "post": byPost[match.id]
+            case "plan": byPlan[match.id]
+            default: byMoment[match.id]
+            }
+            guard let pin else { continue }
             out[pin, default: []].append(contentsOf: match.words.filter { !(out[pin]?.contains($0) ?? false) })
         }
         return out
