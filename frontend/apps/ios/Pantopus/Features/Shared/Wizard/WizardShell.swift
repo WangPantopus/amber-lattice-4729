@@ -127,8 +127,13 @@ public struct WizardShell<Content: View>: View {
     /// The steps' names where this step is one of them: a step outside the count (a success screen, a recovery
     /// screen, a mode with fewer steps) shows the step alone, so the list never shows every step as not started.
     private var listedStepNames: [String]? {
-        guard let stepNames, stepNames.count == model.chrome.progressLabel.steps?.total else { return nil }
-        return stepNames
+        guard let stepNames else { return nil }
+        let isListed = model.chrome.progressLabel.steps.map { $0.total == stepNames.count } ?? (uncountedStep != nil)
+        return isListed ? stepNames : nil
+    }
+
+    private var uncountedStep: Int? {
+        (model as? any WizardStepNaming)?.uncountedStep
     }
 
     /// Something may show beside the step: on a big screen, below the accessibility text sizes.
@@ -157,7 +162,7 @@ public struct WizardShell<Content: View>: View {
             if showsRail, let listedStepNames {
                 WizardShellStepRail(
                     names: listedStepNames,
-                    current: model.chrome.progressLabel.steps?.current,
+                    current: model.chrome.progressLabel.steps?.current ?? uncountedStep,
                     skipped: (model as? any WizardStepNaming)?.skippedSteps ?? [],
                     accent: identity.accent
                 )

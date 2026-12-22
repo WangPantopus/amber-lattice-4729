@@ -18,11 +18,18 @@ public protocol WizardStepNaming: WizardModel {
     var stepNames: [String] { get }
     /// The steps passed without doing them ("Skip for now"), counted from 1: the list doesn't tick them.
     var skippedSteps: Set<Int> { get }
+    /// The named step a screen without a count is ("Sent for review"), so the list stays beside it; nil for a screen that
+    /// isn't one of them.
+    var uncountedStep: Int? { get }
 }
 
 public extension WizardStepNaming {
     var skippedSteps: Set<Int> {
         []
+    }
+
+    var uncountedStep: Int? {
+        nil
     }
 }
 
