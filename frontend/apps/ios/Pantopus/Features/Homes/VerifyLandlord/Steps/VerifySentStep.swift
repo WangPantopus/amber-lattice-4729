@@ -44,6 +44,7 @@ struct VerifySentStep: View {
                 .fixedSize(horizontal: false, vertical: true)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
+        .shortPageCard(padding: Spacing.s5, pageInsets: Spacing.s4 + Spacing.s8)
         .accessibilityIdentifier("verifyLandlordSentStep")
     }
 

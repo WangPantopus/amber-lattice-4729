@@ -32,7 +32,8 @@ struct HomeResidencyProgressView: View {
                         }
                         .padding(Spacing.s4)
                         .frame(maxWidth: .infinity, alignment: .leading)
-                        .background(Theme.Color.appSurface)
+                        // On a big screen the page is a card itself, and this one sits in it.
+                        .background(WideLayout.isBigScreen ? Theme.Color.appSurfaceSunken : Theme.Color.appSurface)
                         .clipShape(RoundedRectangle(cornerRadius: Radii.lg))
                     }
                     Text(progress.title).scaledFont(20, weight: .semibold)
@@ -53,6 +54,7 @@ struct HomeResidencyProgressView: View {
             }
             .padding(Spacing.s5)
             .frame(maxWidth: .infinity, alignment: .leading)
+            .shortPageCard()
         }
         .background(Theme.Color.appBg)
         .navigationTitle("Residency status")
