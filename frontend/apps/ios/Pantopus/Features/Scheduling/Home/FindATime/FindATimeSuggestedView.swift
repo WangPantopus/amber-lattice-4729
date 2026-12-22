@@ -63,6 +63,7 @@ struct FindATimeSuggestedView: View {
                         }
                     )
                 }
+                // Page-sized on iPad: the setup form gets the room to lay out its columns.
                 .presentationSizingPageOnIPad()
             }
             .alert("Something went wrong", isPresented: actionErrorPresented) {
