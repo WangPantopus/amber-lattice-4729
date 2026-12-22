@@ -24,6 +24,9 @@ function PendingBadge({ businessId }: { businessId: string }) {
   );
 }
 
+/** The person's seat in a business, by its name and its role; a seat named after its role says it once. */
+const seatText = (name: string, role?: string) => (role && role.trim().toLowerCase() !== name.trim().toLowerCase() ? `${name} · ${role}` : name);
+
 // Above the phone's side drawer it also opens from (AppShell: its backdrop z-[998], the drawer z-[999]),
 // as other layers over drawers are; toasts (z-[9999]) stay above it.
 const BACKDROP_LAYER = 'z-[1000]';
@@ -259,7 +262,7 @@ export default function ProfileMenu({
                     <div className="text-sm font-medium text-app truncate">{b.label}</div>
                     <div className="text-xs text-app-muted truncate capitalize">
                       {b.seatDisplayName
-                        ? `${b.seatDisplayName} · ${b.seatRole || b.role}`
+                        ? seatText(b.seatDisplayName, b.seatRole || b.role)
                         : `${(b.type || 'business').replace(/_/g, ' ')} · ${b.role}`}
                     </div>
                   </div>
