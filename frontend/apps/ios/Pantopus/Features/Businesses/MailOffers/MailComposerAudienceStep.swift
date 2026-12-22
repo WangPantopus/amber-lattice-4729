@@ -259,12 +259,12 @@ struct MailComposerReachCard: View {
     private func retryLine(_ error: String) -> some View {
         VStack(alignment: .leading, spacing: Spacing.s1) {
             MailOffersNoteLine(icon: .alertCircle, text: error, color: Theme.Color.error)
-            Button("Try again") { viewModel.scheduleEstimate(immediately: true) }
-                .font(.system(size: 13, weight: .semibold))
-                .foregroundStyle(Theme.Color.business)
-                .frame(minHeight: 44)
-                .pointerHighlightsWords()
-                .accessibilityIdentifier("mailOffers.composer.reachRetry")
+            Button { viewModel.scheduleEstimate(immediately: true) } label: {
+                Text("Try again").frame(minHeight: 44).contentShape(Rectangle()).pointerHighlightsWords()
+            }
+            .font(.system(size: 13, weight: .semibold))
+            .foregroundStyle(Theme.Color.business)
+            .accessibilityIdentifier("mailOffers.composer.reachRetry")
         }
     }
 }
@@ -388,12 +388,12 @@ struct MailComposerNoteAudienceCard: View {
                     text: viewModel.estimateError ?? "Couldn\u{2019}t check who gets it just now.",
                     color: Theme.Color.error
                 )
-                Button("Try again") { viewModel.scheduleEstimate(immediately: true) }
-                    .font(.system(size: 13, weight: .semibold))
-                    .foregroundStyle(Theme.Color.business)
-                    .frame(minHeight: 44)
-                    .pointerHighlightsWords()
-                    .accessibilityIdentifier("mailOffers.composer.reachRetry")
+                Button { viewModel.scheduleEstimate(immediately: true) } label: {
+                    Text("Try again").frame(minHeight: 44).contentShape(Rectangle()).pointerHighlightsWords()
+                }
+                .font(.system(size: 13, weight: .semibold))
+                .foregroundStyle(Theme.Color.business)
+                .accessibilityIdentifier("mailOffers.composer.reachRetry")
             }
         }
     }

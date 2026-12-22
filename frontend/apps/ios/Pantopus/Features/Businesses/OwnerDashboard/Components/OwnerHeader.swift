@@ -85,6 +85,7 @@ struct OwnerTopBar: View {
         Button { action() } label: {
             Icon(icon, size: 19, color: Theme.Color.appText)
                 .frame(width: 34, height: 34)
+                .contentShape(Rectangle())
                 .pointerHighlight()
         }
         .buttonStyle(.plain)

@@ -248,13 +248,13 @@ private extension BusinessOrdersView {
                     .foregroundStyle(Theme.Color.appText)
                     .fixedSize(horizontal: false, vertical: true)
                 Spacer(minLength: Spacing.s2)
-                Button("Resume") { Task { await viewModel.pause(.resume) } }
-                    .scaledFont(13.5, weight: .bold)
-                    .foregroundStyle(Theme.Color.warningStrong)
-                    .frame(minHeight: 44)
-                    .pointerHighlightsWords()
-                    .disabled(viewModel.isChangingSettings)
-                    .accessibilityIdentifier("businessOrders.resume")
+                Button { Task { await viewModel.pause(.resume) } } label: {
+                    Text("Resume").frame(minHeight: 44).contentShape(Rectangle()).pointerHighlightsWords()
+                }
+                .scaledFont(13.5, weight: .bold)
+                .foregroundStyle(Theme.Color.warningStrong)
+                .disabled(viewModel.isChangingSettings)
+                .accessibilityIdentifier("businessOrders.resume")
             }
             .padding(.horizontal, Spacing.s3)
             .background(Theme.Color.warningBg, in: RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))

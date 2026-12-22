@@ -21,7 +21,8 @@ import SwiftUI
 extension View {
     /// The pointer's highlight under a control drawn without a filled background: an icon, a text button, an outline
     /// or lightly tinted chip. The pointer becomes a platter behind the control in its shape (`Radii.pill` for a
-    /// capsule). Put it after the control's padding, so the shape is the whole control. A solid-filled button would
+    /// capsule). Put it after the control's padding, so the shape is the whole control, and after a `contentShape`
+    /// where that padding or frame is see-through, so all of what lights takes the click. A solid-filled button would
     /// hide the platter: give it `pointerLift` instead.
     func pointerHighlight(cornerRadius: CGFloat = Radii.lg) -> some View {
         modifier(PointerEffect(effect: .highlight, cornerRadius: cornerRadius))

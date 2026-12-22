@@ -12,15 +12,17 @@ import SwiftUI
 extension View {
     /// On the list's scroll view; each row wears `listKeyHighlight(_:)`. `rows` are what its `ForEach` goes through, top to
     /// bottom, `columns` how many lie side by side in a list this wide (`WideLayout.gridColumnCount`), `opened` the one
-    /// open beside the list, which the keys go on from, and `open` what a tap on one does.
+    /// open beside the list, `marked` the one the list marks by itself (its pin on the map was tapped), both of which the
+    /// keys go on from, and `open` what a tap on one does.
     func listKeys<Row: Identifiable>(
         _ rows: [Row],
         columns: @escaping @MainActor (CGFloat) -> Int = { _ in 1 },
         opened: String? = nil,
+        marked: String? = nil,
         isOn: Bool = true,
         open: @escaping @MainActor (Row) -> Void
     ) -> some View where Row.ID == String {
-        listKeys(opened: opened, isOn: isOn, lines: { rows.map(\.id).inLines(of: columns($0)) }, open: { id in
+        listKeys(opened: opened, marked: marked, isOn: isOn, lines: { rows.map(\.id).inLines(of: columns($0)) }, open: { id in
             if let row = rows.first(where: { $0.id == id }) { open(row) }
         })
     }
@@ -29,11 +31,12 @@ extension View {
     /// this wide.
     func listKeys(
         opened: String? = nil,
+        marked: String? = nil,
         isOn: Bool = true,
         lines: @escaping @MainActor (CGFloat) -> [[String]],
         open: @escaping @MainActor (String) -> Void
     ) -> some View {
-        modifier(ListKeys(opened: opened, isOn: isOn, lines: lines, open: open))
+        modifier(ListKeys(opened: opened, marked: marked, isOn: isOn, lines: lines, open: open))
     }
 
     /// The tint of the one ↑ ↓ are on (`listKeys`), over its card or row.
@@ -66,6 +69,7 @@ private extension EnvironmentValues {
 
 private struct ListKeys: ViewModifier {
     let opened: String?
+    let marked: String?
     let isOn: Bool
     let lines: @MainActor (CGFloat) -> [[String]]
     let open: @MainActor (String) -> Void
@@ -80,11 +84,22 @@ private struct ListKeys: ViewModifier {
                     .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
                     // In a view of its own behind the list, so typing and hidden pages turn off these buttons alone.
                     .background {
-                        ListKeyButtons(row: $row, lines: lines(width), opened: opened, isOn: isOn, proxy: proxy, open: open)
+                        ListKeyButtons(
+                            row: $row,
+                            lines: lines(width),
+                            opened: opened,
+                            marked: marked,
+                            isOn: isOn,
+                            proxy: proxy,
+                            open: open
+                        )
                     }
             }
-            // The opened one has a look of its own.
+            // The opened one and the marked one have a look of their own.
             .onChange(of: opened) { _, id in
+                if id != nil { row = nil }
+            }
+            .onChange(of: marked) { _, id in
                 if id != nil { row = nil }
             }
         } else {
@@ -98,16 +113,18 @@ private struct ListKeyButtons: View {
     @Binding var row: String?
     let lines: [[String]]
     let opened: String?
+    let marked: String?
     let isOn: Bool
     let proxy: ScrollViewProxy
     let open: @MainActor (String) -> Void
     /// Opened beside another list, whose keys these are.
     @Environment(\.isOpenedBesideList) private var isOpenedBesideList
+    @Environment(\.appSceneID) private var sceneID
 
     var body: some View {
         ZStack {
-            // While anything is typed (a search, a message beside the list) the keys are the text's.
-            if isOn, !isOpenedBesideList, !TextEditingState.shared.isEditing {
+            // While anything is typed in this window (a search, a message beside the list) the keys are the text's.
+            if isOn, !isOpenedBesideList, !TextEditingState.shared.isEditing(in: sceneID) {
                 Color.clear
                     .arrowKeysMove(selection: place, through: lines, scrollingWith: proxy) { id in
                         // The one already open beside the list isn't opened again.
@@ -122,9 +139,9 @@ private struct ListKeyButtons: View {
         }
     }
 
-    /// Where the keys are: what they went to, else the one open beside the list.
+    /// Where the keys are: what they went to, else the one open beside the list, else the one it marks.
     private var place: Binding<String?> {
-        Binding(get: { row ?? opened }, set: { row = $0 })
+        Binding(get: { row ?? opened ?? marked }, set: { row = $0 })
     }
 }
 

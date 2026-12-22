@@ -259,6 +259,7 @@ struct BusinessMapListingCard: View {
                 .pulseFont(sized: 13, weight: .semibold)
                 .foregroundStyle(Theme.Color.primaryTint)
                 .frame(minHeight: 44)
+                .contentShape(Rectangle())
                 .pointerHighlightsWords()
         }
         .buttonStyle(.plain)

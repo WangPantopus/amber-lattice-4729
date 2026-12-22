@@ -114,11 +114,14 @@ struct CatalogImportReview: View {
                     .foregroundStyle(Theme.Color.appText)
                     .accessibilityAddTraits(.isHeader)
                 Spacer(minLength: Spacing.s2)
-                Button(allKept ? "Leave all out" : "Keep all") { model.keep(!allKept, all: lines.map(\.id)) }
-                    .scaledFont(13, weight: .semibold)
-                    .foregroundStyle(Theme.Color.business)
-                    .frame(minHeight: 36)
-                    .pointerHighlightsWords()
+                Button { model.keep(!allKept, all: lines.map(\.id)) } label: {
+                    Text(allKept ? "Leave all out" : "Keep all")
+                        .frame(minHeight: 36)
+                        .contentShape(Rectangle())
+                        .pointerHighlightsWords()
+                }
+                .scaledFont(13, weight: .semibold)
+                .foregroundStyle(Theme.Color.business)
             }
             Group {
                 // Lazy where the page around the categories isn't.
@@ -247,7 +250,7 @@ struct CatalogImportRow: View {
                 .accessibilityLabel("Keep \(line.name)")
                 .accessibilityAddTraits(line.isKept ? .isSelected : [])
                 .accessibilityIdentifier("catalogImport.keep.\(line.id)")
-                Button { onEdit() } label: { words.contentShape(Rectangle()) }
+                Button { onEdit() } label: { words.contentShape(Rectangle()).pointerRowHover(outset: Spacing.s2) }
                     .buttonStyle(.plain)
                     .accessibilityHint("Edits this item")
                     .accessibilityAddTraits(isOpen ? .isSelected : [])
@@ -260,7 +263,6 @@ struct CatalogImportRow: View {
         .padding(.vertical, 10)
         .opacity(line.isKept ? 1 : 0.5)
         .background(isOpen ? Theme.Color.businessBg : Color.clear)
-        .pointerRowHover()
     }
 
     private var words: some View {
