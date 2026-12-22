@@ -292,6 +292,6 @@ struct PlanBringListRoute: View {
     var body: some View {
         PlanBringListScreen(editor: editor, onDone: onClose, onBack: onClose)
             .tellsPlanPages(unsaved: editor.hasChanges)
-            .task { await editor.readOnce() }
+            .task { await editor.reloadUnlessChanged() }
     }
 }
