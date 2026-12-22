@@ -33,7 +33,11 @@ final class BusinessMapModel {
     private(set) var region: MKCoordinateRegion?
     /// The map's size on screen, to know how far apart pins must be not to overlap, and the zoom.
     var mapSize: CGSize = .zero {
-        didSet { if mapSize != oldValue { regroup() } }
+        didSet {
+            guard mapSize != oldValue else { return }
+            aimAgain()
+            regroup()
+        }
     }
 
     /// Where the list stands beside the map; nil where it is a sheet over it (phones, narrow windows).
@@ -86,6 +90,8 @@ final class BusinessMapModel {
     /// Where the map was sent together with its chosen pin (`openAt`, `flyToSpot`): the glide that follows a choice isn't
     /// needed. It would go there at the zoom the map was left at, and leave what is there unread.
     @ObservationIgnored private var sentTo: CLLocationCoordinate2D?
+    /// What the map opened on (`openAt`), until it has come to rest there or goes elsewhere.
+    @ObservationIgnored private var openedAt: CLLocationCoordinate2D?
     @ObservationIgnored private var started = false
     /// True once `start()` has said where a first visit opens; nothing is kept as "where the map was left" before.
     @ObservationIgnored private var opened = false
@@ -186,6 +192,8 @@ final class BusinessMapModel {
               region.span.latitudeDelta.isFinite, region.span.longitudeDelta.isFinite else { return }
         if let last = self.region, ReinventedMapBox(last).isAbout(ReinventedMapBox(region)) { return }
         self.region = region
+        // Not the rest of the area it was drawn with first, before it was sent anywhere.
+        if let aimed = position.region, ReinventedMapBox.near(aimed.center, region.center) { openedAt = nil }
         // A glide to a swiped card keeps the pins it had (the deck would change under the finger); a move of the
         // person's own reads again.
         if let glidingUntil, Date() < glidingUntil, !position.positionedByUser {
@@ -366,6 +374,7 @@ final class BusinessMapModel {
     /// The whole map goes to `target`.
     func move(to target: MKCoordinateRegion, seconds: Double) {
         flew = true
+        openedAt = nil
         glidingUntil = nil
         withAnimation(.easeInOut(duration: seconds)) { position = .region(target) }
     }
@@ -416,6 +425,18 @@ extension BusinessMapModel {
     func openAt(_ coordinate: CLLocationCoordinate2D) {
         flew = true
         sentTo = coordinate
+        openedAt = coordinate
+        aim(at: coordinate)
+    }
+
+    /// The map's size, the list's side and, on the Duo, the fold are known only once the screen is laid out, one after
+    /// the other: until the map has come to rest on what it opened on, each of them aims it there again.
+    private func aimAgain() {
+        guard sides != nil, let openedAt, !position.positionedByUser else { return }
+        aim(at: openedAt)
+    }
+
+    private func aim(at coordinate: CLLocationCoordinate2D) {
         let span = Self.addressSpan
         let below = sides == nil ? span.latitudeDelta * 0.17 : 0
         let centre = CLLocationCoordinate2D(latitude: coordinate.latitude - below, longitude: coordinate.longitude)
@@ -430,36 +451,6 @@ extension BusinessMapModel {
         if let region, ReinventedMapBox(region).isAbout(ReinventedMapBox(beside(target))) { return nil }
         fly(target)
         return centre
-    }
-
-    /// "0.4 mi from home" / "0.4 mi away", when there is somewhere to measure from.
-    func distanceLine(to coordinate: CLLocationCoordinate2D?) -> String? {
-        guard let coordinate else { return nil }
-        if let addr = searchedAddress {
-            let meters = CLLocation(latitude: addr.latitude, longitude: addr.longitude)
-                .distance(from: CLLocation(latitude: coordinate.latitude, longitude: coordinate.longitude))
-            return BusinessMapWords.distance(meters: meters) + " from here"
-        }
-        guard let origin else { return nil }
-        let meters = CLLocation(latitude: origin.coordinate.latitude, longitude: origin.coordinate.longitude)
-            .distance(from: CLLocation(latitude: coordinate.latitude, longitude: coordinate.longitude))
-        return BusinessMapWords.distance(meters: meters) + (origin.home ? " from home" : " away")
-    }
-
-    // MARK: - The counts
-
-    /// Every business in view: the listings after the filters and the Pantopus businesses.
-    var totalHere: Int {
-        (listingsTotal ?? listings.count) + markers.count
-    }
-
-    /// In a wide view: what the count bubbles hold, and the Pantopus businesses.
-    var totalInCells: Int {
-        cells.reduce(0) { $0 + $1.count } + markers.count
-    }
-
-    var largestCell: Int {
-        cells.map(\.count).max() ?? 0
     }
 
     /// Locate a street address or city/ZIP chosen from autocomplete.
@@ -486,6 +477,7 @@ extension BusinessMapModel {
     /// The list was put away or brought back, or its side of the window is another: the map reads what it shows now. Not
     /// where a pin picked with the list away brought it back: the map glides to it, and what was read holds it still.
     private func openPartChanged() {
+        aimAgain()
         guard let box, let last = restedBox, !last.isAbout(box) else { return }
         guard chosen == nil || box.east - box.west > last.east - last.west else { return }
         // A search keeps the area it was made for: "Search this area" is for a map the person moved.

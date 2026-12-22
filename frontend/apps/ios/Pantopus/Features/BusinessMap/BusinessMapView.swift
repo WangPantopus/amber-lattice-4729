@@ -36,6 +36,8 @@ struct BusinessMapView: View {
     @State private var suggestingBusiness = false
     /// The open Duo's fold, down this view.
     @State private var hinge: PlaceHinge?
+    /// The list went from over the map to beside it, or back, and the map hasn't come to rest since.
+    @State var changedSides = false
     /// How high the window is above the keyboard, for the suggestions of a big screen.
     @State var roomAboveKeyboard: CGFloat?
     @Environment(\.dynamicTypeSize) private var typeSize
@@ -59,8 +61,9 @@ struct BusinessMapView: View {
                     overMap(in: geo)
                 }
             }
-            .onChange(of: sides, initial: true) { _, now in map.sides = now }
+            .onChange(of: sides, initial: true) { before, now in sidesChanged(from: before, to: now) }
             .onChange(of: map.chosen?.id) { _, _ in glide(in: geo, beside: sides) }
+            .onChange(of: map.rests) { _, _ in bringPickedBack(in: geo, beside: sides) }
         }
         .readsPlaceHinge($hinge)
         // Typing in the search box at the top moves nothing: the sheet and the map stay where they are.
@@ -307,7 +310,7 @@ struct BusinessMapView: View {
 
     /// The chosen pin glides into the middle of the part of the map left open (above the sheet or the deck, or beside
     /// the list).
-    private func glide(in geo: GeometryProxy, beside sides: BusinessMapSides?) {
+    func glide(in geo: GeometryProxy, beside sides: BusinessMapSides?) {
         guard let item = map.chosen, geo.size.height > 0 else { return }
         let total = geo.size.height
         let top = topHeight / total
