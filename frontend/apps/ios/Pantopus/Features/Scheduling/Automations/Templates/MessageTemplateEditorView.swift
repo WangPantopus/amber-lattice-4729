@@ -53,20 +53,19 @@ struct MessageTemplateEditorView: View {
                 .presentationSizingPageOnIPad()
                 .presentationDragIndicator(.visible)
         }
-        .confirmationDialog(
-            "Delete \"\(model.name.isEmpty ? "this template" : model.name)\"?",
-            isPresented: $model.showDeleteConfirm,
-            titleVisibility: .visible
-        ) {
-            Button("Delete template", role: .destructive) {
-                Task { if await model.delete() { dismiss() } }
-            }
-            Button("Keep", role: .cancel) {}
-        } message: {
-            Text("This template will be permanently removed and can't be undone.")
-        }
+        .asks(deleteQuestion, from: .page)
         .offlineBanner(isOffline: !NetworkMonitor.shared.isOnline)
         .accessibilityIdentifier("scheduling.templates.editor")
+    }
+
+    private var deleteQuestion: SchedulingQuestion {
+        SchedulingQuestion(
+            title: "Delete \"\(model.name.isEmpty ? "this template" : model.name)\"?",
+            message: "This template will be permanently removed and can't be undone.",
+            yes: "Delete template",
+            no: "Keep",
+            isAsked: $model.showDeleteConfirm
+        ) { Task { if await model.delete() { dismiss() } } }
     }
 
     private func saveAndDismiss() {
@@ -176,6 +175,7 @@ struct MessageTemplateEditorView: View {
             .frame(maxWidth: .infinity, minHeight: 38)
         }
         .buttonStyle(.plain)
+        .asks(deleteQuestion, from: .button)
         .padding(.horizontal, Spacing.s2)
         .accessibilityIdentifier("templateEditor.delete")
     }
