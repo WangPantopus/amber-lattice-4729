@@ -71,6 +71,7 @@ public struct CommunityMailView: View {
             Button(action: { viewModel.tapBack() }, label: {
                 Icon(.arrowLeft, size: 20, color: Theme.Color.appText)
                     .frame(width: 44, height: 44)
+                    .pointerHighlight(cornerRadius: Radii.pill)
             })
             .buttonStyle(.plain)
             .accessibilityLabel("Back to Mailbox")
@@ -125,6 +126,7 @@ public struct CommunityMailView: View {
                         .padding(.vertical, 6)
                         .background(active ? Theme.Color.businessSolid : Theme.Color.appSurfaceSunken)
                         .clipShape(Capsule())
+                        .pointerLift(cornerRadius: Radii.pill)
                     })
                     .buttonStyle(.plain)
                     .accessibilityIdentifier("communityMail_filter_\(filter.rawValue)")

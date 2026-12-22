@@ -333,6 +333,7 @@ struct HolidayCardLookStep: View {
                 .padding(.horizontal, 14)
                 .frame(minHeight: 44)
                 .contentShape(Rectangle())
+                .pointerHighlight()
         }
         .buttonStyle(.plain)
         .accessibilityHint(reduceMotion ? "Shows the picture side again." : "Shows the card sliding out of its envelope again.")
@@ -631,6 +632,7 @@ private extension HolidayCardLookStep {
                 .foregroundStyle(HolidayCardDesk.link(scheme))
                 .frame(maxWidth: .infinity, minHeight: 44)
                 .contentShape(Rectangle())
+                .pointerRowHover(cornerRadius: Radii.md)
         }
         .buttonStyle(.plain)
         .accessibilityIdentifier("sendCardLookOnTable")

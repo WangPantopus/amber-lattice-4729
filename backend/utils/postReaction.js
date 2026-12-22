@@ -98,9 +98,25 @@ function postReaction(postType) {
  */
 const NOT_HELPFUL_POST_TYPES = [...GOING_POST_TYPES, ...CELEBRATE_POST_TYPES];
 
-/** What the post's author is told when someone reacts: "Ben reacted ❤️ to your post", "Ben is going to your event". */
-function reactionNotice(postType, name, reaction) {
+/** A signal in the author's notice (founder, 2026-12-21): what it says, not the emoji nearest to it. */
+const SIGNAL_NOTICE = {
+  learned: (name) => ({ title: `${name} learned something from your post`, icon: '💡' }),
+  want_to_go: (name) => ({ title: `${name} wants to go, thanks to your post`, icon: '📍' }),
+  smile: (name) => ({ title: `Your post made ${name} smile`, icon: '😊' }),
+  same: (name, postType) => ({
+    title: postType === 'ask_local' ? `${name} has the same question` : `${name} feels the same about your post`, icon: '🙌',
+  }),
+  helpful: (name) => ({ title: `${name} found your post helpful`, icon: '🙏' }),
+};
+
+/**
+ * What the post's author is told when someone reacts: "Ben reacted ❤️ to your post", "Ben is going to your event", and
+ * with `signals` (an author who has the signals too) "Ben wants to go, thanks to your post".
+ */
+function reactionNotice(postType, name, reaction, { signals = false } = {}) {
   if (postReaction(postType) === 'going') return { title: `${name} is going to your event`, icon: '📅' };
+  const signal = signals && normalizePostSignal(reaction);
+  if (signal) return SIGNAL_NOTICE[signal](name, postType);
   const emoji = shownReaction(reaction);
   return { title: `${name} reacted ${emoji} to your post`, icon: emoji };
 }

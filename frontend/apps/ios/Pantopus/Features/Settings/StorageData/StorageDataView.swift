@@ -23,6 +23,7 @@ struct StorageDataView: View {
             header: { header },
             body: { content }
         )
+        .headerBeside()
         .background(Theme.Color.appBg)
         .accessibilityIdentifier("storageData")
         .task { await viewModel.load() }

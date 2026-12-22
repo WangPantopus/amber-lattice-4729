@@ -73,8 +73,9 @@ public struct ProfilePortfolioSection: View {
             set: { viewModel.showAddSheet = $0 }
         )) {
             AddPortfolioItemSheet(viewModel: viewModel)
-                // A short form: a card sized to it on an iPad, the whole height on a phone as before.
-                .presentationDetentsFittingContentOnIPad([.large])
+                // A short form: on an iPad a card sized to it, a page wide for the photo beside the words; the whole
+                // height on a phone as before.
+                .presentationSizingPageFittedOnIPad([.large])
         }
         .sheet(item: Binding(
             get: { viewModel.viewerItem },
@@ -298,6 +299,7 @@ private struct AddPortfolioItemSheet: View {
             Button { showsPicker = true } label: { picker }
                 .buttonStyle(.plain)
                 .padding(.horizontal, Spacing.s4)
+                .formColumnGroup()
                 .accessibilityIdentifier("portfolioAddPhotoButton")
 
             FormFieldGroup("Details") {

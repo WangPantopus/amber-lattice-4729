@@ -347,6 +347,7 @@ struct MailSplitView<Mailbox: View, Placeholder: View, Destination: View>: View 
             leadingColumn
                 .environment(\.openMailPieceId, path.openMailPieceId)
                 .environment(\.mailPaneIsEmpty, (path.searchingMail ? path.routes.dropFirst().first : path.routes.first) == nil)
+                .environment(\.mailListTakesKeys, path.onlyMailBesideMailbox)
                 .safeAreaPadding(.trailing, layout.hingeMargin)
         } detail: {
             RouteColumn(path: $path, skipping: path.searchingMail ? 1 : 0) { first in
@@ -377,6 +378,7 @@ struct MailSplitView<Mailbox: View, Placeholder: View, Destination: View>: View 
                 .opacity(path.searchingMail ? 0 : 1)
                 .allowsHitTesting(!path.searchingMail)
                 .accessibilityHidden(path.searchingMail)
+                .environment(\.mailListTakesKeys, path.onlyMailBesideMailbox && !path.searchingMail)
             if path.searchingMail {
                 destination(.mailboxSearch)
             }
@@ -421,6 +423,11 @@ extension RouteStack where Route == HubRoute {
         routes.dropFirst(searchingMail ? 1 : 0).first?.mailId
     }
 
+    /// Nothing beside the Mailbox but mail: another piece can take its place, and nothing being filled in is lost.
+    var onlyMailBesideMailbox: Bool {
+        routes.dropFirst(searchingMail ? 1 : 0).allSatisfy { $0.mailId != nil }
+    }
+
     /// A screen the Mailbox opens: on top of the stack, or beside the Mailbox in the place of what was open there, a
     /// search in the Mailbox's place kept.
     mutating func openBesideMailbox(_ route: HubRoute, sideBySide: Bool) {
@@ -431,10 +438,10 @@ extension RouteStack where Route == HubRoute {
         replace(with: (searchingMail ? [.mailboxSearch] : []) + [route])
     }
 
-    /// Mail search: on top of the stack, or in the Mailbox's place, what's open beside it kept.
+    /// Mail search: on top of the stack (once: ⌘F can ask again), or in the Mailbox's place, what's open beside it kept.
     mutating func openMailSearch(sideBySide: Bool) {
         guard sideBySide else {
-            append(.mailboxSearch)
+            if last != .mailboxSearch { append(.mailboxSearch) }
             return
         }
         guard !searchingMail else { return }

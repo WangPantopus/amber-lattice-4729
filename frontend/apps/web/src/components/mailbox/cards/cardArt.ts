@@ -97,9 +97,17 @@ export function isVerseReference(caption: string | null | undefined): boolean {
   return /\d+:\d+(?:[-\u2013]\d+)?(?:\s*\([A-Z]+\))?$/u.test((caption || '').trim());
 }
 
-/** The first name of a shown name ("Juniper H." is Juniper). */
+// Said with the name after it, never alone: "Aunt Lin", "Mr. Lee", "Your neighbors".
+const GOES_WITH_A_NAME = /^(?:the|my|your|our|aunt|auntie|aunty|uncle|cousin|grandma|grandpa|granny|nana|papa|mr|mrs|ms|miss|dr|pastor|father|mother|sister|brother|coach|t[ií]a|t[ií]o|abuela|abuelo)\.? /i;
+/**
+ * The first name of a shown name ("Juniper H." is Juniper). A family, people signing together, or a name that starts with
+ * what someone is called is said whole: "The Patel family", "Ana and Luis", "Aunt Lin". So is a name typed on a card made
+ * without an account, whose words the server joins with no-break spaces.
+ */
 export function firstNameOf(name: string | null | undefined): string {
-  return (name || '').trim().split(/\s+/)[0] || 'Someone';
+  const whole = (name || '').trim().replace(/[^\S\u00a0]+/g, ' ');
+  if (GOES_WITH_A_NAME.test(whole) || /\s(?:and|&|y)\s| family$/i.test(whole)) return whole;
+  return whole.split(' ')[0] || 'Someone';
 }
 
 /** A small repeatable random: the same seed draws the same numbers in every app. */

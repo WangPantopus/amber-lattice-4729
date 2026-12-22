@@ -209,9 +209,14 @@ struct BookingPublicServiceCard: View {
                 Text(name)
                     .font(.system(size: 14, weight: .semibold))
                     .foregroundStyle(Theme.Color.appText)
-                HStack(spacing: Spacing.s2) {
-                    BookingMgmtDurationLabel(minutes: minutes)
-                    LocationChip(mode: locationMode)
+                if WideLayout.isBigScreen {
+                    // A card a column wide may not hold both on a line: the place goes under the length there.
+                    ViewThatFits(in: .horizontal) {
+                        HStack(spacing: Spacing.s2) { lengthAndPlace }
+                        VStack(alignment: .leading, spacing: Spacing.s1) { lengthAndPlace }
+                    }
+                } else {
+                    HStack(spacing: Spacing.s2) { lengthAndPlace }
                 }
             }
             Spacer(minLength: Spacing.s2)
@@ -234,6 +239,12 @@ struct BookingPublicServiceCard: View {
                 .opacity(isSelected ? 1 : 0)
         )
         .pantopusShadow(.sm)
+    }
+
+    @ViewBuilder
+    private var lengthAndPlace: some View {
+        BookingMgmtDurationLabel(minutes: minutes)
+        LocationChip(mode: locationMode)
     }
 }
 
@@ -337,7 +348,7 @@ private struct PageOffNotice: View {
                 .frame(maxWidth: 220)
             Spacer()
         }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .centeredClearOfFold()
         .accessibilityIdentifier("bookingPagePreview.pageOff")
     }
 
@@ -451,7 +462,7 @@ private struct PreviewErrorView: View {
                 .frame(maxWidth: 240)
         }
         .padding(Spacing.s6)
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .centeredClearOfFold()
         .accessibilityIdentifier("bookingPagePreview.error")
     }
 }

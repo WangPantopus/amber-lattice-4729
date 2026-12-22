@@ -45,12 +45,18 @@ public struct BusinessPaymentsView: View {
             loadingSkeleton
         case let .loaded(payload):
             ScrollView {
-                VStack(alignment: .leading, spacing: Spacing.s3) {
+                // On a big screen wide enough for two columns the note sits beside the account; elsewhere under it.
+                WideColumns {
                     payoutCard(payload)
+                        .placeColumn(.leading, order: 0)
                     footnote
+                        .padding(.top, Spacing.s3)
+                        .placeColumn(.trailing, order: 1, trimsTop: Spacing.s3)
                 }
-                .padding(Spacing.s4)
+                .padding(.vertical, Spacing.s4)
+                .wideColumnsMargins()
             }
+            .wideColumnsScreen()
             .accessibilityIdentifier("businessPayments.loaded")
         case let .error(message):
             EmptyState(
@@ -68,11 +74,16 @@ public struct BusinessPaymentsView: View {
     // MARK: - Loading
 
     private var loadingSkeleton: some View {
-        VStack(alignment: .leading, spacing: Spacing.s3) {
+        WideColumns {
             Shimmer(height: 190, cornerRadius: Radii.lg)
+                .placeColumn(.leading, order: 0)
             Shimmer(height: 68, cornerRadius: Radii.lg)
+                .padding(.top, Spacing.s3)
+                .placeColumn(.trailing, order: 1, trimsTop: Spacing.s3)
         }
-        .padding(Spacing.s4)
+        .padding(.vertical, Spacing.s4)
+        .wideColumnsMargins()
+        .wideColumnsScreen()
         .accessibilityIdentifier("businessPayments.loading")
     }
 
@@ -238,7 +249,7 @@ public struct BusinessPaymentsView: View {
                 .foregroundStyle(Theme.Color.appTextInverse)
                 .padding(.horizontal, Spacing.s4)
                 .padding(.vertical, Spacing.s3)
-                .frame(maxWidth: .infinity, alignment: .leading)
+                .frame(maxWidth: WideLayout.isBigScreen ? ToastView.maximumWidth : .infinity, alignment: .leading)
                 .background(Theme.Color.errorSolid)
                 .clipShape(RoundedRectangle(cornerRadius: Radii.md, style: .continuous))
                 .padding(Spacing.s4)

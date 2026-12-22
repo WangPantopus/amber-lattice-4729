@@ -72,6 +72,8 @@ export type PublicCardDesigns = {
   improved?: boolean;
   /** While the round is on with digital stamps: how many cards with a photo or voice greeting are free. Absent: none. */
   media_free_limit?: number;
+  /** A card can be made and shared by link without an account (server switch CARD_GUEST_SEND). Absent: it can't. */
+  guest_send?: boolean;
   /** The shelves and a page per collection (server key card_shelves). Absent: today's pages. */
   shelves?: boolean;
   /** The order "One from each collection" draws the collections in (SPEC E2); absent: the collections' order. */

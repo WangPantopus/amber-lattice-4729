@@ -913,15 +913,18 @@ public struct ChatConversationView: View {
                     .presentationDetentsFittingContentOnIPad([.medium])
             }
         }
+        // Over the conversation, not across it and the details beside it.
+        .refreshFailureToast($viewModel.actionFailure)
         // Where the conversation has room (an iPad window, the open Duo sideways) the details open as a panel beside
         // it, which stays readable and in use; elsewhere, as on every phone, they are the same sheet as before.
         .panelBesideOrSheet(isPresented: $viewModel.isShowingDetails, idealWidth: 360) { inPanel in
             ChatConversationDetailsSheet(
                 viewModel: viewModel,
                 onBlocked: {
-                    // Blocked — close the drawer and pop the thread.
+                    // Blocked — close the drawer and pop the thread. Beside the conversation the details leave Back in
+                    // use, so the person may have left the thread before the answer came: then nothing more is popped.
                     viewModel.isShowingDetails = false
-                    onBack()
+                    if viewModel.isOnScreen { onBack() }
                 },
                 onSendCard: sendCardAction
             )
@@ -988,7 +991,6 @@ public struct ChatConversationView: View {
             viewerPhotos = nil
             viewModel.previewFileURL = nil
         }
-        .refreshFailureToast($viewModel.actionFailure)
         .modifier(ChatMoneySheets(presenter: money, chat: viewModel, onLeave: leaveWithoutKeyboard))
         .modifier(ChatReviewSheets(presenter: reviewing, target: viewModel.reviewTarget))
         .modifier(ChatQuoteSheets(presenter: quoting, chat: viewModel, openInvoice: openMoneyCard, onLeave: leaveWithoutKeyboard))
@@ -2879,6 +2881,7 @@ private struct ChatConversationHeader: View {
                         .font(.system(size: 14, weight: .bold))
                         .foregroundStyle(Theme.Color.appText)
                         .lineLimit(1)
+                        .titlesPanel()
                     if mode == .aiAssistant { aiBadge }
                     if mode == .fanThread { personaPill }
                     if mode == .creatorThread {
@@ -2893,15 +2896,27 @@ private struct ChatConversationHeader: View {
                         if presenceOnline {
                             Circle().fill(Theme.Color.successSolid).frame(width: 6, height: 6)
                         }
-                        // A15 `.chat-id .sub` — 11pt regular.
-                        Text(presence)
-                            .font(.system(size: 11))
-                            .foregroundStyle(Theme.Color.appTextSecondary)
-                            .lineLimit(1)
+                        if mode == .aiAssistant, WideLayout.isBigScreen {
+                            // Beside its screen the thread is as narrow as a phone's: whole words, not a cut line.
+                            ViewThatFits(in: .horizontal) {
+                                presenceLine(presence)
+                                presenceLine("Replies in seconds")
+                            }
+                        } else {
+                            presenceLine(presence)
+                        }
                     }
                 }
             }
         }
+    }
+
+    /// A15 `.chat-id .sub` — 11pt regular.
+    private func presenceLine(_ text: String) -> some View {
+        Text(text)
+            .font(.system(size: 11))
+            .foregroundStyle(Theme.Color.appTextSecondary)
+            .lineLimit(1)
     }
 
     @ViewBuilder private var avatar: some View {
@@ -4506,22 +4521,34 @@ private struct ChatBubbleRow: View {
                         .tracking(0.5)
                         .foregroundStyle(accent)
                     Spacer(minLength: Spacing.s0)
-                    if draft.valid {
+                    if draft.valid, !isClosed {
                         Text("Draft ready")
                             .font(.system(size: 10, weight: .semibold))
                             .foregroundStyle(Theme.Color.success)
                     }
                 }
+                // A Christmas card shows its picture, with the words printed under it.
+                if case let .christmasCard(card) = draft.opens {
+                    HolidayCardFront(design: card.design, caption: card.caption, paper: nil, year: card.year, thumb: true)
+                        .frame(width: 132)
+                }
                 Text(draft.title)
                     .font(.system(size: 13, weight: .bold))
                     .foregroundStyle(Theme.Color.appText)
-                    .lineLimit(2)
+                    .lineLimit(titleLines)
+                    .fixedSize(horizontal: false, vertical: draft.opens != nil)
                 if let summary = draft.summary, summary != draft.title {
                     // In the scrolling thread SwiftUI otherwise settles on one line.
                     Text(summary)
                         .font(.system(size: 11.5))
                         .foregroundStyle(Theme.Color.appTextSecondary)
-                        .lineLimit(draft.pickup == nil ? 3 : nil)
+                        .lineLimit(summaryLines)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                ForEach(draft.details, id: \.self) { line in
+                    Text(line)
+                        .font(.system(size: 11.5, weight: .semibold))
+                        .foregroundStyle(Theme.Color.appTextSecondary)
                         .fixedSize(horizontal: false, vertical: true)
                 }
                 if case let .failed(message) = draft.pickup?.save {
@@ -4535,10 +4562,12 @@ private struct ChatBubbleRow: View {
                         .font(.system(size: 12, weight: .bold))
                         .foregroundStyle(accent)
                 }
-                // Launch cuts #4 (Open gigs) / #3 (Marketplace): a task or listing
-                // draft stays readable but can't open the hidden composers.
-                if draft.type != "mail_summary", draft.type != "gig" || LaunchFeatures.openGigs,
-                   draft.type != "listing" || LaunchFeatures.marketplace {
+                if isClosed {
+                    Text("Christmas cards are done for this year.")
+                        .font(.system(size: 11.5))
+                        .foregroundStyle(Theme.Color.appTextSecondary)
+                        .accessibilityIdentifier("chatAIDraftClosed")
+                } else if hasComposer {
                     Button { onUse(draft) } label: {
                         HStack(spacing: 5) {
                             Text(actionTitle)
@@ -4564,6 +4593,37 @@ private struct ChatBubbleRow: View {
             .accessibilityIdentifier("chatAIDraft_\(draft.type)")
         }
 
+        /// An old thread's Christmas card: sending is over for the year, so it opens nothing.
+        private var isClosed: Bool {
+            if case .christmasCard = draft.opens { HolidayCardDoors.shared.christmasOver } else { false }
+        }
+
+        /// Launch cuts #4 (Open gigs) / #3 (Marketplace), and Moments off for the person: a task, a listing or a Moment
+        /// stays readable but can't open the hidden composers.
+        private var hasComposer: Bool {
+            switch draft.type {
+            case "mail_summary": false
+            case "gig": LaunchFeatures.openGigs
+            case "listing": LaunchFeatures.marketplace
+            case "moment": MomentsFlags.shared.moments
+            default: true
+            }
+        }
+
+        /// A Moment's words are the card itself (up to 200 characters): all of them show.
+        private var titleLines: Int? {
+            if case .moment = draft.opens { nil } else { 2 }
+        }
+
+        /// A card's note (up to 300 characters) shows whole; a letter shows how it starts.
+        private var summaryLines: Int? {
+            switch draft.opens {
+            case .christmasCard: nil
+            case .letter: 6
+            default: draft.pickup == nil ? 3 : nil
+            }
+        }
+
         private var label: String {
             switch draft.type {
             case "gig": "Task Draft"
@@ -4572,6 +4632,9 @@ private struct ChatBubbleRow: View {
             case "support_train": "Support Train"
             case "pickup_schedule": "Pickup days"
             case "mail_summary": "Mail Summary"
+            case "moment": "Moment"
+            case "letter": "Letter"
+            case "christmas_card": "Christmas card"
             default: "Draft"
             }
         }
@@ -4582,6 +4645,9 @@ private struct ChatBubbleRow: View {
             case "listing": "Use in listing composer"
             case "post": "Use in Pulse composer"
             case "support_train": "Set up the Support Train"
+            case "moment": "Open in Moments"
+            case "letter": "Open in Mail"
+            case "christmas_card": "Open the card"
             case "pickup_schedule":
                 switch draft.pickup?.save {
                 case .saving: "Saving…"
@@ -4601,6 +4667,9 @@ private struct ChatBubbleRow: View {
             case "support_train": .utensils
             case "pickup_schedule": .calendar
             case "mail_summary": .mailbox
+            case "moment": .camera
+            case "letter": .mail
+            case "christmas_card": .gift
             default: .sparkles
             }
         }
@@ -5175,7 +5244,7 @@ private final class ChatComposerReturnKey {
     /// after Send, as it always has.
     func submit() {
         send()
-        guard UIDevice.current.userInterfaceIdiom == .pad || GCKeyboard.coalesced != nil else { return }
+        guard WideLayout.isPad || GCKeyboard.coalesced != nil else { return }
         // After the field has let the cursor go (and focus reads false), or setting it again changes nothing.
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) { [weak self] in self?.keepTyping() }
     }

@@ -77,6 +77,7 @@ public struct CertifiedBody: View {
                     }
                     .foregroundStyle(Theme.Color.primaryInk)
                     .frame(minHeight: 44, alignment: .leading)
+                    .mailWordHighlight()
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel("Show full certified terms")

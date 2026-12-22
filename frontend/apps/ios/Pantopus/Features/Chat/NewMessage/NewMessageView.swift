@@ -21,19 +21,28 @@ public struct NewMessageView: View {
     private let emptyBody: String?
     /// Messages' own picker: a search that finds nobody offers to invite a business.
     private let invitesBusinesses: Bool
+    /// The top bar's way out: "Done" where a picked chat opens beside the picker.
+    private let cancelTitle: String
+    /// What "Invite someone to Pantopus" shares from its own button; without it the screen's host invites.
+    private let inviteItems: (@MainActor () -> [Any])?
+    @State private var isInviting = false
 
     public init(
         viewModel: NewMessageViewModel,
         title: String = "New message",
         emptyHeadline: String? = nil,
         emptyBody: String? = nil,
-        invitesBusinesses: Bool = false
+        invitesBusinesses: Bool = false,
+        cancelTitle: String = "Cancel",
+        inviteItems: (@MainActor () -> [Any])? = nil
     ) {
         _viewModel = State(initialValue: viewModel)
         self.title = title
         self.emptyHeadline = emptyHeadline
         self.emptyBody = emptyBody
         self.invitesBusinesses = invitesBusinesses
+        self.cancelTitle = cancelTitle
+        self.inviteItems = inviteItems
     }
 
     public var body: some View {
@@ -56,14 +65,14 @@ public struct NewMessageView: View {
     private var topBar: some View {
         HStack(alignment: .center, spacing: Spacing.s0) {
             Button { viewModel.tapCancel() } label: {
-                Text("Cancel")
+                Text(cancelTitle)
                     .font(.system(size: 15, weight: .medium))
                     .foregroundStyle(Theme.Color.primaryInk)
                     .padding(.horizontal, Spacing.s2)
                     .frame(height: 36)
             }
             .buttonStyle(.plain)
-            .accessibilityLabel("Cancel")
+            .accessibilityLabel(cancelTitle)
             .accessibilityIdentifier("newMessageCancel")
             Spacer(minLength: Spacing.s0)
             Text(title)
@@ -196,7 +205,9 @@ public struct NewMessageView: View {
                     .clipShape(RoundedRectangle(cornerRadius: Radii.pill, style: .continuous))
                 }
             }
-            Button { viewModel.tapInvite() } label: {
+            Button {
+                if inviteItems == nil { viewModel.tapInvite() } else { isInviting = true }
+            } label: {
                 HStack(spacing: Spacing.s2) {
                     Icon(.userPlus, size: 15, color: Theme.Color.appText)
                     Text("Invite someone to Pantopus")
@@ -214,6 +225,7 @@ public struct NewMessageView: View {
             }
             .buttonStyle(.plain)
             .accessibilityIdentifier("newMessageInvite")
+            .systemShareSheet(isPresented: $isInviting) { inviteItems?() ?? [] }
             Spacer()
         }
         .padding(.horizontal, Spacing.s8)

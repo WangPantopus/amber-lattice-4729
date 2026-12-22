@@ -759,6 +759,7 @@ struct MailVaultFolderPickers: ViewModifier {
         // A navigation stack doesn't pass its list's height on: as a card sized to its content on an iPad it says how
         // tall its rows are (the largest text, about 80 pt each), with the title bar and the header.
         .frame(idealHeight: CGFloat(folders.count) * 80 + 200)
+        .closesOnEscape("Cancel", perform: closePickers)
     }
 
     private func closePickers() {

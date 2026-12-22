@@ -15,6 +15,7 @@ import SwiftUI
 struct HouseholdTasksListView: View {
     @State private var viewModel: HouseholdTasksListViewModel
     @Environment(\.scenePhase) private var scenePhase
+    @Environment(\.openBeside) private var openBeside
     @State private var deleteTarget: DeleteTarget?
     @State private var isVisible = false
     private let isActive: Bool
@@ -26,6 +27,7 @@ struct HouseholdTasksListView: View {
 
     var body: some View {
         ListOfRowsView(dataSource: viewModel)
+            .opensTasks(beside: openBeside, of: viewModel)
             .accessibilityIdentifier("householdTasksList")
             .offlineBanner(isOffline: !NetworkMonitor.shared.isOnline)
             .onAppear { isVisible = true
@@ -116,5 +118,19 @@ struct HouseholdTasksListView: View {
 #Preview {
     NavigationStack {
         HouseholdTasksListView(viewModel: HouseholdTasksListViewModel(homeId: "preview"))
+    }
+}
+
+private extension ListOfRowsView {
+    /// On a big screen a task opens beside the list, told its row's status: the row's checkbox changes it too.
+    func opensTasks(beside openBeside: OpenBeside?, of viewModel: HouseholdTasksListViewModel) -> Self {
+        guard let openBeside else { return self }
+        return opensBeside(placeholder: "Pick a task to see it here.") { row in
+            guard let screen = openBeside(
+                HubRoute.householdTaskDetail(homeId: viewModel.homeId, taskId: row.id),
+                YouRoute.householdTaskDetail(homeId: viewModel.homeId, taskId: row.id)
+            ) else { return nil }
+            return AnyView(screen.environment(\.householdTaskRowStatus, viewModel.status(ofTask: row.id)))
+        }
     }
 }

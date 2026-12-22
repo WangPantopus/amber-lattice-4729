@@ -65,7 +65,7 @@ async function knownInvoiceRecipients(businessId, senderId, onlyUserId = null) {
       : connected.or(`requester_id.eq.${senderId},addressee_id.eq.${senderId}`)
         .order('accepted_at', { ascending: false, nullsFirst: false }).limit(INVOICE_RECIPIENT_SOURCE_LIMIT),
     // People who paid, booked or joined something with it (its customer record), unless they hid themselves.
-    recent(supabaseAdmin.from('BusinessCustomer').select('user_id').eq('business_user_id', businessId)
+    recent(supabaseAdmin.from('BusinessCustomer').select('user_id, first_way_in, paid_count').eq('business_user_id', businessId)
       .is('hidden_at', null), 'user_id', 'last_activity_at'),
     // Who hid themselves from it ("Businesses that know me"): never offered, from any source.
     onlyUserId
@@ -86,7 +86,8 @@ async function knownInvoiceRecipients(businessId, senderId, onlyUserId = null) {
     if (id && !excluded.has(String(id).toLowerCase()) && !known.has(id)) known.set(id, relation);
   };
   invoiced.forEach((r) => add(r.recipient_user_id, 'invoiced'));
-  customers.forEach((r) => add(r.user_id, 'customer'));
+  // A Crew Day's household that hasn't paid yet (crewDayHouseholds) hired it.
+  customers.forEach((r) => add(r.user_id, r.first_way_in === 'crew_day' && !r.paid_count ? 'hired' : 'customer'));
   booked.forEach((r) => add(r.invitee_user_id, 'booked'));
   hired.forEach((r) => add(r.user_id, 'hired'));
   wrote.forEach((r) => r.room.member.forEach((m) => add(m.user_id, 'messaged')));

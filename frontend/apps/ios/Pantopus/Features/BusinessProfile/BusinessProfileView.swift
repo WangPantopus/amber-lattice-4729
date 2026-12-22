@@ -1027,7 +1027,7 @@ private struct OtherLocationCards: View {
 // MARK: - Service area card
 
 @MainActor
-private struct ServiceAreaCard: View {
+struct ServiceAreaCard: View {
     let area: BusinessServiceArea
     /// Another location's own number. The main place's is on the dock's Call.
     var phoneNumber: String?
