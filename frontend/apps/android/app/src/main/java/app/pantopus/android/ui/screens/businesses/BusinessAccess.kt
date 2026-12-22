@@ -64,6 +64,10 @@ private const val BUSINESS_ACCESS_GATE_ID_KEY = "businessId"
 val BusinessAccessDto.canManageCatalog: Boolean
     get() = allows(BusinessPermission.CATALOG_EDIT) || allows(BusinessPermission.CATALOG_MANAGE)
 
+/** "Sold out" and back in stock: whoever edits the items, or works the orders (`backend/routes/businessOrders.js`). */
+val BusinessAccessDto.setsStock: Boolean
+    get() = allows(BusinessPermission.CATALOG_EDIT) || allows(BusinessPermission.ORDERS_MANAGE)
+
 /** A save replaces the whole week, so the week has to be readable before it can be edited. */
 val BusinessAccessDto.canEditHours: Boolean
     get() = allows(BusinessPermission.HOURS_EDIT) && allows(BusinessPermission.HOURS_VIEW)

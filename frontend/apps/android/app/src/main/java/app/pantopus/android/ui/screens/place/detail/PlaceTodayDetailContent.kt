@@ -192,8 +192,9 @@ data class TodayTabParts(
     val radonRequested: Boolean = false,
     val onRadonShown: () -> Unit = {},
     /**
-     * Needs you (AI assistant phase 3), under the sky and its hourly strip: it gets the tasks "Coming up at home" lists,
-     * so a task shows in one place only.
+     * Needs you (AI assistant phase 3), under the sky and the quick strip, above the hourly strip (nav simplification
+     * spec 2.1): it gets the tasks "Coming up at home" lists, so a task shows in one place only. With the house on
+     * Today its own card is there instead.
      */
     val needsYou: (@Composable (agendaTaskIds: Set<String>) -> Unit)? = null,
     /** Share's "Or share in Pantopus": the Pulse composer or a chat with today's sky; null leaves them out. */
@@ -324,6 +325,7 @@ fun PlaceTodayDetailContent(
         onBins = showBins,
         onDetails = { openConditions(targets.conditions) },
         quickStrip = tab.quickStrip,
+        needsYou = tab.needsYou?.takeIf { tab.house == null }?.let { card -> { card(agendaTasks) } },
         bandAlerts = if (tab.dedupeAlertBand) active - advisoriesShownAbove(active).toSet() else active,
         // The house on Today: its question and the "Needs you" card sit right under the picture.
         house =
@@ -371,8 +373,6 @@ fun PlaceTodayDetailContent(
         agenda = targets.agenda,
         showCalendar = { calendarOpen = it },
     )
-    // What waits on the person, before what is coming up at home; with the house on Today it is under the picture.
-    if (tab.house == null) tab.needsYou?.invoke(agendaTasks)
     tab.whatDoYouNeed?.invoke()
     tab.christmas?.invoke()
     var governments by remember { mutableStateOf<BallotGovernments?>(null) }
@@ -675,16 +675,28 @@ private fun TodayWeatherSection(
     house: TodayHouseSky? = null,
     /** Nav simplification: the At home quick strip, right under the sky's picture. */
     quickStrip: (@Composable () -> Unit)? = null,
+    /** What waits on the person, right under the quick strip, while the house's own card isn't there. */
+    needsYou: (@Composable () -> Unit)? = null,
     /** The advisories the hourly strip draws its bands for: none while the alert block above already names them. */
     bandAlerts: List<PlaceWeatherAlert> = active,
 ) {
-    val env = intel.section(PlaceSectionId.WEATHER) ?: return
-    val data = env.weather
-    if (data == null || !env.isLive()) {
-        PlaceDetailFallbackCard(env)
+    val sun = intel.section(PlaceSectionId.SUNRISE_SUNSET)?.sunriseSunset
+    // Right under the sky, or under the line that says why there is none: the quick strip, then what needs the person.
+    val underSky: @Composable () -> Unit = {
+        quickStrip?.invoke()
+        if (house != null) {
+            val moment = SkyMoment.at(now, sun?.localSunrise(now.zone), sun?.localSunset(now.zone))
+            house.under(SkyNote.bins(now, moment, pickups)?.takeIf { it.kind == SkyNote.Kind.BINS_OUT }?.bins)
+        }
+        needsYou?.invoke()
+    }
+    val env = intel.section(PlaceSectionId.WEATHER)
+    val data = env?.weather?.takeIf { env.isLive() }
+    if (env == null || data == null) {
+        env?.let { PlaceDetailFallbackCard(it) }
+        underSky()
         return
     }
-    val sun = intel.section(PlaceSectionId.SUNRISE_SUNSET)?.sunriseSunset
     TodaySkyHero(
         data,
         sun,
@@ -699,11 +711,7 @@ private fun TodayWeatherSection(
         onBins = onBins,
         house = house?.things?.takeIf { LocalConfiguration.current.screenWidthDp < HOUSE_MAX_WIDTH_DP },
     )
-    quickStrip?.invoke()
-    if (house != null) {
-        val moment = SkyMoment.at(now, sun?.localSunrise(now.zone), sun?.localSunset(now.zone))
-        house.under(SkyNote.bins(now, moment, pickups)?.takeIf { it.kind == SkyNote.Kind.BINS_OUT }?.bins)
-    }
+    underSky()
     TodayHourlyStrip(remember(data, bandAlerts, sun, now) { hourlyCells(data, bandAlerts, sun, now) }, Modifier.padding(top = 10.dp))
     val updated = PlacePresentation.fmtTime(env.asOf, intel.homeZone)?.let { "updated $it" }
     val source: @Composable () -> Unit = { PlaceSourceNote(env.source.orEmpty().ifBlank { "Source unavailable" }, updated) }
@@ -2112,5 +2120,5 @@ private fun TodayHouseUnderSky(
             modifier = Modifier.padding(top = 10.dp),
         )
     }
-    house.card(TodayHouseCard(agendaTaskIds = agendaTasks, pickup = pickup, hasHome = actions != null))
+    house.card(TodayHouseCard(agendaTaskIds = agendaTasks, pickup = pickup, saysQuiet = actions != null))
 }

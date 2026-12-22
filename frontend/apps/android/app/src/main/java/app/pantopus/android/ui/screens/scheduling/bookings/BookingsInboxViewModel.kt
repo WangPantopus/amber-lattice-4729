@@ -9,6 +9,7 @@ import app.pantopus.android.data.api.models.scheduling.BookingDto
 import app.pantopus.android.data.api.net.NetworkResult
 import app.pantopus.android.data.auth.AuthRepository
 import app.pantopus.android.data.businesses.BusinessTeamRepository
+import app.pantopus.android.data.businesses.BusinessWaitingRepository
 import app.pantopus.android.data.homes.HomesRepository
 import app.pantopus.android.data.scheduling.SchedulingOwner
 import app.pantopus.android.data.scheduling.SchedulingRepository
@@ -45,6 +46,7 @@ class BookingsInboxViewModel
         private val ownerRelay: BookingsOwnerRelay,
         savedStateHandle: SavedStateHandle = SavedStateHandle(),
         private val team: BusinessTeamRepository? = null,
+        private val waiting: BusinessWaitingRepository? = null,
     ) : ViewModel() {
         /** The one business whose bookings these are, from its side menu; null is everyone's the person runs. */
         private val business: SchedulingOwner.Business? =
@@ -70,7 +72,11 @@ class BookingsInboxViewModel
         private val _scope = MutableStateFlow(if (business == null) ScopeId.All else ScopeId.Business)
         val scope: StateFlow<ScopeId> = _scope.asStateFlow()
 
-        private val _segment = MutableStateFlow(BookingSegment.Upcoming)
+        /** From "1 booking request" on Business Mode's Home: the requests first. */
+        private val _segment =
+            MutableStateFlow(
+                if (savedStateHandle.get<String>(SchedulingRoutes.ARG_WAITING) != null) BookingSegment.Pending else BookingSegment.Upcoming,
+            )
         val segment: StateFlow<BookingSegment> = _segment.asStateFlow()
 
         private val _scopes = MutableStateFlow<List<ScopeChip>>(emptyList())
@@ -286,7 +292,7 @@ class BookingsInboxViewModel
             nameMap = names
             val rows = data
             currentRows = rows
-            _pendingBadge.value = pendingCount
+            showPending(pendingCount)
 
             if (rows.isEmpty()) {
                 _state.value =
@@ -303,6 +309,12 @@ class BookingsInboxViewModel
         }
 
         private fun stillWaits(booking: BookingDto): Boolean = booking.id !in answering
+
+        /** The Pending tab's number, and in a business's own list the one its Home and its Bookings tab carry. */
+        private fun showPending(count: Int) {
+            _pendingBadge.value = count
+            business?.let { waiting?.noteBookings(it.businessUserId, count) }
+        }
 
         /** What the person may do for the businesses shown, read when the Pending tab or one business's link needs it. */
         private suspend fun readAccess(
@@ -444,7 +456,7 @@ class BookingsInboxViewModel
             // Optimistic: drop it from the pending list + badge.
             answering += id
             currentRows = currentRows.filterNot { it.first.id == id }
-            _pendingBadge.value = (_pendingBadge.value - 1).coerceAtLeast(0)
+            showPending((_pendingBadge.value - 1).coerceAtLeast(0))
             rebuildOptimistic()
             viewModelScope.launch {
                 val result =

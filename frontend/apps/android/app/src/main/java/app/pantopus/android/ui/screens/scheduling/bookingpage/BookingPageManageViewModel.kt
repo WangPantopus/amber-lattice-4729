@@ -17,7 +17,9 @@ import app.pantopus.android.data.scheduling.SchedulingOwner
 import app.pantopus.android.data.scheduling.SchedulingRepository
 import app.pantopus.android.ui.screens.scheduling._shared.SchedulingPillar
 import app.pantopus.android.ui.screens.scheduling._shared.SchedulingRoutes
+import app.pantopus.android.ui.screens.scheduling._shared.payoutsRoute
 import app.pantopus.android.ui.screens.scheduling._shared.pillar
+import app.pantopus.android.ui.screens.scheduling._shared.startSetupRoute
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
@@ -323,6 +325,12 @@ class BookingPageManageViewModel
 
         /** Fallback link into the owner's event-type catalog. */
         fun eventTypesRoute(): String = SchedulingRoutes.eventTypeList(owner.routeKind, owner.ownerRouteId)
+
+        /** Where this owner is paid: a business's own payouts, not the person's. */
+        fun paymentsRoute(): String = owner.payoutsRoute()
+
+        /** No page yet: this owner's own first steps. */
+        fun startSetupRoute(): String = owner.startSetupRoute()
 
         private fun message(error: app.pantopus.android.data.api.net.NetworkError): String =
             when (val decoded = errors.decode(error)) {

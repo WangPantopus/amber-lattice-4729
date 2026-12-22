@@ -578,6 +578,9 @@ data class BusinessOwnerReviewDto(
 data class BusinessOwnerReviewsResponse(
     val reviews: List<BusinessOwnerReviewDto> = emptyList(),
     val total: Int? = null,
+    @Json(name = "average_rating") val averageRating: Double? = null,
+    /** Of all the reviews, how many gave each number of stars: `{"1":0,…,"5":19}` (Wave C). */
+    val distribution: Map<String, Int>? = null,
 )
 
 /** Body for `POST /api/businesses/:businessId/reviews/:reviewId/respond`. */

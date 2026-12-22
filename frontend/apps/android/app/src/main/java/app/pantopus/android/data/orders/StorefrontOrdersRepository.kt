@@ -26,9 +26,15 @@ import app.pantopus.android.data.auth.TokenStorage
 import app.pantopus.android.data.realtime.SocketManager
 import com.squareup.moshi.Moshi
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asSharedFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.mapNotNull
 import kotlinx.coroutines.flow.merge
+import kotlinx.coroutines.flow.update
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.RequestBody.Companion.toRequestBody
 import org.json.JSONObject
@@ -122,7 +128,31 @@ open class StorefrontOrdersRepository
             businessId: String,
             status: String,
             cursor: String? = null,
-        ): NetworkResult<BusinessOrdersResponse> = safeApiCall { api.queue(businessId, status, cursor, QUEUE_PAGE) }
+        ): NetworkResult<BusinessOrdersResponse> {
+            val result = safeApiCall { api.queue(businessId, status, cursor, QUEUE_PAGE) }
+            (result as? NetworkResult.Success)?.data?.let { page ->
+                (page.counts?.placed ?: page.pendingOrdersCount)?.let { noteNewOrders(businessId, it) }
+            }
+            return result
+        }
+
+        private val _newOrders = MutableStateFlow<Map<String, Int>>(emptyMap())
+
+        /**
+         * New orders waiting, by business: the number on the Orders tab, the side menu and Today. Every read of a queue
+         * keeps it, and the queue's screen as orders arrive and are answered there, so they never disagree.
+         */
+        open val newOrders: StateFlow<Map<String, Int>> = _newOrders.asStateFlow()
+
+        open fun noteNewOrders(
+            businessId: String,
+            waiting: Int,
+        ) = _newOrders.update { it + (businessId to waiting.coerceAtLeast(0)) }
+
+        /** Signing out: the next person starts from nothing. */
+        open fun clearNewOrders() {
+            _newOrders.value = emptyMap()
+        }
 
         open suspend fun businessOrder(
             businessId: String,
@@ -168,16 +198,25 @@ open class StorefrontOrdersRepository
         open suspend fun settings(businessId: String): NetworkResult<CommerceSettingsDto> =
             safeApiCall { api.settings(businessId).commerceSettings }
 
+        private val _savedSettings = MutableSharedFlow<Pair<String, CommerceSettingsDto>>(extraBufferCapacity = 4)
+
+        /** By business id, as the server answered a change made on this phone: the side menu's line follows at once. */
+        open val savedSettings: SharedFlow<Pair<String, CommerceSettingsDto>> = _savedSettings.asSharedFlow()
+
         /** Sends only the keys in [changes]; a null value goes as an explicit null, which clears it. */
         open suspend fun updateSettings(
             businessId: String,
             changes: Map<String, Any?>,
-        ): NetworkResult<CommerceSettingsDto> =
-            safeApiCall {
-                val json = JSONObject()
-                changes.forEach { (key, value) -> json.put(key, value ?: JSONObject.NULL) }
-                api.updateSettings(businessId, json.toString().toRequestBody(JSON)).commerceSettings
-            }
+        ): NetworkResult<CommerceSettingsDto> {
+            val result =
+                safeApiCall {
+                    val json = JSONObject()
+                    changes.forEach { (key, value) -> json.put(key, value ?: JSONObject.NULL) }
+                    api.updateSettings(businessId, json.toString().toRequestBody(JSON)).commerceSettings
+                }
+            (result as? NetworkResult.Success)?.let { _savedSettings.tryEmit(businessId to it.data) }
+            return result
+        }
 
         // ---- the business's live room ----
 

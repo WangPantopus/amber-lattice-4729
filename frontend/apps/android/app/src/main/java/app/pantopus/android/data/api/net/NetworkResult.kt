@@ -118,6 +118,17 @@ sealed class NetworkError(
         NetworkError(null, "The server is having trouble. Please try again.")
 }
 
+/** The server answered: with what was asked, or that the person has none here (a role, a switch that is off, an older server). */
+internal val NetworkResult<*>.isAnswer: Boolean
+    get() =
+        when (this) {
+            is NetworkResult.Success -> true
+            is NetworkResult.Failure -> (error.code ?: 0) in 400..499 && error.code !in NOT_AN_ANSWER
+        }
+
+/** Signed out, timed out, asked too often: nothing is known from these. */
+private val NOT_AN_ANSWER = setOf(401, 408, 429)
+
 /** Instant Screens: a refused session, lost access or missing resource immediately retires its copy. */
 internal val NetworkError?.refusesStoredCopy: Boolean
     get() = this?.code in setOf(401, 403, 404)
