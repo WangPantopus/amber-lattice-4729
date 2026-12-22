@@ -68,7 +68,7 @@ export default function CounterQrPanel({ businessId, businessName, open, canMana
             <button type="button" onClick={onPayLink} data-testid="counter-pay-link"
               className="flex w-full items-center gap-3 rounded-lg border border-app-border px-4 py-3 text-left text-sm hover:bg-app-hover">
               <Link2 className="h-5 w-5 shrink-0 text-violet-600" aria-hidden />
-              <span className="min-w-0 flex-1"><span className="block font-medium text-app-text">Send a pay link instead</span><span className="text-xs text-app-text-secondary">A set amount, by text or email, for someone who isn&apos;t here</span></span>
+              <span className="min-w-0 flex-1"><span className="block font-medium text-app-text">Send a pay link instead</span><span className="text-xs text-app-text-secondary">A set amount, emailed or copied, for someone who isn&apos;t here</span></span>
             </button>
           )}
           {qr.data.tips_available && (

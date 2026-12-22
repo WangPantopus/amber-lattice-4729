@@ -32,7 +32,7 @@ export default function MoneyOverview({ businessId, hub, onOpenPayment, onCounte
   // The counter's code for anyone who sees Money; a link or an invoice for whoever may send one.
   const ways = [
     hub.switches.pay_links && { key: 'counter', icon: QrCode, title: 'Counter QR', line: 'Customers scan and pay', open: onCounterQr },
-    hub.switches.pay_links && hub.can_manage && { key: 'link', icon: Link2, title: 'Pay link', line: 'Text or email it', open: onPayLink },
+    hub.switches.pay_links && hub.can_manage && { key: 'link', icon: Link2, title: 'Pay link', line: 'Email it or copy it', open: onPayLink },
     hub.can_manage && { key: 'invoice', icon: Receipt, title: 'Send invoice', line: 'They pay it by card', open: onSendInvoice },
   ].filter(Boolean) as { key: string; icon: typeof QrCode; title: string; line: string; open: () => void }[];
   return (
