@@ -44,10 +44,24 @@ final class DocumentSearchViewModel {
     /// Pop the search surface — wired to the shell's back control.
     let onCancel: @Sendable () -> Void
 
+    /// Every document, for a search that opens on all of them (a big screen).
+    var allDocuments: [HomeDocumentDTO] {
+        corpus
+    }
+
+    /// Nothing typed yet.
+    var isBlank: Bool {
+        query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    }
+
+    /// The documents couldn't be read and none are known. A big screen says so, where a phone has "No documents match".
+    private(set) var couldNotRead = false
+
     private var corpus: [HomeDocumentDTO] = []
     private var didLoad = false
+    private var hasRead = false
 
-    private let homeId: String
+    let homeId: String
     private let api: APIClient
     private let onOpenDocument: @Sendable (HomeDocumentDTO) -> Void
     private let now: @Sendable () -> Date
@@ -71,15 +85,35 @@ final class DocumentSearchViewModel {
     func load() async {
         guard !didLoad else { return }
         isLoading = true
+        await read()
+    }
+
+    /// The document open beside the results changed or was deleted: the same search over the documents as they are now.
+    /// What was read before stays while this reads, and when it can't.
+    func reload() async {
+        await read()
+    }
+
+    /// "Try again" after `couldNotRead`.
+    func tryAgain() async {
+        guard !isLoading else { return }
+        isLoading = true
+        await read()
+    }
+
+    private func read() async {
         do {
             let response: GetHomeDocumentsResponse = try await api.request(
                 HomesEndpoints.documents(homeId: homeId)
             )
             corpus = response.documents
+            hasRead = true
+            couldNotRead = false
         } catch {
             // The shell has no error phase; an unreachable vault simply
             // yields no matches rather than spinning forever.
-            corpus = []
+            if !didLoad { corpus = [] }
+            couldNotRead = !hasRead
         }
         didLoad = true
         isLoading = false

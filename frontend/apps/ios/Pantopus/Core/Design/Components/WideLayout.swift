@@ -49,29 +49,30 @@ enum WideLayout {
         isPad || BigScreenWatch.shared.isFoldable
     }
 
-    /// The narrowest column of two: an iPhone's content width, where every section already fits.
-    static let minimumColumn: CGFloat = 360
+    /// The narrowest column of two: an iPhone SE's content width, where every section already fits, as Place and Today's.
+    static let minimumColumn: CGFloat = PlaceColumnsSplit.minimumColumn
     /// Between the two columns.
     static let gap = Spacing.s5
-    /// The screen's margin each side of the two columns.
+    /// The screen's margin each side of the two columns, on a screen with room to spare (`margin(in:)`).
     static let margin = Spacing.s5
 
-    /// The narrowest column of two in sections the Duo's fold runs down: an iPhone SE's content width, as Place and
-    /// Today's (the Duo held sideways leaves about 360 pt each side of the fold inside the margins).
-    static func columnMinimum(hinge: PlaceHinge?) -> CGFloat {
-        hinge == nil ? minimumColumn : PlaceColumnsSplit.minimumColumn
+    /// The margin each side of the two columns on a screen this wide: a phone's 16 pt where two only just fit (an iPad
+    /// mini held upright, a 13" one with the side menu open beside the page), 20 pt from 780 pt.
+    static func margin(in width: CGFloat) -> CGFloat {
+        width < 780 ? Spacing.s4 : margin
     }
 
     /// Where two columns go in sections this wide, each on its own side of a fold that runs down them; nil where two
     /// don't fit.
     static func columns(width: CGFloat, hinge: PlaceHinge?) -> PlaceColumnsSplit? {
-        PlaceColumnsSplit(width: width, hinge: hinge, gap: gap, minimumColumn: columnMinimum(hinge: hinge))
+        PlaceColumnsSplit(width: width, hinge: hinge, gap: gap, minimumColumn: minimumColumn)
     }
 
-    /// The narrowest window that holds two columns with the margins: the screen asks the reading column around it for
-    /// the window's whole width from there (`wideColumnsScreen()`).
+    /// The narrowest window that holds two columns with the margins, 738 pt: an iPad mini held upright (744), and a 13"
+    /// iPad held upright with the side menu open beside the page (752, or 744). The screen asks the reading column around
+    /// it for the window's whole width from there (`wideColumnsScreen()`). The open Duo upright (669) keeps one column.
     static var minimumScreenWidth: CGFloat {
-        2 * minimumColumn + gap + 2 * margin
+        2 * minimumColumn + gap + 2 * Spacing.s4
     }
 
     /// The narrowest window that keeps a sidebar beside its screen (the side menu, Business Mode's sub-tabs): an iPad
@@ -83,6 +84,12 @@ enum WideLayout {
     /// so they all appear at the same width.
     static func showsSidebar(width: CGFloat, dynamicTypeSize: DynamicTypeSize) -> Bool {
         isBigScreen && !dynamicTypeSize.isAccessibilitySize && width >= sidebarMinimumWidth
+    }
+
+    /// How many columns `gridColumns` makes in a grid this wide, for what goes by its lines (the arrow keys). Not for a
+    /// layout: the grid does the same sum by itself.
+    static func gridColumnCount(width: CGFloat, phone: Int, minimum: CGFloat, spacing: CGFloat) -> Int {
+        max(1, isBigScreen ? Int((width + spacing) / (minimum + spacing)) : phone)
     }
 
     /// A grid's columns: on phones and the closed Duo, `phone` equal columns, exactly as a fixed grid; on a big screen
@@ -100,10 +107,24 @@ enum WideLayout {
         return Array(repeating: GridItem(.flexible(), spacing: spacing, alignment: alignment), count: max(1, phone))
     }
 
-    /// Whether a screen this wide, on this screen at this text size, lays its sections out in two columns. `margin`:
-    /// what the screen keeps each side of them; a page-sized sheet with a phone's 16 pt margins holds two from 772 pt.
-    static func splits(width: CGFloat, margin: CGFloat = Spacing.s5, dynamicTypeSize: DynamicTypeSize) -> Bool {
-        isBigScreen && !dynamicTypeSize.isAccessibilitySize && width >= 2 * minimumColumn + gap + 2 * margin
+    /// Whether a screen this wide, on this screen at this text size, lays its sections out in two columns.
+    static func splits(width: CGFloat, dynamicTypeSize: DynamicTypeSize) -> Bool {
+        isBigScreen && !dynamicTypeSize.isAccessibilitySize && width >= minimumScreenWidth
+    }
+
+    /// The window width (`minimum`, or the one that holds two columns) from which a layout with two sides asks the
+    /// reading column around it (`columnWidth`) for the whole window; `.infinity` for no ask. On the open Duo at every
+    /// text size: the column grows with the text (751 pt and more above the default), wide enough for two, but only the
+    /// window's whole width has the fold between them. An iPad's 840 pt column holds two already, and its screens say
+    /// themselves whether they take the window (`wideColumnsScreen()`).
+    static func columnsWidenFrom(
+        _ minimum: CGFloat? = nil,
+        columnWidth: CGFloat,
+        dynamicTypeSize: DynamicTypeSize
+    ) -> CGFloat {
+        guard isBigScreen, !dynamicTypeSize.isAccessibilitySize else { return .infinity }
+        let minimum = minimum ?? minimumScreenWidth
+        return !isPad || columnWidth < minimum ? minimum : .infinity
     }
 }
 
@@ -145,7 +166,7 @@ struct WideColumns<Content: View>: View {
             splits: allowed,
             hinge: hinge,
             gap: WideLayout.gap,
-            minimumColumn: WideLayout.columnMinimum(hinge: hinge),
+            minimumColumn: WideLayout.minimumColumn,
             oneColumnWhenOneSided: true,
             oneSidedWidth: columnWidth - 2 * Spacing.s4,
             oneSidedMargins: 2 * Spacing.s4,
@@ -153,23 +174,21 @@ struct WideColumns<Content: View>: View {
         ) {
             content()
         }
+        // The sections' order (`placeColumn`) is theirs alone: what stands above or under the columns is read before or
+        // after them as written, not between them. A phone's one column reads in that order by itself, with no group.
+        .modifier(PlaceSectionsReadTogether())
         .environment(\.wideColumnsSplit, splits)
         .environment(\.placeColumnsSplit, splits)
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
         .readsPlaceHinge($hinge)
-        // Where the reading column is too narrow for two columns (the open Duo's 672 pt), the sections ask it for the
-        // screen's width, from the width that holds two. An iPad's 840 pt column holds two already, and its screens
-        // say themselves whether they take the window's width (`wideColumnsScreen()`).
-        .readableColumnWidens(
-            from: allowed && columnWidth < WideLayout.minimumScreenWidth ? WideLayout.minimumScreenWidth : .infinity
-        )
+        .readableColumnWidens(from: WideLayout.columnsWidenFrom(columnWidth: columnWidth, dynamicTypeSize: dynamicTypeSize))
     }
 }
 
 extension View {
     /// For a screen whose sections are in `WideColumns`: on an iPad window wide enough for two columns, the reading
     /// column leaves it the window's whole width (its two columns are the readable widths). Elsewhere the screen keeps
-    /// the reading column. On the open Duo, whose column is narrower than two, `WideColumns` asks for the width
+    /// the reading column. On the open Duo, whose column has the fold in it, `WideColumns` asks for the width
     /// itself, so a screen that still draws its phone stack there keeps the column.
     @MainActor func wideColumnsScreen() -> some View {
         readableColumnWidens(from: WideLayout.isPad ? WideLayout.minimumScreenWidth : .infinity)
@@ -190,7 +209,7 @@ private struct WideColumnsMargins: ViewModifier {
     func body(content: Content) -> some View {
         let wide = WideLayout.splits(width: width, dynamicTypeSize: dynamicTypeSize)
         content
-            .padding(.horizontal, wide ? WideLayout.margin : narrow)
+            .padding(.horizontal, wide ? WideLayout.margin(in: width) : narrow)
             .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
     }
 }
@@ -203,9 +222,20 @@ private struct WideColumnsMargins: ViewModifier {
 final class BigScreenWatch {
     static let shared = BigScreenWatch()
 
-    private(set) var duoIsOpen = false
+    /// The Duo is open now.
+    var duoIsOpen: Bool {
+        lookOnce()
+        return seenOpen
+    }
+
     /// This iPhone is a Duo (seen open, or closed with its side strip), whether it is open now or not.
-    private(set) var isFoldable = false
+    var isFoldable: Bool {
+        lookOnce()
+        return seenFoldable
+    }
+
+    private var seenOpen = false
+    private var seenFoldable = false
     /// The iPhone model the app was last open on with a fold in its window. The fold is only reported once a window is
     /// laid out, after a launch has drawn its first frames, so the next launch starts from this and a screen's tree
     /// (`WideLayout.mayBeBigScreen`) is right from the first one. The model, not a yes: a backup restored to another
@@ -214,12 +244,19 @@ final class BigScreenWatch {
 
     @ObservationIgnored private var watched: [ObjectIdentifier: NSKeyValueObservation] = [:]
     @ObservationIgnored private var tokens: [NSObjectProtocol] = []
+    /// The windows have been looked at (`lookOnce()`), or never need to be.
+    @ObservationIgnored private var hasLooked = false
 
+    /// Asks nothing of a window: UIKit may draw a view to answer, that view asks `shared` whether the screen is big, and
+    /// `shared`, still being made here, would stop the app (every start on an iPhone, 2026-12-22).
     private init() {
         // Only an iPhone can be a Duo; an iPad and the Mac never need the watch.
-        guard UIDevice.current.userInterfaceIdiom == .phone else { return }
+        guard UIDevice.current.userInterfaceIdiom == .phone else {
+            hasLooked = true
+            return
+        }
         if let model = UserDefaults.standard.string(forKey: Self.foldedModelKey) {
-            isFoldable = model == DeviceDescriptor.modelIdentifier
+            seenFoldable = model == DeviceDescriptor.modelIdentifier
         }
         // A window's fold is reported once it is on screen and laid out, which can come after its scene connects or
         // activates (a launch on the open Duo), so a window becoming visible or key reads it again too.
@@ -232,6 +269,13 @@ final class BigScreenWatch {
                 MainActor.assumeIsolated { BigScreenWatch.shared.watchScenes() }
             })
         }
+    }
+
+    /// The first look, with the first question, so the first frame is right on the open Duo. Marked before it looks: a
+    /// view drawn meanwhile gets what is known so far, and is drawn again if that changes.
+    private func lookOnce() {
+        guard !hasLooked else { return }
+        hasLooked = true
         watchScenes()
     }
 
@@ -250,36 +294,44 @@ final class BigScreenWatch {
     @ObservationIgnored private var settling: Task<Void, Never>?
 
     /// Reads the fold now, once the move to the other screen has settled (the regions arrive with the new layout), and
-    /// again a moment later in case the layout took longer. One pending look at a time.
+    /// again a moment later in case the layout took longer. One pending look at a time. The side strip waits for the
+    /// settled looks: this can run while a view is being drawn, and asking a window for its margins draws views.
     private func refresh() {
-        update()
+        readFold()
         settling?.cancel()
         settling = Task { @MainActor in
             await Task.yield()
             guard !Task.isCancelled else { return }
-            update()
+            readFold()
+            readSideStrip()
             try? await Task.sleep(for: .milliseconds(500))
             guard !Task.isCancelled else { return }
-            update()
+            readFold()
+            readSideStrip()
         }
     }
 
-    private func update() {
-        let windows = UIApplication.shared.connectedScenes
+    private var windows: [UIWindow] {
+        UIApplication.shared.connectedScenes
             .compactMap { $0 as? UIWindowScene }
             .filter { $0.activationState != .unattached }
             .flatMap(\.windows)
+    }
+
+    private func readFold() {
         let open = windows.contains { Self.hasFold($0) }
-        if open != duoIsOpen {
-            duoIsOpen = open
-            if open { UserDefaults.standard.set(DeviceDescriptor.modelIdentifier, forKey: Self.foldedModelKey) }
-        }
-        // Closed, the Duo's side strip is the window's trailing safe area while it stands upright (it never turns
-        // closed); no other iPhone has one. Once seen, folded or open, the device is a Duo for the rest of the run; only
-        // the fold itself is certain enough to keep for the next one.
-        if !isFoldable, open || windows.contains(where: { $0.safeAreaInsets.right >= 60 && $0.safeAreaInsets.left < 20 }) {
-            isFoldable = true
-        }
+        if open, !seenFoldable { seenFoldable = true }
+        guard open != seenOpen else { return }
+        seenOpen = open
+        if open { UserDefaults.standard.set(DeviceDescriptor.modelIdentifier, forKey: Self.foldedModelKey) }
+    }
+
+    /// Closed, the Duo's side strip is the window's trailing safe area while it stands upright (it never turns closed); no
+    /// other iPhone has one. Once seen, folded or open, the device is a Duo for the rest of the run; only the fold itself
+    /// is certain enough to keep for the next one.
+    private func readSideStrip() {
+        guard !seenFoldable else { return }
+        if windows.contains(where: { $0.safeAreaInsets.right >= 60 && $0.safeAreaInsets.left < 20 }) { seenFoldable = true }
     }
 
     /// The window has a fold: the open Duo's inner screen, flat or half folded, either way up.

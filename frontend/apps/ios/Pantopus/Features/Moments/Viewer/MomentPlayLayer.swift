@@ -272,6 +272,7 @@ struct MomentPlayTakeBack: View {
                     .underline()
                     .frame(minHeight: 32)
                     .contentShape(Rectangle())
+                    .pointerHighlight(cornerRadius: Radii.md)
             }
             .buttonStyle(.plain)
             .disabled(sending)
@@ -354,6 +355,7 @@ struct MomentPlayWriteField: View {
                 .frame(maxWidth: .infinity, minHeight: 38, alignment: .leading)
                 .background(Capsule().fill(Color.white.opacity(0.14)))
                 .contentShape(Capsule())
+                .pointerHighlight(cornerRadius: Radii.pill)
         }
         .buttonStyle(.plain)
         .accessibilityLabel(placeholder)

@@ -672,7 +672,8 @@ function BusinessMap({ account, opening }: { account: string; opening: MapOpenin
   const attribution = answer?.attribution ?? null;
 
   const rowsFor = () => {
-    if (zoomInFor) return <Empty title={`Zoom in to look for “${zoomInFor}”`} body="Move in on a town, or search a city or an address." />;
+    // The line above says what for.
+    if (zoomInFor) return <Empty title="Move in on a town" body="Or search a city or an address." />;
     if (!words && mode === 'zoom_in')
       return (
         <Empty title="Zoom in to see businesses" body="Move in on a town, or search for a kind of business or a name." />

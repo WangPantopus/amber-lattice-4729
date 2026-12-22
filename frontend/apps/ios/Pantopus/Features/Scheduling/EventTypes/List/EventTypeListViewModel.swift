@@ -75,10 +75,15 @@ final class EventTypeListViewModel: ListOfRowsDataSource {
     var shareItem: ShareLinkItem?
     /// Brief "Link copied" affordance.
     var showCopiedToast = false
-    /// False when the resolved owner can't edit this catalog (403 / forbidden) —
-    /// drives the read-only lock banner + disabled +/toggles/overflow (design
+    /// False when the resolved owner can't edit this catalog (403 / forbidden), or the person's role may not (L50) —
+    /// drives the read-only lock banner + disabled +/toggles; a row's menu keeps its link (design
     /// `event-types-frames.jsx` FrameGated).
-    private(set) var canEdit = true
+    var canEdit: Bool {
+        !listRefused && roleMayEdit
+    }
+
+    private var listRefused = false
+    private var roleMayEdit = true
     /// B1 FRAME 6 — reorder mode. Entered from the top-bar "Reorder" action;
     /// rows grow a grip, hide their overflow, and inert their toggle while it's on.
     private(set) var isReordering = false
@@ -201,9 +206,10 @@ final class EventTypeListViewModel: ListOfRowsDataSource {
 
     private func fetch(showLoading: Bool) async {
         if showLoading { state = .loading }
+        askRole()
         do {
             let response: EventTypesResponse = try await client.request(SchedulingEndpoints.getEventTypes(owner: owner))
-            canEdit = true
+            listRefused = false
             eventTypes = response.eventTypes
             // The booking-page slug powers per-row copy/share; a failure here is
             // non-fatal (`try?`) — the list still loads, links just stay disabled.
@@ -218,16 +224,27 @@ final class EventTypeListViewModel: ListOfRowsDataSource {
                 // Gated owner (403): render the read-only catalog with a lock banner
                 // instead of a full-screen error (design FrameGated). The list endpoint
                 // returns no rows on 403, so the banner sits above whatever loaded.
-                canEdit = false
+                listRefused = true
                 eventTypes = []
                 rebuild()
             } else {
-                canEdit = true
+                listRefused = false
                 state = .error(message: error.userMessage ?? "Couldn't load your event types.")
             }
         } catch {
-            canEdit = true
+            listRefused = false
             state = .error(message: "Couldn't load your event types.")
+        }
+    }
+
+    /// Beside the list, never before it (`BusinessCatalogRights.mayEditServices`): only a clear no closes the buttons.
+    private func askRole() {
+        Task { [weak self, owner, client] in
+            guard let mayEdit = await BusinessCatalogRights.mayEditServices(of: owner, client: client), let self else { return }
+            guard mayEdit != roleMayEdit else { return }
+            roleMayEdit = mayEdit
+            if !mayEdit { isReordering = false }
+            if isLoaded { rebuild() }
         }
     }
 
@@ -570,6 +587,30 @@ private extension EventTypeListViewModel {
             icon: .eye,
             headline: "Nothing hidden",
             subcopy: "Hidden event types stay off your booking page. Hide one from its menu.",
+            tint: Theme.Color.appSurfaceSunken,
+            accent: Theme.Color.appTextSecondary
+        )
+    }
+}
+
+extension EventTypeListViewModel {
+    /// For someone whose role may not change the services, where none is listed: on a big screen the page would be the
+    /// banner over a blank. Nil while there are rows, and when the list itself was refused.
+    var nothingToReadContent: ListOfRowsState.EmptyContent? {
+        guard !roleMayEdit, !listRefused, visibleTypes.isEmpty else { return nil }
+        guard tab == .active else {
+            return calm(.eye, "Nothing hidden", "Hidden services stay off the booking page.")
+        }
+        return hiddenCount == 0
+            ? calm(.calendar, "Nothing to book yet", "Services show up here once the owner adds them.")
+            : calm(.eyeOff, "Everything's hidden", "Switch to Hidden to see it.")
+    }
+
+    private func calm(_ icon: PantopusIcon, _ headline: String, _ subcopy: String) -> ListOfRowsState.EmptyContent {
+        .init(
+            icon: icon,
+            headline: headline,
+            subcopy: subcopy,
             tint: Theme.Color.appSurfaceSunken,
             accent: Theme.Color.appTextSecondary
         )

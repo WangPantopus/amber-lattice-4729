@@ -29,6 +29,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import app.pantopus.android.ui.screens.mailbox.cards.LocalCardStrip
 import app.pantopus.android.ui.screens.mailbox.cards.rememberCardLeaves
+import app.pantopus.android.ui.screens.mailbox.cards.saidName
 
 /** An opened card on a sideways phone, with room to read its two pages and reach the actions beside them. */
 @Suppress("LongMethod")
@@ -108,7 +109,7 @@ internal fun CardTableLandscape(
                 card.voice?.let { voice ->
                     CardGreeting(
                         voice,
-                        card.to?.substringBefore(' ') ?: "you",
+                        saidName(card.to).ifEmpty { "you" },
                         card.fromFirst,
                         modifier = Modifier.fillMaxWidth(0.72f).padding(top = 8.dp),
                         gift = state.mood == CardMood.Reverence,

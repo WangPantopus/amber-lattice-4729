@@ -168,14 +168,23 @@ struct ManageTrainAddressSheet: View {
                     Button("Cancel", action: onClose)
                 }
                 ToolbarItem(placement: .confirmationAction) {
-                    Button("Save") {
-                        guard let body = model.body else { return }
-                        Task { if await onSave(body) { onClose() } }
-                    }
-                    .disabled(model.body == nil || isBusy)
-                    .accessibilityIdentifier("manageTrainWhereSave")
+                    Button("Save", action: save)
+                        .disabled(!canSave)
+                        .accessibilityIdentifier("manageTrainWhereSave")
                 }
             }
         }
+        .sendsOnCommandReturn("Save", enabled: canSave, perform: save)
+        // Esc is Cancel while nothing is typed or picked.
+        .closesOnEscape("Cancel", enabled: model.query.isEmpty && model.body == nil, perform: onClose)
+    }
+
+    private var canSave: Bool {
+        model.body != nil && !isBusy
+    }
+
+    private func save() {
+        guard let body = model.body else { return }
+        Task { if await onSave(body) { onClose() } }
     }
 }

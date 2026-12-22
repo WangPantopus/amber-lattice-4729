@@ -86,6 +86,9 @@ public struct LeaveReviewSheetView: View {
             .padding(Spacing.s4)
         }
         .background(Theme.Color.appBg)
+        .sendsOnCommandReturn("Submit Review", enabled: canSubmit && !submitting) { Task { await submit() } }
+        // Esc closes the sheet only while nothing is chosen or typed.
+        .closesOnEscape(enabled: rating == 0 && comment.isEmpty, perform: onCancel)
         .accessibilityIdentifier("leave-review-sheet")
     }
 
@@ -128,6 +131,7 @@ public struct LeaveReviewSheetView: View {
                             color: isSelected ? Theme.Color.warning : Theme.Color.appBorderStrong
                         )
                         .frame(minWidth: 44, minHeight: 44)
+                        .pointerHighlight(cornerRadius: Radii.md)
                     }
                     .buttonStyle(.plain)
                     .accessibilityLabel("\(value) star\(value == 1 ? "" : "s")")
@@ -194,6 +198,7 @@ public struct LeaveReviewSheetView: View {
                         RoundedRectangle(cornerRadius: Radii.md, style: .continuous)
                             .stroke(Theme.Color.appBorder, lineWidth: 1)
                     )
+                    .pointerHighlight(cornerRadius: Radii.md)
             }
             .buttonStyle(.plain)
             .disabled(submitting)
@@ -219,6 +224,7 @@ public struct LeaveReviewSheetView: View {
                     RoundedRectangle(cornerRadius: Radii.md, style: .continuous)
                         .fill(canSubmit ? Theme.Color.primarySolid : Theme.Color.appBorderStrong)
                 )
+                .pointerLift(cornerRadius: Radii.md)
             }
             .buttonStyle(.plain)
             .disabled(!canSubmit || submitting)
@@ -233,7 +239,7 @@ public struct LeaveReviewSheetView: View {
     }
 
     private func submit() async {
-        guard canSubmit else { return }
+        guard canSubmit, !submitting else { return }
         submitting = true
         defer { submitting = false }
         errorText = nil

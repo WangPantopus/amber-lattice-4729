@@ -15,23 +15,37 @@ import SwiftUI
 
 struct VerifyStartStep: View {
     let content: VerifyLandlordStartContent
-    @State private var isWhyExpanded = false
+    /// Nil until it is tapped: closed on phones, open on a big screen, where it stands beside what is needed.
+    @State private var isWhyExpanded: Bool?
 
     var body: some View {
-        VerifyLandlordHomeChipView(label: content.homeChip.label)
-
-        if let landlord = content.existingLandlord, content.isFastTrack {
-            VerifyFastTrackNotice(landlord: landlord)
+        // Where the step holds two columns: this Home and what is needed on the left, why we ask on the right. One column
+        // (phones, narrow windows) keeps this order and spacing.
+        WideColumns {
+            VerifyLandlordHomeChipView(label: content.homeChip.label)
+                .placeColumn(.leading, order: 0)
+            if let landlord = content.existingLandlord, content.isFastTrack {
+                VerifyFastTrackNotice(landlord: landlord)
+                    .padding(.top, Spacing.s5)
+                    .placeColumn(.leading, order: 1)
+            }
+            HeadlineBlock(
+                content.isFastTrack ? "Join as a verified tenant" : "Confirm who you rent from",
+                subtitle: content.isFastTrack ? fastTrackSubcopy : canonicalSubcopy
+            )
+            .padding(.top, Spacing.s5)
+            .placeColumn(.leading, order: 2)
+            RequirementsCardBlock(rows: requirementRows)
+                .padding(.top, Spacing.s5)
+                .placeColumn(.leading, order: 3)
+            VerifyWhyWeAskRow(isExpanded: whyExpanded)
+                .padding(.top, Spacing.s5)
+                .placeColumn(.trailing, order: 4, trimsTop: Spacing.s5)
         }
+    }
 
-        HeadlineBlock(
-            content.isFastTrack ? "Join as a verified tenant" : "Confirm who you rent from",
-            subtitle: content.isFastTrack ? fastTrackSubcopy : canonicalSubcopy
-        )
-
-        RequirementsCardBlock(rows: requirementRows)
-
-        VerifyWhyWeAskRow(isExpanded: $isWhyExpanded)
+    private var whyExpanded: Binding<Bool> {
+        Binding(get: { isWhyExpanded ?? WideLayout.isBigScreen }, set: { isWhyExpanded = $0 })
     }
 
     private var canonicalSubcopy: String {

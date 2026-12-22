@@ -105,4 +105,9 @@ struct ChatComposerDraft: Codable {
     var isEmpty: Bool {
         text.isEmpty && attachments.isEmpty && reply == nil && editingMessageId == nil
     }
+
+    /// The same words, files and reply, whenever they were saved.
+    func holdsTheSame(as other: ChatComposerDraft) -> Bool {
+        text == other.text && attachments == other.attachments && reply == other.reply && editingMessageId == other.editingMessageId
+    }
 }

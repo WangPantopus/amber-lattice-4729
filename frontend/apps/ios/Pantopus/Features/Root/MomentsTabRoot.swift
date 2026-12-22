@@ -126,6 +126,8 @@ public struct MomentsTabRoot: View {
         .fullScreenCover(item: $composing) { request in
             MomentsComposerChoice(request: request) { composing = nil }
         }
+        // Over the card beside the map: its Moment waits under the camera, and plays on when that closes.
+        .onChange(of: composing != nil) { _, open in watching?.isUnderStudio = open && duo.pose.isWide }
         .onChange(of: flags.moments) { _, isOn in
             // Moments switched off: nothing of Moments is left open (the bar drops this tab).
             if !isOn {

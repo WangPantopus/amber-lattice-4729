@@ -36,7 +36,7 @@ struct PlanPrivatePreviewScreen: View {
                 .padding(.top, Spacing.s1)
                 .padding(.bottom, Spacing.s6)
             }
-            .readableColumnWidens(from: PlaceColumnsSplit.minimumScreenWidth)
+            .placeColumnsWiden()
             footer
         }
         .background(Theme.Color.appBg)
@@ -145,6 +145,7 @@ struct PlanPrivatePreviewScreen: View {
     private func sheetButton(title: String, icon: PantopusIcon, identifier: String) -> some View {
         Button {
             Task {
+                guard !model.isPosting else { return }
                 model.privacy.opensInviteSheet = true
                 if await !model.post() { model.privacy.opensInviteSheet = false }
             }
@@ -173,6 +174,7 @@ struct PlanPrivatePreviewScreen: View {
                 .planFont(.caption)
                 .foregroundStyle(Theme.Color.appTextSecondary)
         }
+        .besideFold()
         .padding(.horizontal, Spacing.s4)
         .padding(.vertical, Spacing.s3)
         .background(Theme.Color.appSurface)

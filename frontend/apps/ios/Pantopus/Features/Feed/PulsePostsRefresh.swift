@@ -42,12 +42,21 @@ public struct PulsePostCreated: Sendable {
     public let toConnections: Bool
     public let latitude: Double?
     public let longitude: Double?
+    /// Made from the new Pulse's + (its form or its Studio): it leads the list it is in. Not a quote.
+    public let fromPulse: Bool
 
-    public init(postId: String, toConnections: Bool, latitude: Double? = nil, longitude: Double? = nil) {
+    public init(
+        postId: String,
+        toConnections: Bool,
+        latitude: Double? = nil,
+        longitude: Double? = nil,
+        fromPulse: Bool = false
+    ) {
         self.postId = postId
         self.toConnections = toConnections
         self.latitude = latitude
         self.longitude = longitude
+        self.fromPulse = fromPulse
     }
 }
 

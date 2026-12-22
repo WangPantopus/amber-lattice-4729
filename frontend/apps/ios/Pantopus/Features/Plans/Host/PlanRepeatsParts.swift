@@ -35,6 +35,7 @@ struct PlanRepeatMonthField: View {
                         .padding(.vertical, 10)
                         .frame(minHeight: 52)
                         .contentShape(Rectangle())
+                        .planRowInCard()
                     }
                     .buttonStyle(.plain)
                     .accessibilityIdentifier("planRepeatAddDay")
@@ -60,6 +61,7 @@ struct PlanRepeatMonthField: View {
                     Icon(.x, size: 16, color: Theme.Color.appTextSecondary)
                         .frame(width: 44, height: 44)
                         .contentShape(Rectangle())
+                        .pointerHighlight()
                 }
                 .buttonStyle(.plain)
                 .padding(.vertical, -6)
@@ -168,6 +170,7 @@ struct PlanRepeatEndsField: View {
             .padding(.vertical, 10)
             .frame(minHeight: 52)
             .contentShape(Rectangle())
+            .planRowInCard()
         }
         .buttonStyle(.plain)
         .accessibilityElement(children: .combine)
@@ -274,6 +277,7 @@ struct PlanRepeatAddDaySheet: View {
                             .frame(maxWidth: .infinity, minHeight: 44)
                             .background(Circle().fill(isOn ? Theme.Color.primary600 : Color.clear))
                             .contentShape(Rectangle())
+                            .pointerRowHover(cornerRadius: Radii.md)
                     }
                     .buttonStyle(.plain)
                     .accessibilityLabel("The \(PlanRepeatRules.nth(day))")
@@ -309,7 +313,8 @@ struct PlanChangeRepeatsRow: View {
                     draft: draft,
                     start: start,
                     end: end,
-                    noun: PlanRepeatCopy.noun(kind: card.kind, walkKind: card.details?.walkKind, details: card.details)
+                    noun: PlanRepeatCopy.noun(kind: card.kind, walkKind: card.details?.walkKind, details: card.details),
+                    plan: card.title
                 ) { showsRepeats = false }
                     .readableColumn()
             }

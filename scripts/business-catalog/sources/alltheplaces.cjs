@@ -8,7 +8,7 @@
 const fs = require('node:fs');
 const path = require('node:path');
 const { spawn } = require('node:child_process');
-const { duck, literal } = require('../lib/duck.cjs');
+const { duck, literal, rowsOf } = require('../lib/duck.cjs');
 const { STATES } = require('../lib/states.cjs');
 const { parseOpeningHours } = require('../lib/hours.cjs');
 const { lines } = require('../lib/lines.cjs');
@@ -18,8 +18,11 @@ const HISTORY = 'https://data.alltheplaces.xyz/runs/history.json';
 const OSM = /openstreetmap|overpass|\bosm\b/i;
 // Each spider says what kind of list it reads: brands' store finders (most), governments, aggregators, and these two.
 const NOT_BUSINESSES = new Set(['S_ATP_ADDRESSES', 'S_ATP_INFRASTRUCTURE']);
-// The tags that say what a place is, most telling first.
-const KIND_TAGS = ['shop', 'amenity', 'craft', 'office', 'healthcare', 'leisure', 'tourism', 'club'];
+// The tags that say what a place is, most telling first. A bare "yes" doesn't: a Shell with a store is shop=yes, amenity=fuel.
+const KIND_TAGS = ['shop', 'amenity', 'craft', 'office', 'healthcare', 'leisure', 'tourism', 'club', 'man_made', 'natural'];
+// A store finder that breaks comes back nearly empty: on December 19 Safeway's had 188 of its 1,947 rows, Wells Fargo's none.
+const BROKEN_UNDER = 0.5;
+const KEEP_DAYS = 60;
 const NAME_TO_CODE = Object.fromEntries(Object.entries(STATES).map(([code, [name]]) => [name.toUpperCase(), code]));
 
 /**
@@ -86,7 +89,7 @@ function rowOf(feature, spider, lineage, states) {
   const street = p['addr:street_address']
     || [p['addr:housenumber'], p['addr:street']].filter(Boolean).join(' ')
     || null;
-  const kindTag = KIND_TAGS.find((tag) => typeof p[tag] === 'string');
+  const kindTag = KIND_TAGS.find((tag) => typeof p[tag] === 'string' && p[tag] !== 'yes');
   const hours = parseOpeningHours(p.opening_hours);
   return {
     atp_id: String(feature.id || ''),
@@ -159,8 +162,9 @@ async function fetchPlaces({ run, zip, states, rawDir, workDir, log }) {
     counts.features += 1;
     // Address points, chargers, cameras and post boxes are not businesses.
     if (NOT_BUSINESSES.has(lineage)) continue;
-    // Cheap test before parsing: most of the world's features say another country.
-    if (!line.includes('"addr:country": "US') && !spider.endsWith('_us')) continue;
+    // Cheap test before parsing: most of the world's features say another country. Since December 19 a file may hold
+    // both spellings of JSON, with and without a space after the colon.
+    if (!line.includes('"addr:country": "US') && !line.includes('"addr:country":"US') && !spider.endsWith('_us')) continue;
     let text = line.trimEnd();
     if (text.endsWith(',')) text = text.slice(0, -1);
     else if (text.endsWith(']}')) text = text.slice(0, -2);
@@ -204,4 +208,39 @@ async function fetchPlaces({ run, zip, states, rawDir, workDir, log }) {
   };
 }
 
-module.exports = { latestRun, fetchPlaces };
+/**
+ * The rows the build reads: the run's own and, for a store finder with under half of the rows it had in the last copy,
+ * that copy's others too. Every row says which run it comes from (run_date); one from an earlier run is kept for 60 days,
+ * since by then the chain itself may be gone. Written beside the run's copy as <scope>.filled.parquet, which the next
+ * build fills from in turn.
+ */
+async function fillFromLastCopy(places, { rawDir, log }) {
+  const { file, date } = places;
+  const scope = path.basename(file, '.parquet');
+  const home = path.join(rawDir, 'alltheplaces');
+  const filled = path.join(home, date, `${scope}.filled.parquet`);
+  if (fs.existsSync(filled)) return { ...places, file: filled };
+  const last = fs.readdirSync(home).filter((day) => day < date).sort().reverse()
+    .flatMap((day) => [`${scope}.filled.parquet`, `${scope}.parquet`].map((name) => ({ day, file: path.join(home, day, name) })))
+    .find((copy) => fs.existsSync(copy.file));
+  const dated = (copy, day) => `SELECT * ${copy.endsWith('.filled.parquet') ? '' : `, DATE ${literal(day)} AS run_date`}
+    FROM read_parquet(${literal(copy)})`;
+  const partial = `${filled}.part`;
+  const [kept] = rowsOf(await duck(`
+    CREATE TABLE now AS ${dated(file, date)};
+    CREATE TABLE last AS SELECT * FROM (${last ? dated(last.file, last.day) : 'FROM now LIMIT 0'})
+      WHERE run_date > DATE ${literal(date)} - ${KEEP_DAYS};
+    CREATE TABLE broken AS SELECT spider FROM (SELECT spider, count(*) AS n FROM last GROUP BY 1) l
+      LEFT JOIN (SELECT spider, count(*) AS n FROM now GROUP BY 1) t USING (spider)
+      WHERE coalesce(t.n, 0) < l.n * ${BROKEN_UNDER};
+    CREATE TABLE kept AS SELECT * FROM last
+      WHERE spider IN (SELECT spider FROM broken) AND atp_id NOT IN (SELECT atp_id FROM now);
+    COPY (SELECT * FROM now UNION ALL BY NAME SELECT * FROM kept) TO ${literal(partial)} (FORMAT PARQUET, COMPRESSION ZSTD);
+    SELECT count(DISTINCT spider) AS finders, count(*) AS rows, min(run_date) AS oldest FROM kept;
+  `));
+  fs.renameSync(partial, filled);
+  if (kept.rows) log(`alltheplaces: ${kept.finders} store finders came back broken; kept ${kept.rows} of their rows from earlier runs, the oldest of ${kept.oldest}`);
+  return { ...places, file: filled, kept };
+}
+
+module.exports = { latestRun, fetchPlaces, fillFromLastCopy };

@@ -121,6 +121,10 @@ public final class BusinessQuotesListViewModel: ListOfRowsDataSource {
         await read(after: cursor)
     }
 
+    func showPending() {
+        select(.pending)
+    }
+
     private func select(_ picked: BusinessQuoteFilter) {
         guard picked != filter else { return }
         filter = picked

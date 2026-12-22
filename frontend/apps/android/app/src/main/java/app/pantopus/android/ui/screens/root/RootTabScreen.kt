@@ -7408,6 +7408,7 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
                     PulsePostDetailScreen(
                         onBack = { navController.popBackStack() },
                         focusReply = entry.arguments?.getBoolean(PULSE_POST_REPLY_KEY) == true,
+                        newNames = pulseReinvented,
                         onContentLoaded = { DeepLinkRouter.completeArrival(arrival) },
                         onOpenProfile = { userId ->
                             navController.navigate(ChildRoutes.publicProfile(userId))
@@ -8198,6 +8199,7 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
                         onOpenPost = { postId -> navController.navigate(ChildRoutes.pulsePost(postId)) },
                         prefillAttachment = skyShareFile(appContext, entry.arguments?.getString(ChildRoutes.COMPOSE_ATTACHMENT_KEY)),
                         quotedPostId = entry.arguments?.getString(ChildRoutes.COMPOSE_QUOTE_KEY)?.takeIf { it.isNotBlank() },
+                        newNames = pulseReinvented,
                     )
                 }
                 composable(
@@ -8212,6 +8214,7 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
                     PulseComposeFlowScreen(
                         onBack = { navController.popBackStack() },
                         editingPostId = entry.arguments?.getString(ChildRoutes.EDIT_POST_POST_ID_KEY),
+                        newNames = pulseReinvented,
                     )
                 }
                 composable(

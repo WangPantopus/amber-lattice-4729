@@ -28,7 +28,9 @@ import SwiftUI
 /// Typed routes within the Pulse tab's NavigationStack.
 public enum PulseRoute: Hashable {
     case post(postId: String)
-    case compose(intent: String)
+    /// `opening` counts the composers opened from the new Pulse's +: each is a place of its own. Two alike would share
+    /// one draft, and what the Studio handed over was lost under a post half written there already.
+    case compose(intent: String, opening: Int = 0)
     /// "Repost with your words" from a feed card: the composer with the post quoted under the text box.
     case quote(PulseComposeQuote)
     case editPost(postId: String)
@@ -238,11 +240,9 @@ public struct PulseTabRoot: View {
                 mapViewModel: feedMap,
                 contextBarViewModel: feedArea,
                 viewMode: $feedViewMode,
-                onOpenPost: { path.open(.post(postId: $0), sideBySide: isSideBySide) },
-                onOpenAuthor: { path.open($0, sideBySide: isSideBySide) },
-                onCompose: { intent in
-                    path.append(.compose(intent: intent.rawValue))
-                },
+                onOpenPost: { open(.post(postId: $0)) },
+                onOpenAuthor: { openAuthor($0) },
+                onCompose: { compose($0) },
                 onBack: onClose,
                 mapSwitchOnTop: mapSwitchOnTop,
                 scrollToTop: rootTabs.pulseHomeReselected,
@@ -291,7 +291,8 @@ public struct PulseTabRoot: View {
         if pending == .pulse, !LaunchFeatures.pulseRedesign { return }
         switch pending {
         case .feed, .pulse:
-            path.replaceNavigationPath(NavigationPath())
+            // Side by side the feed is in view already.
+            if isSideBySide { uncoverMapBeside() } else { path.replaceNavigationPath(NavigationPath()) }
             _ = router.consume()
         case let .post(id):
             _ = router.consume()
@@ -364,7 +365,7 @@ public struct PulseTabRoot: View {
             // a new identity gives the new post its own view model and load.
             .id(postId)
             .onDisappear { router.completePostArrival(id: postId) }
-        case let .compose(intent):
+        case let .compose(intent, _):
             PulseComposeFlowView(
                 prefillFeedIntent: PulseIntent(rawValue: intent),
                 session: detailModels.composeSession(for: route, userId: currentUserId),
@@ -411,6 +412,12 @@ public struct PulseTabRoot: View {
 }
 
 private extension PulseTabRoot {
+    /// ✎ or ⌘N on the feed. Side by side the feed stays in view while a post is written: that one stays as it is.
+    func compose(_ intent: PulseIntent) {
+        if case .compose = path.last { return }
+        path.append(.compose(intent: intent.rawValue))
+    }
+
     /// The link waiting, while this window is the one to open it.
     var pendingLink: DeepLinkRouter.Destination? {
         router.pending(in: rootTabs.sceneID)
@@ -477,7 +484,7 @@ private final class PulseDetailModels {
     func model(postId: String, userId: String) -> PulsePostDetailViewModel {
         if self.userId != userId { retain(routes: [], userId: userId) }
         if let model = models[postId] { return model }
-        let model = PulsePostDetailViewModel(postId: postId, currentUserId: userId.isEmpty ? nil : userId)
+        let model = UnsentReplies.shared.page(postId: postId, viewerId: userId.isEmpty ? nil : userId)
         models[postId] = model
         return model
     }
@@ -530,6 +537,15 @@ private final class PulseDetailModels {
         }
     }
 
+    /// Whether something written is lost with these routes: a post its own ✕ would ask about, or a message. A reply waits
+    /// for its post to open again (`UnsentReplies`).
+    func losesWords(in routes: [PulseRoute]) -> Bool {
+        routes.contains { route in
+            if case .chatConversation = route { return holdsUnsent(in: [route]) }
+            return composeSessions[route]?.holdsChanges == true
+        }
+    }
+
     private static func isWritten(_ text: String?) -> Bool {
         text?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty == false
     }
@@ -555,7 +571,9 @@ private final class PulseDetailModels {
             return postId
         })
         models = self.userId == userId ? models.filter { postIds.contains($0.key) } : [:]
-        composeSessions = self.userId == userId ? composeSessions.filter { routes.contains($0.key) } : [:]
+        let open = self.userId == userId ? composeSessions.filter { routes.contains($0.key) } : [:]
+        composeSessions.filter { open[$0.key] == nil }.values.forEach { $0.closed() }
+        composeSessions = open
         conversations = self.userId == userId
             ? conversations.filter { routes.contains(.chatConversation($0.key)) }
             : [:]
@@ -576,7 +594,7 @@ private extension PulseTabRoot {
     /// The feed's map for the column beside it, while Map is picked; a pin's post opens there as a card's does.
     var mapBeside: AnyView? {
         guard feedViewMode == .map else { return nil }
-        return AnyView(FeedMapBeside(feed: feed, map: feedMap) { path.open(.post(postId: $0), sideBySide: true) })
+        return AnyView(FeedMapBeside(feed: feed, map: feedMap) { open(.post(postId: $0)) })
     }
 
     /// Map picked beside the feed: the map takes the place of what was open there, as another card's post does. What is
@@ -602,6 +620,34 @@ private extension PulseTabRoot {
 }
 
 private extension PulseTabRoot {
+    /// A feed card's post, a pin's, or an author's profile: on top of the stack, or side by side in the column beside the
+    /// feed, in place of what is open there.
+    func open(_ route: PulseRoute) {
+        leavingWords { path.open(route, sideBySide: isSideBySide) }
+    }
+
+    /// A feed card's author: a person's profile, or a business's page, which the router opens in the Hub tab's stack (as
+    /// the post page's business header does).
+    func openAuthor(_ author: PulseAuthorLink) {
+        switch author {
+        case let .person(userId): open(.publicProfile(userId: userId))
+        case let .business(businessId): DeepLinkRouter.shared.handle(path: "/business/\(businessId)")
+        }
+    }
+
+    /// Runs `open`, which takes away what is open in the column beside the feed. The feed stays in view there, and one tap
+    /// on another card dropped a post half written: "Discard changes?" comes first, as on the composer's ✕. A stack has
+    /// nothing to ask: its composer covers the feed. Returns whether the person is asked.
+    @discardableResult
+    func leavingWords(_ open: @escaping @MainActor () -> Void) -> Bool {
+        guard isSideBySide, detailModels.losesWords(in: path.routes) else {
+            open()
+            return false
+        }
+        rootTabs.heldSidebarPick = HeldSidebarPick(run: open)
+        return true
+    }
+
     /// A post link: an Around you story's post opens the Story Reader in Today (AYM contract §3.6); any other post is
     /// pushed on this stack, as always.
     func openLinkedPost(_ id: String) {
@@ -610,8 +656,12 @@ private extension PulseTabRoot {
                 router.completePostArrival(id: id)
                 router.handle(path: "/app/today/around/\(id)")
             } else {
-                path.replaceNavigationPath(NavigationPath())
-                path.append(.post(postId: id))
+                let asks = leavingWords {
+                    path.replaceNavigationPath(NavigationPath())
+                    path.append(.post(postId: id))
+                }
+                // Kept writing, the link has arrived all the same: it doesn't come again at the next launch.
+                if asks { router.completePostArrival(id: id) }
             }
         }
     }

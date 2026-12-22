@@ -60,6 +60,8 @@ final class MomentsComposerModel {
 
     private(set) var locating: Locating = .locating
     private(set) var place: MomentPlacePreviewDTO?
+    /// The spot `place` was read for.
+    @ObservationIgnored private(set) var placeSpot: CLLocationCoordinate2D?
     /// The server has said what this spot reads as and whether the 18+ answer is on file (or couldn't be reached).
     var previewSettled = false
     /// Location was asked for here and didn't come: the card offers Settings.
@@ -91,6 +93,8 @@ final class MomentsComposerModel {
     /// The Studio's "Made-up name" ("Pulse, reinvented", `MomentsStudioMadeUpName`): sent as `post_as: "pen_name"`.
     /// Only the Studio sets it; today's Post sheet never does.
     var postsUnderMadeUpName = false
+    /// What is counted about it (`ReinventedMaking`); nil unless the new Pulse's + opened it.
+    @ObservationIgnored var making: ReinventedMaking?
     /// The Studio's stamps ("Pulse, reinvented" step 3, `MomentsStudioStamps`): where each sits on the picture; the
     /// server fills what they read. Only the Studio places any; empty, nothing is sent.
     var studioStamps: [MomentStampPlacement] = []
@@ -116,6 +120,8 @@ final class MomentsComposerModel {
     }
 
     private(set) var preparing = false
+    /// One picked in the album is being opened, which takes a while from iCloud.
+    private(set) var opensPick = false
     var error: String?
     var isPosting = false
     /// Wave B: verified businesses eligible to post Business Moments, plus selected storefront & optional action chip.
@@ -146,6 +152,8 @@ final class MomentsComposerModel {
     let marking = MomentsMarking()
     /// The camera's shot, for the Live mark and the weather (`+Live`).
     let live = MomentsLiveShot()
+    /// The camera's wide video that was cut to the tall frame (`+Live`).
+    @ObservationIgnored var framedVideo: URL?
 
     static let textLimit = 200
     static let captionLimit = 100
@@ -250,6 +258,7 @@ final class MomentsComposerModel {
                 longitude: longitude
             ))
             place = reply
+            placeSpot = CLLocationCoordinate2D(latitude: latitude, longitude: longitude)
             // A new spot starts where it was taken: a place is always picked for the spot on the sheet.
             pinsAtPlace = false
             if let has = reply.hasConnections { hasConnections = has }
@@ -295,6 +304,8 @@ final class MomentsComposerModel {
     /// A photo or video from the album, from any time: it pins where it was taken, when the file says; one taken
     /// more than a day ago says when on the Moment.
     func use(asset: PHAsset) async {
+        opensPick = true
+        defer { opensPick = false }
         error = nil
         let taken = asset.creationDate ?? Date()
         takenAt = asset.creationDate
@@ -330,6 +341,7 @@ final class MomentsComposerModel {
             draft = .photo(image)
             prepareLibraryPhoto(image)
         }
+        opensPick = false // it is the draft now; its place may take a while longer
         if let point { await preview(latitude: point.latitude, longitude: point.longitude) }
     }
 

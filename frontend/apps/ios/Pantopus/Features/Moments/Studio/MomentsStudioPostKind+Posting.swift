@@ -14,6 +14,7 @@
 //
 
 import AVFoundation
+import CoreLocation
 import Foundation
 
 /// `POST /api/posts` from the Studio: today's body with `studio` added beside its keys.
@@ -65,9 +66,17 @@ struct StudioPostFix: Encodable {
     }
 }
 
-/// Where one try of a Studio post said the post is, with the place the person had picked then (`MomentVenue.placeId`).
+/// Where one try of a Studio post said the post is, with what the person had chosen about the place then.
 struct StudioPostPlace: Equatable {
-    let venue: String?
+    /// A venue (`MomentVenue.placeId`) or a name picked, only the area shown, and a made-up name: each changes what is said.
+    struct Choice: Equatable {
+        let venue: String?
+        let placeKey: String?
+        let showsArea: Bool
+        let madeUpName: Bool
+    }
+
+    let choice: Choice
     let latitude: Double?
     let longitude: Double?
     let locationName: String?
@@ -104,7 +113,10 @@ extension MomentsComposerModel {
         defer { (isPosting, isSending) = (false, false) }
         error = nil
         let placed = studioPostPlaced
-        if placed { await freshenStudioFix() }
+        if placed {
+            await freshenStudioFix()
+            await readStudioPlaceAtPin()
+        }
         guard !placed || pin != nil else {
             error = "Turn on location for Pantopus in Settings, or choose Friends."
             return false
@@ -132,6 +144,7 @@ extension MomentsComposerModel {
                 return false
             }
             let sentPlace = studioPost.sentPlace
+            countStudioSent(as: .post)
             discardPrepared()
             marking.studio?.post = MomentsStudioPostDraft()
             PulsePostsRefresh.notifyPostCreated(
@@ -139,7 +152,8 @@ extension MomentsComposerModel {
                     postId: postId,
                     toConnections: !placed,
                     latitude: placed ? (sentPlace?.latitude ?? pin?.latitude) : nil,
-                    longitude: placed ? (sentPlace?.longitude ?? pin?.longitude) : nil
+                    longitude: placed ? (sentPlace?.longitude ?? pin?.longitude) : nil,
+                    fromPulse: offersPost
                 )
             )
             return true
@@ -159,16 +173,21 @@ extension MomentsComposerModel {
     private func makeStudioPost(_ kind: StudioPostKind, placed: Bool, photo: Bool) async throws -> String? {
         if studioPost.requestId == nil { studioPost.requestId = UUID().uuidString.lowercased() }
         var base = studioPostRequest(kind, placed: placed)
-        // After a try whose answer never came, this one says where that one did, unless the person picked another place
+        // After a try whose answer never came, this one says where that one did, unless the person chose otherwise
         // since. The phone reads its fix again between two taps and the pin and a picked place's name follow it, and a
         // post the first try did save is given back only for the same request. The fix itself goes fresh each time.
-        let picked = venue?.placeId
-        if placed, let first = studioPost.sentPlace, first.venue == picked {
+        let choice = StudioPostPlace.Choice(
+            venue: venue?.placeId,
+            placeKey: placeKey,
+            showsArea: showArea,
+            madeUpName: postsUnderMadeUpName
+        )
+        if placed, let first = studioPost.sentPlace, first.choice == choice {
             (base.latitude, base.longitude) = (first.latitude, first.longitude)
             (base.locationName, base.geocodePlaceId) = (first.locationName, first.geocodePlaceId)
         } else {
             studioPost.sentPlace = placed ? StudioPostPlace(
-                venue: picked,
+                choice: choice,
                 latitude: base.latitude,
                 longitude: base.longitude,
                 locationName: base.locationName,
@@ -222,7 +241,7 @@ extension MomentsComposerModel {
             postAs: madeUp ? "pen_name" : "personal",
             latitude: placed ? pin?.latitude : nil,
             longitude: placed ? pin?.longitude : nil,
-            locationName: placed ? pickedVenue?.name : nil,
+            locationName: placed ? studioPlaceName : nil,
             gpsTimestamp: gps.map { MomentTime.string($0.at) },
             gpsLatitude: gps?.coordinate.latitude,
             gpsLongitude: gps?.coordinate.longitude,
@@ -286,9 +305,23 @@ extension MomentsComposerModel {
     /// A fix at most four and a half minutes old, as a Moment's Post takes (`+Posting`).
     private func freshenStudioFix() async {
         guard capture == nil, fix == nil || Date().timeIntervalSince(fix?.at ?? .distantPast) > 270 else { return }
+        let picked = pickedVenue
         if let fresh = await location.requestCurrent(timeoutSeconds: 6) {
             fix = (fresh, Date())
             fixHeight = location.cachedHeight()
+            // A picked place is kept for the spot it was picked around: the new fix, a few steps off, dropped it. Farther
+            // than a place may be picked, it goes: the pin would be here and the name there.
+            let spot = CLLocation(latitude: fresh.latitude, longitude: fresh.longitude)
+            if let picked, let basePin,
+               CLLocation(latitude: picked.latitude, longitude: picked.longitude).distance(from: spot) <= pickWithinM {
+                venue = MomentVenue(
+                    placeId: picked.placeId,
+                    name: picked.name,
+                    latitude: picked.latitude,
+                    longitude: picked.longitude,
+                    around: basePin
+                )
+            }
         }
     }
 

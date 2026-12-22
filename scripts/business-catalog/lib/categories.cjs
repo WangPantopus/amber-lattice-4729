@@ -34,7 +34,33 @@ const HOME_LIKE_ATP = ['craft=handyman', 'amenity=childcare', 'amenity=kindergar
 // Not businesses: Overture's natural and geographic features (lakes, rivers, peaks, islands), and its parks and
 // historic sites. Counted in the report, never put in the catalog.
 const NOT_BUSINESS_ROOTS = ['geographic_entities'];
-const NOT_BUSINESS_BASIC = ['park', 'historic_site', 'lake', 'river', 'mountain', 'beach', 'island', 'forest'];
+const NOT_BUSINESS_BASIC = [
+  'park', 'historic_site', 'lake', 'river', 'mountain', 'beach', 'island', 'forest', 'national_park', 'waterfall', 'canyon',
+  'valley', 'land_feature', 'recreational_trail_or_path', 'bridge', 'canal', 'dam', 'public_plaza', 'public_fountain',
+  'sculpture_statue', 'street_art',
+];
+// The same in AllThePlaces: book boxes (mostly in front yards), mail and parcel drop boxes, the single posts of a
+// charging station ("AUB-50775"), and parks with their fields, art, toilets, boat ramps and beaches.
+const NOT_BUSINESS_ATP = [
+  'amenity=public_bookcase', 'amenity=post_box', 'man_made=charge_point', 'leisure=park', 'leisure=garden', 'leisure=pitch',
+  'leisure=playground', 'leisure=dog_park', 'leisure=fitness_station', 'leisure=picnic_table', 'leisure=slipway',
+  'tourism=artwork', 'tourism=information', 'amenity=toilets', 'amenity=drinking_water', 'amenity=bench', 'amenity=bbq',
+  'man_made=pier', 'natural=beach',
+];
+// Its feeds that don't say so: National Register houses, airstrips (many private), bike docks, Amtrak's stops (named
+// "Alma, MI"), and Seattle's ball fields, courts and wading pools, which call themselves sports centres.
+const NOT_BUSINESS_FEEDS = [
+  'national_register_of_historic_places', 'our_airports', 'gbfs', 'amtrak_ca_us',
+  'seattle_parks_and_recreation_baseball_fields_us', 'seattle_parks_and_recreation_basketball_courts_us',
+  'seattle_parks_and_recreation_tennis_courts_us', 'seattle_parks_and_recreation_wading_pools_us',
+];
+// Farms of fake pages in Overture: one made-up brand ("Thuỳ Linh") over hundreds of "restaurants" and "beauty salons"
+// named like people, all over one downtown. A real chain's pages nearly all have a phone or a website; these have neither.
+const FAKE_BRAND_ROWS = 5;
+const FAKE_BRAND_CONTACT = 0.2;
+// Raise this with a rule above that leaves out rows the last build kept: the next build has fewer on purpose, and
+// lib/checks.cjs allows for that once.
+const RULES = 2;
 
 // Not commercial: places kept in the search file for maps and search (e.g. a church can still claim a nonprofit page),
 // but excluded from the honest "live businesses" count in the build report and Census coverage meter (Wave 0).
@@ -116,7 +142,16 @@ function homeLikeSql() {
 /** SQL true when a source row isn't a business at all. */
 function notBusinessSql() {
   return `(coalesce(category_root, '') IN (${list(NOT_BUSINESS_ROOTS)})
-    OR coalesce(basic_category, '') IN (${list(NOT_BUSINESS_BASIC)}))`;
+    OR coalesce(basic_category, '') IN (${list(NOT_BUSINESS_BASIC)})
+    OR (source = 'alltheplaces' AND coalesce(category, '') IN (${list(NOT_BUSINESS_ATP)})))`;
+}
+
+/** SELECT of the brands in a table of source rows that are farms of fake pages. */
+function fakeBrandsSql(table) {
+  return `SELECT brand FROM ${table} WHERE source = 'overture' AND brand IS NOT NULL AND brand_wikidata IS NULL GROUP BY brand
+    HAVING count(*) >= ${FAKE_BRAND_ROWS} AND count(DISTINCT name) >= count(*) * 0.8
+      AND count(*) FILTER (WHERE phone IS NOT NULL OR website IS NOT NULL) < count(*) * ${FAKE_BRAND_CONTACT}
+      AND count(*) FILTER (WHERE contains(lower(name), lower(left(brand, 4)))) < count(*) * 0.1`;
 }
 
 /** SQL returning a non-commercial kind ('worship'|'atm'|'government'|'schools'|'emergency'|'libraries') or NULL. */
@@ -162,6 +197,9 @@ module.exports = {
   isPractitionerSql,
   streetKeySql,
   categoryLabelSql,
+  NOT_BUSINESS_FEEDS,
+  RULES,
+  fakeBrandsSql,
   HOME_LIKE_BASIC,
   HOME_LIKE_DETAILED,
   NOT_COMMERCIAL_BASIC,

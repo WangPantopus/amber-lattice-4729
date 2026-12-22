@@ -21,6 +21,7 @@ struct MomentsComposer: View {
     /// How the iPhone Duo is held, as this cover reads it; until then, as the Moments tab read it.
     @State private var ownScreen: MomentsDuoScreen?
     @Environment(\.momentsDuoScreen) private var openerScreen
+    @Environment(\.appSceneID) private var sceneID
 
     private var duo: MomentsDuoScreen {
         ownScreen ?? openerScreen
@@ -66,7 +67,11 @@ struct MomentsComposer: View {
                 model.camera.stop()
             }
         }
-        .sheet(isPresented: Binding(get: { model.asksAdult }, set: { model.asksAdult = $0 })) {
+        .sheet(isPresented: Binding(get: { model.asksAdult }, set: { asks in
+            // Gone with its window, it is asked again where the Moment goes on.
+            if ReinventedStudioPresenter.shared.goesOn(model, elsewhereThan: sceneID) { return }
+            model.asksAdult = asks
+        })) {
             MomentsAdultSheet(model: model, onDecline: close)
                 .presentationDetentsFittingContentOnIPad([.height(300)])
                 .interactiveDismissDisabled()
@@ -136,6 +141,7 @@ struct MomentsComposerTopBar<Trailing: View>: View {
                 Icon(.x, size: 26, color: .white)
                     .frame(width: 44, height: 44)
                     .contentShape(Rectangle())
+                    .pointerHighlight(cornerRadius: Radii.md)
             }
             .buttonStyle(.plain)
             .accessibilityLabel("Close")
@@ -208,6 +214,7 @@ struct MomentsModeTabs: View {
                 .padding(.horizontal, selected ? 14 : 4)
                 .frame(height: 44)
                 .background(Capsule().fill(Color.white.opacity(selected ? 0.18 : 0)))
+                .pointerHighlight(cornerRadius: Radii.pill)
                 .contentShape(Capsule())
         }
         .buttonStyle(.plain)
@@ -252,6 +259,7 @@ struct MomentsAdultSheet: View {
                     .frame(maxWidth: .infinity, minHeight: 50)
                     .background(Capsule().fill(Theme.Color.primarySolid))
                     .contentShape(Capsule())
+                    .pointerLift(cornerRadius: Radii.pill)
             }
             .buttonStyle(.plain)
             .disabled(isSaving)
@@ -262,6 +270,7 @@ struct MomentsAdultSheet: View {
                     .foregroundStyle(Theme.Color.primaryTint)
                     .frame(maxWidth: .infinity, minHeight: 44)
                     .contentShape(Rectangle())
+                    .pointerHighlight(cornerRadius: Radii.md)
             }
             .buttonStyle(.plain)
             .accessibilityIdentifier("moments.adult.notNow")
@@ -290,6 +299,7 @@ struct MomentsComposeGate: View {
                     Icon(.x, size: 26, color: .white)
                         .frame(width: 44, height: 44)
                         .contentShape(Rectangle())
+                        .pointerHighlight(cornerRadius: Radii.md)
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel("Close")
@@ -347,6 +357,7 @@ struct MomentsComposeGate: View {
                     .frame(maxWidth: .infinity, minHeight: 50)
                     .background(Capsule().fill(Theme.Color.primarySolid))
                     .contentShape(Capsule())
+                    .pointerLift(cornerRadius: Radii.pill)
             }
             .buttonStyle(.plain)
             .padding(.top, Spacing.s2)
@@ -387,6 +398,7 @@ struct MomentsComposeGate: View {
                     .frame(maxWidth: .infinity, minHeight: 50)
                     .background(Capsule().fill(Theme.Color.primarySolid))
                     .contentShape(Capsule())
+                    .pointerLift(cornerRadius: Radii.pill)
             }
             .buttonStyle(.plain)
             .disabled(asking)
@@ -405,6 +417,7 @@ struct MomentsComposeGate: View {
                     .foregroundStyle(Color.white.opacity(0.85))
                     .frame(maxWidth: .infinity, minHeight: 44)
                     .contentShape(Rectangle())
+                    .pointerHighlight(cornerRadius: Radii.md)
             }
             .buttonStyle(.plain)
             .disabled(asking)

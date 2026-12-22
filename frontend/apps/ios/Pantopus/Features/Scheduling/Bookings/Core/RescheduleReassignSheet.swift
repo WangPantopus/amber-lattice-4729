@@ -54,8 +54,10 @@ struct RescheduleReassignSheet: View {
                     onSelect: { alt in Task { if await viewModel.chooseAlternative(alt) { await onCompleted() } } },
                     onPickAnotherTime: { viewModel.dismissSlotTaken() }
                 )
+                .dismissesOnEscape()
                 .presentationDetentsFittingContentOnIPad([.medium, .large])
             }
+            .dismissesOnEscape(enabled: !viewModel.submitting)
             .accessibilityIdentifier("scheduling.rescheduleSheet")
     }
 

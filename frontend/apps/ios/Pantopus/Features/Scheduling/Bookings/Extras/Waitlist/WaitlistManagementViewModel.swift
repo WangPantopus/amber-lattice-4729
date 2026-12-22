@@ -34,6 +34,8 @@ final class WaitlistManagementViewModel {
     private(set) var seatsFilled: Int?
     private(set) var entries: [RosterPerson] = []
     var actionError: String?
+    /// Those being given a seat now.
+    private var promoting: Set<String> = []
 
     private let client: SchedulingClient
 
@@ -129,6 +131,9 @@ final class WaitlistManagementViewModel {
     }
 
     func promote(entryId: String) async {
+        // Each time sends the person a notice: a second tap before the list is read again sends no second one.
+        guard promoting.insert(entryId).inserted else { return }
+        defer { promoting.remove(entryId) }
         actionError = nil
         do {
             let _: SchedulingOkResponse = try await client.request(

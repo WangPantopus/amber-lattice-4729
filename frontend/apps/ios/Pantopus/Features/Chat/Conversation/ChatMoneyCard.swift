@@ -39,9 +39,14 @@ struct ChatMoneyCardView: View {
         }
         .frame(maxWidth: .infinity, alignment: row.side == .outgoing ? .trailing : .leading)
         .padding(.vertical, Spacing.s1)
-        .confirmationDialog(
+        .dialogsOpenFromScreen { confirmDialog($0, at: .screen) }
+    }
+
+    /// Asked before it is done: from the conversation on a phone, at its button on a big screen.
+    private func confirmDialog(_ view: some View, at place: DialogPlace) -> some View {
+        view.confirmationDialog(
             confirming.map(confirmTitle) ?? "",
-            isPresented: Binding(get: { confirming != nil }, set: { if !$0 { confirming = nil } }),
+            isPresented: place.isPresented(confirming == nil ? nil : "its") { confirming = nil },
             titleVisibility: .visible
         ) {
             if let action = confirming {
@@ -60,6 +65,7 @@ struct ChatMoneyCardView: View {
                     summary.contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
+                .pointerRowHoverPastEdges(vertical: 6)
                 .accessibilityIdentifier("chatMoneyCard.open")
             } else {
                 summary
@@ -77,6 +83,7 @@ struct ChatMoneyCardView: View {
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
+                .pointerLift(cornerRadius: Radii.md)
                 .disabled(row.isBusy)
                 .accessibilityIdentifier("chatMoneyCard.pay")
             }
@@ -92,8 +99,10 @@ struct ChatMoneyCardView: View {
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
+                .pointerHighlight(cornerRadius: Radii.md)
                 .disabled(row.isBusy)
                 .accessibilityIdentifier("chatMoneyCard.\(actionTag(action))")
+                .dialogsOpenHere { confirmDialog($0, at: .itsButton) }
             }
             if card.offerBusiness, !closedOffer, !UserDefaults.standard.bool(forKey: closedOfferKey) {
                 businessOffer
@@ -129,6 +138,7 @@ struct ChatMoneyCardView: View {
                             .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
+                    .pointerHighlightsWords()
                     .accessibilityIdentifier("chatMoneyCard.listBusiness")
                 }
                 Spacer(minLength: Spacing.s0)
@@ -141,6 +151,7 @@ struct ChatMoneyCardView: View {
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
+                .pointerHighlight(cornerRadius: Radii.pill)
                 .accessibilityLabel("Not now")
                 .accessibilityIdentifier("chatMoneyCard.listBusinessClose")
             }

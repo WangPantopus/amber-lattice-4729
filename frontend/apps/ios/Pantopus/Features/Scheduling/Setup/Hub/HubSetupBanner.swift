@@ -48,7 +48,6 @@ struct HubSetupBanner: View {
         .background(Theme.Color.warningBg)
         .clipShape(RoundedRectangle(cornerRadius: Radii.xl, style: .continuous))
         .overlay(RoundedRectangle(cornerRadius: Radii.xl, style: .continuous).stroke(Theme.Color.warningLight, lineWidth: 1))
-        .padding(.horizontal, Spacing.s4)
         // Level with the top of the hero's picture.
         .padding(.top, isBesideHero ? 34 : 0)
     }

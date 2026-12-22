@@ -5,7 +5,7 @@
 // are resolved read-only from the user's primary home + business
 // memberships. Personal is always available. Mirrors the W1 hub's useHubOwners.
 
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import * as api from "@pantopus/api";
 import type { ScopeOwners } from "./owners";
 import { fetchPrimaryHome } from "@/lib/primaryHome";
@@ -26,14 +26,24 @@ function initial(): ScopeOwners {
   };
 }
 
-export function useScopeOwners(): { owners: ScopeOwners; loading: boolean } {
+export function useScopeOwners(): {
+  owners: ScopeOwners;
+  loading: boolean;
+  /** The person's businesses couldn't be read: one that is missing here may still be theirs. */
+  businessesUnread: boolean;
+  /** Reads them all again. */
+  retry: () => void;
+} {
   const [owners, setOwners] = useState<ScopeOwners>(initial);
   const [loading, setLoading] = useState(true);
+  const [businessesUnread, setBusinessesUnread] = useState(false);
+  const [attempt, setAttempt] = useState(0);
 
   useEffect(() => {
     let cancelled = false;
     (async () => {
       const next = initial();
+      let unread = false;
       try {
         const { home } = await fetchPrimaryHome();
         if (home?.id) {
@@ -55,17 +65,24 @@ export function useScopeOwners(): { owners: ScopeOwners; loading: boolean } {
           }));
         if (first) next.business = { ...first, others };
       } catch {
-        /* no business — Business scope stays unavailable */
+        /* Business scope stays unavailable */
+        unread = true;
       }
       if (!cancelled) {
         setOwners(next);
+        setBusinessesUnread(unread);
         setLoading(false);
       }
     })();
     return () => {
       cancelled = true;
     };
+  }, [attempt]);
+
+  const retry = useCallback(() => {
+    setLoading(true);
+    setAttempt((n) => n + 1);
   }, []);
 
-  return { owners, loading };
+  return { owners, loading, businessesUnread, retry };
 }

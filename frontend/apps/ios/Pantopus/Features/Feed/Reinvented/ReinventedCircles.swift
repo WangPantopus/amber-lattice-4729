@@ -208,6 +208,8 @@ final class ReinventedCirclesModel {
     private(set) var invites: [ReinventedCircleDTO] = []
     private(set) var busy = false
     var problem: String?
+    /// The circle or invite `problem` is about; nil for a new circle. An invite and an open circle can stand side by side.
+    private var problemOf: String?
     @ObservationIgnored private var account: String?
 
     /// Invites and magazines not opened yet: the dial's "N new".
@@ -235,11 +237,16 @@ final class ReinventedCirclesModel {
         }
     }
 
-    /// Sends one change for its effect (a leave or an end may answer with no body); on success reads the circles
-    /// again. Says why when it didn't go through.
+    /// Why the last change to this circle or invite (nil: the new circle) didn't go through.
+    func problem(of circleId: String?) -> String? {
+        problemOf == circleId ? problem : nil
+    }
+
+    /// Sends one change to a circle for its effect (a leave or an end may answer with no body); on success reads the
+    /// circles again. Says why when it didn't go through.
     @discardableResult
-    func send(_ endpoint: Endpoint) async -> Bool {
-        await attempt { try await MomentsAPI.send(endpoint) } != nil
+    func send(_ endpoint: Endpoint, of circleId: String) async -> Bool {
+        await attempt(of: circleId) { try await MomentsAPI.send(endpoint) } != nil
     }
 
     /// Makes a circle: the one made, to open it.
@@ -250,9 +257,9 @@ final class ReinventedCirclesModel {
         return answer?.circle
     }
 
-    private func attempt<Value>(_ work: () async throws -> Value) async -> Value? {
+    private func attempt<Value>(of circleId: String? = nil, _ work: () async throws -> Value) async -> Value? {
         busy = true
-        problem = nil
+        (problem, problemOf) = (nil, circleId)
         defer { busy = false }
         do {
             let value = try await work()

@@ -16,6 +16,8 @@ public struct OneOffLinkGeneratorView: View {
     @State private var viewModel: OneOffLinkGeneratorViewModel
     @State private var showCopied = false
     @State private var copiedInline = false
+    /// The system's share, opened from the Share tile on a big screen.
+    @State private var sharing = false
     @Environment(\.dismiss) private var dismiss
     @Environment(\.openURL) private var openURL
 
@@ -35,6 +37,7 @@ public struct OneOffLinkGeneratorView: View {
             header
             content
         }
+        .wideColumnsScreen()
         .background(Theme.Color.appBg)
         .toolbar(.hidden, for: .navigationBar)
         // The design has no Back here, so a swipe from the edge doesn't leave either.
@@ -63,7 +66,7 @@ public struct OneOffLinkGeneratorView: View {
             PillarHeaderChip(theme: viewModel.theme)
                 .padding(.top, 2)
         }
-        .padding(.horizontal, Spacing.s4)
+        .wideColumnsMargins()
         .padding(.top, Spacing.s2)
         .padding(.bottom, Spacing.s3)
     }
@@ -125,7 +128,7 @@ public struct OneOffLinkGeneratorView: View {
                     .schedulingSection(.trailing, order: 4, spacing: Spacing.s5)
                 }
             }
-            .padding(.horizontal, Spacing.s4)
+            .wideColumnsMargins()
             .padding(.top, Spacing.s1)
             .padding(.bottom, Spacing.s4)
         }
@@ -139,10 +142,8 @@ public struct OneOffLinkGeneratorView: View {
             isLoading: viewModel.state == .generating,
             isEnabled: viewModel.canGenerate
         ) { await viewModel.generate() }
-            // On an iPad the buttons keep a button's width; half folded like a book, they sit beside the Duo's fold.
-            .padBottomActionWidth()
-            .besideFold()
-            .padding(.horizontal, Spacing.s4)
+            // Under the last of the choices: the options, on the right where the form is in two columns.
+            .dockedAction(margin: Spacing.s4, underTrailingColumn: !viewModel.eventTypeOptions.isEmpty)
             .padding(.top, Spacing.s2)
             .padding(.bottom, Spacing.s5)
             .background(alignment: .top) {
@@ -181,8 +182,9 @@ public struct OneOffLinkGeneratorView: View {
                 OneOffSection(label: "Send via") {
                     HStack(spacing: Spacing.s3) {
                         OneOffShareTile(icon: .share, title: "Share") {
-                            BookingLinkActions.presentShare([link.shareURL])
+                            if WideLayout.isBigScreen { sharing = true } else { BookingLinkActions.presentShare([link.shareURL]) }
                         }
+                        .systemShareSheet(isPresented: $sharing) { [link.shareURL] }
                         OneOffShareTile(icon: .messageCircle, title: "Messages") {
                             BookingLinkActions.openMessages(with: link.shareURL, openURL: openURL)
                         }
@@ -190,6 +192,8 @@ public struct OneOffLinkGeneratorView: View {
                             BookingLinkActions.openEmail(with: link.shareURL, openURL: openURL)
                         }
                     }
+                    // Three tiles of a phone's size on a big screen, not three as wide as the column allows.
+                    .frame(maxWidth: WideLayout.isBigScreen ? 380 : .infinity)
                 }
                 .schedulingSection(.trailing, order: 3, spacing: Spacing.s4)
                 OneOffCreateAnotherButton { viewModel.reset() }
@@ -197,7 +201,7 @@ public struct OneOffLinkGeneratorView: View {
                     .padding(.top, Spacing.s1)
                     .schedulingSection(.trailing, order: 4, spacing: Spacing.s4)
             }
-            .padding(.horizontal, Spacing.s4)
+            .wideColumnsMargins()
             .padding(.top, Spacing.s1)
             .padding(.bottom, Spacing.s5)
         }
@@ -765,14 +769,19 @@ private struct OneOffCopiedToast: View {
 // MARK: - Loading / load-error states
 
 private struct OneOffLoadingView: View {
+    /// In the form's columns: the event type and availability on the left, the expiry on the right.
     var body: some View {
         VStack(alignment: .leading, spacing: Spacing.s4) {
-            ForEach(0..<3, id: \.self) { _ in
-                Shimmer(height: 60, cornerRadius: Radii.lg)
+            WideColumns {
+                ForEach(0..<3, id: \.self) { index in
+                    Shimmer(height: 60, cornerRadius: Radii.lg)
+                        .schedulingSection(index < 2 ? .leading : .trailing, order: index)
+                }
             }
             Spacer()
         }
-        .padding(Spacing.s4)
+        .wideColumnsMargins()
+        .padding(.vertical, Spacing.s4)
         .accessibilityIdentifier("oneOffLinkGenerator.loading")
     }
 }

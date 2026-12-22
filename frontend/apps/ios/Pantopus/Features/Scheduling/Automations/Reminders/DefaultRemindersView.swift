@@ -42,6 +42,7 @@ struct DefaultRemindersView: View {
             content
         }
         .background(Theme.Color.appBg)
+        .wideColumnsScreen()
         .navigationBarBackButtonHidden(true)
         .overlay(alignment: .bottom) { savedToast.besideFold() }
         .task { await model.load() }
@@ -67,11 +68,13 @@ struct DefaultRemindersView: View {
     private var loadedBody: some View {
         VStack(spacing: Spacing.s0) {
             ScrollView {
-                VStack(alignment: .leading, spacing: 12) {
+                // Where the page holds two phone-wide columns: the reminders to pick on the left, when they go out and
+                // what they say on the right; elsewhere one column in this order.
+                WideColumns {
                     // Frame 4 (push-off) drops the helper paragraph and leads with
                     // the amber banner; Frames 1–3 lead with the helper instead.
                     if model.pushOff {
-                        pushOffBanner
+                        pushOffBanner.schedulingSection(.leading, order: 0, spacing: 12)
                     } else {
                         Text(model.firstOpen
                             ? "We pre-picked two reminders most people keep. Change them anytime."
@@ -79,11 +82,16 @@ struct DefaultRemindersView: View {
                             .font(.system(size: 11.5))
                             .foregroundStyle(Theme.Color.appTextSecondary)
                             .padding(.horizontal, 2)
+                            .schedulingSection(.leading, order: 0, spacing: 12)
                     }
 
-                    reminderCard
+                    reminderCard.schedulingSection(.leading, order: 1, spacing: 12)
 
-                    if model.showCustom { customStepper } else { addCustomChip }
+                    if model.showCustom {
+                        customStepper.schedulingSection(.leading, order: 2, spacing: 12)
+                    } else {
+                        addCustomChip.schedulingSection(.leading, order: 2, spacing: 12)
+                    }
 
                     if model.atCap {
                         Text("Up to 5 reminders.")
@@ -91,13 +99,20 @@ struct DefaultRemindersView: View {
                             .foregroundStyle(Theme.Color.appTextSecondary)
                             .padding(.horizontal, 2)
                             .accessibilityIdentifier("reminderCapNote")
+                            .schedulingSection(.leading, order: 3, spacing: 12)
                     }
 
                     if let saveError = model.saveError {
                         AutoNote(tone: .error, icon: .alertTriangle, text: saveError)
+                            .schedulingSection(.leading, order: 4, spacing: 12)
                     }
+
+                    SchedulingSplitOnly {
+                        ReminderTimeline(minutes: model.reminderMinutes, accent: model.accent, accentBg: model.accentBg)
+                    }
+                    .schedulingSection(.trailing, order: 5, spacing: Spacing.s0)
                 }
-                .padding(.horizontal, Spacing.s4)
+                .wideColumnsMargins()
                 .padding(.top, Spacing.s2)
                 .padding(.bottom, Spacing.s5)
             }
@@ -251,12 +266,17 @@ struct DefaultRemindersView: View {
 
     private var skeleton: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 12) {
-                Shimmer(width: 220, height: 11, cornerRadius: Radii.xs).padding(.top, Spacing.s2)
-                Shimmer(height: 300, cornerRadius: Radii.xl)
+            WideColumns {
+                Shimmer(width: 220, height: 11, cornerRadius: Radii.xs)
+                    .padding(.top, Spacing.s2)
+                    .schedulingSection(.leading, order: 0, spacing: 12)
+                Shimmer(height: 300, cornerRadius: Radii.xl).schedulingSection(.leading, order: 1, spacing: 12)
                 Shimmer(width: 150, height: 34, cornerRadius: Radii.pill)
+                    .schedulingSection(.leading, order: 2, spacing: 12)
+                SchedulingSplitOnly { Shimmer(height: 270, cornerRadius: Radii.xl) }
+                    .schedulingSection(.trailing, order: 3, spacing: Spacing.s0)
             }
-            .padding(.horizontal, Spacing.s4)
+            .wideColumnsMargins()
             .padding(.top, Spacing.s2)
         }
     }

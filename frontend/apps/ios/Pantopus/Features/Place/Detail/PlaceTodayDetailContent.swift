@@ -35,7 +35,7 @@ struct TodayTabExtras {
     /// Opens an agenda task over Today, so Back comes back here (as on
     /// Android). Without it the task opens in the Place tab.
     var onOpenTask: ((_ homeId: String, _ taskId: String) -> Void)?
-    /// Needs you (AI phase 3): under the sky, above "Coming up at home".
+    /// Needs you (AI phase 3): right under the house and the quick strip, above the hours ahead (spec 2.1).
     var needsYou: TodayNeedsYouModel?
     /// What the tab says first about the place (a claim's status, "Saved place"): first in the leading column.
     var lead: AnyView?
@@ -136,7 +136,7 @@ struct PlaceTodayDetailContent: View {
                 .sheet(item: $governments) { sheet in
                     BallotGovernmentsView(governments: sheet.governments, address: intel.place.line1) { governments = nil }
                         .presentationDragIndicator(.hidden)
-                        .presentationSizingPageOnIPad()
+                        .presentationSizingPageFittedOnIPad()
                 }
         }
     }
@@ -145,7 +145,7 @@ struct PlaceTodayDetailContent: View {
     /// day for…" and the full conditions) beside the day at home (Needs you, the agenda, plans, the ballot,
     /// setup and Ask).
     private func todaySections(proxy: ScrollViewProxy) -> some View {
-        PlaceColumns {
+        PlaceColumns(groupsOnPhones: true) {
             if let lead = tab?.lead {
                 lead.placeColumn(.leading, order: 0)
             }
@@ -158,16 +158,12 @@ struct PlaceTodayDetailContent: View {
                     TodayLocalBriefsCard(magazine: localBriefs, dayBrief: tab?.dayBrief)
                 }
             }
-            .placeColumn(.leading, order: 1)
+            .placeColumn(.leading, order: 1, trimsTop: outsideTop)
             VStack(alignment: .leading, spacing: 0) {
                 // "What do you need?" (Track A dispatch), only while it is on for the person.
                 if tab != nil, DispatchFlags.shared.isOn {
                     DispatchNeedEntry(homeId: vm.calendarHomeId)
                         .padding(.top, houseOn ? 0 : Spacing.s3)
-                }
-                // With the house on Today the card sits under the picture instead (`houseUnderPicture`).
-                if let needsYou = tab?.needsYou, !houseOn {
-                    TodayNeedsYouCard(model: needsYou, hiddenTaskIds: agendaTaskIds, onOpenTask: tab?.onOpenTask)
                 }
                 // Christmas 1 to 45 days away while cards are open (TABCARD): the tab's countdown, above the agenda.
                 if tab != nil, let days = ChristmasCountdownCard.days(open: HolidayCardDoors.shared.isOpen) {
@@ -180,8 +176,7 @@ struct PlaceTodayDetailContent: View {
                     PlansTodayCards(gapAbove: true, model: plansToday)
                 }
             }
-            // Level with the sky when it starts the column.
-            .placeColumn(.trailing, order: 2, trimsTop: Spacing.s3)
+            .placeColumn(.trailing, order: 2, trimsTop: homeTop)
             VStack(alignment: .leading, spacing: 0) {
                 airTile(proxy: proxy)
                 goodDay
@@ -205,6 +200,21 @@ struct PlaceTodayDetailContent: View {
                     .placeColumn(.trailing, order: 7)
             }
         }
+    }
+
+    /// The space above whatever starts the day outside, left out where it starts its column, so both columns start
+    /// level: the advisories, the sky, or the Weather heading while there is no reading.
+    private var outsideTop: CGFloat {
+        if vm.section(.alerts, in: intel) != nil, !activeAlerts.isEmpty { return Spacing.s1 }
+        guard let weather = vm.section(.weather, in: intel) else { return Spacing.s3 }
+        let ready = weather.weather != nil && (weather.status == .ready || weather.status == .stale)
+        return ready ? Spacing.s3 : PlaceDetailSectionLabel.topSpace
+    }
+
+    /// The space above whatever starts the day at home: "What do you need?", else a section's heading.
+    private var homeTop: CGFloat {
+        if tab != nil, DispatchFlags.shared.isOn { return houseOn ? 0 : Spacing.s3 }
+        return Spacing.s6
     }
 
     /// The household tasks "Coming up at home" shows (its week, or its "Next" row after an
@@ -350,9 +360,7 @@ extension PlaceTodayDetailContent {
                     house: skyHouse
                 )
                 .padding(.top, 12)
-                // Ask Pantopus, Order & Book, Pay and Post right under the house (spec 2.1, 2026-12-20).
-                if let tab { TodayQuickStrip(onAsk: tab.onAsk) }
-                if houseOn { houseUnderPicture(proxy: proxy) }
+                underSky(proxy: proxy, picture: true)
                 // On Today the strip leaves out the band of an alert the advisory card above already draws (spec 2.1's
                 // de-dupe); any other alert keeps its band, and every hour, the rain line and the spoken summary stay.
                 TodayHourlyStrip(
@@ -367,10 +375,22 @@ extension PlaceTodayDetailContent {
             } else {
                 PlaceDetailSectionLabel(text: "Weather")
                 vm.fallbackCard(weather)
-                if let tab { TodayQuickStrip(onAsk: tab.onAsk) }
+                underSky(proxy: proxy, picture: false)
             }
-        } else if let tab {
+        } else {
+            underSky(proxy: proxy, picture: false)
+        }
+    }
+
+    /// Right under the house, above the hours ahead (spec 2.1, 2026-12-20): Ask Pantopus, Order & Book, Pay and Post,
+    /// the house's question while it applies, then "Needs you", whichever way Today is drawn and also while the weather
+    /// couldn't be read. Place's own Today page has none of them.
+    @ViewBuilder
+    private func underSky(proxy: ScrollViewProxy, picture: Bool) -> some View {
+        if let tab {
             TodayQuickStrip(onAsk: tab.onAsk)
+            if picture, houseOn { houseQuestion(proxy: proxy) }
+            if let needsYou = tab.needsYou { needsYouCard(needsYou, proxy: proxy) }
         }
     }
 
@@ -526,7 +546,7 @@ extension PlaceTodayDetailContent {
         house.things = SkyHouseThings(mailbox: LaunchFeatures.mailbox, flagUp: unopenedMail > 0, note: first != nil, lantern: plan != nil)
         house.onMail = { rootTabs.selected = .mail }
         house.noteWords = words.hasSuffix(".") ? String(words.dropLast()) : words
-        house.onNote = { if let first { TodayNeedsYouCard.open(first, onOpenTask: tab?.onOpenTask) } }
+        house.onNote = { if let first { TodayNeedsYouCard.open(first, from: rootTabs, onOpenTask: tab?.onOpenTask) } }
         house.lanternTitle = plan?.title ?? ""
         house.onLantern = {
             guard let plan else { return }
@@ -553,9 +573,9 @@ extension PlaceTodayDetailContent {
         return TodayHousePickup(card.data)
     }
 
-    /// Under the picture, above the hourly strip: the question while it applies, then "Needs you" in words.
+    /// Under the picture: the question while it applies.
     @ViewBuilder
-    func houseUnderPicture(proxy: ScrollViewProxy) -> some View {
+    func houseQuestion(proxy: ScrollViewProxy) -> some View {
         if let pickup = cityPickup {
             TodayHouseQuestion(
                 pickup: pickup,
@@ -566,7 +586,14 @@ extension PlaceTodayDetailContent {
             )
             .padding(.top, 12)
         }
-        if let needsYou = tab?.needsYou {
+    }
+
+    /// "Needs you": in the house's words where the house is, else as it was.
+    @ViewBuilder
+    func needsYouCard(_ needsYou: TodayNeedsYouModel, proxy: ScrollViewProxy) -> some View {
+        if !houseOn {
+            TodayNeedsYouCard(model: needsYou, hiddenTaskIds: agendaTaskIds, onOpenTask: tab?.onOpenTask)
+        } else {
             TodayNeedsYouCard(
                 model: needsYou,
                 hiddenTaskIds: agendaTaskIds,
@@ -1569,6 +1596,11 @@ extension AddressCalendarCard {
         .padding(12)
         .background(Theme.Color.appSurfaceSunken)
         .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+        // A picture of the flyer dragged here is read as one picked with "Read a flyer".
+        .acceptsDroppedPhotos(limit: 1, enabled: homeId != nil && saving == nil && !readingFlyer, cornerRadius: 12) { photos in
+            guard let photo = photos.first else { return }
+            Task { await readFlyer(ListingPhotoProcessor.uploadData(from: photo.data)) }
+        }
     }
 
     /// What the editor opens with: the household's collections, or for a home with no
@@ -2144,6 +2176,7 @@ private struct PickupReminderPrimer: View {
                     .disabled(primerBusy)
                     .font(.system(size: 14, weight: .semibold))
                     .foregroundStyle(Theme.Color.primaryInk)
+                    .closesOnEscape(enabled: !primerBusy, perform: onClose)
             }
             Text("Your schedule is saved.")
                 .font(.system(size: 14, weight: .semibold))
@@ -2713,6 +2746,11 @@ private struct RadonTodaySheet: View {
         state.sheet == "yes"
     }
 
+    /// A result or a date is filled in, or a report is being read: Esc doesn't drop those.
+    private var holdsAnswer: Bool {
+        state.readingReport || !state.result.isEmpty || state.hasDate
+    }
+
     /// The title sits in the body, as on Android, so it can wrap instead of
     /// running into a top-bar action; the action is a full-width button below.
     var body: some View {
@@ -2733,6 +2771,7 @@ private struct RadonTodaySheet: View {
                     .disabled(state.busy)
                     .accessibilityLabel("Close")
                     .accessibilityIdentifier("radonSheetClose")
+                    .closesOnEscape(enabled: !state.busy && !holdsAnswer) { state.sheet = nil }
                 }
                 VStack(alignment: .leading, spacing: 16) {
                     if state.retained != nil {
@@ -2766,6 +2805,15 @@ private struct RadonTodaySheet: View {
                 }
                 // A reading in progress fills these fields; nothing is typed over it meanwhile.
                 .disabled(state.busy || state.readingReport || state.retained != nil)
+                // A picture of the lab's report dragged here is read as one picked with "Read a lab report".
+                .acceptsDroppedPhotos(
+                    limit: 1,
+                    enabled: tested && !state.busy && !state.readingReport && state.retained == nil
+                ) { photos in
+                    guard let photo = photos.first else { return }
+                    let jpeg = ListingPhotoProcessor.uploadData(from: photo.data)
+                    Task { await state.readReport(jpeg.map(RadonReportControl.photoFile)) }
+                }
                 if let error = state.error { Text(error).foregroundStyle(Theme.Color.error) }
                 PrimaryButton(
                     title: tested ? "Save" : "Add reminder",
@@ -2872,7 +2920,7 @@ private struct RadonReportControl: View {
         Task { await state.readReport(Self.photoFile(photo)) }
     }
 
-    private static func photoFile(_ jpeg: Data) -> MultipartFile {
+    static func photoFile(_ jpeg: Data) -> MultipartFile {
         MultipartFile(fieldName: "file", filename: "radon-report.jpg", mimeType: "image/jpeg", data: jpeg)
     }
 

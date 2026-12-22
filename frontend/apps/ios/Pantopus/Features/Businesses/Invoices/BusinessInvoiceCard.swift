@@ -22,6 +22,8 @@ struct BusinessInvoiceCard: View {
     var showsExtras = false
     /// Nil hides Void (no finance.manage).
     var onVoid: (@MainActor (BusinessInvoiceRow) -> Void)?
+    /// What Void asks first: on a big screen it hangs on the button.
+    var voidQuestion: (@MainActor (DialogPlace) -> BusinessInvoiceVoidQuestion)?
     /// Opens the payment detail sheet for a paid row.
     var onOpenPayment: (@MainActor (String) -> Void)?
     var onCopied: @MainActor () -> Void = {}
@@ -85,6 +87,9 @@ struct BusinessInvoiceCard: View {
                         .foregroundStyle(Theme.Color.error)
                 }
                 .buttonStyle(.plain)
+                .dialogsOpenHere { dialogs in
+                    if let voidQuestion { dialogs.modifier(voidQuestion(.button(row.id))) }
+                }
                 .padding(.top, Spacing.s1)
                 .accessibilityIdentifier("businessInvoices.void.\(row.id)")
             }

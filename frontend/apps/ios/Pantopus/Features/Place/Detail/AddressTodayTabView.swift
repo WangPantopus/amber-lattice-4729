@@ -39,7 +39,8 @@ struct AddressTodayTabView: View {
     /// Today's long brief (2026-12-04), read with Today's payload, in the briefs card under the sky.
     @State private var dayBrief = TodayDayBriefModel()
     @State private var half: TodayHalf = .home
-    /// The assistant, opened from the box at the end about this day.
+    /// The assistant, opened from the box at the end about this day, or from the quick strip while Today has no place
+    /// to show.
     @State private var askTopic: AIAskTopic?
     /// Around you's two pages (the open iPhone Duo held sideways): the room the tab's screens have, and only at
     /// the text sizes that leave a page room.
@@ -223,6 +224,7 @@ struct AddressTodayTabView: View {
             atHome
                 .opacity(showsAround ? 0 : 1)
                 .allowsHitTesting(!showsAround)
+                .keysRest(while: showsAround)
                 .accessibilityHidden(showsAround)
             if showsAround, let page = aroundYou.page {
                 Group {
@@ -273,13 +275,10 @@ struct AddressTodayTabView: View {
             )
             .id(detail.identity)
         } else if loadFailed {
-            VStack(spacing: 0) {
-                TodayNeedsYouCard(model: needsYou).padding(.horizontal, Spacing.s4)
-                if PlansFlags.shared.plans { PlansTodayCards().padding(.horizontal, Spacing.s4) }
-                couldNotLoad
-            }
+            withoutPlace { couldNotLoad }
         } else {
-            noPlaceYet
+            // No address yet and no city kept: Today starts where they are.
+            withoutPlace { TodayAreaStartCard(onLocated: showArea) { rootTabs.openAddressFirst() } }
         }
     }
 
@@ -427,6 +426,41 @@ extension AddressTodayTabView {
         return TodayAroundYouColumns(width: screenSpace.width, hinge: screenSpace.hinge)
     }
 
+    /// Today with no place to show: the quick strip first, as under a shown day's sky (2026-12-21), what waits, then
+    /// `card`. It scrolls: with a few rows waiting, or at the large text sizes, it is taller than a phone. Where two
+    /// columns fit (iPad windows, the open Duo sideways), the strip and the card on the left and what needs them and
+    /// today's plans on the right, as At home lays out its day; with nothing on the right, one column in the reading
+    /// width, beside the fold while the Duo is half folded like a book.
+    private func withoutPlace(@ViewBuilder _ card: () -> some View) -> some View {
+        ScrollView {
+            PlaceColumns(oneColumnWhenOneSided: true) {
+                TodayQuickStrip { askTopic = .today(homeId: nil) }
+                    .readableWidth()
+                    .frame(maxWidth: .infinity)
+                    .besideFold()
+                    .placeColumn(.leading, order: 0)
+                // Level with the strip beside it where one of these starts the right column.
+                TodayNeedsYouCard(model: needsYou)
+                    .placeColumn(.trailing, order: 1, trimsTop: Spacing.s6 - Spacing.s3)
+                if PlansFlags.shared.plans {
+                    PlansTodayCards(gapAbove: true)
+                        // Centered when narrower than the column (a notice alone).
+                        .frame(maxWidth: .infinity)
+                        .placeColumn(.trailing, order: 2, trimsTop: Spacing.s4 - Spacing.s3)
+                }
+                card()
+                    .readableWidth()
+                    .frame(maxWidth: .infinity)
+                    .besideFold()
+                    .padding(.top, Spacing.s4)
+                    .placeColumn(.leading, order: 3)
+            }
+            .padding(.horizontal, Spacing.s4)
+            .padding(.bottom, Spacing.s10)
+        }
+        .placeColumnsWiden()
+    }
+
     /// Could not ask which home is primary (offline, a dead spot, a 5xx).
     /// This is not "no home": say so and offer a retry rather than sending
     /// a verified resident off to claim an address they already own.
@@ -446,8 +480,6 @@ extension AddressTodayTabView {
         .background(Theme.Color.appSurface)
         .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
         .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).strokeBorder(Theme.Color.appBorder, lineWidth: 1))
-        .padding(.horizontal, 16)
-        .frame(maxHeight: .infinity, alignment: .top)
         .accessibilityIdentifier("addressTodayLoadFailed")
     }
 
@@ -470,43 +502,6 @@ extension AddressTodayTabView {
                 .padding(.leading, pages.trailingX)
         }
     }
-
-    /// No address yet and no city kept: Today starts where they are. Where two columns fit (iPad windows, the open
-    /// Duo sideways), the start card on the left and what needs them and today's plans on the right, as At home lays
-    /// out its day; with nothing on the right, the start card alone in the reading width, beside the fold while the
-    /// Duo is half folded like a book. A phone keeps one column.
-    private var noPlaceYet: some View {
-        PlaceColumns(oneColumnWhenOneSided: true) {
-            // Its heading (`PlaceSectionHeading`'s 24-pt top padding) level with the start card's top when it starts
-            // the right column.
-            TodayNeedsYouCard(model: needsYou)
-                .placeColumn(.trailing, order: 0, trimsTop: Spacing.s6)
-            if PlansFlags.shared.plans {
-                TodayStartPlansCards()
-                    .placeColumn(.trailing, order: 1, trimsTop: Spacing.s4)
-            }
-            TodayAreaStartCard(onLocated: showArea) { rootTabs.openAddressFirst() }
-                .readableWidth()
-                .frame(maxWidth: .infinity)
-                .besideFold()
-                .placeColumn(.leading, order: 2)
-        }
-        .padding(.horizontal, Spacing.s4)
-        .readableColumnWidens(from: PlaceColumnsSplit.minimumScreenWidth)
-    }
-}
-
-/// Today's plans with no address yet: in one column the space goes below them, before the start card, as before; in
-/// the right column above them, below Needs you, as At home spaces them under its agenda (trimmed where they start the
-/// column).
-private struct TodayStartPlansCards: View {
-    @Environment(\.placeColumnsSplit) private var split
-
-    var body: some View {
-        PlansTodayCards(gapAbove: split)
-            // Centered when narrower than the column (a notice alone), as the one-column stack placed it.
-            .frame(maxWidth: .infinity)
-    }
 }
 
 /// Opens a story asked for by a link (`TodayStoryLinks`): in Around you's magazine when the place has one (Today
@@ -522,12 +517,13 @@ private struct TodayStoryLinkOpener: ViewModifier {
     @State private var pushed: TodayStoryLinkRequest?
     /// The link being waited for, so one wait runs per link.
     @State private var waiting: TodayStoryLinkRequest?
+    @Environment(\.appSceneID) private var sceneID
 
     private static let longestWait: Duration = .seconds(4)
 
     func body(content: Content) -> some View {
         content
-            .onChange(of: links.request, initial: true) { _, _ in take() }
+            .onChange(of: request, initial: true) { _, _ in take() }
             .onChange(of: resolved) { _, _ in take() }
             .onChange(of: aroundYou.page?.magazine != nil) { _, _ in take() }
             .navigationDestination(item: $pushed) { request in
@@ -536,8 +532,13 @@ private struct TodayStoryLinkOpener: ViewModifier {
             }
     }
 
+    /// The link for this window's Today: with two windows, the one in use opens it.
+    private var request: TodayStoryLinkRequest? {
+        AppScenes.shared.waiting(links.request, in: sceneID)
+    }
+
     private func take() {
-        guard let request = links.request else { return }
+        guard let request else { return }
         if aroundYou.available, aroundYou.page?.magazine != nil {
             links.taken(request)
             half = .around
@@ -558,8 +559,9 @@ private struct TodayStoryLinkOpener: ViewModifier {
         waiting = request
         Task { @MainActor in
             try? await Task.sleep(for: Self.longestWait)
-            // Taken meanwhile (the magazine came), or another link came after it.
-            guard links.request == request else { return }
+            waiting = nil
+            // Taken meanwhile (the magazine came), another link came after it, or another window has it now.
+            guard self.request == request else { return }
             links.taken(request)
             pushed = request
         }
@@ -719,7 +721,7 @@ private struct AddressTodayLoaded: View {
             .padding(.horizontal, 16)
             .padding(.bottom, Spacing.s10)
         }
-        .readableColumnWidens(from: PlaceColumnsSplit.minimumScreenWidth)
+        .placeColumnsWiden()
         // The home-screen widget shows what Today just showed for this place.
         .task(id: WidgetSource(intel: intel, fallback: viewModel.fallbackCalendar)) {
             // Not for an area: the widget shows a Home or a saved address.
@@ -790,22 +792,22 @@ private struct AddressTodayLoaded: View {
 private struct TodaySkeleton: View {
     var body: some View {
         ScrollView {
-            PlaceColumns {
+            PlaceColumns(groupsOnPhones: true) {
                 VStack(alignment: .leading, spacing: 10) {
                     PlaceSkeleton(width: 96, height: 11)
                         .padding(.top, 26)
                     PlaceSkeleton(widthFraction: 1, height: 96, radius: 16)
                     PlaceSkeleton(widthFraction: 1, height: 96, radius: 16)
                 }
-                .placeColumn(.leading, order: 0)
+                .placeColumn(.leading, order: 0, trimsTop: 26)
                 // Level with the first card beside it in two columns.
                 PlaceSkeleton(widthFraction: 1, height: 96, radius: 16)
-                    .modifier(PlaceColumnGap(oneColumn: 10, twoColumns: 47))
+                    .modifier(PlaceColumnGap(oneColumn: 10, twoColumns: 21))
                     .placeColumn(.trailing, order: 1)
             }
             .padding(.horizontal, 16)
         }
-        .readableColumnWidens(from: PlaceColumnsSplit.minimumScreenWidth)
+        .placeColumnsWiden()
         .accessibilityLabel("Loading section details")
     }
 }

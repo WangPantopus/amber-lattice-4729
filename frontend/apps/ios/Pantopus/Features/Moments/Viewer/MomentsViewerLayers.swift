@@ -81,6 +81,11 @@ final class MomentDotPrompt {
         if MomentDeckSaves.shared.guideFrom != showing { MomentDeckSaves.shared.guideFrom = nil }
     }
 
+    /// A dot, or the field guide asked for from it, is open on this Moment.
+    func isOn(_ momentId: String?) -> Bool {
+        momentId != nil && (open?.momentId == momentId || MomentDeckSaves.shared.guideFrom == momentId)
+    }
+
     func shown(_ moment: MomentDTO) -> [MomentDotDTO] {
         moment.layers.dots.filter { !removed.contains("\(moment.id)/\($0.id)") }
     }
@@ -146,6 +151,7 @@ struct MomentDotsOverlay: View {
                     } label: {
                         MomentDotMark(kind: dot.kind, picked: open?.id == dot.id)
                             .frame(width: 44, height: 44)
+                            .pointerHighlight(cornerRadius: Radii.pill)
                             .contentShape(Circle())
                     }
                     .buttonStyle(.plain)

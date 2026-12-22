@@ -3,7 +3,8 @@
 //  Pantopus
 //
 //  "Rewards" (Phase C1, from the side menu): the punch cards this person has something on, the newest first, and the gift
-//  cards on their account while those are on. Each opens its business's page, where it is used in the bag.
+//  cards on their account while those are on. Each opens its business's page, where it is used in the bag: beside the
+//  cards on a big screen, pushed elsewhere.
 //
 
 import SwiftUI
@@ -11,6 +12,9 @@ import SwiftUI
 @MainActor
 struct RewardsView: View {
     @State private var model = RewardsModel()
+    /// The business open beside the cards on a big screen.
+    @State private var opened: String?
+    @Environment(\.openBeside) private var openBeside
     let onBack: @MainActor () -> Void
     let onOpenBusiness: @MainActor (String) -> Void
     /// Drawn as the Rewards segment of "Orders, bookings & rewards" (`ActivityHubView`): its bar and title are the hub's.
@@ -33,11 +37,46 @@ struct RewardsView: View {
             }
         }
         .task { await model.load() }
+        // Ordered beside the cards: nobody comes back to them, so they are read again here.
+        .onReceive(NotificationCenter.default.publisher(for: .storefrontOrdersChanged)) { _ in
+            if WideLayout.mayBeBigScreen { Task { await model.load() } }
+        }
         .toolbar(embedded ? .automatic : .hidden, for: .navigationBar)
         .accessibilityIdentifier("rewards")
     }
 
+    /// On a big screen the cards keep a column and a card's business opens beside them. Without a card there is nothing to
+    /// open: the page keeps the reading column.
     @ViewBuilder private var content: some View {
+        let hasCards = !model.cards.isEmpty || model.giftCards?.isEmpty == false
+        if WideLayout.mayBeBigScreen, let openBeside, hasCards || opened != nil || model.state == .loading {
+            ListBesideDetail(
+                opened: $opened,
+                hasRows: hasCards,
+                list: { beside in rewards(beside: beside) },
+                detail: { openBeside(HubRoute.businessProfile(businessId: $0))?.tellsHubOfBookings() },
+                placeholder: { besideNote }
+            )
+        } else {
+            rewards(beside: false)
+        }
+    }
+
+    private var besideNote: some View {
+        BesideListNote(
+            icon: .ribbon,
+            title: "Rewards",
+            line: "Pick a card to see its business here.",
+            counts: [
+                BesideListNote.Count(label: "Punch cards", value: model.cards.count),
+                BesideListNote.Count(label: "Gift cards", value: model.giftCards?.count ?? 0)
+            ].filter { $0.value > 0 },
+            identifier: "rewards.besidePlaceholder"
+        )
+    }
+
+    @ViewBuilder
+    private func rewards(beside: Bool) -> some View {
         switch model.state {
         case .loading:
             ScrollView {
@@ -56,16 +95,16 @@ struct RewardsView: View {
             )
             .frame(maxHeight: .infinity)
         case .loaded:
-            loaded
+            loaded(beside: beside)
         }
     }
 
-    private var loaded: some View {
+    private func loaded(beside: Bool) -> some View {
         ScrollView {
             LazyVStack(alignment: .leading, spacing: Spacing.s3) {
-                if !model.cardsOff { punchCards }
+                if !model.cardsOff { punchCards(beside: beside) }
                 if let gifts = model.giftCards {
-                    giftCards(gifts)
+                    giftCards(gifts, beside: beside)
                 } else if model.giftCardsFailed {
                     // Gift cards may be off for this person, so a failed read doesn't name them.
                     EmptyBlock(
@@ -82,6 +121,7 @@ struct RewardsView: View {
                     )
                     .accessibilityIdentifier("rewards.empty")
                 }
+                if model.hasNothing { ActivityHubStartButtons().padding(.top, Spacing.s2) }
             }
             .padding(Spacing.s4)
         }
@@ -92,7 +132,8 @@ struct RewardsView: View {
 
     // MARK: - Punch cards
 
-    @ViewBuilder private var punchCards: some View {
+    @ViewBuilder
+    private func punchCards(beside: Bool) -> some View {
         header("Punch cards")
         if model.cards.isEmpty {
             EmptyBlock(
@@ -104,29 +145,48 @@ struct RewardsView: View {
         } else {
             LazyVGrid(columns: Self.cardColumns, alignment: .leading, spacing: Spacing.s3) {
                 ForEach(model.cards) { card in
-                    Button { onOpenBusiness(card.business.id) } label: {
+                    opening(card.business, beside: beside, cornerRadius: Radii.xl) {
                         PunchCardView(card: card.program, progress: card.progress, businessName: card.business.name)
                     }
-                    .buttonStyle(.plain)
-                    .accessibilityHint("Opens \(card.business.name)")
                     .accessibilityIdentifier("rewards.card.\(card.business.id)")
                 }
             }
         }
     }
 
+    /// A card that opens its business.
+    private func opening(
+        _ business: RewardBusinessDTO,
+        beside: Bool,
+        cornerRadius: CGFloat,
+        @ViewBuilder card: () -> some View
+    ) -> some View {
+        let isOpened = beside && opened == business.id
+        return Button { if beside { opened = business.id } else { onOpenBusiness(business.id) } } label: {
+            card()
+                .overlay {
+                    if isOpened {
+                        RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
+                            .stroke(Theme.Color.business, lineWidth: 2)
+                    }
+                }
+        }
+        .buttonStyle(.plain)
+        .pointerCardHover(cornerRadius: cornerRadius)
+        .accessibilityHint("Opens \(business.name)")
+        .accessibilityAddTraits(isOpened ? .isSelected : [])
+    }
+
     // MARK: - Gift cards
 
     @ViewBuilder
-    private func giftCards(_ gifts: [GiftCardDTO]) -> some View {
+    private func giftCards(_ gifts: [GiftCardDTO], beside: Bool) -> some View {
         header("Gift cards")
         // No grid without cards: an empty grid is still a child of the stack and adds its spacing.
         if !gifts.isEmpty {
             LazyVGrid(columns: Self.cardColumns, alignment: .leading, spacing: Spacing.s3) {
                 ForEach(gifts) { gift in
-                    Button { onOpenBusiness(gift.business.id) } label: { row(gift) }
-                        .buttonStyle(.plain)
-                        .accessibilityHint("Opens \(gift.business.name)")
+                    opening(gift.business, beside: beside, cornerRadius: Radii.lg) { row(gift) }
                         .accessibilityIdentifier("rewards.giftCard.\(gift.last4)")
                 }
             }

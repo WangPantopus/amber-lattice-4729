@@ -28,22 +28,33 @@ struct SchedulingSettingsScreen: View {
             SettingsTopBar52(title: "Booking settings") { dismiss() }
             content
         }
+        .wideColumnsScreen()
         .background(Theme.Color.appBg)
         .navigationBarBackButtonHidden(true)
-        .overlay(alignment: .top) { savedToast }
+        .overlay(alignment: .top) { savedToast.besideFold() }
         .task { await model.load() }
-        .confirmationDialog("Reset booking link?", isPresented: $confirmReset, titleVisibility: .visible) {
-            Button("Reset link", role: .destructive) { Task { await model.resetSlug() } }
-            Button("Cancel", role: .cancel) {}
-        } message: {
-            Text("Your current link will stop working and a new one will be generated.")
-        }
-        .confirmationDialog("Disable scheduling?", isPresented: $confirmDisable, titleVisibility: .visible) {
-            Button("Disable scheduling", role: .destructive) { Task { await model.disableScheduling() } }
-            Button("Cancel", role: .cancel) {}
-        } message: {
-            Text("Your booking page goes offline. Existing bookings stay on your calendar.")
-        }
+        .asks(resetQuestion, from: .page)
+        .asks(disableQuestion, from: .page)
+    }
+
+    private var resetQuestion: SchedulingQuestion {
+        SchedulingQuestion(
+            title: "Reset booking link?",
+            message: "Your current link will stop working and a new one will be generated.",
+            yes: "Reset link",
+            no: "Cancel",
+            isAsked: $confirmReset
+        ) { Task { await model.resetSlug() } }
+    }
+
+    private var disableQuestion: SchedulingQuestion {
+        SchedulingQuestion(
+            title: "Disable scheduling?",
+            message: "Your booking page goes offline. Existing bookings stay on your calendar.",
+            yes: "Disable scheduling",
+            no: "Cancel",
+            isAsked: $confirmDisable
+        ) { Task { await model.disableScheduling() } }
     }
 
     @ViewBuilder
@@ -73,6 +84,7 @@ struct SchedulingSettingsScreen: View {
                 }
                 Color.clear.frame(height: Spacing.s8)
             }
+            .wideColumnsMargins(Spacing.s3)
         }
         .background(Theme.Color.appBg)
     }
@@ -200,24 +212,25 @@ struct SchedulingSettingsScreen: View {
                 Text("DANGER ZONE").font(.system(size: 11, weight: .bold)).tracking(0.88).foregroundStyle(Theme.Color.error)
                 Spacer()
             }
-            .padding(.horizontal, Spacing.s4).padding(.top, 18).padding(.bottom, Spacing.s2)
+            .padding(.horizontal, Spacing.s1).padding(.top, 18).padding(.bottom, Spacing.s2)
 
             VStack(spacing: Spacing.s0) {
                 dangerRow(icon: .rotateCcw, label: "Reset booking link", busy: model.isResetting) { confirmReset = true }
+                    .asks(resetQuestion, from: .button)
                 Rectangle().fill(Theme.Color.errorLight).frame(height: 1)
                 dangerRow(icon: .calendarX, label: "Disable scheduling", busy: model.isDisabling) { confirmDisable = true }
+                    .asks(disableQuestion, from: .button)
             }
             .background(Theme.Color.errorBg)
             .clipShape(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
             .overlay(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous).stroke(Theme.Color.errorLight, lineWidth: 1))
-            .padding(.horizontal, Spacing.s3)
 
             Text(model.monoFooter)
                 .font(.system(size: 11, design: .monospaced))
                 .foregroundStyle(Theme.Color.appTextMuted)
                 .frame(maxWidth: .infinity)
                 .multilineTextAlignment(.center)
-                .padding(.horizontal, Spacing.s4)
+                .padding(.horizontal, Spacing.s1)
                 .padding(.top, 18)
         }
     }
@@ -329,19 +342,18 @@ struct SettingsGroup<Content: View>: View {
                 .font(.system(size: 11, weight: .bold))
                 .tracking(0.88)
                 .foregroundStyle(accent)
-                .padding(.horizontal, Spacing.s4)
+                .padding(.horizontal, Spacing.s1)
                 .padding(.top, 18)
                 .padding(.bottom, Spacing.s2)
             VStack(spacing: Spacing.s0) { content }
                 .background(Theme.Color.appSurface)
                 .clipShape(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
                 .overlay(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous).stroke(Theme.Color.appBorder, lineWidth: 1))
-                .padding(.horizontal, Spacing.s3)
             if let helper {
                 Text(helper)
                     .font(.system(size: 11.5))
                     .foregroundStyle(Theme.Color.appTextSecondary)
-                    .padding(.horizontal, Spacing.s4)
+                    .padding(.horizontal, Spacing.s1)
                     .padding(.top, Spacing.s2)
             }
         }
@@ -508,13 +520,18 @@ struct SettingsSegmented: View {
 private struct SettingsSkeleton: View {
     var body: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: Spacing.s0) {
-                ForEach(0..<3, id: \.self) { _ in
-                    Shimmer(width: 110, height: 11, cornerRadius: Radii.xs)
-                        .padding(.horizontal, Spacing.s4).padding(.top, 18).padding(.bottom, Spacing.s2)
-                    Shimmer(height: 140, cornerRadius: Radii.lg).padding(.horizontal, Spacing.s3)
+            // In the settings' two columns where the screen holds them; elsewhere one column in this order.
+            WideColumns {
+                ForEach(0..<3, id: \.self) { index in
+                    VStack(alignment: .leading, spacing: Spacing.s0) {
+                        Shimmer(width: 110, height: 11, cornerRadius: Radii.xs)
+                            .padding(.horizontal, Spacing.s1).padding(.top, 18).padding(.bottom, Spacing.s2)
+                        Shimmer(height: 140, cornerRadius: Radii.lg)
+                    }
+                    .schedulingSection(index == 1 ? .trailing : .leading, order: index, spacing: Spacing.s0)
                 }
             }
+            .wideColumnsMargins(Spacing.s3)
         }
         .background(Theme.Color.appBg)
     }

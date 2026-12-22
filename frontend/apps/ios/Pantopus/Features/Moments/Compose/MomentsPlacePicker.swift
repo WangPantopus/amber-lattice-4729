@@ -42,6 +42,7 @@ struct MomentsPlacePicker: View {
                         }
                         .frame(minHeight: 44)
                         .contentShape(Rectangle())
+                        .pointerTextRowHover()
                     }
                     .buttonStyle(.plain)
                     .accessibilityIdentifier("moments.post.findPlace")
@@ -70,6 +71,7 @@ struct MomentsPlacePicker: View {
             }
             .frame(minHeight: 44)
             .contentShape(Rectangle())
+            .pointerTextRowHover()
         }
         .buttonStyle(.plain)
         .accessibilityAddTraits([.isButton, .isSelected])
@@ -91,6 +93,7 @@ struct MomentsPlacePicker: View {
             }
             .frame(minHeight: 44)
             .contentShape(Rectangle())
+            .pointerTextRowHover()
         }
         .buttonStyle(.plain)
         .accessibilityAddTraits(selected ? [.isButton, .isSelected] : .isButton)

@@ -331,7 +331,8 @@ private struct LoadedShell: View {
     }
 }
 
-private struct PollHeader: View {
+/// The poll's heading card; the poll form's preview draws it too.
+struct PollHeader: View {
     let poll: PollDTO
     let projection: PollRowProjection
 
@@ -366,7 +367,8 @@ private struct PollHeader: View {
     }
 }
 
-private struct PollMetaGrid: View {
+/// The poll's facts; the poll form's preview draws them too.
+struct PollMetaGrid: View {
     let poll: PollDTO
     let projection: PollRowProjection
 

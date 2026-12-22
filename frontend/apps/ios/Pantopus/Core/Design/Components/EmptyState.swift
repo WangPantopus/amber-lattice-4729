@@ -39,6 +39,9 @@ public struct EmptyState: View {
     private let tint: Color
     private let accent: Color
 
+    /// A short note's widest line: wider than any phone, so it only wraps on a big page.
+    private static let textWidth: CGFloat = 420
+
     public init(
         icon: PantopusIcon,
         headline: String,
@@ -67,11 +70,13 @@ public struct EmptyState: View {
                 .pantopusTextStyle(.h3)
                 .foregroundStyle(Theme.Color.appText)
                 .multilineTextAlignment(.center)
+                .frame(maxWidth: Self.textWidth)
 
             Text(subcopy)
                 .pantopusTextStyle(.small)
                 .foregroundStyle(Theme.Color.appTextSecondary)
                 .multilineTextAlignment(.center)
+                .frame(maxWidth: Self.textWidth)
 
             if let cta {
                 PrimaryButton(title: cta.title, action: cta.action)

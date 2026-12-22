@@ -90,7 +90,8 @@ object ViewAsMapper {
         val city = locality?.city
         val disclosure =
             when {
-                hidden.any { it.contains("local") } -> ViewAsFieldDisclosure.Hidden
+                // The whole name: the list also has "localProfile" for almost everyone, which says nothing about the city.
+                "locality" in hidden -> ViewAsFieldDisclosure.Hidden
                 !neighborhood.isNullOrEmpty() -> ViewAsFieldDisclosure.Visible(neighborhood)
                 !city.isNullOrEmpty() -> {
                     val state = locality?.state?.let { ", $it" } ?: ""
@@ -128,8 +129,8 @@ object ViewAsMapper {
         viewer: ViewAsViewerRelationship?,
         hidden: Set<String>,
     ): ViewAsField {
-        val canContact =
-            viewer?.canMessage == true && hidden.none { it.contains("contact") || it.contains("phone") }
+        // Writing to them, not their number: "phone" is in the list for everyone.
+        val canContact = viewer?.canMessage == true && "contact" !in hidden
         val disclosure =
             if (canContact) ViewAsFieldDisclosure.Visible("Available on request") else ViewAsFieldDisclosure.Hidden
         return ViewAsField("contact", PantopusIcon.Phone, "Contact", disclosure)

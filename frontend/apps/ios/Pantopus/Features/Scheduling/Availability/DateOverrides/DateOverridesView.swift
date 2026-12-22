@@ -21,18 +21,33 @@ struct DateOverridesView: View {
     @State private var viewModel: DateOverridesViewModel
     /// The custom-hours block currently open in the time-range picker.
     @State private var editingBlock: TimeRange?
+    @State private var monthWidth: CGFloat = 0
     @Environment(\.dismiss) private var dismiss
+    /// Pushed on a stack (from a member's hours), not presented as the sheet.
+    private let isPushed: Bool
 
-    init(viewModel: DateOverridesViewModel) {
+    init(viewModel: DateOverridesViewModel, isPushed: Bool = false) {
         _viewModel = State(wrappedValue: viewModel)
+        self.isPushed = isPushed
+    }
+
+    /// Pushed on a big screen, the page has the app's bar with its name and Back; the sheet's handle and Done under it
+    /// would be a second one.
+    private var usesPageBar: Bool {
+        isPushed && WideLayout.isBigScreen
     }
 
     var body: some View {
         VStack(spacing: Spacing.s0) {
-            grabber
-            header
+            if !usesPageBar {
+                grabber
+                header
+            }
             content
         }
+        .wideColumnsScreen()
+        .navigationTitle(usesPageBar ? "Date overrides" : "")
+        .navigationBarTitleDisplayMode(.inline)
         .background(Theme.Color.appSurface)
         .offlineBanner(isOffline: !NetworkMonitor.shared.isOnline)
         .task { await viewModel.load() }
@@ -73,8 +88,9 @@ struct DateOverridesView: View {
                 .fontWeight(.bold)
                 .foregroundStyle(Theme.Color.primaryInk)
         }
-        .padding(.horizontal, Spacing.s4)
+        .wideColumnsMargins()
         .padding(.vertical, Spacing.s2)
+        .closesOnEscape("Done") { dismiss() }
     }
 
     @ViewBuilder
@@ -100,8 +116,9 @@ struct DateOverridesView: View {
                         Group { holidayImportSection }.schedulingSection(.trailing, order: 5, spacing: Spacing.s3)
                     }
                 }
-                .padding(.horizontal, Spacing.s4)
-                .padding(.top, Spacing.s1)
+                .wideColumnsMargins()
+                // Under the bar the first cards need the room the sheet's header gave them.
+                .padding(.top, usesPageBar ? Spacing.s4 : Spacing.s1)
                 .padding(.bottom, Spacing.s6)
             }
             .background(Theme.Color.appBg)
@@ -112,6 +129,15 @@ struct DateOverridesView: View {
 
     /// Weekday column headers — Sunday-first, single-character.
     private static let weekdayLabels = ["S", "M", "T", "W", "T", "F", "S"]
+
+    /// The month has more than a phone's width: its days are larger, instead of a phone's drawn far apart.
+    private var isRoomy: Bool {
+        WideLayout.isBigScreen && monthWidth >= 440
+    }
+
+    private var dayHeight: CGFloat {
+        isRoomy ? 48 : 30
+    }
 
     private var calendarCard: some View {
         VStack(spacing: Spacing.s0) {
@@ -129,6 +155,7 @@ struct DateOverridesView: View {
         )
         .clipShape(RoundedRectangle(cornerRadius: Radii.xl, style: .continuous))
         .pantopusShadow(.sm)
+        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { monthWidth = $0 }
         .accessibilityIdentifier("scheduling.dateOverrides.calendar")
     }
 
@@ -136,7 +163,7 @@ struct DateOverridesView: View {
     private var monthNavHeader: some View {
         HStack {
             Text(Self.monthTitle(viewModel.displayedMonth))
-                .font(.system(size: 13.5, weight: .bold))
+                .font(.system(size: isRoomy ? 17 : 13.5, weight: .bold))
                 .kerning(-0.2)
                 .foregroundStyle(Theme.Color.appText)
             Spacer()
@@ -145,7 +172,7 @@ struct DateOverridesView: View {
                     viewModel.stepMonth(-1)
                 } label: {
                     Icon(.chevronLeft, size: 17, color: Theme.Color.appTextSecondary)
-                        .frame(width: 28, height: 28)
+                        .frame(width: isRoomy ? 44 : 28, height: isRoomy ? 44 : 28)
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
@@ -154,7 +181,7 @@ struct DateOverridesView: View {
                     viewModel.stepMonth(1)
                 } label: {
                     Icon(.chevronRight, size: 17, color: Theme.Color.appTextSecondary)
-                        .frame(width: 28, height: 28)
+                        .frame(width: isRoomy ? 44 : 28, height: isRoomy ? 44 : 28)
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
@@ -170,7 +197,7 @@ struct DateOverridesView: View {
         HStack(spacing: 1) {
             ForEach(Array(Self.weekdayLabels.enumerated()), id: \.offset) { _, label in
                 Text(label)
-                    .font(.system(size: 9.5, weight: .bold))
+                    .font(.system(size: isRoomy ? 12 : 9.5, weight: .bold))
                     .foregroundStyle(Theme.Color.appTextMuted)
                     .frame(maxWidth: .infinity)
                     .multilineTextAlignment(.center)
@@ -206,13 +233,13 @@ struct DateOverridesView: View {
                     )
                 } else {
                     Color.clear
-                        .frame(height: 30)
+                        .frame(height: dayHeight)
                 }
             }
         }
     }
 
-    /// Individual day cell: 28pt circle background, day number, 4pt override dot.
+    /// Individual day cell: 28pt circle background, day number, 4pt override dot; larger where the month is roomy.
     private func dayCellView(
         day: Int,
         isSelected: Bool,
@@ -227,9 +254,9 @@ struct DateOverridesView: View {
                 ZStack {
                     Circle()
                         .fill(isSelected ? Theme.Color.primary600 : Color.clear)
-                        .frame(width: 28, height: 28)
+                        .frame(width: isRoomy ? 44 : 28, height: isRoomy ? 44 : 28)
                     Text("\(day)")
-                        .font(.system(size: 12, weight: isSelected ? .bold : .medium))
+                        .font(.system(size: isRoomy ? 16 : 12, weight: isSelected ? .bold : .medium))
                         .foregroundStyle(
                             isSelected
                                 ? Theme.Color.appSurface
@@ -240,11 +267,11 @@ struct DateOverridesView: View {
                 if hasOverride && !isSelected {
                     Circle()
                         .fill(Theme.Color.primary600)
-                        .frame(width: 4, height: 4)
-                        .offset(y: 1)
+                        .frame(width: isRoomy ? 6 : 4, height: isRoomy ? 6 : 4)
+                        .offset(y: isRoomy ? -2 : 1)
                 }
             }
-            .frame(height: 30)
+            .frame(height: dayHeight)
             .frame(maxWidth: .infinity)
         }
         .buttonStyle(.plain)
@@ -444,6 +471,7 @@ struct DateOverridesView: View {
                     .font(Theme.Font.body)
                     .foregroundStyle(Theme.Color.appTextSecondary)
             }
+            .closesOnEscape("Cancel") { viewModel.isRange = false }
             DatePicker(
                 "From",
                 selection: $viewModel.selectedDate,
@@ -699,16 +727,21 @@ struct DateOverridesView: View {
 
     // MARK: Loading
 
+    /// In the page's columns: the month and the day's editor on the left, the overrides and holidays on the right.
     private var loadingSkeleton: some View {
         VStack(spacing: Spacing.s3) {
-            Shimmer(height: 280, cornerRadius: Radii.xl)
-            Shimmer(height: 150, cornerRadius: Radii.xl)
-            ForEach(0..<2, id: \.self) { _ in
-                Shimmer(height: 56, cornerRadius: Radii.xl)
+            WideColumns {
+                Shimmer(height: 280, cornerRadius: Radii.xl).schedulingSection(.leading, order: 0, spacing: Spacing.s3)
+                Shimmer(height: 150, cornerRadius: Radii.xl).schedulingSection(.leading, order: 1, spacing: Spacing.s3)
+                ForEach(0..<2, id: \.self) { index in
+                    Shimmer(height: 56, cornerRadius: Radii.xl)
+                        .schedulingSection(.trailing, order: 2 + index, spacing: Spacing.s3)
+                }
             }
             Spacer()
         }
-        .padding(Spacing.s4)
+        .wideColumnsMargins()
+        .padding(.vertical, Spacing.s4)
     }
 
     // MARK: Date labels

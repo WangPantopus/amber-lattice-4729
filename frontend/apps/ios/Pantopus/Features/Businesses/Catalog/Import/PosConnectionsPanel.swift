@@ -11,6 +11,8 @@ import SwiftUI
 @MainActor
 struct PosConnectionsPanel: View {
     let model: PosConnectionsModel
+    /// Connecting, its settings and disconnecting take `catalog.manage`; without it the panel shows them and syncs.
+    var canManage = true
     let onOpenPayments: (@MainActor () -> Void)?
     @State private var shop = ""
     @State private var leaving: PosConnectionDTO?
@@ -52,21 +54,15 @@ struct PosConnectionsPanel: View {
             }
         }
         .task { await model.load() }
-        .confirmationDialog(
-            "Disconnect \(leaving?.label ?? "")?",
-            isPresented: Binding(get: { leaving != nil }, set: { if !$0 { leaving = nil } }),
-            titleVisibility: .visible,
-            presenting: leaving
-        ) { provider in
-            Button("Disconnect, keep the items") { Task { await model.disconnect(provider, keepsItems: true) } }
-            Button("Disconnect and remove the items", role: .destructive) {
-                Task { await model.disconnect(provider, keepsItems: false) }
-            }
-            Button("Cancel", role: .cancel) {}
-        } message: { _ in
-            Text("Kept items stay on your page, for you to edit here.")
-        }
+        .modifier(disconnectQuestion(.screen))
         .accessibilityIdentifier("posSync")
+    }
+
+    /// Asked from the panel on a phone, at the connection's own Disconnect on a big screen.
+    private func disconnectQuestion(_ place: DialogPlace) -> PosDisconnectQuestion {
+        PosDisconnectQuestion(target: $leaving, place: place) { provider, keepsItems in
+            Task { await model.disconnect(provider, keepsItems: keepsItems) }
+        }
     }
 
     private func card(_ provider: PosConnectionDTO) -> some View {
@@ -87,8 +83,13 @@ struct PosConnectionsPanel: View {
             }
             if provider.connected, !provider.needsReconnect {
                 connected(provider)
-            } else if provider.configured {
+            } else if provider.configured, canManage {
                 offer(provider)
+            } else if provider.configured {
+                Text("An owner or an admin can connect it.")
+                    .scaledFont(12.5)
+                    .foregroundStyle(Theme.Color.appTextSecondary)
+                    .fixedSize(horizontal: false, vertical: true)
             } else if provider.unavailableReason == "payouts_not_ready", let onOpenPayments {
                 GhostButton(title: "Set up payouts first") { onOpenPayments() }
             }
@@ -152,7 +153,7 @@ struct PosConnectionsPanel: View {
 
     @ViewBuilder
     private func connected(_ provider: PosConnectionDTO) -> some View {
-        if provider.locations.count > 1 {
+        if provider.locations.count > 1, canManage {
             Menu {
                 ForEach(provider.locations) { place in
                     Button(place.name) {
@@ -172,7 +173,7 @@ struct PosConnectionsPanel: View {
             }
             .accessibilityIdentifier("posSync.location")
         }
-        if provider.canPushOrders {
+        if provider.canPushOrders, canManage {
             Toggle(isOn: Binding(
                 get: { provider.pushesOrders },
                 set: { on in
@@ -193,11 +194,37 @@ struct PosConnectionsPanel: View {
             Button("Sync now") { Task { await model.sync(provider) } }
                 .foregroundStyle(Theme.Color.business)
                 .accessibilityIdentifier("posSync.sync")
-            Button("Disconnect") { leaving = provider }
-                .foregroundStyle(Theme.Color.error)
-                .accessibilityIdentifier("posSync.disconnect")
+            if canManage {
+                Button("Disconnect") { leaving = provider }
+                    .foregroundStyle(Theme.Color.error)
+                    .accessibilityIdentifier("posSync.disconnect")
+                    .dialogsOpenHere { $0.modifier(disconnectQuestion(.button(provider.id))) }
+            }
         }
         .scaledFont(14, weight: .semibold)
         .frame(minHeight: 44)
+    }
+}
+
+/// What disconnecting a POS asks first: whether its items stay.
+private struct PosDisconnectQuestion: ViewModifier {
+    /// The one being asked about; nil once answered.
+    @Binding var target: PosConnectionDTO?
+    let place: DialogPlace
+    let onDisconnect: @MainActor (_ provider: PosConnectionDTO, _ keepsItems: Bool) -> Void
+
+    func body(content: Content) -> some View {
+        content.confirmationDialog(
+            "Disconnect \(target?.label ?? "")?",
+            isPresented: place.isPresented($target),
+            titleVisibility: .visible,
+            presenting: target
+        ) { provider in
+            Button("Disconnect, keep the items") { onDisconnect(provider, true) }
+            Button("Disconnect and remove the items", role: .destructive) { onDisconnect(provider, false) }
+            Button("Cancel", role: .cancel) {}
+        } message: { _ in
+            Text("Kept items stay on your page, for you to edit here.")
+        }
     }
 }

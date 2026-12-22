@@ -42,6 +42,8 @@ struct ProfileHandshakeSheet: View {
                         .accessibilityIdentifier("profileHandshakeClose")
                 }
             }
+            // Not while "We met" is on its way: closing ends the handshake for both phones.
+            .closesOnEscape(model.offer?.state == .made ? "Done" : "Not now", enabled: !model.working, perform: onClose)
             .navigationDestination(isPresented: $model.scanning) {
                 ProfileHandshakeScanner(model: model)
             }

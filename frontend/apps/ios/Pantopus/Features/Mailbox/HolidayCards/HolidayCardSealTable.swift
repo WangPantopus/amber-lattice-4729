@@ -217,10 +217,13 @@ struct CardTableSendCover: ViewModifier {
                 SensitivePasteboard.copy(link)
                 model?.showToast("Link copied.")
             }
-            let shareLink = CardTableMenuItem(title: "Share", identifier: "cardTableSendShareLink") { [weak model] in
+            return .sent(
+                words: travelWords(HolidayCardWords.linkWaits, viewModel),
+                primary: HolidayCardWords.sendTheLink,
+                buttons: [copy, model.quietDone] + again
+            ) { [weak model] in
                 model?.linkShareText = "\(HolidayCardWords.kindWithArticle(viewModel.cardThankYou)) for you from \(from): \(link)"
             }
-            return .sent(words: travelWords("Your card is ready.", viewModel), primary: "Done", buttons: [copy, shareLink] + again)
         }
         let first = MailPieceModel.firstText(card.toName).map(HolidayCardWords.firstName) ?? "them"
         let arrives = HolidayCardWords.arrivalLine(card, improved: viewModel.improved)
@@ -282,11 +285,11 @@ struct CardTableSendPage: View {
                 forMedia: viewModel.stampsForMedia,
                 season: StampSeasonWords(viewModel.cards)
             )
-            .presentationDetentsFittingContentOnIPad([.large], dragIndicator: .visible)
+            .presentationSizingPageFittedOnIPad([.large], dragIndicator: .visible)
         }
         // Its own question: the Sent page under the table asks with the flow's.
         .sheet(isPresented: Binding(get: { model.linkShareText != nil }, set: { if !$0 { model.linkShareText = nil } })) {
-            SystemShareSheet(items: [model.linkShareText ?? ""])
+            SystemShareSheet(items: [model.linkShareText ?? ""]) { model.linkSent() }
         }
         .confirmationDialog(
             "Take your card back?",

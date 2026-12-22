@@ -24,7 +24,7 @@ const STARTER_PROMPTS = [
   { id: 'whats-around', label: "What's around right now", query: "What's around", icon: 'sparkles' },
   { id: 'this-weekend', label: 'This weekend', query: "What's happening this weekend?", icon: 'calendar' },
   { id: 'food-coffee', label: 'Food & coffee', query: 'Best coffee and food nearby', icon: 'coffee' },
-  { id: 'lost-found', label: 'Lost & found', query: 'Lost and found', icon: 'search' },
+  { id: 'lost-found', label: 'Lost and found', query: 'Lost and found', icon: 'search' },
 ];
 
 const OVERVIEW_RE = /^(what'?s|whats|what\s+is|anything|show\s+me\s+what'?s?)\s+(around|nearby|happening|going\s+on|new|here|up)\b|^(around\s+here|around\s+me|nearby|what'?s\s+up|whats\s+up|what'?s\s+new)\b/i;

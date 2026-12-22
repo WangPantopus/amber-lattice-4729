@@ -26,6 +26,7 @@ import SwiftUI
 struct ListBesideDetail<Item: Hashable, ListContent: View, Detail: View, Placeholder: View>: View {
     @Binding private var opened: Item?
     private let hasRows: Bool
+    private let isNew: Bool
     private let onItemChanged: (@MainActor () -> Void)?
     private let list: (_ beside: Bool) -> ListContent
     private let detail: (Item) -> Detail
@@ -37,8 +38,10 @@ struct ListBesideDetail<Item: Hashable, ListContent: View, Detail: View, Placeho
 
     /// - Parameters:
     ///   - opened: the item open beside the list; set it from a row's tap where `list` is told `beside`.
-    ///   - hasRows: false once the list says it has none, or couldn't read them: the side beside it stays blank then, not
-    ///     "Pick a …" next to "No polls yet". True while it reads them, so the note doesn't blink on every tab change.
+    ///   - hasRows: false leaves the side beside the list blank, not "Pick a …" next to a list that couldn't be read. The
+    ///     same while it reads again, so the note doesn't blink on every tab change.
+    ///   - isNew: the list has never had a row: with nothing to open, it keeps the screen to itself, at the window's
+    ///     width, instead of a blank side beside "No polls yet". Its first row brings the two sides, and they stay.
     ///   - onItemChanged: the opened item changed, or closed itself (`\.besideList`): read the list's rows again.
     ///   - list: the list; `beside` says whether a tap opens beside it (set `opened`) or pushes as before.
     ///   - detail: the opened item. It is told `\.isOpenedBesideList` so a screen hides its own Back, and given
@@ -47,6 +50,7 @@ struct ListBesideDetail<Item: Hashable, ListContent: View, Detail: View, Placeho
     init(
         opened: Binding<Item?>,
         hasRows: Bool = true,
+        isNew: Bool = false,
         onItemChanged: (@MainActor () -> Void)? = nil,
         @ViewBuilder list: @escaping (_ beside: Bool) -> ListContent,
         @ViewBuilder detail: @escaping (Item) -> Detail,
@@ -54,6 +58,7 @@ struct ListBesideDetail<Item: Hashable, ListContent: View, Detail: View, Placeho
     ) {
         _opened = opened
         self.hasRows = hasRows
+        self.isNew = isNew
         self.onItemChanged = onItemChanged
         self.list = list
         self.detail = detail
@@ -62,7 +67,9 @@ struct ListBesideDetail<Item: Hashable, ListContent: View, Detail: View, Placeho
 
     var body: some View {
         let allowed = WideLayout.isBigScreen && !dynamicTypeSize.isAccessibilitySize
-        let beside = allowed && width >= ListBesideDetailWidth.minimumScreenWidth
+        // A list that never had a row has the screen to itself, at the window's width all the same: its tabs, chips and
+        // field stand where its first row will find them.
+        let beside = allowed && !(isNew && opened == nil) && width >= ListBesideDetailWidth.minimumScreenWidth
         // Narrowed with an item open: the item keeps the whole width, the list waits behind it.
         let collapsed = !beside && opened != nil
         let listWidth = ListBesideDetailWidth.list(in: width, hinge: hinge)
@@ -74,6 +81,7 @@ struct ListBesideDetail<Item: Hashable, ListContent: View, Detail: View, Placeho
                 .frame(maxWidth: beside ? nil : .infinity)
                 .opacity(collapsed ? 0 : 1)
                 .allowsHitTesting(!collapsed)
+                .keysRest(while: collapsed)
                 .accessibilityHidden(collapsed)
             if beside {
                 if foldGap > 0 {
@@ -145,6 +153,7 @@ struct ListBesideDetail<Item: Hashable, ListContent: View, Detail: View, Placeho
                 .padding(.horizontal, Spacing.s4)
                 .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
                 .contentShape(Rectangle())
+                .pointerRowHover()
             }
             .buttonStyle(.plain)
             .accessibilityIdentifier("listBesideDetailBack")
@@ -160,9 +169,10 @@ enum ListBesideDetailWidth {
     static let minimumList: CGFloat = 320
     /// The narrowest opened item: the narrowest iPhone's width.
     static let minimumDetail: CGFloat = 375
-    /// The narrowest screen that holds both, with a little room: an iPad mini upright (744 pt) and the open Duo held
-    /// sideways (867 pt inside its side strip) do; the open Duo upright (669 pt) and a third of an iPad don't.
-    static let minimumScreenWidth: CGFloat = 720
+    /// The narrowest screen that holds both, with a little room: an iPad mini upright (744 pt), the open Duo held
+    /// sideways (867 pt inside its side strip) and a page beside another on a 13" iPad with the side menu standing open
+    /// (714 pt) do; the open Duo upright (669 pt) and half an iPad (683 pt at most) don't.
+    static let minimumScreenWidth: CGFloat = 700
     /// The narrowest opened item that may put a side panel of its own beside its body. The list is a third pane then, so
     /// it takes more room than the page needs alone: a 13" iPad held sideways, not an 11" one.
     static let minimumDetailWithPanel: CGFloat = 840

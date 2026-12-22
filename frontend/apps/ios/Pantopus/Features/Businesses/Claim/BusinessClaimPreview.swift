@@ -22,7 +22,7 @@ struct BusinessClaimPreview: View {
                 ClaimRecordCard(candidate: candidate)
             }
         } else {
-            BusinessPagePreview(title: title, page: model.pageSoFar)
+            BusinessPagePreview(title: title, page: model.pageSoFar, stage: model.step)
         }
     }
 
@@ -75,10 +75,11 @@ extension BusinessClaimModel {
         return current
     }
 
-    /// A page with what an existing one has at its top and these steps don't change: its username, logo and banner.
+    /// A page with what these steps don't change at its top: the username it has (a new page's was picked from the
+    /// record's name), and an existing page's logo and banner.
     private var pageWithExistingHeader: BusinessPageSoFar {
         var page = BusinessPageSoFar()
-        page.handle = existing?.business.username ?? ""
+        page.handle = existing?.business.username ?? draftUsername ?? ""
         page.logoURL = existing?.business.profilePictureURL.flatMap(URL.init(string:))
         page.bannerURL = existing?.business.coverPhotoURL.flatMap(URL.init(string:))
         return page

@@ -41,6 +41,7 @@ struct SchedulingNotificationPrefsScreen: View {
             SetupTopBar(title: "Notifications", leading: .back, onLeading: { dismiss() })
             content
         }
+        .wideColumnsScreen()
         .background(Theme.Color.appBg)
         .navigationBarBackButtonHidden(true)
         .task { await model.load() }
@@ -67,20 +68,23 @@ struct SchedulingNotificationPrefsScreen: View {
     private var loadedBody: some View {
         ScrollView {
             VStack(spacing: Spacing.s0) {
-                if model.paused { pauseBanner }
-                if model.pushOff { pushOffNotice }
+                if model.paused { pauseBanner.overColumnsReadingWidth() }
+                if model.pushOff { pushOffNotice.overColumnsReadingWidth() }
 
                 sectionOverline("Scheduling & bookings")
 
-                // Where the screen holds two phone-wide columns: what you're told beside what attendees are told,
-                // each with its own channel columns; elsewhere one card under the other, as before.
-                WideColumns {
-                    notifyMeCard.schedulingSection(.leading, order: 0, spacing: Spacing.s0, alignment: .center)
-                    notifyAttendeesCard.schedulingSection(.trailing, order: 1, spacing: 14, alignment: .center)
-                    legend.schedulingSection(.leading, order: 2, spacing: Spacing.s0, alignment: .center)
+                // Where the screen holds two phone-wide columns: one table, the events down it and the channels, named,
+                // across it; elsewhere one card under the other, as before.
+                SchedulingWideTable { columns in
+                    NotificationMatrixTable(model: model, columns: columns) { reminderChips }
+                } stack: {
+                    notifyMeCard
+                    notifyAttendeesCard.padding(.top, 14)
+                    legend
                 }
                 Color.clear.frame(height: Spacing.s6)
             }
+            .wideColumnsMargins(Spacing.s3)
         }
         .background(Theme.Color.appBg)
     }
@@ -138,7 +142,7 @@ struct SchedulingNotificationPrefsScreen: View {
             Text(text.uppercased()).font(.system(size: 11, weight: .bold)).tracking(0.88).foregroundStyle(Theme.Color.appTextSecondary)
             Spacer()
         }
-        .padding(.horizontal, Spacing.s4).padding(.top, 18).padding(.bottom, Spacing.s2)
+        .padding(.horizontal, Spacing.s1).padding(.top, 18).padding(.bottom, Spacing.s2)
     }
 
     private var notifDivider: some View {
@@ -154,17 +158,21 @@ struct SchedulingNotificationPrefsScreen: View {
                 .font(.system(size: 12.5, weight: .semibold))
                 .foregroundStyle(Theme.Color.appTextStrong)
                 .padding(.top, Spacing.s1)
-            HStack(spacing: Spacing.s2) {
-                ForEach(SchedulingNotificationPrefsModel.leadTimePresets, id: \.0) { preset in
-                    leadChip(minutes: preset.0, label: preset.1)
-                }
-                addChip
-                Spacer(minLength: Spacing.s0)
-            }
+            reminderChips
         }
         .padding(.horizontal, 14)
         .padding(.top, Spacing.s3)
         .padding(.bottom, Spacing.s3)
+    }
+
+    private var reminderChips: some View {
+        HStack(spacing: Spacing.s2) {
+            ForEach(SchedulingNotificationPrefsModel.leadTimePresets, id: \.0) { preset in
+                leadChip(minutes: preset.0, label: preset.1)
+            }
+            addChip
+            Spacer(minLength: Spacing.s0)
+        }
     }
 
     private func leadChip(minutes: Int, label: String) -> some View {
@@ -237,7 +245,6 @@ struct SchedulingNotificationPrefsScreen: View {
         .background(Theme.Color.warningBg)
         .clipShape(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
         .overlay(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous).stroke(Theme.Color.warningLight, lineWidth: 1))
-        .padding(.horizontal, Spacing.s3)
         .padding(.top, Spacing.s3)
     }
 
@@ -267,7 +274,6 @@ struct SchedulingNotificationPrefsScreen: View {
         .background(Theme.Color.errorBg)
         .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
         .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).stroke(Theme.Color.errorLight, lineWidth: 1))
-        .padding(.horizontal, Spacing.s3)
         .padding(.top, Spacing.s3)
     }
 
@@ -282,7 +288,7 @@ struct SchedulingNotificationPrefsScreen: View {
             }
         }
         .frame(maxWidth: .infinity)
-        .padding(.horizontal, Spacing.s4)
+        .padding(.horizontal, Spacing.s1)
         .padding(.top, 18)
     }
 }
@@ -352,17 +358,71 @@ struct NotifMatrixRow: View {
     let accent: Color
     let disabled: Bool
     let pushOff: Bool
+    /// The table's columns, where the page is one table (`NotificationMatrixTable`); nil in the phone's card.
+    var columns: SchedulingTableColumns?
     let onToggle: () -> Void
 
     var body: some View {
+        if let columns {
+            tableRow(columns)
+        } else {
+            cardRow
+        }
+    }
+
+    private func tableRow(_ columns: SchedulingTableColumns) -> some View {
+        Button(action: onToggle) {
+            SchedulingTableRow(columns: columns) {
+                name
+            } values: {
+                NotifTableMark(state: pState, accent: accent)
+                NotifTableMark(state: eState, accent: accent)
+                NotifTableMark(state: .disabled, accent: accent)
+            }
+            .padding(.vertical, 11)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .pointerRowHover()
+        .disabled(disabled || row.locked)
+        .accessibilityLabel([row.label, row.sub].compactMap { $0 }.joined(separator: ", "))
+        .accessibilityValue(spokenChannels)
+        .accessibilityIdentifier(identifier)
+    }
+
+    /// The channels that are on, as the marks show them.
+    private var spokenChannels: String {
+        var channels: [String] = []
+        if isOn(pState) { channels.append("Push") }
+        if isOn(eState) { channels.append("Email") }
+        if channels.isEmpty { return "Off" }
+        return "\(channels.joined(separator: " and ")) on"
+    }
+
+    private func isOn(_ state: NotifChipState) -> Bool {
+        switch state {
+        case .on, .locked: true
+        case .off, .disabled: false
+        }
+    }
+
+    private var identifier: String {
+        "notifRow_\(kind == .notifyMe ? "me" : "att")_\(row.key)"
+    }
+
+    private var name: some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text(row.label).font(.system(size: 15, weight: .medium)).foregroundStyle(Theme.Color.appText)
+            if let sub = row.sub {
+                Text(sub).pantopusTextStyle(.caption).foregroundStyle(Theme.Color.appTextSecondary).lineLimit(1)
+            }
+        }
+    }
+
+    private var cardRow: some View {
         Button(action: onToggle) {
             HStack(spacing: Spacing.s3) {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(row.label).font(.system(size: 15, weight: .medium)).foregroundStyle(Theme.Color.appText)
-                    if let sub = row.sub {
-                        Text(sub).pantopusTextStyle(.caption).foregroundStyle(Theme.Color.appTextSecondary).lineLimit(1)
-                    }
-                }
+                name
                 Spacer(minLength: Spacing.s2)
                 HStack(spacing: Spacing.s1) {
                     NotifChannelChip(letter: "P", state: pState, accent: accent)
@@ -376,7 +436,7 @@ struct NotifMatrixRow: View {
         }
         .buttonStyle(.plain)
         .disabled(disabled || row.locked)
-        .accessibilityIdentifier("notifRow_\(kind == .notifyMe ? "me" : "att")_\(row.key)")
+        .accessibilityIdentifier(identifier)
     }
 
     /// "Notify me": P + E track the single boolean. Attendees: E only; P disabled.
@@ -437,7 +497,6 @@ struct NotifCategoryCard<Content: View>: View {
                     .padding(.top, Spacing.s2)
             }
         }
-        .padding(.horizontal, Spacing.s3)
     }
 
     private var header: some View {
@@ -498,14 +557,21 @@ private struct NotifSkeleton: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: Spacing.s0) {
-                Shimmer(width: 150, height: 11, cornerRadius: Radii.xs).padding(.horizontal, Spacing.s4).padding(.top, 18).padding(
+                Shimmer(width: 150, height: 11, cornerRadius: Radii.xs).padding(.horizontal, Spacing.s1).padding(.top, 18).padding(
                     .bottom,
                     Spacing.s2
                 )
-                ForEach(0..<2, id: \.self) { _ in
-                    Shimmer(height: 220, cornerRadius: Radii.lg).padding(.horizontal, Spacing.s3).padding(.bottom, 14)
+                // The table where the page is one, else its two cards.
+                SchedulingWideTable { _ in
+                    Shimmer(height: 696, cornerRadius: Radii.lg)
+                } stack: {
+                    VStack(spacing: 14) {
+                        ForEach(0..<2, id: \.self) { _ in Shimmer(height: 220, cornerRadius: Radii.lg) }
+                    }
                 }
+                .padding(.bottom, 14)
             }
+            .wideColumnsMargins(Spacing.s3)
         }
         .background(Theme.Color.appBg)
     }

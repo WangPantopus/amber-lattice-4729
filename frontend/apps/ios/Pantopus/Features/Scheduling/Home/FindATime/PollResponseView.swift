@@ -317,6 +317,7 @@ struct PollResponseView: View {
                     .frame(maxWidth: 250)
             }
             FindATimePrimaryButton(title: "Done", icon: .check) { dismiss() }
+                .centeredNoteWidth()
                 .padding(.top, Spacing.s2)
         }
         .padding(Spacing.s6)

@@ -2,10 +2,10 @@
 
 import { useCallback, useEffect, useState, type ReactNode } from 'react';
 import Link from 'next/link';
-import { AlertCircle, Check, CheckCircle2, Clock, EyeOff, Info, List, ShieldCheck } from 'lucide-react';
+import { AlertCircle, Check, CheckCircle2, Clock, EyeOff, Globe, Info, List, ShieldCheck } from 'lucide-react';
 import {
-  changeBusinessFile, checkedOnText, getBusinessFile, refusalOf, responseDate,
-  type BusinessFile, type FileAction, type FileLine,
+  changeBusinessFile, checkBusinessWebsite, checkedOnText, getBusinessFile, refusalOf, responseDate, takeFromWebsite,
+  type BusinessFile, type FileAction, type FileLine, type WebsiteChange, type WebsiteCheck,
 } from '../claim/claimApi';
 import { Notice, PrimaryButton, SecondaryButton } from '../claim/parts';
 
@@ -67,6 +67,7 @@ export default function BusinessFileTab({ businessId }: { businessId: string }) 
 
   const trust = file.lines.filter(isTrustLine);
   const others = file.lines.filter((l) => !isTrustLine(l) && !(l.status === 'missing' && !['hours', 'public_phone', 'public_email', 'website', 'description'].includes(l.key)));
+  const website = file.lines.find((l) => l.key === 'website' && l.status !== 'hidden')?.value;
   const cards = (trust.length ? 1 : 0) + others.length;
   const needLook = (trust.some((l) => l.status === 'found') ? 1 : 0) + others.filter((l) => l.status === 'found' || l.status === 'missing').length;
 
@@ -90,6 +91,8 @@ export default function BusinessFileTab({ businessId }: { businessId: string }) 
           onAct={(keys, action, value) => void act(keys, action, value)}
         />
       )}
+
+      {website && <WebsiteCard businessId={businessId} website={website} onSaved={load} />}
 
       {others.map((line) => (
         <LineCard
@@ -209,6 +212,77 @@ function TrustCard({ lines, busyKey, errors, answering, onAnswer, onAct }: {
       <SourceLine label={first.source_label} date={first.checked_on} official />
       {errors[first.key] && <Notice tone="error">{errors[first.key]}</Notice>}
       {!allConfirmed && <PrimaryButton onClick={() => onAct(lines.filter((l) => l.status !== 'confirmed').map((l) => l.key), 'confirm')} disabled={groupBusy} testId="file-trust-confirm">{groupBusy ? 'Saving…' : 'Confirm'}</PrimaryButton>}
+    </section>
+  );
+}
+
+/** The business's own website, read when the owner asks: what it says differently, taken a line at a time or all at once. */
+function WebsiteCard({ businessId, website, onSaved }: { businessId: string; website: string; onSaved: () => Promise<void> }) {
+  const [check, setCheck] = useState<WebsiteCheck | null>(null);
+  // What is running: 'read', 'all' or a line's key.
+  const [busy, setBusy] = useState<string | null>(null);
+  const [error, setError] = useState('');
+
+  const run = async (what: string, work: () => Promise<void>) => {
+    setBusy(what);
+    setError('');
+    try {
+      await work();
+    } catch (e) {
+      setError(refusalOf(e).message);
+    } finally {
+      setBusy(null);
+    }
+  };
+  const read = () => run('read', async () => { setCheck(null); setCheck(await checkBusinessWebsite(businessId)); });
+  const take = (what: string, changes: WebsiteChange[]) => run(what, async () => {
+    try {
+      for (const change of changes) {
+        await takeFromWebsite(businessId, change);
+        setCheck((cur) => cur && {
+          ...cur, changes: cur.changes.filter((c) => c.key !== change.key), message: cur.message || 'Saved. Your page now says what your website says.',
+        });
+      }
+    } finally {
+      await onSaved();
+    }
+  });
+
+  return (
+    <section className="space-y-3 rounded-xl border border-app bg-surface p-4" data-testid="file-website-check">
+      <div>
+        <h3 className="text-xs font-semibold uppercase tracking-wide text-app-secondary">From your website</h3>
+        <p className="mt-1 flex items-start gap-1.5 text-sm text-app-secondary">
+          <Globe className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
+          <span className="min-w-0 break-words">See if {website.replace(/^https?:\/\/(www\.)?|\/$/gi, '')} has a newer phone, email or hours, and use them here.</span>
+        </p>
+      </div>
+
+      {check && check.changes.length > 0 && (
+        <ul className="divide-y divide-app border-y border-app">
+          {check.changes.map((change) => (
+            <li key={change.key} className="flex flex-wrap items-center justify-between gap-3 py-2.5" data-testid={`file-website-change-${change.key}`}>
+              <div className="min-w-0 flex-1 basis-60">
+                <div className="text-xs text-app-secondary">{change.label}</div>
+                <div className="break-words text-sm font-semibold text-app">{change.found}</div>
+                <div className="break-words text-xs text-app-secondary">{change.now ? `Your page says ${change.now}` : 'Your page has none'}</div>
+              </div>
+              <SecondaryButton onClick={() => void take(change.key, [change])} disabled={busy !== null} testId={`file-website-use-${change.key}`}>{busy === change.key ? 'Saving…' : 'Use this'}</SecondaryButton>
+            </li>
+          ))}
+        </ul>
+      )}
+      {check?.message && (check.changes.length === 0 || !check.message.startsWith('Saved')) && (
+        <Notice tone={check.read ? 'info' : 'warn'} testId="file-website-message">{check.message}</Notice>
+      )}
+      {error && <Notice tone="error">{error}</Notice>}
+
+      <div className="flex flex-wrap gap-2">
+        {check && check.changes.length > 1 && (
+          <PrimaryButton onClick={() => void take('all', check.changes)} disabled={busy !== null} testId="file-website-use-all">{busy === 'all' ? 'Saving…' : `Use all ${check.changes.length}`}</PrimaryButton>
+        )}
+        <SecondaryButton onClick={() => void read()} disabled={busy !== null} testId="file-website-read">{busy === 'read' ? 'Reading your website…' : check ? 'Check again' : 'Check your website'}</SecondaryButton>
+      </div>
     </section>
   );
 }

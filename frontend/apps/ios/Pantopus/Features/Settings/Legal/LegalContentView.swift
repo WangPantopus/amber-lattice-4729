@@ -123,10 +123,13 @@ struct LegalScaffold: View {
     @Environment(\.dynamicTypeSize) private var typeSize
     /// The text's column beside the contents: the reading width, grown with the text size.
     @ScaledMetric(relativeTo: .body) private var readingWidth: CGFloat = 672
+    @Environment(\.isOpenedBesideList) private var isOpenedBesideList
 
     /// The contents in a column of their own on the left, the text beside them; else the contents card above the text.
+    /// Beside the list of documents they are a third pane, which takes more room.
     private var contentsBeside: Bool {
         WideLayout.splits(width: width, dynamicTypeSize: typeSize)
+            && (!isOpenedBesideList || width >= ListBesideDetailWidth.minimumDetailWithPanel)
     }
 
     var body: some View {
@@ -168,8 +171,9 @@ struct LegalScaffold: View {
                                     .padding(.top, Spacing.s4)
                                     .padding(.bottom, Spacing.s2)
                             }
-                            // Beside the contents the text keeps the reading width, in the middle of its side.
-                            .frame(maxWidth: contentsBeside ? readingWidth : .infinity, alignment: .leading)
+                            // Beside the contents, or the list of documents, the text keeps the reading width, in the
+                            // middle of its side.
+                            .frame(maxWidth: contentsBeside || isOpenedBesideList ? readingWidth : .infinity, alignment: .leading)
                             .padding(.horizontal, Spacing.s5)
                             .padding(.top, 14)
                             .padding(.bottom, Spacing.s6)
@@ -343,6 +347,7 @@ private struct LegalContactFooter: View {
             card
         }
         .buttonStyle(.plain)
+        .pointerCardHover(cornerRadius: Radii.lg)
         .accessibilityIdentifier("legalContactFooter")
         .accessibilityLabel("\(label) \(email)")
     }

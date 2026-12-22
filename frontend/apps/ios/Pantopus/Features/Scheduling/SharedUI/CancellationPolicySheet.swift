@@ -105,6 +105,7 @@ public struct CancellationPolicySheet: View {
         .padding(Spacing.s5)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(Theme.Color.appSurface)
+        .closesOnEscape("Done", enabled: onClose != nil) { onClose?() }
         .accessibilityIdentifier("scheduling.cancellationPolicySheet")
     }
 

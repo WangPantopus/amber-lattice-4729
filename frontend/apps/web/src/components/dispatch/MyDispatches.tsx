@@ -2,13 +2,9 @@
 
 import { useEffect } from 'react';
 import Link from 'next/link';
-import { useQuery } from '@tanstack/react-query';
 import { ChevronRight, MessageSquareQuote } from 'lucide-react';
-import { dispatch as dispatchApi } from '@pantopus/api';
 import type { dispatch } from '@pantopus/api';
-import { dispatchKeys, dispatchPath, useDispatchOn } from '@/lib/dispatch';
-
-const NEEDS_YOU = new Set(['offers_ready', 'changed', 'reported_done']);
+import { dispatchPath, dispatchWaits, useMyDispatches } from '@/lib/dispatch';
 
 /**
  * "Your requests" in Orders & payments (spec §4 2A step 6): the person's open "What do you need?" asks, those that
@@ -17,26 +13,17 @@ const NEEDS_YOU = new Set(['offers_ready', 'changed', 'reported_done']);
  */
 export default function MyDispatches({ enabled, onRows }: {
   enabled: boolean;
-  /** How many requests it draws (0 while it draws none), so the page can leave out its own "nothing yet" line. */
-  onRows?: (count: number) => void;
+  /** How many requests it draws (0: none; null: still reading), so the page can leave out its own "nothing yet" line. */
+  onRows?: (count: number | null) => void;
 }) {
-  const on = useDispatchOn(enabled);
-  const list = useQuery({
-    queryKey: dispatchKeys.mine('active'),
-    queryFn: () => dispatchApi.listMine({ status: 'active' }),
-    enabled: enabled && on,
-    staleTime: 30_000,
-    refetchOnWindowFocus: true,
-    retry: false,
-  });
-  const rows = (list.data?.dispatches ?? []).filter((d) => d?.id && d.status !== 'drafting');
-  const drawn = on ? rows.length : 0;
+  const { list: rows, known } = useMyDispatches(enabled);
+  const drawn = known ? rows.length : null;
   useEffect(() => {
     onRows?.(drawn);
-    return () => onRows?.(0);
+    return () => onRows?.(null);
   }, [drawn, onRows]);
-  if (!on || rows.length === 0) return null;
-  const ordered = [...rows.filter((d) => NEEDS_YOU.has(d.status ?? '')), ...rows.filter((d) => !NEEDS_YOU.has(d.status ?? ''))];
+  if (rows.length === 0) return null;
+  const ordered = [...rows.filter((d) => dispatchWaits(d)), ...rows.filter((d) => !dispatchWaits(d))];
   return (
     <section className="mb-6" data-testid="orders-dispatches">
       <h2 className="mb-2 text-xs font-bold uppercase tracking-wide text-app-text-secondary">Your requests</h2>
@@ -47,7 +34,7 @@ export default function MyDispatches({ enabled, onRows }: {
 
 function Row({ value }: { value: dispatch.DispatchDTO }) {
   const title = value.scope?.category_label || 'Your request';
-  const waiting = NEEDS_YOU.has(value.status ?? '');
+  const waiting = dispatchWaits(value) !== null;
   return (
     <li data-testid={`orders-dispatch-${value.id}`} className={`rounded-xl border bg-app-surface ${waiting ? 'border-primary-200' : 'border-app-border'}`}>
       <Link href={dispatchPath(value.id)} className="flex w-full items-center gap-3 rounded-xl p-4 transition hover:bg-app-hover">

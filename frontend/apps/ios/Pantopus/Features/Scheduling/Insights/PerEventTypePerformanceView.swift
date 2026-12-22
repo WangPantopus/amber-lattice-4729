@@ -32,21 +32,17 @@ struct PerEventTypePerformanceView: View {
         VStack(spacing: Spacing.s0) {
             InsightsTopBar(title: model.title, onBack: { dismiss() }, trailing: {
                 InsightsPeriodChip(label: model.filter.chipLabel(), accent: model.accent) { model.openFilter() }
+                    .insightsDatesFilter(isPresented: $model.showFilterSheet, filter: model.filter, accent: model.accent) { applied in
+                        Task { await model.apply(applied) }
+                    }
             })
             content
         }
+        // On the whole screen, loading too, so nothing changes place when the page arrives.
+        .wideColumnsScreen()
         .background(Theme.Color.appBg)
         .navigationBarBackButtonHidden(true)
         .task { await model.load() }
-        .sheet(isPresented: $model.showFilterSheet) {
-            InsightsPeriodFilterSheet(
-                initial: model.filter,
-                eventTypeOptions: [],
-                memberOptions: [],
-                accent: model.accent
-            ) { applied in Task { await model.apply(applied) } }
-                .presentationDetentsFittingContentOnIPad([.medium, .large], dragIndicator: .visible)
-        }
         .offlineBanner(isOffline: !NetworkMonitor.shared.isOnline)
     }
 
@@ -79,7 +75,6 @@ struct PerEventTypePerformanceView: View {
             .padding(.top, Spacing.s3)
         }
         .refreshable { await model.refresh() }
-        .wideColumnsScreen()
     }
 
     // MARK: Header
@@ -185,7 +180,7 @@ struct PerEventTypePerformanceView: View {
 
     private var emptyBody: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: Spacing.s4) {
+            VStack(spacing: Spacing.s4) {
                 headerCard
                 VStack(spacing: Spacing.s4) {
                     ZStack {
@@ -212,9 +207,11 @@ struct PerEventTypePerformanceView: View {
                             .clipShape(Capsule())
                     })
                 }
-                .frame(maxWidth: .infinity)
                 .padding(.top, Spacing.s8)
             }
+            // On a big screen a card over the note, not one across the window; half folded, both beside the Duo's fold.
+            .frame(maxWidth: WideLayout.isBigScreen ? 560 : .infinity)
+            .centeredClearOfFold(minHeight: 0)
             .padding(.horizontal, Spacing.s3)
             .padding(.top, Spacing.s3)
         }

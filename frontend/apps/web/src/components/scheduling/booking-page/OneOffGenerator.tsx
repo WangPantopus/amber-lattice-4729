@@ -42,6 +42,7 @@ import {
   pillarTokens,
 } from "@/components/scheduling/pillarTokens";
 import { decodeError } from "@/components/scheduling/decodeError";
+import { schedulingHref } from "@/components/scheduling/schedulingOwner";
 import ErrorState from "@/components/ui/ErrorState";
 import EmptyState from "@/components/ui/EmptyState";
 import { toast } from "@/components/ui/toast-store";
@@ -209,7 +210,7 @@ export default function OneOffGenerator() {
         description="One-off links book a specific service. Create one to get started."
         actionLabel="Go to services"
         onAction={() => {
-          window.location.href = "/app/scheduling/event-types";
+          window.location.href = schedulingHref("/app/scheduling/event-types", owner);
         }}
       />
     );

@@ -47,6 +47,8 @@ fun PulseComposeFlowScreen(
      * Connections (what Repost reaches), as a plain Connections post; the composer's view-model reads the same id.
      */
     quotedPostId: String? = null,
+    /** The new Pulse is on for the person: the kinds go by their names there (`PulsePostKind`). */
+    newNames: Boolean = false,
 ) {
     // Saved, so the draft step is still there when an opened post comes back to it.
     var step by rememberSaveable(stateSaver = FlowStepSaver) {
@@ -81,6 +83,7 @@ fun PulseComposeFlowScreen(
             is PulseComposeFlowStep.PurposePicker ->
                 PulsePostPurposePickerScreen(
                     target = current.target,
+                    newNames = newNames,
                     onSelect = { purpose -> step = PulseComposeFlowStep.Draft(current.target, purpose) },
                     onBack = { step = PulseComposeFlowStep.TargetPicker },
                 )
@@ -96,6 +99,7 @@ fun PulseComposeFlowScreen(
                     onPosted = onPosted,
                     flowTarget = current.target,
                     flowPurpose = resolvedPurpose,
+                    newNames = newNames,
                     onOpenPost = onOpenPost,
                     // "Repost with your words" opens on Connections; the audience is picked on the first step.
                     onChangeTarget =

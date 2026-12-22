@@ -113,6 +113,8 @@ struct ServiceBookingFlow: View {
                 }
                 .navigationDestination(for: SchedulingRoute.self) { screen($0) }
         }
+        // A cover over a page that may be open beside a list: its screens aren't, so they keep their Back and title.
+        .notBesideList()
         .onChange(of: path) { old, new in
             // Done on the confirmed screen: the booking is made, so the whole flow closes.
             if new.isEmpty, case .inviteeConfirmed? = old.last { onClose() }

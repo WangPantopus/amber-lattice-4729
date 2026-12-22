@@ -239,7 +239,7 @@ struct ReinventedMagazineView: View {
 
     /// The pages are as wide as two phone-wide columns (a page sheet on an iPad): a spread, with taller pictures.
     private var isSpread: Bool {
-        WideLayout.splits(width: width + 2 * WideLayout.margin, dynamicTypeSize: dynamicTypeSize)
+        WideLayout.splits(width: width + 2 * Spacing.s4, dynamicTypeSize: dynamicTypeSize)
     }
 
     /// cover: one big item; one: full width; two: side by side; grid: two by two, or all in a row across a spread.
@@ -290,6 +290,7 @@ struct ReinventedMagazineView: View {
                 }
             }
             .contentShape(Rectangle())
+            .pointerCardHover(cornerRadius: Radii.lg)
         }
         .buttonStyle(.plain)
         .accessibilityIdentifier("reinventedMagazine.item")

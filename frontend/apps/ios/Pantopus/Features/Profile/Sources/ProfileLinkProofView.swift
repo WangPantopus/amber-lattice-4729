@@ -8,7 +8,69 @@
 
 import SwiftUI
 
-/// "Prove it's yours": the line to put on the page, then "Check now". Pushed inside the editor's own stack.
+/// The link being proven, and where that opens: decided when it is asked for, so a turn or a resize doesn't move it.
+struct ProfileLinkProving: Identifiable, Hashable {
+    let link: ProfilePieceEditorModel.Link
+    /// Over the piece in a card of its own (an iPad); else pushed, as on a phone.
+    let inCard: Bool
+
+    var id: String {
+        link.id
+    }
+
+    @MainActor
+    init(link: ProfilePieceEditorModel.Link) {
+        self.link = link
+        inCard = WideLayout.isPad
+    }
+}
+
+extension View {
+    /// "Prove it's yours" for one of a piece's links, over its editor.
+    func provesLink(_ proving: Binding<ProfileLinkProving?>, model: ProfilePieceEditorModel) -> some View {
+        modifier(ProvesLink(proving: proving, model: model))
+    }
+}
+
+private struct ProvesLink: ViewModifier {
+    @Binding var proving: ProfileLinkProving?
+    let model: ProfilePieceEditorModel
+    /// The card: its bar, what to put on the page, what a check answered, the button and the note; the ways to sign in
+    /// take more.
+    @ScaledMetric(relativeTo: .body) private var cardHeight: CGFloat = 600
+    @ScaledMetric(relativeTo: .body) private var signInHeight: CGFloat = 180
+
+    func body(content: Content) -> some View {
+        content
+            .navigationDestination(item: shown(inCard: false)) { proving in
+                ProfileLinkProofView(model: model, link: proving.link)
+                    .profileColumn()
+            }
+            .sheet(item: shown(inCard: true)) { proving in
+                NavigationStack {
+                    ProfileLinkProofView(model: model, link: proving.link)
+                        .toolbar {
+                            ToolbarItem(placement: .cancellationAction) {
+                                Button("Close") { self.proving = nil }
+                            }
+                        }
+                        .closesOnEscape { self.proving = nil }
+                }
+                .frame(idealHeight: cardHeight + (proving.link.card?.signIn == nil ? 0 : signInHeight))
+                .presentationDetentsFittingContentOnIPad([.large])
+            }
+    }
+
+    private func shown(inCard: Bool) -> Binding<ProfileLinkProving?> {
+        Binding(
+            get: { proving?.inCard == inCard ? proving : nil },
+            set: { if $0 == nil, proving?.inCard == inCard { proving = nil } }
+        )
+    }
+}
+
+/// "Prove it's yours": the line to put on the page, then "Check now". Pushed inside the editor's own stack; on an iPad in
+/// a card over it.
 struct ProfileLinkProofView: View {
     let model: ProfilePieceEditorModel
     let link: ProfilePieceEditorModel.Link
@@ -128,7 +190,7 @@ struct ProfileLinkProofView: View {
             }
             .accessibilityIdentifier("profileLinkSignIn")
             if let terms = site.terms, let url = URL(string: terms.url), url.scheme == "https" {
-                Link(terms.text, destination: url).scaledFont(13).frame(minHeight: 44)
+                Link(terms.text, destination: url).scaledFont(13).frame(minHeight: 44).pointerHighlightsWords()
             }
         }
     }
@@ -149,6 +211,7 @@ struct ProfileLinkProofView: View {
                 }
                 .scaledFont(14, weight: .semibold)
                 .frame(minWidth: 44, minHeight: 44)
+                .pointerHighlightsWords()
             }
             .padding(Spacing.s3)
             .background(Theme.Color.appSurfaceSunken, in: RoundedRectangle(cornerRadius: 12, style: .continuous))

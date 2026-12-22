@@ -47,6 +47,7 @@ struct StartPollFormView: View {
                 scheduleGroup
             }
         )
+        .livePreview { StartPollPreview(viewModel: viewModel) }
         .formShakeOnChange(of: viewModel.shakeTrigger)
         .overlay(alignment: .bottom) { toastOverlay }
         .task { await viewModel.loadMembers() }

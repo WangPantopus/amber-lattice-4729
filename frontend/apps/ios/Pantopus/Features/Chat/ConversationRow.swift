@@ -15,6 +15,7 @@ import UIKit
 /// Single row in the chat list.
 public struct ConversationRow: View {
     @Environment(\.selectedConversationRowId) private var selectedRowId
+    @Environment(\.chatOpensBesideList) private var opensBeside
     private let content: ConversationRowContent
     private let onTap: @MainActor () -> Void
 
@@ -32,9 +33,10 @@ public struct ConversationRow: View {
             }
             .padding(.horizontal, Spacing.s4)
             .padding(.vertical, Spacing.s4)
+            .listRowEffects(id: content.id)
             .background(rowBackground)
             .overlay(alignment: .leading) {
-                if content.pinned {
+                if showsPinned {
                     Rectangle()
                         .fill(Theme.Color.primary600)
                         .frame(width: 3)
@@ -54,6 +56,7 @@ public struct ConversationRow: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+        .opensInOwnWindow(content.windowRoomId.map { .chat(roomID: $0, title: content.displayName) })
         .accessibilityElement(children: .combine)
         .accessibilityLabel(accessibilityLabel)
         .accessibilityAddTraits(isSelected ? [.isButton, .isSelected] : .isButton)
@@ -65,11 +68,16 @@ public struct ConversationRow: View {
         selectedRowId == content.id
     }
 
+    /// The pinned row's rail and tint. Beside an open chat they would read as the open row's, so there the star says it.
+    private var showsPinned: Bool {
+        content.pinned && !opensBeside
+    }
+
     private var rowBackground: some View {
         Group {
             if isSelected {
                 Theme.Color.primary100
-            } else if content.pinned {
+            } else if showsPinned {
                 Theme.Color.primary50.opacity(0.5)
             } else {
                 Theme.Color.appSurface
@@ -447,6 +455,7 @@ public struct SwipeableConversationRow: View {
             .background(tint)
         }
         .buttonStyle(.plain)
+        .pointerLift(cornerRadius: 0)
         .accessibilityIdentifier(id)
     }
 

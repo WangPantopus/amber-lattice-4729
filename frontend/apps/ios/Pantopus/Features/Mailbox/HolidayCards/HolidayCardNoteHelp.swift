@@ -216,6 +216,7 @@ struct HolidayCardNoteHelpSheet: View {
     let onWrite: () -> Void
     let onUse: (String) -> Void
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @FocusState private var typing: Bool
 
     var body: some View {
@@ -227,18 +228,11 @@ struct HolidayCardNoteHelpSheet: View {
                     .foregroundStyle(MailPaper.cardTextSoft)
                     .fixedSize(horizontal: false, vertical: true)
                     .accessibilityIdentifier("sendCardNoteFor")
-                mention
-                if case let .ideas(notes) = help.state {
-                    ForEach(notes) { idea(_: $0) }
+                NoteHelpLayout(splits: WideLayout.isBigScreen && !dynamicTypeSize.isAccessibilitySize, spacing: Spacing.s3) {
+                    mention
+                    answer
+                    action
                 }
-                if case let .failed(message) = help.state {
-                    Text(message)
-                        .font(.system(size: 14, weight: .semibold))
-                        .foregroundStyle(MailPaper.wax)
-                        .fixedSize(horizontal: false, vertical: true)
-                        .accessibilityIdentifier("sendCardNoteFailed")
-                }
-                action
                 Text("Written by Pantopus AI. Pick one, then make it sound like you.")
                     .font(.system(size: 13))
                     .foregroundStyle(MailPaper.cardTextSoft)
@@ -270,6 +264,37 @@ struct HolidayCardNoteHelpSheet: View {
             }
             .buttonStyle(.plain)
             .accessibilityIdentifier("sendCardNoteClose")
+        }
+    }
+
+    /// What came back: the notes to pick from, or why there are none.
+    private var answer: some View {
+        VStack(alignment: .leading, spacing: Spacing.s3) {
+            if case let .ideas(notes) = help.state { ideas(notes) }
+            if case let .failed(message) = help.state {
+                Text(message)
+                    .font(.system(size: 14, weight: .semibold))
+                    .foregroundStyle(MailPaper.wax)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .accessibilityIdentifier("sendCardNoteFailed")
+            }
+        }
+    }
+
+    /// One under the other on a phone; side by side, to compare, where the card holds them across (an iPad, the open Duo).
+    @ViewBuilder private func ideas(_ notes: [HolidayCardNoteIdea]) -> some View {
+        if WideLayout.mayBeBigScreen, !dynamicTypeSize.isAccessibilitySize {
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: Spacing.s3) {
+                    ForEach(notes) { idea($0, beside: true) }
+                }
+                .fixedSize(horizontal: false, vertical: true)
+                VStack(alignment: .leading, spacing: Spacing.s3) {
+                    ForEach(notes) { idea($0) }
+                }
+            }
+        } else {
+            ForEach(notes) { idea($0) }
         }
     }
 
@@ -321,9 +346,17 @@ struct HolidayCardNoteHelpSheet: View {
         }
     }
 
-    /// One note, in the card's hand, with its letters and "Use this one".
-    private func idea(_ note: HolidayCardNoteIdea) -> some View {
-        VStack(alignment: .leading, spacing: Spacing.s2) {
+    /// One note, in the card's hand, with its letters and "Use this one"; `beside` the others, those stand at its foot.
+    private func idea(_ note: HolidayCardNoteIdea, beside: Bool = false) -> some View {
+        let letters = Text("\(HolidayCardNote.letters(note.text)) of \(limit) letters")
+            .font(.system(size: 13))
+            .foregroundStyle(MailPaper.cardTextSoft)
+        let use = HolidayCardPaperButton(title: "Use this one", isPressed: false, fullWidth: beside) {
+            onUse(note.text)
+            dismiss()
+        }
+        .accessibilityIdentifier("sendCardNoteUse-\(note.tone)")
+        return VStack(alignment: .leading, spacing: Spacing.s2) {
             Text(HolidayCardNoteHelp.toneName(note.tone).uppercased())
                 .font(.system(size: 12, weight: .semibold))
                 .tracking(1)
@@ -335,22 +368,82 @@ struct HolidayCardNoteHelpSheet: View {
                 .foregroundStyle(MailPaper.cardInk)
                 .fixedSize(horizontal: false, vertical: true)
                 .accessibilityIdentifier("sendCardNoteText-\(note.tone)")
-            HStack {
-                Text("\(HolidayCardNote.letters(note.text)) of \(limit) letters")
-                    .font(.system(size: 13))
-                    .foregroundStyle(MailPaper.cardTextSoft)
-                Spacer(minLength: Spacing.s2)
-                HolidayCardPaperButton(title: "Use this one", isPressed: false) {
-                    onUse(note.text)
-                    dismiss()
+            if beside {
+                Spacer(minLength: Spacing.s0)
+                letters
+                use
+            } else {
+                HStack {
+                    letters
+                    Spacer(minLength: Spacing.s2)
+                    use
                 }
-                .accessibilityIdentifier("sendCardNoteUse-\(note.tone)")
             }
         }
         .padding(Spacing.s3)
-        .frame(maxWidth: .infinity, alignment: .leading)
+        .frame(
+            minWidth: beside ? Self.noteWidth : nil,
+            idealWidth: beside ? Self.noteWidth : nil,
+            maxWidth: .infinity,
+            maxHeight: beside ? .infinity : nil,
+            alignment: beside ? .topLeading : .leading
+        )
         .background(MailPaper.cardField, in: RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
         .overlay(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous).strokeBorder(MailPaper.cardFieldEdge, lineWidth: 1))
         .accessibilityElement(children: .contain)
+    }
+
+    /// The narrowest of three notes side by side: the open Duo's sheet (about 650 pt) holds them.
+    private static let noteWidth: CGFloat = 190
+}
+
+/// The sheet's three parts, the field, what came back and the button: one under the other in that order (a phone), or,
+/// where the card is wide, the button beside the field and what came back under both. The same views either way, so
+/// folding or resizing keeps what is typed.
+private struct NoteHelpLayout: Layout {
+    let splits: Bool
+    let spacing: CGFloat
+    private static let minimumWidth: CGFloat = 560
+    private static let buttonWidth: CGFloat = 200
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache _: inout ()) -> CGSize {
+        let width = proposal.width ?? MailPadLayout.sheetColumn
+        return CGSize(width: width, height: frames(subviews, width: width).map(\.maxY).max() ?? 0)
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal _: ProposedViewSize, subviews: Subviews, cache _: inout ()) {
+        for (subview, frame) in zip(subviews, frames(subviews, width: bounds.width)) {
+            subview.place(
+                at: CGPoint(x: bounds.minX + frame.minX, y: bounds.minY + frame.minY),
+                anchor: .topLeading,
+                proposal: ProposedViewSize(width: frame.width, height: nil)
+            )
+        }
+    }
+
+    private func frames(_ subviews: Subviews, width: CGFloat) -> [CGRect] {
+        func fitted(_ subview: LayoutSubview, _ width: CGFloat) -> CGFloat {
+            subview.sizeThatFits(ProposedViewSize(width: width, height: nil)).height
+        }
+        guard splits, width >= Self.minimumWidth, subviews.count == 3 else {
+            var bottom: CGFloat = 0
+            return subviews.map { subview in
+                let height = fitted(subview, width)
+                // A part with nothing in it (no notes yet) takes no gap either.
+                let top = bottom + (height > 0 && bottom > 0 ? spacing : 0)
+                bottom = top + height
+                return CGRect(x: 0, y: top, width: width, height: height)
+            }
+        }
+        let field = width - Self.buttonWidth - spacing
+        let fieldHeight = fitted(subviews[0], field)
+        let buttonHeight = fitted(subviews[2], Self.buttonWidth)
+        let answerHeight = fitted(subviews[1], width)
+        let row = max(fieldHeight, buttonHeight)
+        return [
+            CGRect(x: 0, y: row - fieldHeight, width: field, height: fieldHeight),
+            CGRect(x: 0, y: row + (answerHeight > 0 ? spacing : 0), width: width, height: answerHeight),
+            CGRect(x: field + spacing, y: row - buttonHeight, width: Self.buttonWidth, height: buttonHeight)
+        ]
     }
 }

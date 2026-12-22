@@ -4,54 +4,76 @@ struct HomeTaskRecurrenceView: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.scenePhase) private var scenePhase
     @State var model: HomeTaskRecurrenceViewModel
+    /// Beside its task on a big screen (`HouseholdTaskBesideSchedule`): no bar of its own, and nothing to close.
+    var isPane = false
+    /// The schedule was changed here.
+    var onChanged: (() -> Void)?
     @State private var isVisible = false
     @State private var showTimezone = false
 
     var body: some View {
-        NavigationStack {
-            Form {
-                if !model.isCurrent {
-                    Text("Your session changed. Reopen the task to continue.")
-                } else if !model.isActive {
-                    Text("Schedule content is hidden.")
-                } else {
-                    if model.loading || model.busy { ProgressView("Checking schedule…") }
-                    if let error = model
-                        .error { Text(error).foregroundStyle(Theme.Color.error).accessibilityIdentifier("homeTaskRecurrence.error") }
-                    if let task = model.task, let state = model.state {
-                        Section {
-                            Text(task.title).font(.headline)
-                            if let due = task.dueAt {
-                                let date = HomeTaskRecurrenceDate.label(due, timezone: model.timezone)
-                                Text("The saved task is the first occurrence: \(date).")
-                            } else { Text("Save a due date on this task before starting repeats.") }
+        if isPane {
+            schedule
+        } else {
+            NavigationStack {
+                schedule
+                    .navigationTitle("Repeat schedule")
+                    .navigationBarTitleDisplayMode(.inline)
+                    .toolbar {
+                        ToolbarItem(placement: .cancellationAction) {
+                            Button("Close") {
+                                model.suspend()
+                                dismiss()
+                            }.accessibilityIdentifier("homeTaskRecurrence.close")
                         }
-                        Section("Current schedule") {
-                            Text(status(state.configuration)).accessibilityIdentifier("homeTaskRecurrence.status")
-                            if let config = state.configuration, config.generatedCount > 0 {
-                                Text("Tasks created by this schedule: \(config.generatedCount)")
-                            }
-                        }
-                        if let pending = model.pending { recovery(pending) } else { controls(state) }
-                        if !state.canManage { Text("You can view this schedule, but you cannot change it.") }
                     }
-                    Button("Reload repeat settings") { Task { await model.load() } }
-                        .disabled(model.busy || model.loading).accessibilityIdentifier("homeTaskRecurrence.reload")
-                }
             }
-            .navigationTitle("Repeat schedule")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    Button("Close") {
-                        model.suspend()
-                        dismiss()
-                    }.accessibilityIdentifier("homeTaskRecurrence.close")
+        }
+    }
+
+    @ViewBuilder private var parts: some View {
+        if !model.isCurrent {
+            Text("Your session changed. Reopen the task to continue.")
+        } else if !model.isActive {
+            Text("Schedule content is hidden.")
+        } else {
+            if model.loading || model.busy { ProgressView("Checking schedule…") }
+            if let error = model
+                .error { Text(error).foregroundStyle(Theme.Color.error).accessibilityIdentifier("homeTaskRecurrence.error") }
+            if let task = model.task, let state = model.state {
+                Section {
+                    // Beside the task its title stands there.
+                    if !isPane { Text(task.title).font(.headline) }
+                    if let due = task.dueAt {
+                        let date = HomeTaskRecurrenceDate.label(due, timezone: model.timezone)
+                        Text("The saved task is the first occurrence: \(date).")
+                    } else { Text("Save a due date on this task before starting repeats.") }
+                } header: {
+                    if isPane { Text("Repeat schedule") }
                 }
+                Section("Current schedule") {
+                    Text(status(state.configuration)).accessibilityIdentifier("homeTaskRecurrence.status")
+                    if let config = state.configuration, config.generatedCount > 0 {
+                        Text("Tasks created by this schedule: \(config.generatedCount)")
+                    }
+                }
+                if let pending = model.pending { recovery(pending) } else { controls(state) }
+                if !state.canManage { Text("You can view this schedule, but you cannot change it.") }
             }
+            Button("Reload repeat settings") { Task { await model.load() } }
+                .disabled(model.busy || model.loading).accessibilityIdentifier("homeTaskRecurrence.reload")
+        }
+    }
+
+    private var schedule: some View {
+        Form { parts }
             .accessibilityIdentifier("homeTaskRecurrence")
+            .onChange(of: model.state?.revision) { before, now in
+                // A change saved here; a read starts from none.
+                if before != nil, now != nil { onChanged?() }
+            }
             .onAppear { isVisible = true }
-            .task { await model.activate(ifCurrent: model.activationRevision) }
+            .task { await model.activate(ifCurrent: model.activationRevision, keepsPicked: isPane) }
             .onDisappear { isVisible = false
                 model.suspend()
             }
@@ -78,10 +100,9 @@ struct HomeTaskRecurrenceView: View {
                 )
                 // A card sized for this short form in the middle of an iPad window (the height is set: a Form or stack
                 // doesn't pass its content's height to the card); the full sheet on phones, as before.
-                .frame(idealHeight: 560)
+                .cardIdealHeight(560)
                 .presentationDetentsFittingContentOnIPad([.large])
             }
-        }
     }
 
     private func controls(_ state: HomeTaskRecurrenceState) -> some View {
@@ -147,7 +168,7 @@ struct HomeTaskRecurrenceView: View {
         let revision = model.activationRevision
         Task {
             guard isVisible, scenePhase == .active else { return }
-            await model.activate(ifCurrent: revision)
+            await model.activate(ifCurrent: revision, keepsPicked: isPane)
         }
     }
 }

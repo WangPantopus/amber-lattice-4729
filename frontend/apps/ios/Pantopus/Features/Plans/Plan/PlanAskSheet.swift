@@ -54,6 +54,7 @@ struct PlanAskSheet: View {
                 .planButton(.primary)
                 .disabled(!canSend || isSending)
                 .accessibilityIdentifier("planAskSend")
+                .sendsOnCommandReturn(enabled: canSend && !isSending, perform: send)
             }
             .padding(.horizontal, Spacing.s4)
             .padding(.top, Spacing.s5)
@@ -104,6 +105,7 @@ struct PlanAskSheet: View {
             }
             .buttonStyle(.plain)
             .accessibilityLabel("Close")
+            .closesOnEscape(enabled: note == (previous?.note ?? "") && !isSending) { dismiss() }
         }
     }
 
@@ -264,6 +266,9 @@ struct PlanAskSheet: View {
     }
 
     private func send() {
+        guard !isSending else { return }
+        isSending = true
+        failed = nil
         let trimmed = note.trimmingCharacters(in: .whitespacesAndNewlines)
         let body = card.kind == .playdate
             ? AskToJoinBody(
@@ -275,11 +280,13 @@ struct PlanAskSheet: View {
             )
             : AskToJoinBody(partySize: partySize, note: trimmed.isEmpty ? nil : trimmed)
         Task {
-            isSending = true
-            failed = nil
-            let failure = await onSend(body)
-            isSending = false
-            if let failure { failed = failure } else { dismiss() }
+            if let failure = await onSend(body) {
+                failed = failure
+                isSending = false
+            } else {
+                // Still sending while the sheet goes, so the request goes once.
+                dismiss()
+            }
         }
     }
 }

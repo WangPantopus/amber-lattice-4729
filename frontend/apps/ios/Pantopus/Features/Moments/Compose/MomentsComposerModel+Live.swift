@@ -120,6 +120,14 @@ extension MomentsComposerModel {
               draft == .video(url), !marking.isOpen, marking.marks.isEmpty, marking.placement == nil else { return }
         let aspect = shown.size.width / max(shown.size.height, 1)
         use(marked: url, video: shown, MomentMarks(), placement: .cover(aspect: aspect))
+        framedVideo = url
+    }
+
+    /// The camera's video, still where `keepToTallFrame` put it.
+    var isAsFramed: Bool {
+        guard WideLayout.mayBeBigScreen, case let .video(url) = draft, url == framedVideo,
+              let placement = marking.placement, let shown = marking.video?.size else { return false }
+        return placement.isCover(aspect: shown.width / max(shown.height, 1))
     }
 
     /// The camera made the draft just now: keep when and where, and ask the weather where it isn't home.

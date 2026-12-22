@@ -45,19 +45,36 @@ struct NavigationMenuButton: View {
                         .background(Circle().fill(.regularMaterial))
                         .shadow(color: .black.opacity(0.12), radius: 5, x: 0, y: 2)
                         .contentShape(Circle())
+                        .pointerLift(cornerRadius: Radii.pill)
                 } else {
                     Icon(.menu, size: 20, color: Theme.Color.appText)
                         .frame(width: 44, height: 44)
                         .contentShape(Rectangle())
+                        .pointerHighlight()
                 }
             }
             .buttonStyle(.plain)
             .accessibilityLabel("Menu")
-            .accessibilityHint(rootTabs.sidebarFits ? (rootTabs.sidebarFolded ? "Shows the menu" : "Hides the menu") : "")
+            .accessibilityHint(rootTabs.menuHint)
             .accessibilityIdentifier(accessibilityIdentifier)
             // Every tab's first screen carries this button: the guidance pointer "Menu" rings it.
             .guidanceAnchor(.tipMenu)
         }
+    }
+}
+
+extension View {
+    /// What ☰ does where the menu is a sidebar, on a menu button a screen draws itself. Before sign-in there's no menu.
+    func menuButtonHint() -> some View {
+        modifier(MenuButtonHint())
+    }
+}
+
+private struct MenuButtonHint: ViewModifier {
+    @Environment(RootTabModel.self) private var rootTabs: RootTabModel?
+
+    func body(content: Content) -> some View {
+        content.accessibilityHint(rootTabs?.menuHint ?? "")
     }
 }
 
@@ -83,10 +100,12 @@ struct MessagesButton: View {
                             .background(Circle().fill(.regularMaterial))
                             .shadow(color: .black.opacity(0.12), radius: 5, x: 0, y: 2)
                             .contentShape(Circle())
+                            .pointerLift(cornerRadius: Radii.pill)
                     } else {
                         MessagesGlyph(unread: rootTabs.messagesBadge > 0)
                             .frame(width: 44, height: 44)
                             .contentShape(Rectangle())
+                            .pointerHighlight()
                     }
                 }
                 .overlay(alignment: .topLeading) {

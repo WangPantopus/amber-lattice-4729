@@ -125,6 +125,7 @@ public struct ToastView: View {
                     .padding(.horizontal, Spacing.s1)
                     .frame(minHeight: 28)
                     .contentShape(Rectangle())
+                    .pointerHighlight(cornerRadius: Radii.pill)
                     .hitArea(horizontal: 6, vertical: 8)
             }
             .buttonStyle(.plain)

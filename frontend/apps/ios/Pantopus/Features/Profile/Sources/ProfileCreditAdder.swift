@@ -46,6 +46,7 @@ struct ProfileEditorCredits: View {
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
+                .pointerRowHover(cornerRadius: 16)
                 .accessibilityIdentifier("profileAddCredit")
             }
             .background(Theme.Color.appSurface, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
@@ -74,6 +75,7 @@ struct ProfileEditorCredits: View {
                 Button("Take them off", role: .destructive) { Task { await model.removeCredit(credit) } }
             } label: {
                 Icon(.moreHorizontal, size: 18, color: Theme.Color.appTextSecondary).frame(width: 44, height: 44)
+                    .pointerHighlight(cornerRadius: Radii.pill)
             }
             .accessibilityLabel("More for \(credit.party.name ?? "this name")")
         }
@@ -301,6 +303,7 @@ struct ProfileCreditAdder: View {
                     Button("Change") { self.pick = nil }
                         .scaledFont(15)
                         .frame(minHeight: 44)
+                        .pointerHighlightsWords()
                 }
             }
             VStack(alignment: .leading, spacing: Spacing.s2) {
@@ -393,6 +396,7 @@ struct ProfileCreditAdder: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+        .pointerRowHover(cornerRadius: 16)
         .accessibilityAddTraits(picked ? .isSelected : [])
     }
 }

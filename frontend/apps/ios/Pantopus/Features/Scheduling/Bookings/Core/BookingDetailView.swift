@@ -17,6 +17,9 @@ struct BookingDetailView: View {
     @Environment(\.dismiss) private var dismiss
     /// Beside its list, where a row read since would show that this page is old.
     @Environment(\.isOpenedBesideList) private var isBesideList
+    /// The inbox it is open beside, which goes on to the next request once this one is answered and left alone.
+    @Environment(BookingsInboxViewModel.self) private var inbox: BookingsInboxViewModel?
+    @Environment(\.mainButtonKind) private var mainButtonKind
 
     init(viewModel: BookingDetailViewModel) {
         _viewModel = State(wrappedValue: viewModel)
@@ -29,6 +32,8 @@ struct BookingDetailView: View {
             content
                 .notBesideList()
         }
+        // On the whole window, or the whole pane beside the list, loading too.
+        .wideColumnsScreen()
         .background(Theme.Color.appBg)
         .navigationBarBackButtonHidden(true)
         .toolbar(.hidden, for: .navigationBar)
@@ -38,6 +43,9 @@ struct BookingDetailView: View {
         .onMoneyChanged { if isBesideList { await viewModel.reread() } }
         .refreshesBookingsOnClose()
         .tellsListBeside(booking: viewModel.detail)
+        .onChange(of: viewModel.hasSomethingOpen) { _, isOpen in
+            if isOpen { inbox?.openedIsUsed(viewModel.bookingId) }
+        }
         .offlineBanner(isOffline: !NetworkMonitor.shared.isOnline)
         .sheet(item: $viewModel.activeSheet) { sheet in
             BookingActionSheetView(
@@ -47,7 +55,11 @@ struct BookingDetailView: View {
                 cancelText: viewModel.detail?.cancelText,
                 knowsDetail: viewModel.detail != nil,
                 quoteVisit: viewModel.detail?.quoteVisit,
-                onCompleted: { await viewModel.handleSheetCompleted() },
+                onCompleted: {
+                    // Not one swiped down before it went through: they have gone on with this booking, so it stays.
+                    if sheet.isAnswer, viewModel.activeSheet == sheet { inbox?.openedIsAnswered(viewModel.bookingId) }
+                    await viewModel.handleSheetCompleted()
+                },
                 onSwitchToReschedule: viewModel.rescheduler
             )
             .notBesideList()
@@ -73,6 +85,7 @@ struct BookingDetailView: View {
             .buttonStyle(.plain)
             .accessibilityLabel("Back")
             .backHiddenBesideList()
+            if let inbox { BookingQueueSteps(inbox: inbox) }
             Spacer()
             if viewModel.booking != nil {
                 SchedulingStatusPill(viewModel.status)
@@ -147,12 +160,13 @@ struct BookingDetailView: View {
                         timelineCard.schedulingSection(.trailing, order: 8, spacing: Spacing.s3)
                     }
                 }
-                .padding(.horizontal, Spacing.s4)
+                .wideColumnsMargins()
                 .padding(.top, Spacing.s4)
                 .padding(.bottom, viewModel.hasDock ? 110 : Spacing.s8)
             }
             // Its own task: a redraw cancels the pull's, and with it the read.
             .refreshable { await Task { await viewModel.refresh() }.value }
+            .onScrollByHand { inbox?.openedIsUsed(viewModel.bookingId) }
             .task(id: booking.hostUserId) { await viewModel.readAssigned() }
             .task { await viewModel.readAccess() }
             if viewModel.hasDock || viewModel.hasConflict {
@@ -183,7 +197,8 @@ struct BookingDetailView: View {
                 .strokeBorder(Theme.Color.warningLight, lineWidth: 1)
         )
         .clipShape(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
-        .padding(.horizontal, Spacing.s4)
+        // As wide as the buttons under it.
+        .dockedAction(margin: Spacing.s4)
         .padding(.bottom, Spacing.s3)
         .accessibilityIdentifier("scheduling.bookingDetail.conflictBanner")
     }
@@ -293,10 +308,7 @@ struct BookingDetailView: View {
 
     private func dockBar(@ViewBuilder _ content: () -> some View) -> some View {
         HStack(spacing: Spacing.s2) { content() }
-            // On an iPad the buttons keep a button's width; half folded like a book, they sit beside the Duo's fold.
-            .padBottomActionWidth()
-            .besideFold()
-            .padding(.horizontal, Spacing.s4)
+            .dockedAction(margin: Spacing.s4)
             .padding(.top, Spacing.s3)
             .padding(.bottom, Spacing.s5)
             .background(Theme.Color.appSurface)
@@ -340,9 +352,12 @@ struct BookingDetailView: View {
         }
         .buttonStyle(.plain)
     }
+}
 
+extension BookingDetailView {
     /// Filled primary button — design `BtnPrimary`: always the brand
-    /// `PRIMARY` (`blue600`), never the owner accent.
+    /// `PRIMARY` (`blue600`), never the owner accent. Beside the list on
+    /// Business Mode's own tab it is violet, as the row's Approve next to it.
     private func dockPrimary(title: String, icon: PantopusIcon, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             HStack(spacing: Spacing.s1) {
@@ -351,25 +366,28 @@ struct BookingDetailView: View {
             }
             .foregroundStyle(Theme.Color.appTextInverse)
             .frame(maxWidth: .infinity, minHeight: 46)
-            .background(Theme.Color.primarySolid)
+            .background(mainButtonKind == .business ? Theme.Color.businessSolid : Theme.Color.primarySolid)
             .clipShape(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
         }
         .buttonStyle(.plain)
     }
-}
 
-extension BookingDetailView {
     private var loadingView: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: Spacing.s3) {
-                Shimmer(width: 200, height: 20)
-                Shimmer(width: 150, height: 12)
-                Shimmer(width: 90, height: 22, cornerRadius: Radii.pill)
-                ForEach(0..<3, id: \.self) { _ in
+            // In the booking's two columns where they fit; elsewhere one column in this order.
+            WideColumns {
+                Shimmer(width: 200, height: 20).schedulingSection(.leading, order: 0)
+                Shimmer(width: 150, height: 12).schedulingSection(.leading, order: 1, spacing: Spacing.s3)
+                Shimmer(width: 90, height: 22, cornerRadius: Radii.pill).schedulingSection(.leading, order: 2, spacing: Spacing.s3)
+                ForEach(0..<3, id: \.self) { index in
                     Shimmer(height: 72, cornerRadius: Radii.xl)
+                        .schedulingSection(index < 2 ? .leading : .trailing, order: 3 + index, spacing: Spacing.s3)
                 }
+                SchedulingSplitOnly { Shimmer(height: 140, cornerRadius: Radii.xl).padding(.top, Spacing.s3) }
+                    .schedulingSection(.trailing, order: 6, isFirst: true)
             }
-            .padding(Spacing.s4)
+            .wideColumnsMargins()
+            .padding(.vertical, Spacing.s4)
         }
         .accessibilityLabel("Loading booking")
     }

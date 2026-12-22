@@ -55,6 +55,8 @@ public struct ReserveSlotSheet: View {
     @State private var hasArrivalTime = false
     @State private var noteToRecipient = ""
     @State private var errorMessage: String?
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     public init(
         selection: ReserveSheetSelection,
@@ -92,31 +94,103 @@ public struct ReserveSlotSheet: View {
     public var body: some View {
         VStack(spacing: Spacing.s0) {
             header
-            ScrollView {
-                VStack(alignment: .leading, spacing: Spacing.s3) {
-                    if !recipientDetailsAvailable {
-                        errorBox("Recipient details need to be checked before you sign up.")
-                        Button("Retry recipient details", action: onRetryRecipientDetails)
-                            .accessibilityIdentifier("supportTrainRetryRecipientDetails")
-                    }
-                    switch step {
-                    case .date: dateStep
-                    case .mode: modeStep
-                    case .details: detailsStep
-                    case .confirm: confirmStep
-                    case .success: successStep
-                    }
-                    if let errorMessage {
-                        errorBox(errorMessage)
-                    }
+            if step == .date, let days = calendarDays {
+                // The calendar beside the dates where the sheet holds both, else the dates alone.
+                ViewThatFits(in: .horizontal) {
+                    datesBesideCalendar(days)
+                    stepScroll
                 }
-                .padding(Spacing.s5)
+            } else {
+                stepScroll
             }
             footer
         }
         .background(Theme.Color.appBg)
         .accessibilityIdentifier("supportTrainReserveSheet")
         .interactiveDismissDisabled(hasEnteredInput)
+        // A keyboard's Command-Return is the button at the bottom; Esc the X, while there is nothing to lose.
+        .sendsOnCommandReturn(primaryLabel, enabled: primaryEnabled) { Task { await advance() } }
+        .closesOnEscape(enabled: !hasEnteredInput, perform: onClose)
+    }
+
+    private var stepScroll: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: Spacing.s3) {
+                recipientNotice
+                switch step {
+                case .date: dateStep
+                case .mode: modeStep
+                case .details: detailsStep
+                case .confirm: confirmStep
+                case .success: successStep
+                }
+                if let errorMessage {
+                    errorBox(errorMessage)
+                }
+            }
+            // On a card as wide as the calendar and the dates, the short steps stand over their buttons.
+            .frame(maxWidth: WideLayout.isBigScreen ? Self.stepWidth : nil, alignment: .leading)
+            .frame(maxWidth: WideLayout.isBigScreen ? .infinity : nil)
+            .padding(Spacing.s5)
+        }
+    }
+
+    /// As wide as the buttons under it (`padBottomActionWidth()`).
+    private static let stepWidth: CGFloat = 560
+
+    @ViewBuilder private var recipientNotice: some View {
+        if !recipientDetailsAvailable {
+            errorBox("Recipient details need to be checked before you sign up.")
+            Button("Retry recipient details", action: onRetryRecipientDetails)
+                .accessibilityIdentifier("supportTrainRetryRecipientDetails")
+        }
+    }
+
+    /// The train's dates for the calendar, on an iPad and a Duo (open: folded, the sheet has no room for it).
+    private var calendarDays: ReserveOpenDays? {
+        WideLayout.mayBeBigScreen && !dynamicTypeSize.isAccessibilitySize ? ReserveOpenDays(options, context: context) : nil
+    }
+
+    /// The first step on a big screen: the calendar stays in view while the dates beside it scroll, and a date picked
+    /// in one shows in the other. Half the sheet each, so the open Duo's fold is between them.
+    private func datesBesideCalendar(_ days: ReserveOpenDays) -> some View {
+        HStack(alignment: .top, spacing: Spacing.s4) {
+            ScrollView {
+                VStack(alignment: .leading, spacing: Spacing.s3) {
+                    recipientNotice
+                    stepTitle("Which date can you take?")
+                    ReserveDateCalendar(days: days, slotId: $slotId)
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.leading, Spacing.s5)
+                .padding(.vertical, Spacing.s5)
+            }
+            .scrollBounceBehavior(.basedOnSize)
+            .frame(
+                minWidth: TrainMonthCalendar.narrowest + Spacing.s5,
+                idealWidth: TrainMonthCalendar.narrowest + Spacing.s5,
+                maxWidth: .infinity
+            )
+            ScrollViewReader { proxy in
+                ScrollView {
+                    VStack(alignment: .leading, spacing: Spacing.s2) {
+                        dateCards(keepsCheckRoom: true)
+                        if let errorMessage {
+                            errorBox(errorMessage)
+                        }
+                    }
+                    .padding(.vertical, Spacing.s5)
+                    .padding(.trailing, Spacing.s5)
+                }
+                .onAppear { if let slotId { proxy.scrollTo(slotId) } }
+                .onChange(of: slotId) { _, chosen in
+                    guard let chosen else { return }
+                    withAnimation(reduceMotion ? nil : .easeOut(duration: 0.2)) { proxy.scrollTo(chosen) }
+                }
+            }
+            // The narrowest a date reads well in; both fit a sheet from 540 pt.
+            .frame(minWidth: 240, idealWidth: 240, maxWidth: .infinity)
+        }
     }
 
     // MARK: - Chrome
@@ -127,6 +201,7 @@ public struct ReserveSlotSheet: View {
                 Icon(.x, size: 20, color: Theme.Color.appText)
                     .frame(width: 44, height: 44)
                     .contentShape(Rectangle())
+                    .pointerHighlight(cornerRadius: Radii.pill)
             }
             .buttonStyle(.plain)
             .accessibilityLabel("Close")
@@ -163,23 +238,29 @@ public struct ReserveSlotSheet: View {
     private var dateStep: some View {
         VStack(alignment: .leading, spacing: Spacing.s2) {
             stepTitle("Which date can you take?")
-            ForEach(options) { option in
-                selectableCard(
-                    isSelected: option.id == slotId,
-                    identifier: "supportTrainReserveDate-\(option.id)"
-                ) {
-                    slotId = option.id
-                } label: {
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(option.dateLabel)
-                            .font(.system(size: 15, weight: .semibold))
-                            .foregroundStyle(Theme.Color.appText)
-                        Text([option.slotLabel, option.windowLabel].compactMap { $0 }.joined(separator: " · "))
-                            .font(.system(size: 12.5))
-                            .foregroundStyle(Theme.Color.appTextSecondary)
-                    }
+            dateCards()
+        }
+    }
+
+    private func dateCards(keepsCheckRoom: Bool = false) -> some View {
+        ForEach(options) { option in
+            selectableCard(
+                isSelected: option.id == slotId,
+                keepsCheckRoom: keepsCheckRoom,
+                identifier: "supportTrainReserveDate-\(option.id)"
+            ) {
+                slotId = option.id
+            } label: {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(option.dateLabel)
+                        .font(.system(size: 15, weight: .semibold))
+                        .foregroundStyle(Theme.Color.appText)
+                    Text([option.slotLabel, option.windowLabel].compactMap { $0 }.joined(separator: " · "))
+                        .font(.system(size: 12.5))
+                        .foregroundStyle(Theme.Color.appTextSecondary)
                 }
             }
+            .id(option.id)
         }
     }
 
@@ -198,23 +279,27 @@ public struct ReserveSlotSheet: View {
                     .pantopusTextStyle(.body)
                     .foregroundStyle(Theme.Color.appTextSecondary)
                     .accessibilityIdentifier("supportTrainReserveNoModes")
-            }
-            ForEach(availableModes, id: \.self) { option in
-                selectableCard(
-                    isSelected: option == mode,
-                    identifier: "supportTrainReserveMode-\(option.rawValue)"
-                ) {
-                    mode = option
-                } label: {
-                    HStack(spacing: Spacing.s3) {
-                        Icon(
-                            option.icon,
-                            size: 20,
-                            color: option == mode ? Theme.Color.primaryInk : Theme.Color.appTextSecondary
-                        )
-                        Text(option.label)
-                            .font(.system(size: 15, weight: option == mode ? .semibold : .regular))
-                            .foregroundStyle(Theme.Color.appText)
+            } else {
+                // Side by side where the sheet holds two.
+                FittingColumns(minimum: 220, spacing: Spacing.s2) {
+                    ForEach(availableModes, id: \.self) { option in
+                        selectableCard(
+                            isSelected: option == mode,
+                            identifier: "supportTrainReserveMode-\(option.rawValue)"
+                        ) {
+                            mode = option
+                        } label: {
+                            HStack(spacing: Spacing.s3) {
+                                Icon(
+                                    option.icon,
+                                    size: 20,
+                                    color: option == mode ? Theme.Color.primaryInk : Theme.Color.appTextSecondary
+                                )
+                                Text(option.label)
+                                    .font(.system(size: 15, weight: option == mode ? .semibold : .regular))
+                                    .foregroundStyle(Theme.Color.appText)
+                            }
+                        }
                     }
                 }
             }
@@ -239,26 +324,23 @@ public struct ReserveSlotSheet: View {
         VStack(alignment: .leading, spacing: Spacing.s2) {
             stepTitle("Any details? (optional)")
             if mode == .cook || mode == .takeout {
-                fieldLabel(mode == .cook ? "What are you making?" : "Dish name")
-                TextField("e.g. Chicken soup", text: $dishTitle)
-                    .textFieldStyle(.plain)
-                    .padding(Spacing.s3)
-                    .typesInFieldOnTap()
-                    .background(Theme.Color.appSurfaceSunken)
-                    .clipShape(RoundedRectangle(cornerRadius: Radii.sm, style: .continuous))
-                    .accessibilityLabel(mode == .cook ? "What are you making?" : "Dish name")
-                    .accessibilityIdentifier("supportTrainReserveDishField")
-            }
-            if mode == .takeout {
-                fieldLabel("Restaurant name")
-                TextField("e.g. Thai Palace", text: $restaurantName)
-                    .textFieldStyle(.plain)
-                    .padding(Spacing.s3)
-                    .typesInFieldOnTap()
-                    .background(Theme.Color.appSurfaceSunken)
-                    .clipShape(RoundedRectangle(cornerRadius: Radii.sm, style: .continuous))
-                    .accessibilityLabel("Restaurant name")
-                    .accessibilityIdentifier("supportTrainReserveRestaurantField")
+                // The dish beside the restaurant where the sheet holds both.
+                FittingColumns(minimum: 220, spacing: Spacing.s2, columnSpacing: Spacing.s3) {
+                    VStack(alignment: .leading, spacing: Spacing.s2) {
+                        fieldLabel(mode == .cook ? "What are you making?" : "Dish name")
+                        textField("e.g. Chicken soup", text: $dishTitle)
+                            .accessibilityLabel(mode == .cook ? "What are you making?" : "Dish name")
+                            .accessibilityIdentifier("supportTrainReserveDishField")
+                    }
+                    if mode == .takeout {
+                        VStack(alignment: .leading, spacing: Spacing.s2) {
+                            fieldLabel("Restaurant name")
+                            textField("e.g. Thai Palace", text: $restaurantName)
+                                .accessibilityLabel("Restaurant name")
+                                .accessibilityIdentifier("supportTrainReserveRestaurantField")
+                        }
+                    }
+                }
             }
             Toggle(isOn: $hasArrivalTime) {
                 Text("Set an estimated arrival time")
@@ -356,6 +438,7 @@ public struct ReserveSlotSheet: View {
                     Task { await advance() }
                 }
             }
+            .padBottomActionWidth()
             .padding(.horizontal, Spacing.s4)
             .padding(.vertical, Spacing.s3)
         }
@@ -438,6 +521,15 @@ public struct ReserveSlotSheet: View {
             .padding(.top, Spacing.s2)
     }
 
+    private func textField(_ placeholder: String, text: Binding<String>) -> some View {
+        TextField(placeholder, text: text)
+            .textFieldStyle(.plain)
+            .padding(Spacing.s3)
+            .typesInFieldOnTap()
+            .background(Theme.Color.appSurfaceSunken)
+            .clipShape(RoundedRectangle(cornerRadius: Radii.sm, style: .continuous))
+    }
+
     private func summaryRow(_ label: String, _ value: String) -> some View {
         HStack {
             Text(label)
@@ -452,8 +544,10 @@ public struct ReserveSlotSheet: View {
         .padding(.vertical, Spacing.s2)
     }
 
+    /// `keepsCheckRoom`: the check's room is kept while it isn't chosen, so choosing doesn't wrap the words anew.
     private func selectableCard(
         isSelected: Bool,
+        keepsCheckRoom: Bool = false,
         identifier: String,
         action: @escaping @MainActor () -> Void,
         @ViewBuilder label: () -> some View
@@ -462,8 +556,9 @@ public struct ReserveSlotSheet: View {
             HStack(spacing: Spacing.s2) {
                 label()
                 Spacer(minLength: Spacing.s2)
-                if isSelected {
+                if isSelected || keepsCheckRoom {
                     Icon(.checkCircle, size: 20, color: Theme.Color.primaryInk)
+                        .opacity(isSelected ? 1 : 0)
                 }
             }
             .padding(Spacing.s3)
@@ -477,6 +572,7 @@ public struct ReserveSlotSheet: View {
                         lineWidth: isSelected ? 2 : 1
                     )
             )
+            .pointerCardHover(cornerRadius: Radii.md)
         }
         .buttonStyle(.plain)
         .accessibilityIdentifier(identifier)
@@ -522,6 +618,7 @@ public struct ReserveSlotSheet: View {
                 .frame(height: 48)
                 .background(enabled ? Theme.Color.primarySolid : Theme.Color.appBorderStrong)
                 .clipShape(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
+                .pointerLift(cornerRadius: Radii.lg)
         }
         .buttonStyle(.plain)
         .disabled(!enabled)
@@ -544,6 +641,7 @@ public struct ReserveSlotSheet: View {
                     RoundedRectangle(cornerRadius: Radii.lg, style: .continuous)
                         .stroke(Theme.Color.appBorder, lineWidth: 1)
                 )
+                .pointerHighlight(cornerRadius: Radii.lg)
         }
         .buttonStyle(.plain)
         .accessibilityIdentifier("supportTrainReserveBackButton")

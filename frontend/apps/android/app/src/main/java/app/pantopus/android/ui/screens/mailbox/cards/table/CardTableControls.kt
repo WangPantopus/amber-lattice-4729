@@ -354,13 +354,27 @@ private fun ActionBlock(
                 HintSlot(state, away, printButton)
                 QuietRow(row, away)
             } else {
-                gone.forEachIndexed { index, action ->
-                    QuietButton(action.title, action.title, away, "cardTableGone.$index", action.onClick)
-                }
+                GoneButtons(gone, sideBySide = state.sending?.linkWaits == true, away)
                 HintSlot(state, away, printButton)
             }
         }
     }
+}
+
+/** The sender's quiet buttons once their card went, one under the other; [sideBySide] while its envelope is still there. */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun GoneButtons(
+    gone: List<CardTableSendBack>,
+    sideBySide: Boolean,
+    away: Boolean,
+) {
+    val buttons: @Composable () -> Unit = {
+        gone.forEachIndexed { index, action ->
+            QuietButton(action.title, action.title, away, "cardTableGone.$index", action.onClick)
+        }
+    }
+    if (sideBySide) FlowRow(horizontalArrangement = Arrangement.Center) { buttons() } else buttons()
 }
 
 /** The table's main button: a glass pill, 44 dp tall; [filled] in cream (a travelling card's "Pass it on"). */

@@ -71,10 +71,14 @@ struct BookingRowView: View {
     var showQuickActions = false
     /// Its booking is open beside the list (a big screen).
     var isOpened = false
+    /// The arrow keys are on it.
+    var isKeyed = false
     let onTap: () -> Void
     var onApprove: (() -> Void)?
     var onDecline: (() -> Void)?
     var actions: [BookingRowAction] = []
+    /// Approve is violet on a business's own tabs, as its other main buttons.
+    @Environment(\.mainButtonKind) private var mainButtonKind
 
     var body: some View {
         VStack(spacing: showQuickActions ? Spacing.s3 : Spacing.s0) {
@@ -86,6 +90,7 @@ struct BookingRowView: View {
             }
         }
         .padding(Spacing.s3)
+        .arrowKeyHighlight(isKeyed)
         .background(
             RoundedRectangle(cornerRadius: Radii.xl, style: .continuous)
                 .fill(isOpened ? Theme.Color.primary50 : Theme.Color.appSurface)
@@ -94,6 +99,7 @@ struct BookingRowView: View {
                         .strokeBorder(Theme.Color.appBorder, lineWidth: 1)
                 )
         )
+        .pointerCardHover(cornerRadius: Radii.xl)
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("scheduling.bookingRow")
     }
@@ -163,6 +169,7 @@ struct BookingRowView: View {
             Icon(.moreVertical, size: 18, color: Theme.Color.appTextMuted)
                 .frame(width: 28, height: 28)
                 .contentShape(Rectangle())
+                .pointerHighlight()
         }
         .accessibilityLabel("More actions")
     }
@@ -182,6 +189,7 @@ struct BookingRowView: View {
                 )
             }
             .buttonStyle(.plain)
+            .accessibilityLabel("Decline \(booking.inviteeName ?? "Guest")")
             .accessibilityIdentifier("scheduling.bookingRow.decline")
             Button { onApprove?() } label: {
                 HStack(spacing: Spacing.s1) {
@@ -190,16 +198,38 @@ struct BookingRowView: View {
                 }
                 .foregroundStyle(Theme.Color.appTextInverse)
                 .frame(maxWidth: .infinity, minHeight: 36)
-                .background(Theme.Color.primarySolid)
+                .background(mainButtonKind == .business ? Theme.Color.businessSolid : Theme.Color.primarySolid)
                 .clipShape(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
             }
             .buttonStyle(.plain)
+            .accessibilityLabel("Approve \(booking.inviteeName ?? "Guest")")
             .accessibilityIdentifier("scheduling.bookingRow.approve")
         }
         .padding(.top, Spacing.s3)
         .overlay(alignment: .top) {
             Rectangle().fill(Theme.Color.appBorder).frame(height: 1)
         }
+    }
+}
+
+/// A shimmer placeholder mirroring a booking row's geometry.
+struct BookingRowSkeleton: View {
+    var body: some View {
+        HStack(alignment: .top, spacing: Spacing.s3) {
+            Circle().fill(Theme.Color.appSurfaceSunken).frame(width: 34, height: 34)
+            VStack(alignment: .leading, spacing: 7) {
+                Shimmer(width: 120, height: 10)
+                Shimmer(width: 150, height: 9)
+                Shimmer(width: 80, height: 8)
+            }
+            Spacer()
+            Shimmer(width: 54, height: 16, cornerRadius: Radii.pill)
+        }
+        .padding(Spacing.s3)
+        .background(
+            RoundedRectangle(cornerRadius: Radii.xl, style: .continuous)
+                .strokeBorder(Theme.Color.appBorder, lineWidth: 1)
+        )
     }
 }
 

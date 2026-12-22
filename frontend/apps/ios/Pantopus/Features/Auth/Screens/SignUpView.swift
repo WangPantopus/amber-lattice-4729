@@ -83,6 +83,7 @@ struct SignUpView: View {
                             .fontWeight(.semibold)
                             .foregroundStyle(Theme.Color.primaryInk)
                     }
+                    .pointerHighlightsWords()
                     .accessibilityIdentifier("signUpLogInLink")
                 }
                 .frame(maxWidth: .infinity)
@@ -363,6 +364,7 @@ private struct AccountTypePicker: View {
                             : Theme.Color.appSurface)
                         .clipShape(RoundedRectangle(cornerRadius: Radii.md, style: .continuous))
                 }
+                .pointerLift(cornerRadius: Radii.md)
                 .accessibilityIdentifier("signUpAccountType\(choice.label)")
             }
         }
@@ -442,6 +444,7 @@ private struct TermsCheckbox: View {
                         }
                     }
                     .frame(width: 20, height: 20)
+                    .pointerHighlightsIcon(reach: 6)
             }
             .buttonStyle(.plain)
             .accessibilityIdentifier("signUpTermsCheckboxToggle")
@@ -481,6 +484,7 @@ struct ErrorBanner: View {
             Spacer(minLength: Spacing.s0)
             Button(action: onDismiss) {
                 Icon(.x, size: 16, color: Theme.Color.error)
+                    .pointerHighlightsIcon()
             }
             .accessibilityLabel("Dismiss error")
         }

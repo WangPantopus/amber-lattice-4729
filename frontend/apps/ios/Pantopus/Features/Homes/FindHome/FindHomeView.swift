@@ -18,6 +18,10 @@ public struct FindHomeView: View {
     /// The field takes the keyboard when the screen opens, not again on the
     /// way back from a claim (founder report 2026-10-29).
     @State private var focusedOnOpen = false
+    /// The screen's width and the Duo's fold down it: on a big screen the invite code stands beside the results.
+    @State private var width: CGFloat = 0
+    @State private var hinge: PlaceHinge?
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
     private let onBack: @MainActor () -> Void
     private let onOpenClaimOwnership: @MainActor (String) -> Void
@@ -38,14 +42,29 @@ public struct FindHomeView: View {
     public var body: some View {
         VStack(spacing: Spacing.s0) {
             topBar
-            searchHeader
-            resultsArea
-            inviteSection
+            let layout = inviteBeside
+                ? AnyLayout(HStackLayout(alignment: .top, spacing: hinge.map { $0.maxX - $0.minX } ?? 0))
+                : AnyLayout(VStackLayout(spacing: Spacing.s0))
+            layout {
+                VStack(spacing: Spacing.s0) {
+                    searchHeader
+                    resultsArea
+                }
+                inviteSection
+            }
         }
+        .frame(minWidth: 0, maxWidth: .infinity)
+        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
+        .readsPlaceHinge($hinge)
+        .readableColumnWidens(from: allowsBeside ? Self.besideWidth : .infinity)
         .background(Theme.Color.appBg)
         .navigationBarBackButtonHidden(true)
         .offlineBanner(isOffline: !NetworkMonitor.shared.isOnline)
         .onChange(of: viewModel.pendingEvent) { _, event in handle(event) }
+        // Typed beside the results, the code stays open and on screen when a fold or a turn puts it under them.
+        .onChange(of: viewModel.inviteCode) { _, code in
+            if inviteBeside, !code.isEmpty { viewModel.isInviteSectionExpanded = true }
+        }
         .onAppear {
             guard !focusedOnOpen else { return }
             focusedOnOpen = true
@@ -63,6 +82,24 @@ public struct FindHomeView: View {
             .readableColumn()
         }
         .accessibilityIdentifier("findHome")
+    }
+
+    /// Room for the results at a phone's width and the invite code beside them.
+    private static let besideWidth: CGFloat = 720
+
+    /// Not at the accessibility text sizes: one column there, at the reading width.
+    private var allowsBeside: Bool {
+        WideLayout.isBigScreen && !dynamicTypeSize.isAccessibilitySize
+    }
+
+    private var inviteBeside: Bool {
+        allowsBeside && width >= Self.besideWidth
+    }
+
+    /// From the Duo's fold to the edge where the fold runs down the screen; nil under the results.
+    private var inviteWidth: CGFloat? {
+        guard inviteBeside else { return nil }
+        return hinge.map { width - $0.maxX } ?? 340
     }
 
     // MARK: - Chrome
@@ -192,7 +229,7 @@ public struct FindHomeView: View {
 
     private var shimmerFrame: some View {
         ScrollView {
-            VStack(spacing: Spacing.s2) {
+            homesGrid {
                 ForEach(0..<5, id: \.self) { _ in
                     HStack(spacing: Spacing.s3) {
                         Shimmer(width: 40, height: 40, cornerRadius: Radii.md)
@@ -214,14 +251,27 @@ public struct FindHomeView: View {
         .accessibilityIdentifier("findHomeLoading")
     }
 
+    /// One column on a phone, as many as fit beside the invite code on an iPad.
+    private func homesGrid(@ViewBuilder _ rows: () -> some View) -> some View {
+        LazyVGrid(
+            columns: WideLayout.gridColumns(phone: 1, minimum: 320, spacing: Spacing.s2),
+            spacing: Spacing.s2,
+            content: rows
+        )
+    }
+
     private func resultsList(_ homes: [DiscoveredHomeDTO]) -> some View {
         ScrollView {
             LazyVStack(spacing: Spacing.s2) {
-                ForEach(homes) { home in
-                    FindHomeResultRow(home: home) { viewModel.selectHome(home) }
+                homesGrid {
+                    ForEach(homes) { home in
+                        FindHomeResultRow(home: home) { viewModel.selectHome(home) }
+                    }
                 }
-                addMissingLink
-                    .padding(.top, Spacing.s2)
+                if !inviteBeside {
+                    addMissingLink
+                        .padding(.top, Spacing.s2)
+                }
             }
             .padding(.horizontal, Spacing.s4)
             .padding(.top, Spacing.s2)
@@ -296,6 +346,7 @@ public struct FindHomeView: View {
             .background(Theme.Color.primary50)
             .clipShape(RoundedRectangle(cornerRadius: Radii.md, style: .continuous))
             .contentShape(Rectangle())
+            .pointerHighlight(cornerRadius: Radii.md)
         }
         .buttonStyle(.plain)
         .accessibilityIdentifier("findHomeAddMissing")
@@ -303,8 +354,30 @@ public struct FindHomeView: View {
 
     // MARK: - Invite code
 
+    /// Beside results that don't hold the home: adding it, in view however long the list is. Under them the list ends with
+    /// it, and with nothing found it is the page's own button.
+    @ViewBuilder private var addMissingBeside: some View {
+        if inviteBeside, case .loaded = viewModel.state {
+            VStack(alignment: .leading, spacing: Spacing.s2) {
+                Text("Not in the list?")
+                    .pantopusTextStyle(.body)
+                    .fontWeight(.semibold)
+                    .foregroundStyle(Theme.Color.appText)
+                    .accessibilityAddTraits(.isHeader)
+                Text("Add your home's address and we'll verify it with you.")
+                    .pantopusTextStyle(.small)
+                    .foregroundStyle(Theme.Color.appTextSecondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                addMissingLink
+            }
+            .padding(.top, Spacing.s5)
+        }
+    }
+
+    /// A row that opens under the results; beside them it is open and has nothing to close.
     private var inviteSection: some View {
-        VStack(alignment: .leading, spacing: Spacing.s2) {
+        let isOpen = viewModel.isInviteSectionExpanded || inviteBeside
+        return VStack(alignment: .leading, spacing: Spacing.s2) {
             Button { viewModel.toggleInviteSection() } label: {
                 HStack(spacing: Spacing.s2) {
                     Icon(.scanLine, size: 18, color: Theme.Color.primaryInk)
@@ -312,22 +385,20 @@ public struct FindHomeView: View {
                         .pantopusTextStyle(.body)
                         .foregroundStyle(Theme.Color.primaryInk)
                     Spacer(minLength: Spacing.s0)
-                    Icon(
-                        viewModel.isInviteSectionExpanded ? .chevronUp : .chevronDown,
-                        size: 16,
-                        color: Theme.Color.primaryInk
-                    )
+                    if !inviteBeside {
+                        Icon(isOpen ? .chevronUp : .chevronDown, size: 16, color: Theme.Color.primaryInk)
+                    }
                 }
                 .frame(minHeight: 44)
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
-            .accessibilityLabel(
-                viewModel.isInviteSectionExpanded ? "Hide invite code field" : "Enter an invite code"
-            )
+            .allowsHitTesting(!inviteBeside)
+            .accessibilityLabel(inviteBeside ? "Have an invite code?" : isOpen ? "Hide invite code field" : "Enter an invite code")
+            .accessibilityRemoveTraits(inviteBeside ? .isButton : [])
             .accessibilityIdentifier("findHomeInviteToggle")
 
-            if viewModel.isInviteSectionExpanded {
+            if isOpen {
                 HStack(spacing: Spacing.s2) {
                     TextField(
                         "Enter a home invite code to continue.",
@@ -378,13 +449,18 @@ public struct FindHomeView: View {
                         .accessibilityIdentifier("findHomeInviteError")
                 }
             }
+            addMissingBeside
         }
         .padding(.horizontal, Spacing.s4)
         .padding(.top, Spacing.s3)
         .padding(.bottom, Spacing.s4)
+        .frame(width: inviteWidth)
+        .frame(maxHeight: inviteBeside ? .infinity : nil, alignment: .top)
         .background(Theme.Color.appSurface)
-        .overlay(alignment: .top) {
-            Rectangle().fill(Theme.Color.appBorderSubtle).frame(height: 1)
+        .overlay(alignment: inviteBeside ? .leading : .top) {
+            Rectangle()
+                .fill(Theme.Color.appBorderSubtle)
+                .frame(width: inviteBeside ? 1 : nil, height: inviteBeside ? nil : 1)
         }
         .accessibilityIdentifier("findHomeInviteSection")
     }

@@ -165,6 +165,7 @@ struct ProfileSourcesHeader<Actions: View>: View {
             if let onOpenRecord {
                 Button(action: onOpenRecord) { rings(portraitSize: portraitSize) }
                     .buttonStyle(.plain)
+                    .pointerCardHover(cornerRadius: Radii.pill)
                     .accessibilityLabel(markLabel)
                     .accessibilityHint("Opens the record")
                     .accessibilityIdentifier("profileSourcesMark")
@@ -362,6 +363,7 @@ struct ProfileRecordWell: View {
         if let onOpen {
             Button(action: onOpen) { content }
                 .buttonStyle(.plain)
+                .pointerCardHover(cornerRadius: 12)
                 .accessibilityElement(children: .ignore)
                 .accessibilityLabel(spoken)
                 .accessibilityHint("Opens the record")

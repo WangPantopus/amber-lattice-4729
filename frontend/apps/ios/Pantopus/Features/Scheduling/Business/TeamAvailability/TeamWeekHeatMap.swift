@@ -49,9 +49,9 @@ struct TeamWeekHours: Equatable {
         return calendar.date(from: DateComponents(year: parts[0], month: parts[1], day: parts[2]))
     }
 
-    /// "9 AM"
+    /// "9 AM", or "09" where the device's clock has 24 hours, as the times beside it.
     static func label(_ hour: Int) -> String {
-        "\(hour % 12 == 0 ? 12 : hour % 12) \(hour % 24 < 12 ? "AM" : "PM")"
+        TimeOfDay(hour: hour % 24, minute: 0).referenceDate().formatted(.dateTime.hour())
     }
 
     /// "Mon 21: 9 AM to 12 PM, 1 PM to 5 PM, up to 3 of 4 open"

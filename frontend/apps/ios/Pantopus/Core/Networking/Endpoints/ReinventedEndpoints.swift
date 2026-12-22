@@ -11,7 +11,9 @@ import os
 
 public enum ReinventedEndpoints {
     /// `GET /api/reinvented/list` (CONTRACT 6a): the Moments and posts by reach, chip and cursor, with the bands; by the
-    /// map's box and with the posts without a place (CONTRACT 11) when asked.
+    /// map's box and with the posts without a place (CONTRACT 11) when asked. A box is asked for with `order=place`: in the
+    /// whole list's order, by distance from the reader's place and then newest, with its bands (founder, 2026-12-21), not by
+    /// distance from the middle of the map. An older server ignores that, and answers in its own order without bands.
     /// Route `backend/routes/reinvented.js:50` (list).
     static func list(
         reach: String,
@@ -22,13 +24,15 @@ public enum ReinventedEndpoints {
         circle: String? = nil,
         filters: [String: String]? = nil,
         box: ReinventedMapBox? = nil,
-        noPlace: Bool = false
+        noPlace: Bool = false,
+        first: String? = nil
     ) -> Endpoint {
         var query = ["reach": reach, "limit": "20"]
         // The filters (CONTRACT 10a: kinds, when, from, state, since) instead of the chip; with none on, today's chip.
         if let filters { query.merge(filters) { _, new in new } } else { query["chip"] = chip }
         if let box {
-            // What the map shows (CONTRACT 11a): the box is the reach, so no miles, point or circle go with it.
+            // What the map shows (CONTRACT 11a): the box is the reach, so no miles or circle go with it.
+            query["order"] = "place"
             query["south"] = String(format: "%.5f", box.south)
             query["west"] = String(format: "%.5f", box.west)
             query["north"] = String(format: "%.5f", box.north)
@@ -37,13 +41,15 @@ public enum ReinventedEndpoints {
             // One of the person's circles inside Close circle (CONTRACT 8d): only its people who are in.
             if let circle { query["circle"] = circle }
             if let miles { query["miles"] = String(miles) }
-            if let point {
-                query["latitude"] = String(format: "%.5f", point.latitude)
-                query["longitude"] = String(format: "%.5f", point.longitude)
-            }
+        }
+        if let point {
+            query["latitude"] = String(format: "%.5f", point.latitude)
+            query["longitude"] = String(format: "%.5f", point.longitude)
         }
         // Posts and Moments without a place, after the placed ones (CONTRACT 11b).
         if noPlace { query["no_place"] = "1" }
+        // The reader's own new post or Moment, at the top wherever it is (founder, 2026-12-21).
+        if let first { query["first"] = first }
         if let cursor { query["cursor"] = cursor }
         return Endpoint(method: .get, path: "/api/reinvented/list", query: query, cachePolicy: .reloadIgnoringLocalCacheData)
     }

@@ -16,6 +16,7 @@ struct ReinventedPostWindowViewer: View, Equatable {
     /// The place under the name, tapped: the map behind flies to the Moment's pin; the window stays.
     let onShowPlace: @MainActor (MomentRingDTO) -> Void
     let onClose: @MainActor () -> Void
+    @Environment(\.appSceneID) private var sceneID
 
     nonisolated static func == (lhs: Self, rhs: Self) -> Bool {
         lhs.session === rhs.session && lhs.scheme == rhs.scheme
@@ -25,15 +26,30 @@ struct ReinventedPostWindowViewer: View, Equatable {
         MomentsViewer(
             session: session,
             systemScheme: scheme,
-            stopsOnDisappear: true,
             presentation: .card,
             onShowPlace: onShowPlace,
             onHideAuthor: { _ in ReinventedViewerPresenter.shared.authorChanged() },
             onShowAuthor: { _ in ReinventedViewerPresenter.shared.authorChanged() },
             onClose: onClose
         )
+        // + over the window: the Moment under the Studio waits, and plays on when it closes; so does one that takes its
+        // place meanwhile (a notification tapped).
+        .onChange(of: ReinventedStudioPresenter.shared.isOver(sceneID), initial: true) { _, isOver in
+            session.isUnderStudio = isOver
+        }
+        // It stops with its window, but not once the full screen has taken the same watching over (the Duo closed, turned or
+        // stood on a table; an iPad's window made narrow): it plays on there, with what is open over it.
+        .onDisappear { if ReinventedViewerPresenter.shared.watching !== session { session.end() } }
         // Another Moment opened in the window is a viewer of its own, started from its beginning.
         .id(session.id)
+    }
+}
+
+extension ReinventedPostWindowModel {
+    /// A Retake or a sky piece opened from a row, in a sheet over everything: a Moment that plays here makes way for it, as
+    /// for any other row, instead of playing on under it. A post being read stays.
+    func momentMakesWay() {
+        if watching != nil { close() }
     }
 }
 
@@ -93,6 +109,41 @@ extension CGPoint {
 }
 
 extension ReinventedPostWindowHost {
+    /// What shows decides: a Moment's window (a post with pictures has it too), a kept Moment's, or the page's.
+    var shownSize: CGSize {
+        if model.kept != nil { return keptLayout?.size ?? pageSize }
+        return model.watching == nil && model.postModel?.windowMedia == nil ? pageSize : layout.size
+    }
+
+    /// A post's window: 520 pt wide (less on a narrow room), as tall as a Moment's.
+    private var pageSize: CGSize {
+        let room = halves.window
+        let height = max(min(room.height - 2 * Self.margin, Self.tallest), 320)
+        return CGSize(width: min(Self.postWidth, room.width - 2 * Self.gap), height: height)
+    }
+
+    /// A kept Moment's window where the screen has no fold: its picture at 9:16, as large as fits, where a Moment that is
+    /// still up has its card, and who, when and the words where that has its column: beside the picture, or under it on an
+    /// iPad upright, where the window then leaves the list in view. Nil on the open Duo, whose half holds one column.
+    var keptLayout: Layout? {
+        guard fold == nil else { return nil }
+        let room = halves.window
+        let below: CGFloat = 260
+        let tall = room.height - 2 * Self.margin - Self.bar
+        let largest = min(tall, Self.tallest - Self.bar) * 9 / 16
+        let besideList = max(room.width - (besides?.width ?? 380) - 3 * Self.gap, Self.column)
+        let upright = min(largest, (tall - below) * 9 / 16, besideList)
+        let beside = room.width >= room.height || upright < Self.column
+        let width = (beside ? min(largest, room.width - Self.rail - Self.column - 2 * Self.gap) : upright).rounded(.down)
+        let card = CGSize(width: width, height: (width * 16 / 9).rounded(.down))
+        return Layout(
+            size: CGSize(width: beside ? width + Self.column : width, height: Self.bar + card.height + (beside ? 0 : below)),
+            card: card,
+            beside: beside,
+            column: beside ? 0 : below
+        )
+    }
+
     /// A kept Moment's name in the window: the window closes and the profile opens on the Pulse tab's stack, as a post's
     /// author does from here (a business's page by its link). None for the Pantopus account or a made-up name.
     func keptAuthor(_ moment: MomentDTO) -> (() -> Void)? {

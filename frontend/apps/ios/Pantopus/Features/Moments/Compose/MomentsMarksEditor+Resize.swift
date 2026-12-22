@@ -76,6 +76,7 @@ private struct MomentsResizeReset: View {
             .frame(minHeight: 44)
             .background(Capsule().fill(Color.black.opacity(0.42)))
             .overlay(Capsule().strokeBorder(Color.white.opacity(0.4), lineWidth: 1))
+            .pointerHighlight(cornerRadius: Radii.pill)
             .contentShape(Capsule())
         }
         .buttonStyle(.plain)

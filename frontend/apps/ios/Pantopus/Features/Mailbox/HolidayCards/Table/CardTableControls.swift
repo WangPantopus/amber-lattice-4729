@@ -32,6 +32,8 @@ struct CardTableControls: View {
     let contentWidth: CGFloat
     /// The room the words at the top have above the buttons; at the largest sizes longer words scroll in it.
     var wordsMaxHeight: CGFloat = .infinity
+    /// Where the bookmark comes up on a big screen (`CardTableBookmark.column`); nil for the middle.
+    var bookmarkColumn: ClosedRange<CGFloat>?
     /// What ✕ says it does.
     let closeLabel: String
     let shareLabel: String
@@ -61,7 +63,11 @@ struct CardTableControls: View {
             }
             toast
             if let words = bookmarkWords {
-                CardTableVerseBookmark(words: words, bottomInset: safeArea.bottom) {
+                CardTableVerseBookmark(
+                    words: words,
+                    bottomInset: safeArea.bottom,
+                    column: dynamicTypeSize.isAccessibilitySize ? nil : bookmarkColumn
+                ) {
                     model.bookmark = nil
                 }
                 .transition(.opacity)

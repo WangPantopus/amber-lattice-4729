@@ -31,6 +31,7 @@ struct VisitDetailView: View {
                 removedBody
             }
         }
+        .wideColumnsScreen()
         .background(Theme.Color.appBg)
         .navigationTitle("Visit")
         .navigationBarTitleDisplayMode(.inline)
@@ -72,18 +73,17 @@ struct VisitDetailView: View {
         } message: {
             Text(viewModel.actionError ?? "")
         }
-        .confirmationDialog(
-            "Cancel this visit?",
-            isPresented: $viewModel.showCancelConfirm,
-            titleVisibility: .visible
-        ) {
-            Button("Cancel visit", role: .destructive) {
-                Task { if await viewModel.cancelVisit() { dismiss() } }
-            }
-            Button("Keep", role: .cancel) {}
-        } message: {
-            Text("This removes the visit from the family calendar.")
-        }
+        .asks(cancelQuestion, from: .page)
+    }
+
+    private var cancelQuestion: SchedulingQuestion {
+        SchedulingQuestion(
+            title: "Cancel this visit?",
+            message: "This removes the visit from the family calendar.",
+            yes: "Cancel visit",
+            no: "Keep",
+            isAsked: $viewModel.showCancelConfirm
+        ) { Task { if await viewModel.cancelVisit() { dismiss() } } }
     }
 
     // MARK: Loaded
@@ -102,8 +102,9 @@ struct VisitDetailView: View {
                         accessCard.schedulingSection(.trailing, order: 4, spacing: Spacing.s3)
                     }
                 }
-                .padding(Spacing.s3)
-                .padding(.bottom, Spacing.s10)
+                .wideColumnsMargins(Spacing.s3)
+                .padding(.top, Spacing.s3)
+                .padding(.bottom, Spacing.s3 + Spacing.s10)
             }
             .refreshable { await viewModel.refresh() }
             footer
@@ -327,6 +328,7 @@ struct VisitDetailView: View {
                 HomeSecondaryButton(title: "Cancel", icon: .x, tone: Theme.Color.error) {
                     viewModel.showCancelConfirm = true
                 }
+                .asks(cancelQuestion, from: .button)
                 HomePrimaryButton(title: "Reschedule", icon: .calendarClock) {
                     viewModel.beginEdit()
                 }
@@ -336,10 +338,7 @@ struct VisitDetailView: View {
                 }
             }
         }
-        // On an iPad the buttons keep a button's width; half folded like a book, they sit beside the Duo's fold.
-        .padBottomActionWidth()
-        .besideFold()
-        .padding(.horizontal, Spacing.s4)
+        .dockedAction(margin: Spacing.s4)
         .padding(.top, Spacing.s2)
         .padding(.bottom, Spacing.s3)
         .background(Theme.Color.appSurface)
@@ -352,12 +351,14 @@ struct VisitDetailView: View {
 
     private var loadingBody: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: Spacing.s3) {
-                Shimmer(height: 110, cornerRadius: Radii.lg)
-                Shimmer(height: 60, cornerRadius: Radii.lg)
-                Shimmer(height: 70, cornerRadius: Radii.lg)
+            // In the visit's two columns where they fit; elsewhere one column in this order.
+            WideColumns {
+                Shimmer(height: 110, cornerRadius: Radii.lg).schedulingSection(.leading, order: 0)
+                Shimmer(height: 60, cornerRadius: Radii.lg).schedulingSection(.leading, order: 1, spacing: Spacing.s3)
+                Shimmer(height: 70, cornerRadius: Radii.lg).schedulingSection(.trailing, order: 2, spacing: Spacing.s3)
             }
-            .padding(Spacing.s3)
+            .wideColumnsMargins(Spacing.s3)
+            .padding(.vertical, Spacing.s3)
         }
     }
 

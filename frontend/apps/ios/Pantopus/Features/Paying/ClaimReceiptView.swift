@@ -134,6 +134,8 @@ struct ClaimReceiptView: View {
             ScrollView {
                 VStack(spacing: Spacing.s4) { content }
                     .padding(Spacing.s4)
+                    // One thing to read and one to do: a card in the middle of a big screen.
+                    .shortPageCard()
                     .readableColumnBesideFold()
             }
             .background(Theme.Color.appBg)
@@ -172,7 +174,7 @@ struct ClaimReceiptView: View {
                 .font(.system(size: 20, weight: .bold))
                 .foregroundStyle(Theme.Color.appText)
                 .accessibilityIdentifier("claimReceipt.saved")
-            words("It's in Orders & receipts, in the side menu.")
+            words("It's in Orders, bookings & rewards, under Receipts.")
             PaidInvoiceReviewSection(offer: viewModel.review) { await viewModel.postReview() }
                 .padding(.horizontal, -Spacing.s5)
             if let link = answer.link {
@@ -192,7 +194,10 @@ struct ClaimReceiptView: View {
     }
 
     private func paper(_ preview: GuestClaimPreviewDTO) -> some View {
-        VStack(spacing: Spacing.s2) {
+        // On a big screen the page is a card already, and this is its head.
+        let isFramed = !WideLayout.isBigScreen
+        let shape = RoundedRectangle(cornerRadius: Radii.xl, style: .continuous)
+        return VStack(spacing: Spacing.s2) {
             Icon(.receiptText, size: 32, color: Theme.Color.primary600)
             if let amount = preview.amountText {
                 Text(amount)
@@ -209,12 +214,10 @@ struct ClaimReceiptView: View {
             if !rest.isEmpty { words(rest) }
         }
         .frame(maxWidth: .infinity)
-        .padding(Spacing.s5)
-        .background(Theme.Color.appSurface)
-        .clipShape(RoundedRectangle(cornerRadius: Radii.xl, style: .continuous))
-        .overlay(
-            RoundedRectangle(cornerRadius: Radii.xl, style: .continuous).stroke(Theme.Color.appBorder, lineWidth: 1)
-        )
+        .padding(isFramed ? Spacing.s5 : Spacing.s2)
+        .background(isFramed ? Theme.Color.appSurface : Color.clear)
+        .clipShape(shape)
+        .overlay(shape.stroke(isFramed ? Theme.Color.appBorder : Color.clear, lineWidth: 1))
         .accessibilityElement(children: .combine)
     }
 

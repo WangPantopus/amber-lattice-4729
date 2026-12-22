@@ -33,6 +33,22 @@ struct StorefrontItem: Hashable, Identifiable {
     }
 }
 
+extension StorefrontItem {
+    /// `fields`: what the catalog row says about being ordered.
+    init(_ item: BusinessCatalogItemDTO, service: BusinessServiceRow, fields: StorefrontItemFieldsDTO?) {
+        self.init(
+            service: service,
+            priceCents: item.priceCents,
+            imageURL: item.imageURL.flatMap(URL.init(string:)),
+            category: fields?.categoryName.flatMap { $0.isEmpty ? nil : $0 },
+            canOrder: fields?.isOrderable == true && item.priceCents != nil,
+            inStock: fields?.inStock ?? true,
+            lowStock: fields?.lowStock ?? false,
+            options: fields?.modifiers.filter { !$0.options.isEmpty } ?? []
+        )
+    }
+}
+
 struct Storefront: Hashable {
     struct Place: Hashable, Identifiable {
         let id: String
@@ -50,6 +66,11 @@ struct Storefront: Hashable {
     /// Enough items that finding one is worth a search box.
     var isLong: Bool {
         items.count >= 20
+    }
+
+    /// At least half of what it sells has a photo, so a page of photos shows more than a list of names.
+    var hasPhotos: Bool {
+        2 * items.count { $0.imageURL != nil } >= items.count
     }
 
     func item(_ id: String) -> StorefrontItem? {
@@ -88,18 +109,7 @@ struct Storefront: Hashable {
         self.commerce = commerce
         let rows = Dictionary(services.map { ($0.id, $0) }) { first, _ in first }
         items = page.catalog.compactMap { item in
-            guard let service = rows[item.id] else { return nil }
-            let fields = page.storefrontItems[item.id]
-            return StorefrontItem(
-                service: service,
-                priceCents: item.priceCents,
-                imageURL: item.imageURL.flatMap(URL.init(string:)),
-                category: fields?.categoryName.flatMap { $0.isEmpty ? nil : $0 },
-                canOrder: fields?.isOrderable == true && item.priceCents != nil,
-                inStock: fields?.inStock ?? true,
-                lowStock: fields?.lowStock ?? false,
-                options: fields?.modifiers.filter { !$0.options.isEmpty } ?? []
-            )
+            rows[item.id].map { StorefrontItem(item, service: $0, fields: page.storefrontItems[item.id]) }
         }
         var seen: Set<String> = []
         categories = items.compactMap(\.category).filter { seen.insert($0).inserted }

@@ -3,12 +3,12 @@
 //  Pantopus
 //
 //  What the scheduling lists share when a booking or an invoice opens beside them on a big screen
-//  (`ListBesideDetail`): the note while nothing is open, and keeping the list in step with the open booking.
+//  (`ListBesideDetail`): keeping the list in step with the open booking.
 //
 
 import SwiftUI
 
-/// Beside a list while nothing is open ("Pick a booking").
+/// Beside a list while nothing is open. Scheduling's lists draw `BesideListNote`; Rewards still draws this one.
 struct SchedulingPickNote: View {
     let icon: PantopusIcon
     let text: String

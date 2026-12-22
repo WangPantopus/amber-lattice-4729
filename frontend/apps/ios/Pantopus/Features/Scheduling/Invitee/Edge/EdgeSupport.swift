@@ -164,11 +164,8 @@ enum EdgeShare {
     }
 
     private static func present(items: [Any]) {
-        guard let scene = UIApplication.shared.connectedScenes
-            .first(where: { $0.activationState == .foregroundActive }) as? UIWindowScene,
-            let root = scene.keyWindow?.rootViewController
-        else { return }
-        var top = root
+        // The window the person is using: an iPad can show more than one.
+        guard var top = AppScenes.currentWindow?.rootViewController else { return }
         while let presented = top.presentedViewController {
             top = presented
         }

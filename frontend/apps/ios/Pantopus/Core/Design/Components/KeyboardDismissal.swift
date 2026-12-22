@@ -109,22 +109,38 @@ private struct TypesInFieldInsideOnTap: ViewModifier {
 
 private struct ClosesKeyboardFirstWhileTyping: ViewModifier {
     @Environment(\.accessibilityVoiceOverEnabled) private var voiceOverEnabled
+    @Environment(\.appSceneID) private var sceneID
     var isTyping: Bool?
 
     func body(content: Content) -> some View {
         // Disabling hit testing also removes the controls from VoiceOver.
         // Its explicit activation can open a result while the field is focused.
-        content.allowsHitTesting(voiceOverEnabled || !(isTyping ?? TextEditingState.shared.isEditing))
+        content.allowsHitTesting(voiceOverEnabled || !(isTyping ?? TextEditingState.shared.isEditing(in: sceneID)))
     }
 }
 
-/// Whether a text box anywhere in the app is being typed in.
+/// Whether a text box is being typed in: anywhere in the app, or in one of its windows.
 @Observable
 @MainActor
 final class TextEditingState {
     static let shared = TextEditingState()
 
+    /// Anywhere in the app. A view asks for its own window (`isEditing(in:)`): typing in one of two side by side
+    /// leaves the other's buttons and keys alone.
     private(set) var isEditing = false
+    /// The windows with a text box being typed in; each keeps its own.
+    private var typedIn: Set<String> = []
+    /// The text boxes that were typed in.
+    @ObservationIgnored private let boxes = NSHashTable<UIView>.weakObjects()
+
+    /// The same for the window `sceneID` (`\.appSceneID`). With one window, or while it isn't known, it is `isEditing`.
+    func isEditing(in sceneID: String?) -> Bool {
+        // Read first: a view that asked with one window open hears of this too.
+        let typedIn = typedIn
+        guard isEditing || !typedIn.isEmpty else { return false }
+        guard let sceneID, AppScenes.windowScenes.count > 1 else { return isEditing }
+        return typedIn.contains(sceneID)
+    }
 
     private init() {
         let center = NotificationCenter.default
@@ -133,17 +149,30 @@ final class TextEditingState {
             UITextField.textDidEndEditingNotification, UITextView.textDidEndEditingNotification
         ]
         for name in changes {
+            let begins = name == UITextField.textDidBeginEditingNotification || name == UITextView.textDidBeginEditingNotification
             // The observers live as long as the app; typing can move straight
             // from one box to another, so ask the responder chain each time.
-            _ = center.addObserver(forName: name, object: nil, queue: .main) { _ in
+            _ = center.addObserver(forName: name, object: nil, queue: .main) { note in
+                MainActor.assumeIsolated {
+                    // Not as it ends: the box may be on its way out with its screen, and a weak table can't take it then.
+                    if begins, let box = note.object as? UIView { TextEditingState.shared.boxes.add(box) }
+                }
                 Task { @MainActor in TextEditingState.shared.refresh() }
             }
+        }
+        // A window closed while it was typed in: the one that is left must not go on as typed in.
+        _ = center.addObserver(forName: UIScene.didDisconnectNotification, object: nil, queue: .main) { _ in
+            Task { @MainActor in TextEditingState.shared.refresh() }
         }
     }
 
     private func refresh() {
         let editing = FirstResponder.current is UITextInput
         if editing != isEditing { isEditing = editing }
+        let scenes = Set(boxes.allObjects.filter(\.isFirstResponder).compactMap {
+            $0.window?.windowScene?.session.persistentIdentifier
+        })
+        if scenes != typedIn { typedIn = scenes }
     }
 }
 
@@ -373,8 +402,7 @@ final class FocusedTextKeeper {
     }
 }
 
-/// The responder the keyboard is typing into, found by asking the responder
-/// chain (an action sent to no target goes to the first responder).
+/// The responder the keyboard is typing into: an action sent to no target goes to the first responder.
 @MainActor
 private enum FirstResponder {
     weak static var found: UIResponder?
@@ -392,9 +420,8 @@ private extension UIResponder {
     }
 }
 
-/// An area where a tap leaves the keyboard up, and with `alsoWhileScrolling`
-/// a drag too. Only touches on this screen count, not ones on a sheet that
-/// covers it.
+/// An area where a tap leaves the keyboard up, and with `alsoWhileScrolling` a drag too. Only touches on this screen
+/// count, not ones on a sheet that covers it.
 private struct KeepsKeyboardRegion: UIViewRepresentable {
     let alsoWhileScrolling: Bool
 

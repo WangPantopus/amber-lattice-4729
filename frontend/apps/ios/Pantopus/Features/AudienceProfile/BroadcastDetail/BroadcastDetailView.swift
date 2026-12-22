@@ -58,6 +58,7 @@ public struct BroadcastDetailView: View {
                     .frame(width: 44, height: 44)
             }
             .buttonStyle(.plain)
+            .pointerHighlight(cornerRadius: Radii.pill)
             .accessibilityLabel("Back")
             .accessibilityIdentifier("broadcastDetailBackButton")
             Spacer()
@@ -71,6 +72,7 @@ public struct BroadcastDetailView: View {
                     .frame(width: 44, height: 44)
             }
             .buttonStyle(.plain)
+            .pointerHighlight(cornerRadius: Radii.pill)
             .accessibilityLabel("More actions")
             .accessibilityIdentifier("broadcastDetailOverflow")
         }
@@ -90,7 +92,7 @@ public struct BroadcastDetailView: View {
         case let .loaded(loaded):
             ScrollView {
                 // On a wide iPad: the broadcast and its replies on the left, its numbers and tier split beside them.
-                // A phone and the iPhone Duo keep the one stack, 16 pt between sections.
+                // A phone and the closed iPhone Duo keep the one stack, 16 pt between sections.
                 PadSectionStack {
                     heroCard(loaded.hero)
                         .padSectionColumn(.leading, order: 0)
@@ -121,16 +123,25 @@ public struct BroadcastDetailView: View {
 
     private var loadingFrame: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: Spacing.s3) {
+            // In the loaded page's columns, so nothing moves when it arrives.
+            PadSectionStack {
                 Shimmer(height: 180, cornerRadius: Radii.xl)
+                    .padSectionColumn(.leading, order: 0)
                 Shimmer(height: 72, cornerRadius: Radii.lg)
+                    .padding(.top, Spacing.s3)
+                    .padSectionColumn(.trailing, order: 1, trimsTop: Spacing.s3)
                 Shimmer(height: 96, cornerRadius: Radii.lg)
-                ForEach(0..<3, id: \.self) { _ in
+                    .padding(.top, Spacing.s3)
+                    .padSectionColumn(.trailing, order: 2)
+                ForEach(0..<3, id: \.self) { index in
                     Shimmer(height: 72, cornerRadius: Radii.lg)
+                        .padding(.top, Spacing.s3)
+                        .padSectionColumn(.leading, order: 3 + index)
                 }
             }
             .padding(Spacing.s4)
         }
+        .padSectionScreen()
         .accessibilityIdentifier("broadcastDetailLoading")
     }
 
@@ -158,6 +169,7 @@ public struct BroadcastDetailView: View {
                     .clipShape(Capsule())
             }
             .buttonStyle(.plain)
+            .pointerLift(cornerRadius: Radii.pill)
             .accessibilityIdentifier("broadcastDetailRetry")
             Spacer()
         }
@@ -486,6 +498,7 @@ public struct BroadcastDetailView: View {
                 .clipShape(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
             }
             .buttonStyle(.plain)
+            .pointerLift(cornerRadius: Radii.lg)
             .accessibilityLabel("Reply to broadcast")
             .accessibilityIdentifier("broadcastDetailReply")
         }
@@ -525,6 +538,7 @@ public struct BroadcastDetailView: View {
             .clipShape(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
         }
         .buttonStyle(.plain)
+        .pointerLift(cornerRadius: Radii.lg)
         .accessibilityLabel(label)
     }
 }

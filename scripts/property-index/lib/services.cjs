@@ -38,15 +38,21 @@ function middleOf({ centroid, geometry }) {
   return middle.every(Number.isFinite) ? middle : null;
 }
 
+// How far a roughly drawn outline may stray, and how finely its corners are written: about 300 feet, to the foot.
+const ROUGHLY = { feet: { maxAllowableOffset: '300', geometryPrecision: '0' }, degrees: { maxAllowableOffset: '0.001', geometryPrecision: '5' } };
+
 /**
  * A layer's rows in object ID order, so paging stays fast however large the layer is.
  * @param {string} url       The layer, ending in its number
  * @param {string[]} fields  The columns to ask for
  * @param {object} [options] { where, oid: the layer's object ID column, pageSize, optional: columns some layers don't have,
- *   centroids: a coordinate system's code (in feet), for each row's shape's middle in it as `centroid` ([x, y], or null),
- *   outlines: the server doesn't work middles out, so they're the middles of roughly drawn outlines' boxes }
+ *   centroids: a coordinate system's code (one in feet, or 4326 for longitude and latitude), for each row's shape's middle in it as `centroid`
+ *     ([x, y], or null),
+ *   outlines: the server doesn't work middles out, so they're the middles of roughly drawn outlines' boxes,
+ *   factor: how many times its usual page the server may send, where it says it can and `pageSize` asks for more,
+ *   standard: the server's larger page for plain rows (its standardMaxRecordCount, 32,000), where `pageSize` asks for it }
  */
-async function* layerRows(url, fields, { where = '1=1', oid = 'OBJECTID', pageSize = 2000, optional = [], centroids = null, outlines = false } = {}) {
+async function* layerRows(url, fields, { where = '1=1', oid = 'OBJECTID', pageSize = 2000, optional = [], centroids = null, outlines = false, factor = null, standard = false } = {}) {
   let last = -1;
   let rows = 0;
   let columns = fields;
@@ -58,8 +64,8 @@ async function* layerRows(url, fields, { where = '1=1', oid = 'OBJECTID', pageSi
   for (;;) {
     const query = new URLSearchParams({
       where: `(${where}) AND ${oid} > ${last}`, outFields: [oid, ...columns].join(','), returnGeometry: 'false', orderByFields: oid,
-      resultRecordCount: String(pageSize), f: 'json', ...(centroids ? { outSR: centroids } : {}),
-      ...(centroids && (outlines ? { returnGeometry: 'true', maxAllowableOffset: '300', geometryPrecision: '0' } : { returnCentroid: 'true' })),
+      resultRecordCount: String(pageSize), f: 'json', ...(factor ? { maxRecordCountFactor: String(factor) } : {}), ...(standard ? { resultType: 'standard' } : {}), ...(centroids ? { outSR: centroids } : {}),
+      ...(centroids && (outlines ? { returnGeometry: 'true', ...ROUGHLY[centroids === '4326' ? 'degrees' : 'feet'] } : { returnCentroid: 'true' })),
     });
     const page = await getJson(`${url}/query?${query}`, `A map layer at row ${rows}`);
     const features = page.features || [];
@@ -70,6 +76,17 @@ async function* layerRows(url, fields, { where = '1=1', oid = 'OBJECTID', pageSi
       yield centroids ? { ...feature.attributes, centroid: middleOf(feature) } : feature.attributes;
     }
   }
+}
+
+/** Where each parcel stands on a map layer, by its number there: Map(number -> [longitude, latitude]). `options` go to layerRows. */
+async function layerMiddles(url, field, options = {}) {
+  const middles = new Map();
+  for await (const row of layerRows(url, [field], { centroids: '4326', ...options })) {
+    const number = String(row[field] ?? '').trim();
+    if (number && row.centroid && !middles.has(number)) middles.set(number, row.centroid);
+  }
+  if (!middles.size) throw new Error('A parcel map has no parcels');
+  return middles;
 }
 
 /**
@@ -202,4 +219,4 @@ async function* cached(file, source) {
   }
 }
 
-module.exports = { getJson, layerRows, layerAreas, layerShapes, offsetRows, socrataRows, cartoRows, ckanRows, cached };
+module.exports = { getJson, layerRows, layerMiddles, layerAreas, layerShapes, offsetRows, socrataRows, cartoRows, ckanRows, cached };

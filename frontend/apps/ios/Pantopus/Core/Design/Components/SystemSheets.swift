@@ -193,6 +193,13 @@ private struct SharePopoverAnchor: UIViewRepresentable {
         }
     }
 
+    /// The button left the screen with its share list open: the list goes too, with whatever it opened, as a sheet does.
+    static func dismantleUIView(_: UIView, coordinator: Coordinator) {
+        guard let shown = coordinator.shown else { return }
+        coordinator.shown = nil
+        shown.presentingViewController?.dismiss(animated: false)
+    }
+
     func makeCoordinator() -> Coordinator {
         Coordinator()
     }

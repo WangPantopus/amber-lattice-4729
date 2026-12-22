@@ -63,11 +63,11 @@ public struct PropertyDetailsView: View {
                 HouseholdFactEditorSheet(group: group, checkGroup: group.id == viewModel.countyCheckGroup ? group.id : nil) { changes in
                     await viewModel.saveFacts(changes)
                 }
-                // A card in the middle of an iPad window, tall enough for the facts (they scroll past it); the full
-                // sheet on phones, as before. The height is set because the sheet's NavigationStack may not pass its
-                // content's height to the card.
+                // A card in the middle of an iPad window, page-wide when its facts go two across, tall enough for them (they
+                // scroll past it); the full sheet on phones, as before. The height is set because the sheet's
+                // NavigationStack may not pass its content's height to the card.
                 .cardIdealHeight(640)
-                .presentationDetentsFittingContentOnIPad([.large])
+                .modifier(HouseholdFactEditorCard(isPageWide: HouseholdFactEditorSheet.laysOutAcross(group)))
             }
             .sheet(item: $reporting) { section in
                 HouseholdReportSheet(section: section) { field, note in
@@ -711,4 +711,17 @@ private struct ErrorBody: View {
             throw PreviewError()
         }
     )
+}
+
+/// The fact editor's sheet: decided once by the group it opens for.
+private struct HouseholdFactEditorCard: ViewModifier {
+    let isPageWide: Bool
+
+    func body(content: Content) -> some View {
+        if isPageWide {
+            content.presentationSizingPageFittedOnIPad([.large])
+        } else {
+            content.presentationDetentsFittingContentOnIPad([.large])
+        }
+    }
 }

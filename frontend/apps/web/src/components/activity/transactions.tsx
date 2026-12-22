@@ -150,7 +150,7 @@ export const HEADING = 'mb-2 text-xs font-bold uppercase tracking-wide text-app-
 
 export function Spinner({ tone = 'emerald' }: { tone?: 'emerald' | 'violet' }) {
   return (
-    <div className="flex min-h-[40vh] items-center justify-center" aria-label="Loading">
+    <div role="status" className="flex min-h-[40vh] items-center justify-center" aria-label="Loading">
       <div className={`h-8 w-8 animate-spin rounded-full border-2 ${tone === 'violet' ? 'border-violet-600' : 'border-emerald-600'} border-t-transparent`} />
     </div>
   );

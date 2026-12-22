@@ -21,6 +21,8 @@ final class MomentGuessPrompt {
     static let shared = MomentGuessPrompt()
 
     var open: MomentDTO?
+    /// The viewer it was opened over (`MomentTogetherSheets`).
+    var viewer: ObjectIdentifier?
     /// Moments whose "Keep this?" was answered in this run.
     var keepAnswered: Set<String> = []
 }
@@ -35,7 +37,8 @@ extension MomentsViewerModel {
     /// The viewer holds still while a guess waits or its sheet is open (as the web's viewer does), while its author
     /// hasn't answered "Keep this?", and while phase 2's layers hold it (`playHolds`).
     var guessCovers: Bool {
-        MomentGuessPrompt.shared.open != nil || guessWaits || keepWaits || playHolds || repliesOpen
+        let prompt = MomentGuessPrompt.shared
+        return prompt.open != nil && prompt.viewer == ObjectIdentifier(self) || guessWaits || keepWaits || playHolds || repliesOpen
     }
 
     /// "Keep this?" waits for its author's answer (CONTRACT 6d).
@@ -72,7 +75,6 @@ extension MomentsViewerModel {
 struct MomentsViewerPills: View {
     let model: MomentsViewerModel
     @State private var prompt = MomentGuessPrompt.shared
-    @Environment(\.appSceneID) private var sceneID
 
     var body: some View {
         if let meta = model.metaPills {
@@ -86,16 +88,17 @@ struct MomentsViewerPills: View {
                 .padding(.top, Spacing.s2)
         }
         if PulseReinventedFlags.shared.isOn, let moment = model.moment, let guess = moment.guess {
-            MomentGuessPill(guess: guess, mine: model.isMine) { prompt.open = moment }
+            MomentGuessPill(guess: guess, mine: model.isMine) { openGuess(moment) }
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(.leading, 58)
                 .padding(.top, 2)
-                .sheet(item: AppScenes.shared.oneWindow($prompt.open, "moments.guess", in: sceneID)) { opened in
+                .sheet(item: model.own($prompt.open) { prompt.viewer }) { opened in
+                    let here = model.own($prompt.open) { prompt.viewer }
                     MomentGuessSheet(moment: opened) { result in
-                        prompt.open = nil
+                        here.wrappedValue = nil
                         model.guessed(result, momentId: opened.id)
                     } onClose: {
-                        prompt.open = nil
+                        here.wrappedValue = nil
                     }
                     .presentationSizingPageOnIPad()
                 }
@@ -104,6 +107,11 @@ struct MomentsViewerPills: View {
         MomentSoundStrip(model: model)
         // A step deck's steps and "Save the steps" (`MomentDeckStrip`).
         MomentDeckStrip(model: model)
+    }
+
+    private func openGuess(_ moment: MomentDTO) {
+        prompt.viewer = ObjectIdentifier(model)
+        prompt.open = moment
     }
 }
 
@@ -126,6 +134,7 @@ struct MomentGuessPill: View {
                 .padding(.horizontal, 12)
                 .padding(.vertical, 7)
                 .background(Capsule().fill(Theme.Color.primarySolid))
+                .pointerLift(cornerRadius: Radii.pill)
                 .hitArea(horizontal: 4, vertical: 8)
             }
             .buttonStyle(.plain)
@@ -180,7 +189,7 @@ struct MomentGuessSheet: View {
 
     /// The sheet holds two phone-wide halves edge to edge (`WideColumns`' two columns, less their margins).
     private var showsMoment: Bool {
-        pictureURL != nil && WideLayout.splits(width: width + 2 * WideLayout.margin, dynamicTypeSize: dynamicTypeSize)
+        pictureURL != nil && WideLayout.splits(width: width + 2 * Spacing.s4, dynamicTypeSize: dynamicTypeSize)
     }
 
     var body: some View {
@@ -275,6 +284,7 @@ struct MomentGuessSheet: View {
                     .foregroundStyle(.white)
                     .frame(maxWidth: .infinity, minHeight: 50)
                     .background(RoundedRectangle(cornerRadius: Radii.lg).fill(Theme.Color.primarySolid))
+                    .pointerLift(cornerRadius: Radii.lg)
             }
             .buttonStyle(.plain)
             .disabled(answer == nil && (pin == nil || sending))
@@ -289,7 +299,7 @@ struct MomentGuessSheet: View {
     private func startCamera() {
         // With location off there is no fix, and the map opened on the whole country: then the area the person was
         // looking at on the Pulse map, which says no more about the spot than the list that offered it.
-        guard let here = DeviceLocationProvider.shared.lastKnown() ?? ReinventedLivingMap.shared.region?.center else { return }
+        guard let here = DeviceLocationProvider.shared.lastKnown() ?? ReinventedLivingMap.current.region?.center else { return }
         let span = MKCoordinateSpan(latitudeDelta: 0.35, longitudeDelta: 0.35)
         position = .region(MKCoordinateRegion(center: here, span: span))
     }

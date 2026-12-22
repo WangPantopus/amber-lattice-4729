@@ -52,9 +52,8 @@ struct MemberWorkingHoursSheet: View {
             }
         }
         .background(Theme.Color.appBg)
-        .presentationDetents([.large])
-        .presentationSizingPageOnIPad()
-        .presentationDragIndicator(.visible)
+        // A page's width on an iPad, so the week drawn sits beside its hours; no taller than what it holds.
+        .presentationSizingPageFittedOnIPad([.large], dragIndicator: .visible)
         .task { await model.load() }
         .sheet(isPresented: $model.showTimezoneSheet) {
             TimezoneSelectorSheet(
@@ -86,8 +85,11 @@ struct MemberWorkingHoursSheet: View {
 
     private var editingBody: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: Spacing.s3) {
-                tzChip
+            // Where the sheet holds two phone-wide columns: the hours on the left, the week they make, its time zone and
+            // the days that differ on the right; elsewhere one column in this order.
+            WideColumns {
+                weekPicture
+                tzChip.schedulingSection(.trailing, order: 0, spacing: Spacing.s3)
                 if let exception = model.upcomingException {
                     datedCard(
                         icon: exception.isBlocked ? .ban : .calendarClock,
@@ -95,16 +97,30 @@ struct MemberWorkingHoursSheet: View {
                         sub: exception.sub,
                         isError: exception.isBlocked
                     )
+                    .schedulingSection(.trailing, order: 1, spacing: Spacing.s3)
                 }
-                weekCard(readonly: false)
-                copyLink
-                BizOverline(text: "Date overrides")
-                overrideRows
-                Color.clear.frame(height: Spacing.s4)
+                weekCard(readonly: false).schedulingSection(.leading, order: 2, spacing: Spacing.s3)
+                copyLink.schedulingSection(.leading, order: 3, spacing: Spacing.s3)
+                BizOverline(text: "Date overrides").schedulingSection(.trailing, order: 4, spacing: Spacing.s3)
+                overrideRows.schedulingSection(.trailing, order: 5, spacing: Spacing.s3)
             }
-            .padding(.horizontal, Spacing.s4)
+            .wideColumnsMargins()
             .padding(.top, Spacing.s1)
+            .padding(.bottom, Spacing.s3 + Spacing.s4)
         }
+    }
+
+    /// The week the hours make, at the top of the right-hand column; nothing in one column, or while no day is open.
+    private var weekPicture: some View {
+        SchedulingSplitOnly {
+            if let week = SchedulingWeek(model.days.map { (weekday: $0.weekday, ranges: $0.ranges) }) {
+                BizCard(padding: EdgeInsets(top: Spacing.s3, leading: 13, bottom: Spacing.s3, trailing: 13)) {
+                    SchedulingWeekPicture(week: week, accent: accent)
+                }
+                .padding(.bottom, Spacing.s3)
+            }
+        }
+        .schedulingSection(.trailing, order: 6, spacing: Spacing.s0)
     }
 
     private var tzChip: some View {
@@ -296,20 +312,22 @@ struct MemberWorkingHoursSheet: View {
 
     private var readOnlyBody: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: Spacing.s3) {
+            WideColumns {
                 // The design's `Header` carries the timezone chip on EVERY
                 // frame, `FrameInherits` included — inert here, since a
                 // teammate's hours are read-only.
                 tzChip
                     .disabled(true)
-                inheritsLinkRow
+                    .schedulingSection(.trailing, order: 0, spacing: Spacing.s3)
+                inheritsLinkRow.schedulingSection(.trailing, order: 1, spacing: Spacing.s3)
                 weekCard(readonly: true)
                     .opacity(0.6)
                     .allowsHitTesting(false)
-                Color.clear.frame(height: Spacing.s4)
+                    .schedulingSection(.leading, order: 2, spacing: Spacing.s3)
             }
-            .padding(.horizontal, Spacing.s4)
+            .wideColumnsMargins()
             .padding(.top, Spacing.s1)
+            .padding(.bottom, Spacing.s3 + Spacing.s4)
         }
     }
 
@@ -341,8 +359,13 @@ struct MemberWorkingHoursSheet: View {
 
     private var loadingBody: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: Spacing.s3) {
+            WideColumns {
+                SchedulingSplitOnly {
+                    Shimmer(height: 305, cornerRadius: Radii.xl).padding(.bottom, Spacing.s3)
+                }
+                .schedulingSection(.trailing, order: 2, spacing: Spacing.s0)
                 Shimmer(width: 150, height: 30, cornerRadius: Radii.pill)
+                    .schedulingSection(.trailing, order: 0, spacing: Spacing.s3)
                 BizCard {
                     VStack(spacing: Spacing.s0) {
                         ForEach(0..<7, id: \.self) { idx in
@@ -356,8 +379,9 @@ struct MemberWorkingHoursSheet: View {
                         }
                     }
                 }
+                .schedulingSection(.leading, order: 1, spacing: Spacing.s3)
             }
-            .padding(.horizontal, Spacing.s4)
+            .wideColumnsMargins()
             .padding(.top, Spacing.s1)
         }
     }

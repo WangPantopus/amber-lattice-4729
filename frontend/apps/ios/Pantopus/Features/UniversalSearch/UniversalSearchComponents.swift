@@ -39,22 +39,28 @@ struct UniversalSearchSectionHeader: View {
 }
 
 /// One section's rows inside a bordered surface card.
+@MainActor
 struct UniversalSearchResultsCard: View {
     let section: UniversalSearchSection
+    /// The page's only group: on a big screen that holds two columns its rows run across both, in turn.
+    var isOnlyGroup = false
     let onOpen: @MainActor (UniversalSearchDestination) -> Void
 
     var body: some View {
-        VStack(spacing: Spacing.s0) {
-            ForEach(Array(section.results.enumerated()), id: \.element.id) { index, result in
-                Button { onOpen(result.destination) } label: {
-                    UniversalSearchRow(result: result)
+        Group {
+            if isOnlyGroup, section.results.count > 1, WideLayout.mayBeBigScreen {
+                WideColumns {
+                    ForEach(Array(section.results.enumerated()), id: \.element.id) { index, result in
+                        UniversalSearchColumnRow(index: index) { row(result) }
+                            .placeColumn(index.isMultiple(of: 2) ? .leading : .trailing, order: index)
+                    }
                 }
-                .buttonStyle(.plain)
-                .accessibilityIdentifier("universalSearchRow_\(result.kind.rawValue)_\(result.id)")
-                if index < section.results.count - 1 {
-                    Divider()
-                        .background(Theme.Color.appBorderSubtle)
-                        .padding(.leading, Spacing.s12 + Spacing.s3)
+            } else {
+                VStack(spacing: Spacing.s0) {
+                    ForEach(Array(section.results.enumerated()), id: \.element.id) { index, result in
+                        if index > 0 { UniversalSearchHairline() }
+                        row(result)
+                    }
                 }
             }
         }
@@ -65,6 +71,40 @@ struct UniversalSearchResultsCard: View {
         )
         .clipShape(RoundedRectangle(cornerRadius: Radii.xl, style: .continuous))
         .padding(.bottom, Spacing.s1)
+    }
+
+    private func row(_ result: UniversalSearchResult) -> some View {
+        Button { onOpen(result.destination) } label: {
+            UniversalSearchRow(result: result)
+        }
+        .buttonStyle(.plain)
+        .universalSearchKeyPlace(UniversalSearchKeyLines.id(result))
+        .accessibilityIdentifier("universalSearchRow_\(result.kind.rawValue)_\(result.id)")
+    }
+}
+
+/// The line between two rows, inset past the picture.
+private struct UniversalSearchHairline: View {
+    var body: some View {
+        Divider()
+            .background(Theme.Color.appBorderSubtle)
+            .padding(.leading, Spacing.s12 + Spacing.s3)
+    }
+}
+
+/// A row in `WideColumns`: the line above it, but for the first row of each column.
+private struct UniversalSearchColumnRow<Row: View>: View {
+    let index: Int
+    @ViewBuilder let row: () -> Row
+    @Environment(\.wideColumnsSplit) private var split
+
+    var body: some View {
+        VStack(spacing: Spacing.s0) {
+            if index >= (split ? 2 : 1) { UniversalSearchHairline() }
+            row()
+                // The rows across from each other stay level, with and without a second line.
+                .frame(minHeight: split ? 64 : nil)
+        }
     }
 }
 
@@ -100,6 +140,7 @@ struct UniversalSearchRow: View {
         .padding(.horizontal, Spacing.s3)
         .padding(.vertical, Spacing.s3)
         .contentShape(Rectangle())
+        .pointerRowHover()
     }
 
     @ViewBuilder private var leading: some View {
@@ -146,6 +187,7 @@ struct UniversalSearchNotice: View {
                 Text("Retry")
                     .font(.system(size: 12, weight: .semibold))
                     .foregroundStyle(Theme.Color.primaryInk)
+                    .pointerHighlight(cornerRadius: Radii.sm)
             }
             .buttonStyle(.plain)
         }
@@ -187,6 +229,7 @@ struct UniversalSearchBrowseNearbyCard: View {
                     .stroke(Theme.Color.primary200, lineWidth: 1)
             )
             .clipShape(RoundedRectangle(cornerRadius: Radii.xl, style: .continuous))
+            .pointerCardHover(cornerRadius: Radii.xl)
         }
         .buttonStyle(.plain)
         .accessibilityIdentifier("universalSearchBrowseNearbyBusinesses")

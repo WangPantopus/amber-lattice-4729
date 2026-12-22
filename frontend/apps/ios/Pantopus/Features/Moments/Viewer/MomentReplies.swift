@@ -21,6 +21,8 @@ final class MomentRepliesPrompt {
     static let shared = MomentRepliesPrompt()
 
     var open: MomentDTO?
+    /// The viewer they were opened over (`MomentTogetherSheets`).
+    var viewer: ObjectIdentifier?
     /// By Moment: the count after the reader added or removed a reply, until the Moment is read again.
     var counts: [String: Int] = [:]
     /// By Moment: the count it answered when the reader's change was kept. A read that answers another count is newer
@@ -56,7 +58,9 @@ extension MomentsViewerModel {
     /// The viewer holds still while the replies are open, while a pin is being dropped or one is open (8b), and while
     /// a Retake is open over it (8e).
     var repliesOpen: Bool {
-        MomentRepliesPrompt.shared.open != nil || MomentPinsStore.shared.holds || retakeOpen || convergenceOpen || pinboardOpen || crowdOpen
+        let replies = MomentRepliesPrompt.shared
+        return replies.open != nil && replies.viewer == ObjectIdentifier(self) || MomentPinsStore.shared.holds(moment?.id)
+            || retakeOpen || convergenceOpen || pinboardOpen || crowdOpen
     }
 
     /// In the author's Moment options: show the replies to everyone who sees it, or hide them. Nil where it isn't
@@ -95,7 +99,6 @@ extension MomentsViewerModel {
 struct MomentRepliesChip: View {
     let model: MomentsViewerModel
     @State private var prompt = MomentRepliesPrompt.shared
-    @Environment(\.appSceneID) private var sceneID
 
     var body: some View {
         // Phase 3's chips under the header: the replies and pins where replies show (8a, 8b), a Retake's (8e).
@@ -117,7 +120,7 @@ struct MomentRepliesChip: View {
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(.leading, 58)
             .padding(.top, Spacing.s1)
-            .sheet(item: AppScenes.shared.oneWindow($prompt.open, "moments.replies", in: sceneID)) { opened in
+            .sheet(item: model.own($prompt.open) { prompt.viewer }) { opened in
                 MomentRepliesSheet(moment: opened, canReply: opened.together.replies?.canReply ?? false)
                     .presentationDetentsFittingContentOnIPad([.medium, .large], dragIndicator: .visible)
             }
@@ -133,7 +136,10 @@ struct MomentRepliesChip: View {
     }
 
     private func chip(_ replies: MomentRepliesDTO, moment: MomentDTO) -> some View {
-        Button { prompt.open = moment } label: {
+        Button {
+            prompt.viewer = ObjectIdentifier(model)
+            prompt.open = moment
+        } label: {
             HStack(spacing: 6) {
                 Icon(.messageCircle, size: 15, strokeWidth: 2.2, color: .white)
                 Text(title(replies, momentId: moment.id))
@@ -145,6 +151,7 @@ struct MomentRepliesChip: View {
             .background(Capsule().fill(Color.black.opacity(0.45)))
             .overlay(Capsule().stroke(Color.white.opacity(0.35), lineWidth: 1))
             .contentShape(Capsule())
+            .pointerHighlight(cornerRadius: Radii.pill)
         }
         .buttonStyle(.plain)
         .accessibilityHint("Opens the replies everyone who sees this Moment can read")
@@ -215,6 +222,7 @@ struct MomentPinControls: View {
             .background(Capsule().fill(Color.black.opacity(0.45)))
             .overlay(Capsule().stroke(Color.white.opacity(0.35), lineWidth: 1))
             .contentShape(Capsule())
+            .pointerHighlight(cornerRadius: Radii.pill)
         }
         .buttonStyle(.plain)
         .accessibilityIdentifier(id)

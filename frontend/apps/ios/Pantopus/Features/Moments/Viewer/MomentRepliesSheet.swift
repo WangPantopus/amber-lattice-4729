@@ -17,6 +17,8 @@ final class MomentRepliesModel {
     /// Non-nil when the signed-in team manager may answer as the Business Moment's verified business.
     let businessAuthorId: String?
     let businessAuthorName: String?
+    /// Who writes, and in which window: whose half-typed reply waits (`UnsentReplies`).
+    let writer: UnsentReplies.Writer
     var replyAsBusiness = true
     private(set) var replies: [MomentReplyDTO] = []
     private(set) var loading = true
@@ -25,13 +27,22 @@ final class MomentRepliesModel {
     /// The last read of the replies failed: the list says so, where it said "No replies yet." for a read that never came.
     private(set) var readFailed = false
     var error: String?
-    var draft = ""
+    var draft = "" {
+        didSet { UnsentReplies.shared.typed(in: self) }
+    }
+
     private(set) var sending = false
 
-    init(momentId: String, businessAuthorId: String? = nil, businessAuthorName: String? = nil) {
+    init(
+        momentId: String,
+        businessAuthorId: String? = nil,
+        businessAuthorName: String? = nil,
+        writer: UnsentReplies.Writer? = nil
+    ) {
         self.momentId = momentId
         self.businessAuthorId = businessAuthorId
         self.businessAuthorName = businessAuthorName
+        self.writer = writer ?? UnsentReplies.writer
     }
 
     func load() async {
@@ -126,11 +137,7 @@ struct MomentRepliesSheet: View {
         let bizId = moment.author.kind == .business && moment.viewerCount != nil
             ? (moment.business?.id ?? moment.author.id) : nil
         let bizName = bizId != nil ? moment.author.name : nil
-        _model = State(initialValue: MomentRepliesModel(
-            momentId: moment.id,
-            businessAuthorId: bizId,
-            businessAuthorName: bizName
-        ))
+        _model = State(initialValue: UnsentReplies.shared.replies(toMoment: moment.id, businessId: bizId, businessName: bizName))
     }
 
     var body: some View {
@@ -147,6 +154,10 @@ struct MomentRepliesSheet: View {
         }
         .background(Theme.Color.appBg)
         .task { await model.load() }
+        // Typed on the closed Duo, a reply waits once the Duo has opened.
+        .onChange(of: WideLayout.isBigScreen, initial: true) { _, isBig in
+            if isBig { UnsentReplies.shared.typed(in: model) }
+        }
         .accessibilityIdentifier("moments.replies")
     }
 
@@ -181,6 +192,7 @@ struct MomentRepliesSheet: View {
                     .frame(width: 36, height: 36)
                     .background(Circle().fill(Theme.Color.appSurface))
                     .contentShape(Circle())
+                    .pointerLift(cornerRadius: Radii.pill)
             }
             .buttonStyle(.plain)
             .accessibilityLabel("Close replies")
@@ -259,6 +271,7 @@ struct MomentRepliesSheet: View {
         HStack(spacing: Spacing.s4) {
             if reply.canRemove {
                 Button("Remove") { Task { await model.remove(reply) } }
+                    .pointerHighlight(cornerRadius: Radii.md)
                     .accessibilityIdentifier("moments.replies.remove")
             }
             if !reply.mine {
@@ -267,6 +280,7 @@ struct MomentRepliesSheet: View {
                         .foregroundStyle(Theme.Color.appTextSecondary)
                 } else {
                     Button("Report") { reporting = reply }
+                        .pointerHighlight(cornerRadius: Radii.md)
                         .accessibilityIdentifier("moments.replies.report")
                         .dialogsOpenHere { reportDialog($0, at: .button(reply.id)) }
                 }
@@ -315,6 +329,7 @@ struct MomentRepliesSheet: View {
                             .padding(.horizontal, Spacing.s4)
                             .frame(height: 40)
                             .background(Capsule().fill(Theme.Color.primarySolid))
+                            .pointerLift(cornerRadius: Radii.pill)
                     }
                     .buttonStyle(.plain)
                     .disabled(model.sending || model.draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)

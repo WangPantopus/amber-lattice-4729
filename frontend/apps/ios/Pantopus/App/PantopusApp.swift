@@ -434,6 +434,7 @@ private struct SplashView: View {
                     .accessibilityHidden(true)
                 ProgressView()
             }
+            .centeredClearOfFold()
         }
         .accessibilityLabel("Loading Pantopus")
     }

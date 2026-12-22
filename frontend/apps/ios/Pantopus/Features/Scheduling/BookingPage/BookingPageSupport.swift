@@ -83,11 +83,8 @@ enum BookingLinkActions {
     /// Presents the system `UIActivityViewController` via UIKit topmost-VC so it
     /// works from inside another SwiftUI sheet.
     static func presentShare(_ items: [Any]) {
-        guard let scene = UIApplication.shared.connectedScenes
-            .first(where: { $0.activationState == .foregroundActive }) as? UIWindowScene,
-            let root = scene.keyWindow?.rootViewController
-        else { return }
-        var top = root
+        // The window the person is using: an iPad can show more than one.
+        guard var top = AppScenes.currentWindow?.rootViewController else { return }
         while let presented = top.presentedViewController {
             top = presented
         }
@@ -96,8 +93,8 @@ enum BookingLinkActions {
         top.present(activity, animated: true)
     }
 
-    /// On an iPad the share sheet is a popover: centred over what it opens from, with no arrow (this doesn't know the
-    /// button), not pointing at its top-left corner. iPhones show it as a sheet and ignore this.
+    /// Should an iPad come here (its Share tiles open the share themselves, `systemShareSheet`): a popover centred over
+    /// what it opens from, with no arrow, not pointing at its top-left corner. iPhones show a sheet and ignore this.
     static func centerPopover(of controller: UIViewController, on view: UIView) {
         guard let popover = controller.popoverPresentationController else { return }
         popover.sourceView = view

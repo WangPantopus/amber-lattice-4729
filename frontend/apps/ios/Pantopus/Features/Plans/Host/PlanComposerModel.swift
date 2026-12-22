@@ -208,7 +208,12 @@ final class PlanComposerModel {
     }
 
     func loadPreviewArea() async {
-        guard let point = placePoint else { return }
+        guard let point = placePoint else {
+            // No place yet, or not any more: no area either.
+            previewArea = nil
+            previewAreaPlace = nil
+            return
+        }
         // Another place's area never stands in for this one's.
         let place = "\(point.latitude),\(point.longitude)"
         if previewAreaPlace != place {
@@ -226,13 +231,15 @@ final class PlanComposerModel {
     }
 
     func post() async -> Bool {
+        // Set before the first wait: finding where the person is can take 4 seconds, and a second tap posted the plan twice.
+        guard !isPosting else { return false }
+        isPosting = true
+        defer { isPosting = false }
+        postError = nil
         guard problem == nil, let body = await makeBody() else {
             postError = problem ?? "Choose a place."
             return false
         }
-        isPosting = true
-        postError = nil
-        defer { isPosting = false }
         do {
             let reply: PlanCreatedResponse = if let fromMoment {
                 try await api.request(MomentPlanEndpoints.start(momentId: fromMoment, body), as: MomentPlanStartedResponse.self).plan

@@ -2,13 +2,11 @@
 //  ProfilePageHeader.swift
 //  Pantopus
 //
-//  The top of a person's profile (the 11-01 profile redesign, `Main.dc.html`):
-//  photo or initials on the person's feed color, the name neighbors see (it
-//  wraps, never cut off), @username, one trust line ("Verified neighbor ·
-//  Vancouver · Joined Oct 2026"), the tagline in bold, the bio up to four lines
-//  with "more", then the actions. Type grows with the reader's text size; at
-//  the accessibility sizes the photo sits above the name, the trust facts take
-//  a line each and the buttons go full width (`LargestText.dc.html`).
+//  The top of a person's profile (the 11-01 profile redesign, `Main.dc.html`): photo or initials on the person's feed
+//  color, the name neighbors see (it wraps, never cut off), @username, one trust line ("Verified neighbor · Vancouver ·
+//  Joined Oct 2026"), the tagline in bold, the bio up to four lines with "more", then the actions. Type grows with the
+//  reader's text size; at the accessibility sizes the photo sits above the name, the trust facts take a line each and
+//  the buttons go full width (`LargestText.dc.html`).
 //
 
 import SwiftUI
@@ -224,7 +222,7 @@ private struct ProfileTrustLine: View {
     var body: some View {
         if let onTap, facts.isVerifiedNeighbor {
             // A one-line row: the tap area grows to 44 pt without moving anything.
-            Button(action: onTap) { content.hitArea(vertical: 13) }
+            Button(action: onTap) { content.pointerHighlightsWords().hitArea(vertical: 13) }
                 .buttonStyle(.plain)
                 .accessibilityElement(children: .ignore)
                 .accessibilityLabel(facts.spoken)
@@ -307,9 +305,7 @@ struct ProfileExpandableText: View {
                         .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { fullHeight = $0 }
                 }
             if !isExpanded, fullHeight > shownHeight + 1 {
-                Button {
-                    isExpanded = true
-                } label: {
+                Button { isExpanded = true } label: {
                     Text("more")
                         .scaledFont(16, weight: .semibold)
                         .foregroundStyle(Theme.Color.primaryInk)
@@ -317,6 +313,7 @@ struct ProfileExpandableText: View {
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
+                .pointerHighlightsWords()
                 .accessibilityHidden(true)
                 .accessibilityIdentifier("publicProfileBioMore")
             }
@@ -404,7 +401,7 @@ struct ProfileActionButton: View {
 extension ProfileActionButton {
     /// The same look as a tappable button. VoiceOver reads `spoken`, or the title.
     func button(spoken: String? = nil, action: @escaping @MainActor () -> Void) -> some View {
-        Button(action: action) { self }
+        Button(action: action) { pointerLift(cornerRadius: Radii.lg) }
             .buttonStyle(.plain)
             .accessibilityLabel(spoken ?? title)
     }
@@ -442,6 +439,8 @@ struct ProfileTopBar: View {
     var leading: Leading = .back
     var title: String?
     var trailingIcon: PantopusIcon = .moreHorizontal
+    /// What ⋯ opens, drawn behind it on a big screen; nil where the page has it.
+    var moreDialog: AnyView?
     let onBack: @MainActor () -> Void
     let moreLabel: String
     let onMore: (@MainActor () -> Void)?
@@ -461,6 +460,7 @@ struct ProfileTopBar: View {
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
+                .pointerHighlight(cornerRadius: Radii.pill)
                 .accessibilityLabel(leading == .back ? "Back" : "Close")
                 .accessibilityIdentifier("publicProfileBack")
                 .backHiddenBesideList(when: leading == .back)
@@ -482,6 +482,8 @@ struct ProfileTopBar: View {
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
+                .pointerHighlight(cornerRadius: Radii.pill)
+                .background { moreDialog }
                 .accessibilityLabel(moreLabel)
                 .accessibilityIdentifier("publicProfileMore")
             } else if title != nil {
@@ -491,6 +493,7 @@ struct ProfileTopBar: View {
         }
         .padding(.horizontal, 6)
         .background(Theme.Color.appBg)
+        .closesOnEscape(enabled: leading == .close, perform: onBack)
         // On an iPad the bar runs the window's width: Back in its top-left corner, More in its top-right.
         .topBarSpansWindow()
     }

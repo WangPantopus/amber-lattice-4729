@@ -80,6 +80,7 @@ struct AssistantRulesView: View {
             ScrollView {
                 VStack(spacing: Spacing.s4) {
                     header
+                        .besideFold()
                     EmptyState(
                         icon: .repeat2,
                         headline: "Nothing yet",
@@ -98,23 +99,34 @@ struct AssistantRulesView: View {
 
     private var skeleton: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: Spacing.s3) {
-                ForEach(0..<2, id: \.self) { _ in
-                    VStack(alignment: .leading, spacing: Spacing.s2) {
-                        HStack {
-                            Shimmer(height: 14, cornerRadius: Radii.xs)
-                            Shimmer(width: 44, height: 24, cornerRadius: Radii.pill)
+            // In the loaded page's columns on a big screen, its sentence above them, so nothing moves when it arrives.
+            VStack(alignment: .leading, spacing: Spacing.s4) {
+                if WideLayout.isBigScreen {
+                    header
+                        .besideFold()
+                }
+                PadSectionStack {
+                    ForEach(0..<2, id: \.self) { index in
+                        VStack(alignment: .leading, spacing: Spacing.s2) {
+                            HStack {
+                                Shimmer(height: 14, cornerRadius: Radii.xs)
+                                Shimmer(width: 44, height: 24, cornerRadius: Radii.pill)
+                            }
+                            Shimmer(width: 160, height: 10, cornerRadius: Radii.xs)
+                            Shimmer(width: 220, height: 10, cornerRadius: Radii.xs)
                         }
-                        Shimmer(width: 160, height: 10, cornerRadius: Radii.xs)
-                        Shimmer(width: 220, height: 10, cornerRadius: Radii.xs)
+                        .padding(Spacing.s3)
+                        .background(Theme.Color.appSurface)
+                        .clipShape(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
+                        .padding(.top, index == 0 ? Spacing.s0 : Spacing.s3)
+                        .padSectionColumn(index == 0 ? .leading : .trailing, order: index, trimsTop: index == 0 ? Spacing.s0 : Spacing.s3)
                     }
-                    .padding(Spacing.s3)
-                    .background(Theme.Color.appSurface)
-                    .clipShape(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
                 }
             }
-            .padding(Spacing.s4)
+            .wideColumnsMargins(Spacing.s4)
+            .padding(.vertical, Spacing.s4)
         }
+        .padSectionScreen()
         .accessibilityIdentifier("rules.loading")
     }
 
@@ -153,6 +165,8 @@ struct AssistantRulesView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: Spacing.s4) {
                 header
+                    // On one page while the Duo is half folded, not across the crease.
+                    .besideFold()
                 WideColumns {
                     ForEach(Array(viewModel.rules.enumerated()), id: \.element.id) { index, rule in
                         ruleCard(rule)
@@ -255,6 +269,7 @@ private extension AssistantRulesView {
                     .font(.system(size: 13.5, weight: .semibold))
                     .foregroundStyle(Theme.Color.primaryInk)
                     .buttonStyle(.borderless)
+                    .pointerHighlightsWords()
                     .disabled(isBusy(rule))
                     .accessibilityHint("Runs it 12 more weeks from today.")
                     .accessibilityIdentifier("rules.extend")
@@ -307,6 +322,7 @@ private extension AssistantRulesView {
                 .contentShape(Rectangle())
         }
         .buttonStyle(.borderless)
+        .pointerRowHoverPastEdges()
         .disabled(isBusy(rule))
         .accessibilityIdentifier("rules.delete")
     }
@@ -340,6 +356,7 @@ private extension AssistantRulesView {
                 line.contentShape(Rectangle())
             }
             .buttonStyle(.borderless)
+            .pointerRowHoverPastEdges(vertical: 6)
             .accessibilityElement(children: .combine)
             .accessibilityHint("Opens the plan.")
             .accessibilityIdentifier("rules.run")

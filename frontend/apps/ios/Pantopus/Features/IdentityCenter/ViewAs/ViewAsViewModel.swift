@@ -31,7 +31,10 @@ public final class ViewAsViewModel {
     /// The person tapped an audience; until then the one marked is only the starting one.
     private(set) var hasPicked = false
     /// No Beacon, so nobody follows it.
-    private var hasNoBeacon = false
+    private(set) var hasNoBeacon = false
+    /// The page shows the previews beside each other (`ViewAsPreviewsBeside`). There a pick only marks one that is
+    /// up already.
+    var showsOthers = false
 
     private let api: APIClient
     private let isLive: Bool
@@ -74,7 +77,9 @@ public final class ViewAsViewModel {
         guard viewer != selected else { return }
         selected = viewer
         hasPicked = true
-        if isLive {
+        if showsOthers, let shown = previews[viewer], case .loaded = shown {
+            state = shown
+        } else if isLive {
             Task { @MainActor in await fetchLive(showLoading: false) }
         } else if case .loaded = state {
             resolveSample()
@@ -95,11 +100,10 @@ public final class ViewAsViewModel {
     // MARK: - Side by side (big screens)
 
     /// The previews shown beside each other. The Beacon's joins once it is known that the person has
-    /// one, or when they pick it.
+    /// one, or when they pick it: last, so none of the others moves.
     var audiencesBeside: [ViewerAudience] {
-        ViewerAudience.allCases.filter {
-            $0 != .personaAudience || $0 == selected || (previews[$0] != nil && !hasNoBeacon)
-        }
+        let showsBeacon = selected == .personaAudience || (previews[.personaAudience] != nil && !hasNoBeacon)
+        return ViewerAudience.allCases.filter { $0 != .personaAudience } + (showsBeacon ? [.personaAudience] : [])
     }
 
     /// The chosen preview couldn't be read and there is no other: the page says so once.
@@ -117,7 +121,8 @@ public final class ViewAsViewModel {
     }
 
     /// Reads what every other audience sees, again each time the page comes back: the privacy settings may have
-    /// changed. A preview already shown stays up until its new one arrives.
+    /// changed. A preview already shown stays up until its new one arrives, never past a
+    /// read that failed: it may say something that is no longer true.
     func loadOthers() async {
         for audience in ViewerAudience.allCases where audience != selected {
             if case .failed = previews[audience] { previews[audience] = .loading }
@@ -148,40 +153,74 @@ public final class ViewAsViewModel {
             previews[audience] = Self.sample(audience)
             return
         }
-        guard let answer = await read(audience), audience == selected else { return }
-        state = answer
+        await read(audience)
     }
 
     // MARK: - Live path
 
     private func fetchLive(showLoading: Bool) async {
         if showLoading { state = .loading }
-        let audience = selected
-        // An answer for an audience no longer chosen isn't shown under the one that is.
-        guard let answer = await read(audience), audience == selected else { return }
-        state = answer
+        await read(selected)
     }
 
-    /// Reads one audience's preview and keeps it; nil when the page went away meanwhile.
-    private func read(_ audience: ViewerAudience) async -> ViewAsState? {
+    /// Reads one audience's preview and shows it; the posts it sees join it when they are read, so it never waits for
+    /// them. Nothing changes when the page went away meanwhile.
+    private func read(_ audience: ViewerAudience) async {
         let params = Self.backendParams(for: audience)
-        let answer: ViewAsState
         do {
+            async let posts = seenPosts(by: audience)
             let response: ViewAsResponse = try await api.request(
                 IdentityCenterEndpoints.viewAs(surface: params.surface, viewer: params.viewer)
             )
-            let render = Self.makeRender(from: response, audience: audience)
-            answer = .loaded(ViewAsLoaded(selected: audience, render: render))
+            var render = Self.makeRender(from: response, audience: audience)
+            // Read before: they stay until the new ones are in.
+            if case let .loaded(shown) = previews[audience] { render.posts = shown.render.posts }
+            show(render, for: audience)
             if audience == .personaAudience { hasNoBeacon = false }
+            let seen = await posts
+            // Only onto this answer: a newer one brings its own.
+            guard !Task.isCancelled, case let .loaded(shown) = previews[audience], shown.render == render else { return }
+            render.posts = seen
+            show(render, for: audience)
         } catch {
-            if Task.isCancelled { return nil }
+            if Task.isCancelled { return }
             if audience == .personaAudience, case APIError.notFound = error { hasNoBeacon = true }
             // Never the sample render: its person ("Dana Okafor", ID verified)
             // would read as the user's own profile.
-            answer = .failed
+            show(.failed, for: audience)
         }
+    }
+
+    private func show(_ render: ViewAsRender, for audience: ViewerAudience) {
+        show(.loaded(ViewAsLoaded(selected: audience, render: render)), for: audience)
+    }
+
+    private func show(_ answer: ViewAsState, for audience: ViewerAudience) {
         previews[audience] = answer
-        return answer
+        // An answer for an audience no longer chosen isn't shown under the one that is.
+        if audience == selected { state = answer }
+    }
+
+    /// The posts this audience sees, read as the profile's own Preview as reads them: by the rule a real visitor gets.
+    /// The answer above has counts too, but they take Moments, plans and ended posts for hidden ones and go by an older
+    /// rule. Nil, and no row, for an audience that read doesn't know, and when it can't be read.
+    private func seenPosts(by audience: ViewerAudience) async -> ViewAsPosts? {
+        // A folded Duo asks too and draws nothing: once it opens, the card that is up has its row (`loadOthers` reads
+        // only the others). Other phones ask nothing.
+        guard WideLayout.mayBeBigScreen else { return nil }
+        let seenAs: ProfileAudience
+        switch audience {
+        case .public: return .afterSignIn
+        case .neighbor, .gigParticipant: seenAs = .neighbors
+        case .connection: seenAs = .connections
+        case .household, .personaAudience: return nil
+        }
+        guard case let .signedIn(user) = AuthManager.shared.state else { return nil }
+        let answer = try? await api.request(
+            PostsEndpoints.userPosts(userId: user.id, limit: 20, previewAs: seenAs.oldAudience),
+            as: FeedResponse.self
+        )
+        return answer.flatMap { ViewAsPosts($0) }
     }
 
     /// Map the iOS audience onto the backend `surface` + `viewer` query.
@@ -215,7 +254,7 @@ public final class ViewAsViewModel {
         let tone: ViewAsTone = hiddenCount >= 3 ? .restricted : .info
         let label = response.viewerLabel ?? audience.label
         let name = visible?.displayName ?? "You"
-        return ViewAsRender(
+        var render = ViewAsRender(
             viewer: audience,
             banner: ViewAsBanner(
                 icon: bannerIcon(for: audience),
@@ -240,6 +279,8 @@ public final class ViewAsViewModel {
             ),
             footerText: "Resolved live from your privacy settings."
         )
+        render.head.photo = visible?.avatarUrl.flatMap(URL.init(string:))
+        return render
     }
 
     // MARK: - Field mappers
@@ -249,7 +290,8 @@ public final class ViewAsViewModel {
         hidden: Set<String>
     ) -> ViewAsField {
         let disclosure: ViewAsFieldDisclosure
-        if hidden.contains(where: { $0.contains("local") }) {
+        // The whole name: the list also has "localProfile" for almost everyone, which says nothing about the city.
+        if hidden.contains("locality") {
             disclosure = .hidden
         } else if let neighborhood = locality?.neighborhood, !neighborhood.isEmpty {
             disclosure = .visible(neighborhood)
@@ -286,8 +328,8 @@ public final class ViewAsViewModel {
         _ viewer: ViewAsResponse.ViewAsVisibleProfile.ViewerRelationship?,
         hidden: Set<String>
     ) -> ViewAsField {
-        let canContact = viewer?.canMessage == true
-            && !hidden.contains { $0.contains("contact") || $0.contains("phone") }
+        // Writing to them, not their number: "phone" is in the list for everyone.
+        let canContact = viewer?.canMessage == true && !hidden.contains("contact")
         return ViewAsField(
             id: "contact",
             icon: .phone,

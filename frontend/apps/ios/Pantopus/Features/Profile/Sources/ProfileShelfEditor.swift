@@ -198,14 +198,16 @@ struct ProfileShelfEditor: View {
     @State private var picked: [PhotosPickerItem] = []
     @State private var picking = false
     @State private var confirmingDiscard = false
+    /// Photos dropped in are still loading: Save waits for them, as for one still uploading.
+    @State private var isAddingDrops = false
     @FocusState private var focusedCaption: String?
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: Spacing.s3) {
                 if model.loading {
-                    Shimmer(height: 104, cornerRadius: 20)
-                    Shimmer(height: 104, cornerRadius: 20)
+                    ProfileCardColumns(items: [0, 1], id: \.self) { _ in Shimmer(height: 104, cornerRadius: 20) }
                 } else if model.loadFailed {
                     VStack(spacing: Spacing.s3) {
                         Text("Couldn't open your shelf.").scaledFont(15).foregroundStyle(Theme.Color.appTextSecondary)
@@ -214,17 +216,7 @@ struct ProfileShelfEditor: View {
                     .frame(maxWidth: .infinity)
                     .padding(.vertical, Spacing.s6)
                 } else {
-                    Text(
-                        "Up to five things, each a picture and a few words, in the order they stand. "
-                            + "Who sees your shelf is set in Share your profile."
-                    )
-                    .scaledFont(15)
-                    .foregroundStyle(Theme.Color.appTextSecondary)
-                    .fixedSize(horizontal: false, vertical: true)
-                    ForEach(Array(model.items.enumerated()), id: \.element.id) { index, item in
-                        row(item, index: index)
-                    }
-                    addButton
+                    shelf
                 }
             }
             .padding(Spacing.s4)
@@ -232,27 +224,27 @@ struct ProfileShelfEditor: View {
         .background(Theme.Color.appBg)
         .scrollDismissesKeyboard(.interactively)
         .safeAreaInset(edge: .bottom) { bottomBar }
-        // Half folded like a book, the form keeps to one page of the iPhone Duo instead of the crease.
-        .readableColumnBesideFold()
+        // Half folded like a book, the shelf stands on both pages of the iPhone Duo; one column keeps to one page.
+        .keepsToOnePage(while: typeSize.isAccessibilitySize || model.loadFailed)
         .profileColumn()
         .navigationTitle("Your shelf")
         .navigationBarTitleDisplayMode(.inline)
         .navigationBarBackButtonHidden(true)
         .toolbar {
             ToolbarItem(placement: .cancellationAction) {
-                Button {
-                    if model.isDirty {
-                        confirmingDiscard = true
-                    } else {
-                        model.discard()
-                        onFinished()
-                    }
-                } label: {
+                Button(action: close) {
                     Icon(.x, size: 20, strokeWidth: 2.25, color: Theme.Color.appText).frame(width: 44, height: 44)
                 }
                 .accessibilityLabel("Close")
             }
         }
+        .closesOnEscape(enabled: !model.saving, perform: close)
+        .addsDroppedPhotos(
+            limit: model.room,
+            enabled: !model.loading && !model.loadFailed && !model.saving,
+            isAdding: $isAddingDrops,
+            add: add
+        )
         .alert("Leave without saving your shelf?", isPresented: $confirmingDiscard) {
             Button("Leave without saving", role: .destructive) {
                 model.discard()
@@ -278,6 +270,43 @@ struct ProfileShelfEditor: View {
         }
         .task { if model.loading { await model.load() } }
         .accessibilityIdentifier("profileShelfEditor")
+    }
+
+    /// What a shelf is, its things and "Add a picture": two across on a big screen, row by row in their order, the
+    /// words first.
+    @ViewBuilder private var shelf: some View {
+        if WideLayout.mayBeBigScreen {
+            WideColumns {
+                intro
+                    .placeColumn(.leading, order: 0)
+                ForEach(Array(model.items.enumerated()), id: \.element.id) { index, item in
+                    row(item, index: index)
+                        .shelfPlace(index)
+                }
+                addButton
+                    .shelfPlace(model.items.count)
+            }
+            // Both columns are read before what follows them.
+            .accessibilityElement(children: .contain)
+            .wideColumnsScreen()
+        } else {
+            intro
+            ForEach(Array(model.items.enumerated()), id: \.element.id) { index, item in
+                row(item, index: index)
+            }
+            addButton
+        }
+    }
+
+    private var intro: some View {
+        Text(
+            "Up to five things, each a picture and a few words, in the order they stand. "
+                + "Who sees your shelf is set in Share your profile."
+        )
+        .scaledFont(15)
+        .foregroundStyle(Theme.Color.appTextSecondary)
+        .fixedSize(horizontal: false, vertical: true)
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 
     private func row(_ item: ProfileShelfEditorModel.Item, index: Int) -> some View {
@@ -311,12 +340,11 @@ struct ProfileShelfEditor: View {
                 .accessibilityLabel("Words under \(name)")
                 .accessibilityIdentifier("profileShelfCaption_\(index)")
                 HStack(spacing: Spacing.s1) {
-                    iconButton(.arrowUp, label: "Move \(name) earlier", disabled: index == 0 || model.saving) {
-                        model.move(item.id, by: -1)
-                    }
-                    iconButton(.arrowDown, label: "Move \(name) later", disabled: index == model.items.count - 1 || model.saving) {
-                        model.move(item.id, by: 1)
-                    }
+                    ProfileMoveButtons(
+                        name: name,
+                        canMoveBack: index > 0 && !model.saving,
+                        canMoveOn: index < model.items.count - 1 && !model.saving
+                    ) { model.move(item.id, by: $0) }
                     Spacer(minLength: 0)
                     iconButton(.x, label: "Take \(name) off your shelf", disabled: model.saving) {
                         model.remove(item.id)
@@ -363,6 +391,7 @@ struct ProfileShelfEditor: View {
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+        .pointerHighlight(cornerRadius: Radii.pill)
         .disabled(disabled)
         .opacity(disabled ? 0.4 : 1)
         .accessibilityLabel(label)
@@ -384,6 +413,7 @@ struct ProfileShelfEditor: View {
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
+            .pointerHighlight(cornerRadius: 16)
             .disabled(model.saving)
             .accessibilityIdentifier("profileShelfAdd")
         } else {
@@ -404,18 +434,58 @@ struct ProfileShelfEditor: View {
                 isLoading: model.saving,
                 isEnabled: !model.loading && !model.loadFailed
             ) {
-                focusedCaption = nil
-                let result = await model.save()
-                if result.saved {
-                    onFinished()
-                } else if let missing = result.missing {
-                    focusedCaption = missing
-                }
+                await save()
+            }
+            .sendsOnCommandReturn("Save shelf", enabled: !model.loading && !model.loadFailed, isSending: model.saving) {
+                Task { await save() }
             }
             .accessibilityIdentifier("profileShelfSave")
         }
+        .padBottomActionWidth()
+        .besideFold()
         .padding(.horizontal, Spacing.s4)
         .padding(.vertical, Spacing.s3)
         .background(Theme.Color.appBg)
+    }
+
+    /// Photos dropped here from another app or window, one at a time in the order they were dragged.
+    private func add(_ dropped: [PulseComposePhoto], someFailed: Bool) {
+        Task {
+            for photo in dropped {
+                await model.add(data: photo.data, isPNG: photo.mimeType == "image/png")
+            }
+            if someFailed, model.problem == nil { model.problem = "Couldn't read some pictures. Try them again." }
+        }
+    }
+
+    private func save() async {
+        guard !isAddingDrops else {
+            model.problem = "Wait for the pictures to finish adding."
+            return
+        }
+        focusedCaption = nil
+        let result = await model.save()
+        if result.saved {
+            onFinished()
+        } else if let missing = result.missing {
+            focusedCaption = missing
+        }
+    }
+
+    private func close() {
+        if model.isDirty {
+            confirmingDiscard = true
+        } else {
+            model.discard()
+            onFinished()
+        }
+    }
+}
+
+private extension View {
+    /// The thing's place beside or under the words on what a shelf is, which take the first one.
+    func shelfPlace(_ index: Int) -> some View {
+        padding(.top, Spacing.s3)
+            .placeColumn(index.isMultiple(of: 2) ? .trailing : .leading, order: index + 1, trimsTop: index == 0 ? Spacing.s3 : Spacing.s0)
     }
 }

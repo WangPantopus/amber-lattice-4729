@@ -61,8 +61,12 @@ public struct TransactionalDetailShell: View {
     /// Glass chips drawn in their "on" state (a saved bookmark).
     private let activeGlassActions: Set<PantopusIcon>
     private let scrollFooter: AnyView?
+    /// The dialogs or share list a glass chip, or the dock's second button, opens (`buttonDialogs`).
+    private var glassDialogs: (@MainActor (PantopusIcon) -> AnyView?)?
+    private var secondaryDialogs: (@MainActor () -> AnyView)?
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @Environment(\.isOpenedBesideList) private var isOpenedBesideList
+    @Environment(\.appSceneID) private var sceneID
     /// The Duo's fold where it runs down the page (held sideways): the side panel starts past it.
     @State private var hinge: PlaceHinge?
     /// The dock's height, kept clear at the foot of the side panel it sits on.
@@ -94,6 +98,18 @@ public struct TransactionalDetailShell: View {
         self.onGlassAction = onGlassAction
         self.activeGlassActions = activeGlassActions
         self.scrollFooter = AnyView(scrollFooter())
+    }
+
+    /// What a glass chip and the dock's second button open, each on a clear view drawn behind its button: a share list
+    /// (`systemShareSheet`) or a dialog points at the view it is attached to on a big screen.
+    func buttonDialogs(
+        glass: (@MainActor (PantopusIcon) -> AnyView?)? = nil,
+        secondary: (@MainActor () -> AnyView)? = nil
+    ) -> Self {
+        var copy = self
+        copy.glassDialogs = glass
+        copy.secondaryDialogs = secondary
+        return copy
     }
 
     public var body: some View {
@@ -157,6 +173,7 @@ public struct TransactionalDetailShell: View {
                     .frame(height: 44)
                     .background(Theme.Color.primarySolid)
                     .clipShape(Capsule())
+                    .pointerLift(cornerRadius: Radii.pill)
             }
             .buttonStyle(.plain)
             .accessibilityIdentifier("contentDetailRetry")
@@ -214,7 +231,7 @@ public struct TransactionalDetailShell: View {
                     .frame(maxHeight: .infinity, alignment: .top)
             }
             // The dock would ride up on the keyboard and cover the text box being typed in (the Ask card).
-            if !TextEditingState.shared.isEditing {
+            if !TextEditingState.shared.isEditing(in: sceneID) {
                 stickyDock(content.dock)
             }
         }
@@ -228,7 +245,7 @@ public struct TransactionalDetailShell: View {
     private func adaptiveFrame(_ content: ContentDetailContent, width: CGFloat, beside: Bool) -> some View {
         let panelWidth = TransactionalDetailPanel.panel(in: width, hinge: hinge)
         let foldGap = beside ? TransactionalDetailPanel.foldGap(in: width, hinge: hinge) : 0
-        let showsDock = !TextEditingState.shared.isEditing
+        let showsDock = !TextEditingState.shared.isEditing(in: sceneID)
         return ZStack(alignment: .bottom) {
             HStack(spacing: Spacing.s0) {
                 ScrollView {
@@ -376,6 +393,7 @@ public struct TransactionalDetailShell: View {
                 .buttonStyle(.plain)
                 .accessibilityLabel(Self.glassActionLabel(icon, active: active))
                 .accessibilityIdentifier("contentDetailGlassAction.\(icon.rawValue)")
+                .background { glassDialogs?(icon) }
         } else {
             chip
         }
@@ -738,6 +756,7 @@ public struct TransactionalDetailShell: View {
                         .frame(width: 36, height: 36)
                         .background(Theme.Color.primary50)
                         .clipShape(Circle())
+                        .pointerLift(cornerRadius: Radii.pill)
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel("Message")
@@ -785,7 +804,7 @@ public struct TransactionalDetailShell: View {
         }
         if let userId = party.userId, let onOpenCounterparty {
             Button { onOpenCounterparty(userId) } label: {
-                identity.contentShape(Rectangle())
+                identity.contentShape(Rectangle()).pointerRowHover(cornerRadius: Radii.md)
             }
             .buttonStyle(.plain)
             .accessibilityElement(children: .combine)
@@ -1416,9 +1435,11 @@ public struct TransactionalDetailShell: View {
                             .stroke(Theme.Color.appBorder, lineWidth: 1)
                     )
                     .clipShape(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
+                    .pointerLift(cornerRadius: Radii.lg)
                 }
                 .buttonStyle(.plain)
                 .accessibilityIdentifier("contentDetailDockSecondary")
+                .background { secondaryDialogs?() }
             }
             Button(action: { if dock.primary.enabled { onPrimaryAction() } }) {
                 HStack(spacing: 6) {
@@ -1448,6 +1469,7 @@ public struct TransactionalDetailShell: View {
                     x: 0,
                     y: 6
                 )
+                .pointerLift(cornerRadius: Radii.lg)
             }
             .buttonStyle(.plain)
             .disabled(!dock.primary.enabled)
@@ -1472,15 +1494,18 @@ public struct TransactionalDetailShell: View {
 
 /// The widths of a task, listing or invoice page's side panel.
 enum TransactionalDetailPanel {
-    /// The narrowest page that holds the item beside the panel.
-    static let minimumWidth: CGFloat = 760
+    /// The narrowest page that holds the item beside the panel: the width that holds two columns anywhere.
+    @MainActor static var minimumWidth: CGFloat {
+        WideLayout.minimumScreenWidth
+    }
 
     /// The item's widest beside the panel: Apple's reading width, centred in the rest of a wide window.
     static let itemReadingWidth: CGFloat = 672
 
     /// The panel: a phone's width, a little more on a big window; past the Duo's fold where it runs down the page.
+    /// Whichever side the Duo's tab strip is on: 455 or 371 pt are left of the fold, and the item reads in both.
     static func panel(in width: CGFloat, hinge: PlaceHinge?) -> CGFloat {
-        if let hinge, hinge.minX >= 380, width - hinge.maxX >= 320 {
+        if let hinge, hinge.minX >= 360, width - hinge.maxX >= 320 {
             return width - hinge.maxX
         }
         return width >= 1100 ? 400 : 360

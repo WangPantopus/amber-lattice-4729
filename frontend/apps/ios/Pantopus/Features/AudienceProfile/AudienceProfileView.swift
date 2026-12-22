@@ -107,6 +107,7 @@ public struct AudienceProfileView: View {
                     .frame(width: 36, height: 36)
             }
             .buttonStyle(.plain)
+            .pointerHighlight(cornerRadius: Radii.pill)
             .accessibilityLabel("Back")
             .accessibilityIdentifier("audienceProfileBackButton")
             Spacer()
@@ -120,6 +121,7 @@ public struct AudienceProfileView: View {
                     .frame(width: 36, height: 36)
             }
             .buttonStyle(.plain)
+            .pointerHighlight(cornerRadius: Radii.pill)
             .accessibilityLabel("Edit persona")
             .accessibilityIdentifier("audienceProfileEditPersonaButton")
         }
@@ -213,10 +215,10 @@ public struct AudienceProfileView: View {
                             }
                             .frame(maxWidth: .infinity)
                             .frame(height: 46)
-                            .background(Theme.Color.primarySolid)
-                            .clipShape(RoundedRectangle(cornerRadius: Radii.md, style: .continuous))
+                            .background(Theme.Color.primarySolid, in: RoundedRectangle(cornerRadius: Radii.md, style: .continuous))
                         }
                         .buttonStyle(.plain)
+                        .pointerLift(cornerRadius: Radii.md)
                         .accessibilityLabel("Set up payments")
                         .accessibilityIdentifier("audienceProfileSetupButton")
 
@@ -239,6 +241,7 @@ public struct AudienceProfileView: View {
                             .clipShape(RoundedRectangle(cornerRadius: Radii.md, style: .continuous))
                         }
                         .buttonStyle(.plain)
+                        .pointerLift(cornerRadius: Radii.md)
                         .accessibilityLabel("Tell people you're here")
                         .accessibilityIdentifier("audienceProfileTellPeopleButton")
                     }
@@ -325,6 +328,7 @@ public struct AudienceProfileView: View {
                     .clipShape(Capsule())
             }
             .buttonStyle(.plain)
+            .pointerLift(cornerRadius: Radii.pill)
             .accessibilityIdentifier("audienceProfileRetry")
             Spacer()
         }
@@ -411,6 +415,7 @@ public struct AudienceProfileView: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+        .pointerRowHover(cornerRadius: Radii.md)
         .accessibilityIdentifier("audienceProfileTab_\(tab.rawValue)")
         .accessibilityAddTraits(isActive ? [.isButton, .isSelected] : .isButton)
     }
@@ -452,6 +457,7 @@ public struct AudienceProfileView: View {
             }
         }
         .buttonStyle(.plain)
+        .pointerRowHover()
         .accessibilityElement(children: .combine)
         .accessibilityLabel("Beacon Updates. Broadcasts from beacons you follow. Open.")
         .accessibilityIdentifier("audienceProfileBeaconsEntry")
@@ -488,6 +494,7 @@ public struct AudienceProfileView: View {
                 }
             }
             .buttonStyle(.plain)
+            .pointerRowHover()
             .accessibilityElement(children: .combine)
             .accessibilityLabel("Following. Beacons you follow. Open.")
             .accessibilityIdentifier("audienceProfileFollowingEntry")
@@ -557,6 +564,7 @@ public struct AudienceProfileView: View {
             .frame(minHeight: 44)
         }
         .buttonStyle(.plain)
+        .pointerHighlightsWords()
         .accessibilityIdentifier("audienceProfileTab_\(tab.rawValue)")
         .accessibilityAddTraits(isActive ? [.isButton, .isSelected] : .isButton)
     }
@@ -764,6 +772,7 @@ public struct AudienceProfileView: View {
                     .clipShape(Capsule())
                 }
                 .buttonStyle(.plain)
+                .pointerLift(cornerRadius: Radii.pill)
                 .disabled(!viewModel.composer.canSubmit || channelId == nil)
                 .accessibilityIdentifier("audienceProfileComposerSubmit")
             }
@@ -810,6 +819,7 @@ public struct AudienceProfileView: View {
             .clipShape(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
         }
         .buttonStyle(.plain)
+        .pointerCardHover(cornerRadius: Radii.lg)
         .accessibilityLabel("Compose a broadcast")
         .accessibilityHint("Opens the full broadcast composer")
         .accessibilityIdentifier("audienceProfileComposeBroadcast")
@@ -841,6 +851,7 @@ public struct AudienceProfileView: View {
             .padding(.vertical, 5)
             .background(Theme.Color.primary50)
             .clipShape(Capsule())
+            .pointerLift(cornerRadius: Radii.pill)
         }
         .accessibilityIdentifier("audienceProfileVisibilityPicker")
     }
@@ -875,6 +886,7 @@ public struct AudienceProfileView: View {
                 .clipShape(RoundedRectangle(cornerRadius: Radii.md, style: .continuous))
             }
             .buttonStyle(.plain)
+            .pointerLift(cornerRadius: Radii.md)
             .accessibilityIdentifier("audienceProfileEmptyBroadcastCompose")
         }
         .padding(.horizontal, Spacing.s5)
@@ -935,6 +947,7 @@ public struct AudienceProfileView: View {
             .clipShape(RoundedRectangle(cornerRadius: Radii.xl, style: .continuous))
         }
         .buttonStyle(.plain)
+        .pointerCardHover(cornerRadius: Radii.xl)
         .accessibilityElement(children: .combine)
         .accessibilityLabel("Broadcast \(card.body). Delivered \(card.deliveredCount), read \(card.readCount).")
         .accessibilityHint("Opens broadcast detail")
@@ -1040,6 +1053,7 @@ public struct AudienceProfileView: View {
             )
         }
         .buttonStyle(.plain)
+        .pointerCardHover(cornerRadius: Radii.lg)
         .accessibilityIdentifier("audienceProfileOpenMembers")
     }
 
@@ -1069,6 +1083,7 @@ public struct AudienceProfileView: View {
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
+                .pointerHighlight(cornerRadius: Radii.pill)
                 .accessibilityLabel("Clear search")
                 .accessibilityIdentifier("followerSearchClear")
             }
@@ -1123,6 +1138,7 @@ public struct AudienceProfileView: View {
             .clipShape(Capsule())
         }
         .buttonStyle(.plain)
+        .pointerLift(cornerRadius: Radii.pill)
         .accessibilityLabel(sort.title)
         .accessibilityAddTraits(isActive ? [.isButton, .isSelected] : .isButton)
         .accessibilityIdentifier("followerSortChip_\(sort.rawValue)")
@@ -1251,6 +1267,7 @@ public struct AudienceProfileView: View {
                             .clipShape(Capsule())
                     }
                     .buttonStyle(.plain)
+                    .pointerLift(cornerRadius: Radii.pill)
                     .accessibilityIdentifier("tierChip_\(chip.id)")
                 }
             }
@@ -1302,6 +1319,7 @@ public struct AudienceProfileView: View {
             .clipShape(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
         }
         .buttonStyle(.plain)
+        .pointerCardHover(cornerRadius: Radii.lg)
         .accessibilityIdentifier("followerRow_\(row.id)")
     }
 
@@ -1324,30 +1342,53 @@ public struct AudienceProfileView: View {
 
     private func threadsTab(_ loaded: AudienceProfileLoaded) -> some View {
         VStack(spacing: Spacing.s0) {
-            threadsFilterStrip(chips: loaded.threadsFilterChips)
+            threadsFilterStrip(chips: loaded.threadsFilterChips, linksToAll: !loaded.threads.isEmpty)
             threadsListBody(loaded: loaded)
         }
-        // The page is wider than a list on a big screen (for the other tabs' two columns): the threads and their
-        // filters keep a column of the reading width in its middle.
-        .readableWidth()
         .accessibilityIdentifier("audienceProfileThreadsList")
     }
 
-    private func threadsFilterStrip(chips: [ThreadsFilterChipContent]) -> some View {
-        ScrollView(.horizontal, showsIndicators: false) {
-            HStack(spacing: 6) {
-                ForEach(chips) { chip in
-                    threadsFilterChip(chip)
+    private func threadsFilterStrip(chips: [ThreadsFilterChipContent], linksToAll: Bool) -> some View {
+        HStack(spacing: Spacing.s0) {
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 6) {
+                    ForEach(chips) { chip in
+                        threadsFilterChip(chip)
+                    }
                 }
+                .padding(.horizontal, Spacing.s4)
             }
-            .padding(.horizontal, Spacing.s4)
+            .accessibilityIdentifier("audienceProfileThreadsFilterStrip")
+            // On a big screen the way to all messages ends this row, so the threads start at the top of the tab.
+            if linksToAll, WideLayout.isBigScreen {
+                viewAllMessagesLink
+            }
         }
         .padding(.vertical, Spacing.s3)
         .background(Theme.Color.appSurface)
         .overlay(alignment: .bottom) {
             Rectangle().fill(Theme.Color.appBorder).frame(height: 1)
         }
-        .accessibilityIdentifier("audienceProfileThreadsFilterStrip")
+    }
+
+    private var viewAllMessagesLink: some View {
+        Button(action: onOpenCreatorInbox) {
+            HStack(spacing: Spacing.s1) {
+                Text("View all messages")
+                    .font(.system(size: 12.5, weight: .semibold))
+                    .foregroundStyle(Theme.Color.primary700)
+                Icon(.chevronRight, size: 12, color: Theme.Color.primaryInk)
+            }
+            .frame(minHeight: 28)
+            .hitArea(horizontal: Spacing.s2, vertical: Spacing.s2)
+        }
+        .buttonStyle(.plain)
+        .pointerHighlightsWords()
+        .fixedSize()
+        .padding(.leading, Spacing.s3)
+        .padding(.trailing, Spacing.s4)
+        .accessibilityIdentifier("audienceProfileViewAllMessages")
+        .accessibilityLabel("View all messages in Creator Inbox")
     }
 
     private func threadsFilterChip(_ chip: ThreadsFilterChipContent) -> some View {
@@ -1378,6 +1419,7 @@ public struct AudienceProfileView: View {
             .clipShape(Capsule())
         }
         .buttonStyle(.plain)
+        .pointerLift(cornerRadius: Radii.pill)
         .accessibilityIdentifier("threadsFilterChip_\(chip.id)")
         .accessibilityLabel(chip.count.map { "\(chip.label), \($0)" } ?? chip.label)
         .accessibilityAddTraits(isActive ? [.isButton, .isSelected] : .isButton)
@@ -1388,20 +1430,41 @@ public struct AudienceProfileView: View {
             VStack(spacing: Spacing.s2) {
                 if loaded.threads.isEmpty {
                     emptyThreadsState
+                        .besideFold()
                 } else {
                     let visible = viewModel.visibleThreads
                     if visible.isEmpty {
                         emptyFilteredThreadsState
+                            .besideFold()
                     } else {
-                        viewAllMessagesCTA
-                        ForEach(visible) { thread in
-                            threadRow(thread)
+                        if !WideLayout.isBigScreen {
+                            viewAllMessagesCTA
                         }
+                        threadCards(visible)
                     }
                 }
                 Spacer(minLength: Spacing.s6)
             }
-            .padding(Spacing.s4)
+            .padding(.vertical, Spacing.s4)
+            .wideColumnsMargins()
+        }
+    }
+
+    /// The threads' cards: two across on a big screen that holds them, row by row, the newest first; one under the other
+    /// elsewhere. A tap opens the Creator inbox, which has its list beside the open thread.
+    @ViewBuilder
+    private func threadCards(_ threads: [ThreadRowContent]) -> some View {
+        if WideLayout.mayBeBigScreen {
+            WideColumns {
+                ForEach(Array(threads.enumerated()), id: \.element.id) { index, thread in
+                    threadRow(thread)
+                        .padding(.bottom, Spacing.s2)
+                        .placeColumn(index.isMultiple(of: 2) ? .leading : .trailing, order: index)
+                }
+            }
+            .accessibilityElement(children: .contain)
+        } else {
+            ForEach(threads) { threadRow($0) }
         }
     }
 
@@ -1427,6 +1490,7 @@ public struct AudienceProfileView: View {
             .clipShape(RoundedRectangle(cornerRadius: Radii.md, style: .continuous))
         }
         .buttonStyle(.plain)
+        .pointerRowHover(cornerRadius: Radii.md)
         .accessibilityIdentifier("audienceProfileViewAllMessages")
         .accessibilityLabel("View all messages in Creator Inbox")
     }
@@ -1486,6 +1550,7 @@ public struct AudienceProfileView: View {
             .clipShape(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
         }
         .buttonStyle(.plain)
+        .pointerCardHover(cornerRadius: Radii.lg)
         .accessibilityIdentifier("threadRow_\(row.id)")
     }
 

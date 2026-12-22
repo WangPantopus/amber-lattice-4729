@@ -59,6 +59,7 @@ struct MomentsLibraryPicked<Actions: View>: View {
                     Icon(.x, size: 18, strokeWidth: 2.2, color: .white)
                         .frame(width: 32, height: 32)
                         .background(Circle().fill(Color.black.opacity(0.5)))
+                        .pointerHighlight(cornerRadius: Radii.pill)
                         .frame(width: 44, height: 44)
                         .contentShape(Rectangle())
                 }
@@ -84,6 +85,7 @@ struct MomentsLibraryPicked<Actions: View>: View {
                         }
                         .overlay(alignment: .topTrailing) { MomentsLibraryBadge(order: index + 1).padding(3) }
                         .contentShape(Rectangle())
+                        .pointerLift(cornerRadius: Radii.sm)
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel("\(asset.mediaType == .video ? "Video" : "Photo"), number \(index + 1)")
@@ -120,6 +122,7 @@ struct MomentsLibraryNext: View {
             .frame(maxWidth: .infinity, minHeight: 50)
             .background(Capsule().fill(Theme.Color.primarySolid))
             .contentShape(Capsule())
+            .pointerLift(cornerRadius: Radii.pill)
         }
         .buttonStyle(.plain)
         .padding(.horizontal, Spacing.s4)

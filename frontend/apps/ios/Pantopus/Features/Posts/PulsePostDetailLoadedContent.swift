@@ -183,9 +183,10 @@ public struct PulsePostDetailLoadedContent: View {
         PulseStory(aroundYou: detail.post.aroundYou, source: detail.post.source, text: detail.post.content)
     }
 
-    /// The post's kind as its chip names it.
+    /// The post's kind as its chip names it: the new Pulse's one name for it while that is on for the reader.
     private var intentLabel: String? {
-        PulseComposePurpose.allCases.first { $0.postType == detail.post.postType }?.label
+        if PulseReinventedFlags.shared.isOn { return ReinventedPostKind(detail.post).name }
+        return PulseComposePurpose.allCases.first { $0.postType == detail.post.postType }?.label
     }
 
     /// Who the post is from: the outlet that published a story, else its author.
@@ -362,12 +363,11 @@ private struct RemovedPostNotice: View {
 }
 
 extension PostDetailDTO {
-    var alertDetailLine: String? {
+    /// What a Heads-up is about: "Alert type: Road hazard", or in the new Pulse's words "Heads-up · Road hazard".
+    @MainActor var alertDetailLine: String? {
         guard postType == "alert", let kind = safetyAlertKind?.trimmingCharacters(in: .whitespacesAndNewlines),
               !kind.isEmpty else { return nil }
-        // An older stored kind reads in sentence case, like the known labels and Android ("Crime incident").
-        let words = kind.replacingOccurrences(of: "_", with: " ")
-        let label = PulseSafetyAlertKind(rawValue: kind)?.label ?? words.prefix(1).uppercased() + words.dropFirst()
-        return "Alert type: \(label)"
+        if PulseReinventedFlags.shared.isOn { return ReinventedPostKind(self).headsUpLine }
+        return "Alert type: \(PulseSafetyAlertKind.words(for: kind) ?? PulseSafetyAlertKind.other.label)"
     }
 }

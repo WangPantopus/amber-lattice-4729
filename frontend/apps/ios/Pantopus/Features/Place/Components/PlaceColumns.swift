@@ -36,11 +36,38 @@ extension View {
     /// read across both columns line by line). `trimsTop`: how much of its top padding to leave out when it starts
     /// its column, so the two columns start level.
     func placeColumn(_ column: PlaceColumn, order: Int, trimsTop: CGFloat = 0) -> some View {
-        // A container, so the priority orders the section as a whole and its rows keep their own frames (a priority
-        // on a single row's wrapper would stretch the row's VoiceOver frame to the wrapper).
-        accessibilityElement(children: .contain)
-            .accessibilitySortPriority(-Double(order))
+        modifier(PlaceSectionReadingOrder(order: order))
             .layoutValue(key: PlaceColumnKey.self, value: PlaceColumnPlacement(column: column, trimsTop: trimsTop))
+    }
+}
+
+/// Where two columns may come, a section is read whole, in the written order. A phone's one column reads in that order
+/// by itself, so its rows stay as they were before the columns.
+private struct PlaceSectionReadingOrder: ViewModifier {
+    let order: Int
+    @Environment(\.placeSectionsGroupOnPhones) private var groupsOnPhones
+
+    func body(content: Content) -> some View {
+        if groupsOnPhones || WideLayout.mayBeBigScreen {
+            // A container, so the priority orders the section as a whole and its rows keep their own frames (a priority
+            // on a single row's wrapper would stretch the row's VoiceOver frame to the wrapper).
+            content
+                .accessibilityElement(children: .contain)
+                .accessibilitySortPriority(-Double(order))
+        } else {
+            content
+        }
+    }
+}
+
+private struct PlaceSectionsGroupOnPhonesKey: EnvironmentKey {
+    static let defaultValue = false
+}
+
+private extension EnvironmentValues {
+    var placeSectionsGroupOnPhones: Bool {
+        get { self[PlaceSectionsGroupOnPhonesKey.self] }
+        set { self[PlaceSectionsGroupOnPhonesKey.self] = newValue }
     }
 }
 
@@ -64,6 +91,8 @@ struct PlaceColumns<Content: View>: View {
     /// One column in the written order while a side has nothing to show (`PlaceColumnsLayout.oneColumnWhenOneSided`).
     /// `placeColumnsSplit` still says whether two columns fit, so a section that reads it should not rely on it then.
     var oneColumnWhenOneSided = false
+    /// VoiceOver takes each section as a group on a phone too, as Your Place and Today have had it.
+    var groupsOnPhones = false
     @ViewBuilder let content: () -> Content
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @State private var hinge: PlaceHinge?
@@ -74,9 +103,23 @@ struct PlaceColumns<Content: View>: View {
         PlaceColumnsLayout(splits: splits, hinge: hinge, balanced: balanced, oneColumnWhenOneSided: oneColumnWhenOneSided) {
             content()
         }
+        .modifier(PlaceSectionsReadTogether())
+        .environment(\.placeSectionsGroupOnPhones, groupsOnPhones)
         .environment(\.placeColumnsSplit, splits && PlaceColumnsSplit(width: width, hinge: hinge) != nil)
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
         .readsPlaceHinge($hinge)
+    }
+}
+
+/// The sections' reading order stays among themselves: a bar above and a button below keep their places. Only where
+/// two columns may come, as the order itself (`PlaceSectionReadingOrder`).
+struct PlaceSectionsReadTogether: ViewModifier {
+    func body(content: Content) -> some View {
+        if WideLayout.mayBeBigScreen {
+            content.accessibilityElement(children: .contain)
+        } else {
+            content
+        }
     }
 }
 
@@ -168,14 +211,19 @@ struct PlaceColumnsLayout: Layout {
         /// The columns they were balanced for: the width, and where the Duo's fold put them.
         var split: PlaceColumnsSplit?
         var inLeading: [Bool] = []
+        /// Each balanced section's height in either column, measured once for the size and the placing of a pass.
+        var measured: (split: PlaceColumnsSplit, heights: [(leading: CGFloat, trailing: CGFloat)])?
     }
 
     func makeCache(subviews _: Subviews) -> Cache {
         Cache()
     }
 
-    /// Kept as it is: `columns(_:split:width:cache:)` decides when the sections go in their columns again.
-    func updateCache(_: inout Cache, subviews _: Subviews) {}
+    /// A section came, went or changed, so the heights are measured again. The columns are kept:
+    /// `columns(_:split:width:cache:)` decides when the sections go in them anew.
+    func updateCache(_ cache: inout Cache, subviews _: Subviews) {
+        cache.measured = nil
+    }
 
     func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout Cache) -> CGSize {
         let width = proposal.width ?? PlaceColumnsSplit.minimumColumn
@@ -231,12 +279,7 @@ struct PlaceColumnsLayout: Layout {
                 subviews.filter { $0[PlaceColumnKey.self].column == .trailing }
             )
         }
-        let heights = subviews.indices.map { index in
-            (
-                leading: subviews[index].sizeThatFits(ProposedViewSize(width: split.leadingWidth, height: nil)).height,
-                trailing: subviews[index].sizeThatFits(ProposedViewSize(width: split.trailingWidth, height: nil)).height
-            )
-        }
+        let heights = heights(subviews, split: split, cache: &cache)
         let inLeading: [Bool]
         if !width.isFinite {
             // A stack asking how wide this could grow: answer it without forgetting the columns kept for the screen.
@@ -254,6 +297,24 @@ struct PlaceColumnsLayout: Layout {
             if inLeading { leading.append(subview) } else { trailing.append(subview) }
         }
         return (leading, trailing)
+    }
+
+    private func heights(
+        _ subviews: Subviews,
+        split: PlaceColumnsSplit,
+        cache: inout Cache
+    ) -> [(leading: CGFloat, trailing: CGFloat)] {
+        if let measured = cache.measured, measured.split == split, measured.heights.count == subviews.count {
+            return measured.heights
+        }
+        let heights = subviews.map { subview in
+            (
+                leading: subview.sizeThatFits(ProposedViewSize(width: split.leadingWidth, height: nil)).height,
+                trailing: subview.sizeThatFits(ProposedViewSize(width: split.trailingWidth, height: nil)).height
+            )
+        }
+        cache.measured = (split, heights)
+        return heights
     }
 
     /// `oneColumnWhenOneSided` and a column with nothing in it: no section taller than the gap it keeps above itself.
@@ -369,6 +430,42 @@ extension View {
         }
         #endif
         return AnyView(self)
+    }
+}
+
+extension View {
+    /// For a screen with something for both sides of the Duo's fold (`PlaceColumns`, `WideColumns`), which half folded
+    /// like a book uses both. At the accessibility text sizes its sections are one column: there it keeps to the
+    /// larger page beside the fold, as a screen of one column does (`readableColumnBesideFold()`).
+    func placeKeepsBesideFoldInOneColumn() -> some View {
+        modifier(PlaceOneColumnBesideFold())
+    }
+}
+
+extension View {
+    /// For a page of `PlaceColumns` inside `readableColumn()`: from the width where two columns fit, the reading column
+    /// leaves it the screen's. At the accessibility text sizes its sections are one column, which keeps the reading
+    /// column's width (it has grown with the text). `widens`: false while the page has nothing for a second column.
+    func placeColumnsWiden(_ widens: Bool = true) -> some View {
+        modifier(PlaceColumnsWiden(widens: widens))
+    }
+}
+
+private struct PlaceColumnsWiden: ViewModifier {
+    let widens: Bool
+    @Environment(\.dynamicTypeSize) private var typeSize
+
+    func body(content: Content) -> some View {
+        content.readableColumnWidens(from: widens && !typeSize.isAccessibilitySize ? PlaceColumnsSplit.minimumScreenWidth : .infinity)
+    }
+}
+
+private struct PlaceOneColumnBesideFold: ViewModifier {
+    @Environment(\.dynamicTypeSize) private var typeSize
+
+    func body(content: Content) -> some View {
+        // Asked from behind the screen, so a new text size doesn't make the screen anew.
+        content.background { if typeSize.isAccessibilitySize { Color.clear.readableColumnBesideFold() } }
     }
 }
 

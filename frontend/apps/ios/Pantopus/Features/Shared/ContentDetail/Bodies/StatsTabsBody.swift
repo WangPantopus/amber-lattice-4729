@@ -213,6 +213,7 @@ public struct StatsTabsBody: View {
                     .frame(maxWidth: .infinity, minHeight: 42)
                     .background(Theme.Color.primarySolid)
                     .clipShape(RoundedRectangle(cornerRadius: Radii.lg))
+                    .pointerLift(cornerRadius: Radii.lg)
             }
             .buttonStyle(.plain)
             .accessibilityLabel("Message")
@@ -228,6 +229,7 @@ public struct StatsTabsBody: View {
                             .stroke(Theme.Color.appBorder, lineWidth: 1)
                     )
                     .clipShape(RoundedRectangle(cornerRadius: Radii.lg))
+                    .pointerLift(cornerRadius: Radii.lg)
             }
             .buttonStyle(.plain)
             .accessibilityLabel("Connect")
@@ -238,6 +240,7 @@ public struct StatsTabsBody: View {
                     .background(Theme.Color.appSurface)
                     .clipShape(Circle())
                     .overlay(Circle().stroke(Theme.Color.appBorder, lineWidth: 1))
+                    .pointerLift(cornerRadius: Radii.pill)
             }
             .buttonStyle(.plain)
             .accessibilityLabel("More actions")
@@ -263,6 +266,7 @@ public struct StatsTabsBody: View {
                             .frame(height: 2)
                     }
                     .frame(maxWidth: .infinity, minHeight: 44)
+                    .pointerHighlight()
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel(tab.label)
@@ -318,8 +322,7 @@ public struct StatsTabsBody: View {
         }
     }
 
-    /// Live `GET /api/gigs?user_id=…` panel; rows deep-link into gig
-    /// detail through the host's route stack.
+    /// Live `GET /api/gigs?user_id=…` panel; rows deep-link into gig detail through the host's route stack.
     @ViewBuilder private var gigsTabContent: some View {
         if let profileUserId {
             ProfileGigsSection(userId: profileUserId, onOpenGig: onOpenGig)

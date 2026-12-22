@@ -189,7 +189,9 @@ public struct MapListHybridShell<
             // Over the map beside the panel, not over the panel.
             let besidePanel = panel.map { $0 + 2 * MapListPanel.margin } ?? 0
             ZStack(alignment: .top) {
+                // Centred beside the panel, not under it.
                 mapLayer
+                    .safeAreaPadding(.leading, besidePanel)
                     .mapFillsPadWindow()
                 // Half folded like a book, the pill beside the panel keeps to the larger side of the Duo's fold.
                 topPill()
@@ -257,6 +259,7 @@ public struct MapListHybridShell<
                             isActive: pin.id == selectedPinId,
                             reduceMotion: reduceMotion
                         )
+                        .pointerLift(cornerRadius: Radii.pill)
                     }
                     .buttonStyle(.plain)
                     .accessibilityIdentifier(pinIdentifier(pin.id))
@@ -268,7 +271,7 @@ public struct MapListHybridShell<
                     Button {
                         onClusterTap(cluster.id)
                     } label: {
-                        MapListHybridClusterDot(count: cluster.count)
+                        MapListHybridClusterDot(count: cluster.count).pointerLift(cornerRadius: Radii.pill)
                     }
                     .buttonStyle(.plain)
                     .accessibilityIdentifier(clusterIdentifier(index))
@@ -313,17 +316,11 @@ public struct MapListHybridShell<
     }
 
     private func recenterCamera() {
-        if let anchor {
-            cameraPosition = .region(MKCoordinateRegion(
-                center: anchor.coordinate,
-                span: MKCoordinateSpan(latitudeDelta: 0.024, longitudeDelta: 0.024)
-            ))
-        } else if let first = pins.first {
-            cameraPosition = .region(MKCoordinateRegion(
-                center: first.coordinate,
-                span: MKCoordinateSpan(latitudeDelta: 0.024, longitudeDelta: 0.024)
-            ))
-        }
+        guard let center = anchor?.coordinate ?? pins.first?.coordinate else { return }
+        cameraPosition = .region(MKCoordinateRegion(
+            center: center,
+            span: MKCoordinateSpan(latitudeDelta: 0.024, longitudeDelta: 0.024)
+        ))
     }
 
     // MARK: - Floating map controls

@@ -49,7 +49,7 @@ public struct PersonaCard: View {
     public var body: some View {
         Group {
             if let onTap {
-                Button(action: onTap) { card }
+                Button(action: onTap) { card.pointerCardHover(cornerRadius: Radii.lg) }
                     .buttonStyle(.plain)
                     .accessibilityAddTraits(.isButton)
             } else {

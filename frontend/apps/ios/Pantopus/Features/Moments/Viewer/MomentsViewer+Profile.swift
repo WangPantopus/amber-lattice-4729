@@ -101,6 +101,7 @@ extension MomentsViewer {
                     Capsule().fill(inactive ? Color.black.opacity(0.55) : Theme.Color.businessSolid.opacity(0.92))
                 )
                 .overlay(Capsule().stroke(Color.white.opacity(0.24), lineWidth: 1))
+                .pointerLift(cornerRadius: Radii.pill)
             }
             .buttonStyle(.plain)
             .disabled(inactive)
@@ -162,7 +163,8 @@ extension MomentsViewer {
         // A coupon is clipped from the person's own offers, in their home's mail. Its own people see the page.
         case "coupon" where !model.isMine && LaunchFeatures.mailbox && action.href?.hasPrefix("/app/mailbox") == true:
             model.close()
-            MailboxRootViewModel.pendingShowOffers = true
+            // In the window in use, which opens the link below.
+            MailboxRootViewModel.pendingShowOffers = MailboxAsk(sceneID: AppScenes.current?.session.persistentIdentifier)
             NotificationCenter.default.post(name: .mailboxShowOffers, object: nil)
             DeepLinkRouter.shared.handle(path: "/mailbox")
         default:
@@ -244,7 +246,7 @@ struct MomentsProfilePage: View {
         }
         // A ring tapped here would open a second viewer over the first: the Moment under this page is one close away.
         .environment(\.momentsRingsPlay, false)
-        .sheet(item: $shared) { SystemShareSheet(items: [$0.link]) }
+        .systemShareSheet(item: $shared) { [$0.link] }
         .accessibilityIdentifier("moments.viewer.profile")
     }
 

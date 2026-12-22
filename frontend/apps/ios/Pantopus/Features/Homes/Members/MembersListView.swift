@@ -77,7 +77,7 @@ public struct MembersListView: View {
                     .accessibilityIdentifier("membersListRemovalResult")
             }
             ListOfRowsView(dataSource: viewModel)
-                .opensBeside(openBeside, placeholder: "Pick someone to see their profile here.") { row in
+                .opensBeside(openBeside, placeholder: "Pick someone to see their profile here.", icon: .users) { row in
                     guard let userId = viewModel.profile(ofRow: row.id) else { return [] }
                     return [HubRoute.publicProfile(userId: userId), YouRoute.publicProfile(userId: userId)]
                 }

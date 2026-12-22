@@ -104,10 +104,17 @@ struct BookingSlotCard: View {
 }
 
 /// Expandable "Intake answers · N answers" disclosure rendering the booking's
-/// `intake_answers` JSON object as question → answer rows.
+/// `intake_answers` JSON object as question → answer rows. Folded on phones; open where the page has two columns, whose
+/// second one has the room.
 struct IntakeAnswersDisclosure: View {
     let answers: JSONValue?
-    @State private var expanded = false
+    @Environment(\.wideColumnsSplit) private var split
+    /// What the person chose; nil until they tap it.
+    @State private var isOpen: Bool?
+
+    private var expanded: Bool {
+        isOpen ?? split
+    }
 
     private var pairs: [(String, String)] {
         guard let dict = answers?.dictValue else { return [] }
@@ -127,7 +134,7 @@ struct IntakeAnswersDisclosure: View {
     var body: some View {
         VStack(alignment: .leading, spacing: Spacing.s2) {
             Button {
-                withAnimation(.snappy) { expanded.toggle() }
+                withAnimation(.snappy) { isOpen = !expanded }
             } label: {
                 HStack(spacing: Spacing.s3) {
                     Icon(.clipboardList, size: 16, color: Theme.Color.appTextSecondary)

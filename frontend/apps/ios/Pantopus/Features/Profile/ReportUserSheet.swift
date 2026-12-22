@@ -257,6 +257,10 @@ public struct ReportUserSheet: View {
                         .accessibilityIdentifier("reportUser_cancel")
                 }
             }
+            .sendsOnCommandReturn("Report", enabled: viewModel.canSubmit, isSending: viewModel.state == .submitting) {
+                Task { await viewModel.submit() }
+            }
+            .mailClosesOnEscape("Cancel", dropsWords: !viewModel.details.isEmpty || viewModel.state == .submitting, perform: onClose)
             .accessibilityIdentifier("reportUserSheet")
             .onChange(of: viewModel.state) { _, newState in
                 if newState == .succeeded { onSubmitted() }
@@ -424,6 +428,7 @@ private struct ReportReasonRow: View {
                 .frame(minHeight: 48)
             }
             .buttonStyle(.plain)
+            .pointerRowHover()
             .accessibilityIdentifier("reportUser_reason_\(reason.rawValue)")
             .accessibilityLabel(label)
             .accessibilityAddTraits(isSelected ? [.isButton, .isSelected] : .isButton)

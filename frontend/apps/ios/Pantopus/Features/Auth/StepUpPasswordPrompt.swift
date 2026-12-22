@@ -37,7 +37,7 @@ final class StepUpPasswordPrompter {
     /// Ask for the password. Returns `nil` when the user cancels, when a
     /// prompt is already up, or when there is no scene to host the sheet.
     func ask(purpose: StepUpPurpose) async -> String? {
-        guard continuation == nil, let scene = Self.hostScene() else { return nil }
+        guard continuation == nil, let scene = AppScenes.current else { return nil }
         return await withCheckedContinuation { (continuation: CheckedContinuation<String?, Never>) in
             self.continuation = continuation
             let host = UIHostingController(
@@ -65,11 +65,6 @@ final class StepUpPasswordPrompter {
         window?.rootViewController = nil
         window = nil
         pending?.resume(returning: password)
-    }
-
-    private static func hostScene() -> UIWindowScene? {
-        let scenes = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
-        return scenes.first { $0.activationState == .foregroundActive } ?? scenes.first
     }
 }
 
@@ -99,6 +94,7 @@ struct StepUpPasswordSheet: View {
                 .padding(.horizontal, Spacing.s5)
                 .centeredClearOfFold()
         }
+        .mailClosesOnEscape("Cancel", dropsWords: !password.isEmpty, perform: onCancel)
         .accessibilityIdentifier("auth.stepUp.passwordSheet")
         // The prompt has a window of its own: a tap on the card outside the password closes the keyboard there too.
         .dismissesKeyboardOnTapOutside()

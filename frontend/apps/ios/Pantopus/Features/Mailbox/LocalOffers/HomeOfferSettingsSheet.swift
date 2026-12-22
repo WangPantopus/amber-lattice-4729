@@ -116,6 +116,7 @@ final class HomeOfferSettingsViewModel {
 struct HomeOfferSettingsSheet: View {
     @State private var viewModel: HomeOfferSettingsViewModel
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     /// The person's Homes to switch between; none to choose from with fewer than two.
     private let homes: [LocalOfferHome.Choice]
 
@@ -153,9 +154,10 @@ struct HomeOfferSettingsSheet: View {
         }
         .task { await viewModel.load() }
         .closesOnEscape("Done") { dismiss() }
-        // The iPad card's height: the title bar and the settings (a navigation stack doesn't pass its content's on).
-        .frame(idealHeight: 620)
-        .presentationDetentsFittingContentOnIPad([.medium, .large])
+        // The iPad card's height: the title bar and the settings, in two columns but at the largest text sizes (a
+        // navigation stack doesn't pass its content's height on).
+        .frame(idealHeight: dynamicTypeSize.isAccessibilitySize ? 620 : 500)
+        .presentationSizingPageFittedOnIPad([.medium, .large])
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("homeOfferSettings")
     }
@@ -172,13 +174,54 @@ struct HomeOfferSettingsSheet: View {
         )
     }
 
-    @ViewBuilder private var loaded: some View {
-        if !viewModel.canEdit {
-            Text("Only this home's owner or an admin can change these.")
-                .font(.system(size: 13))
-                .foregroundStyle(Theme.Color.appTextSecondary)
-                .accessibilityIdentifier("homeOfferSettings.readOnly")
+    /// Whether offers come and how many, beside what kinds and who was stopped where the card holds two columns; one
+    /// column in the written order on a phone.
+    private var loaded: some View {
+        MailSheetColumns {
+            if !viewModel.canEdit {
+                Text("Only this home's owner or an admin can change these.")
+                    .font(.system(size: 13))
+                    .foregroundStyle(Theme.Color.appTextSecondary)
+                    .accessibilityIdentifier("homeOfferSettings.readOnly")
+                    .placeColumn(.leading, order: 0)
+            }
+            allowCard
+                .padding(.top, viewModel.canEdit ? 0 : Spacing.s4)
+                .placeColumn(.leading, order: 1)
+            maxCard
+                .padding(.top, Spacing.s4)
+                .placeColumn(.leading, order: 2)
+            if !viewModel.categoryOptions.isEmpty {
+                kindsCard
+                    .padding(.top, Spacing.s4)
+                    .placeColumn(.trailing, order: 3, trimsTop: Spacing.s4)
+            }
+            if let message = viewModel.message {
+                Text(message)
+                    .font(.system(size: 13))
+                    .foregroundStyle(Theme.Color.error)
+                    .accessibilityIdentifier("homeOfferSettings.message")
+                    .padding(.top, Spacing.s4)
+                    .placeColumn(.leading, order: 4)
+            }
+            if !viewModel.blocked.isEmpty {
+                stopped
+                    .padding(.top, Spacing.s4)
+                    .placeColumn(.trailing, order: 5, trimsTop: Spacing.s4)
+            }
+            Text(
+                "Never mixed with bills or personal mail. Offers arrive only with the 7:00 AM round, "
+                    + "and businesses never see your address or who opened what."
+            )
+            .font(.system(size: 12))
+            .foregroundStyle(Theme.Color.appTextMuted)
+            .fixedSize(horizontal: false, vertical: true)
+            .padding(.top, Spacing.s4)
+            .placeColumn(.leading, order: 6)
         }
+    }
+
+    private var allowCard: some View {
         card {
             Toggle(isOn: Binding(
                 get: { viewModel.allowOffers },
@@ -201,6 +244,9 @@ struct HomeOfferSettingsSheet: View {
             .disabled(!viewModel.canEdit || viewModel.isSaving)
             .accessibilityIdentifier("homeOfferSettings.allow")
         }
+    }
+
+    private var maxCard: some View {
         card {
             VStack(alignment: .leading, spacing: Spacing.s2) {
                 HStack {
@@ -224,30 +270,29 @@ struct HomeOfferSettingsSheet: View {
                 .accessibilityIdentifier("homeOfferSettings.max")
             }
         }
-        if !viewModel.categoryOptions.isEmpty {
-            card {
-                VStack(alignment: .leading, spacing: Spacing.s2) {
-                    Text("Kinds of business")
-                        .font(.system(size: 15, weight: .semibold))
-                        .foregroundStyle(Theme.Color.appText)
-                    Text(viewModel.categories.isEmpty ? "Every kind. Choose some to get only those." : "Only the kinds you chose.")
-                        .font(.system(size: 12))
-                        .foregroundStyle(Theme.Color.appTextSecondary)
-                    HomeOfferCategoryChips(
-                        options: viewModel.categoryOptions,
-                        chosen: viewModel.categories,
-                        enabled: viewModel.canEdit && viewModel.allowOffers && !viewModel.isSaving
-                    ) { key in Task { await viewModel.toggleCategory(key) } }
-                }
+    }
+
+    private var kindsCard: some View {
+        card {
+            VStack(alignment: .leading, spacing: Spacing.s2) {
+                Text("Kinds of business")
+                    .font(.system(size: 15, weight: .semibold))
+                    .foregroundStyle(Theme.Color.appText)
+                Text(viewModel.categories.isEmpty ? "Every kind. Choose some to get only those." : "Only the kinds you chose.")
+                    .font(.system(size: 12))
+                    .foregroundStyle(Theme.Color.appTextSecondary)
+                HomeOfferCategoryChips(
+                    options: viewModel.categoryOptions,
+                    chosen: viewModel.categories,
+                    enabled: viewModel.canEdit && viewModel.allowOffers && !viewModel.isSaving
+                ) { key in Task { await viewModel.toggleCategory(key) } }
             }
         }
-        if let message = viewModel.message {
-            Text(message)
-                .font(.system(size: 13))
-                .foregroundStyle(Theme.Color.error)
-                .accessibilityIdentifier("homeOfferSettings.message")
-        }
-        if !viewModel.blocked.isEmpty {
+    }
+
+    /// The businesses this home stopped, each with "Allow again".
+    private var stopped: some View {
+        VStack(alignment: .leading, spacing: Spacing.s4) {
             Text("STOPPED BUSINESSES")
                 .font(.system(size: 10.5, weight: .bold))
                 .tracking(0.6)
@@ -275,13 +320,6 @@ struct HomeOfferSettingsSheet: View {
                 }
             }
         }
-        Text(
-            "Never mixed with bills or personal mail. Offers arrive only with the 7:00 AM round, "
-                + "and businesses never see your address or who opened what."
-        )
-        .font(.system(size: 12))
-        .foregroundStyle(Theme.Color.appTextMuted)
-        .fixedSize(horizontal: false, vertical: true)
     }
 
     private func card(@ViewBuilder _ content: () -> some View) -> some View {

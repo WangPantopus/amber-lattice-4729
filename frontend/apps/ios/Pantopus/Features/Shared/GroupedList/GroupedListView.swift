@@ -18,6 +18,7 @@ public struct GroupedListView<DataSource: GroupedListDataSource>: View {
     @State private var dataSource: DataSource
     @State private var optimisticOverrides: [String: RowControl] = [:]
     private let onBack: (@MainActor () -> Void)?
+    @Environment(\.groupedListOpenRow) private var openRow
     /// Optional hero / identity strip rendered above the first group
     /// inside the scrollable area. Used by per-home settings screens
     /// (A14.1) to host an identity card; nil for vanilla settings
@@ -180,6 +181,14 @@ public struct GroupedListView<DataSource: GroupedListDataSource>: View {
             footerView
         }
         .padding(.bottom, Spacing.s6)
+        // One group alone, on a big screen: no wider than a switch still reads as its words' own, centred.
+        .frame(maxWidth: WideLayout.isBigScreen && groups.count == 1 ? Self.oneGroupWidth : .infinity)
+        .frame(maxWidth: .infinity)
+    }
+
+    /// The widest one group alone gets on a big screen.
+    private static var oneGroupWidth: CGFloat {
+        560
     }
 
     /// iPad: the groups in two columns where the window holds them (`WideColumns`), the first groups in the leading
@@ -394,7 +403,9 @@ public struct GroupedListView<DataSource: GroupedListDataSource>: View {
                 .accessibilityElement(children: .contain)
         } else {
             rowBody
+                .background(openRow == row.id ? Theme.Color.primary50 : Color.clear)
                 .contentShape(Rectangle())
+                .pointerRowHover()
                 .onTapGesture {
                     handleTap(rowId: row.id, control: activeControl, destructive: row.destructive, toggleEnabled: row.toggleEnabled)
                 }
@@ -402,6 +413,7 @@ public struct GroupedListView<DataSource: GroupedListDataSource>: View {
                 .accessibilityElement(children: .combine)
                 .accessibilityLabel(accessibilityLabel(row, control: activeControl))
                 .accessibilityAddTraits(accessibilityTraits(control: activeControl))
+                .accessibilityAddTraits(openRow == row.id ? .isSelected : [])
         }
     }
 
@@ -511,6 +523,7 @@ public struct GroupedListView<DataSource: GroupedListDataSource>: View {
                                 Capsule()
                                     .stroke(isActive ? Theme.Color.primary600 : Theme.Color.appBorder, lineWidth: 1)
                             )
+                            .pointerLift(cornerRadius: Radii.pill)
                             // The capsule stays 29 pt tall; the tap area is the 44 pt minimum.
                             .frame(minHeight: 44)
                             .contentShape(Rectangle())
@@ -599,6 +612,7 @@ public struct GroupedListView<DataSource: GroupedListDataSource>: View {
                     .frame(height: 44)
                     .background(Theme.Color.primarySolid)
                     .clipShape(Capsule())
+                    .pointerLift(cornerRadius: Radii.pill)
             }
             .buttonStyle(.plain)
             .accessibilityIdentifier("groupedListRetry")
@@ -811,4 +825,10 @@ struct PadSectionStack<Content: View>: View {
             VStack(alignment: alignment, spacing: Spacing.s0, content: content)
         }
     }
+}
+
+extension EnvironmentValues {
+    /// The id of the row open beside a grouped list (`ListBesideDetail`): tinted and said as selected. Nil for none, and
+    /// wherever a row opens a page of its own.
+    @Entry var groupedListOpenRow: String?
 }
