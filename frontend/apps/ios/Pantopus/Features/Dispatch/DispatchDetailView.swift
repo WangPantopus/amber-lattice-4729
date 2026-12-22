@@ -25,6 +25,7 @@ struct DispatchDetailView: View {
     @State private var asksDone = false
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.openURL) private var openURL
+    @Environment(\.besideList) private var besideList
     private let onBack: @MainActor () -> Void
 
     init(dispatchId: String, businessId: String? = nil, onBack: @escaping @MainActor () -> Void) {
@@ -39,11 +40,15 @@ struct DispatchDetailView: View {
         }
         .background(Theme.Color.appBg)
         .offlineBanner(isOffline: !NetworkMonitor.shared.isOnline)
-        .toolbar(.hidden, for: .navigationBar)
+        .navigationBarHiddenUnlessBesideList()
         .accessibilityIdentifier("dispatch.detail")
         .task { await model.load() }
         .onChange(of: scenePhase) { _, phase in
             if phase == .active { Task { await model.load() } }
+        }
+        // Beside its list: the row shows where it stands now.
+        .onChange(of: model.dispatch?.status) { before, now in
+            if before != nil, now != nil { besideList?.itemChanged() }
         }
         .onChange(of: model.passed) { _, passed in
             if passed {
@@ -489,9 +494,4 @@ extension DispatchDetailView {
             }
         }
     }
-}
-
-extension Notification.Name {
-    /// A business answered or passed on a quote request: its Quotes tab reads its invites again.
-    static let dispatchInvitesChanged = Notification.Name("pantopus.dispatch.invitesChanged")
 }

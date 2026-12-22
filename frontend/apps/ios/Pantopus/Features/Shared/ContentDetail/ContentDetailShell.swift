@@ -17,13 +17,13 @@ public struct ContentDetailTopBarAction: Sendable {
     public let handler: @Sendable () -> Void
     /// The dialogs this button opens, on a clear view drawn behind it: on a big screen a dialog is a bubble pointing at
     /// the view it is attached to. Nil draws nothing.
-    public let dialogs: (@MainActor () -> AnyView)?
+    public let dialogs: (@MainActor @Sendable () -> AnyView)?
 
     public init(
         icon: PantopusIcon,
         accessibilityLabel: String,
         text: String? = nil,
-        dialogs: (@MainActor () -> AnyView)? = nil,
+        dialogs: (@MainActor @Sendable () -> AnyView)? = nil,
         handler: @escaping @Sendable () -> Void
     ) {
         self.icon = icon

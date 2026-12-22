@@ -61,6 +61,21 @@
   color: var(--rp-ink);
   box-shadow: var(--bm-card-shadow);
 }
+.bm-list {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 6px;
+  height: 48px;
+  padding: 0 14px;
+  border: 0;
+  border-radius: 24px;
+  background: var(--rp-paper);
+  color: var(--rp-ink);
+  font-size: 14px;
+  font-weight: 600;
+  box-shadow: var(--bm-card-shadow);
+}
 .bm-search {
   display: flex;
   flex: none;
@@ -925,9 +940,14 @@
   max-width: 100%;
 }
 .bm-top[data-phone] .bm-search-wrap {
+  position: static;
   flex: 1;
   width: auto;
   min-width: 0;
+}
+/* The suggestions take the whole top line's width: beside the menu and List buttons the box alone is too narrow for them. */
+.bm-top[data-phone] .bm-top-row {
+  position: relative;
 }
 .bm-search-wrap .bm-search {
   width: 100%;
