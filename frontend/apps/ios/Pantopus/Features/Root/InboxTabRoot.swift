@@ -361,12 +361,11 @@ private extension InboxTabRoot {
                             verified: destination.verified
                         )))
                     },
-                    onCancel: { if !path.isEmpty { path.removeLast() } },
-                    onInvite: { systemSheet = .share(items: InviteLinks.shareItems) }
+                    onCancel: { if !path.isEmpty { path.removeLast() } }
                 )
             },
             invitesBusinesses: true
-        )
+        ) { InviteLinks.shareItems }
     }
 
     func businessProfileDestination(businessId: String) -> some View {
