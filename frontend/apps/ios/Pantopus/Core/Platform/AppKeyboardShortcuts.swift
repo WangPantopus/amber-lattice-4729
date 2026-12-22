@@ -249,6 +249,9 @@ private struct UnseenShortcut: ViewModifier {
     let action: @MainActor (KeyPlace) -> Void
     @Environment(\.keysRest) private var keysRest
     @State private var place = KeyPlace()
+    /// No other page is pushed over this one. The one below stays alive, and of two buttons with one key SwiftUI presses
+    /// the first it finds, mostly the one below.
+    @State private var isShowing = false
     @Environment(RootTabModel.self) private var tabs: RootTabModel?
     @Environment(\.appSceneID) private var sceneID
 
@@ -278,10 +281,12 @@ private struct UnseenShortcut: ViewModifier {
             .frame(width: 1, height: 1)
             .accessibilityHidden(true)
         }
+        .onAppear { isShowing = true }
+        .onDisappear { isShowing = false }
     }
 
     private var isOn: Bool {
-        enabled && !AppLockManager.shared.isLocked && !GuidanceCenter.shared.coversWindow(sceneID)
+        isShowing && enabled && !AppLockManager.shared.isLocked && !GuidanceCenter.shared.coversWindow(sceneID)
     }
 }
 
