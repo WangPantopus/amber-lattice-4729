@@ -540,6 +540,7 @@ public struct AudienceProfileView: View {
             Spacer(minLength: Spacing.s0)
         }
         .padding(.horizontal, Spacing.s4)
+        .besideFold()
         .background(Theme.Color.appSurface)
         .overlay(alignment: .bottom) {
             Rectangle().fill(Theme.Color.appBorder).frame(height: 1)

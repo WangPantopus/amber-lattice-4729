@@ -61,7 +61,7 @@ public struct HomeClaimReviewView: View {
             // At the accessibility sizes these links wait in the top bar's menu,
             // so the pinned chrome leaves the claims most of the screen.
             if !dynamicTypeSize.isAccessibilitySize {
-                reviewActions
+                VStack(spacing: Spacing.s0) { reviewActions }.besideFold()
             }
             HomeClaimReviewTabStrip(tabs: tabItems, selection: tabBinding)
             if viewModel.selectedTab == .residency {

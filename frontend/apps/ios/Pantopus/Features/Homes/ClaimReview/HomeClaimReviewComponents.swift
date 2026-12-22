@@ -67,9 +67,11 @@ struct HomeClaimReviewTabStrip: View {
         // largest standard size, so the pinned chrome leaves room for the
         // claims; a long press shows a tab's name large.
         .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
-        // Across a wide window the tabs keep a reading width in the middle of their bar.
+        // Across a wide window the tabs keep a reading width in the middle of their bar; half folded like a book, all of
+        // them stand on one side of the fold.
         .readableWidth()
         .frame(maxWidth: .infinity)
+        .besideFold()
         .background(Theme.Color.appSurface)
         .overlay(alignment: .bottom) {
             Rectangle()

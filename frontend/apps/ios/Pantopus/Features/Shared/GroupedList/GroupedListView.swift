@@ -217,6 +217,7 @@ public struct GroupedListView<DataSource: GroupedListDataSource>: View {
         // One group alone, on a big screen: no wider than a switch still reads as its words' own, centred.
         .frame(maxWidth: WideLayout.isBigScreen && groups.count == 1 ? Self.oneGroupWidth : .infinity)
         .frame(maxWidth: .infinity)
+        .besideFold()
     }
 
     /// The widest one group alone gets on a big screen.
