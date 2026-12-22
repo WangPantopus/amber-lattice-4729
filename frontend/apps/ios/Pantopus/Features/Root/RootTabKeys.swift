@@ -3,9 +3,9 @@
 //  Pantopus
 //
 //  What a hardware keyboard's ⌘1–⌘9, ⌘F and ⌘N do in a window's tabs (the menus and the list held ⌘ shows are
-//  `AppCommands`). They are offered here, above the tabs: what is offered inside a tab never reaches the menus, because
-//  each tab has a hosting controller of its own (`RootTabContainer`). A tab that acts on its own stack takes it as a
-//  request, as it takes the side menu's.
+//  `AppCommands`). They are offered here, above the tabs: each tab has a hosting controller of its own
+//  (`RootTabContainer`), and what is offered inside one stays in the menus after the person has left it. A tab that acts
+//  on its own stack takes it as a request, as it takes the side menu's.
 //
 
 import SwiftUI
@@ -91,7 +91,7 @@ extension RootTabView {
 
 extension View {
     /// What ⌘F and ⌘N do while this page of a tab shows, in place of what the tab does; nil leaves that key alone. A
-    /// page says it here, not with `appSearchCommand`: what is offered inside a tab doesn't reach the menus.
+    /// page says it here, not with `appSearchCommand`, which would stay in the menus after the person has left the page.
     func offersKeys(search: AppCommandAction? = nil, create: AppCommandAction? = nil) -> some View {
         modifier(OffersPageKeys(search: search, create: create))
     }
