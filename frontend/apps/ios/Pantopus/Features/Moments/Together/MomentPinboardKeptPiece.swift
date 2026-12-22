@@ -28,7 +28,7 @@ struct MomentPinboardKeptPiece: View {
                         .lineLimit(2)
                     Color.clear
                         .frame(maxWidth: .infinity)
-                        .frame(height: big ? 520 : 420)
+                        .frame(height: WideLayout.isPad ? 520 : 420)
                         .background(big ? Color.black : Color.clear)
                         .overlay {
                             // Whole on a big screen, as on the board (`MomentPinboard`); on phones it fills its card, as before.
