@@ -384,7 +384,7 @@ struct BizSheetFooter<Content: View>: View {
         VStack(spacing: Spacing.s0) {
             Rectangle().fill(Theme.Color.appBorder).frame(height: 1)
             content
-                .padding(.horizontal, Spacing.s4)
+                .dockedAction(margin: Spacing.s4)
                 .padding(.top, Spacing.s3)
                 .padding(.bottom, Spacing.s5)
         }

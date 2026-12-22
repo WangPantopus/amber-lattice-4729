@@ -44,6 +44,8 @@ struct SchedulingHubScreen: View {
             }
             content
         }
+        // On the whole screen, loading too, so the pills keep their place when the page arrives.
+        .wideColumnsScreen()
         .background(Theme.Color.appBg)
         .navigationBarBackButtonHidden(true)
         .overlay(alignment: .top) { copyToast }
@@ -67,7 +69,7 @@ struct SchedulingHubScreen: View {
                 if model.canEdit {
                     HubEmptyState(owner: model.owner) { model.startSetup() }
                 } else {
-                    viewOnlyBanner
+                    viewOnlyBanner.readableWidth().wideColumnsMargins()
                     Text("No event types yet. Ask an owner to set up scheduling.")
                         .font(.system(size: 13))
                         .foregroundStyle(Theme.Color.appTextSecondary)
@@ -117,12 +119,11 @@ struct SchedulingHubScreen: View {
                         Group { agenda }.schedulingSection(.trailing, order: 5, spacing: Spacing.s0)
                         manageSection.schedulingSection(.trailing, order: 6, spacing: Spacing.s0)
                     }
-                    .wideColumnsMargins(Spacing.s0)
+                    .wideColumnsMargins()
                     Color.clear.frame(height: (model.canEdit ? 96 : Spacing.s6) + (model.pauseError == nil ? 0 : 60))
                 }
             }
             .background(Theme.Color.appBg)
-            .wideColumnsScreen()
             statusFooter
         }
     }
@@ -177,7 +178,6 @@ struct SchedulingHubScreen: View {
         .padding(.vertical, 11)
         .background(Theme.Color.infoBg)
         .clipShape(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
-        .padding(.horizontal, Spacing.s4)
         .padding(.top, Spacing.s3)
     }
 
@@ -191,7 +191,6 @@ struct SchedulingHubScreen: View {
         .padding(.horizontal, Spacing.s3)
         .padding(.vertical, 11)
         .setupCard(radius: Radii.lg)
-        .padding(.horizontal, Spacing.s4)
     }
 
     @ViewBuilder
@@ -345,26 +344,37 @@ private struct SchedulingHubSkeleton: View {
 
     var body: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: Spacing.s0) {
-                Shimmer(height: 252, cornerRadius: Radii.lg).padding(.horizontal, Spacing.s4).padding(.top, 14)
-                Shimmer(height: 60, cornerRadius: Radii.lg).padding(.horizontal, Spacing.s4).padding(.top, Spacing.s3)
-                Shimmer(width: 130, height: 11, cornerRadius: Radii.xs).padding(.horizontal, Spacing.s4).padding(.top, Spacing.s5).padding(
-                    .bottom,
-                    Spacing.s2
-                )
+            // In the loaded page's columns: the summary and booking link on the left, the agenda and the rows to manage on
+            // the right.
+            WideColumns {
+                SchedulingSplitOnly {
+                    Shimmer(height: 190, cornerRadius: Radii.lg).padding(.top, Spacing.s4)
+                }
+                .schedulingSection(.leading, order: 0, spacing: Spacing.s0)
+                Shimmer(height: 252, cornerRadius: Radii.lg)
+                    .padding(.top, 14)
+                    .schedulingSection(.leading, order: 1, spacing: Spacing.s0)
+                Shimmer(height: 60, cornerRadius: Radii.lg)
+                    .padding(.top, Spacing.s3)
+                    .schedulingSection(.leading, order: 2, spacing: Spacing.s0)
+                skeletonHeader(width: 130).schedulingSection(.trailing, order: 3, spacing: Spacing.s0)
                 VStack(spacing: Spacing.s2) {
                     ForEach(0..<2, id: \.self) { _ in skeletonBookingRow }
                 }
-                .padding(.horizontal, Spacing.s4)
-                Shimmer(width: 80, height: 11, cornerRadius: Radii.xs).padding(.horizontal, Spacing.s4).padding(.top, Spacing.s5).padding(
-                    .bottom,
-                    Spacing.s2
-                )
-                skeletonManage.padding(.horizontal, Spacing.s4)
+                .schedulingSection(.trailing, order: 4, spacing: Spacing.s0)
+                skeletonHeader(width: 80).schedulingSection(.trailing, order: 5, spacing: Spacing.s0)
+                skeletonManage.schedulingSection(.trailing, order: 6, spacing: Spacing.s0)
             }
+            .wideColumnsMargins()
         }
         .background(Theme.Color.appBg)
         .accessibilityIdentifier("schedulingHubSkeleton")
+    }
+
+    private func skeletonHeader(width: CGFloat) -> some View {
+        Shimmer(width: width, height: 11, cornerRadius: Radii.xs)
+            .padding(.top, Spacing.s5)
+            .padding(.bottom, Spacing.s2)
     }
 
     private var skeletonBookingRow: some View {
@@ -439,7 +449,7 @@ private extension SchedulingHubScreen {
         VStack(spacing: Spacing.s0) {
             if let message = model.pauseError {
                 ExtrasInlineError(message: message)
-                    .padding(.horizontal, Spacing.s4)
+                    .dockedAction(margin: Spacing.s4)
                     .padding(.bottom, Spacing.s2)
                     .accessibilityIdentifier("schedulingPauseError")
             }

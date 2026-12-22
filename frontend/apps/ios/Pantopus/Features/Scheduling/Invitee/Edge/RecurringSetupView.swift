@@ -63,16 +63,20 @@ struct RecurringSetupView: View {
     }
 
     private var loading: some View {
-        VStack(spacing: Spacing.s3) {
+        WideColumns {
             RoundedRectangle(cornerRadius: Radii.xl, style: .continuous)
                 .fill(Theme.Color.appSurfaceSunken)
                 .frame(height: 180)
+                .schedulingSection(.leading, order: 0, spacing: Spacing.s3)
             RoundedRectangle(cornerRadius: Radii.lg, style: .continuous)
                 .fill(Theme.Color.appSurfaceSunken)
                 .frame(height: 120)
+                .schedulingSection(.trailing, order: 1, spacing: Spacing.s3)
         }
-        .padding(Spacing.s4)
+        .wideColumnsMargins()
+        .padding(.vertical, Spacing.s4)
         .frame(maxHeight: .infinity, alignment: .top)
+        .wideColumnsScreen()
         .accessibilityLabel("Loading")
     }
 
@@ -95,15 +99,21 @@ struct RecurringSetupView: View {
                 controlsCard.schedulingSection(.leading, order: 2, spacing: Spacing.s3)
                 seriesStrip.schedulingSection(.leading, order: 3, spacing: Spacing.s3)
                 EdgeOverline(text: viewModel.occurrenceOverline).schedulingSection(.trailing, order: 4, spacing: Spacing.s3)
-                ForEach(viewModel.occurrences, id: \.index) { occurrence in
-                    occurrenceRow(occurrence).schedulingSection(.trailing, order: 5, spacing: Spacing.s3)
+                // Two across in a wide column, so a long series is in sight at once.
+                SchedulingCardGrid(spacing: Spacing.s3, minimum: 300) {
+                    ForEach(viewModel.occurrences, id: \.index) { occurrence in
+                        occurrenceRow(occurrence)
+                    }
                 }
+                .schedulingSection(.trailing, order: 5, spacing: Spacing.s3)
                 summaryChip.schedulingSection(.trailing, order: 6, spacing: Spacing.s3)
             }
-            .padding(Spacing.s4)
+            .wideColumnsMargins()
+            .padding(.vertical, Spacing.s4)
         }
+        .wideColumnsScreen()
         .safeAreaInset(edge: .bottom) {
-            EdgeDock {
+            EdgeDock(underTrailingColumn: true) {
                 PrimaryButton(title: "Review \(viewModel.count) bookings") {
                     viewModel.review()
                 }
@@ -121,10 +131,12 @@ struct RecurringSetupView: View {
                 recapCard.schedulingSection(.leading, order: 1, spacing: Spacing.s3)
                 recapTotalRow.schedulingSection(.trailing, order: 2, spacing: Spacing.s3)
             }
-            .padding(Spacing.s4)
+            .wideColumnsMargins()
+            .padding(.vertical, Spacing.s4)
         }
+        .wideColumnsScreen()
         .safeAreaInset(edge: .bottom) {
-            EdgeDock {
+            EdgeDock(underTrailingColumn: true) {
                 PrimaryButton(
                     title: "Confirm \(viewModel.bookableCount) bookings",
                     isLoading: viewModel.state == .confirming

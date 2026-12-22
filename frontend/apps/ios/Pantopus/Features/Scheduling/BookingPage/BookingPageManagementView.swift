@@ -648,16 +648,18 @@ private struct BookingMgmtSavedToast: View {
 
 private struct ManagementLoadingView: View {
     var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: Spacing.s4) {
-                ForEach(0..<4, id: \.self) { _ in
-                    VStack(alignment: .leading, spacing: Spacing.s2) {
-                        Shimmer(width: 90, height: 11, cornerRadius: Radii.sm)
-                        Shimmer(height: 52, cornerRadius: Radii.lg)
+        SchedulingLivePreviewLoading {
+            ScrollView {
+                VStack(alignment: .leading, spacing: Spacing.s4) {
+                    ForEach(0..<4, id: \.self) { _ in
+                        VStack(alignment: .leading, spacing: Spacing.s2) {
+                            Shimmer(width: 90, height: 11, cornerRadius: Radii.sm)
+                            Shimmer(height: 52, cornerRadius: Radii.lg)
+                        }
                     }
                 }
+                .padding(Spacing.s4)
             }
-            .padding(Spacing.s4)
         }
         .accessibilityIdentifier("bookingPageManagement.loading")
     }

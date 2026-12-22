@@ -49,7 +49,6 @@ struct HubSummaryCard: View {
         .padding(Spacing.s4)
         .frame(maxWidth: .infinity, alignment: .leading)
         .setupCard(radius: Radii.xl)
-        .padding(.horizontal, Spacing.s4)
         .padding(.top, Spacing.s4)
     }
 

@@ -47,6 +47,8 @@ struct MessageTemplateLibraryView: View {
             if model.searchActive { searchField }
             content
         }
+        // The search box and the loading rows have the window's width from the start, as the templates do.
+        .wideColumnsScreen()
         .background(Theme.Color.appBg)
         .navigationBarBackButtonHidden(true)
         .overlay(alignment: .bottomTrailing) { fab }
@@ -103,7 +105,9 @@ struct MessageTemplateLibraryView: View {
         .background(Theme.Color.appSurface)
         .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
         .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).stroke(Theme.Color.appBorder, lineWidth: 1))
-        .padding(.horizontal, Spacing.s3)
+        .overLeadingColumn()
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .wideColumnsMargins(Spacing.s3)
         .padding(.vertical, Spacing.s2)
         .onAppear {
             if typesInSearch { searchFocused = true }
@@ -148,7 +152,7 @@ struct MessageTemplateLibraryView: View {
                 }
                 Color.clear.frame(height: 80)
             }
-            .padding(.horizontal, Spacing.s3)
+            .wideColumnsMargins(Spacing.s3)
             .padding(.top, Spacing.s3)
             .closesKeyboardFirst(searchFocused)
         }
@@ -289,18 +293,24 @@ struct MessageTemplateLibraryView: View {
 
     private var loadingBody: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: Spacing.s3) {
-                AutoCard {
-                    VStack(spacing: Spacing.s0) {
-                        ForEach(0..<4, id: \.self) { idx in
-                            AutoSkeletonRow(showTrailingPill: false)
-                            if idx < 3 { AutoRowDivider() }
-                        }
-                    }
+            // In the page's columns: the starters, and beside them your own.
+            WideColumns {
+                loadingCard.schedulingSection(.leading, order: 0)
+                SchedulingSplitOnly { loadingCard }.schedulingSection(.trailing, order: 1, isFirst: true)
+            }
+            .wideColumnsMargins(Spacing.s3)
+            .padding(.top, Spacing.s4)
+        }
+    }
+
+    private var loadingCard: some View {
+        AutoCard {
+            VStack(spacing: Spacing.s0) {
+                ForEach(0..<4, id: \.self) { idx in
+                    AutoSkeletonRow(showTrailingPill: false)
+                    if idx < 3 { AutoRowDivider() }
                 }
             }
-            .padding(.horizontal, Spacing.s3)
-            .padding(.top, Spacing.s4)
         }
     }
 

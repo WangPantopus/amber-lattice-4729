@@ -34,7 +34,6 @@ struct AvailabilityHeaderPill: View {
         .background(Theme.Color.personalBg)
         .clipShape(Capsule())
         .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(.horizontal, Spacing.s3)
         .padding(.top, Spacing.s2)
         .accessibilityIdentifier("scheduling.availability.identityPill")
     }
@@ -75,8 +74,6 @@ struct AvailabilityCard<Content: View>: View {
             RoundedRectangle(cornerRadius: Radii.xl, style: .continuous)
                 .stroke(Theme.Color.appBorder, lineWidth: 1)
         )
-        // Design `Body` gutter — 12px (`padding:'8px 12px'`), not 16.
-        .padding(.horizontal, Spacing.s3)
     }
 }
 
