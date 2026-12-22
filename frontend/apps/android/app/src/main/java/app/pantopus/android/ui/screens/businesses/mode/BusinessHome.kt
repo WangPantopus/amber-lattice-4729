@@ -32,7 +32,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.sp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import app.pantopus.android.data.api.models.businesses.InvoiceRecipientDto
 import app.pantopus.android.data.businesses.BusinessWaiting
 import app.pantopus.android.ui.components.LocalHostedTop
 import app.pantopus.android.ui.components.NavigationDrawerAccess
@@ -63,6 +62,32 @@ data class BusinessHomeRoutes(
 /** The sheet a Home button opened. */
 private enum class HomeSheet { TakePayment, InvoiceOrQuote, Invoice, Quote }
 
+/** What is behind Home's sheets: the Money hub's own one, and picking who a quote is for. */
+private class HomeSheetModels(
+    val send: SendMoneyViewModel,
+    val people: SendMoneyViewModel,
+) {
+    /** Where the button is tapped, so turning the phone keeps a link just made, the tab and what was typed. */
+    fun start(sheet: HomeSheet) {
+        when (sheet) {
+            HomeSheet.TakePayment -> send.open(SendTab.Counter)
+            HomeSheet.Invoice -> send.open(SendTab.Named)
+            HomeSheet.InvoiceOrQuote -> Unit
+            HomeSheet.Quote -> {
+                people.open(SendTab.Named)
+                people.setRecipientQuery("")
+                people.searchRecipients(immediately = true)
+            }
+        }
+    }
+
+    /** [sheet] is open again after Android ended the app: what is behind it is new. */
+    fun startAgain(sheet: HomeSheet) {
+        val model = if (sheet == HomeSheet.Quote) people else send
+        if (model.hub.value == SendHubState.Loading) start(sheet)
+    }
+}
+
 /**
  * Business Mode's Home (nav simplification spec 3.2 tab 1): the command center first, in the same scroll as the
  * business's [dashboard]. What waits has a line each, the most urgent first, and the buttons do the thing (lead ruling
@@ -79,9 +104,18 @@ fun BusinessHome(
     dashboard: @Composable () -> Unit,
 ) {
     val toast = remember { ToastController() }
+    val send: SendMoneyViewModel = hiltViewModel(key = "businessHomeSend")
+    val people: SendMoneyViewModel = hiltViewModel(key = "businessHomeQuotePerson")
+    val models = remember(send, people) { HomeSheetModels(send, people) }
     var sheet by rememberSaveable { mutableStateOf<HomeSheet?>(null) }
+    val openSheet: (HomeSheet) -> Unit = {
+        models.start(it)
+        sheet = it
+    }
+    LaunchedEffect(models) { sheet?.let(models::startAgain) }
+    LaunchedEffect(send) { send.sent.collect { toast.success(it) } }
     val lines = waitingLines(access, newOrders, waiting, routes)
-    val quick = quickActions(access, routes) { sheet = it }
+    val quick = quickActions(access, routes, openSheet)
     // The command center sits at the top of the dashboard's own scroll, so the dashboard keeps the whole screen.
     CompositionLocalProvider(LocalHostedTop provides { BusinessHomeTop(waiting = lines, quick = quick) }) {
         Box(modifier = Modifier.fillMaxSize()) {
@@ -93,9 +127,10 @@ fun BusinessHome(
         HomeSheets(
             sheet = open,
             businessId = businessId,
+            models = models,
+            onSheet = { next -> if (next == null) sheet = null else openSheet(next) },
             // The payout account is the owner's alone.
             canOpenPayouts = access?.isOwner == true,
-            onSheet = { sheet = it },
             onOpenPayouts = {
                 sheet = null
                 routes.onOpenPayouts()
@@ -142,14 +177,16 @@ private fun quickActions(
     val orders = BusinessTab.Orders.subs(access)
     val money = BusinessTab.Money.subs(access)
     val setsStock = access?.business("catalog.edit") == true || access?.business("orders.manage") == true
+    // Someone who only sees the money has just the counter code to show, and that only while pay links are on.
+    val takesPayment = BusinessSub.Money in money && (access?.business("finance.manage") == true || access?.payLinksOn == true)
     val inbox =
         BusinessQuickAction(PantopusIcon.MessageCircle, "Customer inbox", "Chats and mentions", "businessHome.quick.inbox") {
             routes.onOpenTab(BusinessTab.Orders, BusinessSub.Inbox)
         }.takeIf { BusinessSub.Inbox in orders }
     val pay =
         BusinessQuickAction(PantopusIcon.QrCode, "Take payment", "Counter QR or a pay link", "businessHome.quick.pay") {
-            // The Money hub's own sheet; while the hub is off, the tab holds invoices and payouts as before.
-            if (BusinessSub.Money in money) onSheet(HomeSheet.TakePayment) else routes.onOpenTab(BusinessTab.Money, null)
+            // The Money hub's own sheet; with nothing to do there, or while the hub is off, the tab as before.
+            if (takesPayment) onSheet(HomeSheet.TakePayment) else routes.onOpenTab(BusinessTab.Money, null)
         }.takeIf { money.isNotEmpty() }
     val soldOut =
         BusinessQuickAction(PantopusIcon.Zap, "Mark sold out", "One tap on any item", "businessHome.quick.soldOut") {
@@ -192,8 +229,9 @@ private fun billAction(
 private fun HomeSheets(
     sheet: HomeSheet,
     businessId: String,
-    canOpenPayouts: Boolean,
+    models: HomeSheetModels,
     onSheet: (HomeSheet?) -> Unit,
+    canOpenPayouts: Boolean,
     onOpenPayouts: () -> Unit,
     toast: ToastController,
 ) {
@@ -205,38 +243,24 @@ private fun HomeSheets(
         containerColor = PantopusColors.appBg,
     ) {
         when (sheet) {
-            HomeSheet.TakePayment -> AskForMoney(SendTab.Counter, canOpenPayouts, onOpenPayouts, close, toast)
-            HomeSheet.Invoice -> AskForMoney(SendTab.Named, canOpenPayouts, onOpenPayouts, close, toast)
+            // The Money hub's own send sheet: the counter code, a pay link or a named invoice.
+            HomeSheet.TakePayment, HomeSheet.Invoice ->
+                SendMoneySheet(
+                    viewModel = models.send,
+                    canOpenPayouts = canOpenPayouts,
+                    onOpenPayouts = onOpenPayouts,
+                    onDismiss = close,
+                    onCopied = { toast.info("Link copied.") },
+                )
             HomeSheet.InvoiceOrQuote ->
                 InvoiceOrQuote(onInvoice = { onSheet(HomeSheet.Invoice) }, onQuote = { onSheet(HomeSheet.Quote) })
             HomeSheet.Quote ->
-                QuoteForSomeone(businessId, canOpenPayouts, onOpenPayouts) {
+                QuoteForSomeone(businessId, models.people, canOpenPayouts, onOpenPayouts) {
                     close()
                     toast.success("Quote sent.")
                 }
         }
     }
-}
-
-/** The Money hub's own send sheet on [tab]: the counter code, a pay link or a named invoice. */
-@Composable
-private fun AskForMoney(
-    tab: SendTab,
-    canOpenPayouts: Boolean,
-    onOpenPayouts: () -> Unit,
-    onDismiss: () -> Unit,
-    toast: ToastController,
-) {
-    val send: SendMoneyViewModel = hiltViewModel(key = "businessHomeSend")
-    LaunchedEffect(tab) { send.open(tab) }
-    LaunchedEffect(send) { send.sent.collect { toast.success(it) } }
-    SendMoneySheet(
-        viewModel = send,
-        canOpenPayouts = canOpenPayouts,
-        onOpenPayouts = onOpenPayouts,
-        onDismiss = onDismiss,
-        onCopied = { toast.info("Link copied.") },
-    )
 }
 
 @Composable
@@ -263,25 +287,21 @@ private fun InvoiceOrQuote(
 @Composable
 private fun QuoteForSomeone(
     businessId: String,
+    people: SendMoneyViewModel,
     canOpenPayouts: Boolean,
     onOpenPayouts: () -> Unit,
     onSent: () -> Unit,
 ) {
-    val people: SendMoneyViewModel = hiltViewModel(key = "businessHomeQuotePerson")
     val hub by people.hub.collectAsStateWithLifecycle()
-    var person by remember { mutableStateOf<InvoiceRecipientDto?>(null) }
-    LaunchedEffect(people) {
-        people.open(SendTab.Named)
-        people.setRecipientQuery("")
-        people.searchRecipients(immediately = true)
-    }
+    // Their id and name, saved: the phone turned, the quote is still for them.
+    var person by rememberSaveable { mutableStateOf<Pair<String, String>?>(null) }
     val chosen = person
     if (chosen == null) {
-        QuotePerson(people, onPick = { person = it })
+        QuotePerson(people, onPick = { id, name -> person = id to name })
         return
     }
     val quote: QuoteSheetViewModel = hiltViewModel(key = "businessHomeQuote")
-    LaunchedEffect(chosen.id) { quote.open(businessId, chosen.id, chosen.name, change = null) }
+    LaunchedEffect(chosen) { quote.open(businessId, chosen.first, chosen.second, change = null) }
     QuoteSheet(
         viewModel = quote,
         // Sales tax where the invoice sheet offers it.
@@ -295,7 +315,7 @@ private fun QuoteForSomeone(
 @Composable
 private fun QuotePerson(
     people: SendMoneyViewModel,
-    onPick: (InvoiceRecipientDto) -> Unit,
+    onPick: (id: String, name: String) -> Unit,
 ) {
     val query by people.recipientQuery.collectAsStateWithLifecycle()
     val options by people.recipientOptions.collectAsStateWithLifecycle()
@@ -322,7 +342,7 @@ private fun QuotePerson(
             error = error,
             onRetry = { people.searchRecipients(immediately = true) },
             onQueryChange = people::setRecipientQuery,
-            onSelect = onPick,
+            onSelect = { onPick(it.id, it.name) },
             onClear = {},
             noOne =
                 "No one found. You can send a quote to your customers, people you’ve invoiced, booked or worked for, " +

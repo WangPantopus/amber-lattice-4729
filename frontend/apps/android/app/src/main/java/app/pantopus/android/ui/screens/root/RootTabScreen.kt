@@ -4268,11 +4268,11 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
     // A cold launch reopens Business Mode only once the existing access read says the person still may (R6); while
     // it loads, or on any failure, the app is Personal. A link that is opening goes first. A start too slow for it, or a
     // failed read, leaves this launch Personal, and the business is still the one kept: the next launch tries again
-    // (lead ruling L36, 2026-12-21).
+    // (lead ruling L36, 2026-12-21). The wait is for both reads together, the businesses and the access.
     var bizReopened by rememberSaveable { mutableStateOf(false) }
     LaunchedEffect(Unit) {
         delay(BIZ_LINK_WAIT_MS)
-        if (!switcherState.businessesLoaded) bizReopened = true
+        bizReopened = true
     }
     // The launch is still as it opened: once the person has gone anywhere, no business opens over it.
     val asItOpened: () -> Boolean = {
@@ -4320,10 +4320,12 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
         navController.closeBizTabs()
     }
     val leaveForLink: () -> Unit = {
+        val tabsOpen = navController.isOnBackStack(ChildRoutes.BIZ_HOME)
         when {
             // A launch that stayed Personal has nothing to leave, and forgets nothing.
-            bizReopened && !navController.isOnBackStack(ChildRoutes.BIZ_HOME) -> Unit
-            bizContext != null -> {
+            bizReopened && !tabsOpen -> Unit
+            // After Android ended the app its tabs are back before the business is read again.
+            bizContext != null || tabsOpen -> {
                 bizReopened = true
                 leaveBusiness()
             }

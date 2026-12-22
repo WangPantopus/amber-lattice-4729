@@ -33,6 +33,8 @@ data class NavigationDrawerAccess(
     val isVerified: Boolean = false,
     /** Business: the Money hub is on for this member (the web's `moneyHubOn`). */
     val moneyHubOn: Boolean = false,
+    /** Business: pay links are on, and with them the counter code anyone who sees the money may show. */
+    val payLinksOn: Boolean = false,
     /** Business: the `business_file` server switch is on for the person. */
     val businessFileOn: Boolean = false,
     /** Business: its team can send mail campaigns and redeem their coupons (`business_mail_campaigns`). */
@@ -130,16 +132,19 @@ class NavigationDrawerAccessReader
             money: NetworkResult<BusinessMoneyHubDto>,
             fileOn: Boolean,
             offersOn: Boolean,
-        ): NavigationDrawerAccess =
-            NavigationDrawerAccess(
+        ): NavigationDrawerAccess {
+            val hub = (money as? NetworkResult.Success)?.data
+            return NavigationDrawerAccess(
                 hasAccess = access.hasAccess,
                 isOwner = access.isOwner,
                 permissions = access.permissions.toSet(),
                 // A failed Money read leaves Invoices and Payments, as the web does.
-                moneyHubOn = (money as? NetworkResult.Success)?.data?.hubOn == true,
+                moneyHubOn = hub?.hubOn == true,
+                payLinksOn = hub?.switches?.payLinks == true,
                 businessFileOn = fileOn,
                 mailOffersOn = offersOn,
             )
+        }
 
         /** A refused read (403, 404) opens nothing; any other failure is unknown. */
         private fun refusal(error: NetworkError): NavigationDrawerAccess? =
