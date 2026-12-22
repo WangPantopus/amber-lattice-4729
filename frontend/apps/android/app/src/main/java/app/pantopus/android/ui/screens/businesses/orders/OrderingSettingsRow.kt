@@ -22,6 +22,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 import javax.inject.Inject
 
 /** The settings behind the row, and its sheet. */
@@ -46,21 +47,26 @@ class OrderingSettingsViewModel
         val ui: StateFlow<OrderingSettingsUi> = _ui.asStateFlow()
 
         private var reading: Job? = null
+        private var opening: Job? = null
 
         /** Every arrival: the Orders tab or another person may have changed them. An open sheet keeps what it shows. */
         fun read() {
-            if (_ui.value.open || reading?.isActive == true) return
+            if (_ui.value.open || reading?.isActive == true || opening?.isActive == true) return
             reading = viewModelScope.launch { readNow() }
         }
 
-        /** Reads them again first, so the sheet never saves over what changed meanwhile; offline it opens on the last read. */
+        /**
+         * Reads them again first, so the sheet shows what changed meanwhile; offline, or when the answer takes long, it
+         * opens on the last read. A second tap meanwhile opens nothing more.
+         */
         fun open() {
-            if (_ui.value.open) return
-            val before = reading
-            reading =
+            if (_ui.value.open || opening?.isActive == true) return
+            opening =
                 viewModelScope.launch {
-                    before?.join()
-                    readNow()
+                    withTimeoutOrNull(OPEN_WAIT_MS) {
+                        reading?.join()
+                        readNow()
+                    }
                     _ui.update { it.copy(open = true, error = null) }
                 }
         }
@@ -81,11 +87,13 @@ class OrderingSettingsViewModel
 
         private suspend fun readNow() {
             val read = orders.settings(businessId) as? NetworkResult.Success ?: return
-            _ui.update { it.copy(settings = read.data) }
+            // A late answer never empties the form of a sheet that is open.
+            _ui.update { if (it.open) it else it.copy(settings = read.data) }
         }
 
         private companion object {
             const val SAVE_FAILED = "Couldn't save that. Try again."
+            const val OPEN_WAIT_MS = 2_000L
         }
     }
 
