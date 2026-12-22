@@ -108,6 +108,7 @@ struct ContentDetailLocationMapView: View {
             .navigationBarHidden(true)
         }
         .accessibilityIdentifier("contentDetailLocationMapExpanded")
+        .closesOnEscape { expanded = false }
     }
 
     /// What the map shows, over its corner on a big screen. An approximate spot has no directions; neither has an address,

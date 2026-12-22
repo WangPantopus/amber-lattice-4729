@@ -76,6 +76,8 @@ struct HouseholdReportSheet: View {
                 }
             }
         }
+        .sendsOnCommandReturn("Send", enabled: true, isSending: sending) { Task { await send() } }
+        .closesOnEscape("Cancel", enabled: !sending && note.isEmpty) { dismiss() }
     }
 
     private func send() async {

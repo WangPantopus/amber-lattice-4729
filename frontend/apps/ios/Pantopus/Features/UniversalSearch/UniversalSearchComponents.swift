@@ -45,16 +45,19 @@ struct UniversalSearchResultsCard: View {
 
     var body: some View {
         VStack(spacing: Spacing.s0) {
-            ForEach(Array(section.results.enumerated()), id: \.element.id) { index, result in
-                Button { onOpen(result.destination) } label: {
-                    UniversalSearchRow(result: result)
-                }
-                .buttonStyle(.plain)
-                .accessibilityIdentifier("universalSearchRow_\(result.kind.rawValue)_\(result.id)")
-                if index < section.results.count - 1 {
-                    Divider()
-                        .background(Theme.Color.appBorderSubtle)
-                        .padding(.leading, Spacing.s12 + Spacing.s3)
+            ForEach(Array(section.results.enumerated()), id: \.element.rowId) { index, result in
+                VStack(spacing: Spacing.s0) {
+                    Button { onOpen(result.destination) } label: {
+                        UniversalSearchRow(result: result)
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityIdentifier("universalSearchRow_\(result.rowId)")
+                    .listKeyHighlight(result.rowId, cornerRadius: 0)
+                    if index < section.results.count - 1 {
+                        Divider()
+                            .background(Theme.Color.appBorderSubtle)
+                            .padding(.leading, Spacing.s12 + Spacing.s3)
+                    }
                 }
             }
         }

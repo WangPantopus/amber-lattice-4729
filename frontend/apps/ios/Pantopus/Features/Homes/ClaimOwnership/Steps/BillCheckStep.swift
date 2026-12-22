@@ -40,6 +40,9 @@ struct BillCheckStep: View {
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
+        .acceptsDroppedPhotos(limit: 1, enabled: viewModel.canPick) { photos in
+            if let photo = photos.first, let image = UIImage(data: photo.data) { use(image) }
+        }
         .accessibilityElement(children: .contain)
         .fullScreenCover(isPresented: $showsCamera) {
             SystemCameraPicker(isPresented: $showsCamera) { image in use(image) }

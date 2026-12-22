@@ -260,6 +260,7 @@ public struct ListingDetailView: View {
         }
         .padding(Spacing.s5)
         .presentationDetentsFittingContentOnIPad([.medium])
+        .dismissesOnEscape(enabled: !withdrawing && !accepting)
     }
 
     /// One request at a time; a refused withdrawal keeps the sheet open with the server's reason.
@@ -326,6 +327,8 @@ private struct MakeOfferSheet: View {
 
     @State private var amountText: String
     @State private var messageText = ""
+    /// The amount it opens with, to tell what has been typed.
+    private let startAmount: String
 
     init(
         isFree: Bool,
@@ -343,6 +346,7 @@ private struct MakeOfferSheet: View {
         if !isFree, let price = askingPrice, price > 0 {
             start = price.truncatingRemainder(dividingBy: 1) == 0 ? "\(Int(price))" : String(format: "%.2f", price)
         }
+        startAmount = start
         _amountText = State(initialValue: start)
     }
 
@@ -377,11 +381,7 @@ private struct MakeOfferSheet: View {
                     .foregroundStyle(Theme.Color.error)
                     .accessibilityIdentifier("listingDetailOfferError")
             }
-            Button {
-                guard canSend else { return }
-                let message = messageText.trimmingCharacters(in: .whitespacesAndNewlines)
-                onSend(isFree ? nil : amount, message.isEmpty ? nil : message)
-            } label: {
+            Button(action: send) {
                 Text(sending ? "Sending…" : "Send")
                     .font(.system(size: 14, weight: .bold))
                     .foregroundStyle(Theme.Color.appTextInverse)
@@ -397,5 +397,13 @@ private struct MakeOfferSheet: View {
         }
         .padding(Spacing.s5)
         .presentationDetentsFittingContentOnIPad([.medium])
+        .sendsOnCommandReturn("Send Offer", enabled: canSend, isSending: sending, perform: send)
+        .dismissesOnEscape(enabled: !sending && messageText.isEmpty && amountText == startAmount)
+    }
+
+    private func send() {
+        guard canSend else { return }
+        let message = messageText.trimmingCharacters(in: .whitespacesAndNewlines)
+        onSend(isFree ? nil : amount, message.isEmpty ? nil : message)
     }
 }

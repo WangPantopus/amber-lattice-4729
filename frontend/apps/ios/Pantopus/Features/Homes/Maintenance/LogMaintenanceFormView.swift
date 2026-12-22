@@ -61,6 +61,9 @@ struct LogMaintenanceFormView: View {
             ReceiptGroup(
                 viewModel: viewModel
             ) { receiptPickerShown = true }
+                .acceptsDroppedPhotos(limit: 1, enabled: !viewModel.isReadingReceipt && !viewModel.isSubmitting) { photos in
+                    if let photo = photos.first { viewModel.takeReceipt(photo) }
+                }
             if let err = viewModel.submitError {
                 Text(err)
                     .pantopusTextStyle(.small)

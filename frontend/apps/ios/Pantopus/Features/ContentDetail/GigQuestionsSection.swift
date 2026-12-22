@@ -118,14 +118,7 @@ struct GigQuestionsSection: View {
                     .foregroundStyle(Theme.Color.appTextMuted)
                     .allowsHitTesting(false)
                 Spacer()
-                Button {
-                    Keyboard.close()
-                    Task {
-                        if let message = await viewModel.submitQuestion() {
-                            onError?(message)
-                        }
-                    }
-                } label: {
+                Button(action: ask) {
                     Text(viewModel.questionSubmitting ? "Posting…" : "Ask Question")
                         .font(.system(size: 13, weight: .semibold))
                         .foregroundStyle(Theme.Color.appTextInverse)
@@ -151,6 +144,16 @@ struct GigQuestionsSection: View {
         .onChange(of: viewModel.newQuestionText) { _, newValue in
             if newValue.count > maxQuestionLength {
                 viewModel.newQuestionText = String(newValue.prefix(maxQuestionLength))
+            }
+        }
+        .sendsOnCommandReturn("Ask Question", enabled: canSubmitQuestion, isSending: viewModel.questionSubmitting, perform: ask)
+    }
+
+    private func ask() {
+        Keyboard.close()
+        Task {
+            if let message = await viewModel.submitQuestion() {
+                onError?(message)
             }
         }
     }
@@ -408,6 +411,18 @@ struct GigQuestionsSection: View {
         .clipShape(RoundedRectangle(cornerRadius: Radii.sm, style: .continuous))
     }
 
+    private var canAnswer: Bool {
+        !viewModel.answerDraftText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    }
+
+    private func answer(_ question: GigQuestionDTO) {
+        Task {
+            if let message = await viewModel.submitAnswer(questionId: question.id) {
+                onError?(message)
+            }
+        }
+    }
+
     @ViewBuilder private func ownerAnswerControls(_ question: GigQuestionDTO) -> some View {
         if viewModel.answeringQuestionId == question.id {
             VStack(alignment: .leading, spacing: Spacing.s2) {
@@ -432,34 +447,22 @@ struct GigQuestionsSection: View {
                     .foregroundStyle(Theme.Color.appTextSecondary)
                     .buttonStyle(.plain)
                     Spacer()
-                    Button {
-                        Task {
-                            if let message = await viewModel.submitAnswer(questionId: question.id) {
-                                onError?(message)
-                            }
-                        }
-                    } label: {
+                    Button { answer(question) } label: {
                         Text(viewModel.answerSubmitting ? "Posting…" : "Post Answer")
                             .font(.system(size: 12, weight: .semibold))
                             .foregroundStyle(Theme.Color.appTextInverse)
                             .padding(.horizontal, 12)
                             .padding(.vertical, 6)
-                            .background(
-                                viewModel.answerDraftText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-                                    ? Theme.Color.appSurfaceSunken
-                                    : Theme.Color.success
-                            )
+                            .background(canAnswer ? Theme.Color.success : Theme.Color.appSurfaceSunken)
                             .clipShape(RoundedRectangle(cornerRadius: Radii.md, style: .continuous))
                             .pointerLift(cornerRadius: Radii.md)
                     }
-                    .disabled(
-                        viewModel.answerDraftText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-                            || viewModel.answerSubmitting
-                    )
+                    .disabled(!canAnswer || viewModel.answerSubmitting)
                     .buttonStyle(.plain)
                     .accessibilityIdentifier("gigQuestionsAnswerSubmit")
                 }
             }
+            .sendsOnCommandReturn("Post Answer", enabled: canAnswer, isSending: viewModel.answerSubmitting) { answer(question) }
         } else {
             Button { viewModel.beginAnswering(question.id) } label: {
                 Text("Answer").pointerHighlight(outset: Spacing.s2)

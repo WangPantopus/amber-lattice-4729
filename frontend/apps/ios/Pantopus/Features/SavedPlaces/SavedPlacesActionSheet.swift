@@ -28,6 +28,7 @@ struct SavedPlacesActionSheet: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
         .background(Theme.Color.appSurfaceMuted)
         .presentationDetentsFittingContentOnIPad([.height(320)], dragIndicator: .visible)
+        .closesOnEscape("Cancel", perform: onCancel)
     }
 
     private var actionsCard: some View {

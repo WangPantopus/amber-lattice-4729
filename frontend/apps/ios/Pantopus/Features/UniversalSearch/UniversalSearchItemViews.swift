@@ -200,6 +200,7 @@ struct UniversalSearchItemList: View {
                 ForEach(items.shown) { item in
                     Button { onOpen(item) } label: { UniversalSearchItemCard(item: item, fillsColumn: true) }
                         .buttonStyle(.plain)
+                        .listKeyHighlight(item.id, cornerRadius: Radii.xl)
                         .accessibilityIdentifier("universalSearchItem_\(item.id)")
                 }
             }
@@ -218,9 +219,12 @@ struct UniversalSearchItemList: View {
     private var rows: some View {
         LazyVStack(spacing: Spacing.s0) {
             ForEach(Array(items.shown.enumerated()), id: \.element.id) { index, item in
-                BusinessItemRow(item: item) { onOpen(item) }
-                if index < items.shown.count - 1 {
-                    Rectangle().fill(Theme.Color.appBorderSubtle).frame(height: 1).padding(.leading, Spacing.s4)
+                VStack(spacing: Spacing.s0) {
+                    BusinessItemRow(item: item) { onOpen(item) }
+                        .listKeyHighlight(item.id, cornerRadius: 0)
+                    if index < items.shown.count - 1 {
+                        Rectangle().fill(Theme.Color.appBorderSubtle).frame(height: 1).padding(.leading, Spacing.s4)
+                    }
                 }
             }
             if hasMore { loadingMore.padding(Spacing.s4) }

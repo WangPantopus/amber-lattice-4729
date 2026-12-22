@@ -462,6 +462,7 @@ private struct MemberPickerSheet: View {
             }
         }
         .background(Theme.Color.appSurface)
+        .closesOnEscape { dismiss() }
     }
 }
 

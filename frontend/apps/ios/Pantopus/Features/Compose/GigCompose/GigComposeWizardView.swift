@@ -84,9 +84,24 @@ public struct GigComposeWizardView: View {
         // persona switching (silent no-op for business-less users).
         .task { await viewModel.loadIdentitiesIfNeeded() }
         .accessibilityIdentifier("composeGigWizard")
+        .acceptsDroppedPhotos(limit: photoRoom, enabled: photoRoom > 0) { photos in
+            for photo in photos {
+                viewModel.addPhotoData(photo.data)
+            }
+        }
         .sheet(item: $bindable.activePickerSheet) { sheet in
             GigPickerSheetHost(sheet: sheet, viewModel: viewModel)
         }
+    }
+
+    /// How many more photos the step takes, dropped from another app: only the steps that show the photos take any.
+    private var photoRoom: Int {
+        let showsPhotos = switch viewModel.currentStep {
+        case .describe: viewModel.form.composeMode == .magic
+        case .fillGaps: true
+        case .budget, .review, .success: false
+        }
+        return showsPhotos ? max(0, GigComposeLimits.maxPhotos - viewModel.attachments.count) : 0
     }
 
     private var draftPreview: some View {

@@ -199,6 +199,7 @@ public struct MaintenanceDetailView: View {
         .sheet(isPresented: Binding(get: { receiptId != nil }, set: { if !$0 { receiptId = nil } })) {
             if let receiptId {
                 DocumentDetailView(homeId: viewModel.homeId, documentId: receiptId, onBack: dismissReceipt)
+                    .closesOnEscape("Back", perform: dismissReceipt)
                     // A long page in a sheet: Apple's page-sized sheet on an iPad, so more of it shows; phones as before.
                     .presentationSizingPageOnIPad()
             }

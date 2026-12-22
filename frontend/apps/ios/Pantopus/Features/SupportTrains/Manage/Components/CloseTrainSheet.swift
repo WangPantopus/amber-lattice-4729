@@ -50,6 +50,8 @@ public struct CloseTrainSheet: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(Theme.Color.appSurface)
         .accessibilityIdentifier("manageTrainCloseSheet")
+        // The page keeps the thank-you note for the next time it opens.
+        .closesOnEscape("Cancel", perform: onCancel)
     }
 
     // MARK: - Header

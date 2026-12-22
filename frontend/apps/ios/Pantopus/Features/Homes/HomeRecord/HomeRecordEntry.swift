@@ -147,6 +147,7 @@ private struct HomeRecordCover: ViewModifier {
                     }
                 )
                 .readableColumn()
+                .closesOnEscape("Back") { lookup = nil }
             }
         )
     }

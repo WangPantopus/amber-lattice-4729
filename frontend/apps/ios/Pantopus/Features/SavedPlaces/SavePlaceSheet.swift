@@ -138,6 +138,8 @@ public struct SavePlaceSheet: View {
         )
         .interactiveDismissDisabled(isSaving)
         .accessibilityIdentifier("savePlace.sheet")
+        .sendsOnCommandReturn("Save", enabled: !isSaving, perform: save)
+        .closesOnEscape(enabled: !isSaving && name == pending.label, perform: onClose)
     }
 
     private var header: some View {
@@ -243,21 +245,7 @@ public struct SavePlaceSheet: View {
     }
 
     private var saveButton: some View {
-        Button {
-            guard !isSaving else { return }
-            let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
-            nameFocused = false
-            isSaving = true
-            saveError = nil
-            Task {
-                defer { isSaving = false }
-                do {
-                    try await onSave(trimmed.isEmpty ? pending.label : trimmed, choice)
-                } catch {
-                    saveError = "Couldn’t save this place. Please try again."
-                }
-            }
-        } label: {
+        Button(action: save) {
             HStack(spacing: Spacing.s2) {
                 Icon(.bookmark, size: 17, strokeWidth: 2.4, color: Theme.Color.appTextInverse)
                 Text(isSaving ? "Saving…" : "Save")
@@ -274,6 +262,22 @@ public struct SavePlaceSheet: View {
         .padding(.top, Spacing.s1)
         .accessibilityIdentifier("savePlace.saveBtn")
         .disabled(isSaving)
+    }
+
+    private func save() {
+        guard !isSaving else { return }
+        let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        nameFocused = false
+        isSaving = true
+        saveError = nil
+        Task {
+            defer { isSaving = false }
+            do {
+                try await onSave(trimmed.isEmpty ? pending.label : trimmed, choice)
+            } catch {
+                saveError = "Couldn’t save this place. Please try again."
+            }
+        }
     }
 }
 

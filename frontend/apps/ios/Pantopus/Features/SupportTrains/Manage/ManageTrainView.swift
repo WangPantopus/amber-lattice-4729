@@ -375,6 +375,14 @@ public struct ManageTrainView: View {
             }
         }
         .accessibilityIdentifier("manageTrainScroll")
+        // The close card is drawn over the page rather than in a sheet, and the reminder and the fund have boxes of their own.
+        .sendsOnCommandReturn(
+            "Send Update",
+            enabled: viewModel.canSendUpdate && viewModel.sheetMode == .hidden && focusedCardField == nil,
+            isSending: viewModel.isSubmitting
+        ) {
+            Task { await viewModel.sendUpdate() }
+        }
         .modifier(ManageReminderKeyboardReveal(isEditing: focusedCardField == .reminder, sectionFrame: nudgeSectionFrame))
     }
 
@@ -688,6 +696,10 @@ public struct ManageTrainView: View {
         )
     }
 
+    private var hasReminder: Bool {
+        viewModel.nudgeDraft?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty == false
+    }
+
     private func nudgeSection(_ content: ManageTrainContent) -> some View {
         ManageNudgeSection(
             openSlotCount: content.slotsOpen,
@@ -702,6 +714,13 @@ public struct ManageTrainView: View {
         )
         .id(ManageReminderKeyboardReveal.nudgeSectionID)
         .focused($focusedCardField, equals: .reminder)
+        .sendsOnCommandReturn(
+            "Send to Chat",
+            enabled: focusedCardField == .reminder && hasReminder,
+            isSending: viewModel.isSubmitting
+        ) {
+            Task { await viewModel.sendNudge() }
+        }
         // Kept only when the height changes: scrolling moves the frame on every frame.
         .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { frame in
             if frame.height != nudgeSectionFrame.height { nudgeSectionFrame = frame }

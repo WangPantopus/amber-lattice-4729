@@ -110,6 +110,7 @@ public struct PlacePickerSheet: View {
         .background(Theme.Color.appSurface)
         .task { await viewModel.load() }
         .accessibilityIdentifier("placePickerSheet")
+        .closesOnEscape("Done", perform: onDismiss)
     }
 
     /// A list as wide as a phone's and a map at least as wide as a small one: a page-wide sheet on an iPad, the open Duo.
@@ -137,6 +138,7 @@ public struct PlacePickerSheet: View {
                     .padding(.horizontal, Spacing.s4)
                     .padding(.bottom, Spacing.s6)
                 }
+                .listKeys(shownPlaces) { onSelect(PostPlaceTag(place: $0)) }
                 .onChange(of: pinnedId) { _, id in
                     guard let id else { return }
                     withAnimation(.easeInOut(duration: 0.25)) { proxy.scrollTo(id, anchor: .center) }
@@ -243,6 +245,14 @@ public struct PlacePickerSheet: View {
     }
 
     // MARK: - List area
+
+    /// The places in the list, top to bottom.
+    private var shownPlaces: [GeoPlace] {
+        let places = viewModel.listedPlaces.filter(placeFilter)
+        guard case let .loaded(_, locality) = viewModel.state else { return places }
+        if viewModel.isSearchOnly { return [] }
+        return places + [showsLocality ? locality : nil].compactMap(\.self)
+    }
 
     @ViewBuilder
     private var listArea: some View {
@@ -427,6 +437,7 @@ public struct PlacePickerSheet: View {
             onSelect(PostPlaceTag(place: place))
         }
         .accessibilityIdentifier(identifier)
+        .listKeyHighlight(place.id, cornerRadius: 0)
         // Its own mark, for the list to go to it when its pin is tapped.
         .id(place.id)
     }

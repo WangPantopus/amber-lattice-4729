@@ -126,6 +126,10 @@ public struct GigsFeedView: View {
         .overlay(alignment: .bottom) { undoOverlay }
         .overlay(alignment: .bottom) { toastOverlay }
         .accessibilityIdentifier("gigsFeed")
+        .offersKeys(
+            search: AppCommandAction(title: "Search Gigs") { onOpenSearch() },
+            create: AppCommandAction(title: "Post a Task") { onCompose(viewModel.activeCategory) }
+        )
     }
 
     // MARK: - Radius suggestion banner (B)
@@ -616,6 +620,7 @@ public struct GigsFeedView: View {
                                 .pointerCardHover(cornerRadius: Radii.xl)
                         }
                         .buttonStyle(.plain)
+                        .listKeyHighlight(row.id, cornerRadius: Radii.xl)
                         .contextMenu { rowMenu(content) }
                         .accessibilityIdentifier("gigsRow_\(content.id)")
                     case let .supportTrain(content, _):
@@ -626,6 +631,7 @@ public struct GigsFeedView: View {
                                 .pointerCardHover(cornerRadius: Radii.xl)
                         }
                         .buttonStyle(.plain)
+                        .listKeyHighlight(row.id, cornerRadius: Radii.xl)
                         .accessibilityIdentifier("gigsSupportTrainRow_\(content.id)")
                     }
                 }
@@ -639,6 +645,12 @@ public struct GigsFeedView: View {
         }
         .refreshable { await viewModel.refresh() }
         .accessibilityIdentifier("gigsFeedList")
+        .listKeys(rows) { row in
+            switch row {
+            case let .gig(content, _): onOpenGig(content.id)
+            case let .supportTrain(content, _): onOpenSupportTrain(content.id)
+            }
+        }
     }
 
     /// Infinite-scroll footer. Appearing at the bottom of the list kicks

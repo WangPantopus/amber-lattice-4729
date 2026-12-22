@@ -31,17 +31,17 @@ struct HomeResidencyHistoryView: View {
                 } else {
                     Text("Close history and reopen it under the intended account.")
                 }
-                Button("Close") { model.suspend()
-                    onClose()
-                }
-                .frame(minHeight: 44)
-                .pointerHighlightsWords()
-                .accessibilityIdentifier("homeResidencyHistory.close")
+                Button("Close", action: close)
+                    .frame(minHeight: 44)
+                    .pointerHighlightsWords()
+                    .accessibilityIdentifier("homeResidencyHistory.close")
             }.padding(Spacing.s5).frame(maxWidth: .infinity, alignment: .leading)
         }
         .background(Theme.Color.appBg)
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("homeResidencyHistory")
+        .listKeys(shownDecisions) { item in Task { await model.open(item.id) } }
+        .closesOnEscape(perform: close)
         .onAppear {
             visible = true
             if scenePhase == .active {
@@ -62,6 +62,15 @@ struct HomeResidencyHistoryView: View {
         .onChange(of: model.isCurrent) { _, current in if !current { model.suspend() } }
     }
 
+    private func close() {
+        model.suspend()
+        onClose()
+    }
+
+    private var shownDecisions: [HomeResidencyHistoryItem] {
+        if case let .list(page) = model.state { page.items } else { [] }
+    }
+
     @ViewBuilder private var content: some View {
         switch model.state {
         case .loading:
@@ -80,20 +89,23 @@ struct HomeResidencyHistoryView: View {
                 Text("\(page.items.count) recorded decisions loaded").pantopusTextStyle(.caption)
                     .accessibilityIdentifier("homeResidencyHistory.count")
                 ForEach(page.items) { item in
-                    Button { Task { await model.open(item.id) } } label: {
-                        VStack(alignment: .leading, spacing: Spacing.s2) {
-                            Text(item.decisionLabel).font(.headline)
-                            Text(item.applicantLabel)
-                            Text(displayDate(item.createdAt)).font(.caption)
+                    VStack(alignment: .leading, spacing: Spacing.s4) {
+                        Button { Task { await model.open(item.id) } } label: {
+                            VStack(alignment: .leading, spacing: Spacing.s2) {
+                                Text(item.decisionLabel).font(.headline)
+                                Text(item.applicantLabel)
+                                Text(displayDate(item.createdAt)).font(.caption)
+                            }
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .padding(Spacing.s3)
+                            .listKeyHighlight(item.id, cornerRadius: Radii.md)
+                            .pointerRowHover(cornerRadius: Radii.md)
                         }
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .padding(Spacing.s3)
-                        .pointerRowHover(cornerRadius: Radii.md)
+                        .buttonStyle(.plain)
+                        .accessibilityElement(children: .combine)
+                        .accessibilityIdentifier("homeResidencyHistory.row." + item.id)
+                        Divider()
                     }
-                    .buttonStyle(.plain)
-                    .accessibilityElement(children: .combine)
-                    .accessibilityIdentifier("homeResidencyHistory.row." + item.id)
-                    Divider()
                 }
                 if page.nextCursor != nil {
                     Button("Load older decisions") { Task { await model.loadMore() } }

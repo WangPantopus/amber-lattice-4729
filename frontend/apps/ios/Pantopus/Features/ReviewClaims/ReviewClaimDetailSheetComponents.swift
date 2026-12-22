@@ -24,6 +24,8 @@ struct ChallengeComposerSheet: View {
     let onToggleReason: (ChallengeReason) -> Void
     let onSend: () -> Void
     let onBack: () -> Void
+    /// The question it opened with (a suggested one, or none), to tell what the reviewer has typed.
+    @State private var openedWith: String?
 
     private let charLimit = 600
 
@@ -33,6 +35,9 @@ struct ChallengeComposerSheet: View {
         }
         // The card's height on an iPad (the stack may not pass its content's height through); phones keep their detents.
         .cardIdealHeight(600)
+        .onAppear { if openedWith == nil { openedWith = question } }
+        .sendsOnCommandReturn("Save Request", enabled: canSend, isSending: isSubmitting, perform: onSend)
+        .closesOnEscape("Back", enabled: !isSubmitting && question == openedWith, perform: onBack)
     }
 
     private var content: some View {
@@ -348,6 +353,7 @@ struct ReviewClaimNoteCaptureSheet: View {
         }
         // The card's height on an iPad (the stack may not pass its content's height through); phones keep their detents.
         .cardIdealHeight(420)
+        .closesOnEscape(enabled: !isSubmitting && note.isEmpty, perform: onCancel)
     }
 
     private var content: some View {

@@ -153,10 +153,7 @@ private struct CounterOfferSheet: View {
             Spacer(minLength: Spacing.s0)
 
             HStack(spacing: Spacing.s2) {
-                Button {
-                    onCancel()
-                    dismiss()
-                } label: {
+                Button(action: cancel) {
                     Text("Cancel")
                         .font(.system(size: 14, weight: .semibold))
                         .foregroundStyle(Theme.Color.appText)
@@ -171,11 +168,7 @@ private struct CounterOfferSheet: View {
                 .buttonStyle(.plain)
                 .accessibilityIdentifier("counter-cancel")
 
-                Button {
-                    guard let amount = parsedAmount else { return }
-                    onConfirm(amount, messageText.isEmpty ? nil : messageText)
-                    dismiss()
-                } label: {
+                Button(action: send) {
                     Text("Send counter")
                         .font(.system(size: 14, weight: .semibold))
                         .foregroundStyle(.white)
@@ -194,10 +187,26 @@ private struct CounterOfferSheet: View {
         }
         .padding(Spacing.s4)
         .onAppear {
-            if amountText.isEmpty, let suggested = target.suggestedAmount {
-                amountText = String(Int(suggested.rounded()))
-            }
+            if amountText.isEmpty { amountText = suggestedText }
         }
+        .sendsOnCommandReturn("Send Counter", enabled: canSend, perform: send)
+        .closesOnEscape("Cancel", enabled: messageText.isEmpty && [suggestedText, ""].contains(amountText), perform: cancel)
+    }
+
+    /// The amount it opens with.
+    private var suggestedText: String {
+        target.suggestedAmount.map { String(Int($0.rounded())) } ?? ""
+    }
+
+    private func cancel() {
+        onCancel()
+        dismiss()
+    }
+
+    private func send() {
+        guard let amount = parsedAmount else { return }
+        onConfirm(amount, messageText.isEmpty ? nil : messageText)
+        dismiss()
     }
 
     private var parsedAmount: Double? {

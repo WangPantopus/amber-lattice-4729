@@ -165,16 +165,19 @@ public struct SavedPlacesView: View {
         ScrollView {
             LazyVStack(spacing: 0) {
                 ForEach(Array(rows.enumerated()), id: \.element.id) { index, row in
-                    if index > 0 {
-                        Rectangle().fill(Theme.Color.appBorderSubtle).frame(height: 1).padding(.leading, 70)
+                    VStack(spacing: 0) {
+                        if index > 0 {
+                            Rectangle().fill(Theme.Color.appBorderSubtle).frame(height: 1).padding(.leading, 70)
+                        }
+                        SavedPlaceRowView(
+                            row: row,
+                            onTap: { viewModel.openMap(row.actionTarget) },
+                            onOverflow: { viewModel.openActions(for: row) },
+                            onSwipeOpen: { viewModel.openMap(row.actionTarget) },
+                            onSwipeRemove: { Task { await viewModel.remove(row.actionTarget) } }
+                        )
+                        .listKeyHighlight(row.id, cornerRadius: 0)
                     }
-                    SavedPlaceRowView(
-                        row: row,
-                        onTap: { viewModel.openMap(row.actionTarget) },
-                        onOverflow: { viewModel.openActions(for: row) },
-                        onSwipeOpen: { viewModel.openMap(row.actionTarget) },
-                        onSwipeRemove: { Task { await viewModel.remove(row.actionTarget) } }
-                    )
                 }
             }
             .background(RoundedRectangle(cornerRadius: Radii.xl, style: .continuous).fill(Theme.Color.appSurface))
@@ -187,6 +190,7 @@ public struct SavedPlacesView: View {
             .padding(.bottom, Spacing.s5)
         }
         .refreshable { await viewModel.refresh() }
+        .listKeys(rows) { viewModel.openMap($0.actionTarget) }
     }
 
     // MARK: - Loading

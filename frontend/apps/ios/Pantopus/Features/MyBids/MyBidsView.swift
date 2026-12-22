@@ -156,10 +156,7 @@ private struct WithdrawBidSheet: View {
             }
 
             HStack(spacing: Spacing.s2) {
-                Button {
-                    onCancel()
-                    dismiss()
-                } label: {
+                Button(action: cancel) {
                     Text("Cancel")
                         .font(.system(size: 14, weight: .semibold))
                         .foregroundStyle(Theme.Color.appText)
@@ -194,6 +191,13 @@ private struct WithdrawBidSheet: View {
             }
         }
         .padding(Spacing.s4)
+        // No ⌘↩: a key never withdraws a bid.
+        .closesOnEscape("Cancel", perform: cancel)
+    }
+
+    private func cancel() {
+        onCancel()
+        dismiss()
     }
 }
 

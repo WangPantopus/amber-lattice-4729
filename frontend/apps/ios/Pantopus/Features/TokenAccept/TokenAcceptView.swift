@@ -44,6 +44,7 @@ public struct TokenAcceptView: View {
         }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("tokenAccept")
+        .closesOnEscape(perform: viewModel.close)
     }
 
     private var topBar: some View {

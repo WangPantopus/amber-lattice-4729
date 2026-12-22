@@ -477,6 +477,7 @@ public struct TasksMapView: View {
                                             .strokeBorder(item.category.color, lineWidth: 2)
                                     }
                                 }
+                                .listKeyHighlight(item.id, cornerRadius: Radii.xl)
                                 .pointerCardHover(cornerRadius: Radii.xl)
                         }
                         .buttonStyle(.plain)
@@ -502,6 +503,10 @@ public struct TasksMapView: View {
             }
         }
         .accessibilityIdentifier("tasksMap.fullList")
+        .listKeys(items) { item in
+            viewModel.select(item.id)
+            onOpenTask(item.id)
+        }
     }
 
     private var emptyBody: some View {

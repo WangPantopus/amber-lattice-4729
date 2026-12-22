@@ -71,6 +71,10 @@ struct InvoiceTipSheet: View {
         .presentationDetentsFittingContentOnIPad([.large], dragIndicator: .visible)
         .interactiveDismissDisabled(viewModel.isPayingWithTip)
         .accessibilityIdentifier("tipSheet")
+        // No ⌘↩: a key never pays.
+        .closesOnEscape("Cancel", enabled: !viewModel.isPayingWithTip && viewModel.customTipText.isEmpty) {
+            viewModel.isTipSheetPresented = false
+        }
     }
 
     private func choices(_ quote: InvoicePayQuoteDTO) -> some View {

@@ -81,6 +81,8 @@ public struct DeliveryProofSheetView: View {
     @State private var errorText: String?
     @State private var pickerItem: PhotosPickerItem?
     @State private var photoPickerPresented = false
+    /// Dropped photos are still coming in; the proof waits for them.
+    @State private var isLoadingDrop = false
     @State private var submittedAt = Date()
 
     public init(
@@ -115,6 +117,11 @@ public struct DeliveryProofSheetView: View {
         .onChange(of: pickerItem) { _, newItem in
             handlePicked(newItem)
         }
+        .acceptsDroppedPhotos(limit: photoRoom, enabled: photoRoom > 0, isLoading: $isLoadingDrop, perform: takeDropped)
+        .sendsOnCommandReturn("Mark as Delivered", enabled: canSubmit && !submitted, isSending: submitting) {
+            Task { await submit() }
+        }
+        .closesOnEscape(enabled: !submitting && (submitted || (photos.isEmpty && !isLoadingDrop && note.isEmpty)), perform: onDismiss)
     }
 
     // MARK: - State 1: ENTRY
@@ -462,7 +469,12 @@ extension DeliveryProofSheetView {
     }
 
     private var canSubmit: Bool {
-        !photos.isEmpty
+        !photos.isEmpty && !isLoadingDrop
+    }
+
+    /// How many more photos it takes; none while it is sent, or once it was.
+    private var photoRoom: Int {
+        submitting || submitted ? 0 : max(0, Self.maxPhotos - photos.count)
     }
 
     private var recapTitle: String {
@@ -490,6 +502,15 @@ extension DeliveryProofSheetView {
                 photos.append(DeliveryProofPhoto(data: data, filename: filename, mimeType: "image/jpeg"))
             }
             pickerItem = nil
+        }
+    }
+
+    /// Photos dragged in from another app beside it.
+    private func takeDropped(_ dropped: [DroppedPhoto]) {
+        guard !submitting, !submitted else { return }
+        for photo in dropped.prefix(photoRoom) {
+            let filename = "proof-\(UUID().uuidString.prefix(6)).\(photo.fileExtension)"
+            photos.append(DeliveryProofPhoto(data: photo.data, filename: filename, mimeType: photo.mimeType))
         }
     }
 

@@ -827,10 +827,16 @@ public struct GigDetailView: View {
         .presentationBackground(Theme.Color.appSurface)
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("tip.amount")
+        // Esc is "Not now", never "Cancel tip", and no key sends a tip.
+        .closesOnEscape("Not Now", enabled: tipSheetClosesByKey) { showTipSheet = false }
         .task {
             await viewModel.prepareTip()
             if let amount = viewModel.tipOriginalAmount { tipCustomAmountText = String(format: "%.2f", Double(amount) / 100) }
         }
+    }
+
+    private var tipSheetClosesByKey: Bool {
+        !viewModel.mayCancelTip && !viewModel.tipBusy && (viewModel.hasTipOriginal || tipCustomAmountText.isEmpty)
     }
 
     private var customTipCents: Int? {

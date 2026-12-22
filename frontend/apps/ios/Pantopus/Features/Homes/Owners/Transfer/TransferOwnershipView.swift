@@ -51,6 +51,13 @@ public struct TransferOwnershipView: View {
             }
         }
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { screenWidth = $0 }
+        // Only as far as the confirmation, which a tap and Face ID answer; that one is drawn over the page, not in a sheet.
+        .sendsOnCommandReturn(
+            "Transfer Ownership",
+            enabled: viewModel.isReadyToCommit && viewModel.sheetPhase == .hidden,
+            perform: viewModel.presentConfirmSheet
+        )
+        .closesOnEscape("Cancel", enabled: viewModel.sheetPhase == .visible, perform: viewModel.dismissConfirmSheet)
         .task { await viewModel.load() }
         .pantopusAnimation(.componentState, value: viewModel.sheetPhase)
         .overlay(alignment: .bottom) {

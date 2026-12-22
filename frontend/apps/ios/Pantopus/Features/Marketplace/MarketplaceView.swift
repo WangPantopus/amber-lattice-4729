@@ -62,6 +62,10 @@ public struct MarketplaceView: View {
             Task { await viewModel.refreshOnReturn() }
         }
         .accessibilityIdentifier("marketplace")
+        .offersKeys(
+            search: isInitialLoading ? nil : AppCommandAction(title: "Search Marketplace") { searchFocused = true },
+            create: AppCommandAction(title: "Snap & Sell") { onCompose() }
+        )
     }
 
     // MARK: - Top bar
@@ -258,6 +262,7 @@ public struct MarketplaceView: View {
                             .pointerCardHover(cornerRadius: 14)
                     }
                     .buttonStyle(.plain)
+                    .listKeyHighlight(row.id, cornerRadius: 14)
                     .accessibilityIdentifier("marketplaceCard_\(row.id)")
                     .onAppear {
                         Task { await viewModel.loadMoreIfNeeded(currentId: row.id) }
@@ -274,6 +279,7 @@ public struct MarketplaceView: View {
         }
         .refreshable { await viewModel.refresh() }
         .accessibilityIdentifier("marketplaceGrid")
+        .listKeys(rows, columns: columnCount) { onOpenListing($0.id) }
     }
 
     /// The phone's two across; as many as fit on a big screen (WideLayout.gridColumns), and the phone's two again at
@@ -282,6 +288,13 @@ public struct MarketplaceView: View {
         dynamicTypeSize.isAccessibilitySize
             ? [GridItem(.flexible(), spacing: 10), GridItem(.flexible())]
             : WideLayout.gridColumns(phone: 2, minimum: 160, spacing: 10)
+    }
+
+    /// How many of them lie side by side in a grid this wide.
+    private func columnCount(in width: CGFloat) -> Int {
+        dynamicTypeSize.isAccessibilitySize
+            ? 2
+            : WideLayout.gridColumnCount(width: width - 2 * Spacing.s4, phone: 2, minimum: 160, spacing: 10)
     }
 
     private func errorFrame(message: String) -> some View {

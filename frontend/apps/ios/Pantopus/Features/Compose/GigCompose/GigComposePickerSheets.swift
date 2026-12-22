@@ -89,6 +89,8 @@ private struct PickerSheetScaffold<Content: View>: View {
     var applyEnabled: Bool
     var onApply: (() -> Void)?
     let onClose: () -> Void
+    /// False while Esc or ⌘↩ would lose something half typed.
+    var takesKeys: Bool
     let content: Content
 
     init(
@@ -100,6 +102,7 @@ private struct PickerSheetScaffold<Content: View>: View {
         applyEnabled: Bool = true,
         onApply: (() -> Void)? = nil,
         onClose: @escaping () -> Void,
+        takesKeys: Bool = true,
         @ViewBuilder content: () -> Content
     ) {
         self.testID = testID
@@ -110,6 +113,7 @@ private struct PickerSheetScaffold<Content: View>: View {
         self.applyEnabled = applyEnabled
         self.onApply = onApply
         self.onClose = onClose
+        self.takesKeys = takesKeys
         self.content = content()
     }
 
@@ -130,6 +134,8 @@ private struct PickerSheetScaffold<Content: View>: View {
         }
         .background(Theme.Color.appSurface)
         .accessibilityIdentifier(testID)
+        .sendsOnCommandReturn(applyLabel ?? "Done", enabled: takesKeys && applyEnabled && onApply != nil) { onApply?() }
+        .closesOnEscape(enabled: takesKeys, perform: onClose)
     }
 
     private var header: some View {
@@ -681,7 +687,8 @@ private struct GigTagsSheet: View {
             applyLabel: applyLabel,
             applyIdentifier: "gigPicker.tagsApply",
             onApply: viewModel.dismissPicker,
-            onClose: viewModel.dismissPicker
+            onClose: viewModel.dismissPicker,
+            takesKeys: draft.isEmpty
         ) {
             VStack(alignment: .leading, spacing: Spacing.s0) {
                 inputField
