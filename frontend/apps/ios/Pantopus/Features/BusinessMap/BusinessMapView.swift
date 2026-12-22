@@ -7,8 +7,9 @@
 //  and the search box on one line at the top, one row of chips under it, the list as the Pulse sheet with its three
 //  rests (peek, half, full) that moves only by its header (`ReinventedPulseSheet`, reused as it is), locate and zoom
 //  at the right edge, and at peek the deck of cards, one per business. A pin's card opens in the sheet. From 700 pt
-//  wide the list is a panel at the left, 380 pt wide, that folds away. Opened from the side menu's "Discover
-//  businesses" while the server switch `business_map` is on.
+//  wide the list is a panel at the left, 380 pt wide (on the open Duo as wide as its side of the fold), that folds away
+//  (`BusinessMapView+Beside`). Opened from the side menu's "Discover businesses" while the server switch
+//  `business_map` is on.
 //
 
 import MapKit
@@ -33,8 +34,10 @@ struct BusinessMapView: View {
     @State var card: BusinessMapCardTarget?
     /// "Suggest it" is open. Kept here: past 700 pt the list is another one, and what was typed would go with the first.
     @State private var suggestingBusiness = false
-    /// 700 pt wide or more: the panel is put away at the left edge.
-    @State private var folded = false
+    /// The open Duo's fold, down this view.
+    @State private var hinge: PlaceHinge?
+    /// How high the window is above the keyboard, for the suggestions of a big screen.
+    @State var roomAboveKeyboard: CGFloat?
     @Environment(\.dynamicTypeSize) private var typeSize
     /// The map's rest count when the search was made: "Search this area" shows only once the person has moved the map
     /// since (a glide to a chosen card is not a rest of theirs).
@@ -44,35 +47,28 @@ struct BusinessMapView: View {
 
     var body: some View {
         GeometryReader { geo in
-            let wide = ReinventedPulseColumns.fits(width: geo.size.width)
+            let sides = ReinventedPulseColumns.fits(width: geo.size.width)
+                ? BusinessMapSides(size: geo.size, insets: geo.safeAreaInsets, hinge: hinge)
+                : nil
             ZStack(alignment: .top) {
-                BusinessMapMap(map: map) { pick($0, in: geo, wide: wide) }
+                BusinessMapMap(map: map) { pick($0) }
                     .ignoresSafeArea()
-                if wide {
-                    BusinessMapPanel(
-                        folded: $folded,
-                        size: geo.size,
-                        top: topHeight + Spacing.s1,
-                        line: sheetLine,
-                        accessory: accessory,
-                        content: listContent,
-                        header: header
-                    )
-                    rail
-                        .padding(.top, topHeight)
-                        .padding(.trailing, Spacing.s2)
-                        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing)
-                    sources
-                        .padding(Spacing.s3)
-                        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomTrailing)
+                if let sides {
+                    besideMap(sides)
                 } else {
                     overMap(in: geo)
                 }
             }
-            .onChange(of: map.chosen?.id) { _, _ in glide(in: geo, wide: wide) }
+            .onChange(of: sides, initial: true) { _, now in map.sides = now }
+            .onChange(of: map.chosen?.id) { _, _ in glide(in: geo, beside: sides) }
         }
+        .readsPlaceHinge($hinge)
         // Typing in the search box at the top moves nothing: the sheet and the map stay where they are.
         .ignoresSafeArea(.keyboard, edges: .bottom)
+        // Around that, the window ends at the keyboard.
+        .background {
+            Color.clear.onGeometryChange(for: CGFloat.self) { $0.size.height } action: { roomAboveKeyboard = $0 }
+        }
         .task { await openAsAsked() }
         .onChange(of: map.rests) { _, _ in followMap() }
         .onChange(of: map.mode) { _, _ in followMap() }
@@ -127,12 +123,13 @@ struct BusinessMapView: View {
             accessory: accessory.padding(.trailing, height == .full ? Spacing.s3 : 0),
             content: listContent
         ) { _ in EmptyView() }
-        header
+        header()
             .background(height == .full ? Theme.Color.appBg : Color.clear)
     }
 
-    /// The top line, the chips under it, optional located-address pill, autocomplete overlay, and "Search this area".
-    private var header: some View {
+    /// The top line, the chips under it, optional located-address pill, autocomplete overlay, and "Search this area"
+    /// (beside the list it stands over the map: `besideMap`).
+    func header(beside sides: BusinessMapSides? = nil) -> some View {
         VStack(alignment: .leading, spacing: Spacing.s2) {
             BusinessMapTopLine(
                 list: list,
@@ -143,10 +140,13 @@ struct BusinessMapView: View {
                 onTextChange: handleSuggestText,
                 onBack: onBack
             )
+            .frame(maxWidth: sides?.line, alignment: .leading)
             BusinessMapChips(filters: map.filters, findsItems: list.findsItems, onItems: findItems, onChange: apply)
+                .frame(maxWidth: sides?.chips, alignment: .leading)
             if let addr = map.searchedAddress, !suggest.isOpen {
                 BusinessMapAddressPill(address: addr) { map.clearSearchedAddress() }
                     .padding(.horizontal, Spacing.s3)
+                    .frame(maxWidth: sides?.line, alignment: .leading)
             }
         }
         // Grows with the person's text size, but leaves the map most of the screen.
@@ -161,11 +161,11 @@ struct BusinessMapView: View {
                     .onChange(of: geo.size.height) { _, now in headerHeight = now }
             }
         }
-        .overlay(alignment: .top) { suggestOverlay }
+        .overlay(alignment: .topLeading) { suggestOverlay.frame(maxWidth: sides?.line) }
         .overlay(alignment: .bottom) {
             // Moved by its own height under the chips: an alignment guide isn't followed in an overlay's conditional
             // content (as `ReinventedPulseSheet` notes).
-            if !suggest.isOpen, list.isSearching, map.rests != searchedAtRest, list.movedAway(from: map.restedBox) {
+            if sides == nil, isAwayFromSearch {
                 BusinessMapSearchThisArea(action: search)
                     .offset(y: 44 + Spacing.s1)
                     .transition(.opacity)
@@ -173,17 +173,22 @@ struct BusinessMapView: View {
         }
     }
 
+    /// A search's results are shown and the person has moved the map off the area searched.
+    var isAwayFromSearch: Bool {
+        !suggest.isOpen && list.isSearching && map.rests != searchedAtRest && list.movedAway(from: map.restedBox)
+    }
+
     /// Under the top line and the chips: where the sheet's top stops at full.
-    private var topHeight: CGFloat {
+    var topHeight: CGFloat {
         headerHeight
     }
 
-    private var rail: some View {
+    var rail: some View {
         BusinessMapRail(map: map)
     }
 
     /// The sources line, small, over the map.
-    @ViewBuilder private var sources: some View {
+    @ViewBuilder var sources: some View {
         if let attribution = map.attribution, map.mode == .pins || map.mode == .cells {
             Text(attribution)
                 .pulseFont(sized: 10)
@@ -202,7 +207,7 @@ struct BusinessMapView: View {
     // MARK: - The sheet's header and contents
 
     /// "214 businesses here · 9 on Pantopus".
-    private var sheetLine: String {
+    var sheetLine: String {
         if list.findsItems, let searched = list.searched, !list.items.isEmpty {
             return "\(BusinessMapWords.count(list.itemsTotal)) to buy or book for \u{201C}\(searched)\u{201D}"
         }
@@ -230,7 +235,7 @@ struct BusinessMapView: View {
     }
 
     /// Beside the line: back to the list from a card, or "Couldn’t refresh · Try again".
-    @ViewBuilder private var accessory: some View {
+    @ViewBuilder var accessory: some View {
         if card != nil {
             Button {
                 withAnimation(.snappy(duration: 0.2)) {
@@ -249,6 +254,7 @@ struct BusinessMapView: View {
                 }
                 .frame(minWidth: 44, minHeight: 44)
                 .contentShape(Rectangle())
+                .pointerHighlightsWords()
             }
             .buttonStyle(.plain)
             .accessibilityLabel("Back to all businesses")
@@ -260,13 +266,14 @@ struct BusinessMapView: View {
                     .foregroundStyle(Theme.Color.primaryTint)
                     .frame(minHeight: 44)
                     .contentShape(Rectangle())
+                    .pointerHighlightsWords()
             }
             .buttonStyle(.plain)
             .accessibilityIdentifier("businessMap.retry")
         }
     }
 
-    private var listContent: some View {
+    var listContent: some View {
         BusinessMapListContent(
             map: map,
             list: list,
@@ -287,29 +294,30 @@ struct BusinessMapView: View {
     // MARK: - What the person does
 
     /// A pin: lit, and its card in the sheet (raised from its peek).
-    private func pick(_ item: BusinessMapItem, in _: GeometryProxy, wide: Bool) {
+    private func pick(_ item: BusinessMapItem) {
         map.chosen = item
-        open(item, wide: wide)
+        open(item)
     }
 
     /// A card of the deck, or a pin: its card in the sheet.
-    func open(_ item: BusinessMapItem, wide: Bool = false) {
+    func open(_ item: BusinessMapItem) {
         withAnimation(.snappy(duration: 0.2)) { card = BusinessMapCardTarget(item) }
-        if wide {
-            if folded { withAnimation(.interpolatingSpring(duration: 0.35, bounce: 0.14)) { folded = false } }
-        } else if height == .peek {
-            withAnimation(.interpolatingSpring(duration: 0.35, bounce: 0.14)) { height = .half }
-        }
+        raiseList()
     }
 
-    /// The chosen pin glides into the middle of the part of the map left open (above the sheet or the deck).
-    private func glide(in geo: GeometryProxy, wide: Bool) {
+    /// The chosen pin glides into the middle of the part of the map left open (above the sheet or the deck, or beside
+    /// the list).
+    private func glide(in geo: GeometryProxy, beside sides: BusinessMapSides?) {
         guard let item = map.chosen, geo.size.height > 0 else { return }
         let total = geo.size.height
         let top = topHeight / total
         let bottom: CGFloat
-        if wide {
-            bottom = 1
+        if let sides {
+            // The map runs on under the window's own margins.
+            let inset = geo.safeAreaInsets
+            let under = sides.isClearOnTop ? 0 : (inset.top + topHeight) / (total + inset.top + inset.bottom)
+            map.glide(to: item.coordinate, openTop: under, openBottom: 1)
+            return
         } else if height == .peek {
             let peek = ReinventedPulseSheet<EmptyView, EmptyView, EmptyView>.peekHeight
             bottom = (total - peek - BusinessMapDeck.height - Spacing.s4) / total
@@ -328,20 +336,21 @@ struct BusinessMapView: View {
     private func findItems(_ on: Bool) {
         card = nil
         map.chosen = nil
+        if on { raiseList() }
         list.setFindsItems(on, in: map.box)
-        if on, height == .peek { withAnimation(.interpolatingSpring(duration: 0.35, bounce: 0.14)) { height = .half } }
     }
 
     func search() {
         suggest.close()
-        searchedAtRest = map.rests
         Keyboard.close()
         let trimmed = list.text.trimmingCharacters(in: .whitespacesAndNewlines)
         if !trimmed.isEmpty { suggest.recordRecent(label: trimmed, kind: "query") }
         card = nil
         map.chosen = nil
+        // First, so the search is for the part of the map the list leaves.
+        raiseList()
+        searchedAtRest = map.rests
         list.search(in: map.box)
-        if height == .peek { withAnimation(.interpolatingSpring(duration: 0.35, bounce: 0.14)) { height = .half } }
     }
 
     private func clearSearch() {

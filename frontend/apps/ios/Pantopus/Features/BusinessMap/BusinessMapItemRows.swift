@@ -110,6 +110,7 @@ struct BusinessItemRow: View {
             .padding(.horizontal, Spacing.s4)
             .padding(.vertical, 10)
             .contentShape(Rectangle())
+            .pointerRowHover()
         }
         .buttonStyle(.plain)
         .accessibilityElement(children: .combine)

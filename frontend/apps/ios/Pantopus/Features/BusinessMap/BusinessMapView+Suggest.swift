@@ -51,11 +51,12 @@ extension BusinessMapView {
             BusinessMapSuggestOverlay(
                 model: suggest,
                 query: list.text,
+                room: suggestRoom,
                 onPickItem: pickSuggestion,
                 onPickRecent: pickRecent,
                 onSubmit: search
             )
-            .padding(.top, Spacing.s2 + Spacing.s12 + Spacing.s2)
+            .padding(.top, Self.suggestTop)
             .transition(.opacity)
         }
     }
@@ -144,10 +145,10 @@ extension BusinessMapView {
                 let mapItem = BusinessMapItem.listing(pin)
                 map.show(search: [mapItem])
                 map.chosen = mapItem
-                map.flyToSpot(coord)
             }
             withAnimation(.snappy(duration: 0.2)) { card = .listing(ref) }
-            if height == .peek { withAnimation(.interpolatingSpring(duration: 0.35, bounce: 0.14)) { height = .half } }
+            raiseList()
+            if let coord = ref.coordinate { map.flyToSpot(coord) }
             return
         }
         if s.kind == "business", let businessId = s.businessUserId {
@@ -156,8 +157,9 @@ extension BusinessMapView {
             if let existing = map.markers.first(where: { $0.businessUserId == businessId }) {
                 let mapItem = BusinessMapItem.business(existing)
                 map.chosen = mapItem
-                map.flyToSpot(mapItem.coordinate)
+                // The list first: the map goes to the part it leaves.
                 open(mapItem)
+                map.flyToSpot(mapItem.coordinate)
             } else if let lat = s.lat, let lng = s.lng {
                 let marker = BusinessMapMarker(
                     businessUserId: businessId,
@@ -173,8 +175,8 @@ extension BusinessMapView {
                 let mapItem = BusinessMapItem.business(marker)
                 map.show(search: [mapItem])
                 map.chosen = mapItem
-                map.flyToSpot(mapItem.coordinate)
                 open(mapItem)
+                map.flyToSpot(mapItem.coordinate)
             } else {
                 actions.openBusiness(businessId)
             }
