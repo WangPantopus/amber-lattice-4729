@@ -112,14 +112,22 @@ public struct AddGuestFormView: View {
         // custom-range `.sheet` attached to the same view below — SwiftUI
         // only honours one `.sheet` per view level.
         .background {
-            Color.clear
-                .sheet(
-                    item: $sharePayload,
-                    onDismiss: { viewModel.acknowledgeShare() }
-                ) { payload in
-                    SystemShareSheet(items: payload.activityItems)
-                        .accessibilityIdentifier("addGuest_shareSheet")
-                }
+            if WideLayout.mayBeBigScreen {
+                // On an iPad the share list is a small one over the form, not a page of its own; the question before it
+                // has closed, and with it the button it was asked from.
+                Color.clear
+                    .systemShareSheet(item: $sharePayload) { $0.activityItems }
+                    .onChange(of: sharePayload == nil) { _, isGone in if isGone { viewModel.acknowledgeShare() } }
+            } else {
+                Color.clear
+                    .sheet(
+                        item: $sharePayload,
+                        onDismiss: { viewModel.acknowledgeShare() }
+                    ) { payload in
+                        SystemShareSheet(items: payload.activityItems)
+                            .accessibilityIdentifier("addGuest_shareSheet")
+                    }
+            }
         }
         .sheet(isPresented: $showsCustomRange) {
             GuestDateRangeSheet(

@@ -377,10 +377,9 @@ public struct DocumentDetailView: View {
         } message: {
             Text("The file will be removed from this home's vault.")
         }
-        // swiftlint:disable:next multiple_closures_with_trailing_closure
-        .sheet(item: $shareItem, onDismiss: { viewModel.clearExport() }) { item in
-            ShareSheet(items: [item.url])
-        }
+        .sharesFromMarkedButton(item: $shareItem) { [$0.url] }
+        // The private copy goes with the share.
+        .onChange(of: shareItem == nil) { _, isGone in if isGone { viewModel.clearExport() } }
         .overlay(alignment: .bottom) {
             if let toast = viewModel.toast {
                 ToastView(message: toast)
@@ -942,7 +941,9 @@ private struct StickyActionFooter: View {
                     accessibilityLabel: "Share document",
                     identifier: "documentDetailShare",
                     action: onShare
-                ).disabled(!hasFile)
+                )
+                .disabled(!hasFile)
+                .marksShareButton()
                 if canManage {
                     FooterButton(
                         icon: .refreshCw,
@@ -1047,16 +1048,6 @@ public extension DocumentDetailView {
 private struct ShareItem: Identifiable {
     let id = UUID()
     let url: URL
-}
-
-private struct ShareSheet: UIViewControllerRepresentable {
-    let items: [Any]
-
-    func makeUIViewController(context _: Context) -> UIActivityViewController {
-        UIActivityViewController(activityItems: items, applicationActivities: nil)
-    }
-
-    func updateUIViewController(_: UIActivityViewController, context _: Context) {}
 }
 
 #Preview {
