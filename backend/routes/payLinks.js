@@ -185,7 +185,8 @@ router.post('/:token/confirm', payerOrGuest, confirmLimiter, async (req, res) =>
       invoice = await crewDayLinks.rowToConfirm(invoice, req.user, req.body?.guest_receipt_token);
       if (!invoice) return res.status(400).json({ error: 'No payment was started for this link.', code: 'NO_PAYMENT' });
     }
-    if (!req.user) return await confirmGuest(invoice, req, res);
+    // A house that paid without an account stays a guest's until it is saved to one, whoever has signed in since.
+    if (!req.user || (invoice.crew_day_link_id && !invoice.recipient_user_id)) return await confirmGuest(invoice, req, res);
     const viewerId = req.user.id;
     // Refunded in full since, it is still their payment: the paid screen says so.
     if (invoicePayments.wasPaid(invoice) && invoice.recipient_user_id === viewerId) return res.json({ paid_screen: await payLinks.paidScreen(invoice) });

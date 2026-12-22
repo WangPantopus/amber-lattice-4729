@@ -180,11 +180,14 @@ async function start(link, viewer, { house = null, requestId = null, ...payment 
   }, viewer, { ...payment, corrected: label ? words : {} });
 }
 
-/** The payer's own row on the link, for confirming its payment: a guest's by their receipt token, an account's newest. Null when there is none. */
+/**
+ * The payer's own row on the link, for confirming its payment: the one their receipt token opens, also when they have
+ * signed in since they started it; else their account's newest. Null when there is none.
+ */
 async function rowToConfirm(link, viewer, receiptToken) {
-  if (viewer) return (await rowsOf(link, viewer.id)).find((row) => row.payment_id) || null;
   const found = await guestCheckout.rowForReceipt(receiptToken, ['invoice']);
-  return found?.row.crew_day_link_id === link.id ? found.row : null;
+  if (found?.row.crew_day_link_id === link.id) return found.row;
+  return viewer ? (await rowsOf(link, viewer.id)).find((row) => row.payment_id) || null : null;
 }
 
 // ── The admin's side ─────────────────────────────────────────

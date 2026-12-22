@@ -318,6 +318,8 @@ async function startPayment(invoice, viewer, { tipCents = 0, expectedTotalCents 
   }
 
   const svc = stripeService();
+  // A Crew Day's house: who brought it depends on who pays, so a guest who corrects their email may be priced anew.
+  const crewDayBasis = isCrewDay(invoice) ? await require('./crewDayLinks').basisFor(invoice, viewer) : null;
   // One live payment per invoice.
   if (invoice.payment_id) {
     const existing = await readPayment(invoice.payment_id);
@@ -350,13 +352,13 @@ async function startPayment(invoice, viewer, { tipCents = 0, expectedTotalCents 
       }
       if (intent && RESUMABLE_INTENT_STATUSES.has(intent.status)) {
         if (intent.amount === priced.total_cents && (existing.tip_cents || 0) === tip && intent.client_secret
-          && couponOf(existing) === (coupon?.redemption.id || null)) {
+          && couponOf(existing) === (coupon?.redemption.id || null) && (!crewDayBasis || existing.fee_basis === crewDayBasis)) {
           if (guest) await guestCheckout.correctPayment(existing.id, guest);
           // The same sheet again: its hold on the coupon starts over.
           await holdCoupon(coupon, { paymentId: existing.id, paymentIntentId: existing.stripe_payment_intent_id }, invoice, viewer, { letGo: false });
           return sheetFor(existing, intent.client_secret, priced, invoice);
         }
-        // Another total: this intent is let go at Stripe before another is made, or nothing is made.
+        // Another total or rate: this intent is let go at Stripe before another is made, or nothing is made.
         try {
           await svc.cancelAuthorization(existing.id);
         } catch (err) {
@@ -385,9 +387,8 @@ async function startPayment(invoice, viewer, { tipCents = 0, expectedTotalCents 
   const quoteBasis = invoice.quote_id
     ? (!isDeposit(invoice) && await quotes().feeBasisOf(invoice.quote_id)) || invoice.fee_basis || null
     : null;
-  let basis = quoteBasis || 'own';
-  if (isCrewDay(invoice)) basis = await require('./crewDayLinks').basisFor(invoice, viewer);
-  else if (!quoteBasis && way === 'invoice' && invoice.fee_basis !== 'own') {
+  let basis = crewDayBasis || quoteBasis || 'own';
+  if (!crewDayBasis && !quoteBasis && way === 'invoice' && invoice.fee_basis !== 'own') {
     basis = await shared.feeBasisFor({ businessUserId: invoice.business_user_id, customerUserId: viewer.id, lead: Boolean(invoice.gig_id) });
   }
   // A person's name never goes on the payer's card statement.

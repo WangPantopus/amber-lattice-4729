@@ -37,6 +37,8 @@ export default function PayLinkClient({ token }: { token: string }) {
   const [busy, setBusy] = useState(false);
   const [stopped, setStopped] = useState('');
   const resumed = useRef(false);
+  // Back from the bank's page, until the next try: what became of that payment is all that is shown.
+  const fromBank = useRef(searchParams.get('paid') === '1');
   // Paying without an account: who, and what opens their receipt once it is started.
   const scope = `link:${token}`;
   const [person, setPerson] = useState<GuestPerson>({ email: '', name: '' });
@@ -61,7 +63,8 @@ export default function PayLinkClient({ token }: { token: string }) {
       if (view.sign_in_required && getAuthToken() !== null && await renewSignIn().catch(() => false)) view = await businessMoney.getPayLink(token);
       setPreview(view);
       setQuote(view.pay || null);
-      if (view.paid_screen) setPaid(view.paid_screen);
+      // On a Crew Day's link that may be another house's, paid before: never shown as the answer to this one.
+      if (view.paid_screen && !(view.crew_day && fromBank.current)) setPaid(view.paid_screen);
       // Price it again with the coupon; a coupon that can't be used here is said so, and the full price stays.
       if (couponId && view.pay && view.status === 'open' && view.checkout?.state === 'available') {
         try {
@@ -98,6 +101,9 @@ export default function PayLinkClient({ token }: { token: string }) {
         // Not paid yet is the usual answer to a refresh: the form is there, filled in. Anything else is said.
         if (back || apiError(e).code !== 'PAYMENT_NOT_COMPLETE') setMessage(apiError(e).message);
       }
+    } else if (kept?.receiptToken && await confirmAsGuest(kept.receiptToken).then(() => true, () => false)) {
+      // Paid before they signed in: it is still this receipt's, so the page never asks for the money again.
+      setReceiptToken(kept.receiptToken);
     } else if (back) {
       // Back from the bank's 3-D Secure page: the same confirm step finishes it.
       await businessMoney.confirmPayLink(token).then((r) => setPaid(r.paid_screen)).catch((e) => {
@@ -142,6 +148,7 @@ export default function PayLinkClient({ token }: { token: string }) {
     if (!quote || missing || totalCents == null) return;
     setBusy(true);
     setMessage('');
+    fromBank.current = false;
     const tip = choice?.tipCents && choice.tipCents > 0 ? choice.tipCents : 0;
     // One checkout for this link in this tab, whatever changes: the link is held for it while it is paid.
     const kept = keptPurchase(scope);
