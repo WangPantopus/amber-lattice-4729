@@ -34,10 +34,7 @@ struct HomeInvitationDecisionView: View {
                     control("Reload", "homeInvitationReopen") { await onReopen() }
                 }
                 Button("Use another account") { accountSwitchLifetime = model.generation }
-                    .frame(minHeight: 44)
-                    .pointerHighlightsWords()
-                    .disabled(model.isWorking)
-                    .accessibilityIdentifier("homeInvitationSwitchAccount")
+                    .frame(minHeight: 44).disabled(model.isWorking).accessibilityIdentifier("homeInvitationSwitchAccount")
             }
             .padding(Spacing.s5)
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -137,14 +134,12 @@ struct HomeInvitationDecisionView: View {
                 confirm(.accept, context)
             }
             .frame(minHeight: 44)
-            .pointerHighlightsWords()
             .disabled(!model.canDecide)
             .accessibilityIdentifier("homeInvitationAccept")
             Button("Decline invitation") {
                 confirm(.decline, context)
             }
             .frame(minHeight: 44)
-            .pointerHighlightsWords()
             .disabled(!model.canDecide)
             .accessibilityIdentifier("homeInvitationDecline")
         }
@@ -204,11 +199,7 @@ struct HomeInvitationDecisionView: View {
                 Button("Discard attempt") {
                     guard confirmation == nil else { return }
                     confirmation = Confirmation(action: nil, reviewedToken: "", requestId: draft.requestId, lifetime: model.generation)
-                }
-                .frame(minHeight: 44)
-                .pointerHighlightsWords()
-                .disabled(model.isWorking)
-                .accessibilityIdentifier("homeInvitationCancel")
+                }.frame(minHeight: 44).disabled(model.isWorking).accessibilityIdentifier("homeInvitationCancel")
             }
         }
     }
@@ -238,10 +229,6 @@ struct HomeInvitationDecisionView: View {
     }
 
     private func control(_ title: String, _ identifier: String, action: @escaping () async -> Void) -> some View {
-        Button(title) { Task { await action() } }
-            .frame(minHeight: 44)
-            .pointerHighlightsWords()
-            .disabled(model.isWorking)
-            .accessibilityIdentifier(identifier)
+        Button(title) { Task { await action() } }.frame(minHeight: 44).disabled(model.isWorking).accessibilityIdentifier(identifier)
     }
 }
