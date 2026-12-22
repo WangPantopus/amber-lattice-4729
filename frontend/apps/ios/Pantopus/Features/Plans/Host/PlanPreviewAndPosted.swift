@@ -257,6 +257,7 @@ struct PlanPostedScreen: View {
         .onAppear { GuidanceCenter.shared.pend(.doneFirstPlan) }
         .task { if opensInvite || samePeopleFrom != nil, plan.card.invites?.canInvite == true { showsInvite = true } }
         .sheet(isPresented: $showsInvite) { PlanInviteSheet(card: plan.card, samePeopleFrom: samePeopleFrom) }
+        .closesOnEscape("Done", enabled: !showsInvite, perform: onDone)
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("planPosted")
     }
