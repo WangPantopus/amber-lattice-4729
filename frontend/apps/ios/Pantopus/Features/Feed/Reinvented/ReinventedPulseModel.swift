@@ -42,8 +42,7 @@ final class ReinventedPulseModel {
     /// The filters on (CONTRACT 10a), sent instead of the chip, with the map's time row; nil sends today's request.
     private(set) var filters: [String: String]?
     /// PHASE-6 B: the part of the map not under the top line or the sheet, while the sheet rests at peek or half and the
-    /// reach is Around me; the list is then what the map shows there (CONTRACT 11a). Nil: the reach's whole list. An open list
-    /// can be such a part too (`goToPart`).
+    /// reach is Around me; the list is then what the map shows there (CONTRACT 11a). Nil: the reach's whole list (`goToPart`).
     var box: ReinventedMapBox?
     /// Without a place (CONTRACT 11b): opened from the row at Around me's end, they follow the placed ones for the visit.
     private(set) var noPlace = false
@@ -162,6 +161,7 @@ final class ReinventedPulseModel {
         guard next != nil || box != nil else { return wholeIsDrawn(toTop: toTop) }
         place.seeking?.cancel()
         place.heading = next != nil && part != nil
+        if toTop { place.startsAtTop = true } // here too: a swipe right after the landing takes this read's place
         following = Task { [weak self] in
             try? await Task.sleep(for: .milliseconds(250))
             guard !Task.isCancelled else { return }
