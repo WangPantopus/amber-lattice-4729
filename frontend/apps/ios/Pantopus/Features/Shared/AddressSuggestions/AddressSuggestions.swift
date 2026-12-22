@@ -163,7 +163,7 @@ struct AddressSuggestionList: View {
                     if index > 0 {
                         Rectangle().fill(Theme.Color.appBorderSubtle).frame(height: 1)
                     }
-                    Button { onChoose(suggestion) } label: { row(suggestion) }
+                    Button { onChoose(suggestion) } label: { row(suggestion).pointerRowHover() }
                         .buttonStyle(.plain)
                         .disabled(suggestions.isResolving)
                         .accessibilityLabel(

@@ -462,6 +462,7 @@ struct TabStrip: View {
                                 .frame(height: 2)
                         }
                         .frame(minHeight: 44)
+                        .pointerHighlightsWords()
                         .hitArea(horizontal: 8)
                     }
                     .buttonStyle(.plain)
@@ -542,6 +543,7 @@ private struct ChipStripRow: View {
                                 .stroke(borderColor(for: chip.id), lineWidth: 1)
                         )
                         .clipShape(RoundedRectangle(cornerRadius: Radii.pill, style: .continuous))
+                        .pointerLift(cornerRadius: Radii.pill)
                         // 44 pt to tap, inside the strip's own padding; the
                         // chip draws as before.
                         .hitArea(vertical: 7)
@@ -725,6 +727,7 @@ private struct LoadedList: View {
                     Button("Try again", action: onRetryLoadMore)
                         .font(.system(size: 14, weight: .semibold))
                         .frame(minHeight: 44)
+                        .pointerHighlightsWords()
                         .accessibilityIdentifier("listOfRowsLoadMoreRetry")
                 }
                 .frame(maxWidth: .infinity)
@@ -889,6 +892,7 @@ private struct LoadedList: View {
                             .foregroundStyle(Theme.Color.primaryInk)
                         Icon(.chevronRight, size: 12, color: Theme.Color.primaryInk)
                     }
+                    .pointerHighlightsWords()
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel("See all \(header)")
@@ -938,7 +942,7 @@ private struct BannerCard: View {
         // When a CTA is present, the focused action is the pill — don't
         // wrap the whole card in a Button (would steal the CTA's tap).
         if config.cta == nil, let onTap = config.onTap {
-            Button(action: onTap) { content }
+            Button(action: onTap) { content.pointerCardHover(cornerRadius: Radii.md) }
                 .buttonStyle(.plain)
         } else {
             content
@@ -998,6 +1002,7 @@ private struct BannerCTAButton: View {
             .padding(.vertical, 7)
             .background(tintColor)
             .clipShape(RoundedRectangle(cornerRadius: Radii.sm, style: .continuous))
+            .pointerLift(cornerRadius: Radii.sm)
         }
         .buttonStyle(.plain)
         .accessibilityLabel(cta.accessibilityLabel)
@@ -1054,6 +1059,7 @@ private struct ListingContextHeader: View {
                                 .frame(width: 28, height: 28)
                                 .background(Theme.Color.primary50)
                                 .clipShape(Circle())
+                                .pointerLift(cornerRadius: Radii.pill)
                             }
                             .buttonStyle(.plain)
                             .accessibilityLabel("Edit price")
@@ -1153,7 +1159,7 @@ private struct ListingContextHeader: View {
                     sortMenu(label: sortLabel)
                 } else if let onSort = config.onSort {
                     Button(action: onSort) {
-                        sortLabelView(sortLabel)
+                        sortLabelView(sortLabel).pointerHighlightsWords()
                     }
                     .buttonStyle(.plain)
                     .accessibilityIdentifier("listingContextSort")
@@ -1179,7 +1185,7 @@ private struct ListingContextHeader: View {
                 .accessibilityIdentifier("listingContextSortOption-\(option.id)")
             }
         } label: {
-            sortLabelView(label)
+            sortLabelView(label).pointerHighlightsWords()
         }
         .buttonStyle(.plain)
         .accessibilityIdentifier("listingContextSort")
@@ -1769,6 +1775,7 @@ private struct TrailingView: View {
                     Icon(.moreHorizontal, size: 20, color: Theme.Color.appTextSecondary)
                         .frame(width: 44, height: 44)
                         .contentShape(Rectangle())
+                        .pointerHighlight()
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel(rowTitle.isEmpty ? "More actions" : "More actions for \(rowTitle)")
@@ -1790,6 +1797,7 @@ private struct TrailingView: View {
                     Icon(icon, size: 17, color: foreground)
                 }
                 .frame(width: 38, height: 38)
+                .pointerLift(cornerRadius: Radii.pill)
             }
             .buttonStyle(.plain)
             .accessibilityLabel(accessibilityLabel)
@@ -1851,6 +1859,7 @@ private struct PillTrailingButton: View {
                 .background(background)
                 .overlay(Capsule().stroke(border, lineWidth: 1))
                 .clipShape(Capsule())
+                .pointerLift(cornerRadius: Radii.pill)
         }
         .buttonStyle(.plain)
         .accessibilityLabel("\(label) \(rowTitle)")
@@ -1891,6 +1900,7 @@ private struct IconActionButton: View {
                 Icon(action.icon, size: 15, color: action.foreground)
             }
             .frame(width: 32, height: 32)
+            .pointerLift(cornerRadius: Radii.sm)
         }
         .buttonStyle(.plain)
         .accessibilityLabel(action.accessibilityLabel)
@@ -2225,6 +2235,7 @@ private struct EngagementStrip: View {
                                 .fontWeight(.semibold)
                                 .foregroundStyle(Theme.Color.primaryInk)
                         }
+                        .pointerHighlightsWords()
                     }
                     .buttonStyle(.plain)
                     .accessibilityLabel(cta.accessibilityLabel)
@@ -2260,7 +2271,7 @@ struct FABButton: View {
 
     var body: some View {
         Button(action: action.handler) {
-            content
+            content.pointerLift(cornerRadius: Radii.pill)
         }
         .buttonStyle(.plain)
         .accessibilityLabel(action.accessibilityLabel)
