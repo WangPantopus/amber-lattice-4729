@@ -46,7 +46,7 @@ struct InsightsDashboardView: View {
                 memberOptions: [],
                 accent: model.accent
             ) { applied in Task { await model.apply(applied) } }
-                .presentationDetentsFittingContentOnIPad([.medium, .large], dragIndicator: .visible)
+                .insightsFilterSheetSize(hasChoices: !model.eventTypeOptions.isEmpty)
         }
         .offlineBanner(isOffline: !NetworkMonitor.shared.isOnline)
     }

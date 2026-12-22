@@ -21,6 +21,17 @@ struct SchedulingSplitOnly<Content: View>: View {
     }
 }
 
+/// The other way round: shown only where the screen's sections are in one column, for what has a place of its own in the
+/// second column (a date's field, where the month stands there).
+struct SchedulingOneColumnOnly<Content: View>: View {
+    @ViewBuilder let content: () -> Content
+    @Environment(\.wideColumnsSplit) private var split
+
+    var body: some View {
+        if !split { content() }
+    }
+}
+
 extension View {
     /// For a switch, or a line of words, over cards that go two across: on a big screen it is as wide as a phone's, over
     /// the leading column, instead of stretched over both; elsewhere it takes the width offered.
