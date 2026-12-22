@@ -15,6 +15,7 @@ import { BookOpen, ChevronDown, ChevronRight, LocateFixed, Map as MapGlyph, MapP
 import * as api from '@pantopus/api';
 import type { Post } from '@pantopus/api';
 import type { Moment } from '@pantopus/api/endpoints/moments';
+import { doorwayHref } from '@/lib/doorway';
 import { useMe } from '@/lib/me';
 import NotificationBell from '@/components/NotificationBell';
 import MessagesGlyph from '@/components/MessagesGlyph';
@@ -1933,7 +1934,7 @@ export default function ReinventedPulse() {
               setLit(next);
               if (next?.answer && rest === 'peek') setRest('half');
             }}
-            onSearch={(words) => router.push(words ? `/app/discover?q=${encodeURIComponent(words)}` : '/app/discover')}
+            onSearch={(words) => router.push(doorwayHref(words))}
             searchAlways={phoneTop}
             near={fallback ? { lat: fallback.latitude, lng: fallback.longitude } : null}
             onPlace={view === 'pulse' ? pickPlace : undefined}
@@ -1974,7 +1975,7 @@ export default function ReinventedPulse() {
           aria-label="Order, book & shop"
           title="Order, book & shop"
           data-testid="pulse-order-book-shop"
-          onClick={() => router.push('/app/discover')}
+          onClick={() => router.push(doorwayHref())}
         >
           <ShoppingBag size={18} aria-hidden />
         </button>
