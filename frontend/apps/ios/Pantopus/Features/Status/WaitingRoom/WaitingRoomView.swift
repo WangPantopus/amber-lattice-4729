@@ -19,6 +19,9 @@ public struct WaitingRoomView: View {
     @State private var viewModel: WaitingRoomViewModel
     private let onBack: @MainActor () -> Void
     private let onNav: @MainActor (WaitingRoomNav) -> Void
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    /// The room's width, which says whether it has two columns.
+    @State private var width: CGFloat = 0
 
     public init(
         viewModel: WaitingRoomViewModel,
@@ -148,6 +151,9 @@ public struct WaitingRoomView: View {
                 section(timelineCard, .leading, order: 5)
                 section(StatusPillView(pill: viewModel.content.etaPill), .leading, order: 6)
                 section(manageSection, .trailing, order: 7)
+                // Beside each other the columns end well above a tall window's foot: the buttons stand under the column
+                // they belong to, not alone down there.
+                if hasTwoColumns { section(actions, .trailing, order: 8) }
             }
             .wideColumnsMargins(Spacing.s5)
             .padding(.top, Spacing.s4)
@@ -157,7 +163,12 @@ public struct WaitingRoomView: View {
         }
         // On a window that holds both columns the room takes the window's whole width.
         .wideColumnsScreen()
-        stickyDock
+        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
+        if !hasTwoColumns { actions }
+    }
+
+    private var hasTwoColumns: Bool {
+        WideLayout.splits(width: width, dynamicTypeSize: dynamicTypeSize)
     }
 
     /// A section after the first, `Spacing.s5` below the one before it; the first in the trailing column starts level
@@ -229,9 +240,10 @@ public struct WaitingRoomView: View {
         .accessibilityIdentifier("waitingRoomManage")
     }
 
-    private var stickyDock: some View {
+    /// The two buttons: a bar at the foot of one column, the last section of the right one of two.
+    private var actions: some View {
         VStack(spacing: Spacing.s0) {
-            Rectangle().fill(Theme.Color.appBorder).frame(height: 1)
+            if !hasTwoColumns { Rectangle().fill(Theme.Color.appBorder).frame(height: 1) }
             VStack(spacing: Spacing.s2) {
                 Button { viewModel.handlePrimary(viewModel.content.primaryCta) } label: {
                     HStack(spacing: 7) {
@@ -266,10 +278,10 @@ public struct WaitingRoomView: View {
             // Half folded like a book, on one side of the iPhone Duo's fold; the bar itself stays full width.
             .padBottomActionWidth()
             .besideFold()
-            .padding(.horizontal, Spacing.s4)
-            .padding(.top, Spacing.s3)
-            .padding(.bottom, Spacing.s6)
-            .background(Theme.Color.appSurface)
+            .padding(.horizontal, hasTwoColumns ? Spacing.s0 : Spacing.s4)
+            .padding(.top, hasTwoColumns ? Spacing.s0 : Spacing.s3)
+            .padding(.bottom, hasTwoColumns ? Spacing.s0 : Spacing.s6)
+            .background(hasTwoColumns ? Color.clear : Theme.Color.appSurface)
         }
     }
 }
