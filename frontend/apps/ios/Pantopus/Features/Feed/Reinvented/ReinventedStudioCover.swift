@@ -27,15 +27,17 @@ final class ReinventedStudioPresenter {
 
     /// The Studio's name among what the app's windows share (`AppScenes.oneWindow`).
     fileprivate static let name = "pulse.studio"
-    /// The Studio that came up last, and its window (`\.appSceneID`).
-    private var up: (request: UUID, sceneID: String)?
+    /// The Studio that came up last, and the window it came up in: itself, not its id. A window iPadOS let go of comes back
+    /// with the same id and without the Studio.
+    private var up: UUID?
+    @ObservationIgnored private weak var upIn: UIWindowScene?
 
     /// The app window the Studio is up in. None is for a moment after it opened. Nor once its window has gone, until the
     /// person is where Pulse is in front: the next window may be noted for it (`AppScenes`) while it shows another tab.
     private var window: UIWindowScene? {
-        guard let composing, let up, let noted = AppScenes.shared.window(showing: composing, Self.name),
-              up == (composing.id, noted.session.persistentIdentifier) else { return nil }
-        return noted
+        guard let composing, composing.id == up, let upIn,
+              AppScenes.shared.window(showing: composing, Self.name) === upIn else { return nil }
+        return upIn
     }
 
     /// The Studio is in the window the person is using: always, where the app has one window (every iPhone).
@@ -70,16 +72,22 @@ final class ReinventedStudioPresenter {
     func hasRoomOrShowsIt() -> Bool {
         if isInAnotherWindow {
             saysWhere = true
-        } else if !hasRoom, window == nil, let composing {
-            // Asked for again, it belongs to the window in use, and its cover is asked for again too.
-            self.composing = MomentsComposeRequest(model: composing.model, studio: composing.studio, shared: composing.shared)
+        } else if !hasRoom, window == nil {
+            bringHere()
         }
         return hasRoom
     }
 
+    /// The open Studio comes up in the window in use, with the Moment as it was; it closes where it was. Asked for again,
+    /// it belongs to that window, and its cover is asked for again too.
+    func bringHere() {
+        composing = composing.map { MomentsComposeRequest(model: $0.model, studio: $0.studio, shared: $0.shared) }
+    }
+
     /// The Studio's cover is up.
     fileprivate func cameUp(_ request: MomentsComposeRequest) {
-        up = AppScenes.shared.window(showing: request, Self.name).map { (request.id, $0.session.persistentIdentifier) }
+        upIn = AppScenes.shared.window(showing: request, Self.name)
+        up = request.id
     }
 
     /// Opens the Studio, for `context` if there is one. False when one is open already (`hasRoom`), unless this one is
@@ -165,12 +173,13 @@ struct ReinventedStudioCover: ViewModifier {
                 "You're making a Moment in another window",
                 isPresented: AppScenes.shared.oneWindow($presenter.saysWhere, "pulse.studio.where", in: sceneID)
             ) {
+                Button("Bring it here") { presenter.bringHere() }
                 Button("Go to it") { presenter.goThere() }
                 Button("Not now", role: .cancel) {}
             } message: {
                 Text(ShareInCoordinator.shared.keepsShare
-                    ? "Share it or close it there first. Then what you shared opens."
-                    : "Share it or close it there first. Then you can start a new one here.")
+                    ? "Share it or close it first. Then what you shared opens."
+                    : "Share it or close it first. Then you can start a new one.")
             }
             // A second cover on its own (clear) view: two on one view would let only one of them present.
             .background {

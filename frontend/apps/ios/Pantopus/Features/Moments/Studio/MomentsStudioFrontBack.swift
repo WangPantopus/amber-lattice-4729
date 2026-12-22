@@ -250,6 +250,7 @@ struct MomentsStudioFrontBackEntry: View {
     let model: MomentsComposerModel
     @State private var flags = PulseReinventedFlags.shared
     @State private var open = false
+    @Environment(\.appSceneID) private var sceneID
 
     var body: some View {
         // Only once today's camera is running (the simulator's stand-in needs none): with the camera not allowed, the
@@ -295,6 +296,8 @@ struct MomentsStudioFrontBackEntry: View {
             .onDisappear {
                 guard open else { return }
                 open = false
+                // Its window was closed: nothing shows the camera until the Studio comes up in another, which starts it.
+                if let sceneID, AppScenes.scene(withID: sceneID) == nil { return }
                 if model.wantsCamera { Task { await model.camera.start() } }
             }
         }
