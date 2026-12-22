@@ -21,7 +21,7 @@ public protocol WizardStepNaming: WizardModel {
 /// The widths of a wizard's wide layout in an area this wide: zero for a part that doesn't fit.
 struct WizardWideLayout {
     /// The narrowest area that shows anything beside the step: the step at a phone's width and a preview beside it.
-    static let minimumScreenWidth: CGFloat = 720
+    static let minimumScreenWidth: CGFloat = 690
     /// The narrowest area that also lists the steps.
     static let railScreenWidth: CGFloat = 1000
     /// The step's widest beside the steps' list with no preview: an iPad's reading column, so a step that has two
