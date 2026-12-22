@@ -274,7 +274,8 @@ struct GoodsItemSection: View {
                 .accessibilityIdentifier("goods.pickedUp")
             }
             if can?.returned == true {
-                PrimaryButton(title: "Returned", isLoading: actions.working == "returned", isEnabled: !photos.isSending) { await returned()
+                PrimaryButton(title: "Returned", isLoading: actions.working == "returned", isEnabled: !photos.isSending) {
+                    await returned()
                 }
                 .accessibilityIdentifier("goods.returned")
             }
