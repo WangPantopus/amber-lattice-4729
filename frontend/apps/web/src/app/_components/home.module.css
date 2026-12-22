@@ -264,8 +264,9 @@
 .btnLight:hover {
   background: #fff;
 }
+/* The next class and .lookupBtn name .btn as well: Turbopack follows `composes` one step, not through .btnLight to .btn. */
 .navBtn {
-  composes: btnLight;
+  composes: btn btnLight;
   padding: 8px 16px;
   font-size: 0.86rem;
 }
@@ -355,7 +356,7 @@
   align-items: flex-start;
 }
 .lookupBtn {
-  composes: btnLight;
+  composes: btn btnLight;
   height: 50px;
 }
 
@@ -450,8 +451,8 @@
   border: 1px solid var(--line);
   color: var(--text);
   box-shadow: 0 18px 44px rgba(0, 0, 0, 0.4);
-  backdrop-filter: blur(14px);
   -webkit-backdrop-filter: blur(14px);
+  backdrop-filter: blur(14px);
   animation: factIn 0.5s ease both;
   animation-delay: var(--delay, 0s);
 }
@@ -618,8 +619,8 @@
   border-radius: 18px;
   background: var(--panel);
   border: 1px solid var(--line);
-  backdrop-filter: blur(14px);
   -webkit-backdrop-filter: blur(14px);
+  backdrop-filter: blur(14px);
 }
 .qrCard {
   display: inline-flex;

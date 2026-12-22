@@ -48,7 +48,7 @@ const titleCase = (text) => {
   const s = String(text || '').replace(/\s+/g, ' ').trim();
   if (!s) return null;
   if (s === s.toUpperCase() || s === s.toLowerCase()) {
-    return s.toLowerCase().replace(/\b([a-z])/g, (ch) => ch.toUpperCase())
+    return s.toLowerCase().replace(/(?<![a-z]['’])\b([a-z])/g, (ch) => ch.toUpperCase())
       .replace(/\b(Llc|Llp|Lp|Pc|Pllc|Cpa|Hvac|Dba|Usa|Us)\b/g, (w) => w.toUpperCase());
   }
   return s;
@@ -296,6 +296,7 @@ const txSalesTax = {
         source_id: id,
         kind: 'registration',
         name,
+        permit: { types: [row.outletnaicscode] }, // as in federalLists.js
         address: row.outletaddress,
         city: row.outletcity,
         state: row.outletstate || 'TX',
