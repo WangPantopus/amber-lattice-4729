@@ -256,6 +256,16 @@ export function dayFromHere(days: number): string {
   return calendarDay(at);
 }
 
+/** When a birthday ("2027-01-16", any year) comes round after the one that is about now: at least half a year from today. */
+export function nextBirthday(day: string): string {
+  const [, month, born] = day.split('-').map(Number);
+  // February 29 is kept on the 28th: a calendar repeats the 29th only every fourth year.
+  const date = month === 2 ? Math.min(born, 28) : born;
+  let year = new Date().getFullYear();
+  while (new Date(year, month - 1, date).getTime() < Date.now() + 183 * 86_400_000) year += 1;
+  return `${year}-${String(month).padStart(2, '0')}-${String(date).padStart(2, '0')}`;
+}
+
 /** Whether this day hasn't come yet by Pacific time, for what the server draws; the browser goes by its own clock. */
 export function beforeDayPacific(day: string | null, hour = 0): boolean {
   if (!day) return false;

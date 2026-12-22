@@ -22,7 +22,7 @@ import { PaperFront, useNoteFit } from './CardPaper';
 import CardTable, { type TableCard } from './CardTable';
 import { SignaturePad } from './cardSignature';
 import { CardStripContext, envelopeArt } from './cardKind';
-import { dayFromHere, occasionShareWords, occasionWords } from './cardOccasions';
+import { dayFromHere, nextBirthday, occasionShareWords, occasionWords } from './cardOccasions';
 import { readPublicCardDraft, savePublicCardDraft } from './cardDraft';
 import {
   cardToHere, cardsMadeHere, forgetMadeCard, forgetMadeCards, handOn, keepFromName, keepMadeCard, lastFromName, markHandedOn, onMadeCardsChange, plainLink, rememberCardTo, type MadeCard,
@@ -244,12 +244,17 @@ export default function GuestCardMaker({ design, table, year, mailedOn, words, a
     card: table, note: note.trim(), fromName: asSigned(from), signature, mailedOn: new Date().toISOString(),
     address: occasion?.address ? address.split('\n').map((line) => line.trim()).filter(Boolean).slice(0, 5).join('\n') || null : null, front: own ? pageFront : null,
   }), [table, note, from, signature, address, occasion, own, pageFront]);
-  /** A birthday comes back: next year's in their own calendar, made here, so whose it is stays on this device. */
-  const nextYear = () => {
+  /**
+   * A birthday comes back: next year's in their own calendar, made here, so whose it is stays on this device. The day is
+   * the one the card opens on; without one it's asked for, since a card is often made a few days before.
+   */
+  const [birthday, setBirthday] = useState<string | null>(null);
+  const nextYear = (day: string | null | undefined) => {
     if (!made) return;
-    const day = (made.opensDay || dayFromHere(0)).split('-');
+    if (!day) { setBirthday(dayFromHere(0)); return; }
     downloadIcs({ title: made.to ? `${made.to}’s birthday` : 'A birthday card to write', detail: 'Write them a card.', url: `${window.location.origin}/cards/birthday`,
-      starts_at: `${Number(day[0]) + 1}-${day[1]}-${day[2]}T12:00:00Z`, ends_at: null, all_day: true, timezone: 'UTC', yearly: true }, `birthday-${made.id}`);
+      starts_at: `${nextBirthday(day)}T12:00:00Z`, ends_at: null, all_day: true, timezone: 'UTC', yearly: true }, `birthday-${made.id}`);
+    setBirthday(null);
   };
 
   const count = letters(note);
@@ -422,13 +427,21 @@ export default function GuestCardMaker({ design, table, year, mailedOn, words, a
                   <button type="button" data-strong={share || went ? undefined : true} onClick={() => { void pass(true); }} data-testid="guestCardCopy">Copy link</button>
                 </div>
                 <p data-testid="guestCardLink" style={{ userSelect: 'text', WebkitUserSelect: 'text' }}>{plainLink(made.link)}</p>
+                {birthday !== null ? (
+                  <div data-row>
+                    <label>Their birthday <input type="date" autoFocus value={birthday} onChange={(event) => setBirthday(event.target.value)} data-testid="guestCardBirthday" /></label>
+                    <button type="button" disabled={!birthday} onClick={() => nextYear(birthday)} data-testid="guestCardBirthdayAdd">Add to my calendar</button>
+                    <button type="button" onClick={() => setBirthday(null)}>Not now</button>
+                  </div>
+                ) : (
                 <div data-row>
                   <a href={made.link} target="_blank" rel="noreferrer" data-testid="guestCardSee">See it as they will</a>
                   <button type="button" onClick={() => setKeeping(true)} data-testid="guestCardKeep">Save or print</button>
                   {went ? null : <button type="button" onClick={another} data-testid="guestCardAnother">Same card for someone else</button>}
                   <button type="button" onClick={() => { void takeBack(); }} data-testid="guestCardTakeBack">Take it back</button>
-                  {occasion?.kind === 'birthday' ? <button type="button" onClick={nextYear} data-testid="guestCardNextYear">Remind me next year</button> : null}
+                  {occasion?.kind === 'birthday' ? <button type="button" onClick={() => nextYear(made.opensDay)} data-testid="guestCardNextYear">Remind me next year</button> : null}
                 </div>
+                )}
               </>
             ) : null,
           }}

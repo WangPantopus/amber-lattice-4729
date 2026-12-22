@@ -49,12 +49,19 @@ function Folds() {
   );
 }
 
-export default function CardKeep({ kept, until = null, onClose }: {
+type KeepProps = {
   kept: KeptCard;
   /** The last day its link works ("March 22"), for its reader: after it, only what they kept is left. */
   until?: string | null;
   onClose: () => void;
-}) {
+};
+/** Trying again starts over: its picture is asked for again, not only drawn. */
+export default function CardKeep(props: KeepProps) {
+  const [tries, setTries] = useState(0);
+  return <Keep key={tries} {...props} onAgain={() => setTries((n) => n + 1)} />;
+}
+
+function Keep({ kept, until = null, onClose, onAgain }: KeepProps & { onAgain: () => void }) {
   useDarkPage(true, '#1b1512');
   // The card as it was when this opened: drawn once, however often the page under it is drawn again.
   const [mine] = useState(kept);
@@ -71,7 +78,6 @@ export default function CardKeep({ kept, until = null, onClose }: {
   const [apple, setApple] = useState(false);
   useEffect(() => { setApple(isApplePhone()); }, []);
   const [failed, setFailed] = useState(false);
-  const [attempt, setAttempt] = useState(0);
   useEffect(() => {
     if (waiting) return undefined;
     let gone = false;
@@ -95,7 +101,7 @@ export default function CardKeep({ kept, until = null, onClose }: {
     };
     draw().catch(() => { if (!gone) setFailed(true); });
     return () => { gone = true; urls.forEach((url) => URL.revokeObjectURL(url)); };
-  }, [waiting, own.failed, front, card, note, fromName, signature, mailedOn, address, attempt]);
+  }, [waiting, own.failed, front, card, note, fromName, signature, mailedOn, address]);
 
   const root = useRef<HTMLDivElement>(null);
   const closeNow = useRef(onClose);
@@ -149,7 +155,7 @@ export default function CardKeep({ kept, until = null, onClose }: {
                 // eslint-disable-next-line @next/next/no-img-element
                 <img src={picture.url} alt="The card lying open: its picture, and the note beside it" data-testid="cardKeepPicture" />
               ) : failed ? (
-                <p role="alert">Couldn’t draw it just now. <button type="button" className={styles.again} onClick={() => setAttempt((n) => n + 1)}>Try again</button></p>
+                <p role="alert">Couldn’t draw it just now. <button type="button" className={styles.again} onClick={onAgain}>Try again</button></p>
               ) : <p role="status"><Loader2 size={17} className="animate-spin" /> Laying it open…</p>}
             </div>
             <button type="button" className={styles.primary} disabled={!picture} onClick={() => { void save(); }} data-testid="cardKeepSave">Save the picture</button>
