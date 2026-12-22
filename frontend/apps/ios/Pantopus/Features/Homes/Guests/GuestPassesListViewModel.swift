@@ -177,6 +177,17 @@ public final class GuestPassesListViewModel: ListOfRowsDataSource {
         Array(passes.filter { !Self.isActive($0, now: now()) }.prefix(10))
     }
 
+    /// The pass open beside the list on a big screen.
+    func pass(_ id: String) -> GuestPassDTO? {
+        passes.first { $0.id == id }
+    }
+
+    /// The pass's row is under Active, read from the rows shown so the open pass changes when they do (it ran out).
+    func isListedAsActive(_ id: String) -> Bool {
+        guard case let .loaded(sections, _) = state else { return false }
+        return sections.contains { $0.id == GuestPassesSection.active && $0.rows.contains { $0.id == id } }
+    }
+
     static func isActive(_ pass: GuestPassDTO, now: Date) -> Bool {
         // A scheduled link becomes usable at its start, so it stays current
         // and revocable instead of being filed under Past as "Expired".

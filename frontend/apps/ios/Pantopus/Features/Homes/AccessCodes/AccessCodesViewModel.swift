@@ -213,6 +213,17 @@ final class AccessCodesViewModel: ListOfRowsDataSource {
         rebuild()
     }
 
+    /// The one code to read, on a big screen where it opens beside the list: it shows and the others hide.
+    func showOnly(_ secretId: String) {
+        revealedIds = [secretId]
+        rebuild()
+    }
+
+    /// The code open beside the list, nil while the codes are being read.
+    func code(_ secretId: String) -> HomeAccessSecretDTO? {
+        secrets.first { $0.id == secretId }
+    }
+
     /// Copy the secret's literal value to the system clipboard. Fires the
     /// "Code copied" toast on success — the toast clears after ~2 seconds.
     func copyValue(for secretId: String) {
