@@ -14,6 +14,7 @@ const { catalog, fieldNames, rows } = require('../lib/fgdb.cjs');
 const { zipCode, realUnit, onRecord } = require('../lib/addresses.cjs');
 const { positive, put, word } = require('../lib/values.cjs');
 const { condoBuildings } = require('../lib/condos.cjs');
+const { addLocalRooms } = require('../lib/local-rooms.cjs');
 const { log } = require('../lib/log.cjs');
 
 const FILE = 'https://web.s3.wisc.edu/parcels/v12_parcels/V12.0.0_Wisconsin_Parcels_2026_10.3_Uncompressed.zip';
@@ -91,9 +92,9 @@ async function* build({ work, compare = null }) {
     log(`${name}: ${records.length} records, ${noAddress} without a street number`);
     if (!records.length) continue;
     for (const building of condoBuildings(records, { fips, county: name })) records.push(building);
-    yield {
+    yield await addLocalRooms({
       fips, state: 'WI', name, publisher: `${name} and the Wisconsin State Cartographer's Office`, dataset: 'Statewide Parcel Map Database (V12)', method: 'state', source: 'wi-parcels', title: 'State records', as_of: AS_OF, stale_after_days: 450, records,
-    };
+    }, work);
     counties.set(fips, null);
   }
 }
