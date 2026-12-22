@@ -38,6 +38,11 @@ final class PlanPickDateModel {
         dates?.options.first { $0.id == chosen }
     }
 
+    /// The times aren't in yet.
+    var isReading: Bool {
+        card == nil && loadError == nil
+    }
+
     /// The favorite, which starts chosen (the server lists it first).
     private var favorite: String? {
         dates?.options.first(where: \.most)?.id ?? dates?.options.first?.id
@@ -135,6 +140,10 @@ struct PlanPickDateScreen: View {
                         }
                     } else {
                         withoutTimes.planPageSection(.leading, order: 0)
+                        // The month's place, so the page keeps still when the times come in.
+                        if model.isReading, PlanMonth.isDrawn(at: typeSize) {
+                            Shimmer(width: nil, height: 320, cornerRadius: Radii.xl).planPageSection(.trailing, order: 1)
+                        }
                     }
                 }
                 .padding(.horizontal, Spacing.s4)
@@ -161,12 +170,13 @@ struct PlanPickDateScreen: View {
 
     @ViewBuilder private var withoutTimes: some View {
         if let problem = model.loadError {
-            Text(problem).planFont(.body).foregroundStyle(Theme.Color.appTextSecondary)
+            Text(problem).planFont(.body).foregroundStyle(Theme.Color.appTextSecondary).frame(maxWidth: .infinity)
         } else if model.card != nil {
             // Picked already (here or on another phone): the plan is an ordinary plan again.
             Text("A date is picked. You can change it from the plan.")
                 .planFont(.body)
                 .foregroundStyle(Theme.Color.appTextSecondary)
+                .frame(maxWidth: .infinity)
         } else {
             Shimmer(width: nil, height: 160, cornerRadius: Radii.xl)
         }

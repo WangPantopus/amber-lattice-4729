@@ -11,6 +11,9 @@ import SwiftUI
 
 /// The months the plan pages draw.
 enum PlanMonth {
+    /// A month stays a month: its days don't drift apart in one wide column, nor its name and arrows from its days.
+    static let width: CGFloat = 440
+
     /// On a big screen, beside the list or the choices it shows. Not at the accessibility text sizes, where seven days
     /// don't fit a line and the page is the phone's one stack.
     @MainActor
@@ -84,9 +87,6 @@ struct PlanMonthGrid<Day: View>: View {
                 }
             }
         }
-        // A month stays a month: its days don't drift apart in one wide column.
-        .frame(maxWidth: 440)
-        .frame(maxWidth: .infinity)
     }
 }
 

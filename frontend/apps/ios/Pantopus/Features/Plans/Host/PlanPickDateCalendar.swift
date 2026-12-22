@@ -36,6 +36,8 @@ struct PlanPickDateCalendar: View {
                     .fixedSize(horizontal: false, vertical: true)
                     .accessibilityHidden(true)
             }
+            .frame(maxWidth: PlanMonth.width, alignment: .leading)
+            .frame(maxWidth: .infinity)
         }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("planPickCalendar")
@@ -71,15 +73,29 @@ struct PlanPickDateCalendar: View {
                     .planFont(.caption)
                     .monospacedDigit()
                     .foregroundStyle(Theme.Color.appTextStrong)
+                if times.count > 1 { dots(times, shown: shown) }
             }
             .frame(maxWidth: .infinity, minHeight: 52, alignment: .top)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel(times.map { "\($0.text), \($0.can) can" }.joined(separator: ". "))
+        .accessibilityLabel((picked.map { [$0] } ?? times).map { "\($0.text), \($0.can) can" }.joined(separator: ". "))
+        .accessibilityHint(picked != nil && times.count > 1 ? "Chooses another time that day" : "")
         .accessibilityAddTraits(picked != nil ? [.isButton, .isSelected] : .isButton)
         .accessibilityIdentifier("planPickDay")
+    }
+
+    /// A dot for each of the day's times, the one the number is about in blue: a second tap goes to the next.
+    private func dots(_ times: [PlanDateOptionDTO], shown: PlanDateOptionDTO?) -> some View {
+        HStack(spacing: 3) {
+            ForEach(times) { time in
+                Circle()
+                    .fill(time.id == shown?.id ? Theme.Color.primary600 : Theme.Color.appBorderStrong)
+                    .frame(width: 5, height: 5)
+            }
+        }
+        .padding(.bottom, 3)
     }
 
     /// The day's time that most can make, the earlier of two alike: its number is under the day.
