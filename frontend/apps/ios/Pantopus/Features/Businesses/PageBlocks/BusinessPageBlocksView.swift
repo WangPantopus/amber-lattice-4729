@@ -308,6 +308,7 @@ public struct BusinessPageBlocksView: View {
                         : "Every block is hidden, so visitors see an empty page.",
                     identifier: "businessPageBlocks.previewNote"
                 )
+                .centeredClearOfFold()
             } else {
                 ScrollView {
                     BusinessPageBlocksPreview(blocks: viewModel.blocks)

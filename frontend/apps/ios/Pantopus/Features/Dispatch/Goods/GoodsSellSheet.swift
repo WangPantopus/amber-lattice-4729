@@ -200,13 +200,17 @@ struct GoodsSellSheet: View {
             HStack(spacing: 6) {
                 ForEach(1...7, id: \.self) { day in
                     let on = model.pickupDays.contains(day)
-                    Button(Self.dayLetter(day)) {
+                    Button {
                         if on { model.pickupDays.remove(day) } else { model.pickupDays.insert(day) }
+                    } label: {
+                        Text(Self.dayLetter(day))
+                            .scaledFont(13, weight: .semibold)
+                            .foregroundStyle(on ? Theme.Color.appTextInverse : Theme.Color.appText)
+                            .frame(width: 38, height: 38)
+                            .background(on ? Theme.Color.primarySolid : Theme.Color.appSurfaceSunken, in: Circle())
+                            .pointerLift(cornerRadius: Radii.pill)
+                            .hitAreaOnBigScreens(horizontal: 3, vertical: 3)
                     }
-                    .scaledFont(13, weight: .semibold)
-                    .foregroundStyle(on ? Theme.Color.appTextInverse : Theme.Color.appText)
-                    .frame(width: 38, height: 38)
-                    .background(on ? Theme.Color.primarySolid : Theme.Color.appSurfaceSunken, in: Circle())
                     .buttonStyle(.plain)
                     .accessibilityLabel(Calendar.current.weekdaySymbols[day % 7])
                     .accessibilityAddTraits(on ? .isSelected : [])

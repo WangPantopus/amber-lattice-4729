@@ -81,6 +81,7 @@ public struct EditBusinessBannerLogoEditor: View {
                                 .environment(\.colorScheme, .light)
                         }
                     }
+                    .pointerCardHover()
             }
             .buttonStyle(.plain)
             .disabled(uploading != nil)

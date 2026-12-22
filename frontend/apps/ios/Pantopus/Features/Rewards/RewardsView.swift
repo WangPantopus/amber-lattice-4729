@@ -16,6 +16,8 @@ struct RewardsView: View {
     @State private var opened: String?
     /// The card it was opened from: a business can have two.
     @State private var openedCard: String?
+    /// The height the page has, for the middle of it while there is no card.
+    @State private var height: CGFloat = 0
     @Environment(\.openBeside) private var openBeside
     let onBack: @MainActor () -> Void
     let onOpenBusiness: @MainActor (String) -> Void
@@ -139,7 +141,12 @@ struct RewardsView: View {
                 if model.hasNothing { ActivityHubStartButtons().padding(.top, Spacing.s2) }
             }
             .padding(Spacing.s4)
+            // No card yet: one short column in the middle of a big screen. A phone's page, and one with cards, as wide as
+            // the page and from its top.
+            .frame(maxWidth: isShort ? 560 : .infinity)
+            .centeredClearOfFold(minHeight: isShort ? height : 0)
         }
+        .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height = $0 }
         .scrollDismissesKeyboard(.interactively)
         .refreshable { await model.load() }
         .accessibilityIdentifier("rewards.list")
@@ -152,6 +159,10 @@ struct RewardsView: View {
     private func cardLines(width: CGFloat) -> [[String]] {
         let columns = WideLayout.gridColumnCount(width: width - 2 * Spacing.s4, phone: 1, minimum: 280, spacing: Spacing.s3)
         return [shownCards.map(\.id), shownGifts.map(\.id)].flatMap { $0.inLines(of: columns) }
+    }
+
+    private var isShort: Bool {
+        WideLayout.isBigScreen && shownCards.isEmpty && shownGifts.isEmpty
     }
 
     private var shownCards: [LoyaltyCardDTO] {
