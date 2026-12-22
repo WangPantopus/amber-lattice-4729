@@ -64,21 +64,22 @@ struct NotificationMatrixTable<Reminders: View>: View {
     }
 
     private var channelNames: some View {
+        // Each row says its own channels; that SMS comes later is said here only.
         SchedulingTableRow(columns: columns) {
-            columnName("Event")
+            columnName("Event").accessibilityHidden(true)
         } values: {
-            columnName("Push").frame(maxWidth: .infinity)
-            columnName("Email").frame(maxWidth: .infinity)
+            columnName("Push").frame(maxWidth: .infinity).accessibilityHidden(true)
+            columnName("Email").frame(maxWidth: .infinity).accessibilityHidden(true)
             HStack(spacing: Spacing.s1) {
                 columnName("SMS")
                 Icon(.lock, size: 10, strokeWidth: 2.6, color: Theme.Color.appTextMuted)
                 Text("soon").font(.system(size: 11)).foregroundStyle(Theme.Color.appTextMuted)
             }
             .frame(maxWidth: .infinity)
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel("SMS, coming soon")
         }
         .padding(.vertical, 10)
-        // Each row says its own channels.
-        .accessibilityHidden(true)
     }
 
     private func columnName(_ name: String) -> some View {

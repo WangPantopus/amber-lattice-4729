@@ -55,9 +55,12 @@ struct SchedulingWideTable<Table: View, Stack: View>: View {
         .frame(minWidth: 0, maxWidth: .infinity, alignment: .leading)
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
         .readsPlaceHinge($hinge)
-        // The open Duo's reading column is narrower than two columns: ask for the window's width, as `WideColumns` does.
+        // An iPad's reading column that already holds two keeps its width. The open Duo's grows with the text, and only the
+        // whole window has a column on each side of the fold.
         .readableColumnWidens(
-            from: allowed && columnWidth < WideLayout.minimumScreenWidth ? WideLayout.minimumScreenWidth : .infinity
+            from: allowed && (!WideLayout.isPad || columnWidth < WideLayout.minimumScreenWidth)
+                ? WideLayout.minimumScreenWidth
+                : .infinity
         )
     }
 }
