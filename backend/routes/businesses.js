@@ -102,7 +102,7 @@ const {
 } = require('../services/businessClaim/internalEmail');
 const { trustFor } = require('../services/businessClaim/trust');
 const askForQuote = require('../services/quotes/askForQuote');
-const { withoutServerKeys, keepServerKeys } = require('../services/businessClaim/attributes');
+const { withoutServerKeys, teamAttributes, keepServerKeys } = require('../services/businessClaim/attributes');
 const businessReviews = require('../services/businessReviews');
 const { REVIEW_COLUMNS } = require('../utils/reviewColumns');
 const { loadChatPeople, chatPersonRow, reviewerRow } = require('../services/chatPeople');
@@ -1445,6 +1445,7 @@ function teamProfile(profile, mayChangeSettings) {
   if (!profile) return profile;
   const out = { ...profile };
   for (const field of INTERNAL_PROFILE_FIELDS) delete out[field];
+  if (out.attributes) out.attributes = teamAttributes(out.attributes);
   if (!mayChangeSettings && out.commerce_settings) {
     const { sms_alert_phone_e164: _number, ...settings } = out.commerce_settings;
     out.commerce_settings = settings;

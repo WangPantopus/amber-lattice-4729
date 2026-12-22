@@ -26,6 +26,18 @@ const INTERNAL = {
   avg_response_calc_at: '2026-12-01T00:00:00.000Z',
   founding_benefit_expires_at: '2027-06-01T00:00:00.000Z',
 };
+// The server's keys in the attributes name who answered a business-file line and keep what the owner hid.
+const ATTRIBUTES = {
+  price_level: '$$',
+  catalog_ids: { pantopus_id: 'place-1' },
+  claim: { method: 'phone', kyb: { stripe_legal_name: 'Made-up Holdings' } },
+  file_overrides: {
+    public_phone: {
+      state: 'hidden', value_before: '+13605550199', at: '2026-12-01T00:00:00.000Z', by: 'owner-account',
+    },
+    record: { response: { text: 'Renewed.', at: '2026-12-01T00:00:00.000Z', by: 'owner-account' } },
+  },
+};
 
 const app = express();
 app.use('/api/businesses', require('../routes/businesses'));
@@ -44,6 +56,7 @@ beforeEach(() => {
     is_published: true,
     founding_badge: true,
     ...INTERNAL,
+    attributes: ATTRIBUTES,
     commerce_settings: { ordering_enabled: true, sms_alert_enabled: true, sms_alert_phone_e164: NUMBER },
   }]);
   seedTable('BusinessTeam', ['owner', 'admin', 'staff'].map((role) => (
@@ -73,6 +86,10 @@ describe.each([['GET /:businessId', page], ['GET /:businessId/dashboard', dashbo
     const { body: { profile } } = await open(member);
     expect(profile).toMatchObject({ business_type: 'restaurant', is_published: true, founding_badge: true });
     expect(Object.keys(INTERNAL).filter((column) => column in profile)).toEqual([]);
+    // The apps read which business-file lines are hidden, and nothing else of the server's keys.
+    expect(profile.attributes).toEqual({
+      price_level: '$$', file_overrides: { public_phone: { state: 'hidden' }, record: {} },
+    });
   });
 });
 
@@ -82,6 +99,7 @@ test('someone outside the team gets none of the settings, nor the columns only t
   expect(res.body.profile.business_type).toBe('restaurant');
   expect(res.body.profile).not.toHaveProperty('commerce_settings');
   expect(Object.keys(INTERNAL).filter((column) => column in res.body.profile)).toEqual([]);
+  expect(res.body.profile.attributes).toEqual({ price_level: '$$' });
   expect(JSON.stringify(res.body)).not.toContain(NUMBER);
 
   expect((await dashboard('neighbor')).status).toBe(403);
