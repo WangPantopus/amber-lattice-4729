@@ -85,10 +85,10 @@ struct BeaconProfileBody: View {
         .padding(.top, isBeside ? Spacing.s0 : Spacing.s4)
     }
 
-    /// The tab drawn. Beside the panel, About is in it already, so someone who had it open sees the broadcasts there,
-    /// and About again when the page is one column.
+    /// The tab drawn. Beside the panel, one the strip hasn't got shows the broadcasts: About, which is in the panel (and
+    /// is open again when the page is one column), and Tiers once a refresh finds none.
     private var shownTab: BeaconProfileTab {
-        isBeside && selectedTab == .about ? .broadcasts : selectedTab
+        isBeside && !tabs.contains { $0.tab == selectedTab } ? .broadcasts : selectedTab
     }
 
     private var tabs: [BeaconProfileTabStrip.Tab] {

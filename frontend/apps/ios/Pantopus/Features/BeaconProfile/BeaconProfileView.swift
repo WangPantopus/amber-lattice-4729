@@ -116,6 +116,8 @@ public struct BeaconProfileView: View {
                     }
                 }
             },
+            // The banner and card move between the panel and the page: the same broadcast stays in view.
+            scrollPlace: WideLayout.mayBeBigScreen ? viewModel.scrollPlace : nil,
             header: {
                 BeaconProfileHeader(payload: payload, onOpenLink: onOpenLink) { identityActions(for: payload) }
             },

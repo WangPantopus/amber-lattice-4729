@@ -345,7 +345,8 @@ struct BeaconTiersSection: View {
                     Text(detail)
                         .pantopusTextStyle(.caption)
                         .foregroundStyle(Theme.Color.appTextSecondary)
-                        .lineLimit(2)
+                        // Side by side a card is narrower than a phone's: it says all of it there.
+                        .lineLimit(height == nil ? 2 : nil)
                 }
             }
             Spacer(minLength: Spacing.s0)
