@@ -56,6 +56,7 @@ public struct ReserveSlotSheet: View {
     @State private var noteToRecipient = ""
     @State private var errorMessage: String?
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     public init(
         selection: ReserveSheetSelection,
@@ -139,13 +140,13 @@ public struct ReserveSlotSheet: View {
         }
     }
 
-    /// The open dates for the calendar, on an iPad and the open Duo.
+    /// The train's dates for the calendar, on an iPad and a Duo (open: folded, the sheet has no room for it).
     private var calendarDays: ReserveOpenDays? {
-        WideLayout.isBigScreen && !dynamicTypeSize.isAccessibilitySize ? ReserveOpenDays(options) : nil
+        WideLayout.mayBeBigScreen && !dynamicTypeSize.isAccessibilitySize ? ReserveOpenDays(options, context: context) : nil
     }
 
     /// The first step on a big screen: the calendar stays in view while the dates beside it scroll, and a date picked
-    /// in one shows in the other.
+    /// in one shows in the other. Half the sheet each, so the open Duo's fold is between them.
     private func datesBesideCalendar(_ days: ReserveOpenDays) -> some View {
         HStack(alignment: .top, spacing: Spacing.s4) {
             ScrollView {
@@ -154,10 +155,16 @@ public struct ReserveSlotSheet: View {
                     stepTitle("Which date can you take?")
                     ReserveDateCalendar(days: days, slotId: $slotId)
                 }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.leading, Spacing.s5)
                 .padding(.vertical, Spacing.s5)
             }
             .scrollBounceBehavior(.basedOnSize)
-            .frame(width: ReserveDateCalendar.width)
+            .frame(
+                minWidth: TrainMonthCalendar.narrowest + Spacing.s5,
+                idealWidth: TrainMonthCalendar.narrowest + Spacing.s5,
+                maxWidth: .infinity
+            )
             ScrollViewReader { proxy in
                 ScrollView {
                     VStack(alignment: .leading, spacing: Spacing.s2) {
@@ -172,13 +179,12 @@ public struct ReserveSlotSheet: View {
                 .onAppear { if let slotId { proxy.scrollTo(slotId) } }
                 .onChange(of: slotId) { _, chosen in
                     guard let chosen else { return }
-                    withAnimation(.easeOut(duration: 0.2)) { proxy.scrollTo(chosen) }
+                    withAnimation(reduceMotion ? nil : .easeOut(duration: 0.2)) { proxy.scrollTo(chosen) }
                 }
             }
             // The narrowest a date reads well in; both fit a sheet from 540 pt.
             .frame(minWidth: 240, idealWidth: 240, maxWidth: .infinity)
         }
-        .padding(.leading, Spacing.s5)
     }
 
     // MARK: - Chrome

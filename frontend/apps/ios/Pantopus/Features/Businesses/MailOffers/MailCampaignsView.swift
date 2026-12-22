@@ -77,10 +77,10 @@ struct MailCampaignsView: View {
     private var page: some View {
         VStack(spacing: Spacing.s0) {
             ContentDetailTopBar(title: "Mail & Offers", onBack: onBack, action: nil)
-            if WideLayout.mayBeBigScreen {
+            // With no numbers to open yet the list keeps the middle of the page.
+            if WideLayout.mayBeBigScreen, hasRows {
                 ListBesideDetail(
                     opened: $openedBeside,
-                    hasRows: hasRows,
                     onItemChanged: { Task { await viewModel.refresh() } },
                     list: { beside in list(beside: beside) },
                     detail: { id in numbers(of: id) },
@@ -137,10 +137,11 @@ struct MailCampaignsView: View {
         return []
     }
 
-    /// False once there is nothing to pick: no mail yet, or the list couldn't be read.
+    /// There are numbers to open, or the list is still being read; not with drafts alone, which open in the composer.
     private var hasRows: Bool {
         switch viewModel.state {
-        case .loading, .loaded: true
+        case .loading: true
+        case let .loaded(campaigns): campaigns.contains { !opensInComposer($0) }
         case .empty, .error: false
         }
     }
@@ -246,10 +247,14 @@ struct MailCampaignsView: View {
         return EmptyState.CTA(title: "Send local mail") { openComposer(draft: nil) }
     }
 
+    /// A draft opens in the composer again; so does one whose payment was started and never finished. The composer
+    /// reads the campaign itself and fills every field from it.
+    private func opensInComposer(_ campaign: MailCampaignDTO) -> Bool {
+        canManage && (campaign.status == "draft" || campaign.status == "funding_pending")
+    }
+
     private func open(_ campaign: MailCampaignDTO, beside: Bool) {
-        // A draft opens in the composer again; so does one whose payment was started and never finished. The composer
-        // reads the campaign itself and fills every field from it.
-        if campaign.status == "draft" || campaign.status == "funding_pending", canManage {
+        if opensInComposer(campaign) {
             openComposer(draft: campaign)
         } else if beside {
             openedBeside = campaign.id

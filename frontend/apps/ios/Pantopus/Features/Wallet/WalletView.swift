@@ -45,7 +45,6 @@ public struct WalletView: View {
     @State private var scannedLink: URL?
     /// Wave 4 (Step 6b): non-nil when the person received 2+ service payments and has no business page yet.
     @State private var walletBusinessPromptCount: Int?
-    @State private var walletPromptDismissed = UserDefaults.standard.bool(forKey: "pantopus.wave4.walletPromptDismissed")
     private let onBack: () -> Void
     private let onOpenHistory: () -> Void
     private let onOpenTaxDocs: () -> Void
@@ -56,6 +55,10 @@ public struct WalletView: View {
 
     /// Pay's "A business": "Order, book & shop"; nil leaves the row out.
     private let onOpenOrderBookShop: (() -> Void)?
+    /// The saved cards and the receipts, under the balance; nil leaves the rows out (a Wallet shown outside the Place
+    /// stack).
+    private let onOpenPaymentMethods: (() -> Void)?
+    private let onOpenReceipts: (() -> Void)?
 
     /// What opens after the connection picker closes.
     private enum AfterPicker {
@@ -72,10 +75,14 @@ public struct WalletView: View {
         onSeeAllActivity: @escaping () -> Void = {},
         onOpenInvoices: @escaping () -> Void = {},
         onOpenInvoice: ((String) -> Void)? = nil,
-        onOpenOrderBookShop: (() -> Void)? = nil
+        onOpenOrderBookShop: (() -> Void)? = nil,
+        onOpenPaymentMethods: (() -> Void)? = nil,
+        onOpenReceipts: (() -> Void)? = nil
     ) {
         _viewModel = State(initialValue: viewModel)
         self.onOpenOrderBookShop = onOpenOrderBookShop
+        self.onOpenPaymentMethods = onOpenPaymentMethods
+        self.onOpenReceipts = onOpenReceipts
         self.onOpenInvoice = onOpenInvoice
         self.onBack = onBack
         self.onOpenHistory = onOpenHistory
@@ -97,13 +104,6 @@ public struct WalletView: View {
     private var guardedBody: some View {
         VStack(spacing: Spacing.s0) {
             WalletTopBar(onBack: onBack, onOpenHistory: onOpenHistory)
-            // While the balance reads or can't be read, paying and asking still work. On a big screen the loading frame
-            // has them in its left column, where the loaded page does.
-            if !isLoaded, !(isLoading && WideLayout.mayBeBigScreen) {
-                payActions
-                    .padding(.horizontal, Spacing.s4)
-                    .padding(.top, Spacing.s3)
-            }
             content
         }
         .background(Theme.Color.appBg)
@@ -117,27 +117,25 @@ public struct WalletView: View {
             Task { await toPay.load() }
         }
         .sheet(isPresented: $showWithdrawSheet) { withdrawSheet }
-        .sheet(isPresented: pickerShown, onDismiss: openAfterPicker) {
-            if let picking {
-                PayWalletPersonPicker(
-                    mode: picking,
-                    onPicked: { model in
-                        afterPicker = .money(model)
-                        self.picking = nil
-                    },
-                    onScan: {
-                        afterPicker = .scan
-                        self.picking = nil
-                    },
-                    onClose: { self.picking = nil },
-                    onBusiness: onOpenOrderBookShop == nil ? nil : {
-                        afterPicker = .business
-                        self.picking = nil
-                    }
-                )
-                // A list of people to choose from: page-sized on an iPad, in a reading column.
-                .presentationSizingPageOnIPad()
-            }
+        .sheet(item: $picking, onDismiss: openAfterPicker) { mode in
+            PayWalletPersonPicker(
+                mode: mode,
+                onPicked: { model in
+                    afterPicker = .money(model)
+                    picking = nil
+                },
+                onScan: {
+                    afterPicker = .scan
+                    picking = nil
+                },
+                onClose: { picking = nil },
+                onBusiness: onOpenOrderBookShop == nil ? nil : {
+                    afterPicker = .business
+                    picking = nil
+                }
+            )
+            // A list of people to choose from: page-sized on an iPad, in a reading column.
+            .presentationSizingPageOnIPad()
         }
         .sheet(item: $personMoney) { model in
             PersonMoneySheet(
@@ -169,17 +167,6 @@ public struct WalletView: View {
         .onChange(of: viewModel.action) { _, newAction in handle(newAction) }
     }
 
-    private var isLoaded: Bool {
-        switch viewModel.state {
-        case .populated, .hold: true
-        case .loading, .error: false
-        }
-    }
-
-    private var isLoading: Bool {
-        if case .loading = viewModel.state { true } else { false }
-    }
-
     /// Pay · Request · Scan QR, then what is owed (spec 2.3).
     private var payActions: some View {
         VStack(alignment: .leading, spacing: Spacing.s0) {
@@ -189,20 +176,37 @@ public struct WalletView: View {
                 onScan: { scanning = true }
             )
             PayWalletToPayCard(model: toPay, onOpenInvoice: openInvoice, onSeeAll: onOpenInvoices)
-            if !walletPromptDismissed, let paidCount = walletBusinessPromptCount {
+            if let paidCount = walletBusinessPromptCount {
                 walletBusinessUpgradeCard(paidCount: paidCount)
             }
         }
     }
 
+    /// Where the business card's Dismiss is kept: for the account signed in, not for everyone who uses this phone.
+    private static var promptKey: String? {
+        guard case let .signedIn(user) = AuthManager.shared.state else { return nil }
+        return "pantopus.wave4.walletPromptDismissed.\(user.id)"
+    }
+
     private func loadBusinessUpgradePrompt() async {
-        guard !walletPromptDismissed else { return }
-        if let res = try? await APIClient.shared.request(
+        guard let key = Self.promptKey, !UserDefaults.standard.bool(forKey: key) else {
+            walletBusinessPromptCount = nil
+            return
+        }
+        guard let answer = try? await APIClient.shared.request(
             BusinessMapEndpoints.ownerPrompt(),
             as: BusinessOwnerPromptResponse.self
-        ), res.showWalletPrompt {
-            walletBusinessPromptCount = res.receivedPersonPayments
-        }
+        ) else { return }
+        let shows = answer.showWalletPrompt && !UserDefaults.standard.bool(forKey: key)
+        walletBusinessPromptCount = shows ? answer.receivedPersonPayments : nil
+    }
+
+    /// Everything on the page again: the balance, what is owed and the business card.
+    private func reread() async {
+        async let balance: Void = viewModel.refresh()
+        async let owed: Void = toPay.load()
+        async let prompt: Void = loadBusinessUpgradePrompt()
+        _ = await (balance, owed, prompt)
     }
 
     private func walletBusinessUpgradeCard(paidCount: Int) -> some View {
@@ -224,11 +228,12 @@ public struct WalletView: View {
                 }
                 Spacer(minLength: 0)
                 Button {
-                    walletPromptDismissed = true
-                    UserDefaults.standard.set(true, forKey: "pantopus.wave4.walletPromptDismissed")
+                    walletBusinessPromptCount = nil
+                    if let key = Self.promptKey { UserDefaults.standard.set(true, forKey: key) }
                 } label: {
                     Icon(.x, size: 16, strokeWidth: 2, color: Theme.Color.appTextSecondary)
                         .pointerHighlightsIcon()
+                        .hitArea(horizontal: 14, vertical: 14)
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel("Dismiss")
@@ -261,10 +266,6 @@ public struct WalletView: View {
         }
     }
 
-    private var pickerShown: Binding<Bool> {
-        Binding(get: { picking != nil }, set: { if !$0 { picking = nil } })
-    }
-
     private func openAfterPicker() {
         guard let next = afterPicker else { return }
         afterPicker = nil
@@ -278,20 +279,48 @@ public struct WalletView: View {
     private func openScannedLink() {
         guard let url = scannedLink else { return }
         scannedLink = nil
-        DeepLinkRouter.shared.handle(url: url)
+        // A person's own address, or a page only the web has: as when such a link is tapped outside the app.
+        guard !ProfileWebLink.openIfNeeded(url), !WebLinkFallback.openIfNeeded(url) else { return }
+        if case .unknown = DeepLinkRouter.shared.resolve(url: url) {
+            UIApplication.shared.open(url)
+        } else {
+            DeepLinkRouter.shared.handle(url: url)
+        }
     }
 
     @ViewBuilder private var content: some View {
         switch viewModel.state {
-        case .loading:
-            loadingShell
-        case let .populated(walletContent):
+        case let .populated(walletContent), let .hold(walletContent):
             loadedFrame(walletContent)
-        case let .hold(walletContent):
-            loadedFrame(walletContent)
-        case let .error(message):
-            errorShell(message)
+        case .loading, .error:
+            unloadedFrame
         }
+    }
+
+    /// While the balance reads or can't be read, paying and asking still work; the page scrolls and pulls to refresh.
+    /// In the loaded page's columns, so nothing moves when it arrives.
+    private var unloadedFrame: some View {
+        ScrollView {
+            PadSectionStack {
+                payActions
+                    .padding(.bottom, Spacing.s4)
+                    .walletColumn(.leading, order: -1)
+                if case let .error(message) = viewModel.state {
+                    errorShell(message)
+                        .padding(.top, Spacing.s8)
+                        .frame(maxWidth: .infinity)
+                        .walletColumn(.leading, order: 0)
+                } else {
+                    loadingShell
+                }
+            }
+            .walletMargins()
+            .padding(.top, Spacing.s3)
+            .padding(.bottom, Spacing.s8)
+        }
+        .refreshable { await Task { await reread() }.value }
+        .wideColumnsScreen()
+        .background(Theme.Color.appBg)
     }
 
     /// Whether the sections are in two columns now: an iPad window wide enough, or the open iPhone Duo held sideways
@@ -325,8 +354,11 @@ public struct WalletView: View {
                         .padding(.bottom, Spacing.s3)
                         .walletColumn(.leading, order: 0)
                 }
-                heroSection(content)
-                    .walletColumn(.leading, order: 1)
+                VStack(spacing: Spacing.s3) {
+                    heroSection(content)
+                    PayWalletLinks(onOpenPaymentMethods: onOpenPaymentMethods, onOpenReceipts: onOpenReceipts)
+                }
+                .walletColumn(.leading, order: 1)
                 // Invoices businesses sent you: the way back to one once its notification is gone.
                 section(overline: "Invoices") {
                     InvoicesRow(onTap: onOpenInvoices)
@@ -353,8 +385,20 @@ public struct WalletView: View {
                     }
                     .walletColumn(.trailing, order: 4)
                 }
-                section(overline: "Recent activity", action: "See all", onAction: onSeeAllActivity) {
-                    ActivityList(items: content.activity)
+                section(
+                    overline: "Recent activity",
+                    action: content.activity.isEmpty ? nil : "See all",
+                    onAction: onSeeAllActivity
+                ) {
+                    if content.activity.isEmpty {
+                        Text("No activity yet")
+                            .scaledFont(13.5)
+                            .foregroundStyle(Theme.Color.appTextSecondary)
+                            .padding(.vertical, Spacing.s2)
+                            .accessibilityIdentifier("walletNoActivity")
+                    } else {
+                        ActivityList(items: content.activity)
+                    }
                 }
                 .walletColumn(.trailing, order: 5)
                 payoutSection(content)
@@ -382,7 +426,7 @@ public struct WalletView: View {
         // RN keeps a `RefreshControl` on the wallet route (`app/wallet.tsx:50`)
         // — without it the balance can only be re-read by leaving and
         // re-entering the screen.
-        .refreshable { await viewModel.refresh() }
+        .refreshable { await Task { await reread() }.value }
         .background(Theme.Color.appBg)
     }
 
@@ -569,34 +613,20 @@ public struct WalletView: View {
         content.canWithdraw ? 96 : 120
     }
 
-    private var loadingShell: some View {
-        ScrollView {
-            // In the loaded page's columns, so nothing moves when it arrives.
-            PadSectionStack {
-                if WideLayout.mayBeBigScreen {
-                    payActions
-                        .padding(.bottom, Spacing.s3)
-                        .walletColumn(.leading, order: -1)
-                }
-                Shimmer(height: 188, cornerRadius: Radii.xl + 2)
-                    .walletColumn(.leading, order: 0)
-                Shimmer(height: 220, cornerRadius: Radii.xl)
-                    .padding(.top, Spacing.s4)
-                    .walletColumn(.trailing, order: 1, trimsTop: Spacing.s4)
-                Shimmer(height: 66, cornerRadius: Radii.xl)
-                    .padding(.top, Spacing.s4)
-                    .walletColumn(.leading, order: 2)
-                Shimmer(height: 66, cornerRadius: Radii.xl)
-                    .padding(.top, Spacing.s4)
-                    .walletColumn(.trailing, order: 3)
-            }
-            .walletMargins()
-            .padding(.top, Spacing.s3)
-            .padding(.bottom, Spacing.s8)
-        }
-        .wideColumnsScreen()
-        .background(Theme.Color.appBg)
-        .accessibilityIdentifier("walletLoading")
+    /// The balance, the activity and two rows, on their way.
+    @ViewBuilder private var loadingShell: some View {
+        Shimmer(height: 188, cornerRadius: Radii.xl + 2)
+            .accessibilityIdentifier("walletLoading")
+            .walletColumn(.leading, order: 0)
+        Shimmer(height: 220, cornerRadius: Radii.xl)
+            .padding(.top, Spacing.s4)
+            .walletColumn(.trailing, order: 1, trimsTop: Spacing.s4)
+        Shimmer(height: 66, cornerRadius: Radii.xl)
+            .padding(.top, Spacing.s4)
+            .walletColumn(.leading, order: 2)
+        Shimmer(height: 66, cornerRadius: Radii.xl)
+            .padding(.top, Spacing.s4)
+            .walletColumn(.trailing, order: 3)
     }
 
     private func errorShell(_ message: String) -> some View {
@@ -604,7 +634,7 @@ public struct WalletView: View {
             icon: .alertCircle,
             headline: "Couldn't load wallet",
             subcopy: message,
-            cta: EmptyState.CTA(title: "Try again") { await viewModel.refresh() }
+            cta: EmptyState.CTA(title: "Try again") { await reread() }
         )
         .accessibilityIdentifier("walletError")
     }

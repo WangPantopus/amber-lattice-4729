@@ -332,6 +332,14 @@ struct HomeSchedulingRouteHost: View {
 
     @State private var path: [SchedulingRoute] = []
 
+    /// A form's own Close asks before what is filled in is dropped, which Done doesn't: Esc stays off there.
+    private var opensForm: Bool {
+        switch initialRoute {
+        case .findATimeSetup, .scheduleVisit: true
+        default: false
+        }
+    }
+
     var body: some View {
         NavigationStack(path: $path) {
             SchedulingRouter.destination(
@@ -342,6 +350,8 @@ struct HomeSchedulingRouteHost: View {
                 // iPad or the open Duo it is centered as it is when pushed in a tab (iPhones: no change).
                 .readableColumn()
                 .swipesBackFromEdge()
+                // Done's own key; a screen pushed from here goes back first.
+                .closesOnEscape("Done", enabled: !opensForm, perform: onDismiss)
                 .navigationDestination(for: SchedulingRoute.self) { route in
                     SchedulingRouter.destination(
                         for: route,

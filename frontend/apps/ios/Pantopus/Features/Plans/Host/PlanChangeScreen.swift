@@ -6,7 +6,8 @@
 //  when people are in and the start moves by more than 30 minutes (or a
 //  public plan moves to another place, with the H6 picker), the warning
 //  and a preview of the "Still coming?" push they'll get. The server sends
-//  it (`PATCH /api/plans/:id`).
+//  it (`PATCH /api/plans/:id`). In two columns on a big screen: the time, the
+//  warning and the push on one side, the rest of the plan on the other.
 //
 
 import SwiftUI
@@ -40,32 +41,29 @@ struct PlanChangeScreen: View {
     @State private var times = PlanTimesEdit()
     /// The gift exchange as the plan has it and as changed here (08-extras section 4).
     @State private var gift = PlanGiftEdit()
+    /// Everything as it was read, to tell whether something isn't saved.
+    @State private var opened: Fields?
 
     var body: some View {
         VStack(spacing: 0) {
-            PlanNavBar(title: "Change the time", leading: .back, onLeading: onBack)
+            PlanNavBar(title: "Change the time", plan: plan?.card.title, leading: .back, onLeading: onBack)
             ScrollView {
-                VStack(alignment: .leading, spacing: Spacing.s5) {
+                PlanPageSections(column: PlanPageWidth.dateColumn) {
                     if let card = plan?.card {
-                        if times.isPicking { PlanChangeTimesCard(edit: $times) } else { when(card) }
-                        if card.isBusiness {
-                            businessPlace(card)
-                            PlanChangeMoneyRows(card: card, business: business) // B2's price, B5's pay rows
-                            PlanChangeDealRow(card: card, business: business)
-                        } else if card.isOnline {
-                            PlanChangeOnlineLink(current: plan?.place?.link, newLink: $newLink)
-                        } else if card.placeKind != .home { place(card) }
-                        if card.changesRoom { PlanChangeRoomRows(room: $room, seatsTaken: card.goingCount) }
-                        if card.changesChipIn { PlanChipInFormCard(draft: $chipIn.draft, identifierPrefix: "planChangeChipIn") }
-                        if card.changesGift {
-                            PlanGiftFormCard(draft: $gift.draft, start: start, isDrawn: gift.isDrawn, identifierPrefix: "planChangeGift")
+                        Group { if times.isPicking { PlanChangeTimesCard(edit: $times) } else { when(card) } }
+                            .planPageSection(.leading, order: 0)
+                        details(card)
+                        Group {
+                            if asksStillComing(card) { warning(card) }
+                            if asksStillComing(card) { preview(card) }
                         }
-                        if asksStillComing(card) { warning(card) }
-                        if asksStillComing(card) { preview(card) }
+                        .planPageSection(.leading, order: 2, spacing: Spacing.s5)
                     } else {
-                        Shimmer(width: nil, height: 120, cornerRadius: Radii.xl)
+                        Shimmer(width: nil, height: 120, cornerRadius: Radii.xl).planPageSection(.leading, order: 0)
                     }
-                    if let error, plan == nil { PlanChangeErrorLine(text: error) }
+                    if let error, plan == nil {
+                        PlanChangeErrorLine(text: error).planPageSection(.leading, order: 3, spacing: Spacing.s5)
+                    }
                 }
                 .padding(.horizontal, Spacing.s4)
                 .padding(.top, Spacing.s2)
@@ -75,6 +73,7 @@ struct PlanChangeScreen: View {
         }
         .background(Theme.Color.appBg)
         .toolbar(.hidden, for: .navigationBar)
+        .tellsPlanPages(unsaved: opened != nil && opened != fields)
         .task { await load() }
         .sheet(item: $placeDraft) { draft in
             PlanPlacePicker(model: draft) {
@@ -84,6 +83,25 @@ struct PlanChangeScreen: View {
         }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("planChange")
+    }
+
+    /// Where it is, and what else this plan has: beside the time on a big screen.
+    private func details(_ card: PlanCardDTO) -> some View {
+        Group {
+            if card.isBusiness {
+                businessPlace(card)
+                PlanChangeMoneyRows(card: card, business: business) // B2's price, B5's pay rows
+                PlanChangeDealRow(card: card, business: business)
+            } else if card.isOnline {
+                PlanChangeOnlineLink(current: plan?.place?.link, newLink: $newLink)
+            } else if card.placeKind != .home { place(card) }
+            if card.changesRoom { PlanChangeRoomRows(room: $room, seatsTaken: card.goingCount) }
+            if card.changesChipIn { PlanChipInFormCard(draft: $chipIn.draft, identifierPrefix: "planChangeChipIn") }
+            if card.changesGift {
+                PlanGiftFormCard(draft: $gift.draft, start: start, isDrawn: gift.isDrawn, identifierPrefix: "planChangeGift")
+            }
+        }
+        .planPageSection(.trailing, order: 1, spacing: Spacing.s5)
     }
 
     private func place(_ card: PlanCardDTO) -> some View {
@@ -230,11 +248,13 @@ struct PlanChangeScreen: View {
             .planButton(.primary)
             .disabled(isSaving)
             .accessibilityIdentifier("planChangeSave")
+            .padBottomActionWidth()
             if let original = card.startsAtDate, !times.isPicking {
                 Button("Keep \(PlanFormat.time(original, calendar: PlanFormat.calendar(for: card.timezone)))", action: onBack)
                     .planButton(.text, size: .extraSmall)
             }
         }
+        .besideFold()
         .padding(.horizontal, Spacing.s4)
         .padding(.vertical, Spacing.s3)
         .background(Theme.Color.appSurface)
@@ -407,5 +427,35 @@ extension PlanChangeScreen {
         chipIn = PlanChipInEdit(card: detail.card)
         times = PlanTimesEdit(card: detail.card)
         gift = PlanGiftEdit(card: detail.card)
+        opened = fields
+    }
+
+    /// What the host can change here.
+    private struct Fields: Equatable {
+        let start: Date
+        let end: Date
+        let place: PlanPlaceOptionDTO?
+        let locationId: String?
+        let link: String?
+        let repeats: PlanRepeatChange?
+        let room: PlanRoomChange
+        let chipIn: PlanChipInDraft?
+        let times: PlanTimesEdit
+        let gift: PlanGiftDraft?
+    }
+
+    private var fields: Fields {
+        Fields(
+            start: start,
+            end: end,
+            place: newPlace,
+            locationId: newLocationId,
+            link: newLink,
+            repeats: repeating?.change,
+            room: room,
+            chipIn: chipIn.draft,
+            times: times,
+            gift: gift.draft
+        )
     }
 }

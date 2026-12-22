@@ -87,6 +87,8 @@ public struct FeedView: View {
     @State private var topSafeInset: CGFloat = 0
     /// Bumped by the "new posts" pill: the list scrolls back to the top.
     @State private var scrollToTopRequest = 0
+    /// The post an iPad's arrow keys have reached in the list (↑ ↓, ↩ opens it).
+    @State private var keyedPostId: String?
     /// Where the last feed screen for this view model left the reader, down the list: a fold or a turn rebuilt the
     /// feed, which goes back to that post (`returnToReadingPost`). Read once, as the screen is made.
     @State private var returnPostId: String?
@@ -559,6 +561,7 @@ public struct FeedView: View {
             .background(Capsule().fill(.regularMaterial))
             .shadow(color: .black.opacity(0.12), radius: 5, x: 0, y: 2)
             .contentShape(Capsule())
+            .pointerLift(cornerRadius: Radii.pill)
         }
         .buttonStyle(.plain)
         // Pulled down, it brings the header back too, as a tap does.
@@ -718,6 +721,7 @@ public struct FeedView: View {
                     Icon(.chevronLeft, size: 22, color: Theme.Color.appText)
                         .frame(width: 36, height: 36)
                         .hitArea(horizontal: 4, vertical: 4)
+                        .pointerHighlight(cornerRadius: Radii.md)
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel("Back")
@@ -745,6 +749,7 @@ public struct FeedView: View {
                     Icon(.filter, size: 18, color: Theme.Color.appText)
                         .frame(width: 36, height: 36)
                         .hitArea(horizontal: 4, vertical: 4)
+                        .pointerHighlight(cornerRadius: Radii.md)
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel("Filter posts")
@@ -802,6 +807,7 @@ public struct FeedView: View {
                         .background(active ? Theme.Color.primarySolid : Color.clear)
                         .clipShape(Capsule())
                         .contentShape(Capsule())
+                        .pointerHighlight(cornerRadius: Radii.pill)
                     }
                     .buttonStyle(.plain)
                     .accessibilityIdentifier("pulseViewModeSegment_\(mode.rawValue)")
@@ -857,6 +863,7 @@ public struct FeedView: View {
             Icon(.search, size: 19, color: Theme.Color.appText)
                 .frame(width: 36, height: 36)
                 .hitArea(horizontal: 4, vertical: 4)
+                .pointerHighlight(cornerRadius: Radii.md)
         }
         .buttonStyle(.plain)
         .accessibilityLabel("Search posts")
@@ -873,6 +880,7 @@ public struct FeedView: View {
                 Icon(.slidersHorizontal, size: 18, color: Theme.Color.appText)
                     .frame(width: 36, height: 36)
                     .hitArea(horizontal: 4, vertical: 4)
+                    .pointerHighlight(cornerRadius: Radii.md)
             }
             .buttonStyle(.plain)
             .accessibilityLabel("Pulse preferences")
@@ -938,6 +946,7 @@ public struct FeedView: View {
                             .fill(active ? Theme.Color.primaryInk : Color.clear)
                             .frame(height: 2)
                     }
+                    .pointerHighlight(cornerRadius: Radii.md)
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel(tab.toggleLabel)
@@ -983,6 +992,7 @@ public struct FeedView: View {
                     .frame(height: 26)
                     .background(active ? Theme.Color.primarySolid : Color.clear)
                     .clipShape(Capsule())
+                    .pointerHighlight(cornerRadius: Radii.pill)
                     .hitArea(vertical: 9)
                 }
                 .buttonStyle(.plain)
@@ -1021,6 +1031,7 @@ public struct FeedView: View {
                     Icon(.x, size: 13, color: Theme.Color.appTextMuted)
                         .frame(width: 28, height: 28)
                         .contentShape(Rectangle())
+                        .pointerHighlight(cornerRadius: Radii.md)
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel("Clear search")
@@ -1153,6 +1164,7 @@ public struct FeedView: View {
             .frame(height: 44)
             .background(Theme.Color.primarySolid)
             .clipShape(Capsule())
+            .pointerLift(cornerRadius: Radii.pill)
         }
         .buttonStyle(.plain)
         .accessibilityIdentifier(viewModel.quietTopic == nil ? "pulseEmptyCreatePost" : "pulseTopicShowAll")
@@ -1223,8 +1235,32 @@ public struct FeedView: View {
                 Task { await scrollBack(to: postId, proxy: proxy) }
             }
             .task { await returnToReadingPost(proxy) }
+            .arrowKeysMove(
+                selection: Binding(get: { keyedPlace(in: rows) }, set: { moveKeys(to: $0, in: rows) }),
+                through: rows.filter { !$0.actions.isSeeded }.map(\.id),
+                scrollingWith: proxy
+            ) { postId in
+                // Only a post that is marked opens, not the place the keys would start from.
+                if postId == keyedPostId { onOpenPost(postId) }
+            }
         }
         .accessibilityIdentifier("pulseFeedList")
+    }
+
+    /// Where the arrow keys go on from: the marked post or, before any is marked, the reader's place down the list, so
+    /// the first press never takes them back to the top.
+    private func keyedPlace(in rows: [PulsePostCardContent]) -> String? {
+        if let keyedPostId, rows.contains(where: { $0.id == keyedPostId }) { return keyedPostId }
+        guard !viewModel.readsFeedTop, let place = rows.firstIndex(where: { $0.id == viewModel.readingPostId }) else { return nil }
+        return rows[place...].first { !$0.actions.isSeeded }?.id
+    }
+
+    /// The marked post is where the reader is, for a turn or a fold that re-wraps the list, as if they had scrolled to it.
+    private func moveKeys(to postId: String?, in rows: [PulsePostCardContent]) {
+        keyedPostId = postId
+        guard let postId else { return }
+        viewModel.readingPostId = postId
+        viewModel.readsFeedTop = postId == rows.first?.id
     }
 
     /// Puts the reader's post back at the top of the list after a fold or a
@@ -1284,6 +1320,7 @@ public struct FeedView: View {
             .background(Theme.Color.primary600)
             .clipShape(Capsule())
             .pantopusShadow(.sm)
+            .pointerLift(cornerRadius: Radii.pill)
         }
         .buttonStyle(.plain)
         .padding(.top, Spacing.s2)
@@ -1403,7 +1440,11 @@ public struct FeedView: View {
         }
         return PulsePostCard(
             content: row,
-            onTap: { onOpenPost(row.id) },
+            onTap: {
+                // The keys go on from the post that was tapped.
+                if keyedPostId != nil { keyedPostId = row.id }
+                onOpenPost(row.id)
+            },
             onPickReaction: { emoji in run { await viewModel.pickReaction(postId: row.id, emoji: emoji) } },
             onRSVP: onRSVP,
             onOverflow: onOverflow,
@@ -1420,6 +1461,7 @@ public struct FeedView: View {
                 onQuote: beginQuote
             )
         )
+        .arrowKeyRing(keyedPostId == row.id)
         .opensInOwnWindow(seeded ? nil : row.windowLink)
         // The post opens out of this card and closes back into it.
         .itemZoomSource(.post, id: row.id)
@@ -1463,6 +1505,7 @@ public struct FeedView: View {
                     .frame(height: 44)
                     .background(Theme.Color.primarySolid)
                     .clipShape(Capsule())
+                    .pointerLift(cornerRadius: Radii.pill)
             }
             .buttonStyle(.plain)
             .accessibilityIdentifier("pulseFeedRetry")

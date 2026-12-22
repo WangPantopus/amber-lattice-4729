@@ -217,6 +217,7 @@ struct ReinventedPulsePanel<Header: View, Accessory: View, Content: View, Add: V
                 .opacity(folded ? 0 : 1)
                 .allowsHitTesting(!folded)
                 .accessibilityHidden(folded)
+                .keysRest(while: folded)
                 // Laid out at its rest height only: while the bottom handle is dragged the window's edge moves over it,
                 // and the list is laid out again once, when it is let go.
                 .frame(
@@ -378,6 +379,7 @@ extension ReinventedPulsePanel {
             Icon(right ? .chevronRight : .chevronLeft, size: 16, strokeWidth: 2.4, color: Theme.Color.appText)
                 .frame(width: ReinventedPulseColumns.peek, height: 44)
                 .contentShape(Rectangle())
+                .pointerHighlight(cornerRadius: Radii.md)
         }
         .buttonStyle(.plain)
         .frame(width: 44, height: 44, alignment: .trailing)
@@ -413,6 +415,7 @@ extension ReinventedPulsePanel {
             // 44 to the finger: the drawing at the edge, the rest inward.
             .frame(width: 44, alignment: awayRight ? .trailing : .leading)
             .contentShape(Rectangle())
+            .pointerLift(cornerRadius: Radii.lg)
         }
         .buttonStyle(.plain)
         .offset(x: awayRight ? area.size.width - 44 : 0, y: tabTop(in: area))

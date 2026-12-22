@@ -90,6 +90,9 @@ final class ChatQuoteBook {
     @ObservationIgnored private var lastAsk = 0
     @ObservationIgnored private var shownAsk: [String: Int] = [:]
     private(set) var busyQuoteId: String?
+    /// The whole quote open from this thread on a big screen. It belongs to the thread, not to one screen of it: in
+    /// Messages a fold or a narrower window rebuilds the screen, which shows it again.
+    @ObservationIgnored var openDetail: QuoteDetailTarget?
     /// Per quote, a job that wasn't called off because its refund didn't go through.
     private var problems: [String: QuoteRefundProblem] = [:]
 

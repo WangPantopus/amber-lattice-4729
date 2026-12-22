@@ -31,6 +31,7 @@ struct BookResourceView: View {
                 successBody(approval: approval)
             }
         }
+        .wideColumnsScreen()
         .background(Theme.Color.appBg)
         .navigationTitle(navTitle)
         .navigationBarTitleDisplayMode(.inline)
@@ -47,6 +48,7 @@ struct BookResourceView: View {
                 onSelect: { viewModel.applyAlternative($0) },
                 onPickAnotherTime: { viewModel.dismissConflict() }
             )
+            .dismissesOnEscape()
             .presentationDetentsFittingContentOnIPad([.medium, .large])
         }
         .alert("Couldn't book", isPresented: saveErrorPresented) {
@@ -76,8 +78,9 @@ struct BookResourceView: View {
                     forWhomSection.schedulingSection(.trailing, order: 2, spacing: Spacing.s3)
                     notesSection.schedulingSection(.trailing, order: 3, spacing: Spacing.s3)
                 }
-                .padding(Spacing.s3)
-                .padding(.bottom, Spacing.s6)
+                .wideColumnsMargins(Spacing.s3)
+                .padding(.top, Spacing.s3)
+                .padding(.bottom, Spacing.s3 + Spacing.s6)
             }
             stickyFooter
         }
@@ -242,10 +245,8 @@ struct BookResourceView: View {
         ) {
             Task { await viewModel.submit() }
         }
-        // On an iPad the buttons keep a button's width; half folded like a book, they sit beside the Duo's fold.
-        .padBottomActionWidth()
-        .besideFold()
-        .padding(.horizontal, Spacing.s4)
+        // Under the note, the form's last box, where it is in two columns.
+        .dockedAction(margin: Spacing.s4, underTrailingColumn: true, pageMargin: Spacing.s3)
         .padding(.top, Spacing.s2)
         .padding(.bottom, Spacing.s3)
         .background(Theme.Color.appSurface)
@@ -316,12 +317,16 @@ struct BookResourceView: View {
     }
 
     private var loadingBody: some View {
-        VStack(alignment: .leading, spacing: Spacing.s3) {
-            Shimmer(width: 200, height: 20)
-            Shimmer(height: 160, cornerRadius: Radii.lg)
-            Shimmer(height: 70, cornerRadius: Radii.lg)
+        // In the form's two columns where they fit; elsewhere one column in this order.
+        WideColumns {
+            Shimmer(width: 200, height: 20).schedulingSection(.leading, order: 0)
+            Shimmer(height: 160, cornerRadius: Radii.lg).schedulingSection(.leading, order: 1, spacing: Spacing.s3)
+            Shimmer(height: 70, cornerRadius: Radii.lg).schedulingSection(.trailing, order: 2, spacing: Spacing.s3)
+            SchedulingSplitOnly { Shimmer(height: 110, cornerRadius: Radii.lg).padding(.top, Spacing.s3) }
+                .schedulingSection(.trailing, order: 3, isFirst: true)
         }
-        .padding(Spacing.s3)
+        .wideColumnsMargins(Spacing.s3)
+        .padding(.vertical, Spacing.s3)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
     }
 

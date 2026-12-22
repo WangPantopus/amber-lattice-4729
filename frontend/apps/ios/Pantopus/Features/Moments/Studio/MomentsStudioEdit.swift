@@ -281,6 +281,7 @@ struct MomentsStudioEdit: View {
                 Icon(.x, size: 22, strokeWidth: 2.4, color: .white)
                     .frame(width: 44, height: 44)
                     .background(Circle().fill(Color.black.opacity(0.42)))
+                    .pointerHighlight(cornerRadius: Radii.pill)
                     .contentShape(Circle())
             }
             .buttonStyle(.plain)
@@ -299,6 +300,7 @@ struct MomentsStudioEdit: View {
                             .background(Circle().fill(Color.black.opacity(0.42)))
                     }
                     .contentShape(Rectangle())
+                    .pointerHighlight(cornerRadius: Radii.md)
                 }
                 .buttonStyle(.plain)
                 .accessibilityIdentifier("moments.edit.rail.stamps")
@@ -373,6 +375,7 @@ struct MomentsStudioEdit: View {
                 .background(Capsule().fill(on ? Color.white : Color.white.opacity(0.12)))
                 .overlay(Capsule().strokeBorder(Color.white.opacity(on ? 0 : 0.3), lineWidth: 1))
                 .contentShape(Capsule())
+                .pointerHighlight(cornerRadius: Radii.pill)
         }
         .buttonStyle(.plain)
         .accessibilityAddTraits(on ? [.isButton, .isSelected] : .isButton)
@@ -433,6 +436,7 @@ struct MomentsStudioEdit: View {
             .frame(minHeight: 52)
             .background(Capsule().fill(Theme.Color.primary600.opacity(model.changed ? 1 : 0.45)))
             .contentShape(Capsule())
+            .pointerHighlight(cornerRadius: Radii.pill)
         }
         .buttonStyle(.plain)
         .disabled(!model.changed || model.isSaving)

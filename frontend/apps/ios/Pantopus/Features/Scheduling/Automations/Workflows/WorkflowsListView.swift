@@ -60,6 +60,7 @@ struct WorkflowsListView: View {
         }
         .onAppear { if case .loaded = model.phase { Task { await model.refresh() } } }
         .refreshable { await model.refresh() }
+        .offersKeys(create: AppCommandAction(title: "New Workflow") { model.createWorkflow() })
         .sheet(isPresented: $model.showRemindersSheet, onDismiss: { model.remindersSheetDismissed() }, content: {
             DefaultRemindersView(owner: model.owner) { model.showRemindersSheet = false }
                 .presentationDetentsFittingContentOnIPad([.large], dragIndicator: .visible)
@@ -179,6 +180,7 @@ struct WorkflowsListView: View {
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
+                .cardRowKeysAndPointer(inset: 13)
                 .accessibilityIdentifier("workflows.defaultRemindersCard")
             }
         }
@@ -269,6 +271,7 @@ struct WorkflowsListView: View {
             }
         }
         .padding(.vertical, 11)
+        .cardRowKeysAndPointer(inset: 13)
         .opacity(model.isGated ? 0.5 : 1)
         .accessibilityIdentifier("workflows.row.\(workflow.id)")
     }

@@ -216,7 +216,7 @@ struct MomentsViewer: View {
         showsMenu || showsReport || showsBlock || confirmsDelete || session.profile != nil || session.isPaying
             || session.buying != nil
             || (session.showsSeenBy && !seenByBeside) || (session.paused && duo.pose == .table) || editing != nil
-            || model.guessCovers
+            || model.guessCovers || session.isUnderStudio
     }
 }
 

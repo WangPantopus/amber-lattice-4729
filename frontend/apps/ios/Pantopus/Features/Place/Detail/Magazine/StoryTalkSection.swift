@@ -17,6 +17,8 @@ struct StoryTalkSection: View {
     let talk: PulsePostDetailViewModel
     let story: AroundYouStoryCardDTO
     let style: StoryReaderStyle
+    /// The reply box got the keyboard.
+    let onWriting: @MainActor () -> Void
     let onOpenProfile: @MainActor (String) -> Void
     @FocusState private var composerFocused: Bool
     @State private var commentPendingDelete: String?
@@ -32,8 +34,14 @@ struct StoryTalkSection: View {
         }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("storyTalk")
-        .onChange(of: composerFocused) { _, focused in talk.isComposing = focused }
+        .onChange(of: composerFocused) { _, focused in
+            talk.isComposing = focused
+            if focused { onWriting() }
+        }
         .task { await giveKeyboardBack() }
+        // An open story's box is left alone when a reply went (`UnsentReplies.went`), as an open post's is.
+        .onAppear { talk.screens.screenDidAppear() }
+        .onDisappear { talk.screens.screenDidDisappear() }
         .confirmationDialog(
             "Delete this reply?",
             isPresented: Binding(get: { commentPendingDelete != nil }, set: { if !$0 { commentPendingDelete = nil } }),

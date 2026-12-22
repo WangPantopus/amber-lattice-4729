@@ -69,7 +69,14 @@ public extension View {
     /// folded like a book, with the fold down through the column, the column takes the larger page beside the fold
     /// (the left one) instead of running across it. Everywhere else the column is as before.
     func readableColumnBesideFold() -> some View {
-        preference(key: ReadableColumnBesideFoldKey.self, value: true)
+        preference(key: ReadableColumnBesideFoldKey.self, value: .always)
+    }
+
+    /// `readableColumnBesideFold()` for a shell that is one column on some of its screens and two on others (a wizard's
+    /// steps): only while nothing in it lays out columns of its own at the screen's width (`readableColumnWidens(from:)`,
+    /// which `WideColumns` uses by itself), since those take a side of the fold each.
+    func readableColumnBesideFoldWhereAlone() -> some View {
+        preference(key: ReadableColumnBesideFoldKey.self, value: .whereAlone)
     }
 
     /// For a page a hub keeps alive behind the one it shows (in a ZStack at opacity 0, so it keeps its state): while
@@ -80,7 +87,7 @@ public extension View {
             if hidden { value = nil }
         }
         .transformPreference(ReadableColumnBesideFoldKey.self) { value in
-            if hidden { value = false }
+            if hidden { value = .never }
         }
     }
 
@@ -167,12 +174,20 @@ private struct ReadableColumnWidensKey: PreferenceKey {
     }
 }
 
-/// Whether a screen inside the column keeps it beside a fold that runs down through it.
-private struct ReadableColumnBesideFoldKey: PreferenceKey {
-    static let defaultValue = false
+/// When a screen inside the column keeps it beside a fold that runs down through it.
+private enum ReadableColumnBesideFold: Int {
+    case never
+    /// While no part of the screen lays out its own columns.
+    case whereAlone
+    case always
+}
 
-    static func reduce(value: inout Bool, nextValue: () -> Bool) {
-        value = value || nextValue()
+private struct ReadableColumnBesideFoldKey: PreferenceKey {
+    static let defaultValue = ReadableColumnBesideFold.never
+
+    static func reduce(value: inout ReadableColumnBesideFold, nextValue: () -> ReadableColumnBesideFold) {
+        let next = nextValue()
+        if next.rawValue > value.rawValue { value = next }
     }
 }
 
@@ -194,7 +209,7 @@ private struct ReadableColumn: ViewModifier {
     /// larger text, so the lines keep about the same number of words.
     @ScaledMetric private var readableWidth: CGFloat
     @State private var widensFrom: CGFloat?
-    @State private var besideFold = false
+    @State private var besideFold = ReadableColumnBesideFold.never
     /// The Duo's fold while it is half folded across the screen, with the room to keep clear beside it; nil
     /// otherwise.
     @State private var fold: CGRect?
@@ -250,12 +265,14 @@ private struct ReadableColumn: ViewModifier {
     /// a screen kept beside the fold, in the larger page beside a fold that runs down through it (the leading one
     /// when they match, as `besideFold()` picks); none where the screen lays out its own columns.
     private func sideInsets(in width: CGFloat) -> (leading: CGFloat, trailing: CGFloat) {
-        if besideFold, let fold, fold.height > fold.width, fold.minX > 0, fold.maxX < width {
+        let widens = widensFrom.map { width >= $0 } ?? false
+        let keepsBesideFold = besideFold == .always || (besideFold == .whereAlone && !widens)
+        if keepsBesideFold, let fold, fold.height > fold.width, fold.minX > 0, fold.maxX < width {
             let page = fold.minX >= width - fold.maxX ? 0...fold.minX : fold.maxX...width
             let inset = sideInset(in: page.upperBound - page.lowerBound)
             return (page.lowerBound + inset, width - page.upperBound + inset)
         }
-        if let widensFrom, width >= widensFrom { return (0, 0) }
+        if widens { return (0, 0) }
         let inset = sideInset(in: width)
         return (inset, inset)
     }

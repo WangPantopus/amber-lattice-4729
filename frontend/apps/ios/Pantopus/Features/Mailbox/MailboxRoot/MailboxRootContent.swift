@@ -62,13 +62,16 @@ struct MailboxRootHeader: View {
 
     @ViewBuilder
     private var drawerRow: some View {
-        if WideLayout.isPad, viewModel.christmasCards?.improved == true {
-            // An iPad's Mail column with the round's switch on (cards on big screens): every chip whole, a little
-            // tighter or without their icons where they need it, and only then scrolling, so "Sent" never shows cut.
+        if WideLayout.mayBeBigScreen {
+            // The Mailbox's column on an iPad and on the open Duo's left half: every chip whole, a little tighter or
+            // without their icons where they need it, and only then scrolling, so "Sent" never shows cut. The closed Duo
+            // scrolls the row as a phone does.
             ViewThatFits(in: .horizontal) {
                 chips(.full)
-                chips(.tight)
-                chips(.bare)
+                if WideLayout.isBigScreen {
+                    chips(.tight)
+                    chips(.bare)
+                }
                 scrollingChips
             }
             .frame(maxWidth: .infinity, alignment: .leading)

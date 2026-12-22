@@ -271,6 +271,7 @@ struct MomentsStudioFrontBackEntry: View {
                                 .background(Circle().fill(Color.black.opacity(0.42)))
                         }
                         .contentShape(Rectangle())
+                        .pointerHighlight(cornerRadius: Radii.md)
                     }
                     .buttonStyle(.plain)
                     .accessibilityElement(children: .ignore)

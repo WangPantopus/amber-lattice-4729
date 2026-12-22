@@ -70,18 +70,12 @@ struct MailCampaignDashboardView: View {
         .onChange(of: viewModel.isUnavailable) { _, gone in
             if gone { onBack() }
         }
-        .confirmationDialog(
-            "End this campaign?",
-            isPresented: $confirmsEnd,
-            titleVisibility: .visible
-        ) {
-            Button("End & refund unused", role: .destructive) {
-                Task { await perform("end") }
-            }
-            Button("Keep it running", role: .cancel) {}
-        } message: {
-            Text("Delivery stops now and can\u{2019}t be started again. Every unspent dollar goes back to your card.")
-        }
+        .modifier(endQuestion(.screen))
+    }
+
+    /// "End this campaign?", from the screen on a phone and at its button on a big screen.
+    private func endQuestion(_ place: DialogPlace) -> MailCampaignEndQuestion {
+        MailCampaignEndQuestion(isAsked: $confirmsEnd, place: place) { Task { await perform("end") } }
     }
 
     /// Pause, resume or end, then the list beside it shows the new status.
@@ -96,9 +90,17 @@ struct MailCampaignDashboardView: View {
         switch viewModel.state {
         case .loading:
             VStack(alignment: .leading, spacing: Spacing.s3) {
-                Shimmer(height: 108, cornerRadius: Radii.lg)
-                Shimmer(height: 120, cornerRadius: Radii.lg)
-                Shimmer(height: 230, cornerRadius: Radii.lg)
+                // The columns the loaded page comes in.
+                WideColumns {
+                    Shimmer(height: 108, cornerRadius: Radii.lg)
+                        .placeColumn(.leading, order: 0)
+                    Shimmer(height: 120, cornerRadius: Radii.lg)
+                        .padding(.top, Spacing.s3)
+                        .placeColumn(.leading, order: 1)
+                    Shimmer(height: 230, cornerRadius: Radii.lg)
+                        .padding(.top, Spacing.s3)
+                        .placeColumn(.trailing, order: 2, trimsTop: Spacing.s3)
+                }
                 HStack(spacing: Spacing.s2) {
                     Shimmer(height: 84, cornerRadius: Radii.lg)
                     Shimmer(height: 84, cornerRadius: Radii.lg)
@@ -150,6 +152,8 @@ struct MailCampaignDashboardView: View {
             .padding(.top, Spacing.s3)
             .placeColumn(.trailing, order: 1, trimsTop: Spacing.s3)
         }
+        // VoiceOver reads both columns before what stands under them.
+        .accessibilityElement(children: .contain)
         if !isNote, metrics.budget != nil {
             MailDashboardKPIStrip(metrics: metrics)
             MailDashboardPaperCallout(metrics: metrics)
@@ -221,7 +225,28 @@ struct MailCampaignDashboardView: View {
                 .buttonStyle(.plain)
                 .disabled(viewModel.acting != nil)
                 .accessibilityIdentifier("mailOffers.dashboard.end")
+                .dialogsOpenHere { $0.modifier(endQuestion(.button("end"))) }
             }
+        }
+    }
+}
+
+/// Asked before a campaign is ended for good.
+private struct MailCampaignEndQuestion: ViewModifier {
+    @Binding var isAsked: Bool
+    let place: DialogPlace
+    let onEnd: @MainActor () -> Void
+
+    func body(content: Content) -> some View {
+        content.confirmationDialog(
+            "End this campaign?",
+            isPresented: place.isPresented(isAsked ? "end" : nil) { isAsked = false },
+            titleVisibility: .visible
+        ) {
+            Button("End & refund unused", role: .destructive) { onEnd() }
+            Button("Keep it running", role: .cancel) {}
+        } message: {
+            Text("Delivery stops now and can\u{2019}t be started again. Every unspent dollar goes back to your card.")
         }
     }
 }

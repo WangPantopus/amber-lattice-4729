@@ -183,10 +183,11 @@ struct WaitlistJoinSheet: View {
             // Design (Frame 2): "Leave waitlist" ghost CTA. There is no leave
             // endpoint yet (backend gap); the button closes the sheet for now.
             ExtrasGhostButton(title: "Leave waitlist") { onClose() }
+                .padBottomActionWidth()
                 .padding(.horizontal, Spacing.s4)
                 .padding(.bottom, Spacing.s5)
         }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .centeredClearOfFold()
         .padding(.horizontal, Spacing.s5)
     }
 
@@ -219,10 +220,11 @@ struct WaitlistJoinSheet: View {
             // Design (Frame 3): "Leave waitlist" ghost CTA. No leave endpoint
             // yet (backend gap); closes the sheet for now.
             ExtrasGhostButton(title: "Leave waitlist") { onClose() }
+                .padBottomActionWidth()
                 .padding(.horizontal, Spacing.s4)
                 .padding(.bottom, Spacing.s5)
         }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .centeredClearOfFold()
         .padding(.horizontal, Spacing.s5)
     }
 

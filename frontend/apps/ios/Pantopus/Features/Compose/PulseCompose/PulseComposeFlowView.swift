@@ -60,6 +60,16 @@ public final class PulseComposeSession {
         return held
     }
 
+    /// The composer is gone from the screen for good. Posted, or gone on as a Moment, that counts for nothing here.
+    func closed() {
+        let at: ReinventedMaking.Step = switch step {
+        case .targetPicker: .place
+        case .purposePicker: .purpose
+        case .draft: .form
+        }
+        studioDraft?.making?.closed(at: at)
+    }
+
     /// The post is going out: "Moment" waits. Taken then, the composer closed over a send that went on behind it, and
     /// the Studio offered the same picture and words again.
     fileprivate var isSending: Bool {
@@ -226,7 +236,7 @@ public struct PulseComposeFlowView: View {
                 ReinventedPostMomentBar {
                     // Never while the post is going out; and over more than a Moment takes, the form's own question
                     // first: the tap closed the composer as ✕ does, without the question ✕ asks.
-                    guard !current.isSending else { return }
+                    guard !current.isSending, ReinventedStudioPresenter.shared.hasRoomOrShowsIt() else { return }
                     if current.momentLeavesBehind { asksMomentSwitch = true } else { switchToMoment() }
                 }
             }
@@ -245,6 +255,8 @@ public struct PulseComposeFlowView: View {
 
     /// "Moment" on the bar: the composer closes and the Studio opens with the first picture and the words.
     private func switchToMoment() {
+        // A Moment is being made in another window: the words stay here, and the person is told.
+        guard ReinventedStudioPresenter.shared.hasRoomOrShowsIt() else { return }
         let held = current.heldForStudio
         current.dropPostLayers()
         onCancel()
@@ -292,6 +304,8 @@ public struct PulseComposeFlowView: View {
                 // Stamp, Play and Illuminate on the first photo: only on a composer the new Pulse's + opened.
                 if current.studioDraft != nil, editingPostId == nil, quoting == nil {
                     model.postLayers = replaced?.postLayers ?? ReinventedPostLayers()
+                    model.fromPulse = true
+                    model.making = current.studioDraft?.making
                 }
                 return model
             },
