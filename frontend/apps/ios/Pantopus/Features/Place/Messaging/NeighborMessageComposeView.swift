@@ -426,7 +426,7 @@ private struct SendBar: View {
             }
             .buttonStyle(.plain)
             .disabled(!enabled)
-            .sendsOnCommandReturn(enabled: enabled, perform: onSend)
+            .sendsOnCommandReturn(enabled: enabled, isSending: sending, perform: onSend)
             .padBottomActionWidth()
             HStack(spacing: 6) {
                 Icon(.eyeOff, size: 13, strokeWidth: 2, color: Theme.Color.appTextMuted)

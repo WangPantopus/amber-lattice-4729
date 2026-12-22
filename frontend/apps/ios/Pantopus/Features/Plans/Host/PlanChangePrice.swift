@@ -71,7 +71,7 @@ struct PlanChangePriceRow: View {
                     .planButton(.primary)
                     .disabled(isSaving)
                     .accessibilityIdentifier("planChangePriceSave")
-                    .sendsOnCommandReturn("Save", enabled: !isSaving, perform: save)
+                    .sendsOnCommandReturn("Save", isSending: isSaving, perform: save)
             }
             .padding(Spacing.s4)
             }

@@ -54,7 +54,7 @@ struct PlanAskSheet: View {
                 .planButton(.primary)
                 .disabled(!canSend || isSending)
                 .accessibilityIdentifier("planAskSend")
-                .sendsOnCommandReturn(enabled: canSend && !isSending, perform: send)
+                .sendsOnCommandReturn(enabled: canSend, isSending: isSending, perform: send)
             }
             .padding(.horizontal, Spacing.s4)
             .padding(.top, Spacing.s5)

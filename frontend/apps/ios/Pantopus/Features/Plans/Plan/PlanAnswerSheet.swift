@@ -162,18 +162,18 @@ struct PlanAnswerSheet: View {
         }
     }
 
+    private var inTitle: String {
+        card.isFull && prefill == nil ? "Join the waitlist" : "I'm in"
+    }
+
     private var buttons: some View {
         VStack(spacing: 10) {
             Button(action: sayIn) {
-                PlanButtonLabel(
-                    title: card.isFull && prefill == nil ? "Join the waitlist" : "I'm in",
-                    kind: .primary,
-                    isLoading: working == "in"
-                )
+                PlanButtonLabel(title: inTitle, kind: .primary, isLoading: working == "in")
             }
             .planButton(.primary)
             .accessibilityIdentifier("planAnswerIn")
-            .sendsOnCommandReturn(enabled: working == nil, perform: sayIn)
+            .sendsOnCommandReturn(inTitle, isSending: working != nil, perform: sayIn)
             ViewThatFits(in: .horizontal) {
                 HStack(spacing: 10) { maybeButton
                     cantButton
