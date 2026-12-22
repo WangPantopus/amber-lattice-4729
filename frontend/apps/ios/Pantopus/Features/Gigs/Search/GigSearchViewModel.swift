@@ -71,13 +71,14 @@ public final class GigSearchViewModel {
         latitude: Double? = nil,
         longitude: Double? = nil,
         radiusMiles: Double? = nil,
-        location: any LocationProviding = DeviceLocationProvider.shared
+        location: (any LocationProviding)? = nil
     ) {
         self.api = api
         self.latitude = latitude
         self.longitude = longitude
         self.radiusMiles = radiusMiles
-        self.location = location
+        // Not the parameter's default: Xcode 16.4's compiler crashes on `GigSearchView`'s own default, this model, with it.
+        self.location = location ?? DeviceLocationProvider.shared
         recentSearches = recents.load()
     }
 
