@@ -212,6 +212,7 @@ public struct BusinessProfileView: View {
                         Text("Undo")
                             .font(.system(size: 13.5, weight: .bold))
                             .foregroundStyle(Theme.Color.primary300)
+                            .pointerHighlightsWords()
                     }
                     .buttonStyle(.plain)
                 }
@@ -871,6 +872,7 @@ private struct BusinessProfileSections: View {
                     .font(.system(size: 11))
                     .foregroundStyle(Theme.Color.appTextMuted)
             }
+            .pointerHighlightsWords()
         }
         .buttonStyle(.plain)
         .accessibilityLabel(label)
@@ -989,7 +991,7 @@ struct BizSectionHeader: View {
                     .font(.system(size: 11.5, weight: .semibold))
                     .foregroundStyle(Theme.Color.business)
                 if let onSeeAll {
-                    Button { onSeeAll() } label: { words.hitArea(horizontal: 8, vertical: 14) }
+                    Button { onSeeAll() } label: { words.pointerHighlightsWords().hitArea(horizontal: 8, vertical: 14) }
                         .buttonStyle(.plain)
                         .accessibilityIdentifier("businessProfile.seeAll.\(title.lowercased())")
                 } else {
@@ -1146,6 +1148,7 @@ struct ServiceAreaCard: View {
                             Text(phoneNumber)
                                 .font(.system(size: 11.5, weight: .semibold))
                                 .foregroundStyle(Theme.Color.business)
+                                .pointerHighlightsWords()
                                 .hitArea(horizontal: 8, vertical: 12)
                         }
                         .buttonStyle(.plain)
@@ -1187,6 +1190,7 @@ struct ServiceAreaCard: View {
         .padding(.vertical, 7)
         .background(Theme.Color.businessBg)
         .clipShape(RoundedRectangle(cornerRadius: Radii.md, style: .continuous))
+        .pointerHighlight(cornerRadius: Radii.md)
         .accessibilityLabel("Directions")
     }
 }
@@ -1246,6 +1250,7 @@ private struct FloatingControls: View {
                 .frame(width: 34, height: 34)
                 .background(Theme.Color.appText.opacity(0.32))
                 .clipShape(Circle())
+                .pointerLift(cornerRadius: Radii.pill)
         }
         .buttonStyle(.plain)
         .accessibilityLabel(label)

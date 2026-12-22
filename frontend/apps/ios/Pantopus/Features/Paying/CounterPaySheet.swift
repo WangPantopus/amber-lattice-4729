@@ -225,6 +225,7 @@ struct CounterPaySheet: View {
                 .background(selected ? Theme.Color.primarySolid : Theme.Color.appSurface)
                 .clipShape(Capsule())
                 .overlay(Capsule().stroke(selected ? Color.clear : Theme.Color.appBorder, lineWidth: 1))
+                .pointerLift(cornerRadius: Radii.pill)
         }
         .buttonStyle(.plain)
         .accessibilityAddTraits(selected ? [.isButton, .isSelected] : .isButton)

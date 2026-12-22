@@ -244,6 +244,7 @@ private struct DispatchPhotoButton: View {
         if WideLayout.isBigScreen {
             Button { opened = DispatchOpenedPhoto(id: photo.id) } label: {
                 DispatchPhotoTile(photo: photo)
+                    .pointerLift(cornerRadius: Radii.md)
                     .contentShape(Rectangle())
             }
             .buttonStyle(.plain)

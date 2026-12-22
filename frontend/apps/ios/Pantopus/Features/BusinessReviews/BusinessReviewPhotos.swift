@@ -137,6 +137,7 @@ struct ReviewPhotoPicker: View {
             Icon(.x, size: 13, strokeWidth: 2.6, color: Theme.Color.appSurface)
                 .frame(width: 24, height: 24)
                 .background(Theme.Color.appText, in: Circle())
+                .pointerLift(cornerRadius: Radii.pill)
                 .hitArea(horizontal: 10, vertical: 10)
         }
         .buttonStyle(.plain)
@@ -170,6 +171,7 @@ struct ReviewPhotoRow: View {
                         }
                         .frame(width: 84, height: 84)
                         .clipShape(RoundedRectangle(cornerRadius: Radii.md, style: .continuous))
+                        .pointerLift(cornerRadius: Radii.md)
                         .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)

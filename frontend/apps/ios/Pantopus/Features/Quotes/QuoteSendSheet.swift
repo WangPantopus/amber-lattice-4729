@@ -185,6 +185,7 @@ struct QuoteSendSheet: View {
                             .frame(minHeight: 40)
                             .background(Theme.Color.appSurface, in: Capsule())
                             .overlay(Capsule().stroke(Theme.Color.appBorder, lineWidth: 1))
+                            .pointerLift(cornerRadius: Radii.pill)
                             .hitArea(vertical: 2)
                     }
                     .buttonStyle(.plain)
@@ -257,6 +258,7 @@ struct QuoteSendSheet: View {
                                 .padding(.horizontal, Spacing.s3)
                                 .frame(minHeight: 36)
                                 .background(Theme.Color.appSurfaceSunken, in: Capsule())
+                                .pointerHighlight(cornerRadius: Radii.pill)
                                 .hitArea(vertical: 4)
                         }
                         .buttonStyle(.plain)

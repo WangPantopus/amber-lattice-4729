@@ -133,6 +133,7 @@ struct EndorseSheet: View {
             .padding(.horizontal, Spacing.s4)
             .frame(minHeight: 50)
             .contentShape(Rectangle())
+            .pointerRowHover()
         }
         .buttonStyle(.plain)
         .disabled(model.changing != nil)
