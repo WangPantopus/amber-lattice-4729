@@ -111,6 +111,7 @@ struct TerminalStateView: View {
                             .font(.system(size: 13, weight: .bold))
                             .foregroundStyle(Theme.Color.primaryInk)
                     }
+                    .pointerHighlightsWords()
                 }
                 .buttonStyle(.plain)
                 .accessibilityIdentifier("scheduling.terminalState.bookAgain")
@@ -152,6 +153,9 @@ struct TerminalStateView: View {
 }
 
 // MARK: - Per-status affordances
+
+// The code's arrow, "Request a new link", "Notify me …" and "Get the app" do nothing yet, so they stay flat under the
+// pointer; the effect comes with their action.
 
 /// "Have a code?" inline access-code field + submit arrow (design `CodeInput`).
 /// View-only: the unlock round-trip is deferred backend.

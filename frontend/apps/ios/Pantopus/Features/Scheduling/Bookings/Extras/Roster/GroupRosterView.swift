@@ -231,6 +231,8 @@ struct GroupRosterView: View {
                     Icon(.chevronRight, size: 16, color: Theme.Color.appTextMuted)
                 }
                 .controlRowStyle()
+                .clickTakesAll()
+                .pointerCardHover(cornerRadius: Radii.lg + 2)
             }
             .buttonStyle(.plain)
 
@@ -243,6 +245,7 @@ struct GroupRosterView: View {
                         .frame(maxWidth: .infinity, alignment: .leading)
                     HStack(spacing: Spacing.s3) {
                         stepperButton(.minus) { Task { await viewModel.adjustCapacity(by: -1) } }
+                            .hoverEffectDisabled(viewModel.seatTotal <= max(viewModel.filled, 1))
                         Text("\(viewModel.seatTotal)")
                             .font(.system(size: 14, weight: .bold))
                             .monospacedDigit()
@@ -273,6 +276,8 @@ struct GroupRosterView: View {
                     RoundedRectangle(cornerRadius: Radii.md, style: .continuous)
                         .strokeBorder(Theme.Color.appBorder, lineWidth: 1)
                 )
+                .clickTakesAll()
+                .pointerHighlight(cornerRadius: Radii.md)
         }
         .buttonStyle(.plain)
     }
@@ -292,6 +297,7 @@ struct GroupRosterView: View {
             .background(SchedulingIdentityTheme.operationalPrimary)
             .clipShape(Capsule())
             .shadow(color: SchedulingIdentityTheme.operationalPrimary.opacity(0.34), radius: 10, y: 8)
+            .pointerLift(cornerRadius: Radii.pill)
         }
         .buttonStyle(.plain)
         .padding(.trailing, Spacing.s4)

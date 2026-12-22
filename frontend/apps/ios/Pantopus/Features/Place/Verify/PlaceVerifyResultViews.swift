@@ -181,6 +181,7 @@ struct PhoneCheckNoMatchView: View {
                         .foregroundStyle(Theme.Color.primaryInk)
                         .frame(maxWidth: .infinity, minHeight: 44)
                         .contentShape(Rectangle())
+                        .pointerRowHover(cornerRadius: Radii.md)
                 }
                 .buttonStyle(.plain)
                 .accessibilityIdentifier("fastCheck.notNow")
@@ -285,6 +286,7 @@ struct FastCheckRowList: View {
                         }
                         .padding(14)
                         .contentShape(Rectangle())
+                        .pointerRowHover()
                     }
                     .buttonStyle(.plain)
                     .accessibilityElement(children: .combine)

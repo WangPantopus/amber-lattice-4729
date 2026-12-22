@@ -53,8 +53,8 @@ public struct MailTranslationView: View {
         }
         .background(Theme.Color.appBg)
         // Original and translation side by side take a big iPad window's width beside the panel, instead of two narrow
-        // columns in the reading column; read on paper, the letter keeps the column's reading width. Asked for here,
-        // not in the panel's page: at the smallest text sizes the reading column is too narrow for the panel.
+        // columns in the reading column; read on paper, the letter keeps the column's reading width. The panel's page
+        // asks for the width on the open Duo, and where the reading column is too narrow for the panel.
         .readableColumnWidens(from: sideBySide && WideLayout.isPad ? WideLayout.minimumScreenWidth : .infinity)
         .offlineBanner(isOffline: !NetworkMonitor.shared.isOnline)
         .accessibilityIdentifier("mailTranslation")
@@ -79,77 +79,47 @@ public struct MailTranslationView: View {
         return false
     }
 
-    /// On an iPad page wide enough the letter (side by side or on paper) keeps the main column, and Pantopus's read,
-    /// the notes, the sender and the actions sit in a panel beside it.
+    /// The letter (side by side or on paper), then Pantopus's read, the notes, the sender and the actions. On a
+    /// big-screen page wide enough the letter keeps the main column, and the rest sits in a panel beside it, the actions
+    /// first.
     private func loaded(_ content: MailTranslationContent) -> some View {
-        MailPadPanelPage { panelWidth in
+        MailPadPanelPage { panel in
             ScrollView {
-                HStack(alignment: .top, spacing: WideLayout.gap) {
-                    VStack(alignment: .leading, spacing: Spacing.s4) {
-                        TranslationHeaderRow(categoryLabel: content.categoryLabel, time: content.timeLabel)
-                        if content.confirmed {
-                            TranslationConfirmBanner(stamp: content.confirmedStamp)
-                        }
-                        LanguageBadge(languages: content.languages, confirmed: content.confirmed)
-                        TranslationViewToggle(active: content.viewMode) { viewModel.selectViewMode($0) }
-                        body(for: content)
+                MailPanelColumns(panel: panel) {
+                    TranslationHeaderRow(categoryLabel: content.categoryLabel, time: content.timeLabel)
+
+                    if content.confirmed {
+                        TranslationConfirmBanner(stamp: content.confirmedStamp)
                     }
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    VStack(alignment: .leading, spacing: Spacing.s4) {
-                        actions(for: content)
-                        AIElfStripView(content: elfContent(content.elf))
-                            .accessibilityIdentifier("translation_elf")
-                        if !content.glossary.isEmpty {
-                            TranslatorNotes(notes: content.glossary)
-                        }
-                        TranslationSenderCard(sender: content.sender)
+
+                    LanguageBadge(languages: content.languages, confirmed: content.confirmed)
+
+                    TranslationViewToggle(active: content.viewMode) { viewModel.selectViewMode($0) }
+
+                    body(for: content)
+                } aside: {
+                    if panel != nil { actions(for: content) }
+
+                    AIElfStripView(content: elfContent(content.elf))
+                        .accessibilityIdentifier("translation_elf")
+
+                    // The translate route carries no glossary; the card only
+                    // appears when the payload actually has notes.
+                    if !content.glossary.isEmpty {
+                        TranslatorNotes(notes: content.glossary)
                     }
-                    .frame(width: panelWidth)
+
+                    TranslationSenderCard(sender: content.sender)
+
+                    if panel == nil { actions(for: content) }
                 }
-                .padding(.horizontal, WideLayout.margin)
+                .padding(.horizontal, panel?.margin ?? Spacing.s4)
                 .padding(.top, Spacing.s3)
                 .padding(.bottom, Spacing.s16)
+                .frame(maxWidth: .infinity, alignment: .leading)
             }
             .background(Theme.Color.appBg)
-        } narrow: {
-            phoneLoaded(content)
         }
-    }
-
-    private func phoneLoaded(_ content: MailTranslationContent) -> some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: Spacing.s4) {
-                TranslationHeaderRow(categoryLabel: content.categoryLabel, time: content.timeLabel)
-
-                if content.confirmed {
-                    TranslationConfirmBanner(stamp: content.confirmedStamp)
-                }
-
-                LanguageBadge(languages: content.languages, confirmed: content.confirmed)
-
-                TranslationViewToggle(active: content.viewMode) { viewModel.selectViewMode($0) }
-
-                body(for: content)
-
-                AIElfStripView(content: elfContent(content.elf))
-                    .accessibilityIdentifier("translation_elf")
-
-                // The translate route carries no glossary; the card only
-                // appears when the payload actually has notes.
-                if !content.glossary.isEmpty {
-                    TranslatorNotes(notes: content.glossary)
-                }
-
-                TranslationSenderCard(sender: content.sender)
-
-                actions(for: content)
-            }
-            .padding(.horizontal, Spacing.s4)
-            .padding(.top, Spacing.s3)
-            .padding(.bottom, Spacing.s16)
-            .frame(maxWidth: .infinity, alignment: .leading)
-        }
-        .background(Theme.Color.appBg)
     }
 
     @ViewBuilder
@@ -246,6 +216,7 @@ private struct TranslationNav: View {
                         .foregroundStyle(Theme.Color.primaryInk)
                 }
                 .frame(minHeight: 44)
+                .contentShape(Rectangle())
                 .mailWordHighlight()
             }
             .buttonStyle(.plain)
@@ -356,24 +327,32 @@ private struct TranslationHeaderRow: View {
 
 // MARK: - Loading / error bodies
 
+/// Gray cards in the loaded page's shape: the letter, and the panel beside it where the page has one.
 private struct TranslationLoadingBody: View {
     var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: Spacing.s4) {
-                Shimmer(width: 180, height: 20, cornerRadius: Radii.sm)
-                Shimmer(height: 64, cornerRadius: Radii.xl)
-                Shimmer(height: 44, cornerRadius: Radii.lg)
-                Shimmer(height: 200, cornerRadius: Radii.xl)
-                Shimmer(height: 120, cornerRadius: Radii.xl)
-                Shimmer(height: 96, cornerRadius: Radii.xl)
-                Shimmer(height: 56, cornerRadius: Radii.lg)
+        MailPadPanelPage { panel in
+            ScrollView {
+                MailPanelColumns(panel: panel) { letter } aside: { aside }
+                    .padding(.horizontal, panel?.margin ?? Spacing.s4)
+                    .padding(.top, Spacing.s3)
+                    .frame(maxWidth: .infinity, alignment: .leading)
             }
-            .padding(.horizontal, Spacing.s4)
-            .padding(.top, Spacing.s3)
-            .frame(maxWidth: .infinity, alignment: .leading)
         }
         .background(Theme.Color.appBg)
         .accessibilityIdentifier("translation_loading")
+    }
+
+    @ViewBuilder private var letter: some View {
+        Shimmer(width: 180, height: 20, cornerRadius: Radii.sm)
+        Shimmer(height: 64, cornerRadius: Radii.xl)
+        Shimmer(height: 44, cornerRadius: Radii.lg)
+        Shimmer(height: 200, cornerRadius: Radii.xl)
+    }
+
+    @ViewBuilder private var aside: some View {
+        Shimmer(height: 120, cornerRadius: Radii.xl)
+        Shimmer(height: 96, cornerRadius: Radii.xl)
+        Shimmer(height: 56, cornerRadius: Radii.lg)
     }
 }
 
@@ -433,6 +412,8 @@ private struct ToastBanner: View {
             .clipShape(RoundedRectangle(cornerRadius: Radii.pill))
             // Dark under white words in dark mode too (appText is near white there).
             .environment(\.colorScheme, .light)
+            // Half folded like a book, the Duo shows it beside the fold rather than across it.
+            .besideFoldKeepingSize()
             .accessibilityLabel(message)
     }
 }

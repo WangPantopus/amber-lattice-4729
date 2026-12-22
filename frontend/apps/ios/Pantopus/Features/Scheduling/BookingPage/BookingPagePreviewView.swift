@@ -120,6 +120,7 @@ private struct BookingPreviewBar: View {
                     .frame(width: 26, height: 26)
                     .background(Theme.Color.appTextInverse.opacity(0.12))
                     .clipShape(Circle())
+                    .pointerLift(cornerRadius: Radii.pill)
             }
             .buttonStyle(.plain)
             .accessibilityLabel("Exit preview")

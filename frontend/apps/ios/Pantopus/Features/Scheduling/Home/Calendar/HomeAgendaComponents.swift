@@ -383,7 +383,7 @@ public struct HomeAgendaRowCard: View {
                 .accessibilityLabel(accessibilityLabel)
                 .accessibilityIdentifier("homeAgendaRow_\(item.id)")
         } else {
-            Button(action: onTap) { card }
+            Button(action: onTap) { card.pointerCardHover(cornerRadius: Radii.xl) }
                 .buttonStyle(.plain)
                 .accessibilityElement(children: .combine)
                 .accessibilityLabel(accessibilityLabel)

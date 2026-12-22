@@ -46,6 +46,12 @@ struct MailReadForYouNote: View {
     let isBill: Bool
     /// It shows two lines and "More" until opened, so the letter has the screen (plan Part 10).
     @State private var isOpen = false
+    @Environment(\.mailItemReadingArea) private var readingArea
+
+    /// On a big screen's page this tall and wide all of it shows from the start, with the letter still in view under it.
+    private var hasRoom: Bool {
+        WideLayout.isBigScreen && readingArea.size.width >= 420 && readingArea.size.height >= 700
+    }
 
     /// More than two lines' worth: the key facts, or a long summary.
     private var folds: Bool {
@@ -124,6 +130,10 @@ struct MailReadForYouNote: View {
                 .accessibilityHidden(true)
         }
         .rotationEffect(.degrees(-0.8))
+        // Open once, it stays open in a smaller window.
+        .onChange(of: hasRoom, initial: true) { _, roomy in
+            if roomy { isOpen = true }
+        }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("mailLetterNote")
     }

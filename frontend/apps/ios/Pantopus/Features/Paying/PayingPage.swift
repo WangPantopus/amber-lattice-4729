@@ -20,6 +20,7 @@ struct PayingPage<Content: View>: View {
     @ViewBuilder let content: () -> Content
 
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    @Environment(\.sheetIsFittedCard) private var isFittedCard
     /// The page's width, measured outside the reading column: what the page asks of the column never changes it.
     @State private var width: CGFloat = 0
     @State private var measured: Measured?
@@ -28,6 +29,10 @@ struct PayingPage<Content: View>: View {
     private struct Measured: Equatable {
         let width: CGFloat
         let hasTwoSides: Bool
+        /// The page's width changes a moment before its columns do.
+        let isBeside: Bool
+        /// A sheet as tall as its window becomes a card where the window is made wide.
+        let isFittedCard: Bool
     }
 
     var body: some View {
@@ -39,7 +44,7 @@ struct PayingPage<Content: View>: View {
                 .frame(maxWidth: .infinity)
                 .wideColumnsMargins(Spacing.s4)
                 .padding(.vertical, Spacing.s4)
-                .onGeometryChange(for: CGSize.self) { $0.size } action: { tell($0) }
+                .onGeometryChange(for: CGSize.self) { $0.size } action: { tell($0, isBeside: isBeside) }
         }
         .scrollDismissesKeyboard(.interactively)
         .background(Theme.Color.appBg)
@@ -61,9 +66,9 @@ struct PayingPage<Content: View>: View {
 
     /// The tallest it has been: an amount being typed takes the total away and brings it back with every key, and a
     /// card sized to what is shown would jump with it.
-    private func tell(_ shown: CGSize) {
+    private func tell(_ shown: CGSize, isBeside: Bool) {
         guard let contentHeight else { return }
-        let now = Measured(width: shown.width, hasTwoSides: hasTwoSides)
+        let now = Measured(width: shown.width, hasTwoSides: hasTwoSides, isBeside: isBeside, isFittedCard: isFittedCard)
         contentHeight.wrappedValue = measured == now ? max(contentHeight.wrappedValue, shown.height) : shown.height
         measured = now
     }
@@ -137,22 +142,50 @@ struct PayingSign<Action: View>: View {
     /// In a sheet, which is a card itself.
     var isInSheet = false
     @ViewBuilder let action: () -> Action
+    @Environment(\.sheetIsFittedCard) private var isFittedCard
+    /// What shows of the page at once, in a sheet as tall as its window.
+    @State private var pageHeight: CGFloat = 0
 
     /// The room in the shortest card a sheet is on an iPad (`quoteCardHeight(_:)`), under its bar and inside the page's
     /// margins: the sign stands in the middle of it.
-    private static var sheetHeight: CGFloat {
+    private static var cardHeight: CGFloat {
         272
     }
 
+    /// The page's own margins above and below the sign (`PayingPage`).
+    private static var pageInsets: CGFloat {
+        2 * Spacing.s4
+    }
+
+    /// The room the sign stands in the middle of, in a sheet on a big screen: the card's, or the sheet's own where it is as
+    /// tall as its window (the open Duo, a narrow iPad window). A card follows what it shows, so it isn't measured.
+    private var roomInSheet: CGFloat {
+        guard WideLayout.isBigScreen else { return 0 }
+        return isFittedCard ? Self.cardHeight : max(0, pageHeight - Self.pageInsets)
+    }
+
     var body: some View {
+        // A sheet stays one for as long as it is open, so this never changes under the sign.
+        if isInSheet {
+            sign
+                .centeredClearOfFold(minHeight: roomInSheet)
+                .background {
+                    Color.clear
+                        .containerRelativeFrame(.vertical)
+                        .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { pageHeight = $0 }
+                        .accessibilityHidden(true)
+                }
+        } else {
+            sign.shortPageCard(padding: Spacing.s5, pageInsets: Self.pageInsets)
+        }
+    }
+
+    private var sign: some View {
         VStack(alignment: .leading, spacing: Spacing.s4) {
             words
                 .accessibilityIdentifier(identifier)
             action()
         }
-        .frame(minHeight: isInSheet && WideLayout.isBigScreen ? Self.sheetHeight : nil)
-        // The page's own margins above and below it (`PayingPage`).
-        .shortPageCard(isOn: !isInSheet, padding: Spacing.s5, pageInsets: 2 * Spacing.s4)
     }
 
     @ViewBuilder private var words: some View {
@@ -160,7 +193,7 @@ struct PayingSign<Action: View>: View {
             VStack(spacing: Spacing.s3) {
                 Icon(icon, size: 40, color: ink)
                 Text(text)
-                    .font(.system(size: 16))
+                    .scaledFont(16)
                     .foregroundStyle(Theme.Color.appText)
                     .multilineTextAlignment(.center)
                     .fixedSize(horizontal: false, vertical: true)

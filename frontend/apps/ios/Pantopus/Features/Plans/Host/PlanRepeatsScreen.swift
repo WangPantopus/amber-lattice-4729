@@ -199,6 +199,7 @@ struct PlanRepeatDayButtons: View {
                         .background(Capsule().fill(on ? Theme.Color.primary600 : Color.clear))
                         .overlay(Capsule().strokeBorder(on ? Theme.Color.primary600 : Theme.Color.appTextSecondary, lineWidth: 1))
                         .contentShape(Capsule())
+                        .pointerLift(cornerRadius: Radii.pill)
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel(PlanRepeatRules.weekdayNames[weekday - 1])

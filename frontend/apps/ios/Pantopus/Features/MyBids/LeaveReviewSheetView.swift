@@ -131,6 +131,7 @@ public struct LeaveReviewSheetView: View {
                             color: isSelected ? Theme.Color.warning : Theme.Color.appBorderStrong
                         )
                         .frame(minWidth: 44, minHeight: 44)
+                        .contentShape(Rectangle())
                         .pointerHighlight(cornerRadius: Radii.md)
                     }
                     .buttonStyle(.plain)

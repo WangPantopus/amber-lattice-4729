@@ -12,7 +12,7 @@
 //  On an iPad and the open iPhone Duo, where both fit, the picker stays on the
 //  left and the picked chat opens beside it; until one is picked, what is being
 //  sent stands there (`ShareInSending`). Where only the picker fits, it is on
-//  one line under it.
+//  one line under it, and the picked chat lies over the list, a tap away.
 //
 
 import SwiftUI
@@ -50,14 +50,18 @@ struct ShareInChatFlow: View {
                 // The suggested chat's name is being read; it opens in a moment.
                 Theme.Color.appBg.ignoresSafeArea()
             } else if WideLayout.mayBeBigScreen {
-                ShareInPickerBesideChat(route: route, note: listsPeople ? "Pick who to send it to." : nil) { people }
+                ShareInPickerBesideChat(
+                    route: route,
+                    note: listsPeople ? "Pick who to send it to." : nil,
+                    onDone: picker.tapCancel
+                ) { people }
             } else {
                 people
             }
         }
         .task { await route.openNamedChat() }
-        // Esc is the picker's Cancel, until a chat is open.
-        .closesOnEscape("Cancel", enabled: route.picksChat, perform: onClose)
+        // Esc is the picker's Cancel until a chat is open, and its Done once what was shared has gone.
+        .closesOnEscape(route.isDone ? "Done" : "Cancel", enabled: route.picksChat || route.isDone) { picker.tapCancel() }
     }
 
     private var people: some View {
@@ -76,14 +80,21 @@ struct ShareInChatFlow: View {
 }
 
 /// A picker with the chat picked in it beside it, what was shared waiting in the chat's composer; what is being sent
-/// until one is picked. Where only one of them fits, the picker, and what is being sent on one line under it.
+/// until one is picked. Where only one of them fits, the picker, and what is being sent on one line under it; the chat
+/// picked lies over it then, with "Back to the list" for another, and stands beside it once there is room.
 struct ShareInPickerBesideChat<Picker: View>: View {
     @Bindable var route: ShareInChatRoute
     /// Under what is being sent, until something is picked; nil while there is nothing to pick.
     let note: String?
+    /// The picker's way out, once what was shared has gone.
+    let onDone: @MainActor () -> Void
     @ViewBuilder let picker: () -> Picker
     /// A name is being typed: the line under the picker leaves the room over the keyboard to who is found.
     @State private var keyboardIsUp = false
+    /// Both fit.
+    @State private var isBeside = false
+    /// The line's picture.
+    @State private var small: UIImage?
 
     var body: some View {
         ListBesideDetail(opened: $route.besideId) { beside in
@@ -92,10 +103,15 @@ struct ShareInPickerBesideChat<Picker: View>: View {
                 .environment(\.selectedConversationRowId, route.besideRow)
                 .safeAreaInset(edge: .bottom, spacing: Spacing.s0) {
                     if !beside, WideLayout.isBigScreen, !keyboardIsUp {
-                        ShareInSendingRow(attachments: route.attachments, text: route.text, firstFrames: route.firstFrames)
+                        ShareInSendingRow(
+                            attachments: route.attachments,
+                            text: route.text,
+                            firstFrames: route.firstFrames,
+                            picture: $small
+                        )
                     }
                 }
-                .onChange(of: beside, initial: true) { route.opensBeside = beside }
+                .onChange(of: beside, initial: true) { isBeside = beside }
                 .background { ShareInWaitingWatch(route: route) }
         } detail: { _ in
             if let chat = route.besideChat {
@@ -107,12 +123,33 @@ struct ShareInPickerBesideChat<Picker: View>: View {
         } placeholder: {
             ShareInSending(attachments: route.attachments, text: route.text, firstFrames: route.firstFrames, note: note)
         }
+        // Not on the closed Duo, where a picked chat takes the picker's place as on any phone.
+        .onChange(of: WideLayout.isBigScreen, initial: true) { _, isBig in route.opensBeside = isBig }
+        .overlay(alignment: .topTrailing) {
+            // Sent from the chat over the list: out from here, as beside it.
+            if route.isDone, route.besideId != nil, !isBeside { done }
+        }
         .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillShowNotification)) { _ in
             keyboardIsUp = true
         }
         .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillHideNotification)) { _ in
             keyboardIsUp = false
         }
+    }
+
+    /// Across from "Back to the list", in its bar.
+    private var done: some View {
+        Button(action: onDone) {
+            Text("Done")
+                .scaledFont(15, weight: .semibold)
+                .foregroundStyle(Theme.Color.primaryInk)
+                .padding(.horizontal, Spacing.s4)
+                .frame(minHeight: 44)
+                .contentShape(Rectangle())
+                .pointerHighlight(cornerRadius: Radii.sm)
+        }
+        .buttonStyle(.plain)
+        .accessibilityIdentifier("shareIn.done")
     }
 }
 
@@ -136,7 +173,9 @@ final class ShareInChatRoute {
     /// The chat open beside the picker on a big screen, and whose it is.
     private(set) var besideChat: ChatConversationViewModel?
     private var besideWho: InboxConversationDestination.Mode?
-    /// Whether a chat fits beside the picker now: the next one picked opens there.
+    /// The chats whose words were changed or added to: picked again, such a chat starts with its own draft.
+    private var changedIn: Set<InboxConversationDestination.Mode> = []
+    /// The next chat picked opens beside the picker, or over it where only one of them fits; else it takes its place.
     var opensBeside = false
     /// A chat was named and is being opened; false again if it can't be, and the picker shows.
     private(set) var opensNamedChat: Bool
@@ -223,7 +262,9 @@ final class ShareInChatRoute {
             counterparty: destination.counterparty,
             counterpartyAvatarURL: destination.avatarURL.flatMap(URL.init(string:)),
             currentUserId: user.id,
-            initialComposerText: text,
+            // Its own draft comes back only into an empty box, and goes with what is sent then: with the words put in
+            // anew it stayed behind, to be sent a second time later.
+            initialComposerText: changedIn.contains(destination.mode) ? "" : text,
             sharedAttachments: attachments
         )
         if beside {
@@ -239,9 +280,16 @@ final class ShareInChatRoute {
     /// was shared goes along, so it isn't left as a draft in every chat looked at; words changed or added there stay in
     /// that chat.
     func closeBeside() {
-        if let besideChat {
+        if let besideChat, let besideWho {
             attachments.forEach { besideChat.removeQueuedAttachment(id: $0.id) }
             if !text.isEmpty, besideChat.composerText == text { besideChat.composerText = "" }
+            if besideChat.composerText.isEmpty {
+                changedIn.remove(besideWho)
+            } else {
+                changedIn.insert(besideWho)
+                // At once: it may be picked again in a moment.
+                besideChat.preserveComposerDraft()
+            }
         }
         besideChat = nil
         besideWho = nil

@@ -339,6 +339,7 @@ private struct EquityCalculator: View {
                             PlaceChevron()
                         }
                     }
+                    .pointerCardHover(cornerRadius: Radii.xl)
                 }
                 .buttonStyle(.plain)
             case .form:

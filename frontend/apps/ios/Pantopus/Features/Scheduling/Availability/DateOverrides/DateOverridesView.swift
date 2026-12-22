@@ -174,6 +174,7 @@ struct DateOverridesView: View {
                     Icon(.chevronLeft, size: 17, color: Theme.Color.appTextSecondary)
                         .frame(width: isRoomy ? 44 : 28, height: isRoomy ? 44 : 28)
                         .contentShape(Rectangle())
+                        .pointerHighlight(cornerRadius: Radii.md)
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel("Previous month")
@@ -183,6 +184,7 @@ struct DateOverridesView: View {
                     Icon(.chevronRight, size: 17, color: Theme.Color.appTextSecondary)
                         .frame(width: isRoomy ? 44 : 28, height: isRoomy ? 44 : 28)
                         .contentShape(Rectangle())
+                        .pointerHighlight(cornerRadius: Radii.md)
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel("Next month")
@@ -273,6 +275,8 @@ struct DateOverridesView: View {
             }
             .frame(height: dayHeight)
             .frame(maxWidth: .infinity)
+            .clickTakesAll()
+            .pointerHighlight()
         }
         .buttonStyle(.plain)
         .accessibilityLabel("Day \(day)\(hasOverride ? ", has override" : "")")
@@ -393,6 +397,7 @@ struct DateOverridesView: View {
                         .font(.system(size: 12, weight: .semibold))
                         .foregroundStyle(Theme.Color.primaryInk)
                 }
+                .pointerHighlightsWords()
             }
             .buttonStyle(.plain)
             .accessibilityLabel("Add a time block to this day")
@@ -415,6 +420,7 @@ struct DateOverridesView: View {
             .frame(height: 42)
             .background(Theme.Color.primary600)
             .clipShape(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
+            .pointerLift(cornerRadius: Radii.lg)
         }
         .buttonStyle(.plain)
         .disabled(!viewModel.canAddCustom)
@@ -442,6 +448,7 @@ struct DateOverridesView: View {
             .padding(.horizontal, Spacing.s1)
             .padding(.vertical, Spacing.s1)
             .contentShape(Rectangle())
+            .marginRowPointer()
         }
         .buttonStyle(.plain)
         .accessibilityIdentifier("scheduling.dateOverrides.rangeLink")
@@ -501,6 +508,7 @@ struct DateOverridesView: View {
                 .frame(height: 42)
                 .background(Theme.Color.primary600)
                 .clipShape(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
+                .pointerLift(cornerRadius: Radii.lg)
             }
             .buttonStyle(.plain)
             Spacer()
@@ -590,6 +598,8 @@ struct DateOverridesView: View {
             } label: {
                 Icon(.trash, size: 15, color: Theme.Color.appTextMuted)
                     .frame(width: 30, height: 30)
+                    .clickTakesAll()
+                    .pointerHighlight(cornerRadius: Radii.md)
             }
             .buttonStyle(.plain)
             .accessibilityLabel("Delete override for \(OverrideFormatting.displayDate(entry.date))")

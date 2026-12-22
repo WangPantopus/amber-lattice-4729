@@ -139,6 +139,7 @@ struct PlacePrivacyMirrorView: View {
                     .frame(width: 34, height: 34)
                     .background(Theme.Color.appSurface)
                     .clipShape(Circle())
+                    .pointerLift(cornerRadius: Radii.pill)
                     // A 44-pt target, the circle where it was (as `PlaceDetailHeader`).
                     .frame(width: 44, height: 44)
                     .contentShape(Rectangle())

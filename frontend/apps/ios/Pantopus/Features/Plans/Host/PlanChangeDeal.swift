@@ -35,7 +35,7 @@ struct PlanChangeDealRow: View {
                 Text.planOverline("Deal")
                 if deal?.canChange != false {
                     Button { editing = deal?.form.map { PlanDealDraft(form: $0, timezone: card.timezone) } ?? PlanDealDraft() } label: {
-                        PlanFormCard { line(chevron: true) }
+                        PlanFormCard { line(chevron: true) }.pointerCardHover(cornerRadius: Radii.xl)
                     }
                     .buttonStyle(.plain)
                     .accessibilityHint("Change the deal")

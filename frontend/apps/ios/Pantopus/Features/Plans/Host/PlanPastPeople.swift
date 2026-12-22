@@ -173,6 +173,7 @@ struct PlanPastPeopleEntry: View {
                         }
                     }
                     .contentShape(Rectangle())
+                    .pointerCardHover(cornerRadius: Radii.xl2)
                 }
                 .buttonStyle(.plain)
                 .accessibilityElement(children: .combine)
@@ -469,6 +470,7 @@ private struct PlanPastNames: View {
             }
             .padding(.vertical, 10)
             .contentShape(Rectangle())
+            .planRowInCard()
             .opacity(person.canInvite ? 1 : 0.5)
         }
         .buttonStyle(.plain)
@@ -476,25 +478,5 @@ private struct PlanPastNames: View {
         .accessibilityElement(children: .combine)
         .accessibilityAddTraits(model.isChosen(person) ? [.isButton, .isSelected] : .isButton)
         .accessibilityIdentifier("planPastPerson")
-    }
-}
-
-enum PlanPastLines {
-    /// "Nov 21 · 12 people".
-    static func planLine(_ plan: PlanPastPlanDTO) -> String {
-        let people = plan.count == 1 ? "1 person" : "\(plan.count) people"
-        return plan.dateText.isEmpty ? people : "\(plan.dateText) · \(people)"
-    }
-
-    static func via(_ via: PlanPastVia) -> String {
-        switch via {
-        case .pantopus: "On Pantopus"
-        case .email: "By email"
-        case .text: "Can only be reached by text"
-        }
-    }
-
-    static func sendTitle(_ count: Int) -> String {
-        count == 1 ? "Invite 1 person" : "Invite \(count) people"
     }
 }

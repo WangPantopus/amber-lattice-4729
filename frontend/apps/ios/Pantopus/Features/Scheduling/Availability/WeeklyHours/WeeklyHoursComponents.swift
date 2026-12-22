@@ -83,6 +83,7 @@ private struct DayCopyPopover: View {
                             .padding(.vertical, 7)
                             .frame(maxWidth: .infinity, alignment: .leading)
                             .contentShape(Rectangle())
+                            .pointerRowHover()
                         }
                         .buttonStyle(.plain)
                         .accessibilityLabel("\(Weekday.longName(weekday)), \(isChecked ? "checked" : "unchecked")")
@@ -104,6 +105,7 @@ private struct DayCopyPopover: View {
                     .frame(height: 34)
                     .background(Theme.Color.primarySolid)
                     .clipShape(RoundedRectangle(cornerRadius: Radii.md, style: .continuous))
+                    .pointerLift(cornerRadius: Radii.md)
             }
             .buttonStyle(.plain)
             .disabled(checkedDays.isEmpty)
@@ -235,6 +237,7 @@ struct WeekdayHoursRow: View {
             Icon(.copy, size: 15, color: Theme.Color.appTextMuted)
                 .frame(width: 30, height: 30)
                 .contentShape(Rectangle())
+                .pointerHighlight(cornerRadius: Radii.md)
         }
         .buttonStyle(.plain)
         .disabled(disabled)
@@ -259,6 +262,7 @@ struct WeekdayHoursRow: View {
                     .font(.system(size: 12, weight: .semibold))
                     .foregroundStyle(Theme.Color.primaryInk)
             }
+            .pointerHighlightsWords()
         }
         .buttonStyle(.plain)
         .accessibilityLabel("Add a time block to \(Weekday.longName(day.weekday))")
@@ -286,6 +290,7 @@ struct QuickDefaultButton: View {
                 RoundedRectangle(cornerRadius: Radii.md, style: .continuous)
                     .stroke(Theme.Color.primary200, lineWidth: 1)
             )
+            .pointerLift(cornerRadius: Radii.md)
         }
         .buttonStyle(.plain)
         .accessibilityLabel("Use 9 to 5, Monday to Friday")
@@ -488,6 +493,7 @@ struct SchedulingLinkRow: View {
                 Icon(.chevronRight, size: 16, color: Theme.Color.appTextMuted)
             }
             .contentShape(Rectangle())
+            .marginRowPointer()
         }
         .buttonStyle(.plain)
     }

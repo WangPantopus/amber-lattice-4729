@@ -27,6 +27,7 @@ public struct UniversalSearchView: View {
     /// back from a result (founder report 2026-10-29).
     @State private var focusedOnOpen = false
     @Environment(\.dynamicTypeSize) private var typeSize
+    @Environment(\.keysRest) private var keysRest
     /// The room the chips scroll in, for their margin.
     @State private var stripWidth: CGFloat = 0
     /// How many of the item cards stand in a line.
@@ -399,7 +400,8 @@ private extension UniversalSearchView {
 
     /// ↓ in the field: out of it, onto the first result.
     func goToResults() -> KeyPress.Result {
-        guard WideLayout.isBigScreen, case .loaded = viewModel.state, let first = keyLines.first?.first else { return .ignored }
+        guard WideLayout.isBigScreen, case .loaded = viewModel.state, let first = keyLines.first?.first,
+              TextEditingState.arrowMayLeaveField(keysRest: keysRest) else { return .ignored }
         fieldFocused = false
         keyRow = first
         return .handled

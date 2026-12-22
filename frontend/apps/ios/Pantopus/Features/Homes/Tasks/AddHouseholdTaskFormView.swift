@@ -125,6 +125,7 @@ public struct AddHouseholdTaskFormView: View {
                     }.disabled(viewModel.hasPendingSave || viewModel.isSaving)
                 }
             )
+            .livePreview { AddHouseholdTaskPreview(viewModel: viewModel) }
             .formShakeOnChange(of: viewModel.shakeTrigger)
             .accessibilityIdentifier("addHouseholdTaskFormShell")
             .sheet(isPresented: $showDueDatePicker) {

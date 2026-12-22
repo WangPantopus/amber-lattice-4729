@@ -108,12 +108,14 @@ struct BookingSlotCard: View {
 /// second one has the room.
 struct IntakeAnswersDisclosure: View {
     let answers: JSONValue?
+    /// Open in one column too: what the customer wrote is what the decision is about.
+    var startsOpen = false
     @Environment(\.wideColumnsSplit) private var split
     /// What the person chose; nil until they tap it.
     @State private var isOpen: Bool?
 
     private var expanded: Bool {
-        isOpen ?? split
+        isOpen ?? (startsOpen || split)
     }
 
     private var pairs: [(String, String)] {
@@ -153,6 +155,7 @@ struct IntakeAnswersDisclosure: View {
                     Icon(expanded ? .chevronUp : .chevronDown, size: 18, color: Theme.Color.appTextMuted)
                 }
                 .contentShape(Rectangle())
+                .marginRowPointer()
             }
             .buttonStyle(.plain)
             .disabled(pairs.isEmpty)
@@ -237,6 +240,7 @@ struct ReasonChipRow<Reason: Hashable>: View {
                         Capsule().strokeBorder(isOn ? Color.clear : Theme.Color.appBorder, lineWidth: 1)
                     )
                     .clipShape(Capsule())
+                    .pointerCardHover(cornerRadius: Radii.pill)
             }
             .buttonStyle(.plain)
         }
@@ -307,6 +311,7 @@ struct SheetCTAButton: View {
             .background(background)
             .clipShape(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
             .opacity(isEnabled ? 1 : 0.5)
+            .pointerLift(cornerRadius: Radii.lg)
         }
         .buttonStyle(.plain)
         .disabled(!isEnabled || isLoading)

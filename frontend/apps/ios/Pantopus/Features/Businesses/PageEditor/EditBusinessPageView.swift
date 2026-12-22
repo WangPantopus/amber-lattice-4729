@@ -151,6 +151,10 @@ public struct EditBusinessPageView: View {
         .onChange(of: viewModel.didClose) { _, closed in
             if closed { onClosed() }
         }
+        .onReceive(NotificationCenter.default.publisher(for: .businessOrderingChanged).receive(on: DispatchQueue.main)) { notice in
+            guard WideLayout.mayBeBigScreen, notice.object as? String == businessId else { return }
+            Task { await viewModel.refreshTakingOrders() }
+        }
         // The web's own Unpublish dialog, word for word (`SettingsTab.tsx`); Android says the same.
         .alert("Unpublish this page?", isPresented: $viewModel.showsUnpublishConfirm) {
             Button("Unpublish", role: .destructive) { Task { await viewModel.unpublish() } }

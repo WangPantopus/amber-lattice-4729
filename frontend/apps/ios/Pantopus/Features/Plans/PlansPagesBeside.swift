@@ -25,7 +25,8 @@
 //
 //  A page with a person's profile open beside its list needs more room than is
 //  left beside the plan on most iPads: for as long as the person is open the
-//  plan steps aside, and it is back when they are closed.
+//  plan steps aside, its name under the page's title, and it is back when they
+//  are closed.
 //
 
 import SwiftUI

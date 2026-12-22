@@ -17,6 +17,8 @@ struct PlaceRiskDetailContent: View {
     @State private var fridge: PlaceFridgeCardViewModel?
     /// The topic gone to from "At a glance", its card marked for a moment.
     @State private var marked: PlaceSectionID?
+    /// Takes the mark off again; going to another topic, or to the same one, starts it anew.
+    @State private var unmarking: Task<Void, Never>?
     /// VoiceOver goes to that card, too.
     @AccessibilityFocusState private var read: PlaceSectionID?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -105,9 +107,10 @@ struct PlaceRiskDetailContent: View {
         withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.3)) { proxy.scrollTo(PlaceRiskTopicCard.Anchor(id: id)) }
         marked = id
         read = id
-        Task { @MainActor in
+        unmarking?.cancel()
+        unmarking = Task { @MainActor in
             try? await Task.sleep(for: .seconds(2))
-            if marked == id { marked = nil }
+            if !Task.isCancelled { marked = nil }
         }
     }
 
@@ -401,6 +404,7 @@ private struct EmergencyChecklist: View {
                     .foregroundStyle(Theme.Color.appText)
                     .frame(maxWidth: .infinity, alignment: .leading)
             }
+            .pointerTextRowHover()
         }
         .buttonStyle(.plain)
         .accessibilityValue(checked.contains(item) ? "Ready" : "Not ready")

@@ -433,6 +433,7 @@ struct NotifMatrixRow: View {
             .padding(.horizontal, Spacing.s4)
             .padding(.vertical, 11)
             .contentShape(Rectangle())
+            .pointerRowHover()
         }
         .buttonStyle(.plain)
         .disabled(disabled || row.locked)

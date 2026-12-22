@@ -68,6 +68,7 @@ struct PlanHostAsSection: View {
             .padding(.vertical, 10)
             .frame(minHeight: 56)
             .contentShape(Rectangle())
+            .planRowInCard()
         }
         .buttonStyle(.plain)
         .accessibilityElement(children: .combine)
@@ -109,6 +110,7 @@ struct PlanBusinessWhereField: View {
                     avatarUrl: model.hostAs?.avatarUrl,
                     choosable: locations.count > 1
                 )
+                .placeCardHover(opens: locations.count > 1, isCard: true)
             }
             .buttonStyle(.plain)
             .accessibilityIdentifier("planBusinessLocation")
@@ -401,6 +403,7 @@ struct PlanBusinessPostedScreen: View {
             .padding(.vertical, 10)
             .frame(minHeight: 56)
             .contentShape(Rectangle())
+            .planRowInCard()
         }
         .buttonStyle(.plain)
         .accessibilityElement(children: .combine)

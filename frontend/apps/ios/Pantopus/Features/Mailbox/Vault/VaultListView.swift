@@ -9,7 +9,8 @@
 //  states) all come for free.
 //
 //  On a big screen wide enough the drawer's folders have their own column
-//  on the left, and the list shows the picked one's items.
+//  on the left, and the list shows the picked one's items; on the widest (an
+//  iPad held sideways) the piece picked there opens beside them.
 //
 
 import SwiftUI
@@ -17,6 +18,8 @@ import SwiftUI
 struct VaultListView: View {
     @State private var viewModel: VaultListViewModel
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    /// The tab's own screens, for a saved piece to open beside the list. None in the Mail tab, which has two halves.
+    @Environment(\.openBeside) private var openBeside
     @State private var width: CGFloat = 0
     @State private var hinge: PlaceHinge?
 
@@ -40,12 +43,15 @@ struct VaultListView: View {
         return HStack(spacing: Spacing.s0) {
             if beside {
                 VaultFolderColumn(viewModel: viewModel)
-                    .frame(width: ListBesideDetailWidth.list(in: width, hinge: hinge))
+                    .frame(width: foldersWidth)
                 Color.clear
                     .frame(width: ListBesideDetailWidth.foldGap(in: width, hinge: hinge))
                 Divider().background(Theme.Color.appBorderSubtle)
             }
             ListOfRowsView(dataSource: viewModel)
+                .opensBeside(openBeside, placeholder: "Pick a piece to read it here.") { row in
+                    [HubRoute.mailItemDetail(mailId: row.id)]
+                }
                 .id(viewModel.listResets)
                 .frame(maxWidth: .infinity)
         }
@@ -53,6 +59,20 @@ struct VaultListView: View {
         .readsPlaceHinge($hinge)
         .readableColumnWidens(from: allowed ? ListBesideDetailWidth.minimumScreenWidth : .infinity)
         .onChange(of: beside, initial: true) { _, beside in viewModel.showsFolders = beside }
+    }
+}
+
+extension VaultListView {
+    /// The folders' column where the saved items have the piece picked in them beside them: a sidebar's.
+    private static let foldersBesideTwo: CGFloat = 300
+    /// The narrowest window with all three (an iPad mini sideways: the list 360 pt, the piece 470). In a narrower one the
+    /// folders' wider column leaves the list less than it needs to open anything beside itself.
+    private static let threeColumns: CGFloat = 1080
+
+    /// A list's column, on the open Duo up to the fold; narrower where the piece picked shows too.
+    private var foldersWidth: CGFloat {
+        openBeside != nil && width >= Self.threeColumns
+            ? Self.foldersBesideTwo : ListBesideDetailWidth.list(in: width, hinge: hinge)
     }
 }
 

@@ -182,12 +182,15 @@ struct MailTaskLoadingView: View {
                     Spacer()
                     Shimmer(width: 90, height: 14)
                 }
-                Shimmer(height: 168, cornerRadius: Radii.xl)
-                Shimmer(height: 132, cornerRadius: Radii.xl)
-                Shimmer(height: 150, cornerRadius: Radii.xl)
-                Shimmer(height: 120, cornerRadius: Radii.xl)
+                MailLoadingColumns(spacing: 14) {
+                    Shimmer(height: 168, cornerRadius: Radii.xl)
+                    Shimmer(height: 132, cornerRadius: Radii.xl)
+                } trailing: {
+                    Shimmer(height: 150, cornerRadius: Radii.xl)
+                    Shimmer(height: 120, cornerRadius: Radii.xl)
+                }
             }
-            .padding(.horizontal, Spacing.s4)
+            .wideColumnsMargins(Spacing.s4)
             .padding(.top, Spacing.s3)
         }
         .accessibilityIdentifier("mailTask_loading")

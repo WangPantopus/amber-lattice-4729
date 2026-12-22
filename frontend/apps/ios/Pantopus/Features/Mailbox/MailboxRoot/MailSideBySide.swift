@@ -106,16 +106,31 @@ private struct MailPieceBackKey: EnvironmentKey {
     }
 }
 
+private struct MailHingeMarginKey: EnvironmentKey {
+    static var defaultValue: CGFloat {
+        0
+    }
+}
+
 extension EnvironmentValues {
+    /// How far the Duo's hinge reaches into the half beside the Mailbox, for what the Mailbox itself pushes there (an
+    /// offer, the Earn page): such a page pads its leading edge by it, as the split does for the pages it shows. 0 where
+    /// Mail has no hinge between two halves.
+    var mailHingeMargin: CGFloat {
+        get { self[MailHingeMarginKey.self] }
+        set { self[MailHingeMarginKey.self] = newValue }
+    }
+
     /// The piece open beside the Mailbox, outlined in its list; nil while the Mailbox stands alone.
     var openMailPieceId: String? {
         get { self[OpenMailPieceIdKey.self] }
         set { self[OpenMailPieceIdKey.self] = newValue }
     }
 
-    /// Whether a piece's page shows Back. Not where it's the page beside the Mailbox: the list is the way back.
+    /// Whether a piece's page shows Back. Not where it's the page beside the Mailbox or beside the Vault's list: the list
+    /// is the way back.
     var mailPieceShowsBack: Bool {
-        get { self[MailPieceShowsBackKey.self] }
+        get { self[MailPieceShowsBackKey.self] && !isOpenedBesideList }
         set { self[MailPieceShowsBackKey.self] = newValue }
     }
 
@@ -151,7 +166,8 @@ extension MailTopBarConfig {
             trust: trust,
             onBack: nil,
             trailingAction: trailingAction,
-            overflowItems: overflowItems
+            overflowItems: overflowItems,
+            title: title
         )
     }
 }
@@ -216,12 +232,16 @@ struct MailSplitView<Mailbox: View, Placeholder: View, Destination: View>: View 
                 .environment(\.openMailPieceId, path.openMailPieceId)
                 .environment(\.mailPaneIsEmpty, (path.searchingMail ? path.routes.dropFirst().first : path.routes.first) == nil)
                 .environment(\.mailListTakesKeys, path.onlyMailBesideMailbox)
+                .environment(\.mailHingeMargin, layout.hingeMargin)
                 .safeAreaPadding(.trailing, layout.hingeMargin)
         } detail: {
             RouteColumn(path: $path, skipping: path.searchingMail ? 1 : 0) { first in
                 Group {
                     if let first {
                         destination(first)
+                            // Another task, offer or package opened in this one's place is another page. Without a name of its
+                            // own it kept showing the first.
+                            .id(first)
                             .readableColumn()
                             .environment(\.mailPieceShowsBack, false)
                             .environment(\.mailBookletLayOpen, first.mailId.map { id in

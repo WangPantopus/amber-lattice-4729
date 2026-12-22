@@ -534,6 +534,7 @@ struct HubManageRows: View {
                     .padding(.horizontal, 14)
                     .padding(.vertical, 13)
                     .contentShape(Rectangle())
+                    .pointerRowHover()
                 }
                 .buttonStyle(.plain)
                 .disabled(readOnly)

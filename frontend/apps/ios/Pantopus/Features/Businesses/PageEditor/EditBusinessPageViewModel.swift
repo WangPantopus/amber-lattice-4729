@@ -283,6 +283,16 @@ public final class EditBusinessPageViewModel {
         if canEditProfile { await loadSections() }
     }
 
+    /// Orders for pickup were switched on or off elsewhere in the app: the page beside the editor is a shop, or a list of
+    /// services, by that. Nothing typed changes.
+    func refreshTakingOrders() async {
+        guard !localPreviewPersistenceEnabled, rest != nil else { return }
+        let generation = loadGeneration
+        let detail: BusinessDetailResponse? = try? await api.request(BusinessesEndpoints.business(businessId: businessId))
+        guard let detail, isCurrentLoad(generation) else { return }
+        rest?.takesOrders = detail.profile?.commerceSettings?.orderingEnabled == true
+    }
+
     private func clearAccess() {
         canEditProfile = false
         canEditLocation = false

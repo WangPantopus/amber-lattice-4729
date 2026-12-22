@@ -259,7 +259,11 @@ struct BookingQueueSteps: View {
 
     private func step(_ icon: PantopusIcon, label: String, to request: BookingDTO?) -> some View {
         Button {
-            if let request { inbox.openDetail(request) }
+            guard let request else { return }
+            inbox.openDetail(request)
+            // The page is made anew, this button with it: said, so nobody has to look for whose request it is now.
+            let place = inbox.queuePlace.map { "Request \($0.number) of \($0.count): " } ?? ""
+            AccessibilityNotification.Announcement("\(place)\(request.inviteeName ?? "Guest")").post()
         } label: {
             Icon(icon, size: 18, color: request == nil ? Theme.Color.appTextMuted.opacity(0.5) : Theme.Color.appText)
                 .frame(width: 34, height: 34)

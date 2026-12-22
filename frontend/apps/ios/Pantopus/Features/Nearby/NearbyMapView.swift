@@ -75,6 +75,7 @@ public struct NearbyMapView: View {
                                     entity: entity,
                                     isActive: loaded.selectedId == entity.id
                                 )
+                                .pointerLift(cornerRadius: Radii.pill)
                             }
                             .buttonStyle(.plain)
                             .accessibilityIdentifier("mapPin_\(entity.id)")
@@ -85,6 +86,7 @@ public struct NearbyMapView: View {
                                 zoomToCluster(cluster)
                             } label: {
                                 MapClusterDot(cluster: cluster)
+                                    .pointerLift(cornerRadius: Radii.pill)
                             }
                             .buttonStyle(.plain)
                             .accessibilityIdentifier("mapCluster_\(cluster.id)")
@@ -347,6 +349,7 @@ public struct NearbyMapView: View {
                         .foregroundStyle(Theme.Color.appTextStrong)
                     Icon(.chevronDown, size: 12, strokeWidth: 2.4, color: Theme.Color.appTextStrong)
                 }
+                .pointerHighlightsWords()
             }
             .buttonStyle(.plain)
             .accessibilityIdentifier("nearbySheetSort")
@@ -384,6 +387,7 @@ public struct NearbyMapView: View {
                         .frame(height: 38)
                         .background(Theme.Color.primarySolid)
                         .clipShape(Capsule())
+                        .pointerLift(cornerRadius: Radii.pill)
                 }
                 .buttonStyle(.plain)
             }

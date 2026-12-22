@@ -41,12 +41,11 @@ public struct BusinessCustomersView: View {
         } detail: { customer in
             history(customer, asSheet: false)
         } placeholder: {
-            Text("Pick someone to see what they bought, booked and joined.")
-                .scaledFont(15)
-                .foregroundStyle(Theme.Color.appTextSecondary)
-                .multilineTextAlignment(.center)
-                .padding(Spacing.s6)
-                .accessibilityIdentifier("customers.besidePlaceholder")
+            BesideListNote(
+                icon: .usersRound,
+                line: "Pick someone to see what they bought, booked and joined.",
+                identifier: "customers.besidePlaceholder"
+            )
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         .background(Theme.Color.appBg)

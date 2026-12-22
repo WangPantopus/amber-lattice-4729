@@ -17,6 +17,8 @@ public struct PostGigV1View: View {
     @State private var viewModel: PostGigV1ViewModel
     @State private var pickerItems: [PhotosPickerItem] = []
     @State private var showsPhotosPicker = false
+    /// Dropped photos are still being read: posting waits for them, or they would miss the task.
+    @State private var isAddingDropped = false
     private let onClose: @MainActor () -> Void
     private let onPosted: @MainActor (String) -> Void
 
@@ -35,7 +37,7 @@ public struct PostGigV1View: View {
             title: viewModel.screenTitle,
             leading: .back,
             rightActionLabel: viewModel.commitLabel,
-            isValid: viewModel.canAttemptSubmit,
+            isValid: viewModel.canAttemptSubmit && !isAddingDropped,
             isDirty: viewModel.isPostEnabled,
             isSaving: viewModel.state.isSubmitting,
             onClose: onClose,
@@ -43,8 +45,10 @@ public struct PostGigV1View: View {
         ) {
             content
         }
+        // On a big screen the task as helpers will see it stands beside the form.
+        .livePreview { PostGigV1Preview(viewModel: viewModel) }
         // Photos dragged in from another app beside it go where the photo button's do.
-        .acceptsDroppedPhotos(limit: photoRoom, enabled: photoRoom > 0) { photos in
+        .acceptsDroppedPhotos(limit: photoRoom, enabled: photoRoom > 0, isLoading: $isAddingDropped) { photos in
             photos.forEach { viewModel.addPhotoData($0.data) }
         }
         .task { await viewModel.load() }
@@ -438,6 +442,7 @@ private struct PostGigV1RadioRow: View {
                                 .foregroundStyle(Theme.Color.appText)
                         }
                         .frame(minHeight: 44)
+                        .contentShape(Rectangle())
                         .pointerHighlight(cornerRadius: Radii.md)
                     }
                     .buttonStyle(.plain)

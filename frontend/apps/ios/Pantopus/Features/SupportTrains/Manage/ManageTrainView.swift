@@ -877,6 +877,8 @@ public struct ManageTrainView: View {
                 // Dark under white words in dark mode too (appText is near white there).
                 .environment(\.colorScheme, .light)
                 .padding(.bottom, Spacing.s12)
+                // Half folded like a book, the Duo shows it beside the fold rather than across it.
+                .besideFoldKeepingSize()
                 .task(id: toast) {
                     try? await Task.sleep(nanoseconds: 2_500_000_000)
                     viewModel.acknowledgeToast()

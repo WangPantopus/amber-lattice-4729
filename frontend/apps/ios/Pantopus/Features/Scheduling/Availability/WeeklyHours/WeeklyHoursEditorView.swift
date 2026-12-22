@@ -192,6 +192,7 @@ struct WeeklyHoursEditorView: View {
             )
             .clipShape(RoundedRectangle(cornerRadius: Radii.md, style: .continuous))
             .contentShape(Rectangle())
+            .pointerCardHover(cornerRadius: Radii.md)
         }
         .buttonStyle(.plain)
         .disabled(viewModel.isSaving)
@@ -232,19 +233,20 @@ struct WeeklyHoursEditorView: View {
         }
     }
 
-    /// No overline in the design's links card (`<Card pillar="personal">` only).
+    /// No overline in the design's links card (`<Card pillar="personal">` only). On a big screen the rows say what is
+    /// so, in the website's words; a phone keeps the design's.
     private var linkGroup: some View {
         AvailabilityCard {
             SchedulingLinkRow(
                 icon: .calendarX,
                 title: "Date overrides & holidays",
-                subtitle: "None set"
+                subtitle: WideLayout.isBigScreen && viewModel.overrideCount > 0 ? "\(viewModel.overrideCount) set" : "None set"
             ) { viewModel.activeSheet = .dateOverrides }
             Divider().background(Theme.Color.appBorderSubtle)
             SchedulingLinkRow(
                 icon: .slidersHorizontal,
                 title: "Booking limits & notice rules",
-                subtitle: "Defaults"
+                subtitle: WideLayout.isBigScreen ? "Per event type" : "Defaults"
             ) { Task { await viewModel.openBookingLimits() } }
         }
     }

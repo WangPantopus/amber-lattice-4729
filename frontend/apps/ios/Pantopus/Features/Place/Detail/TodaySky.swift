@@ -245,7 +245,7 @@ struct TodaySkyHero: View {
     private func binsButton(_ note: SkyNote, action: @escaping () -> Void) -> some View {
         GeometryReader { proxy in
             Button(action: action) {
-                Color.clear.frame(width: 52, height: 44).contentShape(Rectangle())
+                Color.clear.frame(width: 52, height: 44).contentShape(Rectangle()).pointerHighlight()
             }
             .buttonStyle(.plain)
             .position(spots?.bins(count: note.bins.count) ?? TodaySkyGround.binsCenter(in: proxy.size, count: note.bins.count, home: home))

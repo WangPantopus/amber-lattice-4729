@@ -186,6 +186,7 @@ public struct ShareLinkSheet: View {
                             Icon(.arrowRight, size: 12, strokeWidth: 2.4, color: Theme.Color.warning)
                         }
                         .foregroundStyle(Theme.Color.warning)
+                        .pointerHighlightsWords()
                     }
                     .buttonStyle(.plain)
                 }
@@ -242,6 +243,7 @@ public struct ShareLinkSheet: View {
                 .background(copied ? Theme.Color.successSolid : Theme.Color.primarySolid)
                 .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
                 .pantopusShadow(PantopusShadow.md)
+                .pointerLift(cornerRadius: 10)
             }
             .buttonStyle(.plain)
             .accessibilityLabel(copied ? "Link copied" : "Copy link")
@@ -291,6 +293,8 @@ public struct ShareLinkSheet: View {
                     .font(.system(size: 10.5, weight: .semibold))
                     .foregroundStyle(Theme.Color.appTextStrong)
             }
+            .clickTakesAll()
+            .pointerHighlight()
         }
         .buttonStyle(.plain)
         .frame(maxWidth: .infinity)
@@ -405,6 +409,7 @@ public struct ShareLinkSheet: View {
                         .stroke(Theme.Color.primary100, lineWidth: 1)
                 )
                 .clipShape(RoundedRectangle(cornerRadius: 9, style: .continuous))
+                .pointerLift(cornerRadius: 9)
         }
         .buttonStyle(.plain)
         .accessibilityLabel(spoken)
@@ -477,6 +482,7 @@ public struct ShareLinkSheet: View {
                     .font(.system(size: 12.5, weight: .semibold))
                     .foregroundStyle(Theme.Color.error)
             }
+            .pointerHighlightsWords()
         }
         .buttonStyle(.plain)
         .frame(maxWidth: .infinity)
@@ -652,6 +658,7 @@ public struct ShareLinkSheet: View {
             )
             .clipShape(RoundedRectangle(cornerRadius: 11, style: .continuous))
             .pantopusShadow(PantopusShadow.sm)
+            .pointerLift(cornerRadius: 11)
         }
         .buttonStyle(.plain)
     }

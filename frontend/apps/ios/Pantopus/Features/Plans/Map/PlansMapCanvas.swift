@@ -59,6 +59,7 @@ struct PlansMapCanvas: View {
                     Annotation("", coordinate: marker.coordinate, anchor: .center) {
                         Button { onCluster(cluster) } label: {
                             PlanClusterView(count: cluster.count, kinds: cluster.kinds, badge: cluster.badge)
+                                .pointerLift(cornerRadius: Radii.pill)
                         }
                         .buttonStyle(.plain)
                         .accessibilityLabel(PlansPinSpeech.label(for: cluster))
@@ -162,6 +163,7 @@ struct PlansMapCanvas: View {
             onPin(pin)
         } label: {
             PlanPinView(look: look(for: pin))
+                .pointerLift(cornerRadius: Radii.pill)
         }
         .buttonStyle(.plain)
         .accessibilityLabel(

@@ -30,6 +30,9 @@ struct BusinessLocationsMap: View {
         }
     }
 
+    /// What a tap on a pin or a row does.
+    static let hintText = "Pick a location to see its address and hours."
+
     /// Whether there is anything to put on the map.
     static func shows(_ locations: [BusinessLocationDTO]) -> Bool {
         locations.contains { $0.location != nil }
@@ -64,7 +67,7 @@ struct BusinessLocationsMap: View {
     }
 
     private var hint: some View {
-        Text("Pick a location to change its address and hours.")
+        Text(Self.hintText)
             .scaledFont(14, weight: .semibold)
             .foregroundStyle(Theme.Color.appText)
             .multilineTextAlignment(.center)

@@ -217,6 +217,7 @@ struct PlaceResidencyPassSection: View {
             }
             .padding(.horizontal, 12)
             .padding(.vertical, 8)
+            .pointerRowHover(cornerRadius: Radii.md)
         }
         .buttonStyle(.plain)
         .overlay(alignment: .top) {
@@ -249,6 +250,7 @@ struct PlaceResidencyPassSection: View {
                                 )
                         )
                         .foregroundStyle(selected ? Theme.Color.primaryInk : Theme.Color.appTextSecondary)
+                        .pointerLift(cornerRadius: 9)
                 }
                 .buttonStyle(.plain)
             }
@@ -267,11 +269,14 @@ struct PlaceResidencyPassSection: View {
                     Text(message)
                         .font(.system(size: 13.5))
                         .foregroundStyle(Theme.Color.appTextMuted)
-                    Button("Try again") {
+                    Button {
                         Task { await vm.load() }
+                    } label: {
+                        Text("Try again")
+                            .font(.system(size: 13, weight: .semibold))
+                            .foregroundStyle(Theme.Color.primaryInk)
+                            .pointerHighlightsWords()
                     }
-                    .font(.system(size: 13, weight: .semibold))
-                    .foregroundStyle(Theme.Color.primaryInk)
                     .buttonStyle(.plain)
                 }
             }

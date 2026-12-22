@@ -123,13 +123,22 @@ struct MailCampaignsView: View {
         }
     }
 
-    private var placeholder: some View {
-        Text("Pick a campaign to see its numbers.")
-            .scaledFont(15)
-            .foregroundStyle(Theme.Color.appTextSecondary)
-            .multilineTextAlignment(.center)
-            .padding(Spacing.s6)
-            .accessibilityIdentifier("mailOffers.besidePlaceholder")
+    /// Beside the campaigns until one is picked: the newest that went out, and the way to its numbers.
+    @ViewBuilder private var placeholder: some View {
+        if case .loaded = viewModel.state {
+            let newest = campaigns.first { $0.deliveredCount > 0 && !opensInComposer($0) }
+            BesideListNote(
+                icon: .mail,
+                line: newest.map { "Your newest mail: \u{201C}\($0.name)\u{201D}" } ?? "Pick a campaign to see its numbers.",
+                counts: newest.map { [BesideListNote.Count(label: "Delivered", value: $0.deliveredCount)] } ?? [],
+                action: newest.map { mail in
+                    BesideListNote.Action(title: "See its numbers", identifier: "mailOffers.besideNewest") {
+                        openedBeside = mail.id
+                    }
+                },
+                identifier: "mailOffers.besidePlaceholder"
+            )
+        }
     }
 
     private var campaigns: [MailCampaignDTO] {

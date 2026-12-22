@@ -85,6 +85,10 @@ struct ActivityHubView: View {
     @State private var isShown = false
     /// Something changed elsewhere in the hub since Receipts was read.
     @State private var receiptsAreOld = false
+    /// How wide Receipts' list stands: on a big screen it keeps a column, with room beside it for what opens from it.
+    @State private var receiptsWidth: CGFloat?
+    /// The height the welcome has.
+    @State private var welcomeHeight: CGFloat = 0
     @Environment(AuthManager.self) private var auth
     private let actions: ActivityHubActions
 
@@ -247,10 +251,15 @@ struct ActivityHubView: View {
         case .bookings:
             MyBookingsView(viewModel: bookings, embedded: true, onOpenPackages: actions.openPackages)
         case .receipts:
-            CustomerHubView(viewModel: receipts)
+            CustomerHubView(viewModel: receipts, listWidth: $receiptsWidth)
                 // Its own note is centered in the list, under the filters.
                 .safeAreaInset(edge: .bottom, spacing: Spacing.s0) {
-                    if receipts.isQuiet { ActivityHubStartButtons().padding(.vertical, Spacing.s4) }
+                    if receipts.isQuiet {
+                        ActivityHubStartButtons()
+                            .padding(.vertical, Spacing.s4)
+                            .frame(width: receiptsWidth)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                    }
                 }
         case .rewards:
             RewardsView(onBack: actions.back, onOpenBusiness: actions.openBusiness, embedded: true)
@@ -289,9 +298,11 @@ struct ActivityHubView: View {
             .overlay(RoundedRectangle(cornerRadius: Radii.xl, style: .continuous).stroke(Theme.Color.appBorder, lineWidth: 1))
             .padding(Spacing.s4)
             .frame(maxWidth: 560)
-            .frame(maxWidth: .infinity)
+            // In the middle of a big screen, off the half-folded Duo's crease; from the top on a phone.
+            .centeredClearOfFold(minHeight: WideLayout.isBigScreen ? welcomeHeight : 0)
         }
         .refreshable { await active.refresh() }
+        .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { welcomeHeight = $0 }
         .accessibilityIdentifier("activityHub.welcome")
     }
 

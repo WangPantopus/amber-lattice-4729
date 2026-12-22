@@ -43,6 +43,7 @@ struct PlanChangePriceRow: View {
                         .padding(.vertical, Spacing.s2)
                         .frame(minHeight: 52)
                     }
+                    .pointerCardHover(cornerRadius: Radii.xl)
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel("Price a spot: \(priceText ?? "Free")")

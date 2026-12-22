@@ -52,20 +52,11 @@ struct PlanPlacePicker: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            HStack {
-                Color.clear.frame(width: 44, height: 44)
-                Text("Where?").planFont(.h4).foregroundStyle(Theme.Color.appText).frame(maxWidth: .infinity)
-                Button(action: onClose) {
-                    Icon(.x, size: 20, color: Theme.Color.appText)
-                        .frame(width: 44, height: 44)
-                        .background(Circle().fill(Theme.Color.appSurfaceSunken))
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel("Close")
-                .closesOnEscape(enabled: query.isEmpty && (chosen == nil || chosen == model.place), perform: onClose)
-            }
-            .padding(.horizontal, Spacing.s3)
-            .padding(.vertical, Spacing.s1)
+            PlanPlaceHeader(
+                title: "Where?",
+                escapeCloses: query.isEmpty && (chosen == nil || chosen == model.place),
+                onClose: onClose
+            )
             HStack(alignment: .top, spacing: Spacing.s4) {
                 ScrollView {
                     VStack(alignment: .leading, spacing: Spacing.s4) {
@@ -435,6 +426,7 @@ private extension PlanPlacePicker {
             }
             .padding(.vertical, 11)
             .contentShape(Rectangle())
+            .planRowInCard()
         }
         .buttonStyle(.plain)
         .disabled(hereNow == .locating)

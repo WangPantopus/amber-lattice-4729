@@ -203,6 +203,7 @@ struct PlansListStowedControls: View {
                 .background(Capsule().fill(.regularMaterial))
                 .shadow(color: .black.opacity(0.12), radius: 5, x: 0, y: 2)
                 .contentShape(Capsule())
+                .pointerLift(cornerRadius: Radii.pill)
             }
             .buttonStyle(.plain)
             .accessibilityHint("Brings the list of plans back beside the map")

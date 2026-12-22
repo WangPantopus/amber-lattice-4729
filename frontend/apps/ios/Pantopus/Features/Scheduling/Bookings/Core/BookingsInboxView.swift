@@ -206,7 +206,8 @@ struct BookingsInboxView: View {
                         .pantopusShadow(.sm)
                 }
             }
-            .pointerHighlight(cornerRadius: Radii.md)
+            .clickTakesAll()
+            .pointerCardHover(cornerRadius: Radii.md)
         }
         .buttonStyle(.plain)
         .accessibilityLabel(tab == .pending ? "Pending approval, \(viewModel.pendingCount)" : tab.title)
@@ -234,6 +235,7 @@ struct BookingsInboxView: View {
                 } label: {
                     Icon(.x, size: 14, color: Theme.Color.appTextMuted)
                         .hitArea(horizontal: 8, vertical: 8)
+                        .iconPointer()
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel("Clear search")
@@ -261,6 +263,7 @@ struct BookingsInboxView: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
             Button { viewModel.actionError = nil } label: {
                 Icon(.x, size: 13, color: Theme.Color.error)
+                    .iconPointer()
             }
             .buttonStyle(.plain)
         }
@@ -303,6 +306,8 @@ extension BookingsInboxView {
                 if id == viewModel.opened?.id { keyedId = nil }
                 if let booking = bookings.first(where: { $0.id == id }) { viewModel.openDetail(booking) }
             }
+            // The first request opens by itself as the rows arrive, and may stand below what the column shows.
+            .onAppear { if let id = viewModel.opened?.id { proxy.scrollTo(id) } }
             .onChange(of: viewModel.opened?.id) { _, id in
                 guard let id else { return }
                 // The opened row has its own tint.

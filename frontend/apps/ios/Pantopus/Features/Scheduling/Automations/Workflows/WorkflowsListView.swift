@@ -119,6 +119,7 @@ struct WorkflowsListView: View {
                         .padding(.horizontal, 18)
                         .background(Theme.Color.primarySolid)
                         .clipShape(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
+                        .pointerLift(cornerRadius: Radii.lg)
                 }
                 .buttonStyle(.plain)
                 .accessibilityIdentifier("automationsRetry")

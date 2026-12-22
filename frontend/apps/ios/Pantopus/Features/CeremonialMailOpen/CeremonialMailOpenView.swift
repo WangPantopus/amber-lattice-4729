@@ -125,6 +125,7 @@ public struct CeremonialMailOpenView: View {
             Button(action: onBack) {
                 Icon(.chevronLeft, size: 22, color: Theme.Color.appText)
                     .frame(width: 36, height: 36)
+                    .hitArea(horizontal: 4, vertical: 4)
                     .pointerHighlight(cornerRadius: Radii.pill)
             }
             .buttonStyle(.plain)
@@ -181,9 +182,6 @@ public struct CeremonialMailOpenView: View {
                 isVoicePlaying: viewModel.isVoicePlaying,
                 isSaved: viewModel.isSaved,
                 actionInFlight: viewModel.actionInFlight,
-                // A phone has one layout: coming back from a reply starts at the top there, as before.
-                keptScrollOffset: WideLayout.mayBeBigScreen ? viewModel.keptScrollOffset : 0,
-                onScrollOffset: { viewModel.keptScrollOffset = $0 },
                 onToggleVoice: { viewModel.toggleVoicePlayback() },
                 onReply: {
                     viewModel.enterReplying()
@@ -193,6 +191,8 @@ public struct CeremonialMailOpenView: View {
                 onSave: { Task { await viewModel.performOutcome("save") } },
                 onArchive: { Task { await viewModel.performOutcome("archive") } }
             )
+            // A phone has one layout: coming back from a reply starts at the top there, as before.
+            .mailReadingPlace(viewModel.readingPlace)
             .accessibilityIdentifier("ceremonialMail_frame_open")
         case .replying:
             ReplyHandoffFrame(
@@ -259,13 +259,14 @@ private struct PorchFrame: View {
     let onTapOpen: @MainActor () -> Void
     let onSkipAnimation: @MainActor () -> Void
     let onClose: @MainActor () -> Void
-    /// The porch's size, for the envelope's.
-    @State private var size: CGSize = .zero
+    /// The iPhone Duo's fold where it runs down the porch, and the half-folded one where it runs across it.
+    @State private var hinge: PlaceHinge?
+    @State private var crease: CGRect?
 
-    /// The envelope grows with a big window (an iPad, the open Duo) instead of staying phone-sized in its middle: by the
-    /// window's size past 600 by 900, up to half again. Every phone is narrower than that, so it stays as drawn there.
-    private var heroScale: CGFloat {
-        max(1, min(size.width / 600, size.height / 900, 1.5))
+    /// The words, the sender and the buttons are a quarter larger on a big screen, where the envelope is two or three
+    /// times a phone's.
+    private var larger: CGFloat {
+        WideLayout.isBigScreen ? 1.25 : 1
     }
 
     var body: some View {
@@ -275,22 +276,51 @@ private struct PorchFrame: View {
 
             VStack(spacing: Spacing.s0) {
                 topChrome
-                Spacer()
-                eyebrow
-                titleStack
-                envelopeHero
-                senderStamp
-                Spacer()
-                openCTA
-                skipAffordance
-                pantopusFooter
-                    .padding(.top, 14)
-                    .padding(.bottom, Spacing.s3)
+                if WideLayout.mayBeBigScreen {
+                    CeremonialPorchLayout(hinge: hinge, crease: crease, isBig: WideLayout.isBigScreen) {
+                        VStack(spacing: Spacing.s0) {
+                            eyebrow
+                            titleStack
+                        }
+                        opensOnTap(envelope)
+                        senderStamp
+                        VStack(spacing: Spacing.s0) {
+                            // As tall while the seal breaks, so the envelope keeps its size and place.
+                            openCTA
+                                .frame(minHeight: WideLayout.isBigScreen ? 56 : nil)
+                            skipAffordance
+                        }
+                        footer
+                    }
+                    .readsPlaceHinge($hinge)
+                    .readsActiveFold($crease)
+                } else {
+                    Spacer()
+                    eyebrow
+                    titleStack
+                    opensOnTap(
+                        envelope
+                            .frame(width: CeremonialPorchLayout.envelope.width, height: CeremonialPorchLayout.envelope.height)
+                            .padding(.bottom, 22)
+                    )
+                    senderStamp
+                    Spacer()
+                    openCTA
+                    skipAffordance
+                    footer
+                }
             }
             .padding(.horizontal, Spacing.s6)
         }
         .foregroundColor(Color.white.opacity(0.92))
-        .onGeometryChange(for: CGSize.self) { $0.size } action: { size = $0 }
+        // The whole window for the envelope, not the reading column alone.
+        .mailCardGridWidens()
+    }
+
+    private var footer: some View {
+        pantopusFooter
+            .padding(.top, 14)
+            .padding(.bottom, Spacing.s3)
     }
 
     private var topChrome: some View {
@@ -315,52 +345,58 @@ private struct PorchFrame: View {
 
     private var eyebrow: some View {
         Text(phase == .sealed ? "FROM \(letter.sender.displayName.uppercased())" : "OPENING…")
-            .font(.system(size: 11, weight: .semibold))
+            .font(.system(size: 11 * larger, weight: .semibold))
             .tracking(1.6)
             .foregroundStyle(Color.white.opacity(0.85))
             .padding(.bottom, Spacing.s1)
     }
 
     private var titleStack: some View {
-        CeremonialArrivalTitle(size: 28)
+        CeremonialArrivalTitle(size: 28 * larger)
             .foregroundStyle(Color.white.opacity(phase == .sealed ? 1.0 : 0.6))
             .shadow(color: .black.opacity(0.25), radius: 2, y: 1)
             .padding(.bottom, Spacing.s8)
     }
 
-    private var envelopeHero: some View {
-        ZStack {
-            // Pulsing glow
-            Circle()
-                .fill(
-                    RadialGradient(
-                        colors: [
-                            Color(red: 1, green: 0.89, blue: 0.63).opacity(0.55 * glowOpacity),
-                            Color(red: 1, green: 0.69, blue: 0.42).opacity(0.18 * glowOpacity),
-                            Color.clear
-                        ],
-                        center: .center,
-                        startRadius: 30,
-                        endRadius: 180
+    /// The envelope in its glow, as large as the room it is given.
+    private var envelope: some View {
+        GeometryReader { proxy in
+            let scale = proxy.size.width / CeremonialPorchLayout.envelope.width
+            ZStack {
+                // Pulsing glow
+                Circle()
+                    .fill(
+                        RadialGradient(
+                            colors: [
+                                Color(red: 1, green: 0.89, blue: 0.63).opacity(0.55 * glowOpacity),
+                                Color(red: 1, green: 0.69, blue: 0.42).opacity(0.18 * glowOpacity),
+                                Color.clear
+                            ],
+                            center: .center,
+                            startRadius: 30,
+                            endRadius: 180
+                        )
                     )
-                )
-                .frame(width: 320, height: 220)
-                .blur(radius: 12)
-            CeremonialEnvelope(letter: letter, phase: phase)
-                .scaleEffect(envelopeScale)
-                .offset(y: envelopeLift)
-                .shadow(color: Color.black.opacity(0.42), radius: 22, y: 16)
+                    .frame(width: CeremonialPorchLayout.envelope.width, height: CeremonialPorchLayout.envelope.height)
+                    .blur(radius: 12)
+                    .scaleEffect(scale)
+                CeremonialEnvelope(letter: letter, phase: phase, scale: scale)
+                    .scaleEffect(envelopeScale)
+                    .offset(y: envelopeLift * scale)
+                    .shadow(color: Color.black.opacity(0.42), radius: 22 * scale, y: 16 * scale)
+            }
+            .frame(width: proxy.size.width, height: proxy.size.height)
         }
-        // Scaled with its room, so the words above and below keep clear of it.
-        .scaleEffect(heroScale)
-        .frame(width: 320 * heroScale, height: 220 * heroScale)
-        .padding(.bottom, 22)
-        .contentShape(Rectangle())
-        .onTapGesture { onTapOpen() }
-        .accessibilityIdentifier("ceremonialMail_envelope_tap")
-        .accessibilityHint(phase == .sealed
-            ? "Double-tap to open the letter."
-            : "Opening in progress.")
+    }
+
+    private func opensOnTap(_ envelope: some View) -> some View {
+        envelope
+            .contentShape(Rectangle())
+            .onTapGesture { onTapOpen() }
+            .accessibilityIdentifier("ceremonialMail_envelope_tap")
+            .accessibilityHint(phase == .sealed
+                ? "Double-tap to open the letter."
+                : "Opening in progress.")
     }
 
     private var senderStamp: some View {
@@ -377,10 +413,10 @@ private struct PorchFrame: View {
                             endPoint: .bottomTrailing
                         )
                     )
-                    .frame(width: 34, height: 34)
+                    .frame(width: 34 * larger, height: 34 * larger)
                     .overlay(Circle().stroke(Color.white.opacity(0.85), lineWidth: 2))
                 Text(String(letter.sender.displayName.prefix(1)))
-                    .font(.system(size: 14, weight: .semibold, design: .serif))
+                    .font(.system(size: 14 * larger, weight: .semibold, design: .serif))
                     .foregroundColor(.white)
                 Icon(.check, size: 7, color: .white)
                     .frame(width: 14, height: 14)
@@ -391,10 +427,10 @@ private struct PorchFrame: View {
             }
             VStack(alignment: .leading, spacing: 1) {
                 Text(letter.sender.displayName)
-                    .font(.system(size: 13, weight: .semibold, design: .serif))
+                    .font(.system(size: 13 * larger, weight: .semibold, design: .serif))
                     .foregroundColor(Color(red: 246 / 255, green: 236 / 255, blue: 216 / 255))
                 Text("· \(letter.sender.trustLabel?.uppercased() ?? "CEREMONIAL") ·")
-                    .font(.system(size: 9, weight: .bold))
+                    .font(.system(size: 9 * larger, weight: .bold))
                     .tracking(1.2)
                     .foregroundStyle(Color(red: 246 / 255, green: 236 / 255, blue: 216 / 255).opacity(0.85))
             }
@@ -415,12 +451,12 @@ private struct PorchFrame: View {
             Button(action: onTapOpen) {
                 HStack(spacing: Spacing.s2) {
                     Text("Open envelope")
-                        .font(.system(size: 14, weight: .bold))
+                        .font(.system(size: 14 * larger, weight: .bold))
                         .foregroundColor(Color(red: 42 / 255, green: 31 / 255, blue: 10 / 255))
-                    Icon(.chevronRight, size: 14, color: Color(red: 42 / 255, green: 31 / 255, blue: 10 / 255))
+                    Icon(.chevronRight, size: 14 * larger, color: Color(red: 42 / 255, green: 31 / 255, blue: 10 / 255))
                 }
-                .padding(.horizontal, 28)
-                .padding(.vertical, 14)
+                .padding(.horizontal, 28 * larger)
+                .padding(.vertical, 14 * larger)
                 .background(Color(red: 246 / 255, green: 236 / 255, blue: 216 / 255).opacity(0.96))
                 .clipShape(Capsule())
                 .shadow(color: .black.opacity(0.32), radius: 10, y: 6)
@@ -436,7 +472,7 @@ private struct PorchFrame: View {
                 Circle().fill(Color.white.opacity(0.55)).frame(width: 6, height: 6)
                 Circle().fill(Color.white.opacity(0.25)).frame(width: 6, height: 6)
                 Text("BREAKING THE SEAL")
-                    .font(.system(size: 10, weight: .bold))
+                    .font(.system(size: 10 * larger, weight: .bold))
                     .tracking(1.2)
                     .foregroundStyle(Color.white.opacity(0.85))
             }
@@ -449,10 +485,12 @@ private struct PorchFrame: View {
         if phase == .sealed || phase == .breaking {
             Button(action: onSkipAnimation) {
                 Text("Skip animation")
-                    .font(.system(size: 12, weight: .semibold))
+                    .font(.system(size: 12 * larger, weight: .semibold))
                     .foregroundStyle(Color.white.opacity(0.65))
                     .underline()
                     .mailWordHighlight(vertical: 4)
+                    .frame(minHeight: WideLayout.isBigScreen ? 44 : nil)
+                    .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
             .padding(.top, 6)
@@ -463,9 +501,9 @@ private struct PorchFrame: View {
 
     private var pantopusFooter: some View {
         HStack(spacing: 7) {
-            Icon(.mailbox, size: 13, color: Color.white.opacity(0.75))
+            Icon(.mailbox, size: 13 * larger, color: Color.white.opacity(0.75))
             Text("PANTOPUS · VERIFIED BY ADDRESS")
-                .font(.system(size: 10, weight: .semibold))
+                .font(.system(size: 10 * larger, weight: .semibold))
                 .tracking(1.6)
                 .foregroundStyle(Color.white.opacity(0.75))
         }
@@ -486,8 +524,6 @@ private struct ReadingFrame: View {
     let isVoicePlaying: Bool
     let isSaved: Bool
     let actionInFlight: Bool
-    let keptScrollOffset: CGFloat
-    let onScrollOffset: (CGFloat) -> Void
     let onToggleVoice: @MainActor () -> Void
     let onReply: @MainActor () -> Void
     let onClose: @MainActor () -> Void
@@ -500,92 +536,91 @@ private struct ReadingFrame: View {
                 .ignoresSafeArea()
             VStack(spacing: Spacing.s0) {
                 readingTopBar
-                // On an iPad page wide enough the words have the paper, and who sent them and the letter's buttons sit
-                // in a panel beside them, as on a plain letter's page.
-                MailPadPanelPage { panelWidth in
-                    paneled(panelWidth: panelWidth)
-                } narrow: {
-                    oneColumn
+                // On a big-screen page wide enough the words have the paper, and who sent them and the letter's buttons
+                // sit in a panel beside them, as on a plain letter's page.
+                MailPadPanelPage { panel in
+                    page(panel)
                 }
             }
         }
         .foregroundColor(letter.ink.color)
     }
 
-    private var oneColumn: some View {
+    private func page(_ panel: MailPanelPlace?) -> some View {
         ZStack {
-            ScrollView {
-                VStack(alignment: .leading, spacing: Spacing.s0) {
-                    CeremonialSenderRow(letter: letter)
-                    CeremonialLetterWords(letter: letter)
-                    if letter.voicePostscriptUri != nil {
-                        voicePostscript
-                            .padding(.top, 18)
+            if WideLayout.mayBeBigScreen {
+                HStack(alignment: .top, spacing: panel?.fold ?? 0) {
+                    words(besidePanel: panel != nil)
+                    if let panel {
+                        sidePanel(margin: panel.margin)
+                            .frame(width: panel.width + panel.margin)
                     }
-                    endOrnament
                 }
-                .padding(.horizontal, 22)
-                .padding(.top, Spacing.s4)
-                .padding(.bottom, 110)
-                // A letter's reading width on an iPad, centered on its paper.
-                .mailPadFormWidth()
-                .opacity(opacity)
-                .offset(y: slideOffset)
-                .accessibilityIdentifier("ceremonialMailOpenContent")
+            } else {
+                words(besidePanel: false)
             }
-            .scrollIndicators(.hidden)
-            .modifier(MailPageScrollPlace(offset: keptScrollOffset, onChange: onScrollOffset))
-            VStack {
-                Spacer()
-                stickyBottomBar
+            if panel == nil {
+                VStack {
+                    Spacer()
+                    stickyBottomBar
+                }
             }
         }
     }
 
-    private func paneled(panelWidth: CGFloat) -> some View {
-        HStack(alignment: .top, spacing: Spacing.s0) {
-            ScrollView {
-                VStack(alignment: .leading, spacing: Spacing.s0) {
-                    CeremonialLetterWords(letter: letter)
-                    endOrnament
+    /// The letter itself, with who sent it over it and the voice under it where no panel has them. The same scroll view
+    /// either way, so a turned iPad keeps the line being read.
+    private func words(besidePanel: Bool) -> some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: Spacing.s0) {
+                if !besidePanel { CeremonialSenderRow(letter: letter) }
+                CeremonialLetterWords(letter: letter)
+                    .marksReadingPiece()
+                if !besidePanel, letter.voicePostscriptUri != nil {
+                    voicePostscript
+                        .padding(.top, 18)
                 }
-                .padding(.horizontal, 22)
-                .padding(.bottom, Spacing.s10)
-                .frame(maxWidth: 560)
-                .frame(maxWidth: .infinity)
-                .opacity(opacity)
-                .offset(y: slideOffset)
-                .accessibilityIdentifier("ceremonialMailOpenContent")
+                endOrnament
             }
-            .scrollIndicators(.hidden)
-            .modifier(MailPageScrollPlace(offset: keptScrollOffset, onChange: onScrollOffset))
-            ScrollView {
-                VStack(alignment: .leading, spacing: Spacing.s5) {
-                    CeremonialSenderRow(letter: letter)
-                    if letter.voicePostscriptUri != nil { voicePostscript }
-                    VStack(spacing: Spacing.s2) {
-                        replyButton
-                        HStack(spacing: Spacing.s2) {
-                            saveButton(fillsWidth: true)
-                            archiveButton
-                        }
+            .padding(.horizontal, 22)
+            .padding(.top, besidePanel ? Spacing.s0 : Spacing.s4)
+            .padding(.bottom, besidePanel ? Spacing.s10 : 110)
+            // A letter's reading width on a big screen, centered on its paper.
+            .mailPadFormWidth(besidePanel ? 560 : MailPadLayout.formWidth)
+            .opacity(opacity)
+            .offset(y: slideOffset)
+            .accessibilityIdentifier("ceremonialMailOpenContent")
+        }
+        .scrollIndicators(.hidden)
+        .keepsReadingPlace()
+    }
+
+    private func sidePanel(margin: CGFloat) -> some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: Spacing.s5) {
+                CeremonialSenderRow(letter: letter)
+                if letter.voicePostscriptUri != nil { voicePostscript }
+                VStack(spacing: Spacing.s2) {
+                    replyButton
+                    HStack(spacing: Spacing.s2) {
+                        saveButton(fillsWidth: true)
+                        archiveButton
                     }
                 }
-                .padding(Spacing.s4)
-                .background(Color.white.opacity(0.35), in: RoundedRectangle(cornerRadius: Radii.xl2, style: .continuous))
-                .overlay(
-                    RoundedRectangle(cornerRadius: Radii.xl2, style: .continuous)
-                        .strokeBorder(letter.ink.color.opacity(0.10), lineWidth: 1)
-                )
-                .padding(.top, Spacing.s5)
-                .padding(.bottom, Spacing.s8)
-                .padding(.trailing, WideLayout.margin)
-                .opacity(opacity)
             }
-            .scrollIndicators(.hidden)
-            .scrollBounceBehavior(.basedOnSize)
-            .frame(width: panelWidth + WideLayout.margin)
+            .padding(Spacing.s4)
+            .background(Color.white.opacity(0.35), in: RoundedRectangle(cornerRadius: Radii.xl2, style: .continuous))
+            .overlay(
+                RoundedRectangle(cornerRadius: Radii.xl2, style: .continuous)
+                    .strokeBorder(letter.ink.color.opacity(0.10), lineWidth: 1)
+            )
+            .padding(.top, Spacing.s5)
+            .padding(.bottom, Spacing.s8)
+            .padding(.trailing, margin)
+            .opacity(opacity)
         }
+        .scrollIndicators(.hidden)
+        .scrollBounceBehavior(.basedOnSize)
     }
 
     private var readingTopBar: some View {

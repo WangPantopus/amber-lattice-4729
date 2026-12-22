@@ -71,6 +71,7 @@ struct PlaceSectionCard: View {
         }
         .contentShape(RoundedRectangle(cornerRadius: Radii.xl, style: .continuous))
         .onTapGesture { onTap?() }
+        .placeCardHover(opens: onTap != nil, isCard: chrome)
         .accessibilityElement(children: .combine)
         // Tappable rows open their detail; VoiceOver should say so.
         .accessibilityAddTraits(onTap == nil ? [] : .isButton)

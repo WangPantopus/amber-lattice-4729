@@ -138,6 +138,12 @@ final class BookingsInboxViewModel {
     func refresh() async {
         await readAccess(again: true)
         await loadSummary()
+        // "Up next" stands beside an empty tab with what Upcoming said when it was last open.
+        if opensBeside, selectedTab != .upcoming, !lastUpcoming.isEmpty {
+            let upcoming = await (try? actions.list(status: .upcoming, search: nil)) ?? []
+            // Emptied meanwhile: a booking was answered here, and this list may be from before it.
+            if !lastUpcoming.isEmpty { lastUpcoming = upcoming }
+        }
         await fetch()
     }
 
@@ -293,6 +299,8 @@ final class BookingsInboxViewModel {
             _ = try await actions.approve(id: booking.id)
             rowIsAnswered(booking, after: snapshot)
         } catch {
+            // Its row and the message push the others down: a tap on its way would land on someone else's Approve.
+            approvedAt = .now
             approvedHere.remove(booking.id)
             pendingCount += 1
             openedIsUsed(booking.id)

@@ -158,6 +158,7 @@ struct RescheduleReassignSheet: View {
                     .strokeBorder(Theme.Color.appBorder, lineWidth: 1)
             )
             .clipShape(RoundedRectangle(cornerRadius: Radii.pill, style: .continuous))
+            .pointerLift(cornerRadius: Radii.pill)
         }
         .buttonStyle(.plain)
         .accessibilityIdentifier("scheduling.reschedule.timezone")
@@ -187,6 +188,7 @@ struct RescheduleReassignSheet: View {
             Icon(icon, size: 18, color: isEnabled ? Theme.Color.appText : Theme.Color.appTextMuted)
                 .frame(width: 44, height: 44)
                 .contentShape(Rectangle())
+                .pointerHighlight(cornerRadius: Radii.md)
         }
         .buttonStyle(.plain)
         .disabled(!isEnabled)
@@ -220,6 +222,7 @@ struct RescheduleReassignSheet: View {
                                     .strokeBorder(Theme.Color.appBorder, lineWidth: 1)
                             }
                         }
+                        .pointerCardHover(cornerRadius: 13)
                     }
                     .buttonStyle(.plain)
                 }
@@ -253,6 +256,7 @@ struct RescheduleReassignSheet: View {
                             .strokeBorder(isOn ? viewModel.accent : Theme.Color.appBorder, lineWidth: 1.5)
                     )
                     .clipShape(RoundedRectangle(cornerRadius: Radii.md, style: .continuous))
+                    .pointerCardHover(cornerRadius: Radii.md)
                 }
                 .buttonStyle(.plain)
             }
@@ -404,6 +408,8 @@ struct RescheduleReassignSheet: View {
                     .font(.system(size: 10, weight: .semibold))
                     .foregroundStyle(isOn ? viewModel.accent : Theme.Color.appTextSecondary)
             }
+            .clickTakesAll()
+            .pointerHighlight(cornerRadius: Radii.md)
         }
         .buttonStyle(.plain)
     }

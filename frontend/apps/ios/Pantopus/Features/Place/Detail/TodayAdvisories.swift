@@ -208,6 +208,7 @@ struct TodayAdvisorySummary: View {
                 }
                 .frame(minHeight: 44)
                 .contentShape(Rectangle())
+                .pointerTextRowHover()
             }
             .buttonStyle(.plain)
             .accessibilityElement(children: .combine)

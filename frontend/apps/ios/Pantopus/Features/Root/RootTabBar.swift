@@ -413,6 +413,7 @@ private struct RootTabBarItem: View {
                 }
             }
             .contentShape(Rectangle())
+            .pointerHighlight(cornerRadius: Radii.pill)
         }
         .buttonStyle(.plain)
         .accessibilityLabel(accessibilityLabel)

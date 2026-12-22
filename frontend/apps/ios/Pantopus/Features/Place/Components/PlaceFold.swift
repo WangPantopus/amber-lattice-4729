@@ -59,6 +59,7 @@ struct PlaceInlineAction: View {
                 .foregroundStyle(Theme.Color.primaryInk)
                 .frame(minHeight: 44)
                 .contentShape(Rectangle())
+                .pointerHighlightsWords()
         }
         .buttonStyle(.plain)
         .accessibilityIdentifier(identifier)
@@ -140,6 +141,7 @@ struct PlaceFoldRow<Leading: View, Content: View>: View {
                 .padding(.vertical, 13)
                 .frame(minHeight: 44)
                 .contentShape(Rectangle())
+                .pointerTextRowHover()
             }
             .buttonStyle(.plain)
             .accessibilityElement(children: .combine)

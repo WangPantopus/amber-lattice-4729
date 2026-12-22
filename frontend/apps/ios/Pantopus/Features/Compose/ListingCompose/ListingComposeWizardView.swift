@@ -64,8 +64,13 @@ public struct ListingComposeWizardView: View {
                 isListed: viewModel.currentStep == .success
             )
         }
-        // Photos dragged in from another app, on the steps with a photo button.
-        .acceptsDroppedPhotos(limit: viewModel.photoRoom, enabled: viewModel.photoRoom > 0, perform: addDropped)
+        // Photos dragged in from another app, on the steps with a photo button. The next step waits until they're in.
+        .acceptsDroppedPhotos(
+            limit: viewModel.photoRoom,
+            enabled: viewModel.photoRoom > 0,
+            isLoading: $viewModel.isReceivingDrop,
+            perform: addDropped
+        )
         .task {
             // Edit mode: fetch the listing on first appear. Idempotent
             // — the VM no-ops once the form is non-empty.
@@ -134,7 +139,9 @@ public struct ListingComposeWizardView: View {
     /// Prepared as the photo button's picks are (made smaller, without the place they were taken), away from the main
     /// thread, and added together as those are: "Review suggestions" sends the AI all of them.
     private func addDropped(_ dropped: [DroppedPhoto]) {
+        viewModel.dropsPreparing += 1
         Task {
+            defer { viewModel.dropsPreparing -= 1 }
             var images: [Data] = []
             for photo in dropped {
                 let data = photo.data

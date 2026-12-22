@@ -101,6 +101,7 @@ struct PlanAskSheet: View {
                 Icon(.x, size: 16, color: Theme.Color.appText)
                     .frame(width: 36, height: 36)
                     .background(Circle().fill(Theme.Color.appSurfaceSunken))
+                    .pointerLift(cornerRadius: Radii.pill)
                     .frame(width: 44, height: 44)
             }
             .buttonStyle(.plain)
@@ -183,6 +184,7 @@ struct PlanAskSheet: View {
                 .padding(.vertical, Spacing.s3)
                 .background(RoundedRectangle(cornerRadius: 14, style: .continuous).fill(Theme.Color.appSurfaceSunken))
                 .contentShape(Rectangle())
+                .pointerCardHover(cornerRadius: 14)
             }
             .buttonStyle(.plain)
             .accessibilityLabel("I'll stay with my kids the whole time")
@@ -371,6 +373,7 @@ struct PlanStepper: View {
             Icon(icon, size: 16, color: Theme.Color.appText)
                 .frame(width: 40, height: 40)
                 .background(RoundedRectangle(cornerRadius: 9, style: .continuous).fill(Theme.Color.appSurfaceSunken))
+                .pointerLift(cornerRadius: 9)
         }
         .buttonStyle(.plain)
         .disabled(!enabled)

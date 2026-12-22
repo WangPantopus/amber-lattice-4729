@@ -81,6 +81,8 @@ struct CardShareVideoSection: View {
 
     /// The video on this phone, once fetched for sharing.
     @State private var file: URL?
+    /// The button that asked for a share: its list opens there on an iPad.
+    @State private var asked = ""
     @State private var failed = false
     @ScaledMetric(relativeTo: .caption) private var noteSize: CGFloat = 12.5
     @ScaledMetric(relativeTo: .caption2) private var tileLabel: CGFloat = 11.5
@@ -134,7 +136,10 @@ struct CardShareVideoSection: View {
 
     private func tile(_ title: String, _ identifier: String, _ glyph: AnyView, perform: @escaping () -> Void) -> some View {
         let usable = identifier == "link" || file != nil
-        return Button(action: perform) {
+        return Button {
+            asked = identifier
+            perform()
+        } label: {
             VStack(spacing: 6) {
                 glyph
                     .frame(width: 44, height: 44)
@@ -152,6 +157,7 @@ struct CardShareVideoSection: View {
         .buttonStyle(.plain)
         .disabled(!usable)
         .opacity(usable ? 1 : 0.45)
+        .cardShareAtButton($request, asked: asked == identifier)
         .accessibilityIdentifier("cardShareAction.\(identifier)")
     }
 
@@ -232,7 +238,7 @@ extension CardShareStories {
             }
             return "Saved to your photos."
         } catch {
-            let device = await DeviceWords.plainName
+            let device = DeviceWords.plainName
             return "We couldn’t save it to your photos. Check that there’s room on your \(device), then try again."
         }
     }

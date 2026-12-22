@@ -325,6 +325,7 @@ struct TodayNeedsYouCard: View {
             .padding(.vertical, 12)
             .frame(minHeight: 44)
             .contentShape(Rectangle())
+            .pointerTextRowHover()
         }
         .buttonStyle(.plain)
         .accessibilityElement(children: .combine)

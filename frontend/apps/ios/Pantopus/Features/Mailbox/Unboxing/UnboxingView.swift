@@ -183,9 +183,12 @@ public struct UnboxingView: View {
                 Spacer()
                 Shimmer(width: 64, height: 14)
             }
-            Shimmer(height: 220, cornerRadius: Radii.xl)
-            Shimmer(height: 132, cornerRadius: Radii.xl)
-            Shimmer(height: 150, cornerRadius: Radii.xl)
+            MailLoadingColumns {
+                Shimmer(height: 220, cornerRadius: Radii.xl)
+            } trailing: {
+                Shimmer(height: 132, cornerRadius: Radii.xl)
+                Shimmer(height: 150, cornerRadius: Radii.xl)
+            }
         }
         .accessibilityIdentifier("unboxing_loading")
     }
@@ -434,6 +437,8 @@ public struct UnboxingView: View {
                 // Dark under white words in dark mode too (appText is near white there).
                 .environment(\.colorScheme, .light)
                 .padding(.bottom, 160)
+                // Half folded like a book, the Duo shows it beside the fold rather than across it.
+                .besideFoldKeepingSize()
                 .transition(.opacity)
                 .task {
                     try? await Task.sleep(nanoseconds: 1_800_000_000)
@@ -463,6 +468,7 @@ private struct UnboxNav: View {
                 }
                 .padding(.horizontal, Spacing.s1)
                 .frame(minHeight: 44)
+                .contentShape(Rectangle())
                 .mailWordHighlight()
             }
             .buttonStyle(.plain)

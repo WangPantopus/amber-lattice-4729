@@ -248,6 +248,7 @@ struct SchedulingSettingsScreen: View {
             .padding(.horizontal, Spacing.s4)
             .padding(.vertical, 14)
             .contentShape(Rectangle())
+            .pointerRowHover()
         }
         .buttonStyle(.plain)
         .disabled(busy)
@@ -404,6 +405,7 @@ struct SettingsRow: View {
             .padding(.vertical, 14)
             .frame(minHeight: 48)
             .contentShape(Rectangle())
+            .pointerRowHover()
         }
         .buttonStyle(.plain)
         .accessibilityIdentifier("settingsRow_\(label)")

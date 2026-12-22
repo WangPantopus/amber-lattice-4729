@@ -6,7 +6,8 @@
 //  search field lives in the shell header, the category-filter chip strip
 //  sits in the shell's `filters` slot (above the results), and results
 //  reuse the feed's `GigRow`. Reached from the Gigs feed search bar. On an
-//  iPad and the open iPhone Duo a task opens beside the results.
+//  iPad and the open iPhone Duo a task opens beside the results, and the
+//  newest tasks near you stand there before a word is typed.
 //
 
 import SwiftUI
@@ -35,9 +36,16 @@ public struct GigSearchView: View {
             // system bar so there's no double chrome.
             .toolbar(.hidden, for: .navigationBar)
             .accessibilityIdentifier("gigSearch")
+            // Again when the Duo opens on this page.
+            .task(id: WideLayout.isBigScreen) {
+                if WideLayout.isBigScreen { await viewModel.listNewest() }
+            }
     }
 
     private var search: some View {
+        // On a big screen the page opens on tasks, not on an empty column beside an empty side; the keyboard waits for a tap
+        // on the field, so it doesn't cover them.
+        let listsNewest = WideLayout.isBigScreen
         let search = SearchListShell(
             placeholder: "Search gigs, skills, areas…",
             query: Binding(
@@ -50,16 +58,29 @@ public struct GigSearchView: View {
             results: viewModel.results,
             isLoading: viewModel.isLoading,
             filters: AnyView(
-                GigsCategoryChipRow(active: viewModel.activeCategory) { category in
-                    Task { await viewModel.selectCategory(category) }
+                VStack(alignment: .leading, spacing: Spacing.s0) {
+                    GigsCategoryChipRow(active: viewModel.activeCategory) { category in
+                        Task { await viewModel.selectCategory(category) }
+                    }
+                    if listsNewest, viewModel.isBlank, !viewModel.results.isEmpty {
+                        Text(viewModel.newestAreNear ? "New near you" : "Newest tasks", style: .overline)
+                            .foregroundStyle(Theme.Color.appTextSecondary)
+                            .padding(.horizontal, Spacing.s4)
+                            .padding(.bottom, Spacing.s2)
+                            .accessibilityAddTraits(.isHeader)
+                            .accessibilityIdentifier("gigSearch.newest")
+                    }
                 }
             ),
             emptyState: viewModel.emptyStateContent,
+            focusesOnOpen: !listsNewest,
+            listsBeforeTyping: listsNewest,
             // Two across where there is room for them but not for a task beside them (the open Duo held upright).
             resultColumns: WideLayout.gridColumns(phone: 1, minimum: 320, spacing: 0, alignment: .top),
             row: { GigSearchRow(content: $0, onOpenGig: onOpenGig) },
             onCancel: onBack
         )
+        .opensFromKeys { onOpenGig($0.id) }
         // No tab root to ask for the task's screen (the Tasks tab): it pushes there, as on a phone.
         guard let openBeside else { return search }
         return search.opensBeside(
@@ -82,7 +103,8 @@ private struct GigSearchRow: View {
         Button {
             if opener?(content) != true { onOpenGig(content.id) }
         } label: {
-            GigRow(content: content)
+            // Two across, both cards of a row are as tall as the taller one.
+            GigRow(content: content, fillsHeight: WideLayout.isBigScreen)
                 // The task open beside the results, marked as the map's list marks a tapped pin's.
                 .overlay {
                     if isOpen {
@@ -90,6 +112,7 @@ private struct GigSearchRow: View {
                             .strokeBorder(content.category.color, lineWidth: 2)
                     }
                 }
+                .searchResultKeyTint(cornerRadius: Radii.xl)
                 .pointerCardHover(cornerRadius: Radii.xl)
                 .padding(.horizontal, Spacing.s3)
                 .padding(.vertical, Spacing.s1)

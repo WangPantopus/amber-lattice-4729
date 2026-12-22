@@ -1211,14 +1211,15 @@ public struct PulseComposeContent: View {
                             Button("Photos and videos", action: actions.onPickPhotos)
                             Button("PDF document", action: actions.onPickDocuments)
                         } label: {
-                            Icon(.plus, size: 20, color: Theme.Color.appTextSecondary)
-                                .frame(width: 64, height: 64)
+                            addAttachmentTile
                         }
+                        .accessibilityLabel("Add photos, videos or a PDF")
                         .accessibilityIdentifier("composePulseAddPhoto")
                     }
                 }
                 }
-                Text("Up to \(pulseComposeMaxPhotos) photos, Live Photos, videos, or PDFs. Tap an attachment to remove it.")
+                Text("Up to \(pulseComposeMaxPhotos) photos, Live Photos, videos, or PDFs."
+                    + (addTileStandsAlone ? "" : " Tap an attachment to remove it."))
                     .pantopusTextStyle(.caption)
                     .foregroundStyle(Theme.Color.appTextSecondary)
                 // "Pulse, reinvented": Stamp, Play and Illuminate on the first photo. Only in the composer the new
@@ -1228,6 +1229,34 @@ public struct PulseComposeContent: View {
                 }
             }
         }
+    }
+
+    /// Nothing is attached yet on a big screen: the tile says what it is for.
+    private var addTileStandsAlone: Bool {
+        WideLayout.isBigScreen && state.photos.isEmpty
+    }
+
+    /// The way to add: a plus on phones; on a big screen a tile with an edge, with words while it stands alone (photos can
+    /// be dragged onto the composer from the app beside it).
+    private var addAttachmentTile: some View {
+        HStack(spacing: Spacing.s2) {
+            Icon(addTileStandsAlone ? .imagePlus : .plus, size: 20, color: Theme.Color.appTextSecondary)
+            if addTileStandsAlone {
+                Text("Add or drop photos here")
+                    .pantopusTextStyle(.small)
+                    .foregroundStyle(Theme.Color.appTextSecondary)
+            }
+        }
+        .padding(.horizontal, addTileStandsAlone ? Spacing.s4 : Spacing.s0)
+        .frame(width: addTileStandsAlone ? nil : 64, height: 64)
+        .background {
+            if WideLayout.isBigScreen {
+                RoundedRectangle(cornerRadius: Radii.md, style: .continuous)
+                    .strokeBorder(Theme.Color.appBorderStrong, style: StrokeStyle(lineWidth: 1, dash: [4, 4]))
+            }
+        }
+        .contentShape(Rectangle())
+        .pointerHighlight(cornerRadius: Radii.md)
     }
 
     private func photoThumbnail(_ photo: PulseComposePhoto) -> some View {

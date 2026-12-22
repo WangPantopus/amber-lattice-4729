@@ -23,7 +23,8 @@ enum BusinessPageWide {
         dynamicTypeSize: DynamicTypeSize
     ) -> BizBannerHeader.Wide? {
         guard WideLayout.splits(width: page.width, dynamicTypeSize: dynamicTypeSize) else { return nil }
-        let margin = WideLayout.margin
+        // The columns' own margin under it, so the name stands in line with them.
+        let margin = WideLayout.margin(in: page.width)
         // On the Duo the name keeps to its side of the fold, and the numbers stand on the other.
         let pastFold = hinge.map { page.width - $0.minX } ?? 0
         return BizBannerHeader.Wide(

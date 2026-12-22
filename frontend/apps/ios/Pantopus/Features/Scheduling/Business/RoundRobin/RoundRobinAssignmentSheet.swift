@@ -141,6 +141,7 @@ struct RoundRobinAssignmentSheet: View {
                     .stroke(selected ? Theme.Color.business : Theme.Color.appBorder, lineWidth: selected ? 1.5 : 1)
             )
             .contentShape(Rectangle())
+            .pointerCardHover(cornerRadius: Radii.xl)
         }
         .buttonStyle(.plain)
         .accessibilityAddTraits(selected ? [.isSelected, .isButton] : .isButton)
@@ -148,30 +149,44 @@ struct RoundRobinAssignmentSheet: View {
 
     private func seatRow(_ pick: RoundRobinAssignmentViewModel.Pick) -> some View {
         HStack(spacing: 11) {
+            // On a big screen the whole row picks someone, up to their own controls; on a phone the box does.
             Button { model.toggle(pick.id) } label: {
-                BizCheckbox(on: pick.checked)
+                HStack(spacing: 11) {
+                    BizCheckbox(on: pick.checked)
+                    BizAvatar(name: pick.name, tintKey: pick.id, imageURL: pick.avatarURL, size: 34)
+                        .accessibilityHidden(true)
+                    VStack(alignment: .leading, spacing: 1) {
+                        Text(pick.name).font(.system(size: 13, weight: .semibold)).foregroundStyle(Theme.Color.appText).lineLimit(1)
+                        // Design hardcodes this sub-line for every seat (roundrobin-frames.jsx
+                        // SeatRow); the member's job title is never surfaced here.
+                        Text("Uses personal availability")
+                            .font(.system(size: 10.5)).foregroundStyle(Theme.Color.appTextSecondary).lineLimit(1)
+                    }
+                    Spacer(minLength: Spacing.s2)
+                }
+                // Reaches into the row's own padding; the row stays as tall as it was.
+                .padding(.vertical, Spacing.s3)
+                .contentShape(BizPickArea(whole: WideLayout.isBigScreen))
+                .marginRowPointer(edges: hasControls(pick) ? .leading : .horizontal)
+                .padding(.vertical, -Spacing.s3)
             }
             .buttonStyle(.plain)
-            BizAvatar(name: pick.name, tintKey: pick.id, imageURL: pick.avatarURL, size: 34)
-            VStack(alignment: .leading, spacing: 1) {
-                Text(pick.name).font(.system(size: 13, weight: .semibold)).foregroundStyle(Theme.Color.appText).lineLimit(1)
-                // Design hardcodes this sub-line for every seat (roundrobin-frames.jsx
-                // SeatRow); the member's job title is never surfaced here.
-                Text("Uses personal availability")
-                    .font(.system(size: 10.5)).foregroundStyle(Theme.Color.appTextSecondary).lineLimit(1)
-            }
-            Spacer(minLength: Spacing.s2)
+            .accessibilityAddTraits(pick.checked ? .isSelected : [])
             trailing(pick)
         }
         .padding(.vertical, Spacing.s3)
         .opacity(pick.checked ? 1 : 0.55)
     }
 
+    /// Someone's stepper or grip stands at the end of their row. Design's single-member frame passes `hideTrailing`:
+    /// with one member there's nothing to weight or reorder, so none renders.
+    private func hasControls(_ pick: RoundRobinAssignmentViewModel.Pick) -> Bool {
+        pick.checked && !model.isSingleMember && model.selectedRule != .strict
+    }
+
     @ViewBuilder
     private func trailing(_ pick: RoundRobinAssignmentViewModel.Pick) -> some View {
-        // Design's single-member frame passes `hideTrailing`: with one member
-        // there's nothing to weight or reorder, so no stepper/grip renders.
-        if pick.checked && !model.isSingleMember {
+        if hasControls(pick) {
             switch model.selectedRule {
             case .balanced:
                 BizStepper(

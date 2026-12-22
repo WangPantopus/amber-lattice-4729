@@ -49,7 +49,11 @@ struct ShareInSending: View {
                         ShareInTile(attachment: attachment, picture: pictures[attachment.id])
                     }
                 }
-                .layoutValue(key: ShareInSmallestPictures.self, value: ShareInTiles.smallest(for: attachments.count))
+                .layoutValue(key: ShareInPicturesRoom.self, value: ShareInPicturesRoom.Room(
+                    smallest: ShareInTiles.smallest(for: attachments.count),
+                    // Two or three lines of pictures take what the words leave.
+                    share: attachments.count < 3 ? 0.6 : 0.85
+                ))
             }
             if !words.text.isEmpty || words.link != nil { wordsBox }
             if let note {
@@ -117,8 +121,10 @@ struct ShareInSendingRow: View {
     let attachments: [ChatQueuedAttachment]
     let text: String
     let firstFrames: [String: UIImage]
-    @State private var picture: UIImage?
+    /// Kept by the page: the line goes while a name is typed, and its picture is there when it comes back.
+    @Binding var picture: UIImage?
     @Environment(\.displayScale) private var displayScale
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
     var body: some View {
         HStack(spacing: Spacing.s3) {
@@ -133,7 +139,8 @@ struct ShareInSendingRow: View {
                 Text(line)
                     .scaledFont(15, weight: .semibold)
                     .foregroundStyle(Theme.Color.appText)
-                    .lineLimit(1)
+                    // The largest text has no room beside the people for what is sent: here is all it shows.
+                    .lineLimit(dynamicTypeSize.isAccessibilitySize ? 3 : 1)
             }
             Spacer(minLength: Spacing.s0)
         }
@@ -146,7 +153,7 @@ struct ShareInSendingRow: View {
         .accessibilityLabel("What you're sending: \(line)")
         .accessibilityIdentifier("shareIn.sendingRow")
         .task {
-            guard let first = attachments.first else { return }
+            guard picture == nil, let first = attachments.first else { return }
             picture = if let frame = firstFrames[first.id] {
                 frame
             } else {
@@ -161,7 +168,8 @@ struct ShareInSendingRow: View {
         if let first = words.text.split(whereSeparator: \.isNewline).first { return String(first) }
         if let link = words.link { return link }
         if attachments.count == 1 { return ShareInTile.name(of: attachments[0]) }
-        return attachments.allSatisfy { $0.kind == .image } ? "\(attachments.count) photos" : "\(attachments.count) photos and videos"
+        if attachments.allSatisfy({ $0.kind == .image }) { return "\(attachments.count) photos" }
+        return attachments.allSatisfy(ShareInTile.isVideo) ? "\(attachments.count) videos" : "\(attachments.count) photos and videos"
     }
 }
 
@@ -185,12 +193,18 @@ private struct ShareInWords {
     }
 }
 
-/// How small the pictures may get, on the part of `ShareInSendingColumn` that holds them.
-private struct ShareInSmallestPictures: LayoutValueKey {
-    static let defaultValue: CGFloat? = nil
+/// On the part of `ShareInSendingColumn` that holds the pictures: how small they may get, and the most of the height
+/// offered they take.
+private struct ShareInPicturesRoom: LayoutValueKey {
+    struct Room {
+        let smallest: CGFloat
+        let share: CGFloat
+    }
+
+    static let defaultValue: Room? = nil
 }
 
-/// One under the other, no wider than a photo looks right beside a list: the pictures take up to six tenths of the height
+/// One under the other, no wider than a photo looks right beside a list: the pictures take their share of the height
 /// offered and what the words leave of it, and are at their smallest where no height is offered (in a scroll view).
 private struct ShareInSendingColumn: Layout {
     private static let widest: CGFloat = 560
@@ -199,12 +213,12 @@ private struct ShareInSendingColumn: Layout {
     private func sizes(_ proposal: ProposedViewSize, _ subviews: Subviews) -> [CGSize] {
         let width = min(proposal.width ?? Self.widest, Self.widest)
         let words = subviews.map { subview in
-            subview[ShareInSmallestPictures.self] == nil ? subview.sizeThatFits(ProposedViewSize(width: width, height: nil)) : .zero
+            subview[ShareInPicturesRoom.self] == nil ? subview.sizeThatFits(ProposedViewSize(width: width, height: nil)) : .zero
         }
         let taken = height(of: words)
         return zip(subviews, words).map { subview, size in
-            guard let smallest = subview[ShareInSmallestPictures.self] else { return size }
-            let room = proposal.height.map { max(smallest, min($0 * 0.6, $0 - taken)) } ?? smallest
+            guard let pictures = subview[ShareInPicturesRoom.self] else { return size }
+            let room = proposal.height.map { max(pictures.smallest, min($0 * pictures.share, $0 - taken)) } ?? pictures.smallest
             return subview.sizeThatFits(ProposedViewSize(width: width, height: room))
         }
     }
@@ -324,7 +338,7 @@ private struct ShareInTile: View {
         }
     }
 
-    private static func isVideo(_ attachment: ChatQueuedAttachment) -> Bool {
+    static func isVideo(_ attachment: ChatQueuedAttachment) -> Bool {
         attachment.mimeType.hasPrefix("video/")
     }
 

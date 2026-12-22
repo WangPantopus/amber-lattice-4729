@@ -558,6 +558,8 @@ public enum RowHighlight: Sendable, Hashable {
 public struct RowModel: Identifiable, Sendable {
     public let id: String
     public let title: String
+    /// The title is only an example, shown gray: a form's picture of the row, before a title is typed.
+    var titleIsExample = false
     /// Nil permits full recipient identities to wrap; other rows retain two lines.
     public let titleLineLimit: Int?
     public let subtitle: String?

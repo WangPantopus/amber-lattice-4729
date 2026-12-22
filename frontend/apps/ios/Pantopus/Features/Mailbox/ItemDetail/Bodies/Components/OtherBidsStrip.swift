@@ -5,7 +5,8 @@
 //  Horizontal comparison strip of the competing bids on the gig — one
 //  compact card per bid showing initials, amount, rating, and a
 //  "cheapest" / "top-rated" flag. A "Compare all" affordance opens the
-//  full bid comparison.
+//  full bid comparison. A big screen lays every bid out in rows instead, to
+//  compare them without scrolling.
 //
 // swiftlint:disable multiple_closures_with_trailing_closure
 
@@ -24,10 +25,18 @@ public struct OtherBidsStrip: View {
     public var body: some View {
         VStack(alignment: .leading, spacing: Spacing.s2) {
             header
-            ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: Spacing.s2) {
+            if WideLayout.isBigScreen {
+                LazyVGrid(columns: [GridItem(.adaptive(minimum: 160), spacing: Spacing.s2)], spacing: Spacing.s2) {
                     ForEach(bids) { bid in
-                        OtherBidCompactCard(bid: bid)
+                        OtherBidCompactCard(bid: bid, width: nil)
+                    }
+                }
+            } else {
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: Spacing.s2) {
+                        ForEach(bids) { bid in
+                            OtherBidCompactCard(bid: bid, width: 150)
+                        }
                     }
                 }
             }
@@ -47,6 +56,7 @@ public struct OtherBidsStrip: View {
                     Icon(.chevronRight, size: 12, color: Theme.Color.primaryInk)
                 }
                 .frame(minHeight: 44)
+                .contentShape(Rectangle())
                 .mailWordHighlight()
             }
             .buttonStyle(.plain)
@@ -59,6 +69,8 @@ public struct OtherBidsStrip: View {
 @MainActor
 private struct OtherBidCompactCard: View {
     let bid: GigDetailDTO.OtherBid
+    /// Nil: its cell's width and height.
+    let width: CGFloat?
 
     var body: some View {
         VStack(alignment: .leading, spacing: Spacing.s2) {
@@ -93,7 +105,8 @@ private struct OtherBidCompactCard: View {
             }
         }
         .padding(Spacing.s2)
-        .frame(width: 150, alignment: .leading)
+        .frame(width: width, alignment: .leading)
+        .frame(maxWidth: width == nil ? .infinity : nil, maxHeight: width == nil ? .infinity : nil, alignment: .topLeading)
         .background(Theme.Color.appSurface)
         .clipShape(RoundedRectangle(cornerRadius: Radii.lg))
         .overlay(

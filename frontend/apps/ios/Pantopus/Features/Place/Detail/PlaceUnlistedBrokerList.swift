@@ -187,6 +187,7 @@ private struct UnlistedStatusControl: View {
                         )
                 )
                 .foregroundStyle(selected ? Theme.Color.primaryInk : Theme.Color.appTextSecondary)
+                .pointerLift(cornerRadius: 9)
         }
         .buttonStyle(.plain)
         .disabled(vm.savingBrokerId == broker.id)

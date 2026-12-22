@@ -190,12 +190,11 @@ public struct BusinessCatalogView: View {
     @ViewBuilder private var placeholder: some View {
         switch viewModel.state {
         case .loaded:
-            Text("Pick an item to change it, or add a new one.")
-                .scaledFont(15)
-                .foregroundStyle(Theme.Color.appTextSecondary)
-                .multilineTextAlignment(.center)
-                .padding(Spacing.s6)
-                .accessibilityIdentifier("businessCatalog.besidePlaceholder")
+            BesideListNote(
+                icon: .tag,
+                line: "Pick an item to change it, or add a new one.",
+                identifier: "businessCatalog.besidePlaceholder"
+            )
         case .empty where viewModel.importTemplates != nil:
             nothingYet(beside: true)
         case .empty, .loading, .error:
@@ -259,12 +258,12 @@ public struct BusinessCatalogView: View {
 
     private var loadingLayout: some View {
         ScrollView {
-            VStack(spacing: Spacing.s2) {
+            cards {
                 ForEach(0..<5, id: \.self) { _ in
                     Shimmer(height: 66, cornerRadius: Radii.lg)
                 }
             }
-            .padding(.horizontal, Spacing.s4)
+            .wideColumnsMargins(Spacing.s4)
             .padding(.top, Spacing.s3)
         }
         .accessibilityIdentifier("businessCatalog.loading")
@@ -272,7 +271,7 @@ public struct BusinessCatalogView: View {
 
     private func list(_ content: BusinessCatalogContent, beside: Bool) -> some View {
         ScrollView {
-            VStack(spacing: Spacing.s2) {
+            cards {
                 importCard
                 ForEach(Array(content.items.enumerated()), id: \.element.id) { index, row in
                     BusinessCatalogItemCard(
@@ -291,12 +290,23 @@ public struct BusinessCatalogView: View {
                     )
                 }
             }
-            .padding(.horizontal, Spacing.s4)
+            .wideColumnsMargins(Spacing.s4)
             .padding(.top, Spacing.s3)
             .padding(.bottom, 96)
         }
         .refreshable { await viewModel.refresh() }
         .accessibilityIdentifier("businessCatalog.list")
+    }
+
+    /// One under another, as they are put in order; on a big screen, for someone who may only look, as many across as fit:
+    /// nothing opens beside them.
+    @ViewBuilder
+    private func cards(@ViewBuilder _ rows: @escaping () -> some View) -> some View {
+        if rights.edits || !WideLayout.mayBeBigScreen {
+            VStack(spacing: Spacing.s2) { rows() }
+        } else {
+            LevelCardGrid(phoneSpacing: Spacing.s2, cards: rows)
+        }
     }
 
     /// Wave D: only from a server that imports catalogs.
