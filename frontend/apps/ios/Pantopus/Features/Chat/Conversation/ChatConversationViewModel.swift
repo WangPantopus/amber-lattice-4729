@@ -1194,6 +1194,8 @@ public final class ChatConversationViewModel {
 
     private func composerDraft() -> ChatComposerDraft? {
         guard let thread = draftThreadKey else { return nil }
+        // It went out from another window or tab on this chat: what is typed here now is a message of its own.
+        if ChatLocalStore.shared.isDraftSent(draftId) { draftId = Self.newClientMessageId() }
         return ChatComposerDraft(
             id: draftId,
             threadKey: thread,
@@ -1259,6 +1261,20 @@ public final class ChatConversationViewModel {
             guard !hasRestoredDraft, ChatLocalStore.shared.sessionVersion == version else { return }
             actionFailure = "Couldn't restore this draft. Reopen the conversation to try again."
         }
+    }
+
+    /// Another window or tab on this chat took this composer's draft up and has sent it. Left here as it was, it has gone
+    /// with the message; words typed here since stay, as a message of their own, and so does an edit: no message takes one.
+    private func letGoOfSentDraft() {
+        guard let sent = ChatOutbox.shared.sentDrafts[draftId] else { return }
+        draftId = Self.newClientMessageId()
+        guard editingMessageId == nil, let here = composerDraft(), sent.contains(where: here.holdsTheSame) else {
+            scheduleDraftSave()
+            return
+        }
+        setComposerTextSilently("")
+        queuedAttachments = []
+        replyingTo = nil
     }
 
     private func queueSharedAttachments() {
@@ -1849,6 +1865,7 @@ public final class ChatConversationViewModel {
     }
 
     private func applyOutboxSnapshot() {
+        letGoOfSentDraft()
         let before = (pendingByClientId, failedClientIds, refusedClientIds)
         let held = ChatOutbox.shared.messages.filter { message in
             guard message.businessUserId == asBusinessUserId else { return false }
