@@ -1046,7 +1046,7 @@ export default function CardTable({
               ))}
             </div>
           ) : null}
-          <div className={`${styles.words} ${words && (!toast || improved) ? '' : styles.hidden}`} data-el="words" aria-live="polite">
+          <div className={`${styles.words} ${words && (!toast || improved) ? '' : styles.hidden}`} data-el="words" data-flap={sendMoment && send === 'ready' ? '' : undefined} aria-live="polite">
             {words}
             {wordsSub && words ? <small className={travelStyles.wordsSub} data-el="wordsSub" data-testid="cardTableTravelLine">{wordsSub}</small> : null}
           </div>
