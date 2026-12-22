@@ -14,6 +14,8 @@ struct StorefrontItemSheet: View {
     let onAdd: @MainActor (StorefrontBagLine) -> Void
     /// Adds it and goes straight to the bag; nil leaves the one button.
     var onBuyNow: (@MainActor (StorefrontBagLine) -> Void)?
+    /// False where the sheet it is in chooses the size (the Moment buy sheet, which turns into the bag).
+    var sizesItself = true
     @State private var chosen: [String: [String]]
     @State private var note = ""
     @State private var quantity = 1
@@ -21,10 +23,12 @@ struct StorefrontItemSheet: View {
 
     init(
         item: StorefrontItem,
+        sizesItself: Bool = true,
         onBuyNow: (@MainActor (StorefrontBagLine) -> Void)? = nil,
         onAdd: @escaping @MainActor (StorefrontBagLine) -> Void
     ) {
         self.item = item
+        self.sizesItself = sizesItself
         self.onAdd = onAdd
         self.onBuyNow = onBuyNow
         // A needed choice starts on its first option when that costs nothing more.
@@ -73,8 +77,10 @@ struct StorefrontItemSheet: View {
             .safeAreaInset(edge: .bottom, spacing: 0) { bottom }
         }
         // Over a Moment ("Order now") it opens whole: at half height assistive tools found only the Moment behind it.
-        .presentationDetents(item.options.isEmpty && onBuyNow == nil ? [.medium, .large] : [.large])
-        .presentationDragIndicator(.visible)
+        .modifier(ItemSheetSize(
+            sizesItself: sizesItself,
+            detents: item.options.isEmpty && onBuyNow == nil ? [.medium, .large] : [.large]
+        ))
         .dismissesKeyboardOnTapOutside()
         .accessibilityIdentifier("storefront.itemSheet")
     }
@@ -275,5 +281,20 @@ struct StorefrontQuantity: View {
         }
         .buttonStyle(.plain)
         .disabled(!enabled)
+    }
+}
+
+/// The item sheet's size: sized to the item on an iPad and by its detents on a phone, unless the sheet it is in sizes
+/// itself; the drag handle shows either way.
+private struct ItemSheetSize: ViewModifier {
+    let sizesItself: Bool
+    let detents: Set<PresentationDetent>
+
+    func body(content: Content) -> some View {
+        if sizesItself {
+            content.presentationDetentsFittingContentOnIPad(detents, dragIndicator: .visible)
+        } else {
+            content.presentationDragIndicator(.visible)
+        }
     }
 }

@@ -72,6 +72,9 @@ struct MomentsPostFullMap: View {
                     recenterButton
                     placeCard
                 }
+                // A phone's width at the bottom of a big window, and beside the half-folded Duo's crease, not across it.
+                .besideFold()
+                .padBottomActionWidth()
                 .padding(.horizontal, Spacing.s4)
                 .padding(.bottom, Spacing.s3)
             }

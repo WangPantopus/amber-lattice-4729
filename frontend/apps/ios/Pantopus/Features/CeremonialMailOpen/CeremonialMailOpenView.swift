@@ -255,6 +255,14 @@ private struct PorchFrame: View {
     let onTapOpen: @MainActor () -> Void
     let onSkipAnimation: @MainActor () -> Void
     let onClose: @MainActor () -> Void
+    /// The porch's size, for the envelope's.
+    @State private var size: CGSize = .zero
+
+    /// The envelope grows with a big window (an iPad, the open Duo) instead of staying phone-sized in its middle: by the
+    /// window's size past 600 by 900, up to half again. Every phone is narrower than that, so it stays as drawn there.
+    private var heroScale: CGFloat {
+        max(1, min(size.width / 600, size.height / 900, 1.5))
+    }
 
     var body: some View {
         ZStack {
@@ -287,6 +295,7 @@ private struct PorchFrame: View {
             .padding(.horizontal, Spacing.s6)
         }
         .foregroundColor(Color.white.opacity(0.92))
+        .onGeometryChange(for: CGSize.self) { $0.size } action: { size = $0 }
     }
 
     private var topChrome: some View {
@@ -347,6 +356,9 @@ private struct PorchFrame: View {
                 .offset(y: envelopeLift)
                 .shadow(color: Color.black.opacity(0.42), radius: 22, y: 16)
         }
+        // Scaled with its room, so the words above and below keep clear of it.
+        .scaleEffect(heroScale)
+        .frame(width: 320 * heroScale, height: 220 * heroScale)
         .padding(.bottom, 22)
         .contentShape(Rectangle())
         .onTapGesture { onTapOpen() }
@@ -882,6 +894,8 @@ private struct ReadingFrame: View {
         }
         // Not stretched across an iPad window.
         .mailPadBarWidth()
+        // Half folded like a book, the iPhone Duo keeps it on the larger page beside the fold.
+        .besideFold()
         .padding(.horizontal, Spacing.s4)
         .padding(.vertical, Spacing.s3)
         .padding(.bottom, 14)
@@ -908,6 +922,12 @@ private struct ReplyHandoffFrame: View {
     let letter: CeremonialMailLetter
     let onBack: @MainActor () -> Void
     let onContinue: @MainActor () -> Void
+    /// The page's width: their letter goes beside the reply where it holds two columns.
+    @State private var pageWidth: CGFloat = 0
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+
+    /// The page's content at most where their letter sits beside the reply: two columns of about a phone's width.
+    private static let twoColumnsWidth: CGFloat = 960
 
     var body: some View {
         ZStack {
@@ -915,15 +935,24 @@ private struct ReplyHandoffFrame: View {
             VStack(spacing: Spacing.s0) {
                 topBar
                 ScrollView {
-                    VStack(alignment: .leading, spacing: Spacing.s4) {
+                    // Their letter in one column and the reply in the other where the page holds two (`WideColumns`),
+                    // the whole letter showing there; one column in this order elsewhere, the letter's first lines.
+                    WideColumns {
                         letterPreview
+                            .placeColumn(.leading, order: 0)
                         composeSurface
+                            .padding(.top, Spacing.s4)
+                            .placeColumn(.trailing, order: 1, trimsTop: Spacing.s4)
                     }
-                    // A form's width on an iPad, centered.
-                    .mailPadFormWidth()
-                    .padding(.horizontal, Spacing.s4)
+                    // A form's width on an iPad, centered; wider where their letter sits beside the reply.
+                    .mailPadFormWidth(WideLayout.splits(width: pageWidth, dynamicTypeSize: dynamicTypeSize)
+                        ? Self.twoColumnsWidth : MailPadLayout.formWidth)
+                    .wideColumnsMargins()
                     .padding(.top, Spacing.s4)
                     .padding(.bottom, 60)
+                    .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { pageWidth = $0 }
+                    // The two columns across an iPad window wide enough.
+                    .wideColumnsScreen()
                 }
                 .scrollIndicators(.hidden)
             }
@@ -1011,11 +1040,7 @@ private struct ReplyHandoffFrame: View {
                 }
                 Spacer()
             }
-            Text(previewText)
-                .font(.system(size: 13, design: .serif))
-                .foregroundStyle(letter.ink.color.opacity(0.82))
-                .lineLimit(3)
-                .lineSpacing(2)
+            ReplyHandoffLetterText(letter: letter)
         }
         .padding(14)
         .background(letter.stationery.paperColor)
@@ -1025,11 +1050,6 @@ private struct ReplyHandoffFrame: View {
         )
         .clipShape(RoundedRectangle(cornerRadius: 14))
         .shadow(color: letter.ink.color.opacity(0.12), radius: 8, y: 4)
-    }
-
-    private var previewText: String {
-        if let first = letter.bodyParagraphs.first { return first }
-        return ""
     }
 
     private var composeSurface: some View {
@@ -1136,6 +1156,21 @@ private struct ReplyHandoffFrame: View {
             )
             .clipShape(RoundedRectangle(cornerRadius: 9))
             .accessibilityHidden(true)
+    }
+}
+
+/// Their letter's words over the reply's paper: its first lines in one column, as drawn for a phone, and the whole letter
+/// where it sits beside the reply's paper in two columns (`WideColumns`), filling the room the second column leaves.
+private struct ReplyHandoffLetterText: View {
+    let letter: CeremonialMailLetter
+    @Environment(\.wideColumnsSplit) private var split
+
+    var body: some View {
+        Text(split ? letter.bodyParagraphs.joined(separator: "\n\n") : letter.bodyParagraphs.first ?? "")
+            .font(.system(size: 13, design: .serif))
+            .foregroundStyle(letter.ink.color.opacity(0.82))
+            .lineLimit(split ? nil : 3)
+            .lineSpacing(2)
     }
 }
 

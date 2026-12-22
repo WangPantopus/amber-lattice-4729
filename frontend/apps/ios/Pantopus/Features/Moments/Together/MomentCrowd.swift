@@ -127,7 +127,7 @@ struct MomentCrowdChip: View {
             .accessibilityIdentifier("moments.viewer.crowd")
             .sheet(item: Binding(get: { open.map(CrowdOpen.init) }, set: { open = $0?.id })) { opened in
                 MomentCrowdView(id: opened.id)
-                    .presentationDetents([.large])
+                    .presentationSizingPageOnIPad()
                     .presentationDragIndicator(.visible)
             }
             .onChange(of: open) { _, now in MomentCrowdPrompt.shared.inViewer = now != nil }

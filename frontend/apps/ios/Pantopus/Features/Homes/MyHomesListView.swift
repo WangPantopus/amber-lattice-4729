@@ -44,6 +44,8 @@ struct MyHomesListView: View {
         }
         .sheet(isPresented: $showingRemovalRecovery, onDismiss: { Task { await viewModel.refresh() } }, content: {
             HomeMemberRemovalView { _ in showingRemovalRecovery = false }
+                // A card sized to what it says in the middle of an iPad window; the full sheet on phones, as before.
+                .presentationDetentsFittingContentOnIPad([.large])
         })
         .onAppear { isVisible = true
             savedAttempts = .current()

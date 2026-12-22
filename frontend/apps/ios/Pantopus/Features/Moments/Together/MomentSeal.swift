@@ -191,8 +191,7 @@ struct RelicsNearSection: View {
         .task { await model.read() }
         .sheet(item: $model.opened) { moment in
             MomentRelicOpened(moment: moment)
-                .presentationDetents([.large])
-                .presentationDragIndicator(.visible)
+                .presentationDetentsFittingContentOnIPad([.large], dragIndicator: .visible)
         }
         .accessibilityIdentifier("reinventedPulse.relics")
     }

@@ -136,7 +136,10 @@ final class MailEarnWalletViewModel {
 struct MailEarnWalletView: View {
     @State private var viewModel: MailEarnWalletViewModel
     @State private var showsWallet = false
+    /// The page's width: the balance goes beside the history where it holds two columns.
+    @State private var pageWidth: CGFloat = 0
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
     init(seed: MailEarnSummaryDTO?) {
         _viewModel = State(initialValue: MailEarnWalletViewModel(seed: seed))
@@ -147,6 +150,8 @@ struct MailEarnWalletView: View {
             topBar
             content
         }
+        // Measured in every state, so the loaded page is laid out at its width from the start.
+        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { pageWidth = $0 }
         .background(Theme.Color.appBg)
         .toolbar(.hidden, for: .navigationBar)
         .offlineBanner(isOffline: !NetworkMonitor.shared.isOnline)
@@ -156,6 +161,8 @@ struct MailEarnWalletView: View {
             // swiftlint:disable:next trailing_closure
             WalletView(onBack: { showsWallet = false })
                 .toolbar(.hidden, for: .navigationBar)
+                // Its two columns (`wideColumnsScreen`) are laid out inside a reading column, which a push doesn't carry.
+                .readableColumn()
         }
         .onChange(of: showsWallet) { _, showing in
             if !showing { Task { await viewModel.load() } }
@@ -190,6 +197,13 @@ struct MailEarnWalletView: View {
         .topBarSpansWindow()
     }
 
+    /// Earnings clearing or paid: the history is worth a column beside the balance. A new earner's page (the balance
+    /// and a footnote) keeps one column.
+    private var showsHistoryBeside: Bool {
+        guard case let .loaded(summary) = viewModel.state else { return false }
+        return !summary.clearing.items.isEmpty || !summary.recent.isEmpty
+    }
+
     @ViewBuilder private var content: some View {
         switch viewModel.state {
         case .loading:
@@ -200,6 +214,8 @@ struct MailEarnWalletView: View {
                 Spacer()
             }
             .padding(Spacing.s4)
+            // A form's width on a big window, as the page it stands in for.
+            .mailPadFormWidth()
         case .unavailable:
             VStack {
                 EmptyState(
@@ -221,76 +237,101 @@ struct MailEarnWalletView: View {
             ScrollView {
                 loaded(summary)
                     .padding(Spacing.s4)
-                    .mailPadFormWidth()
+                    // A form's width in one column; wider where the balance sits beside the history.
+                    .mailPadFormWidth(showsHistoryBeside && WideLayout.splits(width: pageWidth, dynamicTypeSize: dynamicTypeSize)
+                        ? MailPadLayout.twoColumnsWidth : MailPadLayout.formWidth)
             }
             .refreshable { await viewModel.load() }
         }
     }
 
+    /// The balance, cashing out, the tax bar and the choice to earn in one column, and the clearing and paid history in
+    /// the other where the page holds two (`WideColumns`); one column in this order elsewhere.
     private func loaded(_ summary: MailEarnSummaryDTO) -> some View {
-        VStack(alignment: .leading, spacing: Spacing.s4) {
-            BalanceHero(
-                overline: "Available to cash out",
-                amount: summary.wallet.availableText,
-                currencyCode: "USD",
-                split: [
-                    .init(icon: .clock, overline: "Clearing (\(summary.clearing.hours)h)", value: summary.clearing.totalText),
-                    .init(icon: .calendar, overline: "This month", value: summary.thisMonthText),
-                    .init(icon: .trendingUp, overline: "Lifetime", value: summary.lifetimeText)
-                ],
-                tone: summary.wallet.frozen ? .holdTone : .default,
-                holdHeadline: summary.wallet.frozen ? "Cash-out is paused" : nil,
-                holdBody: summary.wallet.frozen ? "Your Wallet is on hold. Open your Wallet for the details." : nil
-            )
-            .accessibilityIdentifier("mailEarn.hero")
-            PrimaryButton(title: "Cash out to bank", isEnabled: summary.wallet.canCashOut) { showsWallet = true }
-                .accessibilityIdentifier("mailEarn.cashOut")
-            Text(cashOutNote(summary))
-                .font(.system(size: 12))
-                .foregroundStyle(Theme.Color.appTextMuted)
-                .fixedSize(horizontal: false, vertical: true)
-            taxStrip(summary.tax)
-            if let optedIn = viewModel.optedIn {
-                Toggle(isOn: Binding(get: { optedIn }, set: { on in Task { await viewModel.setOptedIn(on) } })) {
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text("Earn from verified local mailers")
-                            .font(.system(size: 14, weight: .semibold))
-                            .foregroundStyle(Theme.Color.appText)
-                        Text("Off, you still get offers and coupons; reading them just isn't paid.")
-                            .font(.system(size: 12))
-                            .foregroundStyle(Theme.Color.appTextSecondary)
-                            .fixedSize(horizontal: false, vertical: true)
-                    }
-                }
-                .tint(Theme.Color.primarySolid)
-                .disabled(viewModel.isSavingPreference)
-                .padding(14)
-                .background(Theme.Color.appSurface)
-                .clipShape(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
-                .overlay(
-                    RoundedRectangle(cornerRadius: Radii.lg, style: .continuous)
-                        .stroke(Theme.Color.appBorder, lineWidth: 1)
-                )
-                .accessibilityIdentifier("mailEarn.optIn")
+        WideColumns {
+            VStack(alignment: .leading, spacing: Spacing.s4) {
+                balance(summary)
             }
-            if !summary.clearing.items.isEmpty {
-                section("Clearing", rows: summary.clearing.items) { item in
-                    MailDates.parse(item.clearsAt).map { "Clears \($0.formatted(date: .abbreviated, time: .shortened))" } ?? "Clearing"
-                }
+            .placeColumn(.leading, order: 0)
+            VStack(alignment: .leading, spacing: Spacing.s4) {
+                history(summary)
             }
-            if !summary.recent.isEmpty {
-                section("Paid to your Wallet", rows: summary.recent) { item in
-                    MailDates.parse(item.paidAt).map { $0.formatted(date: .abbreviated, time: .omitted) } ?? "Paid"
-                }
-            }
-            Text(
-                "You earn when your home is the first to read a local mailer, once per home per mailer. "
-                    + "Earnings can only be cashed out to your bank; they can't be spent or topped up."
-            )
+            .padding(.top, Spacing.s4)
+            .placeColumn(.trailing, order: 1, trimsTop: Spacing.s4)
+        }
+    }
+
+    @ViewBuilder
+    private func balance(_ summary: MailEarnSummaryDTO) -> some View {
+        BalanceHero(
+            overline: "Available to cash out",
+            amount: summary.wallet.availableText,
+            currencyCode: "USD",
+            split: [
+                .init(icon: .clock, overline: "Clearing (\(summary.clearing.hours)h)", value: summary.clearing.totalText),
+                .init(icon: .calendar, overline: "This month", value: summary.thisMonthText),
+                .init(icon: .trendingUp, overline: "Lifetime", value: summary.lifetimeText)
+            ],
+            tone: summary.wallet.frozen ? .holdTone : .default,
+            holdHeadline: summary.wallet.frozen ? "Cash-out is paused" : nil,
+            holdBody: summary.wallet.frozen ? "Your Wallet is on hold. Open your Wallet for the details." : nil
+        )
+        .accessibilityIdentifier("mailEarn.hero")
+        PrimaryButton(title: "Cash out to bank", isEnabled: summary.wallet.canCashOut) { showsWallet = true }
+            .accessibilityIdentifier("mailEarn.cashOut")
+        Text(cashOutNote(summary))
             .font(.system(size: 12))
             .foregroundStyle(Theme.Color.appTextMuted)
             .fixedSize(horizontal: false, vertical: true)
+        taxStrip(summary.tax)
+        if let optedIn = viewModel.optedIn {
+            Toggle(isOn: Binding(get: { optedIn }, set: { on in Task { await viewModel.setOptedIn(on) } })) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Earn from verified local mailers")
+                        .font(.system(size: 14, weight: .semibold))
+                        .foregroundStyle(Theme.Color.appText)
+                    Text("Off, you still get offers and coupons; reading them just isn't paid.")
+                        .font(.system(size: 12))
+                        .foregroundStyle(Theme.Color.appTextSecondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            }
+            .tint(Theme.Color.primarySolid)
+            .disabled(viewModel.isSavingPreference)
+            .padding(14)
+            .background(Theme.Color.appSurface)
+            .clipShape(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
+            .overlay(
+                RoundedRectangle(cornerRadius: Radii.lg, style: .continuous)
+                    .stroke(Theme.Color.appBorder, lineWidth: 1)
+            )
+            .accessibilityIdentifier("mailEarn.optIn")
         }
+    }
+
+    @ViewBuilder
+    private func history(_ summary: MailEarnSummaryDTO) -> some View {
+        if !summary.clearing.items.isEmpty {
+            section("Clearing", rows: summary.clearing.items) { item in
+                MailDates.parse(item.clearsAt).map { "Clears \($0.formatted(date: .abbreviated, time: .shortened))" } ?? "Clearing"
+            }
+            // A history to show: the page takes an iPad window's width for it beside the balance. The other states,
+            // and a new earner's page (the balance and a footnote), keep the reading column.
+            .wideColumnsScreen()
+        }
+        if !summary.recent.isEmpty {
+            section("Paid to your Wallet", rows: summary.recent) { item in
+                MailDates.parse(item.paidAt).map { $0.formatted(date: .abbreviated, time: .omitted) } ?? "Paid"
+            }
+            .wideColumnsScreen()
+        }
+        Text(
+            "You earn when your home is the first to read a local mailer, once per home per mailer. "
+                + "Earnings can only be cashed out to your bank; they can't be spent or topped up."
+        )
+        .font(.system(size: 12))
+        .foregroundStyle(Theme.Color.appTextMuted)
+        .fixedSize(horizontal: false, vertical: true)
     }
 
     private func cashOutNote(_ summary: MailEarnSummaryDTO) -> String {

@@ -183,15 +183,14 @@ struct AddHomeShortFindStep: View {
 
 struct AddHomeShortRoleStep: View {
     @Bindable var viewModel: AddHomeWizardViewModel
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    /// The step's width, for the cards' row.
+    @State private var width: CGFloat = 0
 
     var body: some View {
         AddHomeShortLabel(text: viewModel.form.address.street)
         HeadlineBlock("How do you live here?", subtitle: "Pick the one that fits. It sets which tools you get.")
-        VStack(spacing: Spacing.s2) {
-            ForEach(AddHomeRole.allCases, id: \.self) { role in
-                row(role)
-            }
-        }
+        roles
         HStack(alignment: .top, spacing: Spacing.s2) {
             Icon(.info, size: 16, color: Theme.Color.appTextSecondary)
                 .accessibilityHidden(true)
@@ -208,7 +207,23 @@ struct AddHomeShortRoleStep: View {
         .accessibilityIdentifier("addHome_short_countyNote")
     }
 
-    private func row(_ role: AddHomeRole) -> some View {
+    /// One under the other on phones and in a narrow window; side by side on a big screen where each card gets about
+    /// 190 pt, below the accessibility text sizes.
+    private var roles: some View {
+        let across = WideLayout.isBigScreen && !dynamicTypeSize.isAccessibilitySize && width >= 600
+        let layout = across
+            ? AnyLayout(HStackLayout(alignment: .top, spacing: Spacing.s2)) : AnyLayout(VStackLayout(spacing: Spacing.s2))
+        return layout {
+            ForEach(AddHomeRole.allCases, id: \.self) { role in
+                row(role, fillsHeight: across)
+            }
+        }
+        // The cards side by side are as tall as the tallest.
+        .fixedSize(horizontal: false, vertical: across)
+        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
+    }
+
+    private func row(_ role: AddHomeRole, fillsHeight: Bool) -> some View {
         let selected = viewModel.form.role == role
         return Button { viewModel.selectRole(role) } label: {
             HStack(alignment: .top, spacing: Spacing.s3) {
@@ -234,6 +249,7 @@ struct AddHomeShortRoleStep: View {
                 Spacer(minLength: 0)
             }
             .padding(Spacing.s3)
+            .frame(maxHeight: fillsHeight ? .infinity : nil, alignment: .top)
             .background(selected ? Theme.Color.infoBg : Theme.Color.appSurface)
             .clipShape(RoundedRectangle(cornerRadius: Radii.md, style: .continuous))
             .overlay(

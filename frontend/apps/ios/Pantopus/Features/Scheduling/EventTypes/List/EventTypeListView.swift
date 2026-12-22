@@ -266,18 +266,24 @@ struct EventTypeListView: View {
                     .foregroundStyle(viewModel.owner.theme.accent)
                     .padding(.leading, Spacing.s1)
                     .padding(.top, 2)
-                ForEach(viewModel.visibleTypes) { eventType in
-                    EventTypeRowCard(
-                        eventType: eventType,
-                        meta: viewModel.rowMeta(for: eventType),
-                        isHidden: viewModel.isHidden(eventType),
-                        isSecret: viewModel.isSecret(eventType),
-                        canEdit: viewModel.canEdit,
-                        hostsBadge: viewModel.hostsBadge(for: eventType),
-                        onTap: { viewModel.openEventType(eventType) },
-                        onToggle: { Task { await viewModel.toggleHidden(eventType) } },
-                        onMenu: { viewModel.menuTarget = eventType }
-                    )
+                if !viewModel.visibleTypes.isEmpty {
+                    // Two across where the window holds two phone-wide columns; one under another elsewhere.
+                    WideColumns {
+                        ForEach(Array(viewModel.visibleTypes.enumerated()), id: \.element.id) { index, eventType in
+                            EventTypeRowCard(
+                                eventType: eventType,
+                                meta: viewModel.rowMeta(for: eventType),
+                                isHidden: viewModel.isHidden(eventType),
+                                isSecret: viewModel.isSecret(eventType),
+                                canEdit: viewModel.canEdit,
+                                hostsBadge: viewModel.hostsBadge(for: eventType),
+                                onTap: { viewModel.openEventType(eventType) },
+                                onToggle: { Task { await viewModel.toggleHidden(eventType) } },
+                                onMenu: { viewModel.menuTarget = eventType }
+                            )
+                            .schedulingSection(index.isMultiple(of: 2) ? .leading : .trailing, order: index, spacing: Spacing.s2)
+                        }
+                    }
                 }
             }
             .padding(.horizontal, Spacing.s3)

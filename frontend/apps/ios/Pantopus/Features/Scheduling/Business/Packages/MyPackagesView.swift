@@ -65,18 +65,24 @@ struct MyPackagesView: View {
                     .font(.system(size: 11.5))
                     .foregroundStyle(Theme.Color.appTextSecondary)
                     .padding(.horizontal, Spacing.s1)
-                ForEach(model.credits) { credit in
-                    CreditCard(
-                        credit: credit,
-                        ownerTheme: model.theme(for: credit),
-                        remaining: model.remaining(credit),
-                        total: model.total(credit),
-                        progress: model.progress(credit),
-                        spent: model.isSpent(credit),
-                        purchased: PackagesFormat.dayString(credit.purchasedAt),
-                        onUse: { model.useCredit(credit) },
-                        onBuyAgain: { model.buyAgain(credit) }
-                    )
+                if !model.credits.isEmpty {
+                    // Two across where the window holds two phone-wide columns; one under another elsewhere.
+                    WideColumns {
+                        ForEach(Array(model.credits.enumerated()), id: \.element.id) { index, credit in
+                            CreditCard(
+                                credit: credit,
+                                ownerTheme: model.theme(for: credit),
+                                remaining: model.remaining(credit),
+                                total: model.total(credit),
+                                progress: model.progress(credit),
+                                spent: model.isSpent(credit),
+                                purchased: PackagesFormat.dayString(credit.purchasedAt),
+                                onUse: { model.useCredit(credit) },
+                                onBuyAgain: { model.buyAgain(credit) }
+                            )
+                            .schedulingSection(index.isMultiple(of: 2) ? .leading : .trailing, order: index, spacing: Spacing.s3)
+                        }
+                    }
                 }
                 Color.clear.frame(height: Spacing.s8)
             }

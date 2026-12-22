@@ -267,6 +267,7 @@ private struct SuccessStep: View {
         }
         .frame(maxWidth: .infinity, alignment: .center)
         .padding(.top, Spacing.s6)
+        .shortPageCard(padding: Spacing.s6, topInset: Spacing.s4)
     }
 }
 

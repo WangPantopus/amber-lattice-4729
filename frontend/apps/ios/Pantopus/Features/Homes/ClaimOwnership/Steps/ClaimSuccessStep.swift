@@ -42,6 +42,7 @@ struct ClaimSuccessStep: View {
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
+        .shortPageCard(padding: Spacing.s5, topInset: Spacing.s4)
     }
 }
 

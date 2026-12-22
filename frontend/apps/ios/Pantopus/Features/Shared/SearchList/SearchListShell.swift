@@ -54,6 +54,12 @@ public struct SearchListShell<Result: Hashable & Sendable, Row: View>: View {
     /// `topResult` as this screen was made, before its own first layout
     /// moves it: where the rebuilt list goes back to.
     @State private var returnTopResult: Result?
+    /// The opened result's view beside the results on a big screen, nil for a result that pushes as before
+    /// (`opensBeside`).
+    private var besideDetail: (@MainActor (Result) -> AnyView?)?
+    private var besidePlaceholder = ""
+    /// The result open beside the results.
+    @State private var openedResult: Result?
 
     /// 250ms-debounced echo of `query`. The shell uses this to gate
     /// the transition from "typing-shimmer" to "show empty" so the user
@@ -93,6 +99,19 @@ public struct SearchListShell<Result: Hashable & Sendable, Row: View>: View {
         self.onCancel = onCancel
     }
 
+    /// On a big screen wide enough, the results keep a column and a result opens beside them (`ListBesideDetail`) with
+    /// the view `detail` gives for it. Rows open it by asking `@Environment(\.searchResultOpener)` first:
+    /// `if opener?(result) != true { push(result) }`; where it is nil (phones, narrow windows) they push as before.
+    public func opensBeside(
+        placeholder: String = "Pick a result to see it here.",
+        _ detail: @escaping @MainActor (Result) -> AnyView?
+    ) -> Self {
+        var copy = self
+        copy.besideDetail = detail
+        copy.besidePlaceholder = placeholder
+        return copy
+    }
+
     public var body: some View {
         VStack(spacing: Spacing.s0) {
             header
@@ -100,7 +119,20 @@ public struct SearchListShell<Result: Hashable & Sendable, Row: View>: View {
             if let filters {
                 filters
             }
-            phaseBody
+            if let besideDetail {
+                ListBesideDetail(
+                    opened: $openedResult,
+                    list: { beside in phaseBody.environment(\.searchResultOpener, beside ? opener(besideDetail) : nil) },
+                    detail: { result in besideDetail(result) ?? AnyView(besidePlaceholderView) },
+                    placeholder: { besidePlaceholderView }
+                )
+                // A new search that drops the open result closes it.
+                .onChange(of: results) { _, now in
+                    if let opened = openedResult, !now.contains(opened) { openedResult = nil }
+                }
+            } else {
+                phaseBody
+            }
         }
         .background(Theme.Color.appBg)
         .accessibilityIdentifier("searchListShell")
@@ -117,6 +149,24 @@ public struct SearchListShell<Result: Hashable & Sendable, Row: View>: View {
             focusedOnOpen = true
             fieldFocused = true
         }
+    }
+
+    /// Opens a result beside the results when the screen has a view for it.
+    private func opener(_ detail: @escaping @MainActor (Result) -> AnyView?) -> SearchResultOpener {
+        SearchResultOpener { any in
+            guard let result = any.base as? Result, detail(result) != nil else { return false }
+            openedResult = result
+            return true
+        }
+    }
+
+    private var besidePlaceholderView: some View {
+        Text(besidePlaceholder)
+            .font(.system(size: 15))
+            .foregroundStyle(Theme.Color.appTextSecondary)
+            .multilineTextAlignment(.center)
+            .padding(Spacing.s6)
+            .accessibilityIdentifier("searchListBesidePlaceholder")
     }
 
     // MARK: - Header (cancel + search field + clear)
@@ -323,6 +373,22 @@ private struct SearchListTopResult<Result: Hashable>: ViewModifier {
             content
         }
     }
+}
+
+/// Opens a search result beside the results (`SearchListShell.opensBeside`): true when it did, false when the row
+/// should push as before.
+public struct SearchResultOpener {
+    let open: @MainActor (AnyHashable) -> Bool
+
+    @MainActor
+    public func callAsFunction(_ result: some Hashable) -> Bool {
+        open(AnyHashable(result))
+    }
+}
+
+public extension EnvironmentValues {
+    /// Set while a search's results have the opened result beside them: a row asks it before pushing.
+    @Entry var searchResultOpener: SearchResultOpener?
 }
 
 // MARK: - iPad: a field in a bar that spans the window

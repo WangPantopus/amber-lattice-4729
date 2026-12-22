@@ -140,6 +140,13 @@ public final class MailRoutingQueueViewModel {
         return "Add \u{201C}\(entry.recipientName)\u{201D} as my alias"
     }
 
+    /// The items after the current one, in the order they come: the queue listed beside the current piece on a big
+    /// screen.
+    public var upNext: [MailRoutingQueueEntry] {
+        guard case .loaded = state, index + 1 < queue.count else { return [] }
+        return queue[(index + 1)...].map(Self.project)
+    }
+
     /// Alias row is only offered when routing to the personal drawer,
     /// matching RN (`disambiguate.tsx:154`) and the backend, which only
     /// writes a `MailAlias` row for the caller (`mailboxV2.js:589`).

@@ -52,6 +52,9 @@ public struct MailTranslationView: View {
             }
         }
         .background(Theme.Color.appBg)
+        // Original and translation side by side take a big iPad window's width beside the panel, instead of two
+        // narrow columns in the reading column; read on paper, the letter keeps the column's reading width.
+        .readableColumnWidens(from: sideBySide && WideLayout.isPad ? MailPadLayout.panelPageWidth : .infinity)
         .offlineBanner(isOffline: !NetworkMonitor.shared.isOnline)
         .accessibilityIdentifier("mailTranslation")
         .task { await viewModel.load() }
@@ -67,6 +70,12 @@ public struct MailTranslationView: View {
             }
         }
         .pantopusAnimation(.componentState, value: viewModel.toast)
+    }
+
+    /// The letter is shown side by side with its translation.
+    private var sideBySide: Bool {
+        if case let .loaded(content) = viewModel.state { return content.viewMode == .side }
+        return false
     }
 
     /// On an iPad page wide enough the letter (side by side or on paper) keeps the main column, and Pantopus's read,

@@ -367,5 +367,5 @@ async function stripFor(user, { latitude = null, longitude = null } = {}) {
 }
 
 module.exports = {
-  mapFor, emptyFor, stripFor, TIMES, BACK, FORWARD, ruleFor, zoneOf, keptThumbs, keptPreview, balanceMarks,
+  mapFor, emptyFor, stripFor, pulsePins, TIMES, BACK, FORWARD, ruleFor, zoneOf, keptThumbs, keptPreview, balanceMarks,
 };

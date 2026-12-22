@@ -160,7 +160,7 @@ struct MomentConvergenceListSheet: ViewModifier {
     func body(content: Content) -> some View {
         content.sheet(item: $prompt.fromList) { open in
             MomentConvergenceView(id: open.id)
-                .presentationDetents([.large])
+                .presentationSizingPageOnIPad()
                 .presentationDragIndicator(.visible)
         }
     }
@@ -215,11 +215,11 @@ struct MomentConvergenceView: View {
             switch item {
             case let .scene(open):
                 MomentCrowdView(id: open.id)
-                    .presentationDetents([.large])
+                    .presentationSizingPageOnIPad()
                     .presentationDragIndicator(.visible)
             case let .profile(profile):
                 MomentsProfilePage(profile: profile) { shown = nil }
-                    .presentationDetents([.large])
+                    .presentationSizingPageOnIPad()
                     .presentationDragIndicator(.visible)
                     .presentationBackground(Theme.Color.appBg)
             }
@@ -262,7 +262,9 @@ struct MomentConvergenceView: View {
     }
 
     private func photos(_ moments: [MomentDTO]) -> some View {
-        LazyVGrid(columns: [GridItem(.flexible(), spacing: Spacing.s2), GridItem(.flexible(), spacing: Spacing.s2)], spacing: Spacing.s2) {
+        // Two across on every iPhone (288–408 pt inside the sheet's margins); as many as fit in the page-sized sheet on
+        // an iPad and on the open Duo.
+        LazyVGrid(columns: [GridItem(.adaptive(minimum: 136), spacing: Spacing.s2)], spacing: Spacing.s2) {
             ForEach(moments) { moment in
                 VStack(alignment: .leading, spacing: 4) {
                     Color.clear
@@ -405,7 +407,7 @@ struct MomentConvergenceChip: View {
             .accessibilityIdentifier("moments.viewer.convergence")
             .sheet(item: $prompt.inViewer) { open in
                 MomentConvergenceView(id: open.id)
-                    .presentationDetents([.large])
+                    .presentationSizingPageOnIPad()
                     .presentationDragIndicator(.visible)
             }
         }

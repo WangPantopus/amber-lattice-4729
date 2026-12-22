@@ -22,7 +22,7 @@ extension MomentsViewer {
     /// Seen by is a list beside your Moment, which keeps playing: on the open Duo's left half (board O6), or on a table
     /// on the flat half.
     var seenByBeside: Bool {
-        isCard || duo.pose == .table
+        isCard || duo.pose == .table || columnBeside
     }
 
     /// Boards T1 and T2, from the screen's top-left corner. The root takes the room above the keyboard: the whole screen,

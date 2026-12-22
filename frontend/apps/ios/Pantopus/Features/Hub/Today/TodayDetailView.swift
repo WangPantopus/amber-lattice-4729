@@ -82,15 +82,20 @@ struct TodayDetailView: View {
 
     private func briefing(_ content: TodayDetailContent) -> some View {
         ScrollView {
-            LazyVStack(spacing: Spacing.s3) {
+            // Where the window holds two columns: the day (hero, sun and sky, share) on the left, what's going on
+            // (signals, local briefs, around you) on the right. One column (phones, narrow windows) keeps this order.
+            WideColumns {
                 TodayHero(content: content)
                     .padding(.top, Spacing.s3)
+                    .placeColumn(.leading, order: 0)
 
                 if let sunSky = content.sunSky {
                     TodaySectionCard(title: "Sun & sky") {
                         SunArcView(sunSky: sunSky)
                     }
                     .accessibilityIdentifier("todayDetailSunSky")
+                    .padding(.top, Spacing.s3)
+                    .placeColumn(.leading, order: 1)
                 }
 
                 TodaySectionCard(
@@ -101,12 +106,16 @@ struct TodayDetailView: View {
                     SignalsList(signals: content.signals)
                 }
                 .accessibilityIdentifier("todayDetailSignals")
+                .padding(.top, Spacing.s3)
+                .placeColumn(.trailing, order: 2)
 
                 if !content.localBriefs.isEmpty {
                     TodaySectionCard(title: "Top local briefs around you") {
                         TodayLocalBriefRows(briefs: content.localBriefs)
                     }
                     .accessibilityIdentifier("todayDetailLocalBriefs")
+                    .padding(.top, Spacing.s3)
+                    .placeColumn(.trailing, order: 3)
                 }
 
                 if !content.around.isEmpty {
@@ -114,13 +123,19 @@ struct TodayDetailView: View {
                         AroundList(items: content.around)
                     }
                     .accessibilityIdentifier("todayDetailAround")
+                    .padding(.top, Spacing.s3)
+                    .placeColumn(.trailing, order: 4)
                 }
 
                 ShareCardView(share: content.share) { shareBriefing() }
+                    .padding(.top, Spacing.s3)
+                    .placeColumn(.leading, order: 5)
             }
-            .padding(.horizontal, Spacing.s4)
+            .wideColumnsMargins(Spacing.s4)
             .padding(.bottom, Spacing.s8)
         }
+        // On a window that holds both columns the briefing takes the window's whole width.
+        .wideColumnsScreen()
         .background(Theme.Color.appBg)
     }
 

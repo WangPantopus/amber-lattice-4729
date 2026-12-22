@@ -126,7 +126,9 @@ struct MomentsLibraryScreen: View {
     /// "1 Post (stays)" was tapped: the picked ones are being read for the composer.
     @State private var readingPost = false
     @Environment(\.momentsDuoScreen) private var duo
-    private let columns = Array(repeating: GridItem(.flexible(), spacing: 2), count: 3)
+    private var columns: [GridItem] { // 3 across on phones; as many as fit on the open Duo and a big iPad window
+        duo.pose.isOpen ? [GridItem(.adaptive(minimum: 116), spacing: 2)] : Array(repeating: GridItem(.flexible(), spacing: 2), count: 3)
+    }
 
     var body: some View {
         VStack(spacing: 0) {
@@ -176,7 +178,7 @@ struct MomentsLibraryScreen: View {
             ) {
                 showsAlbums = false
             }
-            .presentationDetents([.large])
+            .presentationSizingPageOnIPad()
             .presentationDragIndicator(.visible)
             .task { albums = await MomentsAlbums.sections() }
         }

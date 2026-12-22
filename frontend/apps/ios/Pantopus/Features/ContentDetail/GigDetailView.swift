@@ -140,7 +140,7 @@ public struct GigDetailView: View {
                 },
                 failure: bidFailure
             )
-            .presentationDetents([.large])
+            .presentationDetentsFittingContentOnIPad([.large])
         }
         .sheet(item: $deliveryTarget, onDismiss: { viewModel.retireDeliveryProof() }, content: { target in
             DeliveryProofSheetView(
@@ -779,7 +779,7 @@ public struct GigDetailView: View {
         }
         .padding(Spacing.s5)
         .frame(maxWidth: .infinity)
-        .presentationDetents([.height(410)])
+        .presentationDetentsFittingContentOnIPad([.height(410)])
         .presentationBackground(Theme.Color.appSurface)
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("tip.amount")
@@ -1004,7 +1004,7 @@ private struct GigLifecycleSheets: ViewModifier {
                     },
                     onCancel: { reviewTarget = nil }
                 )
-                .presentationDetents([.medium, .large])
+                .presentationDetentsFittingContentOnIPad([.medium, .large])
             }
     }
 

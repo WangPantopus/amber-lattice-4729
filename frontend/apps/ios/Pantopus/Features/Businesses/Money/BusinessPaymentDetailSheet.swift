@@ -51,8 +51,7 @@ struct BusinessPaymentDetailSheet: View {
                 }
                 .overlay(alignment: .bottom) { toastOverlay }
         }
-        .presentationDetents([.medium, .large])
-        .presentationDragIndicator(.visible)
+        .presentationDetentsFittingContentOnIPad([.medium, .large], dragIndicator: .visible)
         .interactiveDismissDisabled(viewModel.isRefunding)
         .accessibilityIdentifier("moneyPayment.sheet")
         .task { await viewModel.load() }

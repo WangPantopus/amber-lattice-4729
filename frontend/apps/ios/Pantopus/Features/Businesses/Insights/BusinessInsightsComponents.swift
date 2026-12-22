@@ -172,16 +172,20 @@ struct BizInsightsKPIGrid: View {
     let tiles: [BizInsightsKPI]
     let period: BusinessInsightsPeriod
     @Environment(\.dynamicTypeSize) private var typeSize
+    @State private var width: CGFloat = 0
 
     var body: some View {
-        let columns = typeSize.isAccessibilitySize
-            ? [GridItem(.flexible())]
-            : [GridItem(.flexible(), spacing: Spacing.s3), GridItem(.flexible())]
+        // Where the cards below are in two columns, the tiles are one row (up to four across); else two by two.
+        // The shared two-column rule, for the screen around the tiles (they sit inside its margins).
+        let wide = WideLayout.splits(width: width + 2 * WideLayout.margin, dynamicTypeSize: typeSize)
+        let count = typeSize.isAccessibilitySize ? 1 : wide ? max(2, min(tiles.count, 4)) : 2
+        let columns = Array(repeating: GridItem(.flexible(), spacing: Spacing.s3), count: count)
         LazyVGrid(columns: columns, alignment: .leading, spacing: Spacing.s3) {
             ForEach(tiles) { tile in
                 tileView(tile)
             }
         }
+        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("insights.kpis")
     }

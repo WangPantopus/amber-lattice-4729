@@ -15,7 +15,8 @@ import SwiftUI
 
 struct VerifyStartStep: View {
     let content: VerifyLandlordStartContent
-    @State private var isWhyExpanded = false
+    /// Nil until it is tapped: closed on phones, open on a big screen, where it stands beside what is needed.
+    @State private var isWhyExpanded: Bool?
 
     var body: some View {
         VerifyLandlordHomeChipView(label: content.homeChip.label)
@@ -29,9 +30,17 @@ struct VerifyStartStep: View {
             subtitle: content.isFastTrack ? fastTrackSubcopy : canonicalSubcopy
         )
 
-        RequirementsCardBlock(rows: requirementRows)
+        WideColumns {
+            RequirementsCardBlock(rows: requirementRows)
+                .placeColumn(.leading, order: 0)
+            VerifyWhyWeAskRow(isExpanded: whyExpanded)
+                .padding(.top, Spacing.s5)
+                .placeColumn(.trailing, order: 1, trimsTop: Spacing.s5)
+        }
+    }
 
-        VerifyWhyWeAskRow(isExpanded: $isWhyExpanded)
+    private var whyExpanded: Binding<Bool> {
+        Binding(get: { isWhyExpanded ?? WideLayout.isBigScreen }, set: { isWhyExpanded = $0 })
     }
 
     private var canonicalSubcopy: String {

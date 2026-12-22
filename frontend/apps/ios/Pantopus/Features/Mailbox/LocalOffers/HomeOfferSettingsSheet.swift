@@ -152,7 +152,7 @@ struct HomeOfferSettingsSheet: View {
             }
         }
         .task { await viewModel.load() }
-        .presentationDetents([.medium, .large])
+        .presentationDetentsFittingContentOnIPad([.medium, .large])
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("homeOfferSettings")
     }
