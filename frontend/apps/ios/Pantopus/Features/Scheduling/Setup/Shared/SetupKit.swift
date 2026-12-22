@@ -66,6 +66,7 @@ struct SetupTopBar: View {
                 Icon(trailingIcon, size: 22, color: Theme.Color.appText).frame(width: 36, height: 36)
                     .pointerClickArea()
                     .pointerHighlight(cornerRadius: Radii.md)
+                    .hoverEffectDisabled(onTrailing == nil)
             }
             .accessibilityIdentifier("schedulingTopBarTrailing")
             .accessibilityLabel(trailingLabel ?? "More options")
