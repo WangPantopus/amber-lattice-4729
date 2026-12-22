@@ -288,7 +288,7 @@ private extension PlansMapBeside {
         return shownPlan?.id == id ? shownPlan?.point : nil
     }
 
-    /// The open map, as it last settled, holds this place.
+    /// The open map holds this place in this look.
     func isInSight(_ place: CLLocationCoordinate2D, of seen: MKCoordinateRegion, window: CGRect, mapSize: CGSize) -> Bool {
         let west = seen.center.longitude - seen.span.longitudeDelta / 2
         let north = seen.center.latitude + seen.span.latitudeDelta / 2
@@ -338,8 +338,10 @@ private extension PlansMapBeside {
             return
         case let .plan(id):
             guard let place = point(of: id) else { return }
-            // In sight already: the map stays as it is, as it does with a location.
-            if hasLook, let seen = viewModel.lastRegion, isInSight(place, of: seen, window: window, mapSize: mapSize) { return }
+            // In sight already: the map stays as it is, as it does with a location. While it is still moving, where it is
+            // going counts too: the look it last settled on is the one it leaves.
+            let looks = [camera.region, viewModel.lastRegion].compactMap { $0 }
+            if hasLook, !looks.isEmpty, looks.allSatisfy({ isInSight(place, of: $0, window: window, mapSize: mapSize) }) { return }
             target = place
             region = headerRegion(around: target, window: window, mapSize: mapSize)
         case let .home(home):

@@ -61,6 +61,8 @@ final class PlanBringEditor {
 
     /// Every thing read here, by the server's id: one that isn't among them came since.
     @ObservationIgnored private var known: Set<String> = []
+    /// New things that went with a save whose answer never came, by their words then: the plan may have them already.
+    @ObservationIgnored private var unanswered: [Item.ID: String] = [:]
 
     private let api: APIClient
 
@@ -111,6 +113,9 @@ final class PlanBringEditor {
         // An item the host now brings is theirs; giving it back leaves it open.
         if kept.mine { kept.claimName = nil }
         if kept.label.isEmpty { return }
+        // It may have been found on the plan while it was being changed.
+        kept.serverId = items[index].serverId
+        kept.wasMine = items[index].wasMine
         items[index] = kept
     }
 
@@ -149,19 +154,28 @@ final class PlanBringEditor {
         defer { isSaving = false }
         // The thing the host switches to theirs with this save (the last one when several).
         let claimed = items.last { $0.mine && !$0.wasMine }?.label
+        var before = unanswered
         do {
             // What came since the list was read (a guest's own thing) goes along: what isn't sent is gone from the plan.
             let now = try await PlansStoreReads.detail(id: planId).card.bring
+            recognize(now)
+            before = unanswered
             items += (now?.items ?? []).filter { known.insert($0.id).inserted }.map { Self.item($0) }
             // The list couldn't be read before: the switch showed its starting value (on), not the plan's.
             if saved == nil, guestsCanAdd, let now { guestsCanAdd = now.guestsCanAdd }
+            for item in items where item.serverId == nil {
+                unanswered[item.id] = Self.words(item.label, item.note)
+            }
             let reply: PlanBringResponse = try await api.request(PlansEndpoints.putBring(planId: planId, body))
+            unanswered = [:]
             if let bring = reply.bring { take(bring) } else { items = [] }
             saved = body
             PlanBringHostClaim.shared.saved(planId: planId, claimed: claimed, mine: items.filter(\.mine).map(\.label))
             PlansStoreReads.changed(planId: planId)
             return true
         } catch {
+            // Refused: nothing of it was saved.
+            if case .clientError = error as? APIError { unanswered = before }
             if case let .clientError(status, body) = error as? APIError, status == 409, PlanErrors.code(in: body) == "bring_changed" {
                 await reload()
                 self.error = "Someone just changed the list. Here's the latest."
@@ -183,13 +197,41 @@ final class PlanBringEditor {
         guard let planId, let detail = try? await PlansStoreReads.detail(id: planId) else { return }
         planTitle = detail.card.title
         guard overChanges || saved == nil || !hasChanges else { return }
-        // Added here before the list was read: it stays, under what the plan has.
-        let added = saved == nil ? items.filter { $0.serverId == nil } : []
+        // Added here before the list was read: it stays, under what the plan has, or as the plan's own where a save whose
+        // answer never came had put it there.
+        let new = saved == nil ? items.filter { $0.serverId == nil } : []
+        recognize(detail.card.bring)
+        let own = items.filter { item in item.serverId != nil && new.contains { $0.id == item.id } }
+        let added = new.filter { item in !own.contains { $0.id == item.id } }
         let open = changing
         if let bring = detail.card.bring { take(bring) } else { items = [] }
         saved = body
+        unanswered = [:]
+        for item in own {
+            if let index = items.firstIndex(where: { $0.id == item.id }) { items[index] = item }
+        }
         items += added.prefix(max(0, Self.maxItems - items.count))
-        if let open, added.contains(where: { $0.id == open.id }) { changing = open }
+        if let open, new.contains(where: { $0.id == open.id }) { changing = open }
+    }
+
+    /// Things of a save whose answer never came that are on the plan after all: the ones here take the plan's ids, so none
+    /// stands there twice, and one taken off here since goes. Not one that somebody else is bringing: a guest may have
+    /// added the same.
+    private func recognize(_ bring: PlanBringDTO?) {
+        for item in bring?.items ?? [] where !known.contains(item.id) && item.claim.map(\.mine) != false {
+            let words = Self.words(item.label, item.note ?? "")
+            guard let sent = unanswered.first(where: { $0.value == words })?.key else { continue }
+            unanswered[sent] = nil
+            known.insert(item.id)
+            guard let index = items.firstIndex(where: { $0.id == sent }) else { continue }
+            items[index].serverId = item.id
+            items[index].wasMine = item.claim?.mine == true
+        }
+    }
+
+    /// A thing's words as the server keeps them, a single space between each two.
+    private static func words(_ label: String, _ note: String) -> String {
+        [label, note].map { $0.split(whereSeparator: \.isWhitespace).joined(separator: " ") }.joined(separator: "\n")
     }
 
     private func take(_ bring: PlanBringDTO) {
