@@ -304,7 +304,7 @@ struct UploadSlot: View {
                 .frame(width: 28, height: 28)
                 .background(background)
                 .clipShape(RoundedRectangle(cornerRadius: Radii.md, style: .continuous))
-                .pointerLift(cornerRadius: Radii.md)
+                .pointerControl(filled: background != .clear, cornerRadius: Radii.md)
                 .frame(width: 44, height: 44)
                 .contentShape(Rectangle())
         }

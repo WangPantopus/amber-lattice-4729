@@ -435,7 +435,7 @@ private struct DeadlineCalendar: View {
                             lineWidth: 1.5
                         )
                     )
-                    .pointerHighlight(cornerRadius: Radii.pill)
+                    .pointerControl(filled: isSelected, cornerRadius: Radii.pill)
                     .frame(maxWidth: .infinity)
             }
             .buttonStyle(.plain)

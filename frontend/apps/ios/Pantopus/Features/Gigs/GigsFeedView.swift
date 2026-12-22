@@ -917,7 +917,7 @@ private struct GigsViewModeToggle: View {
             .frame(height: 32)
             .background(active ? Theme.Color.primarySolid : Color.clear)
             .clipShape(Capsule())
-            .pointerHighlight(cornerRadius: Radii.pill)
+            .pointerControl(filled: active, cornerRadius: Radii.pill)
         }
         .buttonStyle(.plain)
         .accessibilityLabel(active ? "\(label) view, selected" : "\(label) view")
