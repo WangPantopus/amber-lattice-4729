@@ -4,7 +4,8 @@
 //
 //  Watching on an iPad with a keyboard: Escape closes, ← and → go to the Moment before and after. While anything is
 //  typed (a reply, a public reply beside the Moment, the search over the map) the arrows are the text's and Escape only
-//  ends the typing. The keys rest while a sheet or a dialog is up over the viewer. Phones have none of this.
+//  ends the typing; over an open row of reactions it closes that. The keys rest while a sheet or a dialog is up over
+//  the viewer. Phones have none of this.
 //
 
 import SwiftUI
@@ -18,7 +19,15 @@ struct MomentsViewerKeys: View {
             let isTyping = TextEditingState.shared.isEditing
             Color.clear
                 .frame(width: 1, height: 1)
-                .closesOnEscape { if isTyping { Keyboard.close() } else { session.model.close() } }
+                .closesOnEscape {
+                    if isTyping {
+                        Keyboard.close()
+                    } else if session.showsReactions {
+                        session.showsReactions = false
+                    } else {
+                        session.model.close()
+                    }
+                }
                 .unseenShortcut("Previous Moment", KeyboardShortcut(.leftArrow, modifiers: []), enabled: !isTyping) {
                     session.model.previous()
                 }

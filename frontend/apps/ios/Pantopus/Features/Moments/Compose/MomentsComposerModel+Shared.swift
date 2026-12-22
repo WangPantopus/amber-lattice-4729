@@ -15,7 +15,8 @@ import SwiftUI
 import UIKit
 
 extension MomentsComposerModel {
-    func use(shared file: URL, isVideo: Bool) async {
+    /// `dropped`: a photo dragged in says when it was taken with no place in the file too, as one from the album does.
+    func use(shared file: URL, isVideo: Bool, dropped: Bool = false) async {
         error = nil
         // A photo dropped after an album one was put back: that one's height is not this one's.
         captureHeight = nil
@@ -42,10 +43,11 @@ extension MomentsComposerModel {
                 return
             }
             let tagged = await MediaLocationExtractor.imageLocation(from: data)
+            let taken = tagged == nil && dropped ? await MediaLocationExtractor.imageTakenAt(from: data) : tagged?.capturedAt
             // The draft and its export first (they start from no place), then where and when the file says.
             use(photo: image)
             placeWholeByDefault(image)
-            takenAt = tagged?.capturedAt
+            takenAt = taken
             capture = tagged.map {
                 MediaCaptureLocation(latitude: $0.latitude, longitude: $0.longitude, capturedAt: $0.capturedAt ?? Date())
             }
@@ -67,7 +69,7 @@ extension View {
                 model.error = "Couldn't open that photo."
                 return
             }
-            Task { await model.use(shared: file, isVideo: false) }
+            Task { await model.use(shared: file, isVideo: false, dropped: true) }
         }
     }
 }

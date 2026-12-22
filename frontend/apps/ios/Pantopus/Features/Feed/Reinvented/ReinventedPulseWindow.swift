@@ -309,8 +309,8 @@ struct ReinventedPulseFiltersCard: View {
 }
 
 extension View {
-    /// Side by side: Filters as a card at the right over this view while `shown` (PHASE-6 §8 N), and ⌥⌘F to bring it in
-    /// and out (only where Filters apply, `enabled`); ⌘F is the app's Search (`pageKeys`).
+    /// Side by side: Filters as a card at the right over this view while `shown` (PHASE-6 §8 N), and ⌘F to bring it in
+    /// and out (only where Filters apply, `enabled`).
     func pulseFiltersCard(
         _ shown: Binding<Bool>, map: ReinventedMapModel, top: CGFloat, height: CGFloat, enabled: Bool
     ) -> some View {
@@ -320,7 +320,7 @@ extension View {
             }
         }
         .animation(.snappy(duration: 0.25), value: shown.wrappedValue)
-        .pulseShortcut("Show or close Filters", KeyboardShortcut("f", modifiers: [.command, .option])) {
+        .pulseShortcut("Show or close Filters", KeyboardShortcut("f")) {
             if enabled || shown.wrappedValue { shown.wrappedValue.toggle() }
         }
     }

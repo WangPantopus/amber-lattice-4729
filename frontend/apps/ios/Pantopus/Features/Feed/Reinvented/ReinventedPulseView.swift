@@ -112,10 +112,6 @@ struct ReinventedPulseView: View {
             await centered
         }
         .task { await strip.read() }
-        .pageKeys(
-            search: AppCommandAction(title: "Search Pulse", perform: openLens),
-            create: AppCommandAction(title: "New Moment or Post") { ReinventedCreateSwitch.shared.ask() }
-        )
         // A post made in the composer: the list it is in opens (Close circle or Around me) and says where it went.
         .modifier(ReinventedPostedNote(pulse: model, map: map))
         .modifier(ReinventedMomentPostingHost(
@@ -459,9 +455,14 @@ extension ReinventedPulseView {
                 onAskCitation: openAskCitation,
                 onSwitchAllTime: switchAskToAllTime
             )
+            .onChange(of: ReinventedMapAsk.shared.lit?.answer?.headline) { _, headline in
+                if headline != nil, height == .peek { setHeight(.half) }
+            }
+            // On a big screen every answer brings the list back, one under the last one's headline too: it is drawn at
+            // the list's top.
             .onChange(of: ReinventedMapAsk.shared.answers) { _, _ in
+                guard WideLayout.isBigScreen else { return }
                 if height == .peek { setHeight(.half) }
-                // Beside the map, a list put away comes back: the answer is drawn at its top.
                 if folded { withAnimation(.interpolatingSpring(duration: 0.35, bounce: 0.14)) { folded = false } }
             }
         }

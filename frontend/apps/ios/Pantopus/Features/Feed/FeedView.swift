@@ -237,13 +237,6 @@ public struct FeedView: View {
             if showsMap { showHeader() }
             viewModel.screens.screenDidAppear()
         }
-        .pageKeys(
-            search: AppCommandAction(title: "Search Pulse") {
-                showHeader()
-                if isSearchVisible { searchFieldFocused = true } else { toggleSearch() }
-            },
-            create: viewModel.surface == .beacons ? nil : AppCommandAction(title: "New Post") { onCompose(viewModel.activeIntent) }
-        )
         // Back from a post or another tab, the search box isn't still typing:
         // the keyboard came back by itself (founder report 2026-10-29).
         .onDisappear {

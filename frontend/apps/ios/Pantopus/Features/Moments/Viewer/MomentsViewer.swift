@@ -456,7 +456,7 @@ extension MomentsViewer {
         let text = session.replyText
         guard !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
         Task {
-            if await model.reply(text) {
+            if await session.reply(text) {
                 session.replyText = ""
                 closeReply()
             }
