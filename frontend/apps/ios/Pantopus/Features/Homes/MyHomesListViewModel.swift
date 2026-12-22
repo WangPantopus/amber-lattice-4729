@@ -463,6 +463,14 @@ extension MyHomesListViewModel {
 }
 
 private extension MyHomesListViewModel {
+    static let checkingRequests = "Checking residency requests…"
+
+    /// On a big screen the note that the requests are being read is a line under the Homes, not a row: with a second row
+    /// the list would have more than one to pick from, and someone's only Home wouldn't open beside it by itself.
+    var checksRequestsUnderHomes: Bool {
+        loadingHistory && WideLayout.isBigScreen && !entries.isEmpty
+    }
+
     func render(revision: Int) {
         guard current(revision) else { return }
         if homesError != nil, historyError != nil, entries.isEmpty, requests.isEmpty, shownClaims.isEmpty {
@@ -471,7 +479,11 @@ private extension MyHomesListViewModel {
         }
         var sections = claimSections(revision: revision)
         if !entries.isEmpty {
-            sections.append(RowSection(id: "homes", rows: entries.map { row(for: $0, revision: revision) }))
+            sections.append(RowSection(
+                id: "homes",
+                footer: checksRequestsUnderHomes ? Self.checkingRequests : nil,
+                rows: entries.map { row(for: $0, revision: revision) }
+            ))
         }
         if let homesError {
             sections.append(RowSection(id: "homes-error", rows: [
@@ -516,7 +528,9 @@ private extension MyHomesListViewModel {
             )
         }
         if loadingHistory {
-            history.append(RowModel(id: "residency-loading", title: "Checking residency requests…", template: .avatarKebab))
+            if !checksRequestsUnderHomes {
+                history.append(RowModel(id: "residency-loading", title: Self.checkingRequests, template: .avatarKebab))
+            }
         } else if let historyError {
             history.append(recoveryRow(id: "residency-retry", message: historyError, title: "Retry residency requests", revision: revision))
         } else if nextCursor != nil {

@@ -106,7 +106,7 @@ final class EmergencyInfoViewModel: ListOfRowsDataSource {
     var homeSubtitle: String?
 
     var topBarAction: TopBarAction? {
-        guard emergencies?.isEmpty == false else { return nil }
+        guard emergencies?.isEmpty == false || isClosingShareList else { return nil }
         return TopBarAction(
             icon: .share,
             accessibilityLabel: "Share emergency info",
@@ -133,6 +133,9 @@ final class EmergencyInfoViewModel: ListOfRowsDataSource {
 
     /// What the top-bar share action shares, while its share list is open.
     var shareText: String?
+    /// On an iPad, the rows went while the share list was open: its Share button stays until the next read, because only
+    /// the button it points at can close it.
+    private var isClosingShareList = false
     /// Set by the banner's "Print card" CTA; `EmergencyInfoView` observes
     /// this to render + present the emergency-card PDF, then clears it.
     var printRequested = false
@@ -316,11 +319,17 @@ final class EmergencyInfoViewModel: ListOfRowsDataSource {
     func suspend() {
         isVisible = false
         fetchGeneration &+= 1
-        emergencies = nil
+        clearRows()
         canManage = false
-        shareText = nil
         printRequested = false
         state = .loading
+    }
+
+    /// Takes the rows away, and the share list with them.
+    private func clearRows() {
+        isClosingShareList = WideLayout.isPad && shareText != nil
+        shareText = nil
+        emergencies = nil
     }
 
     /// Backend has no pagination on emergencies today.
@@ -335,12 +344,13 @@ final class EmergencyInfoViewModel: ListOfRowsDataSource {
                 HomesEndpoints.emergencies(homeId: homeId)
             )
             guard generation == fetchGeneration, !Task.isCancelled else { return }
+            isClosingShareList = false
             emergencies = response.emergencies
             canManage = response.canManage == true
             rebuildState()
         } catch {
             guard generation == fetchGeneration, !Task.isCancelled else { return }
-            emergencies = nil
+            clearRows()
             state = .error(
                 message: (error as? APIError)?.errorDescription
                     ?? "Couldn't load emergency info."
