@@ -429,7 +429,7 @@ private extension SchedulingHubScreen {
             .accessibilityIdentifier("schedulingHubRetry")
             Spacer()
         }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .centeredClearOfFold()
         .padding(.horizontal, Spacing.s8)
         .background(Theme.Color.appBg)
     }

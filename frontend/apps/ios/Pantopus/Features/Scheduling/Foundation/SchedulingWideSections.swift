@@ -10,6 +10,17 @@
 
 import SwiftUI
 
+/// Shown only where the screen's sections are in two columns; nothing in one. For the loading cards that hold the place
+/// of the column a phone doesn't have, so a page doesn't go from one column to two when it arrives.
+struct SchedulingSplitOnly<Content: View>: View {
+    @ViewBuilder let content: () -> Content
+    @Environment(\.wideColumnsSplit) private var split
+
+    var body: some View {
+        if split { content() }
+    }
+}
+
 extension View {
     /// A card of a screen laid out with `WideColumns`, in place of the same card in a `VStack(alignment:spacing:)`:
     /// `spacing` above it, left out where it starts a column, in `column` when the screen has two, and placed across

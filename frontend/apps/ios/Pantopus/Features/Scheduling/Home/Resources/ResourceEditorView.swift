@@ -508,6 +508,7 @@ struct ResourceDeleteDialog: View {
             .clipShape(RoundedRectangle(cornerRadius: Radii.xl, style: .continuous))
             .shadow(color: Color.black.opacity(0.12), radius: 24, y: 8)
             .padding(.horizontal, Spacing.s5)
+            .centeredClearOfFold()
         }
         .accessibilityElement(children: .contain)
     }
