@@ -33,6 +33,8 @@ final class PlanPastPeopleModel {
     var error: String?
     var asksAboutAddress = false
 
+    /// Who was taken out of each plan looked at beside the others: another plan opened in between puts nobody back.
+    private var takenOut: [String: Set<String>] = [:]
     private var addressAgreed = false
     private var namesTask: Task<Void, Never>?
     private let api: APIClient
@@ -54,6 +56,7 @@ final class PlanPastPeopleModel {
     }
 
     func open() {
+        takenOut = [:]
         chosenPlan = nil
         done = nil
         error = nil
@@ -61,9 +64,10 @@ final class PlanPastPeopleModel {
     }
 
     func choose(_ plan: PlanPastPlanDTO) {
+        if let chosenPlan { takenOut[chosenPlan.postId] = skipped }
         chosenPlan = plan
         people = []
-        skipped = []
+        skipped = takenOut[plan.postId] ?? []
         done = nil
         error = nil
         namesPhase = .loading
@@ -76,6 +80,8 @@ final class PlanPastPeopleModel {
             isOpen = false
         } else {
             namesTask?.cancel()
+            // Back at the plans, a plan opened again starts with everyone.
+            if let chosenPlan { takenOut[chosenPlan.postId] = nil }
             chosenPlan = nil
             error = nil
         }
