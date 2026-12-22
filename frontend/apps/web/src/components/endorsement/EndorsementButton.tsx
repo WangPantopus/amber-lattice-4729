@@ -18,7 +18,7 @@ import { useState, useEffect, useLayoutEffect, useRef, useCallback } from 'react
 import { usePathname, useRouter } from 'next/navigation';
 import * as api from '@pantopus/api';
 import { getAuthToken } from '@pantopus/api';
-import { CATEGORY_MAP } from '@/components/discover/constants';
+import { categoryLabel } from '@/components/discover/constants';
 import { toast } from '@/components/ui/toast-store';
 import { authPageHref } from '@/lib/auth-utils';
 
@@ -199,7 +199,7 @@ export default function EndorsementButton({
             {categories.map((cat) => {
               const isChecked = endorsedCategories.includes(cat);
               const isTogglingThis = toggling === cat;
-              const label = CATEGORY_MAP[cat] || cat;
+              const label = categoryLabel(cat);
 
               return (
                 <button

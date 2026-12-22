@@ -4,7 +4,7 @@ import type { Toast } from './types';
 
 export function ToastContainer({ toasts, onDismiss }: { toasts: Toast[]; onDismiss: (id: number) => void }) {
   return (
-    <div className="fixed bottom-4 right-4 z-50 space-y-2">
+    <div className="fixed bottom-[calc(1rem+var(--fab-lift,0px))] right-4 z-50 space-y-2">
       {toasts.map((t) => (
         <div
           key={t.id}
