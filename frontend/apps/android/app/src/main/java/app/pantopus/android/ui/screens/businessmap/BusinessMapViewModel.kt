@@ -213,14 +213,18 @@ data class BusinessMapState(
     val deck: List<BusinessPin>
         get() = list.rows.filter { it.point != null }.take(DECK_MAX)
 
-    /** The pins the map draws: the search's while one is on, otherwise the map's own answer. */
+    /** The pins the map draws: the search's while one is on, otherwise the map's own answer, and always the open card's. */
     val pins: List<BusinessPin>
-        get() =
-            if (searched != null) {
-                list.rows.filter { it.point != null }
-            } else {
-                markers.mapNotNull { it.asPin() } + listings.map { it.asPin() }
-            }
+        get() {
+            val found =
+                if (searched != null) {
+                    list.rows.filter { it.point != null }
+                } else {
+                    markers.mapNotNull { it.asPin() } + listings.map { it.asPin() }
+                }
+            val open = card?.pin?.takeIf { it.point != null }
+            return if (open == null || found.any { it.key == open.key }) found else found + open
+        }
 
     /** "214 businesses here · 9 on Pantopus", or what the map says instead. */
     val line: String
@@ -391,22 +395,12 @@ class BusinessMapViewModel
         init {
             val savedRecents = feature.readRecents()
             val fix = location.cachedCoordinate()?.let { ReinventedPoint(it.latitude, it.longitude) }
-            if (fix != null || savedRecents.isNotEmpty()) {
-                _state.update { it.copy(center = fix ?: it.center, recents = savedRecents) }
-            }
-            when (val asked = savedState?.let { BusinessMapOpening.from(it) }) {
-                // The first town the map rests on is where they are looked for ([lookForOpeningWords]).
-                is BusinessMapOpening.Words ->
-                    _state.update {
-                        val words = asked.words.take(MAX_QUERY).trim()
-                        it.copy(
-                            openZoom = AREA_ZOOM,
-                            typed = words,
-                            waiting = words,
-                            searched = words,
-                            list = BusinessMapList(loading = true),
-                        )
-                    }
+            val asked = savedState?.let { BusinessMapOpening.from(it) }
+            // A page that looked around the home opens the map there too, wherever the phone is.
+            val homeFirst = asked is BusinessMapOpening.Nearby
+            _state.update { it.copy(center = fix.takeUnless { homeFirst }, recents = savedRecents) }
+            when (asked) {
+                is BusinessMapOpening.Nearby -> openNearby(asked)
                 is BusinessMapOpening.Place -> {
                     asked.point?.let { point -> _state.update { it.copy(center = point) } }
                     open(asked.asPin())
@@ -417,6 +411,8 @@ class BusinessMapViewModel
             // else to the home; neither holds the map for long. Distances are from the home when there is one.
             viewModelScope.launch {
                 val home = async { places.home()?.let { ReinventedPoint(it.latitude, it.longitude) } }
+                val early = if (homeFirst) withTimeoutOrNull(HOME_WAIT_MS) { home.await() } else null
+                if (early != null) _state.update { it.copy(center = it.center ?: early) }
                 val device =
                     fix ?: if (places.hasLocationPermission()) {
                         location.requestCurrent(START_FIX_MS)?.let { ReinventedPoint(it.latitude, it.longitude) }
@@ -424,7 +420,7 @@ class BusinessMapViewModel
                         null
                     }
                 if (device != null) _state.update { it.copy(center = it.center ?: device) }
-                val homePoint = withTimeoutOrNull(HOME_WAIT_MS) { home.await() }
+                val homePoint = if (homeFirst) early else withTimeoutOrNull(HOME_WAIT_MS) { home.await() }
                 _state.update {
                     it.copy(
                         looked = true,
@@ -436,6 +432,16 @@ class BusinessMapViewModel
                             } ?: device?.let { d -> BusinessOrigin(d, home = false) },
                     )
                 }
+            }
+        }
+
+        /** Where the page that opened the map looked, with its words and its Open now ([lookForOpeningWords] looks for them). */
+        private fun openNearby(asked: BusinessMapOpening.Nearby) {
+            val words = asked.words.take(MAX_QUERY).trim()
+            _state.update { it.copy(center = asked.around, filters = it.filters.copy(openNow = asked.openNow)) }
+            if (words.isEmpty()) return
+            _state.update {
+                it.copy(openZoom = AREA_ZOOM, typed = words, waiting = words, searched = words, list = BusinessMapList(loading = true))
             }
         }
 

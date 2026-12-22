@@ -98,7 +98,7 @@ class OrderBookShopRoutes(
     /** Its page on one thing it sells, with the bag next when that can be ordered now. */
     val onItem: (businessId: String, itemId: String, orderable: Boolean) -> Unit,
     /** The business map, on a place or on the words typed here; null while its switch is off for the person. */
-    val onMap: ((BusinessMapOpening?) -> Unit)?,
+    val onMap: ((BusinessMapOpening) -> Unit)?,
     /** "What do you need?"; null while it is off for the person. */
     val onAskLocalPros: (() -> Unit)?,
     /** Search across people, homes and more, on the words typed here. */
@@ -225,7 +225,7 @@ private fun ShopPage(
             headerBackground = PantopusColors.appSurface,
             pinned = {
                 Column {
-                    SearchRow(state.text, viewModel, routes.onMap)
+                    SearchRow(state, viewModel, routes.onMap)
                     HorizontalDivider(color = PantopusColors.appBorderSubtle)
                 }
             },
@@ -283,10 +283,11 @@ private fun FiltersButton(
 
 @Composable
 private fun SearchRow(
-    text: String,
+    state: OrderBookShopState,
     viewModel: OrderBookShopViewModel,
-    onMap: ((BusinessMapOpening?) -> Unit)?,
+    onMap: ((BusinessMapOpening) -> Unit)?,
 ) {
+    val text = state.text
     val focus = LocalFocusManager.current
     Row(
         modifier =
@@ -357,15 +358,13 @@ private fun SearchRow(
             }
         }
         if (onMap != null) {
-            // What is typed goes with it.
-            val opening = text.trim().takeIf { it.isNotEmpty() }?.let { BusinessMapOpening.Words(it) }
             Row(
                 modifier =
                     Modifier
                         .heightIn(min = 44.dp)
                         .clip(RoundedCornerShape(Radii.md))
                         .background(PantopusColors.primary50)
-                        .clickable(role = Role.Button) { onMap(opening) }
+                        .clickable(role = Role.Button) { onMap(state.mapOpening(text)) }
                         .padding(horizontal = Spacing.s3)
                         .testTag("orderBookShop.map"),
                 verticalAlignment = Alignment.CenterVertically,

@@ -730,9 +730,8 @@ private object ChildRoutes {
     /** [BUSINESS_MAP] as its destination names it, with what another screen may ask it to open on. */
     val BUSINESS_MAP_ROUTE = BUSINESS_MAP + BusinessMapOpening.ARGUMENTS.joinToString("&", prefix = "?") { "$it={$it}" }
 
-    /** The map opened on some words or on one place's card; without an [opening], where the person is. */
-    fun businessMap(opening: BusinessMapOpening?): String =
-        BUSINESS_MAP + opening?.query()?.takeIf { it.isNotEmpty() }?.let { "?$it" }.orEmpty()
+    /** The map opened on what another screen shows; [BUSINESS_MAP] by itself opens where the person is. */
+    fun businessMap(opening: BusinessMapOpening): String = "$BUSINESS_MAP?${opening.query()}"
 
     const val CLAIM_OWNERSHIP = "homes/{$CLAIM_OWNERSHIP_HOME_ID_KEY}/claim"
 
@@ -8311,7 +8310,7 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
                                     )
                                 },
                                 onMap =
-                                    { opening: BusinessMapOpening? -> navController.navigate(ChildRoutes.businessMap(opening)) }
+                                    { opening: BusinessMapOpening -> navController.navigate(ChildRoutes.businessMap(opening)) }
                                         .takeIf { businessMapOn },
                                 onAskLocalPros = ({ navController.navigate(ChildRoutes.dispatchAsk(null)) }).takeIf { dispatchOn },
                                 onSearchAll = { words -> navController.navigate(ChildRoutes.universalSearch(words)) },

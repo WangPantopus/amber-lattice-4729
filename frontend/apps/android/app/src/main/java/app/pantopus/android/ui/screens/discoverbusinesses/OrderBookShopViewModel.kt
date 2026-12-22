@@ -13,6 +13,7 @@ import app.pantopus.android.data.businessdiscovery.BusinessDiscoveryRepository
 import app.pantopus.android.data.businessdiscovery.BusinessMapFeature
 import app.pantopus.android.data.pulse.ReinventedPoint
 import app.pantopus.android.data.universalsearch.SearchItemsRepository
+import app.pantopus.android.ui.screens.businessmap.BusinessMapOpening
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
@@ -44,6 +45,8 @@ data class OrderBookShopState(
     val failed: Boolean = false,
     /** Nowhere to look: no home the server can look around, and the phone's place isn't shared. */
     val needsPlace: Boolean = false,
+    /** Where someone with no home looks, kept for the visit: the phone forgets its last place within minutes. */
+    val near: ReinventedPoint? = null,
     /** "Use my location" is reading the phone's place. */
     val locating: Boolean = false,
     /** Location is off for the app, or no fix came. */
@@ -81,6 +84,9 @@ data class OrderBookShopState(
                     (!filters.openNow || item.business.openNow == true)
             }
         }
+
+    /** The map opened where this page looks, for these [words]. */
+    fun mapOpening(words: String) = BusinessMapOpening.Nearby(words, near, filters.openNow)
 
     /** There are results, none of them for the intent picked. */
     val noneFit: Boolean
@@ -188,8 +194,9 @@ class OrderBookShopViewModel
         private var placesJob: Job? = null
         private var moreJob: Job? = null
 
-        /** Where someone with no home looks, kept for the visit: the phone forgets its last place within minutes. */
-        private var near: ReinventedPoint? = null
+        private var near: ReinventedPoint?
+            get() = _state.value.near
+            set(value) = _state.update { it.copy(near = value) }
 
         /** The phone was asked for its place already: it isn't asked again with every letter. */
         private var looked = false

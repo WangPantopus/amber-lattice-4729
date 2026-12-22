@@ -39,7 +39,6 @@ import app.pantopus.android.ui.components.Shimmer
 import app.pantopus.android.ui.components.firstTapClosesKeyboard
 import app.pantopus.android.ui.screens.businesses.create_business.BusinessCategory
 import app.pantopus.android.ui.screens.businessmap.BusinessLogo
-import app.pantopus.android.ui.screens.businessmap.BusinessMapOpening
 import app.pantopus.android.ui.screens.businessmap.BusinessRowMark
 import app.pantopus.android.ui.screens.businessmap.PantopusBusiness
 import app.pantopus.android.ui.screens.businessmap.asOpening
@@ -152,8 +151,7 @@ private fun LazyListScope.placeRows(
     item(key = "places") { SectionHeading("More businesses nearby") }
     items(state.places, key = { "place.${it.id}" }) { place -> PlaceCard(place) { onMap(place.asOpening()) } }
     item(key = "places.map") {
-        val words = state.searched.takeIf { it.isNotEmpty() }?.let { BusinessMapOpening.Words(it) }
-        ShopLink("See all on the map", PantopusIcon.Map, "orderBookShop.seeAll") { onMap(words) }
+        ShopLink("See all on the map", PantopusIcon.Map, "orderBookShop.seeAll") { onMap(state.mapOpening(state.searched)) }
     }
     item(key = "places.sources") {
         Text(
