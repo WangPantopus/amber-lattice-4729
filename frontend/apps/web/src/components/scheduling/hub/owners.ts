@@ -2,13 +2,15 @@
 
 // Resolves the three scheduling owner contexts for the owner-polymorphic Hub.
 // Web has no global identity hook (owner is route-derived), so the Hub's pillar
-// switcher resolves Home/Business owner refs read-only from the user's primary
-// home + first business membership. Personal is always available.
+// switcher resolves Home/Business owner refs read-only: the home or business the
+// pages were opened for, else the user's primary home + first business
+// membership. Personal is always available.
 
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import * as api from "@pantopus/api";
-import type { SchedulingOwnerRef } from "@pantopus/types";
+import type { BusinessMembership, SchedulingOwnerRef } from "@pantopus/types";
 import type { Pillar } from "@/components/scheduling/pillarTokens";
+import { useAskedOwnerId } from "@/components/scheduling/SchedulingOwnerProvider";
 import { fetchPrimaryHome } from "@/lib/primaryHome";
 
 export interface OwnerOption {
@@ -20,58 +22,66 @@ export interface OwnerOption {
 
 export type HubOwners = Record<Pillar, OwnerOption>;
 
-const INITIAL: HubOwners = {
-  personal: { owner: { ownerType: "user" }, name: "You" },
-  home: { owner: null, name: "Household" },
-  business: { owner: null, name: "Business" },
-};
+const PERSONAL: OwnerOption = { owner: { ownerType: "user" }, name: "You" };
 
 export function useHubOwners(): { owners: HubOwners; loading: boolean } {
-  const [owners, setOwners] = useState<HubOwners>(INITIAL);
-  const [loading, setLoading] = useState(true);
+  const askedHome = useAskedOwnerId("home");
+  const askedBusiness = useAskedOwnerId("business");
+  const [read, setRead] = useState<{
+    home: { id: string; address?: string | null } | null;
+    businesses: BusinessMembership[];
+  } | null>(null);
 
   useEffect(() => {
     let cancelled = false;
     (async () => {
-      const next: HubOwners = {
-        personal: { owner: { ownerType: "user" }, name: "You" },
-        home: { owner: null, name: "Household" },
-        business: { owner: null, name: "Business" },
-      };
+      let home: { id: string; address?: string | null } | null = null;
+      let businesses: BusinessMembership[] = [];
       try {
-        const { home } = await fetchPrimaryHome();
-        if (home?.id) {
-          next.home = {
-            owner: { ownerType: "home", homeId: home.id },
-            name: home.address || "Household",
-          };
-        }
+        home = (await fetchPrimaryHome()).home;
       } catch {
         /* no household — Home pillar stays unavailable */
       }
       try {
-        const { businesses } = await api.businesses.getMyBusinesses();
-        const first = businesses?.[0];
-        if (first?.business_user_id) {
-          next.business = {
-            owner: { ownerType: "business", ownerId: first.business_user_id },
-            name: first.business?.name || first.title || "Business",
-          };
-        }
+        businesses = (await api.businesses.getMyBusinesses()).businesses ?? [];
       } catch {
         /* no business — Business pillar stays unavailable */
       }
-      if (!cancelled) {
-        setOwners(next);
-        setLoading(false);
-      }
+      if (!cancelled) setRead({ home, businesses });
     })();
     return () => {
       cancelled = true;
     };
   }, []);
 
-  return { owners, loading };
+  const homeId = askedHome ?? (read?.home?.id || null);
+  const businessId =
+    askedBusiness ?? (read?.businesses[0]?.business_user_id || null);
+  // Memos of their own: a name that arrives later isn't another owner to load.
+  const home = useMemo<SchedulingOwnerRef | null>(
+    () => (homeId ? { ownerType: "home", homeId } : null),
+    [homeId],
+  );
+  const business = useMemo<SchedulingOwnerRef | null>(
+    () => (businessId ? { ownerType: "business", ownerId: businessId } : null),
+    [businessId],
+  );
+  const owners = useMemo<HubOwners>(() => {
+    const mine = read?.businesses.find((b) => b.business_user_id === businessId);
+    return {
+      personal: PERSONAL,
+      home: {
+        owner: home,
+        name: (read?.home?.id === homeId && read?.home?.address) || "Household",
+      },
+      business: {
+        owner: business,
+        name: mine?.business?.name || mine?.title || "Business",
+      },
+    };
+  }, [read, homeId, businessId, home, business]);
+
+  return { owners, loading: read === null };
 }
 
 export const PILLARS: Pillar[] = ["personal", "home", "business"];

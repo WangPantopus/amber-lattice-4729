@@ -148,6 +148,8 @@ fun PulseComposeScreen(
     onOpenPost: (String) -> Unit = {},
     /** "Repost with your words": "Change" beside "Posting to …" goes back to the audience step; null hides it. */
     onChangeTarget: (() -> Unit)? = null,
+    /** The kind by the new Pulse's name for it; false keeps the older Pulse's. */
+    newNames: Boolean = false,
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     val activeIntent by viewModel.activeIntent.collectAsStateWithLifecycle()
@@ -307,6 +309,7 @@ fun PulseComposeScreen(
                                 isIntentLocked = viewModel.isIntentLocked,
                                 isFlowMode = viewModel.isFlowMode,
                                 composePurpose = viewModel.flowPurpose,
+                                kindName = viewModel.kindName.takeIf { newNames },
                                 postingTargetLabel = viewModel.flowTargetLabel,
                                 isNetworkTarget = viewModel.isNetworkFlowTarget,
                                 earlierAnswers = earlierAnswers,
@@ -709,6 +712,8 @@ internal data class PulseComposeContentState(
     val isIntentLocked: Boolean = false,
     val isFlowMode: Boolean = false,
     val composePurpose: PulseComposePurpose? = null,
+    /** The kind by the new Pulse's name for it, on the draft's first line and over its fields; null: the older Pulse's. */
+    val kindName: String? = null,
     val postingTargetLabel: String? = null,
     /** Composing to the Connections target: the general form reads "Post" and speaks of connections. */
     val isNetworkTarget: Boolean = false,
@@ -814,6 +819,7 @@ private fun PulseComposeBodySections(
             state.composePurpose,
             state.postingTargetLabel,
             state.eligibilityWarning.takeIf { state.selectedPlaceTag == null },
+            kindName = state.kindName,
             onChangeTarget = actions.onChangeTarget,
             sky =
                 state.skyArea?.takeIf { pen == null }?.let {
@@ -914,6 +920,8 @@ private fun FlowContextHeader(
     purpose: PulseComposePurpose?,
     targetLabel: String?,
     eligibilityWarning: String? = null,
+    /** The purpose by the new Pulse's name for it; null: its own. */
+    kindName: String? = null,
     /** A quote's "Change" beside "Posting to …": back to the first step, where the audience is picked. */
     onChangeTarget: (() -> Unit)? = null,
     /** The Sky: "Around Camas, WA" and "Pin it at a place" in place of "Posting to …". */
@@ -925,7 +933,11 @@ private fun FlowContextHeader(
             horizontalArrangement = Arrangement.spacedBy(Spacing.s2),
         ) {
             PantopusIconImage(icon = purposeIconFor(p), contentDescription = null, size = 16.dp, tint = PantopusColors.primary600)
-            Text(text = p.label, style = PantopusTextStyle.small.copy(fontWeight = FontWeight.SemiBold), color = PantopusColors.appText)
+            Text(
+                text = kindName ?: p.label,
+                style = PantopusTextStyle.small.copy(fontWeight = FontWeight.SemiBold),
+                color = PantopusColors.appText,
+            )
         }
     }
     if (sky != null) PulseSkyPlaceLine(sky, onChangeTarget)
@@ -1248,6 +1260,7 @@ private fun IntentSpecificSection(
     when (state.activeIntent) {
         PulseComposeIntent.Ask ->
             AskSection(
+                title = state.kindName ?: "Ask",
                 fields = state.fields,
                 category = state.askCategory,
                 onUpdateField = onUpdateField,
@@ -1255,15 +1268,17 @@ private fun IntentSpecificSection(
             )
         PulseComposeIntent.Recommend ->
             RecommendSection(
+                title = state.kindName ?: "Recommend",
                 fields = state.fields,
                 rating = state.recommendRating,
                 onUpdateField = onUpdateField,
                 onSelectRating = onSelectRecommendRating,
             )
         PulseComposeIntent.Event ->
-            EventSection(fields = state.fields, onUpdateField = onUpdateField)
+            EventSection(title = state.kindName ?: "Event", fields = state.fields, onUpdateField = onUpdateField)
         PulseComposeIntent.Lost ->
             LostSection(
+                title = state.kindName ?: "Lost & Found",
                 fields = state.fields,
                 kind = state.lostFoundKind,
                 contactPref = state.lostFoundContactPref,
@@ -1276,6 +1291,7 @@ private fun IntentSpecificSection(
             when (state.composePurpose) {
                 PulseComposePurpose.HeadsUp ->
                     HeadsUpSection(
+                        title = state.kindName ?: "Heads Up",
                         fields = state.fields,
                         audience = state.announceAudience,
                         safetyKind = state.safetyAlertKind,
@@ -1286,6 +1302,7 @@ private fun IntentSpecificSection(
                     )
                 PulseComposePurpose.Deal ->
                     DealSection(
+                        title = state.kindName ?: "Deal",
                         fields = state.fields,
                         dealExpiresAt = state.dealExpiresAt,
                         onUpdateField = onUpdateField,
@@ -1306,12 +1323,13 @@ private fun IntentSpecificSection(
 
 @Composable
 private fun AskSection(
+    title: String,
     fields: Map<PulseComposeField, FormFieldState>,
     category: PulseAskCategory?,
     onUpdateField: (PulseComposeField, String) -> Unit,
     onSelectCategory: (PulseAskCategory) -> Unit,
 ) {
-    FormFieldGroup("Ask") {
+    FormFieldGroup(title) {
         FieldRow(
             field = PulseComposeField.Title,
             label = "Title",
@@ -1338,12 +1356,13 @@ private fun AskSection(
 
 @Composable
 private fun RecommendSection(
+    title: String,
     fields: Map<PulseComposeField, FormFieldState>,
     rating: Int,
     onUpdateField: (PulseComposeField, String) -> Unit,
     onSelectRating: (Int) -> Unit,
 ) {
-    FormFieldGroup("Recommend") {
+    FormFieldGroup(title) {
         FieldRow(
             field = PulseComposeField.RecommendBusiness,
             label = "Business name",
@@ -1412,10 +1431,11 @@ private fun RatingPicker(
 
 @Composable
 private fun EventSection(
+    title: String,
     fields: Map<PulseComposeField, FormFieldState>,
     onUpdateField: (PulseComposeField, String) -> Unit,
 ) {
-    FormFieldGroup("Event") {
+    FormFieldGroup(title) {
         FieldRow(
             field = PulseComposeField.Title,
             label = "Title",
@@ -1453,7 +1473,9 @@ private fun EventSection(
 }
 
 @Composable
+@Suppress("LongParameterList") // The form's title, its fields and what each choice does.
 private fun LostSection(
+    title: String,
     fields: Map<PulseComposeField, FormFieldState>,
     kind: PulseLostFoundKind,
     contactPref: PulseLostFoundContactPref,
@@ -1462,7 +1484,7 @@ private fun LostSection(
     onSelectKind: (PulseLostFoundKind) -> Unit,
     onSelectContactPref: (PulseLostFoundContactPref) -> Unit,
 ) {
-    FormFieldGroup("Lost & Found") {
+    FormFieldGroup(title) {
         LostFoundToggle(active = kind, onSelect = onSelectKind)
         BodyEditor(
             label = "Description",
@@ -1568,7 +1590,9 @@ private fun LostFoundToggle(
 }
 
 @Composable
+@Suppress("LongParameterList") // The form's title, its fields and what each choice does.
 private fun HeadsUpSection(
+    title: String,
     fields: Map<PulseComposeField, FormFieldState>,
     audience: PulseAnnounceAudience,
     safetyKind: PulseSafetyAlertKind?,
@@ -1577,7 +1601,7 @@ private fun HeadsUpSection(
     onSelectAudience: (PulseAnnounceAudience) -> Unit,
     onSelectSafetyKind: (PulseSafetyAlertKind) -> Unit,
 ) {
-    FormFieldGroup("Heads Up") {
+    FormFieldGroup(title) {
         if (safetyKind == null) {
             Text(
                 text = "Keep the current alert type, or choose a new one.",
@@ -1665,7 +1689,7 @@ private data class AnnounceWording(
 )
 
 private fun announceWording(state: PulseComposeContentState): AnnounceWording {
-    val title = if (state.isNetworkTarget) "Post" else announceSectionTitle(state.composePurpose)
+    val title = state.kindName ?: if (state.isNetworkTarget) "Post" else announceSectionTitle(state.composePurpose)
     // "Repost with your words" as a plain post: the words alone, no headline (the view-model's rule).
     if (state.quoted != null && state.composePurpose == null) {
         return AnnounceWording(title, showsHeadline = false, "Your words", "Say something about this post…")
@@ -1689,12 +1713,13 @@ private fun announceSectionTitle(purpose: PulseComposePurpose?): String =
 
 @Composable
 private fun DealSection(
+    title: String,
     fields: Map<PulseComposeField, FormFieldState>,
     dealExpiresAt: LocalDateTime?,
     onUpdateField: (PulseComposeField, String) -> Unit,
     onSelectDealExpires: (LocalDateTime) -> Unit,
 ) {
-    FormFieldGroup("Deal") {
+    FormFieldGroup(title) {
         FieldRow(
             field = PulseComposeField.Title,
             label = "Headline",

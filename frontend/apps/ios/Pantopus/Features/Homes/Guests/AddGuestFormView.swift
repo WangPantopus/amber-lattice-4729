@@ -46,6 +46,7 @@ public struct AddGuestFormView: View {
                 AddGuestFormContent(viewModel: viewModel)
             }
         )
+        .livePreview { AddGuestPreview(viewModel: viewModel) }
         .hidesTabBar()
         .background(Theme.Color.appBg)
         .accessibilityIdentifier("addGuestForm")

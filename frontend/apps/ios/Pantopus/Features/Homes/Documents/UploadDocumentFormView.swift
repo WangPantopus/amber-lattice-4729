@@ -60,6 +60,7 @@ public struct UploadDocumentFormView: View {
                 visibilitySection
             }
         )
+        .livePreview { UploadDocumentPreview(viewModel: viewModel) }
         .formShakeOnChange(of: viewModel.shakeTrigger)
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("uploadDocumentShell")

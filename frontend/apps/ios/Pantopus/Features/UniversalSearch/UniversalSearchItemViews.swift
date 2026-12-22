@@ -3,7 +3,8 @@
 //  Pantopus
 //
 //  "Items nearby" in the main search (Phase C1): a row of cards that scrolls sideways over the other results, and the
-//  whole list under the "Items" tab. Each opens its business's page at that item.
+//  whole list under the "Items" tab (on an iPad and the open iPhone Duo, the same cards three or four across). Each
+//  opens its business's page at that item.
 //
 
 import SwiftUI
@@ -29,6 +30,7 @@ struct UniversalSearchItemStrip: View {
                             .scaledFont(12.5, weight: .semibold)
                             .foregroundStyle(Theme.Color.business)
                             .hitArea(horizontal: 8, vertical: 14)
+                            .pointerHighlight(cornerRadius: Radii.sm)
                     }
                     .buttonStyle(.plain)
                     .accessibilityIdentifier("universalSearchItems.seeAll")
@@ -54,14 +56,18 @@ struct UniversalSearchItemStrip: View {
 @MainActor
 private struct UniversalSearchItemCard: View {
     let item: BusinessItemSearchResponse.Item
+    /// In the "Items" tab's grid: as wide as its column, with every line's room kept so a row's cards end together.
+    var fillsColumn = false
     @Environment(\.dynamicTypeSize) private var typeSize
 
     private var way: BusinessItemWay {
         BusinessItemWay(item.match, canAskQuote: item.canAskQuote)
     }
 
+    /// In the strip its width; in the grid the widest its picture is drawn.
     private var width: CGFloat {
-        typeSize.isAccessibilitySize ? 240 : 156
+        if fillsColumn { return 260 }
+        return typeSize.isAccessibilitySize ? 240 : 156
     }
 
     var body: some View {
@@ -80,18 +86,21 @@ private struct UniversalSearchItemCard: View {
                     Icon(.badgeCheck, size: 12, color: Theme.Color.business)
                 }
             }
-            if let distance {
-                Text(distance)
+            if distance != nil || fillsColumn {
+                Text(distance ?? " ")
                     .scaledFont(12)
                     .foregroundStyle(Theme.Color.appTextSecondary)
             }
             foot
+                .frame(minHeight: fillsColumn ? 22 : nil, alignment: .leading)
         }
         .multilineTextAlignment(.leading)
         .padding(Spacing.s2)
-        .frame(width: width, alignment: .leading)
+        .frame(width: fillsColumn ? nil : width, alignment: .leading)
+        .frame(maxWidth: fillsColumn ? .infinity : nil, alignment: .leading)
         .background(Theme.Color.appSurface, in: RoundedRectangle(cornerRadius: Radii.xl, style: .continuous))
         .overlay(RoundedRectangle(cornerRadius: Radii.xl, style: .continuous).stroke(Theme.Color.appBorder, lineWidth: 1))
+        .pointerCardHover(cornerRadius: Radii.xl)
         .contentShape(Rectangle())
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(spoken)
@@ -110,7 +119,7 @@ private struct UniversalSearchItemCard: View {
     private var picture: some View {
         RoundedRectangle(cornerRadius: Radii.lg, style: .continuous)
             .fill(Theme.Color.businessBg)
-            .frame(height: 92)
+            .frame(height: fillsColumn ? 128 : 92)
             .overlay {
                 if let url = item.imageURL.flatMap(URL.init(string:)) {
                     CachedAsyncImage(url: url, maxPixelSize: Int(width * 3)) { phase in
@@ -171,8 +180,42 @@ struct UniversalSearchItemList: View {
     let hasMore: Bool
     let onOpen: @MainActor (BusinessItemSearchResponse.Item) -> Void
     let onMore: @MainActor () async -> Void
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
+        // At the largest text sizes the rows, whose words have the whole width.
+        if WideLayout.isBigScreen, !typeSize.isAccessibilitySize {
+            cards
+        } else {
+            rows
+        }
+    }
+
+    private var cards: some View {
+        LazyVStack(spacing: Spacing.s3) {
+            LazyVGrid(
+                columns: WideLayout.gridColumns(phone: 2, minimum: 190, spacing: Spacing.s3, alignment: .top),
+                spacing: Spacing.s3
+            ) {
+                ForEach(items.shown) { item in
+                    Button { onOpen(item) } label: { UniversalSearchItemCard(item: item, fillsColumn: true) }
+                        .buttonStyle(.plain)
+                        .accessibilityIdentifier("universalSearchItem_\(item.id)")
+                }
+            }
+            if hasMore { loadingMore }
+        }
+        .padding(.top, Spacing.s3)
+        .accessibilityIdentifier("universalSearchItemList")
+    }
+
+    private var loadingMore: some View {
+        Shimmer(height: 52, cornerRadius: Radii.lg)
+            .id("more-\(items.shown.count)")
+            .onAppear { Task { await onMore() } }
+    }
+
+    private var rows: some View {
         LazyVStack(spacing: Spacing.s0) {
             ForEach(Array(items.shown.enumerated()), id: \.element.id) { index, item in
                 BusinessItemRow(item: item) { onOpen(item) }
@@ -180,12 +223,7 @@ struct UniversalSearchItemList: View {
                     Rectangle().fill(Theme.Color.appBorderSubtle).frame(height: 1).padding(.leading, Spacing.s4)
                 }
             }
-            if hasMore {
-                Shimmer(height: 52, cornerRadius: Radii.lg)
-                    .padding(Spacing.s4)
-                    .id("more-\(items.shown.count)")
-                    .onAppear { Task { await onMore() } }
-            }
+            if hasMore { loadingMore.padding(Spacing.s4) }
         }
         .background(Theme.Color.appSurface, in: RoundedRectangle(cornerRadius: Radii.xl, style: .continuous))
         .overlay(RoundedRectangle(cornerRadius: Radii.xl, style: .continuous).stroke(Theme.Color.appBorder, lineWidth: 1))

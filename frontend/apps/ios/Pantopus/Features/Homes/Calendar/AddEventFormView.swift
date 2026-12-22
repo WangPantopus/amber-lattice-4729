@@ -131,6 +131,8 @@ private struct EventSection<Content: View>: View {
                 .stroke(Theme.Color.appBorder, lineWidth: 1)
         )
         .padding(.horizontal, Spacing.s4)
+        // Two columns of sections on a big screen, as every form's field groups.
+        .formColumnGroup()
     }
 }
 
