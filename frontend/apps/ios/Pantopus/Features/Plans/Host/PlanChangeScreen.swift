@@ -59,7 +59,9 @@ struct PlanChangeScreen: View {
                         }
                         .planPageSection(.leading, order: 2, spacing: Spacing.s5)
                     } else {
-                        Shimmer(width: nil, height: 120, cornerRadius: Radii.xl).planPageSection(.leading, order: 0)
+                        // An iPad's card has the month open in it.
+                        Shimmer(width: nil, height: WideLayout.isPad ? 320 : 120, cornerRadius: Radii.xl)
+                            .planPageSection(.leading, order: 0)
                         // What else the plan has comes in beside the time.
                         if WideLayout.isBigScreen, error == nil {
                             Shimmer(width: nil, height: 120, cornerRadius: Radii.xl)
@@ -187,15 +189,15 @@ struct PlanChangeScreen: View {
         return VStack(alignment: .leading, spacing: Spacing.s2) {
             Text.planOverline("When")
             VStack(spacing: 0) {
-                PlanMonthBesideTimes(start: $start, range: days, stacks: true) { hasMonth in
+                PlanMonthBesideTimes(start: $start, range: days, stacks: true) { month in
                     DatePicker(
                         selection: $start,
                         in: days,
-                        displayedComponents: hasMonth ? .hourAndMinute : [.date, .hourAndMinute]
+                        displayedComponents: month.isOpen ? .hourAndMinute : [.date, .hourAndMinute]
                     ) {
-                        PlanDateLabel(text: "Starts", day: hasMonth ? start : nil)
+                        PlanDateLabel(text: "Starts", day: month.isOpen ? start : nil)
                     }
-                    .id(hasMonth)
+                    .id(month.isOpen)
                     .tint(Theme.Color.primary700)
                     .padding(.vertical, 10)
                     .onChange(of: start) { old, new in
@@ -213,7 +215,7 @@ struct PlanChangeScreen: View {
                     .padding(.vertical, 10)
                     if let repeating {
                         Divider().overlay(Theme.Color.appBorder)
-                        PlanChangeRepeatsRow(draft: repeating, card: card, start: start, end: end)
+                        PlanChangeRepeatsRow(draft: repeating, card: card, start: start, end: end, isNarrow: month == .beside)
                     }
                 }
             }

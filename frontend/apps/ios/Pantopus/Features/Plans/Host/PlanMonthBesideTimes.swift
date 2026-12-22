@@ -12,12 +12,19 @@
 import SwiftUI
 
 /// Where a plan's day is picked: in the "Starts" row, or on a month beside the times or over them.
-private enum PlanMonthPlace {
+enum PlanMonthPlace {
     case inRow, beside, over
 
+    /// The rows ask for the time alone.
+    var isOpen: Bool {
+        self != .inRow
+    }
+
     /// The system's month at its narrowest, and as wide as it gets beside the times.
-    static let narrowest: CGFloat = 280
-    static let widest: CGFloat = 320
+    fileprivate static let narrowest: CGFloat = 280
+    fileprivate static let widest: CGFloat = 320
+    /// What "Starts" and its time need beside the month, at the default text size. An iPad's narrowest sheet holds both.
+    fileprivate static let times: CGFloat = 176
 }
 
 struct PlanMonthBesideTimes<Times: View>: View {
@@ -28,12 +35,13 @@ struct PlanMonthBesideTimes<Times: View>: View {
     var picksDay = true
     /// The page is about the time: on an iPad, a column too narrow for the two side by side has the month over the times.
     var stacks = false
-    /// The rows under each other: told whether the month is open.
-    @ViewBuilder let times: (_ hasMonth: Bool) -> Times
+    /// In a sheet as tall as what is in it: about how wide this gets, so the sheet opens at its height.
+    var expectedWidth: CGFloat = 0
+    /// The rows under each other: told where the month is.
+    @ViewBuilder let times: (PlanMonthPlace) -> Times
 
-    @State private var width: CGFloat = 0
-    /// Holds "Starts" and its time, or "Repeats" and what it says, on one line; grows with the text.
-    @ScaledMetric(relativeTo: .body) private var timesWidth: CGFloat = 210
+    @State private var measured: CGFloat = 0
+    @ScaledMetric(relativeTo: .body) private var textScale: CGFloat = 1
     @Environment(\.dynamicTypeSize) private var typeSize
     @Environment(\.calendar) private var calendar
 
@@ -44,24 +52,29 @@ struct PlanMonthBesideTimes<Times: View>: View {
                 ? AnyLayout(HStackLayout(alignment: .top, spacing: Spacing.s5))
                 : AnyLayout(VStackLayout(spacing: 0))
             layout {
-                if place != .inRow {
+                if place.isOpen {
                     month
                         .frame(maxWidth: place == .beside ? PlanMonthPlace.widest : PlanMonth.width)
                         .layoutPriority(1)
                 }
                 if place == .over { Divider().overlay(Theme.Color.appBorder) }
-                VStack(spacing: 0) { times(place != .inRow) }
-                    .frame(maxWidth: .infinity)
+                VStack(spacing: 0) { times(place) }
+                    .frame(minWidth: place == .beside ? timesWidth : nil, maxWidth: .infinity)
             }
             .frame(minWidth: 0, maxWidth: .infinity)
-            .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
+            .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { measured = $0 }
         } else {
-            times(false)
+            times(.inRow)
         }
+    }
+
+    private var timesWidth: CGFloat {
+        PlanMonthPlace.times * max(1, textScale)
     }
 
     private var place: PlanMonthPlace {
         guard picksDay, PlanMonth.isDrawn(at: typeSize) else { return .inRow }
+        let width = measured > 0 ? measured : expectedWidth
         if width >= PlanMonthPlace.narrowest + Spacing.s5 + timesWidth { return .beside }
         return stacks && WideLayout.isPad && width >= PlanMonthPlace.narrowest ? .over : .inRow
     }
@@ -97,6 +110,8 @@ struct PlanDateLabel: View {
                 Text(PlanRepeatRules.dayName(day, calendar))
                     .planFont(.small)
                     .foregroundStyle(Theme.Color.appTextSecondary)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.85)
             }
         }
     }

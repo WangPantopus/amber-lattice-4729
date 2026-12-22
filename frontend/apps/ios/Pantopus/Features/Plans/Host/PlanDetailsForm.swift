@@ -104,14 +104,14 @@ struct PlanDetailsForm: View {
                 let picksStart = !(model.kind == .pickupGame && model.startsNow) || model.isBusiness
                 // A business plans up to 60 days ahead (its limits), a private plan 60; a person's public plan 14.
                 let days = Date()...Date().addingTimeInterval(TimeInterval(model.daysAhead) * 86400)
-                PlanMonthBesideTimes(start: $model.start, range: days, picksDay: picksStart) { hasMonth in
+                PlanMonthBesideTimes(start: $model.start, range: days, picksDay: picksStart) { month in
                     if picksStart {
                         PlanDateRow(
                             label: "Starts",
                             date: $model.start,
                             components: [.date, .hourAndMinute],
                             range: days,
-                            hasMonth: hasMonth
+                            hasMonth: month.isOpen
                         )
                         Divider().overlay(Theme.Color.appBorder)
                     }
@@ -124,7 +124,7 @@ struct PlanDetailsForm: View {
                     // Board Details (Plans step 2): a person's plan, with `plans_repeat` on.
                     if model.offersRepeat {
                         Divider().overlay(Theme.Color.appBorder)
-                        PlanRepeatsRow(value: model.repeating.rowValue, action: onRepeats)
+                        PlanRepeatsRow(value: model.repeating.rowValue, isNarrow: month == .beside, action: onRepeats)
                     }
                 }
             }
