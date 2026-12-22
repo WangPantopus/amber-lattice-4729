@@ -94,7 +94,6 @@ struct GoodsSellSheet: View {
                     .placeColumn(.trailing, order: 1, trimsTop: Spacing.s4)
             }
         }
-        .accessibilityElement(children: .contain)
     }
 
     /// On a wide card what it is stands beside its price, its pickup and the button.
@@ -124,7 +123,6 @@ struct GoodsSellSheet: View {
                 .padding(.top, Spacing.s4)
                 .placeColumn(.trailing, order: 4)
             }
-            .accessibilityElement(children: .contain)
         }
     }
 
@@ -242,7 +240,6 @@ struct GoodsSellSheet: View {
                     .placeColumn(.trailing, order: 1, trimsTop: Spacing.s4)
             }
         }
-        .accessibilityElement(children: .contain)
     }
 
     private func donePanel(_ id: String) -> some View {

@@ -17,7 +17,8 @@ struct ReinventedCirclesPage: View {
     private let model = ReinventedCirclesModel.shared
 
     var body: some View {
-        ListBesideDetail(opened: $form.opened, hasRows: !model.circles.isEmpty) { beside in
+        // Before the first circle there is nothing to open: the invites and "New circle" have the whole card.
+        ListBesideDetail(opened: $form.opened, hasRows: !model.circles.isEmpty, isNew: model.circles.isEmpty) { beside in
             ReinventedCirclesView(opened: beside ? form.item : nil) { route in
                 if beside { form.show(route) } else { path.append(route) }
             }
