@@ -98,11 +98,6 @@ struct PayLinkCheckoutView: View {
         return false
     }
 
-    private func close() {
-        viewModel.closed()
-        onClose()
-    }
-
     // MARK: - What is asked
 
     @ViewBuilder
@@ -335,6 +330,11 @@ extension PayLinkCheckoutView {
         .padding(.top, Spacing.s8)
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("payLink.confirming")
+    }
+
+    private func close() {
+        viewModel.closed()
+        onClose()
     }
 
     private func quiet(_ text: String) -> some View {

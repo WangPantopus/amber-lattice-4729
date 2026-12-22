@@ -66,7 +66,6 @@ public struct BusinessTeamView: View {
         .navigationBarTitleDisplayMode(.inline)
         .task { await viewModel.load() }
         .refreshable { await viewModel.refresh() }
-        .offersKeys(create: inviteEnabled ? AppCommandAction(title: "Invite to the Team") { activeSheet = .invite } : nil)
         .sheet(item: $activeSheet) { sheet in
             sheetBody(sheet)
         }
@@ -557,6 +556,7 @@ private struct InviteFAB: View {
         .buttonStyle(.plain)
         .accessibilityLabel("Invite teammate")
         .accessibilityIdentifier("businessTeam.inviteBtn")
+        .offersKeys(create: AppCommandAction(title: "Invite to the Team") { action() })
     }
 }
 
