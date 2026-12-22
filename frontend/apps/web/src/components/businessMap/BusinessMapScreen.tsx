@@ -52,7 +52,7 @@ const HOME_ZOOM = 14;
 /** A row chosen in the list flies to at least this zoom, where its pin has its icon. */
 const ROW_ZOOM = 16;
 /** A part of the map this many degrees across, or less, is a town and what is around it: small enough to search words in. */
-const TOWN_DEGREES = 2;
+const TOWN_DEGREES = 1;
 const isTown = (box: Box) => box.north - box.south <= TOWN_DEGREES && box.east - box.west <= TOWN_DEGREES;
 const LIST_PAGE = 30;
 /** The search box moved this far (a share of the box) or the zoom this much: "Search this area". */
