@@ -111,7 +111,7 @@ async function searchRowsInCells({ cells, stems = [], groups = null, ex: given =
           const found = catalog.rawByIdInHandle(handle, ov.pantopus_id);
           if (!found) continue;
           const { row: baseRow, group } = found;
-          if (handle.schema >= 2 && (baseRow.has_place_listing !== 1 || baseRow.is_individual === 1)) continue;
+          if (!catalog.onMap(handle, baseRow)) continue;
           if (baseRow.open_status === 'closed' || !group) continue;
           if (groups && !groups.includes(group)) continue;
           const row = exclusions.applyOverrideToRow(baseRow, ov);
@@ -282,7 +282,7 @@ async function listingsFrom(handle, { q = '', view, center, groups = null, page 
       const found = catalog.rawByIdInHandle(handle, ov.pantopus_id);
       if (!found) continue;
       const { row: baseRow, group } = found;
-      if (handle.schema >= 2 && (baseRow.has_place_listing !== 1 || baseRow.is_individual === 1)) continue;
+      if (!catalog.onMap(handle, baseRow)) continue;
       if (baseRow.open_status === 'closed' || !group) continue;
       if (groups && !groups.includes(group)) continue;
       const row = exclusions.applyOverrideToRow(baseRow, ov);

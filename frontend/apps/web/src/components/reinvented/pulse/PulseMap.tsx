@@ -15,6 +15,7 @@ import { useEffect, useRef, useState, type MutableRefObject } from 'react';
 import { MAP_PUBLIC_TOKEN } from '@/components/map/constants';
 import { colors } from '@/components/moments/momentState';
 import type { Post } from '@pantopus/api';
+import { kindOf } from './kindNames';
 import { ticketWhen, type Box, type ListItem, type Point } from './listApi';
 import type { Pin } from './pins';
 import { liftOf, lightOf, nightOf, shadowOf, sunPosition, type Beam, type PlaceSound, type Sun } from './mapLight';
@@ -490,7 +491,7 @@ function pinTitle(pin: Pin): string {
   if (pin.type === 'kept') return pin.others ? `${pin.moment.author?.name || 'Someone'}’s Moment` : 'Your Moment';
   if (pin.type === 'explore') return `${pin.moment.author.name}’s Moment`;
   if (pin.type === 'ring') return `${pin.ring.author.name}’s Moments`;
-  if (pin.type === 'mark') return pin.mark.heads_up ? 'Heads-up' : pin.mark.post.title || 'Post';
+  if (pin.type === 'mark') return pin.mark.heads_up ? 'Heads-up' : pin.mark.post.title || kindOf(pin.mark.post);
   return `Plan: ${pin.ticket.title}`;
 }
 

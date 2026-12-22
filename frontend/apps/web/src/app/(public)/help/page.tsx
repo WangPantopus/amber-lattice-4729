@@ -59,7 +59,7 @@ const QUESTIONS = [
   { q: 'How do I reset my Pantopus password?', a: 'On the sign-in page, choose “Forgot password?”, enter your email, and we’ll send a reset link.' },
   {
     q: 'How do I delete my Pantopus account?',
-    a: 'In the app, open the menu, tap Profile & Privacy, then Delete account at the bottom, and confirm with your password. On the web, sign in, open your profile settings and choose Delete Account, then confirm.',
+    a: 'In the app: Open the menu, tap Settings, then Delete account. (In older versions: Settings, Visibility preferences, then Delete account at the bottom.) Confirm with your password. On the web: sign in, open Settings and choose Delete Account at the bottom, then confirm.',
   },
   { q: 'How do I contact Pantopus support?', a: `Write to ${SUPPORT_EMAIL}.` },
   { q: 'Where do I get the Pantopus app?', a: 'Pantopus is free on the App Store for iPhone and on Google Play for Android.' },
