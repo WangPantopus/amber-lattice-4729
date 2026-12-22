@@ -168,6 +168,7 @@ struct CollectiveEventSetupSheet: View {
             .overlay(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous)
                 .stroke(on ? Theme.Color.business : Theme.Color.appBorder, lineWidth: on ? 1.5 : 1))
             .contentShape(Rectangle())
+            .pointerCardHover(cornerRadius: Radii.lg)
         }
         .buttonStyle(.plain)
         .accessibilityAddTraits(on ? [.isSelected, .isButton] : .isButton)
@@ -189,7 +190,7 @@ struct CollectiveEventSetupSheet: View {
 
     private func seatRow(_ pick: CollectiveEventSetupViewModel.Pick) -> some View {
         HStack(spacing: 11) {
-            Button { model.toggle(pick.id) } label: { BizCheckbox(on: pick.checked) }
+            Button { model.toggle(pick.id) } label: { BizCheckbox(on: pick.checked).pointerLift(cornerRadius: 7) }
                 .buttonStyle(.plain)
             BizAvatar(name: pick.name, tintKey: pick.id, imageURL: pick.avatarURL, size: 34)
             VStack(alignment: .leading, spacing: 1) {

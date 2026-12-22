@@ -122,6 +122,7 @@ struct CancelBookingSheet: View {
                     .frame(height: 48)
                     .background(Theme.Color.errorSolid)
                     .clipShape(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
+                    .pointerLift(cornerRadius: Radii.lg)
                 }
                 .buttonStyle(.plain)
                 .disabled(isCancelling)
@@ -133,6 +134,8 @@ struct CancelBookingSheet: View {
                         .foregroundStyle(Theme.Color.appTextStrong)
                         .frame(maxWidth: .infinity)
                         .frame(height: 38)
+                        .contentShape(Rectangle())
+                        .pointerHighlight()
                 }
                 .buttonStyle(.plain)
                 .disabled(isCancelling)

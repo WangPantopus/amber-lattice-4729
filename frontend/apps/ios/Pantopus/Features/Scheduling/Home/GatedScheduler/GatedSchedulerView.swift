@@ -72,6 +72,7 @@ struct GatedSchedulerView: View {
                 .overlay(
                     Capsule().stroke(Theme.Color.home.opacity(0.25), lineWidth: 1)
                 )
+                .pointerLift(cornerRadius: Radii.pill)
             }
             .buttonStyle(.plain)
             .accessibilityIdentifier("gatedScheduler_askToManage")
@@ -386,12 +387,14 @@ private struct AssignmentRow: View {
             HStack(spacing: Spacing.s2) {
                 Button(action: onAccept) {
                     actionLabel(icon: .check, title: "Accept", filled: true)
+                        .pointerLift(cornerRadius: Radii.md)
                 }
                 .buttonStyle(.plain)
                 .disabled(isActioning)
                 .accessibilityIdentifier("gatedScheduler_accept_\(item.id)")
                 Button(action: onDecline) {
                     actionLabel(icon: .x, title: "Decline", filled: false)
+                        .pointerLift(cornerRadius: Radii.md)
                 }
                 .buttonStyle(.plain)
                 .disabled(isActioning)

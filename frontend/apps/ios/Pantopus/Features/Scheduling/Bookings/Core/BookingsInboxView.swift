@@ -233,7 +233,7 @@ struct BookingsInboxView: View {
                     Task { await viewModel.submitSearch() }
                 } label: {
                     Icon(.x, size: 14, color: Theme.Color.appTextMuted)
-                        .hitArea(horizontal: 8, vertical: 8)
+                        .iconPointer()
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel("Clear search")
@@ -261,6 +261,7 @@ struct BookingsInboxView: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
             Button { viewModel.actionError = nil } label: {
                 Icon(.x, size: 13, color: Theme.Color.error)
+                    .iconPointer()
             }
             .buttonStyle(.plain)
         }

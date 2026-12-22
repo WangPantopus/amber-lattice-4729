@@ -121,6 +121,7 @@ struct DoubleBookWarningDialog: View {
                     .strokeBorder(Theme.Color.appBorder, lineWidth: 1)
             )
             .clipShape(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
+            .pointerCardHover(cornerRadius: Radii.lg)
         }
         .buttonStyle(.plain)
         .disabled(onViewConflict == nil)
@@ -164,6 +165,8 @@ struct DoubleBookWarningDialog: View {
                         // JSX "Pick another member" button is height:44 (line 106),
                         // matching the disabled lock row and the 44pt CTA row.
                         .frame(height: 44)
+                        .contentShape(Rectangle())
+                        .pointerHighlight()
                     }
                     .buttonStyle(.plain)
                     .disabled(onPickAnotherMember == nil)

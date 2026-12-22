@@ -173,6 +173,8 @@ struct MessageTemplateEditorView: View {
                     .foregroundStyle(Theme.Color.error)
             }
             .frame(maxWidth: .infinity, minHeight: 38)
+            .contentShape(Rectangle())
+            .pointerHighlight()
         }
         .buttonStyle(.plain)
         .asks(deleteQuestion, from: .button)
@@ -276,6 +278,7 @@ struct MessageTemplateEditorView: View {
             .background(Theme.Color.appSurface)
             .clipShape(Capsule())
             .overlay(Capsule().stroke(style: StrokeStyle(lineWidth: 1.5, dash: [4, 3])).foregroundStyle(Theme.Color.appBorderStrong))
+            .pointerLift(cornerRadius: Radii.pill)
         }
         .buttonStyle(.plain)
         .accessibilityIdentifier("templateEditor.insertVariable")

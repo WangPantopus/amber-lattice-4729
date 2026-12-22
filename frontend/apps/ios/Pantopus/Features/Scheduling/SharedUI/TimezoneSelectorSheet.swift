@@ -101,7 +101,7 @@ public struct TimezoneSelectorSheet: View {
             if !query.isEmpty {
                 Button { query = "" } label: {
                     Icon(.x, size: 16, color: Theme.Color.appTextMuted)
-                        .hitArea(horizontal: 8, vertical: 8)
+                        .iconPointer()
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel("Clear search")
@@ -193,6 +193,7 @@ public struct TimezoneSelectorSheet: View {
                             .fontWeight(.bold)
                             .foregroundStyle(accent)
                     }
+                    .pointerHighlightsWords()
                 }
                 .buttonStyle(.plain)
             }
@@ -290,6 +291,7 @@ public struct TimezoneSelectorSheet: View {
             .padding(.vertical, Spacing.s3)
             .frame(maxWidth: .infinity, alignment: .leading)
             .contentShape(Rectangle())
+            .pointerRowHover()
         }
         .buttonStyle(.plain)
         .accessibilityAddTraits(isSelected ? [.isButton, .isSelected] : .isButton)

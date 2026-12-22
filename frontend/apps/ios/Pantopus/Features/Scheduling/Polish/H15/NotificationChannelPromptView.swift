@@ -57,6 +57,7 @@ struct NotificationChannelPromptView: View {
                 .overlay(alignment: .trailing) {
                     Button { viewModel.dismiss() } label: {
                         Icon(.x, size: 18, color: Theme.Color.appTextSecondary)
+                            .iconPointer()
                     }
                     .buttonStyle(.plain)
                     .accessibilityLabel("Close")

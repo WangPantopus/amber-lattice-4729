@@ -150,6 +150,7 @@ struct InsightsPeriodFilterSheet: View {
             .padding(.vertical, 12)
             .frame(minHeight: 44)
             .contentShape(Rectangle())
+            .marginRowPointer()
         }
         .buttonStyle(.plain)
         .accessibilityAddTraits(working.period == period ? [.isButton, .isSelected] : .isButton)
@@ -219,6 +220,7 @@ struct InsightsPeriodFilterSheet: View {
             .padding(.vertical, 12)
             .frame(minHeight: 44)
             .contentShape(Rectangle())
+            .marginRowPointer()
         }
         .buttonStyle(.plain)
         .accessibilityAddTraits(selected ? [.isButton, .isSelected] : .isButton)

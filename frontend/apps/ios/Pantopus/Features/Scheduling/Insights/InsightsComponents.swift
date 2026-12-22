@@ -87,6 +87,7 @@ struct InsightsPeriodChip: View {
             .background(Theme.Color.appSurface)
             .overlay(Capsule().stroke(Theme.Color.appBorder, lineWidth: 1))
             .clipShape(Capsule())
+            .pointerCardHover(cornerRadius: Radii.pill)
         }
         .buttonStyle(.plain)
         .accessibilityLabel("Period: \(label)")
@@ -115,6 +116,7 @@ struct InsightsSortChip: View {
             .background(Theme.Color.appSurface)
             .overlay(Capsule().stroke(Theme.Color.appBorder, lineWidth: 1))
             .clipShape(Capsule())
+            .pointerLift(cornerRadius: Radii.pill)
         }
         .buttonStyle(.plain)
         .accessibilityLabel("Sort by \(label)")
@@ -531,6 +533,7 @@ struct InsightsLinkRow: View {
             .padding(.vertical, 11)
             .frame(minHeight: 44)
             .contentShape(Rectangle())
+            .marginRowPointer()
         }
         .buttonStyle(.plain)
         .accessibilityAddTraits(.isButton)

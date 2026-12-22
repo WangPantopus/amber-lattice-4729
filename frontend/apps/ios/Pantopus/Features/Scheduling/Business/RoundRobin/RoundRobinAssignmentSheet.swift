@@ -141,6 +141,7 @@ struct RoundRobinAssignmentSheet: View {
                     .stroke(selected ? Theme.Color.business : Theme.Color.appBorder, lineWidth: selected ? 1.5 : 1)
             )
             .contentShape(Rectangle())
+            .pointerCardHover(cornerRadius: Radii.xl)
         }
         .buttonStyle(.plain)
         .accessibilityAddTraits(selected ? [.isSelected, .isButton] : .isButton)
@@ -150,6 +151,7 @@ struct RoundRobinAssignmentSheet: View {
         HStack(spacing: 11) {
             Button { model.toggle(pick.id) } label: {
                 BizCheckbox(on: pick.checked)
+                    .pointerLift(cornerRadius: 7)
             }
             .buttonStyle(.plain)
             BizAvatar(name: pick.name, tintKey: pick.id, imageURL: pick.avatarURL, size: 34)

@@ -452,6 +452,7 @@ struct CancelRefundSheet: View {
                                 .fill(isOn ? Theme.Color.appSurface : Color.clear)
                                 .shadow(color: isOn ? Color.black.opacity(0.08) : .clear, radius: 1, y: 1)
                         )
+                        .pointerCardHover(cornerRadius: Radii.sm)
                 }
                 .buttonStyle(.plain)
                 .disabled(disabled)

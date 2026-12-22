@@ -187,6 +187,7 @@ struct BlockOffTimeView: View {
                     }
                 } label: {
                     repeatsFieldButtonLabel
+                        .pointerCardHover(cornerRadius: Radii.md)
                 }
                 .disabled(viewModel.isSaving)
                 .accessibilityIdentifier("scheduling.blockOff.repeatsField")

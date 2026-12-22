@@ -193,6 +193,7 @@ struct SchedulingPackagesListView: View {
                         .frame(height: 38)
                         .background(Theme.Color.primarySolid)
                         .clipShape(RoundedRectangle(cornerRadius: 9, style: .continuous))
+                        .pointerLift(cornerRadius: 9)
                     }
                 )
                 .buttonStyle(.plain)
@@ -349,6 +350,8 @@ private struct PackagePill: View {
                     .padding(.horizontal, 12)
                     .frame(height: 28)
                     .overlay(Capsule().stroke(Theme.Color.appBorder, lineWidth: 1))
+                    .contentShape(Rectangle())
+                    .pointerHighlight(cornerRadius: Radii.pill)
             }
             .buttonStyle(.plain)
             .accessibilityLabel("Restore \(package.name)")

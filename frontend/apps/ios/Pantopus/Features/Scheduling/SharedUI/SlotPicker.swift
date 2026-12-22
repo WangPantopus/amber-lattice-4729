@@ -184,6 +184,7 @@ public struct SlotPicker: View {
                     .strokeBorder(Theme.Color.appBorder, lineWidth: 1)
             )
             .clipShape(RoundedRectangle(cornerRadius: Radii.pill, style: .continuous))
+            .pointerCardHover(cornerRadius: Radii.pill)
         }
         .buttonStyle(.plain)
         .accessibilityLabel("Time zone, \(timeZoneLabel). Tap to change.")
@@ -327,6 +328,7 @@ public struct SlotPicker: View {
                         Icon(.arrowRight, size: 13, color: accent)
                     }
                     .foregroundStyle(accent)
+                    .pointerHighlightsWords()
                 }
                 .buttonStyle(.plain)
                 .padding(.top, Spacing.s1)
@@ -519,11 +521,13 @@ private struct SlotPickerCalendar: View {
             }
             Button { onChangeMonth(-1) } label: {
                 Icon(.chevronLeft, size: 18, color: Theme.Color.appTextSecondary)
+                    .iconPointer()
             }
             .buttonStyle(.plain)
             .accessibilityLabel("Previous month")
             Button { onChangeMonth(1) } label: {
                 Icon(.chevronRight, size: 18, color: Theme.Color.appTextSecondary)
+                    .iconPointer()
             }
             .buttonStyle(.plain)
             .accessibilityLabel("Next month")
@@ -707,6 +711,7 @@ private struct SlotPickerEmptyCard: View {
                         .background(accent)
                         .clipShape(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
                         .shadow(color: accent.opacity(0.24), radius: 6, y: 4)
+                        .pointerLift(cornerRadius: Radii.lg)
                     }
                     .buttonStyle(.plain)
                 }
@@ -735,6 +740,7 @@ private struct SlotPickerEmptyCard: View {
                                 .stroke(Theme.Color.appBorder, lineWidth: 1)
                         )
                         .clipShape(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
+                        .pointerLift(cornerRadius: Radii.lg)
                     }
                     .buttonStyle(.plain)
                 }

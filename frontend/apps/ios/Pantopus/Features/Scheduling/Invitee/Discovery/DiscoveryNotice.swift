@@ -95,11 +95,13 @@ struct DiscoveryEmptyCard: View {
             VStack(spacing: Spacing.s2) {
                 Button { Task { await primaryAction() } } label: {
                     actionLabel(primaryTitle, icon: primaryIcon, filled: true)
+                        .pointerLift(cornerRadius: Radii.lg)
                 }
                 .buttonStyle(.plain)
                 if let secondaryTitle, let secondaryAction {
                     Button(action: secondaryAction) {
                         actionLabel(secondaryTitle, icon: secondaryIcon, filled: false)
+                            .pointerLift(cornerRadius: Radii.lg)
                     }
                     .buttonStyle(.plain)
                 }

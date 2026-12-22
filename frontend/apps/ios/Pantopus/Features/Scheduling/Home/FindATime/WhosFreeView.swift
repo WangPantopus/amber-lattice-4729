@@ -247,6 +247,7 @@ struct WhosFreeView: View {
                 .overlay {
                     Capsule().strokeBorder(isOn ? Color.clear : Theme.Color.appBorder, lineWidth: 1)
                 }
+                .pointerCardHover(cornerRadius: Radii.pill)
         }
         .buttonStyle(.plain)
     }
@@ -356,6 +357,7 @@ struct WhosFreeView: View {
                 .padding(.vertical, Spacing.s2)
                 .background(Theme.Color.homeBg)
                 .clipShape(RoundedRectangle(cornerRadius: Radii.md, style: .continuous))
+                .pointerCardHover(cornerRadius: Radii.md)
             }
             .buttonStyle(.plain)
             Button {
@@ -378,6 +380,7 @@ struct WhosFreeView: View {
                     RoundedRectangle(cornerRadius: Radii.md, style: .continuous)
                         .strokeBorder(Theme.Color.appBorder, lineWidth: 1)
                 }
+                .pointerCardHover(cornerRadius: Radii.md)
             }
             .buttonStyle(.plain)
         }

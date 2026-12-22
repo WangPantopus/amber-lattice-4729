@@ -396,6 +396,7 @@ struct ConfirmBanner: View {
                             Icon(.arrowRight, size: 12, strokeWidth: 2.4, color: darkForeground)
                         }
                         .foregroundStyle(darkForeground)
+                        .pointerHighlightsWords()
                     }
                     .buttonStyle(.plain)
                     .padding(.top, Spacing.s1)
@@ -487,6 +488,7 @@ struct ConfirmPrimaryButton: View {
             .background(isDisabled ? Theme.Color.appSurfaceSunken : accent)
             .clipShape(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
             .shadow(color: isDisabled ? .clear : accent.opacity(0.28), radius: 8, y: 6)
+            .pointerLift(cornerRadius: Radii.lg)
         }
         .buttonStyle(.plain)
         .disabled(isDisabled)
@@ -668,6 +670,8 @@ struct BookingSummaryCard: View {
                         .foregroundStyle(Theme.Color.appTextMuted)
                     Icon(answersOpen ? .chevronUp : .chevronDown, size: 15, color: Theme.Color.appTextMuted)
                 }
+                .contentShape(Rectangle())
+                .marginRowPointer()
             }
             .buttonStyle(.plain)
             if answersOpen {

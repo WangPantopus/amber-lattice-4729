@@ -185,6 +185,8 @@ struct ResourceEditorView: View {
                         color: Theme.Color.appTextMuted
                     )
                 }
+                .contentShape(Rectangle())
+                .marginRowPointer()
             }
             .buttonStyle(.plain)
             .accessibilityIdentifier("scheduling.resourceEditor.rulesDisclosure")
@@ -253,6 +255,8 @@ struct ResourceEditorView: View {
                     .foregroundStyle(Theme.Color.error)
             }
             .frame(maxWidth: .infinity, minHeight: 38)
+            .contentShape(Rectangle())
+            .pointerHighlight()
         }
         .buttonStyle(.plain)
         .padding(.horizontal, Spacing.s4)
@@ -343,6 +347,7 @@ struct SelectChip: View {
                         .stroke(isOn ? .clear : Theme.Color.appBorder, lineWidth: 1)
                 )
                 .clipShape(RoundedRectangle(cornerRadius: Radii.pill, style: .continuous))
+                .pointerCardHover(cornerRadius: Radii.pill)
         }
         .buttonStyle(.plain)
         .accessibilityAddTraits(isOn ? [.isButton, .isSelected] : .isButton)
@@ -379,6 +384,7 @@ struct PhotoAddRow: View {
                         style: StrokeStyle(lineWidth: 1.5, dash: [4, 4])
                     )
             )
+            .pointerCardHover(cornerRadius: Radii.md)
         }
         .buttonStyle(.plain)
         .accessibilityIdentifier("scheduling.resourceEditor.addPhoto")
@@ -405,6 +411,8 @@ struct MemberSelectRow: View {
                     SelectionCheck(isOn: isOn)
                 }
                 .padding(.vertical, Spacing.s2)
+                .contentShape(Rectangle())
+                .marginRowPointer()
             }
             .buttonStyle(.plain)
             .accessibilityAddTraits(isOn ? [.isButton, .isSelected] : .isButton)
@@ -486,6 +494,7 @@ struct ResourceDeleteDialog: View {
                             .frame(maxWidth: .infinity, minHeight: 44)
                             .background(Theme.Color.errorSolid)
                             .clipShape(RoundedRectangle(cornerRadius: Radii.md, style: .continuous))
+                            .pointerLift(cornerRadius: Radii.md)
                     }
                     .buttonStyle(.plain)
                     .accessibilityIdentifier("scheduling.resourceEditor.deleteConfirm")
@@ -503,6 +512,7 @@ struct ResourceDeleteDialog: View {
                                     .stroke(Theme.Color.appBorderStrong, lineWidth: 1)
                             )
                             .clipShape(RoundedRectangle(cornerRadius: Radii.md, style: .continuous))
+                            .pointerLift(cornerRadius: Radii.md)
                     }
                     .buttonStyle(.plain)
                     .accessibilityIdentifier("scheduling.resourceEditor.keepConfirm")
@@ -573,6 +583,8 @@ struct CounterRow: View {
         Button(action: action) {
             Icon(icon, size: 14, color: Theme.Color.appTextStrong)
                 .frame(width: 32, height: 34)
+                .contentShape(Rectangle())
+                .pointerHighlight(cornerRadius: Radii.md)
         }
         .buttonStyle(.plain)
         .accessibilityLabel(icon == .plus ? "Increase \(label)" : "Decrease \(label)")
@@ -598,6 +610,7 @@ struct WeekdayPicker: View {
                         .frame(maxWidth: .infinity, minHeight: 30)
                         .background(isOn ? Theme.Color.homeSolid : Theme.Color.appSurfaceSunken)
                         .clipShape(RoundedRectangle(cornerRadius: Radii.sm, style: .continuous))
+                        .pointerCardHover(cornerRadius: Radii.sm)
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel(Self.dayName(index))

@@ -279,6 +279,8 @@ struct InviteeConfirmedView: View {
                     .foregroundStyle(Theme.Color.appTextSecondary)
                 Spacer(minLength: Spacing.s0)
             }
+            .contentShape(Rectangle())
+            .marginRowPointer()
         }
         .buttonStyle(.plain)
         .accessibilityIdentifier("scheduling.inviteeConfirmed.manage")
@@ -309,6 +311,8 @@ struct InviteeConfirmedView: View {
                 .foregroundStyle(Theme.Color.appTextStrong)
                 .frame(maxWidth: .infinity)
                 .frame(height: 38)
+                .contentShape(Rectangle())
+                .pointerHighlight()
         }
         .buttonStyle(.plain)
     }

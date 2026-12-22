@@ -297,6 +297,7 @@ struct BizStepper: View {
             }
             .frame(width: 26, height: 26)
             .background(Theme.Color.appSurface, in: Circle())
+            .pointerLift(cornerRadius: Radii.pill)
         }
         .buttonStyle(.plain)
         .disabled(!enabled)
@@ -370,6 +371,7 @@ struct BizPrimaryButton: View {
             .background(Theme.Color.primary600.opacity(isDisabled ? 0.45 : 1))
             .clipShape(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
             .pantopusShadow(isDisabled ? .init(color: .clear, opacity: 0, radius: 0, x: 0, y: 0) : .primary)
+            .pointerLift(cornerRadius: Radii.lg)
         }
         .buttonStyle(.plain)
         .disabled(isDisabled || isSaving)

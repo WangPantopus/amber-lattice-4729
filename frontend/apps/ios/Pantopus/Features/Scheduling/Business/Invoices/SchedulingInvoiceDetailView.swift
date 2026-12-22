@@ -311,6 +311,8 @@ struct SchedulingInvoiceDetailView: View {
             .frame(maxWidth: .infinity)
             .frame(height: 46)
             .overlay(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous).stroke(Theme.Color.appBorderStrong, lineWidth: 1))
+            .contentShape(Rectangle())
+            .pointerHighlight()
         }
         .accessibilityLabel("Share invoice")
     }

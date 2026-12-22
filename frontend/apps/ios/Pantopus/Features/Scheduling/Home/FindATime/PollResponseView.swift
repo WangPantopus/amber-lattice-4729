@@ -222,6 +222,7 @@ struct PollResponseView: View {
                 .background(isOn ? accent : Color.clear)
                 .clipShape(RoundedRectangle(cornerRadius: Radii.sm, style: .continuous))
                 .contentShape(Rectangle())
+                .pointerCardHover(cornerRadius: Radii.sm)
         }
         .buttonStyle(.plain)
         .disabled(viewModel.isClosed)

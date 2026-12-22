@@ -122,6 +122,7 @@ struct FindATimeSuggestedView: View {
                     .padding(.vertical, 5)
                     .background(Theme.Color.appSurfaceSunken)
                     .clipShape(Capsule())
+                    .pointerCardHover(cornerRadius: Radii.pill)
                 }
                 .buttonStyle(.plain)
                 .accessibilityIdentifier("scheduling.findATimeSuggested.timezone")
@@ -220,6 +221,7 @@ struct FindATimeSuggestedView: View {
                 }
                 .padding(Spacing.s3)
                 .contentShape(Rectangle())
+                .pointerRowHover()
             }
             .buttonStyle(.plain)
             .accessibilityAddTraits(pickedBeside == true ? .isSelected : [])

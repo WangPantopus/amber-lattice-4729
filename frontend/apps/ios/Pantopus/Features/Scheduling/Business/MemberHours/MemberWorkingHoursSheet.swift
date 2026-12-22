@@ -134,6 +134,7 @@ struct MemberWorkingHoursSheet: View {
             .frame(height: 30)
             .background(Theme.Color.businessBg)
             .clipShape(Capsule())
+            .pointerLift(cornerRadius: Radii.pill)
         }
         .buttonStyle(.plain)
         .accessibilityLabel("Time zone, \(model.timezoneId)")
@@ -180,6 +181,8 @@ struct MemberWorkingHoursSheet: View {
                         Icon(.plus, size: 13, color: accent)
                     }
                     .frame(width: 26, height: 26)
+                    .contentShape(Rectangle())
+                    .pointerHighlight(cornerRadius: Radii.md)
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel("Add a range to \(Weekday.longName(day.weekday))")
@@ -217,9 +220,11 @@ struct MemberWorkingHoursSheet: View {
                 Text(range.display)
                     .font(.system(size: 11, weight: .bold))
                     .foregroundStyle(range.isValid ? accent : Theme.Color.error)
+                    .pointerHighlightsWords()
             }
             Button { model.removeRange(weekday: weekday, id: range.id) } label: {
                 Icon(.x, size: 11, strokeWidth: 2.6, color: accent)
+                    .iconPointer()
             }
             .buttonStyle(.plain)
             .accessibilityLabel("Remove \(range.display)")
@@ -237,6 +242,7 @@ struct MemberWorkingHoursSheet: View {
                 Text("Copy Monday to weekdays")
                     .font(.system(size: 12, weight: .bold)).foregroundStyle(Theme.Color.primaryInk)
             }
+            .pointerHighlightsWords()
         }
         .buttonStyle(.plain)
     }
@@ -269,6 +275,7 @@ struct MemberWorkingHoursSheet: View {
             }
             .padding(.vertical, Spacing.s3)
             .contentShape(Rectangle())
+            .marginRowPointer()
         }
         .buttonStyle(.plain)
     }
@@ -346,6 +353,7 @@ struct MemberWorkingHoursSheet: View {
                     .font(.system(size: 11.5, weight: .bold))
                     .foregroundStyle(Theme.Color.primaryInk)
                     .lineLimit(1)
+                    .pointerHighlightsWords()
             }
             .buttonStyle(.plain)
         }

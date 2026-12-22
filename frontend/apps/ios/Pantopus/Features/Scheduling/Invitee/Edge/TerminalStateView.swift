@@ -111,6 +111,7 @@ struct TerminalStateView: View {
                             .font(.system(size: 13, weight: .bold))
                             .foregroundStyle(Theme.Color.primaryInk)
                     }
+                    .pointerHighlightsWords()
                 }
                 .buttonStyle(.plain)
                 .accessibilityIdentifier("scheduling.terminalState.bookAgain")
@@ -186,6 +187,7 @@ private struct TerminalCodeInput: View {
                         .frame(width: 42, height: 42)
                         .background(Theme.Color.primary50)
                         .clipShape(RoundedRectangle(cornerRadius: Radii.md, style: .continuous))
+                        .pointerLift(cornerRadius: Radii.md)
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel("Submit code")
@@ -280,6 +282,7 @@ private struct TerminalSecondaryButton: View {
                     .stroke(Theme.Color.appBorderStrong, lineWidth: 1)
             )
             .clipShape(RoundedRectangle(cornerRadius: Radii.md, style: .continuous))
+            .pointerLift(cornerRadius: Radii.md)
         }
         .buttonStyle(.plain)
         .accessibilityIdentifier("scheduling.terminalState.secondary.\(label)")
@@ -302,6 +305,7 @@ private struct TerminalGetTheAppButton: View {
             .background(Theme.Color.primarySolid)
             .clipShape(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
             .pantopusShadow(.primary)
+            .pointerLift(cornerRadius: Radii.lg)
         }
         .buttonStyle(.plain)
         .accessibilityIdentifier("scheduling.terminalState.getTheApp")

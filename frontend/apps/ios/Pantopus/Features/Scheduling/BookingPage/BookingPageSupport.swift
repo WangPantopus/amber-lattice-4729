@@ -321,6 +321,7 @@ struct BookingLinkRow: View {
                 }
                 .padding(.vertical, Spacing.s2)
                 .contentShape(Rectangle())
+                .marginRowPointer()
             }
             .buttonStyle(.plain)
             if showsDivider {
@@ -350,6 +351,7 @@ struct BookingSegmented<Value: Hashable>: View {
                         .background(isSelected ? Theme.Color.appSurface : Color.clear)
                         .clipShape(RoundedRectangle(cornerRadius: Radii.sm, style: .continuous))
                         .bookingShadow(isSelected ? .sm : nil)
+                        .pointerCardHover(cornerRadius: Radii.sm)
                 }
                 .buttonStyle(.plain)
                 .accessibilityIdentifier("scheduling.segment.\(option.0)")
@@ -434,6 +436,7 @@ struct BookingPillChip: View {
                 )
                 .clipShape(RoundedRectangle(cornerRadius: Radii.pill, style: .continuous))
                 .bookingShadow(isSelected ? .primary : nil)
+                .pointerCardHover(cornerRadius: Radii.pill)
         }
         .buttonStyle(.plain)
     }

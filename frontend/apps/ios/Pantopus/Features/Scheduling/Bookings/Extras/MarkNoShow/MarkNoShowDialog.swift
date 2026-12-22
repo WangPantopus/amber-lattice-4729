@@ -102,6 +102,7 @@ struct MarkNoShowDialog: View {
                     .strokeBorder(checked ? Theme.Color.errorLight : Theme.Color.appBorder, lineWidth: 1)
             )
             .clipShape(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
+            .pointerCardHover(cornerRadius: Radii.lg)
         }
         .buttonStyle(.plain)
         .disabled(viewModel.isSubmitting)

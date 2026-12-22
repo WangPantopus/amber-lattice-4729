@@ -225,6 +225,21 @@ extension View {
             .padding(.horizontal, -inset)
     }
 
+    /// A row inside a card's or a sheet's margin: the pointer's tint keeps a little clear of its words.
+    func marginRowPointer() -> some View {
+        padding(.horizontal, Spacing.s2)
+            .pointerRowHover(cornerRadius: Radii.md)
+            .padding(.horizontal, -Spacing.s2)
+    }
+
+    /// The pointer's highlight for a button that is only an icon with no frame of its own; the layout stays as it was.
+    func iconPointer() -> some View {
+        padding(Spacing.s2)
+            .contentShape(Rectangle())
+            .pointerHighlight(cornerRadius: Radii.md)
+            .padding(-Spacing.s2)
+    }
+
     /// `pointerRowHover` (or a card's, with its `cornerRadius`) only where a tap opens something: a row this person's
     /// role may only read stays plain under the pointer.
     @ViewBuilder
@@ -302,6 +317,7 @@ struct PkgSegmented: View {
                         .background(on ? Theme.Color.appSurface : Color.clear)
                         .clipShape(RoundedRectangle(cornerRadius: 7, style: .continuous))
                         .pantopusShadow(on ? .sm : .init(color: .clear, opacity: 0, radius: 0, x: 0, y: 0))
+                        .pointerCardHover(cornerRadius: 7)
                 }
                 .buttonStyle(.plain)
                 .accessibilityAddTraits(on ? [.isButton, .isSelected] : .isButton)
@@ -344,6 +360,8 @@ struct PkgStepper: View {
         Button(action: action) {
             Icon(icon, size: 16, color: enabled ? Theme.Color.appText : Theme.Color.appTextMuted)
                 .frame(width: 36, height: 36)
+                .contentShape(Rectangle())
+                .pointerHighlight(cornerRadius: Radii.md)
         }
         .buttonStyle(.plain)
         .disabled(!enabled)
@@ -489,6 +507,7 @@ struct PkgPrimaryButton: View {
             .background(Theme.Color.primarySolid)
             .clipShape(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
             .opacity(enabled && !loading ? 1 : 0.45)
+            .pointerLift(cornerRadius: Radii.lg)
         }
         .buttonStyle(.plain)
         .disabled(!enabled || loading)
@@ -515,6 +534,8 @@ struct PkgGhostButton: View {
                     .stroke(Theme.Color.appBorderStrong, lineWidth: 1)
             )
             .opacity(enabled ? 1 : 0.45)
+            .contentShape(Rectangle())
+            .pointerHighlight(cornerRadius: Radii.lg)
         }
         .buttonStyle(.plain)
         .disabled(!enabled)
@@ -575,6 +596,7 @@ struct PkgStripeGate: View {
                     .frame(height: 40)
                     .background(Theme.Color.primarySolid)
                     .clipShape(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
+                    .pointerLift(cornerRadius: Radii.lg)
                 }
                 .buttonStyle(.plain)
                 .padding(.top, 2)
@@ -652,6 +674,8 @@ struct PkgErrorState: View {
                 .padding(.horizontal, Spacing.s4)
                 .padding(.vertical, 10)
                 .overlay(Capsule().stroke(Theme.Color.appBorder, lineWidth: 1))
+                .contentShape(Rectangle())
+                .pointerHighlight(cornerRadius: Radii.pill)
             }
             .buttonStyle(.plain)
             Spacer()

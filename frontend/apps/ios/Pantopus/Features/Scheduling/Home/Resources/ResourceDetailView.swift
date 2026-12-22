@@ -124,6 +124,7 @@ struct ResourceDetailView: View {
                     .stroke(Theme.Color.warningLight, lineWidth: 1)
             )
             .clipShape(RoundedRectangle(cornerRadius: Radii.md, style: .continuous))
+            .pointerCardHover(cornerRadius: Radii.md)
         }
         .buttonStyle(.plain)
         .accessibilityIdentifier("scheduling.resourceDetail.pendingApprovalBadge")

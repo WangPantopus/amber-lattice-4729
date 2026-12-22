@@ -441,6 +441,7 @@ private struct EventTypeSegmentedFilter: View {
                 .frame(maxWidth: .infinity)
                 .frame(height: 30)
                 .background(selectedBackground(on))
+                .pointerCardHover(cornerRadius: Radii.sm)
         }
         .buttonStyle(.plain)
         .accessibilityIdentifier("scheduling.eventTypes.filter.\(tab.rawValue)")
@@ -563,6 +564,7 @@ private struct EventTypeToggle: View {
                     .frame(width: 16, height: 16)
                     .padding(.horizontal, 2)
             }
+            .pointerLift(cornerRadius: Radii.pill)
         }
         .buttonStyle(.plain)
     }
@@ -640,6 +642,7 @@ private struct EventTypesEmptyTemplates: View {
                 .background(Theme.Color.primarySolid)
                 .clipShape(RoundedRectangle(cornerRadius: Radii.lg))
                 .pantopusShadow(.primary)
+                .pointerLift(cornerRadius: Radii.lg)
             }
             .buttonStyle(.plain)
             .accessibilityIdentifier("scheduling.eventTypes.create")
@@ -682,6 +685,7 @@ private struct EventTypesEmptyTemplates: View {
                     .padding(.vertical, 7)
                     .overlay(Capsule().stroke(Theme.Color.appBorder, lineWidth: 1))
                     .background(Theme.Color.appSurface, in: Capsule())
+                    .pointerLift(cornerRadius: Radii.pill)
                 }
                 .buttonStyle(.plain)
             }
@@ -713,6 +717,7 @@ private struct EventTypesEmptyTemplates: View {
                         .stroke(Theme.Color.appBorder, lineWidth: 1)
                 )
                 .contentShape(Rectangle())
+                .pointerLift(cornerRadius: Radii.xl)
             }
             .buttonStyle(.plain)
         }
@@ -755,6 +760,7 @@ private struct CalmEmptyState: View {
                     .padding(.vertical, 9)
                     .overlay(RoundedRectangle(cornerRadius: Radii.md).stroke(Theme.Color.appBorder, lineWidth: 1))
                     .background(Theme.Color.appSurface, in: RoundedRectangle(cornerRadius: Radii.md))
+                    .pointerLift(cornerRadius: Radii.md)
                 }
                 .buttonStyle(.plain)
                 .padding(.top, Spacing.s4)
@@ -897,6 +903,7 @@ private struct EventTypeOverflowMenu: View {
             .frame(maxWidth: .infinity)
             .background(isFirst ? Theme.Color.primary50 : Color.clear)
             .clipShape(RoundedRectangle(cornerRadius: 8))
+            .pointerCardHover(cornerRadius: 8)
         }
         .buttonStyle(.plain)
     }

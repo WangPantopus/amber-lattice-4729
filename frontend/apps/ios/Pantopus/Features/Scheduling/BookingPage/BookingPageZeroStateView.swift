@@ -68,6 +68,7 @@ public struct BookingPageZeroStateView: View {
                     .pantopusTextStyle(.caption)
                     .fontWeight(.semibold)
                     .foregroundStyle(viewModel.theme.accent)
+                    .pointerHighlightsWords()
             }
             .buttonStyle(.plain)
             .accessibilityIdentifier("bookingPageZeroState.secondaryCTA")

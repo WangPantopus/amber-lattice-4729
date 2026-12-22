@@ -230,7 +230,7 @@ struct AutoChannelChip: View {
     var body: some View {
         Group {
             if let onTap, !isComingSoon {
-                Button(action: onTap) { chip }
+                Button(action: onTap) { chip.pointerLift(cornerRadius: Radii.pill) }
                     .buttonStyle(.plain)
                     .accessibilityAddTraits(isOn ? [.isSelected, .isButton] : .isButton)
             } else {
@@ -297,6 +297,7 @@ struct AutoUnderlineTabs: View {
                                 .fill(on ? accent : Color.clear)
                                 .frame(height: 2)
                         }
+                        .pointerHighlight()
                 }
                 .buttonStyle(.plain)
                 .accessibilityAddTraits(on ? [.isSelected, .isButton] : .isButton)
@@ -336,6 +337,7 @@ struct AutoSegmented: View {
                         .background(on ? Theme.Color.appSurface : Color.clear)
                         .clipShape(RoundedRectangle(cornerRadius: 7, style: .continuous))
                         .pantopusShadow(on ? .sm : .init(color: .clear, opacity: 0, radius: 0, x: 0, y: 0))
+                        .pointerCardHover(cornerRadius: 7)
                 }
                 .buttonStyle(.plain)
                 .accessibilityAddTraits(on ? [.isSelected, .isButton] : .isButton)
@@ -386,6 +388,7 @@ struct AutoRadioRow: View {
             .padding(.vertical, 11)
             .frame(minHeight: 48)
             .contentShape(Rectangle())
+            .marginRowPointer()
         }
         .buttonStyle(.plain)
         .accessibilityAddTraits(selected ? [.isSelected, .isButton] : .isButton)
@@ -426,6 +429,7 @@ struct AutoStepper: View {
             }
             .frame(width: 28, height: 28)
             .background(Theme.Color.appSurface, in: Circle())
+            .pointerLift(cornerRadius: Radii.pill)
         }
         .buttonStyle(.plain)
         .disabled(!enabled)
@@ -537,6 +541,7 @@ struct AutoPrimaryButton: View {
             .background(Theme.Color.primary600.opacity(isDisabled ? 0.45 : 1))
             .clipShape(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
             .pantopusShadow(isDisabled ? .init(color: .clear, opacity: 0, radius: 0, x: 0, y: 0) : .primary)
+            .pointerLift(cornerRadius: Radii.lg)
         }
         .buttonStyle(.plain)
         .disabled(isDisabled || isSaving)
@@ -561,6 +566,7 @@ struct AutoGhostButton: View {
             .background(Theme.Color.appSurface)
             .clipShape(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
             .overlay(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous).stroke(Theme.Color.appBorderStrong, lineWidth: 1))
+            .pointerLift(cornerRadius: Radii.lg)
         }
         .buttonStyle(.plain)
     }

@@ -187,6 +187,8 @@ struct BookingRowView: View {
                     RoundedRectangle(cornerRadius: Radii.lg, style: .continuous)
                         .strokeBorder(Theme.Color.appBorder, lineWidth: 1)
                 )
+                .contentShape(Rectangle())
+                .pointerHighlight(cornerRadius: Radii.lg)
             }
             .buttonStyle(.plain)
             .accessibilityLabel("Decline \(booking.inviteeName ?? "Guest")")
@@ -200,6 +202,7 @@ struct BookingRowView: View {
                 .frame(maxWidth: .infinity, minHeight: 36)
                 .background(mainButtonKind == .business ? Theme.Color.businessSolid : Theme.Color.primarySolid)
                 .clipShape(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
+                .pointerLift(cornerRadius: Radii.lg)
             }
             .buttonStyle(.plain)
             .accessibilityLabel("Approve \(booking.inviteeName ?? "Guest")")

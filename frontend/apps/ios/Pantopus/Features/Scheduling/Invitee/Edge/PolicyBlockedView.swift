@@ -218,6 +218,8 @@ struct PolicyBlockedView: View {
                     .foregroundStyle(Theme.Color.primaryInk)
             }
             .frame(maxWidth: .infinity)
+            .contentShape(Rectangle())
+            .pointerHighlight()
         }
         .buttonStyle(.plain)
         .asks(cancelQuestion, from: .button)
@@ -230,6 +232,8 @@ struct PolicyBlockedView: View {
                 .font(.system(size: 12, weight: .semibold))
                 .foregroundStyle(Theme.Color.appTextSecondary)
                 .frame(maxWidth: .infinity)
+                .contentShape(Rectangle())
+                .pointerHighlight()
         }
         .buttonStyle(.plain)
         .padding(.top, Spacing.s2)
@@ -287,6 +291,7 @@ struct PolicyBlockedView: View {
                     .stroke(Theme.Color.primary100, lineWidth: 1)
             )
             .clipShape(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
+            .pointerLift(cornerRadius: Radii.lg)
         }
         .buttonStyle(.plain)
     }
