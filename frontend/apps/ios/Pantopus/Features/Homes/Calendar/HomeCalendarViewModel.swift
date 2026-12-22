@@ -106,6 +106,9 @@ public final class HomeCalendarViewModel: ListOfRowsDataSource {
     private let timeZone: TimeZone
 
     private var events: [CalendarEventDTO] = []
+    /// An event being written (beside Add / Edit event on a big screen), shown where it will stand; in place of the saved
+    /// one while that is edited. Nil on the calendar itself.
+    private(set) var draft: CalendarEventDTO?
     /// Task due-dates, bill due-dates and package expected-delivery
     /// dates plotted alongside the home events. RN's month grid does the
     /// same (`src/app/homes/[id]/calendar.tsx:48-74`) so a household can
@@ -216,6 +219,23 @@ public final class HomeCalendarViewModel: ListOfRowsDataSource {
             }
         }
         rebuild()
+    }
+
+    /// The day an event being written is on, with the event in it.
+    func show(draft: CalendarEventDTO, on isoDate: String) {
+        self.draft = draft
+        if selectedIsoDate == isoDate {
+            // The same day: a month the person turned to look at stays.
+            rebuild()
+        } else {
+            selectDay(isoDate: isoDate)
+        }
+    }
+
+    /// The Home's events, the one being written among them.
+    private var shownEvents: [CalendarEventDTO] {
+        guard let draft else { return events }
+        return events.filter { $0.id != draft.id } + [draft]
     }
 
     /// Roll the visible week one increment in `direction`.
@@ -938,7 +958,7 @@ public final class HomeCalendarViewModel: ListOfRowsDataSource {
         cal.timeZone = timeZone
         let nowDate = now()
         let eventSections = HomeAgendaBuilder.sections(
-            events: events,
+            events: shownEvents,
             members: members,
             now: nowDate,
             calendar: cal,
@@ -987,7 +1007,7 @@ public final class HomeCalendarViewModel: ListOfRowsDataSource {
         // Sort keys for the merge — events by `start_at`, derived rows by
         // their due date, both keyed on the row id.
         var instants: [String: Date] = [:]
-        for dto in events {
+        for dto in shownEvents {
             // Same anchor `HomeAgendaBuilder.sections` bucketed with — a bare
             // date resolved at UTC here would sort against a locally-bucketed
             // section and interleave wrongly.
@@ -1121,9 +1141,9 @@ public final class HomeCalendarViewModel: ListOfRowsDataSource {
         var cal = calendar
         cal.timeZone = timeZone
         var counts: [String: Int] = [:]
-        for event in events {
+        for event in shownEvents {
             if let onlyUserId, !(event.assignedTo ?? []).contains(onlyUserId) { continue }
-            guard let date = Self.parseIsoInstant(event.startAt) else { continue }
+            guard let date = Self.parseIsoInstant(event.startAt, zone: cal.timeZone) else { continue }
             counts[Self.isoDay(date, calendar: cal), default: 0] += 1
         }
         for item in derived {
