@@ -233,8 +233,9 @@ struct ShareCardGrid: Equatable {
     /// Where the rows are centered: in the whole sheet together, or one each side of the fold.
     let areas: [CGRect]
 
-    /// `fold`: the iPhone Duo's while it is half folded across `box`; no card lies on it. Held like a laptop, four or five
-    /// cards are a row above it and a row below. Fewer, or with the fold down the sheet, take the larger side together.
+    /// `fold`: the iPhone Duo's while it is half folded across `box`; no card lies on it. Held like a laptop, the cards are a
+    /// row above it and a row below when that makes them no smaller (five do, four are larger in one row). Fewer, or with the
+    /// fold down the sheet, take the larger side together.
     init?(count: Int, box: CGSize, fold: CGRect? = nil) {
         guard count > 0 else { return nil }
         if let fold, let sides = Self.sides(of: fold, in: box) {
