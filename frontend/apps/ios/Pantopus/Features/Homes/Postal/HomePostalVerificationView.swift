@@ -6,6 +6,9 @@ struct HomePostalVerificationView: View {
     @Environment(\.scenePhase) private var scenePhase
     /// Read by the one-tap views (`HomePostalOneTapViews.swift`).
     @State var viewModel: HomePostalViewModel
+    @Environment(\.dynamicTypeSize) var dynamicTypeSize
+    /// The page's width, which says whether it has two columns.
+    @State var width: CGFloat = 0
     @State private var visible = false
     @State private var confirmsMail = false
     @State private var confirmsCancellation = false
@@ -31,12 +34,11 @@ struct HomePostalVerificationView: View {
         }
         .scrollDismissesKeyboard(.interactively)
         .wideColumnsScreen()
+        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
         .submitLabel(.done)
         .onSubmit(dismissKeyboard)
         .safeAreaInset(edge: .bottom, spacing: 0) {
-            if viewModel.offersOneTapMail, viewModel.pending == nil, !viewModel.isWorking, !viewModel.asksAboutScannedCard {
-                oneTapDock
-            }
+            if showsOneTapBar { oneTapDock }
         }
         .background(Theme.Color.appBg)
         .navigationTitle(viewModel.fastOptions == nil ? "Mail verification" : "Mail check")
@@ -95,6 +97,8 @@ struct HomePostalVerificationView: View {
         } else if viewModel.offersOneTapMail, let address = viewModel.status?.mailingAddress {
             section(oneTapAddress(address), .leading, order: 2)
             section(oneTapSteps, .trailing, order: 3, gap: Spacing.s4)
+            // Two columns end well above a tall window's foot: "Mail my postcard" stands under the steps it starts.
+            if hasTwoColumns { section(oneTapDock, .trailing, order: 4) }
         } else if let status = viewModel.status {
             section(VStack(alignment: .leading, spacing: Spacing.s5) { postcardStatus(status) }, .leading, order: 2)
             // Beside the code's box, where the code is on the card; beside the address's, the card as it will be addressed.
