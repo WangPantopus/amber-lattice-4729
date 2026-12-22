@@ -31,34 +31,40 @@ struct ClaimStartStep: View {
     }
 
     var body: some View {
-        ClaimHomeChip(label: content.homeLabel)
-
-        if let contestedClaim = content.contestedClaim {
-            ContestedClaimNotice(claim: contestedClaim)
-        }
-
-        HeadlineBlock(
-            content.isContested ? "File a competing claim" : "Let's verify you own this home",
-            subtitle: content.isContested ? contestedSubcopy : canonicalSubcopy
-        )
-
-        if showsAskVerifiedOwner {
-            ClaimMethodPicker(
-                selected: selectedMethod,
-                onSelect: onSelectMethod
+        // Where the step holds two columns: this Home and what is needed on the left, the ways to verify and why we ask on
+        // the right. One column (phones, narrow windows) keeps this order and spacing.
+        WideColumns {
+            ClaimHomeChip(label: content.homeLabel)
+                .placeColumn(.leading, order: 0)
+            if let contestedClaim = content.contestedClaim {
+                ContestedClaimNotice(claim: contestedClaim)
+                    .padding(.top, Spacing.s5)
+                    .placeColumn(.leading, order: 1)
+            }
+            HeadlineBlock(
+                content.isContested ? "File a competing claim" : "Let's verify you own this home",
+                subtitle: content.isContested ? contestedSubcopy : canonicalSubcopy
             )
-        }
-
-        if selectedMethod == .verifyOwnership {
-            WideColumns {
+            .padding(.top, Spacing.s5)
+            .placeColumn(.leading, order: 2)
+            if showsAskVerifiedOwner {
+                ClaimMethodPicker(
+                    selected: selectedMethod,
+                    onSelect: onSelectMethod
+                )
+                .padding(.top, Spacing.s5)
+                .placeColumn(.trailing, order: 3, trimsTop: Spacing.s5)
+            }
+            if selectedMethod == .verifyOwnership {
                 RequirementsCardBlock(rows: requirementsRows)
-                    .placeColumn(.leading, order: 0)
+                    .padding(.top, Spacing.s5)
+                    .placeColumn(.leading, order: 4)
                 WhyWeAskSection(isExpanded: whyExpanded)
                     .padding(.top, Spacing.s5)
-                    .placeColumn(.trailing, order: 1, trimsTop: Spacing.s5)
+                    .placeColumn(.trailing, order: 5, trimsTop: Spacing.s5)
             }
-            .accessibilityElement(children: .contain)
         }
+        .accessibilityElement(children: .contain)
     }
 
     private var whyExpanded: Binding<Bool> {
@@ -100,29 +106,21 @@ private struct ClaimMethodPicker: View {
                 .foregroundStyle(Theme.Color.appTextSecondary)
                 .accessibilityAddTraits(.isHeader)
 
-            // Side by side where the step holds two columns; one under the other on phones.
-            WideColumns {
-                methodRow(
-                    method: .verifyOwnership,
-                    icon: .fileText,
-                    label: "Upload ownership document",
-                    subcopy: "Deed, tax bill, or closing disclosure.",
-                    identifier: "claimOwnershipMethod.verifyOwnership"
-                )
-                .placeColumn(.leading, order: 0)
-                methodRow(
-                    method: .askVerifiedOwner,
-                    icon: .users,
-                    label: "Ask a verified owner to add me",
-                    subcopy: "Sends a notification to verified owner(s). "
-                        + "They can add you from Members with the role you need.",
-                    identifier: "claimOwnershipMethod.askVerifiedOwner"
-                )
-                .padding(.top, Spacing.s3)
-                .placeColumn(.trailing, order: 1, trimsTop: Spacing.s3)
-            }
-            // Its own group for VoiceOver, so what follows is read after all of it.
-            .accessibilityElement(children: .contain)
+            methodRow(
+                method: .verifyOwnership,
+                icon: .fileText,
+                label: "Upload ownership document",
+                subcopy: "Deed, tax bill, or closing disclosure.",
+                identifier: "claimOwnershipMethod.verifyOwnership"
+            )
+            methodRow(
+                method: .askVerifiedOwner,
+                icon: .users,
+                label: "Ask a verified owner to add me",
+                subcopy: "Sends a notification to verified owner(s). "
+                    + "They can add you from Members with the role you need.",
+                identifier: "claimOwnershipMethod.askVerifiedOwner"
+            )
         }
         .accessibilityIdentifier("claimOwnershipMethodPicker")
     }

@@ -20,26 +20,27 @@ struct BillCheckStep: View {
     @State private var libraryItem: PhotosPickerItem?
 
     var body: some View {
-        VStack(alignment: .leading, spacing: Spacing.s4) {
+        // Where the step holds two columns: what to photograph on the left, what happens with it on the right.
+        WideColumns {
             HeadlineBlock("Take a photo of a bill", subtitle: "A utility bill, bank statement or lease from the last 90 days.")
-            // Where the step holds two columns: the photo on the left, what happens with it on the right.
-            WideColumns {
-                whatWeRead
-                    .placeColumn(.leading, order: 0)
-                matchNote
+                .placeColumn(.leading, order: 0)
+            whatWeRead
+                .padding(.top, Spacing.s4)
+                .placeColumn(.leading, order: 1)
+            matchNote
+                .padding(.top, Spacing.s4)
+                .placeColumn(.trailing, order: 2, trimsTop: Spacing.s4)
+            privacyNote
+                .padding(.top, Spacing.s4)
+                .placeColumn(.trailing, order: 3, trimsTop: Spacing.s4)
+            if let error = viewModel.startLoadError == nil ? viewModel.submitError : nil {
+                ClaimUploadErrorBanner(message: error)
                     .padding(.top, Spacing.s4)
-                    .placeColumn(.trailing, order: 1, trimsTop: Spacing.s4)
-                privacyNote
-                    .padding(.top, Spacing.s4)
-                    .placeColumn(.trailing, order: 2, trimsTop: Spacing.s4)
-                if let error = viewModel.startLoadError == nil ? viewModel.submitError : nil {
-                    ClaimUploadErrorBanner(message: error)
-                        .padding(.top, Spacing.s4)
-                        .placeColumn(.trailing, order: 3, trimsTop: Spacing.s4)
-                }
+                    .placeColumn(.trailing, order: 4, trimsTop: Spacing.s4)
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
+        .accessibilityElement(children: .contain)
         .fullScreenCover(isPresented: $showsCamera) {
             SystemCameraPicker(isPresented: $showsCamera) { image in use(image) }
                 .ignoresSafeArea()
