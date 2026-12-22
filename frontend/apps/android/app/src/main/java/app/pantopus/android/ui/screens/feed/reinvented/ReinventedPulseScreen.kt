@@ -869,6 +869,9 @@ private fun ReinventedPulseLayout(
             if (followOn) {
                 reinventedFollowLine(followState, mapState.time, reinventedPlansIn(pulseMap.items, followState.box))
                     ?: reinventedWhenWords(mapState.time)
+            } else if (mapState.answered == null && !atlas.on) {
+                // Opened with its list open (the size kept): the map behind it is still to answer.
+                reinventedWhenWords(mapState.time)
             } else {
                 reinventedSheetLine(mapState.items.size, mapState.time, atlas.on)
             }
