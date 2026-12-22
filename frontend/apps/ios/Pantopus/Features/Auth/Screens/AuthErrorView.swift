@@ -60,6 +60,7 @@ struct AuthErrorView: View {
             .padding(.bottom, Spacing.s5)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .fillsRoomBesideAuthBrand(centred: false)
         .background(Theme.Color.appSurface)
         .navigationBarHidden(true)
         // Half folded like a book, the screen keeps to one page instead of running its buttons across the crease.

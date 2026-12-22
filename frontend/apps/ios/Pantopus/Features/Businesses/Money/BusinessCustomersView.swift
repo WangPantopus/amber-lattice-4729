@@ -16,8 +16,9 @@ public struct BusinessCustomersView: View {
     @State private var viewModel: BusinessCustomersViewModel
     /// The person whose history is open as a sheet (phones, narrow windows).
     @State private var selected: BusinessCustomerDTO?
-    /// The person whose history is open beside the list (a big screen).
-    @State private var opened: BusinessCustomerDTO?
+    /// The person whose history is open beside the list (a big screen): their half-typed note asks before it goes.
+    @State private var form = BesideForm<BusinessCustomerDTO>()
+    @Environment(\.dismiss) private var dismiss
     private let onOpenPayouts: (@MainActor () -> Void)?
     /// Opens a chat as the business from a person's history (Wave F); nil hides Message and Send quote.
     private let onOpenChat: (@MainActor (InboxConversationDestination) -> Void)?
@@ -35,7 +36,7 @@ public struct BusinessCustomersView: View {
 
     public var body: some View {
         // On a big screen a person's history opens beside the list; elsewhere it opens as a sheet, as before.
-        ListBesideDetail(opened: $opened) { beside in
+        ListBesideDetail(opened: $form.opened, hasRows: hasSomeoneToPick) { beside in
             list(beside: beside)
         } detail: { customer in
             history(customer, asSheet: false)
@@ -54,8 +55,17 @@ public struct BusinessCustomersView: View {
         .offlineBanner(isOffline: !NetworkMonitor.shared.isOnline)
         .accessibilityIdentifier("customers.screen")
         .task { await viewModel.load() }
+        .asksBeforeDiscarding($form) { dismiss() }
         .sheet(item: $selected) { customer in
             history(customer, asSheet: true)
+        }
+    }
+
+    /// False once the list came back empty or couldn't be read: nothing beside it asks to pick someone then.
+    private var hasSomeoneToPick: Bool {
+        switch viewModel.state {
+        case .loading, .loaded: true
+        case .empty, .error: false
         }
     }
 
@@ -235,9 +245,9 @@ public struct BusinessCustomersView: View {
                         customer: customer,
                         index: index,
                         showsMoney: viewModel.canSeeMoney,
-                        isOpened: beside && opened?.id == customer.id
+                        isOpened: beside && form.item?.id == customer.id
                     ) {
-                        if beside { opened = customer } else { selected = customer }
+                        open(customer, beside: beside)
                     }
                     .onAppear {
                         if customer.id == customers.last?.id {
@@ -255,6 +265,15 @@ public struct BusinessCustomersView: View {
             .accessibilityElement(children: .contain)
             .accessibilityIdentifier("customers.list")
         }
+    }
+
+    /// The person already open stays as they are: their row may have changed since (a tag just saved).
+    private func open(_ customer: BusinessCustomerDTO, beside: Bool) {
+        guard beside else {
+            selected = customer
+            return
+        }
+        if form.item?.id != customer.id { form.show(customer) }
     }
 
     private var emptyHeadline: String {
