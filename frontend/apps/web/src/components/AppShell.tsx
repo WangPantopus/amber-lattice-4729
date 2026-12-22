@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useEffect, useMemo, useReducer, useRef, useState, useSyncExternalStore } from 'react';
+import { createContext, useCallback, useContext, useEffect, useMemo, useReducer, useRef, useState, useSyncExternalStore } from 'react';
 import { useRouter, usePathname, useSearchParams } from 'next/navigation';
 import Image from 'next/image';
 import * as api from '@pantopus/api';
@@ -431,6 +431,9 @@ function AppShellInner({ children, publicPage = false }: { children: React.React
   const visualWidth = hoverExpanded && showCollapsed ? SIDEBAR_EXPANDED : sidebarWidth;
   // Whether to show labels (full text) in sidebar items
   const showLabels = !showCollapsed || hoverExpanded;
+  // The narrow sidebar, open over the page under the pointer: every part keeps the height it has closed, so the row the
+  // pointer is on stays under it (RailOpen).
+  const railOpen = showCollapsed && hoverExpanded;
   // Launch cut #2 (Personas): the Identity Center is hidden; privacy and
   // blocking stay in Settings.
   const showIdentityNavigation = webFeatureFlags.identityFirewall && launchFeatures.personas;
@@ -679,6 +682,7 @@ function AppShellInner({ children, publicPage = false }: { children: React.React
           onFocus={() => { if (mapScreen && showCollapsed) sidebarDispatch({ type: 'SET_HOVER_EXPANDED', value: true }); }}
           onBlur={(e) => { if (hoverExpanded && !e.currentTarget.contains(e.relatedTarget as Node | null) && !e.currentTarget.matches(':hover')) sidebarDispatch({ type: 'SET_HOVER_EXPANDED', value: false }); }}
         >
+          <RailOpen.Provider value={railOpen}>
           {/* ── Brand ── */}
           <div className="h-14 flex items-center gap-3 flex-shrink-0 border-b border-app overflow-hidden" style={sidebarHeaderPadStyle}>
             {showLabels ? (
@@ -695,10 +699,10 @@ function AppShellInner({ children, publicPage = false }: { children: React.React
 
           {/* ── Context Switcher ── */}
           <div className="border-b border-app flex-shrink-0 overflow-hidden" style={sidebarSectionPadStyle}>
-            {showLabels ? <ProfileToggle activeHomeId={homeId} activeBusinessId={businessId} /> : <ProfileToggle activeHomeId={homeId} activeBusinessId={businessId} compact />}
+            {showLabels ? <ProfileToggle activeHomeId={homeId} activeBusinessId={businessId} low={railOpen} /> : <ProfileToggle activeHomeId={homeId} activeBusinessId={businessId} compact />}
             {/* Personal: 1-tap into your business (NAV-4), and "Active now" only while something is active (spec 2.2). */}
-            {isPersonalContext && <OwnerChip collapsed={!showLabels} />}
-            {isPersonalContext && <ActiveNowPill collapsed={!showLabels} enabled={shellReadsReleased} />}
+            {isPersonalContext && <OwnerChip collapsed={!showLabels} low={railOpen} />}
+            {isPersonalContext && <ActiveNowPill collapsed={!showLabels} low={railOpen} enabled={shellReadsReleased} />}
           </div>
 
           {/* ── Navigation ── */}
@@ -721,7 +725,7 @@ function AppShellInner({ children, publicPage = false }: { children: React.React
             <MenuFooter showLabels={showLabels} settingsActive={isSettingsRoute} onNavigate={() => {}} />
 
             {/* User row */}
-            <button onClick={() => router.push('/app/profile')} className={`w-full flex items-center hover-bg-app transition ${showLabels ? 'gap-3 px-4 py-2.5' : 'justify-center py-2.5'}`} title={!showLabels ? userName || 'Profile' : undefined}>
+            <button onClick={() => router.push('/app/profile')} className={`w-full flex items-center hover-bg-app transition ${showLabels ? `gap-3 px-4 ${railOpen ? 'py-2' : 'py-2.5'}` : 'justify-center py-2.5'}`} title={!showLabels ? userName || 'Profile' : undefined}>
               <div className="w-8 h-8 rounded-full overflow-hidden bg-primary-600 text-white flex items-center justify-center font-semibold text-sm flex-shrink-0">{avatarUrl ? <Image src={avatarUrl} alt="" width={32} height={32} sizes="32px" quality={75} className="w-full h-full object-cover" /> : userInitial}</div>
               {showLabels && (
                 <div className="flex-1 min-w-0 text-left">
@@ -731,20 +735,16 @@ function AppShellInner({ children, publicPage = false }: { children: React.React
               )}
             </button>
 
-            {/* Collapse toggle (desktop only, not during hover-expand) */}
-            {isDesktop && !hoverExpanded && !mapScreen && (
+            {/* Collapse toggle (desktop only). Drawn while the narrow sidebar is open under the pointer too: a mouse never
+                found it there before, and it keeps the rows above it where they are. */}
+            {isDesktop && !mapScreen && (
               <button onClick={() => sidebarDispatch({ type: 'TOGGLE_COLLAPSED' })} className={`w-full flex items-center text-app-muted hover-bg-app transition text-xs border-t border-app ${showLabels ? 'gap-2 px-4 py-2.5' : 'justify-center py-2.5'}`} title={collapsed ? 'Expand sidebar' : 'Collapse sidebar'}>
-                {collapsed ? (
-                  <ChevronsRight className="w-4 h-4" />
-                ) : (
-                  <>
-                    <ChevronsLeft className="w-4 h-4" />
-                    <span className="whitespace-nowrap">Collapse</span>
-                  </>
-                )}
+                {collapsed ? <ChevronsRight className="w-4 h-4" /> : <ChevronsLeft className="w-4 h-4" />}
+                {showLabels && <span className="whitespace-nowrap">{collapsed ? 'Keep open' : 'Collapse'}</span>}
               </button>
             )}
           </div>
+          </RailOpen.Provider>
         </aside>
       )}
 
@@ -1085,9 +1085,20 @@ type PersonalMenuRows = {
   mailUnread: number;
 };
 
+/** True inside the narrow sidebar while it is open over the page: its rows are where they were closed, not a pixel lower. */
+const RailOpen = createContext(false);
+
 function SidebarSectionLabel({ label, showLabel }: { label: string; showLabel: boolean }) {
-  if (!showLabel) return <SidebarDivider showLabel={false} />;
-  return <div className="px-4 pb-1 pt-4 text-[11px] font-semibold uppercase tracking-wider text-app-muted" role="presentation">{label}</div>;
+  const railOpen = useContext(RailOpen);
+  if (showLabel && !railOpen) return <div className="px-4 pb-1 pt-4 text-[11px] font-semibold uppercase tracking-wider text-app-muted" role="presentation">{label}</div>;
+  // The narrow sidebar: a line while it is closed, the name in the same room while it is open.
+  return (
+    <div className="mx-2 flex h-[17px] items-center">
+      {showLabel
+        ? <span className="px-2 text-[11px] font-semibold uppercase leading-none tracking-wider text-app-muted" role="presentation">{label}</span>
+        : <span className="h-px flex-1 bg-app-border" />}
+    </div>
+  );
 }
 
 function PersonalMenuSections({ rows, showLabels, phone, onNavigate }: { rows: PersonalMenuRows; showLabels: boolean; phone: boolean; onNavigate: () => void }) {
@@ -1170,11 +1181,12 @@ function MenuFooter({ showLabels, settingsActive, onNavigate }: { showLabels: bo
     router.push(path);
     onNavigate();
   };
-  if (!showLabels) {
+  const railOpen = useContext(RailOpen);
+  if (!showLabels || railOpen) {
     return (
       <>
-        <SidebarItem icon={NavIcons.settings} label="Settings" active={settingsActive} onClick={() => go('/app/profile/settings')} showLabel={false} testId="menu-settings" />
-        <SidebarItem icon={HelpCircle} label="Help" onClick={() => go('/help')} showLabel={false} testId="menu-help" />
+        <SidebarItem icon={NavIcons.settings} label="Settings" active={settingsActive} onClick={() => go('/app/profile/settings')} showLabel={showLabels} testId="menu-settings" />
+        <SidebarItem icon={HelpCircle} label="Help" onClick={() => go('/help')} showLabel={showLabels} testId="menu-help" />
       </>
     );
   }
@@ -1357,7 +1369,8 @@ function BusinessSidebarContent({ businessId, currentTab, showLabels, onNavigate
       setSetupChoice(null);
     }
   }, [storageKey]);
-  const setupOpen = setupAlwaysOpen || !showLabels || activeIsSetup || (setupChoice ?? setupDone === false);
+  const railOpen = useContext(RailOpen);
+  const setupOpen = setupAlwaysOpen || !showLabels || railOpen || activeIsSetup || (setupChoice ?? setupDone === false);
   const toggleSetup = () => {
     const next = !setupOpen;
     setSetupChoice(next);
@@ -1382,8 +1395,8 @@ function BusinessSidebarContent({ businessId, currentTab, showLabels, onNavigate
       {showPillars && <SidebarDivider showLabel={showLabels} />}
       {showPillars && pillars.map((visible) => row(visible, 'violet'))}
 
-      <SidebarDivider showLabel={showLabels} />
-      {showLabels && !setupAlwaysOpen ? (
+      {!showLabels || railOpen ? <SidebarSectionLabel label="Business setup" showLabel={showLabels} /> : <SidebarDivider showLabel />}
+      {railOpen ? null : showLabels && !setupAlwaysOpen ? (
         <button type="button" onClick={toggleSetup} aria-expanded={setupOpen} data-testid="business-setup-toggle"
           className="flex w-full items-center justify-between rounded-lg px-4 pb-1 pt-2 text-[11px] font-semibold uppercase tracking-wider text-app-muted hover-bg-app">
           Business setup
@@ -1452,6 +1465,7 @@ function SidebarItem({
           : 'bg-blue-50 dark:bg-primary-900/30 text-primary-700 dark:text-primary-200 border-l-[3px] border-primary-600 dark:border-primary-400';
 
   const inactiveClasses = 'text-app-muted hover-bg-app border-l-[3px] border-transparent';
+  const railOpen = useContext(RailOpen);
   const ariaLabel = count != null && count > 0 ? `${label}, ${count} ${countLabel}` : undefined;
 
   if (!showLabel) {
@@ -1469,9 +1483,9 @@ function SidebarItem({
 
   // Full mode with label
   return (
-    <button onClick={onClick} onMouseEnter={onPrefetch} onFocus={onPrefetch} className={`w-full flex items-center gap-3 px-4 py-2.5 rounded-lg text-sm font-medium transition ${wrap ? '' : 'whitespace-nowrap '}${active ? activeClasses : inactiveClasses}`} aria-label={ariaLabel} aria-expanded={expanded} data-testid={testId} data-accent={accent} data-active={active ? 'true' : 'false'}>
+    <button onClick={onClick} onMouseEnter={onPrefetch} onFocus={onPrefetch} className={`w-full flex items-center gap-3 px-4 ${railOpen ? 'h-10' : 'py-2.5'} rounded-lg text-sm font-medium transition ${wrap ? '' : 'whitespace-nowrap '}${active ? activeClasses : inactiveClasses}`} aria-label={ariaLabel} aria-expanded={expanded} data-testid={testId} data-accent={accent} data-active={active ? 'true' : 'false'}>
       <Icon className="w-5 h-5 flex-shrink-0" />
-      <span className={`flex-1 text-left ${wrap ? 'break-words leading-snug' : 'truncate'}`}>{label}</span>
+      <span className={`flex-1 text-left ${wrap ? `break-words ${railOpen ? 'text-[13px] leading-[15px]' : 'leading-snug'}` : 'truncate'}`}>{label}</span>
       {accessory}
       {count != null && count > 0 && <span className="min-w-[20px] h-5 px-1.5 text-[10px] font-bold rounded-full flex items-center justify-center bg-red-600 text-white">{count > 99 ? '99+' : count}</span>}
     </button>
