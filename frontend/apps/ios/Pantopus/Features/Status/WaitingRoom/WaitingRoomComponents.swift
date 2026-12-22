@@ -109,7 +109,7 @@ struct WaitingRoomNoticeFrame: View {
             .accessibilityIdentifier("waitingRoomNoticeCta")
         }
         .padding(.horizontal, Spacing.s5)
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .centeredClearOfFold()
         .accessibilityIdentifier("waitingRoomNotice")
     }
 }

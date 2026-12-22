@@ -2,7 +2,9 @@
 // Pierce County, Washington: the Assessor-Treasurer's weekly Data Mart, free pipe-delimited files with published descriptions; the county
 // disclaims any warranty. Year built, floor area, bedrooms, baths, stories, style, walls, roof, heat, garage, basement, condition,
 // quality, values and sales. Only named positions are read: the sale file's grantor and grantee and the exemption columns are never kept.
-// An address holding "XXX" is the county's estimate from its map, and isn't used. The files have no ZIP, so the county's come from the Census.
+// An address holding "XXX" is the county's estimate from its map, and isn't used. The files have no ZIP: each
+// parcel, placed by its latitude and longitude, is looked up by the ZIP and town of its address in Pantopus's own address registry
+// (lib/address-places.cjs), beside the Census's ZIPs for the county.
 // Each file's columns are in its description, https://online.co.pierce.wa.us/cfapps/atr/datamart/metadata/<file>.pdf
 
 const path = require('node:path');
@@ -11,6 +13,7 @@ const { parse } = require('../../../backend/services/propertyRecords/addressKey'
 const { download, streamLines, zipDates } = require('../lib/tables.cjs');
 const { year, isoDate, onRecord } = require('../lib/addresses.cjs');
 const { zipsByCounty } = require('../lib/zcta.cjs');
+const { placeRecords } = require('../lib/address-places.cjs');
 const { positive, put, word } = require('../lib/values.cjs');
 const { condoBuildings } = require('../lib/condos.cjs');
 const { isHomeSale, historyLine, recordedHistory, countyWord, isPersonRecord } = require('../lib/sales.cjs');
@@ -182,7 +185,7 @@ async function* build({ work }) {
     if (text) legals.set(row[0], text);
   }
   const lands = new Map();
-  for await (const row of rows(work, 'appraisal_account')) lands.set(row[0], { type: row[1], buildings: row[5], acres: row[7], netAcres: row[8], netSqft: row[10], sewer: row[19], water: row[20] });
+  for await (const row of rows(work, 'appraisal_account')) lands.set(row[0], { type: row[1], buildings: row[5], acres: row[7], netAcres: row[8], netSqft: row[10], sewer: row[19], water: row[20], point: Number(row[22]) && Number(row[23]) ? [Number(row[23]), Number(row[22])] : null });
   const sales = new Map();
   // Every line, for recorded history (facts.js): its ETN, parcel count, date, price and the county's own name for the
   // document (Deed Type, a fixed list of the county's). The grantor and grantee columns are never read.
@@ -232,6 +235,7 @@ async function* build({ work }) {
   log(`${COUNTY}: ${records.length} parcels, ${noAddress} without an address`);
   log(`${COUNTY}: recorded history for ${records.filter((record) => record.held?.new_columns?.recorded_history).length} parcels since ${(first || '').slice(0, 4)}; lines with no name for what they are, left out: ${Object.entries(leftOut).sort((a, b) => b[1] - a[1]).map(([type, n]) => `${type} ${n}`).join(', ') || 'none'}; a record of a person, left out: ${personal}`);
   for (const building of condoBuildings(records, { fips: FIPS, county: COUNTY })) records.push(building);
+  placeRecords(records, ({ facts }) => lands.get(facts.parcel_number)?.point, { work, fips: FIPS, state: 'WA', name: COUNTY });
   const asOf = zipDates(path.join(work, 'wa-pierce', 'tax_account.zip')).get('tax_account.txt');
   if (!asOf) throw new Error('The file no longer says when it was made');
   yield {
