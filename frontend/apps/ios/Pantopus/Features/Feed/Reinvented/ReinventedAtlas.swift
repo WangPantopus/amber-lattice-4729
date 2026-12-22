@@ -375,6 +375,10 @@ struct ReinventedAtlasItem: View {
             if inWindow { ReinventedKeptWindow(moment: moment, laid: laid) { details } } else { card }
         }
         .background(Theme.Color.appBg)
+        // Esc keeps the Moment while the question is asked, then closes. In the window over the map Esc is the window's.
+        .closesOnEscape(asking ? "Keep it" : "Close", enabled: !inWindow && !busy) {
+            if asking { asking = false } else { onClose() }
+        }
         .accessibilityIdentifier("reinventedAtlas.item")
     }
 

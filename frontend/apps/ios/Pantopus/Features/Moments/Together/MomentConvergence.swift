@@ -222,6 +222,7 @@ struct MomentConvergenceView: View {
                     .presentationBackground(Theme.Color.appBg)
             }
         }
+        .dismissesOnEscape()
         .accessibilityIdentifier("together.convergence")
     }
 

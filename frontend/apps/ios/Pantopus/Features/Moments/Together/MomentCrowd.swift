@@ -194,6 +194,7 @@ struct MomentCrowdView: View {
             scene = MomentCrowdStore.shared.scenes[id]
             loaded = true
         }
+        .dismissesOnEscape()
         .accessibilityIdentifier("together.crowd")
     }
 

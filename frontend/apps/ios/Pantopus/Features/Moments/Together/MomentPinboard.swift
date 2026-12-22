@@ -275,6 +275,7 @@ struct MomentPinboardView: View {
         }
         .background(Theme.Color.appBg)
         .task(id: id) { await read() }
+        .dismissesOnEscape(enabled: window == nil)
         .accessibilityIdentifier("together.pinboard")
         // Over a viewer the piece plays over the board (from the list it plays in the Pulse tab's viewer instead).
         .sheet(item: overBoard) { session in

@@ -202,6 +202,12 @@ struct MomentsStudioStage: View {
             explainedNow = true
             homeAreaExplained = true
         }
+        .modifier(MomentsStudioStageKeys(
+            model: model,
+            showsTool: showsDrawer || showsTray || showsIlluminate || showsSound || showsLoop || showsTrim,
+            showsBlur: $showsBlur,
+            byHand: $blurByHand
+        ))
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("moments.studio")
     }

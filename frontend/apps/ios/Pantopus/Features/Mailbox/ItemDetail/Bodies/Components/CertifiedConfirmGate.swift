@@ -126,6 +126,7 @@ public struct CertifiedConfirmGate: View {
             MailPadLayout.sheetDetents(contentHeight: contentHeight, phone: [.medium, .large]),
             dragIndicator: .visible
         )
+        .closesOnEscape("Review first", enabled: !isSigning, perform: onReviewFirst)
         .accessibilityIdentifier("certifiedConfirmGate")
     }
 

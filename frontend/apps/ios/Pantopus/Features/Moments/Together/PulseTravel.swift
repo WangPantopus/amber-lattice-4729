@@ -249,6 +249,9 @@ struct ReinventedPassOnSheet: View {
         }
         .padding(Spacing.s5)
         .background(Theme.Color.appBg)
+        // On a big screen a tap beside the sheet doesn't drop them, nor hide whether they went; Cancel does.
+        .keepsTypedWords(busy != nil || !words.isEmpty)
+        .mailClosesOnEscape("Cancel", dropsWords: busy != nil || !words.isEmpty) { dismiss() }
     }
 
     private func send() async {

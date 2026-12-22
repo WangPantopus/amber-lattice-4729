@@ -72,6 +72,7 @@ struct ReinventedCirclesView: View {
         }
         .background(Theme.Color.appBg)
         .task { await model.read() }
+        .listKeys(model.circles, columns: Self.columnCount, opened: opened?.circleId) { onOpen(.circle($0.id)) }
         .accessibilityIdentifier("reinventedCircles")
     }
 
@@ -96,6 +97,11 @@ struct ReinventedCirclesView: View {
         WideLayout.gridColumns(phone: 1, minimum: 300, spacing: Spacing.s2, alignment: .top)
     }
 
+    /// The same for the arrow keys, in a page this wide.
+    private static func columnCount(_ width: CGFloat) -> Int {
+        WideLayout.gridColumnCount(width: width - 2 * Spacing.s4, phone: 1, minimum: 300, spacing: Spacing.s2)
+    }
+
     private var circles: some View {
         VStack(alignment: .leading, spacing: Spacing.s2) {
             if !model.invites.isEmpty { ReinventedCircleHeading("Your circles") }
@@ -104,7 +110,9 @@ struct ReinventedCirclesView: View {
                     ForEach(model.circles) { circle in
                         let isOpen = opened == .circle(circle.id)
                         Button { onOpen(.circle(circle.id)) } label: {
-                            circleRow(circle, isOpen: isOpen).pointerCardHover(cornerRadius: Radii.lg)
+                            circleRow(circle, isOpen: isOpen)
+                                .listKeyHighlight(circle.id)
+                                .pointerCardHover(cornerRadius: Radii.lg)
                         }
                         .buttonStyle(.plain)
                         .accessibilityAddTraits(isOpen ? .isSelected : [])

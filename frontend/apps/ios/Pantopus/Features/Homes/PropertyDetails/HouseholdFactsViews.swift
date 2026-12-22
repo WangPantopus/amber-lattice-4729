@@ -320,7 +320,7 @@ struct HouseholdFactEditorSheet: View {
                         .accessibilityIdentifier("household_editor_cancel")
                 }
                 ToolbarItem(placement: .confirmationAction) {
-                    Button("Save") { Task { await save(checkGroup.map { changes + [.confirm(group: $0)] } ?? changes) } }
+                    Button("Save", action: saveChanges)
                         .disabled(changes.isEmpty || saving)
                         .accessibilityIdentifier("household_editor_save")
                 }
@@ -328,6 +328,7 @@ struct HouseholdFactEditorSheet: View {
         }
         // Not over something changed.
         .closesOnEscape(enabled: changes.isEmpty && !saving) { dismiss() }
+        .sendsOnCommandReturn("Save", enabled: !changes.isEmpty, isSending: saving, perform: saveChanges)
     }
 
     /// One under the other on phones; two across where a big screen's sheet holds them.
@@ -352,6 +353,10 @@ struct HouseholdFactEditorSheet: View {
         } else {
             ForEach(group.facts) { factField($0) }
         }
+    }
+
+    private func saveChanges() {
+        Task { await save(checkGroup.map { changes + [.confirm(group: $0)] } ?? changes) }
     }
 
     private func save(_ changes: [HouseholdFactChange]) async {

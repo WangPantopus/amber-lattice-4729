@@ -58,6 +58,8 @@ struct ReinventedReachDial: View {
         // out their columns and scroll in it (a navigation stack has no height of its own). Phones and the Duo keep half
         // height for the choices and full height for the circles' pages.
         .frame(idealHeight: path.isEmpty ? min(choicesHeight, MomentsSheetHeight.list) : MomentsSheetHeight.list)
+        // Not on the circles' pages, where a name or an invite may be half typed.
+        .dismissesOnEscape(enabled: path.isEmpty)
         .presentationSizingPageFittedOnIPad([.medium, .large], selection: $detent)
         .onChange(of: path) { _, pages in if !pages.isEmpty { detent = .large } }
         .task(id: reach == "close") { if reach == "close" { await circles.read() } }
@@ -212,7 +214,10 @@ struct ReinventedReachDial: View {
                 if path.last == .new { path.removeLast() }
                 path.append(.circle(made))
             }
-        case let .circle(id): ReinventedCircleDetail(circleId: id, path: $path)
+            .modifier(KeepsHalfMadeCircle())
+        case let .circle(id):
+            ReinventedCircleDetail(circleId: id, path: $path)
+                .modifier(KeepsHalfMadeCircle())
         case let .magazine(id):
             ReinventedMagazineView(circleId: id) { link in
                 opening = link
@@ -257,5 +262,17 @@ struct ReinventedReachDial: View {
         let origin = configured.flatMap { ["http", "https"].contains($0.scheme ?? "") && $0.host != nil ? $0 : nil }
             ?? URL(string: "https://pantopus.com")
         return origin?.appendingPathComponent("about/explore")
+    }
+}
+
+/// A circle's page over the list (the open Duo's card, a narrower window): while it holds a half-made circle, a new name or
+/// people picked, a tap beside the sheet doesn't throw them away; Back does. Beside the list, `ReinventedCirclesPage` asks.
+private struct KeepsHalfMadeCircle: ViewModifier {
+    @State private var holdsThem = false
+
+    func body(content: Content) -> some View {
+        content
+            .followsUnsavedChanges($holdsThem)
+            .keepsTypedWords(holdsThem)
     }
 }

@@ -60,6 +60,7 @@ struct MomentsSpotCard: View {
                 .shadow(color: .black.opacity(0.24), radius: 22, x: 0, y: 14)
                 .shadow(color: .black.opacity(0.12), radius: 4, x: 0, y: 2)
         }
+        .closesOnEscape(perform: onClose)
         .accessibilityElement(children: .contain)
         .accessibilityLabel("Moments at \(title)")
         .accessibilityIdentifier("moments.spot")

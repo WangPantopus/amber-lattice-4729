@@ -693,20 +693,25 @@ public struct ExploreMapView: View {
                             latitude: entity.latitude,
                             longitude: entity.longitude
                         ),
-                        onTap: {
-                            viewModel.selectEntity(entity.id)
-                            onOpenEntity(entity)
-                        },
+                        onTap: { open(entity) },
                         onToggleSave: {
                             savedStore.toggle(pendingPlace(for: entity))
                         }
                     )
+                    .listKeyHighlight(entity.id, cornerRadius: 0)
                 }
                 // Room for the tab bar, which the panel beside the map ends above.
                 Spacer(minLength: beside ? Spacing.s2 : 80)
             }
         }
+        // The keys go on from the pin tapped on the map.
+        .listKeys(loaded.entities, marked: loaded.selectedId, open: open)
         .accessibilityIdentifier("exploreSheetList")
+    }
+
+    private func open(_ entity: ExploreEntity) {
+        viewModel.selectEntity(entity.id)
+        onOpenEntity(entity)
     }
 
     // MARK: - Empty hero (designed empty frame)
