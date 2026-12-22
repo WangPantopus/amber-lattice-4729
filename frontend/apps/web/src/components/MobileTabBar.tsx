@@ -119,9 +119,9 @@ export default function MobileTabBar({ unreadMail = 0, accountId }: { unreadMail
   // The sidebar prefetches each tab on hover; phones have no hover, so
   // warm every tab once instead of giving the slowest connections the
   // coldest navigation. A cold Messages inbox paints its rows first (lib/shellReads.ts), and AppShell
-  // prefetches Messages for the top bar's chat button.
+  // prefetches Messages for the top bar's chat button. `kind: 'full'`: the whole page, not only its frame.
   useEffect(() => afterInboxRows(() => {
-    tabs.forEach((tab) => router.prefetch(tab.href));
+    tabs.forEach((tab) => router.prefetch(tab.href, { kind: 'full' }));
   }), [router, tabs]);
 
   return (

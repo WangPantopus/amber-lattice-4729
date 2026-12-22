@@ -81,13 +81,17 @@ extension View {
     ///
     /// Put it on a screen, inside its reading column. Closed, the screen is laid out as if there were no panel. The
     /// panel is part of the screen, so a stack of its own would sit inside the screen's: what it opens goes in a sheet
-    /// or a cover.
+    /// or a cover. `onSheetDismiss` runs once the sheet has gone, for what can only open then; a panel lies over
+    /// nothing, so it isn't called for one.
     func panelBesideOrSheet(
         isPresented: Binding<Bool>,
         idealWidth: CGFloat,
+        onSheetDismiss: @escaping () -> Void = {},
         @ViewBuilder panel: @escaping (_ inPanel: Bool) -> some View
     ) -> some View {
-        modifier(PanelBesideOrSheet(isPresented: isPresented, idealWidth: idealWidth, panel: panel))
+        modifier(
+            PanelBesideOrSheet(isPresented: isPresented, idealWidth: idealWidth, onSheetDismiss: onSheetDismiss, panel: panel)
+        )
     }
 }
 
@@ -127,13 +131,16 @@ private struct TitlesPanel: ViewModifier {
 private struct PanelBesideOrSheet<Panel: View>: ViewModifier {
     @Binding var isPresented: Bool
     let idealWidth: CGFloat
+    let onSheetDismiss: () -> Void
     let panel: (Bool) -> Panel
 
     func body(content: Content) -> some View {
         if WideLayout.mayBeBigScreen {
-            content.modifier(PanelBeside(isPresented: $isPresented, idealWidth: idealWidth, panel: panel))
+            content.modifier(
+                PanelBeside(isPresented: $isPresented, idealWidth: idealWidth, onSheetDismiss: onSheetDismiss, panel: panel)
+            )
         } else {
-            content.sheet(isPresented: $isPresented) { panel(false) }
+            content.sheet(isPresented: $isPresented, onDismiss: onSheetDismiss) { panel(false) }
         }
     }
 }
@@ -152,6 +159,7 @@ private struct PanelReach: Equatable {
 private struct PanelBeside<Panel: View>: ViewModifier {
     @Binding var isPresented: Bool
     let idealWidth: CGFloat
+    let onSheetDismiss: () -> Void
     let panel: (Bool) -> Panel
 
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
@@ -254,7 +262,10 @@ private struct PanelBeside<Panel: View>: ViewModifier {
                 .padding(.trailing, -margins.trailing)
                 .animation(reduceMotion ? nil : .snappy(duration: 0.25), value: isBeside)
             }
-            .sheet(isPresented: Binding(get: { isOpen && !isBeside }, set: { if !$0 { isPresented = false } })) {
+            .sheet(
+                isPresented: Binding(get: { isOpen && !isBeside }, set: { if !$0 { isPresented = false } }),
+                onDismiss: onSheetDismiss
+            ) {
                 panel(false).sheetLeavesScreenColumn()
             }
             .onChange(of: isOpen, initial: true) { _, isOpen in openedBeside = isOpen ? isBeside : nil }

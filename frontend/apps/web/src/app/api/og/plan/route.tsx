@@ -13,6 +13,7 @@
 import { ImageResponse } from 'next/og';
 import type { NextRequest } from 'next/server';
 import { visitorAddress } from '@/lib/server/visitorAddress';
+import { cardFonts } from '../_font';
 import { lockup, markDataUri } from '../_mark';
 
 export const runtime = 'edge';
@@ -323,7 +324,7 @@ export async function GET(req: NextRequest) {
           </div>
         </div>
       ),
-      { width: 1200, height: 630, headers: headers() },
+      { width: 1200, height: 630, fonts: await cardFonts(), headers: headers() },
     );
   }
 
@@ -465,6 +466,6 @@ export async function GET(req: NextRequest) {
         </div>
       </div>
     ),
-    { width: 1200, height: 630, headers: headers() },
+    { width: 1200, height: 630, fonts: await cardFonts(), headers: headers() },
   );
 }

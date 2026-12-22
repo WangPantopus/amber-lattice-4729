@@ -92,40 +92,6 @@ public struct AIAskTopic: Identifiable, Hashable, Sendable {
     }
 }
 
-// MARK: - Opening app links from the thread
-
-/// How the assistant thread opens a screen in the app (a link button, a
-/// card's Open): through the deep-link router, after closing the Ask sheet
-/// when the thread is in one.
-struct PantopusLinkOpener {
-    let open: @MainActor (URL) -> Void
-
-    @MainActor
-    func callAsFunction(_ url: URL) {
-        open(url)
-    }
-
-    /// Only links the router can open: an unknown link gets no button.
-    @MainActor
-    static func url(_ raw: String) -> URL? {
-        guard DeepLinkRouter.shared.canResolve(path: raw) else { return nil }
-        return URL(string: DeepLinkRouter.normalizeIncoming(raw))
-    }
-}
-
-private struct PantopusLinkOpenerKey: EnvironmentKey {
-    static var defaultValue: PantopusLinkOpener {
-        PantopusLinkOpener { url in DeepLinkRouter.shared.handle(url: url) }
-    }
-}
-
-extension EnvironmentValues {
-    var openPantopusLink: PantopusLinkOpener {
-        get { self[PantopusLinkOpenerKey.self] }
-        set { self[PantopusLinkOpenerKey.self] = newValue }
-    }
-}
-
 // MARK: - The thread over a screen
 
 extension View {
@@ -139,18 +105,36 @@ extension View {
 
 private struct AskPantopusPresenter: ViewModifier {
     @Binding var topic: AIAskTopic?
+    @Environment(RootTabModel.self) private var rootTabs: RootTabModel?
     /// The last topic shown, so its thread stays drawn while the sheet closes.
     @State private var shown: AIAskTopic?
     @State private var threads = AskPantopusThreads()
+    /// The draft whose button was tapped in the sheet: its composer opens in its own tab once the sheet has closed.
+    @State private var opening: AIComposerDraft?
 
     func body(content: Content) -> some View {
         content
             .panelBesideOrSheet(
                 isPresented: Binding(get: { topic != nil }, set: { if !$0 { topic = nil } }),
-                idealWidth: 400
-            ) { inPanel in
-                if let thread = topic ?? shown {
-                    AskPantopusThread(topic: thread, threads: threads, inPanel: inPanel) { topic = nil }
+                idealWidth: 400,
+                onSheetDismiss: {
+                    guard let draft = opening else { return }
+                    opening = nil
+                    rootTabs?.assistantDraft = draft
+                },
+                panel: { inPanel in
+                    if let thread = topic ?? shown {
+                        AskPantopusThread(
+                            topic: thread,
+                            threads: threads,
+                            inPanel: inPanel,
+                            openInItsTab: { draft in
+                                // A panel lies over nothing, so the composer can open at once; a sheet goes first.
+                                if inPanel { rootTabs?.assistantDraft = draft } else { opening = draft }
+                                topic = nil
+                            },
+                            dismiss: { topic = nil }
+                        )
                         // Ask tapped again beside the open panel is about the same screen: the thread stays.
                         .id(thread.context)
                         .onAppear {
@@ -161,8 +145,9 @@ private struct AskPantopusPresenter: ViewModifier {
                             threads.onScreen -= 1
                             letGoOnceClosed()
                         }
+                    }
                 }
-            }
+            )
             .onChange(of: topic?.id) {
                 if let topic { shown = topic } else { letGoOnceClosed() }
             }
@@ -232,6 +217,8 @@ private final class AskPantopusThreads {
 private enum AskPantopusRoute: Hashable, Identifiable {
     case post(PulseComposeDraft)
     case supportTrain(story: String)
+    /// A Moment, a letter or a Christmas card: its composer opens in its own tab, never over the thread.
+    case inItsTab(AIComposerDraft)
 
     var id: Self {
         self
@@ -244,6 +231,8 @@ private struct AskPantopusThread: View {
     let topic: AIAskTopic
     let threads: AskPantopusThreads
     let inPanel: Bool
+    /// Closes the sheet or the panel and opens the draft in the tab its composer lives in.
+    let openInItsTab: @MainActor (AIComposerDraft) -> Void
     /// Closes the sheet or the panel.
     let dismiss: @MainActor () -> Void
     @State private var path: [AskPantopusRoute] = []
@@ -301,14 +290,12 @@ private struct AskPantopusThread: View {
             mode: .aiAssistant,
             onUseAIDraft: { draft in
                 guard let route = Self.route(for: draft) else { return }
-                if !inPanel {
-                    path.append(route)
-                } else if keyboardIsUp {
+                if inPanel, keyboardIsUp {
                     // "Use draft" has just put it away. A cover opened while it still goes down keeps its room: on an
                     // iPad held sideways the lower third of the composer stayed empty.
                     waiting = route
                 } else {
-                    path = [route]
+                    open(route)
                 }
             },
             onBack: { dismiss() }
@@ -318,7 +305,17 @@ private struct AskPantopusThread: View {
     private func openWaiting() {
         guard let route = waiting else { return }
         waiting = nil
-        path = [route]
+        open(route)
+    }
+
+    private func open(_ route: AskPantopusRoute) {
+        if case let .inItsTab(draft) = route {
+            openInItsTab(draft)
+        } else if inPanel {
+            path = [route]
+        } else {
+            path.append(route)
+        }
     }
 
     private var currentUserId: String {
@@ -346,13 +343,16 @@ private struct AskPantopusThread: View {
                     DeepLinkRouter.shared.handle(path: "/support-trains/\(trainId)")
                 }
             )
+        case .inItsTab:
+            EmptyView()
         }
     }
 
-    /// Posts and Support Trains open their composers with the draft; other
-    /// drafts (tasks and listings are launch cuts) open nothing here.
+    /// Posts and Support Trains open their composers with the draft; a Moment, a letter and a Christmas card theirs in
+    /// their own tabs; other drafts (tasks and listings are launch cuts) open nothing here.
     private static func route(for draft: ChatAIDraftCard) -> AskPantopusRoute? {
-        switch draft.type {
+        if let composer = draft.opens { return .inItsTab(composer) }
+        return switch draft.type {
         case "post": .post(draft.prefill?.postDraft ?? PulseComposeDraft(postType: "ask_local", body: ""))
         case "support_train": .supportTrain(story: draft.prefill?.body ?? "")
         default: nil

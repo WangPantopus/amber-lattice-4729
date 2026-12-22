@@ -154,6 +154,12 @@ interface PostCardProps {
    * draw a small mark on the first tile (something is placed on that photo); null draws nothing. Without it, today's card.
    */
   coverMark?: (post: Post) => ReactNode;
+  /**
+   * Pulse, reinvented: only its new Pulse passes this, while the switch is on. The line over the card already says what
+   * the post is, so the kind's chip, a Heads-up's red band and the LOST or FOUND in the details aren't drawn; the rest of
+   * the strip (photo, Visitor, time, edited) is. Without it, today's card.
+   */
+  kindSaid?: boolean;
 }
 
 function PostCard({
@@ -183,6 +189,7 @@ function PostCard({
   authorColorSeed,
   overMedia,
   coverMark,
+  kindSaid = false,
 }: PostCardProps) {
   const [menuOpen, setMenuOpen] = useState(false);
   // Repost's chooser, opened from ↻ in the action bar or from Repost in the ⋯ menu (it opens where the menu was).
@@ -305,13 +312,15 @@ function PostCard({
 
       {/* ─── Type indicator strip ─────────────────────── */}
       <div className={`flex items-center gap-2 px-4 ${repostedBy ? 'pt-2' : 'pt-3'} pb-1${tapClass}`} onClick={openFullPost}>
-        <span
-          className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wider"
-          style={{ background: config.bgLight, color: config.textColor }}
-        >
-          <span className="flex-shrink-0">{typeIconNode}</span>
-          {story?.topic ?? config.label}
-        </span>
+        {!kindSaid && (
+          <span
+            className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wider"
+            style={{ background: config.bgLight, color: config.textColor }}
+          >
+            <span className="flex-shrink-0">{typeIconNode}</span>
+            {story?.topic ?? config.label}
+          </span>
+        )}
         {/* A post its author's own photo placed says so instead of Visitor. */}
         {post.location_basis === 'photo' ? (
           <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px] font-semibold bg-green-50 text-green-700">
@@ -325,7 +334,7 @@ function PostCard({
         {/* "5m ago" follows the clock: shown once hydrated (hooks/useHydrated.ts). */}
         {hydrated ? (
           <>
-            <span className="text-[10px] text-app-muted">·</span>
+            {(!kindSaid || post.location_basis === 'photo' || post.is_visitor_post) && <span className="text-[10px] text-app-muted">·</span>}
             <span className="text-[10px] text-app-muted">{timeAgo(post.created_at)}</span>
           </>
         ) : null}
@@ -338,7 +347,7 @@ function PostCard({
       </div>
 
       {/* ─── Safety alert banner ─────────────────────── */}
-      {post.post_type === 'alert' && (
+      {post.post_type === 'alert' && !kindSaid && (
         <div className="flex items-center gap-2 px-4 py-2 bg-red-50 border-b border-red-100">
           <Siren className="w-3.5 h-3.5" />
           <span className="text-xs font-bold text-red-700 uppercase tracking-wide">
@@ -579,7 +588,7 @@ function PostCard({
       {/* ─── Link preview ──────────────────────────────── */}
       {post.content && !story && <LinkPreviewCard content={post.content} />}
 
-      <PostMetadata post={post} onClick={seeded ? undefined : openFullPost} />
+      <PostMetadata post={post} onClick={seeded ? undefined : openFullPost} kindSaid={kindSaid} />
 
       {/* ─── Cross-surface reference links ─────────── */}
       {/* Launch cuts #3 (listings) and #4 (open tasks): their links are hidden. */}
@@ -886,6 +895,7 @@ export default React.memo(PostCard, (prev, next) => {
     && prev.isReposting === next.isReposting
     && prev.currentUserId === next.currentUserId
     && prev.surface === next.surface
+    && prev.kindSaid === next.kindSaid
     && prev.onLike === next.onLike
     && prev.onReact === next.onReact
     && prev.onComment === next.onComment
