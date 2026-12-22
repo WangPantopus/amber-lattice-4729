@@ -670,7 +670,6 @@ struct BookingSummaryCard: View {
                         .foregroundStyle(Theme.Color.appTextMuted)
                     Icon(answersOpen ? .chevronUp : .chevronDown, size: 15, color: Theme.Color.appTextMuted)
                 }
-                .contentShape(Rectangle())
                 .marginRowPointer()
             }
             .buttonStyle(.plain)

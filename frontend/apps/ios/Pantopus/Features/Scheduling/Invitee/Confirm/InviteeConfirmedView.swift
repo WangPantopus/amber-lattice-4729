@@ -279,7 +279,6 @@ struct InviteeConfirmedView: View {
                     .foregroundStyle(Theme.Color.appTextSecondary)
                 Spacer(minLength: Spacing.s0)
             }
-            .contentShape(Rectangle())
             .marginRowPointer()
         }
         .buttonStyle(.plain)
@@ -311,7 +310,7 @@ struct InviteeConfirmedView: View {
                 .foregroundStyle(Theme.Color.appTextStrong)
                 .frame(maxWidth: .infinity)
                 .frame(height: 38)
-                .contentShape(Rectangle())
+                .clickTakesAll()
                 .pointerHighlight()
         }
         .buttonStyle(.plain)

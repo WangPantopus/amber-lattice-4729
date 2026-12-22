@@ -181,8 +181,8 @@ struct MemberWorkingHoursSheet: View {
                         Icon(.plus, size: 13, color: accent)
                     }
                     .frame(width: 26, height: 26)
-                    .contentShape(Rectangle())
-                    .pointerHighlight(cornerRadius: Radii.md)
+                    .clickTakesAll()
+                    .pointerHighlight(cornerRadius: Radii.pill)
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel("Add a range to \(Weekday.longName(day.weekday))")

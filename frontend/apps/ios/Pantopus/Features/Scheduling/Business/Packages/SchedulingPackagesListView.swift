@@ -350,7 +350,7 @@ private struct PackagePill: View {
                     .padding(.horizontal, 12)
                     .frame(height: 28)
                     .overlay(Capsule().stroke(Theme.Color.appBorder, lineWidth: 1))
-                    .contentShape(Rectangle())
+                    .clickTakesAll()
                     .pointerHighlight(cornerRadius: Radii.pill)
             }
             .buttonStyle(.plain)
@@ -368,7 +368,7 @@ private struct PackagePill: View {
             } label: {
                 Icon(.moreVertical, size: 18, color: Theme.Color.appTextMuted)
                     .frame(width: 32, height: 32)
-                    .contentShape(Rectangle())
+                    .clickTakesAll()
                     .pointerHighlight()
             }
             .accessibilityLabel("More actions for \(package.name)")

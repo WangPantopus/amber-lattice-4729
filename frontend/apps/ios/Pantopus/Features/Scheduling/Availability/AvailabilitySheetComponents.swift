@@ -173,7 +173,7 @@ struct AvailabilityTimeRangeButton: View {
                 Button(action: onRemove) {
                     Icon(.x, size: 15, color: Theme.Color.appTextMuted)
                         .frame(width: 30, height: 30)
-                        .contentShape(Rectangle())
+                        .clickTakesAll()
                         .pointerHighlight(cornerRadius: Radii.md)
                 }
                 .buttonStyle(.plain)

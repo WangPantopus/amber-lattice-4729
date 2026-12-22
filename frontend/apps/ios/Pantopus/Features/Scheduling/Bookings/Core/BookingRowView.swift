@@ -187,7 +187,7 @@ struct BookingRowView: View {
                     RoundedRectangle(cornerRadius: Radii.lg, style: .continuous)
                         .strokeBorder(Theme.Color.appBorder, lineWidth: 1)
                 )
-                .contentShape(Rectangle())
+                .clickTakesAll()
                 .pointerHighlight(cornerRadius: Radii.lg)
             }
             .buttonStyle(.plain)

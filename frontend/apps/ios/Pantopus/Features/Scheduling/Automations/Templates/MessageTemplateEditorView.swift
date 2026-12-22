@@ -173,7 +173,7 @@ struct MessageTemplateEditorView: View {
                     .foregroundStyle(Theme.Color.error)
             }
             .frame(maxWidth: .infinity, minHeight: 38)
-            .contentShape(Rectangle())
+            .clickTakesAll()
             .pointerHighlight()
         }
         .buttonStyle(.plain)

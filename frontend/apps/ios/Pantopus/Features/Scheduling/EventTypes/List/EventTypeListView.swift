@@ -441,7 +441,8 @@ private struct EventTypeSegmentedFilter: View {
                 .frame(maxWidth: .infinity)
                 .frame(height: 30)
                 .background(selectedBackground(on))
-                .pointerCardHover(cornerRadius: Radii.sm)
+                .clickTakesAll()
+                .pointerCardHover(cornerRadius: 7)
         }
         .buttonStyle(.plain)
         .accessibilityIdentifier("scheduling.eventTypes.filter.\(tab.rawValue)")
@@ -538,7 +539,7 @@ private struct EventTypeRowCard: View {
             RoundedRectangle(cornerRadius: 14).stroke(Theme.Color.appBorder, lineWidth: 1)
         )
         .clipShape(RoundedRectangle(cornerRadius: 14))
-        .pointerRowHover(when: canEdit, cornerRadius: 14)
+        .pointerRowHover(when: canEdit && !isReordering, cornerRadius: 14)
         .pantopusShadow(.sm)
         .opacity(isHidden ? 0.55 : 1)
         .contentShape(Rectangle())
@@ -903,7 +904,7 @@ private struct EventTypeOverflowMenu: View {
             .frame(maxWidth: .infinity)
             .background(isFirst ? Theme.Color.primary50 : Color.clear)
             .clipShape(RoundedRectangle(cornerRadius: 8))
-            .contentShape(Rectangle())
+            .clickTakesAll()
             .pointerCardHover(cornerRadius: 8)
         }
         .buttonStyle(.plain)

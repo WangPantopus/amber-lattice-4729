@@ -165,7 +165,7 @@ struct DoubleBookWarningDialog: View {
                         // JSX "Pick another member" button is height:44 (line 106),
                         // matching the disabled lock row and the 44pt CTA row.
                         .frame(height: 44)
-                        .contentShape(Rectangle())
+                        .clickTakesAll()
                         .pointerHighlight()
                     }
                     .buttonStyle(.plain)

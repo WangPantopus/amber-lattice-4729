@@ -243,7 +243,7 @@ struct MessageTemplateLibraryView: View {
             } label: {
                 Icon(.moreHorizontal, size: 18, color: Theme.Color.appTextMuted)
                     .frame(width: 36, height: 36)
-                    .contentShape(Rectangle())
+                    .clickTakesAll()
                     .pointerHighlight()
             }
             .accessibilityLabel("More actions for \(template.name)")

@@ -260,6 +260,15 @@ struct BizCheckbox: View {
     }
 }
 
+/// Where a tap on someone's row picks them: anywhere on a big screen; on a phone the box, also while it is empty.
+struct BizPickArea: Shape {
+    let whole: Bool
+
+    func path(in rect: CGRect) -> Path {
+        Path(whole ? rect : CGRect(x: rect.minX, y: rect.midY - 11, width: 22, height: 22))
+    }
+}
+
 // MARK: - Stepper
 
 /// − value + pill stepper. The value chip can carry the business accent.
