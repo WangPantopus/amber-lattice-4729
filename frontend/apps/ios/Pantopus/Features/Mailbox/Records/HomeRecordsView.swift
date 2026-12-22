@@ -122,6 +122,7 @@ public struct HomeRecordsView: View {
             ScrollView {
                 VStack(spacing: Spacing.s3) {
                     autoDetect
+                        .mailPadFormWidth(MailPadLayout.barWidth)
                     EmptyState(
                         icon: .home,
                         headline: "No assets yet",
@@ -153,7 +154,12 @@ public struct HomeRecordsView: View {
     private var loadedOverview: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: Spacing.s3) {
-                autoDetect
+                if WideLayout.mayBeBigScreen {
+                    // As wide as one of the cards under it: its button stays beside its words, not at the far edge.
+                    MailCardGrid { autoDetect }
+                } else {
+                    autoDetect
+                }
                 if viewModel.rooms.count > 1 {
                     roomChips
                 }
@@ -201,8 +207,6 @@ public struct HomeRecordsView: View {
             onScan: { Task { await viewModel.runAutoDetect() } },
             onReview: { Task { await viewModel.openSuggestions() } }
         )
-        // Over cards as many across as fit: its button stays beside its words rather than at a big window's far edge.
-        .frame(maxWidth: WideLayout.isBigScreen ? MailPadLayout.barWidth : .infinity, alignment: .leading)
     }
 
     private var roomChips: some View {

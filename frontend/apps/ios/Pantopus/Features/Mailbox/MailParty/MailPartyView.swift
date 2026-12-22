@@ -276,6 +276,8 @@ struct MailPartyView: View {
             CompactButton(title: "Start", variant: .primary, size: .inlineAction) {
                 Task { await viewModel.startParty(with: item) }
             }
+            // It fills what the words leave it, so in a wide row each would start somewhere else: one width on a big screen.
+            .frame(width: WideLayout.isBigScreen ? 88 : nil)
             .accessibilityIdentifier("mailParty_start.\(item.id)")
         }
         .padding(Spacing.s3)
