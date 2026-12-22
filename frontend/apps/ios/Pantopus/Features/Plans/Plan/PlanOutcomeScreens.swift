@@ -220,7 +220,7 @@ struct PlanCancelSheet: View {
                     }
                     Button("Keep plan", action: onClose)
                         .planButton(viewModel.card?.seriesGoesOn == true ? .text : .secondary)
-                        .closesOnEscape("Keep plan", perform: onClose)
+                        .closesOnEscape("Keep plan", enabled: note.isEmpty && !isCancelling, perform: onClose)
                 }
                 VStack(alignment: .leading, spacing: Spacing.s1) {
                     Text("Removing one guest instead?").planFont(.smallStrong).foregroundStyle(Theme.Color.appText)

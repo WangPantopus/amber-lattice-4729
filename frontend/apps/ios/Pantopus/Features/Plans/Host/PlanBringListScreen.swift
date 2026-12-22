@@ -41,7 +41,7 @@ struct PlanBringListScreen: View {
         .background(Theme.Color.appBg)
         .toolbar(.hidden, for: .navigationBar)
         .sheet(item: inSheet) { item in
-            PlanBringItemEditor(item: item, onChange: type) { editor.keepChanging() }
+            PlanBringItemEditor(item: item, listed: listed(item), onChange: type) { editor.keepChanging() }
         }
         // Left without Save (Back, a swipe): what was typed beside the list is in it.
         .onDisappear { if columns > 1 { editor.keepChanging() } }
@@ -108,11 +108,16 @@ struct PlanBringListScreen: View {
         if editor.changing?.id == item.id { editor.changing = item }
     }
 
+    /// The thing as the list has it, before what is typed now.
+    private func listed(_ item: PlanBringEditor.Item) -> PlanBringEditor.Item? {
+        editor.items.first { $0.id == item.id }
+    }
+
     private func change(_ item: PlanBringEditor.Item) {
         guard editor.changing?.id != item.id else { return }
         // Another one open beside the list: what was typed there stays.
         editor.keepChanging()
-        editor.changing = editor.items.first { $0.id == item.id }
+        editor.changing = listed(item)
     }
 
     private func changeBeside(_ item: PlanBringEditor.Item) -> some View {
@@ -120,6 +125,7 @@ struct PlanBringListScreen: View {
             PlanBringItemFields(
                 // A field that ends once another thing is open still reads its own.
                 item: Binding(get: { editor.changing.flatMap { $0.id == item.id ? $0 : nil } ?? item }, set: { type($0) }),
+                listed: listed(item),
                 onClose: { editor.changing = nil },
                 onSave: { editor.keepChanging() }
             )
@@ -260,6 +266,7 @@ struct PlanBringListScreen: View {
 /// Tapping an item in one column: its fields in a sheet.
 struct PlanBringItemEditor: View {
     @State var item: PlanBringEditor.Item
+    let listed: PlanBringEditor.Item?
     /// Told all that is typed, so it goes on beside the list when the page gets wide enough.
     let onChange: (PlanBringEditor.Item) -> Void
     let onSave: () -> Void
@@ -269,7 +276,7 @@ struct PlanBringItemEditor: View {
     var body: some View {
         // Scrolls, and opens full height at the largest text sizes, so the title and the switch's words fit.
         ScrollView {
-            PlanBringItemFields(item: $item, onClose: { dismiss() }, onSave: {
+            PlanBringItemFields(item: $item, listed: listed, onClose: { dismiss() }, onSave: {
                 onSave()
                 dismiss()
             })
@@ -288,6 +295,8 @@ struct PlanBringItemEditor: View {
 /// An item's name and a short note to change, and "I'm bringing this".
 struct PlanBringItemFields: View {
     @Binding var item: PlanBringEditor.Item
+    /// The thing as the list has it: while something else is typed here, Esc doesn't drop it.
+    let listed: PlanBringEditor.Item?
     let onClose: () -> Void
     let onSave: () -> Void
 
@@ -307,7 +316,7 @@ struct PlanBringItemFields: View {
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel("Close")
-                .closesOnEscape(perform: onClose)
+                .closesOnEscape(enabled: item == listed, perform: onClose)
             }
             PlanFormField(label: "Name") {
                 PlanTextInput(

@@ -27,7 +27,11 @@ struct PlanSendCheckSheet: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            PlanNavBar(title: "Send a check", leading: .close) { dismiss() }
+            PlanNavBar(
+                title: "Send a check",
+                leading: .close,
+                escapeCloses: amount.isEmpty && noDeal == "0" && !isSending
+            ) { dismiss() }
             ScrollView {
                 VStack(alignment: .leading, spacing: Spacing.s4) {
                     Text(row.name)
@@ -106,7 +110,7 @@ struct PlanRefundCheckSheet: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            PlanNavBar(title: row.name, leading: .close) { dismiss() }
+            PlanNavBar(title: row.name, leading: .close, escapeCloses: part.isEmpty && !isWorking) { dismiss() }
             PlanFittedCardScroll { VStack(alignment: .leading, spacing: Spacing.s4) {
                 if let check = row.check {
                     HStack {
@@ -162,10 +166,11 @@ struct PlanRefundCheckSheet: View {
         Task {
             if let words = await onRefund(amount) {
                 problem = words
+                isWorking = false
             } else {
+                // Still working while the sheet goes: a second one would be a second refund.
                 dismiss()
             }
-            isWorking = false
         }
     }
 }

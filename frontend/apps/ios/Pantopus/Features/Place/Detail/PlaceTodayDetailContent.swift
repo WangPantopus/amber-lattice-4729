@@ -2733,6 +2733,11 @@ private struct RadonTodaySheet: View {
         state.sheet == "yes"
     }
 
+    /// A result or a date is filled in, or a report is being read: Esc doesn't drop those.
+    private var holdsAnswer: Bool {
+        state.readingReport || !state.result.isEmpty || state.hasDate
+    }
+
     /// The title sits in the body, as on Android, so it can wrap instead of
     /// running into a top-bar action; the action is a full-width button below.
     var body: some View {
@@ -2753,7 +2758,7 @@ private struct RadonTodaySheet: View {
                     .disabled(state.busy)
                     .accessibilityLabel("Close")
                     .accessibilityIdentifier("radonSheetClose")
-                    .closesOnEscape(enabled: !state.busy) { state.sheet = nil }
+                    .closesOnEscape(enabled: !state.busy && !holdsAnswer) { state.sheet = nil }
                 }
                 VStack(alignment: .leading, spacing: 16) {
                     if state.retained != nil {
