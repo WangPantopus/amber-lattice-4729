@@ -288,50 +288,28 @@ public struct ShareLinkSheet: View {
     }
 
     private var qrCard: some View {
-        let large = showsLargeCode
-        let words = large
-            ? AnyLayout(VStackLayout(alignment: .leading, spacing: Spacing.s4))
-            : AnyLayout(HStackLayout(spacing: 11))
-        return HStack(spacing: large ? Spacing.s5 : 11) {
-            qrImage
-                .frame(width: large ? 180 : 32, height: large ? 180 : 32)
-                .padding(large ? 12 : 4)
-                .background(Color.white)
-                .overlay(
-                    RoundedRectangle(cornerRadius: 10, style: .continuous)
-                        .stroke(Theme.Color.appBorder, lineWidth: 1)
-                )
-                .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
-            words {
-                VStack(alignment: .leading, spacing: large ? 3 : 1) {
-                    Text("Scan to book")
-                        .font(.system(size: large ? 16 : 12.5, weight: .semibold))
-                        .foregroundStyle(Theme.Color.appText)
-                    Text("Print it or show it at a desk.")
-                        .font(.system(size: large ? 13 : 10.5, weight: .regular))
-                        .foregroundStyle(Theme.Color.appTextMuted)
+        Group {
+            if showsLargeCode {
+                HStack(spacing: Spacing.s5) {
+                    framedCode(side: 180, border: 12)
+                    VStack(alignment: .leading, spacing: Spacing.s4) {
+                        codeWords(title: 16, line: 13, spacing: 3)
+                        showQRButton
+                    }
+                    Spacer(minLength: 0)
                 }
-                if !large { Spacer(minLength: Spacing.s2) }
-                Button { showQR = true } label: {
-                    Text("Show QR")
-                        .font(.system(size: 12, weight: .bold))
-                        .foregroundStyle(Theme.Color.primary700)
-                        .padding(.horizontal, Spacing.s3)
-                        .padding(.vertical, 7)
-                        .background(Theme.Color.primary50)
-                        .overlay(
-                            RoundedRectangle(cornerRadius: 9, style: .continuous)
-                                .stroke(Theme.Color.primary100, lineWidth: 1)
-                        )
-                        .clipShape(RoundedRectangle(cornerRadius: 9, style: .continuous))
+                .padding(Spacing.s4)
+            } else {
+                HStack(spacing: 11) {
+                    framedCode(side: 32, border: 4)
+                    codeWords(title: 12.5, line: 10.5, spacing: 1)
+                    Spacer(minLength: Spacing.s2)
+                    showQRButton
                 }
-                .buttonStyle(.plain)
-                .accessibilityLabel("Show QR code")
+                .padding(.horizontal, 11)
+                .padding(.vertical, 9)
             }
-            if large { Spacer(minLength: 0) }
         }
-        .padding(.horizontal, large ? Spacing.s4 : 11)
-        .padding(.vertical, large ? Spacing.s4 : 9)
         .background(Theme.Color.appSurface)
         .overlay(
             RoundedRectangle(cornerRadius: Radii.xl, style: .continuous)
@@ -339,6 +317,47 @@ public struct ShareLinkSheet: View {
         )
         .clipShape(RoundedRectangle(cornerRadius: Radii.xl, style: .continuous))
         .pantopusShadow(PantopusShadow.sm)
+    }
+
+    private func framedCode(side: CGFloat, border: CGFloat) -> some View {
+        qrImage
+            .frame(width: side, height: side)
+            .padding(border)
+            .background(Color.white)
+            .overlay(
+                RoundedRectangle(cornerRadius: 10, style: .continuous)
+                    .stroke(Theme.Color.appBorder, lineWidth: 1)
+            )
+            .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+    }
+
+    private func codeWords(title: CGFloat, line: CGFloat, spacing: CGFloat) -> some View {
+        VStack(alignment: .leading, spacing: spacing) {
+            Text("Scan to book")
+                .font(.system(size: title, weight: .semibold))
+                .foregroundStyle(Theme.Color.appText)
+            Text("Print it or show it at a desk.")
+                .font(.system(size: line, weight: .regular))
+                .foregroundStyle(Theme.Color.appTextMuted)
+        }
+    }
+
+    private var showQRButton: some View {
+        Button { showQR = true } label: {
+            Text("Show QR")
+                .font(.system(size: 12, weight: .bold))
+                .foregroundStyle(Theme.Color.primary700)
+                .padding(.horizontal, Spacing.s3)
+                .padding(.vertical, 7)
+                .background(Theme.Color.primary50)
+                .overlay(
+                    RoundedRectangle(cornerRadius: 9, style: .continuous)
+                        .stroke(Theme.Color.primary100, lineWidth: 1)
+                )
+                .clipShape(RoundedRectangle(cornerRadius: 9, style: .continuous))
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("Show QR code")
     }
 
     private var toggles: some View {

@@ -46,8 +46,7 @@ struct InsightsDashboardView: View {
                 memberOptions: [],
                 accent: model.accent
             ) { applied in Task { await model.apply(applied) } }
-                // A page's width on an iPad: the dates beside what they are narrowed to.
-                .presentationSizingPageFittedOnIPad([.medium, .large], dragIndicator: .visible)
+                .insightsFilterSheetSize(hasChoices: !model.eventTypeOptions.isEmpty)
         }
         .offlineBanner(isOffline: !NetworkMonitor.shared.isOnline)
     }

@@ -296,6 +296,31 @@ struct InsightsPeriodFilterSheet: View {
     }
 }
 
+extension View {
+    /// The filter's sheet on an iPad: a page's width where it has services or members to put beside the dates, a small
+    /// card for the dates alone. Phones keep the half and full sheet.
+    func insightsFilterSheetSize(hasChoices: Bool) -> some View {
+        modifier(InsightsFilterSheetSize(hasChoices: hasChoices))
+    }
+}
+
+private struct InsightsFilterSheetSize: ViewModifier {
+    /// As it was when the sheet opened: a list that arrives later leaves the open sheet, and what is picked in it, alone.
+    @State private var besideDates: Bool
+
+    init(hasChoices: Bool) {
+        _besideDates = State(initialValue: hasChoices)
+    }
+
+    func body(content: Content) -> some View {
+        if besideDates {
+            content.presentationSizingPageFittedOnIPad([.medium, .large], dragIndicator: .visible)
+        } else {
+            content.presentationDetentsFittingContentOnIPad([.medium, .large], dragIndicator: .visible)
+        }
+    }
+}
+
 /// A 22pt radio control: filled ring when selected.
 private struct InsightsRadioDot: View {
     let selected: Bool

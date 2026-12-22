@@ -114,6 +114,8 @@ struct BlockOffTimeView: View {
                         .accessibilityIdentifier("scheduling.blockOff.dateField")
                         .pickerPopover(isPresented: pickerShown(.date)) { pickerSheet(.date) }
                 }
+                // The field makes room for the open month when the window widens: its picker goes with it for good.
+                .onDisappear { if activePicker == .date { activePicker = nil } }
             }
             // Design `DetailsCard` renders this as a `ToggleRow icon="sun"` —
             // a 30pt leading tile, not a bare labelled switch.

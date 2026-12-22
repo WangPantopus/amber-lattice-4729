@@ -44,8 +44,10 @@ struct SchedulingWeek: Equatable {
         guard let from = spans.map(\.from).min(), let to = spans.map(\.to).max() else { return nil }
         var first = from / 60
         var last = (to + 59) / 60
-        if last - first < 8 {
-            first = max(0, min(first, last - 8))
+        let missing = 8 - (last - first)
+        if missing > 0 {
+            // Short hours sit in the middle of the picture, as far as the day goes.
+            first = max(0, min(first - missing / 2, 24 - 8))
             last = first + 8
         }
         firstHour = first
