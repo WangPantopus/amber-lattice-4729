@@ -32,7 +32,8 @@ struct AddHomeCreationRecoveryView: View {
                 }
                 .padding(Spacing.s4)
                 .frame(maxWidth: .infinity, alignment: .leading)
-                .background(Theme.Color.appSurface)
+                // On a big screen the step is a card itself, and this one sits in it.
+                .background(WideLayout.isBigScreen ? Theme.Color.appSurfaceSunken : Theme.Color.appSurface)
                 .clipShape(RoundedRectangle(cornerRadius: Radii.lg))
             }
             if viewModel.creationOutcome?.isTerminal != true, viewModel.pendingCreation != nil {
@@ -56,6 +57,7 @@ struct AddHomeCreationRecoveryView: View {
                     .foregroundStyle(Theme.Color.appTextSecondary)
             }
         }
+        .shortPageCard(padding: Spacing.s5, pageInsets: Spacing.s4 + Spacing.s8)
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("addHomeCreationRecovery")
         .confirmationDialog("Cancel this Home request?", isPresented: $confirmsCancellation, titleVisibility: .visible) {

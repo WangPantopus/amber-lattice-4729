@@ -18,6 +18,8 @@ import SwiftUI
 public struct ListingComposeWizardView: View {
     @State private var viewModel: ListingComposeWizardViewModel
     @SceneStorage("listingComposeWizardForm") private var storedForm: String = ""
+    /// Whose form it is: the next person to sign in here starts with an empty one.
+    @SceneStorage("listingComposeWizardFormOwner") private var storedFormOwner: String = ""
     @State private var hasRestored = false
     @State private var didLoadExisting = false
     @State private var photoPendingRemoval: ListingComposePhoto?
@@ -152,6 +154,10 @@ public struct ListingComposeWizardView: View {
         // the backend instead so a stale create-draft can't blow away
         // the listing being edited.
         guard !mode.isEdit else { return }
+        guard storedFormOwner == ScreenStore.accountKey else {
+            storedForm = ""
+            return
+        }
         guard let data = storedForm.data(using: .utf8),
               let snapshot = try? JSONDecoder().decode(ListingComposeFormState.self, from: data)
         else { return }
@@ -167,6 +173,7 @@ public struct ListingComposeWizardView: View {
               let json = String(data: data, encoding: .utf8)
         else { return }
         storedForm = json
+        storedFormOwner = ScreenStore.accountKey
     }
 
     private func handle(_ event: ListingComposeOutboundEvent?) {

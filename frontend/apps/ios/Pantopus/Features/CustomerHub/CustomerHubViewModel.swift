@@ -86,12 +86,14 @@ public final class CustomerHubViewModel: ListOfRowsDataSource {
     /// The receipt on screen.
     var paper: URL?
     var writing: BusinessReviewModel?
+    /// The items open beside the list on a big screen.
+    var itemsOpen = 0
 
     private var filter: CustomerHubFilter
-    private var items: [CustomerTransactionDTO] = []
+    private(set) var items: [CustomerTransactionDTO] = []
     /// The Active segment: pickup orders not yet picked up (Wave D), and what is coming up after what waits.
     private var pickups: [StorefrontOrderDTO] = []
-    private var comingUp: [CustomerTransactionDTO] = []
+    private(set) var comingUp: [CustomerTransactionDTO] = []
     /// "What do you need?" requests (Track A dispatch), over the orders while the switch is on.
     private var requests: [DispatchDTO] = []
     private var cursor: String?
@@ -100,11 +102,12 @@ public final class CustomerHubViewModel: ListOfRowsDataSource {
     /// Which read is the latest, so an older one that answers late changes nothing.
     private var readNumber = 0
     private var isOpening = false
-    private let api: APIClient
+    let api: APIClient
     private let onOpenLink: @MainActor (String) -> Void
     private let onOpenBooking: @MainActor (String) -> Void
     private let onOpenPackages: @MainActor () -> Void
     private let onOpenOrder: @MainActor (String) -> Void
+    let onOpenScheduling: @MainActor (SchedulingRoute) -> Void
     private let scope: CustomerHubScope
     /// Drawn inside "Orders, bookings & rewards", whose title it keeps.
     private let inHub: Bool
@@ -115,6 +118,7 @@ public final class CustomerHubViewModel: ListOfRowsDataSource {
     ///   - onOpenLink: one of the app's own links: an invoice, a quote's conversation, a plan.
     ///   - onOpenBooking: a booking, by its manage token.
     ///   - onOpenOrder: a pickup order's pass (the Active segment's pickup rows).
+    ///   - onOpenScheduling: a next screen of the booking open beside the list.
     init(
         api: APIClient = .shared,
         scope: CustomerHubScope = .everything(start: .all),
@@ -122,7 +126,8 @@ public final class CustomerHubViewModel: ListOfRowsDataSource {
         onOpenLink: @escaping @MainActor (String) -> Void,
         onOpenBooking: @escaping @MainActor (String) -> Void,
         onOpenPackages: @escaping @MainActor () -> Void,
-        onOpenOrder: @escaping @MainActor (String) -> Void = { _ in }
+        onOpenOrder: @escaping @MainActor (String) -> Void = { _ in },
+        onOpenScheduling: @escaping @MainActor (SchedulingRoute) -> Void = { _ in }
     ) {
         self.api = api
         self.scope = scope
@@ -136,10 +141,12 @@ public final class CustomerHubViewModel: ListOfRowsDataSource {
         self.onOpenBooking = onOpenBooking
         self.onOpenPackages = onOpenPackages
         self.onOpenOrder = onOpenOrder
+        self.onOpenScheduling = onOpenScheduling
     }
 
-    /// The Active segment has nothing going on (it shows the hub's welcome instead).
+    /// The Active segment has nothing going on (it shows the hub's welcome instead), and no item is open beside it.
     var isQuiet: Bool {
+        if itemsOpen > 0 { return false }
         if case .empty = state { return true }
         if case let .loaded(sections, _) = state { return sections.allSatisfy(\.rows.isEmpty) }
         return false
@@ -347,7 +354,8 @@ extension CustomerHubViewModel {
     private func buttons(_ item: CustomerTransactionDTO) -> [RowFooterAction] {
         var buttons: [RowFooterAction] = []
         if let action = item.action {
-            buttons.append(RowFooterAction(title: action.text, identifier: "customerHub.action.\(item.key)") { [weak self] in
+            let id = "customerHub.action.\(item.key)"
+            buttons.append(RowFooterAction(title: action.text, identifier: id, opensRow: true) { [weak self] in
                 Task { @MainActor in await self?.open(item) }
             })
         }
@@ -431,13 +439,9 @@ extension CustomerHubViewModel {
         isOpening = true
         defer { isOpening = false }
         do {
-            let answer = try await api.request(ServiceBookingEndpoints.manageMine(bookingId: id), as: MyBookingManageResponse.self)
-            onOpenBooking(answer.manageToken)
+            try await onOpenBooking(manageToken(ofBooking: id))
         } catch {
-            toast = ToastMessage(
-                text: MoneyErrorBody.message(for: error, fallback: "Couldn't open this booking. Try again."),
-                kind: .error
-            )
+            toast = ToastMessage(text: Self.bookingProblem(error), kind: .error)
         }
     }
 

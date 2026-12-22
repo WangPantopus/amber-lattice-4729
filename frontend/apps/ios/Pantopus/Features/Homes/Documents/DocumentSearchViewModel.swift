@@ -47,7 +47,7 @@ final class DocumentSearchViewModel {
     private var corpus: [HomeDocumentDTO] = []
     private var didLoad = false
 
-    private let homeId: String
+    let homeId: String
     private let api: APIClient
     private let onOpenDocument: @Sendable (HomeDocumentDTO) -> Void
     private let now: @Sendable () -> Date
@@ -71,6 +71,16 @@ final class DocumentSearchViewModel {
     func load() async {
         guard !didLoad else { return }
         isLoading = true
+        await read()
+    }
+
+    /// The document open beside the results changed or was deleted: the same search over the documents as they are now.
+    /// What was read before stays while this reads, and when it can't.
+    func reload() async {
+        await read()
+    }
+
+    private func read() async {
         do {
             let response: GetHomeDocumentsResponse = try await api.request(
                 HomesEndpoints.documents(homeId: homeId)
@@ -79,7 +89,7 @@ final class DocumentSearchViewModel {
         } catch {
             // The shell has no error phase; an unreachable vault simply
             // yields no matches rather than spinning forever.
-            corpus = []
+            if !didLoad { corpus = [] }
         }
         didLoad = true
         isLoading = false

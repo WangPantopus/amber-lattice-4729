@@ -43,10 +43,20 @@ public struct PostGigV1View: View {
         ) {
             content
         }
+        // Photos dragged in from another app beside it go where the photo button's do.
+        .acceptsDroppedPhotos(limit: photoRoom, enabled: photoRoom > 0) { photos in
+            photos.forEach { viewModel.addPhotoData($0.data) }
+        }
         .task { await viewModel.load() }
         .hidesTabBar()
         .background(Theme.Color.appBg)
         .accessibilityIdentifier("postGigV1")
+    }
+
+    /// How many more photos the form takes; none before it has loaded or while it is being posted.
+    private var photoRoom: Int {
+        guard viewModel.state.loadState == .ready, !viewModel.state.isSubmitting else { return 0 }
+        return max(0, PostGigV1SampleData.maxPhotos - viewModel.state.form.photos.count)
     }
 
     @ViewBuilder private var content: some View {
@@ -291,6 +301,7 @@ private struct PostGigV1CategoryField: View {
                     RoundedRectangle(cornerRadius: Radii.md, style: .continuous)
                         .stroke(error == nil ? Theme.Color.appBorder : Theme.Color.error, lineWidth: error == nil ? 1 : 1.5)
                 )
+                .pointerHighlight(cornerRadius: Radii.md)
             }
             .accessibilityLabel("Category")
             .accessibilityIdentifier("postGigV1_category")
@@ -427,6 +438,7 @@ private struct PostGigV1RadioRow: View {
                                 .foregroundStyle(Theme.Color.appText)
                         }
                         .frame(minHeight: 44)
+                        .pointerHighlight(cornerRadius: Radii.md)
                     }
                     .buttonStyle(.plain)
                     .accessibilityLabel("\(type.label) price")
@@ -495,6 +507,7 @@ private struct PostGigV1AddressSuggestions: View {
                     Text(suggestion.secondaryText ?? suggestion.label).pantopusTextStyle(.small)
                 }
                 .frame(maxWidth: .infinity, minHeight: 48, alignment: .leading)
+                .pointerRowHover(cornerRadius: Radii.md)
             }
             .disabled(viewModel.isFindingAddress)
             .accessibilityIdentifier("postGigV1_addressSuggestion_\(suggestion.suggestionId)")

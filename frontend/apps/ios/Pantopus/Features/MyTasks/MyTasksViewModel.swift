@@ -1112,6 +1112,7 @@ public final class MyTasksViewModel: ListOfRowsDataSource {
                     icon: .inbox,
                     variant: .primary,
                     flex: 2,
+                    opensRow: true,
                     handler: callbacks.onReviewBids
                 )
             ])
@@ -1128,6 +1129,7 @@ public final class MyTasksViewModel: ListOfRowsDataSource {
                     icon: .inbox,
                     variant: .primary,
                     flex: 2,
+                    opensRow: true,
                     handler: callbacks.onReviewBids
                 )
             ])
@@ -1152,12 +1154,14 @@ public final class MyTasksViewModel: ListOfRowsDataSource {
                     title: "Message",
                     icon: .messageCircle,
                     variant: .ghost,
+                    opensRow: true,
                     handler: callbacks.onMessage
                 ),
                 RowFooterAction(
                     title: variant == .confirmCompletion ? "Confirm completion" : "View task",
                     icon: .checkCheck,
                     variant: .primary,
+                    opensRow: variant != .confirmCompletion,
                     handler: variant == .confirmCompletion ? callbacks.onMarkComplete : callbacks.onTap
                 )
             ])
@@ -1167,6 +1171,7 @@ public final class MyTasksViewModel: ListOfRowsDataSource {
                     title: "Leave a review",
                     icon: .star,
                     variant: .primary,
+                    opensRow: true,
                     handler: callbacks.onLeaveReview
                 )
             ])

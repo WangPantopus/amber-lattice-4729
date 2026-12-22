@@ -6,7 +6,8 @@
 // exact join sheet invitees get when an event type is full.
 
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { useRouter, useSearchParams } from "next/navigation";
+import { useSearchParams } from "next/navigation";
+import { useOwnerRouter } from "@/components/scheduling/OwnerLink";
 import { Eye, Plus, Users } from "lucide-react";
 import * as api from "@pantopus/api";
 import type { EventType, WaitlistEntry } from "@pantopus/types";
@@ -29,7 +30,7 @@ import {
 const NEW_EVENT_TYPE = "/app/scheduling/event-types/new";
 
 export default function WaitlistPage() {
-  const router = useRouter();
+  const router = useOwnerRouter();
   const searchParams = useSearchParams();
   // Honor owner context from the URL (?ot=&oid=); defaults to personal.
   const ownerType = searchParams?.get("ot") ?? null;

@@ -103,6 +103,7 @@ struct InviteOwnerLoadedForm: View {
         ) {
             InviteOwnerFormContent(viewModel: viewModel)
         }
+        .livePreview { InviteOwnerPreview(viewModel: viewModel) }
         .accessibilityIdentifier("inviteOwnerLoadedForm")
     }
 }
@@ -137,6 +138,12 @@ private struct InviteOwnerLoadingForm: View {
                 .accessibilityIdentifier("inviteOwnerLoading")
             }
         )
+        .livePreview {
+            HomeFormPreview(title: "Your invitation", identifier: "inviteOwnerPreviewLoading") {
+                Shimmer(height: 140, cornerRadius: Radii.lg)
+                Shimmer(height: 180, cornerRadius: Radii.lg)
+            }
+        }
     }
 }
 

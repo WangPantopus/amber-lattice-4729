@@ -489,7 +489,7 @@ struct FindATimeSetupView: View {
                 }
             }
         }
-        .presentationDetents([.medium])
+        .presentationDetentsFittingContentOnIPad([.medium])
     }
 
     // MARK: Computing
