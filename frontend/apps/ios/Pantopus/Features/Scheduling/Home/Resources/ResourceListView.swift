@@ -67,7 +67,6 @@ struct ResourceListView: View {
                     .accessibilityIdentifier("scheduling.resourceList.add")
             }
         }
-        .offersKeys(create: AppCommandAction(title: "New Resource") { viewModel.openEditor() })
         .offlineBanner(isOffline: isOffline)
         .accessibilityIdentifier("scheduling.resourceList")
         .task { await viewModel.load() }

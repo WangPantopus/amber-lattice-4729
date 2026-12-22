@@ -42,6 +42,8 @@ struct BookingsInboxView: View {
             list: { beside in
                 inbox
                     .onChange(of: beside, initial: true) { _, isBeside in viewModel.opensBeside = isBeside }
+                    // Not while a booking covers the list (its window was made narrow): the box would open unseen.
+                    .offersKeys(search: beside || viewModel.opened == nil ? searchKey : nil)
             },
             detail: { booking in
                 SchedulingRouter.destination(
@@ -52,15 +54,19 @@ struct BookingsInboxView: View {
             },
             placeholder: { SchedulingPickNote(icon: .calendarCheck, text: "Pick a booking") }
         )
-        .offersKeys(search: AppCommandAction(title: "Search Bookings") {
+        .accessibilityIdentifier("scheduling.bookingsInbox")
+    }
+
+    /// Command-F: the search box, with the keyboard in it.
+    private var searchKey: AppCommandAction {
+        AppCommandAction(title: "Search Bookings") {
             if viewModel.searchVisible {
                 searchFocused = true
             } else {
                 typesInSearch = true
                 viewModel.toggleSearch()
             }
-        })
-        .accessibilityIdentifier("scheduling.bookingsInbox")
+        }
     }
 
     private var inbox: some View {
