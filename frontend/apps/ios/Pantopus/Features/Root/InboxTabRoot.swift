@@ -64,7 +64,7 @@ public struct InboxTabRoot: View {
         .task {
             consumeDeepLinkIfNeeded(pending: router.pending(in: rootTabs?.sceneID))
         }
-        .sheet(item: $systemSheet) { request in request.makeView() }
+        .systemSheet($systemSheet)
         .alert("Couldn't open profile. Please try again.", isPresented: $profileUnavailable) {}
         .onChange(of: path.routes) { _, routes in
             conversationModels.retain(routes: routes, userId: currentUserId)

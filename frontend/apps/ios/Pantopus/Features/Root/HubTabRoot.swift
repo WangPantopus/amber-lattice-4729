@@ -1035,7 +1035,7 @@ public struct HubTabRoot: View {
         .fullScreenCover(item: $modalRoute) { item in
             launchScopedDestination(for: item.route) { path.append($0) }
         }
-        .sheet(item: $systemSheet) { request in request.makeView() }
+        .systemSheet($systemSheet)
         .onChange(of: mailVerifyHome == nil) { _, closed in
             if closed, mode == .hub { rootTabs.placeVerifySheetUp = false }
         }

@@ -102,7 +102,7 @@ public struct TasksTabRoot: View {
         .task {
             consumeDeepLinkIfNeeded(pending: router.pending(in: rootTabs?.sceneID))
         }
-        .sheet(item: $systemSheet) { request in request.makeView() }
+        .systemSheet($systemSheet)
     }
 
     /// Pushed screens with no Back of their own: they keep the system bar,

@@ -72,7 +72,7 @@ public struct MarketplaceTabRoot: View {
         .task {
             consumeDeepLinkIfNeeded(pending: router.pending(in: rootTabs?.sceneID))
         }
-        .sheet(item: $systemSheet) { request in request.makeView() }
+        .systemSheet($systemSheet)
     }
 
     private var navigationPathBinding: Binding<NavigationPath> {

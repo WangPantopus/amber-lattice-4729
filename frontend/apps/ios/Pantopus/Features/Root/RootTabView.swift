@@ -1505,7 +1505,7 @@ public struct TodayTabRoot: View {
             }
         }
         .id(generation)
-        .sheet(item: $systemSheet) { request in request.makeView() }
+        .systemSheet($systemSheet)
         .onChange(of: router.pending(in: rootTabs.sceneID)) { _, pending in
             consumeDeepLinkIfNeeded(pending: pending)
         }

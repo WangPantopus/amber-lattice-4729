@@ -566,7 +566,7 @@ public struct YouTabRoot: View {
                         path.append(.myHomes)
                     }
                 }
-                .sheet(item: $systemSheet) { request in request.makeView() }
+                .systemSheet($systemSheet)
                 .findPeopleSheet(isPresented: $showFindPeople)
                 .overlay(alignment: .topLeading) { debugTapTarget }
             #if DEBUG
