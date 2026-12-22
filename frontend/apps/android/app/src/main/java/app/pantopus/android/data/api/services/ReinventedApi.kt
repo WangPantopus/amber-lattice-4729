@@ -73,6 +73,12 @@ interface ReinventedApi {
         @Query("east") east: String? = null,
         // CONTRACT 11b: "1" adds the posts and Moments without a place, as one band at the end.
         @Query("no_place") noPlace: String? = null,
+        // `place`, with the map's box: in the whole list's order and bands, from the reader's own place (2026-12-21). An
+        // older server leaves it out and answers nearest the box's middle first, with no bands.
+        @Query("order") order: String? = null,
+        // The reader's own new post or Moment (its id), first on the first page whatever its distance (2026-12-21); an
+        // older server, and a post that isn't this list's, leave it out.
+        @Query("first") first: String? = null,
     ): ReinventedListResponse
 
     /**

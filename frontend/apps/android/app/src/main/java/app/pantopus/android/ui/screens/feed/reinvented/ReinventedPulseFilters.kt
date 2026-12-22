@@ -214,6 +214,16 @@ class ReinventedFiltersViewModel
             keptTime = kept?.time?.takeIf { t -> REINVENTED_TIMES.any { it.first == t } }
         }
 
+        /** The size the list opens at: the one this person last chose by hand (small the first time). */
+        val keptHeight: ReinventedHeight
+            get() = if (person?.let(store::listOpen) == true) ReinventedHeight.List else ReinventedHeight.Middle
+
+        /** A hand chose [height]. Lowered isn't a size to open at, so it is never kept. */
+        fun keepHeight(height: ReinventedHeight) {
+            val id = person ?: return
+            if (height != ReinventedHeight.Map) store.keepListOpen(id, open = height == ReinventedHeight.List)
+        }
+
         private val _noPlace = MutableStateFlow(false)
 
         /** Without a place (PHASE-6 B; 2026-11-29: opened from the row at Around me's end): closed at first, for this visit. */

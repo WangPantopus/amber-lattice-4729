@@ -73,6 +73,7 @@ class ReinventedRepository
         private val server: ReinventedServer,
     ) {
         /** One page of the list (CONTRACT 6a). [miles] goes only with `around`. */
+        @Suppress("LongParameterList") // The route's own query, one parameter each.
         suspend fun list(
             reach: String,
             miles: Int?,
@@ -83,6 +84,8 @@ class ReinventedRepository
             circle: String? = null,
             // CONTRACT 10a: the filters, each left out while null.
             filters: ReinventedFilterQuery? = null,
+            // The reader's own new post or Moment, first ([ReinventedOwnNewStore]).
+            first: String? = null,
         ): NetworkResult<ReinventedListResponse> =
             // A circle's 404 is the circle gone (CIRCLE_NOT_FOUND), not an older server: today's Pulse stays out of it.
             guarded(behindOn404 = circle == null) {
@@ -103,26 +106,30 @@ class ReinventedRepository
                     since = filters?.since,
                     time = filters?.time,
                     noPlace = "1".takeIf { filters?.noPlace == true },
+                    first = first,
                 )
             }
 
         /**
-         * One page of what the map shows in [box] (CONTRACT 11a, `around`), nearest the box's middle first, with the chip
-         * or the filters, and the things without a place after them when [ReinventedFilterQuery.noPlace] (11b).
+         * One page of what the map shows in [box] (CONTRACT 11a, `around`), in the whole list's order and bands, measured
+         * from the same place [at] (2026-12-21), with the chip or the filters, and the things without a place after them
+         * when [ReinventedFilterQuery.noPlace] (11b).
          */
         suspend fun listInBox(
             box: ReinventedBox,
+            at: ReinventedPoint?,
             chip: String,
             filters: ReinventedFilterQuery?,
             cursor: String?,
+            first: String? = null,
         ): NetworkResult<ReinventedListResponse> =
             guarded {
                 api.list(
                     reach = "around",
                     miles = null,
                     chip = chip.takeIf { filters == null || (filters.kinds == null && it != "all") },
-                    latitude = null,
-                    longitude = null,
+                    latitude = at?.latitude?.let(::degrees),
+                    longitude = at?.longitude?.let(::degrees),
                     cursor = cursor,
                     kinds = filters?.kinds,
                     whenTime = filters?.whenTime,
@@ -136,6 +143,8 @@ class ReinventedRepository
                     north = degrees(box.north),
                     east = degrees(box.east),
                     noPlace = "1".takeIf { filters?.noPlace == true },
+                    order = "place",
+                    first = first,
                 )
             }
 

@@ -26,6 +26,11 @@ class PulsePostsRefreshNotifier
         /** Newly created posts with their shown coordinates when present, so Pulse can spotlight and frame them. */
         val created: SharedFlow<CreatedPost> = _created.asSharedFlow()
 
+        private val _seen = MutableSharedFlow<SeenPost>(extraBufferCapacity = 4)
+
+        /** A post as its own page just read it: the new Pulse's lists bring its card up to that without reading again. */
+        val seen: SharedFlow<SeenPost> = _seen.asSharedFlow()
+
         /** The latest ended-or-restored change per post, in the order they happened. */
         private val postEvents = LinkedHashMap<String, PostEvent>()
         private var lastSequence = 0L
@@ -35,13 +40,14 @@ class PulsePostsRefreshNotifier
         }
 
         /** A new post was just published: refresh feeds and let the Pulse map bring it into view when placed. */
-        fun notifyPostCreated(
-            postId: String,
-            latitude: Double? = null,
-            longitude: Double? = null,
-        ) {
-            _created.tryEmit(CreatedPost(postId = postId, latitude = latitude, longitude = longitude))
+        fun notifyPostCreated(post: CreatedPost) {
+            _created.tryEmit(post)
             _ticks.tryEmit(Unit)
+        }
+
+        /** The post's own page just read it: how many answers it has, and whether it was solved. */
+        fun notifyPostSeen(post: SeenPost) {
+            _seen.tryEmit(post)
         }
 
         /** The person closed, deleted or archived [postId], or its page found it gone: lists stop showing it. */
@@ -74,10 +80,22 @@ class PulsePostsRefreshNotifier
             val ended: Boolean,
         )
 
+        /** What a post's own page just read of it. */
+        data class SeenPost(
+            val postId: String,
+            val commentCount: Int,
+            val state: String? = null,
+            val resolution: String? = null,
+        )
+
         /** One post just created, with its coordinates when placed. */
         data class CreatedPost(
             val postId: String,
             val latitude: Double? = null,
             val longitude: Double? = null,
+            /** It went to the person's connections only; else to people nearby. */
+            val toConnections: Boolean = false,
+            /** Made from the new Pulse's +: its list there shows it first. */
+            val fromPulse: Boolean = false,
         )
     }
