@@ -1,12 +1,15 @@
 'use strict';
 // Lincoln County, North Carolina: the county's free GIS downloads, written nightly: improvements (year built, finished area, bedrooms, baths) and parcels
 // (acres, values). The county states no limit on use and asks for none of the no-resale agreement G.S. 132-10 lets a county require. The owner and
-// mailing columns of its parcel file are never read. Parcel addresses have no ZIP, so the county's ZIPs come from the Census.
+// mailing columns of its parcel file are never read. Parcel addresses have no ZIP: each is looked up by the ZIP and
+// town of its address on the state's own list (lib/nc-addresses.cjs), beside the Census's ZIPs for the county.
 
 const path = require('node:path');
 const { download, zipDates, zipTable } = require('../lib/tables.cjs');
 const { streetParts, year, isoDate } = require('../lib/addresses.cjs');
 const { zipsByCounty } = require('../lib/zcta.cjs');
+const { layerMiddles } = require('../lib/services.cjs');
+const { addressList, fillPlaces, STATE_PLANE_FEET } = require('../lib/nc-addresses.cjs');
 const { positive, put, word } = require('../lib/values.cjs');
 const { hold, mapLot } = require('../lib/held.cjs');
 const { condoBuildings } = require('../lib/condos.cjs');
@@ -15,6 +18,8 @@ const { log } = require('../lib/log.cjs');
 const FIPS = '37109';
 const COUNTY = 'Lincoln County';
 const FTP = 'https://arcgisserver.lincolncountync.gov/ftp';
+// The county's parcel map, for where a parcel is: the downloads have no shapes. Its owner columns are never asked for.
+const PARCEL_MAP = 'https://arcgisserver.lincolncountync.gov/server/rest/services/Tax/Server_OperationalSP/MapServer/6';
 const IMPROVEMENTS = ['AHPAR_', 'AHACYR', 'AHDESC', 'AHFNAR', 'AHBED_', 'AHBTH_', 'AHHBTH', 'BASEMENTSQFT', 'FINISHEDBASEMENTSQFT', 'FIREPLACECOUNT', 'AIRTYPE', 'AHCOMP'];
 const PARCELS = ['AKPAR_', 'PIN', 'STREETNUM', 'STREETNAME', 'ACRE', 'MAPPEDACRE', 'IMPROVALUE', 'LANDVALUE', 'TOTALVALUE', 'TAXYEAR', 'NEIGHBORHOOD', 'VACANT', 'AKRDC5'];
 const NOT_A_HOME = /STORAGE|BARN|SHED|PAVING|SHORELINE|GARAGE|POOL|FENCE|CARPORT|PORCH|SPACES|COMMERCIAL|OFFICE|STORE|WAREHOUSE|CHURCH|BUILDING|SHOP|CANOPY|DOCK|BOAT|PIER|DECK|TANK|GREENHOUSE|SILO|CABANA/;
@@ -96,16 +101,23 @@ async function* build({ work }) {
     const held = main.get(row.AHPAR_);
     if (!held || (positive(row.AHFNAR) || 0) > (positive(held.AHFNAR) || 0)) main.set(row.AHPAR_, row);
   }
+  const addresses = addressList(work, 'lincoln');
+  const middles = await layerMiddles(PARCEL_MAP, 'AKPAR_', { centroids: STATE_PLANE_FEET, outlines: true });
+  const places = new Map();
   const records = new Map();
   let noAddress = 0;
   for await (const row of zipTable(parcels, 'parceldata.csv', PARCELS)) {
     const record = fromParcel(row, main.get(row.AKPAR_), positive(row.TAXYEAR));
     if (!record) noAddress += 1;
-    else if (!records.has(record.id)) records.set(record.id, record);
+    else if (!records.has(record.id)) {
+      records.set(record.id, record);
+      places.set(record.id, addresses.placeOf(record.address, middles.get(record.facts.parcel_number)));
+    }
   }
   const list = [...records.values()];
   log(`${COUNTY}: ${list.length} parcels, ${noAddress} without a street number`);
   for (const building of condoBuildings(list, { fips: FIPS, county: COUNTY })) list.push(building);
+  fillPlaces(list, places);
   yield {
     fips: FIPS, state: 'NC', name: COUNTY, publisher: 'Lincoln County GIS', dataset: 'GIS downloads: improvements and parcels', method: 'county', source: 'nc-lincoln', as_of: isoDate(asOf), stale_after_days: 450, extra_zips: zipsByCounty(work, ['37']).get(FIPS) || [], records: list,
   };

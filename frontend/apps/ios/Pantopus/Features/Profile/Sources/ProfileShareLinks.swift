@@ -181,7 +181,7 @@ struct ProfileShareLinkEditor: View {
     @State private var working = false
     @State private var error: String?
     @State private var confirmDelete = false
-    @State private var sendItems: [Any]?
+    @State private var isSending = false
     @State private var showCode = false
 
     /// The link as last saved: a change made here (switched off, a new end date) shows at once.
@@ -202,7 +202,8 @@ struct ProfileShareLinkEditor: View {
                         Text(link.detail(in: model.share ?? share)).scaledFont(13).foregroundStyle(Theme.Color.appTextSecondary)
                         Text(link.opensLine).scaledFont(13).foregroundStyle(Theme.Color.appTextSecondary)
                         Button("Copy link") { UIPasteboard.general.url = url }
-                        Button("Send") { sendItems = [url] }
+                        Button("Send") { isSending = true }
+                            .systemShareSheet(isPresented: $isSending) { [url] }
                         Button("Show code") { showCode = true }
                     }
                 }
@@ -271,9 +272,6 @@ struct ProfileShareLinkEditor: View {
             }
         } message: {
             Text("Anyone who has it can't open it any more. This can't be undone.")
-        }
-        .sheet(isPresented: Binding(get: { sendItems != nil }, set: { if !$0 { sendItems = nil } })) {
-            if let sendItems { SystemShareSheet(items: sendItems) }
         }
         .fullScreenCover(isPresented: $showCode) {
             if let url = link?.appURL { ProfileLinkCode(url: url, name: link?.name ?? "") { showCode = false } }

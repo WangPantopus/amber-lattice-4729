@@ -214,6 +214,17 @@ final class BookingDetailViewModel {
         await fetch()
     }
 
+    /// Reads it again quietly, back beside its list or once a bill was paid: what is on screen, and in an open sheet,
+    /// stays as it is meanwhile, and when it can't be read.
+    func reread() async {
+        guard phase == .ready, loadedActor == actorId else { return await load() }
+        let requestGeneration = generation
+        let requestActor = actorId
+        guard let response = try? await actions.detail(id: bookingId), !Task.isCancelled,
+              generation == requestGeneration, actorId == requestActor, response != detail else { return }
+        detail = response
+    }
+
     private func fetch() async {
         generation += 1
         let requestGeneration = generation
@@ -467,17 +478,6 @@ extension BookingDetailViewModel {
         teamNameHost = host
         teamWasRead = true
     }
-}
-
-/// One node in the booking status timeline.
-struct BookingTimelineStep: Identifiable, Hashable {
-    var id: String {
-        label
-    }
-
-    let label: String
-    let time: String?
-    let done: Bool
 }
 
 #if DEBUG

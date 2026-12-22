@@ -14,6 +14,9 @@ import SwiftUI
 @MainActor
 public struct ClaimOwnershipWizardView: View {
     @State private var viewModel: ClaimOwnershipWizardViewModel
+    /// The slot whose file is open over the whole screen. The slot, not the file: the viewer goes with it when the claim's
+    /// session ends. Kept here, so turning or folding the device, which moves the file's page, leaves it open.
+    @State private var openedSlot: ClaimEvidenceSlot?
     private let onClose: @MainActor () -> Void
     private let onOpenClaimsList: @MainActor () -> Void
     /// Someone else's verification already blocks this home — RN sends
@@ -58,7 +61,22 @@ public struct ClaimOwnershipWizardView: View {
             .toolbar(.hidden, for: .navigationBar)
         } else {
             wizard
+                .fullScreenCover(item: opened) { opened in
+                    PickedFileViewer(data: opened.file.data, mimeType: opened.file.mimeType, filename: opened.file.filename) {
+                        openedSlot = nil
+                    }
+                }
+                // Its file is gone (the session ended): one picked later doesn't open by itself.
+                .onChange(of: openedFile == nil) { _, isGone in if isGone { openedSlot = nil } }
         }
+    }
+
+    private var openedFile: ClaimSlotFile? {
+        viewModel.pickedFiles.first { $0.slot == openedSlot }
+    }
+
+    private var opened: Binding<ClaimSlotFile?> {
+        Binding(get: { openedFile }, set: { if $0 == nil { openedSlot = nil } })
     }
 
     private var billMailAction: (() -> Void)? {
@@ -136,7 +154,7 @@ public struct ClaimOwnershipWizardView: View {
         let shell = WizardShell(model: viewModel, scrollResetID: viewModel.currentStep) { stepContent }
         guard viewModel.currentStep == .upload, !viewModel.isBillCheck else { return shell }
         return shell.livePreview {
-            ClaimFilesBeside(files: viewModel.activeSlots.compactMap { viewModel.slots[$0]?.pickedFile })
+            ClaimFilesBeside(files: viewModel.pickedFiles) { openedSlot = $0 }
         }
     }
 
@@ -156,7 +174,7 @@ public struct ClaimOwnershipWizardView: View {
                 selectedMethod: viewModel.selectedStartMethod
             ) { viewModel.selectStartMethod($0) }
         case .upload:
-            ClaimUploadStep(viewModel: viewModel)
+            ClaimUploadStep(viewModel: viewModel) { openedSlot = $0 }
         case .success:
             ClaimSuccessStep(outcomeNote: viewModel.submissionOutcomeNote)
         }

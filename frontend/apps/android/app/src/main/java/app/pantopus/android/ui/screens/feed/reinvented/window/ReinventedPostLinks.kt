@@ -224,6 +224,7 @@ private fun PostPage(
                     onOpenPost = ReinventedWindow::openPost,
                     onQuotePost = to.actions?.onQuotePost,
                     onOpenSavedPosts = links.onOpenSavedPosts,
+                    newNames = true,
                     viewModel = post,
                 )
             }

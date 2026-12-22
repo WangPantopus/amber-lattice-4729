@@ -267,6 +267,35 @@ export type FileAction = 'confirm' | 'fix' | 'hide' | 'unhide' | 'respond' | 'un
 export const changeBusinessFile = (businessId: string, body: { key: string; action: FileAction; value?: string }) =>
   api.apiRequest<BusinessFile>('PATCH', `/api/businesses/${businessId}/file`, body);
 
+/** One line the business's own website says differently from its page. Hours come as the rows the hours save takes. */
+export interface WebsiteChange {
+  key: string;
+  label: string;
+  now: string | null;
+  found: string;
+  value?: string;
+  location_id?: string;
+  hours?: { day_of_week: number; is_closed: boolean; open_time?: string; close_time?: string }[];
+}
+
+export interface WebsiteCheck {
+  website: string;
+  read: boolean;
+  read_at: string | null;
+  message: string | null;
+  changes: WebsiteChange[];
+}
+
+/** Reads the business's website once; nothing is saved until the owner takes a line. */
+export const checkBusinessWebsite = (businessId: string) =>
+  api.apiRequest<WebsiteCheck>('POST', `/api/businesses/${businessId}/file/website-check`, {});
+
+/** Saves a line as the website has it: hours to the location, the rest as the owner's own answer. */
+export async function takeFromWebsite(businessId: string, { key, value, location_id: locationId, hours }: WebsiteChange) {
+  if (locationId && hours) await api.businesses.setLocationHours(businessId, locationId, { hours });
+  else await changeBusinessFile(businessId, { key, action: 'fix', value });
+}
+
 /** "The business says, Dec 2: …": the date of an answer, short. */
 export function responseDate(at: string | null | undefined): string | null {
   if (!at) return null;

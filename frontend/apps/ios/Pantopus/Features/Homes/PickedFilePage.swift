@@ -18,8 +18,9 @@ struct PickedFilePage: View {
     let unavailable: String
     /// The tallest its page is drawn, whole.
     var tallest: CGFloat = 460
-    /// A tap opens it over the whole screen (`PickedFileViewer`).
-    var opens = false
+    /// A tap opens it over the whole screen (`PickedFileViewer`); nil: it doesn't. The screen presents it, not this page,
+    /// which stands beside or in the step by the width and goes when the device is turned, folded or its window dragged.
+    var onOpen: (() -> Void)?
 
     private struct Drawn {
         var image: UIImage?
@@ -28,12 +29,11 @@ struct PickedFilePage: View {
 
     /// The file is drawn once when it changes, away from the main thread, not each time a field is typed in.
     @State private var drawn: Drawn?
-    @State private var showsWhole = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: Spacing.s2) {
-            if opens, drawn?.image != nil {
-                Button { showsWhole = true } label: {
+            if let onOpen, drawn?.image != nil {
+                Button(action: onOpen) {
                     page.pointerCardHover(cornerRadius: Radii.lg)
                 }
                 .buttonStyle(.plain)
@@ -47,9 +47,6 @@ struct PickedFilePage: View {
                     .pantopusTextStyle(.caption)
                     .foregroundStyle(Theme.Color.appTextSecondary)
             }
-        }
-        .fullScreenCover(isPresented: $showsWhole) {
-            PickedFileViewer(data: data, mimeType: mimeType, filename: filename) { showsWhole = false }
         }
         .task(id: data) {
             drawn = nil

@@ -17,6 +17,8 @@ struct PickedFileViewer: View {
     let filename: String
     let onClose: () -> Void
 
+    @State private var document: PDFDocument?
+
     var body: some View {
         VStack(spacing: Spacing.s0) {
             HStack(spacing: Spacing.s3) {
@@ -38,34 +40,57 @@ struct PickedFileViewer: View {
             .frame(minHeight: 52)
             .background(Theme.Color.appSurface)
             Divider().background(Theme.Color.appBorderSubtle)
-            PickedFilePDF(data: data, mimeType: mimeType)
-                .accessibilityIdentifier("pickedFilePages")
+            ZStack {
+                if let document {
+                    PickedFilePDF(document: document)
+                        .accessibilityIdentifier("pickedFilePages")
+                }
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
         .background(Theme.Color.appSurfaceSunken)
         .closesOnEscape("Done", perform: onClose)
+        .task { document = await read() }
+    }
+
+    /// A photo is read large enough for its small print, away from the main thread, and put on a page of one size, so how
+    /// far it zooms doesn't depend on the camera.
+    private func read() async -> PDFDocument? {
+        if mimeType == "application/pdf" { return PDFDocument(data: data) }
+        let photo = await Task.detached(priority: .userInitiated) { [data] in
+            PrivateClaimImagePreview.decode(data, maximumPixelSize: 4000)
+        }.value
+        guard let photo else { return nil }
+        let shrink = min(1, 1600 / max(photo.size.width, photo.size.height))
+        let sheet = CGRect(x: 0, y: 0, width: photo.size.width * shrink, height: photo.size.height * shrink)
+        guard let page = PDFPage(image: photo, options: [.mediaBox: NSValue(cgRect: sheet)]) else { return nil }
+        let document = PDFDocument()
+        document.insert(page, at: 0)
+        return document
     }
 }
 
 /// The file in the system's own zooming page view; a photo is one page of it.
 private struct PickedFilePDF: UIViewRepresentable {
-    let data: Data
-    let mimeType: String?
+    let document: PDFDocument
 
-    func makeUIView(context _: Context) -> PDFView {
+    /// A link on a page doesn't open: the file is here to be read, not to lead out of the claim.
+    final class Links: NSObject, PDFViewDelegate {
+        func pdfViewWillClick(onLink _: PDFView, with _: URL) {}
+    }
+
+    func makeCoordinator() -> Links {
+        Links()
+    }
+
+    func makeUIView(context: Context) -> PDFView {
         let view = PDFView()
         view.backgroundColor = .clear
+        view.delegate = context.coordinator
         view.document = document
         view.autoScales = true
         return view
     }
 
     func updateUIView(_: PDFView, context _: Context) {}
-
-    private var document: PDFDocument? {
-        if mimeType == "application/pdf" { return PDFDocument(data: data) }
-        guard let image = PrivateClaimImagePreview.decode(data), let page = PDFPage(image: image) else { return nil }
-        let document = PDFDocument()
-        document.insert(page, at: 0)
-        return document
-    }
 }

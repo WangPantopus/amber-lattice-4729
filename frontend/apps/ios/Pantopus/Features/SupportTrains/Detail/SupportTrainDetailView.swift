@@ -73,6 +73,7 @@ public struct SupportTrainDetailView: View {
     /// The screen's width, for the iPad's two panes (`twoPanes`).
     @State private var screenWidth: CGFloat = 0
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    @Environment(\.besideList) private var besideList
 
     /// An iPad window wide enough for two phone-wide columns (founder, 2026-11-23: "take advantage of the iPad
     /// screen"): the train itself (who it's for, the train, Good to know, the calendar) in a side pane with its Sign
@@ -105,6 +106,9 @@ public struct SupportTrainDetailView: View {
             },
             perform: { await viewModel.refreshFromSignal() }
         )
+        .onChange(of: listedFacts) { old, new in
+            if old != nil, new != nil { besideList?.itemChanged() }
+        }
         .overlay(alignment: .bottom) { toastOverlay }
         .refreshFailureToast($viewModel.refreshFailureMessage)
         .sheet(item: $viewModel.reserveSelection, onDismiss: { viewModel.dismissReserve() }, content: { selection in
@@ -156,6 +160,15 @@ public struct SupportTrainDetailView: View {
             Button("OK", role: .cancel) { viewModel.acknowledgeActionError() }
         } message: {
             Text(viewModel.actionError ?? "")
+        }
+    }
+
+    /// What the trains list shows of this train: a change here (a date taken or left) reads the rows beside it again.
+    /// Nil until the server answered: the kept copy that shows first names no role, so the answer isn't a change.
+    private var listedFacts: [String]? {
+        guard viewModel.recipientDetailsAvailable else { return nil }
+        return viewModel.currentContent.map { content in
+            ["\(content.typeDates.slotsFilled) of \(content.typeDates.slotsTotal)", content.viewerRole.rawValue]
         }
     }
 
@@ -919,6 +932,7 @@ public struct SupportTrainDetailView: View {
             .buttonStyle(.plain)
             .accessibilityLabel("Back")
             .accessibilityIdentifier("supportTrainDetailBackButton")
+            .backHiddenBesideList()
 
             Spacer(minLength: Spacing.s0)
 

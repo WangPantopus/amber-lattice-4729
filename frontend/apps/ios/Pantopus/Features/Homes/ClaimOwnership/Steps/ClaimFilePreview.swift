@@ -9,9 +9,30 @@
 
 import SwiftUI
 
+/// A file picked for a claim, and the slot it is in.
+struct ClaimSlotFile: Identifiable {
+    let slot: ClaimEvidenceSlot
+    let file: ClaimPickedFile
+
+    var id: ClaimEvidenceSlot {
+        slot
+    }
+}
+
+extension ClaimOwnershipWizardViewModel {
+    /// The files picked so far, in the slots' order.
+    var pickedFiles: [ClaimSlotFile] {
+        activeSlots.compactMap { slot in
+            slots[slot]?.pickedFile.map { ClaimSlotFile(slot: slot, file: $0) }
+        }
+    }
+}
+
 struct ClaimFilePreview: View {
     let file: ClaimPickedFile
     var tallest: CGFloat = 460
+    /// Opens it over the whole screen.
+    let onOpen: () -> Void
 
     var body: some View {
         VStack(alignment: .leading, spacing: Spacing.s2) {
@@ -23,7 +44,7 @@ struct ClaimFilePreview: View {
                 filename: file.filename,
                 unavailable: "There's no preview of this file. It can still be sent.",
                 tallest: tallest,
-                opens: true
+                onOpen: onOpen
             )
         }
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -35,7 +56,8 @@ struct ClaimFilePreview: View {
 /// What the wizard shows beside the upload step (`WizardShell.livePreview`): the files picked so far, each as large as
 /// the column holds; an empty page until one is.
 struct ClaimFilesBeside: View {
-    let files: [ClaimPickedFile]
+    let files: [ClaimSlotFile]
+    let onOpen: (ClaimEvidenceSlot) -> Void
 
     var body: some View {
         if files.isEmpty {
@@ -57,8 +79,8 @@ struct ClaimFilesBeside: View {
             .accessibilityIdentifier("claimOwnership_filePreviewEmpty")
         } else {
             VStack(alignment: .leading, spacing: Spacing.s5) {
-                ForEach(Array(files.enumerated()), id: \.offset) { _, file in
-                    ClaimFilePreview(file: file, tallest: 700)
+                ForEach(files) { picked in
+                    ClaimFilePreview(file: picked.file, tallest: 700) { onOpen(picked.slot) }
                 }
             }
         }

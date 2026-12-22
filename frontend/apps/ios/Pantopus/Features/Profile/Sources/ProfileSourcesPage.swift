@@ -431,6 +431,8 @@ extension ProfileSourcesPage {
         }
         .animation(.easeOut(duration: 0.15), value: headerGone)
         .animation(.easeOut(duration: 0.15), value: solid)
+        // A month open beside its chart closes first (`ProfileMonthHeader`).
+        .closesOnEscape(enabled: leading == .close && !(model.monthIsBesideChart && model.openedMonth != nil), perform: onBack)
         .topBarSpansWindow()
     }
 

@@ -12,6 +12,8 @@ import SwiftUI
 
 public struct CustomerHubView: View {
     @State private var viewModel: CustomerHubViewModel
+    @State private var openings = CustomerHubOpenings()
+    @Environment(\.openBeside) private var openBeside
 
     public init(
         onOpenLink: @escaping @MainActor (String) -> Void,
@@ -31,7 +33,7 @@ public struct CustomerHubView: View {
     }
 
     public var body: some View {
-        ListOfRowsView(dataSource: viewModel)
+        ListOfRowsView(dataSource: viewModel).opensItsItems(of: viewModel, beside: openBeside, keeping: openings)
             .accessibilityIdentifier("customerHub")
             .offlineBanner(isOffline: !NetworkMonitor.shared.isOnline)
             // Every arrival: something may have been paid or answered since.

@@ -42,6 +42,7 @@ import androidx.compose.ui.unit.sp
 import app.pantopus.android.data.api.models.reinvented.shownConvergence
 import app.pantopus.android.data.api.models.reinvented.shownPinboard
 import app.pantopus.android.data.api.models.reinvented.shownRetake
+import app.pantopus.android.ui.screens.feed.pulse.PulsePostKind
 import app.pantopus.android.ui.screens.moments.components.MomentFace
 import app.pantopus.android.ui.theme.PantopusColors
 import app.pantopus.android.ui.theme.PantopusIcon
@@ -292,7 +293,7 @@ private fun ReinventedMapItem.spotSummary(): SpotSummary =
             val who = post.author?.authorDisplayName ?: post.author?.name ?: post.creator?.name ?: "Neighbor"
             val snippet = listOfNotNull(post.title?.takeIf { it.isNotBlank() }, post.content?.takeIf { it.isNotBlank() }).firstOrNull()
             SpotSummary(
-                badge = if (mark.headsUp) "Heads-up" else "Post",
+                badge = PulsePostKind.of(post).name,
                 title = who,
                 subtitle = snippet ?: post.locationName.orEmpty(),
                 thumbUrl = look()?.preview?.thumbUrl,

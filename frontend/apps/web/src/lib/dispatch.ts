@@ -10,6 +10,7 @@ import * as api from '@pantopus/api';
 import { dispatch as dispatchApi, getAuthToken } from '@pantopus/api';
 import type { dispatch, users } from '@pantopus/api';
 import { useMe } from '@/lib/me';
+import { isRefusal } from '@/lib/optionalRead';
 
 export const dispatchKeys = {
   all: ['dispatch'] as const,
@@ -63,6 +64,32 @@ export function useDispatchGate(enabled = true): users.DispatchGate | null {
 export function useDispatchOn(enabled = true): boolean {
   return useDispatchGate(enabled)?.enabled === true;
 }
+
+/** The person's open "What do you need?" requests (a draft is not one yet): one read for every screen that lists or counts them. */
+export function useMyDispatches(enabled = true) {
+  const on = useDispatchOn(enabled);
+  const read = useQuery({
+    queryKey: dispatchKeys.mine('active'),
+    queryFn: () => dispatchApi.listMine({ status: 'active' }),
+    enabled: enabled && on,
+    staleTime: 30_000,
+    refetchOnWindowFocus: true,
+    retry: false,
+  });
+  const list = on ? (read.data?.dispatches ?? []).filter((d) => d?.id && d.status !== 'drafting') : [];
+  return { list, known: !on || !read.isPending, failed: on && read.isError && !isRefusal(read.error) };
+}
+
+/** What a request waits for its person to do: compare quotes, or give another answer (a payment to finish, changed terms, work marked done). */
+export function dispatchWaits(d: dispatch.DispatchDTO): 'quotes' | 'answer' | null {
+  if (d.pending_approval || d.actions?.pay) return 'answer';
+  if (d.actions?.approve && (d.quotes ?? []).some((quote) => quote.state !== 'accepted')) return 'quotes';
+  return d.status === 'changed' || d.status === 'reported_done' ? 'answer' : null;
+}
+
+/** The quotes that belong to these requests. The person's transactions list them too: they count with their request, once. */
+export const requestQuoteIds = (requests: dispatch.DispatchDTO[]): Set<string> =>
+  new Set(requests.flatMap((d) => (d.quotes ?? []).flatMap((quote) => quote.quote_id ?? [])));
 
 /** The web's page for one dispatch: the requester's, or a business's for its invite or job. */
 export const dispatchPath = (id: string) => `/app/dispatch/${encodeURIComponent(id)}`;

@@ -324,13 +324,30 @@ struct FeedContextBar: View {
             .hitArea(vertical: 3)
         }
         .buttonStyle(.plain)
+        // On a big screen the places open under the bar, and the feed stays in view around them.
+        .background {
+            if WideLayout.mayBeBigScreen {
+                Color.clear.popover(isPresented: switcherOpen(underBar: true), arrowEdge: .top) {
+                    FeedLocationSwitcherSheet(viewModel: viewModel)
+                        .frame(idealWidth: 380, idealHeight: 480) // a list has no height of its own
+                }
+            }
+        }
         .padding(.horizontal, Spacing.s3)
         .padding(.top, Spacing.s2)
         .accessibilityIdentifier("pulseContextBar")
         .accessibilityLabel("Viewing \(viewModel.locationLabel ?? viewModel.fallbackLabel ?? "no area yet"). Change area")
-        .sheet(isPresented: $viewModel.isSheetPresented) {
+        .sheet(isPresented: switcherOpen(underBar: false)) {
             FeedLocationSwitcherSheet(viewModel: viewModel)
         }
+    }
+
+    /// A popover on a big screen, the sheet on phones and the closed Duo: folding or opening it moves the open list over.
+    private func switcherOpen(underBar: Bool) -> Binding<Bool> {
+        Binding(
+            get: { viewModel.isSheetPresented && WideLayout.isBigScreen == underBar },
+            set: { shown in if !shown, WideLayout.isBigScreen == underBar { viewModel.isSheetPresented = false } }
+        )
     }
 }
 
@@ -414,9 +431,6 @@ struct FeedLocationSwitcherSheet: View {
                 }
             }
         }
-        // A card on an iPad (a plain sheet there is a window-tall card), given a height: a list has none of its own.
-        .frame(idealHeight: 480)
-        .presentationDetentsFittingContentOnIPad([.large])
     }
 
     private var useMyLocationRow: some View {
