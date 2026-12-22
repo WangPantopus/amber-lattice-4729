@@ -78,15 +78,17 @@ struct BookingDetailView: View {
 
     private var topBar: some View {
         HStack(spacing: Spacing.s2) {
-            Button { dismiss() } label: {
-                Icon(.chevronLeft, size: 21, color: Theme.Color.appText)
-                    .frame(width: 34, height: 34)
-                    .clickTakesAll()
-                    .pointerHighlight(cornerRadius: Radii.md)
+            // Beside the list there is no way back to offer, and its empty place would push "2 of 4" in.
+            if !isBesideList {
+                Button { dismiss() } label: {
+                    Icon(.chevronLeft, size: 21, color: Theme.Color.appText)
+                        .frame(width: 34, height: 34)
+                        .clickTakesAll()
+                        .pointerHighlight(cornerRadius: Radii.md)
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Back")
             }
-            .buttonStyle(.plain)
-            .accessibilityLabel("Back")
-            .backHiddenBesideList()
             if let inbox { BookingQueueSteps(inbox: inbox) }
             Spacer()
             if viewModel.booking != nil {

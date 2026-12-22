@@ -108,12 +108,14 @@ struct BookingSlotCard: View {
 /// second one has the room.
 struct IntakeAnswersDisclosure: View {
     let answers: JSONValue?
+    /// Open in one column too: what the customer wrote is what the decision is about.
+    var startsOpen = false
     @Environment(\.wideColumnsSplit) private var split
     /// What the person chose; nil until they tap it.
     @State private var isOpen: Bool?
 
     private var expanded: Bool {
-        isOpen ?? split
+        isOpen ?? (startsOpen || split)
     }
 
     private var pairs: [(String, String)] {

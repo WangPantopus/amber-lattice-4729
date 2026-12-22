@@ -209,7 +209,7 @@ extension BookingDetailView {
     func intakeCard(_ booking: BookingDTO) -> some View {
         if booking.intakeAnswers?.dictValue?.isEmpty == false {
             detailCardPlain {
-                IntakeAnswersDisclosure(answers: booking.intakeAnswers)
+                IntakeAnswersDisclosure(answers: booking.intakeAnswers, startsOpen: WideLayout.isBigScreen)
             }
         }
     }

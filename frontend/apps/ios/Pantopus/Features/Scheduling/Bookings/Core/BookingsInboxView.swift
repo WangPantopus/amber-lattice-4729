@@ -306,6 +306,8 @@ extension BookingsInboxView {
                 if id == viewModel.opened?.id { keyedId = nil }
                 if let booking = bookings.first(where: { $0.id == id }) { viewModel.openDetail(booking) }
             }
+            // The first request opens by itself as the rows arrive, and may stand below what the column shows.
+            .onAppear { if let id = viewModel.opened?.id { proxy.scrollTo(id) } }
             .onChange(of: viewModel.opened?.id) { _, id in
                 guard let id else { return }
                 // The opened row has its own tint.
