@@ -47,7 +47,9 @@ public struct MailDetailView: View {
     /// A17.12 — opens the Mail-tasks screen in its create frame for this
     /// mail (`POST /api/mailbox/v2/p3/tasks/from-mail`). Mirrors RN's
     /// "Create Task" affordance in `src/app/mailbox/detail.tsx:221-227`.
-    private let onCreateTask: (@MainActor @Sendable () -> Void)?
+    /// On a big screen it is handed what the mail is called and whom it is
+    /// from, for the new task's page to show; nil on phones.
+    private let onCreateTask: (@MainActor @Sendable (_ mailSubject: String?, _ mailSender: String?) -> Void)?
     /// A17.14 — opens the Unboxing flow for this package. Mirrors RN's
     /// "Virtual Unboxing" CTA in `src/app/mailbox/package.tsx:183`.
     private let onOpenUnboxing: (@MainActor @Sendable () -> Void)?
@@ -77,7 +79,7 @@ public struct MailDetailView: View {
         onTranslate: (@MainActor @Sendable () -> Void)? = nil,
         onOpenExtractedTask: (@MainActor (String) -> Void)? = nil,
         onOpenCeremonialMail: (@MainActor (String) -> Void)? = nil,
-        onCreateTask: (@MainActor @Sendable () -> Void)? = nil,
+        onCreateTask: (@MainActor @Sendable (_ mailSubject: String?, _ mailSender: String?) -> Void)? = nil,
         onOpenUnboxing: (@MainActor @Sendable () -> Void)? = nil,
         onAskNeighbor: (@MainActor @Sendable (_ isPreDelivery: Bool) -> Void)? = nil,
         onPay: (@MainActor (String) -> Void)? = nil,
@@ -574,6 +576,18 @@ public struct MailDetailView: View {
         }
     }
 
+    /// "Create task" for this mail. Beside the Mailbox the new task takes the mail's place, so on a big screen it shows
+    /// which mail it is for and begins with what that is called; a phone's page stays as it is.
+    private func createTask(_ content: MailDetailContent) -> (@MainActor @Sendable () -> Void)? {
+        guard let onCreateTask else { return nil }
+        let subject = content.title
+        let sender = content.senderDisplayName
+        return {
+            let showsMail = WideLayout.isBigScreen
+            onCreateTask(showsMail ? subject : nil, showsMail ? sender : nil)
+        }
+    }
+
     private func generic(_ content: MailDetailContent) -> some View {
         GenericMailDetailLayout(
             content: content,
@@ -584,14 +598,14 @@ public struct MailDetailView: View {
             onSaveToVault: { Task { await viewModel.openSaveToVaultPicker() } },
             onArchive: { Task { await viewModel.archive() } },
             onTranslate: onTranslate,
-            onCreateTask: onCreateTask,
+            onCreateTask: createTask(content),
             onLetterMenuAction: letterMenuAction,
             categoryActions: viewModel.categoryActions.filter { $0 != .createTask || onCreateTask != nil },
             categoryActionInFlight: viewModel.categoryActionInFlight,
             onCategoryAction: { action in
                 // Create Task runs the real create-task flow; the rest post the item action.
                 if action == .createTask {
-                    onCreateTask?()
+                    createTask(content)?()
                 } else {
                     Task { await viewModel.tapCategoryAction(action) }
                 }
