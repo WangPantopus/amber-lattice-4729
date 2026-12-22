@@ -88,14 +88,16 @@ struct OrderCardFace {
         // Nothing was heard when something should have been: it says so rather than show an old time.
         let unheard = isStale && state.step != "picked_up" && state.step != "ended"
         line = unheard ? "This may be out of date. Tap to check." : state.line
+        let word: String
         switch state.step {
-        case "sent": (reached, short, symbol, tint) = (1, "Sent", "bag.fill", OrderCardPalette.accent)
-        case "accepted", "preparing": (reached, short, symbol, tint) = (2, state.time ?? "Accepted", "bag.fill", OrderCardPalette.accent)
-        case "ready": (reached, short, symbol, tint) = (3, "Ready", "bag.fill", OrderCardPalette.done)
-        case "picked_up": (reached, short, symbol, tint) = (4, "Done", "checkmark.circle.fill", OrderCardPalette.done)
-        case "ended": (reached, short, symbol, tint) = (nil, "Ended", "xmark.circle.fill", .secondary)
-        default: (reached, short, symbol, tint) = (nil, state.time ?? "Order", "bag.fill", OrderCardPalette.accent)
+        case "sent": (reached, word, symbol, tint) = (1, "Sent", "bag.fill", OrderCardPalette.accent)
+        case "accepted", "preparing": (reached, word, symbol, tint) = (2, state.time ?? "Accepted", "bag.fill", OrderCardPalette.accent)
+        case "ready": (reached, word, symbol, tint) = (3, "Ready", "bag.fill", OrderCardPalette.done)
+        case "picked_up": (reached, word, symbol, tint) = (4, "Done", "checkmark.circle.fill", OrderCardPalette.done)
+        case "ended": (reached, word, symbol, tint) = (nil, "Ended", "xmark.circle.fill", .secondary)
+        default: (reached, word, symbol, tint) = (nil, state.time ?? "Order", "bag.fill", OrderCardPalette.accent)
         }
+        short = unheard ? "Check" : word
     }
 }
 

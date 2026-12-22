@@ -53,7 +53,7 @@ struct GigActivityWidget: Widget {
                     .font(.system(size: 12, weight: .semibold))
                     .foregroundStyle(accent)
             } compactTrailing: {
-                Text(context.state.phase.label)
+                Text(context.isStale ? "Check" : context.state.phase.label)
                     .font(.system(size: 11, weight: .semibold))
                     .foregroundStyle(accent)
                     .lineLimit(1)
