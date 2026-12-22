@@ -239,6 +239,9 @@ struct ViewAsPreviewCard: View {
             ViewAsBadgeRow(badges: render.badges)
             VStack(spacing: Spacing.s0) {
                 ForEach(render.fields) { ViewAsFieldRow(field: $0) }
+                if WideLayout.isBigScreen, let posts = render.posts {
+                    ViewAsPostsRow(posts: posts)
+                }
             }
             .padding(.horizontal, Spacing.s4)
             ViewAsContextStrip(note: render.note)
@@ -323,6 +326,9 @@ struct ViewAsProfileHead: View {
                             .tracking(-0.5)
                             .foregroundStyle(Theme.Color.appTextInverse)
                     )
+                    .overlay {
+                        if WideLayout.isBigScreen, let photo = head.photo { ViewAsPhoto(url: photo) }
+                    }
                 if head.verified {
                     ZStack {
                         Circle().fill(Theme.Color.primarySolid)

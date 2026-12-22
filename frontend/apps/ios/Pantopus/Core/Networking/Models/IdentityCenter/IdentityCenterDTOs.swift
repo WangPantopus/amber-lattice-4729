@@ -167,6 +167,25 @@ public struct ViewAsResponse: Decodable, Sendable, Hashable {
     public let visible: ViewAsVisibleProfile?
     public let hidden: [String]?
     public let context: ViewAsContextDTO?
+    public var counts: Counts?
+    public var sample: Sample?
+
+    /// Of the person's latest posts (the server reads 20), how many this viewer sees and how many they don't.
+    public struct Counts: Decodable, Sendable, Hashable {
+        public let visiblePosts: Int?
+        public let hiddenPosts: Int?
+    }
+
+    /// The newest posts this viewer sees, three at most.
+    public struct Sample: Decodable, Sendable, Hashable {
+        public let posts: [Post]?
+
+        public struct Post: Decodable, Sendable, Hashable, Identifiable {
+            public let id: String
+            public let title: String?
+            public let content: String?
+        }
+    }
 
     public struct ViewAsVisibleProfile: Decodable, Sendable, Hashable {
         public let handle: String?
@@ -176,6 +195,7 @@ public struct ViewAsResponse: Decodable, Sendable, Hashable {
         public let locality: Locality?
         public let stats: Stats?
         public let viewer: ViewerRelationship?
+        public var avatarUrl: String?
 
         public struct Locality: Decodable, Sendable, Hashable {
             public let city: String?

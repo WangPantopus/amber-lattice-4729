@@ -220,7 +220,7 @@ public final class ViewAsViewModel {
         let tone: ViewAsTone = hiddenCount >= 3 ? .restricted : .info
         let label = response.viewerLabel ?? audience.label
         let name = visible?.displayName ?? "You"
-        return ViewAsRender(
+        var render = ViewAsRender(
             viewer: audience,
             banner: ViewAsBanner(
                 icon: bannerIcon(for: audience),
@@ -245,6 +245,9 @@ public final class ViewAsViewModel {
             ),
             footerText: "Resolved live from your privacy settings."
         )
+        render.head.photo = visible?.avatarUrl.flatMap(URL.init(string:))
+        render.posts = ViewAsPosts(counts: response.counts, sample: response.sample)
+        return render
     }
 
     // MARK: - Field mappers
