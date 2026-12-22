@@ -140,6 +140,8 @@ struct StoryReaderView: View {
                 StoryReaderAaPanel(followedScheme: appScheme)
                     .frame(minWidth: 320, idealWidth: 360)
                     .presentationCompactAdaptation(.sheet)
+                    // A popover's own sheet, in narrow windows only.
+                    // swiftlint:disable:next raw_presentation_detents
                     .presentationDetents([.height(240), .medium])
             }
             if let talk = reader.talk {
