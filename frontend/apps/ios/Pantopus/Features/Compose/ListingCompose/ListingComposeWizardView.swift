@@ -62,6 +62,8 @@ public struct ListingComposeWizardView: View {
                 isListed: viewModel.currentStep == .success
             )
         }
+        // Photos dragged in from another app, on the steps with a photo button.
+        .acceptsDroppedPhotos(limit: viewModel.photoRoom, enabled: viewModel.photoRoom > 0, perform: addDropped)
         .task {
             // Edit mode: fetch the listing on first appear. Idempotent
             // — the VM no-ops once the form is non-empty.
@@ -127,6 +129,18 @@ public struct ListingComposeWizardView: View {
         }
     }
 
+    /// Prepared as the photo button's picks are (made smaller, without the place they were taken), away from the main
+    /// thread.
+    private func addDropped(_ dropped: [DroppedPhoto]) {
+        Task {
+            for photo in dropped {
+                let data = photo.data
+                let image = await Task.detached(priority: .userInitiated) { ListingPhotoProcessor.uploadData(from: data) }.value
+                if let image { viewModel.addLibraryPhotos([image]) }
+            }
+        }
+    }
+
     private func restoreIfNeeded() {
         guard !hasRestored else { return }
         hasRestored = true
@@ -187,7 +201,7 @@ private struct ListingComposeAnalyzingBlock: View {
                 .pantopusTextStyle(.caption)
                 .foregroundStyle(Theme.Color.appTextSecondary)
             Shimmer()
-                .frame(height: 168)
+                .modifier(ListingPhotoStripHeight())
             Shimmer()
                 .frame(height: 52)
             Shimmer()
