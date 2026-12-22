@@ -25,6 +25,7 @@ struct MyBusinessesView: View {
             if showsFab {
                 AddBusinessFab(action: viewModel.onRegister)
                     .padding(Spacing.s4)
+                    .offersKeys(create: AppCommandAction(title: "Add a Business") { viewModel.onRegister() })
             }
         }
         .background(Theme.Color.appBg)
@@ -77,6 +78,7 @@ struct MyBusinessesView: View {
                         BusinessCardView(model: card) {
                             viewModel.onOpenBusiness(card.id)
                         }
+                        .listKeyHighlight(card.id, cornerRadius: Radii.xl)
                     }
                 }
             }
@@ -85,6 +87,11 @@ struct MyBusinessesView: View {
             .padding(.bottom, 96)
         }
         .refreshable { await viewModel.refresh() }
+        .listKeys(
+            cards,
+            columns: { WideLayout.gridColumnCount(width: $0 - 2 * Spacing.s4, phone: 1, minimum: 280, spacing: Spacing.s3) },
+            open: { viewModel.onOpenBusiness($0.id) }
+        )
     }
 }
 
@@ -154,6 +161,7 @@ private struct BusinessCardView: View {
             .background(Theme.Color.appSurface)
             .overlay(cardBorder)
             .clipShape(RoundedRectangle(cornerRadius: Radii.xl, style: .continuous))
+            .pointerCardHover(cornerRadius: Radii.xl)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -444,6 +452,7 @@ private struct AddBusinessFab: View {
                 )
                 .clipShape(Circle())
                 .pantopusShadow(WizardIdentity.business.ctaShadow)
+                .pointerLift(cornerRadius: Radii.pill)
         }
         .buttonStyle(.plain)
         .accessibilityLabel("Create a business")

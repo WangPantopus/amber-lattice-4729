@@ -41,6 +41,7 @@ struct PreviewBar: View {
                         Theme.Color.appTextInverse.opacity(0.16),
                         in: RoundedRectangle(cornerRadius: Radii.md, style: .continuous)
                     )
+                    .pointerLift(cornerRadius: Radii.md)
             }
             .buttonStyle(.plain)
             .accessibilityIdentifier("businessOwner.exitPreview")

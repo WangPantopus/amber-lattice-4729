@@ -185,17 +185,17 @@ struct BusinessMapListingCard: View {
             lines.append(AnyView(Text([street, detail.city].compactMap { $0 }.joined(separator: ", "))))
         }
         if let phone = detail.phoneE164, let url = BusinessMapOpen.call(phone) {
-            lines.append(AnyView(Link(BusinessMapWords.phone(phone), destination: url).foregroundStyle(Theme.Color.primary600)))
+            lines.append(AnyView(link(BusinessMapWords.phone(phone), to: url)))
         }
         if let site = BusinessMapWords.webURL(detail.website) {
-            lines.append(AnyView(Link(BusinessMapWords.site(site), destination: site).foregroundStyle(Theme.Color.primary600)))
+            lines.append(AnyView(link(BusinessMapWords.site(site), to: site)))
         }
         let socials = detail.socials.compactMap { network, link in BusinessMapWords.webURL(link).map { (network, $0) } }
             .sorted { $0.0 < $1.0 }
         if !socials.isEmpty {
             lines.append(AnyView(HStack(spacing: Spacing.s3) {
                 ForEach(socials, id: \.0) { network, url in
-                    Link(BusinessMapWords.kindLabel(network), destination: url).foregroundStyle(Theme.Color.primary600)
+                    link(BusinessMapWords.kindLabel(network), to: url)
                 }
             }))
         }
@@ -207,6 +207,11 @@ struct BusinessMapListingCard: View {
             ))
         }
         return lines
+    }
+
+    private func link(_ words: String, to url: URL) -> some View {
+        Link(destination: url) { Text(words).pointerHighlight(outset: Spacing.s1) }
+            .foregroundStyle(Theme.Color.primary600)
     }
 
     private func footer(_ detail: BusinessListingDetail) -> some View {

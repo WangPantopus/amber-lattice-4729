@@ -197,6 +197,7 @@ struct WaysICanHelpView: View {
                     }
                     .frame(minHeight: 44)
                     .contentShape(Rectangle())
+                    .pointerRowHover(outset: Spacing.s2)
                 }
                 .buttonStyle(.plain)
                 .accessibilityIdentifier("waysICanHelp.invite.\(invite.id)")
@@ -352,6 +353,7 @@ private struct WrappingChips: View {
                         .padding(.horizontal, Spacing.s3)
                         .frame(maxWidth: .infinity, minHeight: 36)
                         .background(on ? Theme.Color.primarySolid : Theme.Color.appSurfaceSunken, in: Capsule())
+                        .pointerLift(cornerRadius: Radii.pill)
                 }
                 .buttonStyle(.plain)
                 .accessibilityAddTraits(on ? [.isButton, .isSelected] : .isButton)

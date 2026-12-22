@@ -61,11 +61,9 @@ struct BusinessReviewSheet: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .topBarLeading) {
-                    Button(model.posted == nil ? "Cancel" : "Done") {
-                        if let posted = model.posted { onPosted(posted) } else { onClose(nil) }
-                    }
-                    .disabled(model.isPosting)
-                    .accessibilityIdentifier("reviewSheet.cancel")
+                    Button(model.posted == nil ? "Cancel" : "Done", action: leave)
+                        .disabled(model.isPosting)
+                        .accessibilityIdentifier("reviewSheet.cancel")
                 }
             }
             .safeAreaInset(edge: .bottom, spacing: 0) {
@@ -89,6 +87,17 @@ struct BusinessReviewSheet: View {
         .frame(idealHeight: cardHeight)
         .presentationDetentsFittingContentOnIPad([.large], dragIndicator: .visible)
         .accessibilityIdentifier("reviewSheet")
+        .closesOnEscape(model.posted == nil ? "Cancel" : "Done", enabled: leavesByKey, perform: leave)
+    }
+
+    /// A review not posted yet is kept for the next time. Once it is, photos that didn't go with it are kept nowhere else.
+    private var leavesByKey: Bool {
+        guard !model.isPosting else { return false }
+        return model.posted == nil || (model.photos.isEmpty && !model.isReadingPhotos)
+    }
+
+    private func leave() {
+        if let posted = model.posted { onPosted(posted) } else { onClose(nil) }
     }
 }
 
@@ -108,6 +117,7 @@ struct ReviewStarPicker: View {
                     )
                     .frame(minWidth: 44, minHeight: 44)
                     .contentShape(Rectangle())
+                    .pointerHighlight()
                 }
                 .buttonStyle(.plain)
                 .accessibilityIdentifier("reviewSheet.star.\(value)")

@@ -10,11 +10,10 @@ import SwiftUI
 
 @MainActor
 struct PosConnectionsPanel: View {
-    let model: PosConnectionsModel
+    @Bindable var model: PosConnectionsModel
     /// Connecting, its settings and disconnecting take `catalog.manage`; without it the panel shows them and syncs.
     var canManage = true
     let onOpenPayments: (@MainActor () -> Void)?
-    @State private var shop = ""
     @State private var leaving: PosConnectionDTO?
 
     var body: some View {
@@ -131,7 +130,7 @@ struct PosConnectionsPanel: View {
         if provider.needsShopDomain, !provider.connected {
             PantopusTextField(
                 "Your shop's address",
-                text: $shop,
+                text: $model.shop,
                 placeholder: "your-shop.myshopify.com",
                 keyboardType: .URL,
                 identifier: "posSync.shop"
@@ -143,10 +142,10 @@ struct PosConnectionsPanel: View {
             title: provider.needsReconnect ? "Connect again" : "Connect \(provider.label)",
             kind: .business,
             isLoading: model.busy == provider.provider,
-            isEnabled: !provider.needsShopDomain || provider.connected || !shop.trimmingCharacters(in: .whitespaces).isEmpty
+            isEnabled: !provider.needsShopDomain || provider.connected || !model.shop.trimmingCharacters(in: .whitespaces).isEmpty
         ) {
             Keyboard.close()
-            await model.connect(provider, shop: provider.needsShopDomain ? shop : nil)
+            await model.connect(provider, shop: provider.needsShopDomain ? model.shop : nil)
         }
         .accessibilityIdentifier("posSync.connect.\(provider.provider.rawValue)")
     }
@@ -169,6 +168,7 @@ struct PosConnectionsPanel: View {
                     Icon(.chevronDown, size: 13, color: Theme.Color.business)
                 }
                 .foregroundStyle(Theme.Color.business)
+                .pointerHighlight(outset: 6)
                 .hitArea(horizontal: 6, vertical: 12)
             }
             .accessibilityIdentifier("posSync.location")
@@ -191,11 +191,13 @@ struct PosConnectionsPanel: View {
             .accessibilityIdentifier("posSync.push")
         }
         HStack(spacing: Spacing.s4) {
-            Button("Sync now") { Task { await model.sync(provider) } }
-                .foregroundStyle(Theme.Color.business)
-                .accessibilityIdentifier("posSync.sync")
+            Button { Task { await model.sync(provider) } } label: {
+                Text("Sync now").pointerHighlight(outset: Spacing.s2)
+            }
+            .foregroundStyle(Theme.Color.business)
+            .accessibilityIdentifier("posSync.sync")
             if canManage {
-                Button("Disconnect") { leaving = provider }
+                Button { leaving = provider } label: { Text("Disconnect").pointerHighlight(outset: Spacing.s2) }
                     .foregroundStyle(Theme.Color.error)
                     .accessibilityIdentifier("posSync.disconnect")
                     .dialogsOpenHere { $0.modifier(disconnectQuestion(.button(provider.id))) }

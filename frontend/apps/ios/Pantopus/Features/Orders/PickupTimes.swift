@@ -120,6 +120,7 @@ struct PickupTimeSheet: View {
         .presentationDetentsFittingContentOnIPad([.large], dragIndicator: .visible)
         .task { await onRead() }
         .accessibilityIdentifier("pickupTime")
+        .closesOnEscape("Cancel") { dismiss() }
     }
 
     @ViewBuilder private var content: some View {
@@ -186,6 +187,7 @@ struct PickupTimeSheet: View {
                                 .frame(minHeight: 40)
                                 .background(Capsule().fill(on ? Theme.Color.businessSolid : Theme.Color.appSurface))
                                 .overlay(Capsule().stroke(on ? Color.clear : Theme.Color.appBorder, lineWidth: 1))
+                                .pointerLift(cornerRadius: Radii.pill)
                                 .hitArea(vertical: 2)
                         }
                         .buttonStyle(.plain)
@@ -229,6 +231,7 @@ struct PickupTimeSheet: View {
                 RoundedRectangle(cornerRadius: Radii.lg, style: .continuous)
                     .stroke(on ? Theme.Color.business : Theme.Color.appBorder, lineWidth: on ? 2 : 1)
             )
+            .pointerLift()
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)

@@ -451,6 +451,7 @@ struct EmbeddedTopAction: View {
                     .padding(.horizontal, Spacing.s3)
                     .frame(minHeight: 36)
                     .background(Theme.Color.businessBg, in: Capsule())
+                    .pointerLift(cornerRadius: Radii.pill)
                     .frame(minHeight: 44)
                     .contentShape(Rectangle())
                 }

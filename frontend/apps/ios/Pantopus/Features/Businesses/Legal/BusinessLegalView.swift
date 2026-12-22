@@ -303,6 +303,7 @@ public struct BusinessLegalView: View {
             .frame(maxWidth: .infinity, minHeight: 44)
             .background(Theme.Color.businessBg)
             .clipShape(RoundedRectangle(cornerRadius: Radii.md, style: .continuous))
+            .pointerLift(cornerRadius: Radii.md)
         }
         .accessibilityIdentifier("businessLegal.uploadEvidence")
     }
@@ -364,6 +365,7 @@ public struct BusinessLegalView: View {
                 .frame(maxWidth: .infinity, minHeight: 40)
                 .background(Theme.Color.businessSolid)
                 .clipShape(RoundedRectangle(cornerRadius: Radii.md, style: .continuous))
+                .pointerLift(cornerRadius: Radii.md)
         }
         .buttonStyle(.plain)
         .accessibilityIdentifier("businessLegal.nonprofitUpload.\(type.rawValue)")

@@ -57,7 +57,7 @@ struct CatalogImportReview: View {
     /// `beside`: a tap on an item opens it beside the list.
     private func list(beside: Bool) -> some View {
         ScrollView {
-            LazyVStack(alignment: .leading, spacing: Spacing.s4) {
+            ListKeySections(spacing: Spacing.s4) {
                 heading
                 ForEach(Array(model.sections.enumerated()), id: \.offset) { _, section in
                     self.section(section.id, name: section.name, beside: beside)
@@ -69,6 +69,15 @@ struct CatalogImportReview: View {
             .frame(maxWidth: .infinity)
         }
         .scrollDismissesKeyboard(.interactively)
+        .listKeys(
+            opened: opened,
+            lines: { _ in model.sections.flatMap { model.lines(in: $0.id) }.map { [$0.id] } },
+            open: { open($0, beside: beside) }
+        )
+    }
+
+    private func open(_ id: String, beside: Bool) {
+        if beside { opened = id } else { editing = id }
     }
 
     private var heading: some View {
@@ -105,26 +114,43 @@ struct CatalogImportReview: View {
                     .foregroundStyle(Theme.Color.appText)
                     .accessibilityAddTraits(.isHeader)
                 Spacer(minLength: Spacing.s2)
-                Button(allKept ? "Leave all out" : "Keep all") { model.keep(!allKept, all: lines.map(\.id)) }
-                    .scaledFont(13, weight: .semibold)
-                    .foregroundStyle(Theme.Color.business)
-                    .frame(minHeight: 36)
+                Button { model.keep(!allKept, all: lines.map(\.id)) } label: {
+                    Text(allKept ? "Leave all out" : "Keep all")
+                        .frame(minHeight: 36)
+                        .pointerClickArea()
+                        .pointerHighlightsWords()
+                }
+                .scaledFont(13, weight: .semibold)
+                .foregroundStyle(Theme.Color.business)
             }
-            VStack(spacing: Spacing.s0) {
-                ForEach(lines) { line in
-                    if let index = model.lines.firstIndex(where: { $0.id == line.id }) {
-                        CatalogImportRow(line: $model.lines[index], isOpen: beside && opened == line.id) {
-                            if beside { opened = line.id } else { editing = line.id }
-                        }
-                    }
-                    if line.id != lines.last?.id {
-                        Rectangle().fill(Theme.Color.appBorderSubtle).frame(height: 1).padding(.leading, 48)
-                    }
+            Group {
+                // Lazy where the page around the categories isn't.
+                if WideLayout.mayBeBigScreen {
+                    LazyVStack(spacing: Spacing.s0) { rows(lines, beside: beside) }
+                } else {
+                    VStack(spacing: Spacing.s0) { rows(lines, beside: beside) }
                 }
             }
             .background(Theme.Color.appSurface)
             .clipShape(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
             .overlay(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous).stroke(Theme.Color.appBorder, lineWidth: 1))
+        }
+    }
+
+    private func rows(_ lines: [CatalogImportLine], beside: Bool) -> some View {
+        ForEach(lines) { line in
+            // One view an item: the arrow keys scroll to the item, not to the line under it.
+            VStack(spacing: Spacing.s0) {
+                if let index = model.lines.firstIndex(where: { $0.id == line.id }) {
+                    CatalogImportRow(line: $model.lines[index], isOpen: beside && opened == line.id) {
+                        open(line.id, beside: beside)
+                    }
+                    .listKeyHighlight(line.id, cornerRadius: 0)
+                }
+                if line.id != lines.last?.id {
+                    Rectangle().fill(Theme.Color.appBorderSubtle).frame(height: 1).padding(.leading, 48)
+                }
+            }
         }
     }
 
@@ -217,13 +243,14 @@ struct CatalogImportRow: View {
                         size: 20,
                         color: line.isKept ? Theme.Color.business : Theme.Color.appTextMuted
                     )
+                    .pointerHighlight(outset: Spacing.s2)
                     .hitArea(horizontal: 12, vertical: 14)
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel("Keep \(line.name)")
                 .accessibilityAddTraits(line.isKept ? .isSelected : [])
                 .accessibilityIdentifier("catalogImport.keep.\(line.id)")
-                Button { onEdit() } label: { words.contentShape(Rectangle()) }
+                Button { onEdit() } label: { words.contentShape(Rectangle()).pointerRowHover(outset: Spacing.s2) }
                     .buttonStyle(.plain)
                     .accessibilityHint("Edits this item")
                     .accessibilityAddTraits(isOpen ? .isSelected : [])

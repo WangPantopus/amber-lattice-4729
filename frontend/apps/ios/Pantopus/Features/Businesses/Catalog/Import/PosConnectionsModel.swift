@@ -39,6 +39,8 @@ final class PosConnectionsModel {
 
     /// How often that happened: the catalog beside it (Business Mode's Items & stock) reads again each time.
     private(set) var catalogChanges = 0
+    /// "Your shop's address", as typed for Shopify; empty again once it is connected.
+    var shop = ""
     private let businessId: String
     private let api: APIClient
     private let browser = OAuthWebAuthenticationCoordinator()
@@ -95,6 +97,7 @@ final class PosConnectionsModel {
             PosSyncEndpoints.finishConnecting(businessId: businessId, provider: provider.provider, ticket: ticket)
         )
         note = ("\(provider.label) is connected. Your items are coming in.", false)
+        if provider.needsShopDomain { shop = "" }
     }
 
     // MARK: - Once connected

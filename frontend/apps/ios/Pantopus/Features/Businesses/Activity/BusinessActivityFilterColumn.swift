@@ -85,6 +85,7 @@ struct BusinessActivityFilterColumn: View {
                 isPicked ? Theme.Color.businessBg : Color.clear,
                 in: RoundedRectangle(cornerRadius: Radii.md, style: .continuous)
             )
+            .pointerRowHover(cornerRadius: Radii.md)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)

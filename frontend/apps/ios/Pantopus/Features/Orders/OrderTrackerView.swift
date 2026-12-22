@@ -149,6 +149,7 @@ struct OrderTrackerView: View {
                     .foregroundStyle(Theme.Color.error)
                     .frame(maxWidth: .infinity, minHeight: 44)
                     .contentShape(Rectangle())
+                    .pointerRowHover(cornerRadius: Radii.md)
             }
             .buttonStyle(.plain)
             .confirmationDialog("Cancel this order?", isPresented: $asksToCancel, titleVisibility: .visible) {
@@ -292,6 +293,7 @@ struct OrderTrackerView: View {
             }
             .frame(maxWidth: .infinity, minHeight: 46)
             .background(Theme.Color.businessBg, in: RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
+            .pointerLift()
         }
         .buttonStyle(.plain)
     }

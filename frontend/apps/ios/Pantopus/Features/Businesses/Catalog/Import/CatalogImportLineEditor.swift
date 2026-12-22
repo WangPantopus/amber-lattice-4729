@@ -32,6 +32,7 @@ struct CatalogImportLineEditor: View {
         }
         .dismissesKeyboardOnTapOutside()
         .accessibilityIdentifier("catalogImport.editor")
+        .closesOnEscape("Done") { dismiss() }
         .frame(idealHeight: cardHeight)
         .presentationDetentsFittingContentOnIPad([.large])
     }

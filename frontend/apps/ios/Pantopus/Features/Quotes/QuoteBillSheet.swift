@@ -68,6 +68,7 @@ struct QuoteBillSheet: View {
         // A few rows: page-wide on an iPad and only as tall as they are. Phones keep their sheet.
         .presentationSizingPageFittedOnIPad([.large], dragIndicator: .visible)
         .accessibilityIdentifier("quoteBill")
+        .closesOnEscape("Cancel", enabled: !viewModel.isSending && viewModel.hasNothingTyped, perform: onDismiss)
         .onChange(of: viewModel.previewInput, initial: true) { _, _ in viewModel.schedulePreview() }
     }
 

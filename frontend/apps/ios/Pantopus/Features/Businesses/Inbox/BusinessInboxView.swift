@@ -110,9 +110,11 @@ public struct BusinessInboxView: View {
         VStack(spacing: Spacing.s0) {
             sectionToggle
             if let failure = viewModel.refreshFailure, viewModel.section == .messages {
-                Button(failure) { Task { await viewModel.refresh() } }
-                    .font(Theme.Font.caption)
-                    .padding(Spacing.s3)
+                Button { Task { await viewModel.refresh() } } label: {
+                    Text(failure).pointerHighlight(outset: Spacing.s2)
+                }
+                .font(Theme.Font.caption)
+                .padding(Spacing.s3)
             }
             stateBody(beside: beside)
         }
@@ -159,6 +161,7 @@ public struct BusinessInboxView: View {
                 RoundedRectangle(cornerRadius: Radii.pill, style: .continuous)
                     .stroke(selected ? Theme.Color.business : Theme.Color.appBorder, lineWidth: 1)
             )
+            .pointerLift(cornerRadius: Radii.pill)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -179,10 +182,13 @@ public struct BusinessInboxView: View {
                         BusinessInboxRoomCard(room: room, isOpen: beside && openedRoom?.id == room.id) {
                             open(room, beside: beside)
                         }
+                        .listKeyHighlight(room.id)
                     }
                     if viewModel.canLoadMore {
-                        Button(viewModel.isLoadingMore ? "Loading…" : "Load more messages") {
+                        Button {
                             Task { await viewModel.loadMore() }
+                        } label: {
+                            Text(viewModel.isLoadingMore ? "Loading…" : "Load more messages").pointerHighlight(outset: Spacing.s2)
                         }
                         .disabled(viewModel.isLoadingMore || viewModel.isRefreshingRooms)
                         .padding(Spacing.s3)
@@ -193,18 +199,21 @@ public struct BusinessInboxView: View {
             }
             .refreshable { await viewModel.refresh() }
             .accessibilityIdentifier("businessInbox.messagesList")
+            .listKeys(rooms, opened: openedRoom?.id) { open($0, beside: beside) }
         case let .loadedMentions(mentions):
             ScrollView {
                 LazyVStack(spacing: Spacing.s2) {
                     mentionsHeaderBanner
                     ForEach(mentions) { mention in
                         mentionRow(mention, beside: beside)
+                            .listKeyHighlight(mention.id)
                     }
                 }
                 .padding(Spacing.s4)
             }
             .refreshable { await viewModel.refresh() }
             .accessibilityIdentifier("businessInbox.mentionsList")
+            .listKeys(mentions, opened: openedPost?.id) { open($0, beside: beside) }
         case .empty:
             let asksToVerify = viewModel.section == .mentions && viewModel.verificationRequired
             if asksToVerify, isNew, WideLayout.isBigScreen {

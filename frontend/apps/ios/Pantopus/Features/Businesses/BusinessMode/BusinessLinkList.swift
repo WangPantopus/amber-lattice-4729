@@ -44,6 +44,7 @@ struct BusinessLinkList: View {
                 ) {
                     ForEach(links) { link in
                         tile(link)
+                            .listKeyHighlight(link.id)
                     }
                 }
                 .padding(Spacing.s4)
@@ -56,11 +57,24 @@ struct BusinessLinkList: View {
                             line: link.line,
                             identifier: identifier(of: link)
                         ) { onOpen(link) }
+                            .listKeyHighlight(link.id)
                     }
                 }
                 .padding(Spacing.s4)
             }
         }
+        .listKeys(links, columns: columns) { onOpen($0) }
+    }
+
+    /// How many tiles lie side by side in a list this wide.
+    private func columns(in width: CGFloat) -> Int {
+        guard !dynamicTypeSize.isAccessibilitySize else { return 1 }
+        return WideLayout.gridColumnCount(
+            width: width - 2 * Spacing.s4,
+            phone: 1,
+            minimum: Self.narrowestTile,
+            spacing: Spacing.s3
+        )
     }
 
     private func identifier(of link: BusinessLink) -> String {
@@ -72,6 +86,7 @@ struct BusinessLinkList: View {
             words(of: link)
                 .background(Theme.Color.appSurface, in: RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
                 .overlay(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous).stroke(Theme.Color.appBorder, lineWidth: 1))
+                .pointerCardHover()
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain)

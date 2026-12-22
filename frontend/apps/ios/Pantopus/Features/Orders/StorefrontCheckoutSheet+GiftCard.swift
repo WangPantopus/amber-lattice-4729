@@ -104,6 +104,7 @@ extension StorefrontCheckoutSheet {
                                 .scaledFont(13.5, weight: .semibold)
                                 .foregroundStyle(Theme.Color.business)
                         }
+                        .pointerHighlight(outset: 6)
                         .hitArea(horizontal: 6, vertical: 12)
                     }
                     .buttonStyle(.plain)
