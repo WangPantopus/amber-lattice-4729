@@ -362,7 +362,7 @@ struct ReinventedPulseList: View {
     static func status(of card: PulsePostCardContent) -> String {
         card.story?.topic ?? card.postKind.line(
             answers: card.commentCount,
-            wantToGo: card.reaction.signals?.count(of: .wantToGo) ?? 0,
+            wantToGo: card.reaction.signals.map { PostSignalStore.shared.shown($0).count(of: .wantToGo) } ?? 0,
             going: card.reaction.likeCount
         )
     }
