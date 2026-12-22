@@ -1056,6 +1056,14 @@ const guestKeepToken = (mailId) => cardLinkToken(mailId, 'card-guest-keep');
 /** A card made before signing up, whoever has it now. */
 const isGuestCard = (mail) => mail?.mail_extracted?.card?.guest === true;
 
+// Characters that show nothing, or turn the text after them around. The names typed on a guest card go into its link's
+// preview, so its words keep none of them (the joiner inside an emoji family stays), and words nobody can see are none.
+const UNSEEN = /[\u200b\u202a-\u202e\u2060-\u2064\u2066-\u2069\ufeff]/g;
+function seenText(text) {
+  const seen = typeof text === 'string' ? text.replace(UNSEEN, '') : '';
+  return /[\p{L}\p{N}\p{P}\p{S}]/u.test(seen) ? seen : '';
+}
+
 // Nobody stands behind the words on a guest card, so it can't carry a way to reach anyone: a web or email address, or
 // a phone number. Endings that are also words ("Miss you.Me too") count only with a path after them.
 const GUEST_REACH = [
@@ -1449,7 +1457,7 @@ module.exports = {
   REPLY_TAG, REPLY_SUBJECT, isReply, replyRowId, replyDigest, replyView, uuidOf,
   CARD_TAG, MESSAGE_LIMIT, SUBJECT, SEALED_NOTE, SEASON, COLLECTIONS, OPENING, DESIGNS, pickACardDesign, listedCredit, PERSON_ARRIVALS, EMAIL_ARRIVALS,
   EMAIL_ARRIVALS_ALL, PERSON_ARRIVALS_ALL, TO_NAME_LIMIT, cleanToName,
-  guestLinkCode, isGuestCode, guestKeepToken, isGuestCard, guestCanReach,
+  guestLinkCode, isGuestCode, guestKeepToken, isGuestCard, seenText, guestCanReach,
   PHOTO_CARD, isPhotoCardDesign, photoCardControls, photoCardShape, cleanFront, photoCardMood, frontOf, designOf, joinedFor,
   THANK_YOU, isThankYouDesign, isThankYou, thankYouOpen, thankYouSendable, sendingOpen, thankYouControls, thankYouPublic,
   kindFields, cardWords, subjectOf, replySubjectOf, collectionOf, pictureDesign, sendThankYou,

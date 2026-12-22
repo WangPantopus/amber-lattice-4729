@@ -30,7 +30,7 @@ A stranger who pressed "Send this card — free" met ten screens, nine fields an
 
 **The pictures.** Where a person picks a card, every picture made with AI says "Picture made with AI", in the line that names a museum painting's artist. The server sends it, so the phone apps already in the stores show it too. A card someone was sent doesn't carry the label.
 
-**For members.** A card by link ends on "Send the link", with Done beside it (web; the phones follow).
+**For members.** A card by link ends on "Send the link", with Done beside it (web; the phones follow). For both, the addressed envelope stays on the table until the link is shared, and leaves then: before, it flew off as if it had been sent.
 
 **Counting.** The admin Funnel page now shows the steps before a send: Looked, Wrote, Sealed, Handed on, Opened.
 
@@ -41,7 +41,7 @@ Nobody stands behind a card made without an account, so:
 - it carries no photo, voice, web address, email address or phone number (`holidayCards.guestCanReach`);
 - its page says the sender typed their own name and that Pantopus hasn't checked it;
 - anyone with the link can report it without signing in, which closes it at once for everyone and emails the admins;
-- a network can make 30 an hour, and everyone together 1,500;
+- a network can make 60 an hour, and everyone together 1,500;
 - it is never indexed or cached, its link sends no referrer, and it stops working after 90 days.
 
 `CARD_GUEST_SEND=0` on the server turns off making new ones; cards already made keep opening. It counts only while `CARD_IMPROVEMENTS` and `CARD_GUEST_OPEN` are on.

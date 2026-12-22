@@ -14,7 +14,7 @@ import Link from 'next/link';
 import * as api from '@pantopus/api';
 import type { CardSignature } from '@pantopus/api';
 import { confirmStore } from '@/components/ui/confirm-store';
-import { cardPicture, firstNameOf, WAX } from './cardArt';
+import { cardPicture, WAX } from './cardArt';
 import CardBack, { writingStyle } from './CardBack';
 import CardFlip from './CardFlip';
 import { PaperFront, useNoteFit } from './CardPaper';
@@ -36,6 +36,10 @@ const THANKS_OPENERS = ['Thank you for ', 'It meant a lot that ', 'Every time I 
 
 const letters = (text: string) => [...text].length;
 const clip = (text: string, most: number) => [...text].slice(0, most).join('');
+/** A name short enough for a button. */
+const brief = (name: string) => (letters(name) > 26 ? `${clip(name, 25).trimEnd()}…` : name);
+/** The name as the card prints it: whole, as it was typed (firstNameOf leaves words joined this way alone). */
+const asSigned = (name: string) => name.trim().replace(/\s+/g, '\u00a0');
 const said = (error: unknown): string | null => {
   const answer = error as { message?: unknown; statusCode?: number; data?: { error?: unknown } } | null;
   return typeof answer?.data?.error === 'string' ? answer.data.error : null;
@@ -74,6 +78,8 @@ export default function GuestCardMaker({ design, table, year, mailedOn, words, a
   const [sealing, setSealing] = useState(false);
   const [made, setMade] = useState<MadeCard | null>(null);
   const [handed, setHanded] = useState<string | null>(null);
+  // Shared from the last screen (a copied link may never be pasted): the envelope leaves the table.
+  const [went, setWent] = useState(false);
   // One per card: every try to seal this card carries it, so a lost answer never makes two.
   const requestId = useRef<string | null>(null);
   const counted = useRef(false);
@@ -131,6 +137,7 @@ export default function GuestCardMaker({ design, table, year, mailedOn, words, a
     keepFromName(from.trim());
     api.recordFunnelEvent('card_table_reached');
     setHanded(null);
+    setWent(false);
     setSealing(true);
   };
 
@@ -156,9 +163,10 @@ export default function GuestCardMaker({ design, table, year, mailedOn, words, a
     if (!made) return;
     const how = await handOn(made.link, shareWords(thanks, made.to), copyOnly);
     if (how === 'shared' || how === 'copied') {
-      markHandedOn(made.id);
+      markHandedOn(made.id, how);
       api.recordFunnelEvent('card_link_shared', { how: how === 'shared' ? 'share' : 'copy' });
     }
+    if (how === 'shared') setWent(true);
     if (how === 'copied') setHanded(`Link copied. Paste it in a message${made.to ? ` to ${made.to}` : ''}.`);
     else if (how === 'shared') setHanded('They can open it right away, in any browser.');
     else if (how === 'failed') setHanded('Couldn’t copy it from here. Press and hold the link to copy it.');
@@ -204,14 +212,14 @@ export default function GuestCardMaker({ design, table, year, mailedOn, words, a
             )}
             back={(
               <CardStripContext.Provider value={strip}>
-              <CardBack number={design.number} paper={design.paper} fromName={from.trim() || '…'} year={year} signature={signature}>
+              <CardBack number={design.number} paper={design.paper} fromName={asSigned(from) || '…'} year={year} signature={signature}>
                 <label htmlFor="guest-card-note" className="sr-only">Your note on the back of the card</label>
                 <textarea
                   ref={box}
                   id="guest-card-note"
                   value={note}
                   onChange={(event) => write(event.target.value)}
-                  placeholder={who ? `Dear ${firstNameOf(who)},` : 'Write here…'}
+                  placeholder={who ? `Dear ${who},` : 'Write here…'}
                   aria-invalid={problem?.field === 'note' || undefined}
                   className="h-full w-full resize-none border-0 bg-transparent p-0 placeholder:text-[#2c4a8a]/45 focus:outline-none focus:ring-0"
                   style={noteStyle}
@@ -295,7 +303,7 @@ export default function GuestCardMaker({ design, table, year, mailedOn, words, a
         <CardTable
           card={{ ...table, signature }}
           note={note.trim()}
-          fromName={from.trim()}
+          fromName={asSigned(from)}
           toName={who || 'Someone special'}
           improved
           closeLabel={made ? 'Done' : 'Back to writing'}
@@ -303,18 +311,20 @@ export default function GuestCardMaker({ design, table, year, mailedOn, words, a
           sendMoment={{
             firstName: who || 'whoever opens your link',
             onSeal: send,
-            goneWords: 'Your card is ready.',
+            stays: !went,
+            goneWords: went ? `On its way${made?.to ? ` to ${made.to}` : ''}.` : 'Your card is ready.',
             gone: made ? (
               <>
                 <p data-testid="guestCardNext">{handed ?? `Now send it${made.to ? ` to ${made.to}` : ''}. It isn’t on its way until you do.`}</p>
                 <div data-row>
-                  {share ? <button type="button" data-strong onClick={() => { void pass(false); }} data-testid="guestCardShare">{made.to ? `Send it to ${clip(made.to, 18)}` : 'Send the link'}</button> : null}
-                  <button type="button" data-strong={share ? undefined : true} onClick={() => { void pass(true); }} data-testid="guestCardCopy">Copy link</button>
+                  {went ? <button type="button" data-strong onClick={another} data-testid="guestCardAnother">Same card for someone else</button> : null}
+                  {share ? <button type="button" data-strong={went ? undefined : true} onClick={() => { void pass(false); }} data-testid="guestCardShare">{went ? 'Send it again' : made.to ? `Send it to ${brief(made.to)}` : 'Send the link'}</button> : null}
+                  <button type="button" data-strong={share || went ? undefined : true} onClick={() => { void pass(true); }} data-testid="guestCardCopy">Copy link</button>
                 </div>
                 <p data-testid="guestCardLink" style={{ userSelect: 'text', WebkitUserSelect: 'text' }}>{plainLink(made.link)}</p>
                 <div data-row>
                   <a href={made.link} target="_blank" rel="noreferrer" data-testid="guestCardSee">See it as they will</a>
-                  <button type="button" onClick={another} data-testid="guestCardAnother">Same card for someone else</button>
+                  {went ? null : <button type="button" onClick={another} data-testid="guestCardAnother">Same card for someone else</button>}
                   <button type="button" onClick={() => { void takeBack(); }} data-testid="guestCardTakeBack">Take it back</button>
                 </div>
               </>
@@ -337,15 +347,26 @@ async function takeBackMade(card: MadeCard): Promise<boolean> {
   try {
     await api.mailCompose.takeBackGuestCard(card.id, card.keep);
   } catch (error) {
-    const status = (error as { statusCode?: number } | null)?.statusCode;
-    // Saved to a mailbox, taken back or reported meanwhile: there is nothing here to keep either way.
-    if (status !== 404 && status !== 409) {
-      await confirmStore.open({ title: 'Couldn’t take it back', description: 'Check your connection and try again.', confirmLabel: 'OK' });
+    // 404: the server has no such card any more, so there is nothing here to keep. Anything else is said in its words
+    // (someone saved it to their mailbox: it's theirs now), and the card stays in the list.
+    if ((error as { statusCode?: number } | null)?.statusCode !== 404) {
+      await confirmStore.open({ title: 'It wasn’t taken back', description: said(error) ?? 'Check your connection and try again.', confirmLabel: 'OK' });
       return false;
     }
   }
   forgetMadeCard(card.id);
   return true;
+}
+
+const HANDED = { shared: 'Link sent', copied: 'Link copied' } as const;
+/** Asks before the links and take-back keys go: nothing else holds them. */
+async function forgetAll(): Promise<void> {
+  const yes = await confirmStore.open({
+    title: 'Forget these cards on this device?',
+    description: 'Links you’ve sent keep working. You won’t be able to send them again or take a card back.',
+    confirmLabel: 'Forget them',
+  });
+  if (yes) forgetMadeCards();
 }
 
 /** The cards made on this device, each with its link again. Nothing shows until there is one. */
@@ -362,7 +383,7 @@ export function CardsMadeHere() {
   const pass = async (card: MadeCard) => {
     const how = await handOn(card.link, shareWords(card.design.startsWith('thank-you'), card.to));
     if (how !== 'shared' && how !== 'copied') return;
-    markHandedOn(card.id);
+    markHandedOn(card.id, how);
     setCopied(how === 'copied' ? card.id : null);
     api.recordFunnelEvent('card_link_shared', { how: how === 'shared' ? 'share' : 'copy' });
   };
@@ -376,16 +397,16 @@ export function CardsMadeHere() {
             <img src={cardPicture(card.design, 'thumb')} alt="" loading="lazy" />
             <span className={styles.madeWords}>
               <b>{card.to ? `For ${card.to}` : 'A card'}</b>
-              <span>{card.handedOn ? 'Link sent' : 'Not sent yet'}</span>
+              <span>{card.handedOn ? HANDED[card.handedOn] : 'Not sent yet'}</span>
             </span>
-            <button type="button" className={styles.ghost} onClick={() => { void pass(card); }}>{copied === card.id ? 'Copied' : card.handedOn ? 'Send again' : 'Send it'}</button>
+            <button type="button" className={styles.ghost} onClick={() => { void pass(card); }}>{copied === card.id ? 'Copied' : card.handedOn === 'shared' ? 'Send again' : 'Send it'}</button>
             <button type="button" className={styles.ghost} onClick={() => { void takeBackMade(card); }} aria-label={`Take back the card${card.to ? ` for ${card.to}` : ''}`}>Take back</button>
           </li>
         ))}
       </ul>
       <p>
         {cards.length > 3 && !all ? <button type="button" onClick={() => setAll(true)}>See all {cards.length}</button> : null}
-        <button type="button" onClick={forgetMadeCards}>Forget these on this device</button>
+        <button type="button" onClick={() => { void forgetAll(); }}>Forget these on this device</button>
       </p>
     </section>
   );

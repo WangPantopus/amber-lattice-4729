@@ -12,8 +12,8 @@ export type MadeCard = {
   to: string;
   /** When it was made (ms). */
   at: number;
-  /** Its link was shared or copied from here. */
-  handedOn?: boolean;
+  /** Its link was shared from here, or only copied (which may never have been pasted). */
+  handedOn?: 'shared' | 'copied';
 };
 
 const KEY = 'pantopus:cards-made-here';
@@ -46,7 +46,8 @@ function write(cards: MadeCard[]) {
 }
 
 export const keepMadeCard = (card: MadeCard) => write([card, ...cardsMadeHere().filter((m) => m.id !== card.id)]);
-export const markHandedOn = (id: string) => write(cardsMadeHere().map((m) => (m.id === id ? { ...m, handedOn: true } : m)));
+export const markHandedOn = (id: string, how: 'shared' | 'copied') =>
+  write(cardsMadeHere().map((m) => (m.id === id && m.handedOn !== 'shared' ? { ...m, handedOn: how } : m)));
 export const forgetMadeCard = (id: string) => write(cardsMadeHere().filter((m) => m.id !== id));
 export const forgetMadeCards = () => write([]);
 

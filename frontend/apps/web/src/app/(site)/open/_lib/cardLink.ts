@@ -86,7 +86,8 @@ export const cardLink = cache(async (mailId: string, token: string): Promise<Car
     const answer = await response.json() as { mail?: { senderName?: string; card?: Card | null }; card?: Card | null };
     const card = answer.mail?.card || answer.card;
     if (!card) return null;
-    const sender = answer.mail?.senderName;
+    // "Someone nearby" is the server's word for a sender whose account and name are gone.
+    const sender = answer.mail?.senderName === 'Someone nearby' ? null : answer.mail?.senderName;
     return {
       names: { to: card.to_name?.trim() || null, from: sender ? firstNameOf(sender) : null },
       thanks: card.kind === 'thank_you' ? { design: card.front?.design ?? null } : null,

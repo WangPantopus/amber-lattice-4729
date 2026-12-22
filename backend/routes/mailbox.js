@@ -3235,9 +3235,10 @@ router.post('/cards', verifyToken, validate(sendCardSchema), async (req, res) =>
 // their own name, "Report this card" without signing in (which closes it), and the limits here.
 const cardGuestSendOn = () => cardTableOn() && cardGuestSendEnabled();
 const CARD_GUEST_SEND_LIMIT = { error: 'That’s a lot of cards in one hour. Try again a little later, or sign in to send more now.', code: 'CARD_GUEST_SEND_LIMIT' };
-// By network address (a family on one Wi-Fi shares it), and all of them together, so a flood can't fill the store.
-const cardGuestSendNetworkLimiter = rateLimit({ windowMs: 60 * 60 * 1000, max: 30, keyGenerator: (req) => `guest-send:${clientIpKey(req)}`, message: CARD_GUEST_SEND_LIMIT });
-const cardGuestSendAllLimiter = rateLimit({ windowMs: 60 * 60 * 1000, max: 1500, keyGenerator: () => 'guest-send:all', message: CARD_GUEST_SEND_LIMIT });
+// By network address (a family on one Wi-Fi shares it, and so can many phones of one carrier), and all of them together,
+// so a flood can't fill the store. The second counts only cards that were made: refused ones can't use it up for others.
+const cardGuestSendNetworkLimiter = rateLimit({ windowMs: 60 * 60 * 1000, max: 60, keyGenerator: (req) => `guest-send:${clientIpKey(req)}`, message: CARD_GUEST_SEND_LIMIT });
+const cardGuestSendAllLimiter = rateLimit({ windowMs: 60 * 60 * 1000, max: 1500, skipFailedRequests: true, keyGenerator: () => 'guest-send:all', message: CARD_GUEST_SEND_LIMIT });
 const whileCardGuestSendOn = (req, res, next) => (cardGuestSendOn() ? next() : sendCardsOff(res));
 const guestCardSchema = Joi.object({
   design: Joi.string().max(64).required(),
@@ -3249,7 +3250,7 @@ const guestCardSchema = Joi.object({
   time_zone: Joi.string().allow('', null).max(64),
   request_id: Joi.string().uuid().required(),
   // The browser's random counting id (packages/api funnel): counts only.
-  anon_id: Joi.string().allow('', null).max(64),
+  anon_id: Joi.string().allow('', null).pattern(/^[A-Za-z0-9_-]+$/).max(64),
 });
 const guestZone = (zone) => {
   try { return zone && Intl.DateTimeFormat('en-US', { timeZone: zone }) ? zone : mailDelivery.FALLBACK_TIME_ZONE; } catch { return mailDelivery.FALLBACK_TIME_ZONE; }
@@ -3265,22 +3266,24 @@ function checkGuestCard(body, now) {
   if (thankYou ? holidayCards.thankYouSendable(design.id, zone, now) !== 'open' : !holidayCards.seasonOpen(zone, now)) {
     return refuse(410, thankYou ? 'Thank-you cards aren’t open right now.' : 'Christmas cards are done for this year.', 'CARDS_CLOSED');
   }
-  const message = cardNote(body.message);
+  const message = cardNote(holidayCards.seenText(body.message));
   if (!message) return refuse(400, 'Write a few words on the back of the card.', 'CARD_MESSAGE_EMPTY');
   if ([...message].length > holidayCards.MESSAGE_LIMIT) {
     return refuse(400, `Keep the note to ${holidayCards.MESSAGE_LIMIT} letters.`, 'CARD_MESSAGE_TOO_LONG');
   }
-  const from = holidayCards.cleanToName(body.from_name);
+  const from = holidayCards.cleanToName(holidayCards.seenText(body.from_name));
   if (from.refusal) return refuse(400, `Keep your name to ${holidayCards.TO_NAME_LIMIT} letters.`, 'CARD_FROM_NAME_TOO_LONG');
   if (!from.name) return refuse(400, 'Add your name, so they know who it’s from.', 'CARD_FROM_NAME_EMPTY');
-  const to = holidayCards.cleanToName(body.to_name);
+  const to = holidayCards.cleanToName(holidayCards.seenText(body.to_name));
   if (to.refusal) return refuse(400, `Keep the name on the envelope to ${holidayCards.TO_NAME_LIMIT} letters.`, 'CARD_TO_NAME_TOO_LONG');
   if ([message, from.name, to.name].some(holidayCards.guestCanReach)) {
     return refuse(400, 'Leave out web addresses, emails and phone numbers. To add one, sign in and send your card from there.', 'CARD_GUEST_NO_LINKS');
   }
   const signed = holidayCards.cleanSignature(body.signature);
   if (signed.refusal) return refuse(400, 'Your signature didn’t come through. Sign again, or leave your name typed.', signed.refusal);
-  return { design, message, fromName: from.name, toName: to.name, signature: signed.signature };
+  // Printed as it was typed ("Aunt Lin", "Your neighbors"): a no-break space holds the words together where the apps
+  // shorten a member's full name to the first ("Ana Reyes" is signed Ana).
+  return { design, message, fromName: from.name.replace(/ /g, '\u00a0'), toName: to.name, signature: signed.signature };
 }
 
 const guestCardAnswer = (mail, now) => ({ card: holidayCards.sentSummary(mail, now),
@@ -3376,9 +3379,17 @@ router.post('/cards/guest/:id/take-back', cardGuestSendNetworkLimiter, validate(
     const { data, error } = await supabaseAdmin.from('Mail').update({ escrow_status: 'withdrawn' })
       .eq('id', id).eq('escrow_status', 'pending').contains('mail_extracted', { card: { guest: true } }).select('id');
     if (error) throw new Error(error.message);
-    if (!data?.length) return res.status(409).json({ error: 'They already have your card.', code: 'CARD_ALREADY_SENT' });
-    void recordFunnelEvent('card_taken_back', { meta: { via: 'link', guest: true } });
-    return res.json({ taken_back: true });
+    if (data?.length) {
+      void recordFunnelEvent('card_taken_back', { meta: { via: 'link', guest: true } });
+      return res.json({ taken_back: true });
+    }
+    // Its link is dead already (taken back before, reported, or past its 90 days), which is what was asked for. A card
+    // someone saved to their mailbox is theirs.
+    const { data: now, error: readError } = await supabaseAdmin.from('Mail').select('escrow_status').eq('id', id).maybeSingle();
+    if (readError) throw new Error(readError.message);
+    if (['withdrawn', 'expired'].includes(now?.escrow_status)) return res.json({ taken_back: true });
+    if (!now) return res.status(404).json({ error: 'This card isn’t here any more.', code: 'CARD_NOT_FOUND' });
+    return res.status(409).json({ error: 'Someone already saved this card to their mailbox, so it can’t be taken back.', code: 'CARD_ALREADY_SENT' });
   } catch (err) {
     logger.error('Guest card take-back error', { error: err.message, mailId: id });
     return res.status(503).json({ error: 'Couldn’t take your card back just now. Try again in a moment.', code: 'CARD_UNAVAILABLE' });
