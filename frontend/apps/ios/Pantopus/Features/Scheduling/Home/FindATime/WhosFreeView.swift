@@ -145,6 +145,7 @@ struct WhosFreeView: View {
                     FindATimeSecondaryButton(title: "Try next week", icon: .chevronRight) {
                         viewModel.setViewMode(.week)
                     }
+                    .padBottomActionWidth()
                 } else {
                     footnote
                 }

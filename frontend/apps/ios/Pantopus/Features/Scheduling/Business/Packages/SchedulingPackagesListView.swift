@@ -29,8 +29,8 @@ struct SchedulingPackagesListView: View {
                 }
             })
             content
-                .keepsWideColumnsWidth()
         }
+        .cardGridScreen()
         .background(Theme.Color.appBg)
         .navigationBarBackButtonHidden(true)
         .task { await model.load() }
@@ -62,13 +62,13 @@ struct SchedulingPackagesListView: View {
                 if model.filter == .active { intro }
                 if let actionError = model.actionError {
                     PkgNote(tone: .error, icon: .alertTriangle, text: actionError)
-                        .overLeadingColumn()
+                        .overColumnsReadingWidth()
                         .accessibilityIdentifier("packagesListActionError")
                 }
                 stateForFilter
                 Color.clear.frame(height: Spacing.s8)
             }
-            .padding(.horizontal, Spacing.s4)
+            .wideColumnsMargins()
             .padding(.top, Spacing.s3)
         }
         .refreshable { await model.refresh() }
@@ -117,7 +117,7 @@ struct SchedulingPackagesListView: View {
             .foregroundStyle(Theme.Color.appTextSecondary)
             .fixedSize(horizontal: false, vertical: true)
             .padding(.horizontal, Spacing.s1)
-            .overLeadingColumn()
+            .overColumnsReadingWidth()
     }
 
     // MARK: Empty / gate
@@ -131,7 +131,7 @@ struct SchedulingPackagesListView: View {
             tint: model.theme.accentBg,
             accent: model.accent
         )
-        // The list keeps the open Duo's whole width; the note and its button keep the reading width, centered.
+        // The list keeps the whole window; the note and its button keep the reading width, centered.
         .readableWidth()
         .frame(maxWidth: .infinity)
         .padding(.top, Spacing.s10)
@@ -222,7 +222,7 @@ struct SchedulingPackagesListView: View {
                     .padding(.vertical, 13)
                 }
             }
-            .padding(.horizontal, Spacing.s4)
+            .wideColumnsMargins()
             .padding(.top, Spacing.s3)
         }
     }
@@ -230,18 +230,16 @@ struct SchedulingPackagesListView: View {
 
 // MARK: - Cards
 
-/// The packages: the rows of one card on phones; on a big screen a card each, two across where the window holds two
-/// phone-wide columns.
+/// The packages: the rows of one card on phones; on a big screen a card each, as many across as fit.
 private struct PackageCards<Item: Identifiable, Row: View>: View {
     let items: [Item]
     @ViewBuilder let row: (Item) -> Row
 
     var body: some View {
         if WideLayout.isBigScreen {
-            WideColumns {
-                ForEach(Array(items.enumerated()), id: \.element.id) { index, item in
+            SchedulingCardGrid(spacing: Spacing.s3) {
+                ForEach(items) { item in
                     PkgRowCard { row(item) }
-                        .schedulingSection(index.isMultiple(of: 2) ? .leading : .trailing, order: index, spacing: Spacing.s3)
                 }
             }
         } else {

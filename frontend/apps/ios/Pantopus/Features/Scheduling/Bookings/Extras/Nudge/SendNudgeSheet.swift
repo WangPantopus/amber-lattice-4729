@@ -171,13 +171,14 @@ struct SendNudgeSheet: View {
                     .font(.system(size: 16.5, weight: .bold))
                     .foregroundStyle(Theme.Color.appText)
             }
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .centeredClearOfFold()
 
             VStack {
                 Spacer()
                 sentToast
                     .padding(.horizontal, Spacing.s4)
                     .padding(.bottom, Spacing.s8)
+                    .besideFold()
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)

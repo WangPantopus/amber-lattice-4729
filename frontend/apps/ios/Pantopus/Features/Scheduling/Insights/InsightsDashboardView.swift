@@ -34,6 +34,8 @@ struct InsightsDashboardView: View {
             })
             content
         }
+        // On the whole screen, loading too, so nothing changes place when the page arrives.
+        .wideColumnsScreen()
         .background(Theme.Color.appBg)
         .navigationBarBackButtonHidden(true)
         .task { await model.load() }
@@ -84,7 +86,6 @@ struct InsightsDashboardView: View {
             .padding(.top, Spacing.s3)
         }
         .refreshable { await model.refresh() }
-        .wideColumnsScreen()
     }
 
     // MARK: Tiles

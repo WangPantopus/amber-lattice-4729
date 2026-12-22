@@ -31,6 +31,7 @@ struct FindATimeSuggestedView: View {
 
     var body: some View {
         content
+            .wideColumnsScreen()
             .background(Theme.Color.appBg)
             .navigationTitle("Suggested times")
             .navigationBarTitleDisplayMode(.inline)
@@ -132,7 +133,7 @@ struct FindATimeSuggestedView: View {
                     .foregroundStyle(Theme.Color.appTextSecondary)
             }
         }
-        .padding(.horizontal, Spacing.s3)
+        .wideColumnsMargins(Spacing.s3)
         .padding(.vertical, Spacing.s2)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(Theme.Color.appSurface)
@@ -160,7 +161,9 @@ struct FindATimeSuggestedView: View {
                             slotRow(slot, pickedBeside: beside ? slot.id == picked?.id : nil)
                         }
                     }
-                    .padding(Spacing.s3)
+                    // Beside the picked time the two columns keep the page's margins.
+                    .padding(.horizontal, beside ? Spacing.s0 : Spacing.s3)
+                    .padding(.vertical, Spacing.s3)
                 }
             } panel: {
                 if let picked {
@@ -251,10 +254,7 @@ struct FindATimeSuggestedView: View {
         FindATimeSecondaryButton(title: "Send proposal to members", icon: .send, isLoading: viewModel.isActing) {
             await viewModel.sendProposal()
         }
-        // On an iPad the buttons keep a button's width; half folded like a book, they sit beside the Duo's fold.
-        .padBottomActionWidth()
-        .besideFold()
-        .padding(.horizontal, Spacing.s3)
+        .dockedAction(margin: Spacing.s3)
         .padding(.top, Spacing.s2)
         .padding(.bottom, Spacing.s3)
         .background(.ultraThinMaterial)
@@ -278,7 +278,8 @@ struct FindATimeSuggestedView: View {
                         }
                     }
                 }
-                .padding(Spacing.s3)
+                .wideColumnsMargins(Spacing.s3)
+                .padding(.vertical, Spacing.s3)
             }
         }
         .safeAreaInset(edge: .bottom) { sendProposalBar }
@@ -310,6 +311,7 @@ struct FindATimeSuggestedView: View {
             FindATimePrimaryButton(title: "Book it", icon: .check, isLoading: viewModel.isActing) {
                 await viewModel.book(slot)
             }
+            .padBottomActionWidth()
         }
         .padding(Spacing.s4)
         .frame(maxWidth: .infinity)
@@ -349,6 +351,7 @@ struct FindATimeSuggestedView: View {
                         showEdit = true
                     }
                 }
+                .centeredNoteWidth()
                 .padding(.top, Spacing.s2)
             }
             .padding(Spacing.s6)
@@ -384,6 +387,7 @@ struct FindATimeSuggestedView: View {
                     }
                 }
             }
+            .centeredNoteWidth()
             .padding(.top, Spacing.s2)
         }
         .padding(Spacing.s6)
@@ -412,6 +416,7 @@ struct FindATimeSuggestedView: View {
                 }
             }
             FindATimePrimaryButton(title: "Back to calendar", icon: .home) { dismiss() }
+                .centeredNoteWidth()
                 .padding(.top, Spacing.s2)
         }
         .padding(Spacing.s6)
@@ -434,26 +439,36 @@ struct FindATimeSuggestedView: View {
                             .foregroundStyle(Theme.Color.appTextSecondary)
                     }
                     .padding(.vertical, Spacing.s3)
-                    ForEach(0..<4, id: \.self) { _ in
-                        VStack(alignment: .leading, spacing: Spacing.s2) {
-                            Shimmer(width: 150, height: 12, cornerRadius: Radii.xs)
-                            HStack(spacing: Spacing.s2) {
-                                Shimmer(width: 56, height: 20, cornerRadius: Radii.lg)
-                                Shimmer(width: 50, height: 9, cornerRadius: Radii.xs)
-                            }
+                    // The times on the left and the picked one on the right, where the window holds both.
+                    WideColumns {
+                        ForEach(0..<4, id: \.self) { index in
+                            composingRow.schedulingSection(.leading, order: index, spacing: Spacing.s2)
                         }
-                        .padding(Spacing.s3)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .background(Theme.Color.appSurface)
-                        .clipShape(RoundedRectangle(cornerRadius: Radii.xl, style: .continuous))
-                        .overlay {
-                            RoundedRectangle(cornerRadius: Radii.xl, style: .continuous)
-                                .strokeBorder(Theme.Color.appBorder, lineWidth: 1)
-                        }
+                        SchedulingSplitOnly { Shimmer(height: 240, cornerRadius: Radii.xl) }
+                            .schedulingSection(.trailing, order: 4, isFirst: true)
                     }
                 }
-                .padding(Spacing.s3)
+                .wideColumnsMargins(Spacing.s3)
+                .padding(.vertical, Spacing.s3)
             }
+        }
+    }
+
+    private var composingRow: some View {
+        VStack(alignment: .leading, spacing: Spacing.s2) {
+            Shimmer(width: 150, height: 12, cornerRadius: Radii.xs)
+            HStack(spacing: Spacing.s2) {
+                Shimmer(width: 56, height: 20, cornerRadius: Radii.lg)
+                Shimmer(width: 50, height: 9, cornerRadius: Radii.xs)
+            }
+        }
+        .padding(Spacing.s3)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(Theme.Color.appSurface)
+        .clipShape(RoundedRectangle(cornerRadius: Radii.xl, style: .continuous))
+        .overlay {
+            RoundedRectangle(cornerRadius: Radii.xl, style: .continuous)
+                .strokeBorder(Theme.Color.appBorder, lineWidth: 1)
         }
     }
 

@@ -518,14 +518,13 @@ struct PkgGhostButton: View {
 
 /// Blurred bottom dock (top hairline) hosting one or more action buttons.
 struct PkgDock<Content: View>: View {
+    /// The buttons belong to the page's trailing column, where the page is in two (`dockedAction`).
+    var underTrailingColumn = false
     @ViewBuilder var content: Content
 
     var body: some View {
         HStack(spacing: Spacing.s2) { content }
-            // On an iPad the buttons keep a button's width; half folded like a book, they sit beside the Duo's fold.
-            .padBottomActionWidth()
-            .besideFold()
-            .padding(.horizontal, 14)
+            .dockedAction(margin: 14, underTrailingColumn: underTrailingColumn)
             .padding(.top, 10)
             .padding(.bottom, 22)
             .background(.ultraThinMaterial)

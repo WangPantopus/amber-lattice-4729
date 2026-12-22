@@ -33,6 +33,7 @@ struct WeeklyHoursEditorView: View {
 
     var body: some View {
         content
+            .wideColumnsScreen()
             .background(Theme.Color.appBg)
             .navigationTitle(formTitle)
             .navigationBarTitleDisplayMode(.inline)
@@ -95,24 +96,27 @@ struct WeeklyHoursEditorView: View {
                 // default 20pt rhythm is looser than the availability frames.
                 VStack(alignment: .leading, spacing: Spacing.s3) {
                     AvailabilityHeaderPill()
-                    if viewModel.isUnset {
-                        CompositionGapCard()
-                        WeeklyHoursEmptyHero { viewModel.applyNineToFiveDefault() }
-                        linkGroup
-                    } else {
-                        if viewModel.allOff {
-                            NoHoursWarningCard { viewModel.applyNineToFiveDefault() }
-                        }
-                        // Where the form holds two phone-wide columns, the week's hours sit beside the name,
-                        // timezone and links; elsewhere one column in this order.
-                        WideColumns {
-                            nameGroup.schedulingSection(.trailing, order: 0, spacing: Spacing.s3)
-                            timezoneGroup.schedulingSection(.trailing, order: 1, spacing: Spacing.s3)
-                            weeklyHoursGroup.schedulingSection(.leading, order: 2, spacing: Spacing.s3)
-                            linkGroup.schedulingSection(.trailing, order: 3, spacing: Spacing.s3)
+                    // Where the form holds two phone-wide columns, the week's hours (or the start of them) sit beside
+                    // the name, timezone and links; elsewhere one column in this order.
+                    WideColumns {
+                        if viewModel.isUnset {
+                            CompositionGapCard().schedulingSection(.trailing, order: 0, spacing: Spacing.s3)
+                            WeeklyHoursEmptyHero { viewModel.applyNineToFiveDefault() }
+                                .schedulingSection(.leading, order: 1, spacing: Spacing.s3)
+                            linkGroup.schedulingSection(.trailing, order: 2, spacing: Spacing.s3)
+                        } else {
+                            if viewModel.allOff {
+                                NoHoursWarningCard { viewModel.applyNineToFiveDefault() }
+                                    .schedulingSection(.leading, order: 0, spacing: Spacing.s3)
+                            }
+                            nameGroup.schedulingSection(.trailing, order: 1, spacing: Spacing.s3, isFirst: !viewModel.allOff)
+                            timezoneGroup.schedulingSection(.trailing, order: 2, spacing: Spacing.s3)
+                            weeklyHoursGroup.schedulingSection(.leading, order: 3, spacing: Spacing.s3)
+                            linkGroup.schedulingSection(.trailing, order: 4, spacing: Spacing.s3)
                         }
                     }
                 }
+                .wideColumnsMargins(Spacing.s3)
             }
         )
     }
@@ -248,30 +252,43 @@ struct WeeklyHoursEditorView: View {
 
     // MARK: Loading
 
+    /// In the editor's columns: the week on the left, the name and the timezone on the right.
     private var loadingSkeleton: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: Spacing.s5) {
-                ForEach(0..<3, id: \.self) { _ in
-                    VStack(alignment: .leading, spacing: Spacing.s2) {
-                        Shimmer(width: 120, height: 12, cornerRadius: Radii.xs)
-                        VStack(spacing: Spacing.s3) {
-                            ForEach(0..<3, id: \.self) { _ in
-                                Shimmer(height: 20, cornerRadius: Radii.sm)
-                            }
-                        }
-                        .padding(Spacing.s4)
-                        .background(Theme.Color.appSurface)
-                        .clipShape(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
-                    }
-                    .padding(.horizontal, Spacing.s3)
+            WideColumns {
+                ForEach(0..<3, id: \.self) { index in
+                    WeeklyHoursLoadingGroup(isWeek: index == 2)
+                        .schedulingSection(index == 2 ? .leading : .trailing, order: index, spacing: Spacing.s5)
                 }
             }
+            .wideColumnsMargins(Spacing.s3)
             .padding(.vertical, Spacing.s4)
         }
     }
 
     private var saveErrorPresented: Binding<Bool> {
         Binding(get: { viewModel.saveError != nil }, set: { if !$0 { viewModel.saveError = nil } })
+    }
+}
+
+/// One card of the loading editor, under its overline. Where the editor is in two columns, the week's has a line for
+/// each day.
+private struct WeeklyHoursLoadingGroup: View {
+    let isWeek: Bool
+    @Environment(\.wideColumnsSplit) private var split
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: Spacing.s2) {
+            Shimmer(width: 120, height: 12, cornerRadius: Radii.xs)
+            VStack(spacing: Spacing.s3) {
+                ForEach(0..<(split && isWeek ? 7 : 3), id: \.self) { _ in
+                    Shimmer(height: 20, cornerRadius: Radii.sm)
+                }
+            }
+            .padding(Spacing.s4)
+            .background(Theme.Color.appSurface)
+            .clipShape(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
+        }
     }
 }
 

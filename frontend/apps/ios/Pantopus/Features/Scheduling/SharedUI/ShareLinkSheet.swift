@@ -121,7 +121,7 @@ public struct ShareLinkSheet: View {
         .background(Theme.Color.appSurface)
         .dismissesOnEscape()
         .accessibilityIdentifier("scheduling.shareLinkSheet")
-        .overlay(alignment: .bottom) { copiedToast }
+        .overlay(alignment: .bottom) { copiedToast.besideFold() }
         .task(id: url) { qrCG = Self.qrCGImage(url, size: Self.qrRenderSize) }
         .fullScreenCover(isPresented: $showQR) { qrFullScreen }
         .alert("Regenerate this link?", isPresented: $confirmRegenerate) {

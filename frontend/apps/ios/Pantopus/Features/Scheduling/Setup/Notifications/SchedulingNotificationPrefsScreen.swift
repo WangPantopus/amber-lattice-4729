@@ -41,6 +41,7 @@ struct SchedulingNotificationPrefsScreen: View {
             SetupTopBar(title: "Notifications", leading: .back, onLeading: { dismiss() })
             content
         }
+        .wideColumnsScreen()
         .background(Theme.Color.appBg)
         .navigationBarBackButtonHidden(true)
         .task { await model.load() }
@@ -67,8 +68,8 @@ struct SchedulingNotificationPrefsScreen: View {
     private var loadedBody: some View {
         ScrollView {
             VStack(spacing: Spacing.s0) {
-                if model.paused { pauseBanner }
-                if model.pushOff { pushOffNotice }
+                if model.paused { pauseBanner.overColumnsReadingWidth() }
+                if model.pushOff { pushOffNotice.overColumnsReadingWidth() }
 
                 sectionOverline("Scheduling & bookings")
 
@@ -81,6 +82,7 @@ struct SchedulingNotificationPrefsScreen: View {
                 }
                 Color.clear.frame(height: Spacing.s6)
             }
+            .wideColumnsMargins(Spacing.s3)
         }
         .background(Theme.Color.appBg)
     }
@@ -138,7 +140,7 @@ struct SchedulingNotificationPrefsScreen: View {
             Text(text.uppercased()).font(.system(size: 11, weight: .bold)).tracking(0.88).foregroundStyle(Theme.Color.appTextSecondary)
             Spacer()
         }
-        .padding(.horizontal, Spacing.s4).padding(.top, 18).padding(.bottom, Spacing.s2)
+        .padding(.horizontal, Spacing.s1).padding(.top, 18).padding(.bottom, Spacing.s2)
     }
 
     private var notifDivider: some View {
@@ -237,7 +239,6 @@ struct SchedulingNotificationPrefsScreen: View {
         .background(Theme.Color.warningBg)
         .clipShape(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
         .overlay(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous).stroke(Theme.Color.warningLight, lineWidth: 1))
-        .padding(.horizontal, Spacing.s3)
         .padding(.top, Spacing.s3)
     }
 
@@ -267,7 +268,6 @@ struct SchedulingNotificationPrefsScreen: View {
         .background(Theme.Color.errorBg)
         .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
         .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).stroke(Theme.Color.errorLight, lineWidth: 1))
-        .padding(.horizontal, Spacing.s3)
         .padding(.top, Spacing.s3)
     }
 
@@ -282,7 +282,7 @@ struct SchedulingNotificationPrefsScreen: View {
             }
         }
         .frame(maxWidth: .infinity)
-        .padding(.horizontal, Spacing.s4)
+        .padding(.horizontal, Spacing.s1)
         .padding(.top, 18)
     }
 }
@@ -437,7 +437,6 @@ struct NotifCategoryCard<Content: View>: View {
                     .padding(.top, Spacing.s2)
             }
         }
-        .padding(.horizontal, Spacing.s3)
     }
 
     private var header: some View {
@@ -498,14 +497,20 @@ private struct NotifSkeleton: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: Spacing.s0) {
-                Shimmer(width: 150, height: 11, cornerRadius: Radii.xs).padding(.horizontal, Spacing.s4).padding(.top, 18).padding(
+                Shimmer(width: 150, height: 11, cornerRadius: Radii.xs).padding(.horizontal, Spacing.s1).padding(.top, 18).padding(
                     .bottom,
                     Spacing.s2
                 )
-                ForEach(0..<2, id: \.self) { _ in
-                    Shimmer(height: 220, cornerRadius: Radii.lg).padding(.horizontal, Spacing.s3).padding(.bottom, 14)
+                // Beside each other where the two cards will be.
+                WideColumns {
+                    ForEach(0..<2, id: \.self) { index in
+                        Shimmer(height: 220, cornerRadius: Radii.lg)
+                            .schedulingSection(index == 0 ? .leading : .trailing, order: index, spacing: 14)
+                    }
                 }
+                .padding(.bottom, 14)
             }
+            .wideColumnsMargins(Spacing.s3)
         }
         .background(Theme.Color.appBg)
     }

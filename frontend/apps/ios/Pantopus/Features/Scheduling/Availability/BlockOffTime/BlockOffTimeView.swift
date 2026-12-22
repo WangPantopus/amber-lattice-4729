@@ -52,9 +52,9 @@ struct BlockOffTimeView: View {
                         AvailabilityLockFootnote(
                             text: "This time won't be offered for booking. It's private to you."
                         )
-                        .padding(.horizontal, Spacing.s3)
                     }
                 }
+                .padding(.horizontal, Spacing.s3)
             }
         )
         .offlineBanner(isOffline: !NetworkMonitor.shared.isOnline)
@@ -73,7 +73,6 @@ struct BlockOffTimeView: View {
             .tracking(0.8)
             .foregroundStyle(Theme.Color.personal)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(.horizontal, Spacing.s3)
             .accessibilityIdentifier("scheduling.blockOff.overline")
     }
 
@@ -199,7 +198,6 @@ struct BlockOffTimeView: View {
                 .font(.system(size: 11.5, weight: .semibold))
                 .foregroundStyle(Theme.Color.appTextMuted)
         }
-        .padding(.horizontal, Spacing.s3)
         .accessibilityIdentifier("scheduling.blockOff.savingBar")
     }
 
@@ -271,7 +269,6 @@ struct BlockOffTimeView: View {
             RoundedRectangle(cornerRadius: Radii.xl, style: .continuous)
                 .stroke(Theme.Color.warningLight, lineWidth: 1)
         )
-        .padding(.horizontal, Spacing.s3)
         .accessibilityElement(children: .combine)
         .accessibilityIdentifier("scheduling.blockOff.conflictWarning")
     }

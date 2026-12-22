@@ -86,7 +86,7 @@ struct InviteeRescheduleView: View {
 
     private var pickerScroll: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: Spacing.s3) {
+            WideColumns {
                 SlotPicker(
                     state: viewModel.slotPickerState,
                     slots: viewModel.daySlots,
@@ -105,11 +105,11 @@ struct InviteeRescheduleView: View {
                     onJumpNextAvailable: { Task { await viewModel.jumpNextAvailable() } }
                 )
             }
-            .padding(.horizontal, Spacing.s4)
+            .wideColumnsMargins()
             .padding(.vertical, Spacing.s4)
         }
         .safeAreaInset(edge: .bottom) {
-            ConfirmFooter {
+            ConfirmFooter(underTrailingColumn: true, pageMargin: Spacing.s4) {
                 // By the button, so it shows wherever the times are scrolled to.
                 if let banner = viewModel.inlineBanner {
                     ConfirmBanner(tone: .warning, icon: .alertTriangle, title: "Couldn't reschedule", message: banner)

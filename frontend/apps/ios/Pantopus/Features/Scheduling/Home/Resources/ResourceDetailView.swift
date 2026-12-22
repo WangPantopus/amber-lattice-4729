@@ -27,6 +27,7 @@ struct ResourceDetailView: View {
                 errorBody(message)
             }
         }
+        .wideColumnsScreen()
         .background(Theme.Color.appBg)
         .navigationTitle(viewModel.resourceName.isEmpty ? "Resource" : viewModel.resourceName)
         .navigationBarTitleDisplayMode(.inline)
@@ -67,8 +68,9 @@ struct ResourceDetailView: View {
                     }
                     Group { bookingsSection }.schedulingSection(.trailing, order: 3, spacing: Spacing.s3)
                 }
-                .padding(Spacing.s3)
-                .padding(.bottom, Spacing.s10)
+                .wideColumnsMargins(Spacing.s3)
+                .padding(.top, Spacing.s3)
+                .padding(.bottom, Spacing.s3 + Spacing.s10)
             }
             .refreshable { await viewModel.refresh() }
             stickyFooter
@@ -277,10 +279,7 @@ struct ResourceDetailView: View {
                 }
             }
         }
-        // On an iPad the buttons keep a button's width; half folded like a book, they sit beside the Duo's fold.
-        .padBottomActionWidth()
-        .besideFold()
-        .padding(.horizontal, Spacing.s4)
+        .dockedAction(margin: Spacing.s4)
         .padding(.top, Spacing.s2)
         .padding(.bottom, Spacing.s3)
         .background(Theme.Color.appSurface)
@@ -293,14 +292,17 @@ struct ResourceDetailView: View {
 
     private var loadingBody: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: Spacing.s3) {
-                Shimmer(height: 120, cornerRadius: Radii.lg)
-                Shimmer(width: 140, height: 12)
-                ForEach(0..<3, id: \.self) { _ in
+            // In the page's two columns where they fit; elsewhere one column in this order.
+            WideColumns {
+                Shimmer(height: 120, cornerRadius: Radii.lg).schedulingSection(.leading, order: 0)
+                Shimmer(width: 140, height: 12).schedulingSection(.trailing, order: 1, spacing: Spacing.s3)
+                ForEach(0..<3, id: \.self) { index in
                     Shimmer(height: 60, cornerRadius: Radii.lg)
+                        .schedulingSection(.trailing, order: 2 + index, spacing: Spacing.s3)
                 }
             }
-            .padding(Spacing.s3)
+            .wideColumnsMargins(Spacing.s3)
+            .padding(.vertical, Spacing.s3)
         }
     }
 
