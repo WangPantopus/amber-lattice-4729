@@ -43,7 +43,8 @@ enum WideLayout {
     /// A screen that draws a different view tree for big screens picks the tree by this, which doesn't change when the
     /// Duo folds, so folding keeps what is scrolled to, typed and open; the tree itself then lays out by
     /// `isBigScreen` and the room it is given (one column on the closed Duo, as in a narrow iPad window). Other iPhones
-    /// keep their phone tree untouched.
+    /// keep their phone tree untouched. Only the app's first launch on a Duo learns it a moment after the first frames:
+    /// read it in a view's body, not once as the view appears.
     static var mayBeBigScreen: Bool {
         isPad || BigScreenWatch.shared.isFoldable
     }
@@ -195,6 +196,11 @@ final class BigScreenWatch {
     private(set) var duoIsOpen = false
     /// This iPhone is a Duo (seen open, or closed with its side strip), whether it is open now or not.
     private(set) var isFoldable = false
+    /// The iPhone model the app was last open on with a fold in its window. The fold is only reported once a window is
+    /// laid out, after a launch has drawn its first frames, so the next launch starts from this and a screen's tree
+    /// (`WideLayout.mayBeBigScreen`) is right from the first one. The model, not a yes: a backup restored to another
+    /// iPhone brings the app's settings with it.
+    private static let foldedModelKey = "pantopus.bigScreens.foldedModel"
 
     @ObservationIgnored private var watched: [ObjectIdentifier: NSKeyValueObservation] = [:]
     @ObservationIgnored private var tokens: [NSObjectProtocol] = []
@@ -202,6 +208,9 @@ final class BigScreenWatch {
     private init() {
         // Only an iPhone can be a Duo; an iPad and the Mac never need the watch.
         guard UIDevice.current.userInterfaceIdiom == .phone else { return }
+        if let model = UserDefaults.standard.string(forKey: Self.foldedModelKey) {
+            isFoldable = model == DeviceDescriptor.modelIdentifier
+        }
         // A window's fold is reported once it is on screen and laid out, which can come after its scene connects or
         // activates (a launch on the open Duo), so a window becoming visible or key reads it again too.
         let names = [
@@ -251,9 +260,13 @@ final class BigScreenWatch {
             .filter { $0.activationState != .unattached }
             .flatMap(\.windows)
         let open = windows.contains { Self.hasFold($0) }
-        if open != duoIsOpen { duoIsOpen = open }
+        if open != duoIsOpen {
+            duoIsOpen = open
+            if open { UserDefaults.standard.set(DeviceDescriptor.modelIdentifier, forKey: Self.foldedModelKey) }
+        }
         // Closed, the Duo's side strip is the window's trailing safe area while it stands upright (it never turns
-        // closed); no other iPhone has one. Once seen, folded or open, the device is a Duo for the rest of the run.
+        // closed); no other iPhone has one. Once seen, folded or open, the device is a Duo for the rest of the run; only
+        // the fold itself is certain enough to keep for the next one.
         if !isFoldable, open || windows.contains(where: { $0.safeAreaInsets.right >= 60 && $0.safeAreaInsets.left < 20 }) {
             isFoldable = true
         }
