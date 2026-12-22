@@ -1,6 +1,6 @@
 'use client';
 
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { useInfiniteQuery } from '@tanstack/react-query';
 import { BadgeCheck, ShoppingBag } from 'lucide-react';
@@ -74,18 +74,17 @@ export function ItemResult({ item, source = 'search' }: { item: ItemSearchResult
   );
 }
 
-/** "Items nearby": things to buy or book, the nearest good match first. */
-export default function ItemResults({ words, point, radiusMiles, source }: {
+interface ItemsAsk {
   words: string;
-  /** Which search opened them, for the business's count of its visits. */
-  source?: BusinessPageSource;
   /** The middle of where to look; the person's home when there is none. */
   point: { lat: number; lng: number } | null;
   radiusMiles?: number;
-}) {
-  const [orderable, setOrderable] = useState(false);
+}
+
+/** Things to buy or book nearby that the words match, the nearest good match first, a page at a time. */
+function useItemsNearby({ words, point, radiusMiles }: ItemsAsk, orderable = false, on = true) {
   const q = words.trim();
-  const list = useInfiniteQuery({
+  return useInfiniteQuery({
     queryKey: ['storefront', 'items-nearby', q, point?.lat ?? null, point?.lng ?? null, radiusMiles ?? null, orderable],
     queryFn: ({ pageParam, signal }) => businesses.searchItemsNearby({
       q: q.slice(0, 80), ...(point ? { lat: point.lat, lon: point.lng } : {}),
@@ -94,10 +93,42 @@ export default function ItemResults({ words, point, radiusMiles, source }: {
     }, { signal }),
     initialPageParam: 1,
     getNextPageParam: (last) => (last.has_more ?? last.page * last.page_size < last.total ? last.page + 1 : undefined),
-    enabled: q.length >= 2,
+    enabled: on && q.length >= 2,
     staleTime: 60_000,
     retry: 1,
   });
+}
+
+const SLOW_MS = 2000;
+
+/**
+ * The first of them, for over the businesses the same words found (Order, book & shop). Both are drawn together, so
+ * [waiting] holds the businesses back a moment; things that take longer stay in their own tab, never pushing down what
+ * is already being read.
+ */
+export function useFirstItems(ask: ItemsAsk, on: boolean): { items: ItemSearchResult[]; total: number; waiting: boolean } {
+  const list = useItemsNearby(ask, false, on);
+  const key = JSON.stringify(ask);
+  const [tooSlow, setTooSlow] = useState('');
+  const waiting = list.isLoading && tooSlow !== key;
+  useEffect(() => {
+    if (!waiting) return undefined;
+    const timer = setTimeout(() => setTooSlow(key), SLOW_MS);
+    return () => clearTimeout(timer);
+  }, [waiting, key]);
+  // Not asked for: none, also of the ones an earlier look has kept.
+  const first = on && tooSlow !== key ? list.data?.pages[0] : undefined;
+  return { items: first?.items ?? [], total: first?.total ?? 0, waiting };
+}
+
+/** "Items nearby": things to buy or book, the nearest good match first. */
+export default function ItemResults({ words, point, radiusMiles, source }: ItemsAsk & {
+  /** Which search opened them, for the business's count of its visits. */
+  source?: BusinessPageSource;
+}) {
+  const [orderable, setOrderable] = useState(false);
+  const q = words.trim();
+  const list = useItemsNearby({ words, point, radiusMiles }, orderable);
   if (q.length < 2) return <p className="p-6 text-center text-sm text-app-text-secondary">Search for what you want to buy or book nearby, like sourdough, a haircut or an AC tune-up.</p>;
   const items = [...new Map((list.data?.pages ?? []).flatMap((page) => page.items).map((item) => [item.id, item])).values()];
   const code = (list.error as { code?: string } | null)?.code;

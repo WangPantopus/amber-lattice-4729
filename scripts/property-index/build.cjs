@@ -15,7 +15,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const zlib = require('node:zlib');
 const { FACTS } = require('../../backend/services/propertyRecords/facts');
-const { writeRelease } = require('./lib/release.cjs');
+const { writeRelease, writeSales } = require('./lib/release.cjs');
 const { buildModel } = require('./lib/value-model.cjs');
 const { markSharedDeeds } = require('./lib/shared-deeds.cjs');
 const { deriveFacts } = require('./lib/derive.cjs');
@@ -179,6 +179,8 @@ async function main() {
     assertAllowed(records);
     const release = releaseId(about.as_of, built);
     const report = writeRelease(opts.out, { fips: about.fips, release }, records);
+    // Where the county says which sales were at market value, the same houses by neighborhood and date, for the appeal packet.
+    const marketSales = writeSales(opts.out, { fips: about.fips, release, as_of: about.as_of }, records);
     const agreement = await agreementOf(about.fips, records, { work, built, source: path.basename(opts.source) });
     if (agreement) {
       report.agreement = agreement;
@@ -206,6 +208,7 @@ async function main() {
       cities: [...cities].sort(),
       records: report.records,
       reader,
+      ...(marketSales ? { market_sales: marketSales } : {}),
       ...(heldFrom ? { held_from: heldFrom } : {}),
       ...(valueModel ? { value_model: valueModel } : {}),
     }));

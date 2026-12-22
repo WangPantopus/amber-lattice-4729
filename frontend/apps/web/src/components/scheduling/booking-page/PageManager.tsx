@@ -9,7 +9,7 @@
 // pillar accent only on overlines/dots.
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import Link from "next/link";
+import Link from "@/components/scheduling/OwnerLink";
 import {
   CalendarClock,
   CalendarPlus,
@@ -376,7 +376,7 @@ export default function PageManager() {
               Set up booking link
             </button>
             <Link
-              href="/app/scheduling/setup"
+              href={pillar === "personal" ? "/app/scheduling/setup" : `/app/scheduling/setup/onboarding?pillar=${pillar}`}
               className="rounded-lg border border-app-border px-5 py-2.5 text-sm font-semibold text-app-text hover:bg-app-hover"
             >
               Guided setup
@@ -641,9 +641,9 @@ export default function PageManager() {
         </>
       )}
 
-      {/* Sticky save bar */}
+      {/* Sticky save bar, as the hub's: flush on the phone's tab bar, with room for the round + at its right end. */}
       {showForm && (
-        <div className="sticky bottom-[var(--fab-lift,0px)] -mx-4 mt-4 border-t border-app-border bg-app-surface/95 px-4 py-3 backdrop-blur">
+        <div className="sticky bottom-[min(54px,var(--fab-lift,0px))] -mx-4 mt-4 border-t border-app-border bg-app-surface/95 py-3 pl-4 pr-20 backdrop-blur">
           <button
             type="button"
             onClick={handleSave}

@@ -7,7 +7,8 @@
 // event type (assignment mode / approval) + assignees, then takes the page live.
 
 import { useEffect, useMemo, useState } from "react";
-import { useRouter, useSearchParams } from "next/navigation";
+import { useSearchParams } from "next/navigation";
+import { useOwnerRouter } from "@/components/scheduling/OwnerLink";
 import clsx from "clsx";
 import {
   ArrowRight,
@@ -37,6 +38,7 @@ import type {
   SchedulingOwnerRef,
 } from "@pantopus/types";
 import { PillarThemeProvider } from "@/components/scheduling/PillarThemeProvider";
+import { SchedulingOwnerProvider } from "@/components/scheduling/SchedulingOwnerProvider";
 import {
   pillarTokens,
   type Pillar,
@@ -44,6 +46,7 @@ import {
 import { decodeError } from "@/components/scheduling/decodeError";
 import ShareLink from "@/components/scheduling/ShareLink";
 import ErrorState from "@/components/ui/ErrorState";
+import AccessNeeded from "@/components/scheduling/AccessNeeded";
 import { toast } from "@/components/ui/toast-store";
 import { webFeatureFlags } from "@/lib/featureFlags";
 import { useHubOwners } from "./owners";
@@ -444,7 +447,7 @@ function HomeOnboarding({
   owner: SchedulingOwnerRef;
   homeId: string;
 }) {
-  const router = useRouter();
+  const router = useOwnerRouter();
   const pillar: Pillar = "home";
   const [step, setStep] = useState(1);
   const [members, setMembers] = useState<MemberView[]>([]);
@@ -661,7 +664,7 @@ function BusinessOnboarding({
   owner: SchedulingOwnerRef;
   ownerId: string;
 }) {
-  const router = useRouter();
+  const router = useOwnerRouter();
   const pillar: Pillar = "business";
   const paid = webFeatureFlags.schedulingPaid;
   const [step, setStep] = useState(1);
@@ -676,6 +679,9 @@ function BusinessOnboarding({
   const [seated, setSeated] = useState<Set<string>>(new Set());
   const [confirmMode, setConfirmMode] = useState<"auto" | "approve">("approve");
   const [submitting, setSubmitting] = useState(false);
+  // Without the business's own page there is nothing to set up: the steps don't stand there empty.
+  const [problem, setProblem] = useState<"refused" | string | null>(null);
+  const [attempt, setAttempt] = useState(0);
 
   useEffect(() => {
     let cancelled = false;
@@ -694,14 +700,15 @@ function BusinessOnboarding({
         setTeam(list);
         setSeated(new Set(list.map((m) => m.userId)));
       } catch (err) {
-        if (!cancelled)
-          toast.error(decodeError(err).message || "Couldn’t load business");
+        if (cancelled) return;
+        const refused = (err as { statusCode?: number } | null)?.statusCode === 403;
+        setProblem(refused ? "refused" : decodeError(err).message || "Couldn’t load business");
       }
     })();
     return () => {
       cancelled = true;
     };
-  }, [owner, ownerId]);
+  }, [owner, ownerId, attempt]);
 
   const slugOk =
     slugStatus === "available" || (!!ownedSlug && slug === ownedSlug);
@@ -752,6 +759,18 @@ function BusinessOnboarding({
       setSubmitting(false);
     }
   };
+
+  if (problem) {
+    const again = () => {
+      setProblem(null);
+      setAttempt((n) => n + 1);
+    };
+    return problem === "refused" ? (
+      <AccessNeeded problem="refused" onRetry={again} />
+    ) : (
+      <ErrorState message={problem} onRetry={again} />
+    );
+  }
 
   if (done) {
     return (
@@ -1169,7 +1188,7 @@ function WizardFrame({
 }
 
 export default function OnboardingWizard() {
-  const router = useRouter();
+  const router = useOwnerRouter();
   const sp = useSearchParams();
   const { owners, loading } = useHubOwners();
   const param = sp?.get("pillar");
@@ -1177,14 +1196,19 @@ export default function OnboardingWizard() {
   const option = owners[pillar];
 
   const content = useMemo(() => {
-    if (pillar === "home") {
-      const homeId = option.owner?.homeId;
-      if (!homeId) return null;
-      return <HomeOnboarding owner={option.owner!} homeId={homeId} />;
-    }
+    const homeId = option.owner?.homeId;
     const ownerId = option.owner?.ownerId;
-    if (!ownerId) return null;
-    return <BusinessOnboarding owner={option.owner!} ownerId={ownerId} />;
+    if (!option.owner || !(pillar === "home" ? homeId : ownerId)) return null;
+    // Where the wizard goes next is about the same home or business.
+    return (
+      <SchedulingOwnerProvider owner={option.owner}>
+        {pillar === "home" ? (
+          <HomeOnboarding owner={option.owner} homeId={homeId!} />
+        ) : (
+          <BusinessOnboarding owner={option.owner} ownerId={ownerId!} />
+        )}
+      </SchedulingOwnerProvider>
+    );
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [pillar, option.owner?.homeId, option.owner?.ownerId]);
 
