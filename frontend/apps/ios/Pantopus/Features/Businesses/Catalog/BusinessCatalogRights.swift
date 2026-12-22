@@ -23,3 +23,23 @@ extension BusinessCatalogRights {
         changesStock = edits || access?.business("orders.manage") == true
     }
 }
+
+extension BusinessCatalogRights {
+    /// May this person change the services and packages of `owner`? Everyone on a business's team sees them; changing
+    /// them takes `catalog.edit` (`schedulingShared.js`; lead, L50). Asked beside the list, which never waits for it.
+    /// Nil closes nothing: a person's or a home's own list, a read that failed, or one that was refused (a business
+    /// signed in with its own account is, and may change everything).
+    static func mayEditServices(of owner: SchedulingOwner, client: SchedulingClient) async -> Bool? {
+        guard case let .business(id) = owner,
+              let access = try? await client.request(BusinessTeamEndpoints.access(businessId: id), as: BusinessTeamAccessDTO.self)
+        else { return nil }
+        return access.isOwner == true || access.permissions.contains("catalog.edit")
+    }
+
+    /// What a form of `owner`'s says when the server refused its save for the person's role (L45): "services" or
+    /// "packages". Nil for every other answer, which keeps its own words.
+    static func refusal(_ error: SchedulingError, of owner: SchedulingOwner, what: String) -> String? {
+        guard case .business = owner, case let .forbidden(code, _) = error, code != "SCHEDULING_UNAVAILABLE" else { return nil }
+        return "Your role can't change \(what). Ask the owner."
+    }
+}

@@ -55,6 +55,10 @@ public struct WalletView: View {
 
     /// Pay's "A business": "Order, book & shop"; nil leaves the row out.
     private let onOpenOrderBookShop: (() -> Void)?
+    /// The saved cards and the receipts, under the balance; nil leaves the rows out (a Wallet shown outside the Place
+    /// stack).
+    private let onOpenPaymentMethods: (() -> Void)?
+    private let onOpenReceipts: (() -> Void)?
 
     /// What opens after the connection picker closes.
     private enum AfterPicker {
@@ -71,10 +75,14 @@ public struct WalletView: View {
         onSeeAllActivity: @escaping () -> Void = {},
         onOpenInvoices: @escaping () -> Void = {},
         onOpenInvoice: ((String) -> Void)? = nil,
-        onOpenOrderBookShop: (() -> Void)? = nil
+        onOpenOrderBookShop: (() -> Void)? = nil,
+        onOpenPaymentMethods: (() -> Void)? = nil,
+        onOpenReceipts: (() -> Void)? = nil
     ) {
         _viewModel = State(initialValue: viewModel)
         self.onOpenOrderBookShop = onOpenOrderBookShop
+        self.onOpenPaymentMethods = onOpenPaymentMethods
+        self.onOpenReceipts = onOpenReceipts
         self.onOpenInvoice = onOpenInvoice
         self.onBack = onBack
         self.onOpenHistory = onOpenHistory
@@ -336,8 +344,11 @@ public struct WalletView: View {
                         .padding(.bottom, Spacing.s3)
                         .walletColumn(.leading, order: 0)
                 }
-                heroSection(content)
-                    .walletColumn(.leading, order: 1)
+                VStack(spacing: Spacing.s3) {
+                    heroSection(content)
+                    PayWalletLinks(onOpenPaymentMethods: onOpenPaymentMethods, onOpenReceipts: onOpenReceipts)
+                }
+                .walletColumn(.leading, order: 1)
                 // Invoices businesses sent you: the way back to one once its notification is gone.
                 section(overline: "Invoices") {
                     InvoicesRow(onTap: onOpenInvoices)
@@ -364,8 +375,20 @@ public struct WalletView: View {
                     }
                     .walletColumn(.trailing, order: 4)
                 }
-                section(overline: "Recent activity", action: "See all", onAction: onSeeAllActivity) {
-                    ActivityList(items: content.activity)
+                section(
+                    overline: "Recent activity",
+                    action: content.activity.isEmpty ? nil : "See all",
+                    onAction: onSeeAllActivity
+                ) {
+                    if content.activity.isEmpty {
+                        Text("No activity yet")
+                            .scaledFont(13.5)
+                            .foregroundStyle(Theme.Color.appTextSecondary)
+                            .padding(.vertical, Spacing.s2)
+                            .accessibilityIdentifier("walletNoActivity")
+                    } else {
+                        ActivityList(items: content.activity)
+                    }
                 }
                 .walletColumn(.trailing, order: 5)
                 payoutSection(content)

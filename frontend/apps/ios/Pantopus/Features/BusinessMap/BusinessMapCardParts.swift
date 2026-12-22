@@ -15,8 +15,12 @@ public enum BusinessMapOpening: Hashable, Sendable {
     /// area).
     case place(BusinessMapSearchListing, around: UserCoordinate?)
     /// Around where the list looked (`around`), else the person's home, else the phone, looking for `words` when there
-    /// are some.
-    case nearby(words: String?, around: UserCoordinate?)
+    /// are some, with these chips on.
+    case nearby(
+        words: String?,
+        filters: BusinessMapEndpoints.Filters = BusinessMapEndpoints.Filters(),
+        around: UserCoordinate?
+    )
 }
 
 /// What a card asks of the screen around the map.

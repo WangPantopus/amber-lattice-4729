@@ -182,17 +182,9 @@ struct BusinessCustomersTabRoot: View {
                     onOpenChat: { context.push(.chatConversation($0)) }
                 )
             case .reviews:
-                links([
-                    BusinessLink(
-                        icon: .star,
-                        title: "Reviews and replies",
-                        line: "Read every review and reply as the business",
-                        identifier: "reviews",
-                        route: .businessOwnerAt(businessId: context.businessId, opening: .reviews)
-                    )
-                ])
+                BusinessReviewsTab(context: context)
             case .loyalty:
-                links(loyaltyLinks)
+                BusinessLoyaltyTab(context: context)
             case .insights:
                 BusinessInsightsTab(context: context)
             default:
@@ -200,53 +192,52 @@ struct BusinessCustomersTabRoot: View {
             }
         }
     }
+}
 
-    /// Punch card, Mail & Offers and Scan coupon, each where the person may open it.
-    private var loyaltyLinks: [BusinessLink] {
-        let id = context.businessId
-        var rows: [BusinessLink] = []
-        if NavigationDrawerDestination.businessPunchCard.isAllowed(by: context.access) {
-            rows.append(BusinessLink(
-                icon: .ribbon,
-                title: "Punch card",
-                line: "Set up and follow your punch card",
-                identifier: "punchCard",
-                route: .businessPunchCard(businessId: id)
-            ))
-        }
-        if NavigationDrawerDestination.businessMailOffers.isSwitchedOn,
-           NavigationDrawerDestination.businessMailOffers.isAllowed(by: context.access) {
-            rows.append(BusinessLink(
-                icon: .mail,
-                title: "Mail & Offers",
-                line: "Send an offer to homes near you",
-                identifier: "mailOffers",
-                route: .businessOwnerAt(businessId: id, opening: .mailOffers)
-            ))
-        }
-        if NavigationDrawerDestination.businessScanCoupon.isSwitchedOn,
-           NavigationDrawerDestination.businessScanCoupon.isAllowed(by: context.access) {
-            rows.append(BusinessLink(
-                icon: .scanLine,
-                title: "Scan coupon",
-                line: "Check a customer's coupon at the counter",
-                identifier: "scanCoupon",
-                route: .businessOwnerAt(businessId: id, opening: .scanCoupon)
-            ))
-        }
-        return rows
-    }
+/// Punch card, Mail & Offers and Scan coupon, each where the person may open it.
+private struct BusinessLoyaltyTab: View {
+    let context: BusinessTabContext
+    @State private var scansCoupon = false
 
-    private func links(_ rows: [BusinessLink]) -> some View {
+    var body: some View {
         ScrollView {
             VStack(spacing: Spacing.s2) {
-                ForEach(rows) { row in
-                    BusinessLinkRow(link: row, identifier: "business.customers.\(row.identifier)", push: context.push)
+                if NavigationDrawerDestination.businessPunchCard.isAllowed(by: context.access) {
+                    BusinessLinkRow(
+                        icon: .ribbon,
+                        title: "Punch card",
+                        line: "Set up and follow your punch card",
+                        identifier: "business.customers.punchCard"
+                    ) { context.push(.businessPunchCard(businessId: context.businessId)) }
+                }
+                if offers(.businessMailOffers) {
+                    BusinessLinkRow(
+                        icon: .mail,
+                        title: "Mail & Offers",
+                        line: "Send an offer to homes near you",
+                        identifier: "business.customers.mailOffers"
+                    ) { context.push(.businessMailOffers(businessId: context.businessId)) }
+                }
+                if offers(.businessScanCoupon) {
+                    BusinessLinkRow(
+                        icon: .scanLine,
+                        title: "Scan coupon",
+                        line: "Check a customer's coupon at the counter",
+                        identifier: "business.customers.scanCoupon"
+                    ) { scansCoupon = true }
                 }
             }
             .padding(Spacing.s4)
         }
         .offlineBanner(isOffline: !NetworkMonitor.shared.isOnline)
+        // Straight over the tab: someone is standing at the counter.
+        .sheet(isPresented: $scansCoupon) {
+            CouponScanSheet(businessId: context.businessId, businessName: context.businessName)
+        }
+    }
+
+    private func offers(_ destination: NavigationDrawerDestination) -> Bool {
+        destination.isSwitchedOn && destination.isAllowed(by: context.access)
     }
 }
 
@@ -263,25 +254,28 @@ struct BusinessLink: Identifiable {
     }
 }
 
-/// That row, drawn.
-private struct BusinessLinkRow: View {
-    let link: BusinessLink
+/// Such a row, drawn.
+struct BusinessLinkRow: View {
+    let icon: PantopusIcon
+    let title: String
+    let line: String
     let identifier: String
-    let push: @MainActor @Sendable (HubRoute) -> Void
+    let onOpen: @MainActor () -> Void
 
     var body: some View {
-        Button { push(link.route) } label: {
+        Button { onOpen() } label: {
             HStack(spacing: Spacing.s3) {
-                Icon(link.icon, size: 18, strokeWidth: 2.2, color: Theme.Color.business)
+                Icon(icon, size: 18, strokeWidth: 2.2, color: Theme.Color.business)
                     .frame(width: 36, height: 36)
                     .background(Theme.Color.businessBg, in: RoundedRectangle(cornerRadius: Radii.md, style: .continuous))
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(link.title)
+                    Text(title)
                         .scaledFont(15, weight: .semibold)
                         .foregroundStyle(Theme.Color.appText)
-                    Text(link.line)
+                    Text(line)
                         .scaledFont(12.5)
                         .foregroundStyle(Theme.Color.appTextSecondary)
+                        .multilineTextAlignment(.leading)
                 }
                 Spacer(minLength: Spacing.s2)
                 Icon(.chevronRight, size: 15, color: Theme.Color.appTextMuted)
@@ -396,7 +390,12 @@ struct BusinessSetupHubView: View {
                 ScrollView {
                     VStack(spacing: Spacing.s2) {
                         ForEach(rows) { row in
-                            BusinessLinkRow(link: row, identifier: "business.setup.\(row.identifier)", push: push)
+                            BusinessLinkRow(
+                                icon: row.icon,
+                                title: row.title,
+                                line: row.line,
+                                identifier: "business.setup.\(row.identifier)"
+                            ) { push(row.route) }
                         }
                     }
                     .padding(Spacing.s4)

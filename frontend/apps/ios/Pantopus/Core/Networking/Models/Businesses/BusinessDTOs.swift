@@ -800,6 +800,23 @@ public struct BusinessOwnerReviewDTO: Decodable, Sendable, Hashable, Identifiabl
 public struct BusinessOwnerReviewsResponse: Decodable, Sendable, Hashable {
     public let reviews: [BusinessOwnerReviewDTO]
     public let total: Int?
+    /// Of all of them, not only this page's.
+    public let averageRating: Double?
+    /// How many gave each number of stars, "1" to "5".
+    public let distribution: [String: Int]?
+
+    private enum CodingKeys: String, CodingKey {
+        case reviews, total, distribution
+        case averageRating = "average_rating"
+    }
+
+    public init(from decoder: any Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        reviews = try container.decode([BusinessOwnerReviewDTO].self, forKey: .reviews)
+        total = try container.decodeIfPresent(Int.self, forKey: .total)
+        averageRating = container.lenient(Double.self, forKey: .averageRating)
+        distribution = container.lenient([String: Int].self, forKey: .distribution)
+    }
 }
 
 /// `POST` and `DELETE /api/businesses/:businessId/follow` response.
