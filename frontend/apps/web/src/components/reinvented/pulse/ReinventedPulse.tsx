@@ -50,7 +50,10 @@ import { mergePostPatch, useRepostToggle } from '@/components/feed/repost';
 import { endedPiece, knownEnded, nextShown, pieceNow, readPieces } from '../pinboard/pieceState';
 import { useLinkedMoment, useLinkedSky } from './momentLinks';
 import { useHandBackToMoments } from '../handBack';
-import { FEED_POST_CREATED_EVENT, PULSE_STUDIO_OPEN_EVENT, openFeedComposer, type FeedComposerDraft, type FeedPostCreatedDetail } from '@/lib/feedComposerEvents';
+import { FEED_POST_CREATED_EVENT, PULSE_STUDIO_OPEN_EVENT, openFeedComposer, type FeedComposerDraft, type FeedPostCreatedDetail, type PulseStudioOpenDetail } from '@/lib/feedComposerEvents';
+import { beginMaking, countLeft, countListOpened, countSent, switchMaking, touchVisit, type Making } from '@/lib/pulseCounts';
+import { startHomeWait, whenPulseInFront } from '../HomePrompt';
+import type { StudioPosted } from '../studio/Studio';
 import { readBeams, readSounds } from './mapLight';
 import { post } from '@pantopus/api/client';
 import AskTheMap, { litFor, type FoundPlace, type Lit, type PulseSuggestBusiness, type PulseSuggestPerson } from './AskTheMap';
@@ -119,6 +122,8 @@ interface Back {
   away?: boolean;
   /** The place the person's browser shared: without it, someone with no home came Back to "No place yet" on the open list. */
   point?: Point | null;
+  /** Their own new post, first in its list until they ask for another one. */
+  mine?: Mine | null;
   /** A When the wider first look widened for this visit only (never kept): Back finds it, not the kept When. */
   visitTime?: MapTime | null;
 }
@@ -158,6 +163,19 @@ function keptSize(account: string | null): Rest | null {
   }
 }
 
+/**
+ * The person's own post or Moment made here last, and the list it went to: that list is read with it first (Pulse step 1, A6)
+ * until they change the reach or the filters, or the app is closed. Kept here too, for Pulse left and opened again.
+ */
+interface Mine {
+  who: string | null;
+  id: string;
+  reach: 'around' | 'close';
+}
+let lastMine: Mine | null = null;
+/** How long its row stands out. */
+const MINE_LIT_MS = 4000;
+
 /** The rows in view, first to last, and how far each stands below the list's top edge. */
 function rowsInView(list: HTMLElement | null): { key: string; top: number }[] {
   if (!list) return [];
@@ -176,6 +194,17 @@ const firstRow = (list: HTMLElement | null) => rowsInView(list)[0] ?? null;
 const SEEK_PAGES = 3;
 
 const REACH_NAMES: Record<Reach, string> = { close: 'Close circle', around: 'Around me', explore: 'The world' };
+
+const rowKey = (it: ListItem) => `${it.type}:${it.id}`;
+
+const POSTED_CLOSE = 'Posted to your connections. It’s here in Close circle.';
+const POSTED_AROUND = 'Posted for people near you. It’s here in Around me.';
+/** Which list the person's own live Moment is in, and what is said of it: `movedLine` when that list had to be opened. */
+function momentLines(msg: string, m: { no_location?: boolean | null }): { to: Mine['reach']; line: string; movedLine: string } {
+  const to = m.no_location ? 'close' : 'around';
+  // Only the first sentence gives way: a sound that couldn't be added is still said.
+  return { to, line: msg, movedLine: msg.replace(/^[^.]*\./, `Your Moment is live. It’s here in ${REACH_NAMES[to]}.`) };
+}
 
 type ListData = InfiniteData<ListPage, string | null>;
 type ExploreData = InfiniteData<ExplorePage, string | null>;
@@ -216,6 +245,7 @@ export default function ReinventedPulse() {
   const changeReach = (r: Reach) => {
     moved.current += 1;
     if (r === reach) return setReach(r);
+    keepMine(null);
     const home0 = point ?? (home ? { latitude: home.lat, longitude: home.lng } : null);
     const homeView: MapView | null = home0 ? { center: home0, zoom: 13, open: true } : null;
     if (reach === 'around') aroundView.current = mapView.current?.() ?? null;
@@ -224,6 +254,11 @@ export default function ReinventedPulse() {
     else if (reach === 'explore') leaveExplore.current = beforeExplore.current ?? homeView;
     setReach(r);
   };
+  const [mine, setMine] = useState<Mine | null>(() => (back ? back.mine ?? null : lastMine));
+  const keepMine = useCallback((next: Mine | null) => {
+    lastMine = next;
+    setMine(next);
+  }, []);
   // One of the person's circles inside Close circle (CONTRACT 8d); null is all their connections.
   const [circle, setCircle] = useState<{ id: string; name: string } | null>(back?.reach === 'close' ? back.circle ?? null : null);
   // The sheet's rest (phone width) and the panel's fold (wide); the sheet opens at half, as the list opened at its middle.
@@ -249,15 +284,16 @@ export default function ReinventedPulse() {
     return () => window.clearTimeout(t);
   }, [sized]);
   const onHand = useCallback(
-    (to: Rest) => {
+    (to: Rest, by: 'swipe' | 'header') => {
       if (!account || to === 'peek') return;
+      if (to === 'full' && rest !== 'full') countListOpened(account, by);
       try {
         window.localStorage.setItem(SIZE_KEY + account, to);
       } catch {
         /* storage blocked: small next time */
       }
     },
-    [account],
+    [account, rest],
   );
   // The map shows the view it was left at until the person changes the scope (then it fits the list as always).
   const [restoreView, setRestoreView] = useState<MapView | null>(back?.view ?? null);
@@ -282,18 +318,33 @@ export default function ReinventedPulse() {
   // Back from a post the first look's widened When comes back with the map (saveBack), and the kept When doesn't replace it.
   const [time, setTimeRaw] = useState<MapTime>(back?.visitTime ?? DEFAULT_TIME);
   const [persistTime, setPersistTime] = useState(!back?.visitTime);
-  const setTime = useCallback((next: MapTime) => {
+  const applyTime = useCallback((next: MapTime) => {
     setPersistTime(true);
     setTimeRaw(next);
   }, []);
   const keptTime = useCallback(
     (next: MapTime) => {
-      if (!back?.visitTime) setTime(next);
+      if (!back?.visitTime) applyTime(next);
     },
-    [back, setTime],
+    [back, applyTime],
   );
   // Filters (PHASE-5 B, CONTRACT 10a): kept on this device for this person; the time row is their When.
-  const { filters, setFilters, since, ready: filtersRead, used: kindsUsed, countKind } = useKeptFilters(account, time, keptTime, persistTime);
+  const { filters, setFilters: applyFilters, since, ready: filtersRead, used: kindsUsed, countKind } = useKeptFilters(account, time, keptTime, persistTime);
+  // The person's own choices, not the ones kept from before: their new post is no longer held first.
+  const setFilters = useCallback(
+    (next: Parameters<typeof applyFilters>[0]) => {
+      keepMine(null);
+      applyFilters(next);
+    },
+    [keepMine, applyFilters],
+  );
+  const setTime = useCallback(
+    (next: MapTime) => {
+      keepMine(null);
+      applyTime(next);
+    },
+    [keepMine, applyTime],
+  );
   const [filtersOpen, setFiltersOpen] = useState(false);
   const closeFilters = useCallback(() => setFiltersOpen(false), []);
   const filtered = filterCount(filters, time) > 0;
@@ -319,21 +370,45 @@ export default function ReinventedPulse() {
   // Counts each time something is spotlighted, so the same id lit again (a checked Moment going live) gets its full time.
   const [spotlightTurn, setSpotlightTurn] = useState(0);
   // A photo/video Moment whose automatic picture check ran past the upload wait: drawn pulsing and polled until live.
-  const [checkingPin, setCheckingPin] = useState<{ id: string; latitude: number; longitude: number } | null>(null);
+  // One with no location is polled too, with nothing to draw. `own`: made from "+", so it leads its list once it is live.
+  const [checkingPin, setCheckingPin] = useState<{ id: string; at: Point | null; own: boolean } | null>(null);
+  const checkingAt = useMemo(() => (checkingPin?.at ? { id: checkingPin.id, ...checkingPin.at } : null), [checkingPin]);
   const [fly, setFly] = useState<FlyTarget | null>(null);
   const [scopeOpen, setScopeOpen] = useState(false);
   const closeDial = useCallback(() => setScopeOpen(false), []);
-  const [miles, setMiles] = useState(typeof back?.miles === 'number' ? back.miles : 25);
+  const [miles, setMilesRaw] = useState(typeof back?.miles === 'number' ? back.miles : 25);
+  const setMiles = (next: number) => {
+    if (next !== miles) keepMine(null);
+    setMilesRaw(next);
+  };
   const [toast, setToast] = useState<string | null>(null);
   const [creating, setCreating] = useState(false);
   // "+" makes a Moment (it disappears in 24 h: the Studio) or a Post (it stays: the Pulse composer, up to 9 photos and
   // videos). It asks first (CreateChooser), on every window width, and each then shows one switch to the other.
   // `studioStart`: what the composer held when the person chose Moment.
   const [studioStart, setStudioStart] = useState<FeedComposerDraft | null>(null);
+  // What becomes of the Moment begun from "+" is counted (lib/pulseCounts.ts), closing it without posting too, whichever way.
+  const studioMaking = useRef<Making | null>(null);
+  useEffect(() => (creating ? () => countLeft(studioMaking.current) : undefined), [creating]);
   // A post was just made: the list it is in opens with it at its top. One sent to connections only is in Close circle,
   // one sent to people nearby in Around me; on the other list it was missing, as if it hadn't posted. Moved, the toast
-  // says where it went. Kept in a ref so the listener below reads this render's reach.
-  const postedTo = useRef<(detail: FeedPostCreatedDetail | null) => void>(() => {});
+  // says where it went. Kept in a ref so the listener below reads this render's reach. True: a line here says it.
+  const postedTo = useRef<(detail: FeedPostCreatedDetail | null) => boolean>(() => false);
+  // The person's own post or Moment, made here: first in its list, at the top, standing out, and one line that says so.
+  const showMine = useRef<
+    (made: { id: string; to: Mine['reach']; latitude?: number | null; longitude?: number | null; line: string; movedLine: string }) => void
+  >(() => {});
+  const [mineLine, setMineLine] = useState<string | null>(null);
+  /** It, until the list that holds it is here (`landing`), then its row while it stands out (`mineLit`). */
+  const [landing, setLanding] = useState<string | null>(null);
+  const [mineLit, setMineLit] = useState<string | null>(null);
+  // "Set your Home once" (HomePrompt) waits from when that row shows; from when the Studio closes if no row is to come (a frame
+  // added to a Retake, one held for a look, the rest of several pictures left).
+  const rowToCome = useRef(false);
+  const noMoreToCome = useCallback(() => {
+    rowToCome.current = false;
+    startHomeWait();
+  }, []);
   const boxNow = useRef<{ box: Box | null; openBox: Box | null }>({ box: null, openBox: null });
   const flySerial = useRef(0);
   // `reachNow`: the reach the caller has just changed to in this same tick (this render's `reach` is the one before it).
@@ -393,14 +468,19 @@ export default function ReinventedPulse() {
           const m = res.moment;
           if (m.state === 'checking') continue;
           if (m.state === 'live') {
-            setToast('Your Moment is live.');
-            spotlightAndFrame.current(m.id, m.latitude ?? checkingPin.latitude, m.longitude ?? checkingPin.longitude);
+            const [latitude, longitude] = [m.latitude ?? checkingPin.at?.latitude, m.longitude ?? checkingPin.at?.longitude];
+            if (checkingPin.own) showMine.current({ ...momentLines('Your Moment is live.', m), id: m.id, latitude, longitude });
+            else {
+              setToast('Your Moment is live.');
+              spotlightAndFrame.current(m.id, latitude, longitude);
+            }
             await client.invalidateQueries({ queryKey: ['reinvented'], refetchType: 'active' });
           } else {
             void client.invalidateQueries({ queryKey: ['reinvented'] });
             if (m.state === 'held') {
               setToast('Your Moment is waiting for a quick review before it shows.');
             }
+            noMoreToCome();
           }
           if (active) setCheckingPin(null);
           return;
@@ -409,13 +489,16 @@ export default function ReinventedPulse() {
             ?? (err as { statusCode?: number })?.statusCode
             ?? (err as { response?: { status?: number } })?.response?.status;
           if (status === 404 || status === 410) {
+            noMoreToCome();
             if (active) setCheckingPin(null);
             return;
           }
           // Transient error: keep polling until the 60s cap.
         }
       }
-      if (active) setCheckingPin(null);
+      if (!active) return;
+      noMoreToCome();
+      setCheckingPin(null);
     };
     void poll();
     return () => {
@@ -423,15 +506,29 @@ export default function ReinventedPulse() {
       if (timer !== undefined) window.clearTimeout(timer);
       controller.abort();
     };
-  }, [checkingPin, client]);
+  }, [checkingPin, client, noMoreToCome]);
   const onMomentPosted = useCallback(
-    (msg: string, posted?: Pick<Moment, 'id' | 'state' | 'latitude' | 'longitude' | 'no_location'> | null) => {
-      setToast(msg);
+    (msg: string, posted?: StudioPosted | null, own = false) => {
       void client.invalidateQueries({ queryKey: ['reinvented'] });
+      // "+ Ask / Kind" made a post: it goes where a post goes, with a post's words.
+      if (own && posted?.post) {
+        if (!postedTo.current({ lists: posted.post.lists, postId: posted.id, latitude: posted.latitude, longitude: posted.longitude, own })) setToast(msg);
+        return;
+      }
+      if (own && posted?.state === 'live') {
+        showMine.current({ ...momentLines(msg, posted), id: posted.id, latitude: posted.latitude, longitude: posted.longitude });
+        return;
+      }
+      setToast(msg);
+      if (own && posted?.state === 'checking') rowToCome.current = true;
+      if (own && posted?.state === 'checking' && posted.no_location) {
+        setCheckingPin({ id: posted.id, at: null, own });
+        return;
+      }
       if (!posted || posted.no_location) return;
       if (typeof posted.latitude !== 'number' || typeof posted.longitude !== 'number') return;
       if (posted.state === 'checking') {
-        setCheckingPin({ id: posted.id, latitude: posted.latitude, longitude: posted.longitude });
+        setCheckingPin({ id: posted.id, at: { latitude: posted.latitude, longitude: posted.longitude }, own });
         spotlightAndFrame.current(posted.id, posted.latitude, posted.longitude);
       } else if (posted.state === 'live') {
         spotlightAndFrame.current(posted.id, posted.latitude, posted.longitude);
@@ -442,14 +539,37 @@ export default function ReinventedPulse() {
   useEffect(() => {
     postedTo.current = (detail) => {
       const lists = detail?.lists ?? null;
+      if (detail?.own && detail.postId && lists) {
+        showMine.current({
+          id: detail.postId,
+          to: lists,
+          latitude: detail.latitude,
+          longitude: detail.longitude,
+          line: lists === 'close' ? POSTED_CLOSE : 'Posted. People near you can see it.',
+          movedLine: lists === 'close' ? POSTED_CLOSE : POSTED_AROUND,
+        });
+        return true;
+      }
       const movedTo = lists && lists !== reach ? lists : undefined;
       if (movedTo) {
         changeReach(movedTo);
-        setToast(movedTo === 'close'
-          ? 'Posted to your connections. It’s here in Close circle.'
-          : 'Posted for people near you. It’s here in Around me.');
+        setToast(movedTo === 'close' ? POSTED_CLOSE : POSTED_AROUND);
       }
       spotlightAndFrame.current(detail?.postId, detail?.latitude, detail?.longitude, movedTo);
+      return false;
+    };
+    showMine.current = ({ id, to, latitude, longitude, line, movedLine }) => {
+      const moving = to !== reach;
+      if (moving) changeReach(to);
+      spotlightAndFrame.current(id, latitude, longitude, to);
+      // Lowered, or folded away, the list comes back up to show it.
+      setRest((r) => (r === 'peek' ? 'half' : r));
+      setFolded(false);
+      keepMine({ who: account, id, reach: to });
+      setMineLine(moving ? movedLine : line);
+      setMineLit(null);
+      rowToCome.current = true;
+      setLanding(id);
     };
   });
   const [choosing, setChoosing] = useState(false);
@@ -457,8 +577,11 @@ export default function ReinventedPulse() {
   const closeChooser = useCallback(() => setChoosing(false), []);
   const chooseCreate = useCallback((kind: CreateKind) => {
     setChoosing(false);
-    if (kind === 'post') openFeedComposer({ momentSwitch: true });
-    else setCreating(true);
+    if (kind === 'post') openFeedComposer({ momentSwitch: true, making: beginMaking('post', 'chooser') });
+    else {
+      studioMaking.current = beginMaking('moment', 'chooser');
+      setCreating(true);
+    }
   }, []);
   // "Post a Moment" in Create or ask, from another page (`?studio=1`): the Studio opens once, and the word leaves the address.
   useEffect(() => {
@@ -468,17 +591,20 @@ export default function ReinventedPulse() {
     const rest = query.toString();
     window.history.replaceState(null, '', `${window.location.pathname}${rest ? `?${rest}` : ''}`);
     setStudioStart(null);
+    studioMaking.current = null;
     setCreating(true);
   }, []);
   useEffect(() => {
     const toStudio = (event: Event) => {
-      setStudioStart((event as CustomEvent<FeedComposerDraft | null>).detail ?? null);
+      const { draft, making } = (event as CustomEvent<PulseStudioOpenDetail>).detail;
+      setStudioStart(draft);
+      studioMaking.current = making;
       setCreating(true);
     };
     // A Post made in the composer is in the list and on the map at once, and the list it is in opens (postedTo).
     const posted = (event: Event) => {
       void client.invalidateQueries({ queryKey: ['reinvented'] });
-      postedTo.current((event as CustomEvent<FeedPostCreatedDetail | null>).detail ?? null);
+      if (postedTo.current((event as CustomEvent<FeedPostCreatedDetail | null>).detail ?? null)) event.preventDefault();
     };
     window.addEventListener(PULSE_STUDIO_OPEN_EVENT, toStudio);
     window.addEventListener(FEED_POST_CREATED_EVENT, posted);
@@ -504,6 +630,16 @@ export default function ReinventedPulse() {
   const [addingFrame, setAddingFrame] = useState<{ id: string; title: string; ghost: string | null } | null>(null);
   // Answering an Eyes-on Ask with a Live photo (CONTRACT 8f).
   const [answering, setAnswering] = useState<{ id: string; question: string } | null>(null);
+  const studioOpen = creating || !!addingPiece || !!addingFrame || !!answering;
+  useEffect(
+    () =>
+      studioOpen
+        ? () => {
+            if (!rowToCome.current) startHomeWait();
+          }
+        : undefined,
+    [studioOpen],
+  );
   const [busyIds, setBusyIds] = useState<Set<string>>(() => new Set());
   // Ask the map (CONTRACT 9b): the pins lit for the words asked; the rest dim. Cleared with a new reach, view or time.
   const [lit, setLit] = useState<Lit | null>(null);
@@ -542,6 +678,17 @@ export default function ReinventedPulse() {
     };
   }, []);
   const floating = wide && floatWide;
+  // Counted (lib/pulseCounts.ts): the list open from the start at the size kept from last time. The visit then goes on for as
+  // long as Pulse is on screen.
+  const openedCounted = useRef(false);
+  useEffect(() => {
+    if (!account || !sized || openedCounted.current) return;
+    openedCounted.current = true;
+    if (rest === 'full' && !back && !wide) countListOpened(account, 'remembered');
+  }, [account, sized, rest, back, wide]);
+  useEffect(() => {
+    if (account && document.visibilityState === 'visible') touchVisit(account);
+  }, [account, now]);
   // The rail fades while the map moves: set on the board itself, so nothing is rendered again for it.
   const onMoving = useCallback((moving: boolean) => {
     const el = board.current;
@@ -597,6 +744,7 @@ export default function ReinventedPulse() {
   searchedNow.current = { searched, mapOpen };
   // Without a place (CONTRACT 11b): opened from the row at the list's end, they follow the placed ones. Closed at first.
   const [noPlace, setNoPlace] = useState(false);
+  const leads = mine && mine.who === account && mine.reach === reach ? mine.id : null;
   const key = useMemo(
     () =>
       [
@@ -611,14 +759,15 @@ export default function ReinventedPulse() {
         circleId,
         listBox ? `${listBox.south},${listBox.west},${listBox.north},${listBox.east}` : null,
         reach === 'around' && noPlace,
+        leads,
       ] as const,
-    [account, reach, miles, filterKey, point, circleId, listBox, noPlace],
+    [account, reach, miles, filterKey, point, circleId, listBox, noPlace, leads],
   );
   const list = useInfiniteQuery({
     queryKey: key,
     // The read for an area the map has left is dropped (its signal aborts once no one watches it).
     queryFn: ({ pageParam, signal }) =>
-      readList({ reach, miles, chip: 'all', cursor: pageParam, point, circle: circleId, filters: listFilters, box: listBox, noPlace }, signal),
+      readList({ reach, miles, chip: 'all', cursor: pageParam, point, circle: circleId, filters: listFilters, box: listBox, noPlace, first: leads }, signal),
     initialPageParam: null as string | null,
     getNextPageParam: (last) => last.next_cursor ?? undefined,
     enabled: !!account && filtersRead && reach !== 'explore' && !placing,
@@ -1072,13 +1221,13 @@ export default function ReinventedPulse() {
         const row = kept0?.key ?? null,
           rowTop = kept0?.top ?? 0;
         const visitTime = persistTime ? null : time;
-        const kept: Back = { at: Date.now(), who: account, view: mapView.current?.() ?? null, rest, row, rowTop, reach, circle, miles, searched, keptBox, away, point, visitTime };
+        const kept: Back = { at: Date.now(), who: account, view: mapView.current?.() ?? null, rest, row, rowTop, reach, circle, miles, searched, keptBox, away, point, visitTime, mine };
         window.sessionStorage.setItem(BACK_KEY, JSON.stringify(kept));
       } catch {
         /* storage blocked: Back opens the new Pulse as new */
       }
     },
-    [account, view, reach, rest, circle, miles, searched, keptBox, away, point, persistTime, time],
+    [account, view, reach, rest, circle, miles, searched, keptBox, away, point, persistTime, time, mine],
   );
   // From 1,024 px a post opens in a window on the map (PHASE-6 O); narrower, its own page as before.
   const [postWin, setPostWin] = useState<string | null>(null);
@@ -1324,6 +1473,51 @@ export default function ReinventedPulse() {
     if (!early) pendingRow.current = null;
   }, [shown, following, stale, waiting, areaKey, hasNextPage, isFetchingNextPage]); // eslint-disable-line react-hooks/exhaustive-deps
 
+  // ── The person's own new post, first in its list (A6) ──
+  // Once that list is here it goes to its top, and the row stands out from when Pulse is what they see: the screen that made
+  // it can still be over the list, and the browser on another tab.
+  useLayoutEffect(() => {
+    if (!landing) return;
+    // They went on to another list, or chose filters, before it came: no row of theirs is to come.
+    if (landing !== leads) {
+      setLanding(null);
+      return noMoreToCome();
+    }
+    if (view !== 'pulse' || opening || stale || !list.data || list.isPlaceholderData) return;
+    const row = shown.find((it) => (it.type === 'post' ? it.post.id === landing : it.id === landing || burstIds.get(it.id)?.includes(landing)));
+    // A list kept from before it was made is read again first.
+    if (!row && waiting) return;
+    setLanding(null);
+    const box = scroller.current;
+    if (!row || !box) return noMoreToCome();
+    pendingRow.current = null;
+    box.scrollTop = 0;
+    // What stands over the rows (Alive right now, the evening's film) can leave it below the small list's part in view.
+    const at = box.querySelector<HTMLElement>(`[data-row="${CSS.escape(rowKey(row))}"]`)?.getBoundingClientRect();
+    const end = Math.min(box.getBoundingClientRect().bottom, window.innerHeight);
+    if (at && at.top + Math.min(at.height, 140) > end) box.scrollTop = at.top - box.getBoundingClientRect().top - 8;
+    setMineLit(rowKey(row));
+  }, [landing, leads, view, opening, stale, waiting, list.data, list.isPlaceholderData, shown, burstIds, noMoreToCome]);
+  useEffect(() => {
+    if (!mineLit) return undefined;
+    let timer: number | undefined;
+    const stop = whenPulseInFront(() => {
+      noMoreToCome();
+      timer = window.setTimeout(() => setMineLit(null), MINE_LIT_MS);
+    });
+    return () => {
+      stop();
+      window.clearTimeout(timer);
+    };
+  }, [mineLit, noMoreToCome]);
+  useEffect(() => {
+    if (!mineLine) return undefined;
+    return whenPulseInFront(() => {
+      setToast(mineLine);
+      setMineLine(null);
+    });
+  }, [mineLine]);
+
   // ── The small list opens in place (A5) ──
   const swapTo = useRef<{ key: string; top: number } | 'top' | null>(null);
   const touching = useRef(false);
@@ -1554,7 +1748,6 @@ export default function ReinventedPulse() {
     setSelectedRow(null);
     setSelected(null);
   }, [reach, filterKey, view]);
-  const rowKey = (it: ListItem) => `${it.type}:${it.id}`;
   const pinKeyOf = useCallback(
     (it: ListItem): string | null => {
       if (it.type === 'post') return pins.some((p) => p.key === `mark:${it.post.id}`) ? `mark:${it.post.id}` : null;
@@ -1969,9 +2162,11 @@ export default function ReinventedPulse() {
       : 0;
   // The sheet's one line: how many are listed here, and when.
   // The put-away list window's tab shows the count (PHASE-6 N).
+  // Their own new post leads the list even where the filters leave it out, and the server's count then doesn't hold it.
+  const hereCount = Math.max(first?.count ?? 0, leads && shown[0]?.id === leads ? 1 : 0);
   const tabCount =
     following && typeof first?.count === 'number'
-      ? `${first.count + plansHere}${first.count_more ? '+' : ''}`
+      ? `${hereCount + plansHere}${first.count_more ? '+' : ''}`
       : `${shown.length}${hasNextPage ? '+' : ''}`;
   const sheetLine =
     view === 'atlas'
@@ -1990,7 +2185,7 @@ export default function ReinventedPulse() {
                   // The count is dimmed while a read is out, so an old number never reads as new (PHASE-6 H).
                   <span className="rp-count" data-dim={(!openingData && (waiting || failed)) || undefined}>
                     {(following || openingData) && typeof first?.count === 'number'
-                      ? `${first.count + plansHere ? `${first.count + plansHere}${first.count_more ? '+' : ''}` : 'Nothing'} here · ${whenWord}`
+                      ? `${hereCount + plansHere ? `${hereCount + plansHere}${first.count_more ? '+' : ''}` : 'Nothing'} here · ${whenWord}`
                       : `${shown.length ? `${shown.length}${hasNextPage ? '+' : ''}` : 'Nothing'} here · ${whenWord}`}
                   </span>
                 );
@@ -2667,6 +2862,7 @@ export default function ReinventedPulse() {
                         className={look && look !== 'lead' ? 'rp-tile' : undefined}
                         data-row={rowKey(item)}
                         data-selected={selectedRow === rowKey(item) || undefined}
+                        data-mine={mineLit === rowKey(item) || undefined}
                         onClickCapture={(e) => onRowTap(e, item)}
                       >
                         {item.type === 'moment' && item.kept ? (
@@ -2779,7 +2975,7 @@ export default function ReinventedPulse() {
           flyTo={fly}
           selected={selected}
           spotlight={spotlight}
-          checkingPin={checkingPin}
+          checkingPin={checkingAt}
           onBox={onBox}
           onPick={onPick}
           onMoving={onMoving}
@@ -2883,12 +3079,17 @@ export default function ReinventedPulse() {
       {creating && account && (
         <Composer
           account={account}
-          onHandBack={handBack}
+          onHandBack={(words) => {
+            if (studioMaking.current) studioMaking.current.over = true;
+            return handBack(words);
+          }}
           startWith={studioStart}
-          onPost={(draft) => {
+          making={studioMaking.current}
+          onPost={(draft, several) => {
+            const making = switchMaking(studioMaking.current, 'post', several ? 'several' : 'switch');
             setCreating(false);
             setStudioStart(null);
-            openFeedComposer({ draft, momentSwitch: true });
+            openFeedComposer({ draft, momentSwitch: true, making });
           }}
           onClose={() => {
             setCreating(false);
@@ -2897,9 +3098,11 @@ export default function ReinventedPulse() {
             setTimeout(() => board.current?.querySelector<HTMLElement>('.rp-create')?.focus({ preventScroll: true }), 0);
           }}
           onDone={(msg, posted) => {
+            // A Business Moment is made in its own composer, which counts nothing itself.
+            countSent(studioMaking.current);
             setCreating(false);
             setStudioStart(null);
-            onMomentPosted(msg, posted);
+            onMomentPosted(msg, posted, true);
           }}
         />
       )}

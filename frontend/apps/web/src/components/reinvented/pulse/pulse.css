@@ -953,7 +953,8 @@
 .rp-items[data-stale] {
   opacity: 0.6;
 }
-.rp-items > li[data-selected] {
+.rp-items > li[data-selected],
+.rp-items > li[data-mine] {
   border-radius: 18px;
   box-shadow: 0 0 0 2px var(--rp-brand);
 }
