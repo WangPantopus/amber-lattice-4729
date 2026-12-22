@@ -269,15 +269,21 @@ struct MomentsStudioEdit: View {
         ) {
             Button("OK") { onClose() }
         }
+        // The stamps have their own Escape, sheet or panel.
+        .mailClosesOnEscape(dropsWords: model.showsTray, perform: close)
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("moments.edit")
+    }
+
+    private func close() {
+        if model.changed { model.asksDiscard = true } else { onClose() }
     }
 
     // MARK: - Top: the X and the one tool an edit has
 
     private func topRow(safeTop: CGFloat) -> some View {
         HStack(alignment: .top) {
-            Button { model.changed ? (model.asksDiscard = true) : onClose() } label: {
+            Button(action: close) {
                 Icon(.x, size: 22, strokeWidth: 2.4, color: .white)
                     .frame(width: 44, height: 44)
                     .background(Circle().fill(Color.black.opacity(0.42)))

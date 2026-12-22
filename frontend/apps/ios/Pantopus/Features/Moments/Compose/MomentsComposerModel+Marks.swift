@@ -482,10 +482,11 @@ extension MomentsComposerModel {
     /// asks first ("Discard this Moment?"). One only cut to the camera's own frame has no work of the person's in it.
     func askRetake() {
         guard !isSending else { return }
-        if marking.marks.isEmpty, marking.placement == nil || isAsFramed, !studioHoldsWork {
-            retake()
-        } else {
-            marking.asksRetake = true
-        }
+        if retakeAsks { marking.asksRetake = true } else { retake() }
+    }
+
+    /// There is work of the person's on the picture.
+    var retakeAsks: Bool {
+        !marking.marks.isEmpty || (marking.placement != nil && !isAsFramed) || studioHoldsWork
     }
 }

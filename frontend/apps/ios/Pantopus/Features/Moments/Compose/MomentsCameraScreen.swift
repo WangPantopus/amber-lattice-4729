@@ -40,6 +40,8 @@ struct MomentsCameraScreen: View {
         .onChange(of: duo.pose, initial: true) { _, pose in if pose != .table { camera.cancelCountdown() } }
         // "Pulse, reinvented" (CONTRACT 9h): the compass, read only while the switch is on and the phone has one.
         .task { await MomentsStudioCompass.shared.watch() }
+        // Close drops what is being recorded or taken: Escape leaves that to the button.
+        .closesOnEscape(enabled: !camera.recording && !camera.capturing, perform: onClose)
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("moments.camera")
     }

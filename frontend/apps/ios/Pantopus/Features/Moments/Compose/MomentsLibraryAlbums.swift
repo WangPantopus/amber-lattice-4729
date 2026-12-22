@@ -271,6 +271,7 @@ struct MomentsAlbumsSheet: View {
         }
         .background(Color(white: 0.07).ignoresSafeArea())
         .environment(\.colorScheme, .dark)
+        .closesOnEscape("Done", perform: onClose)
         .accessibilityIdentifier("moments.library.albums.list")
     }
 

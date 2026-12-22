@@ -43,6 +43,7 @@ struct MomentsTextCardEditor: View {
                 }
             }
         }
+        .mailClosesOnEscape(perform: onClose)
     }
 
     @ViewBuilder private var phoneLayout: some View {

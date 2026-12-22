@@ -262,6 +262,7 @@ struct MomentsStudioSoundSheet: View {
         .interactiveDismissDisabled(recorder.state == .hearing)
         // Beside the canvas on a big screen, the panel's X waits the same way (`MomentsStudioToolPanel`).
         .studioPanelClosable(recorder.state != .hearing)
+        .studioToolHolds(recorder.state == .recording)
         // Closed (a swipe down included): a recording in progress is let go, and what was playing stops.
         .onDisappear {
             recorder.cancel()

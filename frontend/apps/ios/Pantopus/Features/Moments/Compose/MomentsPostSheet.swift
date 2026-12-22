@@ -38,6 +38,7 @@ struct MomentsPostStage: View {
             case .table: tableStage
             }
         }
+        .mailClosesOnEscape(model.retakeWord, dropsWords: model.retakeDropsPictures) { model.askRetake() }
         // A fold can take the stage away and bring it back: the looping video carries on.
         .onAppear { player?.play() }
         .onDisappear { player?.pause() }

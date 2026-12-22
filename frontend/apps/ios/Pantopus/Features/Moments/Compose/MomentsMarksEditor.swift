@@ -48,6 +48,10 @@ struct MomentsMarksEditor: View {
                 MomentsStudioSubjectKeeper(marking: marking, photo: photo)
             }
         }
+        // Escape ends the typing first, and puts the eyedropper back.
+        .mailClosesOnEscape("Cancel") {
+            if marking.studio?.dropping == true { marking.setStudioDropping(false) } else { model.cancelMarks() }
+        }
         .accessibilityElement(children: .contain)
         .accessibilityAction(.escape) { model.cancelMarks() }
         .accessibilityIdentifier("moments.marks")
