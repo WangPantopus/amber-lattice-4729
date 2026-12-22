@@ -63,6 +63,7 @@ public struct TransactionalDetailShell: View {
     private let scrollFooter: AnyView?
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @Environment(\.isOpenedBesideList) private var isOpenedBesideList
+    @Environment(\.appSceneID) private var sceneID
     /// The Duo's fold where it runs down the page (held sideways): the side panel starts past it.
     @State private var hinge: PlaceHinge?
     /// The dock's height, kept clear at the foot of the side panel it sits on.
@@ -157,6 +158,7 @@ public struct TransactionalDetailShell: View {
                     .frame(height: 44)
                     .background(Theme.Color.primarySolid)
                     .clipShape(Capsule())
+                    .pointerLift(cornerRadius: Radii.pill)
             }
             .buttonStyle(.plain)
             .accessibilityIdentifier("contentDetailRetry")
@@ -214,7 +216,7 @@ public struct TransactionalDetailShell: View {
                     .frame(maxHeight: .infinity, alignment: .top)
             }
             // The dock would ride up on the keyboard and cover the text box being typed in (the Ask card).
-            if !TextEditingState.shared.isEditing {
+            if !TextEditingState.shared.isEditing(in: sceneID) {
                 stickyDock(content.dock)
             }
         }
@@ -228,7 +230,7 @@ public struct TransactionalDetailShell: View {
     private func adaptiveFrame(_ content: ContentDetailContent, width: CGFloat, beside: Bool) -> some View {
         let panelWidth = TransactionalDetailPanel.panel(in: width, hinge: hinge)
         let foldGap = beside ? TransactionalDetailPanel.foldGap(in: width, hinge: hinge) : 0
-        let showsDock = !TextEditingState.shared.isEditing
+        let showsDock = !TextEditingState.shared.isEditing(in: sceneID)
         return ZStack(alignment: .bottom) {
             HStack(spacing: Spacing.s0) {
                 ScrollView {
@@ -738,6 +740,7 @@ public struct TransactionalDetailShell: View {
                         .frame(width: 36, height: 36)
                         .background(Theme.Color.primary50)
                         .clipShape(Circle())
+                        .pointerLift(cornerRadius: Radii.pill)
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel("Message")
@@ -785,7 +788,7 @@ public struct TransactionalDetailShell: View {
         }
         if let userId = party.userId, let onOpenCounterparty {
             Button { onOpenCounterparty(userId) } label: {
-                identity.contentShape(Rectangle())
+                identity.contentShape(Rectangle()).pointerRowHover(cornerRadius: Radii.md)
             }
             .buttonStyle(.plain)
             .accessibilityElement(children: .combine)
@@ -1416,6 +1419,7 @@ public struct TransactionalDetailShell: View {
                             .stroke(Theme.Color.appBorder, lineWidth: 1)
                     )
                     .clipShape(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
+                    .pointerLift(cornerRadius: Radii.lg)
                 }
                 .buttonStyle(.plain)
                 .accessibilityIdentifier("contentDetailDockSecondary")
@@ -1448,6 +1452,7 @@ public struct TransactionalDetailShell: View {
                     x: 0,
                     y: 6
                 )
+                .pointerLift(cornerRadius: Radii.lg)
             }
             .buttonStyle(.plain)
             .disabled(!dock.primary.enabled)

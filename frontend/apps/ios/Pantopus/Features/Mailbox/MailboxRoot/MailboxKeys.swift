@@ -53,12 +53,13 @@ private struct MailListKeyButtons<Row: Hashable>: View {
     let open: @MainActor (Row) -> Void
     @Environment(\.openMailPieceId) private var openPieceId
     @Environment(\.mailListTakesKeys) private var takesKeys
+    @Environment(\.appSceneID) private var sceneID
 
     var body: some View {
         let rows = rows()
         ZStack {
             // While anything is typed (a note beside the Mailbox, the Vault's search) the keys are the text's.
-            if takesKeys, !TextEditingState.shared.isEditing {
+            if takesKeys, !TextEditingState.shared.isEditing(in: sceneID) {
                 Color.clear
                     .arrowKeysMove(selection: place(in: rows), through: rows, scrollingWith: proxy) { target in
                         // The piece already open beside the list isn't opened again.
@@ -124,10 +125,11 @@ private struct MailEscape: ViewModifier {
     let title: String
     let dropsWords: Bool
     let close: @MainActor () -> Void
+    @Environment(\.appSceneID) private var sceneID
 
     func body(content: Content) -> some View {
-        content.closesOnEscape(title, enabled: TextEditingState.shared.isEditing || !dropsWords) {
-            if TextEditingState.shared.isEditing { Keyboard.close() } else { close() }
+        content.closesOnEscape(title, enabled: TextEditingState.shared.isEditing(in: sceneID) || !dropsWords) {
+            if TextEditingState.shared.isEditing(in: sceneID) { Keyboard.close() } else { close() }
         }
     }
 }
