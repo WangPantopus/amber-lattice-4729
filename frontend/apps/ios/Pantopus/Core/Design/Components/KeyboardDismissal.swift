@@ -158,6 +158,12 @@ final class TextEditingState {
         }
     }
 
+    /// Whether ↓ may leave a search field for its results: not under the lock or a Face ID cover (`keysRest`), nor while
+    /// a word is being put together (Chinese, Japanese), when the arrows go through what the keyboard offers for it.
+    static func arrowMayLeaveField(keysRest: Bool) -> Bool {
+        !keysRest && !AppLockManager.shared.isLocked && (FirstResponder.current as? UITextInput)?.markedTextRange == nil
+    }
+
     private func refresh() {
         let editing = FirstResponder.current is UITextInput
         if editing != isEditing { isEditing = editing }
