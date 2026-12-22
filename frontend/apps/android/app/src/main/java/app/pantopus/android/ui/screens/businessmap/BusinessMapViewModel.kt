@@ -192,6 +192,8 @@ data class BusinessMapState(
     val searchedBox: ReinventedBox? = null,
     /** Where the map came to rest after flying to a widened search's closest match by itself. */
     val widenedBox: ReinventedBox? = null,
+    /** The search is asked for beside the map's own answer, which brings the places of its businesses on Pantopus. */
+    val placesComing: Boolean = false,
     /** The map moved away from [searchedBox] (or [widenedBox]): "Search this area" shows. */
     val searchHere: Boolean = false,
     val filters: BusinessMapFilters = BusinessMapFilters(),
@@ -215,9 +217,12 @@ data class BusinessMapState(
     val distanceOrigin: BusinessOrigin?
         get() = searchedAddress?.let { BusinessOrigin(it.point, home = false, searched = true) } ?: origin
 
-    /** The peek deck: one card per business on the map, Pantopus businesses first, the list's order (nearest first). */
+    /**
+     * The peek deck: one card per business on the map, Pantopus businesses first, the list's order (nearest first). A
+     * search's cards wait for [placesComing], so that no card is put in before the one in front.
+     */
     val deck: List<BusinessPin>
-        get() = list.rows.filter { it.point != null }.take(DECK_MAX)
+        get() = if (searched != null && placesComing) emptyList() else list.rows.filter { it.point != null }.take(DECK_MAX)
 
     /** The pins the map draws: the search's while one is on, otherwise the map's own answer, and always the open card's. */
     val pins: List<BusinessPin>
@@ -317,6 +322,22 @@ internal fun BusinessMapMarker.asPantopus(): PantopusBusiness =
 
 private fun BusinessMapMarker.asPin(): BusinessPin? = asPantopus().takeIf { it.point != null }?.let { BusinessPin.OnPantopus(it) }
 
+/**
+ * The search's answer has no places: its businesses on Pantopus still without one take it from the map's [markers] (a
+ * widened search's, after the flight).
+ */
+private fun List<BusinessPin>.placedBy(markers: List<BusinessMapMarker>): List<BusinessPin> {
+    val known = markers.associateBy { it.businessUserId }
+    return map { row ->
+        val onMap = (row as? BusinessPin.OnPantopus)?.takeIf { it.point == null }?.let { known[it.business.id] }?.asPantopus()
+        if (row is BusinessPin.OnPantopus && onMap != null) {
+            row.copy(business = row.business.copy(verified = onMap.verified, group = onMap.group, point = onMap.point))
+        } else {
+            row
+        }
+    }
+}
+
 private fun BusinessMapListing.asPin(): BusinessPin.Listing =
     BusinessPin.Listing(id = id, name = name, group = group, category = category, point = ReinventedPoint(lat, lng), openNow = openNow)
 
@@ -346,14 +367,6 @@ private fun BusinessPin.Listing.knownFrom(detail: BusinessListingDetail): Busine
         servesArea = detail.servesArea,
     )
 }
-
-/** A search's businesses on Pantopus learn where they stand from the map's markers (a widened search's, after the flight). */
-private fun List<BusinessPin>.placedBy(markers: List<BusinessMapMarker>): List<BusinessPin> =
-    map { row ->
-        val business = (row as? BusinessPin.OnPantopus)?.business?.takeIf { it.point == null } ?: return@map row
-        val marker = markers.firstOrNull { it.businessUserId == business.id }?.asPantopus() ?: return@map row
-        BusinessPin.OnPantopus(business.copy(point = marker.point, group = business.group ?: marker.group))
-    }
 
 /** This place's card, for the map to open on from another screen, which looked [around] there (null: around the home). */
 internal fun BusinessSearchListing.asOpening(around: ReinventedPoint? = null): BusinessMapOpening.Place =
@@ -548,7 +561,8 @@ class BusinessMapViewModel
                     zoom = zoom,
                     searchedBox = if (searchWaits) box else it.searchedBox,
                     widenedBox = widened,
-                    searchHere = it.searched != null && (widened ?: it.searchedBox)?.let { s -> farFrom(s, box) } == true,
+                    placesComing = searchWaits || it.placesComing,
+                    searchHere = it.searched != null && leftBehind(widened ?: it.searchedBox, box),
                 )
             }
             if (landed) forgetUnshownItems()
@@ -1237,7 +1251,7 @@ class BusinessMapViewModel
                     answer.data.listingsPending
                 }
                 is NetworkResult.Failure -> {
-                    if (first) _state.update { it.copy(mapReading = false, mapFailed = true) }
+                    if (first) _state.update { it.copy(mapReading = false, mapFailed = true, placesComing = false) }
                     false
                 }
             }
@@ -1260,13 +1274,15 @@ class BusinessMapViewModel
                 it.copy(
                     mode = mode,
                     markers = data.markers,
+                    // Opened on words, the search is asked for beside this answer and can come first.
+                    list = if (it.searched != null) it.list.copy(rows = it.list.rows.placedBy(data.markers)) else it.list,
+                    placesComing = false,
                     listings = if (mode == BusinessMapMode.Pins) data.listings else emptyList(),
                     cells = if (mode == BusinessMapMode.Cells) data.cells else emptyList(),
                     listingsTotal = data.listingsTotal,
                     attribution = data.attribution ?: it.attribution,
                     mapReading = false,
                     mapFailed = false,
-                    list = if (it.searched != null) it.list.copy(rows = it.list.rows.placedBy(data.markers)) else it.list,
                 )
             }
             if (_state.value.searched != null) return
@@ -1454,6 +1470,11 @@ class BusinessMapViewModel
         ): Double = (a + b) / 2
 
         private fun ReinventedBox.holds(point: ReinventedPoint): Boolean = point.latitude in south..north && point.longitude in west..east
+
+        private fun leftBehind(
+            looked: ReinventedBox?,
+            now: ReinventedBox,
+        ): Boolean = looked != null && farFrom(looked, now)
 
         private fun farFrom(
             from: ReinventedBox,
