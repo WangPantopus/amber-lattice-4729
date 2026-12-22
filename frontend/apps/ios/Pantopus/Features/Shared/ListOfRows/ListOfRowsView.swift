@@ -88,6 +88,8 @@ public struct ListOfRowsView<DataSource: ListOfRowsDataSource, Header: View>: Vi
     @Environment(\.isHiddenSubTab) private var isHiddenSubTab
     /// A screen's own view for a row, nil for the shell's (`rowContent(_:)`).
     private var rowOverride: (@MainActor (RowModel) -> AnyView?)?
+    /// A screen's own words or button under the empty state's, nil for none (`underEmptyNote(_:)`).
+    private var underEmptyNote: (@MainActor () -> AnyView)?
     /// The opened row's view beside the list on a big screen, nil for a row that pushes as before (`opensBeside`).
     private var besideDetail: (@MainActor (RowModel) -> AnyView?)?
     /// What shows beside the list while nothing is open.
@@ -410,11 +412,38 @@ public struct ListOfRowsView<DataSource: ListOfRowsDataSource, Header: View>: Vi
             )
             .onAppear { hasShownContent = true }
         case let .empty(content):
-            // Scrollable and at least the full height it had, so a pull
-            // refreshes an empty list too (an emptied My posts tab never
-            // reloaded) and a large text size scrolls instead of clipping.
-            GeometryReader { proxy in
-                ScrollView(.vertical) {
+            emptyPage(content)
+                .onAppear { hasShownContent = true }
+        case let .error(message):
+            ListOfRowsErrorBanner(message: message) {
+                Task {
+                    if hasShownContent { await dataSource.refresh() } else { await dataSource.load() }
+                }
+            }
+        }
+    }
+}
+
+// MARK: - The empty state
+
+public extension ListOfRowsView {
+    /// Puts the screen's own view under the empty state's words and button, in its place on the page (Receipts' other
+    /// places to look). The list's rows and its error state don't show it.
+    func underEmptyNote(_ view: @escaping @MainActor () -> AnyView) -> Self {
+        var copy = self
+        copy.underEmptyNote = view
+        return copy
+    }
+}
+
+private extension ListOfRowsView {
+    func emptyPage(_ content: EmptyContent) -> some View {
+        // Scrollable and at least the full height it had, so a pull
+        // refreshes an empty list too (an emptied My posts tab never
+        // reloaded) and a large text size scrolls instead of clipping.
+        GeometryReader { proxy in
+            ScrollView(.vertical) {
+                VStack(spacing: Spacing.s2) {
                     EmptyState(
                         icon: content.icon,
                         headline: content.headline,
@@ -426,27 +455,25 @@ public struct ListOfRowsView<DataSource: ListOfRowsDataSource, Header: View>: Vi
                         tint: content.tint ?? Theme.Color.personalBg,
                         accent: content.accent ?? Theme.Color.primary600
                     )
-                    .readableWidth()
-                    // Beside the iPhone Duo's fold, above the floating button as the loaded list keeps clear of it.
-                    .centeredClearOfFold(
-                        minHeight: proxy.size.height,
-                        bottomClearance: dataSource.fab == nil ? 0 : Spacing.s16 + Spacing.s5
-                    )
-                    .closesKeyboardFirst(searchFocused)
+                    // It fills the height offered: with something under it, only its own, so the two stand together.
+                    .fixedSize(horizontal: false, vertical: underEmptyNote != nil)
+                    if let underEmptyNote {
+                        underEmptyNote()
+                    }
                 }
-                .refreshable { await reading { await dataSource.refresh() } }
+                .readableWidth()
+                // Beside the iPhone Duo's fold, above the floating button as the loaded list keeps clear of it.
+                .centeredClearOfFold(
+                    minHeight: proxy.size.height,
+                    bottomClearance: dataSource.fab == nil ? 0 : Spacing.s16 + Spacing.s5
+                )
+                .closesKeyboardFirst(searchFocused)
             }
-            // The empty state's own background stops at the scroll view;
-            // this one reaches under the tab bar, as it did before.
-            .background(Theme.Color.appBg)
-            .onAppear { hasShownContent = true }
-        case let .error(message):
-            ListOfRowsErrorBanner(message: message) {
-                Task {
-                    if hasShownContent { await dataSource.refresh() } else { await dataSource.load() }
-                }
-            }
+            .refreshable { await reading { await dataSource.refresh() } }
         }
+        // The empty state's own background stops at the scroll view;
+        // this one reaches under the tab bar, as it did before.
+        .background(Theme.Color.appBg)
     }
 }
 
@@ -1155,6 +1182,7 @@ private struct BannerCTAButton: View {
         }
         .buttonStyle(.plain)
         .accessibilityLabel(cta.accessibilityLabel)
+        .background { cta.dialogs?() }
     }
 
     private var tintColor: Color {
