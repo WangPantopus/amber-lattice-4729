@@ -19,6 +19,8 @@ import SwiftUI
 @MainActor
 struct AddEventFormView: View {
     @State private var viewModel: AddEventFormViewModel
+    /// The Home's calendar beside the fields on a big screen; read only where it shows.
+    @State private var day: AddEventDayModel
     private let onClose: @MainActor () -> Void
     private let onCommitted: @MainActor (AddEventFormEvent) -> Void
 
@@ -38,6 +40,7 @@ struct AddEventFormView: View {
             prefilledStart: prefilledStart,
             api: api
         ))
+        _day = State(initialValue: AddEventDayModel(homeId: homeId, api: api))
         self.onClose = onClose
         self.onCommitted = onCommitted
     }
@@ -66,6 +69,7 @@ struct AddEventFormView: View {
                 Color.clear.frame(height: Spacing.s5)
             }
         )
+        .livePreview { AddEventDayPreview(viewModel: viewModel, day: day) }
         .formShakeOnChange(of: viewModel.shakeTrigger)
         .accessibilityIdentifier("addEventForm")
         .overlay { savingOverlay }

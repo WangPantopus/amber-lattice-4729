@@ -274,8 +274,8 @@ struct HouseholdFactEditorSheet: View {
     @State private var saving = false
     @State private var failed = false
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
-    /// The facts' room.
-    @State private var width: CGFloat = 0
+    /// The Duo's fold where it runs down the sheet.
+    @State private var hinge: PlaceHinge?
 
     /// More than a few facts: the sheet is page-wide on an iPad, with the facts two across.
     static func laysOutAcross(_ group: HouseholdGroupDTO) -> Bool {
@@ -306,8 +306,6 @@ struct HouseholdFactEditorSheet: View {
                     }
                     facts
                 }
-                .frame(minWidth: 0, maxWidth: .infinity, alignment: .leading)
-                .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
                 .padding(Spacing.s4)
                 .frame(maxWidth: .infinity, alignment: .leading)
             }
@@ -332,11 +330,22 @@ struct HouseholdFactEditorSheet: View {
     /// One under the other on phones; two across where a big screen's sheet holds them.
     @ViewBuilder private var facts: some View {
         if WideLayout.mayBeBigScreen, Self.laysOutAcross(group) {
-            let isAcross = WideLayout.isBigScreen && !dynamicTypeSize.isAccessibilitySize && width >= 600
-            let column = GridItem(.flexible(), spacing: Spacing.s6, alignment: .topLeading)
-            LazyVGrid(columns: Array(repeating: column, count: isAcross ? 2 : 1), alignment: .leading, spacing: Spacing.s5) {
-                ForEach(group.facts) { factField($0) }
+            // Down the left and then down the right, one side of the Duo's fold each; a fact that opens to be typed in
+            // pushes only what is under it.
+            let left = (group.facts.count + 1) / 2
+            PlaceColumnsLayout(
+                splits: WideLayout.isBigScreen && !dynamicTypeSize.isAccessibilitySize,
+                hinge: hinge,
+                minimumColumn: 288
+            ) {
+                ForEach(Array(group.facts.enumerated()), id: \.element.id) { index, fact in
+                    let gap = index == 0 ? 0 : Spacing.s5
+                    factField(fact)
+                        .padding(.top, gap)
+                        .placeColumn(index < left ? .leading : .trailing, order: index, trimsTop: gap)
+                }
             }
+            .readsPlaceHinge($hinge)
         } else {
             ForEach(group.facts) { factField($0) }
         }
