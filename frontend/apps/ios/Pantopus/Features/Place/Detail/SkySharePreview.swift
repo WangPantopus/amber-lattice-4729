@@ -89,7 +89,7 @@ struct SkySharePreview: View {
     @State private var makingInPantopus: SkySharePantopusKind?
     @State private var failed = false
     @State private var file: SharedFile?
-    @State private var width: CGFloat = 0
+    @State private var size: CGSize = .zero
 
     private struct SharedFile: Identifiable {
         let url: URL
@@ -100,9 +100,10 @@ struct SkySharePreview: View {
     }
 
     var body: some View {
-        // The ways to send it beside the picture where there's room (a page sheet on an iPad, the open Duo held
-        // sideways), so the tall picture gets the sheet's whole height; under it elsewhere.
-        let beside = WideLayout.isBigScreen && width >= 620
+        // The ways to send it beside the picture in a sheet about as wide as it is tall (the open Duo held sideways), so
+        // the tall picture gets the sheet's whole height. Under it in a taller one: the picture is larger over them there,
+        // and on the open Duo held upright they stay off the fold.
+        let beside = WideLayout.isBigScreen && size.width >= 600 && size.width >= size.height * 0.9
         let arrangement = beside
             ? AnyLayout(HStackLayout(spacing: Spacing.s6))
             : AnyLayout(VStackLayout(spacing: Spacing.s4))
@@ -128,7 +129,7 @@ struct SkySharePreview: View {
                     .frame(maxWidth: beside ? 320 : .infinity)
             }
         }
-        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
+        .onGeometryChange(for: CGSize.self) { $0.size } action: { size = $0 }
         .padding(.horizontal, Spacing.s4)
         .padding(.top, Spacing.s2)
         .padding(.bottom, Spacing.s4)
@@ -142,19 +143,15 @@ struct SkySharePreview: View {
     /// The buttons, and what goes with the picture.
     private var ways: some View {
         VStack(spacing: Spacing.s3) {
-            // A stack, not a group: the share opens once, from the two buttons together.
-            VStack(spacing: Spacing.s3) {
-                if card.falls {
-                    PrimaryButton(title: "Share video", isLoading: making, isEnabled: !busy) { await shareClip() }
-                        .accessibilityIdentifier("todaySkyShareVideo")
-                    GhostButton(title: "Share photo", isEnabled: !busy) { await sharePicture() }
-                        .accessibilityIdentifier("todaySkySharePhoto")
-                } else {
-                    PrimaryButton(title: "Share photo", isEnabled: !busy) { await sharePicture() }
-                        .accessibilityIdentifier("todaySkySharePhoto")
-                }
+            if card.falls {
+                PrimaryButton(title: "Share video", isLoading: making, isEnabled: !busy) { await shareClip() }
+                    .accessibilityIdentifier("todaySkyShareVideo")
+                GhostButton(title: "Share photo", isEnabled: !busy) { await sharePicture() }
+                    .accessibilityIdentifier("todaySkySharePhoto")
+            } else {
+                PrimaryButton(title: "Share photo", isEnabled: !busy) { await sharePicture() }
+                    .accessibilityIdentifier("todaySkySharePhoto")
             }
-            .systemShareSheet(item: $file) { [$0.url] }
             SkyShareInPantopus(making: makingInPantopus, isEnabled: !making) { await shareInPantopus($0) }
                 .padding(.top, Spacing.s1)
             Text(failed ? "We couldn't make it this time. Try again." : "Your city shows, never your street.")
@@ -162,6 +159,9 @@ struct SkySharePreview: View {
                 .foregroundStyle(failed ? Theme.Color.error : Theme.Color.appTextMuted)
                 .multilineTextAlignment(.center)
         }
+        // On the column, not on a stack of its own around the two buttons: at the largest text sizes that would share
+        // a full sheet out differently.
+        .systemShareSheet(item: $file) { [$0.url] }
     }
 
     /// A video or a picture for Pantopus is being drawn.

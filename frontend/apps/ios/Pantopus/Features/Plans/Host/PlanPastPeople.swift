@@ -307,6 +307,8 @@ struct PlanPastPeopleScreen: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
             }
             .accessibilityElement(children: .combine)
+            // Its names are open beside the list.
+            .accessibilityAddTraits(model.chosenPlan?.postId == plan.postId ? .isSelected : [])
             Button("Invite all") {
                 // Its names are already open beside the list: who was taken out stays out.
                 guard model.chosenPlan?.postId != plan.postId || model.done != nil else { return }
