@@ -29,6 +29,9 @@ final class BookingsInboxViewModel {
     private(set) var bookings: [BookingDTO] = []
     private(set) var eventNames: [String: String] = [:]
     private(set) var pendingCount = 0
+    /// The first list was read, or couldn't be; and whether one read here had a booking, or a request waits (`isNew`).
+    private(set) var hasAnswer = false
+    private(set) var hasHadBookings = false
 
     var selectedTab: BookingStatusFilter = .upcoming
     var searchVisible = false
@@ -248,15 +251,15 @@ final class BookingsInboxViewModel {
             guard generation == fetchGeneration else { return }
             let before = bookings
             bookings = result
+            hasAnswer = true
+            if !result.isEmpty { hasHadBookings = true }
             phase = .ready
             besideFacts = factsBeside()
             keepsQueueGoing(after: before)
-        } catch let error as SchedulingError {
-            guard generation == fetchGeneration, !quietly else { return }
-            phase = .error(message: error.userMessage ?? "Couldn't load bookings.")
         } catch {
             guard generation == fetchGeneration, !quietly else { return }
-            phase = .error(message: "Couldn't load bookings.")
+            hasAnswer = true
+            phase = .error(message: (error as? SchedulingError)?.userMessage ?? "Couldn't load bookings.")
         }
     }
 
@@ -265,6 +268,7 @@ final class BookingsInboxViewModel {
     /// leaves the badge unchanged.
     private func loadSummary() async {
         guard let pending = try? await actions.list(status: .pending, search: nil) else { return }
+        if !pending.isEmpty { hasHadBookings = true }
         pendingCount = pending.count { !approvedHere.contains($0.id) }
     }
 
