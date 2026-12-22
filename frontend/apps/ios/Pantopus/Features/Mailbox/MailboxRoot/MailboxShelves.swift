@@ -142,6 +142,7 @@ struct MailVaultShelf: View {
     let hasMore: Bool
     /// The search box has the keyboard: a tap on the shelf below only closes it.
     @FocusState private var searchFocused: Bool
+    @Environment(\.mailListTakesKeys) private var takesKeys
 
     /// The folders two across on a phone; on a big screen as many across as fit at a phone folder's width, instead of
     /// two stretched folders.
@@ -195,6 +196,8 @@ struct MailVaultShelf: View {
         }
         .padding(.horizontal, Spacing.s4)
         .padding(.top, 14)
+        // ⌘F types in the shelf's own box; all mail's search while something covers the Mailbox.
+        .offersKeys(search: takesKeys ? AppCommandAction(title: "Search Vault") { searchFocused = true } : nil)
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("mailboxVault")
     }

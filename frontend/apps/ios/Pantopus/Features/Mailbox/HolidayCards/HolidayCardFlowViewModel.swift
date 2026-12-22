@@ -131,6 +131,8 @@ final class HolidayCardFlowViewModel {
         // Each time Pick a card opens from another step, its card shelves start afresh (at the chosen card).
         didSet {
             guard step != oldValue else { return }
+            // A greeting is recorded on Write on the back only: leaving it keeps what was said, as Stop does.
+            if oldValue == .write { attachments.recorder.stop() }
             shelfPage = nil
             if step == .pick {
                 shelfRowPlaces = [:]
