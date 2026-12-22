@@ -87,7 +87,7 @@ extension NavigationDrawerView {
                         .lineLimit(3)
                         .fixedSize(horizontal: false, vertical: true)
                     Spacer(minLength: Spacing.s2)
-                    Icon(.chevronRight, size: 15, strokeWidth: 2.4, color: Theme.Color.warningStrong)
+                    Icon(.chevronRight, size: 15, strokeWidth: 2.4, color: Theme.Color.warning)
                 }
                 .padding(.horizontal, Spacing.s3)
                 .padding(.vertical, 10)
@@ -195,7 +195,7 @@ extension NavigationDrawerView {
                         .fill(orders == .open ? Theme.Color.successSolid : Theme.Color.warningSolid)
                         .frame(width: 7, height: 7)
                     Text(orders == .open ? "Open for orders" : "Orders paused")
-                        .foregroundStyle(orders == .open ? Theme.Color.success : Theme.Color.warningStrong)
+                        .foregroundStyle(orders == .open ? Theme.Color.success : Theme.Color.warning)
                         .accessibilityIdentifier("navDrawer.business.orders")
                     if published != nil {
                         Text("\u{00B7}")
