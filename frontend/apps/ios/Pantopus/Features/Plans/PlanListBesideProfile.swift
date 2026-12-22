@@ -237,7 +237,7 @@ private struct PlanPersonAnswerBar: View {
         .padding(.horizontal, Spacing.s4)
         .padding(.vertical, Spacing.s3)
         .frame(maxWidth: .infinity)
-        .background(Theme.Color.appSurface.ignoresSafeArea(edges: .bottom))
+        .background(Theme.Color.appSurface)
         .overlay(alignment: .top) { Divider().overlay(Theme.Color.appBorder) }
     }
 }

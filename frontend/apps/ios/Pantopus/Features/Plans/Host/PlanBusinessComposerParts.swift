@@ -320,6 +320,7 @@ struct PlanBusinessPostedScreen: View {
             }
         }
         .sheet(isPresented: $showsInvite) { PlanInviteSheet(card: card) }
+        .closesOnEscape("Done", enabled: !showsInvite, perform: onDone)
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("planPosted")
     }
