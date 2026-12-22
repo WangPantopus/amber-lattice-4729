@@ -23,8 +23,10 @@ enum PlanPageWidth {
     static let margin = Spacing.s4
     /// The widest a page's one column gets when it has nothing for a second (`PlanPageSections`): as wide as its button.
     static let oneSided: CGFloat = 560
-    /// The narrowest column that holds a date and its time side by side, or a month to pick a day in.
+    /// The narrowest column that holds a date and its time side by side.
     static let dateColumn: CGFloat = 330
+    /// The narrowest column that holds a card with the system's month to pick a day in (280 pt).
+    static let monthColumn: CGFloat = 308
 
     /// How many columns this wide or wider fit in a page.
     static func columns(in page: CGFloat, column: CGFloat) -> Int {
@@ -126,17 +128,22 @@ struct PlanPageSections<Content: View>: View {
     @State private var hinge: PlaceHinge?
 
     var body: some View {
+        let allowed = WideLayout.isBigScreen && !typeSize.isAccessibilitySize
+        // Beside the fold a column is a phone's width at every text size, as `WideLayout.columnMinimum(hinge:)`.
+        let minimum = hinge == nil ? column * max(1, textScale) : column
         PlaceColumnsLayout(
-            splits: WideLayout.isBigScreen && !typeSize.isAccessibilitySize,
+            splits: allowed,
             hinge: hinge,
             gap: PlanPageWidth.gap,
-            minimumColumn: column * max(1, textScale),
+            minimumColumn: minimum,
             oneColumnWhenOneSided: true,
             oneSidedWidth: PlanPageWidth.oneSided
         ) {
             content()
         }
         .readsPlaceHinge($hinge)
+        // The composer's steps stand in the reading column, too narrow for a column each side of the Duo's fold.
+        .readableColumnWidens(from: allowed ? 2 * (minimum + PlanPageWidth.margin) + PlanPageWidth.gap : .infinity)
         .coordinateSpace(.named(PlanSectionStaysInView.page))
         // The sections' reading order stays among themselves: the bar above and the button below keep their places.
         .accessibilityElement(children: .contain)

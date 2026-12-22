@@ -50,6 +50,8 @@ struct PlanRepeatCalendar: View {
                 .accessibilityElement(children: .ignore)
                 .accessibilityLabel(spoken(dates, in: shown))
             }
+            .frame(maxWidth: PlanMonth.width)
+            .frame(maxWidth: .infinity)
         }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("planRepeatCalendar")
