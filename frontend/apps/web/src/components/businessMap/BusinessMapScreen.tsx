@@ -207,14 +207,14 @@ function BusinessMap({ account, opening }: { account: string; opening: MapOpenin
     else delete el.dataset.moving;
   }, []);
 
-  // The map opens on the place, or around where the list found the words; else where it was left, at home, where the list
-  // looks, or on the country.
+  // The map opens on the place, or around where the list looked (for its words, or for all of its nearby places); else where it
+  // was left, at home, where the list looks, or on the country.
   const start = useMemo(
     () => {
       const at = (point: { lat: number; lng: number }, zoom: number) => ({ center: { latitude: point.lat, longitude: point.lng }, zoom, known: true });
       const looked = opening && client.getQueryData<{ lat: number; lng: number }>(queryKeys.discoverCenter());
       if (opening?.at) return at(opening.at, ROW_ZOOM);
-      if (looked && opening.words) return at(looked, opening.miles ? zoomHolding(opening.miles, looked.lat) : HOME_ZOOM);
+      if (looked && (opening.words || opening.miles)) return at(looked, opening.miles ? zoomHolding(opening.miles, looked.lat) : HOME_ZOOM);
       if (view.left) return { center: view.left.center, zoom: view.left.zoom, known: false };
       return home || looked ? at((home || looked)!, HOME_ZOOM) : COUNTRY;
     },
@@ -332,7 +332,8 @@ function BusinessMap({ account, opening }: { account: string; opening: MapOpenin
           listings: 1,
           ...(groupsParam ? { groups: groupsParam } : {}),
           ...(filters.open_now ? { open_now: true } : {}),
-          ...(filters.on_pantopus ? { on_pantopus: true } : {}),
+          // Without words, the places around are read for a town, never for the whole country.
+          ...(filters.on_pantopus || (!words && !isTown(listBox!)) ? { on_pantopus: true } : {}),
           ...(filters.verified ? { verified: true, verified_only: true } : {}),
           page: pageParam,
           listings_page: pageParam,

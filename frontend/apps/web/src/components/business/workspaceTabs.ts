@@ -228,7 +228,7 @@ export function businessSectionHref(businessId: string, row: VisibleSection): st
 /** Food, bakery and cafe businesses call their catalog "Menu & Hours"; everyone else "Catalog & Services" (R7). */
 export function catalogTitle(profile: { business_type?: string | null; categories?: string[] | null } | null | undefined): string {
   const words = [profile?.business_type ?? '', ...(profile?.categories ?? [])].join(' ');
-  return /food|bakery|baker|cafe|café|coffee|restaurant|catering|\bdeli(?!ver)|pizza|bistro|kitchen(?!.*(remodel|bath|cabinet))/i.test(words) ? 'Menu & Hours' : 'Catalog & Services';
+  return /food|bakery|baker|cafe|café|coffee|restaurant|catering|\bdeli(?!ver)|pizza|bistro/i.test(words) ? 'Menu & Hours' : 'Catalog & Services';
 }
 
 /** The pillar or setup row a business page belongs to: the dashboard by its tab, the business's other pages by what they are. */
