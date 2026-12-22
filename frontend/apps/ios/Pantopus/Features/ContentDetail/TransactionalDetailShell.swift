@@ -1481,8 +1481,9 @@ enum TransactionalDetailPanel {
     static let itemReadingWidth: CGFloat = 672
 
     /// The panel: a phone's width, a little more on a big window; past the Duo's fold where it runs down the page.
+    /// Whichever side the Duo's tab strip is on: 455 or 371 pt are left of the fold, and the item reads in both.
     static func panel(in width: CGFloat, hinge: PlaceHinge?) -> CGFloat {
-        if let hinge, hinge.minX >= 380, width - hinge.maxX >= 320 {
+        if let hinge, hinge.minX >= 360, width - hinge.maxX >= 320 {
             return width - hinge.maxX
         }
         return width >= 1100 ? 400 : 360
