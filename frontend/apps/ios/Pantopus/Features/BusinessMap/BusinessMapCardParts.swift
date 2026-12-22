@@ -96,6 +96,7 @@ struct BusinessMapButtonRow: View {
                         .stroke(filled ? Color.clear : Theme.Color.appBorderStrong, lineWidth: 1)
                 )
                 .contentShape(Rectangle())
+                .pointerLift(cornerRadius: Radii.lg)
         }
         .buttonStyle(.plain)
         .accessibilityLabel(button.spoken)

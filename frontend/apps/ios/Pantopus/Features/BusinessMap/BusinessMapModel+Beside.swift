@@ -1,0 +1,152 @@
+//
+//  BusinessMapModel+Beside.swift
+//  Pantopus
+//
+//  The business map from 700 pt on, where the list stands beside it (`BusinessMapPanel`): how the window is shared, and
+//  where the map goes. A place picked, searched for or flown to comes to rest in the middle of the part the list
+//  leaves, and that part is what the list holds, as on the Pulse map. Where the list is a sheet (phones, the closed
+//  Duo, narrow windows) every move is what it was.
+//
+
+import MapKit
+import SwiftUI
+
+/// How a window of 700 pt and more is shared between the list, the top line and the map.
+struct BusinessMapSides: Equatable {
+    /// The list panel's width.
+    let panel: CGFloat
+    /// How far the search box, its suggestions and "Near …" run, their margins included.
+    let line: CGFloat
+    /// How far the row of chips runs.
+    let chips: CGFloat
+    /// The Duo's fold runs down the window: the top line ends at it, and the map's side has nothing at its top.
+    let isClearOnTop: Bool
+    /// Where the open part of the map begins, in the view's points; `putAway`, with the list put away.
+    private let open: CGFloat
+    private let putAway: CGFloat
+    /// The window's own margins at the sides, under which the map runs on.
+    private let leading: CGFloat
+    private let trailing: CGFloat
+
+    init(size: CGSize, insets: EdgeInsets, hinge: PlaceHinge?) {
+        let margin = ReinventedPulseColumns.margin
+        if let hinge {
+            // The list has one side of the fold, the map the other.
+            panel = hinge.minX - 2 * margin
+            line = hinge.minX
+            chips = hinge.minX
+            open = hinge.maxX
+            // Half folded, the middle of the whole map is the crease.
+            putAway = hinge.isHalfFolded ? hinge.maxX : 0
+        } else {
+            panel = size.width < 800 ? 340 : 380
+            line = min(size.width - 120, 560)
+            chips = size.width
+            open = panel + 2 * margin
+            putAway = 0
+        }
+        isClearOnTop = hinge != nil
+        leading = insets.leading
+        trailing = insets.trailing
+    }
+
+    /// Where what stands at the top of the map begins, in the view's points: beside the list, and on the Duo past the
+    /// fold with the list put away too, as the search box keeps the other side.
+    func topOpens(putAway isPutAway: Bool) -> CGFloat {
+        isPutAway && !isClearOnTop ? 0 : open
+    }
+
+    /// The open part, in the points of a map `width` wide that runs under the window's margins; nil where none is left.
+    func openPart(of width: CGFloat, putAway isPutAway: Bool) -> ClosedRange<CGFloat>? {
+        let from = leading + (isPutAway ? putAway : open), to = width - trailing
+        return from + 100 < to ? from...to : nil
+    }
+}
+
+extension BusinessMapModel {
+    /// The part of the map the list leaves open, in its own points; nil where the list is a sheet over it.
+    private var openPart: ClosedRange<CGFloat>? {
+        guard mapSize.width > 0 else { return nil }
+        return sides?.openPart(of: mapSize.width, putAway: listPutAway)
+    }
+
+    /// How far the middle of the open part stands to the right of the map's own, as a share of its width.
+    var besideShift: Double {
+        guard let openPart else { return 0 }
+        return Double((openPart.lowerBound + openPart.upperBound) / 2 / mapSize.width) - 0.5
+    }
+
+    /// What shows of the area the map is on: the part beside the list, all of it where the list is a sheet.
+    var openRegion: MKCoordinateRegion? {
+        guard let region, let openPart else { return region }
+        let share = Double((openPart.upperBound - openPart.lowerBound) / mapSize.width)
+        return MKCoordinateRegion(
+            center: CLLocationCoordinate2D(
+                latitude: region.center.latitude,
+                longitude: region.center.longitude + besideShift * region.span.longitudeDelta
+            ),
+            span: MKCoordinateSpan(
+                latitudeDelta: region.span.latitudeDelta,
+                longitudeDelta: region.span.longitudeDelta * share
+            )
+        )
+    }
+
+    /// The region the whole map shows once `target` fills the open part.
+    func beside(_ target: MKCoordinateRegion) -> MKCoordinateRegion {
+        guard let openPart, mapSize.height > 0 else { return target }
+        // As many degrees to a point as the target needs one way or the other. A degree of latitude is drawn taller
+        // than one of longitude is wide, the more so the further north.
+        let taller = max(cos(target.center.latitude * .pi / 180), 0.05)
+        let perPoint = max(
+            target.span.longitudeDelta / Double(openPart.upperBound - openPart.lowerBound),
+            target.span.latitudeDelta / taller / Double(mapSize.height)
+        )
+        let longitudes = min(perPoint * Double(mapSize.width), 300)
+        return MKCoordinateRegion(
+            center: CLLocationCoordinate2D(
+                latitude: target.center.latitude,
+                longitude: target.center.longitude - besideShift * longitudes
+            ),
+            span: MKCoordinateSpan(
+                latitudeDelta: min(perPoint * taller * Double(mapSize.height), 140),
+                longitudeDelta: longitudes
+            )
+        )
+    }
+
+    /// A count bubble or a gathered pill: the map flies in, centred on it.
+    func flyIn(to coordinate: CLLocationCoordinate2D) {
+        let now = region?.span ?? Self.country.span
+        let span = MKCoordinateSpan(latitudeDelta: now.latitudeDelta / 4, longitudeDelta: now.longitudeDelta / 4)
+        let centre = CLLocationCoordinate2D(
+            latitude: coordinate.latitude,
+            longitude: coordinate.longitude - besideShift * span.longitudeDelta
+        )
+        move(to: MKCoordinateRegion(center: centre, span: span), seconds: 0.6)
+    }
+
+    /// A group of pins: the map zooms in until they part. False at one spot, where no zoom parts them.
+    func zoom(into group: BusinessPinGroup) -> Bool {
+        guard !group.oneSpot else { return false }
+        let target = beside(group.region).span, now = region?.span ?? Self.country.span
+        if target.latitudeDelta >= now.latitudeDelta * 0.8, target.longitudeDelta >= now.longitudeDelta * 0.8 {
+            flyIn(to: group.region.center)
+        } else {
+            fly(group.region)
+        }
+        return true
+    }
+
+    /// The rail's + and −: what stands in the middle of the open part stays there.
+    func zoom(by factor: Double) {
+        guard let region else { return }
+        let lat = min(max(region.span.latitudeDelta * factor, 0.0008), 140)
+        let lng = min(max(region.span.longitudeDelta * factor, 0.0008), 300)
+        let centre = CLLocationCoordinate2D(
+            latitude: region.center.latitude,
+            longitude: region.center.longitude + besideShift * (region.span.longitudeDelta - lng)
+        )
+        move(to: MKCoordinateRegion(center: centre, span: MKCoordinateSpan(latitudeDelta: lat, longitudeDelta: lng)), seconds: 0.35)
+    }
+}
