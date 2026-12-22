@@ -70,6 +70,13 @@ enum MailPadLayout {
     /// The narrowest of a sheet's rows laid in a grid: two across in every page-wide card (694 to 952 pt) and in the open
     /// Duo's sheet (651 pt), never three, which would break their words.
     static let sheetRow: CGFloat = 304
+
+    /// The heights of a sheet that takes a phone's full height, `contentHeight` being what it holds (0 until measured): no
+    /// taller than that on the open Duo and in a narrow iPad window, where a short sheet stood half empty, and it can be
+    /// pulled up. A wide iPad window fits its card to the content by itself.
+    @MainActor static func sheetDetents(contentHeight: CGFloat) -> Set<PresentationDetent> {
+        WideLayout.isBigScreen && contentHeight > 0 ? [.height(contentHeight), .large] : [.large]
+    }
 }
 
 /// A sheet's sections in two columns where its card holds them: Apple's page-wide card on an iPad (about 770 pt,

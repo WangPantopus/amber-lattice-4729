@@ -724,6 +724,7 @@ private struct VacationDatePickerSheet: View {
     let earliestDay: Date
     let onDone: (Date) -> Void
     @State private var selection: Date
+    @State private var contentHeight: CGFloat = 0
 
     init(title: String, day: Date, earliestDay: Date, onDone: @escaping (Date) -> Void) {
         self.title = title
@@ -752,12 +753,20 @@ private struct VacationDatePickerSheet: View {
             PrimaryButton(title: "Done") {
                 await MainActor.run { onDone(VacationDay.day(fromLocal: selection)) }
             }
+            .mailPadBarWidth()
             .padding(.horizontal, Spacing.s4)
-            Spacer(minLength: 0)
         }
+        .padding(.bottom, Spacing.s4)
+        // At its own height on a big screen, which is measured: a sheet no taller than it must not squeeze the calendar.
+        .fixedSize(horizontal: false, vertical: WideLayout.isBigScreen)
+        .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { contentHeight = $0 }
+        .frame(maxHeight: .infinity, alignment: .top)
         .background(Theme.Color.appBg)
-        // The graphical calendar, title and Done don't fit the medium detent. On an iPad, a card fitted to them.
-        .presentationDetentsFittingContentOnIPad([.large], dragIndicator: .visible)
+        // The graphical calendar, title and Done don't fit the medium detent. On a big screen, as tall as they are.
+        .presentationDetentsFittingContentOnIPad(
+            MailPadLayout.sheetDetents(contentHeight: contentHeight),
+            dragIndicator: .visible
+        )
     }
 }
 

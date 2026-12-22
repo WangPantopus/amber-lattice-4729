@@ -61,7 +61,6 @@ public struct StampsView: View {
             onDismiss: { Task { await stamps.refresh(history: true) } },
             content: {
                 StampBooksSheet(store: stamps, season: season)
-                    .presentationSizingPageFittedOnIPad([.large], dragIndicator: .visible)
             }
         )
     }

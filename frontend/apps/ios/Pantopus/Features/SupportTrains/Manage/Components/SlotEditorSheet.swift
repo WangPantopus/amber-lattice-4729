@@ -26,6 +26,10 @@ public struct SlotEditorSheet: View {
     private let onSave: @MainActor (ManageSlotEditorState) -> Void
     private let onCancel: @MainActor () -> Void
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    /// The top bar's, the fields' and the button's own heights: together the sheet's on the open Duo.
+    @State private var headerHeight: CGFloat = 0
+    @State private var fieldsHeight: CGFloat = 0
+    @State private var footerHeight: CGFloat = 0
 
     public init(
         editor: ManageSlotEditorState,
@@ -55,24 +59,34 @@ public struct SlotEditorSheet: View {
     public var body: some View {
         VStack(spacing: Spacing.s0) {
             header
+                .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { headerHeight = $0 }
             ScrollView {
-                if WideLayout.mayBeBigScreen, !dynamicTypeSize.isAccessibilitySize {
-                    // The train's calendar beside the rest where the sheet holds both.
-                    ViewThatFits(in: .horizontal) {
-                        fieldsBesideCalendar
+                Group {
+                    if WideLayout.mayBeBigScreen, !dynamicTypeSize.isAccessibilitySize {
+                        // The train's calendar beside the rest where the sheet holds both.
+                        ViewThatFits(in: .horizontal) {
+                            fieldsBesideCalendar
+                            fields
+                        }
+                    } else {
                         fields
                     }
-                } else {
-                    fields
                 }
+                .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { fieldsHeight = $0 }
             }
             .disabled(isSubmitting)
             footer
+                .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { footerHeight = $0 }
         }
         .background(Theme.Color.appBg)
         .accessibilityIdentifier("slotEditorSheet")
         .sendsOnCommandReturn(editor.isEditing ? "Save date" : "Add date", enabled: canSave) { onSave(editor) }
         .closesOnEscape(enabled: !isSubmitting && editor == opened, perform: onCancel)
+        // A card as wide as the calendar and the form beside it in the middle of an iPad window, as tall as both on the
+        // open Duo; a full sheet on a phone, as before.
+        .presentationSizingPageFittedOnIPad(
+            MailPadLayout.sheetDetents(contentHeight: fieldsHeight > 0 ? headerHeight + fieldsHeight + footerHeight : 0)
+        )
     }
 
     private var fields: some View {

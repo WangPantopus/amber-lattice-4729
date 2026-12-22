@@ -27,7 +27,8 @@ struct AssetLinkCard: View {
                     Text(asset.name)
                         .font(.system(size: 14, weight: .bold))
                         .foregroundStyle(Theme.Color.appText)
-                        .lineLimit(1)
+                        .lineLimit(WideLayout.isBigScreen ? 2 : 1)
+                        .multilineTextAlignment(.leading)
                     if metaLine != nil {
                         Text(metaLine ?? "")
                             .font(.system(size: 11))
@@ -51,7 +52,8 @@ struct AssetLinkCard: View {
                 Icon(.chevronRight, size: 16, color: Theme.Color.appBorderStrong)
             }
             .padding(Spacing.s3)
-            .frame(maxWidth: .infinity, alignment: .leading)
+            // As tall as the one beside it on a big screen.
+            .frame(maxWidth: .infinity, maxHeight: WideLayout.isBigScreen ? .infinity : nil, alignment: .leading)
             .background(Theme.Color.appSurface)
             .clipShape(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
             .overlay(
