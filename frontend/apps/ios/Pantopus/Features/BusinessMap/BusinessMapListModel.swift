@@ -134,7 +134,7 @@ final class BusinessMapListModel {
             if text != words || searched != nil { waitsForTown = nil } else if box.showsATown { search(in: box) }
         }
         guard waitsForArea else { return }
-        if let arrival, !(box.south...box.north ~= arrival.latitude && box.west...box.east ~= arrival.longitude) { return }
+        if let arrival, !box.holds(arrival) { return }
         read(box: box, page: 1)
     }
 
@@ -188,7 +188,7 @@ final class BusinessMapListModel {
         waitsForArea = false
         arrival = nil
         let query = searched
-        let filters = filters
+        let filters = asked(in: box)
         if findsItems, let query {
             readItems(query, box: box, page: page)
             return
@@ -213,6 +213,14 @@ final class BusinessMapListModel {
                 }
             }
         }
+    }
+
+    /// The chips, for an area. Zoomed out there is nothing to list ("Zoom in to see businesses"), and the server would go
+    /// through every place of half the country: without words it is asked only for who is on Pantopus, as on web.
+    private func asked(in box: ReinventedMapBox) -> BusinessMapEndpoints.Filters {
+        var asked = filters
+        if searched == nil, !box.showsATown { asked.onPantopus = true }
+        return asked
     }
 
     /// What people sell around the middle of the map, as far as its corners.
