@@ -921,7 +921,6 @@ public struct ChatConversationView: View {
                 },
                 onSendCard: sendCardAction
             )
-            .inspectorColumnWidth(min: 300, ideal: 360, max: 440)
             .modifier(DetailsSheetSizing(inPanel: inPanel))
         }
         // A one-to-one chat with a person: may a Christmas card go to them (TABCARD)?
