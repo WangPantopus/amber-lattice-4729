@@ -650,6 +650,8 @@ public struct HubTabRoot: View {
     /// Identity Center presented when the drawer's context pill is tapped
     /// (LAUNCHER / Option A switching path).
     @State private var navDrawerIdentityCenter = false
+    /// The side menu's row opened last on this stack (`openMenuRow`).
+    @State private var menuRoute: HubRoute?
     /// Set when that Identity Center's Public profile card is tapped: the
     /// profile cover opens on the audience profile once the sheet is gone.
     @State private var opensAudienceProfileAfterIdentityCenter = false
@@ -978,6 +980,7 @@ public struct HubTabRoot: View {
             if mode == .mailbox, mailSideBySide, HubRoute.mailboxReadsAgain(from: old, to: routes) {
                 Task { await mailTabMailboxModel.load() }
             }
+            rootTabs.openRoutes[owningTab] = routes
         }
         .onChange(of: router.pending) { _, pending in
             consumeDeepLinkIfNeeded(pending: pending)
@@ -992,6 +995,8 @@ public struct HubTabRoot: View {
         }
         .onChange(of: stack.isEmpty, initial: true) { _, atRoot in
             if mode == .hub { rootTabs.placeAtRoot = atRoot }
+            // A Business Mode tab starts at its root each time the mode does, whatever its last stack held.
+            if atRoot { rootTabs.openRoutes[owningTab] = nil }
             // Back on the root (a save, a join or a removal may have changed it).
             if atRoot, navigationReady { Task { await resolvePlaceRoot() } }
         }
@@ -1480,13 +1485,36 @@ public struct HubTabRoot: View {
         case let .open(destination, context):
             if let route = Self.route(forDrawer: destination, context: context) {
                 // A Home's or Business's overview from the switcher opens on Place's root.
-                if destination == .homeOverview || destination == .businessOverview { path.removeAll { _ in true } }
-                path.append(route)
+                let isOverview = destination == .homeOverview || destination == .businessOverview
+                if isOverview { path.removeAll { _ in true } }
+                openMenuRow(route)
+                menuRoute = isOverview ? nil : route
             }
         case .backToPlace:
             path.removeAll { _ in true }
         case .identityCenter:
             navDrawerIdentityCenter = LaunchFeatures.personas
+        }
+    }
+
+    /// A menu row's screen, on top of this stack. The sidebar stays in view over it, so there the next row's screen takes
+    /// its place (one that has opened something, or holds something unfinished, stays under), and the row of the screen
+    /// on top opens nothing twice.
+    private func openMenuRow(_ route: HubRoute) {
+        guard rootTabs.showsSidebar else {
+            path.append(route)
+            return
+        }
+        guard path.last != route else { return }
+        guard let menuRoute, path.last == menuRoute, !rootTabs.holdsUnfinishedScreen(in: [.place]) else {
+            path.append(route)
+            return
+        }
+        var transaction = Transaction()
+        transaction.disablesAnimations = true
+        withTransaction(transaction) {
+            path.removeLast()
+            path.append(route)
         }
     }
 
@@ -1733,6 +1761,8 @@ public struct HubTabRoot: View {
     private func consumeAddHomeRequestIfNeeded() {
         guard mode == .hub, navigationReady, rootTabs.selected == .place, addHomeRequest != nil else { return }
         addHomeRequest = nil
+        // The sidebar's row stays in view over the screen it opened.
+        if rootTabs.showsSidebar, path.last == .addHome { return }
         path.append(.addHome)
     }
 
@@ -2479,6 +2509,9 @@ public struct HubTabRoot: View {
                     Task { @MainActor in push(.homeRecord(homeId: id)) }
                 }
             )
+            // Another Home picked in the sidebar takes this one's place in the stack: its own identity, or SwiftUI keeps
+            // the first Home's view model and shows its facts.
+            .id(homeId)
         case let .homeRecord(homeId):
             HomeRecordView(
                 source: .home(homeId: homeId),
@@ -4325,7 +4358,9 @@ public struct HubTabRoot: View {
             // The old "Orders & receipts" is the hub's Receipts segment on "All", the list it was.
             activityHub(segment: .receipts, receiptsStart: .all, push: push)
         case let .activityHub(segment):
+            // "Active now" picked in the sidebar over the hub's own row: the segment it names.
             activityHub(segment: segment, push: push)
+                .id(segment)
 
         // MARK: - B1.6 batch-2 routing seam
         // Placeholder destinations. Each screen prompt (B2–B5) swaps the one

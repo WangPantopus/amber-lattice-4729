@@ -198,6 +198,7 @@ final class RootTabContainerController: UIViewController {
             }
         }
         scrollWatcher.tabs = environment.tabs
+        environment.tabs.container = self
         if barSpace != self.barSpace {
             self.barSpace = barSpace
             applyBarInset()
@@ -233,6 +234,20 @@ final class RootTabContainerController: UIViewController {
         for navigation in Self.outermostNavigationControllers(in: host)
             where navigation.viewIfLoaded?.window != nil && navigation.viewControllers.count > 1 {
             navigation.popToRootViewController(animated: true)
+        }
+    }
+
+    /// A screen on one of these tabs' stacks holds something unfinished (`swipeBackDisabled(_:)`). `losing` says which
+    /// screens are about to go.
+    func holdsUnfinishedScreen(in tabs: [RootTab], losing: RootTabLoss) -> Bool {
+        tabs.compactMap { hosts[$0] }.contains { host in
+            let stacks = Self.outermostNavigationControllers(in: host)
+            let countsFirst = switch losing {
+            case .pushed: false
+            case .opened: stacks.count > 1
+            case .all: true
+            }
+            return stacks.contains { $0.holdsUnfinishedScreen(countingFirst: countsFirst) }
         }
     }
 
