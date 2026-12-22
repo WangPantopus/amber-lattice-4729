@@ -172,19 +172,17 @@ private enum AppLaunchOnce {
     }
 }
 
-/// What follows a sign-in happens once, however many windows hear of it: the first to ask does it.
+/// What follows a sign-in happens once for each session, however many windows hear of it: the first to ask does it.
 @MainActor
 private enum SignInOnce {
-    private static var claimed = false
+    private static var claimed: Int?
 
-    static func claim() -> Bool {
-        guard !claimed else { return false }
-        claimed = true
+    /// `session` is its number (`AuthManager.requestSessionGeneration`), so one that ended while no window was up leaves
+    /// nothing taken for the next.
+    static func claim(_ session: Int) -> Bool {
+        guard claimed != session else { return false }
+        claimed = session
         return true
-    }
-
-    static func signedOut() {
-        claimed = false
     }
 }
 
@@ -285,7 +283,6 @@ struct RootView: View {
                 // Dismissing the reason banner must not dismiss the form.
                 showsSessionLogin = true
             }
-            if case .signedIn = new {} else { SignInOnce.signedOut() }
             // Workstream 1.4 — one-shot replay of a deferred content deep
             // link into DeepLinkRouter so RootTabView / tab roots navigate.
             if becameSignedIn(from: previous, to: new) {
@@ -296,7 +293,7 @@ struct RootView: View {
                 // Signing in or up (not a session restored at launch) may also open a plan invitation.
                 let freshSignIn = if case .signedOut = previous { true } else { false }
                 // Once for the app: with a window more, the second one would open an invitation over the first one's link.
-                guard SignInOnce.claim() else { return }
+                guard SignInOnce.claim(auth.requestSessionGeneration) else { return }
                 Task { @MainActor in
                     replayDeferredDeepLinkIfNeeded(freshSignIn: freshSignIn)
                 }

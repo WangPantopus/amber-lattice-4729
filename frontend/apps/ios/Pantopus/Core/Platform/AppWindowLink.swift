@@ -174,11 +174,12 @@ enum AppWindowLinks {
     /// Someone signed out just now: what the other windows, those that stay, still have of theirs goes too. A page UIKit
     /// put over one (Stripe's) doesn't go with the tabs under it, and one that is away keeps its old picture in the app
     /// switcher until iOS is asked for a new one.
-    /// Once per sign-out: a window that hears of it late would close the sign-in form open in another by then.
+    /// Once per sign-out: a window that hears of it late would close the sign-in form open in another by then. A session
+    /// can end by itself while no window is on screen: then every one of them is cleared.
     static func clearOtherWindows() {
-        guard !isCleared else { return }
+        guard !isCleared, UIApplication.shared.supportsMultipleScenes else { return }
         isCleared = true
-        let kept = AppScenes.current
+        let kept = AppScenes.current.flatMap { $0.isOnScreen ? $0 : nil }
         for session in UIApplication.shared.openSessions where session.role == .windowApplication && session != kept?.session {
             let scene = session.scene as? UIWindowScene
             for window in scene?.windows ?? [] where window.rootViewController?.presentedViewController != nil {

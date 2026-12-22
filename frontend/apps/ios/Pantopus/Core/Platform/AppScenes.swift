@@ -38,7 +38,7 @@ final class AppScenes {
     /// come back at once.
     @ObservationIgnored private var openings: [(path: String, sceneID: String)] = []
     /// The window that shows what shared state opened, by name (`oneWindow`).
-    @ObservationIgnored private var presenters: [String: String] = [:]
+    @ObservationIgnored private var presenters: [String: Presenter] = [:]
     @ObservationIgnored private var observers: [NSObjectProtocol] = []
 
     private init() {
@@ -51,7 +51,7 @@ final class AppScenes {
         observers.append(center.addObserver(forName: UIScene.didDisconnectNotification, object: nil, queue: .main) { note in
             MainActor.assumeIsolated {
                 if let closed = (note.object as? UIScene)?.session.persistentIdentifier {
-                    AppScenes.shared.presenters = AppScenes.shared.presenters.filter { $0.value != closed }
+                    AppScenes.shared.presenters = AppScenes.shared.presenters.filter { $0.value.sceneID != closed }
                 }
                 AppScenes.shared.lookAgain()
             }
@@ -226,43 +226,63 @@ final class AppScenes {
     // MARK: What every window shares
 
     /// For a sheet, cover or alert that state shared by the whole app opens (`SomePrompt.shared.request`): the window in
-    /// use when it opened shows it, the others don't. Pass the shared state's binding, a name for it, and the window
-    /// (`\.appSceneID`). With one window this is the binding itself.
-    func oneWindow<Item>(_ item: Binding<Item?>, _ name: String, in sceneID: String?) -> Binding<Item?> {
+    /// use when it opened shows it, the others don't. Another item (another id) opened under the same name belongs to the
+    /// window in use when that one came, and the one before it closes where it was. Pass the shared state's binding, a
+    /// name for it, and the window (`\.appSceneID`). With one window this is the binding itself.
+    func oneWindow<Item: Identifiable>(_ item: Binding<Item?>, _ name: String, in sceneID: String?) -> Binding<Item?> {
+        oneWindow(item, name, in: sceneID) { AnyHashable($0.id) }
+    }
+
+    /// `oneWindow` for an alert or sheet shown by a flag. It stays in its window until it is put away: a flag that is up
+    /// can't say that another window asks for it too (an item whose id is the window can).
+    func oneWindow(_ isPresented: Binding<Bool>, _ name: String, in sceneID: String?) -> Binding<Bool> {
+        let item = Binding<Bool?> { isPresented.wrappedValue ? true : nil } set: { isPresented.wrappedValue = $0 ?? false }
+        let here = oneWindow(item, name, in: sceneID) { AnyHashable($0) }
+        return Binding { here.wrappedValue ?? false } set: { here.wrappedValue = $0 ? true : nil }
+    }
+
+    private func oneWindow<Item>(
+        _ item: Binding<Item?>,
+        _ name: String,
+        in sceneID: String?,
+        id: @escaping (Item) -> AnyHashable
+    ) -> Binding<Item?> {
         Binding {
             guard let value = item.wrappedValue else {
                 self.presenters[name] = nil
                 return nil
             }
-            return self.presents(name, in: sceneID) ? value : nil
+            return self.presents(name, id(value), in: sceneID) ? value : nil
         } set: { value in
-            if self.presents(name, in: sceneID) { item.wrappedValue = value }
+            // A sheet that has just closed says so by this too. By then another window may have opened something new here.
+            if let shown = item.wrappedValue, !self.presents(name, id(shown), in: sceneID) { return }
+            item.wrappedValue = value
         }
     }
 
-    /// `oneWindow` for an alert or sheet shown by a flag.
-    func oneWindow(_ isPresented: Binding<Bool>, _ name: String, in sceneID: String?) -> Binding<Bool> {
-        let item = Binding<Bool?> { isPresented.wrappedValue ? true : nil } set: { isPresented.wrappedValue = $0 ?? false }
-        let here = oneWindow(item, name, in: sceneID)
-        return Binding { here.wrappedValue ?? false } set: { here.wrappedValue = $0 ? true : nil }
+    /// A window, and the id of the item it shows.
+    private struct Presenter {
+        let sceneID: String
+        let item: AnyHashable
     }
 
-    /// Whether the window `sceneID` is the one showing `name`: the window in use when it was first asked, until it is
-    /// put away or that window closes.
-    private func presents(_ name: String, in sceneID: String?) -> Bool {
+    /// Whether the window `sceneID` is the one showing `item` under `name`: the window in use when it was first asked,
+    /// until it is put away or that window closes.
+    private func presents(_ name: String, _ item: AnyHashable, in sceneID: String?) -> Bool {
         // Asked again when that window closes.
         _ = linkTurn
-        guard Self.windowScenes.count > 1 else {
-            // The only window shows it, whether or not the view that asks knows its window yet. Noted, so it stays there
-            // when a second window opens.
-            presenters[name] = Self.current?.session.persistentIdentifier
-            return true
+        let severalWindows = Self.windowScenes.count > 1
+        if severalWindows {
+            linkWaits = true
+            if let presenter = presenters[name], presenter.item == item, Self.scene(withID: presenter.sceneID) != nil {
+                return presenter.sceneID == sceneID
+            }
         }
-        linkWaits = true
-        if let presenter = presenters[name], Self.scene(withID: presenter) != nil { return presenter == sceneID }
         let current = Self.current?.session.persistentIdentifier
-        presenters[name] = current
-        return current == sceneID
+        presenters[name] = current.map { Presenter(sceneID: $0, item: item) }
+        // The only window shows it, whether or not the view that asks knows its window yet. It is noted, so it stays there
+        // when a second window opens.
+        return !severalWindows || current == sceneID
     }
 
     /// Have the windows ask again for what none of them has taken.
