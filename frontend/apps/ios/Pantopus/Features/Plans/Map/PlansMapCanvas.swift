@@ -17,6 +17,8 @@ struct PlansMapCanvas: View {
     @Binding var camera: MapCameraPosition
     /// The plan shown selected; the others dim around it.
     let selectedId: String?
+    /// The plan open beside the map, drawn from here while the map has no pin of its own for it.
+    var openPlan: PlansOpenPlan?
     /// What VoiceOver says a pin does.
     let pinHint: String
     let onPin: @MainActor (PlanPinDTO) -> Void
@@ -63,6 +65,9 @@ struct PlansMapCanvas: View {
                     .annotationTitles(.hidden)
                 }
             }
+            if let openPlan, viewModel.pin(for: openPlan.id) == nil {
+                openPlanPin(openPlan)
+            }
         }
         // F4 and F5 dim the map with MapKit's own muted style: a filter on the live map redrew all
         // of it off screen on every frame, and an overlay that ignores the safe area moved the map down.
@@ -76,9 +81,24 @@ struct PlansMapCanvas: View {
         }
     }
 
+    /// The open plan, as its header shows it: its place, or the area around it.
+    @MapContentBuilder
+    private func openPlanPin(_ plan: PlansOpenPlan) -> some MapContent {
+        if let radius = plan.areaRadius {
+            MapCircle(center: plan.point, radius: radius)
+                .foregroundStyle(plan.kind.color.opacity(0.2))
+        }
+        Annotation("", coordinate: plan.point, anchor: .center) {
+            PlanPinView(look: plan.look)
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel("\(plan.kind.spokenTitle), \(plan.title)")
+        }
+        .annotationTitles(.hidden)
+    }
+
     /// F4 and F5 mute the map under their sheet.
     private var dimsMap: Bool {
-        viewModel.phase == .needsLocation || viewModel.isEmpty
+        (viewModel.phase == .needsLocation && openPlan == nil) || viewModel.isEmpty
     }
 
     /// The area under the selected pin (about 500 m), and every playdate's
