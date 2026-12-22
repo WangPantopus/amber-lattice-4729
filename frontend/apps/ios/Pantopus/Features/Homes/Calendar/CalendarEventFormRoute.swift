@@ -101,6 +101,42 @@ private struct LoadingShell: View {
     let onClose: @MainActor () -> Void
 
     var body: some View {
+        // Nothing here to keep through a fold, so the two can be two trees.
+        if WideLayout.isBigScreen {
+            wideForm
+        } else {
+            phoneForm
+        }
+    }
+
+    /// The form with the calendar beside it, as it will come in.
+    private var wideForm: some View {
+        FormShell(
+            title: title,
+            rightActionLabel: nil,
+            isValid: false,
+            isDirty: false,
+            onClose: { onClose() },
+            onCommit: {},
+            content: {
+                ForEach([80, 200, 100, 160] as [CGFloat], id: \.self) { height in
+                    Shimmer(height: height, cornerRadius: Radii.xl)
+                        .padding(.horizontal, Spacing.s4)
+                        .formColumnGroup()
+                }
+            }
+        )
+        .livePreview {
+            VStack(alignment: .leading, spacing: Spacing.s3) {
+                Shimmer(width: 150, height: 14, cornerRadius: Radii.sm)
+                Shimmer(height: 340, cornerRadius: Radii.lg)
+                HomeAgendaSkeletonRow()
+                HomeAgendaSkeletonRow()
+            }
+        }
+    }
+
+    private var phoneForm: some View {
         VStack(spacing: Spacing.s0) {
             HStack {
                 Button {

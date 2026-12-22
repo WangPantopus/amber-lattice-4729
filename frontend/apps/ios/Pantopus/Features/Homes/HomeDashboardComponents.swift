@@ -232,6 +232,7 @@ struct BrandNewHomeSection: View {
             .padding(.top, Spacing.s4)
             .placeColumn(.trailing, order: 1, trimsTop: Spacing.s4)
         }
+        .wideColumnsScreen()
     }
 }
 
@@ -531,7 +532,19 @@ struct HomeDashboardLoadingView: View {
                 VStack(spacing: Spacing.s3) {
                     Shimmer(height: 80, cornerRadius: Radii.md)
                     Shimmer(height: 40, cornerRadius: Radii.sm)
-                    Shimmer(height: 120, cornerRadius: Radii.lg)
+                    // On a big screen the cards come in two columns, as the loaded page has them.
+                    if WideLayout.isBigScreen {
+                        WideColumns {
+                            Shimmer(height: 240, cornerRadius: Radii.lg)
+                                .placeColumn(.leading, order: 0)
+                            Shimmer(height: 240, cornerRadius: Radii.lg)
+                                .padding(.top, Spacing.s4)
+                                .placeColumn(.trailing, order: 1, trimsTop: Spacing.s4)
+                        }
+                        .wideColumnsScreen()
+                    } else {
+                        Shimmer(height: 120, cornerRadius: Radii.lg)
+                    }
                 }
                 .padding(.horizontal, Spacing.s4)
             },

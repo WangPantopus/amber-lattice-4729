@@ -635,7 +635,7 @@ public final class NotificationsViewModel: ListOfRowsDataSource {
             // still count them, so paging stays aligned with the server).
             incoming = incoming.filter(Self.isAvailableAtLaunch)
             notifications = reset
-                ? Self.merged(existing: incoming, incoming: openedBeside.map { [$0] } ?? [])
+                ? Self.merged(existing: [], incoming: incoming + (openedBeside.map { [$0] } ?? []))
                 : Self.merged(existing: notifications, incoming: incoming)
             hasMore = anyMore
             unreadCount = sawUnreadCount

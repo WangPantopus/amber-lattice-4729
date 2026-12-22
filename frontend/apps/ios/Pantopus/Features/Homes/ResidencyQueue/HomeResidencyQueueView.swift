@@ -1,29 +1,86 @@
 import SwiftUI
 
+/// A request open beside the queue on a big screen.
+struct HomeResidencyRequest: Hashable {
+    let claimId: String
+}
+
+/// People asking to join the Home, oldest first. On a big screen the requests are a list and the one being reviewed
+/// stands beside it, the first one from the start; phones and narrow windows review in a sheet (`onReview`).
 @MainActor
 struct HomeResidencyQueueView: View {
     let model: HomeResidencyQueueViewModel
+    @Binding var opened: HomeResidencyRequest?
     let onReview: (String, HomeResidencyDecision) -> Void
+    /// A review beside the queue was decided or put away.
+    let onDecided: () -> Void
+    /// The decision last saved beside the queue: a tap on another request goes on from it, as its Done does.
+    @State private var decidedRequest: String?
 
     var body: some View {
         Group {
-            if case let .ready(page) = model.state, page.claims.isEmpty {
-                VStack {
-                    content
-                    reloadButton
-                }
+            // Picked by device, which a fold doesn't change.
+            if WideLayout.mayBeBigScreen, showsReviewBeside {
+                ListBesideDetail(
+                    opened: $opened,
+                    // The first request opens by itself: there is nothing to ask for.
+                    hasRows: false,
+                    onItemChanged: {
+                        onDecided()
+                        Task { await model.refresh() }
+                    },
+                    list: { beside in
+                        queue(beside: beside)
+                            .onChange(of: beside ? firstClaimId : nil, initial: true) { _, first in
+                                if opened == nil, let first { opened = HomeResidencyRequest(claimId: first) }
+                            }
+                    },
+                    detail: { request in
+                        HomeResidencyReviewView(
+                            model: .live(homeId: model.identity.homeId, claimId: request.claimId),
+                            toldOf: $decidedRequest
+                        )
+                    },
+                    placeholder: { EmptyView() }
+                )
             } else {
-                ScrollView {
-                    VStack(spacing: Spacing.s3) {
-                        content
-                        reloadButton
-                    }.padding(Spacing.s4).frame(maxWidth: .infinity, alignment: .leading)
-                }
-                .refreshable { await model.refresh() }
+                queue(beside: false)
             }
         }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("homeResidencyQueue")
+    }
+
+    /// An empty queue, or one that couldn't be read, has the page to itself; a review still open keeps its place.
+    private var showsReviewBeside: Bool {
+        if opened != nil { return true }
+        return switch model.state {
+        case .loading: true
+        case let .ready(page): !page.claims.isEmpty
+        case .failure: false
+        }
+    }
+
+    private var firstClaimId: String? {
+        guard case let .ready(page) = model.state else { return nil }
+        return page.claims.first?.id
+    }
+
+    @ViewBuilder private func queue(beside: Bool) -> some View {
+        if case let .ready(page) = model.state, page.claims.isEmpty {
+            VStack {
+                content(beside: beside)
+                reloadButton
+            }
+        } else {
+            ScrollView {
+                VStack(spacing: Spacing.s3) {
+                    content(beside: beside)
+                    reloadButton
+                }.padding(Spacing.s4).frame(maxWidth: .infinity, alignment: .leading)
+            }
+            .refreshable { await model.refresh() }
+        }
     }
 
     @ViewBuilder private var reloadButton: some View {
@@ -33,7 +90,7 @@ struct HomeResidencyQueueView: View {
         }
     }
 
-    @ViewBuilder private var content: some View {
+    @ViewBuilder private func content(beside: Bool) -> some View {
         switch model.state {
         case .loading:
             ProgressView("Checking current requests…").accessibilityIdentifier("homeResidencyQueue.loading")
@@ -51,27 +108,32 @@ struct HomeResidencyQueueView: View {
                 )
                 .accessibilityIdentifier("homeClaimReview_residencyEmpty")
             } else {
-                if page.claims.count > 1 {
-                    // Where the page holds two columns, the requests sit side by side, each in turn, as ownership
-                    // claims do; one column (phones, narrow windows) is the list as before.
-                    WideColumns {
-                        ForEach(Array(page.claims.enumerated()), id: \.element.id) { index, claim in
-                            card(claim)
-                                .padding(.top, index == 0 ? 0 : Spacing.s3)
-                                .placeColumn(
-                                    index.isMultiple(of: 2) ? .leading : .trailing,
-                                    order: index,
-                                    trimsTop: index == 0 ? 0 : Spacing.s3
-                                )
-                        }
-                    }
-                    // Its own group for VoiceOver, so what follows is read after all of it.
-                    .accessibilityElement(children: .contain)
-                } else {
-                    ForEach(page.claims) { card($0) }
+                ForEach(page.claims) { claim in
+                    if beside { row(claim) } else { card(claim) }
                 }
             }
         }
+    }
+
+    /// A request in the list beside its review: who, as what and since when. The review has the decision.
+    private func row(_ claim: HomeResidencyQueueClaim) -> some View {
+        let isOpened = opened?.claimId == claim.id
+        return Button {
+            if model.canReview(claimId: claim.id) { opened = HomeResidencyRequest(claimId: claim.id) }
+        } label: {
+            HomeClaimResidencyCard(item: claim, isBusy: false, showsActions: false, onApprove: {}, onReject: {})
+                .overlay {
+                    if isOpened {
+                        RoundedRectangle(cornerRadius: Radii.lg, style: .continuous)
+                            .strokeBorder(Theme.Color.primary600, lineWidth: 2)
+                    }
+                }
+                .pointerCardHover(cornerRadius: Radii.lg)
+        }
+        .buttonStyle(.plain)
+        .accessibilityElement(children: .combine)
+        .accessibilityAddTraits(isOpened ? [.isButton, .isSelected] : .isButton)
+        .accessibilityIdentifier("homeResidencyQueue.request.\(claim.id)")
     }
 
     private func card(_ claim: HomeResidencyQueueClaim) -> some View {

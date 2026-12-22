@@ -14,6 +14,8 @@ final class HomeResidencyReviewViewModel: Identifiable {
     private var generation = 0
     private var visible = false
     private(set) var isWorking = false
+    /// Beside the queue: the request before lets go of its read, or its saved decision is put away.
+    private(set) var isGoingOn = false
     private(set) var opened = false
     private(set) var error: String?
     private(set) var claimant: String?
@@ -138,6 +140,22 @@ final class HomeResidencyReviewViewModel: Identifiable {
             self.opened = true
             await self.loadClaimant(revision)
         }
+    }
+
+    /// Beside the queue one request takes another's place at once: the one before gets the time to let go of its read. A
+    /// decision saved there and shown as saved (`decided`, its request id) is put away first, as its Done does.
+    func openAfterPrevious(goingOnFrom decided: String? = nil) async {
+        isGoingOn = decided != nil || coordinator.isHeldElsewhere
+        defer { isGoingOn = false }
+        for _ in 0..<300 where coordinator.isHeldElsewhere {
+            try? await Task.sleep(for: .milliseconds(50))
+            if Task.isCancelled { return }
+        }
+        if decided == nil { isGoingOn = false }
+        await open()
+        guard let decided, let saved = coordinator.pending, saved.requestId == decided, saved.receipt != nil,
+              isRecoveringAnotherClaim else { return }
+        await acknowledge()
     }
 
     func submit() async {

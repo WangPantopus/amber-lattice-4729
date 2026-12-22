@@ -41,27 +41,30 @@ struct AccessCodePage<Reader: AccessCodeReader>: View {
     @State private var justCopied = false
 
     var body: some View {
-        ScrollView {
-            Group {
-                if let code = viewModel.code(codeId) {
-                    page(code)
-                } else if viewModel.isReadingCodes {
-                    loading
-                } else if let failure = viewModel.readFailure {
-                    EmptyState(
-                        icon: .alertCircle,
-                        headline: "Couldn't show this code",
-                        subcopy: failure,
-                        cta: EmptyState.CTA(title: "Try again") { await viewModel.readAgain() }
-                    )
-                    .accessibilityIdentifier("accessCodePage_failure")
-                }
+        // The code with its buttons, and past it who can see it and its note.
+        TwoPartPage(isOn: viewModel.code(codeId) != nil || viewModel.isReadingCodes) {
+            if let code = viewModel.code(codeId) {
+                header(code)
+                valueCard(code)
+            } else if viewModel.isReadingCodes {
+                loading
+            } else if let failure = viewModel.readFailure {
+                EmptyState(
+                    icon: .alertCircle,
+                    headline: "Couldn't show this code",
+                    subcopy: failure,
+                    cta: EmptyState.CTA(title: "Try again") { await viewModel.readAgain() }
+                )
+                .accessibilityIdentifier("accessCodePage_failure")
             }
-            .padding(Spacing.s5)
-            .frame(maxWidth: 560, alignment: .leading)
-            .frame(maxWidth: .infinity)
+        } rest: {
+            if let code = viewModel.code(codeId) {
+                about(code)
+            } else if viewModel.isReadingCodes {
+                Shimmer(height: 60, cornerRadius: Radii.md)
+                    .accessibilityHidden(true)
+            }
         }
-        .background(Theme.Color.appBg)
         .onAppear {
             guard !hasOpened else { return }
             hasOpened = true
@@ -80,51 +83,49 @@ struct AccessCodePage<Reader: AccessCodeReader>: View {
         .accessibilityIdentifier("accessCodePage")
     }
 
-    private func page(_ code: HomeAccessSecretDTO) -> some View {
+    private func header(_ code: HomeAccessSecretDTO) -> some View {
         let category = AccessCategory.from(accessType: code.accessType)
-        return VStack(alignment: .leading, spacing: Spacing.s5) {
-            HStack(spacing: Spacing.s3) {
-                Icon(category.icon, size: 26, color: category.foreground)
-                    .frame(width: 52, height: 52)
-                    .background(category.background, in: RoundedRectangle(cornerRadius: Radii.md, style: .continuous))
-                    .accessibilityHidden(true)
-                VStack(alignment: .leading, spacing: Spacing.s1) {
-                    Text(code.label)
-                        .pantopusTextStyle(.h3)
-                        .foregroundStyle(Theme.Color.appText)
-                        .fixedSize(horizontal: false, vertical: true)
-                        .accessibilityAddTraits(.isHeader)
-                    Text(category.label)
-                        .pantopusTextStyle(.small)
-                        .foregroundStyle(Theme.Color.appTextSecondary)
-                }
+        return HStack(spacing: Spacing.s3) {
+            Icon(category.icon, size: 26, color: category.foreground)
+                .frame(width: 52, height: 52)
+                .background(category.background, in: RoundedRectangle(cornerRadius: Radii.md, style: .continuous))
+                .accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: Spacing.s1) {
+                Text(code.label)
+                    .pantopusTextStyle(.h3)
+                    .foregroundStyle(Theme.Color.appText)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .accessibilityAddTraits(.isHeader)
+                Text(category.label)
+                    .pantopusTextStyle(.small)
+                    .foregroundStyle(Theme.Color.appTextSecondary)
             }
-            valueCard(code)
-            if let notes = code.notes?.trimmingCharacters(in: .whitespacesAndNewlines), !notes.isEmpty {
-                section("Notes", notes)
-            }
-            let visibility = AccessVisibility(rawValue: code.visibility ?? "") ?? .default
-            section(visibility.headline, visibility.subcopy)
-            if viewModel.canManage {
-                GhostButton(title: "Edit code") { viewModel.editCode(codeId) }
-                    .accessibilityIdentifier("accessCodePage_edit")
-            }
+        }
+    }
+
+    /// Its note, who can see it, and Edit.
+    @ViewBuilder private func about(_ code: HomeAccessSecretDTO) -> some View {
+        if let notes = code.notes?.trimmingCharacters(in: .whitespacesAndNewlines), !notes.isEmpty {
+            section("Notes", notes)
+        }
+        let visibility = AccessVisibility(rawValue: code.visibility ?? "") ?? .default
+        section(visibility.headline, visibility.subcopy)
+        if viewModel.canManage {
+            GhostButton(title: "Edit code") { viewModel.editCode(codeId) }
+                .accessibilityIdentifier("accessCodePage_edit")
         }
     }
 
     private func valueCard(_ code: HomeAccessSecretDTO) -> some View {
         let isShown = viewModel.revealedIds.contains(codeId)
         return VStack(spacing: Spacing.s4) {
-            // Not selectable: a system copy would outlast the Copy button's, which clears itself.
-            Text(isShown ? code.secretValue : AccessCodesViewModel.mask(for: code.secretValue))
-                .scaledFont(32, weight: .semibold, design: .monospaced)
-                .foregroundStyle(Theme.Color.appText)
-                .multilineTextAlignment(.center)
-                .fixedSize(horizontal: false, vertical: true)
-                .frame(maxWidth: .infinity, minHeight: 72)
-                .speechSpellsOutCharacters(isShown)
-                .accessibilityLabel(isShown ? code.secretValue : "Code hidden")
-                .accessibilityIdentifier("accessCodePage_value")
+            // As large as its length lets it stand on one line; a long one (a Wi-Fi password) wraps.
+            ViewThatFits(in: .horizontal) {
+                value(code, isShown: isShown, size: 56).lineLimit(1)
+                value(code, isShown: isShown, size: 42).lineLimit(1)
+                value(code, isShown: isShown, size: 32)
+            }
+            .frame(maxWidth: .infinity, minHeight: 96)
             HStack(spacing: Spacing.s3) {
                 GhostButton(title: isShown ? "Hide code" : "Show code") { viewModel.toggleReveal(codeId) }
                     .accessibilityIdentifier("accessCodePage_reveal")
@@ -136,6 +137,18 @@ struct AccessCodePage<Reader: AccessCodeReader>: View {
             }
         }
         .homeFormPreviewCard()
+    }
+
+    private func value(_ code: HomeAccessSecretDTO, isShown: Bool, size: CGFloat) -> some View {
+        // Not selectable: a system copy would outlast the Copy button's, which clears itself.
+        Text(isShown ? code.secretValue : AccessCodesViewModel.mask(for: code.secretValue))
+            .scaledFont(size, weight: .semibold, design: .monospaced)
+            .foregroundStyle(Theme.Color.appText)
+            .multilineTextAlignment(.center)
+            .fixedSize(horizontal: false, vertical: true)
+            .speechSpellsOutCharacters(isShown)
+            .accessibilityLabel(isShown ? code.secretValue : "Code hidden")
+            .accessibilityIdentifier("accessCodePage_value")
     }
 
     private func section(_ title: String, _ text: String) -> some View {
@@ -163,8 +176,7 @@ struct AccessCodePage<Reader: AccessCodeReader>: View {
                     Shimmer(width: 80, height: 13, cornerRadius: Radii.sm)
                 }
             }
-            Shimmer(height: 168, cornerRadius: Radii.lg)
-            Shimmer(height: 60, cornerRadius: Radii.md)
+            Shimmer(height: 192, cornerRadius: Radii.lg)
         }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("Loading access code")

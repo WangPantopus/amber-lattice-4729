@@ -341,13 +341,13 @@ final class HouseholdTasksListViewModel: ListOfRowsDataSource {
         state = .error(message: error.localizedDescription)
     }
 
-    /// Confirm current exact-record rights before mutation; an unknown result
-    /// clears the old snapshot rather than restoring stale task data.
     /// The task's status as its row shows it.
     func status(ofTask id: String) -> String? {
         tasks?.first { $0.id == id }?.status
     }
 
+    /// Confirm current exact-record rights before mutation; an unknown result
+    /// clears the old snapshot rather than restoring stale task data.
     func toggleDone(taskId: String) async {
         guard visible, !isActing, isCurrent, let task = tasks?.first(where: { $0.id == taskId }),
               task.capabilities?.canComplete == true else { return }
