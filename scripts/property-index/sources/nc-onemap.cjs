@@ -80,7 +80,7 @@ const FOOTINGS = { BASEMENT: 'Basement', 'CRAWL SPACE': 'Crawl space', FILL: 'Fi
 
 // Each parcel's largest building, in the county's own figures. How many it has goes on the record too.
 // Counties with a connector of their own, for the bedrooms and baths these parcels lack.
-const OWN_CONNECTOR = new Set(['37019', '37031', '37051', '37081', '37097', '37101', '37107', '37109', '37119', '37133', '37163', '37183']);
+const OWN_CONNECTOR = new Set(['37019', '37031', '37051', '37081', '37097', '37101', '37107', '37109', '37119', '37129', '37133', '37163', '37183']);
 
 async function buildingsOf(work, fips, lists) {
   const parcels = new Map();
@@ -148,6 +148,9 @@ function fromRow(row, fips, county, buildings) {
   return { id: `pp:${kind}:${fips}:${parcel}`, kind, home_type: homeType, address: { ...parsed, city: String(word(row.SCITY) || '').toUpperCase(), zip: zipCode(row.SZIP) }, facts, ...mapLot(facts, 'lot_acres') };
 }
 
+// OneMap runs this county's two words together, so its file was passed over until December 2026.
+const FILE_SPELLED = { newhanover: 'new-hanover' };
+
 /** Each county's newest file, with its older ones, newest first, from the bucket's listing. */
 async function newestFiles() {
   const listed = new Map();
@@ -158,8 +161,9 @@ async function newestFiles() {
     const response = await fetch(`${BUCKET}/?${query}`, { headers: { 'User-Agent': USER_AGENT }, signal: AbortSignal.timeout(120000) });
     if (!response.ok) throw new Error(`The file list answered ${response.status}`);
     const listing = await response.text();
-    for (const [, key, name, month, day, yearText] of listing.matchAll(/<Key>(NCOM-data\/parcels\/([a-z-]+)-parcels-(\d\d)-(\d\d)-(\d{4})\.zip)<\/Key>/g)) {
+    for (const [, key, spelled, month, day, yearText] of listing.matchAll(/<Key>(NCOM-data\/parcels\/([a-z-]+)-parcels-(\d\d)-(\d\d)-(\d{4})\.zip)<\/Key>/g)) {
       const date = `${yearText}-${month}-${day}`;
+      const name = FILE_SPELLED[spelled] || spelled;
       if (!listed.has(name)) listed.set(name, []);
       listed.get(name).push({ key, date });
     }
