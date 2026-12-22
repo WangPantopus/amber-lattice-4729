@@ -319,13 +319,20 @@ Google. Google's terms forbid us from reading that, so "no listing" means
    with three or four shops on one number within 1 km are one listing.
 5. **A listing is named after the place.** Some chains' store lists name a
    branch only by its town or its street ("Grants Pass" for a KeyBank); it
-   gets the chain's name, and what else the list says goes behind it. A
+   gets the chain's name, and what else the list says goes behind it. An
+   agency, a dealer or a shop listed by its co-op keeps its own name. A
    branch is named after itself, not after the cash machine in it, and a
    store not after its pharmacy, its fuel station or its service desk. Those
    parts also don't tell the place's kind or hours, and don't close it when
    they close. Another company's cash machine or money desk in a shop doesn't
    give the shop a brand, a phone or a website either: a nail salon with a
    BMO machine used to be a BMO (`partsOfPlacesSql`).
+6. **A card reads plainly.** Kinds are words, not codes ("Gas station", not
+   "Fuel": `PLAIN_KINDS`), and a street has one spelling ("10000 SE 82nd
+   Ave", not "Se" and not all capitals). A page about a shop on a money
+   desk's, an ordering service's or a directory's site isn't the shop's own
+   website: another list's comes first, and it never proves who owns the shop
+   (`SHARED_DOMAINS` in `build.cjs`).
 
 ## 4. How each source is fetched, and how often
 
