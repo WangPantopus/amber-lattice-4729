@@ -52,7 +52,7 @@ import { useLinkedMoment, useLinkedSky } from './momentLinks';
 import { useHandBackToMoments } from '../handBack';
 import { FEED_POST_CREATED_EVENT, PULSE_STUDIO_OPEN_EVENT, openFeedComposer, type FeedComposerDraft, type FeedPostCreatedDetail, type PulseStudioOpenDetail } from '@/lib/feedComposerEvents';
 import { beginMaking, countLeft, countListOpened, countSent, switchMaking, touchVisit, type Making } from '@/lib/pulseCounts';
-import { ownPostShown, whenPulseInFront } from '../HomePrompt';
+import { startHomeWait, whenPulseInFront } from '../HomePrompt';
 import type { StudioPosted } from '../studio/Studio';
 import { readBeams, readSounds } from './mapLight';
 import { post } from '@pantopus/api/client';
@@ -399,6 +399,13 @@ export default function ReinventedPulse() {
   /** It, until the list that holds it is here (`landing`), then its row while it stands out (`mineLit`). */
   const [landing, setLanding] = useState<string | null>(null);
   const [mineLit, setMineLit] = useState<string | null>(null);
+  // "Set your Home once" (HomePrompt) waits from when that row shows; from when the Studio closes if no row is to come (a frame
+  // added to a Retake, one held for a look, the rest of several pictures left).
+  const rowToCome = useRef(false);
+  const noMoreToCome = useCallback(() => {
+    rowToCome.current = false;
+    startHomeWait();
+  }, []);
   const boxNow = useRef<{ box: Box | null; openBox: Box | null }>({ box: null, openBox: null });
   const flySerial = useRef(0);
   // `reachNow`: the reach the caller has just changed to in this same tick (this render's `reach` is the one before it).
@@ -470,6 +477,7 @@ export default function ReinventedPulse() {
             if (m.state === 'held') {
               setToast('Your Moment is waiting for a quick review before it shows.');
             }
+            noMoreToCome();
           }
           if (active) setCheckingPin(null);
           return;
@@ -478,13 +486,16 @@ export default function ReinventedPulse() {
             ?? (err as { statusCode?: number })?.statusCode
             ?? (err as { response?: { status?: number } })?.response?.status;
           if (status === 404 || status === 410) {
+            noMoreToCome();
             if (active) setCheckingPin(null);
             return;
           }
           // Transient error: keep polling until the 60s cap.
         }
       }
-      if (active) setCheckingPin(null);
+      if (!active) return;
+      noMoreToCome();
+      setCheckingPin(null);
     };
     void poll();
     return () => {
@@ -492,7 +503,7 @@ export default function ReinventedPulse() {
       if (timer !== undefined) window.clearTimeout(timer);
       controller.abort();
     };
-  }, [checkingPin, client]);
+  }, [checkingPin, client, noMoreToCome]);
   const onMomentPosted = useCallback(
     (msg: string, posted?: StudioPosted | null, own = false) => {
       void client.invalidateQueries({ queryKey: ['reinvented'] });
@@ -506,6 +517,7 @@ export default function ReinventedPulse() {
         return;
       }
       setToast(msg);
+      if (own && posted?.state === 'checking') rowToCome.current = true;
       if (own && posted?.state === 'checking' && posted.no_location) {
         setCheckingPin({ id: posted.id, at: null, own });
         return;
@@ -553,6 +565,7 @@ export default function ReinventedPulse() {
       keepMine({ who: account, id, reach: to });
       setMineLine(moving ? movedLine : line);
       setMineLit(null);
+      rowToCome.current = true;
       setLanding(id);
     };
   });
@@ -614,6 +627,16 @@ export default function ReinventedPulse() {
   const [addingFrame, setAddingFrame] = useState<{ id: string; title: string; ghost: string | null } | null>(null);
   // Answering an Eyes-on Ask with a Live photo (CONTRACT 8f).
   const [answering, setAnswering] = useState<{ id: string; question: string } | null>(null);
+  const studioOpen = creating || !!addingPiece || !!addingFrame || !!answering;
+  useEffect(
+    () =>
+      studioOpen
+        ? () => {
+            if (!rowToCome.current) startHomeWait();
+          }
+        : undefined,
+    [studioOpen],
+  );
   const [busyIds, setBusyIds] = useState<Set<string>>(() => new Set());
   // Ask the map (CONTRACT 9b): the pins lit for the words asked; the rest dim. Cleared with a new reach, view or time.
   const [lit, setLit] = useState<Lit | null>(null);
@@ -1457,7 +1480,7 @@ export default function ReinventedPulse() {
     if (!row && waiting) return;
     setLanding(null);
     const box = scroller.current;
-    if (!row || !box) return;
+    if (!row || !box) return noMoreToCome();
     pendingRow.current = null;
     box.scrollTop = 0;
     // What stands over the rows (Alive right now, the evening's film) can leave it below the small list's part in view.
@@ -1465,19 +1488,19 @@ export default function ReinventedPulse() {
     const end = Math.min(box.getBoundingClientRect().bottom, window.innerHeight);
     if (at && at.top + Math.min(at.height, 140) > end) box.scrollTop = at.top - box.getBoundingClientRect().top - 8;
     setMineLit(rowKey(row));
-  }, [landing, leads, view, opening, stale, waiting, list.data, list.isPlaceholderData, shown, burstIds]);
+  }, [landing, leads, view, opening, stale, waiting, list.data, list.isPlaceholderData, shown, burstIds, noMoreToCome]);
   useEffect(() => {
     if (!mineLit) return undefined;
     let timer: number | undefined;
     const stop = whenPulseInFront(() => {
-      ownPostShown();
+      noMoreToCome();
       timer = window.setTimeout(() => setMineLit(null), MINE_LIT_MS);
     });
     return () => {
       stop();
       window.clearTimeout(timer);
     };
-  }, [mineLit]);
+  }, [mineLit, noMoreToCome]);
   useEffect(() => {
     if (!mineLine) return undefined;
     return whenPulseInFront(() => {
@@ -2126,9 +2149,11 @@ export default function ReinventedPulse() {
       : 0;
   // The sheet's one line: how many are listed here, and when.
   // The put-away list window's tab shows the count (PHASE-6 N).
+  // Their own new post leads the list even where the filters leave it out, and the server's count then doesn't hold it.
+  const hereCount = Math.max(first?.count ?? 0, leads && shown[0]?.id === leads ? 1 : 0);
   const tabCount =
     following && typeof first?.count === 'number'
-      ? `${first.count + plansHere}${first.count_more ? '+' : ''}`
+      ? `${hereCount + plansHere}${first.count_more ? '+' : ''}`
       : `${shown.length}${hasNextPage ? '+' : ''}`;
   const sheetLine =
     view === 'atlas'
@@ -2147,7 +2172,7 @@ export default function ReinventedPulse() {
                   // The count is dimmed while a read is out, so an old number never reads as new (PHASE-6 H).
                   <span className="rp-count" data-dim={(!openingData && (waiting || failed)) || undefined}>
                     {(following || openingData) && typeof first?.count === 'number'
-                      ? `${first.count + plansHere ? `${first.count + plansHere}${first.count_more ? '+' : ''}` : 'Nothing'} here · ${whenWord}`
+                      ? `${hereCount + plansHere ? `${hereCount + plansHere}${first.count_more ? '+' : ''}` : 'Nothing'} here · ${whenWord}`
                       : `${shown.length ? `${shown.length}${hasNextPage ? '+' : ''}` : 'Nothing'} here · ${whenWord}`}
                   </span>
                 );

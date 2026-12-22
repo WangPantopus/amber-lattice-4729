@@ -35,23 +35,23 @@ export function offerHomePrompt(answer: unknown): void {
   window.dispatchEvent(new Event(EVENT));
 }
 
-/** The new Pulse shows the person's own new post, first in its list: the question waits from here. */
-export function ownPostShown(): void {
+/** The new Pulse shows the person's own new post, first in its list, or no row of theirs is to come: the wait starts here. */
+export function startHomeWait(): void {
   window.dispatchEvent(new Event(ROW_EVENT));
 }
 
 const onScreen = (el: Element) => el.getClientRects().length > 0;
-/** Is a dialog, a sheet or a composer over the page? `any`: one that leaves the page usable beside it (a post's window) too. */
-function somethingOver(any: boolean): boolean {
-  const over = any ? '[role="dialog"], [role="alertdialog"], [data-feed-composer]' : '[aria-modal="true"], [data-feed-composer]';
-  return [...document.querySelectorAll(over)].some(onScreen);
-}
+// What covers the page (a watched Moment is the browser's own <dialog>, which says neither role nor aria-modal), and what is
+// open over it with the page still usable beside it.
+const COVERS = '[aria-modal="true"], dialog[open], [data-feed-composer], #mobile-navigation';
+const OPEN = `${COVERS}, [role="dialog"], [role="alertdialog"], [role="menu"], [role="listbox"], [data-notification-panel], .rp-lens-card`;
+const somethingOver = (what: string) => [...document.querySelectorAll(what)].some(onScreen);
 
 /** Runs once Pulse is what the person sees: their browser tab in front, and no composer or viewer over the list. */
 export function whenPulseInFront(then: () => void): () => void {
   let timer: number | undefined;
   const look = () => {
-    if (document.visibilityState === 'visible' && !somethingOver(false)) then();
+    if (document.visibilityState === 'visible' && !somethingOver(COVERS)) then();
     else timer = window.setTimeout(look, 250);
   };
   look();
@@ -102,7 +102,7 @@ export default function HomePrompt({ accountId }: { accountId?: string | null })
       const o = offer.current;
       if (!o) return stop();
       if (Date.now() < o.at) return;
-      if (o.pulse && (!here.current || document.visibilityState !== 'visible' || down || Date.now() - touched < STILL_MS || somethingOver(true))) return;
+      if (o.pulse && (!here.current || document.visibilityState !== 'visible' || down || Date.now() - touched < STILL_MS || somethingOver(OPEN))) return;
       stop();
       try {
         if (shown()) return;
