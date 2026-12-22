@@ -45,6 +45,8 @@ struct ReinventedPulseSheet<Content: View, Add: View, Accessory: View>: View {
     @State private var dragging = false
     /// Drags on the list, listened to only with `opensWithList`.
     @State private var pull = ReinventedSheetPull()
+    /// The rest the list already has its room for, while the sheet still springs to it.
+    @State private var fitted: ReinventedPulseView.Height?
 
     static var peekHeight: CGFloat {
         64
@@ -64,7 +66,7 @@ struct ReinventedPulseSheet<Content: View, Add: View, Accessory: View>: View {
                 .environment(\.reinventedSheetPull, opensWithList ? pull : nil)
                 // The part of the sheet below the screen at this rest stays reachable by scrolling. It changes only at
                 // a rest, never while the sheet moves.
-                .safeAreaPadding(.bottom, restTop(rest) - fullTop)
+                .safeAreaPadding(.bottom, restTop(fitted ?? rest) - fullTop)
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
                 // Keep list rows hidden at peek so nothing bleeds visibly behind the translucent tab bar.
                 .opacity(visibility)
@@ -92,6 +94,7 @@ struct ReinventedPulseSheet<Content: View, Add: View, Accessory: View>: View {
         .offset(y: top - fullTop)
         .frame(maxHeight: .infinity, alignment: .bottom)
         .onChange(of: [height, fullTop], initial: true) { _, _ in listenToList() }
+        .onChange(of: rest) { _, _ in fitted = nil }
         .accessibilityIdentifier("reinventedPulse.sheet")
     }
 
@@ -181,12 +184,16 @@ struct ReinventedPulseSheet<Content: View, Add: View, Accessory: View>: View {
     /// other for good.
     private func listenToList() {
         guard opensWithList else { return }
-        let (moves, onHand) = (moves, onHand)
+        let (moves, onHand, fitted) = (moves, onHand, $fitted)
         pull.room = { moves.top(of: moves.rest.wrappedValue) - moves.fullTop }
         pull.raised = { moves.dragged.wrappedValue = -$0 }
-        pull.released = { raised, speed in
+        pull.released = { raised, speed, fits in
             let began = moves.rest.wrappedValue
-            let next = moves.letGo(raised: raised, speed: speed)
+            let next = moves.next(raised: raised, speed: speed)
+            // In one step, before the spring: with it, every frame laid the list out again and held it in place under the next
+            // swipe. A list scrolled past its new end still goes back with the spring.
+            if fits, next != began { fitted.wrappedValue = next }
+            moves.settle(on: next, speed: speed, from: moves.top(of: began) - raised)
             if next != began { onHand?(began, next, .list) }
         }
     }
@@ -260,16 +267,14 @@ private struct ReinventedSheetMoves {
         rests.min { abs(top(of: $0) - point) < abs(top(of: $1) - point) } ?? rest.wrappedValue
     }
 
-    /// The finger left the list: the header's rule, the nearest rest or where a fling points, but never lower than the
-    /// rest the drag began at. Raised all the way it is open, and the list goes on gliding by itself. Answers the rest.
-    func letGo(raised: CGFloat, speed: CGFloat) -> ReinventedPulseView.Height {
+    /// The rest to go to as the finger leaves the list: the header's rule, the nearest one or where a fling points, but never
+    /// lower than the one the drag began at. Raised all the way it is open, and the list goes on gliding by itself.
+    func next(raised: CGFloat, speed: CGFloat) -> ReinventedPulseView.Height {
         let began = top(of: rest.wrappedValue)
         let from = began - raised
         let higher = ReinventedPulseView.Height.phone.filter { top(of: $0) <= began + 0.5 }
         // A fling's reach, as `DragGesture` predicts it: a quarter of a second at its speed.
-        let next = from <= fullTop + 0.5 ? .full : nearest(to: from + speed / 4, of: higher)
-        settle(on: next, speed: speed, from: from)
-        return next
+        return from <= fullTop + 0.5 ? .full : nearest(to: from + speed / 4, of: higher)
     }
 
     /// To a rest on the system's spring (response 0.35, damping 0.86), carrying the finger's speed.

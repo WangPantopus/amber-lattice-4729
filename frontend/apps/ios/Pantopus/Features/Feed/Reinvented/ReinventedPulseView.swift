@@ -98,6 +98,7 @@ struct ReinventedPulseView: View {
             .onChange(of: ReinventedPulseWindowPlace.shared.frame) { _, _ in follow(in: geo, sideBySide: sideBySide) }
             .onChange(of: sideBySide, initial: true) { _, now in wide = now }
         }
+        .modifier(ReinventedKeyboardAside(on: !wide && !inAtlas))
         // The tab keeps its pages to a reading column: where the map fits beside the list, Pulse takes the width.
         .readableColumnWidens(from: ReinventedPulseColumns.widensFrom)
         .task {

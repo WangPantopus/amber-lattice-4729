@@ -179,3 +179,14 @@ struct ReinventedLineMark: UIViewRepresentable {
         mark.rows = rows
     }
 }
+
+/// Typing in the search at the top, or on a page over Pulse, moves nothing here, as on the business map. Each time the
+/// keyboard went away the page grew back, and a list whose upper rows had never been drawn lost its place by thousands of
+/// points (iOS 27). Not over My Atlas, whose own search is in the sheet, nor side by side, where a post's window is typed in.
+struct ReinventedKeyboardAside: ViewModifier {
+    let on: Bool
+
+    func body(content: Content) -> some View {
+        content.ignoresSafeArea(on ? .keyboard : [], edges: .bottom)
+    }
+}
