@@ -61,6 +61,10 @@ enum DispatchRequestRows {
         return RowSection(id: "dispatch", header: "Your requests", rows: requests.map(row), style: style)
     }
 
+    static func rowID(_ dispatch: DispatchDTO) -> String {
+        "customerHub.dispatch.\(dispatch.id)"
+    }
+
     private static func row(_ dispatch: DispatchDTO) -> RowModel {
         let status = dispatch.status ?? ""
         let words = DispatchStatusLook.words(status, role: dispatch.role, routeMode: dispatch.routeMode)
@@ -69,7 +73,7 @@ enum DispatchRequestRows {
         let detail = quotes > 0 && dispatch.actions.approve ? compare : dispatch.statusText
         let id = dispatch.id
         return RowModel(
-            id: "customerHub.dispatch.\(id)",
+            id: rowID(dispatch),
             title: dispatch.title,
             subtitle: [dispatch.fulfiller?.shownName, dispatch.areaLabel].compactMap { $0 }.joined(separator: " \u{00B7} "),
             template: .fileChevron,
