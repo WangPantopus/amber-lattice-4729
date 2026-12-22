@@ -135,6 +135,7 @@ class OrderCardNotifier
             if (!allowed()) return false
             ensureChannel()
             val (reached, short) = state.face()
+            val keptOpen = Build.VERSION.SDK_INT >= LIVE_UPDATES_SDK
             val built =
                 NotificationCompat
                     .Builder(appContext, CHANNEL_ID)
@@ -143,7 +144,8 @@ class OrderCardNotifier
                     .setSubText(business)
                     .setContentTitle(state.title)
                     .setContentText(state.line)
-                    .apply { if (reached != null && !card.over) setProgress(STEPS, reached, false) }
+                    // Folded, Android draws the bar in place of the line that says when: only where the card is kept open.
+                    .apply { if (keptOpen && reached != null && !card.over) setProgress(STEPS, reached, false) }
                     // By itself: from an app's fourth notice on, Android folds them all into one, and the card into it.
                     .setGroup(tag(orderId))
                     .setOngoing(!card.over)
@@ -243,6 +245,9 @@ class OrderCardNotifier
             const val REMEMBERED = 40
             const val STEPS = 4
             const val READY = 3
+
+            /** Android 16. */
+            const val LIVE_UPDATES_SDK = 36
             const val MINUTE_MS = 60_000L
             const val SOON_MS = 180 * MINUTE_MS
 
