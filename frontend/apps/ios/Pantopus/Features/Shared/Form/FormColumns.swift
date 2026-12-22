@@ -219,6 +219,22 @@ struct FormColumnsLayout: Layout {
     }
 }
 
+/// In two columns VoiceOver keeps the form's written order instead of reading across the columns; one column is already
+/// in that order. On a phone, which never has two, the form's parts stay as they were, with no group around each.
+private struct FormGroupReadingOrder: ViewModifier {
+    let priority: Double
+
+    func body(content: Content) -> some View {
+        if WideLayout.mayBeBigScreen {
+            content
+                .accessibilityElement(children: .contain)
+                .accessibilitySortPriority(priority)
+        } else {
+            content
+        }
+    }
+}
+
 /// A form's content in `FormColumnsLayout` on a big screen, in the form's VStack everywhere else; one layout swapped
 /// for the other, so the fields keep their identity (and what is typed) across a turn or a fold.
 struct FormColumnsStack<Content: View>: View {
@@ -241,10 +257,7 @@ struct FormColumnsStack<Content: View>: View {
                 layout {
                     ForEach(Array(subviews.enumerated()), id: \.element.id) { index, subview in
                         subview
-                            // In two columns VoiceOver keeps the form's written order instead of reading across the
-                            // columns; one column is already in that order.
-                            .accessibilityElement(children: .contain)
-                            .accessibilitySortPriority(allowed ? Double(subviews.count - index) : 0)
+                            .modifier(FormGroupReadingOrder(priority: allowed ? Double(subviews.count - index) : 0))
                             .layoutValue(key: FormColumnGroupKey.self, value: subview.containerValues.isFormColumnGroup)
                     }
                 }
@@ -261,7 +274,7 @@ struct FormColumnsStack<Content: View>: View {
             .readsPlaceHinge($hinge)
             // The order above is the form's own: what stands beside the form (a page's title, a button) is read before
             // or after it as written, not after all of it.
-            .accessibilityElement(children: .contain)
+            .modifier(PlaceSectionsReadTogether())
         } else {
             layout { content() }
                 .readsPlaceHinge($hinge)

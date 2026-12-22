@@ -60,7 +60,6 @@ struct AddHomeShortFindStep: View {
             AddHomeCheckedMap(address: viewModel.geocodedAddress, isChecking: viewModel.isCheckingAddress)
                 .placeColumn(.trailing, order: 2)
         }
-        .accessibilityElement(children: .contain)
     }
 
     private var address: some View {
@@ -214,7 +213,6 @@ struct AddHomeShortRoleStep: View {
                 .padding(.top, Spacing.s5)
                 .placeColumn(.leading, order: 3)
         }
-        .accessibilityElement(children: .contain)
     }
 
     private var countyNote: some View {

@@ -26,7 +26,6 @@ struct AddressStep: View {
             AddHomeResultsMap(viewModel: viewModel, onPick: pick)
                 .placeColumn(.trailing, order: 2)
         }
-        .accessibilityElement(children: .contain)
     }
 
     private var search: some View {
