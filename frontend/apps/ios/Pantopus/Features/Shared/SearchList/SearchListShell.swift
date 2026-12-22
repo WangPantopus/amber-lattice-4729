@@ -66,12 +66,12 @@ public struct SearchListShell<Result: Hashable & Sendable, Row: View>: View {
     /// What ↩ does with a result that doesn't open beside the others, nil where the search has no keys (`opensFromKeys`).
     private var openFromKeys: (@MainActor (Result) -> Void)?
     @State private var keys = SearchListKeys<Result>()
-    /// The result open beside the results.
-    @State private var openedResult: OpenedResult?
+    /// The result open beside the results. Another one asks first while words typed in it weren't sent.
+    @State private var openItem = BesideForm<SearchListOpened<Result>>()
     /// The open result, just changed from its own screen: when that takes it out of the results, it stays open this once.
-    @State private var openedChange: OpenedResultChange?
+    @State private var openedChange: SearchListOpenedChange?
     /// The last change the results were read again for.
-    @State private var readChange: OpenedResultChange?
+    @State private var readChange: SearchListOpenedChange?
     /// Results showed before the ones being read now, so the note beside them doesn't blink with every letter typed.
     @State private var hadResults = false
 
@@ -209,7 +209,7 @@ public struct SearchListShell<Result: Hashable & Sendable, Row: View>: View {
 
     private var header: some View {
         HStack(spacing: Spacing.s2) {
-            Button(action: onCancel) {
+            Button { if openItem.canLeave() { onCancel() } } label: {
                 Icon(.chevronLeft, size: 22, color: Theme.Color.appText)
                     .frame(width: 44, height: 44)
                     .contentShape(Rectangle())
@@ -376,37 +376,16 @@ private extension SearchListShell {
         let detail: @MainActor (Result) -> AnyView?
     }
 
-    /// The result open beside the results, the same one while its id is.
-    struct OpenedResult: Hashable {
-        let result: Result
-        let id: AnyHashable
-
-        static func == (lhs: OpenedResult, rhs: OpenedResult) -> Bool {
-            lhs.id == rhs.id
-        }
-
-        func hash(into hasher: inout Hasher) {
-            hasher.combine(id)
-        }
-    }
-
-    /// The open result changed from its own screen. A later change, of the same result too, is another one.
-    struct OpenedResultChange: Equatable {
-        let id: AnyHashable
-        private let token = UUID()
-    }
-
-    /// The results as the screen has them now, with the change they were read again for: seen together, so a change is
-    /// never judged by the results from before it.
-    struct ReadResults: Equatable {
-        let ids: [AnyHashable]?
-        let change: OpenedResultChange?
+    /// The result open beside the results.
+    var openedResult: SearchListOpened<Result>? {
+        openItem.item
     }
 
     func resultsBesideDetail(_ beside: Beside) -> some View {
         ListBesideDetail(
-            opened: $openedResult,
+            opened: $openItem.opened,
             onItemChanged: { openedItemChanged(beside) },
+            onItemClosed: { openItem.close() },
             // The bar goes with the results: the field stays over them, not across the window.
             list: { isBeside in
                 searchColumn(opensBeside: isBeside)
@@ -416,7 +395,8 @@ private extension SearchListShell {
             detail: { opened in beside.detail(opened.result) ?? AnyView(besideNote(beside.placeholder)) },
             placeholder: { besideNote(hasResults ? beside.placeholder : "What you find opens here.") }
         )
-        .onChange(of: ReadResults(ids: readResultIDs(beside), change: readChange)) { before, now in
+        .asksBeforeTypedWordsGo(from: $openItem, leave: onCancel)
+        .onChange(of: SearchListReadResults(ids: readResultIDs(beside), change: readChange)) { before, now in
             guard let ids = now.ids else { return }
             let changeIsRead = openedChange != nil && openedChange == now.change
             if ids != before.ids || changeIsRead { closeOpenedResultOnceGone(from: ids) }
@@ -453,10 +433,11 @@ private extension SearchListShell {
         )
     }
 
-    /// Opens a result beside the results when the screen has a view for it; false for one that pushes as before.
+    /// Opens a result beside the results when the screen has a view for it, or asks first (`openItem`); false for one that
+    /// pushes as before.
     func openBeside(_ result: Result) -> Bool {
         guard let beside, beside.detail(result) != nil else { return false }
-        openedResult = OpenedResult(result: result, id: beside.id(result))
+        openItem.show(SearchListOpened(result: result, id: beside.id(result)))
         keys.row = nil
         fieldFocused = false
         return true
@@ -472,24 +453,24 @@ private extension SearchListShell {
         }
     }
 
-    /// The open result closes when a search (or a filter) no longer finds it. It stays while the results are read, and
-    /// when its own change took it out of them, until the next search.
+    /// The open result closes when a search (or a filter) no longer finds it. It stays while the results are read, while
+    /// words typed in it weren't sent, and when its own change took it out of them, until the next search.
     func closeOpenedResultOnceGone(from ids: [AnyHashable]) {
-        guard let id = openedResult?.id, !ids.contains(id) else { return }
+        guard let id = openedResult?.id, !ids.contains(id), !openItem.hasChanges else { return }
         if openedChange?.id == id {
             openedChange = nil
         } else {
-            openedResult = nil
+            openItem.close()
         }
     }
 
     /// The open result changed from its own screen, or closed itself: the results are read again.
     func openedItemChanged(_ beside: Beside) {
-        let change = openedResult.map { OpenedResultChange(id: $0.id) }
+        let change = openedResult.map { SearchListOpenedChange(id: $0.id) }
         openedChange = change
         Task {
             await beside.onItemChanged()
-            // The shell held here still has the results from before: the screen looks at the new ones (`ReadResults`).
+            // The shell held here still has the results from before: the screen looks at the new ones (`SearchListReadResults`).
             readChange = change
         }
     }
