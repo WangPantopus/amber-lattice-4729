@@ -72,7 +72,8 @@ extension View {
     /// takes text and links). Nothing arrives if the screen closes or the account changes while photos load.
     ///
     /// `isLoading` is true from a drop until its photos have been handed over or couldn't be read, for a button that has
-    /// to wait for them (Send, "Seal it").
+    /// to wait for them (Send, "Seal it"). If `perform` works on the photos first (makes them smaller, reads them), the
+    /// button has to wait for that too. One flag for each place that takes drops.
     func acceptsDroppedPhotos(
         limit: Int,
         enabled: Bool = true,

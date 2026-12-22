@@ -206,17 +206,44 @@ extension View {
         enabled: Bool = true,
         action: @escaping @MainActor () -> Void
     ) -> some View {
-        modifier(UnseenShortcut(title: title, shortcut: shortcut, enabled: enabled) { _ in action() })
+        modifier(UnseenShortcut(title: title, shortcut: shortcut, wanted: enabled) { _ in action() })
+    }
+
+    /// For a part of a screen that stays alive behind what shows (a hub's other sub-tab, the list under the item opened from
+    /// it, a page under its Face ID cover or a question drawn over it): while `hidden`, its keys do nothing and leave
+    /// the key to what shows. Put it where the part is hidden; inside a hidden part it can't wake the keys again.
+    func keysRest(while hidden: Bool) -> some View {
+        modifier(KeysRest(hidden: hidden))
+    }
+}
+
+extension EnvironmentValues {
+    /// Asked by whatever offers a key. Set it with `keysRest(while:)`, which keeps an outer hidden part in mind.
+    @Entry var keysRest = false
+}
+
+private struct KeysRest: ViewModifier {
+    let hidden: Bool
+    @Environment(\.keysRest) private var isInsideOne
+
+    func body(content: Content) -> some View {
+        content.environment(\.keysRest, hidden || isInsideOne)
     }
 }
 
 private struct UnseenShortcut: ViewModifier {
     let title: String
     let shortcut: KeyboardShortcut
-    let enabled: Bool
+    /// Whether the screen offers the key now. It is `enabled` only while this part of the screen shows, too.
+    let wanted: Bool
     let action: @MainActor (KeyPlace) -> Void
+    @Environment(\.keysRest) private var keysRest
     @State private var place = KeyPlace()
     @Environment(RootTabModel.self) private var tabs: RootTabModel?
+
+    private var enabled: Bool {
+        wanted && !keysRest
+    }
 
     func body(content: Content) -> some View {
         content.background {
@@ -249,7 +276,7 @@ private struct DismissesOnEscape: ViewModifier {
             .modifier(UnseenShortcut(
                 title: "Close",
                 shortcut: KeyboardShortcut(.escape, modifiers: []),
-                enabled: enabled && sheet.answering.isEmpty
+                wanted: enabled && sheet.answering.isEmpty
             ) { place in
                 if place.sheetCanBeSwipedAway { dismiss() }
             })
@@ -272,6 +299,7 @@ private extension EnvironmentValues {
 private struct AnswersEscape: ViewModifier {
     let enabled: Bool
     @Environment(\.sheetEscape) private var sheet
+    @Environment(\.keysRest) private var keysRest
     @State private var id = UUID()
     @State private var isShowing = false
 
@@ -282,7 +310,7 @@ private struct AnswersEscape: ViewModifier {
                 isShowing = false
                 sheet?.answering.remove(id)
             }
-            .onChange(of: isShowing && enabled) { _, answers in
+            .onChange(of: isShowing && enabled && !keysRest) { _, answers in
                 if answers { sheet?.answering.insert(id) } else { sheet?.answering.remove(id) }
             }
     }
@@ -390,6 +418,15 @@ extension View {
                     .accessibilityHidden(true)
             }
         }
+    }
+}
+
+extension Array {
+    /// A section's rows line by line, as they lie in a grid this many columns wide (`WideLayout.gridColumnCount`), for
+    /// `arrowKeysMove(selection:through:)`. A list with sections joins each section's lines: a section starts a new line.
+    func inLines(of columns: Int) -> [[Element]] {
+        let columns = Swift.max(1, columns)
+        return stride(from: 0, to: count, by: columns).map { Array(self[$0..<Swift.min($0 + columns, count)]) }
     }
 }
 

@@ -97,6 +97,7 @@ extension RootTabView {
 extension View {
     /// What ⌘F and ⌘N do while this page of a tab shows, in place of what the tab does; nil leaves that key alone. A
     /// page says it here, not with `appSearchCommand`, which would stay in the menus after the person has left the page.
+    /// A page kept alive behind another one offers neither (`keysRest(while:)`).
     func offersKeys(search: AppCommandAction? = nil, create: AppCommandAction? = nil) -> some View {
         modifier(OffersPageKeys(search: search, create: create))
     }
@@ -106,6 +107,7 @@ private struct OffersPageKeys: ViewModifier {
     let search: AppCommandAction?
     let create: AppCommandAction?
     @Environment(RootTabModel.self) private var rootTabs: RootTabModel?
+    @Environment(\.keysRest) private var keysRest
     @State private var page = Page()
 
     /// The page as it was last drawn: what a key does may go by the window's size or by what the page shows now.
@@ -118,8 +120,8 @@ private struct OffersPageKeys: ViewModifier {
     }
 
     func body(content: Content) -> some View {
-        page.search = search
-        page.create = create
+        page.search = keysRest ? nil : search
+        page.create = keysRest ? nil : create
         return content
             .onAppear {
                 page.isShowing = true
@@ -130,15 +132,15 @@ private struct OffersPageKeys: ViewModifier {
                 rootTabs?.pageKeys.removeAll { $0.id == page.id }
             }
             // A key that comes, goes or is called something else while the page shows.
-            .onChange(of: [search?.title, create?.title]) { if page.isShowing { offer() } }
+            .onChange(of: [page.search?.title, page.create?.title]) { if page.isShowing { offer() } }
     }
 
     private func offer() {
         let page = page
         let keys = RootTabPageKeys(
             id: page.id,
-            search: search.map { AppCommandAction(title: $0.title) { page.search?.perform() } },
-            create: create.map { AppCommandAction(title: $0.title) { page.create?.perform() } }
+            search: page.search.map { AppCommandAction(title: $0.title) { page.search?.perform() } },
+            create: page.create.map { AppCommandAction(title: $0.title) { page.create?.perform() } }
         )
         if let place = rootTabs?.pageKeys.firstIndex(where: { $0.id == page.id }) {
             rootTabs?.pageKeys[place] = keys
