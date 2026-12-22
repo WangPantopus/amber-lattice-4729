@@ -83,9 +83,10 @@ private struct PlanFormPreviewSplit {
             preview = width - hinge.minX
             foldRoom = hinge.maxX - hinge.minX
         } else {
-            // A plan card as the list shows it, and a form as wide as text reads well. In the narrowest windows the preview
-            // gives a little of its width, so the form keeps a phone's.
-            let least = max(WizardWideLayout.previewMinimumWidth, min(narrowest, width - narrowest))
+            // A plan card as the list shows it, and a form as wide as text reads well. In the narrowest windows (under 702
+            // pt) the preview gives a little of its width, so the form keeps a phone's, as the app's other forms do.
+            let phoneForm: CGFloat = 359
+            let least = max(WizardWideLayout.previewMinimumWidth, min(narrowest, width - phoneForm))
             preview = min(440, max(least, (width / 3).rounded()))
             form = min(660, width - preview)
         }

@@ -21,7 +21,7 @@ struct PlanNavBar: View {
     }
 
     let title: String
-    /// The plan this page is about, said under the title while the page stands beside the list (`PlansPagesBeside`).
+    /// The plan this page is about, said under the title while the plan isn't beside the page (`PlansPagesBeside`).
     var plan: String?
     var leading: Leading = .back
     var trailing: String?
@@ -30,6 +30,12 @@ struct PlanNavBar: View {
     var onLeading: () -> Void = {}
     var trailingButton: TrailingButton?
     @Environment(\.planPageNextTo) private var nextTo
+    @Environment(PlansPagesBeside.self) private var pages: PlansPagesBeside?
+
+    /// The page stands beside the list, or a person open beside its own list has the plan's room.
+    private var namesPlan: Bool {
+        nextTo == .theList || nextTo == .itsPlan && pages?.isPlanAside == true
+    }
 
     var body: some View {
         HStack(spacing: Spacing.s2) {
@@ -46,7 +52,7 @@ struct PlanNavBar: View {
                     .planFont(.h4)
                     .foregroundStyle(Theme.Color.appText)
                     .accessibilityAddTraits(.isHeader)
-                if nextTo == .theList, let plan {
+                if namesPlan, let plan {
                     Text(plan).planFont(.caption).foregroundStyle(Theme.Color.appTextSecondary)
                 }
             }

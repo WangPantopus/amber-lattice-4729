@@ -241,11 +241,13 @@ private struct ReplySent: View {
                 }
                 Spacer(minLength: 0)
                 if canChange {
-                    Button("Change reply", action: onChange)
-                        .font(.system(size: 13.5, weight: .semibold))
-                        .foregroundStyle(Theme.Color.primaryInk)
-                        .pointerHighlightsWords()
-                        .buttonStyle(.plain)
+                    Button(action: onChange) {
+                        Text("Change reply")
+                            .font(.system(size: 13.5, weight: .semibold))
+                            .foregroundStyle(Theme.Color.primaryInk)
+                            .pointerHighlightsWords()
+                    }
+                    .buttonStyle(.plain)
                 }
             }
         }

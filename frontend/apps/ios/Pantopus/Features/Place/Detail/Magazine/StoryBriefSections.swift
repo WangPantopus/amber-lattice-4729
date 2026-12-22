@@ -334,7 +334,7 @@ struct StoryActionCard: View {
                 RoundedRectangle(cornerRadius: Radii.lg, style: .continuous)
                     .strokeBorder(added ? ink.emerald : Color.clear, lineWidth: 1)
             )
-            .pointerLift(cornerRadius: Radii.lg)
+            .pointerLift(cornerRadius: Radii.lg, when: !added)
         }
         .buttonStyle(.plain)
         .accessibilityLabel(added ? "Added to your calendar" : "Add \(action.title) to your calendar")

@@ -217,7 +217,7 @@ struct MagazineComingUp: View {
                             isAdded ? Theme.Color.successBg : Theme.Color.appSurfaceSunken,
                             in: RoundedRectangle(cornerRadius: Radii.md, style: .continuous)
                         )
-                        .pointerLift(cornerRadius: Radii.md)
+                        .pointerLift(cornerRadius: Radii.md, when: !isAdded)
                         .frame(minWidth: 44, minHeight: 44)
                         .contentShape(Rectangle())
                 }
