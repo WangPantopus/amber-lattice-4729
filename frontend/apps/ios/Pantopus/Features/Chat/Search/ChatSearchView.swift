@@ -37,8 +37,7 @@ public struct ChatSearchView: View {
             ),
             results: viewModel.results,
             isLoading: viewModel.isLoading,
-            filters: viewModel
-                .searchFailed ? AnyView(Button("Try again") { viewModel.setQuery(viewModel.query) }.padding(Spacing.s3)) : nil,
+            filters: viewModel.searchFailed ? AnyView(tryAgain) : nil,
             emptyState: viewModel.emptyState,
             focusesOnOpen: !viewModel.hasOpened,
             topResult: Binding(
@@ -53,6 +52,7 @@ public struct ChatSearchView: View {
                             Task { await viewModel.loadMore() }
                         }
                         .frame(minHeight: 44)
+                        .pointerHighlightsWords()
                         .disabled(viewModel.isLoadingMore)
                         .task(id: result.id) { await viewModel.loadMore() }
                     }
@@ -67,6 +67,12 @@ public struct ChatSearchView: View {
         // The Inbox route owner tears down search when the route leaves. A
         // presentation disappearing during a fold must not cancel its query.
         .accessibilityIdentifier("chatSearch")
+    }
+
+    private var tryAgain: some View {
+        Button("Try again") { viewModel.setQuery(viewModel.query) }
+            .pointerHighlightsWords()
+            .padding(Spacing.s3)
     }
 }
 
@@ -109,6 +115,7 @@ private struct ChatSearchResultRow: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+        .pointerRowHover()
         .accessibilityElement(children: .combine)
         .accessibilityLabel(accessibilityLabel)
         .accessibilityHint(

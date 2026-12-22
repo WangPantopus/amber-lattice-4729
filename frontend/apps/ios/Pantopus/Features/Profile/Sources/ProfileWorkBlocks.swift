@@ -256,6 +256,7 @@ struct ProfilePieceCover: View {
             }
         }
         .buttonStyle(.plain)
+        .pointerCardHover(cornerRadius: Radii.xl)
         // A new cover gets its own try, whatever happened to the one before it.
         .onChange(of: piece.coverURL) { coverFailed = false }
         .accessibilityElement(children: .ignore)
@@ -396,6 +397,7 @@ struct ProfilePieceRow: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+        .pointerRowHoverPastEdges(vertical: asTile ? Spacing.s2 : 0, cornerRadius: asTile ? Radii.xl : Radii.md)
         // As the cover card: a new cover gets its own try.
         .onChange(of: piece.coverURL) { coverFailed = false }
         .accessibilityElement(children: .ignore)
@@ -455,6 +457,7 @@ struct ProfileOwnsBlock: View {
                 if let link = item.line.link {
                     Button { context.openLink(link) } label: { row }
                         .buttonStyle(.plain)
+                        .pointerRowHover()
                         .accessibilityElement(children: .ignore)
                         .accessibilityLabel(source.spoken)
                         .accessibilityAddTraits(.isButton)

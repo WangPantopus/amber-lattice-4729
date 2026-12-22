@@ -50,6 +50,7 @@ struct PayWalletTrio: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+        .pointerLift(cornerRadius: Radii.lg)
         .accessibilityIdentifier(identifier)
     }
 }
@@ -103,6 +104,7 @@ struct PayWalletToPayCard: View {
                             .foregroundStyle(Theme.Color.primaryInk)
                     }
                     .buttonStyle(.plain)
+                    .pointerHighlightsWords()
                     .accessibilityIdentifier("payWallet.toPay.seeAll")
                 }
                 VStack(spacing: Spacing.s0) {
@@ -148,6 +150,7 @@ struct PayWalletToPayCard: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+        .pointerRowHover(cornerRadius: Radii.lg)
         .accessibilityElement(children: .combine)
         .accessibilityIdentifier("payWallet.toPay.row")
     }
@@ -194,6 +197,7 @@ struct PayWalletPersonPicker: View {
                                 } icon: {
                                     Icon(.store, size: 18, color: Theme.Color.primaryInk)
                                 }
+                                .pointerHighlightsWords()
                             }
                             .accessibilityIdentifier("payWallet.picker.business")
                         }
@@ -205,6 +209,7 @@ struct PayWalletPersonPicker: View {
                             } icon: {
                                 Icon(.qrCode, size: 18, color: Theme.Color.primaryInk)
                             }
+                            .pointerHighlightsWords()
                         }
                         .accessibilityIdentifier("payWallet.picker.scan")
                     }
@@ -293,6 +298,7 @@ struct PayWalletPersonPicker: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+        .pointerRowHoverPastEdges(vertical: 6)
         .disabled(opening != nil)
         .accessibilityIdentifier("payWallet.picker.person")
     }
@@ -388,6 +394,7 @@ struct PayQRScannerSheet: View {
                         .padding(.vertical, Spacing.s3)
                         .background(Theme.Color.primarySolid)
                         .clipShape(RoundedRectangle(cornerRadius: Radii.md, style: .continuous))
+                        .pointerLift(cornerRadius: Radii.md)
                         .padding(.bottom, Spacing.s5)
                         .accessibilityIdentifier("payWallet.scanner.again")
                     }
@@ -412,6 +419,7 @@ struct PayQRScannerSheet: View {
                     .frame(width: 44, height: 44)
             }
             .buttonStyle(.plain)
+            .pointerHighlight(cornerRadius: Radii.pill)
             .accessibilityLabel("Close scanner")
             .accessibilityIdentifier("payWallet.scanner.close")
             Spacer()

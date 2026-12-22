@@ -208,6 +208,7 @@ struct ProfileCircleScreen: View {
                         .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
+                    .pointerRowHover()
                 }
             } else {
                 ProgressView().frame(maxWidth: .infinity).padding(Spacing.s3)
@@ -264,6 +265,7 @@ extension ProfileCircleScreen {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+        .pointerRowHoverPastEdges(vertical: 6)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(spoken(person))
         .accessibilityHint("Shows the pieces you share")

@@ -130,6 +130,7 @@ struct ProfileShareLinksSection: View {
                             .contentShape(Rectangle())
                         }
                         .buttonStyle(.plain)
+                        .pointerHighlight(cornerRadius: Radii.md)
                         .accessibilityIdentifier("profileShareMakeLink")
                         ProfileRowDivider(inset: 0)
                     }

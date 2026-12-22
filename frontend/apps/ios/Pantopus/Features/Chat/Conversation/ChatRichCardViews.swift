@@ -51,6 +51,7 @@ struct ChatLocationCardView: View {
             )
         }
         .buttonStyle(.plain)
+        .pointerCardHover(cornerRadius: Radii.xl)
         .accessibilityLabel("Location: \(card.address)")
     }
 
@@ -122,6 +123,7 @@ struct ChatGigOfferCardView: View {
             )
         }
         .buttonStyle(.plain)
+        .pointerCardHover(cornerRadius: Radii.xl)
         .accessibilityLabel("Task: \(card.title)")
     }
 
@@ -217,6 +219,7 @@ struct ChatListingOfferCardView: View {
             )
         }
         .buttonStyle(.plain)
+        .pointerCardHover(cornerRadius: Radii.xl)
         .accessibilityLabel("Listing: \(card.title)")
     }
 

@@ -204,6 +204,7 @@ extension EditProfileView {
                     .frame(minHeight: 44)
                     .background(Theme.Color.primary100)
                     .clipShape(Capsule())
+                    .pointerLift(cornerRadius: Radii.pill)
             }
             .disabled(neighbors.busy != nil || neighbors.loaded == nil)
             .accessibilityLabel(hasPhoto ? "Change the photo others see" : "Add the photo others see")
@@ -303,6 +304,7 @@ extension EditProfileView {
             EditProfilePlaceRowLabel(row: row, opens: action != nil)
         }
         .buttonStyle(.plain)
+        .pointerRowHoverPastEdges()
         .disabled(action == nil)
         .accessibilityElement(children: .combine)
         .accessibilityIdentifier(row.identifier)

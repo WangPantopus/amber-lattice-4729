@@ -172,6 +172,7 @@ struct StorageDataView: View {
             .frame(minHeight: 48)
             .background(Theme.Color.appSurface)
             .clipShape(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
+            .pointerRowHover(cornerRadius: Radii.lg)
         }
         .accessibilityIdentifier("storageDataLimit")
     }

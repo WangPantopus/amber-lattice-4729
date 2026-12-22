@@ -85,6 +85,7 @@ struct ChatConversationDetailsSheet: View {
                     .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
+            .pointerHighlight(cornerRadius: Radii.pill)
             .accessibilityLabel("Close")
             .accessibilityIdentifier("chatDetailsClose")
         }
@@ -119,6 +120,7 @@ struct ChatConversationDetailsSheet: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+        .pointerRowHoverPastEdges()
         .accessibilityIdentifier("chat.menu.sendCard")
     }
 
@@ -193,6 +195,7 @@ struct ChatConversationDetailsSheet: View {
                 .frame(minHeight: 44)
             }
             .buttonStyle(.plain)
+            .pointerRowHoverPastEdges()
             .accessibilityIdentifier("chatDetailsReport")
             Button {
                 blockConfirmPresented = true
@@ -213,6 +216,7 @@ struct ChatConversationDetailsSheet: View {
                 .frame(minHeight: 44)
             }
             .buttonStyle(.plain)
+            .pointerRowHoverPastEdges()
             .disabled(viewModel.isBlocking)
             .accessibilityIdentifier("chatDetailsBlock")
         }
@@ -307,6 +311,7 @@ struct ChatReportUserSheet: View {
                     .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
+            .pointerHighlight(cornerRadius: Radii.pill)
             .accessibilityLabel("Close")
             .accessibilityIdentifier("chatReportClose")
         }
@@ -373,6 +378,7 @@ struct ChatReportUserSheet: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+        .pointerRowHoverPastEdges()
         .accessibilityAddTraits(selectedReason == code ? .isSelected : [])
         .accessibilityIdentifier("chatReportReason_\(code)")
     }
@@ -395,6 +401,7 @@ struct ChatReportUserSheet: View {
             .clipShape(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
         }
         .buttonStyle(.plain)
+        .pointerLift(cornerRadius: Radii.lg)
         .disabled(selectedReason == nil || viewModel.isReporting)
         .accessibilityIdentifier("chatReportSubmit")
     }

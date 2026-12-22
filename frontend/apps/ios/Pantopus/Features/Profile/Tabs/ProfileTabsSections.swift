@@ -113,6 +113,7 @@ public struct ProfilePortfolioSection: View {
                 .clipShape(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
             }
             .buttonStyle(.plain)
+            .pointerLift(cornerRadius: Radii.lg)
             .accessibilityIdentifier("profilePortfolioAddButton")
         }
 
@@ -170,6 +171,7 @@ public struct ProfilePortfolioSection: View {
                 .clipShape(RoundedRectangle(cornerRadius: Radii.pill, style: .continuous))
         }
         .buttonStyle(.plain)
+        .pointerLift(cornerRadius: Radii.pill)
     }
 
     private var emptyState: some View {
@@ -211,6 +213,7 @@ private struct PortfolioCard: View {
                 thumbnail
             }
             .buttonStyle(.plain)
+            .pointerLift(cornerRadius: Radii.md)
             .accessibilityLabel("Open \(item.title)")
 
             VStack(alignment: .leading, spacing: Spacing.s1) {
@@ -239,6 +242,7 @@ private struct PortfolioCard: View {
                         .frame(width: 32, height: 32)
                 }
                 .buttonStyle(.plain)
+                .pointerHighlight(cornerRadius: Radii.pill)
                 .accessibilityIdentifier("profilePortfolioDelete_\(item.id)")
                 .accessibilityLabel("Delete \(item.title)")
             }
@@ -301,6 +305,7 @@ private struct AddPortfolioItemSheet: View {
         ) {
             Button { showsPicker = true } label: { picker }
                 .buttonStyle(.plain)
+                .pointerCardHover(cornerRadius: Radii.lg)
                 .padding(.horizontal, Spacing.s4)
                 .formColumnGroup()
                 .accessibilityIdentifier("portfolioAddPhotoButton")
@@ -342,6 +347,7 @@ private struct AddPortfolioItemSheet: View {
                                     .clipShape(RoundedRectangle(cornerRadius: Radii.pill, style: .continuous))
                             }
                             .buttonStyle(.plain)
+                            .pointerLift(cornerRadius: Radii.pill)
                         }
                     }
                 }
@@ -461,6 +467,7 @@ public struct ProfileGigsSection: View {
                         ProfileGigCard(row: row)
                     }
                     .buttonStyle(.plain)
+                    .pointerCardHover(cornerRadius: Radii.lg)
                     .accessibilityIdentifier("profileGigRow_\(row.id)")
                 }
             case let .error(message):
@@ -642,6 +649,7 @@ public struct ProfileGigReviewsSection: View {
                         .clipShape(RoundedRectangle(cornerRadius: Radii.pill, style: .continuous))
                 }
                 .buttonStyle(.plain)
+                .pointerLift(cornerRadius: Radii.pill)
                 .accessibilityIdentifier("profileReviewsFilter_\(filter.rawValue)")
             }
             Spacer(minLength: Spacing.s0)
@@ -751,6 +759,7 @@ private struct GigReviewCard: View {
                     }
                 }
                 .buttonStyle(.plain)
+                .pointerHighlightsWords()
                 .disabled(review.reviewerId == nil)
 
                 Spacer(minLength: Spacing.s0)
@@ -790,6 +799,7 @@ private struct GigReviewCard: View {
                                 .clipShape(RoundedRectangle(cornerRadius: Radii.md, style: .continuous))
                             }
                             .buttonStyle(.plain)
+                            .pointerLift(cornerRadius: Radii.md)
                             .accessibilityLabel("Open review photo")
                         }
                     }
@@ -849,6 +859,7 @@ private struct ProfileMediaViewer: View {
                 Spacer()
                 Button(action: onClose) {
                     Icon(.x, size: 20, color: Theme.Color.appText)
+                        .pointerHighlightsIcon()
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel("Close")

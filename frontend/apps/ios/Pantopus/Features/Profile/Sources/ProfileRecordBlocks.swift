@@ -294,6 +294,7 @@ private struct ProfileMonthHeader: View {
         Icon(icon, size: 18, color: color)
             .frame(width: 44, height: 44)
             .background(Theme.Color.appSurfaceSunken, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+            .pointerLift(cornerRadius: 12)
     }
 
     private func step(_ month: ProfileRingMonth, by delta: Int, rings: ProfileRings, icon: PantopusIcon, label: String) -> some View {

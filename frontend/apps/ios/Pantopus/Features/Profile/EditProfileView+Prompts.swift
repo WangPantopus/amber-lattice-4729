@@ -19,6 +19,7 @@ extension EditProfileView {
                         EditProfilePromptRow(prompt: prompt)
                     }
                     .buttonStyle(.plain)
+                    .pointerRowHoverPastEdges()
                     .accessibilityHint("Change or remove your answer")
                     .accessibilityIdentifier("editProfilePrompt_\(prompt.key)")
                     Divider()
@@ -36,6 +37,7 @@ extension EditProfileView {
                         .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
+                    .pointerHighlight(cornerRadius: Radii.md)
                     .accessibilityIdentifier("editProfileAddPrompt")
                 }
                 Text(prompts.isEmpty
@@ -131,6 +133,7 @@ private struct EditProfilePinnedRow: View {
                     .hitArea(horizontal: 8, vertical: 13)
             }
             .buttonStyle(.plain)
+            .pointerHighlightsWords()
             .accessibilityLabel("Unpin \(ProfilePinnedPost.title(post))")
             .accessibilityIdentifier("editProfileUnpin_\(post.id)")
         }

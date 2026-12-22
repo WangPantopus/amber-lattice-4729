@@ -428,6 +428,7 @@ private struct ReportReasonRow: View {
                 .frame(minHeight: 48)
             }
             .buttonStyle(.plain)
+            .pointerRowHover()
             .accessibilityIdentifier("reportUser_reason_\(reason.rawValue)")
             .accessibilityLabel(label)
             .accessibilityAddTraits(isSelected ? [.isButton, .isSelected] : .isButton)

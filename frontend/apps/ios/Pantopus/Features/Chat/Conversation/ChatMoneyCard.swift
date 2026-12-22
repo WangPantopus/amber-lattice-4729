@@ -60,6 +60,7 @@ struct ChatMoneyCardView: View {
                     summary.contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
+                .pointerRowHoverPastEdges(vertical: 6)
                 .accessibilityIdentifier("chatMoneyCard.open")
             } else {
                 summary
@@ -77,6 +78,7 @@ struct ChatMoneyCardView: View {
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
+                .pointerLift(cornerRadius: Radii.md)
                 .disabled(row.isBusy)
                 .accessibilityIdentifier("chatMoneyCard.pay")
             }
@@ -92,6 +94,7 @@ struct ChatMoneyCardView: View {
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
+                .pointerHighlight(cornerRadius: Radii.md)
                 .disabled(row.isBusy)
                 .accessibilityIdentifier("chatMoneyCard.\(actionTag(action))")
             }
@@ -129,6 +132,7 @@ struct ChatMoneyCardView: View {
                             .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
+                    .pointerHighlightsWords()
                     .accessibilityIdentifier("chatMoneyCard.listBusiness")
                 }
                 Spacer(minLength: Spacing.s0)
@@ -141,6 +145,7 @@ struct ChatMoneyCardView: View {
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
+                .pointerHighlight(cornerRadius: Radii.pill)
                 .accessibilityLabel("Not now")
                 .accessibilityIdentifier("chatMoneyCard.listBusinessClose")
             }

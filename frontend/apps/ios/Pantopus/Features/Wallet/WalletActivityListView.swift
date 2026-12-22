@@ -47,6 +47,7 @@ public struct WalletActivityListView: View {
                     .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
+            .pointerHighlight(cornerRadius: Radii.pill)
             .accessibilityLabel("Back")
             Spacer(minLength: Spacing.s0)
             Text(viewModel.title)

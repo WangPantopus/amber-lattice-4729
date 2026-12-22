@@ -596,6 +596,7 @@ struct NeighborTabBar: View {
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
+                .pointerHighlight(cornerRadius: Radii.md)
                 .accessibilityIdentifier("publicProfileNeighborTab.\(entry.tab.rawValue)")
                 .accessibilityLabel(entry.tab.label)
                 .accessibilityAddTraits(isActive ? [.isButton, .isSelected] : .isButton)
@@ -916,6 +917,7 @@ struct NeighborReportBlockRow: View {
                 }
             }
             .buttonStyle(.plain)
+            .pointerHighlightsWords()
             .accessibilityIdentifier("publicProfileNeighborReport")
             Button(action: onBlock) {
                 HStack(spacing: Spacing.s1) {
@@ -926,6 +928,7 @@ struct NeighborReportBlockRow: View {
                 }
             }
             .buttonStyle(.plain)
+            .pointerHighlightsWords()
             .accessibilityIdentifier("publicProfileNeighborBlock")
         }
         .frame(maxWidth: .infinity)
@@ -978,6 +981,7 @@ struct NeighborActionBar: View {
                 .pantopusShadow(.primary)
             }
             .buttonStyle(.plain)
+            .pointerLift(cornerRadius: Radii.lg)
             .accessibilityIdentifier("publicProfileMessageCta")
             .accessibilityLabel(primaryLabel)
         }
@@ -1008,6 +1012,7 @@ struct NeighborActionBar: View {
             .clipShape(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
         }
         .buttonStyle(.plain)
+        .pointerLift(cornerRadius: Radii.lg)
         .disabled(isConnectDisabled)
         .opacity(isConnectDisabled ? 0.7 : 1)
         .accessibilityIdentifier("publicProfileConnectCta")

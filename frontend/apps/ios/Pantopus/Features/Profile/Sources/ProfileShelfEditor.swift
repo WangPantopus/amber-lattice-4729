@@ -391,6 +391,7 @@ struct ProfileShelfEditor: View {
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+        .pointerHighlight(cornerRadius: Radii.pill)
         .disabled(disabled)
         .opacity(disabled ? 0.4 : 1)
         .accessibilityLabel(label)
@@ -412,6 +413,7 @@ struct ProfileShelfEditor: View {
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
+            .pointerHighlight(cornerRadius: 16)
             .disabled(model.saving)
             .accessibilityIdentifier("profileShelfAdd")
         } else {

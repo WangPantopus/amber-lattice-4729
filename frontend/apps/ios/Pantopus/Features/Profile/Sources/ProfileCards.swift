@@ -438,6 +438,7 @@ private struct ProfileCardActions: View {
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
+                .pointerHighlight(cornerRadius: Radii.md)
                 .disabled(working)
                 .accessibilityIdentifier("profileCardBlock")
             }

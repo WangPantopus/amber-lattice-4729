@@ -235,6 +235,7 @@ private extension PaymentsView {
                             )
                         })
                         .buttonStyle(.plain)
+                        .pointerRowHover()
                         .accessibilityIdentifier("payments.method.\(method.id)")
                         if index < methods.count - 1 {
                             divider
@@ -378,6 +379,7 @@ private extension PaymentsView {
                 .contentShape(Rectangle())
             })
             .buttonStyle(.plain)
+            .pointerRowHover()
             .accessibilityIdentifier("paymentsRow_closeAccount")
         }
         .background(Theme.Color.appSurface)
@@ -410,6 +412,7 @@ private extension PaymentsView {
             )
         })
         .buttonStyle(.plain)
+        .pointerRowHover()
         .disabled(row.trailing == .gatedDash)
     }
 
@@ -536,6 +539,7 @@ private extension PaymentsView {
             .contentShape(Rectangle())
         })
         .buttonStyle(.plain)
+        .pointerRowHover()
         .disabled(viewModel.isAddingMethod || viewModel.isChangingMethod)
         .accessibilityIdentifier("payments.addMethodBtn")
     }
@@ -647,6 +651,7 @@ private extension PaymentsView {
                     .clipShape(Capsule())
             }
             .buttonStyle(.plain)
+            .pointerLift(cornerRadius: Radii.pill)
             .accessibilityIdentifier("paymentsRetry")
             Spacer()
         }

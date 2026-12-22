@@ -22,6 +22,7 @@ struct PenNameSettingsCard: View {
             if let me = store.me, me.penName != nil || me.allowed {
                 Button { showsSetup = true } label: { row(me) }
                     .buttonStyle(.plain)
+                    .pointerCardHover(cornerRadius: Radii.lg)
                     .accessibilityElement(children: .combine)
                     .accessibilityHint(me.penName == nil ? "Chooses a made-up name" : "Changes your made-up name")
                     .accessibilityIdentifier("penNameSettings")

@@ -260,6 +260,7 @@ private extension AssistantRulesView {
                     .font(.system(size: 13.5, weight: .semibold))
                     .foregroundStyle(Theme.Color.primaryInk)
                     .buttonStyle(.borderless)
+                    .pointerHighlightsWords()
                     .disabled(isBusy(rule))
                     .accessibilityHint("Runs it 12 more weeks from today.")
                     .accessibilityIdentifier("rules.extend")
@@ -312,6 +313,7 @@ private extension AssistantRulesView {
                 .contentShape(Rectangle())
         }
         .buttonStyle(.borderless)
+        .pointerRowHoverPastEdges()
         .disabled(isBusy(rule))
         .accessibilityIdentifier("rules.delete")
     }
@@ -345,6 +347,7 @@ private extension AssistantRulesView {
                 line.contentShape(Rectangle())
             }
             .buttonStyle(.borderless)
+            .pointerRowHoverPastEdges(vertical: 6)
             .accessibilityElement(children: .combine)
             .accessibilityHint("Opens the plan.")
             .accessibilityIdentifier("rules.run")

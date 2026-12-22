@@ -244,6 +244,7 @@ struct PenNameSetupView: View {
                         .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
+                    .pointerHighlightsWords()
                     .disabled(viewModel.isShuffling)
                     .accessibilityIdentifier("penNameShuffle")
                 }

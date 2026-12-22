@@ -363,6 +363,7 @@ public struct ProfessionalProfileView: View {
                         .clipShape(RoundedRectangle(cornerRadius: Radii.md, style: .continuous))
                     }
                     .buttonStyle(.plain)
+                    .pointerLift(cornerRadius: Radii.md)
                     .disabled(content.verification.isStarting)
                     .accessibilityIdentifier("proStartVerificationButton")
                     .accessibilityLabel("Start verification")
@@ -456,6 +457,7 @@ public struct ProfessionalProfileView: View {
                 )
             }
             .buttonStyle(.plain)
+            .pointerCardHover(cornerRadius: Radii.lg)
             .disabled(viewModel.isDisabling)
             .accessibilityIdentifier("proDisableButton")
             .accessibilityLabel("Disable professional mode")

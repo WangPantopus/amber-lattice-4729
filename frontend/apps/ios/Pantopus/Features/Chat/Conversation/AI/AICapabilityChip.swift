@@ -45,6 +45,7 @@ public struct AICapabilityChip: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+        .pointerLift(cornerRadius: Radii.md)
         .accessibilityLabel(chip.label)
         .accessibilityIdentifier("chatAICapability_\(chip.id)")
     }

@@ -198,6 +198,7 @@ struct ProfileLinkCode: View {
                     .scaledFont(17, weight: .semibold)
                     .foregroundStyle(Theme.Color.primaryInk)
                     .frame(minHeight: 44)
+                    .pointerHighlightsWords()
             }
             .closesOnEscape("Done", perform: onDone)
             VStack(spacing: Spacing.s5) {

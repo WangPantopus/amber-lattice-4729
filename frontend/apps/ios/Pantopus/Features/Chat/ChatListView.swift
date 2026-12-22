@@ -127,6 +127,7 @@ public struct ChatListView: View {
                 .clipShape(Capsule())
             }
             .buttonStyle(.plain)
+            .pointerLift(cornerRadius: Radii.pill)
             .accessibilityIdentifier("chatListNewMessage")
             HStack(spacing: Spacing.s2) {
                 Icon(.shieldCheck, size: 13, color: Theme.Color.primaryInk)
@@ -190,6 +191,7 @@ public struct ChatListView: View {
                         }
                     }
                     .frame(minHeight: 44)
+                    .pointerHighlightsWords()
                     .disabled(viewModel.isLoadingMore)
                     .task(id: cursor) { await viewModel.loadMore() }
                     .accessibilityIdentifier("chatListLoadMore")
@@ -226,6 +228,7 @@ public struct ChatListView: View {
                     .frame(minHeight: 44)
             }
             .buttonStyle(.plain)
+            .pointerHighlightsWords()
             .accessibilityIdentifier("chatListFilterViewAll")
         }
         .padding(.horizontal, Spacing.s5)
@@ -255,6 +258,7 @@ public struct ChatListView: View {
                     .clipShape(Capsule())
             }
             .buttonStyle(.plain)
+            .pointerLift(cornerRadius: Radii.pill)
             .accessibilityIdentifier("chatListRetry")
             Spacer()
         }
@@ -304,6 +308,7 @@ private struct ChatListTopBar: View {
                         .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
+                    .pointerHighlightsWords()
                     .accessibilityLabel("Back to \(rootTabs.messagesReturnTab.label)")
                     .accessibilityIdentifier("messages.back")
                 }
@@ -314,6 +319,7 @@ private struct ChatListTopBar: View {
                         .hitArea(horizontal: 4, vertical: 4)
                 }
                 .buttonStyle(.plain)
+                .pointerHighlight(cornerRadius: Radii.pill)
                 .accessibilityLabel("New message")
                 .accessibilityIdentifier("chatListComposeButton")
             }
@@ -353,6 +359,7 @@ private struct ChatListSearchBar: View {
                     .clipShape(RoundedRectangle(cornerRadius: Radii.md, style: .continuous))
                 }
                 .buttonStyle(.plain)
+                .pointerCardHover(cornerRadius: Radii.md)
                 .accessibilityIdentifier("chatListSearchButton")
             }
         }
@@ -423,6 +430,7 @@ private struct ChatListFilterTabs: View {
             .hitArea(horizontal: 10, vertical: 8)
         }
         .buttonStyle(.plain)
+        .pointerHighlightsWords()
         .accessibilityLabel(filter.label)
         .accessibilityAddTraits(filter == active ? [.isButton, .isSelected] : .isButton)
         .accessibilityIdentifier("chatListFilter_\(filter.rawValue)")

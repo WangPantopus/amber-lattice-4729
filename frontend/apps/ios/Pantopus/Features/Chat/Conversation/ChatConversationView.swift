@@ -726,6 +726,7 @@ public struct ChatConversationView: View {
                         hasLandedAtLatest = false
                         Task { await viewModel.returnToLatest() }
                     }
+                    .pointerHighlightsWords()
                 }
                 .font(.footnote)
                 .padding(.horizontal, Spacing.s4)
@@ -1063,6 +1064,7 @@ public struct ChatConversationView: View {
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
+            .pointerCardHover(cornerRadius: Radii.lg)
             .padding(.horizontal, Spacing.s3)
             .padding(.top, Spacing.s2)
             .accessibilityLabel("Gig: \(context.title)")
@@ -1088,6 +1090,7 @@ public struct ChatConversationView: View {
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
+                .pointerHighlight(cornerRadius: Radii.pill)
                 .accessibilityLabel("Dismiss notice")
             }
             .padding(.leading, Spacing.s3)
@@ -1542,6 +1545,7 @@ public struct ChatConversationView: View {
                     .shadow(color: .black.opacity(0.04), radius: 1.5, y: 1)
                 }
                 .buttonStyle(.plain)
+                .pointerLift(cornerRadius: 14)
                 .accessibilityIdentifier("chatQuickChip_\(chip.id)")
             }
         }
@@ -1654,6 +1658,7 @@ extension ChatConversationView {
             .shadow(color: .black.opacity(0.04), radius: 1.5, y: 1)
         }
         .buttonStyle(.plain)
+        .pointerCardHover(cornerRadius: 14)
         .accessibilityLabel(card.question)
         .accessibilityIdentifier("chatAIPromptCard_\(card.id)")
     }
@@ -1687,6 +1692,7 @@ extension ChatConversationView {
                     .shadow(color: .black.opacity(0.04), radius: 1.5, y: 1)
                 }
                 .buttonStyle(.plain)
+                .pointerLift(cornerRadius: 14)
                 .accessibilityIdentifier("chatAIStarter_\(chip.id)")
             }
         }
@@ -2482,6 +2488,7 @@ extension ChatConversationView {
                     .clipShape(Capsule())
             }
             .buttonStyle(.plain)
+            .pointerLift(cornerRadius: Radii.pill)
             Spacer()
         }
         .padding(.horizontal, Spacing.s6)
@@ -2590,6 +2597,7 @@ private struct FanMembershipStripe: View {
                 .frame(minWidth: 44, minHeight: 44)
             }
             .buttonStyle(.plain)
+            .pointerHighlightsWords()
             .accessibilityIdentifier("chatFanManageMembership")
         }
         .padding(.leading, 14)
@@ -2641,6 +2649,7 @@ private struct FanQuotaGate: View {
                 .frame(minWidth: 44, minHeight: 44)
             }
             .buttonStyle(.plain)
+            .pointerHighlightsWords()
             .accessibilityIdentifier("chatFanQuotaUpgrade")
         }
         .padding(.leading, 14)
@@ -2752,6 +2761,7 @@ private struct FanOpeners: View {
                     .clipShape(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
                 }
                 .buttonStyle(.plain)
+                .pointerCardHover(cornerRadius: Radii.lg)
                 .accessibilityIdentifier("chatFanOpener_\(opener.id)")
             }
         }
@@ -2802,6 +2812,7 @@ struct FanTierUpgradePromptSheet: View {
                     .clipShape(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
             }
             .buttonStyle(.plain)
+            .pointerLift(cornerRadius: Radii.lg)
             .accessibilityIdentifier("chatFanUpgradeConfirm")
         }
         .padding(.horizontal, Spacing.s5)
@@ -2865,6 +2876,7 @@ private struct ChatConversationHeader: View {
                         .hitArea(horizontal: 6, vertical: 6)
                 }
                 .buttonStyle(.plain)
+                .pointerHighlight(cornerRadius: Radii.pill)
                 .accessibilityLabel("Back")
             }
             identity
@@ -2889,6 +2901,7 @@ private struct ChatConversationHeader: View {
         if let onOpenProfile {
             Button(action: onOpenProfile) { identityContent }
                 .buttonStyle(.plain)
+                .pointerHighlightsWords()
                 .accessibilityHint("Opens their profile")
         } else {
             identityContent
@@ -3008,6 +3021,7 @@ private struct ChatConversationHeader: View {
                         .hitArea(horizontal: 5, vertical: 5)
                 }
                 .buttonStyle(.plain)
+                .pointerHighlight(cornerRadius: Radii.pill)
                 .accessibilityLabel("Conversation details")
             case .ai:
                 // A15.3 header actions: square-pen "New chat" then
@@ -3021,6 +3035,7 @@ private struct ChatConversationHeader: View {
                             .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
+                    .pointerHighlight(cornerRadius: Radii.pill)
                     .accessibilityLabel("New chat")
                     .accessibilityIdentifier("chatAINewChat")
                     Menu {
@@ -3034,6 +3049,7 @@ private struct ChatConversationHeader: View {
                         Icon(.moreHorizontal, size: 18, color: Theme.Color.appTextStrong)
                             .frame(width: 34, height: 34)
                             .contentShape(Rectangle())
+                            .pointerHighlight(cornerRadius: Radii.pill)
                     }
                     .disabled(isDeletingAIChat)
                     .accessibilityLabel("More options")
@@ -3167,6 +3183,7 @@ private struct ChatCreatorAudienceStrip: View {
             )
         }
         .buttonStyle(.plain)
+        .pointerCardHover(cornerRadius: Radii.lg)
         .padding(.horizontal, Spacing.s3)
         .padding(.top, 10)
         .accessibilityLabel("Open audience profile")
@@ -3355,6 +3372,7 @@ private struct CreatorUpgradeFanCard: View {
                     .clipShape(RoundedRectangle(cornerRadius: Radii.md, style: .continuous))
             }
             .buttonStyle(.plain)
+            .pointerLift(cornerRadius: Radii.md)
             .accessibilityIdentifier("chatCreatorUpgradeFanDismiss")
             // Enabled only once a creator→fan upgrade-offer endpoint
             // exists; there is none on the wire today.
@@ -3372,6 +3390,7 @@ private struct CreatorUpgradeFanCard: View {
                 .opacity(offer.canSendOffer ? 1 : 0.6)
             }
             .buttonStyle(.plain)
+            .pointerLift(cornerRadius: Radii.md)
             .disabled(!offer.canSendOffer)
             .accessibilityIdentifier("chatCreatorUpgradeFanSend")
         }
@@ -3621,6 +3640,7 @@ private struct ChatSelectionTopBar: View {
                     .frame(minWidth: 44, minHeight: 44)
             }
             .buttonStyle(.plain)
+            .pointerHighlightsWords()
             .accessibilityIdentifier("chatSelectionCancel")
         }
         .padding(.horizontal, Spacing.s4)
@@ -3658,6 +3678,7 @@ private struct ChatSelectionDeleteBar: View {
             .clipShape(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
         }
         .buttonStyle(.plain)
+        .pointerLift(cornerRadius: Radii.lg)
         .disabled(selectedCount == 0)
         .padding(.horizontal, Spacing.s4)
         .padding(.top, Spacing.s2)
@@ -3755,6 +3776,7 @@ private struct ChatLinkPreviewCard: View {
             )
         }
         .buttonStyle(.plain)
+        .pointerCardHover(cornerRadius: Radii.lg)
         .accessibilityLabel("Link preview: \(metadata.title ?? metadata.description ?? metadata.site)")
         .accessibilityIdentifier("chatLinkPreview_\(metadata.url.absoluteString)")
     }
@@ -3825,6 +3847,7 @@ private struct ChatBubbleRow: View {
                     // A tap, not a button: the row stays one VoiceOver element, with the profile as a named action.
                     if let onOpenSender, !content.isContinuation {
                         ChatMiniAvatar(initials: initials, imageURL: content.senderAvatarURL)
+                            .pointerLift(cornerRadius: Radii.pill)
                             .hitArea(horizontal: 4, vertical: 11)
                             .onTapGesture(perform: onOpenSender)
                             .accessibilityIdentifier("chatSenderAvatar_\(content.id)")
@@ -3927,6 +3950,7 @@ private struct ChatBubbleRow: View {
                     .lineLimit(1)
                 if let onOpenSender {
                     label
+                        .pointerHighlightsWords()
                         .hitArea(vertical: 8)
                         .onTapGesture(perform: onOpenSender)
                         .padding(.bottom, 2)
@@ -4242,6 +4266,7 @@ private struct ChatBubbleRow: View {
                     photoBubble(url, moreCount: moreURLs.count)
                 }
                 .buttonStyle(.plain)
+                .pointerCardHover(cornerRadius: 18)
                 .accessibilityHint("Opens the photo full screen")
             } else {
                 photoBubble(url, moreCount: moreURLs.count)
@@ -4334,6 +4359,7 @@ private struct ChatBubbleRow: View {
                     attachmentFileRow(filename: filename, sizeLabel: sizeLabel)
                 }
                 .buttonStyle(.plain)
+                .pointerHighlightsWords()
                 .accessibilityHint("Opens the file")
                 .accessibilityIdentifier("chatAttachmentOpen_\(content.id)")
             } else {
@@ -4413,6 +4439,7 @@ private struct ChatBubbleRow: View {
                 .clipShape(Capsule())
             }
             .buttonStyle(.plain)
+            .pointerLift(cornerRadius: Radii.pill)
             .accessibilityLabel("Upgrade to \(tier) to read")
             .accessibilityIdentifier("chatLockedUpgrade_\(content.id)")
         }
@@ -4468,6 +4495,7 @@ private struct ChatBubbleRow: View {
                     .shadow(color: .black.opacity(0.04), radius: 1.5, y: 1)
                 }
                 .buttonStyle(.plain)
+                .pointerLift(cornerRadius: Radii.pill)
             }
         }
         .accessibilityIdentifier("chatReactions_\(content.id)")
@@ -4602,6 +4630,7 @@ private struct ChatBubbleRow: View {
                         .frame(minHeight: 34)
                     }
                     .buttonStyle(.plain)
+                    .pointerHighlightsWords()
                     .disabled(draft.pickup?.save == .saving)
                     .accessibilityIdentifier("chatAIDraftUse_\(draft.type)")
                 }
@@ -4752,6 +4781,7 @@ private struct ChatBubbleRow: View {
                             }
                         }
                         .buttonStyle(.plain)
+                        .pointerHighlightsWords()
                         .accessibilityIdentifier("chatRetry_\(content.id)")
                     case .refused:
                         Icon(.alertCircle, size: 11, color: Theme.Color.error)
@@ -5041,6 +5071,7 @@ private struct AttachmentTile: View {
                         .frame(width: 18, height: 18)
                     Icon(.x, size: 11, strokeWidth: 3, color: Theme.Color.appTextInverse)
                 }
+                .pointerLift(cornerRadius: Radii.pill)
                 .frame(width: 44, height: 44, alignment: .topTrailing)
                 .padding(.top, 3)
                 .padding(.trailing, 3)
@@ -5124,6 +5155,7 @@ private struct ChatComposer<AttachActions: View>: View {
                 Icon(.plus, size: 19, strokeWidth: 2, color: Theme.Color.appTextStrong)
                     .frame(width: 36, height: 36)
                     .background(Theme.Color.appSurfaceSunken, in: Circle())
+                    .pointerLift(cornerRadius: Radii.pill)
                     .frame(width: 44, height: 44)
                     .contentShape(Rectangle())
             }
@@ -5153,6 +5185,7 @@ private struct ChatComposer<AttachActions: View>: View {
                 Button(action: onEmoji) {
                     Icon(isEmojiPickerPresented ? .keyboard : .smile, size: 17, color: Theme.Color.appTextMuted)
                         .frame(width: 24, height: 20)
+                        .pointerHighlightsIcon(reach: 6)
                         .hitArea(horizontal: 10, vertical: 12)
                 }
                 .buttonStyle(.plain)
@@ -5208,6 +5241,7 @@ private struct ChatComposer<AttachActions: View>: View {
                     radius: 8,
                     y: 3
                 )
+                .pointerLift(cornerRadius: Radii.pill)
                 .frame(width: 44, height: 44)
                 if showsSendCost && canSend {
                     Text("-1")
@@ -5245,6 +5279,7 @@ private struct ChatComposer<AttachActions: View>: View {
                     .fill(Theme.Color.errorSolid)
                     .frame(width: 11, height: 11)
             }
+            .pointerLift(cornerRadius: Radii.pill)
             .frame(width: 44, height: 44)
             .contentShape(Rectangle())
         }
@@ -5321,6 +5356,7 @@ private struct ChatComposerContextBanner: View {
                     .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
+            .pointerHighlight(cornerRadius: Radii.pill)
             .accessibilityLabel("Cancel message action")
         }
         .padding(.leading, Spacing.s3)
@@ -5379,6 +5415,7 @@ private struct ChatTopicStrip: View {
             .clipShape(Capsule())
         }
         .buttonStyle(.plain)
+        .pointerLift(cornerRadius: Radii.pill)
     }
 
     private func icon(for type: String) -> PantopusIcon {

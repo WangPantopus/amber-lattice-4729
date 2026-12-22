@@ -117,6 +117,7 @@ public struct CreatorInboxView: View {
                     .frame(width: 36, height: 36)
             }
             .buttonStyle(.plain)
+            .pointerHighlight(cornerRadius: Radii.pill)
             .accessibilityLabel("Back")
             .accessibilityIdentifier("creatorInboxBackButton")
 
@@ -224,6 +225,7 @@ public struct CreatorInboxView: View {
                     .clipShape(Capsule())
             }
             .buttonStyle(.plain)
+            .pointerLift(cornerRadius: Radii.pill)
             .accessibilityIdentifier("creatorInboxRetry")
             Spacer()
         }
@@ -267,6 +269,7 @@ public struct CreatorInboxView: View {
                 }
             }
             .buttonStyle(.plain)
+            .pointerHighlightsWords()
             .accessibilityIdentifier("creatorInboxSettingsLink")
         }
         .padding(.horizontal, Spacing.s4)
@@ -324,6 +327,7 @@ public struct CreatorInboxView: View {
                 )
             )
             .clipShape(Capsule())
+            .pointerLift(cornerRadius: Radii.pill)
             .frame(minHeight: 28)
         }
         .buttonStyle(.plain)
@@ -513,6 +517,7 @@ public struct CreatorInboxView: View {
             .clipShape(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
         }
         .buttonStyle(.plain)
+        .pointerCardHover(cornerRadius: Radii.lg)
         .accessibilityIdentifier("creatorInboxPrompt_\(prompt.id)")
     }
 

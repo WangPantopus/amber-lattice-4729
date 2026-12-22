@@ -295,6 +295,7 @@ struct ProfileMoreLink: View {
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
+                .pointerHighlightsWords()
             } else {
                 Text(more.text)
                     .scaledFont(13, weight: .semibold)
@@ -363,6 +364,7 @@ struct ProfileWrittenLineView: View {
         if let link = line.link {
             Button { context.openLink(link) } label: { text.contentShape(Rectangle()) }
                 .buttonStyle(.plain)
+                .pointerHighlight(cornerRadius: Radii.md)
                 .accessibilityLabel(ProfileSourceLine.spokenJoin(line.text, source.ink.word))
                 .accessibilityHint(link.isGig ? "Opens the job" : "")
         } else {
@@ -397,6 +399,7 @@ struct ProfileWrittenLineView: View {
                 row.frame(minHeight: 32).contentShape(Rectangle())
             }
             .buttonStyle(.plain)
+            .pointerHighlightsWords()
             .accessibilityLabel(source.source)
             .accessibilityHint("Opens \(who.name ?? "their") profile")
             .accessibilityIdentifier("profileWriter_\(target)")

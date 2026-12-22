@@ -180,6 +180,7 @@ struct LoginView: View {
                         viewModel.canSubmit ? Theme.Color.primary600 : Theme.Color.appBorderStrong
                     )
                     .clipShape(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
+                    .pointerLift(cornerRadius: Radii.lg)
                     .padding(.horizontal, Spacing.s5)
                     .padding(.top, Spacing.s5)
                     .disabled(!viewModel.canSubmit)
@@ -207,6 +208,7 @@ struct LoginView: View {
                             .frame(maxWidth: .infinity, minHeight: 44)
                         }
                         .buttonStyle(.plain)
+                        .pointerHighlight(cornerRadius: Radii.md)
                         .disabled(viewModel.isResendingVerification || viewModel.isLoading)
                         .padding(.horizontal, Spacing.s5)
                         .padding(.top, Spacing.s2)
@@ -252,6 +254,7 @@ struct LoginView: View {
                                 .fontWeight(.semibold)
                                 .foregroundStyle(Theme.Color.primaryInk)
                         }
+                        .pointerHighlightsWords()
                         .accessibilityIdentifier("loginCreateAccountLink")
                     }
                     .padding(.top, Spacing.s4)
@@ -275,6 +278,7 @@ struct LoginView: View {
                             .frame(width: Spacing.s12, height: Spacing.s12)
                     }
                     .buttonStyle(.plain)
+                    .pointerHighlight(cornerRadius: Radii.pill)
                     .mailClosesOnEscape(
                         "Back to address preview",
                         dropsWords: !viewModel.email.isEmpty || !viewModel.password.isEmpty,
@@ -642,6 +646,7 @@ struct PasswordField: View {
                             .fontWeight(.semibold)
                             .foregroundStyle(Theme.Color.primaryInk)
                     }
+                    .pointerHighlightsWords()
                     .accessibilityIdentifier("loginForgotPasswordLink")
                 }
             }
@@ -671,6 +676,7 @@ struct PasswordField: View {
                         .frame(width: 28, height: 28)
                         .hitArea(horizontal: 8, vertical: 8)
                 }
+                .pointerHighlight(cornerRadius: Radii.pill)
                 .accessibilityLabel(isVisible ? "Hide password" : "Show password")
                 .accessibilityIdentifier("loginPasswordVisibilityToggle")
 
@@ -762,6 +768,7 @@ struct RememberedAccountCard: View {
                     .frame(minHeight: 44)
             }
             .buttonStyle(.plain)
+            .pointerHighlightsWords()
             .accessibilityIdentifier("loginRememberedAccountForget")
         }
         .padding(.horizontal, Spacing.s3)
@@ -812,6 +819,7 @@ struct SecuritySignOutBanner: View {
             Spacer(minLength: Spacing.s0)
             Button(action: onDismiss) {
                 Icon(.x, size: 16, color: Theme.Color.appTextSecondary)
+                    .pointerHighlightsIcon()
             }
             .accessibilityLabel("Dismiss")
             .accessibilityIdentifier("loginSessionEndBannerDismiss")
@@ -893,6 +901,7 @@ struct OAuthButtonGroup: View {
                 .stroke(Theme.Color.appBorderStrong, lineWidth: 1)
         )
         .clipShape(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
+        .pointerLift(cornerRadius: Radii.lg)
         .disabled(isLoading)
         .accessibilityIdentifier(identifier)
     }

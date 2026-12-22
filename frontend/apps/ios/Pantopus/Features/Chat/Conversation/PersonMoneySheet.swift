@@ -157,6 +157,7 @@ struct PersonMoneySheet: View {
                     .background(Theme.Color.primarySolid, in: RoundedRectangle(cornerRadius: Radii.md, style: .continuous))
             }
             .buttonStyle(.plain)
+            .pointerLift(cornerRadius: Radii.md)
             .padding(.top, Spacing.s2)
             .accessibilityIdentifier("personMoney.setUpPayouts")
         }

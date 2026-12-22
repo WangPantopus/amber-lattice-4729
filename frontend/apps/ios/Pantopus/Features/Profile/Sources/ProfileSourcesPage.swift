@@ -338,6 +338,7 @@ struct ProfileSourcesPage<Actions: View, OwnerTop: View, OwnerBottom: View>: Vie
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
+                .pointerHighlight(cornerRadius: Radii.md)
                 .accessibilityAddTraits(on ? [.isSelected, .isButton] : .isButton)
                 .accessibilityIdentifier("profileSourcesTab_\(tab.key.rawValue)")
             }
@@ -442,8 +443,10 @@ extension ProfileSourcesPage {
                 Icon(icon, size: size, strokeWidth: icon == .chevronLeft || icon == .x ? 2.25 : 2, color: Theme.Color.appText)
                     .frame(width: 44, height: 44)
                     .contentShape(Rectangle())
+                    .pointerHighlight(cornerRadius: Radii.pill)
             } else {
                 PictureBarButtonFace(icon: icon, iconSize: min(size, 20))
+                    .pointerLift(cornerRadius: Radii.pill)
             }
         }
         .buttonStyle(.plain)

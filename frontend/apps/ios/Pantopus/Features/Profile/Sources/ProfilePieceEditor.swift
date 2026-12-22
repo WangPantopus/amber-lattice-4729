@@ -226,6 +226,7 @@ struct ProfilePieceEditor: View {
                         Button("Add", action: addLink)
                             .scaledFont(15, weight: .semibold)
                             .frame(minWidth: 44, minHeight: 44)
+                            .pointerHighlightsWords()
                     }
                 }
                 ForEach(model.links) { link in
@@ -246,6 +247,7 @@ struct ProfilePieceEditor: View {
             .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).stroke(Theme.Color.appBorder, lineWidth: 1))
         }
         .buttonStyle(.plain)
+        .pointerLift(cornerRadius: 12)
         .disabled(room <= 0)
         .accessibilityLabel("Add \(title.lowercased())")
     }
@@ -341,6 +343,7 @@ extension ProfilePieceEditor {
                                 .background(Theme.Color.businessBg, in: Capsule())
                             }
                             .buttonStyle(.plain)
+                            .pointerLift(cornerRadius: Radii.pill)
                             .accessibilityLabel("\(skill). Remove")
                         }
                     }

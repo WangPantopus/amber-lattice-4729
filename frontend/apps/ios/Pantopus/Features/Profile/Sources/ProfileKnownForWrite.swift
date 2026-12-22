@@ -266,6 +266,7 @@ struct ProfileWriteLineView: View {
                         .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
+                    .pointerRowHoverPastEdges()
                     .accessibilityAddTraits(on ? [.isSelected, .isButton] : .isButton)
                 }
             }

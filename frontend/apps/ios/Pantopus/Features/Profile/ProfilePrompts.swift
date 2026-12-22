@@ -129,6 +129,7 @@ struct ProfileSectionTitle: View {
                         .hitArea(horizontal: 8, vertical: 12)
                 }
                 .buttonStyle(.plain)
+                .pointerHighlightsWords()
                 .accessibilityLabel(editLabel)
             }
         }
@@ -227,6 +228,7 @@ struct ProfilePromptPicker: View {
         } else {
             NavigationLink(value: entry.key) { label }
                 .buttonStyle(.plain)
+                .pointerRowHover()
                 .accessibilityIdentifier("profilePromptOption_\(entry.key)")
         }
     }
@@ -307,6 +309,7 @@ struct ProfilePromptAnswerView: View {
                             .frame(maxWidth: .infinity, minHeight: 48)
                     }
                     .buttonStyle(.plain)
+                    .pointerHighlight(cornerRadius: Radii.md)
                     .padding(.top, Spacing.s4)
                     .accessibilityIdentifier("profilePromptRemove")
                 }

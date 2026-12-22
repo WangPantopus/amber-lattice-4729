@@ -253,6 +253,7 @@ extension EditProfileView {
                     Button("Dismiss") { viewModel.dismissBioDraftError() }
                         .font(.system(size: 12, weight: .semibold))
                         .foregroundStyle(Theme.Color.appTextSecondary)
+                        .pointerHighlightsWords()
                 }
                 .accessibilityIdentifier("editProfileBioDraftError")
             }
@@ -285,6 +286,7 @@ extension EditProfileView {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+        .pointerHighlightsWords()
         .disabled(!viewModel.canGenerateBio)
         .accessibilityIdentifier("editProfileGenerateBioButton")
         .accessibilityHint("Drafts a bio from your name, skills, tagline and city")
@@ -305,6 +307,7 @@ extension EditProfileView {
                     Button("Clear") { viewModel.update(.dateOfBirth, to: "") }
                         .font(Theme.Font.role(.caption))
                         .foregroundStyle(Theme.Color.primaryInk)
+                        .pointerHighlightsWords()
                         .accessibilityIdentifier("field_dateOfBirth_clear")
                 }
             }

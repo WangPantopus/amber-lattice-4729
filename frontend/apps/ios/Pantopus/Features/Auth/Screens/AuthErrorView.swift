@@ -50,10 +50,12 @@ struct AuthErrorView: View {
                 if let onRetry, viewModel.isRetryable(error) {
                     Button("Try again", action: onRetry)
                         .buttonStyle(AuthPrimaryButtonStyle())
+                        .pointerLift(cornerRadius: Radii.lg)
                         .accessibilityIdentifier("authErrorRetryButton")
                 }
                 Button("Go back", action: onBack)
                     .buttonStyle(AuthGhostButtonStyle())
+                    .pointerLift(cornerRadius: Radii.lg)
                     .accessibilityIdentifier("authErrorBackButton")
             }
             .padding(.horizontal, Spacing.s5)

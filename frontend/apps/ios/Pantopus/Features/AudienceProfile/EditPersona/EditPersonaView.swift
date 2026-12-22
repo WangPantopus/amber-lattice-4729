@@ -380,6 +380,7 @@ private struct EditPersonaErrorBody: View {
                     .clipShape(Capsule())
             }
             .buttonStyle(.plain)
+            .pointerLift(cornerRadius: Radii.pill)
             .accessibilityIdentifier("editPersonaRetry")
         }
         .frame(maxWidth: .infinity)
@@ -518,6 +519,7 @@ private struct PersonaBannerPicker: View {
                     .clipShape(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
                 }
                 .buttonStyle(.plain)
+                .pointerCardHover(cornerRadius: Radii.lg)
                 .accessibilityLabel("Choose banner image")
                 .accessibilityIdentifier("editPersonaBannerPicker")
 
@@ -569,6 +571,7 @@ private struct PersonaAvatarPicker: View {
                     .overlay(Circle().stroke(Theme.Color.appBorder, lineWidth: 1))
                 }
                 .buttonStyle(.plain)
+                .pointerLift(cornerRadius: Radii.pill)
                 .accessibilityLabel("Choose avatar image")
                 .accessibilityIdentifier("editPersonaAvatarPicker")
 
@@ -602,6 +605,7 @@ private struct RemovePickButton: View {
                 .clipShape(Circle())
         }
         .buttonStyle(.plain)
+        .pointerLift(cornerRadius: Radii.pill)
         .padding(Spacing.s1)
         .accessibilityLabel("Remove picked image")
         .accessibilityIdentifier(identifier)
@@ -722,6 +726,7 @@ private struct PersonaChoiceChip: View {
             .clipShape(Capsule())
         }
         .buttonStyle(.plain)
+        .pointerLift(cornerRadius: Radii.pill)
         .disabled(isDisabled)
         .accessibilityAddTraits(isSelected ? [.isButton, .isSelected] : .isButton)
         .accessibilityIdentifier(identifier)
@@ -777,6 +782,7 @@ private struct PersonaModeRow: View {
             .clipShape(RoundedRectangle(cornerRadius: Radii.md, style: .continuous))
         }
         .buttonStyle(.plain)
+        .pointerCardHover(cornerRadius: Radii.md)
         .accessibilityAddTraits(isSelected ? [.isButton, .isSelected] : .isButton)
         .accessibilityIdentifier("editPersonaAudienceMode_\(option.rawValue)")
     }
@@ -835,6 +841,7 @@ private struct PersonaLinkRow: View {
                     .frame(width: 44, height: 44)
             }
             .buttonStyle(.plain)
+            .pointerHighlight(cornerRadius: Radii.pill)
             .accessibilityLabel("Remove link \(link.label)")
             .accessibilityIdentifier("editPersonaRemoveLink")
         }
@@ -871,6 +878,7 @@ private struct PersonaAddLinkRow: View {
             )
         }
         .buttonStyle(.plain)
+        .pointerHighlight(cornerRadius: Radii.lg)
         .disabled(disabled)
         .accessibilityLabel("Add link, up to 8")
         .accessibilityIdentifier("editPersonaAddLink")
@@ -955,6 +963,7 @@ private struct PersonaShareCardView: View {
                 .stroke(Theme.Color.appBorder, lineWidth: 1)
         )
         .clipShape(RoundedRectangle(cornerRadius: Radii.sm, style: .continuous))
+        .pointerLift(cornerRadius: Radii.sm)
     }
 }
 
@@ -987,6 +996,7 @@ private struct PersonaStickyBar: View {
                             .padding(.horizontal, Spacing.s3)
                     }
                     .buttonStyle(.plain)
+                    .pointerHighlightsWords()
                     .accessibilityIdentifier("editPersonaDiscard")
 
                     Spacer(minLength: Spacing.s0)
@@ -1008,6 +1018,7 @@ private struct PersonaStickyBar: View {
                         .clipShape(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
                     }
                     .buttonStyle(.plain)
+                    .pointerLift(cornerRadius: Radii.lg)
                     .disabled(!isEnabled)
                     .accessibilityLabel(label)
                     .accessibilityIdentifier("editPersonaSave")

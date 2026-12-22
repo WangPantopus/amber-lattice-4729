@@ -333,6 +333,7 @@ struct ProfileKnownForLineCard<Actions: View>: View {
             if let onOpenTied {
                 Button(action: onOpenTied) { box }
                     .buttonStyle(.plain)
+                    .pointerCardHover(cornerRadius: 12)
                     .accessibilityAddTraits(.isButton)
             } else {
                 box
@@ -447,6 +448,7 @@ struct ProfileTakeBackRow: View {
                     .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
+            .pointerHighlightsWords()
             .disabled(working)
             .accessibilityIdentifier("profileLineTakeBack")
             Spacer(minLength: 0)

@@ -223,6 +223,7 @@ public struct WalletView: View {
                     UserDefaults.standard.set(true, forKey: "pantopus.wave4.walletPromptDismissed")
                 } label: {
                     Icon(.x, size: 16, strokeWidth: 2, color: Theme.Color.appTextSecondary)
+                        .pointerHighlightsIcon()
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel("Dismiss")
@@ -238,6 +239,7 @@ public struct WalletView: View {
                     .background(RoundedRectangle(cornerRadius: Radii.md).fill(Theme.Color.primarySolid))
             }
             .buttonStyle(.plain)
+            .pointerLift(cornerRadius: Radii.md)
         }
         .padding(Spacing.s4)
         .background(RoundedRectangle(cornerRadius: Radii.lg).fill(Theme.Color.appSurface))
@@ -464,6 +466,7 @@ public struct WalletView: View {
                             .foregroundStyle(Theme.Color.primaryInk)
                     }
                     .buttonStyle(.plain)
+                    .pointerHighlightsWords()
                     .accessibilityIdentifier("walletSeeAllActivity")
                 }
             }
@@ -667,6 +670,7 @@ public struct WalletView: View {
                     .font(.system(size: 12, weight: .bold))
                     .foregroundStyle(Theme.Color.primaryInk)
                     .buttonStyle(.plain)
+                    .pointerHighlightsWords()
                     .accessibilityIdentifier("wallet.withdrawMaxBtn")
                 }
                 .padding(.horizontal, Spacing.s3)
@@ -703,12 +707,14 @@ public struct WalletView: View {
                     .clipShape(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
             }
             .buttonStyle(.plain)
+            .pointerLift(cornerRadius: Radii.lg)
             .disabled(viewModel.action == .withdrawing || currentRecovery?.canRetry == false)
             .accessibilityIdentifier("wallet.withdrawBtn")
             Button("Cancel") { showWithdrawSheet = false }
                 .font(.system(size: 13, weight: .semibold))
                 .foregroundStyle(Theme.Color.appTextSecondary)
                 .buttonStyle(.plain)
+                .pointerHighlightsWords()
         }
         .padding(Spacing.s5)
         .frame(maxWidth: .infinity)
@@ -794,6 +800,7 @@ private struct SetupPayoutsCTA: View {
             .pantopusShadow(.primary)
         }
         .buttonStyle(.plain)
+        .pointerLift(cornerRadius: Radii.lg + 2)
         .accessibilityLabel("Set up payouts")
         .accessibilityIdentifier("wallet.setupPayoutsBtn")
     }
@@ -813,6 +820,7 @@ private struct WalletTopBar: View {
                     .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
+            .pointerHighlight(cornerRadius: Radii.pill)
             .accessibilityLabel("Back")
             .accessibilityIdentifier("walletBackButton")
 
@@ -832,6 +840,7 @@ private struct WalletTopBar: View {
                     .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
+            .pointerHighlight(cornerRadius: Radii.pill)
             .accessibilityLabel("History")
             .accessibilityIdentifier("walletHistoryButton")
         }
@@ -942,6 +951,7 @@ private struct WithdrawCTA: View {
             .pantopusShadow(.primary)
         }
         .buttonStyle(.plain)
+        .pointerLift(cornerRadius: Radii.lg + 2)
         .accessibilityLabel("\(label) $\(amount)")
         .accessibilityIdentifier("walletWithdrawButton")
     }

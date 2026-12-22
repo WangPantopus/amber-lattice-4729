@@ -81,6 +81,7 @@ struct ProfileOwnerTipCard: View {
                     .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
+            .pointerHighlight(cornerRadius: Radii.pill)
             .padding(.trailing, Spacing.s1)
             .accessibilityLabel("Hide this tip")
             .accessibilityIdentifier("profileOwnerTipHide_\(tip.rawValue)")
@@ -91,6 +92,7 @@ struct ProfileOwnerTipCard: View {
             RoundedRectangle(cornerRadius: Radii.xl, style: .continuous)
                 .strokeBorder(Theme.Color.appBorderStrong, style: StrokeStyle(lineWidth: 1, dash: [4, 3]))
         )
+        .pointerCardHover(cornerRadius: Radii.xl)
     }
 }
 
@@ -143,6 +145,7 @@ struct ProfileMonthCard: View {
                         .contentShape(Capsule())
                 }
                 .buttonStyle(.plain)
+                .pointerHighlight(cornerRadius: Radii.pill)
                 .accessibilityLabel("Share \(title)")
                 .accessibilityIdentifier("profileOwnerMonthShare")
             }
@@ -156,6 +159,7 @@ struct ProfileMonthCard: View {
             RoundedRectangle(cornerRadius: Radii.xl, style: .continuous)
                 .stroke(Theme.Color.appBorder, lineWidth: 1)
         )
+        .pointerCardHover(cornerRadius: Radii.xl)
     }
 }
 
@@ -222,6 +226,7 @@ struct ProfileAccountSection: View {
                         rowLabel(row)
                     }
                     .buttonStyle(.plain)
+                    .pointerRowHover()
                     .accessibilityIdentifier("profileAccount_\(row.id)")
                     if index < rows.count - 1 {
                         Rectangle()
@@ -256,6 +261,7 @@ struct ProfileAccountSection: View {
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
+            .pointerCardHover(cornerRadius: Radii.xl)
             .padding(.top, Spacing.s4)
             .accessibilityIdentifier("profileLogOut")
         }
@@ -308,6 +314,7 @@ struct ProfileSeeAllPostsButton: View {
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+        .pointerLift(cornerRadius: Radii.lg)
         .accessibilityIdentifier("profileSeeAllPosts")
     }
 }

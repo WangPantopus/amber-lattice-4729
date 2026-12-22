@@ -46,6 +46,7 @@ struct TaxDocsRow: View {
             .pantopusShadow(.sm)
         }
         .buttonStyle(.plain)
+        .pointerCardHover(cornerRadius: Radii.lg + 2)
         .accessibilityIdentifier("walletTaxDocsRow")
         .accessibilityLabel(docs.ready ? "Tax documents, new: \(docs.bodyText)" : "Tax documents: \(docs.bodyText)")
     }

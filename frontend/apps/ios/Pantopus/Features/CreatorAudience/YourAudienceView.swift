@@ -80,6 +80,7 @@ public struct YourAudienceView: View {
                         .frame(width: 36, height: 36)
                 }
                 .buttonStyle(.plain)
+                .pointerHighlight(cornerRadius: Radii.pill)
                 .accessibilityLabel("Back")
                 .accessibilityIdentifier("audienceBackButton")
                 Spacer()
@@ -93,6 +94,7 @@ public struct YourAudienceView: View {
                         .frame(width: 36, height: 36)
                 }
                 .buttonStyle(.plain)
+                .pointerHighlight(cornerRadius: Radii.pill)
                 .accessibilityLabel("Sort: \(viewModel.sort.label)")
                 .accessibilityIdentifier("audienceSortButton")
             }
@@ -169,6 +171,7 @@ public struct YourAudienceView: View {
             }
         }
         .buttonStyle(.plain)
+        .pointerLift(cornerRadius: Radii.pill)
         .accessibilityIdentifier(id)
         .accessibilityAddTraits(.isButton)
         .accessibilityAddTraits(isSelected ? .isSelected : [])
@@ -301,6 +304,7 @@ public struct YourAudienceView: View {
                     .overlay(Capsule().stroke(Theme.Color.appBorderStrong, lineWidth: 1))
                 }
                 .buttonStyle(.plain)
+                .pointerHighlight(cornerRadius: Radii.pill)
                 .accessibilityIdentifier("audiencePending.decline")
 
                 Button {
@@ -318,6 +322,7 @@ public struct YourAudienceView: View {
                     .clipShape(Capsule())
                 }
                 .buttonStyle(.plain)
+                .pointerLift(cornerRadius: Radii.pill)
                 .accessibilityIdentifier("audiencePending.approve")
             }
         }
@@ -396,6 +401,7 @@ public struct YourAudienceView: View {
                     .frame(width: 28, height: 28)
             }
             .buttonStyle(.plain)
+            .pointerHighlight(cornerRadius: Radii.pill)
             .accessibilityLabel("More options for \(member.displayName)")
             .accessibilityIdentifier("audienceRow.overflow")
         }
@@ -551,6 +557,7 @@ public struct YourAudienceView: View {
                     .clipShape(Capsule())
                 }
                 .buttonStyle(.plain)
+                .pointerLift(cornerRadius: Radii.pill)
                 .accessibilityIdentifier("audienceShareBeacon")
             }
 
@@ -619,6 +626,7 @@ public struct YourAudienceView: View {
                 .contentShape(Capsule())
             }
             .buttonStyle(.plain)
+            .pointerLift(cornerRadius: Radii.pill)
             .padding(.bottom, Spacing.s8)
             .transition(.move(edge: .bottom).combined(with: .opacity))
             .accessibilityIdentifier("audienceUndoToast")

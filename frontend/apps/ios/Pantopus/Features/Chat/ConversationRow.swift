@@ -455,6 +455,7 @@ public struct SwipeableConversationRow: View {
             .background(tint)
         }
         .buttonStyle(.plain)
+        .pointerLift(cornerRadius: 0)
         .accessibilityIdentifier(id)
     }
 

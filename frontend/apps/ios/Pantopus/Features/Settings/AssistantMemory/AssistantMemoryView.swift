@@ -256,6 +256,7 @@ struct AssistantMemoryView: View {
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
+                .pointerRowHoverPastEdges()
                 .disabled(viewModel.isForgettingAll)
                 .accessibilityIdentifier("memory.forgetAll")
             }

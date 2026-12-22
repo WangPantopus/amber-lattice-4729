@@ -112,6 +112,7 @@ public struct FollowingView: View {
                     .frame(height: 40)
             }
             .buttonStyle(.plain)
+            .pointerHighlightsWords()
             .accessibilityIdentifier("followingSelect.cancel")
             Spacer()
             Text("\(viewModel.selectedRowIDs.count) selected")
@@ -129,6 +130,7 @@ public struct FollowingView: View {
                     .frame(height: 40)
             }
             .buttonStyle(.plain)
+            .pointerHighlightsWords()
             .disabled(viewModel.selectedRowIDs.isEmpty)
             .accessibilityIdentifier("followingSelect.unfollow")
         }
@@ -151,6 +153,7 @@ public struct FollowingView: View {
                         .frame(width: 40, height: 40)
                 }
                 .buttonStyle(.plain)
+                .pointerHighlight(cornerRadius: Radii.pill)
                 .accessibilityLabel("Back")
                 .accessibilityIdentifier("followingBack")
                 Spacer()
@@ -275,6 +278,7 @@ public struct FollowingView: View {
                         )
                 }
                 .buttonStyle(.plain)
+                .pointerHighlight(cornerRadius: Radii.md)
                 .accessibilityIdentifier("followingSort.\(sort.rawValue)")
             }
         }
@@ -420,6 +424,7 @@ public struct FollowingView: View {
                 .background(Capsule().fill(Theme.Color.primarySolid))
             }
             .buttonStyle(.plain)
+            .pointerLift(cornerRadius: Radii.pill)
             .padding(.top, Spacing.s1)
             .accessibilityIdentifier("followingEmpty.discoverBtn")
         }
@@ -451,6 +456,7 @@ public struct FollowingView: View {
                     .background(Capsule().fill(Theme.Color.primarySolid))
             }
             .buttonStyle(.plain)
+            .pointerLift(cornerRadius: Radii.pill)
             .accessibilityIdentifier("followingError.retry")
         }
         .padding(Spacing.s5)
@@ -518,6 +524,7 @@ struct FollowingRowView: View {
                         .font(.subheadline.weight(.semibold))
                         .foregroundStyle(Theme.Color.primaryInk)
                         .frame(minHeight: 44)
+                        .pointerHighlightsWords()
                         .accessibilityIdentifier("followingRead.\(postId)")
                 }
             }
@@ -573,6 +580,7 @@ struct FollowingRowView: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+        .pointerLift(cornerRadius: Radii.sm)
         .disabled(row.isPaused)
         .accessibilityLabel("Notifications: \(row.isMuted ? "Muted" : row.notificationLevel.label)")
         .accessibilityIdentifier("followingRow.bell")
@@ -648,6 +656,7 @@ struct FollowingRowView: View {
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+        .pointerHighlight(cornerRadius: Radii.pill)
         .accessibilityLabel("More")
         .accessibilityIdentifier("followingRow.overflow")
     }

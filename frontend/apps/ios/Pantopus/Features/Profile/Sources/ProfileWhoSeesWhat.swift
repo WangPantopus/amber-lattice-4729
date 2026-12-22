@@ -352,6 +352,7 @@ struct ProfileReachTrack: View {
                     if choices.contains(each) {
                         Button { if each != stop { onPick(each) } } label: { mark(index: index, picked: each == stop) }
                             .buttonStyle(.plain)
+                            .pointerHighlight(cornerRadius: Radii.pill)
                             .accessibilityLabel("\(ProfileReach.word(each)): \(ProfileReach.detail(each))")
                             .accessibilityAddTraits(each == stop ? .isSelected : [])
                     } else {
@@ -457,6 +458,7 @@ struct ProfileSharePartRow: View {
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
+            .pointerRowHover()
             .accessibilityElement(children: .ignore)
             .accessibilityLabel("\(title): \(ProfileReach.word(stop)). Choose how far it travels")
             .accessibilityAddTraits(.isButton)

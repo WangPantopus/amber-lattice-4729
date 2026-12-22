@@ -98,26 +98,35 @@ struct PayoutAccountCard: View {
 
     private var action: some View {
         Button(action: onAction) {
-            HStack(spacing: Spacing.s1) {
-                Icon(
-                    .externalLink,
-                    size: 12,
-                    strokeWidth: 2.2,
-                    color: account.warn ? Color.white : Theme.Color.primaryInk
-                )
-                Text(account.actionLabel)
-                    .font(.system(size: 11.5, weight: account.warn ? .bold : .semibold))
-                    .foregroundStyle(account.warn ? Color.white : Theme.Color.primaryInk)
+            // An iPad's pointer: the solid button lifts, the words get a platter.
+            if account.warn {
+                actionLabel.pointerLift(cornerRadius: Radii.md)
+            } else {
+                actionLabel.pointerHighlight(cornerRadius: Radii.md)
             }
-            .padding(.horizontal, 10)
-            .frame(minHeight: 30)
-            .background(account.warn ? WalletPalette.amberDeep : Color.clear)
-            .clipShape(RoundedRectangle(cornerRadius: Radii.md, style: .continuous))
         }
         .buttonStyle(.plain)
         // Mirrors the Android `wallet.openDashboardBtn` test tag — the only
         // reachable entry point to the seller's Stripe Express dashboard.
         .accessibilityIdentifier(account.warn ? "walletReverifyButton" : "wallet.openDashboardBtn")
+    }
+
+    private var actionLabel: some View {
+        HStack(spacing: Spacing.s1) {
+            Icon(
+                .externalLink,
+                size: 12,
+                strokeWidth: 2.2,
+                color: account.warn ? Color.white : Theme.Color.primaryInk
+            )
+            Text(account.actionLabel)
+                .font(.system(size: 11.5, weight: account.warn ? .bold : .semibold))
+                .foregroundStyle(account.warn ? Color.white : Theme.Color.primaryInk)
+        }
+        .padding(.horizontal, 10)
+        .frame(minHeight: 30)
+        .background(account.warn ? WalletPalette.amberDeep : Color.clear)
+        .clipShape(RoundedRectangle(cornerRadius: Radii.md, style: .continuous))
     }
 }
 

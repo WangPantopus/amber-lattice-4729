@@ -209,6 +209,7 @@ struct ContinueAsView: View {
                     .frame(maxWidth: .infinity, minHeight: 44)
             }
             .buttonStyle(.plain)
+            .pointerHighlight(cornerRadius: Radii.md)
             .disabled(viewModel.isBusy)
             .accessibilityIdentifier("auth.continueAs.differentAccount")
 
@@ -227,6 +228,7 @@ struct ContinueAsView: View {
                 .frame(maxWidth: .infinity, minHeight: 44)
             }
             .buttonStyle(.plain)
+            .pointerHighlight(cornerRadius: Radii.md)
             .disabled(viewModel.isBusy)
             .accessibilityIdentifier("auth.continueAs.remove")
         }
@@ -242,6 +244,7 @@ struct ContinueAsView: View {
             Spacer(minLength: Spacing.s0)
             Button(action: viewModel.dismissSecurityMessage) {
                 Icon(.x, size: 16, color: Theme.Color.appTextSecondary)
+                    .pointerHighlightsIcon()
             }
             .accessibilityLabel("Dismiss")
             .accessibilityIdentifier("auth.continueAs.securityBannerDismiss")
@@ -263,6 +266,7 @@ struct ContinueAsView: View {
             Spacer(minLength: Spacing.s0)
             Button(action: viewModel.clearError) {
                 Icon(.x, size: 14, color: Theme.Color.error)
+                    .pointerHighlightsIcon()
             }
             .accessibilityLabel("Dismiss error")
         }

@@ -71,6 +71,7 @@ public struct PersonaDmThreadView: View {
                         .frame(width: 40, height: 40)
                 }
                 .buttonStyle(.plain)
+                .pointerHighlight(cornerRadius: Radii.pill)
                 .accessibilityLabel("Back")
                 .accessibilityIdentifier("personaDmThreadBackButton")
             }
@@ -174,6 +175,7 @@ public struct PersonaDmThreadView: View {
                     .clipShape(Capsule())
             }
             .buttonStyle(.plain)
+            .pointerLift(cornerRadius: Radii.pill)
             .accessibilityIdentifier("personaDmThreadRetry")
             Spacer()
         }
@@ -320,6 +322,7 @@ public struct PersonaDmThreadView: View {
                     }
                 }
                 .buttonStyle(.plain)
+                .pointerLift(cornerRadius: Radii.pill)
                 .disabled(!viewModel.canSend)
                 .sendsOnCommandReturn(enabled: viewModel.canSend) { Task { await viewModel.send() } }
                 .accessibilityLabel("Send message")

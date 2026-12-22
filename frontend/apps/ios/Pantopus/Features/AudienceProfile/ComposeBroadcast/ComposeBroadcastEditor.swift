@@ -200,6 +200,7 @@ struct ComposeBroadcastEditor: View {
                     .clipShape(Circle())
             }
             .buttonStyle(.plain)
+            .pointerLift(cornerRadius: Radii.pill)
             .padding(Spacing.s2)
             .accessibilityLabel("Remove media")
             .accessibilityIdentifier("composeBroadcastRemoveMedia")
@@ -253,6 +254,7 @@ struct ComposeBroadcastEditor: View {
                 .frame(minWidth: 44, minHeight: 44)
             }
             .buttonStyle(.plain)
+            .pointerHighlight(cornerRadius: Radii.pill)
             .disabled(isFull)
             .accessibilityLabel(
                 isFull
@@ -292,6 +294,7 @@ struct ComposeBroadcastEditor: View {
             .clipShape(Capsule())
         }
         .buttonStyle(.plain)
+        .pointerHighlight(cornerRadius: Radii.pill)
         .accessibilityLabel("Audience: \(audience.title). Tap to change.")
         .accessibilityIdentifier("composeBroadcastAudienceChip")
     }

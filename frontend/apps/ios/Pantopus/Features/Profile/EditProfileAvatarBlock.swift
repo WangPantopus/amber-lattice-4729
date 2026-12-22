@@ -50,6 +50,7 @@ struct EditProfileAvatarBlock: View {
         VStack(spacing: 10) {
             Button { showsPicker = true } label: { avatarCircle }
                 .buttonStyle(.plain)
+                .pointerLift(cornerRadius: Radii.pill)
                 .disabled(isUploading)
                 .accessibilityIdentifier("editProfileAvatar")
                 .accessibilityLabel("Profile photo")
@@ -58,6 +59,7 @@ struct EditProfileAvatarBlock: View {
             // The 44 pt frame is inside the label: outside it only sized the layout, and the tap area was the text.
             Button { showsPicker = true } label: { changePhotoLabel.frame(minHeight: 44).contentShape(Rectangle()) }
                 .buttonStyle(.plain)
+                .pointerHighlightsWords()
                 .disabled(isUploading)
                 .accessibilityIdentifier("editProfileChangePhotoButton")
 
@@ -70,6 +72,7 @@ struct EditProfileAvatarBlock: View {
                     Button("Dismiss") { onDismissError() }
                         .font(.system(size: 12, weight: .semibold))
                         .foregroundStyle(Theme.Color.appTextSecondary)
+                        .pointerHighlightsWords()
                 }
                 .frame(maxWidth: .infinity)
                 .accessibilityIdentifier("editProfileAvatarError")

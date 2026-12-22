@@ -88,6 +88,7 @@ struct ProfileDoorsBlock: View {
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
+                .pointerHighlightsWords()
                 .accessibilityLabel("Change your doors")
                 .accessibilityIdentifier("profileDoorsChange")
             }

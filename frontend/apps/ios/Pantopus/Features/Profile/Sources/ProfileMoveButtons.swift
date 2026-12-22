@@ -30,6 +30,7 @@ struct ProfileMoveButtons: View {
             Icon(icon, size: 20, color: Theme.Color.appTextSecondary).frame(width: 44, height: 44).contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+        .pointerHighlight(cornerRadius: Radii.pill)
         .disabled(!enabled)
         .opacity(enabled ? 1 : 0.4)
         .accessibilityLabel("Move \(name) \(way)")

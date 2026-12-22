@@ -198,6 +198,7 @@ public struct PrivacyHandshakeWizardView: View {
             Spacer(minLength: Spacing.s0)
         }
         .contentShape(Rectangle())
+        .pointerRowHoverPastEdges(vertical: 6)
         .onTapGesture {
             viewModel.setAcknowledgedUsingUsername(!content.handle.acknowledgedUsingUsername)
         }
@@ -292,6 +293,7 @@ public struct PrivacyHandshakeWizardView: View {
             .clipShape(RoundedRectangle(cornerRadius: Radii.xl, style: .continuous))
         }
         .buttonStyle(.plain)
+        .pointerCardHover(cornerRadius: Radii.xl)
         .accessibilityIdentifier("privacyHandshakeTier_\(tier.rank)")
         .accessibilityAddTraits(isSelected ? [.isButton, .isSelected] : .isButton)
     }
@@ -461,6 +463,7 @@ public struct PrivacyHandshakeWizardView: View {
                     .clipShape(Capsule())
             }
             .buttonStyle(.plain)
+            .pointerLift(cornerRadius: Radii.pill)
             .accessibilityIdentifier("privacyHandshakeRetry")
         }
         .frame(maxWidth: .infinity)

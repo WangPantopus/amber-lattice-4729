@@ -49,6 +49,7 @@ struct ChatAttachmentList: View {
                     }
                 }
                 .buttonStyle(.plain)
+                .pointerHighlightsWords()
             }
         }
     }

@@ -295,6 +295,7 @@ private struct ProfileRolePlace: View {
                 }
                 .scaledFont(15)
                 .frame(minHeight: 44)
+                .pointerHighlightsWords()
             }
             .profileEditorBox()
             Text(detail).scaledFont(12).foregroundStyle(Theme.Color.appTextSecondary)
@@ -319,6 +320,7 @@ private struct ProfileRolePlace: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+        .pointerRowHoverPastEdges()
     }
 }
 
@@ -368,6 +370,7 @@ private struct ProfileRoleMonths: View {
                     Icon(.chevronDown, size: 16, color: Theme.Color.appTextSecondary)
                 }
                 .profileEditorBox()
+                .pointerCardHover(cornerRadius: 12)
                 .contentShape(Rectangle())
             }
             .accessibilityLabel("\(label), \(words ?? "not set")")
@@ -402,6 +405,7 @@ struct ProfileOwnerRolesBlock: View {
                             .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
+                    .pointerRowHover()
                     .accessibilityHint("Changes it")
                 } else {
                     ProfileInkLineView(line: line.sourceLine(at: index))

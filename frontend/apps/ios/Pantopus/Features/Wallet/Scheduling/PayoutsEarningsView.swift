@@ -209,6 +209,7 @@ extension PayoutsEarningsView {
                 .overlay(Capsule().stroke(on ? Color.clear : Theme.Color.appBorder, lineWidth: 1))
         }
         .buttonStyle(.plain)
+        .pointerLift(cornerRadius: Radii.pill)
         .accessibilityIdentifier("scheduling.payoutsEarnings.filter.\(option.rawValue)")
         .accessibilityAddTraits(on ? [.isButton, .isSelected] : .isButton)
     }
@@ -305,6 +306,7 @@ extension PayoutsEarningsView {
                 .clipShape(RoundedRectangle(cornerRadius: Radii.xl, style: .continuous))
             }
             .buttonStyle(.plain)
+            .pointerCardHover(cornerRadius: Radii.xl)
             .accessibilityIdentifier("scheduling.payoutsEarnings.connectTile")
         case .onHold:
             PayoutMethodCard(
@@ -556,6 +558,7 @@ private struct PayoutsWithdrawButton: View {
             .pantopusShadow(.primary)
         }
         .buttonStyle(.plain)
+        .pointerLift(cornerRadius: Radii.xl)
         .accessibilityLabel("Withdraw $\(amount)")
         .accessibilityIdentifier("scheduling.payoutsEarnings.withdrawButton")
     }

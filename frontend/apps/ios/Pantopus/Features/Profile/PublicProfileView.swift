@@ -749,6 +749,7 @@ public struct PublicProfileView: View {
                     Button("Disconnect", role: .destructive) { viewModel.showDisconnectConfirm = true }
                 } label: {
                     ProfileActionButton(title: "Connected", icon: .check, style: .secondary, showsChevron: true)
+                        .pointerLift(cornerRadius: Radii.lg)
                 }
                 .menuStyle(.button)
                 .buttonStyle(.plain)

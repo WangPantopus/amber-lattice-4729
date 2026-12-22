@@ -92,6 +92,7 @@ public struct PasswordChangeView: View {
                 Button(action: onBack) {
                     Icon(.chevronLeft, size: 22, color: Theme.Color.appText)
                         .frame(width: 44, height: 44)
+                        .pointerHighlight(cornerRadius: Radii.pill)
                 }
                 .accessibilityLabel("Back")
                 .accessibilityIdentifier("passwordChangeBack")
@@ -136,6 +137,7 @@ public struct PasswordChangeView: View {
                 }
             )
             .buttonStyle(.plain)
+            .pointerHighlightsWords()
             .disabled(viewModel.isRequestingReset || viewModel.isSaving)
             .accessibilityIdentifier("passwordChangeResetLink")
         }
@@ -183,6 +185,7 @@ public struct PasswordChangeView: View {
                     .frame(maxWidth: .infinity, minHeight: 38)
             }
             .buttonStyle(.plain)
+            .pointerHighlight(cornerRadius: Radii.md)
             .accessibilityIdentifier("passwordChangeCancel")
         }
     }
@@ -212,6 +215,7 @@ public struct PasswordChangeView: View {
         )
         .background(viewModel.isValid ? Theme.Color.primarySolid : Theme.Color.appSurfaceSunken)
         .clipShape(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
+        .pointerLift(cornerRadius: Radii.lg)
         .disabled(!viewModel.isValid || viewModel.isSaving)
         .sendsOnCommandReturn("Update password", enabled: viewModel.isValid && !viewModel.isSaving) { Task { await viewModel.save() } }
         .accessibilityLabel("Update password")

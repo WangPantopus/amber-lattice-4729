@@ -113,6 +113,7 @@ struct EditProfileStickyBar: View {
                 .frame(minWidth: 78, minHeight: 42)
         }
         .buttonStyle(.plain)
+        .pointerHighlightsWords()
         .disabled(isSaving)
         .accessibilityIdentifier("editProfileDiscardButton")
     }
@@ -144,6 +145,7 @@ struct EditProfileStickyBar: View {
         .buttonStyle(.plain)
         .background(saveUsesPrimaryPose ? Theme.Color.primarySolid : Theme.Color.appBorder)
         .clipShape(RoundedRectangle(cornerRadius: Radii.md, style: .continuous))
+        .pointerLift(cornerRadius: Radii.md)
         .disabled(!canSave)
         .sendsOnCommandReturn("Save", enabled: canSave, perform: onSave)
         .accessibilityLabel("Save")

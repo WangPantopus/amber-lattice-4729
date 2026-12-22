@@ -103,6 +103,7 @@ struct AssistantMemoryPane: View {
         HStack(spacing: Spacing.s3) {
             Button("Cancel", action: cancel)
                 .foregroundStyle(Theme.Color.primaryInk)
+                .pointerHighlightsWords()
                 .accessibilityIdentifier("memory.editor.cancel")
             Spacer(minLength: Spacing.s0)
             Text("Edit")
@@ -115,6 +116,7 @@ struct AssistantMemoryPane: View {
             }
             .fontWeight(.semibold)
             .foregroundStyle(canSave ? Theme.Color.primaryInk : Theme.Color.appTextMuted)
+            .pointerHighlightsWords()
             .disabled(!canSave)
             .accessibilityIdentifier("memory.editor.save")
         }

@@ -64,6 +64,7 @@ struct ProfileLinkCardView: View {
         if let url, let onOpen {
             Button { onOpen(url) } label: { content }
                 .buttonStyle(.plain)
+                .pointerCardHover(cornerRadius: 14)
                 .accessibilityElement(children: .ignore)
                 .accessibilityLabel(spoken)
                 .accessibilityHint("Opens the page")
