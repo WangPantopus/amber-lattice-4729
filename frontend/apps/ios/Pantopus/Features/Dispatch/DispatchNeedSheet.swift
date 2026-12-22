@@ -57,10 +57,10 @@ struct DispatchNeedSheet: View {
                     DispatchDetailView(dispatchId: id) { path.removeAll() }
                         .toolbar(.hidden, for: .navigationBar)
                 case let .pulseAsk(text):
-                    // D2-INV-4: nobody to ask, so a calm ask in the existing Pulse composer, theirs to edit or drop.
-                    PulseComposeView(
-                        intent: .ask,
-                        managesDismiss: false,
+                    // D2-INV-4: nobody to ask, so a calm ask in the existing Pulse composer, theirs to edit or drop. As
+                    // from every other door, they first pick where it goes: a post for people nearby needs a place.
+                    PulseComposeFlowView(
+                        prefillFeedIntent: .ask,
                         prefillBody: text,
                         onCancel: { path.removeAll() },
                         onPosted: { _ in onClose() }
