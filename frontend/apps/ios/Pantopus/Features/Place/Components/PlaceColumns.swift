@@ -140,11 +140,26 @@ struct PlaceColumnsLayout: Layout {
     /// written order instead of the other side squeezed beside a blank half. Off for Your Place and At home, as before.
     var oneColumnWhenOneSided = false
     /// The widest that one column gets, centred (`oneColumnWhenOneSided`): a reading width on a screen that took the
-    /// window's width for its two columns.
+    /// window's width for its two columns. A screen no wider than its reading column (`oneSidedWidth` and its margins,
+    /// `oneSidedMargins`) keeps its width, so the column's edges stay in line with what stands around it.
     var oneSidedWidth: CGFloat = .infinity
+    var oneSidedMargins: CGFloat = 0
+    /// While the Duo is half folded like a book, that one column takes the larger side beside the fold, as a bar's
+    /// button does (`besideFold()`), instead of lying across it. Off for Your Place and Today, as before.
+    var oneSidedKeepsOffFold = false
 
     private func split(width: CGFloat) -> PlaceColumnsSplit? {
         PlaceColumnsSplit(width: width, hinge: hinge, gap: gap, minimumColumn: minimumColumn)
+    }
+
+    /// Where the one column goes in a screen this wide, and its width: centred, or beside the fold.
+    private func oneSidedColumn(in width: CGFloat) -> (x: CGFloat, width: CGFloat) {
+        if oneSidedKeepsOffFold, let hinge, hinge.isHalfFolded, hinge.minX > 0, hinge.maxX < width {
+            let trailing = width - hinge.maxX
+            return hinge.minX >= trailing ? (0, hinge.minX) : (hinge.maxX, trailing)
+        }
+        let column = width > oneSidedWidth + oneSidedMargins ? oneSidedWidth : width
+        return (((width - column) / 2).rounded(.down), column)
     }
 
     /// Which column each balanced section went in, kept while the columns and the sections stay, so a section that
@@ -169,7 +184,7 @@ struct PlaceColumnsLayout: Layout {
         }
         let columns = columns(subviews, split: split, width: width, cache: &cache)
         if oneSided(columns, split: split) {
-            return CGSize(width: width, height: Self.frames(subviews[...], width: min(width, oneSidedWidth), trims: false).height)
+            return CGSize(width: width, height: Self.frames(subviews[...], width: oneSidedColumn(in: width).width, trims: false).height)
         }
         let leading = Self.frames(columns.leading, width: split.leadingWidth, trims: true)
         let trailing = Self.frames(columns.trailing, width: split.trailingWidth, trims: true)
@@ -183,11 +198,11 @@ struct PlaceColumnsLayout: Layout {
         }
         let columns = columns(subviews, split: split, width: bounds.width, cache: &cache)
         if oneSided(columns, split: split) {
-            let column = min(bounds.width, oneSidedWidth)
+            let column = oneSidedColumn(in: bounds.width)
             Self.place(
                 subviews[...],
-                at: CGPoint(x: bounds.minX + ((bounds.width - column) / 2).rounded(.down), y: bounds.minY),
-                width: column,
+                at: CGPoint(x: bounds.minX + column.x, y: bounds.minY),
+                width: column.width,
                 trims: false
             )
             return
@@ -241,11 +256,13 @@ struct PlaceColumnsLayout: Layout {
         return (leading, trailing)
     }
 
-    /// `oneColumnWhenOneSided` and a column with no section of any height.
+    /// `oneColumnWhenOneSided` and a column with nothing in it: no section taller than the gap it keeps above itself.
     private func oneSided(_ columns: (leading: [LayoutSubview], trailing: [LayoutSubview]), split: PlaceColumnsSplit) -> Bool {
         guard oneColumnWhenOneSided else { return false }
         func empty(_ column: [LayoutSubview], width: CGFloat) -> Bool {
-            !column.contains { $0.sizeThatFits(ProposedViewSize(width: width, height: nil)).height > 0 }
+            !column.contains {
+                $0.sizeThatFits(ProposedViewSize(width: width, height: nil)).height > $0[PlaceColumnKey.self].trimsTop
+            }
         }
         return empty(columns.leading, width: split.leadingWidth) || empty(columns.trailing, width: split.trailingWidth)
     }
@@ -321,6 +338,8 @@ struct PlaceColumnsLayout: Layout {
 struct PlaceHinge: Equatable {
     let minX: CGFloat
     let maxX: CGFloat
+    /// The Duo is half folded like a book, not lying open.
+    var isHalfFolded = false
 }
 
 #if compiler(>=6.4)
@@ -334,7 +353,7 @@ private struct PlaceHingeReader: ViewModifier {
         content.onGeometryChange(for: PlaceHinge?.self) { proxy in
             proxy.reservedRegions(kind: .division, options: .includeInactive)
                 .first { $0.frame.height > $0.frame.width && $0.frame.minX > 0 && $0.frame.maxX < proxy.size.width }
-                .map { PlaceHinge(minX: $0.frame.minX, maxX: $0.frame.maxX) }
+                .map { PlaceHinge(minX: $0.frame.minX, maxX: $0.frame.maxX, isHalfFolded: $0.isActive) }
         } action: { hinge = $0 }
     }
 }

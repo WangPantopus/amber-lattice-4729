@@ -29,6 +29,7 @@ const { hydrateListingCreatorIdentities, serializeTaskPerson } = require('../uti
 // ============ REAL-TIME HELPER (same pattern as gigs.js) ============
 
 function emitGigUpdate(req, gigId, eventType, extra) {
+  require('../services/liveCards').followTask(gigId, eventType);
   const io = req.app.get('io');
   if (!io) return;
   io.to(`gig:${gigId}`).emit(`gig:${eventType}`, {

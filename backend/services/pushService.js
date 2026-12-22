@@ -86,6 +86,7 @@ async function removeToken(userId, token) {
 
 /** Remove all push tokens for a user (e.g. on account deletion). */
 async function removeAllTokens(userId) {
+  void require('./liveCards').signedOut(userId);
   const { error } = await supabaseAdmin
     .from('PushToken')
     .delete()
@@ -103,6 +104,8 @@ async function removeAllTokens(userId) {
  */
 async function removeTokensForDevice(userId, deviceId) {
   if (!userId || !deviceId) return 0;
+  // Whatever was on its Lock Screen about this person goes too (not waited for: signing out must not wait on Apple).
+  void require('./liveCards').signedOut(userId, deviceId);
   const { data, error } = await supabaseAdmin
     .from('PushToken')
     .delete()

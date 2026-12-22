@@ -113,6 +113,7 @@ struct ForgotPasswordView: View {
             .padding(.horizontal, Spacing.s5)
             .padding(.bottom, Spacing.s5)
             .frame(maxWidth: .infinity, alignment: .leading)
+            .fillsRoomBesideAuthBrand(centred: false)
         }
     }
 
