@@ -55,6 +55,7 @@ import {
   Skeleton,
   Toggle,
 } from "./ui";
+import AccessNeeded from "@/components/scheduling/AccessNeeded";
 import { useBusinessOwner } from "./owner";
 import {
   type ConfirmationMode,
@@ -205,6 +206,23 @@ export default function BusinessSettings() {
 
   if (biz.loading || (loading && owner)) {
     return <SettingsSkeleton switcher={biz.options.length > 1} />;
+  }
+
+  if (biz.problem) {
+    return (
+      <div className="mx-auto max-w-2xl">
+        <Header
+          options={biz.options}
+          activeId={null}
+          onSwitch={biz.setActiveId}
+        />
+        <AccessNeeded
+          problem={biz.problem}
+          onRetry={biz.retry}
+          above={biz.options.length > 0}
+        />
+      </div>
+    );
   }
 
   if (biz.unavailable || !owner) {

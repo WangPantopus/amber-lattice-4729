@@ -14,6 +14,7 @@ import { Building2 } from "lucide-react";
 import type { SchedulingOwnerRef } from "@pantopus/types";
 import { ShimmerBlock } from "@/components/ui/Shimmer";
 import { SchedulingOwnerProvider } from "@/components/scheduling/SchedulingOwnerProvider";
+import AccessNeeded from "@/components/scheduling/AccessNeeded";
 import { useBusinessOwner } from "./owner";
 import { BusinessSwitcher } from "./ui";
 
@@ -30,6 +31,25 @@ export default function BusinessOwnerBoundary({
         <ShimmerBlock className="h-8 w-44 rounded-lg" />
         <ShimmerBlock className="h-28 rounded-2xl" />
         <ShimmerBlock className="h-28 rounded-2xl" />
+      </div>
+    );
+  }
+
+  if (biz.problem) {
+    return (
+      <div>
+        <div className="flex justify-end">
+          <BusinessSwitcher
+            options={biz.options}
+            activeId={null}
+            onChange={biz.setActiveId}
+          />
+        </div>
+        <AccessNeeded
+          problem={biz.problem}
+          onRetry={biz.retry}
+          above={biz.options.length > 0}
+        />
       </div>
     );
   }

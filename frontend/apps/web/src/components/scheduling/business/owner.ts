@@ -54,6 +54,13 @@ export interface UseBusinessOwner {
   loading: boolean;
   /** True once resolved and the user belongs to no business. */
   unavailable: boolean;
+  /**
+   * Why there is no owner to show: the address names a business this person isn't on, or their businesses couldn't be read.
+   * Neither is another business's page.
+   */
+  problem: "refused" | "unread" | null;
+  /** Reads the businesses again. */
+  retry: () => void;
   options: BusinessOption[];
   active: BusinessOption | null;
   owner: SchedulingOwnerRef | null;
@@ -62,7 +69,8 @@ export interface UseBusinessOwner {
 
 /**
  * Resolve the active business owner: the one the address names (?ot=business&oid=…,
- * how a business's workspace opens these pages), else the first membership.
+ * how a business's workspace opens these pages), else the first membership. One the
+ * address names and the person isn't on is nobody's page: `problem` says so.
  */
 export function useBusinessOwner(): UseBusinessOwner {
   const router = useRouter();
@@ -75,10 +83,16 @@ export function useBusinessOwner(): UseBusinessOwner {
   const [followed, setFollowed] = useState(asked);
   if (asked !== followed) {
     setFollowed(asked);
-    if (asked) setActiveId(asked);
+    // An address that names none any more: the business on screen stays, if it is one of theirs.
+    setActiveId(
+      asked ??
+        (options.some((o) => o.id === activeId)
+          ? activeId
+          : (options[0]?.id ?? null)),
+    );
   }
-  const [loading, setLoading] = useState(true);
-  const [resolved, setResolved] = useState(false);
+  const [phase, setPhase] = useState<"loading" | "ready" | "failed">("loading");
+  const [attempt, setAttempt] = useState(0);
 
   useEffect(() => {
     let cancelled = false;
@@ -88,27 +102,24 @@ export function useBusinessOwner(): UseBusinessOwner {
         const opts = businessOptions(businesses);
         if (cancelled) return;
         setOptions(opts);
-        setActiveId((prev) =>
-          prev && opts.some((o) => o.id === prev)
-            ? prev
-            : (opts[0]?.id ?? null),
-        );
+        setActiveId((prev) => prev ?? opts[0]?.id ?? null);
+        setPhase("ready");
       } catch {
-        if (!cancelled) setOptions([]);
-      } finally {
-        if (!cancelled) {
-          setResolved(true);
-          setLoading(false);
-        }
+        if (!cancelled) setPhase("failed");
       }
     })();
     return () => {
       cancelled = true;
     };
+  }, [attempt]);
+
+  const retry = useCallback(() => {
+    setPhase("loading");
+    setAttempt((n) => n + 1);
   }, []);
 
   const active = useMemo<BusinessOption | null>(
-    () => options.find((o) => o.id === activeId) ?? options[0] ?? null,
+    () => options.find((o) => o.id === activeId) ?? null,
     [options, activeId],
   );
 
@@ -134,8 +145,15 @@ export function useBusinessOwner(): UseBusinessOwner {
   );
 
   return {
-    loading,
-    unavailable: resolved && options.length === 0,
+    loading: phase === "loading",
+    unavailable: phase === "ready" && options.length === 0 && !activeId,
+    problem:
+      phase === "failed"
+        ? "unread"
+        : phase === "ready" && activeId && !active
+          ? "refused"
+          : null,
+    retry,
     options,
     active,
     owner,

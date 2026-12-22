@@ -48,6 +48,7 @@ import {
   PrimaryButton,
   Skeleton,
 } from "./ui";
+import AccessNeeded from "@/components/scheduling/AccessNeeded";
 import { useBusinessOwner } from "./owner";
 import { rosterFromMembers, type TeamMemberView } from "./members";
 import {
@@ -383,6 +384,15 @@ export default function MemberHoursEditor({ memberId }: { memberId: string }) {
   // ── States ────────────────────────────────────────────────────────────────
 
   if (biz.loading || (loading && owner)) return <MemberHoursSkeleton />;
+
+  if (biz.problem) {
+    return (
+      <div className="mx-auto max-w-2xl">
+        <Header name="Member hours" />
+        <AccessNeeded problem={biz.problem} onRetry={biz.retry} />
+      </div>
+    );
+  }
 
   if (biz.unavailable || !owner) {
     return (

@@ -611,7 +611,8 @@ export function BusinessSwitcher({
   activeId: string | null;
   onChange: (id: string) => void;
 }) {
-  if (options.length < 2) return null;
+  // With none open (an address that isn't theirs), even one is a choice.
+  if (options.length < (activeId ? 2 : 1)) return null;
   return (
     <label className="relative inline-flex min-w-0 items-center">
       <span className="sr-only">Active business</span>
@@ -620,6 +621,11 @@ export function BusinessSwitcher({
         onChange={(e) => onChange(e.target.value)}
         className="min-w-0 max-w-full appearance-none truncate rounded-full border border-app-business/30 bg-app-business-bg py-1.5 pl-3 pr-8 text-xs font-bold text-app-business focus:outline-none focus:ring-2 focus:ring-app-business"
       >
+        {!activeId && (
+          <option value="" disabled>
+            Choose a business
+          </option>
+        )}
         {options.map((o) => (
           <option key={o.id} value={o.id}>
             {o.name}

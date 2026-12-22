@@ -45,7 +45,7 @@ interface NavItem {
   label: string;
   icon: LucideIcon;
   /** What a business's team member needs for this page to be of any use; the server refuses its changes without it. */
-  needs?: "bookings.manage" | "catalog.edit" | "finance.view";
+  needs?: "bookings.manage" | "catalog.edit" | "finance.view" | "owner";
 }
 
 interface NavSection {
@@ -86,7 +86,7 @@ const SECTIONS: NavSection[] = [
     title: "Business",
     items: [
       { href: `${BASE}/business`, label: "Business", icon: Briefcase },
-      { href: `${BASE}/payments`, label: "Payments", icon: CreditCard, needs: "finance.view" },
+      { href: `${BASE}/payments`, label: "Payments", icon: CreditCard, needs: "owner" },
       { href: `${BASE}/packages`, label: "Packages", icon: Package, needs: "catalog.edit" },
       { href: `${BASE}/invoices`, label: "Invoices", icon: FileText, needs: "finance.view" },
       { href: `${BASE}/my-packages`, label: "My packages", icon: Boxes },
@@ -129,7 +129,7 @@ function SchedulingNav() {
   const businessId = owner.ownerType === "business" ? owner.ownerId ?? "" : "";
   const { data: access } = useQuery({ ...businessAccessQuery(businessId), enabled: !!businessId });
   const may = (item: NavItem) =>
-    !item.needs || !businessId || !access || access.isOwner || access.permissions.includes(item.needs);
+    !item.needs || !businessId || !access || access.isOwner || (item.needs !== "owner" && access.permissions.includes(item.needs));
   // On a phone the rows are one strip: it shows the page you are on, however far along that is.
   const strip = useRef<HTMLDivElement>(null);
   useEffect(() => {

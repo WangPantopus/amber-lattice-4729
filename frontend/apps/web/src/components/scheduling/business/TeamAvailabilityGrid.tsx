@@ -26,6 +26,7 @@ import {
   Skeleton,
 } from "./ui";
 import AssignmentSection from "./AssignmentSection";
+import AccessNeeded from "@/components/scheduling/AccessNeeded";
 import { useBusinessOwner } from "./owner";
 import {
   coverageFromFreeByMember,
@@ -168,6 +169,23 @@ export default function TeamAvailabilityGrid() {
 
   if (biz.loading || (loading && owner)) {
     return <TeamSkeleton switcher={biz.options.length > 1} />;
+  }
+
+  if (biz.problem) {
+    return (
+      <div className="mx-auto max-w-2xl">
+        <Header
+          options={biz.options}
+          activeId={null}
+          onSwitch={biz.setActiveId}
+        />
+        <AccessNeeded
+          problem={biz.problem}
+          onRetry={biz.retry}
+          above={biz.options.length > 0}
+        />
+      </div>
+    );
   }
 
   if (biz.unavailable || !owner) {

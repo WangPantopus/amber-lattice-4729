@@ -46,6 +46,7 @@ import {
 import { decodeError } from "@/components/scheduling/decodeError";
 import ShareLink from "@/components/scheduling/ShareLink";
 import ErrorState from "@/components/ui/ErrorState";
+import AccessNeeded from "@/components/scheduling/AccessNeeded";
 import { toast } from "@/components/ui/toast-store";
 import { webFeatureFlags } from "@/lib/featureFlags";
 import { useHubOwners } from "./owners";
@@ -678,6 +679,9 @@ function BusinessOnboarding({
   const [seated, setSeated] = useState<Set<string>>(new Set());
   const [confirmMode, setConfirmMode] = useState<"auto" | "approve">("approve");
   const [submitting, setSubmitting] = useState(false);
+  // Without the business's own page there is nothing to set up: the steps don't stand there empty.
+  const [problem, setProblem] = useState<"refused" | string | null>(null);
+  const [attempt, setAttempt] = useState(0);
 
   useEffect(() => {
     let cancelled = false;
@@ -696,14 +700,15 @@ function BusinessOnboarding({
         setTeam(list);
         setSeated(new Set(list.map((m) => m.userId)));
       } catch (err) {
-        if (!cancelled)
-          toast.error(decodeError(err).message || "Couldn’t load business");
+        if (cancelled) return;
+        const refused = (err as { statusCode?: number } | null)?.statusCode === 403;
+        setProblem(refused ? "refused" : decodeError(err).message || "Couldn’t load business");
       }
     })();
     return () => {
       cancelled = true;
     };
-  }, [owner, ownerId]);
+  }, [owner, ownerId, attempt]);
 
   const slugOk =
     slugStatus === "available" || (!!ownedSlug && slug === ownedSlug);
@@ -754,6 +759,18 @@ function BusinessOnboarding({
       setSubmitting(false);
     }
   };
+
+  if (problem) {
+    const again = () => {
+      setProblem(null);
+      setAttempt((n) => n + 1);
+    };
+    return problem === "refused" ? (
+      <AccessNeeded problem="refused" onRetry={again} />
+    ) : (
+      <ErrorState message={problem} onRetry={again} />
+    );
+  }
 
   if (done) {
     return (
