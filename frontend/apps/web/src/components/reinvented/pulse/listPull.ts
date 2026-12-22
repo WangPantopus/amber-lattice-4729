@@ -7,7 +7,7 @@
 // (`data-pull`: `touch-action` in pulse.css). Taking the touches as they come was not enough in Safari, which reports the
 // smallest wobble of a finger (Chrome doesn't): held back from its first move, a tap that wobbled got no click; held back once
 // it was clearly a drag, Safari's own scroll had often begun too, and the list went twice as far as the finger. A drag
-// sideways on a strip, and one on a control that is dragged itself, stay the browser's or the control's.
+// sideways on a strip, and one on a field being written in, stay the browser's.
 
 /** How long a pause before letting go counts as no fling, in milliseconds. */
 const PAUSE_MS = 90;
@@ -29,18 +29,18 @@ export interface PullSheet {
   letGo(offset: number, speed: number): void;
 }
 
-/** A control that is dragged itself: a slider, the field being written in, or anything that keeps its touches from the browser. */
+/** What takes every drag itself: the field being written in, or anything that keeps its touches from the browser. */
 function dragsItself(target: EventTarget | null, list: HTMLElement): boolean {
   for (let el = target instanceof Element ? target : null; el && el !== list; el = el.parentElement) {
-    if (el.matches('input[type="range"], [role="slider"], input:focus, textarea:focus, [contenteditable="true"]:focus')) return true;
+    if (el.matches('input:focus:not([type="range"]), textarea:focus, [contenteditable="true"]:focus')) return true;
     if (getComputedStyle(el).touchAction === 'none') return true;
   }
   return false;
 }
-/** Where a drag sideways does something: a strip that scrolls ("Alive right now"), or a video's or a sound's own controls. */
+/** Where a drag sideways does something: a strip that scrolls ("Alive right now"), a slider, a video's or a sound's controls. */
 function inStrip(target: EventTarget | null, list: HTMLElement): boolean {
   for (let el = target instanceof Element ? target : null; el && el !== list; el = el.parentElement) {
-    if (el.matches('video[controls], audio')) return true;
+    if (el.matches('input[type="range"], [role="slider"], video[controls], audio')) return true;
     if (el.scrollWidth > el.clientWidth + 1 && /auto|scroll/.test(getComputedStyle(el).overflowX)) return true;
   }
   return false;
@@ -51,7 +51,7 @@ function inStrip(target: EventTarget | null, list: HTMLElement): boolean {
  * its moves listened to, so an open list scrolls as the browser has it. `off` lets everything go.
  */
 export function pullList(list: HTMLElement, sheet: PullSheet): { arm(on: boolean): void; off(): void } {
-  let touch: { id: number; x: number; y: number; strip: boolean; on: boolean; base: number; top: number; at: number; trail: { y: number; t: number }[] } | null = null;
+  let touch: { id: number; from: EventTarget | null; x: number; y: number; strip: boolean; on: boolean; base: number; top: number; at: number; trail: { y: number; t: number }[] } | null = null;
   let glide = 0;
   // Until when a click is the end of a drag, not a tap; and whether this touch only stopped a glide.
   let swallow = 0;
@@ -87,7 +87,7 @@ export function pullList(list: HTMLElement, sheet: PullSheet): { arm(on: boolean
     touch = null;
     if (base == null || e.touches.length !== 1 || dragsItself(e.target, list)) return;
     const t = e.touches[0];
-    touch = { id: t.identifier, x: t.clientX, y: t.clientY, strip: inStrip(e.target, list), on: false, base, top: list.scrollTop, at: list.scrollTop, trail: [] };
+    touch = { id: t.identifier, from: e.target, x: t.clientX, y: t.clientY, strip: inStrip(e.target, list), on: false, base, top: list.scrollTop, at: list.scrollTop, trail: [] };
     follow(e.target);
   };
   // A touch stays with what it began on, in the page or not: when its row leaves the list (read again meanwhile), nothing
@@ -128,6 +128,8 @@ export function pullList(list: HTMLElement, sheet: PullSheet): { arm(on: boolean
       }
       e.preventDefault();
       g.on = true;
+      // The press ends here, as it does when the browser's own scroll begins: a Live Photo held under the finger would play.
+      if (!g.strip) g.from?.dispatchEvent(new PointerEvent('pointercancel', { bubbles: true, pointerType: 'touch' }));
       // From where the finger is now, so nothing jumps by the slop.
       g.y = t.clientY;
       g.top = g.at = list.scrollTop;
