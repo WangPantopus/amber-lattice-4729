@@ -17,6 +17,8 @@ struct PunchCardSetupView: View {
     /// The Duo's fold where it runs down the screen (held sideways): the card ends at it, its settings start past it.
     @State private var hinge: PlaceHinge?
     @State private var asksToDiscard = false
+    @Environment(\.isOpenedBesideList) private var isOpenedBesideList
+    @Environment(\.besideList) private var besideList
     private let onBack: @MainActor () -> Void
 
     init(businessId: String, onBack: @escaping @MainActor () -> Void) {
@@ -49,6 +51,9 @@ struct PunchCardSetupView: View {
             from: WideLayout.isBigScreen && !typeSize.isAccessibilitySize ? WideLayout.minimumScreenWidth : .infinity
         )
         .swipeBackDisabled(holdsChanges)
+        // Beside the rows of Loyalty & Offers: its row says how the card stands.
+        .hasUnsavedChanges(holdsChanges)
+        .onChange(of: model.saves) { _, _ in besideList?.itemChanged() }
         .discardQuestion(isPresented: $asksToDiscard, discard: onBack)
         .accessibilityIdentifier("punchCardSetup")
     }
@@ -89,9 +94,11 @@ struct PunchCardSetupView: View {
         }
     }
 
-    /// The window holds the card beside its settings (the shared rule).
+    /// The window holds the card beside its settings (the shared rule); beside a list, where they are the second and the
+    /// third column, they want more room.
     private var isWide: Bool {
         WideLayout.splits(width: width, dynamicTypeSize: typeSize)
+            && (!isOpenedBesideList || width >= ListBesideDetailWidth.minimumDetailWithPanel)
     }
 
     /// The card's side: up to the Duo's fold, else two fifths of the window, and what the settings don't need in a very

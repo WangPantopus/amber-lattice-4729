@@ -37,7 +37,7 @@ public struct BusinessLegalView: View {
         content
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
             .background(Theme.Color.appBg)
-            .navigationTitle("Legal & verification")
+            .navigationTitleUnlessBesideList("Legal & verification")
             .navigationBarTitleDisplayMode(.inline)
             .offlineBanner(isOffline: !NetworkMonitor.shared.isOnline)
             .accessibilityIdentifier("businessLegal.screen")
@@ -47,6 +47,8 @@ public struct BusinessLegalView: View {
             .onDisappear { viewModel.clearSensitive() }
             // On a big screen the menu is one tap away: it asks before details being typed are dropped.
             .swipeBackDisabled(WideLayout.isBigScreen && viewModel.hasUnsavedDetails)
+            // Beside the rows of "Activity & legal", another row and Back ask as well.
+            .hasUnsavedChanges(viewModel.hasUnsavedDetails)
             .fileImporter(
                 isPresented: $showsFilePicker,
                 allowedContentTypes: evidenceUploadTypes,

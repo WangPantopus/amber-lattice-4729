@@ -11,6 +11,7 @@ import SwiftUI
 public struct BusinessActivityLogView: View {
     @State private var viewModel: BusinessActivityLogViewModel
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    @Environment(\.isOpenedBesideList) private var isOpenedBesideList
     @State private var width: CGFloat = 0
     @State private var hinge: PlaceHinge?
 
@@ -29,7 +30,9 @@ public struct BusinessActivityLogView: View {
     /// resizing keeps its place.
     private var columns: some View {
         let allowed = WideLayout.isBigScreen && !dynamicTypeSize.isAccessibilitySize
-        let beside = allowed && width >= ListBesideDetailWidth.minimumScreenWidth && !isAlone
+        // Beside the rows of "Activity & legal" the filters would be a third column: they want more room there.
+        let least = isOpenedBesideList ? ListBesideDetailWidth.minimumDetailWithPanel : ListBesideDetailWidth.minimumScreenWidth
+        let beside = allowed && width >= least && !isAlone
         return HStack(spacing: Spacing.s0) {
             if beside {
                 BusinessActivityFilterColumn(viewModel: viewModel)
@@ -49,7 +52,7 @@ public struct BusinessActivityLogView: View {
         .background(Theme.Color.appBg)
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
         .readsPlaceHinge($hinge)
-        .readableColumnWidens(from: allowed ? ListBesideDetailWidth.minimumScreenWidth : .infinity)
+        .readableColumnWidens(from: allowed ? least : .infinity)
         .onChange(of: beside, initial: true) { _, beside in viewModel.showsFilters = beside }
     }
 

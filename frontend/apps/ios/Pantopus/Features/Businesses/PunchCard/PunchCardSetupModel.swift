@@ -27,6 +27,8 @@ final class PunchCardSetupModel {
     private(set) var isSaving = false
     private(set) var error: String?
     var toast: ToastMessage?
+    /// How often it was saved since it was opened: the row beside it reads how the card stands again.
+    private(set) var saves = 0
 
     // What is on the form.
     var isOn = true
@@ -140,6 +142,7 @@ final class PunchCardSetupModel {
                 LoyaltyEndpoints.save(businessId: businessId, body: body), api: api
             )
             take(answer)
+            saves += 1
             toast = ToastMessage(text: isOn ? "Your punch card is on." : "Saved. Your punch card is off.", kind: .success)
         } catch let failure as StorefrontFailure {
             error = BusinessOrdersViewModel.words(for: failure, or: "Couldn't save your punch card. Try again.")
