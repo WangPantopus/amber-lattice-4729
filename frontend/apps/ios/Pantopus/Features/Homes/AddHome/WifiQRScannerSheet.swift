@@ -209,6 +209,7 @@ final class WifiQRScannerController: UIViewController,
     override func viewDidLayoutSubviews() {
         super.viewDidLayoutSubviews()
         previewLayer.frame = view.bounds
+        previewLayer.turnsWithScreen(of: view)
     }
 
     deinit {
@@ -243,6 +244,11 @@ final class WifiQRScannerController: UIViewController,
             session.commitConfiguration()
             isConfigured = true
             session.startRunning()
+            // The preview's connection exists now: turn it to the screen as it is.
+            DispatchQueue.main.async { [weak self] in
+                guard let self else { return }
+                previewLayer.turnsWithScreen(of: view)
+            }
         }
     }
 

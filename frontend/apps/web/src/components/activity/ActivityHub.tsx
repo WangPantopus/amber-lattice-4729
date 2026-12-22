@@ -5,20 +5,22 @@ import dynamic from 'next/dynamic';
 import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { AlertCircle, ArrowLeft, CalendarCheck, FileText, Gift, ShoppingBag } from 'lucide-react';
+import { AlertCircle, ArrowLeft, CalendarCheck, ChevronRight, FileText, Gift, Ticket } from 'lucide-react';
 import { getAuthToken, storefrontOrders } from '@pantopus/api';
 import { apiError } from '@/components/money/money';
 import { TRANSACTIONS_KEY } from '@/components/money/useToPay';
+import { useChosenInSight } from '@/hooks/useChosenInSight';
 import { useSocketEvent } from '@/hooks/useSocket';
-import { doorwayHref } from '@/lib/doorway';
 import { isLaunchCutPath, webFeatureFlags } from '@/lib/featureFlags';
 import { ACTIVITY_TABS, activityHref, isActivityTab, type ActivityTab, type HistoryView } from '@/lib/activityHub';
+import { requestQuoteIds, useMyDispatches } from '@/lib/dispatch';
 import MyDispatches from '@/components/dispatch/MyDispatches';
 import MyThings from '@/components/dispatch/goods/MyThings';
 import { ORDERS_KEY } from '@/components/storefront/useOrders';
 import { HEADING, More, reviewAsks, rowsOf, Spinner, TransactionRow, useTransactions, type Item } from './transactions';
 import OrdersList, { OrderRow, useMyOrdersList } from './OrdersList';
 import RewardsList from './RewardsList';
+import WarmEmpty from './WarmEmpty';
 import { useActiveSummary } from './useActiveSummary';
 
 const ReviewSheet = dynamic(() => import('@/components/reviews/ReviewSheet'), { ssr: false });
@@ -34,23 +36,6 @@ const SchedulingOwnerProvider = dynamic(
 // and "Rewards" (Phase C1); their old addresses open the matching segment (lib/activityHub.ts, the middleware).
 
 type Review = (item: Item, stars: number) => void;
-
-/** One warm card instead of an empty list, with the two things a person can do from here (spec 2.4). */
-function WarmEmpty({ title, body, icon: Icon = ShoppingBag, testId }: { title: string; body: string; icon?: typeof ShoppingBag; testId?: string }) {
-  return (
-    <div className="rounded-2xl border border-app-border bg-app-surface px-6 py-10 text-center" data-testid={testId ?? 'activity-empty'}>
-      <span className="mx-auto mb-3 flex h-12 w-12 items-center justify-center rounded-2xl bg-app-business-bg text-app-business" aria-hidden>
-        <Icon className="h-6 w-6" />
-      </span>
-      <p className="text-base font-semibold text-app-text">{title}</p>
-      <p className="mx-auto mt-1 max-w-md text-sm text-app-text-secondary">{body}</p>
-      <div className="mx-auto mt-5 grid max-w-md gap-2 sm:grid-cols-2">
-        <Link href={doorwayHref()} className="rounded-xl bg-emerald-600 px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-emerald-700">Explore local shops &amp; services</Link>
-        <Link href="/app/wallet" className="rounded-xl border border-app-border bg-app-surface px-4 py-2.5 text-sm font-semibold text-app-text transition hover:bg-app-hover">Pay or request money</Link>
-      </div>
-    </div>
-  );
-}
 
 function SomeFailed({ onRetry }: { onRetry: () => void }) {
   return (
@@ -71,47 +56,56 @@ function LoadFailed({ error, onRetry }: { error: unknown; onRetry: () => void })
   );
 }
 
-/** Active: what waits for the person, orders on their way, their requests and things, and what is coming up. */
+/** Active: pickup orders, the person's requests and things, what waits for them, and what is coming up (the same order on the three apps). */
 function ActiveSegment({ signedIn, onReview }: { signedIn: boolean; onReview: Review }) {
   const waiting = useTransactions('action_needed', { filter: 'action_needed' }, signedIn);
   const upcoming = useTransactions('upcoming', { filter: 'upcoming' }, signedIn);
   const { list: orderList, active } = useMyOrdersList(signedIn);
-  const [requestRows, setRequestRows] = useState(0);
-  const [thingRows, setThingRows] = useState(0);
-  const needs = rowsOf(waiting.data?.pages);
+  // Null while they are still read.
+  const [requestRows, setRequestRows] = useState<number | null>(null);
+  const [thingRows, setThingRows] = useState<number | null>(null);
+  // A quote that belongs to one of their requests, waiting or accepted, is on the request's own row, never here as well.
+  const requests = useMyDispatches(signedIn);
+  const ofRequests = requestQuoteIds(requests.list);
+  const byItself = (item: Item) => item.kind !== 'quote' || (requests.known && !ofRequests.has(item.id));
+  const answers = rowsOf(waiting.data?.pages);
+  const needs = answers.filter(byItself);
   const needKeys = new Set(needs.map((item) => item.key));
-  const coming = rowsOf(upcoming.data?.pages).filter((item) => !needKeys.has(item.key));
+  const coming = rowsOf(upcoming.data?.pages).filter((item) => byItself(item) && !needKeys.has(item.key));
   const asks = reviewAsks([...needs, ...coming]);
-  const more = waiting.data?.pages[0]?.action_needed_count ?? needs.length;
+  const more = (waiting.data?.pages[0]?.action_needed_count ?? answers.length) - (answers.length - needs.length);
   // An older server has no orders (404): that part is simply not there.
   const ordersFailed = orderList.isError && (orderList.error as { statusCode?: number } | null)?.statusCode !== 404;
   const failed = waiting.isError || upcoming.isError || ordersFailed;
   const retry = () => { void waiting.refetch(); void upcoming.refetch(); void orderList.refetch(); };
-  const loading = waiting.isPending || upcoming.isPending || (orderList.isPending && !orderList.isError);
-  const nothing = needs.length === 0 && coming.length === 0 && active.length === 0 && requestRows === 0 && thingRows === 0;
+  const loading = waiting.isPending || upcoming.isPending || (orderList.isPending && !orderList.isError) || requestRows === null || thingRows === null;
+  // A first page of only their requests' quotes still has the rest behind "Show more".
+  const waits = needs.length > 0 || (requests.known && waiting.hasNextPage);
+  const comes = coming.length > 0 || (requests.known && upcoming.hasNextPage);
+  const nothing = !waits && !comes && active.length === 0 && !requestRows && !thingRows;
 
   return (
     <>
       {failed && !(waiting.data || upcoming.data || orderList.data) && !loading ? (
         <LoadFailed error={waiting.error || upcoming.error || orderList.error} onRetry={retry} />
       ) : failed ? <SomeFailed onRetry={retry} /> : null}
-      {needs.length > 0 && (
-        <section className="mb-6" data-testid="needs-you">
-          <h2 className={HEADING}>Waiting for you · {more}</h2>
-          <ul className="space-y-2">{needs.map((item) => <TransactionRow key={item.key} item={item} onReview={asks.has(item.key) ? onReview : null} />)}</ul>
-          {waiting.hasNextPage && <More busy={waiting.isFetchingNextPage} onClick={() => void waiting.fetchNextPage()} />}
-        </section>
-      )}
       {active.length > 0 && (
-        <section className="mb-6" data-testid="activity-orders-on-the-way">
-          <h2 className={HEADING}>On the way</h2>
+        <section className="mb-6" data-testid="activity-pickup-orders">
+          <h2 className={HEADING}>Pickup orders</h2>
           <ul className="space-y-2">{active.map((order) => <OrderRow key={order.id} order={order} />)}</ul>
         </section>
       )}
       {/* "What do you need?" requests (Track A) and "Your things" (2C): nothing while off or none. */}
       <MyDispatches enabled={signedIn} onRows={setRequestRows} />
       <MyThings enabled={signedIn} onRows={setThingRows} />
-      {coming.length > 0 && (
+      {waits && (
+        <section className="mb-6" data-testid="needs-you">
+          <h2 className={HEADING}>Waiting for you · {more}</h2>
+          <ul className="space-y-2">{needs.map((item) => <TransactionRow key={item.key} item={item} onReview={asks.has(item.key) ? onReview : null} />)}</ul>
+          {waiting.hasNextPage && <More busy={waiting.isFetchingNextPage} onClick={() => void waiting.fetchNextPage()} />}
+        </section>
+      )}
+      {comes && (
         <section className="mb-6" data-testid="activity-coming-up">
           <h2 className={HEADING}>Coming up</h2>
           <ul className="space-y-2">{coming.map((item) => <TransactionRow key={item.key} item={item} onReview={asks.has(item.key) ? onReview : null} />)}</ul>
@@ -125,26 +119,41 @@ function ActiveSegment({ signedIn, onReview }: { signedIn: boolean; onReview: Re
   );
 }
 
+/** The person's session packages, with the credits left on them, over the list. */
+function SessionPackagesRow() {
+  if (isLaunchCutPath('/app/scheduling/my-packages')) return null;
+  return (
+    <Link href="/app/scheduling/my-packages" className="mb-5 flex min-h-[48px] items-center gap-3 rounded-2xl border border-app-border bg-app-surface px-4 py-3 transition hover:bg-app-hover" data-testid="activity-packages">
+      <Ticket className="h-[18px] w-[18px] shrink-0 text-emerald-600" aria-hidden />
+      <span className="min-w-0 flex-1 text-sm font-semibold text-app-text">Session packages</span>
+      <ChevronRight className="h-4 w-4 shrink-0 text-app-text-muted" aria-hidden />
+    </Link>
+  );
+}
+
 /** Bookings: the scheduling list while scheduling is open on this build; otherwise the bookings and packages Phase A lists. */
 function BookingsSegment({ signedIn, onReview }: { signedIn: boolean; onReview: Review }) {
   const schedulingOpen = webFeatureFlags.scheduling && !isLaunchCutPath('/app/scheduling/my-bookings');
   const list = useTransactions('bookings', { filter: 'all', kind: ['booking', 'package'] }, signedIn && !schedulingOpen);
+  const nothing = <WarmEmpty icon={CalendarCheck} title="No bookings yet" body="Book a service on a business’s page; your bookings and session packages show up here." />;
   if (schedulingOpen) {
     return (
-      <SchedulingOwnerProvider>
-        <MyBookingsList />
-      </SchedulingOwnerProvider>
+      <>
+        <SessionPackagesRow />
+        <SchedulingOwnerProvider>
+          <MyBookingsList nothing={nothing} />
+        </SchedulingOwnerProvider>
+      </>
     );
   }
   const items = rowsOf(list.data?.pages);
   const asks = reviewAsks(items);
   if (list.isPending) return <Spinner />;
   if (list.isError && !list.data) return <LoadFailed error={list.error} onRetry={() => void list.refetch()} />;
-  if (items.length === 0) {
-    return <WarmEmpty icon={CalendarCheck} title="No bookings yet" body="Book a service on a business’s page; your bookings and session packages show up here." />;
-  }
+  if (items.length === 0) return <><SessionPackagesRow />{nothing}</>;
   return (
     <section data-testid="activity-bookings">
+      <SessionPackagesRow />
       <ul className="space-y-2">{items.map((item) => <TransactionRow key={item.key} item={item} onReview={asks.has(item.key) ? onReview : null} />)}</ul>
       {list.hasNextPage && <More busy={list.isFetchingNextPage} onClick={() => void list.fetchNextPage()} />}
     </section>
@@ -152,7 +161,7 @@ function BookingsSegment({ signedIn, onReview }: { signedIn: boolean; onReview: 
 }
 
 const HISTORY: { key: HistoryView; label: string; query: Parameters<typeof useTransactions>[1]; empty: [string, string] }[] = [
-  { key: 'receipts', label: 'Receipts', query: { filter: 'receipts' }, empty: ['No receipts yet', 'Every payment to a business leaves its receipt here.'] },
+  { key: 'receipts', label: 'Receipts', query: { filter: 'receipts' }, empty: ['No receipts yet', 'Bills, bookings and quotes you pay leave their receipt here. For a pickup order, open it under Orders.'] },
   { key: 'quotes', label: 'Quotes', query: { filter: 'all', kind: ['quote'] }, empty: ['No quotes yet', 'Ask a business for a quote on its page; it answers here and in your chat.'] },
   { key: 'all', label: 'Everything', query: { filter: 'all' }, empty: ['Nothing here yet', 'When you pay a business, book one, or get a quote or an invoice, it shows up here.'] },
 ];
@@ -165,17 +174,17 @@ function isHistoryView(value: string | null): value is HistoryView {
 function ReceiptsSegment({ signedIn, view, onView, onReview }: { signedIn: boolean; view: HistoryView; onView: (view: HistoryView) => void; onReview: Review }) {
   const shown = HISTORY.find((v) => v.key === view)!;
   const list = useTransactions(view === 'receipts' ? 'receipts' : view === 'quotes' ? 'quotes' : 'all', shown.query, signedIn);
-  const [requestRows, setRequestRows] = useState(0);
-  const [thingRows, setThingRows] = useState(0);
+  const [requestRows, setRequestRows] = useState<number | null>(null);
+  const [thingRows, setThingRows] = useState<number | null>(null);
   const items = rowsOf(list.data?.pages);
   const asks = reviewAsks(items);
   // Requests list on Everything and Quotes, Your things on Everything: only there do they stand in for the empty card.
-  const standIns = ((view === 'all' || view === 'quotes') && requestRows > 0) || (view === 'all' && thingRows > 0);
+  const standIns = [...(view === 'receipts' ? [] : [requestRows]), ...(view === 'all' ? [thingRows] : [])];
 
   let body: ReactNode;
   if (list.isPending) body = <Spinner />;
   else if (list.isError && !list.data) body = <LoadFailed error={list.error} onRetry={() => void list.refetch()} />;
-  else if (items.length === 0) body = standIns ? null : <WarmEmpty icon={FileText} title={shown.empty[0]} body={shown.empty[1]} />;
+  else if (items.length === 0) body = standIns.some(Boolean) ? null : standIns.includes(null) ? <Spinner /> : <WarmEmpty icon={FileText} title={shown.empty[0]} body={shown.empty[1]} />;
   else {
     body = (
       <>
@@ -252,6 +261,7 @@ function HubContent({ initialTab }: { initialTab?: ActivityTab }) {
   }, []);
   useEffect(() => { if (!named && chosen) write(chosen); }, [named, chosen, write]);
 
+  const segments = useChosenInSight(tab);
   const [reviewing, setReviewing] = useState<{ item: Item; stars: number } | null>(null);
   const review = useCallback<Review>((item, stars) => setReviewing({ item, stars }), []);
 
@@ -272,7 +282,7 @@ function HubContent({ initialTab }: { initialTab?: ActivityTab }) {
         <button aria-label="Back" onClick={() => router.back()} className="rounded-lg p-1.5 transition hover:bg-app-hover"><ArrowLeft className="h-5 w-5 text-app-text" /></button>
         <h1 className="text-xl font-bold text-app-text">Orders, bookings &amp; rewards</h1>
       </div>
-      <div className="mb-5 flex gap-2 overflow-x-auto" role="tablist" aria-label="What to show" data-testid="activity-segments">
+      <div ref={segments} className="mb-5 flex gap-2 overflow-x-auto" role="tablist" aria-label="What to show" data-testid="activity-segments">
         {ACTIVITY_TABS.map((t) => (
           <button key={t.key} type="button" role="tab" aria-selected={tab === t.key} onClick={() => write(t.key)} data-testid={`activity-tab-${t.key}`}
             className={`h-9 shrink-0 rounded-full border px-4 text-sm font-semibold transition ${tab === t.key ? 'border-emerald-600 bg-emerald-600 text-white' : 'border-app-border bg-app-surface text-app-text hover:bg-app-hover'}`}>

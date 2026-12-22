@@ -1,20 +1,29 @@
 /**
  * The Home Money Check's appeal packet: a short PDF an owner files with themselves in charge. It puts the county's own
- * figures for their home in one place, beside similar homes on the street (propertyRecords/similarHomes.js), with how
- * their state says a value is reviewed (data/appealPrograms.js), the steps, and a worksheet for the homes they look up.
+ * figures for their home in one place, beside similar homes (propertyRecords/similarHomes.js), with how their state says a
+ * value is reviewed (data/appealPrograms.js), the steps, and a worksheet for the homes they look up.
+ *
+ * What it rests on is what the state's own boards go by (`evidence` in the appeal table):
+ *   - county_values (Texas): the county's values of similar homes on the street, a ground of their own there;
+ *   - sales (Washington): what similar homes nearby sold for, closest to the day the county's value is for. The county's
+ *     values of other homes come last, on a page of their own, as background the boards don't count;
+ *   - a state whose pages don't say gets no packet.
  *
  * Honesty rules:
  *   - facts from the county's record and the state's own page only: never "you should appeal", never a saving;
  *   - Pantopus does not file for anyone or act for them, and the packet says so on every page;
  *   - the PDF lists the similar homes by parcel number, living area, year built and county value, because a review
  *     board asks for specific homes and these are the county's public record (the founder's decision of November 10,
- *     2026). Never a street address or an owner's name, and never on a screen: the page and the card keep to the
- *     count, the typical figure and the range;
+ *     2026), and in Washington the ones that sold by parcel number, sale date and price as well. Never a street address
+ *     or an owner's name, and never on a screen: the page and the card keep to the count, the typical figure and the
+ *     range, and for sales to how many there are and how far the county's value is from their typical price;
  *   - the owner's own home is named in full (address, parcel number): it is their document about their home.
  *
  * Who gets it: the Home's confirmed owner, in a county on the switch file's `appeal_packet` list (router.js), for a
- * home the county values above similar homes, in a state with an entry in the appeal table. Off everywhere until the
- * founder switches a county on. Every word a person reads is in this file, for one read by a lawyer.
+ * home the county values above similar homes, in a state whose own pages say what its boards go by. Where they go by sales,
+ * only a home with at least three of them, that point to a lower value: the rest would be paying for evidence against
+ * themselves. Off everywhere until the founder switches a county on. Every word a person reads is in this file and the
+ * appeal table, for one read by a lawyer.
  *
  * It costs PRICE_CENTS, once for a Home and a county value year, paid on the web through Stripe Checkout (the founder's
  * decision of November 10, 2026). A purchase is a row in "AppealPacketPurchase", written only after Stripe itself says
@@ -33,6 +42,8 @@ const { stateCode } = require('./propertyRecords/addressKey');
 const { appealForState, CHECKED_AT } = require('../data/appealPrograms');
 
 const HOME_COLUMNS = 'id, address, address2, city, state, zipcode, niche_data';
+// How long the packet's own page and PDF wait for the index. The money page's card waits no longer than any card.
+const OWN_WAIT_MS = 5000;
 const STATE_NAMES = { FL: 'Florida', TX: 'Texas', WA: 'Washington' };
 const PRICE_CENTS = 2900;
 const CURRENCY = 'usd';
@@ -50,34 +61,48 @@ const count = (n) => (positive(n) ? Math.round(n).toLocaleString('en-US') : null
 const text = (value) => (typeof value === 'string' && value.trim() ? value.trim() : null);
 const longDay = (iso) => homeRecords.dateLabel(String(iso || '').slice(0, 10));
 
+/** Whether the packet rests on what similar homes sold for, rather than on the county's values of them. */
+const restsOnSales = ({ appeal }) => appeal.evidence.goes_by === 'sales';
+
 /**
- * What a packet would hold for this Home, or why there is none.
+ * What a packet would hold for this Home, or why there is none. A packet that could be made but isn't offered, because its
+ * figures wouldn't help an owner, comes back whole with `ok: false`.
  * @param {object} home  The Home's row (HOME_COLUMNS)
- * @returns {Promise<{ ok: true, home, copy, found, appeal, state } | { ok: false, reason: string }>}
+ * @param {object} [options]
+ * @param {boolean} [options.list]    also the similar homes and sales themselves, to print the PDF
+ * @param {number} [options.waitMs]   how long to wait for the index
+ * @returns {Promise<{ ok: true, home, copy, found, appeal, state } | { ok: false, reason: string, found?: object }>}
  */
-async function facts(home, { list = false } = {}) {
+async function facts(home, { list = false, waitMs } = {}) {
   const copy = home ? await homeRecords.liveCopy(home) : null;
   if (!copy || !router.appealPacketFor(copy.jurisdiction)) return { ok: false, reason: 'off' };
-  // The similar homes themselves are read only to print the PDF.
-  const found = await similarHomes.forHome(home, copy, list ? { list: true } : undefined);
-  if (!found) return { ok: false, reason: 'no_comparison' };
-  if (found.stance !== 'above') return { ok: false, reason: 'not_above' };
   const state = stateCode(home.state);
   const appeal = appealForState(state);
-  if (!appeal) return { ok: false, reason: 'no_state' };
-  return { ok: true, home, copy, found, appeal, state };
+  if (!appeal?.evidence) return { ok: false, reason: 'no_state' };
+  const packet = { ok: true, home, copy, appeal, state };
+  packet.found = await similarHomes.forHome(home, copy, { list, sales: restsOnSales(packet), waitMs });
+  if (!packet.found) return { ok: false, reason: 'no_comparison' };
+  if (restsOnSales(packet) && !packet.found.sales) return { ok: false, reason: 'no_sales' };
+  if (packet.found.stance !== 'above') return { ...packet, ok: false, reason: 'not_above' };
+  if (restsOnSales(packet) && !packet.found.sales.points_lower) return { ...packet, ok: false, reason: 'sales_not_lower' };
+  return packet;
+}
+
+/** Someone who bought the packet for this county value year keeps it when a later file's figures would no longer offer it. */
+async function keptIfBought(packet, userId) {
+  return !packet.ok && packet.found && await purchased(packet, userId) ? { ...packet, ok: true } : packet;
 }
 
 /**
  * The packet for one person asking about one Home: only its confirmed owner gets past `not_owner`.
- * @returns {Promise<{ ok: true, ... } | { ok: false, reason: 'not_owner'|'off'|'no_comparison'|'not_above'|'no_state' }>}
+ * @returns {Promise<{ ok: true, ... } | { ok: false, reason: string }>}  `reason`: not_owner, or one of facts' own
  */
 async function forOwner(homeId, userId, options) {
   const access = await checkHomePermission(homeId, userId, 'home.view');
   if (!access.hasAccess || !access.isOwner) return { ok: false, reason: 'not_owner' };
   const { data: home, error } = await supabaseAdmin.from('Home').select(HOME_COLUMNS).eq('id', homeId).maybeSingle();
   if (error) throw new Error(`Home read failed: ${error.message}`);
-  return facts(home, options);
+  return keptIfBought(await facts(home, { waitMs: OWN_WAIT_MS, ...options }), userId);
 }
 
 // ─── Buying it ─────────────────────────────────────────────────────────────
@@ -114,7 +139,7 @@ async function checkout(packet, userId, requestId) {
       price_data: {
         currency: CURRENCY,
         unit_amount: PRICE_CENTS,
-        product_data: { name: TITLE, description: CHECKOUT_DESCRIPTION },
+        product_data: { name: TITLE, description: restsOnSales(packet) ? SALES_CHECKOUT_DESCRIPTION : CHECKOUT_DESCRIPTION },
       },
     }],
     success_url: `${page}?packet_session={CHECKOUT_SESSION_ID}`,
@@ -185,11 +210,15 @@ async function stripeChargeChanged(object, connectedAccount) {
 
 const TITLE = 'Property value review packet';
 const CHECKOUT_DESCRIPTION = 'A PDF for one home and one county value year, to file yourself: the home in the county\'s records, similar homes on its street, and how the state reviews a value. Information, not tax or legal advice. Pantopus does not file for you.';
+const SALES_CHECKOUT_DESCRIPTION = 'A PDF for one home and one county value year, to file yourself: the home in the county\'s records, recent sales of similar homes nearby, and how the state reviews a value. Information, not tax or legal advice. Pantopus does not file for you.';
 const NOT_ADVICE = 'Information, not tax or legal advice. You file any petition yourself; Pantopus does not file for you or represent you.';
 
 const FOOTER = 'Pantopus · Information, not tax or legal advice. You file it yourself; Pantopus does not represent you.';
 
-const whatThisIs = (stateName) => `This packet puts the county's own figures for your home in one place, beside similar homes on your street, with how ${stateName} says a value is reviewed. Whether to ask for a review is your decision. You file any petition yourself. Pantopus does not file for you or represent you, and this is information, not tax or legal advice.`;
+const YOUR_DECISION = 'Whether to ask for a review is your decision. You file any petition yourself. Pantopus does not file for you or represent you, and this is information, not tax or legal advice.';
+const whatThisIs = (packet, stateName) => (restsOnSales(packet)
+  ? `This packet puts recent sales of homes like yours in one place, with the county's own figures for your home and how ${stateName} says a value is reviewed. ${YOUR_DECISION}`
+  : `This packet puts the county's own figures for your home in one place, beside similar homes on your street, with how ${stateName} says a value is reviewed. ${YOUR_DECISION}`);
 
 const STEPS = [
   'Find the notice of value the county sent you. The deadline printed on your own notice is the one that counts.',
@@ -198,6 +227,27 @@ const STEPS = [
   'Look up the homes in part 5 on your county assessor\'s public site by parcel number, and check each figure before you rely on it. Boards usually ask for specific homes. Add others like yours in the blank rows.',
   'File the form with the board named in part 3 before the deadline, with a copy of this packet if it helps. Keep a copy of everything you file.',
 ];
+
+// Where boards go by sales. From Washington's appeal page and petition form (data/appealPrograms.js), which ask for each sale's
+// address and lot size too, and for evidence 21 business days before the hearing.
+const SALES_STEPS = (found) => [
+  STEPS[0],
+  'Get the form from the first official page named in part 3, or from your county\'s Board of Equalization. If you bought your home in the last five years, it asks for the price and the date.',
+  STEPS[2],
+  'Look up each sale in part 2 on your county assessor\'s public site by parcel number. Check the price and the date, and write down the address and the lot size: the form asks for them. Leave out any home that isn\'t really like yours, and add others in the blank rows.',
+  `Say what makes each home better or worse than yours, such as its size, its condition or a view, and what that is worth. The board decides what your home would have sold for on ${longDay(found.sales.value_date)}.`,
+  'File the form with the board named in part 3 before the deadline, with parts 1 and 2 if they help, and send the assessor a copy. You can add evidence until 21 business days before the hearing. Keep a copy of everything you file.',
+];
+
+// How the sales were picked (similarHomes.js `sold`, and scripts/property-index/lib/release.cjs comparableSale), since a board may ask.
+const SALES_INTRO = ({ found }) => [
+  `The county's ${found.value_year} value is for ${longDay(found.sales.value_date)}, and boards give the most weight to sales close to that day. Each home below sold within a year of it, the closest first. Each is in the neighborhood the county values your home in (${found.sales.neighborhood}), within 25% of its living area${found.lots ? ', 50% of its lot size' : ''} and 15 years of its age.`,
+  'The county marks sales it doesn\'t take as market value, such as one between family. None of these is marked, and each was of that home alone. Prices under half or over four times the county\'s value of the home sold are left out. The blank rows are for sales you add yourself.',
+];
+const SALES_COLUMNS = ['Parcel number', 'Sale date', 'Sale price', 'Living area (sq ft)', 'Year built', 'Price per sq ft'];
+const SALES_NOTE = 'The prices are as recorded. They are not adjusted for the day of the sale, or for what makes a home better or worse than yours. Bigger homes usually sell for less per square foot.';
+const BOARD_CAN = 'A board can lower a value, keep it or raise it.';
+const BACKGROUND = 'This page is for you, not for the board: leave it out of what you file.';
 
 const HOMES_INTRO = (found, listed) => `The ${found.homes} similar homes on your street that part 2 was worked out from, as the county's record has them${listed < found.homes ? ` (${listed} of them have a parcel number on record)` : ''}. The blank rows are for homes you add yourself.`;
 const HOMES_COLUMNS = ['Parcel number', 'Living area (sq ft)', 'Year built', 'County value', 'Value per sq ft'];
@@ -232,29 +282,58 @@ function recordRows({ copy, found }) {
   ].filter(([, value]) => value);
 }
 
-/** Part 2's rows: the card's own rows, and the difference. */
+/** "12% above", "3% below": how far a figure is from the typical one it is set beside. */
+const apart = (pct) => (pct ? `${Math.abs(pct)}% ${pct > 0 ? 'above' : 'below'}` : 'The same');
+
+/** The county's values of similar homes: the card's own rows, and the difference. */
 function comparisonRows(found) {
   return [
     ...similarHomes.rows(found).map((row) => [row.label, row.value]),
-    ['Difference from the typical similar home', `${found.pct}% above`],
+    ['Difference from the typical similar home', apart(found.pct)],
+  ];
+}
+
+/** What similar homes sold for, for the PDF. */
+function salesRows({ sales, yours_per_sqft: yours }) {
+  return [
+    ['The county\'s value of your home, per square foot', money(yours)],
+    ['Typical price of these sales, per square foot', money(sales.typical_per_sqft)],
+    ['Their range', `${money(sales.low_per_sqft)} – ${money(sales.high_per_sqft)}`],
+    ['The county\'s value, beside their typical price', apart(sales.pct)],
+  ];
+}
+
+/** The same for a screen, which gets no sale's price: how many there are, and how far the county's value is from them. */
+function salesOnScreen({ sales, yours_per_sqft: yours }) {
+  return [
+    ['The county\'s value of this home, per square foot', money(yours)],
+    [`Similar homes nearby that sold within a year of ${longDay(sales.value_date)}`, String(sales.homes)],
+    ['The county\'s value, beside their typical price per square foot', apart(sales.pct)],
   ];
 }
 
 /** What the packet holds, in words for a screen: the same parts the PDF prints. */
 function summary(packet) {
   const stateName = STATE_NAMES[packet.state] || packet.state;
+  const sales = restsOnSales(packet);
   return {
     available: true,
     title: TITLE,
-    lead: whatThisIs(stateName),
-    contents: [
+    lead: whatThisIs(packet, stateName),
+    contents: sales ? [
+      'Your home in the county\'s records',
+      'Recent sales of similar homes nearby, by parcel number, with room to add your own',
+      `How ${stateName} reviews a value, with the state's official pages`,
+      'The steps to file it yourself',
+      'As background, the county\'s values of similar homes on your street, which boards don\'t count',
+    ] : [
       'Your home in the county\'s records',
       'How its value compares with similar homes on your street',
       `How ${stateName} reviews a value, with the state's official page`,
       'The steps to file it yourself',
       'The similar homes, by parcel number, with room to add your own',
     ],
-    rows: comparisonRows(packet.found).map(([label, value], index) => ({ id: `row_${index}`, label, value })),
+    rows: (sales ? salesOnScreen(packet.found) : comparisonRows(packet.found)).map(([label, value], index) => ({ id: `row_${index}`, label, value })),
     source: homeRecords.provenanceOf(packet.copy).label,
     note: NOT_ADVICE,
     file_name: 'pantopus-property-value-review-packet.pdf',
@@ -265,14 +344,21 @@ function summary(packet) {
   };
 }
 
-/** The money page's card for it (`money_cards`): what it is and the one way in, on the web. */
-function card(packet, url) {
+/**
+ * The money page's card for it (`money_cards`), for the Home's confirmed owner: what it is and the one way in, on the web.
+ * Null where there is no packet.
+ */
+async function card(home, url, userId) {
+  const packet = await keptIfBought(await facts(home), userId);
+  if (!packet.ok) return null;
   const stateName = STATE_NAMES[packet.state] || packet.state;
   return {
     id: 'appeal_packet',
     title: 'Appeal packet',
     chip: null,
-    lead: `A document to file yourself: your home in the county's records, how its value compares with similar homes on your street, and how ${stateName} reviews a value.`,
+    lead: restsOnSales(packet)
+      ? `A document to file yourself: recent sales of ${packet.found.sales.homes} homes like yours nearby, your home in the county's records, and how ${stateName} reviews a value.`
+      : `A document to file yourself: your home in the county's records, how its value compares with similar homes on your street, and how ${stateName} reviews a value.`,
     rows: [],
     notes: [`It costs ${PRICE_LABEL}, paid on the web.`, 'Pantopus does not file for you or represent you. This is information, not tax or legal advice.'],
     source: null,
@@ -288,6 +374,7 @@ const FAINT = '#6B7280';
 const BRAND = '#0B5C8A';
 const RULE = '#D1D5DB';
 const PAGE = { size: 'LETTER', margin: 60 };
+const ROW_HEIGHT = 22;
 
 /**
  * @param {object} packet  What `facts` or `forOwner` returned with ok: true
@@ -298,10 +385,11 @@ const PAGE = { size: 'LETTER', margin: 60 };
 function pdf(packet, { now = new Date() } = {}) {
   const { home, copy, found, appeal, state } = packet;
   const stateName = STATE_NAMES[state] || state;
+  const sales = restsOnSales(packet);
   const prepared = longDay(now.toISOString());
   const source = homeRecords.provenanceOf(copy).label;
   return new Promise((resolve, reject) => {
-    const doc = new PDFDocument({ ...PAGE, bufferPages: true, info: { Title: TITLE, Author: 'Pantopus', Subject: 'County value beside similar homes' } });
+    const doc = new PDFDocument({ ...PAGE, bufferPages: true, info: { Title: TITLE, Author: 'Pantopus', Subject: sales ? 'County value beside recent sales of similar homes' : 'County value beside similar homes' } });
     const chunks = [];
     doc.on('data', (chunk) => chunks.push(chunk));
     doc.on('end', () => resolve(Buffer.concat(chunks)));
@@ -331,62 +419,94 @@ function pdf(packet, { now = new Date() } = {}) {
       }
       doc.moveDown(0.3);
     };
+    const newPage = () => { doc.addPage(); doc.y = doc.page.margins.top - 14; };
+    /** A heading, its words (`words` points high) and a whole grid of `rows` stay together: on a new page when this one hasn't the room. */
+    const together = (rows, words) => { if (doc.y > doc.page.height - 60 - (rows + 1) * ROW_HEIGHT - words) newPage(); };
+    const grid = (columns, lines) => {
+      const cell = width / columns.length;
+      const top = doc.y + 4;
+      columns.forEach((name, index) => {
+        doc.font('Helvetica-Bold').fontSize(8.5).fillColor(MUTED).text(name, left + index * cell + 4, top + 7, { width: cell - 8, lineBreak: false });
+      });
+      lines.forEach((line, row) => {
+        line.forEach((value, index) => {
+          doc.font('Helvetica').fontSize(9.5).fillColor(INK).text(value, left + index * cell + 4, top + (row + 1) * ROW_HEIGHT + 6, { width: cell - 8, lineBreak: false });
+        });
+      });
+      for (let row = 0; row <= lines.length + 1; row += 1) {
+        doc.moveTo(left, top + row * ROW_HEIGHT).lineTo(left + width, top + row * ROW_HEIGHT).lineWidth(0.6).strokeColor(RULE).stroke();
+      }
+      for (let column = 0; column <= columns.length; column += 1) {
+        doc.moveTo(left + column * cell, top).lineTo(left + column * cell, top + (lines.length + 1) * ROW_HEIGHT).lineWidth(0.6).strokeColor(RULE).stroke();
+      }
+      doc.y = top + (lines.length + 1) * ROW_HEIGHT + 12;
+    };
+    const blankRows = (columns) => Array.from({ length: BLANK_ROWS }, () => columns.map(() => ''));
+    const official = (words, { name, url }) => {
+      doc.font('Helvetica').fontSize(10.5).fillColor(INK).text(`${words}: ${name}`, left, doc.y, { width });
+      doc.font('Helvetica').fontSize(10.5).fillColor(BRAND).text(url, left, doc.y + 1, { width, link: url, underline: true });
+      doc.moveDown(0.5);
+    };
 
     doc.font('Helvetica-Bold').fontSize(16).fillColor(BRAND).text('Pantopus', left, 56);
     doc.font('Helvetica-Bold').fontSize(20).fillColor(INK).text(TITLE, left, 84, { width });
     doc.font('Helvetica').fontSize(10.5).fillColor(MUTED).text(`Prepared ${prepared} for the owner of`, left, doc.y + 6, { width });
     doc.font('Helvetica-Bold').fontSize(12).fillColor(INK).text(addressOf(home), left, doc.y + 2, { width });
     doc.moveDown(0.8);
-    para(whatThisIs(stateName), { color: MUTED, size: 10 });
+    para(whatThisIs(packet, stateName), { color: MUTED, size: 10 });
 
     heading('1. Your home in the county\'s records');
     table(recordRows(packet));
     para(source, { color: FAINT, size: 9 });
 
-    heading('2. Beside similar homes on your street');
-    table(comparisonRows(found));
-    para(similarHomes.note(found), { color: MUTED, size: 10 });
+    if (sales) {
+      const { list } = found.sales;
+      together(list.length + BLANK_ROWS, 280);
+      heading('2. Recent sales of similar homes');
+      for (const words of SALES_INTRO(packet)) para(words, { color: MUTED, size: 10 });
+      grid(SALES_COLUMNS, [
+        ...list.map((sale) => [sale.parcel_number || '', longDay(sale.sale_date), money(sale.price), count(sale.size_sqft), String(sale.year_built), money(sale.per_sqft)]),
+        ...blankRows(SALES_COLUMNS),
+      ]);
+      table(salesRows(found));
+      para(SALES_NOTE, { color: MUTED, size: 10 });
+      // Parts 1 and 2 are what an owner may file; the rest is for them, on pages of its own.
+      newPage();
+    } else {
+      heading('2. Beside similar homes on your street');
+      table(comparisonRows(found));
+      para(similarHomes.note(found), { color: MUTED, size: 10 });
+    }
 
     heading(`3. How ${stateName} reviews a value`);
     para(appeal.note);
-    doc.font('Helvetica').fontSize(10.5).fillColor(INK).text(`Official page: ${appeal.source.name}`, left, doc.y, { width });
-    doc.font('Helvetica').fontSize(10.5).fillColor(BRAND).text(appeal.source.url, left, doc.y + 1, { width, link: appeal.source.url, underline: true });
-    doc.moveDown(0.5);
-    para(`Read from that page on ${longDay(CHECKED_AT)}. Rules and dates change: the deadline on your own notice from the county is the one that counts.`, { color: FAINT, size: 9 });
+    if (sales) para(`${appeal.evidence.note} ${BOARD_CAN}`);
+    official('Official page', appeal.source);
+    if (sales) official('What boards go by', appeal.evidence.source);
+    para(`Read from ${sales ? 'those pages' : 'that page'} on ${longDay(CHECKED_AT)}. Rules and dates change: the deadline on your own notice from the county is the one that counts.`, { color: FAINT, size: 9 });
 
     heading('4. Filing it yourself');
-    STEPS.forEach((step, index) => {
+    (sales ? SALES_STEPS(found) : STEPS).forEach((step, index) => {
       doc.font('Helvetica-Bold').fontSize(10.5).fillColor(INK).text(`${index + 1}.`, left, doc.y, { width: 16, continued: false });
       doc.moveUp();
       doc.font('Helvetica').fontSize(10.5).fillColor(INK).text(step, left + 18, doc.y, { width: width - 18, lineGap: 2.5 });
       doc.moveDown(0.35);
     });
 
-    const listed = (found.list || []).filter((home) => home.parcel_number);
-    const lines = [
-      ...listed.map((home) => [home.parcel_number, count(home.size_sqft), String(home.year_built), money(home.value), money(home.per_sqft)]),
-      ...Array.from({ length: BLANK_ROWS }, () => HOMES_COLUMNS.map(() => '')),
-    ];
-    const rowHeight = 22;
-    // The heading, its line and the whole table stay together: on a new page when this one hasn't the room.
-    if (doc.y > doc.page.height - 60 - (lines.length + 1) * rowHeight - 110) { doc.addPage(); doc.y = doc.page.margins.top - 14; }
-    heading('5. Similar homes on your street');
-    para(HOMES_INTRO(found, listed.length), { color: MUTED, size: 10 });
-    const cell = width / HOMES_COLUMNS.length;
-    const top = doc.y + 4;
-    HOMES_COLUMNS.forEach((name, index) => {
-      doc.font('Helvetica-Bold').fontSize(8.5).fillColor(MUTED).text(name, left + index * cell + 4, top + 7, { width: cell - 8, lineBreak: false });
-    });
-    lines.forEach((line, row) => {
-      line.forEach((value, index) => {
-        doc.font('Helvetica').fontSize(9.5).fillColor(INK).text(value, left + index * cell + 4, top + (row + 1) * rowHeight + 6, { width: cell - 8, lineBreak: false });
-      });
-    });
-    for (let row = 0; row <= lines.length + 1; row += 1) {
-      doc.moveTo(left, top + row * rowHeight).lineTo(left + width, top + row * rowHeight).lineWidth(0.6).strokeColor(RULE).stroke();
-    }
-    for (let column = 0; column <= HOMES_COLUMNS.length; column += 1) {
-      doc.moveTo(left + column * cell, top).lineTo(left + column * cell, top + (lines.length + 1) * rowHeight).lineWidth(0.6).strokeColor(RULE).stroke();
+    const listed = (found.list || []).filter((home) => home.parcel_number)
+      .map((home) => [home.parcel_number, count(home.size_sqft), String(home.year_built), money(home.value), money(home.per_sqft)]);
+    if (sales) {
+      newPage();
+      heading('5. Background: the county\'s values of similar homes on your street');
+      para(BACKGROUND);
+      table(comparisonRows(found));
+      para(similarHomes.note(found), { color: MUTED, size: 10 });
+      grid(HOMES_COLUMNS, listed);
+    } else {
+      together(listed.length + BLANK_ROWS, 110);
+      heading('5. Similar homes on your street');
+      para(HOMES_INTRO(found, listed.length), { color: MUTED, size: 10 });
+      grid(HOMES_COLUMNS, [...listed, ...blankRows(HOMES_COLUMNS)]);
     }
 
     const pages = doc.bufferedPageRange();

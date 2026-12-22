@@ -3,13 +3,17 @@
 // living area, bedrooms, baths, stories, rooms, fireplaces and assessed values. The county's terms: its data may not be copied or redistributed in its
 // original format, and a product that incorporates it says "Information is based on geospatial data from the County of Berks": the record's dataset
 // line says so. Values stand on the county's 1994 base year: assessed, never market. Owner and mailing columns are never asked for. Site
-// addresses carry no city or ZIP, so the county's ZIPs come from the Census.
+// addresses carry no city or ZIP: each is looked up by those of the county's own address points (lib/address-places.cjs), beside the Census's
+// ZIPs for the county.
 
 const path = require('node:path');
-const { offsetRows, cached } = require('../lib/services.cjs');
-const { streetParts, year, isoDate, onRecord } = require('../lib/addresses.cjs');
+const { city } = require('../../../backend/services/propertyRecords/addressKey');
+const { mapLayer } = require('../lib/tables.cjs');
+const { offsetRows, layerMiddles, cached } = require('../lib/services.cjs');
+const { streetParts, year, isoDate, zipCode, onRecord } = require('../lib/addresses.cjs');
 const { positive, put, word } = require('../lib/values.cjs');
 const { zipsByCounty } = require('../lib/zcta.cjs');
+const { placeRecords } = require('../lib/address-places.cjs');
 const { condoBuildings } = require('../lib/condos.cjs');
 const { log } = require('../lib/log.cjs');
 
@@ -17,6 +21,11 @@ const FIPS = '42011';
 const COUNTY = 'Berks County';
 const BASE = 'https://services3.arcgis.com/dGYe1jDYrTw1wwpc/arcgis/rest/services';
 const RESIDENTIAL = `${BASE}/Berks_Assessment_CAMA_Residential_File/FeatureServer/15`;
+// The county's parcel map, for where a parcel is, and its address points, for their ZIPs and towns: Pantopus's own address registry has next to
+// none here. Both stand under the same terms.
+const PARCELS = `${BASE}/Berks_County_Parcels/FeatureServer/0`;
+const ADDRESSES = `${BASE}/Berks_County_SSAP_Public/FeatureServer/0`;
+const ADDRESS_COLUMNS = ['BLDG_NUM', 'BLDGNUM_SUF', 'ST_PREMOD', 'ST_PREFIX', 'ST_PRETYPE', 'ST_NAME', 'ST_TYPE', 'ST_SUFFIX', 'ST_POSMOD', 'CITY', 'ZIP_CODE'];
 const COLUMNS = ['PARID', 'CARD', 'TAXYR', 'ADRNO', 'ADRADD', 'ADRDIR', 'ADRSTR', 'ADRSUF', 'TOTACRES', 'LUC', 'LIVUNITS', 'STORIES', 'YRBLT', 'BEDROOMS', 'FULLBATHS', 'HALFBATHS', 'SFLA', 'TOTROOMS', 'WBFP_OPENINGS', 'MET_FIREPL', 'LAND_VALUE', 'BLDG_VALUE', 'TOTAL_VALUE', 'PRICE', 'SALEDT'];
 // Land use codes by kind, read from the county's CAMA data dictionary (residential codes; "/ROW" and "DOUBLE" share a wall).
 const KINDS = {
@@ -79,6 +88,18 @@ function fromRow(row) {
   return { id: `pp:${kind}:${FIPS}:${parcel}`, kind, home_type: homeType, address: { ...address, city: '', zip: null }, facts };
 }
 
+/** The county's address points, as placeFinder reads them. */
+async function addressPoints() {
+  const listed = [];
+  for await (const row of mapLayer(ADDRESSES, ADDRESS_COLUMNS, { points: true })) {
+    const zip = zipCode(row.ZIP_CODE);
+    const name = [row.ST_PREMOD, row.ST_PRETYPE, row.ST_NAME, row.ST_POSMOD].map(word).filter(Boolean).join(' ');
+    const address = name && streetParts({ number: row.BLDG_NUM, numberSuffix: word(row.BLDGNUM_SUF) || '', pre: row.ST_PREFIX, name, suffix: row.ST_TYPE, post: row.ST_SUFFIX });
+    if (zip && address && Number.isFinite(row._lng) && Number.isFinite(row._lat)) listed.push({ ...address, zip, city: city(row.CITY || '') || undefined, x: row._lng, y: row._lat });
+  }
+  return listed;
+}
+
 async function* build({ work, today }) {
   const records = new Map();
   let noAddress = 0;
@@ -91,6 +112,9 @@ async function* build({ work, today }) {
   const list = [...records.values()];
   log(`${COUNTY}: ${list.length} residential parcels, ${noAddress} without a street number`);
   for (const building of condoBuildings(list, { fips: FIPS, county: COUNTY })) list.push(building);
+  const middles = await layerMiddles(PARCELS, 'PROPID');
+  // A home on another's land has the parcel's fourteen digits and its own ending.
+  placeRecords(list, ({ facts }) => middles.get(String(facts.parcel_number).slice(0, 14)), { work, fips: FIPS, state: 'PA', name: COUNTY, listed: await addressPoints() });
   yield {
     fips: FIPS, state: 'PA', name: COUNTY, publisher: 'County of Berks Assessment Department', dataset: 'CAMA residential file; information is based on geospatial data from the County of Berks', method: 'county', source: 'pa-berks', as_of: isoDate(today.getTime()), stale_after_days: 450, extra_zips: zipsByCounty(work, ['42']).get(FIPS) || [], records: list,
   };
