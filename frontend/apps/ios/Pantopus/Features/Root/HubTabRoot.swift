@@ -712,9 +712,15 @@ public struct HubTabRoot: View {
         return ""
     }
 
+    /// A pushed page's own Back takes that page, with what is open beside it, as the bar's Back does. The Back of a
+    /// screen open beside its list closes only that screen.
     @MainActor
     private func pop() {
-        if !path.isEmpty { path.removeLast() }
+        if besidePlace != nil {
+            if !path.isEmpty { path.removeLast() }
+        } else if !stack.isEmpty {
+            stack.removeLast()
+        }
     }
 
     /// The single-business owner view (A10.7), on its dashboard or on the frame a notice is about.
@@ -2830,7 +2836,8 @@ public struct HubTabRoot: View {
                     onOpenTask: { taskId in push(.householdTaskDetail(homeId: homeId, taskId: taskId)) },
                     onAddTask: { push(.addHouseholdTask(homeId: homeId)) }
                 ),
-                isActive: path.last == route && rootTabs.selected == owningTab
+                // Still on top with a task open beside it.
+                isActive: (besidePlace == nil ? stack.last : path.last) == route && rootTabs.selected == owningTab
             )
         case let .householdTaskDetail(homeId, taskId):
             HouseholdTaskDetailView(homeId: homeId, taskId: taskId) {
@@ -3737,7 +3744,7 @@ public struct HubTabRoot: View {
                 onDeleted: {
                     Task { @MainActor in
                         pop()
-                        if path.last == .supportTrainDetail(supportTrainId: trainId) { pop() }
+                        if path.last == .supportTrainDetail(supportTrainId: trainId) { path.removeLast() }
                     }
                 },
                 // Someone who isn't an organizer gets the train's own page, as on the web.
