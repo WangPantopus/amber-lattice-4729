@@ -16,8 +16,6 @@ import SwiftUI
 public struct PulseComposeView: View {
     @State private var viewModel: PulseComposeViewModel
     @State private var isLoadingMedia = false
-    /// Photos dropped on the composer are on their way into the attachments.
-    @State private var isAddingDropped = false
     /// The post stands beside the fields, as Pulse will show it.
     @State private var showsPost = false
     /// The Photos and Files pickers, presented with UIKit (`PulseSystemPickers` says why).
@@ -108,7 +106,7 @@ public struct PulseComposeView: View {
         )
         // The post as Pulse will show it, beside the fields where the window holds both.
         .showingPost(of: viewModel, isShown: $showsPost)
-        .modifier(PulseComposePhotoDrop(viewModel: viewModel, isAdding: $isAddingDropped))
+        .modifier(PulseComposePhotoDrop(viewModel: viewModel, isPicking: isLoadingMedia))
         .modifier(PulseComposePenNameSurfaces(viewModel: viewModel))
         .modifier(ReinventedPostLayersSurfaces(viewModel: viewModel))
         .formShakeOnChange(of: viewModel.shakeTrigger)
@@ -362,7 +360,7 @@ extension PulseComposeView {
 
     /// Every field is in order and nothing that belongs to the post is still on its way.
     private var isReadyToPost: Bool {
-        viewModel.isValid && !isLoadingMedia && !isAddingDropped && !viewModel.isSuggesting
+        viewModel.isValid && !isLoadingMedia && !viewModel.isAddingDropped && !viewModel.isSuggesting
     }
 
     /// "Change" beside "Posting to …", when the flow offers it.

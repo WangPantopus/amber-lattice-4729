@@ -10,30 +10,27 @@
 import SwiftUI
 
 struct PulseComposePhotoDrop: ViewModifier {
-    let viewModel: PulseComposeViewModel
-    /// True from the drop until its photos are attached.
-    @Binding var isAdding: Bool
-    /// The drop is still arriving from the other app.
-    @State private var isArriving = false
-    /// What arrived is being read and made ready to upload.
-    @State private var isReading = false
+    /// The draft keeps whether a drop is on its way: a fold or a turn makes this screen anew in the middle of one.
+    @Bindable var viewModel: PulseComposeViewModel
+    /// Photos picked in the app are still being read.
+    let isPicking: Bool
 
     func body(content: Content) -> some View {
         content
-            .acceptsDroppedPhotos(limit: room, enabled: room > 0, isLoading: $isArriving, perform: add)
-            .onChange(of: isArriving || isReading) { _, isAdding in self.isAdding = isAdding }
+            .acceptsDroppedPhotos(limit: room, enabled: room > 0, isLoading: $viewModel.isReceivingDrop, perform: add)
     }
 
-    /// How many more the post takes: none under a made-up name (words only), while a saved post is being read, or once
-    /// the post is on its way.
+    /// How many more the post takes: none under a made-up name (words only), while a saved post or other photos are being
+    /// read (they take their places first), or once the post is on its way.
     private var room: Int {
         guard viewModel.prefillState == .ready, viewModel.penNameChosen == nil, viewModel.editedPenName == nil,
-              !viewModel.isSubmitting, !viewModel.isSent, !isReading else { return 0 }
+              !viewModel.isSubmitting, !viewModel.isSent,
+              !isPicking, !viewModel.isAddingDropped else { return 0 }
         return max(0, pulseComposeMaxPhotos - viewModel.photos.count)
     }
 
     private func add(_ photos: [DroppedPhoto]) {
-        isReading = true
+        viewModel.isReadingDrop = true
         Task {
             var failed = 0
             for photo in photos {
@@ -43,7 +40,7 @@ struct PulseComposePhotoDrop: ViewModifier {
                     failed += 1
                 }
             }
-            isReading = false
+            viewModel.isReadingDrop = false
             guard failed > 0 else { return }
             viewModel.toast = ToastMessage(
                 text: failed == 1

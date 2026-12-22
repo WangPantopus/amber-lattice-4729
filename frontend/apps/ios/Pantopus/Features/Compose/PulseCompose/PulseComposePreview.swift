@@ -4,7 +4,7 @@
 //
 //  The post being written, as Pulse will show it to other people, beside the composer on a big screen (founder,
 //  2026-12-20: the iPhone Duo and iPad screens are "there for a reason ... not the same as iPhone simply").
-//  `FormShell.livePreview` puts it beside the fields in a column of its own, so typing never scrolls it away. Under it
+//  `FormShell.livePreview` puts it beside the fields in a column of its own, so typing never scrolls it away. Over it
 //  stands who gets to see the post. Phones and narrow windows never make it: the composer is as before.
 //
 
@@ -46,6 +46,16 @@ struct PulseComposePreview: View {
         let draft = content(of: request, facts: facts)
         let card = shown ?? draft
         VStack(alignment: .leading, spacing: Spacing.s3) {
+            // Over the card: a long post or the keyboard never hides the last thing to check before Post.
+            if isLoading || facts.reach != nil {
+                heading("Who sees it")
+                if let reach = facts.reach, !isLoading {
+                    PulseComposeReachCard(reach: reach)
+                } else {
+                    Shimmer(height: 64, cornerRadius: Radii.lg)
+                }
+                Spacer().frame(height: Spacing.s1)
+            }
             heading("Preview")
             Group {
                 if isLoading {
@@ -70,15 +80,6 @@ struct PulseComposePreview: View {
                 .pantopusTextStyle(.caption)
                 .foregroundStyle(Theme.Color.appTextSecondary)
                 .fixedSize(horizontal: false, vertical: true)
-            if isLoading || facts.reach != nil {
-                heading("Who sees it")
-                    .padding(.top, Spacing.s2)
-                if let reach = facts.reach, !isLoading {
-                    PulseComposeReachCard(reach: reach)
-                } else {
-                    Shimmer(height: 64, cornerRadius: Radii.lg)
-                }
-            }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .accessibilityElement(children: .contain)
@@ -242,7 +243,7 @@ private struct PulseComposePreviewCard: View, Equatable {
     }
 }
 
-/// "People near Camas, WA", with what the map shows of the place and whether the post's link opens for anyone.
+/// "People near Camas, WA", with what the map shows of the place, where else the post stands and who can open it.
 private struct PulseComposeReachCard: View {
     let reach: PulseComposeReach
 

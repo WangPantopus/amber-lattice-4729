@@ -39,13 +39,13 @@ struct PulseComposePostFacts: Hashable {
     }
 }
 
-/// Who gets to see the post, for the line under the card: the last thing to check before it goes out. The server decides
+/// Who gets to see the post, for the line over the card: the last thing to check before it goes out. The server decides
 /// it (`canReadPost` and `isPubliclyShareable`, `backend/services/pulse/readAccess.js`).
 struct PulseComposeReach: Hashable {
     let icon: PantopusIcon
     /// "People near Camas, WA", "Your connections".
     let who: String
-    /// What the map gives away of the place, and whether the post's link opens for anyone.
+    /// What the map gives away of the place, where else the post stands and who can open it.
     let detail: String
 
     static let connections = PulseComposeReach(icon: .link, who: "Your connections", detail: "Only they can open it.")
@@ -53,14 +53,19 @@ struct PulseComposeReach: Hashable {
     static let onlyYou = PulseComposeReach(icon: .lock, who: "Only you", detail: "Nobody else can open it.")
 
     /// The people around the post's place, as Pulse lists it to them. A place without a name (the phone's coordinates) is
-    /// "nearby".
-    static func nearby(_ place: String?, map: String? = nil, opensByLink: Bool) -> Self {
+    /// "nearby". `isOnProfile`: it stands on its author's profile too, for anyone signed in (`GET /api/posts/user/:userId`).
+    static func nearby(_ place: String?, map: String? = nil, isOnProfile: Bool, opensByLink: Bool) -> Self {
         let named = place.flatMap { $0.contains(where: \.isLetter) ? $0 : nil }
-        let details = [map, opensByLink ? "Anyone with the link can open it." : nil].compactMap(\.self)
+        let opens = switch (isOnProfile, opensByLink) {
+        case (true, true): "It's on your profile too, and anyone with the link can open it."
+        case (true, false): "It's on your profile too, and people on Pantopus can open it."
+        case (false, true): "Anyone with the link can open it."
+        case (false, false): "People on Pantopus can open it."
+        }
         return PulseComposeReach(
             icon: .users,
             who: named.map { "People near \($0)" } ?? "People nearby",
-            detail: details.isEmpty ? "People on Pantopus can open it." : details.joined(separator: " ")
+            detail: [map, opens].compactMap(\.self).joined(separator: " ")
         )
     }
 }
@@ -77,12 +82,18 @@ extension PulseComposeReach {
         case ("household", _): self = .household
         case _ where post.readScope != nil && post.readScope != "public": return nil
         case (_, "private") where post.readScope == nil: self = .onlyYou
-        case ("connections", _), ("network", _), (nil, "connections"): self = .connections
+        case ("connections", _), ("network", _), (nil, "connections"):
+            guard post.allowExternalShare != true else { return nil }
+            self = .connections
         case let (audience, visibility):
             guard audience.map(Self.aroundPlace.contains) ?? true,
                   PostShareAudience.isOpen(readScope: post.readScope, visibility: visibility, audience: audience)
             else { return nil }
-            self = .nearby(place, opensByLink: !post.madeUpName && post.allowExternalShare != false)
+            self = .nearby(
+                place,
+                isOnProfile: !post.madeUpName && post.showOnProfile != false,
+                opensByLink: !post.madeUpName && post.allowExternalShare != false
+            )
         }
     }
 }
@@ -131,23 +142,37 @@ extension PulseComposeViewModel {
             note: noteForOthers(on: request, photo: photo),
             place: place,
             quoted: contentState.quoted,
-            // A Heads up is about an area: its photo is marked, and its place stays approximate.
-            reach: reachForOthers(on: request, place: place, isExact: photo != nil && request.postType != "alert")
+            reach: reachForOthers(on: request, place: place, map: mapWords(for: request, photo: photo))
         )
     }
 
-    /// Who the post goes to. The map shows its exact place only when a photo or video was taken there; everyone else's
-    /// copy of any other post has the area (`postPrecisionForOthers`, `backend/services/feedService.js`).
-    private func reachForOthers(on request: PostCreateRequest, place: String?, isExact: Bool) -> PulseComposeReach? {
+    /// Who the post goes to.
+    private func reachForOthers(on request: PostCreateRequest, place: String?, map: String?) -> PulseComposeReach? {
         guard request.audience == "nearby" else { return .connections }
         // "Followers", on the older one-screen composer: the server has no such people any more.
         guard request.visibility != "followers" else { return nil }
         return .nearby(
             place,
-            map: isExact ? "The map shows the exact place." : "The map shows the area, not the exact spot.",
+            map: map,
+            isOnProfile: request.postAs != "pen_name" && request.showOnProfile != false,
             opensByLink: request.postAs != "pen_name"
                 && PostShareAudience.isOpen(readScope: nil, visibility: request.visibility, audience: request.audience)
         )
+    }
+
+    /// What the map gives away of the place, said only where the server is sure to keep to it. It shows the exact place
+    /// only when a photo or video was taken there; everyone else's copy of any other post has the area
+    /// (`postPrecisionForOthers`, `backend/services/feedService.js`). With the Sky off for the person, a photo taken there
+    /// can still become what lets the post in when it goes out (begun on the spot, sent from the road): then the map shows
+    /// exactly where it was taken, so nothing is said.
+    private func mapWords(for request: PostCreateRequest, photo: PulseComposePhoto?) -> String? {
+        let area = "The map shows the area, not the exact spot."
+        // A Heads up is about an area: its photo is marked, and its place stays approximate.
+        guard request.postAs == "personal", request.postType != "alert" else { return area }
+        if photo != nil { return "The map shows the exact place." }
+        let mayStillPin = skyArea == nil && (eligibilityBasis == nil || eligibilityBasis == "gps")
+        if mayStillPin, nearestPhotoTakenThere(for: request) != nil { return nil }
+        return area
     }
 
     /// The place other people read on the post, by the server's rule (`placeLabelForOthers`): the one the person picked,
@@ -177,12 +202,18 @@ extension PulseComposeViewModel {
     /// or video taken at the place"): on a person's own post, the nearest one taken there, when the place is tagged or
     /// the photo is what lets the post in. A post that floats over its area (the Sky) says nothing about its photos.
     private func photoTakenAtPlace(for request: PostCreateRequest) -> PulseComposePhoto? {
-        guard request.postAs == "personal", let place = eligibilityPoint() else { return nil }
+        guard request.postAs == "personal" else { return nil }
         if skyArea != nil {
             guard skyPinnedAt != nil, request.postType != "alert" else { return nil }
         } else {
             guard selectedPlaceTag?.placeId != nil || eligibilityBasis == "photo" else { return nil }
         }
+        return nearestPhotoTakenThere(for: request)
+    }
+
+    /// The nearest of the draft's photos and videos taken at the post's place, by the server's rule (`mediaCaptureNear`).
+    private func nearestPhotoTakenThere(for request: PostCreateRequest) -> PulseComposePhoto? {
+        guard let place = eligibilityPoint() else { return nil }
         // A Heads up and a Lost & Found post count only what was taken in the last two days.
         let isRecentOnly = request.postType == "alert" || request.postType == "lost_found"
         let there = photos.compactMap { photo -> (photo: PulseComposePhoto, meters: Double)? in

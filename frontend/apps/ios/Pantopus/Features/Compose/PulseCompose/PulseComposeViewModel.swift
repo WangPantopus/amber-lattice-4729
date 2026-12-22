@@ -316,6 +316,15 @@ public final class PulseComposeViewModel {
     /// Which way in the check counted (`resident`, `business`, `gps` or
     /// `photo`), when the draft may post to its place.
     public private(set) var eligibilityBasis: String?
+    /// Photos dropped on the composer are still arriving from the other app.
+    var isReceivingDrop = false
+    /// Dropped photos that arrived are being read and made ready to upload.
+    var isReadingDrop = false
+    /// Dropped photos are on their way into the attachments: Post waits for the last one.
+    var isAddingDropped: Bool {
+        isReceivingDrop || isReadingDrop
+    }
+
     /// The Sky (phase A): the town the post would float over, while the place check answers `sky: true`.
     public private(set) var skyArea: String?
     /// The place was checked to its end; a screen rebuilt by a fold or a turn doesn't check it again.
