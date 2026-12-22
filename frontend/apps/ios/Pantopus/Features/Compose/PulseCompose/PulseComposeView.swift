@@ -16,6 +16,8 @@ import SwiftUI
 public struct PulseComposeView: View {
     @State private var viewModel: PulseComposeViewModel
     @State private var isLoadingMedia = false
+    /// The post stands beside the fields, as Pulse will show it.
+    @State private var showsPost = false
     /// The Photos and Files pickers, presented with UIKit (`PulseSystemPickers` says why).
     @State private var systemPickers = PulseSystemPickers()
     @State private var showsPlacePicker = false
@@ -88,7 +90,7 @@ public struct PulseComposeView: View {
         FormShell(
             title: viewModel.displayTitle,
             rightActionLabel: viewModel.ctaLabel,
-            isValid: viewModel.isValid && !isLoadingMedia && !viewModel.isSuggesting,
+            isValid: isReadyToPost,
             isDirty: viewModel.isDirty,
             isSaving: viewModel.isSubmitting,
             onClose: closeCompose,
@@ -103,7 +105,8 @@ public struct PulseComposeView: View {
             stickyBottom: viewModel.offersPostAs ? { AnyView(postAsBottomBar) } : nil
         )
         // The post as Pulse will show it, beside the fields where the window holds both.
-        .showingPost(of: viewModel)
+        .showingPost(of: viewModel, isShown: $showsPost)
+        .modifier(PulseComposePhotoDrop(viewModel: viewModel, isPicking: isLoadingMedia))
         .modifier(PulseComposePenNameSurfaces(viewModel: viewModel))
         .modifier(ReinventedPostLayersSurfaces(viewModel: viewModel))
         .formShakeOnChange(of: viewModel.shakeTrigger)
@@ -282,7 +285,7 @@ public struct PulseComposeView: View {
             }
         case .ready:
             PulseComposeContent(
-                state: viewModel.contentState,
+                state: fields,
                 actions: actions.withPostLayers(of: viewModel),
                 returnsToField: viewModel.returnsToField
             )
@@ -345,15 +348,27 @@ public struct PulseComposeView: View {
             onChangeTarget: changeTargetAction
         )
     }
+}
+
+extension PulseComposeView {
+    /// The form's fields. A quoted post is in the card beside them while that shows, and stands there once.
+    private var fields: PulseComposeContentState {
+        var fields = viewModel.contentState
+        fields.isQuoteInPreview = showsPost
+        return fields
+    }
+
+    /// Every field is in order and nothing that belongs to the post is still on its way.
+    private var isReadyToPost: Bool {
+        viewModel.isValid && !isLoadingMedia && !viewModel.isAddingDropped && !viewModel.isSuggesting
+    }
 
     /// "Change" beside "Posting to …", when the flow offers it.
     private var changeTargetAction: (() -> Void)? {
         guard let onChangeTarget else { return nil }
         return { onChangeTarget() }
     }
-}
 
-extension PulseComposeView {
     /// X: what the Stamp, Play and Illuminate bar placed ("Pulse, reinvented") goes with the draft.
     private func closeCompose() {
         viewModel.postLayers?.drop()
@@ -390,14 +405,22 @@ extension PulseComposeView {
             FormBottomCTA(
                 label: viewModel.postAsButtonLabel,
                 icon: nil,
-                isEnabled: viewModel.isValid && !isLoadingMedia && !viewModel.isSuggesting && !viewModel.isSubmitting,
+                isEnabled: canPostAs,
                 isSaving: viewModel.isSubmitting
-            ) {
-                Keyboard.close()
-                Task { await viewModel.submit() }
-            }
+            ) { post() }
         }
         .background(Theme.Color.appSurface)
+        // The form brings this key to its own button; a bar made here brings it itself.
+        .sendsOnCommandReturn("Post", enabled: canPostAs) { post() }
+    }
+
+    private var canPostAs: Bool {
+        isReadyToPost && !viewModel.isSubmitting
+    }
+
+    private func post() {
+        Keyboard.close()
+        Task { await viewModel.submit() }
     }
 }
 
