@@ -67,7 +67,8 @@ function Sheet({ onClose }: { onClose: () => void }) {
   };
 
   return (
-    <BottomSheet open onClose={onClose} labelledBy="create-sheet-title">
+    // Above the tablet's side menu too, open (z 60) when its "Post or ask" was tapped.
+    <BottomSheet open overTable onClose={onClose} labelledBy="create-sheet-title">
       <div className="pb-[env(safe-area-inset-bottom)]" data-testid="create-sheet">
         <div className="mb-4 flex items-center justify-between gap-3">
           <div className="flex items-center gap-2">

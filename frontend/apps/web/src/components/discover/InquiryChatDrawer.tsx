@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useState, useRef } from 'react';
+import { createPortal } from 'react-dom';
 import * as api from '@pantopus/api';
 import type { InquirySource } from '@pantopus/api';
 import ConversationView from '@/components/chat/ConversationView';
@@ -60,6 +61,8 @@ export default function InquiryChatDrawer({
   // Escape key to close + focus trap
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
+      // A panel the conversation opened (Chat details, a photo, Report, Block's question) is over the drawer: the keys are its.
+      if (Array.from(document.querySelectorAll('[aria-modal="true"]')).some((dialog) => dialog !== drawerRef.current)) return;
       if (e.key === 'Escape') {
         onClose();
         return;
@@ -82,28 +85,38 @@ export default function InquiryChatDrawer({
       }
     };
     document.addEventListener('keydown', handleKeyDown);
-    // Focus the drawer on mount
-    drawerRef.current?.focus();
     return () => document.removeEventListener('keydown', handleKeyDown);
   }, [onClose]);
 
-  return (
+  // The drawer takes the focus as it opens, and gives it back to the button that opened it.
+  const [opener] = useState(() => document.activeElement);
+  useEffect(() => {
+    drawerRef.current?.focus();
+    return () => {
+      const active = document.activeElement;
+      if ((!active || active === document.body) && opener instanceof HTMLElement && opener.isConnected) opener.focus();
+    };
+  }, [opener]);
+
+  // On document.body, above the app's bars (z-50) and under the panels the conversation opens (Chat details, z-[60]): inside
+  // <main>, its own stacking context, the bars covered its header and its message box.
+  return createPortal(
     <>
       {/* Backdrop */}
       <div
-        className="fixed inset-0 z-[1000] bg-black/30 animate-fade-in"
+        className="fixed inset-0 z-[55] bg-black/30 animate-fade-in"
         onClick={onClose}
         aria-hidden="true"
       />
 
-      {/* Drawer. It covers the phone's bottom bar, so the conversation keeps no room for it (--fab-lift). */}
+      {/* Drawer */}
       <div
         ref={drawerRef}
         role="dialog"
         aria-modal="true"
         aria-labelledby={headingId}
         tabIndex={-1}
-        className="fixed top-0 right-0 bottom-0 z-[1001] w-full max-w-md bg-surface shadow-2xl flex flex-col animate-slide-in-right outline-none [--fab-lift:0px]"
+        className="fixed top-0 right-0 bottom-0 z-[56] w-full max-w-md bg-surface shadow-2xl flex flex-col animate-slide-in-right outline-none"
       >
         {/* Header */}
         <div className="flex items-center justify-between px-4 py-3 border-b border-app">
@@ -169,6 +182,7 @@ export default function InquiryChatDrawer({
           )}
         </div>
       </div>
-    </>
+    </>,
+    document.body,
   );
 }

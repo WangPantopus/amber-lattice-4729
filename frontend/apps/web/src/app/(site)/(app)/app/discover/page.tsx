@@ -45,6 +45,8 @@ function DiscoverBusinessesPage() {
     debouncedQuery,
     scope,
     setScope,
+    intent,
+    setIntent,
 
     // Trust Lens
     sort,
@@ -92,6 +94,7 @@ function DiscoverBusinessesPage() {
     setMeasureFrom,
     handleMapBusinessSelect,
     handleMapGigSelect,
+    openBusinessMap,
 
     // Derived
     showBusinessUI,
@@ -144,9 +147,12 @@ function DiscoverBusinessesPage() {
           setQuery={setQuery}
           scope={scope}
           setScope={setScope}
+          intent={intent}
+          setIntent={setIntent}
           isListView={isListView}
           isMapView={isMapView}
           setViewMode={setViewMode}
+          openBusinessMap={openBusinessMap}
           sort={sort}
           setSort={setSort}
           filters={filters}
@@ -182,13 +188,11 @@ function DiscoverBusinessesPage() {
 
       {/* Inline chat drawer (map mode) */}
       {viewMode === 'map' && chatTarget && (
-        <div data-covers-shell="">
-          <InquiryChatDrawer
-            businessUserId={chatTarget.id}
-            businessName={chatTarget.name}
-            onClose={() => setChatTarget(null)}
-          />
-        </div>
+        <InquiryChatDrawer
+          businessUserId={chatTarget.id}
+          businessName={chatTarget.name}
+          onClose={() => setChatTarget(null)}
+        />
       )}
     </>
   );

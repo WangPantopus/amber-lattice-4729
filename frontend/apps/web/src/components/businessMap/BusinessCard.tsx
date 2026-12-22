@@ -8,7 +8,7 @@
 import { useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { useQuery } from '@tanstack/react-query';
+import { queryOptions, useQuery } from '@tanstack/react-query';
 import { ArrowLeft, Flag } from 'lucide-react';
 import * as api from '@pantopus/api';
 import {
@@ -155,13 +155,17 @@ function ReportListing({ id }: { id: string }) {
 
 // ── A listing (not claimed yet) ──────────────────────────────────────────────────────────────────────────────────────
 
-export function ListingCard({ id, here, onBack, onClaimed }: { id: string; here: Here | null; onBack(): void; onClaimed(username: string): void }) {
-  const card = useQuery({
+/** A listing's card, one read for the card and for its pin on the map. */
+export const listingQuery = (id: string) =>
+  queryOptions({
     queryKey: ['businessMap', 'listing', id],
     queryFn: () => api.businesses.getBusinessListing(id),
     staleTime: 5 * 60_000,
     retry: false,
   });
+
+export function ListingCard({ id, here, onBack, onClaimed }: { id: string; here: Here | null; onBack(): void; onClaimed(username: string): void }) {
+  const card = useQuery(listingQuery(id));
   const l = card.data?.listing;
   // A listing a business has claimed opens that business's page instead (CONTRACT §6).
   const claimedBy = l?.claimed_by?.username ?? null;

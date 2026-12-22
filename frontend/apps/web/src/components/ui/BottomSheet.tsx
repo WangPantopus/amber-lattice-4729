@@ -13,7 +13,7 @@ interface BottomSheetProps {
   className?: string;
   /** Id of a heading inside the children that names the sheet, for sheets drawn without `title`. */
   labelledBy?: string;
-  /** Opened over a full-screen moment (the card on the table, z 999) or a panel (an order opened from its notice): drawn above it. */
+  /** Opened over a full-screen moment (the card on the table, z 999), a panel (an order opened from its notice) or the open side menu: drawn above it. */
   overTable?: boolean;
 }
 

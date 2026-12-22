@@ -940,9 +940,14 @@
   max-width: 100%;
 }
 .bm-top[data-phone] .bm-search-wrap {
+  position: static;
   flex: 1;
   width: auto;
   min-width: 0;
+}
+/* The suggestions take the whole top line's width: beside the menu and List buttons the box alone is too narrow for them. */
+.bm-top[data-phone] .bm-top-row {
+  position: relative;
 }
 .bm-search-wrap .bm-search {
   width: 100%;

@@ -43,9 +43,10 @@ export const CATEGORY_MAP: Record<string, string> = {
   ...Object.fromEntries(CATEGORIES.map((c) => [c.value, c.label])),
 };
 
-/** How a saved business category reads: its name, else its own words, never a code ("gutter_cleaning" reads "Gutter cleaning"). */
+/** How a saved business category reads: its name; a code as words ("gutter_cleaning" reads "Gutter cleaning"); the owner's own words as they typed them. */
 export function categoryLabel(category: string): string {
-  return CATEGORY_MAP[category] || category.replace(/[_-]+/g, ' ').replace(/\s+/g, ' ').trim().replace(/^\w/, (first) => first.toUpperCase());
+  if (CATEGORY_MAP[category] || !category.includes('_')) return CATEGORY_MAP[category] || category;
+  return category.replace(/_+/g, ' ').trim().replace(/^\w/, (first) => first.toUpperCase());
 }
 
 export type DiscoverySort = 'relevance' | 'distance' | 'rating' | 'fastest_response';
