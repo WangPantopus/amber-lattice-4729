@@ -61,9 +61,17 @@ struct HomeResidencyQueueView: View {
         }
     }
 
+    private var claims: [HomeResidencyQueueClaim] {
+        guard case let .ready(page) = model.state else { return [] }
+        return page.claims
+    }
+
     private var firstClaimId: String? {
-        guard case let .ready(page) = model.state else { return nil }
-        return page.claims.first?.id
+        claims.first?.id
+    }
+
+    private func openReview(_ claim: HomeResidencyQueueClaim) {
+        if model.canReview(claimId: claim.id) { opened = HomeResidencyRequest(claimId: claim.id) }
     }
 
     @ViewBuilder private func queue(beside: Bool) -> some View {
@@ -80,6 +88,7 @@ struct HomeResidencyQueueView: View {
                 }.padding(Spacing.s4).frame(maxWidth: .infinity, alignment: .leading)
             }
             .refreshable { await model.refresh() }
+            .listKeys(claims, opened: opened?.claimId, isOn: beside, open: openReview)
         }
     }
 
@@ -120,9 +129,7 @@ struct HomeResidencyQueueView: View {
     /// A request in the list beside its review: who, as what and since when. The review has the decision.
     private func row(_ claim: HomeResidencyQueueClaim) -> some View {
         let isOpened = opened?.claimId == claim.id
-        return Button {
-            if model.canReview(claimId: claim.id) { opened = HomeResidencyRequest(claimId: claim.id) }
-        } label: {
+        return Button { openReview(claim) } label: {
             HomeClaimResidencyCard(item: claim, isBusy: false, showsActions: false, onApprove: {}, onReject: {})
                 .overlay {
                     if isOpened {
@@ -130,6 +137,7 @@ struct HomeResidencyQueueView: View {
                             .strokeBorder(Theme.Color.primary600, lineWidth: 2)
                     }
                 }
+                .listKeyHighlight(claim.id)
                 .pointerCardHover(cornerRadius: Radii.lg)
         }
         .buttonStyle(.plain)

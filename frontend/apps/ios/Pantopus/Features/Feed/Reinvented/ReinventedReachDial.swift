@@ -58,6 +58,8 @@ struct ReinventedReachDial: View {
         // out their columns and scroll in it (a navigation stack has no height of its own). Phones and the Duo keep half
         // height for the choices and full height for the circles' pages.
         .frame(idealHeight: path.isEmpty ? min(choicesHeight, MomentsSheetHeight.list) : MomentsSheetHeight.list)
+        // Not on the circles' pages, where a name or an invite may be half typed.
+        .dismissesOnEscape(enabled: path.isEmpty)
         .presentationSizingPageFittedOnIPad([.medium, .large], selection: $detent)
         .onChange(of: path) { _, pages in if !pages.isEmpty { detent = .large } }
         .task(id: reach == "close") { if reach == "close" { await circles.read() } }

@@ -309,6 +309,7 @@ private struct ReinventedPosterView: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Close") { dismiss() } } }
         }
+        .closesOnEscape { dismiss() }
         .task {
             do {
                 let read: ReinventedPosterEnvelope = try await APIClient.shared.request(ReinventedEndpoints.poster(year))

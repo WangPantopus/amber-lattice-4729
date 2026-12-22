@@ -72,7 +72,7 @@ public struct BroadcastDetailView: View {
                     .frame(width: 44, height: 44)
             }
             .buttonStyle(.plain)
-            .pointerHighlight(cornerRadius: Radii.pill)
+            // No look under the pointer: its page has no actions for it yet.
             .accessibilityLabel("More actions")
             .accessibilityIdentifier("broadcastDetailOverflow")
         }

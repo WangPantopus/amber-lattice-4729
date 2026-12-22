@@ -52,6 +52,7 @@ public struct FABCreateCTA: View {
                 onSelect(id)
             }
             .presentationDetentsFittingContentOnIPad([.fraction(0.35), .medium])
+            .dismissesOnEscape()
         }
     }
 }

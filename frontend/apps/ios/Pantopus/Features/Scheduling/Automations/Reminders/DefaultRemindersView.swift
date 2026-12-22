@@ -259,6 +259,7 @@ struct DefaultRemindersView: View {
                 title: model.isSaving ? "Saving" : "Save",
                 isSaving: model.isSaving
             ) { Task { await model.save() } }
+                .sendsOnCommandReturn("Save", isSending: model.isSaving) { Task { await model.save() } }
         }
     }
 

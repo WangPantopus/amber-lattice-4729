@@ -247,6 +247,7 @@ struct MomentsProfilePage: View {
         // A ring tapped here would open a second viewer over the first: the Moment under this page is one close away.
         .environment(\.momentsRingsPlay, false)
         .systemShareSheet(item: $shared) { [$0.link] }
+        .mailClosesOnEscape("Back", dropsWords: !path.isEmpty, perform: onClose)
         .accessibilityIdentifier("moments.viewer.profile")
     }
 

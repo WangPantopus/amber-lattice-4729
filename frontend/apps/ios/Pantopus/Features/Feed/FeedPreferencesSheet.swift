@@ -207,6 +207,7 @@ public struct FeedPreferencesSheet: View {
         .task { await viewModel.load() }
         // Muted topics are the redesign's (Pulse S4, launch cut #11).
         .task { await viewModel.loadMutedTopics() }
+        .closesOnEscape(perform: onClose)
         .accessibilityIdentifier("pulsePreferencesSheet")
     }
 

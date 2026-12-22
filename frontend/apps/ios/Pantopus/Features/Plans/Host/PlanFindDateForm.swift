@@ -135,8 +135,9 @@ private struct PlanAddTimeSheet: View {
                     .padding(.horizontal, Spacing.s4)
                     .padding(.top, Spacing.s2)
             }
-            Button("Add this time") { onAdd(PlanDateOptionDraft(start: start, end: end)) }
+            Button("Add this time", action: add)
                 .planButton(.primary)
+                .sendsOnCommandReturn("Add this time", perform: add)
                 .padding(.horizontal, Spacing.s4)
                 .padding(.vertical, Spacing.s3)
                 .accessibilityIdentifier("planFindDateAddThis")
@@ -144,6 +145,10 @@ private struct PlanAddTimeSheet: View {
         .background(Theme.Color.appBg)
         .presentationDetentsFittingContentOnIPad([.medium])
         .onChange(of: start) { old, new in end = end.addingTimeInterval(new.timeIntervalSince(old)) }
+    }
+
+    private func add() {
+        onAdd(PlanDateOptionDraft(start: start, end: end))
     }
 }
 

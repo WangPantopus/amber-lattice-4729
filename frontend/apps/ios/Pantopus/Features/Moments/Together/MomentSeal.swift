@@ -266,6 +266,7 @@ struct MomentRelicOpened: View {
             .padding(Spacing.s4)
         }
         .background(Theme.Color.appBg)
+        .dismissesOnEscape()
         .accessibilityIdentifier("reinventedPulse.relics.opened")
     }
 

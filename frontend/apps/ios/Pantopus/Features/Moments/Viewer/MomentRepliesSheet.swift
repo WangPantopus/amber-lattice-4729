@@ -161,6 +161,8 @@ struct MomentRepliesSheet: View {
         .onChange(of: WideLayout.isBigScreen, initial: true) { _, isBig in
             if isBig { UnsentReplies.shared.typed(in: model) }
         }
+        // On a phone a half-typed reply goes with the sheet; on a big screen it waits (`UnsentReplies`).
+        .mailClosesOnEscape(dropsWords: !WideLayout.isBigScreen && !model.draft.isEmpty) { dismiss() }
         .accessibilityIdentifier("moments.replies")
     }
 

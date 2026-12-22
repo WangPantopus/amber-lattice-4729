@@ -73,6 +73,7 @@ struct MomentPinboardKeptPiece: View {
             .padding(Spacing.s4)
         }
         .background(Theme.Color.appBg)
+        .closesOnEscape(perform: onClose)
         .accessibilityIdentifier("together.pinboard.keptPiece")
     }
 }

@@ -59,6 +59,7 @@ struct ReinventedPostLayersEditor: View {
             opened = true
             sheet = layers.editing
         }
+        .closesOnEscape("Done", enabled: sheet == nil, perform: onDone)
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("composePulseLayers.editor")
     }

@@ -98,6 +98,7 @@ struct MomentsPostFullMap: View {
         .onChange(of: duo.foldedMapMargins, initial: true) { _, _ in
             if !position.positionedByUser { position = .region(home) }
         }
+        .closesOnEscape("Back") { dismiss() }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("moments.post.fullMap")
     }

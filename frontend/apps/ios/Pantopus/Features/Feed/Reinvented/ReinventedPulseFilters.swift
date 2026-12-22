@@ -256,6 +256,8 @@ struct ReinventedPulseFiltersSheet: View {
             picked = store.filters
             time = map.time
         }
+        // Esc puts the sheet away as a swipe does; the card at the side has its own (`ReinventedPulseFiltersCard`).
+        .dismissesOnEscape(enabled: !inCard)
         .presentationDetentsFittingContentOnIPad([.medium, .large], dragIndicator: .visible)
         .accessibilityIdentifier("reinventedPulse.filters")
     }

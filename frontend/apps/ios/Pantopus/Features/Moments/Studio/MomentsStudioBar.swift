@@ -277,24 +277,13 @@ struct MomentsStudioBar: View {
     // MARK: Post
 
     private var postButton: some View {
-        Button {
-            Keyboard.close()
-            // A post (CONTRACT 6d): a detail it still needs opens the drawer at it, with the reason.
-            if let blocker = model.studioKindBlocker {
-                model.error = blocker.message
-                model.countStudioBlocker()
-                if blocker.inDrawer { openDrawer() }
-                return
-            }
-            // Pantopus AI wrote parts of the words: "Post this?" first, once (`MomentsStudioWriteAI`).
-            if MomentsStudioWriteAI.shared.asksFirst(model, then: send) { return }
-            send()
-        } label: {
+        Button(action: submit) {
             postLabel
                 .pointerLift(cornerRadius: Radii.pill)
         }
         .buttonStyle(.plain)
-        .disabled(!model.canPost || blocksPost || model.studioBlurring)
+        .disabled(!mayPost)
+        .sendsOnCommandReturn("Post", enabled: mayPost, isSending: model.isPosting, perform: submit)
         .accessibilityLabel(spokenPost)
         .accessibilityIdentifier("moments.studio.post")
     }
@@ -303,6 +292,24 @@ struct MomentsStudioBar: View {
     private var spokenPost: String {
         guard model.studioPostKind != nil else { return model.postLabel }
         return "Post \u{00B7} \(pillTitle.prefix(1).lowercased())\(pillTitle.dropFirst())"
+    }
+
+    private var mayPost: Bool {
+        model.canPost && !blocksPost && !model.studioBlurring
+    }
+
+    private func submit() {
+        Keyboard.close()
+        // A post (CONTRACT 6d): a detail it still needs opens the drawer at it, with the reason.
+        if let blocker = model.studioKindBlocker {
+            model.error = blocker.message
+            model.countStudioBlocker()
+            if blocker.inDrawer { openDrawer() }
+            return
+        }
+        // Pantopus AI wrote parts of the words: "Post this?" first, once (`MomentsStudioWriteAI`).
+        if MomentsStudioWriteAI.shared.asksFirst(model, then: send) { return }
+        send()
     }
 
     private func send() {
@@ -336,7 +343,7 @@ struct MomentsStudioBar: View {
         .padding(.horizontal, 18)
         .frame(minHeight: 44)
         .background(Capsule().fill(Theme.Color.primarySolid))
-        .opacity(model.canPost && !blocksPost && !model.studioBlurring ? 1 : 0.5)
+        .opacity(mayPost ? 1 : 0.5)
         .contentShape(Capsule())
     }
 

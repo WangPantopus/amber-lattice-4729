@@ -36,8 +36,10 @@ struct CollectiveEventSetupSheet: View {
                 BizSheetFooter {
                     BizPrimaryButton(
                         title: model.isSaving ? "Saving" : "Save",
-                        isSaving: model.isSaving
-                    ) { Task { if await model.save() { onClose() } } }
+                        isSaving: model.isSaving,
+                        action: save
+                    )
+                    .sendsOnCommandReturn("Save", isSending: model.isSaving, perform: save)
                 }
             }
         }
@@ -46,6 +48,10 @@ struct CollectiveEventSetupSheet: View {
         .presentationSizingPageFittedOnIPad([.large], dragIndicator: .visible)
         .keepsTypedWords(holdsChanges)
         .task { await model.load() }
+    }
+
+    private func save() {
+        Task { if await model.save() { onClose() } }
     }
 
     @ViewBuilder

@@ -762,6 +762,7 @@ private struct VacationDatePickerSheet: View {
         .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { contentHeight = $0 }
         .frame(maxHeight: .infinity, alignment: .top)
         .background(Theme.Color.appBg)
+        .dismissesOnEscape()
         // The graphical calendar, title and Done don't fit the medium detent. On a big screen, as tall as they are.
         .presentationDetentsFittingContentOnIPad(
             MailPadLayout.sheetDetents(contentHeight: contentHeight),
