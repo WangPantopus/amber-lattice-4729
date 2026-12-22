@@ -183,7 +183,7 @@ public struct PlansTabRoot: View {
             }
         }
         .onChange(of: rootTabs.reselection?.id) { _, _ in
-            if rootTabs.reselection?.tab == .plans { closePages() }
+            if let again = rootTabs.reselection, again.tab == .plans { closePages(agreed: again.agreed) }
         }
         .onChange(of: rootTabs.selected) { _, selected in
             // Another tab (a link's, Messages): the plan a new account opened on stays here as any plan would.
@@ -410,11 +410,13 @@ public struct PlansTabRoot: View {
 }
 
 private extension PlansTabRoot {
-    /// The tab tapped again goes back to its first screen, so the pages opened beside it go too.
-    func closePages() {
+    /// The tab tapped again goes back to its first screen, so the pages opened beside it go too. `agreed`: the person was
+    /// just asked about what isn't saved in this tab, and isn't asked twice.
+    func closePages(agreed: Bool) {
         guard pages.isOpen else { return }
-        leavingChanges(for: plansPath, keeping: nil) {
+        let close: @MainActor () -> Void = {
             withAnimation(pages.hasRoom ? nil : PlansListStow.animation) { pages.close() }
         }
+        if agreed { close() } else { leavingChanges(for: plansPath, keeping: nil, close) }
     }
 }

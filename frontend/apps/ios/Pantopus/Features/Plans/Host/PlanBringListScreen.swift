@@ -277,6 +277,8 @@ struct PlanBringItemEditor: View {
         // Scrolls, and opens full height at the largest text sizes, so the title and the switch's words fit.
         ScrollView {
             PlanBringItemFields(item: $item, listed: listed, onClose: { dismiss() }, onSave: {
+                // The words in this sheet: the list, read again meanwhile, may have put its own in their place.
+                onChange(item)
                 onSave()
                 dismiss()
             })

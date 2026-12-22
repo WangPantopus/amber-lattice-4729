@@ -385,6 +385,7 @@ struct PlanRequestsScreen: View {
             person: personBeside,
             name: PlanCardLines.firstName(request.user.displayName),
             isWorking: viewModel.working.contains(request.id),
+            isResting: viewModel.isRechecking,
             error: viewModel.failed == request.id ? viewModel.error : nil,
             decline: { answer(request) { await viewModel.decline(request) } },
             accept: { accept(request) }

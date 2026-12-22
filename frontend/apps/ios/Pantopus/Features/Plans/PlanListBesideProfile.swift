@@ -34,6 +34,8 @@ struct PlanPersonAnswer {
     let person: String
     let name: String
     let isWorking: Bool
+    /// The list is being read again: nobody on it can be answered until it is in.
+    let isResting: Bool
     /// Why the last answer didn't go through. The list says it, too, but may be scrolled away from it.
     let error: String?
     let decline: @MainActor () -> Void
@@ -166,9 +168,10 @@ struct PlanListBesideProfile<People: View>: View {
         allowed && (pageRoom?.alone ?? width) >= ListBesideDetailWidth.minimumScreenWidth
     }
 
-    /// The two fit, but not beside the plan.
+    /// The two fit, but not beside the plan with the list at its usual width: beside an open side menu that would be four
+    /// narrow columns.
     private var fitsOnlyAlone: Bool {
-        hasRoom && (pageRoom?.beside ?? width) < ListBesideDetailWidth.minimumScreenWidth
+        hasRoom && (pageRoom?.beside ?? width) < 360 + ListBesideDetailWidth.minimumDetail
     }
 
     private var needsPlansRoom: Bool {
@@ -197,6 +200,8 @@ struct PlanListIsCovered: PreferenceKey {
 /// Decline and Accept under a person's profile, for the request beside it.
 private struct PlanPersonAnswerBar: View {
     let answer: PlanPersonAnswer
+    /// Just opened: the buttons stand where the last person's were, and a second tap on those isn't meant for this one.
+    @State private var isNew = true
 
     var body: some View {
         VStack(alignment: .leading, spacing: Spacing.s2) {
@@ -220,6 +225,13 @@ private struct PlanPersonAnswerBar: View {
                 .accessibilityIdentifier("planPersonAccept")
             }
             .disabled(answer.isWorking)
+            // Not `disabled`: that draws them at half strength, and the bar would blink with every profile.
+            .allowsHitTesting(!answer.isResting && !isNew)
+            .task(id: answer.person) {
+                isNew = true
+                try? await Task.sleep(nanoseconds: 700_000_000)
+                if !Task.isCancelled { isNew = false }
+            }
         }
         .padBottomActionWidth()
         .padding(.horizontal, Spacing.s4)
@@ -263,7 +275,7 @@ private struct PlanOpenPersonInView: ViewModifier {
                 .arrowKeysMove(selection: selection(proxy), through: people, open: open)
                 .onChange(of: columns) { show(person, proxy) }
                 .onChange(of: person) { closed, person in
-                    // Where the arrows go on from, once it is closed.
+                    // Nobody is marked once it is closed: the arrows start at the top.
                     onKeys = nil
                     guard person == nil else { return show(person, proxy) }
                     Task {

@@ -27,6 +27,8 @@ import SwiftUI
 /// The selected tab was tapped again: its stack goes back to its root.
 struct RootTabReselection: Equatable {
     let tab: RootTab
+    /// "Discard changes?" was asked for this tap, and the answer was yes: nothing else asks again.
+    var agreed = false
     let id = UUID()
 }
 

@@ -627,7 +627,7 @@ public struct ExploreMapView: View {
                 switch beside ? ExploreSheetStop.expanded : viewModel.sheetStop {
                 case .collapsed: collapsedBody
                 case .standard: standardBody(loaded)
-                case .expanded: expandedBody(loaded, followsPins: beside)
+                case .expanded: expandedBody(loaded, beside: beside)
                 }
             }
         }
@@ -737,18 +737,18 @@ public struct ExploreMapView: View {
     }
 
     /// `followsPins`: beside the map, tapping a pin brings its row into view.
-    private func expandedBody(_ loaded: ExploreMapLoaded, followsPins: Bool) -> some View {
+    private func expandedBody(_ loaded: ExploreMapLoaded, beside: Bool) -> some View {
         ScrollViewReader { proxy in
-            entityList(loaded)
+            entityList(loaded, beside: beside)
                 // Every tap, not a changed pin: the same pin tapped again brings back a row scrolled away.
                 .onChange(of: pinTaps) { _, _ in
-                    guard followsPins, let id = loaded.selectedId else { return }
+                    guard beside, let id = loaded.selectedId else { return }
                     withAnimation(.easeOut(duration: 0.25)) { proxy.scrollTo(id) }
                 }
         }
     }
 
-    private func entityList(_ loaded: ExploreMapLoaded) -> some View {
+    private func entityList(_ loaded: ExploreMapLoaded, beside: Bool) -> some View {
         ScrollView {
             LazyVStack(spacing: Spacing.s0) {
                 ForEach(loaded.entities) { entity in
@@ -769,7 +769,8 @@ public struct ExploreMapView: View {
                         }
                     )
                 }
-                Spacer(minLength: 80)
+                // Room for the tab bar, which the panel beside the map ends above.
+                Spacer(minLength: beside ? Spacing.s2 : 80)
             }
         }
         .accessibilityIdentifier("exploreSheetList")

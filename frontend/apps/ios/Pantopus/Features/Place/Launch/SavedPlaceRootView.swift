@@ -146,6 +146,7 @@ struct SavedPlaceRootView: View {
             }
             .buttonStyle(.plain)
             .accessibilityLabel("Menu")
+            .menuButtonHint()
             .accessibilityIdentifier("place.menu")
             .guidanceAnchor(.tipMenu)
             VStack(alignment: .leading, spacing: 5) {

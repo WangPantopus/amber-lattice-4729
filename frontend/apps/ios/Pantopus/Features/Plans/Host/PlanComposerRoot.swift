@@ -242,6 +242,8 @@ struct PlanTypePicker: View {
         LazyVGrid(columns: columns, spacing: Spacing.s3) {
             ForEach(kinds.filter { $0 != .somethingElse }) { kind in card(kind) }
         }
+        // Beside the fold its columns are fixed: the page's room is measured, not theirs.
+        .frame(minWidth: 0, maxWidth: .infinity, alignment: .leading)
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { gridWidth = $0 }
         .readsPlaceHinge($gridHinge)
         if kinds.contains(.somethingElse) { PlanSomethingElseRow { onPick(.somethingElse) }.besideFold() }

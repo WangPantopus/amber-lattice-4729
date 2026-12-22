@@ -68,8 +68,11 @@ extension RootTabModel {
     /// Help at its foot too.
     func litMenuRow(of menu: NavigationDrawerViewModel) -> NavigationDrawerDestination? {
         let rows = (menu.sections.flatMap(\.items) + menu.moreItems).map(\.destination) + [.settings, .helpSupport]
+        func row(of route: HubRoute) -> NavigationDrawerDestination? {
+            rows.first { HubTabRoot.route(forDrawer: $0, context: menu.context) == route }
+        }
         for route in (openRoutes[selected] ?? []).reversed() {
-            if let row = rows.first(where: { HubTabRoot.route(forDrawer: $0, context: menu.context) == route }) { return row }
+            if let row = row(of: route) ?? row(of: route.asItsRowOpens) { return row }
         }
         return nil
     }
@@ -79,6 +82,18 @@ extension RootTabModel {
     func openFromSidebar(_ subTab: BusinessSubTab, of section: BusinessSidebarSection) {
         openBusinessTab(section.tab)
         section.select(subTab)
+    }
+}
+
+private extension HubRoute {
+    /// The screen as its row in the menu opens it. "Orders, bookings & rewards" and "Pay & Wallet" are each one row, on
+    /// whichever part a link, "Active now" or Today opened them.
+    var asItsRowOpens: HubRoute {
+        switch self {
+        case .activityHub, .customerHub, .myOrders, .rewards: .activityHub(segment: nil)
+        case .receivedInvoices: .wallet
+        default: self
+        }
     }
 }
 
@@ -108,7 +123,8 @@ extension RootTabModel {
     /// A pick in the menu that takes screens off a stack: at once, or after the person agrees to lose what is unfinished
     /// there. Their own Back would have asked. A phone's menu picks at once, as it always has.
     func pickInMenu(_ clearing: NavigationDrawerClearing, _ pick: @escaping @MainActor () -> Void) {
-        run(pick) {
+        let asked: @MainActor (Bool) -> Void = { _ in pick() }
+        run(asked) {
             switch clearing {
             case .place: holdsUnfinishedScreen(in: [.place])
             case .mail: holdsUnfinishedScreen(in: [.mail])
@@ -121,15 +137,16 @@ extension RootTabModel {
     }
 
     /// The tab on screen tapped again, which takes its stacks back to their first screens: the same question before that.
-    func tapAgain(_ tab: RootTab, _ tap: @escaping @MainActor () -> Void) {
+    /// `tap` is told whether it was asked (`agreed`).
+    func tapAgain(_ tab: RootTab, _ tap: @escaping @MainActor (_ agreed: Bool) -> Void) {
         run(tap) { holdsUnfinishedScreen(in: [tab], losing: .pushed) }
     }
 
-    private func run(_ pick: @escaping @MainActor () -> Void, askingIf loses: () -> Bool) {
+    private func run(_ pick: @escaping @MainActor (_ agreed: Bool) -> Void, askingIf loses: () -> Bool) {
         if WideLayout.isBigScreen, loses() {
-            heldSidebarPick = HeldSidebarPick(run: pick)
+            heldSidebarPick = HeldSidebarPick { pick(true) }
         } else {
-            pick()
+            pick(false)
         }
     }
 }

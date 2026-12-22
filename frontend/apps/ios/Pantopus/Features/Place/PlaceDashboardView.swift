@@ -147,7 +147,7 @@ struct PlaceDashboardView: View {
                         // ☰ at the top left, the bell and the chat button at the
                         // top right (founder decision 2026-11-08).
                         Button(action: onOpenMenu) { Label("Menu", systemImage: "line.3.horizontal") }
-                            .frame(minHeight: 44).accessibilityIdentifier("place.menu")
+                            .frame(minHeight: 44).menuButtonHint().accessibilityIdentifier("place.menu")
                         Spacer()
                         PlaceBellButton(unreadCount: viewModel.unreadCount, action: viewModel.onOpenNotifications)
                         MessagesButton(accessibilityIdentifier: "place.chat")
@@ -156,7 +156,7 @@ struct PlaceDashboardView: View {
                             .frame(minHeight: 44).accessibilityIdentifier("place.back")
                         Spacer()
                         Button(action: onOpenMenu) { Label("Menu", systemImage: "line.3.horizontal") }
-                            .frame(minHeight: 44).accessibilityIdentifier("place.menu")
+                            .frame(minHeight: 44).menuButtonHint().accessibilityIdentifier("place.menu")
                     }
                 }
                 .padding(.horizontal, Spacing.s4)
@@ -410,6 +410,7 @@ struct PlaceDashboardView: View {
         }
         .buttonStyle(.plain)
         .accessibilityLabel("Menu")
+        .menuButtonHint()
         .accessibilityIdentifier("place.menu")
     }
 

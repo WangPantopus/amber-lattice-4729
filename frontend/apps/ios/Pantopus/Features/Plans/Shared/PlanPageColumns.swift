@@ -157,8 +157,7 @@ struct PlanPageSections<Content: View>: View {
         .readableColumnWidens(from: allowed ? 2 * (minimum + PlanPageWidth.margin) + PlanPageWidth.gap : .infinity)
         .placeKeepsBesideFoldInOneColumn()
         .coordinateSpace(.named(PlanSectionStaysInView.page))
-        // The sections' reading order stays among themselves: the bar above and the button below keep their places.
-        .accessibilityElement(children: .contain)
+        .modifier(PlaceSectionsReadTogether())
     }
 }
 

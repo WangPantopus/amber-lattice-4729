@@ -63,6 +63,21 @@ struct NavigationMenuButton: View {
     }
 }
 
+extension View {
+    /// What ☰ does where the menu is a sidebar, on a menu button a screen draws itself. Before sign-in there's no menu.
+    func menuButtonHint() -> some View {
+        modifier(MenuButtonHint())
+    }
+}
+
+private struct MenuButtonHint: ViewModifier {
+    @Environment(RootTabModel.self) private var rootTabs: RootTabModel?
+
+    func body(content: Content) -> some View {
+        content.accessibilityHint(rootTabs?.menuHint ?? "")
+    }
+}
+
 /// The chat button at the top right of every tab's first screen but Mail's
 /// (founder decision 2026-11-08, as Facebook shows Messenger): it carries the
 /// unread count the Messages tab had and opens Messages over the tab you're

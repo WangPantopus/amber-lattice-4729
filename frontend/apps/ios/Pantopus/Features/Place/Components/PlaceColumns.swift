@@ -113,7 +113,7 @@ struct PlaceColumns<Content: View>: View {
 
 /// The sections' reading order stays among themselves: a bar above and a button below keep their places. Only where
 /// two columns may come, as the order itself (`PlaceSectionReadingOrder`).
-private struct PlaceSectionsReadTogether: ViewModifier {
+struct PlaceSectionsReadTogether: ViewModifier {
     func body(content: Content) -> some View {
         if WideLayout.mayBeBigScreen {
             content.accessibilityElement(children: .contain)

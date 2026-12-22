@@ -1403,12 +1403,12 @@ extension RootTabView {
             model.selected = tab
             return
         }
-        model.tapAgain(tab) {
+        model.tapAgain(tab) { agreed in
             if tab == .place, model.placeAtRoot { model.placeReselectedAtRoot = UUID() }
             if tab == .today { model.todayReselected = UUID() }
             if tab == RootTab.pulseHome { model.pulseHomeReselected = UUID() }
             if tab == .profile { model.profileReselected = UUID() }
-            model.reselection = RootTabReselection(tab: tab)
+            model.reselection = RootTabReselection(tab: tab, agreed: agreed)
         }
     }
 
@@ -1417,8 +1417,8 @@ extension RootTabView {
     func openProfileTab() {
         model.showsNavigationMenu = false
         if model.selected == .profile {
-            model.tapAgain(.profile) {
-                model.reselection = RootTabReselection(tab: .profile)
+            model.tapAgain(.profile) { agreed in
+                model.reselection = RootTabReselection(tab: .profile, agreed: agreed)
                 model.profileReselected = UUID()
             }
         } else {

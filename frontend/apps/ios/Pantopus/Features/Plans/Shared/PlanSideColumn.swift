@@ -23,10 +23,10 @@ struct PlanSideColumn<Side: View, Main: View>: View {
             VStack(alignment: .leading, spacing: spacing) { side() }
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .modifier(PlanSectionStaysInView(stays: true, isBeside: columns > 1, showsItsEnd: true))
-                .accessibilityElement(children: .contain)
+                .modifier(PlaceSectionsReadTogether())
             VStack(alignment: .leading, spacing: spacing) { main() }
                 .frame(maxWidth: .infinity, alignment: .leading)
-                .accessibilityElement(children: .contain)
+                .modifier(PlaceSectionsReadTogether())
         }
         .coordinateSpace(.named(PlanSectionStaysInView.page))
     }

@@ -223,6 +223,7 @@ struct PlaceLaunchView: View {
                     }
                     .buttonStyle(.plain)
                     .accessibilityLabel("Menu")
+                    .menuButtonHint()
                     .accessibilityIdentifier("place.menu")
                     .guidanceAnchor(.tipMenu)
                     Spacer()
