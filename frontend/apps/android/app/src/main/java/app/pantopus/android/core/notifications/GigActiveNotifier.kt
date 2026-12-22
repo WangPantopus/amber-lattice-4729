@@ -3,6 +3,7 @@
 package app.pantopus.android.core.notifications
 
 import android.Manifest
+import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
@@ -17,6 +18,8 @@ import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
 import app.pantopus.android.MainActivity
 import app.pantopus.android.R
+import app.pantopus.android.data.api.models.notifications.LiveCardDto
+import app.pantopus.android.data.api.models.notifications.LiveCardKind
 import app.pantopus.android.ui.screens.gigs.GigsCategory
 import dagger.Binds
 import dagger.Module
@@ -45,7 +48,8 @@ data class GigActiveNotification(
  * mirrors an active gig's phase for its participants. Driven by
  * [app.pantopus.android.ui.screens.contentdetail.GigDetailViewModel]
  * on the same transitions the phase strip uses (incl. `gig:*` room
- * events). Interface so VM unit tests can substitute a fake.
+ * events), and by the server while the app is closed ([LiveCardLink],
+ * [LiveCards]). Interface so VM unit tests can substitute a fake.
  */
 interface GigActiveNotifier {
     /** Post (or update in place) the ongoing notification for a gig. */
@@ -66,8 +70,10 @@ class GigActiveNotifierImpl
     @Inject
     constructor(
         @ApplicationContext private val appContext: Context,
+        private val link: LiveCardLink,
     ) : GigActiveNotifier {
         override fun post(notification: GigActiveNotification) {
+            val isNew = showing(notification.gigId) == null
             ensureChannel()
             val category = GigsCategory.fromBackendKey(notification.categoryKey)
             val built =
@@ -82,6 +88,9 @@ class GigActiveNotifierImpl
                     .setContentIntent(contentIntent(notification.gigId))
                     .setPriority(NotificationCompat.PRIORITY_LOW)
                     .setCategory(NotificationCompat.CATEGORY_PROGRESS)
+                    // By itself, not folded into the app's other notices.
+                    .setGroup("$CHANNEL_ID:${notification.gigId}")
+                    .apply { extras.putString(GIG_ID, notification.gigId) }
                     .build()
 
             val nm = NotificationManagerCompat.from(appContext)
@@ -102,6 +111,7 @@ class GigActiveNotifierImpl
             }
             runCatching {
                 nm.notify(notificationId(notification.gigId), built)
+                if (isNew) register(notification.gigId)
             }.onFailure { Timber.w(it, "Failed to post active-task notification") }
         }
 
@@ -110,6 +120,42 @@ class GigActiveNotifierImpl
                 NotificationManagerCompat.from(appContext).cancel(notificationId(gigId))
             }.onFailure { Timber.w(it, "Failed to cancel active-task notification") }
         }
+
+        /** The server says where the task stands: a push that left at [at], or null for the answer to a request. */
+        fun receive(
+            gigId: String,
+            card: LiveCardDto,
+            at: Long?,
+        ) {
+            val showing = showing(gigId)
+            val line = card.state?.let { state -> state.phase?.let { taskLine(it, state.etaMinutes) } }
+            when {
+                // Swiped away (or the phone was restarted): the server needn't tell it more. Only a push says so: the
+                // answer to a request can come before Android lists the card that was just put up.
+                showing == null -> if (at != null && !card.over) link.forget(LiveCardKind.TASK, gigId)
+                // One that was overtaken on the way.
+                at != null && at < showing.extras.getLong(TOLD_AT) -> Unit
+                card.over -> cancel(gigId)
+                line != null -> {
+                    val next = NotificationCompat.Builder(appContext, showing).setContentText(line)
+                    if (at != null) next.extras.putLong(TOLD_AT, at)
+                    runCatching { NotificationManagerCompat.from(appContext).notify(notificationId(gigId), next.build()) }
+                        .onFailure { Timber.w(it, "Failed to update active-task notification") }
+                }
+            }
+        }
+
+        /** The app is open again: tasks shown before are followed again, and catch up. */
+        fun resume() = active().mapNotNull { it.extras.getString(GIG_ID) }.forEach(::register)
+
+        private fun register(gigId: String) = link.follow(LiveCardKind.TASK, gigId) { receive(gigId, it, null) }
+
+        private fun active(): List<Notification> =
+            runCatching {
+                appContext.getSystemService(NotificationManager::class.java).activeNotifications.map { it.notification }
+            }.getOrDefault(emptyList())
+
+        private fun showing(gigId: String): Notification? = active().firstOrNull { it.extras.getString(GIG_ID) == gigId }
 
         /** Stable per-gig id so re-posts update instead of stacking. */
         private fun notificationId(gigId: String): Int = gigId.hashCode()
@@ -145,7 +191,23 @@ class GigActiveNotifierImpl
 
         private companion object {
             const val CHANNEL_ID = "active_task"
+            const val GIG_ID = "pantopus.gig_id"
+            const val TOLD_AT = "pantopus.told_at"
         }
+    }
+
+/** The notification's words for a task's phase (`taskPhase` in `backend/services/liveCards.js`); null once it is resolved. */
+fun taskLine(
+    phase: String,
+    etaMinutes: Int?,
+): String? =
+    when (phase) {
+        "assigned" -> "Assigned — waiting for worker"
+        "onMyWay" -> "Worker on the way"
+        "runningLate" -> etaMinutes?.let { "Running ~$it min late" } ?: "Running late"
+        "inProgress" -> "In progress"
+        "markedDone" -> "Marked done — confirm completion"
+        else -> null
     }
 
 @Module

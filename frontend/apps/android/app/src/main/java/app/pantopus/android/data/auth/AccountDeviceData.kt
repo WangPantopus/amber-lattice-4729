@@ -3,6 +3,7 @@ package app.pantopus.android.data.auth
 import android.content.Context
 import androidx.datastore.preferences.core.edit
 import app.pantopus.android.core.network.HomeDocumentTemporaryFiles
+import app.pantopus.android.core.notifications.LiveCards
 import app.pantopus.android.data.chats.ChatBadgeCoordinator
 import app.pantopus.android.data.chats.ChatConversationPreferences
 import app.pantopus.android.data.chats.ChatOutbox
@@ -61,12 +62,14 @@ class AccountDeviceData
         private val momentsPosting: MomentsPosting,
         private val momentSignals: MomentSignalStore,
         private val postcards: PostcardWidgetStore,
+        private val liveCards: LiveCards,
     ) {
         /** Never throws: a part that fails is logged and the rest is still cleared. */
         @OptIn(ExperimentalCoilApi::class)
         suspend fun clear() {
             // First, so a reply still in flight can't write the last account's data back (generation number).
             ReinventedHomePromptOffers.clearAccount()
+            liveCards.clearAccount()
             momentSignals.clearAccount()
             postcards.clearAccount()
             chatOutbox.clear()

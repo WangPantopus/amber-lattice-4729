@@ -16,6 +16,8 @@
     <string name="notif_public_other">New notification</string>
     <!-- P6b — ongoing active-task status mirror (silent, low importance). -->
     <string name="notif_channel_active_task">Active task</string>
+    <!-- A pickup order's card: the step it is on, silent (the "Orders" notices say each step). -->
+    <string name="notif_channel_order_card">Order in progress</string>
 
     <!-- P6c — "Tasks near me" home-screen widget. -->
     <string name="widget_today_title">Today at your address</string>

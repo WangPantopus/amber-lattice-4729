@@ -1,5 +1,6 @@
 package app.pantopus.android.data.api.models.orders
 
+import app.pantopus.android.data.api.models.notifications.LiveCardDto
 import app.pantopus.android.data.api.models.reviews.ReviewableDto
 import app.pantopus.android.data.api.models.rewards.PaidByGiftCardDto
 import com.squareup.moshi.Json
@@ -118,6 +119,8 @@ data class BuyerOrderDto(
     /** What the buyer's card paid or will pay. */
     @Json(name = "amount_due_cents") val amountDueCents: Int? = null,
     @Json(name = "amount_due_text") val amountDueText: String? = null,
+    /** What its card on the lock screen says; null for one never sent, and from an older server. */
+    val card: LiveCardDto? = null,
 ) {
     val isOpen: Boolean get() = status !in OrderStatus.CLOSED
     val isPrepaid: Boolean get() = paymentMode == OrderPaymentMode.PREPAID

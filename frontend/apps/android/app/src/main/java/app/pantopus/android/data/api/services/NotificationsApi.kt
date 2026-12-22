@@ -1,5 +1,7 @@
 package app.pantopus.android.data.api.services
 
+import app.pantopus.android.data.api.models.notifications.LiveCardBody
+import app.pantopus.android.data.api.models.notifications.LiveCardResponse
 import app.pantopus.android.data.api.models.notifications.MarkAllNotificationsReadBody
 import app.pantopus.android.data.api.models.notifications.NotificationActionEcho
 import app.pantopus.android.data.api.models.notifications.NotificationUnreadCountResponse
@@ -8,9 +10,11 @@ import retrofit2.Response
 import retrofit2.http.Body
 import retrofit2.http.DELETE
 import retrofit2.http.GET
+import retrofit2.http.HTTP
 import retrofit2.http.Header
 import retrofit2.http.PATCH
 import retrofit2.http.POST
+import retrofit2.http.PUT
 import retrofit2.http.Path
 import retrofit2.http.Query
 
@@ -93,4 +97,19 @@ interface NotificationsApi {
     suspend fun delete(
         @Path("id") id: String,
     ): NotificationActionEcho
+
+    /**
+     * `PUT /api/notifications/live-cards` — route `backend/routes/notifications.js:488`. This phone shows a card (a
+     * pickup order's, a task's): the server keeps it in step from now on. Answers where things stand now.
+     */
+    @PUT("api/notifications/live-cards")
+    suspend fun followCard(
+        @Body body: LiveCardBody,
+    ): LiveCardResponse
+
+    /** `DELETE /api/notifications/live-cards` — route `backend/routes/notifications.js:503`. The card was swiped away. */
+    @HTTP(method = "DELETE", path = "api/notifications/live-cards", hasBody = true)
+    suspend fun forgetCard(
+        @Body body: LiveCardBody,
+    )
 }

@@ -17,6 +17,7 @@ import androidx.fragment.app.FragmentActivity
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
+import app.pantopus.android.core.notifications.LiveCards
 import app.pantopus.android.core.routing.DeepLinkRouter
 import app.pantopus.android.core.routing.InstallReferrerLink
 import app.pantopus.android.core.routing.ProfileWebLink
@@ -85,6 +86,8 @@ import javax.inject.Inject
 @AndroidEntryPoint
 class MainActivity : FragmentActivity() {
     @Inject lateinit var pushTokenSyncer: PushTokenSyncer
+
+    @Inject lateinit var liveCards: LiveCards
 
     /** Chat-push suppression: notifications skip rooms the user is viewing. */
     @Inject lateinit var activeChatThread: ActiveChatThread
@@ -444,6 +447,8 @@ class MainActivity : FragmentActivity() {
         lifecycleScope.launch {
             val outcome = pushTokenSyncer.syncIfNeeded()
             Timber.d("Push token sync outcome=$outcome")
+            // Cards on the lock screen (an order's, a task's) catch up on what they missed.
+            liveCards.resume()
         }
     }
 

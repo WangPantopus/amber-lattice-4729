@@ -2,6 +2,9 @@ package app.pantopus.android.data.notifications
 
 import app.pantopus.android.data.api.ApiService
 import app.pantopus.android.data.api.models.feed.RegisterPushTokenRequest
+import app.pantopus.android.data.api.models.notifications.LiveCardBody
+import app.pantopus.android.data.api.models.notifications.LiveCardDto
+import app.pantopus.android.data.api.models.notifications.LiveCardKind
 import app.pantopus.android.data.api.models.notifications.MarkAllNotificationsReadBody
 import app.pantopus.android.data.api.models.notifications.NotificationActionEcho
 import app.pantopus.android.data.api.models.notifications.NotificationUnreadCountResponse
@@ -98,6 +101,19 @@ class NotificationsRepository
 
         /** `DELETE /api/notifications/:id` — route `backend/routes/notifications.js:452`. */
         suspend fun delete(id: String): NetworkResult<NotificationActionEcho> = safeApiCall { api.delete(id) }.notificationsChanged()
+
+        /** This phone shows a card: the server keeps it in step, by push to [token]. Answers where things stand now. */
+        suspend fun followCard(
+            kind: LiveCardKind,
+            subjectId: String,
+            token: String,
+        ): NetworkResult<LiveCardDto> = safeApiCall { api.followCard(LiveCardBody(kind.key, subjectId, token, "android")).card }
+
+        /** This phone's card is gone: nothing more is sent about it. */
+        suspend fun forgetCard(
+            kind: LiveCardKind,
+            subjectId: String,
+        ): NetworkResult<Unit> = safeApiCall { api.forgetCard(LiveCardBody(kind.key, subjectId)) }
 
         /**
          * Register the device's FCM token with the backend. Mirrors
