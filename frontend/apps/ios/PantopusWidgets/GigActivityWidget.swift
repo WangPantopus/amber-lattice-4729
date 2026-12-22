@@ -21,11 +21,15 @@ struct GigActivityWidget: Widget {
                 .activitySystemActionForegroundColor(
                     GigActivityPalette.color(for: context.attributes.categoryKey)
                 )
+                .widgetURL(context.attributes.link)
         } dynamicIsland: { context in
             let accent = GigActivityPalette.color(for: context.attributes.categoryKey)
             return DynamicIsland {
+                // Held in from the island's round corner, which cut the tile's.
                 DynamicIslandExpandedRegion(.leading) {
                     GigActivityTile(categoryKey: context.attributes.categoryKey, size: 36)
+                        .padding(.leading, 6)
+                        .padding(.top, 14)
                 }
                 DynamicIslandExpandedRegion(.center) {
                     VStack(alignment: .leading, spacing: 2) {
@@ -35,22 +39,21 @@ struct GigActivityWidget: Widget {
                         Text(context.state.phase.label)
                             .font(.system(size: 12, weight: .semibold))
                             .foregroundStyle(accent)
+                        if let detail = GigActivityCopy.detailLine(for: context.state, isStale: context.isStale) {
+                            Text(detail)
+                                .font(.system(size: 12, weight: .medium))
+                                .foregroundStyle(.secondary)
+                                .lineLimit(1)
+                        }
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
-                }
-                DynamicIslandExpandedRegion(.bottom) {
-                    if let detail = GigActivityCopy.detailLine(for: context.state) {
-                        Text(detail)
-                            .font(.system(size: 12, weight: .medium))
-                            .foregroundStyle(.secondary)
-                    }
                 }
             } compactLeading: {
                 Image(systemName: GigActivityPalette.symbol(for: context.attributes.categoryKey))
                     .font(.system(size: 12, weight: .semibold))
                     .foregroundStyle(accent)
             } compactTrailing: {
-                Text(context.state.phase.label)
+                Text(context.isStale ? "Check" : context.state.phase.label)
                     .font(.system(size: 11, weight: .semibold))
                     .foregroundStyle(accent)
                     .lineLimit(1)
@@ -59,6 +62,7 @@ struct GigActivityWidget: Widget {
                     .font(.system(size: 11, weight: .semibold))
                     .foregroundStyle(accent)
             }
+            .widgetURL(context.attributes.link)
         }
     }
 }
@@ -80,7 +84,7 @@ private struct GigActivityLockScreenView: View {
                 Text(context.state.phase.label)
                     .font(.system(size: 13, weight: .semibold))
                     .foregroundStyle(accent)
-                if let detail = GigActivityCopy.detailLine(for: context.state) {
+                if let detail = GigActivityCopy.detailLine(for: context.state, isStale: context.isStale) {
                     Text(detail)
                         .font(.system(size: 12, weight: .medium))
                         .foregroundStyle(.secondary)
@@ -113,9 +117,11 @@ private struct GigActivityTile: View {
 // MARK: - Copy + palette (extension-local)
 
 enum GigActivityCopy {
-    /// Secondary line under the phase: late ETA wins, then the worker
-    /// name; `nil` collapses the row.
-    static func detailLine(for state: GigActivityAttributes.ContentState) -> String? {
+    /// Secondary line under the phase: out of date wins ("on the way" with
+    /// no word for hours), then the late ETA, then the worker name; `nil`
+    /// collapses the row.
+    static func detailLine(for state: GigActivityAttributes.ContentState, isStale: Bool) -> String? {
+        if isStale { return "This may be out of date. Tap to check." }
         if state.phase == .runningLate, let eta = state.etaMinutes, eta > 0 {
             return "ETA ~\(eta) min"
         }

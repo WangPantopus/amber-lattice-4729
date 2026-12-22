@@ -163,9 +163,11 @@ data class BusinessMapCustomerRoutes(
 )
 
 @Composable
-@Suppress("LongMethod", "CyclomaticComplexMethod") // The card's actions, the camera, the sheet, and what floats over the map.
+@Suppress("LongMethod", "CyclomaticComplexMethod", "LongParameterList") // The card's actions, the camera, the sheet, what floats over it.
 fun BusinessMapScreen(
     onOpenMenu: () -> Unit,
+    /** Back to the screen the map was opened from, in the side menu button's place; null when nothing is under the map. */
+    onBack: (() -> Unit)? = null,
     onOpenBusiness: (String) -> Unit,
     /** Wave D: a business's page on one thing it sells; a null item opens it to order from. */
     onOpenItem: (businessId: String, itemId: String?) -> Unit = { id, _ -> onOpenBusiness(id) },
@@ -269,7 +271,7 @@ fun BusinessMapScreen(
 
     val camera =
         rememberCameraPositionState {
-            position = state.center?.let { CameraPosition.fromLatLngZoom(it.latLng(), BusinessMapViewModel.OPEN_ZOOM) } ?: COUNTRY
+            position = state.center?.let { CameraPosition.fromLatLngZoom(it.latLng(), state.openZoom) } ?: COUNTRY
         }
     LaunchedEffect(viewModel, camera) {
         viewModel.flights.collect { flight ->
@@ -278,7 +280,8 @@ fun BusinessMapScreen(
             runCatching { camera.animate(update, FLY_MS) }
         }
     }
-    var height by rememberSaveable { mutableStateOf(ReinventedHeight.Map) }
+    // Opened on one place's card, the sheet starts at half, so the map puts that place in the middle of what shows over it.
+    var height by rememberSaveable { mutableStateOf(if (state.card == null) ReinventedHeight.Map else ReinventedHeight.Middle) }
     // A pin opens its card in the sheet: up from peek to half, so the card is seen.
     LaunchedEffect(state.card?.pin?.key) { if (state.card != null && height == ReinventedHeight.Map) height = ReinventedHeight.Middle }
     val focusManager = LocalFocusManager.current
@@ -328,6 +331,7 @@ fun BusinessMapScreen(
             state = state,
             viewModel = viewModel,
             onOpenMenu = onOpenMenu,
+            onBack = onBack,
             width = if (wide) REINVENTED_PANEL else null,
             modifier = Modifier.onSizeChanged { headerPx = it.height },
         )
@@ -597,7 +601,7 @@ private fun rememberCentered(
             if (state.looked) centered = true
             return@LaunchedEffect
         }
-        val there = CameraUpdateFactory.newLatLngZoom(center.latLng(), BusinessMapViewModel.OPEN_ZOOM)
+        val there = CameraUpdateFactory.newLatLngZoom(center.latLng(), state.openZoom)
         // Done when the glide ends or a hand stops it; left unfinished (the screen went away), it goes on next time.
         try {
             if (still) camera.move(there) else camera.animate(there, GLIDE_MS)
@@ -608,13 +612,14 @@ private fun rememberCentered(
     return centered
 }
 
-/** The side menu button and the search box on one line, the chips under it. */
+/** Back or the side menu button, and the search box on one line, the chips under it. */
 @Composable
-@Suppress("LongMethod") // The menu button, the search box with its ✕, and the chips under them.
+@Suppress("LongMethod", "LongParameterList") // The first button, the search box with its ✕, and the chips under them.
 private fun TopLine(
     state: BusinessMapState,
     viewModel: BusinessMapViewModel,
     onOpenMenu: () -> Unit,
+    onBack: (() -> Unit)?,
     width: Dp?,
     modifier: Modifier,
 ) {
@@ -632,12 +637,17 @@ private fun TopLine(
                         .shadow(6.dp, round, ambientColor = BusinessMapPalette.ink, spotColor = BusinessMapPalette.ink)
                         .clip(round)
                         .background(PantopusColors.appSurface)
-                        .clickable(role = Role.Button, onClick = onOpenMenu)
-                        .semantics { contentDescription = "Open the menu" }
-                        .testTag("businessMap.menu"),
+                        .clickable(role = Role.Button, onClick = onBack ?: onOpenMenu)
+                        .semantics { contentDescription = if (onBack != null) "Back" else "Open the menu" }
+                        .testTag(if (onBack != null) "businessMap.back" else "businessMap.menu"),
                 contentAlignment = Alignment.Center,
             ) {
-                PantopusIconImage(icon = PantopusIcon.Menu, contentDescription = null, size = 20.dp, tint = PantopusColors.appText)
+                PantopusIconImage(
+                    icon = if (onBack != null) PantopusIcon.ChevronLeft else PantopusIcon.Menu,
+                    contentDescription = null,
+                    size = 20.dp,
+                    tint = PantopusColors.appText,
+                )
             }
             val pill = RoundedCornerShape(percent = 50)
             Row(

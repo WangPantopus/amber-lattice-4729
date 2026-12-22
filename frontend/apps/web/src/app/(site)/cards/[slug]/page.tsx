@@ -8,11 +8,14 @@
 
 import type { Metadata, Viewport } from 'next';
 import { headers } from 'next/headers';
-import { notFound, permanentRedirect } from 'next/navigation';
-import { SITE_URL } from '@/lib/site/jsonLd';
+import { notFound, permanentRedirect, redirect } from 'next/navigation';
+import { SITE_URL, siteFaqLd } from '@/lib/site/jsonLd';
 import { tableEdge } from '@/components/mailbox/cards/cardArt';
+import { beforeDayPacific, occasionAnswers, occasionWords } from '@/components/mailbox/cards/cardOccasions';
+import { OccasionCardPage } from '@/components/mailbox/cards/OccasionCards';
 import { PublicCardPage, PublicCardsTrouble } from '@/components/mailbox/cards/PublicCards';
-import { cardsStoreLink, fetchPublicCardDesigns, fetchPublicSharedCard, getStoreDownloadCta, openThankYou, publicShelvesOn, retiredDesign, shareRefFrom, storePlatform } from '@/lib/publicShare';
+import { launchFeatures } from '@/lib/featureFlags';
+import { cardsStoreLink, fetchPublicCardDesigns, fetchPublicSharedCard, getStoreDownloadCta, occasionBySlug, openThankYou, publicShelvesOn, retiredDesign, shareRefFrom, storePlatform } from '@/lib/publicShare';
 import type { PublicCardsStore } from '@/components/mailbox/cards/PublicCards';
 import { cardDescription, cardLd, cardTrailLd, cardsJsonLd, collectionOf, hasTwin } from '../_lib/structuredData';
 
@@ -37,6 +40,14 @@ async function sharedCardFor(slug: string, searchParams: CardPageProps['searchPa
   if (!id) return null;
   const card = await fetchPublicSharedCard(id);
   return card && card.slug === slug ? card : null;
+}
+
+/**
+ * Another day's cards by their page's name (/cards/new-year), or null: made on that page and handed on by link, on the
+ * table (launch key card_table). Outside its days the page goes to all the cards.
+ */
+async function occasionFor(slug: string) {
+  return launchFeatures.cardTable ? occasionBySlug((await fetchPublicCardDesigns()).data, slug) : null;
 }
 
 async function designFor(slug: string) {
@@ -67,6 +78,21 @@ async function designFor(slug: string) {
 
 export async function generateMetadata({ params, searchParams }: CardPageProps): Promise<Metadata> {
   const { slug } = await params;
+  const occasion = await occasionFor(slug);
+  const words = occasionWords(occasion?.kind);
+  if (occasion && words) {
+    const image = { url: words.picture.url, width: 1200, height: 630, alt: words.picture.alt };
+    const day = beforeDayPacific(occasion.sealed_day) ? words.before : words.after;
+    return {
+      metadataBase: new URL(SITE_URL),
+      title: { absolute: day.pageTitle },
+      description: day.description,
+      alternates: { canonical: `/cards/${occasion.slug}` },
+      robots: { index: true, follow: true },
+      openGraph: { type: 'website', url: `/cards/${occasion.slug}`, siteName: 'Pantopus', title: day.shareTitle, description: day.description, images: [image] },
+      twitter: { card: 'summary_large_image', title: day.shareTitle, description: day.description, images: [image.url] },
+    };
+  }
   const { design: listed, retired, collection, twin } = await designFor(slug);
   const shared = listed || retired ? await sharedCardFor(slug, searchParams) : null;
   // A retired picture's page is only ever a card someone sent with it (the page sends any other visit to /cards).
@@ -93,14 +119,28 @@ export async function generateMetadata({ params, searchParams }: CardPageProps):
 
 export async function generateViewport({ params }: CardPageProps): Promise<Viewport> {
   const { slug } = await params;
+  const occasion = await occasionFor(slug);
   const { design, retired } = await designFor(slug);
-  return { width: 'device-width', initialScale: 1, themeColor: tableEdge((design ?? retired)?.table) };
+  return { width: 'device-width', initialScale: 1, themeColor: tableEdge((occasion?.designs[0] ?? design ?? retired)?.table) };
 }
 
 export default async function OneCardPage({ params, searchParams }: CardPageProps) {
   const { slug } = await params;
   const { design: listed, retired, collection, twin, shelves, year, improved, mediaFreeLimit, guestSend, status } = await designFor(slug);
   const inviteCode = shareRefFrom((await searchParams).ref);
+  const occasion = await occasionFor(slug);
+  if (occasion && !occasion.open) redirect(inviteCode ? `/cards?ref=${encodeURIComponent(inviteCode)}` : '/cards');
+  const words = occasionWords(occasion?.kind);
+  if (occasion && words) {
+    const before = beforeDayPacific(occasion.sealed_day);
+    return (
+      <>
+        <OccasionCardPage occasion={occasion} inviteCode={inviteCode} before={before} />
+        <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: cardsJsonLd(siteFaqLd(occasionAnswers(words, before))) }} />
+        <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: cardsJsonLd(cardTrailLd([{ name: occasion.plural, path: `/cards/${occasion.slug}` }], 'Cards')) }} />
+      </>
+    );
+  }
   const shared = listed || retired ? await sharedCardFor(slug, searchParams) : null;
   if (retired && !shared) {
     // A picture taken out of Pantopus (founder, 2026-11-30): its old page goes to all the cards, keeping the invite.

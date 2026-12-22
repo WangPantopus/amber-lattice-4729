@@ -63,6 +63,7 @@ import app.pantopus.android.ui.components.LocalHostedInTab
 import app.pantopus.android.ui.components.Shimmer
 import app.pantopus.android.ui.components.Toast
 import app.pantopus.android.ui.components.ToastAppearance
+import app.pantopus.android.ui.components.actionAccent
 import app.pantopus.android.ui.components.firstTapClosesKeyboard
 import app.pantopus.android.ui.components.keepsKeyboard
 import app.pantopus.android.ui.components.toastDurationMillis
@@ -183,9 +184,10 @@ fun BookingsInboxScreen(
         }
         if (state is BookingsInboxUiState.Content && mayShare) {
             // Design frame 222: FAB background is always PRIMARY (primary600), never
-            // the pillar accent — host operational CTA, not identity-tinted.
+            // the pillar accent — host operational CTA, not identity-tinted. Business Mode's
+            // tab is violet throughout.
             ShareFab(
-                accent = SchedulingPillar.operationalPrimary,
+                accent = actionAccent(),
                 onClick = { onNavigate(viewModel.shareRoute()) },
                 modifier = Modifier.align(Alignment.BottomEnd).padding(Spacing.s4),
             )
@@ -619,10 +621,11 @@ private fun BookingRowCard(
                         ).testTag("${BookingsInboxTags.DECLINE_PREFIX}${row.id}"),
                 )
                 // Design: Approve button is always PRIMARY blue (primary600) for all pillars
-                // (bookings-inbox-frames.jsx:33, :206 — background:PRIMARY). Not accent-polymorphic.
+                // (bookings-inbox-frames.jsx:33, :206 — background:PRIMARY). Not accent-polymorphic,
+                // but violet with the rest of Business Mode's tab.
                 PillarFilledButton(
                     label = "Approve",
-                    accent = SchedulingPillar.operationalPrimary,
+                    accent = actionAccent(),
                     leadingIcon = PantopusIcon.Check,
                     onClick = onApprove,
                     modifier =

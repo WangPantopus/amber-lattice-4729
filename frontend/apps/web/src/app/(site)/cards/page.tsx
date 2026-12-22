@@ -11,7 +11,10 @@ import { notFound } from 'next/navigation';
 import { SITE_URL } from '@/lib/site/jsonLd';
 import { PublicCardsPage, PublicCardsTrouble, PublicShelvesPage } from '@/components/mailbox/cards/PublicCards';
 import CardsGoal from '@/components/mailbox/cards/CardsGoal';
-import { cardsStoreLink, fetchCardJourneyGoal, fetchPublicCardDesigns, getStoreDownloadCta, goalWorthShowing, openThankYou, publicShelvesOn, shareRefFrom, storePlatform } from '@/lib/publicShare';
+import { beforeDayPacific } from '@/components/mailbox/cards/cardOccasions';
+import { OccasionBand } from '@/components/mailbox/cards/OccasionCards';
+import { launchFeatures } from '@/lib/featureFlags';
+import { cardsStoreLink, fetchCardJourneyGoal, fetchPublicCardDesigns, getStoreDownloadCta, goalWorthShowing, openOccasions, openThankYou, publicShelvesOn, shareRefFrom, storePlatform } from '@/lib/publicShare';
 import type { PublicCardsStore } from '@/components/mailbox/cards/PublicCards';
 import { cardListLd, cardTrailLd, cardsInPageOrder, cardsJsonLd } from './_lib/structuredData';
 
@@ -63,6 +66,9 @@ export default async function AllCardsPage({ searchParams }: { searchParams: Pro
   // while the card round is on, only from 10 states (goalWorthShowing).
   const goalShown = goal.data && goalWorthShowing(goal.data, data.improved === true, goal.data.travelling > 0)
     ? <CardsGoal goal={goal.data} /> : null;
+  // The next day's cards (New Year's), made on their own page: a line at the top leads there.
+  const [occasion] = launchFeatures.cardTable ? openOccasions(data) : [];
+  const next = occasion ? <OccasionBand occasion={occasion} inviteCode={inviteCode} before={beforeDayPacific(occasion.sealed_day)} /> : null;
   const shelves = publicShelvesOn(data);
   // Thank-you cards (Wave 5): while the server lists a thank-you collection as open, it is the last shelf, after every
   // Christmas collection, and its cards and page are linked from here. The Christmas catalog and its order are untouched.
@@ -89,6 +95,7 @@ export default async function AllCardsPage({ searchParams }: { searchParams: Pro
     return (
       <>
         <PublicShelvesPage
+          next={next}
           designs={designs}
           collections={collections}
           opening={data.opening ?? null}
@@ -108,6 +115,7 @@ export default async function AllCardsPage({ searchParams }: { searchParams: Pro
   return (
     <>
       <PublicCardsPage
+        next={next}
         designs={designs}
         collections={collections}
         inviteCode={inviteCode}

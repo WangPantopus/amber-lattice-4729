@@ -1,7 +1,7 @@
 import type { MetadataRoute } from 'next';
 import { API_BASE_URL } from '@pantopus/utils';
-import { isLaunchCutPath } from '@/lib/featureFlags';
-import { fetchPublicCardDesigns, openThankYou, publicShelvesOn } from '@/lib/publicShare';
+import { isLaunchCutPath, launchFeatures } from '@/lib/featureFlags';
+import { fetchPublicCardDesigns, openOccasions, openThankYou, publicShelvesOn } from '@/lib/publicShare';
 import { businessPath, fetchBusinessSitemap } from '@/lib/site/business';
 import { EXPLORE_PATH, fetchDirectoryPlaces, placePath } from '@/lib/site/directory';
 import { GUIDE_PAGES } from '@/lib/site/guidePages';
@@ -80,9 +80,14 @@ async function cardPages(): Promise<{ paths: string[]; pictures: Map<string, str
     ...thanks.collections.map((c) => `/cards/collection/${c.slug}`),
   ];
   const cards = [...data.designs, ...thanks.designs].filter((d) => d.slug);
+  // Another day's cards (New Year's) are made on one page, there while they can be sent.
+  const occasions = launchFeatures.cardTable ? openOccasions(data) : [];
   return {
-    paths: [...cards.map((d) => `/cards/${d.slug}`), ...collections],
-    pictures: new Map(cards.map((d) => [`/cards/${d.slug}`, `${SITE_URL}/holiday-cards/${d.id}.jpg`])),
+    paths: [...occasions.map((o) => `/cards/${o.slug}`), ...cards.map((d) => `/cards/${d.slug}`), ...collections],
+    pictures: new Map([
+      ...occasions.map((o): [string, string] => [`/cards/${o.slug}`, `${SITE_URL}/holiday-cards/${o.designs[0].id}.jpg`]),
+      ...cards.map((d): [string, string] => [`/cards/${d.slug}`, `${SITE_URL}/holiday-cards/${d.id}.jpg`]),
+    ]),
   };
 }
 

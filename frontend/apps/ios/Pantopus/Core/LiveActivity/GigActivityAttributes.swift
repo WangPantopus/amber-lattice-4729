@@ -64,4 +64,9 @@ public struct GigActivityAttributes: ActivityAttributes, Sendable {
         self.title = title
         self.categoryKey = categoryKey
     }
+
+    /// Where a tap on the card goes: the task (`DeepLinkRouter`, `/gigs/:id`).
+    public var link: URL? {
+        URL(string: "pantopus://gigs/\(gigId)")
+    }
 }

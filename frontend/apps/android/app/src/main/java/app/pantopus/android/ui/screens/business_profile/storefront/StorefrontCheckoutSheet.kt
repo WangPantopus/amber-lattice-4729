@@ -629,7 +629,9 @@ private fun PlaceButton(
 private fun Unheard(viewModel: StorefrontCheckoutViewModel) {
     CommerceBanner(
         title = "We're checking your order",
-        text = "We haven't heard back yet. Please don't order again: if it went through, it opens here and in My Orders.",
+        text =
+            "We haven't heard back yet. Please don't order again: if it went through, it opens here and in " +
+                "Orders, bookings & rewards.",
         tone = CommerceTone.Wait,
         modifier = Modifier.testTag("checkout.unheard"),
         action = { CommerceButton("Check again", viewModel::checkAgain, minHeight = 44.dp) },

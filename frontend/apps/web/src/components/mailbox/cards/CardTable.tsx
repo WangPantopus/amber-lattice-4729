@@ -13,7 +13,7 @@ import { useCallback, useContext, useEffect, useLayoutEffect, useRef, useState, 
 import { createPortal } from 'react-dom';
 import TravelPostmarks, { travelCameLine } from './TravelPostmarks';
 import travelStyles from './CardTravel.module.css';
-import { cardMood, cardStampFile, cardTrimmedPicture, daysUntil, firstNameOf, postmarkDay, seededRandom, TABLE_ART, tableEdge, tableTint } from './cardArt';
+import { cardMood, cardStampFile, cardTrimmedPicture, daysUntil, firstNameOf, postmarkDay, postmarkYear, seededRandom, TABLE_ART, tableEdge, tableTint } from './cardArt';
 import { cardPen } from './cardFont';
 import { playCardSound, preloadCardSounds } from './cardSounds';
 import type { CardKind, CardPhoto, CardSignature, CardVoice, CardTravel } from '@pantopus/api';
@@ -21,6 +21,7 @@ import CardPrint, { useCardMediaUrl, type PrintSource } from './CardPrint';
 import { PhotoFrontContext, type PhotoFront } from './PhotoCardFront';
 import { usePhotoStyles } from './photoStyles';
 import { CardStripContext, cardKindName, cardKindTitle, cardStrip, isCreamCard } from './cardKind';
+import { occasionWords } from './cardOccasions';
 import CardGreeting, { spokenLength } from './CardGreeting';
 import { PaperBack, PaperFront, PaperLeaf, useNoteLeaves } from './CardPaper';
 import { CardTableEngine, type TableState } from './cardTableEngine';
@@ -64,6 +65,8 @@ export type TableCard = {
   year: number;
   sealed: boolean;
   sealed_until?: string | null;
+  /** What a sealed card's envelope is stamped, when it isn't sealed until Christmas ("Do not open until midnight"). */
+  sealed_mark?: string;
   /** The whole verse printed on a Christmas with Jesus Christ picture: "Read the verse" (design plan 6.2). */
   verse?: string | null;
   /** A museum painting's artist, date and museum (HolidayCardDesign.credit); never printed on the card. */
@@ -343,7 +346,10 @@ export default function CardTable({
   const envArt = (name: string) => art(cream ? `cream-${name}` : name);
   const waxWhole = cream ? LETTER_WAX_WHOLE : WAX_WHOLE;
   const waxCracked = cream ? LETTER_WAX_CRACKED : WAX_CRACKED;
-  const stampSrc = isLetter ? LETTER_STAMP : cardStampFile(card.number, card.design, card.mood);
+  // A card for another day (cardOccasions) has a stamp and a postmark of its own.
+  const dayArt = occasionWords(card.kind)?.art ?? null;
+  const stampSrc = isLetter ? LETTER_STAMP : dayArt ? art(dayArt.stamp) : cardStampFile(card.number, card.design, card.mood);
+  const postmarkSrc = art(dayArt?.postmark ?? 'postmark-blank.webp');
   const letterRef = useRef(letter);
   letterRef.current = letter;
   const days = daysWords(card.sealed_until);
@@ -431,7 +437,7 @@ export default function CardTable({
     (stage.querySelector('[data-el="lFront"]') as HTMLElement).style.visibility = 'hidden';
     const pictures = isLetter
       ? [...ALL_ART.map((src) => src.replace(/\/(env-|wax-gold)([^/]*)$/, (_, a: string, b: string) => (a === 'env-' ? `/cream-env-${b}` : `/wax-red${b}`))), stampSrc]
-      : [...ALL_ART, ...(card.design ? [cardTrimmedPicture(card.design)] : []), stampSrc];
+      : [...ALL_ART, ...(card.design ? [cardTrimmedPicture(card.design)] : []), stampSrc, postmarkSrc];
     const ready = pictures.map((src) => {
       const image = new Image();
       image.src = src;
@@ -869,17 +875,17 @@ export default function CardTable({
                 <TravelPostmarks marks={card.travel.postmarks} arrive={!sendMoment && !startOnTable && replay === 0} />
               ) : isLetter ? null : (
                 <div className={styles.pmBox}>
-                  <Art src={art('postmark-blank.webp')} />
+                  <Art src={postmarkSrc} />
                   <svg viewBox="0 0 622 365" aria-hidden="true">
                     <text x="165" y="161.6" textAnchor="middle" fontFamily="ui-serif, 'New York', Georgia, serif" fontWeight="700" fontSize="39.8" letterSpacing="1.74" fill="rgb(19, 13, 15)" fillOpacity="0.8" transform="rotate(7 165 161.6)">{month}{date ? ` ${date}` : ''}</text>
-                    <text x="160.3" y="199.6" textAnchor="middle" fontFamily="ui-serif, 'New York', Georgia, serif" fontWeight="700" fontSize="32.5" letterSpacing="1.49" fill="rgb(19, 13, 15)" fillOpacity="0.8" transform="rotate(7 160.3 199.6)">{card.year}</text>
+                    <text x="160.3" y="199.6" textAnchor="middle" fontFamily="ui-serif, 'New York', Georgia, serif" fontWeight="700" fontSize="32.5" letterSpacing="1.49" fill="rgb(19, 13, 15)" fillOpacity="0.8" transform="rotate(7 160.3 199.6)">{postmarkYear(mailedOn || new Date().toISOString(), card.year)}</text>
                   </svg>
                 </div>
               )}
               <div className={styles.fromName} style={{ fontFamily: PEN, fontSize: `calc(var(--ew) * ${fitOnEnvelope(fromName, 0.05, 0.62).toFixed(4)})` }}>{fromName}</div>
               <div className={styles.toName} style={{ fontFamily: PEN, fontSize: `calc(var(--ew) * ${fitOnEnvelope(toName, 0.094, 0.78).toFixed(4)})` }}>{toName}</div>
               {card.sealed
-                ? <div className={styles.sealedMark}>Do not open<br />until Christmas</div>
+                ? <div className={styles.sealedMark}>{card.sealed_mark ?? <>Do not open<br />until Christmas</>}</div>
                 : <div className={styles.kind}>{isLetter ? 'A letter for you' : kindTitle}</div>}
             </div>
           </div>

@@ -42,7 +42,8 @@ import app.pantopus.android.ui.theme.Spacing
  * Saves / Contacts tiles, each a value with an optional week-over-week delta
  * pill. Mirrors iOS `InsightTiles.swift`. A null [onOpenInsights] hides
  * the link. Wave F: on a v2 server the strip is the last 7 days ([title]),
- * a trend may point down or be level, and a tile may carry a note line.
+ * a trend may point down or be level, and a tile may carry a note line. [week] is a second row under them: orders
+ * completed, revenue and repeat customers (nav simplification spec 3.2, tab 1).
  */
 @Composable
 fun InsightTiles(
@@ -50,6 +51,7 @@ fun InsightTiles(
     onOpenInsights: (() -> Unit)?,
     modifier: Modifier = Modifier,
     title: String = "This week",
+    week: List<OwnerInsightTile> = emptyList(),
 ) {
     Column(
         modifier =
@@ -100,14 +102,19 @@ fun InsightTiles(
                 }
             }
         }
-        Box(modifier = Modifier.fillMaxWidth().height(1.dp).background(PantopusColors.appBorderSubtle))
-        Row(modifier = Modifier.fillMaxWidth().height(IntrinsicSize.Min)) {
-            insights.forEachIndexed { index, tile ->
-                if (index > 0) {
-                    Box(modifier = Modifier.width(1.dp).fillMaxHeight().background(PantopusColors.appBorderSubtle))
-                }
-                Metric(tile = tile, modifier = Modifier.weight(1f))
+        listOf(insights, week).filter { it.isNotEmpty() }.forEach { MetricRow(it) }
+    }
+}
+
+@Composable
+private fun MetricRow(tiles: List<OwnerInsightTile>) {
+    Box(modifier = Modifier.fillMaxWidth().height(1.dp).background(PantopusColors.appBorderSubtle))
+    Row(modifier = Modifier.fillMaxWidth().height(IntrinsicSize.Min)) {
+        tiles.forEachIndexed { index, tile ->
+            if (index > 0) {
+                Box(modifier = Modifier.width(1.dp).fillMaxHeight().background(PantopusColors.appBorderSubtle))
             }
+            Metric(tile = tile, modifier = Modifier.weight(1f).testTag("businessOwner.insights.${tile.id}"))
         }
     }
 }

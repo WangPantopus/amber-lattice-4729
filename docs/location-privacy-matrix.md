@@ -200,6 +200,27 @@ itself (`placeLabelForOthers` in `services/feedService.js`, decided 2026-10-23):
 The full `location_address` is removed for these viewers like any other
 address.
 
+**The place name a Studio post sends** (the new Pulse's "+ Ask / Kind"; founder,
+2026-12-21, on the web, iPhone and Android). A place the person picked goes by its
+name. Otherwise it is the automatic name of the spot the post is pinned at (for an
+album photo that tells the app its own place, that place and not where the phone is
+now), but **only the town**
+
+- at home, when they show only the area, and under a made-up name;
+- when that automatic name is a street's: someone who never set a Home may be
+  standing in it.
+
+An automatic name with a digit in it, "Your home", and the bar's stand-ins ("Near
+you", "this area", "Nearby") are never sent; with nothing left, the post names no
+place. "Write it with AI" follows the same rule for the place it is told.
+
+**The new Pulse's lists** (`GET /api/reinvented/list`) say a distance only as a band
+("Your street", the town, "2 mi" to "25 mi", "Over 25 mi"), from the reader's own
+place to the point that reader is shown. The small list over the map has had the same
+bands since 2026-12-21 (`order=place`). No distance in miles or metres and no point of
+the reader's is in the answer, and a post under a made-up name goes by the point it
+shows everyone in both lists.
+
 ### Nearby Plans
 
 A plan is a `Post` (the public card) plus a `Plan` row. The exact place never

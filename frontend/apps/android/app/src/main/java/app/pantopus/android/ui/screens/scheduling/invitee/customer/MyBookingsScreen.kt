@@ -21,11 +21,13 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -100,6 +102,10 @@ fun MyBookingsScreen(
     onMessage: (BookedBusiness) -> Unit = {},
     /** Inside "Orders, bookings & rewards" (nav simplification): no back arrow or title; the hub draws them. */
     embedded: Boolean = false,
+    /** Over the list (the hub's "Session packages"). */
+    packages: @Composable () -> Unit = {},
+    /** Under "You haven't booked anything yet" (the hub's two ways to begin). */
+    emptyActions: (@Composable () -> Unit)? = null,
     viewModel: MyBookingsViewModel = hiltViewModel(),
     review: BusinessReviewViewModel = hiltViewModel(),
 ) {
@@ -177,6 +183,8 @@ fun MyBookingsScreen(
             onSearch = viewModel::search,
             onReview = { review.open(it.businessId, it.about) },
             embedded = embedded,
+            packages = packages,
+            emptyActions = emptyActions,
         )
         toastText?.let { ToastBar(it, modifier = Modifier.align(Alignment.BottomCenter)) }
     }
@@ -201,13 +209,16 @@ fun MyBookingsContent(
     onReview: (BookingReview) -> Unit = {},
     /** Inside the hub: the bar keeps only its search. */
     embedded: Boolean = false,
+    packages: @Composable () -> Unit = {},
+    emptyActions: (@Composable () -> Unit)? = null,
 ) {
     Column(modifier = modifier.fillMaxSize().testTag(MyBookingsTags.SCREEN)) {
+        packages()
         TopBar(onBack = onBack, query = query, onSearch = onSearch.takeIf { state is MyBookingsUiState.Loaded }, embedded = embedded)
         if (state !is MyBookingsUiState.Loaded) SegmentedTabs(tab = tab, onTab = onTab)
         when (state) {
             is MyBookingsUiState.Loading -> LoadingSkeleton()
-            is MyBookingsUiState.Empty -> EmptyBody()
+            is MyBookingsUiState.Empty -> EmptyBody(emptyActions)
             is MyBookingsUiState.Error -> ErrorState(message = state.message, modifier = Modifier.fillMaxSize(), onRetry = onRetry)
             is MyBookingsUiState.Loaded ->
                 Groups(
@@ -761,14 +772,25 @@ private fun LocalStatusPill(
 }
 
 @Composable
-private fun EmptyBody() {
-    EmptyState(
-        icon = PantopusIcon.Calendar,
-        headline = "You haven't booked anything yet",
-        subcopy = "Bookings you make show up here — everything in one place.",
-        // No discovery destination exists in the scheduling routes, so no CTA (web parity).
-        modifier = Modifier.fillMaxSize(),
-    )
+private fun EmptyBody(actions: (@Composable () -> Unit)?) {
+    val words =
+        @Composable {
+            EmptyState(
+                icon = PantopusIcon.Calendar,
+                headline = "You haven't booked anything yet",
+                subcopy = "Bookings you make show up here — everything in one place.",
+                // No discovery destination exists in the scheduling routes: the hub brings its own two buttons.
+                modifier = Modifier.fillMaxSize(),
+            )
+        }
+    if (actions == null) {
+        words()
+    } else {
+        Column(modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(Spacing.s4)) {
+            words()
+            actions()
+        }
+    }
 }
 
 @Composable
