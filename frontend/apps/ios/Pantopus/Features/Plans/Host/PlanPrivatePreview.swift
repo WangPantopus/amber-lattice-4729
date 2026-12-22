@@ -174,6 +174,7 @@ struct PlanPrivatePreviewScreen: View {
                 .planFont(.caption)
                 .foregroundStyle(Theme.Color.appTextSecondary)
         }
+        .besideFold()
         .padding(.horizontal, Spacing.s4)
         .padding(.vertical, Spacing.s3)
         .background(Theme.Color.appSurface)

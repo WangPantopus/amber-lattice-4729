@@ -21,6 +21,12 @@ enum PlanPageWidth {
     static let gap = Spacing.s4
     /// The page's margin each side.
     static let margin = Spacing.s4
+    /// The widest a page's one column gets when it has nothing for a second (`PlanPageSections`): as wide as its button.
+    static let oneSided: CGFloat = 560
+    /// The narrowest column that holds a date and its time side by side.
+    static let dateColumn: CGFloat = 330
+    /// The narrowest column that holds a card with the system's month to pick a day in (280 pt).
+    static let monthColumn: CGFloat = 308
 
     /// How many columns this wide or wider fit in a page.
     static func columns(in page: CGFloat, column: CGFloat) -> Int {
@@ -106,6 +112,107 @@ struct PlanGridLayout: Layout {
             subviews[start..<min(start + count, subviews.count)]
                 .map { $0.sizeThatFits(ProposedViewSize(width: column, height: nil)).height }
                 .max() ?? 0
+        }
+    }
+}
+
+/// A page's sections: one under the other on a phone; on a big screen that holds two columns, each in the column it
+/// names, both starting level and each on its own side of the Duo's fold. The same views either way, so folding or
+/// turning keeps what is open and typed. Mark each section with `planPageSection(_:order:spacing:)`.
+struct PlanPageSections<Content: View>: View {
+    /// The narrowest a column gets at the default text size.
+    var column = PlanPageWidth.column
+    @ViewBuilder let content: () -> Content
+    @ScaledMetric(relativeTo: .body) private var textScale: CGFloat = 1
+    @Environment(\.dynamicTypeSize) private var typeSize
+    @State private var hinge: PlaceHinge?
+
+    var body: some View {
+        let allowed = WideLayout.isBigScreen && !typeSize.isAccessibilitySize
+        // Beside the fold a column is a phone's width at every text size, as `WideLayout.columnMinimum(hinge:)`.
+        let minimum = hinge == nil ? column * max(1, textScale) : column
+        PlaceColumnsLayout(
+            splits: allowed,
+            hinge: hinge,
+            gap: PlanPageWidth.gap,
+            minimumColumn: minimum,
+            oneColumnWhenOneSided: true,
+            oneSidedWidth: PlanPageWidth.oneSided
+        ) {
+            content()
+        }
+        .readsPlaceHinge($hinge)
+        // The composer's steps stand in the reading column, too narrow for a column each side of the Duo's fold.
+        .readableColumnWidens(from: allowed ? 2 * (minimum + PlanPageWidth.margin) + PlanPageWidth.gap : .infinity)
+        .coordinateSpace(.named(PlanSectionStaysInView.page))
+        // The sections' reading order stays among themselves: the bar above and the button below keep their places.
+        .accessibilityElement(children: .contain)
+    }
+}
+
+extension View {
+    /// The column this section goes in when `PlanPageSections` lays out two, and its place in the one column.
+    /// `spacing`: the gap above it, and between its parts when it has several, as in the page's stack; the first
+    /// section (0) has none above. A section with nothing to show takes no room and no gap.
+    /// `staysInView`: for the page's last section, beside a column that gets longer than the screen: it stays while the
+    /// other one scrolls, to the page's end.
+    func planPageSection(
+        _ column: PlaceColumn,
+        order: Int,
+        spacing: CGFloat = Spacing.s4,
+        staysInView: Bool = false
+    ) -> some View {
+        let above = order == 0 ? 0 : spacing
+        return PlanSectionLayout(above: above, spacing: spacing) { self }
+            .modifier(PlanSectionStaysInView(stays: staysInView && WideLayout.mayBeBigScreen, above: above))
+            .placeColumn(column, order: order, trimsTop: above)
+    }
+}
+
+/// Moves a page's last section down with the scrolling, as far as the page's end: under the other sections (one column)
+/// it ends where the page does, so it doesn't move.
+private struct PlanSectionStaysInView: ViewModifier {
+    /// The sections' own space (`PlanPageSections`).
+    static let page = "planPageSections"
+    let stays: Bool
+    /// The gap inside the section, over its first part.
+    let above: CGFloat
+
+    func body(content: Content) -> some View {
+        if stays {
+            content.visualEffect { [above] content, proxy in
+                content.offset(y: Self.offset(proxy, above: above))
+            }
+        } else {
+            content
+        }
+    }
+
+    private nonisolated static func offset(_ proxy: GeometryProxy, above: CGFloat) -> CGFloat {
+        guard let sections = proxy.bounds(of: .named(page)) else { return 0 }
+        let scrolledPast = -proxy.frame(in: .scrollView(axis: .vertical)).minY - above + Spacing.s1
+        return max(0, min(scrolledPast, sections.maxY - proxy.size.height))
+    }
+}
+
+/// A section's parts as a leading stack lays them out, with the gap above them inside.
+private struct PlanSectionLayout: Layout {
+    let above: CGFloat
+    let spacing: CGFloat
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache _: inout ()) -> CGSize {
+        let width = proposal.width ?? PlanPageWidth.column
+        guard !subviews.isEmpty else { return CGSize(width: width, height: 0) }
+        let heights = subviews.map { $0.sizeThatFits(ProposedViewSize(width: width, height: nil)).height }
+        return CGSize(width: width, height: heights.reduce(above, +) + spacing * CGFloat(subviews.count - 1))
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal _: ProposedViewSize, subviews: Subviews, cache _: inout ()) {
+        let proposal = ProposedViewSize(width: bounds.width, height: nil)
+        var y = bounds.minY + above
+        for subview in subviews {
+            subview.place(at: CGPoint(x: bounds.minX, y: y), anchor: .topLeading, proposal: proposal)
+            y += subview.sizeThatFits(proposal).height + spacing
         }
     }
 }
