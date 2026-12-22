@@ -341,6 +341,7 @@ public struct HomeClaimReviewView: View {
                         WideColumns {
                             ForEach(Array(items.enumerated()), id: \.element.id) { index, item in
                                 ownershipClaim(item)
+                                    .frame(maxWidth: .infinity)
                                     .padding(.top, index == 0 ? 0 : Spacing.s3)
                                     .placeColumn(index.isMultiple(of: 2) ? .leading : .trailing, order: index, trimsTop: Spacing.s3)
                             }

@@ -66,7 +66,7 @@ public struct PropertyDetailsView: View {
                 // A card in the middle of an iPad window, tall enough for the facts (they scroll past it); the full
                 // sheet on phones, as before. The height is set because the sheet's NavigationStack may not pass its
                 // content's height to the card.
-                .frame(idealHeight: 640)
+                .cardIdealHeight(640)
                 .presentationDetentsFittingContentOnIPad([.large])
             }
             .sheet(item: $reporting) { section in
@@ -75,7 +75,7 @@ public struct PropertyDetailsView: View {
                 }
                 // A card in the middle of an iPad window; the full sheet on phones, as before. The height is set because
                 // the sheet's NavigationStack may not pass its content's height to the card.
-                .frame(idealHeight: 520)
+                .cardIdealHeight(520)
                 .presentationDetentsFittingContentOnIPad([.large])
             }
             // "Add from a document": a PDF from Files, read by the server and dropped; then "Check what we found".
@@ -152,8 +152,9 @@ private struct LoadedBody: View {
                     .modifier(PropertySideMargins())
             },
             body: {
-                if WideLayout.isPad {
-                    padColumns
+                // Picked by device, which a fold doesn't change, so opening the Duo keeps the page where it was.
+                if WideLayout.mayBeBigScreen {
+                    wideColumns
                         .modifier(PropertySideMargins())
                 } else {
                     oneColumn
@@ -161,7 +162,7 @@ private struct LoadedBody: View {
                 }
             }
         )
-        // On an iPad window that holds two columns the details take the window's whole width.
+        // Where the window holds two columns the details take its whole width.
         .wideColumnsScreen()
         .safeAreaInset(edge: .bottom, spacing: Spacing.s0) {
             if isMismatch {
@@ -231,10 +232,10 @@ private struct LoadedBody: View {
         }
     }
 
-    /// On an iPad window wide enough: what the property record says in one column (any notice, the Property facts,
+    /// On a big screen wide enough: what the property record says in one column (any notice, the Property facts,
     /// the county record), and the household's own facts, questions and documents beside it. A narrower window keeps
     /// one column, in the phone's order.
-    private var padColumns: some View {
+    private var wideColumns: some View {
         WideColumns {
             VStack(alignment: .leading, spacing: Spacing.s5) {
                 if let staleNotice { RefreshNotice(text: staleNotice, onRetry: onRetry) }
@@ -305,10 +306,10 @@ private struct LoadedBody: View {
     }
 }
 
-/// The page's side margins: a phone's 16 pt, and on an iPad the two columns' margins where they show.
+/// The page's side margins: a phone's 16 pt, and on a big screen the two columns' margins where they show.
 private struct PropertySideMargins: ViewModifier {
     func body(content: Content) -> some View {
-        if WideLayout.isPad {
+        if WideLayout.mayBeBigScreen {
             content.wideColumnsMargins(Spacing.s4)
         } else {
             content.padding(.horizontal, Spacing.s4)
@@ -613,6 +614,10 @@ private struct StickyCorrectionBar: View {
                 .pantopusShadow(.primary)
             }
             .buttonStyle(.plain)
+            // On a big screen a button's width in the middle of the bar, and half folded like a book on one side of the
+            // iPhone Duo's fold; the bar itself runs the page's width. Phones keep the full-width button.
+            .padBottomActionWidth()
+            .besideFold()
             .padding(.horizontal, Spacing.s4)
             .padding(.top, Spacing.s3)
             .padding(.bottom, Spacing.s2)
