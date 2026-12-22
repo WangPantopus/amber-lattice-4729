@@ -561,6 +561,8 @@ public struct SecureScreenPrivacyModifier: ViewModifier {
 
     public func body(content: Content) -> some View {
         content
+            // The cover stops every tap on the page; an iPad's keys stop with it, so nobody saves a form they can't see.
+            .keysRest(while: active && privacy.isCaptured)
             .overlay {
                 if active && privacy.isCaptured {
                     SecurityPrivacyOverlay()
@@ -653,6 +655,9 @@ struct PrivacyCover: View {
                     .multilineTextAlignment(.center)
             }
             .padding(Spacing.s6)
+            // As the lock's words below: a reading width on a big screen, and off the half-folded Duo's crease.
+            .readableWidth()
+            .centeredClearOfFold()
         }
     }
 }

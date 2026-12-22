@@ -99,6 +99,12 @@ public struct MediaViewerView: View {
         .presentationBackground(.clear)
         .statusBarHidden()
         .accessibilityAction(.escape) { dismiss() }
+        // From an iPad's keyboard: Escape closes, the arrows go to the item before and after.
+        .closesOnEscape { dismiss() }
+        .unseenShortcut("Previous", KeyboardShortcut(.leftArrow, modifiers: []), enabled: selection > 0) { selection -= 1 }
+        .unseenShortcut("Next", KeyboardShortcut(.rightArrow, modifiers: []), enabled: selection < items.count - 1) {
+            selection += 1
+        }
         .accessibilityIdentifier("mediaViewer")
         .onReceive(NotificationCenter.default.publisher(for: ChatLocalStore.historyRetired)) { _ in
             if items.contains(where: { ChatMediaURL.isChatFile($0.url) }) { dismiss() }
@@ -125,6 +131,7 @@ public struct MediaViewerView: View {
                     .frame(width: 36, height: 36)
                     .background(Color.black.opacity(0.45))
                     .clipShape(Circle())
+                    .pointerLift(cornerRadius: Radii.pill)
             }
             .buttonStyle(.plain)
             .accessibilityLabel("Close")
@@ -393,6 +400,7 @@ struct MediaViewerFilmstrip: View {
                                         .stroke(Color.white.opacity(index == selection ? 1 : 0), lineWidth: 2)
                                 )
                                 .opacity(index == selection ? 1 : 0.6)
+                                .pointerLift(cornerRadius: Radii.sm)
                         }
                         .buttonStyle(.plain)
                         .id(index)

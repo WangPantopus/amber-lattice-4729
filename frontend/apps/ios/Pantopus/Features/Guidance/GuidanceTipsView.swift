@@ -21,6 +21,7 @@ struct GuidanceTipsView: View {
             body: { list }
         )
         .background(Theme.Color.appBg)
+        .guidanceCardKeys()
     }
 
     /// The tips this build has a card for, in their order.
@@ -67,6 +68,7 @@ struct GuidanceTipRow: View {
             .background(Theme.Color.appSurface)
             .clipShape(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
             .contentShape(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
+            .pointerCardHover(cornerRadius: Radii.lg)
         }
         .buttonStyle(.plain)
     }
