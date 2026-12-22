@@ -155,6 +155,7 @@ struct BillCheckStep: View {
             // Large enough to check the name, address and date on it, where the screen has the room.
             .frame(width: WideLayout.isBigScreen ? 168 : 92, height: WideLayout.isBigScreen ? 220 : 120)
             .clipShape(RoundedRectangle(cornerRadius: Radii.md, style: .continuous))
+            .pointerLift(cornerRadius: Radii.md)
             .contentShape(Rectangle())
         }
         .disabled(!viewModel.canPick)

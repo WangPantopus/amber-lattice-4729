@@ -86,6 +86,7 @@ struct HomeSettingsIdentityCard: View {
                     viewModel.beginRenaming()
                 } label: {
                     Icon(.edit2, size: 16, color: Theme.Color.appTextMuted)
+                        .pointerHighlight(outset: Spacing.s2)
                         .frame(width: 44, height: 44, alignment: .leading)
                         .contentShape(Rectangle())
                 }
@@ -125,6 +126,7 @@ struct HomeSettingsIdentityCard: View {
                         .frame(minHeight: 36)
                         .background(Theme.Color.primarySolid)
                         .clipShape(RoundedRectangle(cornerRadius: Radii.md, style: .continuous))
+                        .pointerLift(cornerRadius: Radii.md)
                 }
                 .buttonStyle(.plain)
                 .disabled(viewModel.isSavingName)
@@ -141,6 +143,7 @@ struct HomeSettingsIdentityCard: View {
                         .frame(minHeight: 36)
                         .background(Theme.Color.appSurfaceSunken)
                         .clipShape(RoundedRectangle(cornerRadius: Radii.md, style: .continuous))
+                        .pointerLift(cornerRadius: Radii.md)
                 }
                 .buttonStyle(.plain)
                 .disabled(viewModel.isSavingName)

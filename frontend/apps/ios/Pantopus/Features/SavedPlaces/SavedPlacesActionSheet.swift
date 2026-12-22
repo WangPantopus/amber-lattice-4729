@@ -49,6 +49,7 @@ struct SavedPlacesActionSheet: View {
                 .padding(.horizontal, Spacing.s4)
                 .padding(.vertical, Spacing.s3)
                 .contentShape(Rectangle())
+                .pointerRowHover(cornerRadius: Radii.xl)
             }
             .accessibilityIdentifier("savedPlaces.action.share")
             divider
@@ -102,6 +103,7 @@ struct SavedPlacesActionSheet: View {
             .padding(.horizontal, Spacing.s4)
             .padding(.vertical, Spacing.s3)
             .contentShape(Rectangle())
+            .pointerRowHover(cornerRadius: Radii.xl)
         }
         .buttonStyle(.plain)
         .accessibilityIdentifier(id)
@@ -115,6 +117,7 @@ struct SavedPlacesActionSheet: View {
                 .frame(maxWidth: .infinity)
                 .padding(.vertical, Spacing.s4)
                 .background(card)
+                .pointerRowHover(cornerRadius: Radii.xl)
         }
         .buttonStyle(.plain)
         .accessibilityIdentifier("savedPlaces.actionCancel")

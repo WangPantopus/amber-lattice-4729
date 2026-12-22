@@ -98,6 +98,7 @@ struct HomePostalVerificationView: View {
             section(
                 Button("Try again") { Task { await viewModel.open() } }
                     .frame(minHeight: 44)
+                    .pointerHighlightsWords()
                     .accessibilityIdentifier("homePostalRetry"),
                 .trailing,
                 order: 2
@@ -157,17 +158,31 @@ struct HomePostalVerificationView: View {
                 Button(result?.state == "completed" || HomePostalMessages.sentForReview(result) ? "Done" : "Start over") {
                     Task { await viewModel.acknowledge() }
                 }
-                .frame(minHeight: 44).accessibilityIdentifier("homePostalAcknowledge")
+                .frame(minHeight: 44)
+                .pointerHighlightsWords()
+                .accessibilityIdentifier("homePostalAcknowledge")
             } else if result?.isTerminal == true {
                 Button("Try again") { Task { await viewModel.recover(.check) } }
-                    .frame(minHeight: 44).disabled(viewModel.isWorking).accessibilityIdentifier("homePostalSaveProof")
+                    .frame(minHeight: 44)
+                    .pointerHighlightsWords()
+                    .disabled(viewModel.isWorking)
+                    .accessibilityIdentifier("homePostalSaveProof")
             } else {
                 Button("Check again") { Task { await viewModel.recover(.check) } }
-                    .frame(minHeight: 44).disabled(viewModel.isWorking).accessibilityIdentifier("homePostalCheckOriginal")
+                    .frame(minHeight: 44)
+                    .pointerHighlightsWords()
+                    .disabled(viewModel.isWorking)
+                    .accessibilityIdentifier("homePostalCheckOriginal")
                 Button("Try again") { Task { await viewModel.recover(.submit) } }
-                    .frame(minHeight: 44).disabled(viewModel.isWorking).accessibilityIdentifier("homePostalRetryOriginal")
+                    .frame(minHeight: 44)
+                    .pointerHighlightsWords()
+                    .disabled(viewModel.isWorking)
+                    .accessibilityIdentifier("homePostalRetryOriginal")
                 Button("Discard attempt") { confirmsCancellation = true }
-                    .frame(minHeight: 44).disabled(viewModel.isWorking).accessibilityIdentifier("homePostalCancel")
+                    .frame(minHeight: 44)
+                    .pointerHighlightsWords()
+                    .disabled(viewModel.isWorking)
+                    .accessibilityIdentifier("homePostalCancel")
             }
         }
         .padding(Spacing.s4)
@@ -197,7 +212,10 @@ struct HomePostalVerificationView: View {
             Text("Your postcard isn't sent yet").scaledFont(20, weight: .semibold)
             Text(addressLabel(address)).scaledFont(16).accessibilityIdentifier("homePostalResumeAddress")
             Button("Send the postcard") { Task { await viewModel.resumeMail() } }
-                .frame(minHeight: 44).disabled(!viewModel.canResumeMail).accessibilityIdentifier("homePostalResume")
+                .frame(minHeight: 44)
+                .pointerHighlightsWords()
+                .disabled(!viewModel.canResumeMail)
+                .accessibilityIdentifier("homePostalResume")
         }
         mailNextSteps
         if status.canRequest { mailingForm }
@@ -212,37 +230,8 @@ struct HomePostalVerificationView: View {
         }
         Button("Refresh") { Task { await viewModel.refresh() } }
             .frame(minHeight: 44)
+            .pointerHighlightsWords()
             .accessibilityIdentifier("homePostalRefresh")
-    }
-
-    /// The ways on when mail can't prove the address. Each opens a screen that already exists.
-    @ViewBuilder
-    private var mailNextSteps: some View {
-        if viewModel.permits(.document) { navigation("Verify another way", .document) }
-        if viewModel.permits(.addressWrong) { navigation("This address is wrong", .addressWrong) }
-    }
-
-    @ViewBuilder
-    private func postcardSummary(_ postcard: [String: JSONValue]) -> some View {
-        let mail = HomePostalMessages.mailCopy(postcard["mail_state"]?.stringValue)
-        Text(mail?.headline ?? HomePostalMessages.postcardHeadline(
-            postcard["status"]?.stringValue,
-            delivery: postcard["delivery"]?.stringValue,
-            attemptsRemaining: postcard["attempts_remaining"]?.numberValue.map { Int($0) }
-        ))
-        .scaledFont(20, weight: .semibold)
-        .accessibilityIdentifier("homePostalDelivery")
-        if let mail {
-            if viewModel.status?.restriction != "POSTCARD_RETURNED_LIMIT" {
-                Text(mail.body).scaledFont(16).accessibilityIdentifier("homePostalMailState")
-            }
-        } else if !HomePostalMessages.postcardEnded(postcard["status"]?.stringValue) {
-            Text(HomePostalMessages.postcardStatus(postcard["status"]?.stringValue)).scaledFont(16)
-        }
-        if postcard["status"]?.stringValue == "pending", let count = postcard["attempts_remaining"]?.numberValue {
-            Text(HomePostalMessages.triesLeft(Int(count))).scaledFont(12)
-                .accessibilityIdentifier("homePostalAttemptsRemaining")
-        }
     }
 
     private var mailingForm: some View {
@@ -325,7 +314,38 @@ extension HomePostalVerificationView {
     private func navigation(_ title: String, _ destination: HomePostalNavigation) -> some View {
         Button(title) { if viewModel.permits(destination) { onNavigate(destination) } }
             .frame(minHeight: 44)
+            .pointerHighlightsWords()
             .accessibilityIdentifier("homePostalCurrentAction")
+    }
+
+    /// The ways on when mail can't prove the address. Each opens a screen that already exists.
+    @ViewBuilder
+    private var mailNextSteps: some View {
+        if viewModel.permits(.document) { navigation("Verify another way", .document) }
+        if viewModel.permits(.addressWrong) { navigation("This address is wrong", .addressWrong) }
+    }
+
+    @ViewBuilder
+    private func postcardSummary(_ postcard: [String: JSONValue]) -> some View {
+        let mail = HomePostalMessages.mailCopy(postcard["mail_state"]?.stringValue)
+        Text(mail?.headline ?? HomePostalMessages.postcardHeadline(
+            postcard["status"]?.stringValue,
+            delivery: postcard["delivery"]?.stringValue,
+            attemptsRemaining: postcard["attempts_remaining"]?.numberValue.map { Int($0) }
+        ))
+        .scaledFont(20, weight: .semibold)
+        .accessibilityIdentifier("homePostalDelivery")
+        if let mail {
+            if viewModel.status?.restriction != "POSTCARD_RETURNED_LIMIT" {
+                Text(mail.body).scaledFont(16).accessibilityIdentifier("homePostalMailState")
+            }
+        } else if !HomePostalMessages.postcardEnded(postcard["status"]?.stringValue) {
+            Text(HomePostalMessages.postcardStatus(postcard["status"]?.stringValue)).scaledFont(16)
+        }
+        if postcard["status"]?.stringValue == "pending", let count = postcard["attempts_remaining"]?.numberValue {
+            Text(HomePostalMessages.triesLeft(Int(count))).scaledFont(12)
+                .accessibilityIdentifier("homePostalAttemptsRemaining")
+        }
     }
 
     private func addressLabel(_ value: JSONValue) -> String {

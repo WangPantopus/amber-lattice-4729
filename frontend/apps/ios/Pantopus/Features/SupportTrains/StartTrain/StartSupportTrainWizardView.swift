@@ -209,10 +209,12 @@ private struct StartSupportTrainWhoAndWhyStep: View {
             Text("Couldn't search right now.")
                 .font(.system(size: 11))
                 .foregroundStyle(Theme.Color.appTextMuted)
-            Button("Try again") { viewModel.retryBeneficiarySearch() }
-                .font(.system(size: 11, weight: .semibold))
-                .foregroundStyle(Theme.Color.primaryInk)
-                .accessibilityIdentifier("startSupportTrainRecipientSearchRetry")
+            Button { viewModel.retryBeneficiarySearch() } label: {
+                Text("Try again").pointerHighlight(outset: Spacing.s2)
+            }
+            .font(.system(size: 11, weight: .semibold))
+            .foregroundStyle(Theme.Color.primaryInk)
+            .accessibilityIdentifier("startSupportTrainRecipientSearchRetry")
         }
     }
 
@@ -268,6 +270,7 @@ private struct StartSupportTrainWhoAndWhyStep: View {
                     .padding(.horizontal, Spacing.s3)
                     .padding(.vertical, 10)
                     .contentShape(Rectangle())
+                    .pointerRowHover()
                 }
                 .buttonStyle(.plain)
                 .accessibilityIdentifier("startSupportTrainResult_\(recipient.userId)")
@@ -465,6 +468,7 @@ private struct StartSupportTrainWhatAndWhenStep: View {
                             .background(isOn ? Theme.Color.primarySolid : Theme.Color.appSurface)
                             .overlay(Circle().stroke(isOn ? Theme.Color.primary600 : Theme.Color.appBorder, lineWidth: 1))
                             .clipShape(Circle())
+                            .pointerLift(cornerRadius: Radii.pill)
                     }
                     .buttonStyle(.plain)
                     .accessibilityLabel(Self.weekdayNames[day])
@@ -591,6 +595,7 @@ private struct StartSupportTrainWhatAndWhenStep: View {
                                     )
                                 )
                                 .clipShape(Capsule())
+                                .pointerLift(cornerRadius: Radii.pill)
                         }
                         .buttonStyle(.plain)
                         .accessibilityIdentifier("startSupportTrainSlotDuration_\(option.rawValue)")
@@ -847,6 +852,7 @@ private struct StartSupportTrainReviewStep: View {
                     )
             )
             .clipShape(RoundedRectangle(cornerRadius: Radii.md, style: .continuous))
+            .pointerCardHover(cornerRadius: Radii.md)
         }
         .buttonStyle(.plain)
         .accessibilityIdentifier("startSupportTrainVisibility_\(option.rawValue)")

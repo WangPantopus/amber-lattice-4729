@@ -25,13 +25,18 @@ struct HomeResidencyHistoryView: View {
                 content
                 if model.isCurrent {
                     Button("Reload recent decisions") { Task { await model.refresh() } }
-                        .frame(minHeight: 44).accessibilityIdentifier("homeResidencyHistory.refresh")
+                        .frame(minHeight: 44)
+                        .pointerHighlightsWords()
+                        .accessibilityIdentifier("homeResidencyHistory.refresh")
                 } else {
                     Text("Close history and reopen it under the intended account.")
                 }
                 Button("Close") { model.suspend()
                     onClose()
-                }.frame(minHeight: 44).accessibilityIdentifier("homeResidencyHistory.close")
+                }
+                .frame(minHeight: 44)
+                .pointerHighlightsWords()
+                .accessibilityIdentifier("homeResidencyHistory.close")
             }.padding(Spacing.s5).frame(maxWidth: .infinity, alignment: .leading)
         }
         .background(Theme.Color.appBg)
@@ -65,6 +70,7 @@ struct HomeResidencyHistoryView: View {
             Text(error.localizedDescription).foregroundStyle(Theme.Color.error).accessibilityIdentifier("homeResidencyHistory.error")
             if model.isCurrent, error == .unavailable {
                 Button("Retry this read") { Task { await model.retry() } }.frame(minHeight: 44)
+                    .pointerHighlightsWords()
                     .accessibilityIdentifier("homeResidencyHistory.retry")
             }
         case let .list(page):
@@ -79,7 +85,10 @@ struct HomeResidencyHistoryView: View {
                             Text(item.decisionLabel).font(.headline)
                             Text(item.applicantLabel)
                             Text(displayDate(item.createdAt)).font(.caption)
-                        }.frame(maxWidth: .infinity, alignment: .leading).padding(Spacing.s3)
+                        }
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(Spacing.s3)
+                        .pointerRowHover(cornerRadius: Radii.md)
                     }
                     .buttonStyle(.plain)
                     .accessibilityElement(children: .combine)
@@ -88,7 +97,9 @@ struct HomeResidencyHistoryView: View {
                 }
                 if page.nextCursor != nil {
                     Button("Load older decisions") { Task { await model.loadMore() } }
-                        .frame(minHeight: 44).accessibilityIdentifier("homeResidencyHistory.more")
+                        .frame(minHeight: 44)
+                        .pointerHighlightsWords()
+                        .accessibilityIdentifier("homeResidencyHistory.more")
                 }
             }
         case let .detail(item):

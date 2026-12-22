@@ -67,6 +67,7 @@ public struct ManageControlRow: View {
                         .padding(.leading, Spacing.s3 + 32 + Spacing.s3)
                 }
             }
+            .pointerRowHover(cornerRadius: Radii.lg)
         }
         .buttonStyle(.plain)
         .accessibilityIdentifier("manageTrainControlRow.\(content.id)")

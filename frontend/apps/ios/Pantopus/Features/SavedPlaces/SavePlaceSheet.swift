@@ -41,6 +41,7 @@ public struct SaveBookmarkButton: View {
                 )
             }
             .frame(width: size, height: size)
+            .pointerLift(cornerRadius: Radii.pill)
             .frame(minWidth: 44, minHeight: 44)
             .contentShape(Rectangle())
         }
@@ -149,6 +150,7 @@ public struct SavePlaceSheet: View {
                 Icon(.x, size: 18, color: Theme.Color.appTextSecondary)
                     .frame(width: 44, height: 44)
                     .contentShape(Rectangle())
+                    .pointerHighlight()
             }
             .buttonStyle(.plain)
             .accessibilityLabel("Close")
@@ -231,6 +233,7 @@ public struct SavePlaceSheet: View {
                 RoundedRectangle(cornerRadius: Radii.lg, style: .continuous)
                     .stroke(active ? Theme.Color.primary600 : Theme.Color.appBorder, lineWidth: active ? 2 : 1)
             )
+            .pointerCardHover()
         }
         .buttonStyle(.plain)
         .accessibilityLabel(option.label)
@@ -265,6 +268,7 @@ public struct SavePlaceSheet: View {
             .padding(.vertical, Spacing.s2)
             .frame(minHeight: 50)
             .background(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous).fill(Theme.Color.primarySolid))
+            .pointerLift()
         }
         .buttonStyle(.plain)
         .padding(.top, Spacing.s1)

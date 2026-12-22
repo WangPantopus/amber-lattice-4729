@@ -243,6 +243,7 @@ public struct RebookRailView: View {
                 .frame(height: 34)
                 .background(Theme.Color.primarySolid)
                 .clipShape(RoundedRectangle(cornerRadius: Radii.md, style: .continuous))
+                .pointerLift(cornerRadius: Radii.md)
             }
             .buttonStyle(.plain)
             .accessibilityIdentifier("rebookRail.\(gig.id).rebook")

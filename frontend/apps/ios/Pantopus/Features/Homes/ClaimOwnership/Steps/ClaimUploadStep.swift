@@ -208,7 +208,9 @@ struct ClaimUploadStep: View {
             }
             if viewModel.needsUploadRecovery {
                 Text("This file may already be saved. Retry the same upload, or open My claims to inspect and remove its private record.")
-                Button("Manage saved documents") { viewModel.manageSavedDocuments() }
+                Button { viewModel.manageSavedDocuments() } label: {
+                    Text("Manage saved documents").pointerHighlight(outset: Spacing.s2)
+                }
             }
             if viewModel.isBillCheck {
                 BillCheckStep(viewModel: viewModel)
@@ -331,7 +333,7 @@ struct ClaimRetryLoadButton: View {
 
     var body: some View {
         Button(action: action) {
-            Text("Try again").frame(minHeight: 44).contentShape(Rectangle())
+            Text("Try again").frame(minHeight: 44).contentShape(Rectangle()).pointerHighlightsWords()
         }
         .accessibilityIdentifier("claimOwnership_retryLoad")
     }

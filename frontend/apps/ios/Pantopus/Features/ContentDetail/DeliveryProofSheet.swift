@@ -161,6 +161,7 @@ public struct DeliveryProofSheetView: View {
                 Icon(.x, size: 17, strokeWidth: 2.4, color: Theme.Color.appTextSecondary)
                     .frame(width: 30, height: 30)
                     .background(Circle().fill(Theme.Color.appSurfaceSunken))
+                    .pointerLift(cornerRadius: Radii.pill)
             }
             .buttonStyle(.plain)
             .accessibilityLabel("Close")
@@ -215,6 +216,7 @@ public struct DeliveryProofSheetView: View {
                         Icon(.x, size: 12, strokeWidth: 2.6, color: Theme.Color.appTextInverse)
                             .frame(width: 22, height: 22)
                             .background(Circle().fill(Color.black.opacity(0.6)))
+                            .pointerLift(cornerRadius: Radii.pill)
                     }
                     .buttonStyle(.plain)
                     .accessibilityLabel("Remove photo")
@@ -266,6 +268,7 @@ public struct DeliveryProofSheetView: View {
                 RoundedRectangle(cornerRadius: Radii.md, style: .continuous)
                     .strokeBorder(Theme.Color.appBorderStrong, style: StrokeStyle(lineWidth: 1.5, dash: [5]))
             )
+            .pointerLift(cornerRadius: Radii.md)
         }
         .buttonStyle(.plain)
         .accessibilityLabel("Add photo")
@@ -340,6 +343,7 @@ public struct DeliveryProofSheetView: View {
                 RoundedRectangle(cornerRadius: Radii.md, style: .continuous)
                     .fill(canSubmit ? Theme.Color.primarySolid : Theme.Color.primary200)
             )
+            .pointerLift(cornerRadius: Radii.md)
         }
         .buttonStyle(.plain)
         .disabled(!canSubmit || submitting)
@@ -398,6 +402,7 @@ extension DeliveryProofSheetView {
                     RoundedRectangle(cornerRadius: Radii.md, style: .continuous)
                         .fill(Theme.Color.primarySolid)
                 )
+                .pointerLift(cornerRadius: Radii.md)
             }
             .buttonStyle(.plain)
             .padding(.horizontal, Spacing.s5)

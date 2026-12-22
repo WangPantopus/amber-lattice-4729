@@ -54,6 +54,7 @@ public struct TokenAcceptView: View {
             Button("Close") { viewModel.close() }
                 .fixedSize(horizontal: false, vertical: true)
                 .frame(minWidth: 44, minHeight: 44)
+                .pointerHighlightsWords()
                 .accessibilityIdentifier("tokenAcceptClose")
             if !dynamicTypeSize.isAccessibilitySize { Spacer() }
             Text("Invitation")
@@ -292,6 +293,7 @@ public struct TokenAcceptView: View {
                         .frame(height: 48)
                         .background(Theme.Color.appSurfaceSunken)
                         .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+                        .pointerLift(cornerRadius: 10)
                 }
                 .buttonStyle(.plain)
                 .accessibilityIdentifier("tokenAcceptDecline")
@@ -311,6 +313,7 @@ public struct TokenAcceptView: View {
                     .frame(height: 48)
                     .background(Theme.Color.primarySolid)
                     .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+                    .pointerLift(cornerRadius: 10)
                 }
                 .buttonStyle(.plain)
                 .accessibilityIdentifier("tokenAcceptAccept")
@@ -418,6 +421,7 @@ public struct TokenAcceptView: View {
                     .frame(height: 36)
                     .background(Theme.Color.primarySolid)
                     .clipShape(Capsule())
+                    .pointerLift(cornerRadius: Radii.pill)
             }
             .buttonStyle(.plain)
             .accessibilityIdentifier("tokenAcceptRetry")

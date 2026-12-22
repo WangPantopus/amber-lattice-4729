@@ -166,6 +166,7 @@ private struct CounterOfferSheet: View {
                             RoundedRectangle(cornerRadius: Radii.md)
                                 .stroke(Theme.Color.appBorder, lineWidth: 1)
                         )
+                        .pointerHighlight(cornerRadius: Radii.md)
                 }
                 .buttonStyle(.plain)
                 .accessibilityIdentifier("counter-cancel")
@@ -184,6 +185,7 @@ private struct CounterOfferSheet: View {
                             RoundedRectangle(cornerRadius: Radii.md)
                                 .fill(canSend ? Theme.Color.primarySolid : Theme.Color.appTextMuted)
                         )
+                        .pointerLift(cornerRadius: Radii.md)
                 }
                 .buttonStyle(.plain)
                 .disabled(!canSend)

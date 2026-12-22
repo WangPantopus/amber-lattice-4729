@@ -92,6 +92,7 @@ struct GigsBrowseSectionsView: View {
                 }
                 .frame(minHeight: 32)
                 .contentShape(Rectangle())
+                .pointerHighlightsWords()
             }
             .buttonStyle(.plain)
         }
@@ -111,6 +112,7 @@ struct GigsBrowseSectionsView: View {
                     onOpenGig(row.id)
                 } label: {
                     GigRow(content: row)
+                        .pointerCardHover(cornerRadius: Radii.xl)
                 }
                 .buttonStyle(.plain)
                 .accessibilityIdentifier("gigsRow_\(row.id)")
@@ -176,6 +178,7 @@ struct GigsBrowseSectionsView: View {
                 .frame(height: 48)
                 .background(Theme.Color.primary50)
                 .clipShape(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
+                .pointerLift()
         }
         .buttonStyle(.plain)
         .accessibilityIdentifier("gigsBrowse.seeAllFooter")
@@ -244,6 +247,7 @@ struct GigRailCard: View {
             )
             .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
             .shadow(color: .black.opacity(0.04), radius: 2, x: 0, y: 2)
+            .pointerCardHover(cornerRadius: 14)
         }
         .buttonStyle(.plain)
         .accessibilityElement(children: .ignore)
@@ -292,6 +296,7 @@ struct GigClusterChip: View {
                     .stroke(Theme.Color.appBorder, lineWidth: 1)
             )
             .clipShape(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
+            .pointerCardHover()
         }
         .buttonStyle(.plain)
         .accessibilityLabel("\(content.category.label), \(content.count) tasks")

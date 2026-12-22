@@ -229,6 +229,7 @@ public struct ManageTrainView: View {
                 Icon(.chevronLeft, size: 22, color: Theme.Color.appText)
                     .frame(width: 44, height: 44)
                     .contentShape(Rectangle())
+                    .pointerHighlight()
             }
             .buttonStyle(.plain)
             .accessibilityLabel("Back")
@@ -330,6 +331,7 @@ public struct ManageTrainView: View {
                     .frame(height: 44)
                     .background(Theme.Color.primarySolid)
                     .clipShape(Capsule())
+                    .pointerLift(cornerRadius: Radii.pill)
             }
             .buttonStyle(.plain)
             .accessibilityIdentifier("manageTrainRetry")
@@ -449,8 +451,10 @@ public struct ManageTrainView: View {
                 Text("Organizer details need to be checked again.")
                     .font(.system(size: 13.5))
                     .foregroundStyle(Theme.Color.appTextSecondary)
-                Button("Retry organizer details") { Task { await viewModel.refresh() } }
-                    .accessibilityIdentifier("manageTrainRetryDetails")
+                Button { Task { await viewModel.refresh() } } label: {
+                    Text("Retry organizer details").pointerHighlight(outset: Spacing.s2)
+                }
+                .accessibilityIdentifier("manageTrainRetryDetails")
             }
         }
     }
@@ -784,6 +788,7 @@ public struct ManageTrainView: View {
                 RoundedRectangle(cornerRadius: Radii.lg, style: .continuous)
                     .fill(viewModel.canSendUpdate ? Theme.Color.primarySolid : Theme.Color.appBorderStrong)
             )
+            .pointerLift()
         }
         .buttonStyle(.plain)
         .disabled(!viewModel.canSendUpdate)

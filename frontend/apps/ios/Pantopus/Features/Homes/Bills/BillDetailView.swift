@@ -297,6 +297,7 @@ private struct LoadedShell: View {
                             .frame(maxWidth: .infinity, minHeight: 44)
                             .background(Theme.Color.primary50)
                             .clipShape(RoundedRectangle(cornerRadius: Radii.md))
+                            .pointerLift(cornerRadius: Radii.md)
                         }
                         .buttonStyle(.plain)
                         .disabled(saving)
@@ -309,6 +310,7 @@ private struct LoadedShell: View {
                                     .fontWeight(.semibold)
                                     .foregroundStyle(Theme.Color.error)
                             }
+                            .pointerHighlight(outset: Spacing.s2)
                         }
                         .accessibilityIdentifier("billDetail_remove")
                         .disabled(saving)

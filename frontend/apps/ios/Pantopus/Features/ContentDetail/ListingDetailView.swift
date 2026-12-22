@@ -252,6 +252,7 @@ public struct ListingDetailView: View {
                             .stroke(Theme.Color.appBorder, lineWidth: 1)
                     )
                     .clipShape(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
+                    .pointerLift()
             }
             .buttonStyle(.plain)
             .disabled(withdrawing || accepting)
@@ -292,6 +293,7 @@ private extension ListingDetailView {
                 .frame(height: 48)
                 .background(Theme.Color.primarySolid)
                 .clipShape(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
+                .pointerLift()
         }
         .buttonStyle(.plain)
         .disabled(accepting || withdrawing)
@@ -387,6 +389,7 @@ private struct MakeOfferSheet: View {
                     .frame(height: 48)
                     .background(Theme.Color.primarySolid)
                     .clipShape(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
+                    .pointerLift()
             }
             .buttonStyle(.plain)
             .disabled(!canSend)

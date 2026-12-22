@@ -155,7 +155,7 @@ public struct PlacePickerSheet: View {
                 .foregroundStyle(Theme.Color.appText)
             HStack {
                 Spacer()
-                Button("Done", action: onDismiss)
+                Button(action: onDismiss) { Text("Done").pointerHighlight(outset: Spacing.s2) }
                     .font(Theme.Font.small)
                     .fontWeight(.bold)
                     .foregroundStyle(Theme.Color.primaryInk)
@@ -178,6 +178,7 @@ public struct PlacePickerSheet: View {
             if !viewModel.searchText.isEmpty {
                 Button { viewModel.searchText = "" } label: {
                     Icon(.x, size: 16, color: Theme.Color.appTextMuted)
+                        .pointerHighlight(outset: Spacing.s2)
                         .hitArea(horizontal: 8, vertical: 8)
                 }
                 .buttonStyle(.plain)
@@ -233,6 +234,7 @@ public struct PlacePickerSheet: View {
                         .stroke(isActive ? .clear : Theme.Color.appBorder, lineWidth: 1)
                 )
                 .clipShape(RoundedRectangle(cornerRadius: Radii.pill, style: .continuous))
+                .pointerLift(cornerRadius: Radii.pill)
         }
         .buttonStyle(.plain)
         .accessibilityLabel(label)
@@ -368,6 +370,7 @@ public struct PlacePickerSheet: View {
             .padding(.horizontal, Spacing.s4)
             .frame(minHeight: 44)
             .contentShape(Rectangle())
+            .pointerRowHover(cornerRadius: Radii.xl)
         }
         .buttonStyle(.plain)
         .background(Theme.Color.appSurface)

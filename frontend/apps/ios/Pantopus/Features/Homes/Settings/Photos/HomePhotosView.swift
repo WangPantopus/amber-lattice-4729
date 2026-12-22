@@ -43,6 +43,7 @@ public struct HomePhotosView: View {
                         .frame(height: 50)
                         .background(Theme.Color.primarySolid)
                         .clipShape(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
+                        .pointerLift()
                 }
                 .buttonStyle(.plain)
                 // Half folded like a book, on one side of the iPhone Duo's fold.

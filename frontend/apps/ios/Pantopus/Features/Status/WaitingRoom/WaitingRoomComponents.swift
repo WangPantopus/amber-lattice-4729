@@ -29,6 +29,7 @@ struct WaitingRoomTopBar: View {
                 Button(action: onBack) {
                     Icon(.chevronLeft, size: 20, strokeWidth: 2.2, color: Theme.Color.appText)
                         .frame(width: 36, height: 36)
+                        .pointerHighlight()
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel("Back")
@@ -37,6 +38,7 @@ struct WaitingRoomTopBar: View {
                 Button(action: onBell) {
                     Icon(.bell, size: 18, strokeWidth: 2.2, color: Theme.Color.appTextSecondary)
                         .frame(width: 36, height: 36)
+                        .pointerHighlight()
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel("Notifications")
@@ -104,6 +106,7 @@ struct WaitingRoomNoticeFrame: View {
                     .frame(height: 50)
                     .background(Theme.Color.primarySolid)
                     .clipShape(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
+                    .pointerLift()
             }
             .buttonStyle(.plain)
             .accessibilityIdentifier("waitingRoomNoticeCta")
@@ -225,6 +228,7 @@ struct WaitingRoomInlineActionGrid: View {
                 .stroke(palette.border, lineWidth: 1)
         )
         .clipShape(RoundedRectangle(cornerRadius: Radii.md, style: .continuous))
+        .pointerLift(cornerRadius: Radii.md)
     }
 }
 

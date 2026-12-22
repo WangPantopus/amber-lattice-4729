@@ -627,6 +627,7 @@ struct PostGigV1FatalErrorView: View {
             Button("Retry", action: onRetry)
                 .foregroundStyle(Theme.Color.primaryInk)
                 .frame(minHeight: 44)
+                .pointerHighlightsWords()
                 .accessibilityIdentifier("postGigV1_retry")
         }
         .frame(maxWidth: .infinity)

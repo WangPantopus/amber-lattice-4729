@@ -216,6 +216,7 @@ struct HomeRecordActionsRow: View {
                     .strokeBorder(Theme.Color.appBorderStrong, lineWidth: 1)
             }
         }
+        .pointerLift()
         .contentShape(Rectangle())
     }
 

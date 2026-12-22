@@ -196,6 +196,7 @@ public struct CloseTrainSheet: View {
                             RoundedRectangle(cornerRadius: Radii.lg, style: .continuous)
                                 .stroke(Theme.Color.appBorder, lineWidth: 1)
                         )
+                        .pointerLift()
                 }
                 .buttonStyle(.plain)
                 .accessibilityIdentifier("manageTrainCloseSheetCancel")
@@ -211,6 +212,7 @@ public struct CloseTrainSheet: View {
                         RoundedRectangle(cornerRadius: Radii.lg, style: .continuous)
                             .fill(Theme.Color.errorSolid)
                     )
+                    .pointerLift()
                 }
                 .buttonStyle(.plain)
                 .accessibilityIdentifier("manageTrainCloseSheetConfirm")

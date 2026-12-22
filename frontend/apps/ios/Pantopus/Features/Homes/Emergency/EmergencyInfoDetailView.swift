@@ -368,6 +368,7 @@ private struct ActionsRow: View {
                 .frame(maxWidth: .infinity, minHeight: 48)
                 .background(Theme.Color.primarySolid)
                 .clipShape(RoundedRectangle(cornerRadius: Radii.lg))
+                .pointerLift()
             }
             .buttonStyle(.plain)
             .accessibilityIdentifier("emergencyDetail_edit")
@@ -383,6 +384,7 @@ private struct ActionsRow: View {
                 .frame(maxWidth: .infinity, minHeight: 48)
                 .background(Theme.Color.errorBg)
                 .clipShape(RoundedRectangle(cornerRadius: Radii.lg))
+                .pointerLift()
             }
             .buttonStyle(.plain)
             .accessibilityIdentifier("emergencyDetail_delete")

@@ -236,6 +236,7 @@ struct BallotLinksWell: View {
                         if let url = ExternalLink.webURL(link.url) { openURL(url) }
                     } label: {
                         row(link)
+                            .pointerRowHover(cornerRadius: 14)
                     }
                     .buttonStyle(.plain)
                     .accessibilityHint("Opens the official site")

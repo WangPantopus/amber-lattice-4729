@@ -72,6 +72,7 @@ public struct MarketplaceView: View {
                 Button(action: onBack) {
                     Icon(.chevronLeft, size: 22, color: Theme.Color.appText)
                         .frame(width: 36, height: 36)
+                        .pointerHighlight()
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel("Back")
@@ -108,6 +109,7 @@ public struct MarketplaceView: View {
                     Task { await viewModel.submitSearch() }
                 } label: {
                     Icon(.x, size: 14, color: Theme.Color.appTextSecondary)
+                        .pointerHighlight(outset: Spacing.s2)
                         .hitArea(horizontal: 8, vertical: 8)
                 }
                 .buttonStyle(.plain)
@@ -145,6 +147,7 @@ public struct MarketplaceView: View {
                                     .stroke(active ? .clear : Theme.Color.appBorder, lineWidth: 1)
                             )
                             .clipShape(RoundedRectangle(cornerRadius: Radii.pill, style: .continuous))
+                            .pointerLift(cornerRadius: Radii.pill)
                     }
                     .buttonStyle(.plain)
                     .accessibilityLabel(category.label)
@@ -167,6 +170,7 @@ public struct MarketplaceView: View {
                 .background(Theme.Color.businessSolid)
                 .clipShape(Circle())
                 .shadow(color: Theme.Color.business.opacity(0.36), radius: 12, x: 0, y: 8)
+                .pointerLift(cornerRadius: Radii.pill)
         }
         .buttonStyle(.plain)
         .accessibilityLabel("Snap & sell")
@@ -224,6 +228,7 @@ public struct MarketplaceView: View {
                 .frame(height: 44)
                 .background(Theme.Color.primarySolid)
                 .clipShape(Capsule())
+                .pointerLift(cornerRadius: Radii.pill)
             }
             .buttonStyle(.plain)
             .accessibilityIdentifier("marketplaceEmptySnap")
@@ -250,6 +255,7 @@ public struct MarketplaceView: View {
                         onOpenListing(row.id)
                     } label: {
                         ListingCard(content: row)
+                            .pointerCardHover(cornerRadius: 14)
                     }
                     .buttonStyle(.plain)
                     .accessibilityIdentifier("marketplaceCard_\(row.id)")
@@ -299,6 +305,7 @@ public struct MarketplaceView: View {
                     .frame(height: 44)
                     .background(Theme.Color.primarySolid)
                     .clipShape(Capsule())
+                    .pointerLift(cornerRadius: Radii.pill)
             }
             .buttonStyle(.plain)
             .accessibilityIdentifier("marketplaceRetry")
@@ -366,6 +373,7 @@ private struct MarketplaceRadiusHint: View {
                     .stroke(Theme.Color.appBorder, lineWidth: 1)
             )
             .clipShape(RoundedRectangle(cornerRadius: Radii.md, style: .continuous))
+            .pointerLift(cornerRadius: Radii.md)
         }
         .buttonStyle(.plain)
         .disabled(!canWiden)

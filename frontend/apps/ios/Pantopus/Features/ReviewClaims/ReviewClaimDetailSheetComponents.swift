@@ -200,6 +200,7 @@ struct ChallengeComposerSheet: View {
                         RoundedRectangle(cornerRadius: Radii.lg)
                             .stroke(Theme.Color.appBorder, lineWidth: 1)
                     )
+                    .pointerLift()
             }
             .buttonStyle(.plain)
             .disabled(isSubmitting)
@@ -221,6 +222,7 @@ struct ChallengeComposerSheet: View {
                 .background(canSend ? Theme.Color.warmAmber : Theme.Color.appBorderStrong)
                 .clipShape(RoundedRectangle(cornerRadius: Radii.lg))
                 .shadow(color: canSend ? Theme.Color.warmAmber.opacity(0.28) : .clear, radius: 8, y: 6)
+                .pointerLift()
             }
             .buttonStyle(.plain)
             .disabled(!canSend || isSubmitting)
@@ -265,6 +267,7 @@ private struct ReasonChip: View {
             .overlay(
                 Capsule().stroke(selected ? Theme.Color.warningLight : Theme.Color.appBorder, lineWidth: 1)
             )
+            .pointerLift(cornerRadius: Radii.pill)
         }
         .buttonStyle(.plain)
         .accessibilityAddTraits(selected ? [.isSelected] : [])
@@ -359,6 +362,7 @@ struct ReviewClaimNoteCaptureSheet: View {
                         Icon(.x, size: 22, color: Theme.Color.appTextSecondary)
                             .frame(minWidth: 44, minHeight: 44)
                             .contentShape(Rectangle())
+                            .pointerHighlight()
                     }
                     .buttonStyle(.plain)
                     .accessibilityLabel("Close")
@@ -393,6 +397,7 @@ struct ReviewClaimNoteCaptureSheet: View {
                     .frame(minHeight: 48)
                     .background(primaryBackground)
                     .clipShape(RoundedRectangle(cornerRadius: Radii.xl))
+                    .pointerLift(cornerRadius: Radii.xl)
                 }
                 .buttonStyle(.plain)
                 .disabled(isSubmitting)
@@ -402,6 +407,7 @@ struct ReviewClaimNoteCaptureSheet: View {
                     Text("Cancel")
                         .scaledFont(14, weight: .semibold)
                         .foregroundStyle(Theme.Color.appTextSecondary)
+                        .pointerHighlight(outset: Spacing.s2)
                         .frame(maxWidth: .infinity)
                         .frame(minHeight: 44)
                 }
@@ -437,6 +443,7 @@ private struct SheetKeyboardDoneButton: View {
                 .foregroundStyle(Theme.Color.primaryInk)
                 .frame(minWidth: 44, minHeight: 44)
                 .contentShape(Rectangle())
+                .pointerHighlightsWords()
         }
         .buttonStyle(.plain)
         .accessibilityIdentifier("reviewClaimDetail_keyboardDone")

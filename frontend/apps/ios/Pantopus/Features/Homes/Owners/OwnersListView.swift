@@ -141,6 +141,7 @@ public struct OwnersListView: View {
                         .stroke(Theme.Color.warningLight, lineWidth: 1)
                 )
                 .clipShape(RoundedRectangle(cornerRadius: Radii.md, style: .continuous))
+                .pointerLift(cornerRadius: Radii.md)
                 .accessibilityIdentifier("ownersList_transferCTA")
             }
             // Half folded like a book, on one side of the iPhone Duo's fold; the bar itself stays full width.

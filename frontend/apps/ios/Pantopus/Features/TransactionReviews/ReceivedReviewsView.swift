@@ -97,6 +97,7 @@ public struct ReceivedReviewsSection: View {
                     .pantopusTextStyle(.small)
                     .fontWeight(.semibold)
                     .foregroundStyle(Theme.Color.primaryInk)
+                    .pointerHighlight(outset: Spacing.s2)
             }
             .buttonStyle(.plain)
             .accessibilityIdentifier("txnReview.retry")

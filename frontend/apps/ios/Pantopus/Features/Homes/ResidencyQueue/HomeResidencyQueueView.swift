@@ -29,7 +29,9 @@ struct HomeResidencyQueueView: View {
     @ViewBuilder private var reloadButton: some View {
         if model.isCurrent {
             Button("Reload current requests") { Task { await model.refresh() } }
-                .frame(minHeight: 44).accessibilityIdentifier("homeResidencyQueue.reload")
+                .frame(minHeight: 44)
+                .pointerHighlightsWords()
+                .accessibilityIdentifier("homeResidencyQueue.reload")
         }
     }
 

@@ -56,6 +56,7 @@ public struct SavedPlacesView: View {
                 Button { viewModel.back() } label: {
                     Icon(.chevronLeft, size: 25, strokeWidth: 2.2, color: Theme.Color.appText)
                         .frame(width: 40, height: 40)
+                        .pointerHighlight()
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel("Back")
@@ -142,6 +143,7 @@ public struct SavedPlacesView: View {
                                     lineWidth: 1
                                 )
                             )
+                            .pointerLift(cornerRadius: Radii.pill)
                     }
                     .buttonStyle(.plain)
                     .accessibilityIdentifier(filter.accessibilityID)
@@ -234,6 +236,7 @@ public struct SavedPlacesView: View {
                 .padding(.horizontal, Spacing.s6)
                 .frame(height: 46)
                 .background(Capsule().fill(Theme.Color.primarySolid))
+                .pointerLift(cornerRadius: Radii.pill)
             }
             .buttonStyle(.plain)
             .padding(.top, Spacing.s1)
@@ -242,6 +245,7 @@ public struct SavedPlacesView: View {
                 .font(.system(size: 14, weight: .semibold))
                 .foregroundStyle(Theme.Color.primaryInk)
                 .frame(minHeight: 44)
+                .pointerHighlightsWords()
                 .accessibilityIdentifier("savedPlaces.exploreNearbyBtn")
         }
         .padding(.horizontal, Spacing.s6)
@@ -270,6 +274,7 @@ public struct SavedPlacesView: View {
                     .padding(.horizontal, Spacing.s5)
                     .frame(height: 44)
                     .background(Capsule().fill(Theme.Color.primarySolid))
+                    .pointerLift(cornerRadius: Radii.pill)
             }
             .buttonStyle(.plain)
             .accessibilityIdentifier("savedPlaces.error.retry")
@@ -295,6 +300,7 @@ public struct SavedPlacesView: View {
                     Text("Undo")
                         .font(.system(size: 13.5, weight: .bold))
                         .foregroundStyle(Theme.Color.primary300)
+                        .pointerHighlight(outset: Spacing.s2)
                 }
                 .buttonStyle(.plain)
                 .accessibilityIdentifier("savedPlaces.undoSnackbar.undo")

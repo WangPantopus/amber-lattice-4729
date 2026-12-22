@@ -44,6 +44,7 @@ extension HomePostalVerificationView {
                         .foregroundStyle(Theme.Color.appText)
                         .frame(minHeight: 44)
                         .contentShape(Rectangle())
+                        .pointerHighlightsWords()
                 }
                 .buttonStyle(.plain)
                 .accessibilityIdentifier("homePostalAddressWrong")

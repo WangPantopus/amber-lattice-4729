@@ -617,6 +617,7 @@ private struct FulfillmentToggleRow: View {
                 TogglePill(isOn: isOn)
             }
             .opacity(isDisabled ? 0.55 : 1)
+            .pointerRowHover(outset: Spacing.s2)
         }
         .disabled(isDisabled)
         .buttonStyle(.plain)

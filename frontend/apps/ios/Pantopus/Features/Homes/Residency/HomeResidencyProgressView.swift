@@ -21,6 +21,7 @@ struct HomeResidencyProgressView: View {
                     Text(error).scaledFont(16)
                         .accessibilityIdentifier("homeResidencyError")
                     Button("Retry") { Task { await viewModel.refresh() } }.frame(minHeight: 44)
+                        .pointerHighlightsWords()
                         .accessibilityIdentifier("homeResidencyRetry")
                 } else if let progress = viewModel.progress {
                     if let request = progress.request {
@@ -49,6 +50,7 @@ struct HomeResidencyProgressView: View {
                         )
                     }
                     Button("Refresh status") { Task { await viewModel.refresh() } }.frame(minHeight: 44)
+                        .pointerHighlightsWords()
                         .accessibilityIdentifier("homeResidencyRefresh")
                 }
             }
@@ -79,6 +81,7 @@ struct HomeResidencyProgressView: View {
     private func action(_ label: String, _ destination: HomeResidencyNavigation) -> some View {
         Button(label) { if viewModel.permits(destination) { onNavigate(destination) } }
             .frame(minHeight: 44)
+            .pointerHighlightsWords()
             .accessibilityIdentifier("homeResidencyAction")
     }
 }

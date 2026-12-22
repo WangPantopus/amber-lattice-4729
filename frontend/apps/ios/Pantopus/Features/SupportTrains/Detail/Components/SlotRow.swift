@@ -154,6 +154,7 @@ public struct SlotRow: View {
                         .frame(height: 30)
                         .background(onSignUp == nil ? Theme.Color.appBorderStrong : Theme.Color.primarySolid)
                         .clipShape(RoundedRectangle(cornerRadius: Radii.md, style: .continuous))
+                        .pointerLift(cornerRadius: Radii.md)
                 }
             )
             Group {
@@ -183,6 +184,7 @@ public struct SlotRow: View {
                                 RoundedRectangle(cornerRadius: Radii.md, style: .continuous)
                                     .stroke(Theme.Color.appBorder, lineWidth: 1)
                             )
+                            .pointerLift(cornerRadius: Radii.md)
                     }
                 )
                 .buttonStyle(.plain)

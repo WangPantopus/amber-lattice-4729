@@ -219,6 +219,7 @@ private struct MaintenanceCategoryGrid: View {
                                 lineWidth: isSelected ? 2 : 1
                             )
                     )
+                    .pointerLift(cornerRadius: Radii.md)
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel(category == .landscape ? "Yard" : category.label)
@@ -503,6 +504,7 @@ private struct PhotoTile: View {
                             .background(Circle().fill(Theme.Color.appText.opacity(0.65)))
                             // Dark under white words in dark mode too (appText is near white there).
                             .environment(\.colorScheme, .light)
+                            .pointerLift(cornerRadius: Radii.pill)
                     }
                 )
                 .padding(Spacing.s1)
@@ -523,6 +525,7 @@ private struct PhotoTile: View {
                                 .foregroundStyle(Theme.Color.appTextSecondary)
                         }
                     )
+                    .pointerHighlight(cornerRadius: Radii.md)
             }
             .buttonStyle(.plain)
             .accessibilityLabel("Add photo")
@@ -565,6 +568,7 @@ private struct ReceiptGroup: View {
                             label: {
                                 Icon(.x, size: 18, color: Theme.Color.appTextSecondary)
                                     .frame(width: 32, height: 32)
+                                    .pointerHighlight(cornerRadius: Radii.md)
                             }
                         )
                         .buttonStyle(.plain)
@@ -586,10 +590,12 @@ private struct ReceiptGroup: View {
                         Icon(.fileText, size: 18, color: Theme.Color.appTextSecondary)
                         Text("Saved receipt")
                         Spacer()
-                        Button("Replace", action: onPick)
+                        Button(action: onPick) { Text("Replace").pointerHighlight(outset: Spacing.s2) }
                             .accessibilityIdentifier("logMaintenance_receipt_replace")
-                        Button("Remove") { viewModel.pickReceipt(nil) }
-                            .accessibilityIdentifier("logMaintenance_receipt_remove")
+                        Button { viewModel.pickReceipt(nil) } label: {
+                            Text("Remove").pointerHighlight(outset: Spacing.s2)
+                        }
+                        .accessibilityIdentifier("logMaintenance_receipt_remove")
                     }
                     .padding(Spacing.s3)
                 } else {
@@ -604,6 +610,7 @@ private struct ReceiptGroup: View {
                         .padding(Spacing.s3)
                         .background(Theme.Color.primary50)
                         .clipShape(RoundedRectangle(cornerRadius: Radii.md))
+                        .pointerLift(cornerRadius: Radii.md)
                     }
                     .buttonStyle(.plain)
                     .accessibilityLabel("Attach receipt")

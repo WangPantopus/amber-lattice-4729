@@ -61,6 +61,7 @@ struct ManageTrainSetupSection: View {
                                 .font(.system(size: 13, weight: .semibold))
                                 .foregroundStyle(Theme.Color.primaryInk)
                                 .frame(minHeight: 44)
+                                .pointerHighlightsWords()
                         }
                         .disabled(isBusy)
                         .accessibilityIdentifier("manageTrainAudienceMenu")
@@ -130,6 +131,7 @@ struct ManageTrainSetupSection: View {
                         .font(.system(size: 13, weight: .semibold))
                         .foregroundStyle(Theme.Color.primaryInk)
                         .frame(minHeight: 44)
+                        .pointerHighlightsWords()
                 }
                 .buttonStyle(.plain)
                 .disabled(isBusy)

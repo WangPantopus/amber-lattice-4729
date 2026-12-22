@@ -84,6 +84,7 @@ struct ApprovalChoiceCard: View {
                     RoundedRectangle(cornerRadius: Radii.md)
                         .stroke(Theme.Color.appBorder, lineWidth: 1)
                 )
+                .pointerLift(cornerRadius: Radii.md)
             }
             .disabled(viewModel.reviewingAction != nil)
             .accessibilityIdentifier("reviewClaimDetail_approveAs")
@@ -210,6 +211,7 @@ private struct VerdictButton: View {
                     .stroke(border, lineWidth: border == .clear ? 0 : 1)
             )
             .shadow(color: shadow, radius: style == .accept ? 8 : 0, y: style == .accept ? 6 : 0)
+            .pointerLift(cornerRadius: cornerRadius)
         }
         .buttonStyle(.plain)
         .disabled(disabled)

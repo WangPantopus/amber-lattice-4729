@@ -184,6 +184,7 @@ private struct ScheduleStep: View {
                                     lineWidth: 1
                                 )
                         )
+                        .pointerCardHover(cornerRadius: Radii.md)
                     }
                     .buttonStyle(.plain)
                     .accessibilityIdentifier("addBill_schedule_\(schedule.rawValue)")

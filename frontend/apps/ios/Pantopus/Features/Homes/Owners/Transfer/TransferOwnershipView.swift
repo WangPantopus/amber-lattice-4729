@@ -96,6 +96,7 @@ public struct TransferOwnershipView: View {
                 radius: 8,
                 y: 4
             )
+            .pointerLift()
             .disabled(!viewModel.isReadyToCommit)
             .accessibilityIdentifier("transferOwnershipCTA")
 
@@ -330,7 +331,7 @@ private struct TransferLoadError: View {
             Text(message)
                 .pantopusTextStyle(.caption)
                 .foregroundStyle(Theme.Color.appTextSecondary)
-            Button("Retry", action: onRetry)
+            Button(action: onRetry) { Text("Retry").pointerHighlight(outset: Spacing.s2) }
                 .font(.system(size: 13, weight: .semibold))
                 .foregroundStyle(Theme.Color.primaryInk)
                 .accessibilityIdentifier("transferOwnershipRetry")
@@ -411,6 +412,7 @@ private struct TransferRecipientCard: View {
                 Text("Change")
                     .font(.system(size: 12, weight: .semibold))
                     .foregroundStyle(Theme.Color.primaryInk)
+                    .pointerHighlight(outset: Spacing.s2)
             }
             .accessibilityIdentifier("recipientClearButton")
         }

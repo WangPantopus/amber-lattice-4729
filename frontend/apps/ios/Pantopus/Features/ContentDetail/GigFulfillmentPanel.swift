@@ -142,6 +142,7 @@ struct GigFulfillmentPanel: View {
             .frame(height: 40)
             .background(Theme.Color.primarySolid)
             .clipShape(RoundedRectangle(cornerRadius: Radii.md, style: .continuous))
+            .pointerLift(cornerRadius: Radii.md)
         }
         .buttonStyle(.plain)
         .disabled(isBusy)

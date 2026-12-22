@@ -148,6 +148,7 @@ private struct WithdrawBidSheet: View {
                                     lineWidth: 1
                                 )
                         )
+                        .pointerCardHover(cornerRadius: Radii.md)
                     }
                     .buttonStyle(.plain)
                     .accessibilityIdentifier("withdraw-reason-\(reason.rawValue)")
@@ -168,6 +169,7 @@ private struct WithdrawBidSheet: View {
                             RoundedRectangle(cornerRadius: Radii.md)
                                 .stroke(Theme.Color.appBorder, lineWidth: 1)
                         )
+                        .pointerHighlight(cornerRadius: Radii.md)
                 }
                 .buttonStyle(.plain)
                 .accessibilityIdentifier("withdraw-cancel")
@@ -185,6 +187,7 @@ private struct WithdrawBidSheet: View {
                             RoundedRectangle(cornerRadius: Radii.md)
                                 .fill(Theme.Color.errorSolid)
                         )
+                        .pointerLift(cornerRadius: Radii.md)
                 }
                 .buttonStyle(.plain)
                 .accessibilityIdentifier("withdraw-confirm")

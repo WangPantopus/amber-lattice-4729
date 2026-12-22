@@ -190,8 +190,10 @@ public struct ReviewClaimDetailView: View {
                                 .accessibilityIdentifier("reviewClaimDetail_evidence")
                             // Nothing to open until the claimant uploads something.
                             if !detail.evidence.isEmpty {
-                                Button("Review private documents") { evidenceTarget = viewModel.makeEvidenceViewModel() }
-                                    .disabled(viewModel.reviewingAction != nil || detail.claim.requiresDisputeReview)
+                                Button { evidenceTarget = viewModel.makeEvidenceViewModel() } label: {
+                                    Text("Review private documents").pointerHighlight(outset: Spacing.s2)
+                                }
+                                .disabled(viewModel.reviewingAction != nil || detail.claim.requiresDisputeReview)
                             }
                         }
                     }

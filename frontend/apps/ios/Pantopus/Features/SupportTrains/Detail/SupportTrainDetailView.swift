@@ -349,9 +349,11 @@ public struct SupportTrainDetailView: View {
                     .font(.system(size: 12.5))
                     .foregroundStyle(Theme.Color.appTextSecondary)
                 Spacer(minLength: Spacing.s2)
-                Button("Refresh") { Task { await viewModel.refresh() } }
-                    .font(.system(size: 12.5, weight: .semibold))
-                    .accessibilityIdentifier("supportTrainRetryDetails")
+                Button { Task { await viewModel.refresh() } } label: {
+                    Text("Refresh").pointerHighlight(outset: Spacing.s2)
+                }
+                .font(.system(size: 12.5, weight: .semibold))
+                .accessibilityIdentifier("supportTrainRetryDetails")
             }
             .padding(.top, Spacing.s2)
         }
@@ -620,6 +622,7 @@ public struct SupportTrainDetailView: View {
                 RoundedRectangle(cornerRadius: Radii.md, style: .continuous)
                     .stroke(destructive ? Theme.Color.errorLight : Theme.Color.appBorder, lineWidth: 1)
             )
+            .pointerLift(cornerRadius: Radii.md)
         }
         .buttonStyle(.plain)
         .disabled(viewModel.isSubmitting)
@@ -754,6 +757,7 @@ public struct SupportTrainDetailView: View {
                     Text(action)
                         .font(.system(size: 11.5, weight: .semibold))
                         .foregroundStyle(Theme.Color.primaryInk)
+                        .pointerHighlight(outset: Spacing.s2)
                         // Tap area 44 pt tall without moving the header row: pad the hit shape out, take the padding back.
                         .padding(.horizontal, 8)
                         .padding(.vertical, 15)
@@ -915,6 +919,7 @@ public struct SupportTrainDetailView: View {
         } label: {
             Icon(.moreHorizontal, size: 22, color: Theme.Color.appText)
                 .frame(width: 44, height: 44)
+                .pointerHighlight()
         }
         .accessibilityLabel("More options")
         .accessibilityIdentifier("supportTrainDetailMoreButton")
@@ -928,6 +933,7 @@ public struct SupportTrainDetailView: View {
                 Icon(.chevronLeft, size: 22, color: Theme.Color.appText)
                     .frame(width: 44, height: 44)
                     .contentShape(Rectangle())
+                    .pointerHighlight()
             }
             .buttonStyle(.plain)
             .accessibilityLabel("Back")
@@ -949,6 +955,7 @@ public struct SupportTrainDetailView: View {
                     Icon(.share, size: 20, color: Theme.Color.appText)
                         .frame(width: 44, height: 44)
                         .contentShape(Rectangle())
+                        .pointerHighlight()
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel("Share train")
@@ -1048,7 +1055,7 @@ private struct HostedByRow: View {
         // Only the host's contact line is tappable, and only when it can open a chat.
         // Otherwise it's plain text, not a disabled button, so it keeps full contrast.
         if let onMessageHost {
-            Button(action: onMessageHost) { row }
+            Button(action: onMessageHost) { row.pointerCardHover(cornerRadius: Radii.md) }
                 .buttonStyle(.plain)
                 .accessibilityElement(children: .combine)
                 .accessibilityLabel(accessibilityText)
@@ -1077,7 +1084,7 @@ private struct HostedByRow: View {
         HStack(spacing: Spacing.s2) {
             if let onOpenProfile {
                 Button(action: onOpenProfile) {
-                    hostPhoto.hitArea(horizontal: 6, vertical: 10)
+                    hostPhoto.pointerLift(cornerRadius: Radii.pill).hitArea(horizontal: 6, vertical: 10)
                 }
                 .buttonStyle(.plain)
                 .accessibilityHidden(true)
@@ -1174,6 +1181,7 @@ private struct GroupChatRow: View {
                 RoundedRectangle(cornerRadius: Radii.md, style: .continuous)
                     .stroke(Theme.Color.appBorderSubtle, lineWidth: 1)
             )
+            .pointerCardHover(cornerRadius: Radii.md)
         }
         .buttonStyle(.plain)
         .accessibilityElement(children: .combine)
@@ -1204,6 +1212,7 @@ private struct PrimarySignUpCTA: View {
             .background(isEnabled ? Theme.Color.primarySolid : Theme.Color.appBorderStrong)
             .clipShape(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
             .pantopusShadow(isEnabled ? .primary : .sm)
+            .pointerLift()
         }
         Group {
             if isEnabled {
@@ -1242,6 +1251,7 @@ private struct SplitCoveredDock: View {
                         RoundedRectangle(cornerRadius: Radii.md, style: .continuous)
                             .stroke(Theme.Color.appBorder, lineWidth: 1)
                     )
+                    .pointerLift(cornerRadius: Radii.md)
                 }
             )
             .buttonStyle(.plain)
@@ -1262,6 +1272,7 @@ private struct SplitCoveredDock: View {
                     .background(Theme.Color.primarySolid)
                     .clipShape(RoundedRectangle(cornerRadius: Radii.md, style: .continuous))
                     .pantopusShadow(.primary)
+                    .pointerLift(cornerRadius: Radii.md)
                 }
             )
             .buttonStyle(.plain)

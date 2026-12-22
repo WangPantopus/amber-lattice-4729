@@ -317,6 +317,7 @@ private struct LoadedBody: View {
                             .padding(Spacing.s4)
                             .background(Theme.Color.appSurface)
                             .clipShape(RoundedRectangle(cornerRadius: Radii.md))
+                            .pointerCardHover(cornerRadius: Radii.md)
                         }
                         .buttonStyle(.plain)
                         .accessibilityIdentifier("maintenanceDetail_receipt")
@@ -508,6 +509,7 @@ private struct DetailActions: View {
                 .frame(maxWidth: .infinity, minHeight: 44)
                 .background(Theme.Color.primary50)
                 .clipShape(RoundedRectangle(cornerRadius: Radii.md))
+                .pointerLift(cornerRadius: Radii.md)
             }
             .buttonStyle(.plain)
             .disabled(isMutating)
@@ -524,6 +526,7 @@ private struct DetailActions: View {
                 .frame(maxWidth: .infinity, minHeight: 44)
                 .background(Theme.Color.errorBg)
                 .clipShape(RoundedRectangle(cornerRadius: Radii.md))
+                .pointerLift(cornerRadius: Radii.md)
             }
             .buttonStyle(.plain)
             .disabled(isMutating)

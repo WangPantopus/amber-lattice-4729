@@ -52,11 +52,13 @@ struct GigOwnerBidsPanel: View {
                             .font(.system(size: 12))
                             .foregroundStyle(Theme.Color.appTextSecondary)
                     }
-                    Button(isRefreshing ? "Retrying…" : "Retry", action: onRetry)
-                        .font(.system(size: 12, weight: .semibold))
-                        .foregroundStyle(Theme.Color.primaryInk)
-                        .disabled(isRefreshing)
-                        .accessibilityIdentifier("gigDetail.bids.retry")
+                    Button(action: onRetry) {
+                        Text(isRefreshing ? "Retrying…" : "Retry").pointerHighlight(outset: Spacing.s2)
+                    }
+                    .font(.system(size: 12, weight: .semibold))
+                    .foregroundStyle(Theme.Color.primaryInk)
+                    .disabled(isRefreshing)
+                    .accessibilityIdentifier("gigDetail.bids.retry")
                 }
                 .padding(Spacing.s3)
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -292,6 +294,7 @@ struct GigOwnerBidsPanel: View {
             .frame(height: 34)
             .background(bg)
             .clipShape(RoundedRectangle(cornerRadius: Radii.md, style: .continuous))
+            .pointerLift(cornerRadius: Radii.md)
         }
         .buttonStyle(.plain)
         .accessibilityIdentifier(identifier)
@@ -517,6 +520,7 @@ struct GigActiveTaskPanel: View {
                 .frame(height: 40)
                 .background(Theme.Color.warningBg)
                 .clipShape(RoundedRectangle(cornerRadius: Radii.md, style: .continuous))
+                .pointerLift(cornerRadius: Radii.md)
             }
             .buttonStyle(.plain)
             .accessibilityIdentifier("gigDetail.runningLate")
@@ -560,6 +564,7 @@ struct GigActiveTaskPanel: View {
                 .frame(height: 40)
                 .background(Theme.Color.errorBg)
                 .clipShape(RoundedRectangle(cornerRadius: Radii.md, style: .continuous))
+                .pointerLift(cornerRadius: Radii.md)
             }
             .buttonStyle(.plain)
             .accessibilityIdentifier("gigDetail.noShow")
@@ -576,6 +581,7 @@ struct GigActiveTaskPanel: View {
                 .frame(height: 40)
                 .background(Theme.Color.errorBg)
                 .clipShape(RoundedRectangle(cornerRadius: Radii.md, style: .continuous))
+                .pointerLift(cornerRadius: Radii.md)
             }
             .buttonStyle(.plain)
             .accessibilityIdentifier("gigDetail.cantMakeIt")
@@ -608,6 +614,7 @@ struct GigActiveTaskPanel: View {
             .frame(height: 40)
             .background(onCooldown ? Theme.Color.appSurfaceSunken : Theme.Color.primarySolid)
             .clipShape(RoundedRectangle(cornerRadius: Radii.md, style: .continuous))
+            .pointerLift(cornerRadius: Radii.md)
         }
         .buttonStyle(.plain)
         .disabled(onCooldown)
@@ -631,6 +638,7 @@ struct GigActiveTaskPanel: View {
             .frame(height: 40)
             .background(Theme.Color.primarySolid)
             .clipShape(RoundedRectangle(cornerRadius: Radii.md, style: .continuous))
+            .pointerLift(cornerRadius: Radii.md)
         }
         .buttonStyle(.plain)
         .accessibilityIdentifier(identifier)
@@ -671,6 +679,7 @@ struct GigReviewSection: View {
                     .frame(height: 44)
                     .background(Theme.Color.primarySolid)
                     .clipShape(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
+                    .pointerLift()
                 }
                 .buttonStyle(.plain)
                 .accessibilityIdentifier("gigDetail.review")
@@ -917,6 +926,7 @@ struct GigCancelSheet: View {
                         .frame(height: 44)
                         .background(Theme.Color.primary50)
                         .clipShape(RoundedRectangle(cornerRadius: Radii.md, style: .continuous))
+                        .pointerLift(cornerRadius: Radii.md)
                     }
                     .buttonStyle(.plain)
                     .accessibilityIdentifier("gigDetail.reschedule")
@@ -1405,6 +1415,7 @@ struct GigChangesCard: View {
             .frame(height: 40)
             .background(Theme.Color.primary50)
             .clipShape(RoundedRectangle(cornerRadius: Radii.md, style: .continuous))
+            .pointerLift(cornerRadius: Radii.md)
         }
         .buttonStyle(.plain)
         .accessibilityIdentifier("gigDetail.changes.propose")
@@ -1448,6 +1459,7 @@ struct GigChangesCard: View {
             .frame(height: 34)
             .background(style.bg)
             .clipShape(RoundedRectangle(cornerRadius: Radii.md, style: .continuous))
+            .pointerLift(cornerRadius: Radii.md)
         }
         .buttonStyle(.plain)
         .accessibilityIdentifier(identifier)
@@ -1602,6 +1614,7 @@ struct GigChangeOrderSheet: View {
                                 .stroke(selected ? Theme.Color.primary600 : Theme.Color.appBorder, lineWidth: 1)
                         )
                         .clipShape(RoundedRectangle(cornerRadius: Radii.md, style: .continuous))
+                        .pointerLift(cornerRadius: Radii.md)
                 }
                 .buttonStyle(.plain)
                 .accessibilityIdentifier("gigDetail.changeSheet.type_\(candidate.rawValue)")
@@ -1639,6 +1652,7 @@ struct GigChangeOrderSheet: View {
                         .frame(width: 44, height: 48)
                         .background(Theme.Color.appSurfaceSunken)
                         .clipShape(RoundedRectangle(cornerRadius: Radii.md, style: .continuous))
+                        .pointerLift(cornerRadius: Radii.md)
                 }
                 .buttonStyle(.plain)
                 .accessibilityIdentifier("gigDetail.changeSheet.amountSign")
@@ -1751,6 +1765,7 @@ struct GigRunningLateSheet: View {
                             .frame(height: 40)
                             .background(selected ? Theme.Color.warningSolid : Theme.Color.appSurfaceSunken)
                             .clipShape(RoundedRectangle(cornerRadius: Radii.md, style: .continuous))
+                            .pointerLift(cornerRadius: Radii.md)
                     }
                     .buttonStyle(.plain)
                     .accessibilityIdentifier("gigDetail.runningLateSheet.eta_\(minutes)")
@@ -1832,6 +1847,7 @@ private struct RadioRow: View {
                 RoundedRectangle(cornerRadius: Radii.md)
                     .stroke(selected ? Theme.Color.primary600 : Theme.Color.appBorder, lineWidth: 1)
             )
+            .pointerCardHover(cornerRadius: Radii.md)
         }
         .buttonStyle(.plain)
         .accessibilityIdentifier(identifier)
@@ -1861,6 +1877,7 @@ private struct SheetButton: View {
                         .stroke(style == .ghost ? Theme.Color.appBorder : Color.clear, lineWidth: 1)
                 )
                 .clipShape(RoundedRectangle(cornerRadius: Radii.md, style: .continuous))
+                .pointerLift(cornerRadius: Radii.md)
         }
         .buttonStyle(.plain)
         .disabled(!enabled)

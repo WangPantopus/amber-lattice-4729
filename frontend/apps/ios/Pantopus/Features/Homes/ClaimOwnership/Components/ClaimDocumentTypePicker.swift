@@ -69,6 +69,7 @@ struct ClaimDocumentTypePicker: View {
                         lineWidth: 1.5
                     )
             }
+            .pointerCardHover()
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)

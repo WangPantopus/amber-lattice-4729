@@ -46,6 +46,7 @@ struct ContentDetailLocationMapView: View {
                             .padding(Spacing.s3)
                     }
                 }
+                .pointerCardHover()
             }
             .buttonStyle(.plain)
             .accessibilityIdentifier("contentDetailLocationMapPreview")
@@ -92,6 +93,7 @@ struct ContentDetailLocationMapView: View {
                             .background(.ultraThinMaterial)
                             .clipShape(Circle())
                             .overlay(Circle().stroke(Theme.Color.appBorder.opacity(0.7), lineWidth: 1))
+                            .pointerLift(cornerRadius: Radii.pill)
                     }
                     .buttonStyle(.plain)
                     .accessibilityIdentifier("contentDetailLocationMapClose")
