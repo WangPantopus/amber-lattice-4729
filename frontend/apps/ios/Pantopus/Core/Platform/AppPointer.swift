@@ -35,11 +35,27 @@ extension View {
         modifier(PointerEffect(effect: .lift, cornerRadius: cornerRadius))
     }
 
+    /// The highlight for an icon or a few words drawn without a frame of their own (a small ✕, "Void link"): the platter
+    /// goes `outset` past them on every side, and the layout stays as it was. Put it before their `hitArea`.
+    func pointerHighlight(outset: CGFloat) -> some View {
+        padding(outset)
+            .pointerHighlight(cornerRadius: Radii.md)
+            .padding(-outset)
+    }
+
     /// A list row tints while the pointer is over it (the whole row, edge to edge of the row's frame), the way rows
     /// do in iPad apps; the pointer stays a dot. The tint is laid over the row, so a row with its own background shows
     /// it too. Put it after the row's padding, frame and background.
     func pointerRowHover(cornerRadius: CGFloat = 0) -> some View {
         modifier(PointerTint(cornerRadius: cornerRadius))
+    }
+
+    /// The tint for a row whose card keeps a margin around it: it goes `outset` past the row on each side, so the row's
+    /// words don't touch the tint's edge. The layout stays as it was.
+    func pointerRowHover(outset: CGFloat) -> some View {
+        padding(.horizontal, outset)
+            .pointerRowHover(cornerRadius: Radii.md)
+            .padding(.horizontal, -outset)
     }
 
     /// A card (a post, a listing, a plan) tints while the pointer is over it, the pointer still showing so the card's
