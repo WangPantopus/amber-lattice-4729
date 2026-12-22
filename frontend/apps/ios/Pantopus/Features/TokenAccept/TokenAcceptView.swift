@@ -88,10 +88,9 @@ public struct TokenAcceptView: View {
             switch viewModel.state {
             case .loading:
                 loadingFrame
-            case let .ready(offer):
-                offerBody(offer, submitting: false)
-            case let .accepting(offer):
-                offerBody(offer, submitting: true)
+            case let .ready(offer), let .accepting(offer):
+                // One case, so the page stays where it is scrolled to while the answer is sent.
+                offerBody(offer, submitting: isSubmitting)
             case let .accepted(offer, message):
                 acceptedFrame(offer: offer, message: message)
             case .declined:
@@ -155,6 +154,10 @@ public struct TokenAcceptView: View {
         // On an iPad window that holds two columns the invitation takes the window's whole width.
         .wideColumnsScreen()
         .accessibilityIdentifier("tokenAcceptOffer")
+    }
+
+    private var isSubmitting: Bool {
+        if case .accepting = viewModel.state { true } else { false }
     }
 
     private var hasTwoColumns: Bool {
