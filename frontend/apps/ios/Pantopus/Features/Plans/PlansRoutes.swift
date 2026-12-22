@@ -65,15 +65,6 @@ extension PlansRoute {
         case .plan, .profile, .post, .editPost, .chat, .chatAbout: nil
         }
     }
-
-    /// Nothing typed is lost when this screen is made again: unfolded or widened, it moves from over the plan to beside
-    /// it. (A chat keeps its draft on the phone.) A form being filled in stays where it is.
-    var movesBeside: Bool {
-        switch self {
-        case .requests, .whosComing, .pickDate, .checks, .profile, .chat, .planChat: true
-        case .plan, .bringList, .change, .post, .editPost, .check, .chatAbout: false
-        }
-    }
 }
 
 /// Hand-off into the Plans tab's stack from outside it: a deep link, a push,

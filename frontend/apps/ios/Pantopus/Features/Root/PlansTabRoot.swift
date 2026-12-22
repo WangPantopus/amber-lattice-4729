@@ -44,7 +44,7 @@ public struct PlansTabRoot: View {
     @State private var showsAreaPicker = false
     /// The assistant, opened from the map's header about plans.
     @State private var askTopic: AIAskTopic?
-    /// The page of the open plan beside it, in the map's place, and whether the screen has room for one.
+    /// The pages of the open plan beside it, in the map's place, and whether the screen has room for one.
     @State private var pages = PlansPagesBeside()
     /// The Duo's fold while it is half folded like a book.
     @State private var fold: CGRect?
@@ -65,7 +65,6 @@ public struct PlansTabRoot: View {
             let beside = isSideBySide(width: proxy.size.width)
             let (column, besideColumn) = columnEdges(in: proxy.size.width)
             let stowed = beside && listStowed
-            let page = pages.path.first
             // The map starts at the column's edge (never under it: Apple's Maps mark and Legal link stay in sight)
             // and widens as the column slides away, following a swipe.
             ZStack(alignment: .topLeading) {
@@ -73,8 +72,8 @@ public struct PlansTabRoot: View {
                     PlansMapBeside(viewModel: map, selectedId: planBesideMap, onOpen: openFromMap)
                         .safeAreaPadding(.leading, max(0, besideColumn + columnOffset(column: besideColumn, stowed: stowed)))
                         // Kept where it is under a plan's page, and shown again when the page closes.
-                        .allowsHitTesting(page == nil)
-                        .accessibilityHidden(page != nil)
+                        .allowsHitTesting(!pages.isOpen)
+                        .accessibilityHidden(pages.isOpen)
                 }
                 NavigationStack(path: $plansPath) {
                     plansRoot(beside: beside)
@@ -89,7 +88,7 @@ public struct PlansTabRoot: View {
                         }
                 }
                 .environment(\.plansListBesideMap, beside)
-                .environment(pages)
+                .plansColumn(pages)
                 .frame(width: beside ? column : nil)
                 .overlay(alignment: .trailing) {
                     if beside {
@@ -106,8 +105,8 @@ public struct PlansTabRoot: View {
                         listSwipe = 0
                     }
                 }
-                .allowsHitTesting(!stowed && (beside || page == nil))
-                .accessibilityHidden(stowed || (!beside && page != nil))
+                .allowsHitTesting(!stowed && (beside || !pages.isOpen))
+                .accessibilityHidden(stowed || (!beside && pages.isOpen))
                 if stowed {
                     PlansListStowedControls(onShowList: showList)
                         .opacity(listSwipe > 0 ? 0 : 1)
@@ -121,18 +120,21 @@ public struct PlansTabRoot: View {
                         }
                     }
                 }
-                if let page {
+                // By its place in the stack, so a page that slides away stays over the one it uncovers.
+                ForEach(Array(pages.stack.enumerated()), id: \.element.id) { place, page in
                     PlansPageBeside(page: page, pages: pages, beside: beside) { hostRequest = PlansHostRequest(start: $0) }
                         .padding(.leading, beside ? besideColumn : 0)
                         // Nothing of the map shows in the room kept clear beside the Duo's fold.
                         .background { if beside { Theme.Color.appBg.padding(.leading, column).ignoresSafeArea() } }
                         .transition(beside ? .identity : .move(edge: .trailing))
+                        .zIndex(Double(place + 1))
                 }
             }
             .onChange(of: beside, initial: true) { _, beside in
                 pages.hasRoom = beside
                 if beside {
-                    movePagesBeside()
+                    // Put away the last time the screen was wide, the list comes back with the plan opened since.
+                    if !plansPath.isEmpty { listStowed = false }
                     openSelectedPlan()
                 }
             }
@@ -258,14 +260,16 @@ public struct PlansTabRoot: View {
     /// selected too, so folded the stack's plan closes back to that pin's card, as on a phone.
     private func openFromMap(_ pin: PlanPinDTO) {
         showList()
-        map.select(pin)
-        if let card = map.selectedCard { PlansStoreReads.seed(card) }
         let route = PlansRoute.plan(id: pin.id, intent: .view)
-        guard plansPath != [route] else { return }
-        if plansPath.isEmpty {
-            plansPath = [route]
-        } else {
-            replacePath(with: [route])
+        leavingChanges(for: [route], keeping: pin.id) {
+            map.select(pin)
+            if let card = map.selectedCard { PlansStoreReads.seed(card) }
+            guard plansPath != [route] else { return }
+            if plansPath.isEmpty {
+                plansPath = [route]
+            } else {
+                replacePath(with: [route])
+            }
         }
     }
 
@@ -276,33 +280,50 @@ public struct PlansTabRoot: View {
         replacePath(with: [.plan(id: id, intent: .view)])
     }
 
-    /// Made wide with a plan's page over it: the page moves beside the plan. A form being filled in stays where it is.
-    private func movePagesBeside() {
-        guard !pages.isOpen, let plan = plansPath.lastIndex(where: { $0.openedPlan != nil }) else { return }
-        let over = plansPath[(plan + 1)...]
-        guard !over.isEmpty, over.allSatisfy(\.movesBeside) else { return }
-        let column = Array(plansPath[...plan])
-        pages.show(Array(over), beside: column)
-        // The list may still be put away from the last time the screen was wide: the page opens beside its plan.
-        listStowed = false
-        replacePath(with: column)
+    /// A screen a link asked for, in place of what is open. One of a plan's own pages opens beside its plan where there is
+    /// room for both, over what isn't saved yet for that plan.
+    private func openLinked(_ route: PlansRoute) {
+        if case let .plan(id, .chat) = route, showsChat(of: id) { return }
+        if let planId = route.planOfPage, pages.takes(pageOf: planId) {
+            let stays = PlansPagesBeside.plan(in: plansPath) == planId && !plansPath.contains(route)
+            let column = stays ? plansPath : [.plan(id: planId, intent: .view)]
+            leavingChanges(for: column, keeping: planId) {
+                plansPath = column
+                pages.open(route, beside: column, again: true)
+            }
+        } else {
+            leavingChanges(for: [route], keeping: pages.hasRoom ? route.openedPlan : nil) {
+                // Its pages cover the column: nothing in it shows until they go.
+                if !pages.hasRoom { pages.close() }
+                plansPath = [route]
+            }
+        }
     }
 
-    /// A screen a link asked for. One of a plan's own pages opens beside its plan where there is room for both.
-    private func openLinked(_ route: PlansRoute) {
-        if case let .plan(id, .chat) = route {
-            // Its chat is open: it stays as it is.
-            if case let .planChat(chat)? = pages.path.last ?? plansPath.last, chat.planId == id { return }
-            if plansPath.first == route { pages.chatAsked = id }
+    /// "Message guests" on a plan that is open: its chat comes to the front, or its screen opens it. False: the plan isn't
+    /// open yet, and opens with its chat.
+    private func showsChat(of planId: String) -> Bool {
+        if case let .planChat(chat)? = pages.stack.last?.route ?? plansPath.last, chat.planId == planId {
+            pages.callChat()
+            return true
         }
-        pages.close()
-        guard pages.hasRoom, let planId = route.planOfPage else {
-            plansPath = [route]
-            return
+        guard let open = plansPath.first, open.openedPlan == planId,
+              pages.takes(pageOf: planId) || open == .plan(id: planId, intent: .chat) else { return false }
+        leavingChanges(for: [open], keeping: planId) {
+            pages.chatAsked = planId
+            plansPath = [open]
         }
-        let column = [PlansRoute.plan(id: planId, intent: .view)]
-        plansPath = column
-        pages.show([route], beside: column)
+        return true
+    }
+
+    /// Runs `open`, which shows `column` and leaves only the pages of `plan` open (nil: none). Changes that aren't saved
+    /// ask "Discard changes?" before they go, as they do for a pick in the side menu.
+    private func leavingChanges(for column: [PlansRoute], keeping plan: String?, _ open: @escaping @MainActor () -> Void) {
+        if pages.losesChanges(keeping: plan, andColumn: column.starts(with: plansPath)) {
+            rootTabs.heldSidebarPick = HeldSidebarPick(run: open)
+        } else {
+            open()
+        }
     }
 
     /// Another plan in place of the one open, with no push or pop.
@@ -317,8 +338,10 @@ public struct PlansTabRoot: View {
     private func openPostedPlan() {
         if let id = postedPlanId {
             postedPlanId = nil
-            showList()
-            plansPath = [.plan(id: id, intent: .view)]
+            leavingChanges(for: [.plan(id: id, intent: .view)], keeping: id) {
+                showList()
+                plansPath = [.plan(id: id, intent: .view)]
+            }
         }
         consumePlansHandOff()
     }
@@ -328,7 +351,8 @@ public struct PlansTabRoot: View {
         var actions = PlansMapActions(
             openPlan: { card, id, intent in
                 if let card { PlansStoreReads.seed(card) }
-                plansPath.append(.plan(id: id, intent: intent))
+                let column = plansPath + [.plan(id: id, intent: intent)]
+                leavingChanges(for: column, keeping: id) { plansPath = column }
             },
             host: { start in hostRequest = PlansHostRequest(start: start) },
             areaPicker: { showsAreaPicker = true }
@@ -336,7 +360,10 @@ public struct PlansTabRoot: View {
         actions.ask = { askTopic = .plans() }
         actions.hostPrivate = { hostRequest = PlansHostRequest(start: nil, isPrivate: true) }
         actions.openChange = { planId in
-            if pages.hasRoom { pages.open(.change(planId: planId), beside: plansPath) } else { plansPath.append(.change(planId: planId)) }
+            let route = PlansRoute.change(planId: planId)
+            leavingChanges(for: plansPath, keeping: planId) {
+                if pages.hasRoom { pages.open(route, beside: plansPath) } else { plansPath.append(route) }
+            }
         }
         if LaunchFeatures.pulseRedesign {
             actions.openPulse = { rootTabs.selected = .pulse }

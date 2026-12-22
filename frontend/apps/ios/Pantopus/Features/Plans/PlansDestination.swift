@@ -144,10 +144,12 @@ struct PlanChatScreen: View {
     /// A conversation with them, from their profile's Message.
     @State private var directMessage: InboxConversationDestination?
     @Environment(\.plansListBesideMap) private var besideMap
+    @Environment(\.planPageNextTo) private var nextTo
+    @Environment(PlansPagesBeside.self) private var pages: PlansPagesBeside?
 
     /// The strip above the messages opens the plan; beside its plan there is nothing to open.
     private var openPlan: (@MainActor () -> Void)? {
-        besideMap ? nil : onBack
+        nextTo == .itsPlan ? nil : onBack
     }
 
     var body: some View {
@@ -172,6 +174,8 @@ struct PlanChatScreen: View {
         .hidesTabBar(!besideMap)
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("planChat")
+        // Asked for by "Message guests" while it is open: what was opened from it closes.
+        .onChange(of: pages?.chatCalls) { (profileUserId, directMessage) = (nil, nil) }
         .navigationDestination(item: $profileUserId) { userId in
             PublicProfileView(
                 userId: userId,

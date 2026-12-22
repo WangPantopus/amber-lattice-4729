@@ -21,10 +21,13 @@ struct PlanNavBar: View {
     }
 
     let title: String
+    /// The plan this page is about, said under the title while the page stands beside the list (`PlansPagesBeside`).
+    var plan: String?
     var leading: Leading = .back
     var trailing: String?
     var onLeading: () -> Void = {}
     var trailingButton: TrailingButton?
+    @Environment(\.planPageNextTo) private var nextTo
 
     var body: some View {
         HStack(spacing: Spacing.s2) {
@@ -36,12 +39,17 @@ struct PlanNavBar: View {
             case .none:
                 Color.clear.frame(width: 44, height: 44)
             }
-            Text(title)
-                .planFont(.h4)
-                .foregroundStyle(Theme.Color.appText)
-                .frame(maxWidth: .infinity)
-                .lineLimit(1)
-                .accessibilityAddTraits(.isHeader)
+            VStack(spacing: 0) {
+                Text(title)
+                    .planFont(.h4)
+                    .foregroundStyle(Theme.Color.appText)
+                    .accessibilityAddTraits(.isHeader)
+                if nextTo == .theList, let plan {
+                    Text(plan).planFont(.caption).foregroundStyle(Theme.Color.appTextSecondary)
+                }
+            }
+            .frame(maxWidth: .infinity)
+            .lineLimit(1)
             if let trailingButton {
                 Button(action: trailingButton.action) {
                     Icon(trailingButton.icon, size: 20, color: Theme.Color.appText)

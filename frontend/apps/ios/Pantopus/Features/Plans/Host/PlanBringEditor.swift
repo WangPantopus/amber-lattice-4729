@@ -48,6 +48,10 @@ final class PlanBringEditor {
     var newLabel = ""
     private(set) var isSaving = false
     var error: String?
+    /// The posted plan's name, once its list is read.
+    private(set) var planTitle: String?
+    /// The list as the plan has it; nil until it is read.
+    private var saved: PlanBringBody?
 
     private let api: APIClient
 
@@ -109,6 +113,11 @@ final class PlanBringEditor {
         )
     }
 
+    /// A posted plan's list was changed here, or something is typed to add, and "Done" wasn't tapped.
+    var hasChanges: Bool {
+        saved.map { $0 != body || canAdd } ?? false
+    }
+
     /// "Done" on a posted plan: saves the whole list. True when it went through.
     func save() async -> Bool {
         guard let planId, !isSaving else { return planId == nil }
@@ -120,6 +129,7 @@ final class PlanBringEditor {
         do {
             let reply: PlanBringResponse = try await api.request(PlansEndpoints.putBring(planId: planId, body))
             if let bring = reply.bring { take(bring) } else { items = [] }
+            saved = body
             PlanBringHostClaim.shared.saved(planId: planId, claimed: claimed, mine: items.filter(\.mine).map(\.label))
             PlansStoreReads.changed(planId: planId)
             return true
@@ -134,11 +144,19 @@ final class PlanBringEditor {
         }
     }
 
+    /// Once: coming back to the list (from a page over it, or another tab) keeps what was changed in it. Someone else's
+    /// change since then is said when it is saved.
+    func readOnce() async {
+        if saved == nil { await reload() }
+    }
+
     /// The list as the plan has it now.
     func reload() async {
         guard let planId, let detail = try? await PlansStoreReads.detail(id: planId) else { return }
+        planTitle = detail.card.title
         items = []
         if let bring = detail.card.bring { take(bring) }
+        saved = body
     }
 
     private func take(_ bring: PlanBringDTO) {

@@ -274,11 +274,6 @@ struct PlanScreen: View {
         )))
     }
 
-    /// One of the plan's own pages: beside the plan where the screen has room for both, else over it.
-    private func open(_ page: PlansRoute) {
-        if let pages, pages.hasRoom { pages.open(page, beside: path) } else if path.last != page { path.append(page) }
-    }
-
     private func openOther(_ card: PlanCardDTO) {
         path.append(.plan(id: card.id, intent: .view))
     }
@@ -347,6 +342,15 @@ struct PlanScreen: View {
 // MARK: - Small shared pieces
 
 private extension PlanScreen {
+    /// One of the plan's own pages: beside the plan where the screen has room for both, else over it.
+    func open(_ page: PlansRoute) {
+        if let pages, pages.takes(pageOf: viewModel.planId) {
+            pages.open(page, beside: path)
+        } else if path.last != page {
+            path.append(page)
+        }
+    }
+
     /// A repeating plan's next date, in place of the date just skipped (Plans step 2).
     func openNext(_ id: String) {
         PlansNavigator.shared.toast = PlanRepeatCopy.skippedToast

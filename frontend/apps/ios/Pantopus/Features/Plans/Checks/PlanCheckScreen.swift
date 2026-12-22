@@ -35,7 +35,12 @@ struct PlanCheckScreen: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            PlanNavBar(title: model.check?.isOpen == false ? "" : "Pay \(model.businessName)", leading: .back, onLeading: onBack)
+            PlanNavBar(
+                title: model.check?.isOpen == false ? "" : "Pay \(model.businessName)",
+                plan: model.card?.title,
+                leading: .back,
+                onLeading: onBack
+            )
             switch model.phase {
             case .loading:
                 loading
@@ -52,6 +57,7 @@ struct PlanCheckScreen: View {
         .background(Theme.Color.appBg)
         .toolbar(.hidden, for: .navigationBar)
         .hidesTabBar(!besidePlan)
+        .tellsPlanPages(unsaved: model.check.map { $0.isOpen && model.tip != nil } ?? !typedTotal.isEmpty)
         .task { await model.load() }
         .alert("Another amount", isPresented: $asksOther) {
             TextField("Tip in dollars", text: $typedTip)

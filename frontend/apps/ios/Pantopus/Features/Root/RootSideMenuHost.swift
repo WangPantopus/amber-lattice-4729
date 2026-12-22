@@ -75,7 +75,7 @@ extension RootTabModel {
     }
 }
 
-/// A pick in the menu, or a second tap on a tab, waiting for "Discard changes?".
+/// A pick in the menu, a second tap on a tab, or another plan in the Plans tab, waiting for "Discard changes?".
 struct HeldSidebarPick {
     let run: @MainActor () -> Void
 }
