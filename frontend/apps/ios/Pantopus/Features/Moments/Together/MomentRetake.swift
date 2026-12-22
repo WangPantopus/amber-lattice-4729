@@ -225,24 +225,40 @@ struct MomentRetakeView: View {
         let last = retake.frames.count - 1
         let index = min(last, max(0, Int((at ?? Double(last)).rounded())))
         let frame = retake.frames[index]
-        // Where the sheet holds two phone-wide columns (a page sheet on an iPad): the frame picked on the left and the
-        // one to compare it with on the right (the first picture, or the latest while the first is picked). Elsewhere
-        // one column, exactly as before.
-        WideColumns {
+        let compares = retake.frames.count > 1
+        // Where the sheet holds two pictures (an iPad's page sheet, the open Duo's): the frame picked on the left and the
+        // one to compare it with on the right (the first picture, or the latest while the first is picked); a Retake of one
+        // frame has who took it and "Add your frame" there. Elsewhere one column, exactly as before.
+        MomentSheetSides {
             VStack(alignment: .leading, spacing: Spacing.s3) {
                 MomentRetakeFramePicture(frame: frame)
-                HStack(spacing: Spacing.s2) {
-                    if let author = frame.author { MomentAvatar(author: author, size: 26) }
-                    Text("\(frame.author?.name ?? "Someone") \(index == 0 ? "took the first picture" : "stood here too")")
-                        .font(.system(size: 14))
-                        .foregroundStyle(Theme.Color.appText)
+                if compares {
+                    who(frame, isFirst: index == 0)
+                    scrub(retake, index: index)
+                    actions(retake)
                 }
-                if retake.frames.count > 1 { scrub(retake, index: index) }
-                actions(retake)
             }
             .placeColumn(.leading, order: 0)
-            MomentRetakeCompareFrame(frame: retake.frames.count > 1 ? retake.frames[index == 0 ? last : 0] : nil, isFirst: index != 0)
-                .placeColumn(.trailing, order: 1)
+            if compares {
+                MomentRetakeCompareFrame(frame: retake.frames[index == 0 ? last : 0], isFirst: index != 0)
+                    .placeColumn(.trailing, order: 1)
+            } else {
+                VStack(alignment: .leading, spacing: Spacing.s3) {
+                    who(frame, isFirst: true)
+                    actions(retake)
+                }
+                .padding(.top, Spacing.s3)
+                .placeColumn(.trailing, order: 1, trimsTop: Spacing.s3)
+            }
+        }
+    }
+
+    private func who(_ frame: RetakeDTO.Frame, isFirst: Bool) -> some View {
+        HStack(spacing: Spacing.s2) {
+            if let author = frame.author { MomentAvatar(author: author, size: 26) }
+            Text("\(frame.author?.name ?? "Someone") \(isFirst ? "took the first picture" : "stood here too")")
+                .font(.system(size: 14))
+                .foregroundStyle(Theme.Color.appText)
         }
     }
 
@@ -340,13 +356,13 @@ private struct MomentRetakeFramePicture: View {
 
 /// Beside the frame picked, where the Retake is in two columns: the frame to compare it with. Nothing in one column.
 private struct MomentRetakeCompareFrame: View {
-    let frame: RetakeDTO.Frame?
+    let frame: RetakeDTO.Frame
     /// The first picture (the frame picked is a later one); else the latest (the first is picked).
     let isFirst: Bool
     @Environment(\.wideColumnsSplit) private var split
 
     var body: some View {
-        if split, let frame {
+        if split {
             VStack(alignment: .leading, spacing: Spacing.s2) {
                 Text(isFirst ? "The first picture" : "The latest")
                     .font(.system(size: 13, weight: .semibold))

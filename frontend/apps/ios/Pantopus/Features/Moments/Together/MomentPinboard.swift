@@ -295,7 +295,7 @@ struct MomentPinboardView: View {
         .background {
             Color.clear.sheet(item: $endedPiece) { piece in
                 MomentPinboardKeptPiece(piece: piece, prompt: board?.prompt ?? "") { endedPiece = nil }
-                    // Page-wide on an iPad, where its picture and details sit side by side (`WideColumns` needs two phone columns), and as
+                    // Page-wide on an iPad, where its picture and details sit side by side (`MomentSheetSides`), and as
                     // tall as they are.
                     .presentationSizingPageFittedOnIPad([.large], dragIndicator: .visible)
             }

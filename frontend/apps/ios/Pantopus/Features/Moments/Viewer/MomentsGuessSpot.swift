@@ -184,14 +184,14 @@ struct MomentGuessSheet: View {
         moment.kind == .video ? moment.poster : moment.media
     }
 
-    /// The sheet holds two phone-wide halves edge to edge (`WideColumns`' two columns, less their margins).
+    /// The sheet holds a picture and a map beside each other: an iPad's page sheet and the open Duo's do.
     private var showsMoment: Bool {
-        pictureURL != nil && WideLayout.splits(width: width + 2 * Spacing.s4, dynamicTypeSize: dynamicTypeSize)
+        pictureURL != nil && WideLayout.sheetSplits(width: width, dynamicTypeSize: dynamicTypeSize)
     }
 
     var body: some View {
         NavigationStack {
-            // Where the sheet is wide enough (a page sheet on an iPad), the Moment stays in view on the left half while the
+            // Where the sheet is wide enough (an iPad's page sheet, the open Duo's), the Moment stays in view on the left half while the
             // map takes the guess on the right; elsewhere the map alone, as before.
             HStack(spacing: 0) {
                 if showsMoment {
