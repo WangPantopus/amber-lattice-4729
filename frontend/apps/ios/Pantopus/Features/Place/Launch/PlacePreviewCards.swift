@@ -220,6 +220,7 @@ struct PlacePreviewGlanceCard: View {
         .padding(.vertical, 6)
         .frame(maxWidth: .infinity, minHeight: 32, alignment: .leading)
         .contentShape(Rectangle())
+        .pointerTextRowHover()
     }
 
     /// The stand-out card's four tones, as the chips draw them.

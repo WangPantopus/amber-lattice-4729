@@ -63,6 +63,7 @@ struct MagazineEditionBar: View {
                 .background(Theme.Color.appSurfaceRaised, in: RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
                 .overlay(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous).strokeBorder(Theme.Color.appBorder, lineWidth: 1))
                 .contentShape(Rectangle())
+                .pointerLift(cornerRadius: Radii.lg)
             }
             .buttonStyle(.plain)
             .accessibilityLabel(mutedCount > 0 ? "Topics, \(mutedCount) muted" : "Topics")
@@ -123,6 +124,7 @@ struct MagazineAlertStrip: View {
                     .strokeBorder(tone.opacity(0.35), lineWidth: 1)
             )
             .contentShape(Rectangle())
+            .pointerCardHover(cornerRadius: Radii.xl)
         }
         .buttonStyle(.plain)
         .disabled(alert.storyId == nil && alert.url == nil)
@@ -182,6 +184,7 @@ struct MagazineComingUp: View {
                     }
                 }
                 .contentShape(Rectangle())
+                .pointerTextRowHover()
             }
             .buttonStyle(.plain)
             .disabled(event.storyId == nil && event.url == nil)
@@ -214,6 +217,7 @@ struct MagazineComingUp: View {
                             isAdded ? Theme.Color.successBg : Theme.Color.appSurfaceSunken,
                             in: RoundedRectangle(cornerRadius: Radii.md, style: .continuous)
                         )
+                        .pointerLift(cornerRadius: Radii.md)
                         .frame(minWidth: 44, minHeight: 44)
                         .contentShape(Rectangle())
                 }

@@ -220,6 +220,7 @@ struct PlaceLaunchView: View {
                         Icon(.menu, size: 20, color: Theme.Color.appText)
                             .frame(width: Spacing.s12, height: Spacing.s12)
                             .contentShape(Rectangle())
+                            .pointerHighlight()
                     }
                     .buttonStyle(.plain)
                     .accessibilityLabel("Menu")
@@ -419,6 +420,7 @@ struct PlaceLaunchView: View {
                     }
                     .padding(.vertical, 11)
                     .padding(.horizontal, 14)
+                    .pointerRowHover()
                 }
                 .buttonStyle(.plain)
                 .accessibilityIdentifier("place.launch.suggestion.\(s.id)")

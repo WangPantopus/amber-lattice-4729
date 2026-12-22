@@ -27,6 +27,7 @@ struct PlaceDetailHeader: View {
                     .frame(width: 34, height: 34)
                     .background(Theme.Color.appSurface)
                     .clipShape(Circle())
+                    .pointerLift(cornerRadius: Radii.pill)
                     .shadow(color: .black.opacity(0.06), radius: 1, x: 0, y: 1)
                     // A 44-pt target around the 34-pt circle, as Ask has; the
                     // negative padding keeps the circle and title where they were.

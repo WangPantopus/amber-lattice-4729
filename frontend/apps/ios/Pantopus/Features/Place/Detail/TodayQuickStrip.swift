@@ -136,6 +136,7 @@ struct TodayQuickStrip: View {
             .frame(maxWidth: fills ? .infinity : nil, minHeight: 38)
             .background(magic ? Theme.Color.magicBg : Theme.Color.appSurface, in: Capsule())
             .overlay(Capsule().stroke(magic ? Color.clear : Theme.Color.appBorder, lineWidth: 1))
+            .pointerLift(cornerRadius: Radii.pill)
             // 44 pt to tap, 38 pt to see.
             .padding(.vertical, 3)
             .contentShape(Rectangle())

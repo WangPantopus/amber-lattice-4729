@@ -382,6 +382,7 @@ private struct ManageCard: View {
             }
             .padding(14)
             .contentShape(Rectangle())
+            .pointerRowHover()
         }
         .buttonStyle(.plain)
         .disabled(row.done)

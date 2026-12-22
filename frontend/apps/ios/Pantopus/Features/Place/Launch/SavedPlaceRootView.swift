@@ -143,6 +143,7 @@ struct SavedPlaceRootView: View {
                 Icon(.menu, size: 20, color: Theme.Color.appText)
                     .frame(width: Spacing.s12, height: Spacing.s12)
                     .contentShape(Rectangle())
+                    .pointerHighlight()
             }
             .buttonStyle(.plain)
             .accessibilityLabel("Menu")

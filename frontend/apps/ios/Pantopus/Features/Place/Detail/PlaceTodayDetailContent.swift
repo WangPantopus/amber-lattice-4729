@@ -141,9 +141,9 @@ struct PlaceTodayDetailContent: View {
         }
     }
 
-    /// One column in this order; on the open Duo, the day outside (advisories, the sky, the sun, air, "Good
-    /// day for…" and the full conditions) beside the day at home (Needs you, the agenda, plans, the ballot,
-    /// setup and Ask).
+    /// One column in this order; where two fit, the day outside (advisories, the sky with the quick strip and Needs you
+    /// under it, the sun, air, "Good day for…" and the full conditions) beside the day at home (what do you need, the
+    /// agenda, plans, the ballot, setup and Ask).
     private func todaySections(proxy: ScrollViewProxy) -> some View {
         PlaceColumns(groupsOnPhones: true) {
             if let lead = tab?.lead {
@@ -968,6 +968,7 @@ extension PlaceTodayDetailContent {
             .padding(.vertical, 10)
             .frame(minHeight: 44)
             .contentShape(Rectangle())
+            .pointerTextRowHover()
         }
         .buttonStyle(.plain)
         .accessibilityElement(children: .combine)
@@ -1637,7 +1638,7 @@ extension AddressCalendarCard {
     private func entry(_ event: PlaceCalendarEvent) -> some View {
         if homeId != nil, PickupSavedNote.isCollection(event.kind) {
             Button(action: openEditor) {
-                eventRow(event).contentShape(Rectangle())
+                eventRow(event).contentShape(Rectangle()).pointerTextRowHover()
             }
             .buttonStyle(.plain)
             .disabled(saving != nil)
@@ -2971,6 +2972,7 @@ private struct PlaceDateRow: View {
                 .padding(.horizontal, 12)
                 .frame(minHeight: 34)
                 .background(Theme.Color.appBorder, in: Capsule())
+                .pointerLift(cornerRadius: Radii.pill)
         }
         .buttonStyle(.plain)
         .accessibilityLabel(accessibilityLabel ?? title)

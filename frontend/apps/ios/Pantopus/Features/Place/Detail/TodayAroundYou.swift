@@ -356,6 +356,7 @@ private extension TodayAroundYouPage {
                 .padding(.horizontal, Spacing.s4)
                 .padding(.vertical, Spacing.s3)
                 .contentShape(Rectangle())
+                .pointerRowHover()
             }
             .buttonStyle(.plain)
             .accessibilityHint("Opens the story at \(item.source ?? "its outlet").")
