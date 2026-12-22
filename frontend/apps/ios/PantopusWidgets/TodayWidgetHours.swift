@@ -68,7 +68,7 @@ struct TodayWidgetHours: View {
         VStack(spacing: 4) {
             Text(name(hour))
                 .font(.system(size: 11 * type, weight: .medium))
-                .foregroundStyle(.secondary)
+                .foregroundStyle(WidgetInk.secondary)
             Image(systemName: Self.symbol(hour.condition, night: isNight(hour)))
                 .font(.system(size: 14 * type, weight: .medium))
                 .foregroundStyle(.primary)
@@ -81,7 +81,7 @@ struct TodayWidgetHours: View {
                 Text(Self.chance(hour.precipChance) ?? " ")
                     .font(.system(size: 11 * type, weight: .semibold))
                     .monospacedDigit()
-                    .foregroundStyle(WidgetInfoStyle())
+                    .foregroundStyle(WidgetInk.info)
             }
         }
         .lineLimit(1)

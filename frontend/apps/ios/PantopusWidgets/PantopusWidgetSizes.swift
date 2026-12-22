@@ -32,13 +32,26 @@ extension WidgetFamily {
     }
 }
 
-/// Blue words in the big sizes: the app's `info`, whose colours the extension doesn't have. The phones' blue
-/// (`GigWidgetPalette.brand`) is a little faint for small type, on a light card and on a dark one.
-struct WidgetInfoStyle: ShapeStyle {
-    func resolve(in environment: EnvironmentValues) -> Color {
-        environment.colorScheme == .dark
-            ? Color(red: 0.220, green: 0.741, blue: 0.973)
-            : Color(red: 0.027, green: 0.349, blue: 0.522)
+/// Small words in the big sizes: the app's `info` and `appTextSecondary`, whose colours the extension doesn't have. The
+/// system's grey and the phones' blue (`GigWidgetPalette.brand`) are too faint for type this small on a light card.
+enum WidgetInk: ShapeStyle {
+    case info
+    case secondary
+
+    func resolve(in environment: EnvironmentValues) -> AnyShapeStyle {
+        let dark = environment.colorScheme == .dark
+        switch self {
+        case .info:
+            return AnyShapeStyle(
+                dark ? Color(red: 0.220, green: 0.741, blue: 0.973) : Color(red: 0.027, green: 0.349, blue: 0.522)
+            )
+        case .secondary:
+            // A tinted or clear home screen paints every colour alike; the system's grey stays quieter than the rest there.
+            guard environment.widgetRenderingMode == .fullColor else { return AnyShapeStyle(.secondary) }
+            return AnyShapeStyle(
+                dark ? Color(red: 0.604, green: 0.643, blue: 0.698) : Color(red: 0.306, green: 0.333, blue: 0.388)
+            )
+        }
     }
 }
 

@@ -122,7 +122,8 @@ struct TodayWidgetBig: View {
         let days = TodayWidgetDays.ahead(snapshot, at: date)
         // The list goes on after the dates the sky names, and says them again only where nothing else would stand here.
         let next = TodayWidgetDates.upcoming(snapshot, at: date, limit: Self.maxRows, after: line.dates)
-        let rows = next.isEmpty && hours.isEmpty ? TodayWidgetDates.upcoming(snapshot, at: date, limit: Self.maxRows) : next
+        let repeats = next.isEmpty && hours.isEmpty && days.isEmpty
+        let rows = repeats ? TodayWidgetDates.upcoming(snapshot, at: date, limit: Self.maxRows) : next
         let whole = dates(rows).wholeHeight(width: room)
         let roomy = dates(rows).wholeHeight(width: room, gap: 10)
         // The days ahead take only what every date leaves. Extra-large has the room for the hours; large only while no date
@@ -173,7 +174,7 @@ struct TodayWidgetBig: View {
                 // dates here either.
                 Text("Pickup days and other dates for \(snapshot.placeLabel) show here.")
                     .font(.system(size: 13 * type, weight: .medium))
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(WidgetInk.secondary)
                     .lineLimit(4)
                     .padding(.top, 3)
             }
@@ -186,7 +187,7 @@ struct TodayWidgetBig: View {
     private var comingUp: some View {
         Text("Coming up")
             .font(.system(size: 12 * type, weight: .bold))
-            .foregroundStyle(.secondary)
+            .foregroundStyle(WidgetInk.secondary)
             .textCase(.uppercase)
             .padding(.top, 10)
             .padding(.bottom, 3)
@@ -322,7 +323,7 @@ private struct TodayWidgetFact: View {
         VStack(alignment: .leading, spacing: 2) {
             Text(title)
                 .font(.system(size: 11 * type, weight: .semibold))
-                .foregroundStyle(.secondary)
+                .foregroundStyle(WidgetInk.secondary)
                 .lineLimit(1)
             Text(value)
                 .font(.system(size: 13 * type, weight: .semibold))
@@ -357,7 +358,7 @@ private struct TodayWidgetDateRow: View {
             // A day's name once, beside the first of its dates.
             Text(row.startsDay ? row.day : "")
                 .font(.system(size: 12 * type, weight: .bold))
-                .foregroundStyle(row.isToday ? AnyShapeStyle(WidgetInfoStyle()) : AnyShapeStyle(.secondary))
+                .foregroundStyle(row.isToday ? WidgetInk.info : .secondary)
                 .lineLimit(1)
                 .minimumScaleFactor(0.8)
                 .frame(width: 78 * type, alignment: .leading)
@@ -385,7 +386,7 @@ private struct TodayWidgetDateRow: View {
     }
 
     private func mark(_ words: String) -> Text {
-        Text(words).fontWeight(.medium).foregroundStyle(.secondary)
+        Text(words).fontWeight(.medium).foregroundStyle(WidgetInk.secondary)
     }
 }
 

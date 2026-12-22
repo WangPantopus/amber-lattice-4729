@@ -53,7 +53,7 @@ struct TodayWidgetDayRow: View {
         HStack(spacing: 10) {
             Text(TodayWidgetDates.weekday(day.date, at: date))
                 .font(.system(size: 12 * type, weight: .bold))
-                .foregroundStyle(.secondary)
+                .foregroundStyle(WidgetInk.secondary)
                 .minimumScaleFactor(0.8)
                 .frame(width: 78 * type, alignment: .leading)
             HStack(spacing: 6) {
@@ -64,7 +64,7 @@ struct TodayWidgetDayRow: View {
                 if let chance = TodayWidgetHours.chance(day.precipChance) {
                     Text(chance)
                         .font(.system(size: 11 * type, weight: .semibold))
-                        .foregroundStyle(WidgetInfoStyle())
+                        .foregroundStyle(WidgetInk.info)
                 }
             }
             Spacer(minLength: 0)
