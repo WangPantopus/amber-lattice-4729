@@ -90,6 +90,7 @@ struct PlanPlaceMapPick: View {
         } else {
             words
                 .readableWidth()
+                .besideFold()
                 .frame(maxWidth: .infinity)
                 .background(Theme.Color.appSurface)
                 .overlay(alignment: .top) { Divider().overlay(Theme.Color.appBorder) }

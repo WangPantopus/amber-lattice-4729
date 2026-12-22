@@ -111,10 +111,10 @@ private struct PlanDealGuestsReadUnderForm: View {
 }
 
 extension PlanDealDraft {
-    /// The deal's one tag on the plan, once the server takes the deal as it stands; nil with none.
+    /// The deal's one tag on the plan, in the server's words as the list has them ("20% off"), once it takes the deal as
+    /// it stands; nil with none.
     var tag: String? {
-        guard scope != .none, preview?.ok == true else { return nil }
-        return scope == .group ? "Group deal" : "Deal"
+        scope != .none && preview?.ok == true ? preview?.tag : nil
     }
 }
 

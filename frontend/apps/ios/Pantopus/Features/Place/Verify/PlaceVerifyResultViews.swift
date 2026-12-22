@@ -253,7 +253,7 @@ extension View {
     /// like a book, the iPhone Duo has one column on each side of its fold.
     func placeWideSections() -> some View {
         wideColumnsMargins()
-            .accessibilityElement(children: .contain)
+            .modifier(PlaceSectionsReadTogether())
             .wideColumnsScreen()
             .placeKeepsBesideFoldInOneColumn()
     }

@@ -21,7 +21,8 @@ struct PlanPreviewScreen: View {
             PlanNavBar(title: "Preview", leading: .back, trailing: step, onLeading: onBack)
             ScrollView {
                 VStack(alignment: .leading, spacing: Spacing.s4) {
-                    PlanPreviewPanel(model: model)
+                    // On a big screen the card had its deal's tag beside the form, and keeps it here.
+                    PlanPreviewPanel(model: model, dealTag: WideLayout.isBigScreen ? model.deal.tag : nil)
                     if let error = model.postError {
                         Text(error)
                             .planFont(.small)
