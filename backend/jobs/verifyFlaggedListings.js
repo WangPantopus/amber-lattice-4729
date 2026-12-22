@@ -49,6 +49,7 @@ const { readLocations } = require('../services/businessEnrichment/jsonLd');
 const { secondPage } = require('../services/businessEnrichment/links');
 const { ownDomain } = require('../services/businessClaim/proofs');
 const catalog = require('../services/businessCatalog');
+const { withCatalog } = require('../services/businessCatalog/watcher');
 const exclusions = require('../services/businessMap/exclusions');
 const submissions = require('../services/businessMap/submissions');
 const { withJobLock, readState, writeState } = require('./jobLock');
@@ -489,9 +490,8 @@ async function run() {
   return { checked, answers };
 }
 
-async function verifyFlaggedListings() {
-  if (!catalog.hasFlags()) return undefined;
-  return withJobLock(NAME, LOCK_SECONDS, run);
+function verifyFlaggedListings() {
+  return withCatalog(async () => (catalog.hasFlags() ? withJobLock(NAME, LOCK_SECONDS, run) : undefined));
 }
 
 module.exports = verifyFlaggedListings;

@@ -175,7 +175,7 @@ Every reader asks `catalog.onMap(handle, row)` whether a row may be shown (a pla
 
 ### 2.5 Corrections from Businesses' Own Websites (Step 7b)
 
-`backend/jobs/verifyFlaggedListings.js` runs every night in WA and OR (`WEBSITE_CHECK_STATES`) over the live file's rows with a `flag_reason` and a website. It asks no model and calls no paid service. The header of that file is the rule; in short:
+`backend/jobs/verifyFlaggedListings.js` runs every night in WA and OR (`WEBSITE_CHECK_STATES`) over the live file's rows with a `flag_reason` and a website. It asks no model and calls no paid service. The nightly jobs run in the worker, which opens the API's current file for as long as this one takes (`withCatalog` in `businessCatalog/watcher.js`; `scripts/deploy/backend.sh` gives both the same folder). The header of the job's file is the rule; in short:
 
 1. **What counts:** an address the page states as data (`schema.org` JSON-LD) that a visitor can also read on it. A directory's page or a booking site's is not the business's own word.
 2. **Whose it is:** the listing's own phone or name at that address. A site with several places corrects a listing only where one of them is surely this one, never with the head office.
@@ -185,7 +185,7 @@ Every reader asks `catalog.onMap(handle, row)` whether a row may be shown (a pla
 
 **Checked by hand (December 22, 2026):** all 73,700 flagged listings of WA and OR with a website were asked. About 7,100 sites confirm the address the listing has, 34,900 state none as data and 27,800 didn't open or were gone. 182 gave a correction, 136 in force at once and 46 for an admin. Each was read against its own page and all 182 were right. Three wrong ones came up on the way; each made a rule stricter, and none of the three is made any more.
 
-A correction is a `BusinessListingReport` with `override_source = 'website_verified'`, so it is shown, edited and removed like any other (§3.1, §3.2). `business_listing_report_website_once_idx` (`20261222071000_business_listing_website_corrections.sql`) allows one open or accepted correction from a website per listing, however many servers run. Pages are kept in `website-pages.sqlite` beside the catalog, which staging and production share, so each page is asked for once.
+A correction is a `BusinessListingReport` with `override_source = 'website_verified'`, so it is shown, edited and removed like any other (§3.1, §3.2). `business_listing_report_website_once_idx` (`20261222071000_business_listing_website_corrections.sql`) allows one open or accepted correction from a website per listing, however many servers run. Pages are kept in `website-pages.sqlite` beside the catalog, which staging and production share; staging's run starts when production's is over, so each page is asked for once.
 
 ---
 

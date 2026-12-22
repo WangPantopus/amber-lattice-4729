@@ -35,7 +35,7 @@
 //   - catalogImportCleanup       → daily at 05:10 UTC (Wave D: a catalog import's items, seven days after it was made)
 //   - aroundYouFeeds             → hourly at :36 (Around you: wildfires, federal notices, road projects, calendars)
 //   - publicRecordsLoad          → daily at 10:40 UTC (fast business onboarding: state and federal registries; off until PUBLIC_RECORDS_LOAD)
-//   - verifyFlaggedListings      → daily at 09:20 UTC (business map: what a listing's own website gives as its address)
+//   - verifyFlaggedListings      → daily at 09:20 UTC, staging 13:20 (business map: what a listing's own website gives as its address)
 //   - businessFileAlerts         → daily at 15:30 UTC (business file: a linked licence, bond or insurance ending or changing; business_file switch)
 //   - sweepOverdueInvoices       → daily at 17:05 UTC (business invoices past their due day: marked, one reminder each)
 //   - businessOrderSweeper       → every minute (storefront orders: unpaid checkouts, the 2-minute reminder, the accept deadline)
@@ -971,8 +971,9 @@ function startJobs(options = {}) {
   // ─── Listing addresses against their websites (business map) ───
   // Daily at 09:20 UTC (1:20 AM Pacific): the next listings the monthly catalog flagged, at most 3 hours. A site that
   // gives another address corrects the listing, and an admin decides where nothing shows that it isn't somebody's home.
-  // Nothing to do once a catalog's list is done, or with a catalog that has no flags; one server at a time.
-  scheduleCron('20 9 * * *', wrapJob('verifyFlaggedListings', verifyFlaggedListings), {
+  // Nothing to do once a catalog's list is done, or with a catalog that has no flags; one server at a time. Staging
+  // shares production's host and the pages it read, so it goes four hours later: no site is asked by both at once.
+  scheduleCron(process.env.APP_ENV === 'staging' ? '20 13 * * *' : '20 9 * * *', wrapJob('verifyFlaggedListings', verifyFlaggedListings), {
     scheduled: true,
     timezone: 'UTC',
   });
