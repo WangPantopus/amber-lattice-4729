@@ -156,6 +156,7 @@ struct PlanSegmented<Value: Hashable>: View {
                         .shadow(color: .black.opacity(isOn ? 0.06 : 0), radius: 3, x: 0, y: 2)
                 )
                 .contentShape(Rectangle())
+                .pointerRowHover(cornerRadius: Radii.md)
             }
             .buttonStyle(.plain)
             .accessibilityLabel(option.1)
@@ -223,6 +224,7 @@ struct PlanApprovalOptions: View {
                         }
                         .padding(.vertical, 10)
                         .contentShape(Rectangle())
+                        .planRowInCard()
                     }
                     .buttonStyle(.plain)
                     .accessibilityElement(children: .combine)
@@ -266,6 +268,7 @@ struct PlanApprovalOptions: View {
             .padding(.vertical, 10)
             .frame(minHeight: 52)
             .contentShape(Rectangle())
+            .planRowInCard()
         }
         .buttonStyle(.plain)
         .disabled(locked)

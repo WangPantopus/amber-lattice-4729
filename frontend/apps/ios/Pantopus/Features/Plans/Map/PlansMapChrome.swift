@@ -78,6 +78,7 @@ struct PlansMapTopBar: View {
             .background(Capsule().fill(.regularMaterial))
             .shadow(color: .black.opacity(0.12), radius: 5, x: 0, y: 2)
             .contentShape(Capsule())
+            .pointerLift(cornerRadius: Radii.pill)
         }
         .buttonStyle(.plain)
         .accessibilityLabel("Area and time: \(viewModel.areaName ?? "near you"), \(windowLabel)")
@@ -169,6 +170,7 @@ struct PlansMapTopBar: View {
             .overlay(Capsule().stroke(isOn ? Theme.Color.primary700 : Color.clear, lineWidth: 1))
             .shadow(color: .black.opacity(0.12), radius: 5, x: 0, y: 2)
             .contentShape(Capsule())
+            .pointerLift(cornerRadius: Radii.pill)
         }
         .buttonStyle(.plain)
         .frame(minHeight: 44)
@@ -195,6 +197,7 @@ struct PlansMapTopBar: View {
                     .background(Circle().fill(.regularMaterial))
                     .shadow(color: .black.opacity(0.12), radius: 5, x: 0, y: 2)
                     .contentShape(Circle())
+                    .pointerLift(cornerRadius: Radii.pill)
             }
             .buttonStyle(.plain)
             .accessibilityLabel("Back to all plans")
@@ -231,6 +234,7 @@ struct PlansLocateButton: View {
                 .background(Circle().fill(.regularMaterial))
                 .shadow(color: .black.opacity(0.12), radius: 5, x: 0, y: 2)
                 .contentShape(Circle())
+                .pointerLift(cornerRadius: Radii.pill)
         }
         .buttonStyle(.plain)
         .accessibilityLabel("Show my location")
@@ -257,6 +261,7 @@ struct PlansHostButton: View {
             .background(Capsule().fill(Theme.Color.primarySolid))
             .shadow(color: Theme.Color.primary600.opacity(0.32), radius: 8, x: 0, y: 6)
             .contentShape(Capsule())
+            .pointerLift(cornerRadius: Radii.pill)
         }
         .buttonStyle(.plain)
         .accessibilityLabel("Host a plan")

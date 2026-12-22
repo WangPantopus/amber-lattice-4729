@@ -465,6 +465,7 @@ private extension PlaceLaunchView {
                 Button { viewModel.query = "" } label: {
                     Icon(.x, size: 16, strokeWidth: 2, color: Theme.Color.appTextMuted)
                         .hitArea(horizontal: 8, vertical: 8)
+                        .pointerHighlight(cornerRadius: Radii.pill)
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel("Clear address")

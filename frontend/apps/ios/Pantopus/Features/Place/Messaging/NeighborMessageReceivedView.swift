@@ -185,6 +185,7 @@ private struct QuickReplyBar: View {
                             .background(Theme.Color.infoBg)
                             .clipShape(Capsule())
                             .overlay(Capsule().strokeBorder(Theme.Color.infoLight, lineWidth: 1))
+                            .pointerLift(cornerRadius: Radii.pill)
                     }
                     .buttonStyle(.plain)
                     .disabled(replying)
@@ -243,6 +244,7 @@ private struct ReplySent: View {
                     Button("Change reply", action: onChange)
                         .font(.system(size: 13.5, weight: .semibold))
                         .foregroundStyle(Theme.Color.primaryInk)
+                        .pointerHighlightsWords()
                         .buttonStyle(.plain)
                 }
             }

@@ -287,6 +287,7 @@ struct StoryReaderPage: View {
                                     RoundedRectangle(cornerRadius: Radii.lg, style: .continuous)
                                         .strokeBorder(ink.border, lineWidth: 1)
                                 )
+                                .pointerHighlight(cornerRadius: Radii.lg)
                         }
                         .buttonStyle(.plain)
                         .accessibilityLabel("Previous story: \(previous.headline)")
@@ -308,6 +309,7 @@ struct StoryReaderPage: View {
                                     RoundedRectangle(cornerRadius: Radii.lg, style: .continuous)
                                         .strokeBorder(ink.border, lineWidth: 1)
                                 )
+                                .pointerLift(cornerRadius: Radii.lg)
                         }
                         .buttonStyle(.plain)
                         .accessibilityLabel("Next story: \(next.headline)")

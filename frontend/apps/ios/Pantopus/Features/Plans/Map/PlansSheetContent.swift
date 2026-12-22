@@ -320,6 +320,7 @@ struct PlansListSheet: View {
                     Icon(.map, size: 20, color: Theme.Color.appText)
                         .frame(width: 44, height: 44)
                         .background(Circle().fill(Theme.Color.appSurfaceSunken))
+                        .pointerLift(cornerRadius: Radii.pill)
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel("Back to the map")
@@ -412,6 +413,7 @@ struct PlansListSheet: View {
                 .padding(.vertical, 11)
             }
             .contentShape(Rectangle())
+            .planRowInCard()
         }
         .buttonStyle(.plain)
         .accessibilityElement(children: .combine)

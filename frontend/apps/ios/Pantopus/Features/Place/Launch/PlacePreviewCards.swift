@@ -128,6 +128,7 @@ extension PlacePreviewContent {
                         Icon(.chevronRight, size: 14, strokeWidth: 2.25, color: Theme.Color.primaryInk)
                     }
                     .foregroundStyle(Theme.Color.primaryInk)
+                    .pointerHighlightsWords()
                 }
                 .buttonStyle(.plain)
                 .accessibilityIdentifier("place.preview.aha.followUp")
@@ -272,6 +273,7 @@ struct PlacePreviewMoneyCard: View {
                     }
                     .foregroundStyle(Theme.Color.primaryInk)
                     .contentShape(Rectangle())
+                    .pointerHighlightsWords()
                 }
                 .buttonStyle(.plain)
                 .padding(.top, 10)

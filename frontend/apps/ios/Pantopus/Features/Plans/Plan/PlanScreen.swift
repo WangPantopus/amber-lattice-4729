@@ -391,6 +391,7 @@ struct PlanGlassIcon: View {
             .background(Circle().fill(.regularMaterial))
             .shadow(color: .black.opacity(0.12), radius: 5, x: 0, y: 2)
             .contentShape(Circle())
+            .pointerLift(cornerRadius: Radii.pill)
     }
 }
 

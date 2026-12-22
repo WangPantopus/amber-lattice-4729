@@ -191,6 +191,7 @@ struct PlanRepeatsRow: View {
             .padding(.vertical, Spacing.s2)
             .frame(minHeight: 52)
             .contentShape(Rectangle())
+            .planRowInCard()
         }
         .buttonStyle(.plain)
         .accessibilityElement(children: .ignore)

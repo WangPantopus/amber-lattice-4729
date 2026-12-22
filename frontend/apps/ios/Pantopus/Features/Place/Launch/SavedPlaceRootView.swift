@@ -213,6 +213,7 @@ struct SavedPlaceRootView: View {
                         .foregroundStyle(Theme.Color.primaryInk)
                         .frame(maxWidth: .infinity, minHeight: 44)
                         .contentShape(Rectangle())
+                        .pointerHighlight()
                 }
                 .buttonStyle(.plain)
                 .accessibilityIdentifier("place.savedRoot.lookUp")

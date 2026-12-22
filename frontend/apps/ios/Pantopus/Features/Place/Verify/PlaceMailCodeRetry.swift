@@ -32,6 +32,7 @@ struct PlaceMailCodeRetry: View {
             // Drawn as today's "Try again" link, so nothing moves while the switch is off.
             Text(needsMail ? "Mail me a code" : "Try again")
                 .font(.system(size: 13, weight: .semibold))
+                .pointerHighlightsWords()
         }
         .buttonStyle(.plain)
         .foregroundStyle(Theme.Color.primaryInk)

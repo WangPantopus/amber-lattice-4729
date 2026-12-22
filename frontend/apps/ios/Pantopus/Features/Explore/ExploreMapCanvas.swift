@@ -37,6 +37,7 @@ struct ExploreMapCanvas: View {
                                 onPin(entity)
                             } label: {
                                 ExploreTypedPin(entity: entity, isActive: loaded.selectedId == entity.id)
+                                    .pointerLift(cornerRadius: Radii.pill)
                             }
                             .buttonStyle(.plain)
                             .accessibilityIdentifier("explorePin_\(entity.id)")
@@ -45,6 +46,7 @@ struct ExploreMapCanvas: View {
                     case let .cluster(cluster):
                         Annotation("", coordinate: marker.coordinate, anchor: .center) {
                             clusterDot(cluster)
+                                .pointerLift(cornerRadius: Radii.pill)
                                 .buttonStyle(.plain)
                                 .accessibilityIdentifier("exploreCluster_\(cluster.id)")
                                 .accessibilityLabel("Cluster of \(cluster.count) nearby pins")

@@ -58,6 +58,7 @@ struct PlanNavBar: View {
                 Button(action: trailingButton.action) {
                     Icon(trailingButton.icon, size: 20, color: Theme.Color.appText)
                         .frame(width: 44, height: 44)
+                        .pointerHighlight()
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel(trailingButton.label)
@@ -81,6 +82,7 @@ struct PlanNavBar: View {
             Icon(icon, size: 20, color: Theme.Color.appText)
                 .frame(width: 44, height: 44)
                 .background(Circle().fill(Theme.Color.appSurfaceSunken))
+                .pointerLift(cornerRadius: Radii.pill)
         }
         .buttonStyle(.plain)
         .accessibilityLabel(label)

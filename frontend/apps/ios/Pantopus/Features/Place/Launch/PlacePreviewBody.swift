@@ -14,8 +14,6 @@
 
 import SwiftUI
 
-// swiftlint:disable multiline_function_chains
-
 struct PlacePreviewBody: View {
     let preview: PlacePreview
     /// Signed-in "Save a place": Cancel instead of Sign in, and the wall
@@ -94,7 +92,10 @@ struct PlacePreviewBody: View {
         HStack(alignment: .top) {
             Button(action: onBack) {
                 Icon(.chevronLeft, size: 20, strokeWidth: 2.5, color: Theme.Color.appTextStrong)
-                    .frame(width: 34, height: 34).background(Theme.Color.appSurface).clipShape(Circle())
+                    .frame(width: 34, height: 34)
+                    .background(Theme.Color.appSurface)
+                    .clipShape(Circle())
+                    .pointerLift(cornerRadius: Radii.pill)
                     .shadow(color: .black.opacity(0.06), radius: 1, x: 0, y: 1)
             }
             .buttonStyle(.plain)
@@ -431,7 +432,10 @@ struct PlaceComingRegionBody: View {
             HStack {
                 Button(action: onBack) {
                     Icon(.chevronLeft, size: 20, strokeWidth: 2.5, color: Theme.Color.appTextStrong)
-                        .frame(width: 34, height: 34).background(Theme.Color.appSurface).clipShape(Circle())
+                        .frame(width: 34, height: 34)
+                        .background(Theme.Color.appSurface)
+                        .clipShape(Circle())
+                        .pointerLift(cornerRadius: Radii.pill)
                 }
                 .buttonStyle(.plain)
                 Spacer()

@@ -136,6 +136,7 @@ private struct ComposeRecipientCard: View {
                 Button("Change", action: onChange)
                     .font(.system(size: 14, weight: .semibold))
                     .foregroundStyle(Theme.Color.primaryInk)
+                    .pointerHighlightsWords()
                     .buttonStyle(.plain)
             }
             TextField("Apt or unit (optional)", text: $unit)

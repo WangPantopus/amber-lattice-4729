@@ -576,6 +576,7 @@ private struct ResidencyLetterSection: View {
                 }
                 .font(.system(size: 13, weight: .semibold))
                 .foregroundStyle(Theme.Color.primaryInk)
+                .pointerHighlightsWords()
                 .buttonStyle(.plain)
             }
         }
