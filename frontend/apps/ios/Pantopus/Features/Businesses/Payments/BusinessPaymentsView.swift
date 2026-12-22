@@ -17,13 +17,18 @@ import SwiftUI
 public struct BusinessPaymentsView: View {
     @State private var viewModel: BusinessPaymentsViewModel
 
-    public init(businessId: String) {
+    /// In a sheet the page isn't a card: the sheet is one already.
+    private let isInSheet: Bool
+
+    public init(businessId: String, isInSheet: Bool = false) {
         _viewModel = State(initialValue: BusinessPaymentsViewModel(businessId: businessId))
+        self.isInSheet = isInSheet
     }
 
     /// Preview / test seam.
     init(viewModel: BusinessPaymentsViewModel) {
         _viewModel = State(initialValue: viewModel)
+        isInSheet = false
     }
 
     public var body: some View {
@@ -45,18 +50,8 @@ public struct BusinessPaymentsView: View {
             loadingSkeleton
         case let .loaded(payload):
             ScrollView {
-                // On a big screen wide enough for two columns the note sits beside the account; elsewhere under it.
-                WideColumns {
-                    payoutCard(payload)
-                        .placeColumn(.leading, order: 0)
-                    footnote
-                        .padding(.top, Spacing.s3)
-                        .placeColumn(.trailing, order: 1, trimsTop: Spacing.s3)
-                }
-                .padding(.vertical, Spacing.s4)
-                .wideColumnsMargins()
+                page(account: payoutCard(payload), note: footnote)
             }
-            .wideColumnsScreen()
             .accessibilityIdentifier("businessPayments.loaded")
         case let .error(message):
             EmptyState(
@@ -71,19 +66,41 @@ public struct BusinessPaymentsView: View {
         }
     }
 
+    /// One card in the middle of the page: on a big screen, except in a sheet.
+    private var isShortPage: Bool {
+        WideLayout.isBigScreen && !isInSheet
+    }
+
+    /// The account over its note: two cards on a phone and in a sheet; on a big screen a short page, one card in the
+    /// middle.
+    private func page(account: some View, note: some View) -> some View {
+        VStack(spacing: Spacing.s0) {
+            account
+            if isShortPage {
+                Rectangle()
+                    .fill(Theme.Color.appBorderSubtle)
+                    .frame(height: 1)
+                    .padding(.vertical, Spacing.s4)
+            }
+            note.padding(.top, isShortPage ? Spacing.s0 : Spacing.s3)
+        }
+        .padding(isShortPage ? Spacing.s0 : Spacing.s4)
+        // A wide sheet keeps the two at a reading width.
+        .frame(maxWidth: isInSheet ? 640 : nil)
+        .frame(maxWidth: .infinity)
+        .shortPageCard(isOn: !isInSheet, padding: Spacing.s5)
+    }
+
     // MARK: - Loading
 
     private var loadingSkeleton: some View {
-        WideColumns {
-            Shimmer(height: 190, cornerRadius: Radii.lg)
-                .placeColumn(.leading, order: 0)
-            Shimmer(height: 68, cornerRadius: Radii.lg)
-                .padding(.top, Spacing.s3)
-                .placeColumn(.trailing, order: 1, trimsTop: Spacing.s3)
+        ScrollView {
+            page(
+                account: Shimmer(height: 190, cornerRadius: Radii.lg),
+                note: Shimmer(height: isShortPage ? 44 : 68, cornerRadius: Radii.lg)
+            )
         }
-        .padding(.vertical, Spacing.s4)
-        .wideColumnsMargins()
-        .wideColumnsScreen()
+        .scrollDisabled(true)
         .accessibilityIdentifier("businessPayments.loading")
     }
 
@@ -111,14 +128,8 @@ public struct BusinessPaymentsView: View {
 
             primaryAction(payload)
         }
-        .padding(14)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Theme.Color.appSurface)
-        .clipShape(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
-        .overlay(
-            RoundedRectangle(cornerRadius: Radii.lg, style: .continuous)
-                .stroke(Theme.Color.appBorder, lineWidth: 1)
-        )
+        .modifier(PaymentsPart(isCard: !isShortPage, padding: 14))
         .accessibilityIdentifier("businessPayments.payoutCard")
     }
 
@@ -230,14 +241,8 @@ public struct BusinessPaymentsView: View {
             .foregroundStyle(Theme.Color.appTextSecondary)
             .fixedSize(horizontal: false, vertical: true)
         }
-        .padding(Spacing.s3)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Theme.Color.appSurface)
-        .clipShape(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
-        .overlay(
-            RoundedRectangle(cornerRadius: Radii.lg, style: .continuous)
-                .stroke(Theme.Color.appBorder, lineWidth: 1)
-        )
+        .modifier(PaymentsPart(isCard: !isShortPage, padding: Spacing.s3))
     }
 
     // MARK: - Action toast
@@ -261,6 +266,20 @@ public struct BusinessPaymentsView: View {
                     viewModel.clearAction()
                 }
         }
+    }
+}
+
+/// A card of its own, or a part that lies on the page's one card.
+private struct PaymentsPart: ViewModifier {
+    let isCard: Bool
+    let padding: CGFloat
+
+    func body(content: Content) -> some View {
+        let shape = RoundedRectangle(cornerRadius: Radii.lg, style: .continuous)
+        content
+            .padding(isCard ? padding : Spacing.s0)
+            .background(shape.fill(isCard ? Theme.Color.appSurface : Color.clear))
+            .overlay(shape.stroke(isCard ? Theme.Color.appBorder : Color.clear, lineWidth: 1))
     }
 }
 

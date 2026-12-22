@@ -135,17 +135,19 @@ struct CouponScanConfirmView: View {
                 .frame(maxWidth: .infinity, minHeight: 56)
                 .background(Theme.Color.successSolid)
                 .clipShape(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
+                .pointerLift()
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
             .disabled(viewModel.isRedeeming)
             .accessibilityIdentifier("couponScan.redeem")
-            Button("Cancel") { viewModel.reset() }
-                .font(.system(size: 15, weight: .semibold))
-                .foregroundStyle(Theme.Color.appTextSecondary)
-                .frame(minHeight: 44)
-                .disabled(viewModel.isRedeeming)
-                .accessibilityIdentifier("couponScan.cancel")
+            Button { viewModel.reset() } label: {
+                Text("Cancel").frame(minHeight: 44).pointerClickArea().pointerHighlightsWords()
+            }
+            .font(.system(size: 15, weight: .semibold))
+            .foregroundStyle(Theme.Color.appTextSecondary)
+            .disabled(viewModel.isRedeeming)
+            .accessibilityIdentifier("couponScan.cancel")
         }
         .padBottomActionWidth()
         .padding(.horizontal, Spacing.s4)

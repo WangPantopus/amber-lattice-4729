@@ -33,7 +33,7 @@ struct MailCardsPane: View {
         VStack(spacing: Spacing.s0) {
             let mantel = mailbox.mantelCards
             // The card row by itself: what this side is for stands over it, as where no card lies here.
-            if mantel.isEmpty, mailbox.cardWelcome == nil {
+            if mantel.isEmpty, mailbox.cardWelcome == nil, !mailbox.showsWaiting {
                 MailNothingOpen(mailbox: mailbox, offersWriting: false)
             }
             if !mantel.isEmpty {
@@ -57,6 +57,11 @@ struct MailCardsPane: View {
                 HolidayCardRow(cards: cards) { mailbox.openChristmasCards() }
                     .frame(maxWidth: 600)
                     .padding(.horizontal, Spacing.s6)
+                    .padding(.top, Spacing.s6)
+            }
+            // What waits on the Counter, under the cards.
+            if mailbox.showsWaiting {
+                MailWaitingTray(mailbox: mailbox)
                     .padding(.top, Spacing.s6)
             }
         }

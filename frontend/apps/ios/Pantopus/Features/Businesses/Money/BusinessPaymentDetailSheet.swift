@@ -99,6 +99,8 @@ struct BusinessPaymentDetailSheet: View {
             .frame(idealHeight: viewModel.canRefund ? refundHeight : figuresHeight)
             .presentationDetentsFittingContentOnIPad([.medium, .large], dragIndicator: .visible)
             .interactiveDismissDisabled(viewModel.isRefunding)
+            // Done drops a refund being written without asking, so Esc is Done only while nothing was typed in it.
+            .closesOnEscape("Done", enabled: !viewModel.isRefunding && viewModel.partText.isEmpty && viewModel.note.isEmpty) { dismiss() }
         }
     }
 
@@ -303,6 +305,7 @@ struct BusinessPaymentDetailSheet: View {
             Text("Contact Pantopus support")
                 .font(.system(size: 13, weight: .semibold))
                 .foregroundStyle(Theme.Color.business)
+                .pointerHighlight(outset: Spacing.s2)
         }
         .buttonStyle(.plain)
         .accessibilityIdentifier("moneyPayment.contactSupport")

@@ -8,7 +8,8 @@
 //  narrow the same query. Rows are projected via
 //  `GigsFeedViewModel.project` so search results render identically to
 //  the feed. On a big screen the page opens on the newest tasks near you
-//  (`listNewest()`), not on nothing; a phone's waits for a word.
+//  (`listNewest()`) under what was searched for lately, not on nothing; a
+//  phone's waits for a word.
 //
 
 import Foundation
@@ -60,6 +61,10 @@ public final class GigSearchViewModel {
     @ObservationIgnored private var newest: [GigsCategory: [GigCardContent]] = [:]
     /// The newest read: the answer to an older one is dropped.
     @ObservationIgnored private var latestRead = 0
+    /// Kept on a big screen's device only (`UniversalSearchRecents`), so a phone's is always empty.
+    @ObservationIgnored private let recents = UniversalSearchRecents(of: .tasks)
+    /// What was searched for lately, newest first.
+    private(set) var recentSearches: [String]
 
     init(
         api: APIClient = .shared,
@@ -73,6 +78,7 @@ public final class GigSearchViewModel {
         self.longitude = longitude
         self.radiusMiles = radiusMiles
         self.location = location
+        recentSearches = recents.load()
     }
 
     // MARK: - Shell projections
@@ -169,6 +175,30 @@ public final class GigSearchViewModel {
         }
         state = .loading
         await read(trimmed)
+    }
+
+    /// One of the recent searches, made again at once.
+    func search(for words: String) async {
+        searchTask?.cancel()
+        query = words
+        await search()
+    }
+
+    /// The words are kept once a search was meant: Return was pressed, or a task it found was opened.
+    func keepSearch() {
+        guard query.trimmingCharacters(in: .whitespacesAndNewlines).count > 1 else { return }
+        recents.record(query)
+        recentSearches = recents.load()
+    }
+
+    func removeRecentSearch(_ words: String) {
+        recents.remove(words)
+        recentSearches = recents.load()
+    }
+
+    func clearRecentSearches() {
+        recents.clear()
+        recentSearches = []
     }
 
     /// The task open beside the results changed: the same search again, returning once it is read. The results stay up

@@ -98,11 +98,14 @@ struct PlanDateRow: View {
     @Binding var date: Date
     let components: DatePickerComponents
     let range: ClosedRange<Date>
+    /// The month with the day is open (`PlanMonthBesideTimes`): the row says the day and asks for the time.
+    var hasMonth = false
 
     var body: some View {
-        DatePicker(selection: $date, in: range, displayedComponents: components) {
-            Text(label).planFont(.body).foregroundStyle(Theme.Color.appText)
+        DatePicker(selection: $date, in: range, displayedComponents: hasMonth ? .hourAndMinute : components) {
+            PlanDateLabel(text: label, day: hasMonth ? date : nil).foregroundStyle(Theme.Color.appText)
         }
+        .id(hasMonth)
         .tint(Theme.Color.primary700)
         .padding(.vertical, Spacing.s2)
         .frame(minHeight: 52)

@@ -194,20 +194,11 @@ struct AddressTodayTabView: View {
                     .foregroundStyle(Theme.Color.appTextMuted)
                 }
             }
-            if let address {
-                Text(address)
-                    .font(.system(size: 13, weight: .medium))
-                    .foregroundStyle(Theme.Color.appTextMuted)
-                    .lineLimit(1)
+            if let detail, case let .loaded(intel) = detail.state {
+                TodayAddressLine(place: intel.place, isArea: detail.area != nil)
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-    }
-
-    private var address: String? {
-        guard let detail, case let .loaded(intel) = detail.state else { return nil }
-        // An area shows its city ("Vancouver, WA") where an address would.
-        return detail.area == nil ? placeDetailAddress(intel.place) : intel.place.label
     }
 
     private var placeTimeZone: TimeZone {
@@ -396,6 +387,33 @@ struct AddressTodayTabView: View {
         }
         rootTabs.placeBallotHomeId = homeId
         DeepLinkRouter.shared.handle(path: "/place/\(homeId)")
+    }
+}
+
+/// The address under "Today". An area shows its city ("Vancouver, WA") there. In a narrow window of a big screen the street
+/// stands alone, rather than the address cut inside the city, as on Your Place.
+private struct TodayAddressLine: View {
+    let place: PlaceAddressRef
+    let isArea: Bool
+
+    var body: some View {
+        if isArea {
+            line(place.label)
+        } else if WideLayout.isBigScreen, !place.line1.isEmpty {
+            ViewThatFits(in: .horizontal) {
+                line(placeDetailAddress(place))
+                line(place.line1)
+            }
+        } else {
+            line(placeDetailAddress(place))
+        }
+    }
+
+    private func line(_ text: String) -> some View {
+        Text(text)
+            .font(.system(size: 13, weight: .medium))
+            .foregroundStyle(Theme.Color.appTextMuted)
+            .lineLimit(1)
     }
 }
 

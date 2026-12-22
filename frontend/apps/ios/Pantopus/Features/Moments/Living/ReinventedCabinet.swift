@@ -253,21 +253,26 @@ private struct ReinventedPosterView: View {
     private static let besideWidth: CGFloat = 260
 
     /// The poster beside its Share: the width left beside it, no wider than lets the whole poster (about its width
-    /// plus 180 pt tall with its year and numbers) show in the sheet's height, never under a phone's 360.
+    /// plus 180 pt tall with its year and numbers) show in the sheet's height, never under `narrowest`.
     private static func posterWidth(in room: CGSize) -> CGFloat {
         let left = room.width - 2 * Spacing.s4 - Spacing.s6 - besideWidth
         let whole = room.height - 2 * Spacing.s4 - 180
-        return max(360, min(left, whole)).rounded(.down)
+        return max(narrowest, min(left, whole)).rounded(.down)
     }
+
+    /// The narrowest the poster is drawn, as on an iPhone mini, and the sheet that holds it with its Share beside it: the open Duo's
+    /// does (about 651), where the poster alone was taller than the screen.
+    private static let narrowest: CGFloat = 320
+    private static let besideFrom = narrowest + besideWidth + Spacing.s6 + 2 * Spacing.s4
 
     var body: some View {
         NavigationStack {
             ScrollView {
                 if let poster {
-                    // Where the sheet holds two phone-wide columns (a page sheet on an iPad), the poster as large as the
-                    // sheet's height lets it show whole, with Save or share beside it; elsewhere the poster over its
+                    // Where the sheet is wide enough for both (an iPad's page sheet, the open Duo's), the poster as large as
+                    // the sheet's height lets it show whole, with Save or share beside it; elsewhere the poster over its
                     // Share, as before.
-                    let beside = WideLayout.splits(width: room.width, dynamicTypeSize: dynamicTypeSize)
+                    let beside = WideLayout.isBigScreen && !dynamicTypeSize.isAccessibilitySize && room.width >= Self.besideFrom
                     let layout = beside
                         ? AnyLayout(HStackLayout(alignment: .top, spacing: Spacing.s6))
                         : AnyLayout(VStackLayout(spacing: Spacing.s4))

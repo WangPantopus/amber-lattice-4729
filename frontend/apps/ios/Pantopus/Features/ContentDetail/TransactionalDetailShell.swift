@@ -131,19 +131,10 @@ public struct TransactionalDetailShell: View {
     private var loadingFrame: some View {
         VStack(spacing: Spacing.s0) {
             topNav(trailing: trailingOverflow(transparent: false), transparent: false)
-            ScrollView {
-                VStack(alignment: .leading, spacing: Spacing.s4) {
-                    Shimmer(height: 200, cornerRadius: Radii.lg)
-                    Shimmer(width: 240, height: 20, cornerRadius: Radii.sm)
-                    Shimmer(width: 160, height: 14, cornerRadius: Radii.xs)
-                    VStack(alignment: .leading, spacing: Spacing.s2) {
-                        ForEach(0..<4, id: \.self) { _ in
-                            Shimmer(height: 14, cornerRadius: Radii.xs)
-                        }
-                    }
-                    .padding(.top, Spacing.s2)
-                }
-                .padding(Spacing.s4)
+            if WideLayout.mayBeBigScreen {
+                wideLoading
+            } else {
+                ScrollView { loadingItem }
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -153,31 +144,94 @@ public struct TransactionalDetailShell: View {
         .accessibilityIdentifier("contentDetailLoading")
     }
 
+    private var loadingItem: some View {
+        VStack(alignment: .leading, spacing: Spacing.s4) {
+            Shimmer(height: 200, cornerRadius: Radii.lg)
+            Shimmer(width: 240, height: 20, cornerRadius: Radii.sm)
+            Shimmer(width: 160, height: 14, cornerRadius: Radii.xs)
+            VStack(alignment: .leading, spacing: Spacing.s2) {
+                ForEach(0..<4, id: \.self) { _ in
+                    Shimmer(height: 14, cornerRadius: Radii.xs)
+                }
+            }
+            .padding(.top, Spacing.s2)
+        }
+        .padding(Spacing.s4)
+    }
+
+    /// The placeholders on an iPad or a Duo: where the loaded page will have its panel, the item's at its reading width and
+    /// the panel's beside them. Only a page about someone's item takes a message, so without one this is an invoice.
+    private var wideLoading: some View {
+        let allowed = panelAllowed(hasParts: onMessageCounterparty != nil)
+        let minimum = panelPageMinimum
+        return GeometryReader { proxy in
+            let width = proxy.size.width
+            let beside = allowed && width >= minimum
+            HStack(spacing: Spacing.s0) {
+                ScrollView {
+                    loadingItem
+                        .frame(maxWidth: beside ? TransactionalDetailPanel.itemReadingWidth : .infinity)
+                        .frame(maxWidth: .infinity)
+                }
+                if beside {
+                    let foldGap = TransactionalDetailPanel.foldGap(in: width, hinge: hinge)
+                    if foldGap > 0 {
+                        Color.clear.frame(width: foldGap)
+                    }
+                    Divider().background(Theme.Color.appBorderSubtle)
+                    VStack(spacing: Spacing.s4) {
+                        Shimmer(height: 64, cornerRadius: Radii.lg)
+                        Shimmer(height: 72, cornerRadius: Radii.lg)
+                        Spacer(minLength: Spacing.s0)
+                        Shimmer(height: 48, cornerRadius: Radii.lg)
+                    }
+                    .padding(Spacing.s5)
+                    .frame(width: TransactionalDetailPanel.panel(in: width, hinge: hinge))
+                    .background(Theme.Color.appSurface)
+                }
+            }
+        }
+        .readsPlaceHinge($hinge)
+        .readableColumnWidens(from: allowed ? minimum : .infinity)
+    }
+
+    /// Whether the side panel may show, given whether the page has parts for it: an invoice has nothing but its total, so
+    /// open beside its list it stays one page.
+    private func panelAllowed(hasParts: Bool) -> Bool {
+        WideLayout.isBigScreen && !dynamicTypeSize.isAccessibilitySize && (hasParts || !isOpenedBesideList)
+    }
+
+    /// The narrowest page that holds the panel.
+    private var panelPageMinimum: CGFloat {
+        isOpenedBesideList ? ListBesideDetailWidth.minimumDetailWithPanel : TransactionalDetailPanel.minimumWidth
+    }
+
     private func errorFrame(message: String) -> some View {
         VStack(spacing: Spacing.s3) {
             topNav(trailing: trailingOverflow(transparent: false), transparent: false)
-            Spacer()
-            Icon(.alertCircle, size: 40, color: Theme.Color.error)
-            Text("Couldn't load detail")
-                .font(.system(size: 18, weight: .bold))
-                .foregroundStyle(Theme.Color.appText)
-            Text(message)
-                .font(.system(size: 13.5))
-                .foregroundStyle(Theme.Color.appTextSecondary)
-                .multilineTextAlignment(.center)
-            Button(action: onRetry) {
-                Text("Try again")
-                    .font(.system(size: 14, weight: .bold))
-                    .foregroundStyle(Theme.Color.appTextInverse)
-                    .padding(.horizontal, 22)
-                    .frame(height: 44)
-                    .background(Theme.Color.primarySolid)
-                    .clipShape(Capsule())
-                    .pointerLift(cornerRadius: Radii.pill)
+            VStack(spacing: Spacing.s3) {
+                Icon(.alertCircle, size: 40, color: Theme.Color.error)
+                Text("Couldn't load detail")
+                    .font(.system(size: 18, weight: .bold))
+                    .foregroundStyle(Theme.Color.appText)
+                Text(message)
+                    .font(.system(size: 13.5))
+                    .foregroundStyle(Theme.Color.appTextSecondary)
+                    .multilineTextAlignment(.center)
+                Button(action: onRetry) {
+                    Text("Try again")
+                        .font(.system(size: 14, weight: .bold))
+                        .foregroundStyle(Theme.Color.appTextInverse)
+                        .padding(.horizontal, 22)
+                        .frame(height: 44)
+                        .background(Theme.Color.primarySolid)
+                        .clipShape(Capsule())
+                        .pointerLift(cornerRadius: Radii.pill)
+                }
+                .buttonStyle(.plain)
+                .accessibilityIdentifier("contentDetailRetry")
             }
-            .buttonStyle(.plain)
-            .accessibilityIdentifier("contentDetailRetry")
-            Spacer()
+            .centeredClearOfFold()
         }
         .padding(Spacing.s5)
         .accessibilityIdentifier("contentDetailError")
@@ -190,10 +244,8 @@ public struct TransactionalDetailShell: View {
     @ViewBuilder
     private func loadedFrame(_ content: ContentDetailContent) -> some View {
         if WideLayout.mayBeBigScreen {
-            // An invoice has nothing but its total for the panel: open beside its list it stays one page.
-            let allowed = WideLayout.isBigScreen && !dynamicTypeSize.isAccessibilitySize
-                && (hasPanelParts(content) || !isOpenedBesideList)
-            let minimum = isOpenedBesideList ? ListBesideDetailWidth.minimumDetailWithPanel : TransactionalDetailPanel.minimumWidth
+            let allowed = panelAllowed(hasParts: hasPanelParts(content))
+            let minimum = panelPageMinimum
             GeometryReader { proxy in
                 adaptiveFrame(
                     content,

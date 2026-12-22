@@ -321,10 +321,11 @@ struct PlanHostingSection: View {
                         .overlay(Icon(.bell, size: 22, color: Theme.Color.primary700))
                     VStack(alignment: .leading, spacing: 0) {
                         Text("\(count) request\(count == 1 ? "" : "s")").planFont(.bodyStrong).foregroundStyle(Theme.Color.appText)
+                        // Whole in the narrower column a plan has beside a page of its own; the invitations' line too.
                         Text(requestNames(count))
                             .planFont(.small)
                             .foregroundStyle(Theme.Color.appTextSecondary)
-                            .lineLimit(2)
+                            .lineLimit(WideLayout.isBigScreen ? nil : 2)
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
                     Icon(.chevronRight, size: 16, color: Theme.Color.appTextMuted)
@@ -356,7 +357,7 @@ struct PlanHostingSection: View {
                         Text(PlanInviteHostLines.summary(invites, atHome: card.placeKind == .home))
                             .planFont(.small)
                             .foregroundStyle(Theme.Color.appTextSecondary)
-                            .lineLimit(2)
+                            .lineLimit(WideLayout.isBigScreen ? nil : 2)
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
                     Icon(.chevronRight, size: 16, color: Theme.Color.appTextMuted)
@@ -426,11 +427,11 @@ struct PlanHostingSection: View {
                             Text(person.partySize > 1 ? "\(person.displayName) + \(person.partySize - 1)" : person.displayName)
                                 .planFont(.rowTitle)
                                 .foregroundStyle(Theme.Color.appText)
-                                .lineLimit(1)
+                                .lineLimit(WideLayout.isBigScreen ? 2 : 1)
                             Text(PlanPersonMoney.facts(person, guestFacts(person)))
                                 .planFont(.footnote)
                                 .foregroundStyle(Theme.Color.appTextSecondary)
-                                .lineLimit(1)
+                                .lineLimit(WideLayout.isBigScreen ? nil : 1)
                         }
                         .frame(maxWidth: .infinity, alignment: .leading)
                     }

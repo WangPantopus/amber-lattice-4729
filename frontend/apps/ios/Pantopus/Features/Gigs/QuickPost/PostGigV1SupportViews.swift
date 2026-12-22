@@ -203,6 +203,7 @@ struct PostGigV1PhotoTile: View {
                     // Dark under white words in dark mode too (appText is near white there).
                     .environment(\.colorScheme, .light)
                     .pointerLift(cornerRadius: Radii.pill)
+                    .hitArea(horizontal: WideLayout.isBigScreen ? 8 : 0, vertical: WideLayout.isBigScreen ? 8 : 0)
             }
             .buttonStyle(.plain)
             .padding(5)

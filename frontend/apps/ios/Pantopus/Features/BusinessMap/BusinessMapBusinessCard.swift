@@ -213,7 +213,7 @@ struct BusinessMapBusinessCard: View {
                     }
                 }
                 .contentShape(Rectangle())
-                .pointerRowHover()
+                .pointerRowHover(outset: Spacing.s2)
             }
             .buttonStyle(.plain)
             .accessibilityElement(children: .combine)

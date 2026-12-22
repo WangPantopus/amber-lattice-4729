@@ -334,7 +334,8 @@ struct WeekdayRangePickerPopover: ViewModifier {
                 isPresented: Binding(
                     get: { picker.openRange.wrappedValue == range.id },
                     set: { if !$0, picker.openRange.wrappedValue == range.id { picker.openRange.wrappedValue = nil } }
-                )
+                ),
+                idealWidth: TimeRangePickerSheet.cardWidth
             ) {
                 TimeRangePickerSheet(range: range) { start, end in picker.onCommit(range, start, end) }
             }

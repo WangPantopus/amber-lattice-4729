@@ -102,6 +102,9 @@ struct StorefrontSettingsSheet: View {
         .interactiveDismissDisabled(isSaving)
         .dismissesKeyboardOnTapOutside()
         .accessibilityIdentifier("storefrontSettings")
+        // Cancel drops a change without asking, so Esc is Cancel only while everything is as it was.
+        .closesOnEscape(settings.canEdit ? "Cancel" : "Done", enabled: !isSaving && isUntouched) { dismiss() }
+        .sendsOnCommandReturn("Save", enabled: settings.canEdit, isSending: isSaving) { Task { await save() } }
     }
 
     private var mainForm: some View {
@@ -342,5 +345,18 @@ struct StorefrontSettingsSheet: View {
         guard !digits.isEmpty else { return "" }
         if typed.trimmingCharacters(in: .whitespaces).hasPrefix("+") { return "+\(digits)" }
         return digits.count == 10 ? "+1\(digits)" : "+\(digits)"
+    }
+}
+
+private extension StorefrontSettingsSheet {
+    /// The switches, the times and the fields are as they were when it opened.
+    var isUntouched: Bool {
+        let words = cap == CatalogPrice.dollarsText(settings.payAtPickupCapCents) && tax == Self.percentText(settings.taxRateBps)
+            && instructions == settings.pickupInstructions ?? "" && phone == settings.smsAlertPhone ?? ""
+        let switches = takesOrders == settings.orderingEnabled && takesCards == settings.prepaidEnabled
+            && takesPickupPay == settings.payAtPickupEnabled && acceptsByItself == settings.autoAcceptPrepaid
+            && texts == settings.smsAlertEnabled
+        return words && switches && prep == settings.defaultPrepMinutes && wait == settings.acceptTimeoutMinutes
+            && schedule == settings.scheduledPickup
     }
 }

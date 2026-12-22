@@ -109,6 +109,8 @@ struct MailCampaignsView: View {
         }
         // Its own task: the iOS 18 SDK cancels a refresh task on redraw (PR 4536).
         .refreshable { await Task { await viewModel.refresh() }.value }
+        .listKeys(campaigns, opened: openedBeside) { open($0, beside: beside) }
+        .offersKeys(create: canManage && isVerified ? AppCommandAction(title: "Send Local Mail") { openComposer(draft: nil) } : nil)
     }
 
     private func numbers(of id: String) -> some View {
@@ -247,6 +249,7 @@ struct MailCampaignsView: View {
                 MailCampaignCard(campaign: campaign, isOpen: beside && openedBeside == campaign.id) {
                     open(campaign, beside: beside)
                 }
+                .listKeyHighlight(campaign.id)
             }
         }
     }
@@ -323,6 +326,7 @@ private struct MailCampaignCard: View {
             .padding(Spacing.s4)
             .frame(maxWidth: .infinity, alignment: .leading)
             .contentShape(Rectangle())
+            .pointerCardHover()
         }
         .buttonStyle(.plain)
         .background(Theme.Color.appSurface)

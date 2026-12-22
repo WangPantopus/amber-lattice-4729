@@ -49,7 +49,8 @@ struct MailCounterShelf: View {
     }
 }
 
-private struct MailCounterRow: View {
+/// A piece on the Counter, what is due and its button: in the Counter's own list, and beside the Mailbox (`MailWaitingTray`).
+struct MailCounterRow: View {
     let item: MailCounterItem
     let onOpen: () -> Void
     let onAction: () -> Void

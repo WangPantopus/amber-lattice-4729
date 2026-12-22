@@ -109,6 +109,7 @@ struct BusinessMapListContent: View {
         // A card opens at its top, and back from it the list starts at its own (each its own scroll view).
         .id(card?.id ?? "list")
         .accessibilityIdentifier("businessMap.list")
+        .listKeys(keyRows, isOn: card == nil) { $0.open() }
     }
 
     @ViewBuilder
@@ -160,11 +161,9 @@ struct BusinessMapListContent: View {
             .padding(.top, Spacing.s6)
         } else {
             ForEach(list.items) { item in
-                BusinessItemRow(item: item) {
-                    BusinessPageOpenSource.mark(.search, businessKey: item.business.id)
-                    if item.match.isOrderable, item.match.inStock { StorefrontOpening.want(.item(item.id), businessId: item.business.id) }
-                    actions.openBusiness(item.business.id)
-                }
+                BusinessItemRow(item: item) { open(item) }
+                    .listKeyHighlight(item.id, cornerRadius: 0)
+                    .onAppear { if item.id == list.items.last?.id { list.loadMore() } }
             }
             if list.failed {
                 retryRow
@@ -205,16 +204,23 @@ struct BusinessMapListContent: View {
         } else {
             if list.isSearching {
                 ForEach(list.results) { result in
-                    if let marker = map.markers.first(where: { $0.businessUserId == result.businessUserId }) {
-                        row(.business(marker))
-                    } else {
-                        BusinessMapRow(result: result, map: map) { actions.openBusiness(result.businessUserId) }
+                    Group {
+                        if let marker = marker(of: result) {
+                            row(.business(marker))
+                        } else {
+                            BusinessMapRow(result: result, map: map) { actions.openBusiness(result.businessUserId) }
+                                .listKeyHighlight(result.id, cornerRadius: 0)
+                        }
                     }
+                    .onAppear { if list.listings.isEmpty, result.id == list.results.last?.id { list.loadMore() } }
                 }
             } else {
                 ForEach(inView) { marker in row(.business(marker)) }
             }
-            ForEach(list.listings) { found in row(.listing(BusinessMapListingRef(found)), servesArea: found.servesArea, city: found.city) }
+            ForEach(list.listings) { found in
+                row(.listing(BusinessMapListingRef(found)), servesArea: found.servesArea, city: found.city)
+                    .onAppear { if found.id == list.listings.last?.id { list.loadMore() } }
+            }
             if list.failed {
                 retryRow
             } else if list.loading, list.listings.isEmpty {
@@ -265,7 +271,7 @@ struct BusinessMapListContent: View {
     }
 
     /// Following the map, its Pantopus businesses are exactly the ones it holds (verified first), as its header counts them.
-    private var inView: [BusinessMapMarker] {
+    var inView: [BusinessMapMarker] {
         map.markers.sorted { $0.verified && !$1.verified }
     }
 
@@ -275,9 +281,17 @@ struct BusinessMapListContent: View {
     }
 
     private func row(_ target: BusinessMapCardTarget, servesArea: Bool = false, city: String? = nil) -> some View {
+        let id: String
         var matched: [MatchedCatalogItemDTO] = []
-        if case let .business(marker) = target { matched = list.matched(marker.businessUserId) }
+        switch target {
+        case let .business(marker):
+            id = marker.id
+            matched = list.matched(marker.businessUserId)
+        case let .listing(ref):
+            id = ref.id
+        }
         return BusinessMapRow(target: target, map: map, servesArea: servesArea, city: city, matched: matched) { onPick(target) }
+            .listKeyHighlight(id, cornerRadius: 0)
     }
 
     @ViewBuilder private var empty: some View {

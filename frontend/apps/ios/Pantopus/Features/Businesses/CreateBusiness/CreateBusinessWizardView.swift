@@ -104,6 +104,14 @@ public struct CreateBusinessWizardView: View {
                 stepContent
             }
             .livePreview { CreateBusinessPreview(viewModel: viewModel) }
+            // The step with the logo takes one dragged onto it.
+            .acceptsDroppedPhotos(
+                limit: 1,
+                enabled: viewModel.currentStep == .profile && !viewModel.isCreating,
+                isLoading: $viewModel.isLoadingLogo
+            ) { photos in
+                if let logo = photos.first { viewModel.takeLogo(logo.data, mimeType: logo.mimeType) }
+            }
             // The error sits under the step's last section, often behind the bottom buttons. Bring it
             // into view and read it out, so a refused Publish doesn't look like nothing happened.
             .onChange(of: viewModel.submitError) { _, error in

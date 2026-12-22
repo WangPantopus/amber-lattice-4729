@@ -17,8 +17,10 @@ public struct PostGigV1View: View {
     @State private var viewModel: PostGigV1ViewModel
     @State private var pickerItems: [PhotosPickerItem] = []
     @State private var showsPhotosPicker = false
-    /// Dropped photos are still being read: posting waits for them, or they would miss the task.
+    /// Dropped photos are still being read.
     @State private var isAddingDropped = false
+    /// How many times photos were chosen from the library that are still coming in.
+    @State private var picksLoading = 0
     private let onClose: @MainActor () -> Void
     private let onPosted: @MainActor (String) -> Void
 
@@ -37,8 +39,8 @@ public struct PostGigV1View: View {
             title: viewModel.screenTitle,
             leading: .back,
             rightActionLabel: viewModel.commitLabel,
-            isValid: viewModel.canAttemptSubmit && !isAddingDropped,
-            isDirty: viewModel.isPostEnabled,
+            isValid: viewModel.canAttemptSubmit && !isAddingPhotos,
+            isDirty: viewModel.hasUnsavedInput || isAddingPhotos,
             isSaving: viewModel.state.isSubmitting,
             onClose: onClose,
             onCommit: commit
@@ -55,6 +57,11 @@ public struct PostGigV1View: View {
         .hidesTabBar()
         .background(Theme.Color.appBg)
         .accessibilityIdentifier("postGigV1")
+    }
+
+    /// Photos that aren't in the form yet: posting waits for them, or they would miss the task, and closing asks.
+    private var isAddingPhotos: Bool {
+        isAddingDropped || picksLoading > 0
     }
 
     /// How many more photos the form takes; none before it has loaded or while it is being posted.
@@ -155,8 +162,9 @@ public struct PostGigV1View: View {
                 maxSelectionCount: max(1, PostGigV1SampleData.maxPhotos - viewModel.state.form.photos.count),
                 matching: .images
             )
-            .onChange(of: pickerItems) { _, newItems in
-                handlePicked(newItems)
+            .onChange(of: pickerItems) { lastItems, newItems in
+                // Opened again while photos come in, the library still has them chosen: they aren't taken twice.
+                handlePicked(newItems.filter { !lastItems.contains($0) })
             }
         }
 
@@ -240,12 +248,14 @@ public struct PostGigV1View: View {
 
     private func handlePicked(_ items: [PhotosPickerItem]) {
         guard !items.isEmpty else { return }
+        picksLoading += 1
         Task {
             for item in items {
                 if let data = try? await item.loadTransferable(type: Data.self), !data.isEmpty {
                     viewModel.addPhotoData(data)
                 }
             }
+            picksLoading -= 1
             pickerItems = []
         }
     }

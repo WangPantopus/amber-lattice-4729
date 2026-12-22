@@ -253,6 +253,7 @@ struct BusinessReviewsTab: View {
                         .foregroundStyle(Theme.Color.business)
                         .frame(minHeight: 44)
                         .contentShape(Rectangle())
+                        .pointerHighlightsWords()
                 }
                 .buttonStyle(.plain)
                 .accessibilityIdentifier("businessReviews.more.retry")

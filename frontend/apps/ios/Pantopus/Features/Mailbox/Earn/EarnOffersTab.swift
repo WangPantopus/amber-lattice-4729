@@ -13,6 +13,8 @@ import UIKit
 
 struct EarnOffersTab: View {
     let viewModel: EarnOffersViewModel
+    /// How many offers lie side by side, for the arrow keys.
+    @State private var across = 1
 
     var body: some View {
         ZStack(alignment: .bottom) {
@@ -74,7 +76,7 @@ struct EarnOffersTab: View {
                 sectionOverline("Offers for you")
                 if WideLayout.mayBeBigScreen {
                     // On a big screen, as many offers across as fit at a phone card's width.
-                    MailCardGrid {
+                    MailCardGrid(across: $across) {
                         offerCards(offers)
                     }
                 } else {
@@ -91,6 +93,7 @@ struct EarnOffersTab: View {
         .refreshable { await viewModel.refresh() }
         .mailCardGridWidens()
         .accessibilityIdentifier("earnOffersWall")
+        .modifier(MailCardKeys(grids: [offers.map(\.id)], across: across) { id in Task { await viewModel.open(id) } })
     }
 
     private func offerCards(_ offers: [EarnOfferItem]) -> some View {
@@ -102,6 +105,7 @@ struct EarnOffersTab: View {
                 onSave: { Task { await viewModel.save(offer.id) } },
                 onReveal: { Task { await viewModel.reveal(offer.id) } }
             )
+            .listOfRowsKeyHighlight(offer.id, cornerRadius: Radii.lg + 2)
         }
     }
 

@@ -76,6 +76,7 @@ private struct ListingComposeCameraStep: View {
                 }
                 .foregroundStyle(Theme.Color.appTextSecondary)
                 .pointerHighlight(cornerRadius: Radii.sm)
+                .hitArea(horizontal: WideLayout.isBigScreen ? 8 : 0, vertical: WideLayout.isBigScreen ? 13 : 0)
             }
             .buttonStyle(.plain)
             .accessibilityIdentifier("listingComposeSkipManual")
@@ -105,8 +106,9 @@ private struct ListingComposeCameraStep: View {
             maxSelectionCount: max(1, remainingCaptureSlots),
             matching: .images
         )
-        .onChange(of: photosPickerSelection) { _, newItems in
-            handleLibraryPicks(newItems)
+        .onChange(of: photosPickerSelection) { lastItems, newItems in
+            // Opened again while photos come in, the library still has them chosen: they aren't taken twice.
+            handleLibraryPicks(newItems.filter { !lastItems.contains($0) })
         }
         .onAppear {
             guard viewModel.form.photos.isEmpty, !didAutoOpenCamera, canUseCamera else { return }
@@ -138,6 +140,7 @@ private struct ListingComposeCameraStep: View {
 
     private func handleLibraryPicks(_ items: [PhotosPickerItem]) {
         guard !items.isEmpty else { return }
+        viewModel.picksLoading += 1
         Task {
             var loaded: [Data] = []
             for item in items.prefix(remainingCaptureSlots) {
@@ -149,6 +152,7 @@ private struct ListingComposeCameraStep: View {
             let images = loaded
             await MainActor.run {
                 viewModel.addLibraryPhotos(images)
+                viewModel.picksLoading -= 1
                 photosPickerSelection = []
             }
         }
@@ -232,14 +236,16 @@ private struct ListingComposePhotoGridEditor: View {
             maxSelectionCount: max(1, remainingSlots),
             matching: .images
         )
-        .onChange(of: photosPickerSelection) { _, newItems in
-            handleLibraryPicks(newItems)
+        .onChange(of: photosPickerSelection) { lastItems, newItems in
+            // Opened again while photos come in, the library still has them chosen: they aren't taken twice.
+            handleLibraryPicks(newItems.filter { !lastItems.contains($0) })
         }
         PhotoCountLabel(count: viewModel.form.photos.count)
     }
 
     private func handleLibraryPicks(_ items: [PhotosPickerItem]) {
         guard !items.isEmpty else { return }
+        viewModel.picksLoading += 1
         Task {
             var loaded: [Data] = []
             for item in items.prefix(remainingSlots) {
@@ -251,6 +257,7 @@ private struct ListingComposePhotoGridEditor: View {
             let images = loaded
             await MainActor.run {
                 viewModel.addLibraryPhotos(images)
+                viewModel.picksLoading -= 1
                 photosPickerSelection = []
             }
         }

@@ -60,6 +60,7 @@ struct SendDraftFields: View {
                         if viewModel.lineItems.count > 1 {
                             Button { viewModel.removeLineItem(id: item.id) } label: {
                                 Icon(.trash2, size: 16, color: Theme.Color.error)
+                                    .pointerHighlight(outset: Spacing.s2)
                             }
                             .buttonStyle(.plain)
                             .padding(.top, 18)
@@ -102,6 +103,7 @@ struct SendDraftFields: View {
                         .font(.system(size: 13, weight: .semibold))
                         .foregroundStyle(Theme.Color.business)
                 }
+                .pointerHighlight(outset: Spacing.s2)
             }
             .buttonStyle(.plain)
             .accessibilityIdentifier("createInvoice.addLineItem")

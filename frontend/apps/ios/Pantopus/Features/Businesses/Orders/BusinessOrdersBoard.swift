@@ -80,6 +80,53 @@ struct BusinessOrdersBoard<Status: View>: View {
     }
 }
 
+/// The queue while it is read: on a big screen each status as a bar over a ticket's shape, in the board's columns and at
+/// its width, so nothing moves when the orders come; elsewhere two tickets under each other.
+struct BusinessOrdersLoading: View {
+    /// Measured for the board too: it comes up with its columns.
+    @Binding var width: CGFloat
+    @Binding var hinge: PlaceHinge?
+    @Environment(\.dynamicTypeSize) private var typeSize
+
+    /// Scheduled too, as the server answers today; without it there is a column less.
+    private static let statuses: [BusinessOrdersTab] = BusinessOrdersTab.allCases.filter { $0 != .completed }
+
+    var body: some View {
+        let allowsBoard = WideLayout.isBigScreen && !typeSize.isAccessibilitySize
+        let columns = allowsBoard
+            ? BusinessOrdersBoardLayout.columns(in: width, statuses: Self.statuses.count, hinge: hinge)
+            : 1
+        ScrollView {
+            VStack(alignment: .leading, spacing: Spacing.s3) {
+                if columns > 1 {
+                    // Now and Completed.
+                    Shimmer(width: 200, height: 36, cornerRadius: Radii.pill)
+                    BusinessOrdersBoard(
+                        groups: BusinessOrdersBoardLayout.groups(Self.statuses, columns: columns),
+                        hinge: hinge
+                    ) { _ in
+                        VStack(alignment: .leading, spacing: Spacing.s3) {
+                            Shimmer(width: 96, height: 18)
+                            Shimmer(height: 180, cornerRadius: Radii.xl)
+                        }
+                    }
+                } else {
+                    Shimmer(height: 36, cornerRadius: Radii.md)
+                    ForEach(0..<2, id: \.self) { _ in Shimmer(height: 220, cornerRadius: Radii.xl) }
+                }
+            }
+            .frame(minWidth: 0, maxWidth: .infinity, alignment: .leading)
+            .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
+            .readsPlaceHinge($hinge)
+            .padding(Spacing.s4)
+            // One column on a big screen keeps to the queue's 720 pt.
+            .frame(maxWidth: columns > 1 || !WideLayout.isBigScreen ? .infinity : 720)
+            .frame(maxWidth: .infinity)
+        }
+        .readableColumnWidens(from: allowsBoard ? BusinessOrdersBoardLayout.minimumScreenWidth : .infinity)
+    }
+}
+
 extension BusinessOrdersTab {
     /// Said where a status has no orders.
     @MainActor var emptyBlock: EmptyBlock {

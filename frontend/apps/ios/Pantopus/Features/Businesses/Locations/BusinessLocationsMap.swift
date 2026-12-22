@@ -49,6 +49,7 @@ struct BusinessLocationsMap: View {
                             .background(Theme.Color.businessSolid, in: Circle())
                             .overlay(Circle().strokeBorder(Theme.Color.appSurface, lineWidth: 2))
                             .pantopusShadow(.md)
+                            .pointerLift(cornerRadius: Radii.pill)
                             .hitArea(horizontal: 3, vertical: 3)
                     }
                     .buttonStyle(.plain)

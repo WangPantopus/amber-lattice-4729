@@ -13,8 +13,8 @@ import SwiftUI
 public struct CustomerHubView: View {
     @State private var viewModel: CustomerHubViewModel
     @State private var openings = CustomerHubOpenings()
-    /// How wide the list stands on a big screen, told to the hub: the page, or its column beside what opens from it.
-    private let listWidth: Binding<CGFloat?>?
+    /// Under the words of an empty list stand the hub's two ways to start (a big screen).
+    private let startsUnderNote: Bool
     @Environment(\.openBeside) private var openBeside
 
     public init(
@@ -27,17 +27,17 @@ public struct CustomerHubView: View {
             onOpenBooking: onOpenBooking,
             onOpenPackages: onOpenPackages
         ))
-        listWidth = nil
+        startsUnderNote = false
     }
 
     /// A segment of "Orders, bookings & rewards", whose model the hub keeps.
-    init(viewModel: CustomerHubViewModel, listWidth: Binding<CGFloat?>? = nil) {
+    init(viewModel: CustomerHubViewModel, startsUnderNote: Bool = false) {
         _viewModel = State(initialValue: viewModel)
-        self.listWidth = listWidth
+        self.startsUnderNote = startsUnderNote
     }
 
     public var body: some View {
-        ListOfRowsView(dataSource: viewModel) { widthReader }
+        rows
             .opensItsItems(of: viewModel, beside: openBeside, keeping: openings)
             .accessibilityIdentifier("customerHub")
             // The list reads itself on every arrival: something may have been paid or answered since.
@@ -61,13 +61,9 @@ public struct CustomerHubView: View {
             }
     }
 
-    /// A line of no height in the list's own column.
-    @ViewBuilder private var widthReader: some View {
-        if let listWidth, WideLayout.mayBeBigScreen {
-            Color.clear
-                .frame(height: 0)
-                .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { listWidth.wrappedValue = $0 }
-        }
+    private var rows: ListOfRowsView<CustomerHubViewModel, EmptyView> {
+        let rows = ListOfRowsView(dataSource: viewModel)
+        return startsUnderNote ? rows.underEmptyNote { AnyView(ActivityHubStartButtons()) } : rows
     }
 }
 

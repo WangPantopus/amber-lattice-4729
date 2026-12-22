@@ -205,6 +205,7 @@ public struct BusinessMoneyView: View {
             .padding(Spacing.s3)
             .background(Theme.Color.warningBg)
             .clipShape(RoundedRectangle(cornerRadius: Radii.md, style: .continuous))
+            .pointerCardHover(cornerRadius: Radii.md)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -322,6 +323,7 @@ struct BusinessMoneyPaymentsSection: View {
                                 .foregroundStyle(Theme.Color.business)
                                 .frame(maxWidth: .infinity, minHeight: 44)
                                 .contentShape(Rectangle())
+                                .pointerRowHover(cornerRadius: Radii.md)
                         }
                         .buttonStyle(.plain)
                         .accessibilityIdentifier("businessMoney.payments.more")
@@ -374,6 +376,7 @@ struct BusinessMoneyPaymentsSection: View {
             .padding(.horizontal, 14)
             .padding(.vertical, Spacing.s3)
             .contentShape(Rectangle())
+            .pointerRowHover()
         }
         .buttonStyle(.plain)
         .accessibilityIdentifier("businessMoney.payment.\(payment.id)")

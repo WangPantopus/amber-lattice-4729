@@ -132,14 +132,6 @@ struct MyOrdersView: View {
 
     @ViewBuilder private var content: some View {
         switch viewModel.state {
-        case .loading:
-            ScrollView {
-                VStack(spacing: Spacing.s3) {
-                    ForEach(0..<4, id: \.self) { _ in Shimmer(height: 92, cornerRadius: Radii.lg) }
-                }
-                .padding(Spacing.s4)
-            }
-            .accessibilityIdentifier("myOrders.loading")
         case let .failed(message):
             EmptyState(
                 icon: .alertCircle,
@@ -167,17 +159,31 @@ struct MyOrdersView: View {
             .refreshable { await viewModel.load() }
             .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height = $0 }
             .accessibilityIdentifier("myOrders.empty")
-        case .loaded:
+        case .loading, .loaded:
             // On a big screen an order opens beside the list: its pass, where it stands, its receipt. Elsewhere a tap
-            // pushes it.
-            ListBesideDetail(opened: $opened) { beside in
-                list(beside: beside)
+            // pushes it. While they are read, the grey rows stand where the orders will.
+            let isLoading = viewModel.state == .loading
+            ListBesideDetail(opened: $opened, hasRows: !isLoading) { beside in
+                if isLoading { loadingRows } else { list(beside: beside) }
             } detail: { id in
                 OrderTrackerView(orderId: id, onBack: closeOpened)
             } placeholder: {
                 besideNote
             }
         }
+    }
+
+    private var loadingRows: some View {
+        ScrollView {
+            VStack(spacing: Spacing.s3) {
+                ForEach(0..<4, id: \.self) { _ in Shimmer(height: 92, cornerRadius: Radii.lg) }
+            }
+            .padding(Spacing.s4)
+            // As wide as the list's own rows on a big screen.
+            .frame(maxWidth: WideLayout.isBigScreen ? 640 : .infinity)
+            .frame(maxWidth: .infinity)
+        }
+        .accessibilityIdentifier("myOrders.loading")
     }
 
     /// The order to follow now, in its row's words, with a button that opens it: its pickup code stays behind the tap.
@@ -214,16 +220,25 @@ struct MyOrdersView: View {
         opened = nil
     }
 
+    private func open(_ id: String, beside: Bool) {
+        if beside { opened = id } else { onOpen(id) }
+    }
+
     private func list(beside: Bool) -> some View {
         ScrollView {
             LazyVStack(alignment: .leading, spacing: Spacing.s3) {
                 if !viewModel.active.isEmpty {
                     header("On their way")
-                    ForEach(viewModel.active) { row($0, beside: beside) }
+                    ForEach(viewModel.active) { row($0, beside: beside).listKeyHighlight($0.id) }
                 }
                 if !viewModel.past.isEmpty {
                     header("Past orders")
-                    ForEach(viewModel.past) { row($0, beside: beside) }
+                    ForEach(viewModel.past) { order in
+                        row(order, beside: beside)
+                            .listKeyHighlight(order.id)
+                            // As the last one shows, so ↓ goes on into the next page.
+                            .onAppear { if order.id == viewModel.past.last?.id { Task { await viewModel.loadMore() } } }
+                    }
                 }
                 if viewModel.hasMore, viewModel.moreFailed {
                     RefreshNotice(text: "Couldn't load more.") { Task { await viewModel.loadMore() } }
@@ -239,6 +254,7 @@ struct MyOrdersView: View {
         }
         .refreshable { await viewModel.load() }
         .accessibilityIdentifier("myOrders.list")
+        .listKeys(viewModel.active + viewModel.past, opened: opened) { open($0.id, beside: beside) }
     }
 
     private func header(_ text: String) -> some View {
@@ -252,7 +268,7 @@ struct MyOrdersView: View {
     private func row(_ order: StorefrontOrderDTO, beside: Bool) -> some View {
         let isOpened = beside && opened == order.id
         return VStack(alignment: .leading, spacing: Spacing.s2) {
-            Button { if beside { opened = order.id } else { onOpen(order.id) } } label: {
+            Button { open(order.id, beside: beside) } label: {
                 HStack(alignment: .top, spacing: Spacing.s3) {
                     StorefrontItemPicture(url: order.business.logoURL.flatMap(URL.init(string:)), size: 44)
                     VStack(alignment: .leading, spacing: 3) {
@@ -277,6 +293,7 @@ struct MyOrdersView: View {
                     Icon(.chevronRight, size: 16, color: Theme.Color.appTextMuted)
                 }
                 .contentShape(Rectangle())
+                .pointerRowHover(outset: Spacing.s2)
             }
             .buttonStyle(.plain)
             .accessibilityElement(children: .combine)
@@ -290,6 +307,7 @@ struct MyOrdersView: View {
                             .scaledFont(13, weight: .semibold)
                             .foregroundStyle(Theme.Color.business)
                     }
+                    .pointerHighlight(outset: Spacing.s2)
                     .hitArea(horizontal: 8, vertical: 12)
                 }
                 .buttonStyle(.plain)

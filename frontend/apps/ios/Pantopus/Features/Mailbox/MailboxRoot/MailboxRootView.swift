@@ -97,7 +97,7 @@ public struct MailboxRootView: View {
                 // A new layout of the Mail tab (folding, turning the open Duo) draws a new Mailbox: at the piece
                 // open beside it, or at the mail the last one showed.
                 .modifier(MailboxPlaceKeeper(model: viewModel, openPieceId: openPieceId, proxy: proxy))
-                .modifier(MailListKeys(proxy: proxy, rows: { viewModel.mailInOrder }, pieceId: { $0 }, open: viewModel.openFromKeys))
+                .modifier(MailListKeys(proxy: proxy, lines: viewModel.mailLines, pieceId: { $0 }, open: viewModel.openFromKeys))
             }
         }
         .scrollAwayHeader { topBar }

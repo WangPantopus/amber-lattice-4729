@@ -14,6 +14,8 @@ struct RewardsView: View {
     @State private var model = RewardsModel()
     /// The business open beside the cards on a big screen.
     @State private var opened: String?
+    /// The card it was opened from: a business can have two.
+    @State private var openedCard: String?
     @Environment(\.openBeside) private var openBeside
     let onBack: @MainActor () -> Void
     let onOpenBusiness: @MainActor (String) -> Void
@@ -59,6 +61,8 @@ struct RewardsView: View {
             )
         } else {
             rewards(beside: false)
+                // The note, the gift card's field and the buttons keep to one side of the half-folded Duo's crease.
+                .readableColumnBesideFold()
         }
     }
 
@@ -69,7 +73,9 @@ struct RewardsView: View {
                 icon: .gift,
                 title: ready.progress.rewards == 1 ? "A reward is ready" : "\(ready.progress.rewards) rewards are ready",
                 line: "\(ready.program.rewardText)\(ready.progress.rewards == 1 ? "" : " each")\n\(ready.business.name)",
-                action: BesideListNote.Action(title: "Open business", identifier: "rewards.openReady") { opened = ready.business.id },
+                action: BesideListNote.Action(title: "Open business", identifier: "rewards.openReady") {
+                    open(ready.business, from: ready.id, beside: true)
+                },
                 identifier: "rewards.besidePlaceholder"
             )
         }
@@ -110,7 +116,7 @@ struct RewardsView: View {
 
     private func loaded(beside: Bool) -> some View {
         ScrollView {
-            LazyVStack(alignment: .leading, spacing: Spacing.s3) {
+            ListKeySections(spacing: Spacing.s3) {
                 if !model.cardsOff { punchCards(beside: beside) }
                 if let gifts = model.giftCards {
                     giftCards(gifts, beside: beside)
@@ -137,6 +143,32 @@ struct RewardsView: View {
         .scrollDismissesKeyboard(.interactively)
         .refreshable { await model.load() }
         .accessibilityIdentifier("rewards.list")
+        .listKeys(opened: opened == nil ? nil : openedCard, lines: cardLines) { id in
+            let business = shownCards.first { $0.id == id }?.business ?? shownGifts.first { $0.id == id }?.business
+            if let business { open(business, from: id, beside: beside) }
+        }
+    }
+
+    private func cardLines(width: CGFloat) -> [[String]] {
+        let columns = WideLayout.gridColumnCount(width: width - 2 * Spacing.s4, phone: 1, minimum: 280, spacing: Spacing.s3)
+        return [shownCards.map(\.id), shownGifts.map(\.id)].flatMap { $0.inLines(of: columns) }
+    }
+
+    private var shownCards: [LoyaltyCardDTO] {
+        model.cardsOff ? [] : model.cards
+    }
+
+    private var shownGifts: [GiftCardDTO] {
+        model.giftCards ?? []
+    }
+
+    private func open(_ business: RewardBusinessDTO, from card: String, beside: Bool) {
+        if beside {
+            openedCard = card
+            opened = business.id
+        } else {
+            onOpenBusiness(business.id)
+        }
     }
 
     // MARK: - Punch cards
@@ -154,9 +186,10 @@ struct RewardsView: View {
         } else {
             LazyVGrid(columns: Self.cardColumns, alignment: .leading, spacing: Spacing.s3) {
                 ForEach(model.cards) { card in
-                    opening(card.business, beside: beside, cornerRadius: Radii.xl) {
+                    opening(card.business, from: card.id, beside: beside, cornerRadius: Radii.xl) {
                         PunchCardView(card: card.program, progress: card.progress, businessName: card.business.name)
                     }
+                    .listKeyHighlight(card.id, cornerRadius: Radii.xl)
                     .accessibilityIdentifier("rewards.card.\(card.business.id)")
                 }
             }
@@ -166,12 +199,13 @@ struct RewardsView: View {
     /// A card that opens its business.
     private func opening(
         _ business: RewardBusinessDTO,
+        from id: String,
         beside: Bool,
         cornerRadius: CGFloat,
         @ViewBuilder card: () -> some View
     ) -> some View {
         let isOpened = beside && opened == business.id
-        return Button { if beside { opened = business.id } else { onOpenBusiness(business.id) } } label: {
+        return Button { open(business, from: id, beside: beside) } label: {
             card()
                 .overlay {
                     if isOpened {
@@ -195,7 +229,8 @@ struct RewardsView: View {
         if !gifts.isEmpty {
             LazyVGrid(columns: Self.cardColumns, alignment: .leading, spacing: Spacing.s3) {
                 ForEach(gifts) { gift in
-                    opening(gift.business, beside: beside, cornerRadius: Radii.lg) { row(gift) }
+                    opening(gift.business, from: gift.id, beside: beside, cornerRadius: Radii.lg) { row(gift) }
+                        .listKeyHighlight(gift.id)
                         .accessibilityIdentifier("rewards.giftCard.\(gift.last4)")
                 }
             }

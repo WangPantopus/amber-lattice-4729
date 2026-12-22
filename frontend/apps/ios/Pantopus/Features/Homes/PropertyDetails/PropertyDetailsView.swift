@@ -83,12 +83,10 @@ public struct PropertyDetailsView: View {
                 guard case let .success(url) = result else { return }
                 Task { foundDocument = await viewModel.readDocument(at: url) }
             }
-            .sheet(item: $foundDocument) { found in
+            .homeSheet(item: $foundDocument) { found in
                 DocumentFactsSheet(answer: found.answer, report: found.report) { facts in
                     await viewModel.saveDocumentFacts(kind: found.answer.kind, facts: facts)
                 }
-                // A long page in a sheet: Apple's page-sized sheet on an iPad, so more of it shows; phones as before.
-                .presentationSizingPageOnIPad()
             }
     }
 

@@ -14,6 +14,8 @@ struct MailCampaignComposerSheet: View {
     @Bindable var viewModel: MailCampaignComposerViewModel
     let onClose: @MainActor () -> Void
     @State private var asksToDiscard = false
+    /// A photo dropped in is on its way here: Next waits for it.
+    @State private var isLoadingDrop = false
     @Environment(\.dynamicTypeSize) private var typeSize
     /// The sheet's width, for the ticket beside the words on a wide sheet.
     @State private var width: CGFloat = 0
@@ -24,14 +26,21 @@ struct MailCampaignComposerSheet: View {
             if let outcome = viewModel.outcome {
                 MailComposerOutcomeView(outcome: outcome, onDone: onClose)
             } else {
-                // The words step on a wide sheet: the ticket as people will get it stays in view beside its words. The
-                // fields keep their place either way, so resizing keeps where they were scrolled to and typed.
+                // The first two steps on a wide sheet: the ticket as people will get it stays in view beside the formats
+                // and then its words. The fields keep their place either way, so resizing keeps where they were scrolled
+                // to and typed.
                 HStack(alignment: .top, spacing: Spacing.s0) {
                     if showsTicketBeside {
                         ScrollView {
-                            LocalOfferTicket(model: viewModel.previewTicket)
-                                .accessibilityIdentifier("mailOffers.composer.preview")
-                                .padding(Spacing.s4)
+                            Group {
+                                if viewModel.step == .format {
+                                    MailComposerFormatSample(viewModel: viewModel)
+                                } else {
+                                    LocalOfferTicket(model: viewModel.previewTicket)
+                                        .accessibilityIdentifier("mailOffers.composer.preview")
+                                }
+                            }
+                            .padding(Spacing.s4)
                         }
                         .frame(width: max(340, (width * 0.42).rounded()))
                         .background(Theme.Color.appSurfaceSunken)
@@ -52,7 +61,7 @@ struct MailCampaignComposerSheet: View {
         .background(Theme.Color.appBg)
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
         // A swipe never takes what was written with it: Close asks first.
-        .interactiveDismissDisabled(viewModel.isWorking || viewModel.hasUnsavedAnswers)
+        .interactiveDismissDisabled(viewModel.isWorking || hasUnsaved)
         .alert(viewModel.isEditingDraft ? "Discard your changes?" : "Discard this mailer?", isPresented: $asksToDiscard) {
             Button("Discard", role: .destructive) { onClose() }
             Button("Keep editing", role: .cancel) {}
@@ -61,6 +70,12 @@ struct MailCampaignComposerSheet: View {
         }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("mailOffers.composer")
+        .closesOnEscape(enabled: !viewModel.isWorking, perform: close)
+        .sendsOnCommandReturn(viewModel.primaryTitle, enabled: canGoOnByKey, isSending: viewModel.isWorking) { Task { await goOn() } }
+        .acceptsDroppedPhotos(limit: 1, enabled: takesPhoto, isLoading: $isLoadingDrop) { photos in
+            guard let photo = photos.first else { return }
+            Task { await viewModel.uploadPhoto(photo.data) }
+        }
         .task {
             await viewModel.loadSavedCampaign()
             await viewModel.loadLocations()
@@ -74,9 +89,9 @@ struct MailCampaignComposerSheet: View {
         }
     }
 
-    /// The words step in a sheet wide enough for two columns (the shared rule): the ticket goes beside the fields.
+    /// The first two steps in a sheet wide enough for two columns (the shared rule): the ticket goes beside them.
     private var showsTicketBeside: Bool {
-        viewModel.step == .offer && viewModel.prefill == .ready
+        [.format, .offer].contains(viewModel.step) && viewModel.prefill == .ready
             && WideLayout.splits(width: width, dynamicTypeSize: typeSize)
     }
 
@@ -105,10 +120,36 @@ struct MailCampaignComposerSheet: View {
         ].joined(separator: "|")
     }
 
+    // MARK: - Keys and drops
+
+    private var canGoOn: Bool {
+        viewModel.canContinue && !isLoadingDrop
+    }
+
+    /// Next, or the free note's send. No key pays: funding a mailer is the button's alone.
+    private var canGoOnByKey: Bool {
+        canGoOn && viewModel.outcome == nil && (viewModel.step != .budget || viewModel.isNote)
+    }
+
+    private func goOn() async {
+        Keyboard.close()
+        await viewModel.advance()
+    }
+
+    /// The step with the photo is open, and none is on its way.
+    private var takesPhoto: Bool {
+        viewModel.step == .offer && viewModel.prefill == .ready && viewModel.outcome == nil && !viewModel.isUploadingPhoto
+    }
+
     // MARK: - Header
 
+    /// What was typed or picked, or a photo dropped here and still being read.
+    private var hasUnsaved: Bool {
+        viewModel.hasUnsavedAnswers || isLoadingDrop
+    }
+
     private func close() {
-        if viewModel.hasUnsavedAnswers {
+        if hasUnsaved {
             asksToDiscard = true
         } else {
             onClose()
@@ -176,6 +217,7 @@ struct MailCampaignComposerSheet: View {
             Icon(icon, size: 20, color: Theme.Color.appText)
                 .frame(width: 40, height: 40)
                 .contentShape(Rectangle())
+                .pointerHighlight()
         }
         .buttonStyle(.plain)
         .disabled(viewModel.isWorking)
@@ -211,7 +253,11 @@ struct MailCampaignComposerSheet: View {
 
     @ViewBuilder private var stepBody: some View {
         switch viewModel.step {
-        case .format: MailComposerFormatStep(viewModel: viewModel)
+        case .format:
+            MailComposerFormatStep(
+                viewModel: viewModel,
+                showsSample: WideLayout.isBigScreen && width > 0 && !showsTicketBeside
+            )
         case .offer: MailComposerOfferStep(viewModel: viewModel, showsPreview: !showsTicketBeside)
         case .audience: MailComposerAudienceStep(viewModel: viewModel)
         case .budget: MailComposerBudgetStep(viewModel: viewModel)
@@ -233,12 +279,9 @@ struct MailCampaignComposerSheet: View {
                     .fixedSize(horizontal: false, vertical: true)
                     .accessibilityIdentifier("mailOffers.composer.hint")
             }
-            PrimaryButton(title: viewModel.primaryTitle, isLoading: viewModel.isWorking, isEnabled: viewModel.canContinue) {
-                Keyboard.close()
-                await viewModel.advance()
-            }
-            .accessibilityIdentifier(viewModel.step == .budget ? "mailOffers.composer.fund" : "mailOffers.composer.next")
-            .padBottomActionWidth()
+            PrimaryButton(title: viewModel.primaryTitle, isLoading: viewModel.isWorking, isEnabled: canGoOn) { await goOn() }
+                .accessibilityIdentifier(viewModel.step == .budget ? "mailOffers.composer.fund" : "mailOffers.composer.next")
+                .padBottomActionWidth()
         }
         .padding(.horizontal, Spacing.s4)
         .padding(.top, Spacing.s3)

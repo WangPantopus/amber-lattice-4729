@@ -21,14 +21,23 @@ struct MailboxSearchView: View {
 
     var body: some View {
         if WideLayout.mayBeBigScreen {
-            // From an iPad's keyboard: ↑ ↓ ↩ go through the matches once the search box is left (↩ in it, too).
+            // From an iPad's keyboard: ↑ ↓ ← → ↩ go through the matches once the search box is left (↩ in it, too).
             ScrollViewReader { proxy in
-                search.modifier(MailListKeys(proxy: proxy, rows: { viewModel.results }, pieceId: { $0.id }, open: viewModel.open))
+                search.modifier(MailListKeys(
+                    proxy: proxy,
+                    lines: { viewModel.results.inLines(of: $0) },
+                    across: MailPadLayout.cardColumnCount(in: width, hinge: hinge, minimum: Self.resultWidth, spacing: 0),
+                    pieceId: { $0.id },
+                    open: viewModel.open
+                ))
             }
         } else {
             search
         }
     }
+
+    /// The narrowest a match gets, its margins included.
+    private static let resultWidth = MailPadLayout.pieceWidth + 2 * Spacing.s4
 
     private var search: some View {
         SearchListShell(
@@ -41,9 +50,7 @@ struct MailboxSearchView: View {
             isLoading: viewModel.isLoading,
             emptyState: viewModel.emptyState,
             // Two pieces of mail across where a big screen has the room, as in the Mailbox.
-            resultColumns: MailPadLayout.cardColumns(
-                in: width, hinge: hinge, minimum: MailPadLayout.pieceWidth + 2 * Spacing.s4, spacing: 0
-            ),
+            resultColumns: MailPadLayout.cardColumns(in: width, hinge: hinge, minimum: Self.resultWidth, spacing: 0),
             resultsFooter: viewModel.hasMore ? AnyView(showMore) : nil,
             row: { mail in
                 let piece = viewModel.piece(for: mail)

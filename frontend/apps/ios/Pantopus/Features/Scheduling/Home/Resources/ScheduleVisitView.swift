@@ -32,7 +32,8 @@ struct ScheduleVisitView: View {
                 case .loading:
                     loadingBody
                 case let .error(message):
-                    errorBody(message)
+                    // On a big screen they stand over the page (below).
+                    if !WideLayout.isBigScreen { errorBody(message) }
                 case .ready:
                     readyBody
                 }
@@ -40,6 +41,13 @@ struct ScheduleVisitView: View {
         )
         // The form's two columns take an iPad's whole window, as the other pages' do.
         .wideColumnsScreen()
+        // Couldn't load: on a big screen the words stand in the middle of the page, clear of the half-folded Duo's crease,
+        // as on the other pages of the home's calendar.
+        .overlay {
+            if WideLayout.isBigScreen, case let .error(message) = viewModel.loadState {
+                errorBody(message).centeredClearOfFold()
+            }
+        }
         .offlineBanner(isOffline: !NetworkMonitor.shared.isOnline)
         .accessibilityIdentifier("scheduling.scheduleVisit")
         .task { await viewModel.load() }

@@ -100,39 +100,57 @@ public struct GroupedListView<DataSource: GroupedListDataSource>: View {
         }
     }
 
+    /// Placeholder groups where the loaded ones will be: in two columns on a big screen that holds them, or one group's
+    /// width for a screen that has a single group.
     private var loadingFrame: some View {
-        ScrollView {
-            VStack(spacing: Spacing.s0) {
-                ForEach(0..<3, id: \.self) { _ in
-                    Shimmer(height: 11, cornerRadius: Radii.xs)
-                        .frame(maxWidth: 100)
-                        .padding(.horizontal, Spacing.s4)
-                        .padding(.top, 18)
-                    VStack(spacing: Spacing.s0) {
-                        ForEach(0..<3, id: \.self) { row in
-                            Shimmer(height: 14, cornerRadius: Radii.xs)
-                                .padding(.horizontal, Spacing.s4)
-                                .padding(.vertical, Spacing.s4)
-                            if row < 2 {
-                                Rectangle()
-                                    .fill(Theme.Color.appBorder.opacity(0.5))
-                                    .frame(height: 1)
-                                    .padding(.leading, Spacing.s4)
-                            }
-                        }
+        let isOneGroup = WideLayout.mayBeBigScreen && dataSource.loadsOneGroup
+        return ScrollView {
+            if isOneGroup {
+                loadingGroup
+                    .frame(maxWidth: WideLayout.isBigScreen ? Self.oneGroupWidth : .infinity)
+                    .frame(maxWidth: .infinity)
+            } else {
+                PadSectionStack(alignment: .center) {
+                    ForEach(0..<3, id: \.self) { index in
+                        loadingGroup
+                            .padSectionColumn(index < 2 ? .leading : .trailing, order: index)
                     }
-                    .background(Theme.Color.appSurface)
-                    .overlay(
-                        RoundedRectangle(cornerRadius: Radii.lg, style: .continuous)
-                            .stroke(Theme.Color.appBorder, lineWidth: 1)
-                    )
-                    .clipShape(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
-                    .padding(.horizontal, Spacing.s3)
-                    .padding(.top, Spacing.s2)
                 }
+                .padWideMargins()
             }
         }
         .accessibilityIdentifier("groupedListLoading")
+        .modifier(GroupedListWidens(active: WideLayout.mayBeBigScreen && !isOneGroup))
+    }
+
+    private var loadingGroup: some View {
+        VStack(spacing: Spacing.s0) {
+            Shimmer(height: 11, cornerRadius: Radii.xs)
+                .frame(maxWidth: 100)
+                .padding(.horizontal, Spacing.s4)
+                .padding(.top, 18)
+            VStack(spacing: Spacing.s0) {
+                ForEach(0..<3, id: \.self) { row in
+                    Shimmer(height: 14, cornerRadius: Radii.xs)
+                        .padding(.horizontal, Spacing.s4)
+                        .padding(.vertical, Spacing.s4)
+                    if row < 2 {
+                        Rectangle()
+                            .fill(Theme.Color.appBorder.opacity(0.5))
+                            .frame(height: 1)
+                            .padding(.leading, Spacing.s4)
+                    }
+                }
+            }
+            .background(Theme.Color.appSurface)
+            .overlay(
+                RoundedRectangle(cornerRadius: Radii.lg, style: .continuous)
+                    .stroke(Theme.Color.appBorder, lineWidth: 1)
+            )
+            .clipShape(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
+            .padding(.horizontal, Spacing.s3)
+            .padding(.top, Spacing.s2)
+        }
     }
 
     private func loadedFrame(_ groups: [GroupedListGroup]) -> some View {

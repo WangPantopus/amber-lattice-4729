@@ -512,6 +512,8 @@ public struct BroadcastDetailView: View {
                 .overlay(alignment: .top) {
                     Rectangle().fill(Theme.Color.appBorder).frame(height: 1)
                 }
+                // Down to the window's edge, or the page's list shows under the bar.
+                .ignoresSafeArea(.container, edges: WideLayout.isBigScreen ? .bottom : [])
         )
         .accessibilityIdentifier("broadcastDetailFooter")
     }

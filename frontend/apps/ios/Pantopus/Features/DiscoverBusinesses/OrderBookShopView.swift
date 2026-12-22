@@ -37,28 +37,12 @@ struct OrderBookShopView: View {
     @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
-        ScrollView {
-            LazyVStack(alignment: .leading, spacing: Spacing.s3) {
-                searchBox.modifier(OrderBookShopLine())
-                chips
-                shortcuts
-                if model.intent == .quote, DispatchFlags.shared.isOn {
-                    dispatchCard.modifier(OrderBookShopLine())
-                }
-                results
-            }
-            .wideColumnsMargins(Spacing.s4)
-            .padding(.top, Spacing.s3)
-            .padding(.bottom, Spacing.s10)
+        ScrollViewReader { page in
+            list.offersKeys(search: AppCommandAction(title: "Search Food, Items and Businesses") {
+                page.scrollTo(Self.boxMark)
+                fieldFocused = true
+            })
         }
-        .scrollDismissesKeyboard(.interactively)
-        .refreshable { await Task { await model.search() }.value }
-        .onGeometryChange(for: CGSize.self) { $0.size } action: { room = $0 }
-        // The results take a big screen's width, two to four side by side. The page keeps it whatever it shows, so the
-        // search box doesn't move when a search finds nothing.
-        .readableColumnWidens(
-            from: WideLayout.isBigScreen && !typeSize.isAccessibilitySize ? WideLayout.minimumScreenWidth : .infinity
-        )
         .background(Theme.Color.appBg)
         .navigationTitle("Order, book & shop")
         .navigationBarTitleDisplayMode(.inline)
@@ -75,6 +59,34 @@ struct OrderBookShopView: View {
         }
         .modifier(ReinventedLocationOffAlert())
         .accessibilityIdentifier("orderBookShop")
+    }
+
+    private static let boxMark = "orderBookShop.box"
+
+    private var list: some View {
+        ScrollView {
+            ListKeySections(spacing: Spacing.s3) {
+                searchBox.modifier(OrderBookShopLine()).id(Self.boxMark)
+                chips
+                shortcuts
+                if model.intent == .quote, DispatchFlags.shared.isOn {
+                    dispatchCard.modifier(OrderBookShopLine())
+                }
+                results
+            }
+            .wideColumnsMargins(Spacing.s4)
+            .padding(.top, Spacing.s3)
+            .padding(.bottom, Spacing.s10)
+        }
+        .scrollDismissesKeyboard(.interactively)
+        .refreshable { await Task { await model.search() }.value }
+        .listKeys(lines: resultLines, open: openResult)
+        .onGeometryChange(for: CGSize.self) { $0.size } action: { room = $0 }
+        // The results take a big screen's width, two to four side by side. The page keeps it whatever it shows, so the
+        // search box doesn't move when a search finds nothing.
+        .readableColumnWidens(
+            from: WideLayout.isBigScreen && !typeSize.isAccessibilitySize ? WideLayout.minimumScreenWidth : .infinity
+        )
     }
 
     // MARK: Search box
@@ -256,6 +268,13 @@ struct OrderBookShopView: View {
         LevelCardGrid(minimum: 280, phoneSpacing: Spacing.s3, cards: rows)
     }
 
+    /// How many results stand side by side in a page this wide, as `resultGrid` lays them: the arrow keys go by it.
+    func resultsAcross(in width: CGFloat) -> Int {
+        guard !typeSize.isAccessibilitySize else { return 1 }
+        let room = width - 2 * WideLayout.margin(in: width)
+        return WideLayout.gridColumnCount(width: room, phone: 1, minimum: 280, spacing: WideLayout.gap)
+    }
+
     @ViewBuilder private var results: some View {
         if model.loading, model.businesses.isEmpty, model.items.isEmpty, model.listings.isEmpty {
             resultGrid {
@@ -275,11 +294,11 @@ struct OrderBookShopView: View {
         } else {
             if !model.shownItems.isEmpty {
                 heading("Items")
-                resultGrid { ForEach(model.shownItems) { item in itemRow(item) } }
+                resultGrid { ForEach(model.shownItems) { item in itemRow(item).listKeyHighlight(item.id) } }
             }
             if !model.shownBusinesses.isEmpty {
                 heading(model.searched.isEmpty ? "Businesses near you" : "Businesses on Pantopus")
-                resultGrid { ForEach(model.shownBusinesses) { business in businessRow(business) } }
+                resultGrid { ForEach(model.shownBusinesses) { business in businessRow(business).listKeyHighlight(business.id) } }
             }
             if model.noneFit, let intent = model.intent, !model.loading {
                 noneFit(intent)

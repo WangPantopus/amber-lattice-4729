@@ -154,7 +154,7 @@ private struct PlanChangeDealSheet: View {
                     .planButton(.primary)
                     .disabled(!canSave)
                     .accessibilityIdentifier("planChangeDealSave")
-                    .sendsOnCommandReturn("Save", enabled: canSave, perform: onSave)
+                    .sendsOnCommandReturn("Save", enabled: canSave, isSending: isSaving, perform: onSave)
             }
             .padBottomActionWidth()
             .padding(.horizontal, Spacing.s4)

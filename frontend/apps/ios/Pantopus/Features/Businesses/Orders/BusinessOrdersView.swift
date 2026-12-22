@@ -2,10 +2,9 @@
 //  BusinessOrdersView.swift
 //  Pantopus
 //
-//  The counter's screen (Wave D): New, Scheduled (Phase C1), In progress, Ready and Completed, each order a ticket with its number, who it
-//  is
-//  for, what is in it and the one thing to do next. Pausing new orders, marking something sold out and the storefront's
-//  settings are in the top bar.
+//  The counter's screen (Wave D): New, Scheduled (Phase C1), In progress, Ready and Completed, each order a ticket with
+//  its number, who it is for, what is in it and the one thing to do next. Pausing new orders, marking something sold out
+//  and the storefront's settings are in the top bar.
 //
 
 import SwiftUI
@@ -134,14 +133,8 @@ struct BusinessOrdersView: View {
     @ViewBuilder private var content: some View {
         switch viewModel.state {
         case .loading:
-            ScrollView {
-                VStack(spacing: Spacing.s3) {
-                    Shimmer(height: 36, cornerRadius: Radii.md)
-                    ForEach(0..<2, id: \.self) { _ in Shimmer(height: 220, cornerRadius: Radii.xl) }
-                }
-                .padding(Spacing.s4)
-            }
-            .accessibilityIdentifier("businessOrders.loading")
+            BusinessOrdersLoading(width: $queueWidth, hinge: $hinge)
+                .accessibilityIdentifier("businessOrders.loading")
         case let .failed(message):
             EmptyState(
                 icon: .alertCircle,
@@ -249,12 +242,13 @@ private extension BusinessOrdersView {
                     .foregroundStyle(Theme.Color.appText)
                     .fixedSize(horizontal: false, vertical: true)
                 Spacer(minLength: Spacing.s2)
-                Button("Resume") { Task { await viewModel.pause(.resume) } }
-                    .scaledFont(13.5, weight: .bold)
-                    .foregroundStyle(Theme.Color.warningStrong)
-                    .frame(minHeight: 44)
-                    .disabled(viewModel.isChangingSettings)
-                    .accessibilityIdentifier("businessOrders.resume")
+                Button { Task { await viewModel.pause(.resume) } } label: {
+                    Text("Resume").frame(minHeight: 44).pointerClickArea().pointerHighlightsWords()
+                }
+                .scaledFont(13.5, weight: .bold)
+                .foregroundStyle(Theme.Color.warningStrong)
+                .disabled(viewModel.isChangingSettings)
+                .accessibilityIdentifier("businessOrders.resume")
             }
             .padding(.horizontal, Spacing.s3)
             .background(Theme.Color.warningBg, in: RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
@@ -273,7 +267,9 @@ private extension BusinessOrdersView {
                     .fixedSize(horizontal: false, vertical: true)
                 Spacer(minLength: Spacing.s2)
                 Button { viewModel.closeUnlock() } label: {
-                    Icon(.x, size: 15, color: Theme.Color.appTextSecondary).hitArea(horizontal: 14, vertical: 14)
+                    Icon(.x, size: 15, color: Theme.Color.appTextSecondary)
+                        .pointerHighlight(outset: Spacing.s2)
+                        .hitArea(horizontal: 14, vertical: 14)
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel("Close")
@@ -330,6 +326,7 @@ private extension BusinessOrdersView {
             .frame(maxWidth: .infinity, minHeight: 44)
             .background(Theme.Color.appSurface, in: RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
             .overlay(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous).stroke(Theme.Color.appBorder, lineWidth: 1))
+            .pointerLift()
         }
         .buttonStyle(.plain)
     }

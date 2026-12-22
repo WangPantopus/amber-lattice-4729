@@ -639,7 +639,8 @@ public struct AudienceProfileView: View {
                     }
                 }
                 .frame(height: 38)
-                .padding(.leading, followers.isEmpty ? 0 : CGFloat(max(followers.prefix(4).count - 1, 0)) * 8)
+                // On a big screen the faces start under the card's title; a phone keeps them further in.
+                .padding(.leading, followers.isEmpty || WideLayout.isBigScreen ? 0 : CGFloat(max(followers.prefix(4).count - 1, 0)) * 8)
                 HStack(spacing: 10) {
                     ForEach(breakdown.segments.prefix(3), id: \.id) { segment in
                         HStack(spacing: Spacing.s1) {
@@ -1033,6 +1034,8 @@ public struct AudienceProfileView: View {
         Button(action: onOpenMembers) {
             HStack(spacing: Spacing.s3) {
                 Icon(.usersRound, size: 20, color: Theme.Color.primaryInk)
+                    // Three people are wider than the icon's square: room for them, or they reach the card's edge.
+                    .padding(.horizontal, WideLayout.isBigScreen ? Spacing.s2 : Spacing.s0)
                 VStack(alignment: .leading, spacing: 1) {
                     Text("Your audience")
                         .font(.system(size: 15, weight: .semibold))
@@ -1168,6 +1171,9 @@ public struct AudienceProfileView: View {
                         .font(.system(size: 9, weight: .bold))
                         .foregroundStyle(Theme.Color.appTextSecondary)
                         .kerning(0.6)
+                        // Four tiles in one of two columns: "FOLLOWERS" stays one word, a touch smaller where it has to be.
+                        .lineLimit(WideLayout.isBigScreen ? 1 : nil)
+                        .minimumScaleFactor(WideLayout.isBigScreen ? 0.7 : 1)
                     Text(cell.value)
                         .font(.system(size: 18, weight: .bold))
                         .foregroundStyle(Theme.Color.appText)
@@ -1192,6 +1198,8 @@ public struct AudienceProfileView: View {
 
     private func tierStackedBar(_ breakdown: TierBreakdownContent) -> some View {
         let segments = breakdown.segments
+        // The gaps come off the bar's width, so it ends at the card's margin (a phone's runs 2 pt over for each).
+        let gaps = WideLayout.isBigScreen ? CGFloat(max(segments.count - 1, 0)) * 2 : 0
 
         return VStack(alignment: .leading, spacing: 6) {
             Text("Audience by tier")
@@ -1200,7 +1208,7 @@ public struct AudienceProfileView: View {
             GeometryReader { geo in
                 HStack(spacing: 2) {
                     ForEach(segments, id: \.id) { segment in
-                        tierSegmentBar(segment, total: breakdown.total, availableWidth: geo.size.width)
+                        tierSegmentBar(segment, total: breakdown.total, availableWidth: max(geo.size.width - gaps, 0))
                     }
                 }
                 .frame(height: 14)

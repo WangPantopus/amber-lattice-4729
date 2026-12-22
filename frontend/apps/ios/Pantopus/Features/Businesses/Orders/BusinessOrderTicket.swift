@@ -297,6 +297,7 @@ struct BusinessOrderTicket: View {
                                 .padding(.horizontal, 14)
                                 .frame(minHeight: 40)
                                 .background(Capsule().fill(on ? Theme.Color.businessSolid : Theme.Color.appSurfaceSunken))
+                                .pointerLift(cornerRadius: Radii.pill)
                                 .hitArea(vertical: 2)
                         }
                         .buttonStyle(.plain)
@@ -322,6 +323,7 @@ struct BusinessOrderTicket: View {
             .padding(.vertical, Spacing.s2)
             .frame(maxWidth: .infinity, minHeight: 54)
             .background(fill, in: RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
+            .pointerLift()
         }
         .buttonStyle(.plain)
         .accessibilityLabel(title)
@@ -334,6 +336,7 @@ struct BusinessOrderTicket: View {
                 .foregroundStyle(ink)
                 .frame(minHeight: 44)
                 .contentShape(Rectangle())
+                .pointerHighlightsWords()
         }
         .buttonStyle(.plain)
     }

@@ -41,8 +41,9 @@ struct ListingComposeSnapReviewStep: View {
             maxSelectionCount: max(1, remainingSlots),
             matching: .images
         )
-        .onChange(of: photosPickerSelection) { _, newItems in
-            handleLibraryPicks(newItems)
+        .onChange(of: photosPickerSelection) { lastItems, newItems in
+            // Opened again while photos come in, the library still has them chosen: they aren't taken twice.
+            handleLibraryPicks(newItems.filter { !lastItems.contains($0) })
         }
         SuggestionsBanner(
             aiApplied: viewModel.aiDraftApplied,
@@ -57,6 +58,7 @@ struct ListingComposeSnapReviewStep: View {
 
     private func handleLibraryPicks(_ items: [PhotosPickerItem]) {
         guard !items.isEmpty else { return }
+        viewModel.picksLoading += 1
         Task {
             var loaded: [Data] = []
             for item in items.prefix(remainingSlots) {
@@ -68,6 +70,7 @@ struct ListingComposeSnapReviewStep: View {
             let images = loaded
             await MainActor.run {
                 viewModel.addLibraryPhotos(images)
+                viewModel.picksLoading -= 1
                 photosPickerSelection = []
             }
         }

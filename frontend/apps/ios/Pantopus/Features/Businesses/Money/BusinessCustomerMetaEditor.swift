@@ -53,6 +53,9 @@ struct BusinessCustomerMetaEditor: View {
         // On a big screen the menu and the list are one tap away: they ask before typing here is dropped.
         .swipeBackDisabled(WideLayout.isBigScreen && canEdit && holdsTyping)
         .hasUnsavedChanges(canEdit && holdsTyping)
+        .sendsOnCommandReturn("Save tags & note", enabled: canEdit && canSave, isSending: viewModel.isSavingMeta) {
+            Task { await save() }
+        }
     }
 
     // MARK: - Read-only
@@ -94,6 +97,7 @@ struct BusinessCustomerMetaEditor: View {
                         .padding(.vertical, 6)
                         .background(Theme.Color.businessBg)
                         .clipShape(Capsule())
+                        .pointerLift(cornerRadius: Radii.pill)
                         .frame(minHeight: 44)
                         .contentShape(Rectangle())
                     }
@@ -127,7 +131,7 @@ struct BusinessCustomerMetaEditor: View {
         PrimaryButton(
             title: "Save tags & note",
             isLoading: viewModel.isSavingMeta,
-            isEnabled: isDirty && note.count <= Model.maxNoteLength
+            isEnabled: canSave
         ) { await save() }
             .accessibilityIdentifier("customerHistory.saveMeta")
     }
@@ -146,6 +150,7 @@ struct BusinessCustomerMetaEditor: View {
                         .padding(.horizontal, Spacing.s3)
                         .padding(.vertical, 6)
                         .overlay(Capsule().stroke(Theme.Color.appBorderStrong, lineWidth: 1))
+                        .pointerHighlight(cornerRadius: Radii.pill)
                         .frame(minHeight: 44)
                         .contentShape(Rectangle())
                     }
@@ -180,6 +185,7 @@ struct BusinessCustomerMetaEditor: View {
                     .foregroundStyle(cleaned == nil ? Theme.Color.appTextMuted : Theme.Color.business)
                     .frame(minWidth: 44, minHeight: 44)
                     .contentShape(Rectangle())
+                    .pointerHighlight(cornerRadius: Radii.md)
             }
             .buttonStyle(.plain)
             .disabled(cleaned == nil)
@@ -223,6 +229,10 @@ struct BusinessCustomerMetaEditor: View {
     private var isDirty: Bool {
         let saved = viewModel.customer
         return tags != saved.tags || note.trimmingCharacters(in: .whitespacesAndNewlines) != (saved.privateNote ?? "")
+    }
+
+    private var canSave: Bool {
+        isDirty && note.count <= Model.maxNoteLength
     }
 
     /// Something here isn't saved, a tag typed and not added included. Nothing is until the fields are filled.

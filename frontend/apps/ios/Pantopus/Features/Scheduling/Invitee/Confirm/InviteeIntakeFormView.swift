@@ -58,7 +58,7 @@ struct InviteeIntakeFormView: View {
         case .ready:
             formScroll
         case let .unavailable(title, message):
-            unavailableScroll(title: title, message: message)
+            unavailable(title: title, message: message)
         case let .error(message):
             errorState(message)
         }
@@ -456,11 +456,21 @@ struct InviteeIntakeFormView: View {
 
     // MARK: - Banners / calm states
 
-    private func unavailableScroll(title: String, message: String) -> some View {
-        ScrollView {
-            DiscoveryNotice(icon: .pause, title: title, message: message)
-                .padding(.horizontal, 13)
-                .padding(.top, Spacing.s5)
+    @ViewBuilder
+    private func unavailable(title: String, message: String) -> some View {
+        let notice = DiscoveryNotice(icon: .pause, title: title, message: message)
+        if WideLayout.isBigScreen {
+            // The page has nothing else: a card in its middle, clear of the half-folded Duo's crease.
+            notice
+                .frame(maxWidth: 480)
+                .padding(Spacing.s4)
+                .centeredClearOfFold()
+        } else {
+            ScrollView {
+                notice
+                    .padding(.horizontal, 13)
+                    .padding(.top, Spacing.s5)
+            }
         }
     }
 

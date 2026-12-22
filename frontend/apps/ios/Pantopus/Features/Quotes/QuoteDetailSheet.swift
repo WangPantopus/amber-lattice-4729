@@ -57,6 +57,7 @@ struct QuoteDetailSheet: View {
                 }
                 .frame(idealHeight: cardHeight)
                 .presentationDetentsFittingContentOnIPad([.large], dragIndicator: .visible)
+                .closesOnEscape("Done", perform: onClose)
             }
         }
         .accessibilityIdentifier("quoteDetail")

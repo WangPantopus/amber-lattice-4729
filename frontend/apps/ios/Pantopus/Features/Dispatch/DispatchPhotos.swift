@@ -31,8 +31,15 @@ final class DispatchPhotoTray {
     }
 
     private(set) var photos: [Photo] = []
-    private(set) var isSending = false
+    private var isUploading = false
+    /// Photos dropped in are on their way here (`takesDroppedPhotos(into:)`).
+    fileprivate var isReceiving = false
     var problem: String?
+
+    /// Photos are on their way: what sends the ids waits for them.
+    var isSending: Bool {
+        isUploading || isReceiving
+    }
 
     /// The ids of the photos that went up, in order.
     var fileIds: [String] {
@@ -45,11 +52,22 @@ final class DispatchPhotoTray {
 
     func add(_ items: [PhotosPickerItem]) async {
         guard !items.isEmpty, !isSending else { return }
-        isSending = true
-        defer { isSending = false }
+        isUploading = true
+        await send(items.count) { try? await items[$0].loadTransferable(type: Data.self) }
+    }
+
+    fileprivate func add(dropped: [DroppedPhoto]) {
+        guard !dropped.isEmpty, !isUploading else { return }
+        isUploading = true
+        Task { await send(dropped.count) { dropped[$0].data } }
+    }
+
+    /// Picked or dropped, each photo goes the same way: small enough to send, up, and in the tray.
+    private func send(_ count: Int, _ read: (Int) async -> Data?) async {
+        defer { isUploading = false }
         problem = nil
-        for item in items.prefix(room) {
-            guard let data = try? await item.loadTransferable(type: Data.self),
+        for index in 0..<min(count, room) {
+            guard let data = await read(index),
                   let jpeg = PlanPhotoPrep.jpeg(from: data), let preview = UIImage(data: jpeg) else {
                 problem = "That picture couldn't be read."
                 continue
@@ -70,6 +88,17 @@ final class DispatchPhotoTray {
 
     func remove(_ id: UUID) {
         photos.removeAll { $0.id == id }
+    }
+}
+
+extension View {
+    /// Photos dragged onto this page go into its tray, as picked ones do. On the whole sheet or panel the tray is in.
+    func takesDroppedPhotos(into tray: DispatchPhotoTray, enabled: Bool = true) -> some View {
+        acceptsDroppedPhotos(
+            limit: tray.room,
+            enabled: enabled && !tray.isSending,
+            isLoading: Binding(get: { tray.isReceiving }, set: { tray.isReceiving = $0 })
+        ) { tray.add(dropped: $0) }
     }
 }
 
@@ -142,6 +171,7 @@ struct DispatchPhotoTrayView: View {
                     Icon(.x, size: 12, strokeWidth: 2.6, color: Theme.Color.appTextInverse)
                         .frame(width: 22, height: 22)
                         .background(Circle().fill(Theme.Color.appText.opacity(0.7)))
+                        .pointerLift(cornerRadius: Radii.pill)
                         .hitArea(horizontal: 11, vertical: 11)
                 }
                 .buttonStyle(.plain)
@@ -201,20 +231,30 @@ struct DispatchDoneSheet: View {
                     Button("Not yet", action: onClose)
                 }
                 ToolbarItem(placement: .topBarTrailing) {
-                    Button("Send") {
-                        Task {
-                            await model.reportDone(notes: note, mediaFileIds: tray.fileIds)
-                            onClose()
-                        }
-                    }
-                    .disabled(tray.isSending || model.working != nil)
-                    .accessibilityIdentifier("dispatch.done.send")
+                    Button("Send", action: send)
+                        .disabled(tray.isSending || model.working != nil)
+                        .accessibilityIdentifier("dispatch.done.send")
                 }
             }
         }
         .quoteCardHeight(height)
         // Page-wide on an iPad and only as tall as its two parts. Phones keep their sheet.
         .presentationSizingPageFittedOnIPad([.large], dragIndicator: .visible)
+        // "Not yet" drops the note and the photos without asking, so Esc does it only while there are none.
+        .closesOnEscape(
+            "Not yet",
+            enabled: note.isEmpty && tray.photos.isEmpty && !tray.isSending && model.working == nil,
+            perform: onClose
+        )
+        .sendsOnCommandReturn(enabled: !tray.isSending, isSending: model.working != nil, perform: send)
+        .takesDroppedPhotos(into: tray, enabled: model.working == nil)
+    }
+
+    private func send() {
+        Task {
+            await model.reportDone(notes: note, mediaFileIds: tray.fileIds)
+            onClose()
+        }
     }
 
     private var askedToConfirm: some View {
@@ -248,5 +288,6 @@ private struct DispatchAddPhotosLabel: View {
         }
         .frame(minHeight: 44)
         .contentShape(Rectangle())
+        .pointerHighlightsWords()
     }
 }

@@ -1129,7 +1129,7 @@ struct OwnerSectionHeader: View {
             Spacer()
             if let actionLabel {
                 if let onAction {
-                    Button { onAction() } label: { actionContent(actionLabel) }
+                    Button { onAction() } label: { actionContent(actionLabel).pointerHighlight(outset: Spacing.s2) }
                         .buttonStyle(.plain)
                         .accessibilityIdentifier("businessOwner.section.\(title).action")
                 } else {
@@ -1168,7 +1168,7 @@ struct ManageServicesList: View {
     var body: some View {
         VStack(spacing: Spacing.s0) {
             ForEach(Array(shown.enumerated()), id: \.element.id) { index, service in
-                Button { onManage() } label: { row(service) }
+                Button { onManage() } label: { row(service).pointerRowHover() }
                     .buttonStyle(.plain)
                 if index < shown.count - 1 {
                     Rectangle()
@@ -1233,6 +1233,7 @@ struct ManageServicesList: View {
                 .frame(maxWidth: .infinity)
                 .padding(.vertical, 11)
                 .contentShape(Rectangle())
+                .pointerRowHover()
         }
         .buttonStyle(.plain)
         .accessibilityIdentifier("businessOwner.seeAllServices")
@@ -1249,6 +1250,7 @@ struct ManageServicesList: View {
             .frame(maxWidth: .infinity)
             .padding(.vertical, 11)
             .contentShape(Rectangle())
+            .pointerRowHover()
         }
         .buttonStyle(.plain)
         .accessibilityIdentifier("businessOwner.addService")
@@ -1336,6 +1338,7 @@ struct PagesSummaryRow: View {
             .padding(.horizontal, 14)
             .padding(.vertical, Spacing.s3)
             .contentShape(Rectangle())
+            .pointerRowHover()
         }
         .buttonStyle(.plain)
         .background(Theme.Color.appSurface)
@@ -1380,6 +1383,7 @@ struct TeamSummaryRow: View {
             .padding(.horizontal, 14)
             .padding(.vertical, Spacing.s3)
             .contentShape(Rectangle())
+            .pointerRowHover()
         }
         .buttonStyle(.plain)
         .background(Theme.Color.appSurface)
@@ -1410,6 +1414,7 @@ struct OwnerDock: View {
                             .stroke(Theme.Color.appBorder, lineWidth: 1)
                     )
                     .clipShape(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
+                    .pointerLift()
             }
             .buttonStyle(.plain)
             .accessibilityIdentifier("businessOwner.previewAction")
@@ -1419,6 +1424,7 @@ struct OwnerDock: View {
                     dockLabel(icon: .edit2, title: "Edit page", tint: Theme.Color.appTextInverse, bold: true)
                         .background(Theme.Color.businessSolid)
                         .clipShape(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
+                        .pointerLift()
                 }
                 .buttonStyle(.plain)
                 .accessibilityIdentifier("businessOwner.editPage")

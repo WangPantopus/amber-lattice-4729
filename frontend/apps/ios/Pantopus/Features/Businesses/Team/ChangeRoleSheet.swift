@@ -76,6 +76,7 @@ public struct ChangeRoleSheet: View {
             }
         }
         .accessibilityIdentifier("businessTeam.changeRoleSheet")
+        .closesOnEscape("Cancel") { dismiss() }
         .frame(idealHeight: cardHeight)
         .presentationDetentsFittingContentOnIPad([.large])
     }
@@ -128,6 +129,7 @@ private struct RolePresetTile: View {
                     .stroke(Theme.Color.appBorder, lineWidth: 1)
             )
             .clipShape(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
+            .pointerCardHover()
         }
         .buttonStyle(.plain)
         .accessibilityIdentifier("businessTeam.rolePreset.\(preset.key)")

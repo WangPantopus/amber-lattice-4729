@@ -56,8 +56,11 @@ struct PlanPlaceRow: View {
                         .frame(width: 44, height: 44)
                         .overlay(Icon(Self.icon(for: place), size: 22, color: isOn ? kind.color : Theme.Color.appTextStrong))
                     VStack(alignment: .leading, spacing: 1) {
-                        Text(place.name).planFont(.rowTitle).foregroundStyle(Theme.Color.appText).lineLimit(1)
-                        Text(subtitle).planFont(.footnote).foregroundStyle(Theme.Color.appTextSecondary).lineLimit(1)
+                        Group {
+                            Text(place.name).planFont(.rowTitle).foregroundStyle(Theme.Color.appText)
+                            Text(subtitle).planFont(.footnote).foregroundStyle(Theme.Color.appTextSecondary)
+                        }
+                        .lineLimit(WideLayout.isBigScreen ? 2 : 1)
                         if let why = place.why {
                             HStack(alignment: .firstTextBaseline, spacing: 5) {
                                 Icon(.sparkles, size: 12, color: Theme.Color.primaryInk)

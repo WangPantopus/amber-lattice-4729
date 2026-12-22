@@ -57,6 +57,7 @@ struct PlanScreen: View {
                 errorState(message)
             }
         }
+        .planHeaderFits()
         .toolbar(.hidden, for: .navigationBar)
         .background(Theme.Color.appBg)
         // Opens out of its card on the Plans map; drag it down to close it back in.
@@ -160,19 +161,7 @@ struct PlanScreen: View {
     private func planScroll(_ card: PlanCardDTO) -> some View {
         PlanBringScroll { // a ScrollView that "See what to bring" can scroll to the bring card
             VStack(spacing: 0) {
-                ZStack(alignment: .bottomLeading) {
-                    PlanHeaderMap(
-                        card: card,
-                        // A cancelled or ended plan shows its area again: no one should head there.
-                        place: viewModel.mode == .closed ? nil : viewModel.plan?.place,
-                        isHosting: viewModel.mode == .hosting,
-                        revealToken: viewModel.revealToken
-                    )
-                    // J1/J2 promise the place; J5/J6 carry no chip (the boards).
-                    PlanHeaderChip(card: card, place: viewModel.plan?.place, mode: viewModel.mode)
-                        .padding(.leading, Spacing.s4)
-                        .padding(.bottom, 34)
-                }
+                PlanHeader(card: card, viewModel: viewModel)
                 PlanScreenSections(
                     viewModel: viewModel,
                     onOpenHost: { open(.profile(userId: $0)) },
@@ -286,7 +275,7 @@ struct PlanScreen: View {
 
     private var loading: some View {
         VStack(alignment: .leading, spacing: Spacing.s4) {
-            Shimmer(width: nil, height: PlanHeaderMap.height, cornerRadius: 0)
+            PlanHeaderShimmer()
             VStack(alignment: .leading, spacing: Spacing.s3) {
                 Shimmer(width: 120, height: 30, cornerRadius: Radii.pill)
                 Shimmer(width: 280, height: 28, cornerRadius: Radii.xs)

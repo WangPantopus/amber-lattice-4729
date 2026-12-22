@@ -110,10 +110,17 @@ struct PlaceLaunchView: View {
     @State private var record: HomeRecordLookup?
     @FocusState private var addressFocused: Bool
     @Environment(\.readableColumnWidth) private var columnWidth
+    /// The page's room on a big screen; a phone's isn't read.
+    @State private var width: CGFloat = 0
 
     /// The narrowest screen that holds the form and its example side by side inside the page's margins.
     private static let twoColumns = PlaceColumnsSplit.minimumWidth + 2 * margin
     private static let margin: CGFloat = 24
+
+    /// Place's narrower margins where only they leave room for both: an iPad mini held upright (744 pt).
+    private var margin: CGFloat {
+        width >= PlaceColumnsSplit.minimumScreenWidth && width < Self.twoColumns ? Spacing.s4 : Self.margin
+    }
 
     var body: some View {
         ZStack {
@@ -252,10 +259,13 @@ struct PlaceLaunchView: View {
 
             ScrollView(showsIndicators: false) {
                 heroBody
-                    .padding(.horizontal, Self.margin)
+                    .padding(.horizontal, margin)
                     .padding(.top, embedded == nil ? Spacing.s8 : Spacing.s4)
                     .padding(.bottom, Spacing.s6)
             }
+            .onGeometryChange(for: CGFloat.self) { [isBig = WideLayout.isBigScreen] room in
+                isBig ? room.size.width : 0
+            } action: { width = $0 }
             .scrollDismissesKeyboard(.interactively)
         }
     }
