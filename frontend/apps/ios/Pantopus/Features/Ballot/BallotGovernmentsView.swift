@@ -206,6 +206,7 @@ struct BallotGovernmentsView: View {
                         .padding(.vertical, 10)
                         .padding(.leading, Spacing.s3)
                         .pointerHighlight(cornerRadius: Radii.md)
+                        .mailTapReach(horizontal: Spacing.s1, vertical: Spacing.s1)
                 }
                 .buttonStyle(.plain)
                 .accessibilityIdentifier("ballot.governments.close")

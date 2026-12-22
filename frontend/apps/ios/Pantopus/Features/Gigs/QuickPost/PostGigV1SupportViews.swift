@@ -472,6 +472,7 @@ struct PostGigV1ItemsField: View {
                         .frame(width: 28, height: 28)
                         .pointerClickArea()
                         .pointerHighlight(cornerRadius: Radii.md)
+                        .mailTapReach(horizontal: Spacing.s2, vertical: Spacing.s2)
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel("Remove item")
