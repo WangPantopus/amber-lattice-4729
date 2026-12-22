@@ -101,6 +101,9 @@ public struct MailDayView: View {
                             returned: viewModel.returnedCount,
                             remaining: viewModel.remaining
                         ) { Task { await viewModel.finishDay() } }
+                            .sendsOnCommandReturn("Finish day", enabled: viewModel.canFinishDay) {
+                                Task { await viewModel.finishDay() }
+                            }
                     )
                 }
             )
