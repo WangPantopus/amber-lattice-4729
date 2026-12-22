@@ -3,11 +3,11 @@
 //  Pantopus
 //
 //  The Send sheet in two columns where it is wide enough (page-sized on an
-//  iPad, the open iPhone Duo held sideways): the form on the left, and on the
-//  right the invoice or pay-link as the customer gets it, filling in as the
-//  form does, over the fees and Send. A QR takes the left side, bigger, with
-//  its link and actions on the right. On a phone each is one column, in the
-//  same order, without the preview.
+//  iPad): the form on the left, and on the right the invoice or pay-link as
+//  the customer gets it, filling in as the form does, over the fees and Send.
+//  A QR takes the left side, bigger, with its link and actions on the right.
+//  On a phone, and in the narrower sheet of the open iPhone Duo, each is one
+//  column, in the same order, without the preview.
 //
 
 import SwiftUI
