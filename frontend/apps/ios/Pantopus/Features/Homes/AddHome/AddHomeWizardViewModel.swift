@@ -181,7 +181,7 @@ final class AddHomeWizardViewModel: WizardModel {
     /// Rico address still types in full: picking is never required.
     let manualStreetSuggestions: AddressSuggestions
     /// Nearby first: the person's own home's point, when they have one.
-    private var searchArea: (latitude: Double, longitude: Double)?
+    private(set) var searchArea: (latitude: Double, longitude: Double)?
 
     // MARK: - Two steps (FASTVERIFY, `home_short_add`)
 
