@@ -110,7 +110,6 @@ import {
   CONTACT_CHOICES,
   eventTimeError,
   kindHint,
-  kindName,
   kindPill,
   purposeOf,
   EXPLORE_KINDS,
@@ -119,6 +118,7 @@ import {
   STUDIO_KINDS,
   type StudioKind,
 } from './postKinds';
+import { kindNameOf as kindName } from '../pulse/kindNames';
 import { offerHomePrompt } from '@/components/reinvented/HomePrompt';
 import './studio.css';
 
@@ -1630,7 +1630,7 @@ export default function Studio({
           ? {
               latitude: at.latitude,
               longitude: at.longitude,
-              ...(placeName ? { locationName: placeName } : {}),
+              ...(sentPlace ? { locationName: sentPlace } : {}),
               ...(placement === 'place' && venue.startsWith('osm:') ? { geocodePlaceId: venue } : {}),
               ...(fromAlbum
                 ? { mediaLocations: [{ latitude: fromAlbum.latitude!, longitude: fromAlbum.longitude!, capturedAt: fromAlbum.capturedAt }] }
@@ -1844,8 +1844,8 @@ export default function Studio({
       mediaFiles: handed,
       // Only a place the person picked travels: where the phone is stays with the composer's own place rules.
       location:
-        at && placeName
-          ? { ...at, locationName: placeName, source: 'search', ...(venue.startsWith('osm:') ? { geocodePlaceId: venue } : {}) }
+        at && pinnedPlace
+          ? { ...at, locationName: pinnedPlace, source: 'search', ...(venue.startsWith('osm:') ? { geocodePlaceId: venue } : {}) }
           : null,
       // Who it goes to as it stands here: with no location that is friends only, whatever was picked before.
       audience: noPlace ? 'connections' : audience,
@@ -2009,6 +2009,22 @@ export default function Studio({
       : area || underPenName
         ? p?.area?.label || p?.area_label
         : p?.place_label;
+  // The place name that goes out with a "+ Ask / Kind" post (Pulse step 1, A9): what the author picked by name, else a
+  // name that can't point at a home. The screen above may say more than others are told: at home, with only the area
+  // shown, under a made-up name and on a plain street (someone who never set a Home may be standing in it) it is the town.
+  // Never an automatic name with a number in it, nor a stand-in for one.
+  // "Pin it at a place": the one picked by name, or the one the Studio suggests, which away from home the author agreed to. The
+  // choice can still stand after a new location fix at home, where the suggestion is only the venue beside it.
+  const pinnedPlace =
+    placement === 'place'
+      ? (venue && (p?.places.find((v) => v.key === venue)?.label || nearby.find((v) => v.place_id === venue)?.name)) || (p?.at_home ? null : p?.place?.label) || null
+      : null;
+  const sentPlace = (() => {
+    if (pinnedPlace) return pinnedPlace;
+    const town = p?.area?.label || p?.area_label;
+    const name = (p?.at_home || area || underPenName || p?.places?.[0]?.key === 'street' ? town : p?.place_label)?.trim();
+    return name && !/\d/.test(name) && !/^(nearby|near you|this area|your (home|location)|selected location|finding place…?)$/i.test(name) ? name : null;
+  })();
   // The pill's place line (lead, 2026-11-27 00:40): an exact pin on the home reads "Your home", with today's warning
   // under it every time; the area reads "Area · <town>".
   const placeLine = noPlace
@@ -3489,7 +3505,7 @@ export default function Studio({
                             {kindName(postKind)}
                             <button
                               type="button"
-                              aria-label={`Keep it a Moment, not a ${kindName(postKind).toLowerCase()}`}
+                              aria-label={`Keep it a Moment, not ${postKind === 'event' || postKind === 'local_update' ? 'an' : 'a'} ${kindName(postKind).toLowerCase()}`}
                               disabled={!!busy}
                               onClick={() => setKind(null)}
                             >
@@ -3536,7 +3552,7 @@ export default function Studio({
                                 setKindMenu(false);
                               }}
                             >
-                              <strong>{k.name}</strong>
+                              <strong>{kindName(k.kind)}</strong>
                               <span>{k.hint}</span>
                             </button>
                           ))}

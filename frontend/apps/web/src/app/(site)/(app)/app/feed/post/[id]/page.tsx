@@ -24,6 +24,8 @@ import {
 import { PostReactionBar, reactedPostPatch, reactionFieldsOf, serverReactionPatch } from '@/components/feed/PostReactions';
 import { hasSignals, PostSignalBar } from '@/components/reinvented/signals/PostSignals';
 import { usePostPageCover, usePostPagePicture } from '@/components/reinvented/pulse/PostPageLayers';
+import { headsUpLine, kindOf } from '@/components/reinvented/pulse/kindNames';
+import { useReinventedOn } from '@/components/reinvented/pulse/useReinventedOn';
 import { getErrorMessage, chosenUsername } from '@pantopus/utils';
 import Image from 'next/image';
 import Link from 'next/link';
@@ -347,6 +349,7 @@ export default function PostDetailPage() {
       await api.posts.solvePost(post.id);
       const now = new Date().toISOString();
       setPost((p: Post | null) => (p ? { ...p, state: 'solved', solved_at: now, resolved_at: now } : p));
+      patchPostInFeedCaches(queryClient, post.id, { state: 'solved', solved_at: now, resolved_at: now });
       showToast('Marked as solved');
     } catch {
       showToast('Failed to resolve');
@@ -394,6 +397,9 @@ export default function PostDetailPage() {
   // ─── Derived ───────────────────────────────────────────────
   const config = getPostTypeConfig(post?.post_type || 'general');
   const TypeIcon = getTypeIcon(post?.post_type || 'general');
+  // The new Pulse's one name for each kind while the switch is on for the reader; off, today's. (This page is signed in
+  // only: a signed-out visitor gets the public page, proxy.ts.)
+  const newNames = useReinventedOn(false);
   const isEvent = postReaction(post?.post_type) === 'going';
   const quoted = readQuotedPost(post?.quoted_post);
   const isOwn = post?.user_id === user?.id;
@@ -524,7 +530,7 @@ export default function PostDetailPage() {
               } as CSSProperties}
             >
               <TypeIcon className="w-3.5 h-3.5" />
-              {config.label}
+              {newNames ? kindOf(post) : config.label}
             </span>
             <span className="text-[10px] text-app-muted">{timeAgo(post.created_at)}</span>
             {post.is_edited && (
@@ -542,7 +548,7 @@ export default function PostDetailPage() {
             <div className="flex items-center gap-2 px-5 py-2.5 bg-red-50 border-b border-red-100">
               <span className="text-xs">🚨</span>
               <span className="text-xs font-bold text-red-700 uppercase tracking-wide">
-                Safety Alert{post.safety_alert_kind ? ` · ${post.safety_alert_kind}` : ''}
+                {newNames ? headsUpLine(post.safety_alert_kind) : `Safety Alert${post.safety_alert_kind ? ` · ${post.safety_alert_kind}` : ''}`}
               </span>
             </div>
           )}

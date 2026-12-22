@@ -317,6 +317,7 @@ function AppShellInner({ children, publicPage = false }: { children: React.React
   const showBusinessTabs = isMobile && isBusinessContext && !hidesMobileTabs(pathname);
   // A conversation on a phone is exactly the window the browser shows: only its
   // thread scrolls, so the page can't slide its header under the top bar.
+  const phoneConversation = isMobile && isConversation(pathname);
   const isMomentsPage = pathname === '/app/moments' || pathname.startsWith('/app/moments/');
   // Pulse, reinvented (phase 1): while its switch is on for the person, /app/feed is the one Pulse tab, a list over a
   // map that fills the window like the Moments map. The feed page reads the switch itself; this shares its answer.
@@ -328,7 +329,7 @@ function AppShellInner({ children, publicPage = false }: { children: React.React
   const mapScreen = reinventedPulse || businessMap;
   const isMapWorkspace = isMomentsPage || pathname === '/app/plans' || mapScreen;
   const pulseOwnsTop = mapScreen && isMobile;
-  const fillsWindow = isMapWorkspace || (isMobile && isConversation(pathname));
+  const fillsWindow = isMapWorkspace || phoneConversation;
   // Today and Pulse (today's; the new Pulse draws its own top, with the + the founder chose): "+" (Create or ask) beside
   // Messages, next to the search that is already in the bar (navigation simplification, spec 2.1).
   const createInBar = (pathname === '/app/today' || pathname === '/app/hub/today' || pathname === '/app/feed') && !mapScreen;
@@ -579,7 +580,10 @@ function AppShellInner({ children, publicPage = false }: { children: React.React
   // draws the sidebar's empty frame at the full shell's width (64 px on tablets,
   // 240 px on desktops, 64 px if collapsed there), so nothing moves at the switch.
   const offlineNotice = !isOnline && (
-    <div role="status" className="sticky top-14 z-40 flex items-center justify-center gap-2 bg-amber-500/95 px-3 py-1.5 text-xs font-semibold text-white">
+    // It sticks to the window, below the top bar. On a page that fills the window (a conversation on a phone, the map
+    // pages) it sticks to <main> instead, whose padding already clears the top bar: top-14 there put it over the
+    // page's own controls.
+    <div role="status" className={`sticky ${fillsWindow ? 'top-0' : 'top-14'} z-40 flex items-center justify-center gap-2 bg-amber-500/95 px-3 py-1.5 text-xs font-semibold text-white`}>
       <WifiOff className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
       <span>You&apos;re offline. Pantopus will refresh when you reconnect.</span>
     </div>
