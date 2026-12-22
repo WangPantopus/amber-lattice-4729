@@ -158,16 +158,19 @@ function keptSize(account: string | null): Rest | null {
   }
 }
 
-/** The first row in view, and how far it stands below the list's top edge. */
-function firstRow(list: HTMLElement | null): { key: string; top: number } | null {
-  if (!list) return null;
-  const edge = list.getBoundingClientRect().top;
+/** The rows in view, first to last, and how far each stands below the list's top edge. */
+function rowsInView(list: HTMLElement | null): { key: string; top: number }[] {
+  if (!list) return [];
+  const { top: edge, bottom } = list.getBoundingClientRect();
+  const rows: { key: string; top: number }[] = [];
   for (const row of list.querySelectorAll<HTMLElement>('[data-row]')) {
     const box = row.getBoundingClientRect();
-    if (box.bottom > edge + 1) return { key: row.dataset.row!, top: box.top - edge };
+    if (box.top > bottom) break;
+    if (box.bottom > edge + 1) rows.push({ key: row.dataset.row!, top: box.top - edge });
   }
-  return null;
+  return rows;
 }
+const firstRow = (list: HTMLElement | null) => rowsInView(list)[0] ?? null;
 
 /** How many more pages are read to find a row: a pin's, or the one to keep in view as the list opens. */
 const SEEK_PAGES = 3;
@@ -1330,11 +1333,13 @@ export default function ReinventedPulse() {
   swapNow.current = () => {
     const box = scroller.current;
     if (!opening || !wholeRows || !box) return;
-    const at = firstRow(box);
+    const rows = rowsInView(box);
     // The same row in the whole list, or the tile a person's Moments are stacked under there.
-    const [type, id] = [at?.key.slice(0, at.key.indexOf(':')), at?.key.slice(at.key.indexOf(':') + 1)];
-    const there = at && wholeRows.items.find((it) => it.type === type && (it.id === id || (type === 'moment' && wholeRows.bursts.get(it.id)?.includes(id!))));
-    if (at && !there && hasNextPage && !isFetchNextPageError && openedPages.current < SEEK_PAGES) {
+    const thereOf = (key: string) => {
+      const [type, id] = [key.slice(0, key.indexOf(':')), key.slice(key.indexOf(':') + 1)];
+      return wholeRows.items.find((it) => it.type === type && (it.id === id || (type === 'moment' && wholeRows.bursts.get(it.id)?.includes(id))));
+    };
+    if (rows.length && !thereOf(rows[0].key) && hasNextPage && !isFetchNextPageError && openedPages.current < SEEK_PAGES) {
       if (!isFetchingNextPage) {
         openedPages.current += 1;
         void fetchNextPage();
@@ -1343,7 +1348,9 @@ export default function ReinventedPulse() {
     }
     const ranOut = box.scrollTop + box.clientHeight >= box.scrollHeight - 2;
     if (!ranOut && (touching.current || Date.now() - lastMove.current < 120)) return;
-    swapTo.current = there && at ? { key: `${there.type}:${there.id}`, top: at.top } : 'top';
+    // A row the whole list doesn't hold (a connection's post, which only the map shows): the next one in view that it does.
+    const kept = rows.map((row) => ({ there: thereOf(row.key), top: row.top })).find((row) => row.there);
+    swapTo.current = kept?.there ? { key: `${kept.there.type}:${kept.there.id}`, top: kept.top } : 'top';
     setOpening(null);
   };
   const openedPages = useRef(0);
