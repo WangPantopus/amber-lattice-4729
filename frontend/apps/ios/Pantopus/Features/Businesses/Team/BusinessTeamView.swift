@@ -264,6 +264,8 @@ public struct BusinessTeamView: View {
             .padding(Spacing.s4)
             .padding(.bottom, Spacing.s16)
         }
+        // A menu left open where the cards have their ••• doesn't come back with it.
+        .onChange(of: beside) { overflowTarget = nil }
     }
 
     private func openBeside(_ row: BusinessTeamMemberRow) {
@@ -598,7 +600,7 @@ struct TeamAvatar: View {
                 Icon(icon, size: 16, color: Theme.Color.appTextInverse)
             } else {
                 Text(initials)
-                    .font(.system(size: 13, weight: .bold))
+                    .font(.system(size: size * 0.325, weight: .bold))
                     .foregroundStyle(Theme.Color.appTextInverse)
             }
             AvatarPhoto(url: imageURL)

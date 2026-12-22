@@ -94,6 +94,9 @@ public final class BusinessTeamViewModel {
     private var members: [BusinessTeamMemberDTO] = []
     private var pendingSeats: [BusinessSeatDTO] = []
     private var loadedOnce = false
+    /// Grows whenever what a teammate may do can have changed: the team was read again, or a role was sent. The same role
+    /// again counts too: the server then clears what was switched by hand.
+    private(set) var rightsRead = 0
 
     init(
         businessId: String,
@@ -187,6 +190,7 @@ public final class BusinessTeamViewModel {
             }
 
             loadedOnce = true
+            rightsRead += 1
             applyState()
         } catch {
             state = .error(
@@ -236,13 +240,16 @@ public final class BusinessTeamViewModel {
 
     /// Update the role only after the server accepts the change.
     public func changeRole(userId: String, preset: BusinessRolePresetDTO) async {
-        guard await mutate(
+        let took = await mutate(
             BusinessTeamEndpoints.changeRole(
                 businessId: businessId,
                 userId: userId,
                 request: BusinessChangeRoleRequest(presetKey: preset.key)
             ), failure: "Couldn't confirm the role change."
-        ) else { return }
+        )
+        // Without an answer too: it may have gone through, or part of the way.
+        rightsRead += 1
+        guard took else { return }
         members = members.map { member in
             guard member.user?.id == userId else { return member }
             return BusinessTeamMemberDTO(
@@ -288,40 +295,6 @@ public final class BusinessTeamViewModel {
             return true
         } catch {
             mutationError = "\(failure) \((error as? APIError)?.errorDescription ?? "Please try again.") Refresh to check the latest state."
-            return false
-        }
-    }
-
-    // MARK: - Permissions (Manage permissions sheet)
-
-    /// Fetch the effective permission set for one member.
-    public func memberPermissions(userId: String) async -> BusinessPermissionLoadResult {
-        do {
-            let response: BusinessMemberPermissionsResponse = try await api.request(
-                BusinessTeamEndpoints.memberPermissions(businessId: businessId, userId: userId)
-            )
-            return .success(response.permissions)
-        } catch {
-            return .failure(
-                BusinessPermissionsLoadError(
-                    message: (error as? APIError)?.errorDescription ?? "Couldn't load permissions."
-                )
-            )
-        }
-    }
-
-    /// Toggle one scoped permission for a member. Returns true on success.
-    public func togglePermission(userId: String, permission: String, allowed: Bool) async -> Bool {
-        do {
-            let _: EmptyResponse = try await api.request(
-                BusinessTeamEndpoints.togglePermission(
-                    businessId: businessId,
-                    userId: userId,
-                    request: BusinessTogglePermissionRequest(permission: permission, allowed: allowed)
-                )
-            )
-            return true
-        } catch {
             return false
         }
     }
@@ -436,11 +409,58 @@ public final class BusinessTeamViewModel {
     }
 }
 
+// MARK: - Permissions (Manage permissions sheet)
+
+public extension BusinessTeamViewModel {
+    /// Fetch the effective permission set for one member.
+    func memberPermissions(userId: String) async -> BusinessPermissionLoadResult {
+        do {
+            let response: BusinessMemberPermissionsResponse = try await api.request(
+                BusinessTeamEndpoints.memberPermissions(businessId: businessId, userId: userId)
+            )
+            return .success(response.permissions)
+        } catch {
+            return .failure(
+                BusinessPermissionsLoadError(
+                    message: (error as? APIError)?.errorDescription ?? "Couldn't load permissions."
+                )
+            )
+        }
+    }
+
+    /// Toggle one scoped permission for a member. Returns true on success.
+    func togglePermission(userId: String, permission: String, allowed: Bool) async -> Bool {
+        do {
+            let _: EmptyResponse = try await api.request(
+                BusinessTeamEndpoints.togglePermission(
+                    businessId: businessId,
+                    userId: userId,
+                    request: BusinessTogglePermissionRequest(permission: permission, allowed: allowed)
+                )
+            )
+            return true
+        } catch {
+            return false
+        }
+    }
+}
+
 extension BusinessTeamViewModel {
     /// The one on the team with this account.
     func member(_ userId: String) -> BusinessTeamMemberRow? {
         guard case let .loaded(content) = state else { return nil }
         return content.sections.lazy.flatMap(\.rows).first { $0.userId == userId }
+    }
+
+    /// A switch on a teammate's page beside the team. Someone else may be open by the time a save fails, so the team says
+    /// it, by name.
+    func togglePermission(of name: String, userId: String, permission: String, allowed: Bool) async -> Bool {
+        let saved = await togglePermission(userId: userId, permission: permission, allowed: allowed)
+        if !saved {
+            mutationError = "Couldn't confirm the change for \(name). Their switches will show how it stands now. "
+                + "Check them, then try again."
+        }
+        return saved
     }
 }
 

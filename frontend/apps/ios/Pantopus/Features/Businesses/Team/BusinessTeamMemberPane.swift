@@ -16,7 +16,18 @@ struct BusinessTeamMemberPane: View {
     /// Their profile, from their photo and name.
     let onOpenProfile: (@MainActor (String) -> Void)?
     let onPick: @MainActor (BusinessTeamMemberMenu.Choice, BusinessTeamMemberRow) -> Void
+    /// Grows when what they may do can have changed (`BusinessTeamViewModel.rightsRead`).
+    private let rightsRead: Int
     @State private var permissions: MemberPermissionsModel
+    /// The role the switches in view were read for.
+    @State private var readRole: BusinessRole?
+
+    /// When the switches are read again.
+    private struct Rights: Equatable {
+        let role: BusinessRole
+        let canManage: Bool
+        let read: Int
+    }
 
     init(
         row: BusinessTeamMemberRow,
@@ -28,10 +39,11 @@ struct BusinessTeamMemberPane: View {
         takesOrders = viewModel.access?.permissions.contains(BusinessPermissionCatalog.ordersKey) == true
         self.onOpenProfile = onOpenProfile
         self.onPick = onPick
-        let userId = row.userId
+        rightsRead = viewModel.rightsRead
+        let userId = row.userId, name = row.name
         _permissions = State(initialValue: MemberPermissionsModel(
             loadPermissions: { await viewModel.memberPermissions(userId: userId) },
-            toggle: { await viewModel.togglePermission(userId: userId, permission: $0, allowed: $1) }
+            toggle: { await viewModel.togglePermission(of: name, userId: userId, permission: $0, allowed: $1) }
         ))
     }
 
@@ -55,15 +67,16 @@ struct BusinessTeamMemberPane: View {
         }
         .wideColumnsScreen()
         .readableColumn()
-        .refreshable { await Task { await permissions.reload(quietly: true) }.value }
-        // A new role brings its own defaults.
-        .task(id: row.role) {
-            if row.canManage { await permissions.reload() }
+        // A pull here reads the whole team again, their role too: the team's own `.refreshable` serves both sides.
+        .task(id: Rights(role: row.role, canManage: row.canManage, read: rightsRead)) {
+            guard row.canManage else { return }
+            // The same role: the switches stay in view while they are read again. A new one brings its own defaults.
+            await permissions.reload(quietly: readRole == row.role)
+            if !Task.isCancelled { readRole = row.role }
         }
-        .alert("Couldn't confirm permission change", isPresented: $permissions.couldNotSave) {
-            Button("OK") { Task { await permissions.reload(quietly: true) } }
-        } message: {
-            Text("The switches will show how it stands now. Check them, then try again.")
+        // One switch can move another ("Answer messages" follows "Manage gigs"), and one refused is read as it stands.
+        .onChange(of: permissions.inFlight.isEmpty) { _, isDone in
+            if isDone { Task { await permissions.reload(quietly: true) } }
         }
         .accessibilityIdentifier("businessTeam.member")
     }

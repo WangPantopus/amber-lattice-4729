@@ -93,6 +93,10 @@ final class MemberPermissionsModel {
     private(set) var inFlight: Set<String> = []
     /// The last switch couldn't be confirmed.
     var couldNotSave = false
+    /// What was switched since the last read began: that read's answer may be older.
+    @ObservationIgnored private var switched: [String: Bool] = [:]
+    /// Only the last read's answer counts.
+    @ObservationIgnored private var reads = 0
 
     private let loadPermissions: () async -> BusinessPermissionLoadResult
     private let toggle: (String, Bool) async -> Bool
@@ -108,9 +112,19 @@ final class MemberPermissionsModel {
     /// `quietly` keeps the switches in view while they are read again.
     func reload(quietly: Bool = false) async {
         if !quietly { load = .loading }
-        switch await loadPermissions() {
+        reads += 1
+        let read = reads
+        switched = switched.filter { inFlight.contains($0.key) }
+        let answer = await loadPermissions()
+        // Asked again meanwhile, or the page has gone.
+        guard !Task.isCancelled, read == reads else { return }
+        switch answer {
         case let .success(permissions):
-            granted = Set(permissions)
+            var now = Set(permissions)
+            for (key, allowed) in switched {
+                if allowed { now.insert(key) } else { now.remove(key) }
+            }
+            granted = now
             load = .loaded
         case let .failure(error):
             load = .error(error.message)
@@ -121,9 +135,11 @@ final class MemberPermissionsModel {
         guard !inFlight.contains(option.key) else { return }
         let wasGranted = granted.contains(option.key)
         inFlight.insert(option.key)
+        switched[option.key] = newValue
         if newValue { granted.insert(option.key) } else { granted.remove(option.key) }
         let ok = await toggle(option.key, newValue)
         if !ok {
+            switched[option.key] = nil
             if wasGranted { granted.insert(option.key) } else { granted.remove(option.key) }
             couldNotSave = true
         }
