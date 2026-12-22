@@ -183,9 +183,9 @@ struct UniversalSearchBefore: View {
                 .frame(width: 36)
             VStack(alignment: .leading, spacing: Spacing.s0) {
                 Text(title)
-                    .lineLimit(2)
                     .pantopusTextStyle(.body)
                     .foregroundStyle(Theme.Color.appText)
+                    .lineLimit(2)
                 if let subtitle {
                     Text(subtitle)
                         .pantopusTextStyle(.caption)
