@@ -6,7 +6,9 @@
 //  opened from the counts and the people line on the plan, and from the two
 //  H1 notices. The three counts; "Waiting for you" with Not this time and Let
 //  in; Coming; Maybe; Haven't answered; Can't make it; and "Remind {n} people".
-//  Remove is on a long-press of any row.
+//  Remove is on a long-press of any row. On a big screen each part's people are
+//  two or three across (`PlanGridLayout`), and one opens beside them
+//  (`PlanListBesideProfile`).
 //
 
 import SwiftUI
@@ -20,6 +22,10 @@ struct PlanWhosComingScreen: View {
     @Environment(\.dynamicTypeSize) private var typeSize
     /// A person from the link to let in at the host's home: the address goes with the yes, so it asks once.
     @State private var pendingAccept: PlanWhoRow?
+    /// How many people fit across: two or three on a big screen, one on a phone.
+    @State private var columns = 1
+    /// The person whose profile is open beside the list.
+    @Environment(\.planPersonBeside) private var personBeside
 
     init(
         planId: String,
@@ -52,6 +58,7 @@ struct PlanWhosComingScreen: View {
                 content
             }
         }
+        .readsPlanPageColumns($columns)
         .background(Theme.Color.appBg)
         .toolbar(.hidden, for: .navigationBar)
         .task { await model.load() }
@@ -98,7 +105,7 @@ struct PlanWhosComingScreen: View {
             HStack(spacing: Spacing.s2) {
                 ForEach(0..<3, id: \.self) { _ in Shimmer(width: 110, height: 72, cornerRadius: 14) }
             }
-            ForEach(0..<4, id: \.self) { _ in Shimmer(width: 360, height: 56, cornerRadius: Radii.lg) }
+            ForEach(0..<4, id: \.self) { _ in Shimmer(width: nil, height: 56, cornerRadius: Radii.lg) }
             Spacer()
         }
         .padding(Spacing.s4)
@@ -143,16 +150,9 @@ struct PlanWhosComingScreen: View {
                     VStack(alignment: .leading, spacing: Spacing.s1) {
                         Text.planOverline(section.title)
                         if section.id == "waiting" {
-                            ForEach(section.rows) { waitingCard($0) }
+                            waitingCards(section.rows)
                         } else {
-                            PlanCardBox(padding: 0) {
-                                VStack(spacing: 0) {
-                                    ForEach(Array(section.rows.enumerated()), id: \.element.id) { index, row in
-                                        if index > 0 { Divider().overlay(Theme.Color.appBorder).padding(.leading, 66) }
-                                        personRow(row)
-                                    }
-                                }
-                            }
+                            people(section.rows)
                         }
                     }
                     .accessibilityElement(children: .contain)
@@ -169,6 +169,27 @@ struct PlanWhosComingScreen: View {
 
     // MARK: - Rows
 
+    private func waitingCards(_ rows: [PlanWhoRow]) -> some View {
+        PlanGridLayout(columns: PlanPageWidth.columns(columns, for: rows.count), spacing: columns > 1 ? Spacing.s4 : Spacing.s1) {
+            ForEach(rows) { waitingCard($0) }
+        }
+    }
+
+    /// A part's people in one card: a list, or two or three across, a line between each two under one another.
+    private func people(_ rows: [PlanWhoRow]) -> some View {
+        let across = PlanPageWidth.columns(columns, for: rows.count)
+        return PlanCardBox(padding: 0) {
+            PlanGridLayout(columns: across, gap: 0) {
+                ForEach(Array(rows.enumerated()), id: \.element.id) { index, row in
+                    VStack(spacing: 0) {
+                        if index >= across { Divider().overlay(Theme.Color.appBorder).padding(.leading, 66) }
+                        personRow(row)
+                    }
+                }
+            }
+        }
+    }
+
     private func waitingCard(_ row: PlanWhoRow) -> some View {
         PlanCardBox(padding: 14) {
             VStack(alignment: .leading, spacing: Spacing.s3) {
@@ -176,6 +197,9 @@ struct PlanWhosComingScreen: View {
                     leading(row)
                     words(row)
                 }
+                .fixedSize(horizontal: false, vertical: true)
+                // Beside a taller card, the buttons are at the bottom of both.
+                .frame(maxHeight: .infinity, alignment: .top)
                 .accessibilityElement(children: .combine)
                 if row.opensRequests {
                     Button("See request", action: onOpenRequests)
@@ -232,8 +256,10 @@ struct PlanWhosComingScreen: View {
         .contentShape(Rectangle())
         Group {
             if let userId = accountId(row) {
-                Button { onOpenProfile(userId) } label: { content }
+                let isOpen = personBeside == userId
+                Button { onOpenProfile(userId) } label: { content.background { if isOpen { Theme.Color.primary100 } } }
                     .buttonStyle(.plain)
+                    .accessibilityAddTraits(isOpen ? .isSelected : [])
             } else {
                 content
             }
@@ -294,10 +320,12 @@ struct PlanWhosComingScreen: View {
             .overlay(Icon(icon, size: 18, color: Theme.Color.appTextStrong))
             .accessibilityHidden(true)
     }
+}
 
-    // MARK: - Footer
+// MARK: - Footer
 
-    @ViewBuilder private var footer: some View {
+private extension PlanWhosComingScreen {
+    @ViewBuilder var footer: some View {
         if let title = model.remindTitle {
             let reminded = model.list?.remind?.remindedToday == true
             VStack(spacing: Spacing.s2) {
@@ -307,6 +335,7 @@ struct PlanWhosComingScreen: View {
                 .planButton(.primary)
                 .disabled(reminded || model.working.contains("remind"))
                 .accessibilityIdentifier("planWhoRemind")
+                .padBottomActionWidth()
                 if (model.list?.remind?.unopenedLinks ?? 0) > 0, !reminded {
                     Text("A text invite that hasn't been opened has nobody to remind")
                         .planFont(.caption)
@@ -315,6 +344,7 @@ struct PlanWhosComingScreen: View {
                         .fixedSize(horizontal: false, vertical: true)
                 }
             }
+            .besideFold()
             .padding(.horizontal, Spacing.s4)
             .padding(.top, Spacing.s3)
             .padding(.bottom, Spacing.s2)
@@ -324,7 +354,7 @@ struct PlanWhosComingScreen: View {
         }
     }
 
-    @ViewBuilder private var toastView: some View {
+    @ViewBuilder var toastView: some View {
         if let toast = model.toast {
             ToastView(message: ToastMessage(text: toast))
                 .padding(.bottom, 96)

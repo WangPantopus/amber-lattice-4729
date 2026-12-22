@@ -115,6 +115,8 @@ struct PlanRequestsScreen: View {
     /// A requester's profile, from their card.
     let onOpenProfile: (String) -> Void
     @State private var pendingAccept: PlanRequestViewDTO?
+    /// How many cards fit across: two or three on a big screen, one on a phone.
+    @State private var columns = 1
 
     init(planId: String, onOpenProfile: @escaping (String) -> Void = { _ in }, onBack: @escaping () -> Void) {
         _viewModel = State(initialValue: PlanRequestsViewModel(planId: planId))
@@ -127,9 +129,15 @@ struct PlanRequestsScreen: View {
             PlanNavBar(title: "Requests", leading: .back, onLeading: onBack)
             ScrollView {
                 VStack(alignment: .leading, spacing: Spacing.s4) {
-                    if let card = viewModel.plan?.card { summary(card) }
-                    // A business's plan lets everyone in or approves each person; it has no "people you've hosted" rule.
-                    if let plan = viewModel.plan, plan.card.kind != .playdate, !plan.card.isBusiness { hostedSwitch(plan) }
+                    if let plan = viewModel.plan {
+                        // A business's plan lets everyone in or approves each person; it has no "people you've hosted"
+                        // rule.
+                        let hasSwitch = plan.card.kind != .playdate && !plan.card.isBusiness
+                        PlanGridLayout(columns: hasSwitch ? min(columns, 2) : 1, spacing: Spacing.s4) {
+                            summary(plan.card)
+                            if hasSwitch { hostedSwitch(plan) }
+                        }
+                    }
                     if let error = viewModel.error {
                         Text(error).planFont(.small).foregroundStyle(Theme.Color.error).fixedSize(horizontal: false, vertical: true)
                     }
@@ -151,6 +159,7 @@ struct PlanRequestsScreen: View {
             }
             .refreshable { await viewModel.load() }
         }
+        .readsPlanPageColumns($columns)
         .background(Theme.Color.appBg)
         .overlay(alignment: .bottom) {
             if let toast = viewModel.toast {
@@ -232,18 +241,8 @@ struct PlanRequestsScreen: View {
                 Text("No requests right now. We'll tell you when someone asks.")
                     .planFont(.small)
                     .foregroundStyle(Theme.Color.appTextSecondary)
-            }
-            ForEach(pending) { request in
-                PlanRequestCard(
-                    request: request,
-                    kind: viewModel.plan?.card.kind ?? .watchParty,
-                    isWorking: viewModel.working.contains(request.id),
-                    onDecline: { Task { await viewModel.decline(request) } },
-                    onAccept: { accept(request) },
-                    // A business's team sees a guest's first name only: no profile, no derived facts.
-                    onOpenProfile: viewModel.plan?.card.isBusiness == true ? nil : onOpenProfile,
-                    isBusiness: viewModel.plan?.card.isBusiness == true
-                )
+            } else {
+                cards(pending, spacing: Spacing.s4)
             }
         } else if viewModel.loadFailed {
             Text(viewModel.loadError ?? "Couldn't load requests. Try again.")
@@ -262,17 +261,27 @@ struct PlanRequestsScreen: View {
         } else if let waiting = viewModel.requests?.waitlisted {
             VStack(alignment: .leading, spacing: Spacing.s3) {
                 Text.planOverline("Waitlist")
-                ForEach(waiting) { request in
-                    PlanRequestCard(
-                        request: request,
-                        kind: viewModel.plan?.card.kind ?? .watchParty,
-                        isWorking: viewModel.working.contains(request.id),
-                        onDecline: { Task { await viewModel.decline(request) } },
-                        onAccept: { accept(request) },
-                        onOpenProfile: viewModel.plan?.card.isBusiness == true ? nil : onOpenProfile,
-                        isBusiness: viewModel.plan?.card.isBusiness == true
-                    )
-                }
+                cards(waiting, spacing: Spacing.s3)
+            }
+        }
+    }
+
+    private func cards(_ requests: [PlanRequestViewDTO], spacing: CGFloat) -> some View {
+        PlanGridLayout(
+            columns: PlanPageWidth.columns(columns, for: requests.count),
+            spacing: columns > 1 ? Spacing.s4 : spacing
+        ) {
+            ForEach(requests) { request in
+                PlanRequestCard(
+                    request: request,
+                    kind: viewModel.plan?.card.kind ?? .watchParty,
+                    isWorking: viewModel.working.contains(request.id),
+                    onDecline: { Task { await viewModel.decline(request) } },
+                    onAccept: { accept(request) },
+                    // A business's team sees a guest's first name only: no profile, no derived facts.
+                    onOpenProfile: viewModel.plan?.card.isBusiness == true ? nil : onOpenProfile,
+                    isBusiness: viewModel.plan?.card.isBusiness == true
+                )
             }
         }
     }
@@ -297,35 +306,20 @@ struct PlanRequestCard: View {
     var onOpenProfile: ((String) -> Void)?
     /// A business's plan: the team sees what the server sends and nothing derived from it.
     var isBusiness = false
+    /// Their profile is open beside the requests (`PlanListBesideProfile`).
+    @Environment(\.planPersonBeside) private var personBeside
+
+    private var isOpenBeside: Bool {
+        personBeside != nil && personBeside == request.user.userId
+    }
 
     var body: some View {
         PlanCardBox(padding: Spacing.s4) {
             VStack(alignment: .leading, spacing: Spacing.s3) {
-                if let userId = request.user.userId, let onOpenProfile {
-                    Button { onOpenProfile(userId) } label: {
-                        who.contentShape(Rectangle())
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityHint("Opens their profile")
-                    .accessibilityIdentifier("planRequestPerson")
-                } else {
-                    who
-                }
-                // A forwarded email invitation: the host sees whose address it went to before saying yes.
-                if let address = request.openedInviteTo {
-                    PlanFactRow(icon: .mail, text: "Opened your invitation to \(address)", strong: false)
-                        .accessibilityIdentifier("planRequestInvite")
-                } else if request.invited {
-                    PlanFactRow(icon: .userPlus, text: "You invited them", strong: false)
-                        .accessibilityIdentifier("planRequestInvite")
-                }
-                if let note = request.note, !note.isEmpty {
-                    Text("\u{201C}\(note)\u{201D}")
-                        .planFont(.body)
-                        .italic()
-                        .foregroundStyle(Theme.Color.appText)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
+                // Beside a taller card, the buttons are at the bottom of both.
+                asking
+                    .fixedSize(horizontal: false, vertical: true)
+                    .frame(maxHeight: .infinity, alignment: .top)
                 HStack(spacing: 10) {
                     Button("Decline", action: onDecline)
                         .planButton(.secondary, size: .small)
@@ -338,6 +332,43 @@ struct PlanRequestCard: View {
                     .accessibilityIdentifier("planAccept.\(request.id)")
                 }
                 .disabled(isWorking)
+            }
+        }
+        .overlay {
+            if isOpenBeside {
+                RoundedRectangle(cornerRadius: Radii.xl2, style: .continuous).stroke(Theme.Color.primary600, lineWidth: 1.5)
+            }
+        }
+    }
+
+    /// Who is asking, how they were invited and their hello.
+    private var asking: some View {
+        VStack(alignment: .leading, spacing: Spacing.s3) {
+            if let userId = request.user.userId, let onOpenProfile {
+                Button { onOpenProfile(userId) } label: {
+                    who.contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityHint("Opens their profile")
+                .accessibilityAddTraits(isOpenBeside ? .isSelected : [])
+                .accessibilityIdentifier("planRequestPerson")
+            } else {
+                who
+            }
+            // A forwarded email invitation: the host sees whose address it went to before saying yes.
+            if let address = request.openedInviteTo {
+                PlanFactRow(icon: .mail, text: "Opened your invitation to \(address)", strong: false)
+                    .accessibilityIdentifier("planRequestInvite")
+            } else if request.invited {
+                PlanFactRow(icon: .userPlus, text: "You invited them", strong: false)
+                    .accessibilityIdentifier("planRequestInvite")
+            }
+            if let note = request.note, !note.isEmpty {
+                Text("\u{201C}\(note)\u{201D}")
+                    .planFont(.body)
+                    .italic()
+                    .foregroundStyle(Theme.Color.appText)
+                    .fixedSize(horizontal: false, vertical: true)
             }
         }
     }
