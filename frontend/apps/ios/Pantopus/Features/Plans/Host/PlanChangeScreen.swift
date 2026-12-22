@@ -253,12 +253,12 @@ struct PlanChangeScreen: View {
             .planButton(.primary)
             .disabled(isSaving)
             .accessibilityIdentifier("planChangeSave")
-            .padBottomActionWidth()
             if let original = card.startsAtDate, !times.isPicking {
                 Button("Keep \(PlanFormat.time(original, calendar: PlanFormat.calendar(for: card.timezone)))", action: onBack)
                     .planButton(.text, size: .extraSmall)
             }
         }
+        .padBottomActionWidth()
         .besideFold()
         .padding(.horizontal, Spacing.s4)
         .padding(.vertical, Spacing.s3)

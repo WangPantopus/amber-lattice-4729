@@ -87,8 +87,9 @@ struct PlanBringListScreen: View {
                             .accessibilityIdentifier("planBringError")
                     }
                 }
-                // Beside a longer list the field stays where it is, so one thing after another can be added.
-                .planPageSection(.trailing, order: 1, staysInView: true)
+                // Beside a longer list the field stays where it is, so one thing after another can be added. Under a
+                // thing being changed it is at the end: while it is typed in, that end stays over the keyboard.
+                .planPageSection(.trailing, order: 1, staysInView: true, showsItsEnd: addFocused)
             }
             .padding(.horizontal, Spacing.s4)
             .padding(.top, Spacing.s2)

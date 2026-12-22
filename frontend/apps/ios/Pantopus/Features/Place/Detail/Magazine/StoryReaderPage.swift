@@ -47,12 +47,14 @@ struct StoryReaderPage: View {
         let ink = style.ink
         let room = hasAside ? StoryAsideRoom(width: width, hinge: hinge, typeSize: typeSize) : nil
         let aside = aside(where: room)
+        // On a big screen nil until the page knows its width: the replies wait for their place.
+        let isBeside: Bool? = width == 0 && WideLayout.mayBeBigScreen ? nil : aside != nil
         ScrollViewReader { proxy in
             HStack(spacing: aside?.gap ?? 0) {
                 ScrollView {
                     VStack(alignment: .leading, spacing: Spacing.s5) {
                         article
-                        if aside == nil { talkAndSources }
+                        if isBeside == false { talkAndSources }
                         footer
                             .id("footer")
                     }
@@ -79,7 +81,9 @@ struct StoryReaderPage: View {
                     .overlay(alignment: .leading) { Rectangle().fill(ink.border).frame(width: 1) }
                 }
             }
-            .onChange(of: aside != nil, initial: true) { _, isBeside in goToPlace(beside: isBeside) }
+            .onChange(of: isBeside, initial: true) { _, isBeside in
+                if let isBeside { goToPlace(beside: isBeside) }
+            }
             .onChange(of: topPart) { _, part in keepPlace(part, beside: aside != nil) }
             .onChange(of: asidePart) { _, part in keepAsidePlace(part) }
             .task(id: room != nil) {

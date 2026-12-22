@@ -109,7 +109,8 @@ enum PlanRepeatRules {
         while day <= last, found.count < limit {
             if let until, day > until { break }
             if matches(pattern, day: day, anchor: anchor, calendar) { found.append(day) }
-            day = add(days: 1, to: day, calendar)
+            // A day whose midnight the clocks skip starts at 1 AM; the days after it start at midnight again.
+            day = calendar.startOfDay(for: add(days: 1, to: day, calendar))
         }
         return found
     }

@@ -167,16 +167,18 @@ extension View {
     /// `spacing`: the gap above it, and between its parts when it has several, as in the page's stack; the first
     /// section (0) has none above. A section with nothing to show takes no room and no gap.
     /// `staysInView`: for the page's last section, beside a column that gets longer than the screen: it stays while the
-    /// other one scrolls, to the page's end.
+    /// other one scrolls, to the page's end. `showsItsEnd`: taller than what is in view, it stays with its end there and
+    /// not its top (what is typed in is at its end, over the keyboard).
     func planPageSection(
         _ column: PlaceColumn,
         order: Int,
         spacing: CGFloat = Spacing.s4,
-        staysInView: Bool = false
+        staysInView: Bool = false,
+        showsItsEnd: Bool = false
     ) -> some View {
         let above = order == 0 ? 0 : spacing
         return PlanSectionLayout(above: above, spacing: spacing) { self }
-            .modifier(PlanSectionStaysInView(stays: staysInView, above: above))
+            .modifier(PlanSectionStaysInView(stays: staysInView, above: above, showsItsEnd: showsItsEnd))
             .placeColumn(column, order: order, trimsTop: above)
     }
 }
@@ -194,12 +196,15 @@ struct PlanSectionStaysInView: ViewModifier {
     /// Taller than the screen, it scrolls until its end shows and stays there, so all of it is reached beside a longer
     /// list.
     var showsItsEnd = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     func body(content: Content) -> some View {
         if stays, WideLayout.mayBeBigScreen {
-            content.visualEffect { [above, isBeside, showsItsEnd] content, proxy in
-                content.offset(y: isBeside ? Self.offset(proxy, above: above, showsItsEnd: showsItsEnd) : 0)
-            }
+            content
+                .visualEffect { [above, isBeside, showsItsEnd] content, proxy in
+                    content.offset(y: isBeside ? Self.offset(proxy, above: above, showsItsEnd: showsItsEnd) : 0)
+                }
+                .animation(reduceMotion ? nil : .easeInOut(duration: 0.25), value: showsItsEnd)
         } else {
             content
         }
