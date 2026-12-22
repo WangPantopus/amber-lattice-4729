@@ -290,6 +290,7 @@ struct ReinventedMagazineView: View {
                 }
             }
             .contentShape(Rectangle())
+            .pointerCardHover(cornerRadius: Radii.lg)
         }
         .buttonStyle(.plain)
         .accessibilityIdentifier("reinventedMagazine.item")

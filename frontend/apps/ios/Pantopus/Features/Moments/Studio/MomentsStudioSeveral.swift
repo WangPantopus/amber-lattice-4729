@@ -103,6 +103,7 @@ struct MomentsStudioSeveralRow: View {
     private func waiting(_ asset: PHAsset, next: Bool) -> some View {
         Button { model.studioMakeNext(asset) } label: {
             MomentsStudioSeveralThumb(asset: asset, badge: next ? "Next" : nil)
+                .pointerLift(cornerRadius: Radii.md)
         }
         .buttonStyle(.plain)
         .contextMenu {

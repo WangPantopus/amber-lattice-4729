@@ -350,8 +350,8 @@ export default function RefundPolicyEditor({
           : "Invitees see this wording before they pay."}
       </p>
 
-      {/* Sticky save bar. */}
-      <div className="fixed inset-x-0 bottom-[var(--fab-lift,0px)] z-30 border-t border-app-border-subtle bg-gradient-to-t from-app-bg via-app-bg to-transparent px-4 pb-6 pt-3 lg:left-60">
+      {/* Sticky save bar, as the hub's: flush on the phone's tab bar, with room for the round + at its right end. */}
+      <div className="fixed inset-x-0 bottom-[min(54px,var(--fab-lift,0px))] z-30 border-t border-app-border-subtle bg-gradient-to-t from-app-bg via-app-bg to-transparent pb-6 pl-4 pr-20 pt-3 sm:pr-4 lg:left-60">
         <div className="mx-auto max-w-6xl lg:pl-8">
           <button
             type="button"

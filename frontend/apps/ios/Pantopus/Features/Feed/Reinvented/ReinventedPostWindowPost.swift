@@ -162,7 +162,10 @@ private struct ReinventedPostWindowMedia: View {
 private struct ReinventedPostWindowVideo: View {
     let url: URL
     let isActive: Bool
+    @Environment(\.appSceneID) private var sceneID
     @State private var player: AVPlayer?
+    /// It would be playing, but the Studio is over the window: it plays on when that closes.
+    @State private var waitsUnderStudio = false
 
     var body: some View {
         ZStack {
@@ -174,15 +177,38 @@ private struct ReinventedPostWindowVideo: View {
         }
         .task(id: url) {
             if player == nil { player = AVPlayer(url: url) }
-            if isActive { player?.play() }
+            if isActive { start() }
         }
         .onChange(of: isActive) { _, active in
-            if active { player?.play() } else { player?.pause() }
+            if active {
+                start()
+            } else {
+                waitsUnderStudio = false
+                player?.pause()
+            }
+        }
+        // + over the window, as for a Moment. One the person had paused stays paused.
+        .onChange(of: isUnderStudio) { _, isUnder in
+            if isUnder {
+                waitsUnderStudio = isActive && player.map { $0.timeControlStatus != .paused } ?? false
+                player?.pause()
+            } else if waitsUnderStudio {
+                start()
+            }
         }
         .onDisappear {
             player?.pause()
             player = nil
         }
         .accessibilityLabel("Video player")
+    }
+
+    private var isUnderStudio: Bool {
+        ReinventedStudioPresenter.shared.isOver(sceneID)
+    }
+
+    private func start() {
+        waitsUnderStudio = isUnderStudio
+        if !waitsUnderStudio { player?.play() }
     }
 }

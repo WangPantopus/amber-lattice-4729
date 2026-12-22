@@ -93,6 +93,8 @@ final class MomentsComposerModel {
     /// The Studio's "Made-up name" ("Pulse, reinvented", `MomentsStudioMadeUpName`): sent as `post_as: "pen_name"`.
     /// Only the Studio sets it; today's Post sheet never does.
     var postsUnderMadeUpName = false
+    /// What is counted about it (`ReinventedMaking`); nil unless the new Pulse's + opened it.
+    @ObservationIgnored var making: ReinventedMaking?
     /// The Studio's stamps ("Pulse, reinvented" step 3, `MomentsStudioStamps`): where each sits on the picture; the
     /// server fills what they read. Only the Studio places any; empty, nothing is sent.
     var studioStamps: [MomentStampPlacement] = []
@@ -150,6 +152,8 @@ final class MomentsComposerModel {
     let marking = MomentsMarking()
     /// The camera's shot, for the Live mark and the weather (`+Live`).
     let live = MomentsLiveShot()
+    /// The camera's wide video that was cut to the tall frame (`+Live`).
+    @ObservationIgnored var framedVideo: URL?
 
     static let textLimit = 200
     static let captionLimit = 100

@@ -110,11 +110,23 @@ struct ReinventedAtlasView: View {
     @State private var strands = ReinventedStrandsModel()
     /// The strands the reader is in, each theirs to take back (CONTRACT 8c, the follower's side).
     @State private var strandsMine = ReinventedStrandsMineModel()
+    @State private var keys = ReinventedListKeys()
+    /// The grid's width, for the keys' lines; read only where a big screen is possible.
+    @State private var gridWidth: CGFloat = 0
 
     /// 3 across on phones, in the list window (326 to 380 pt) and in a 320 pt iPad window; more where the Atlas spans a
     /// wider screen (the tray of an iPad window under the list window's width).
     private var columns: [GridItem] {
         WideLayout.gridColumns(phone: 3, minimum: 90, spacing: 6)
+    }
+
+    /// The photos line by line as the grid lays them, each day starting a new line.
+    private var keyLines: [ReinventedKeyLine] {
+        guard WideLayout.isBigScreen else { return [] }
+        let across = WideLayout.gridColumnCount(width: gridWidth, phone: 3, minimum: 90, spacing: 6)
+        return model.days.flatMap { day in
+            day.moments.map(\.id).inLines(of: across).map { ReinventedKeyLine(id: $0[0], rows: $0, section: day.day) }
+        }
     }
 
     var body: some View {
@@ -161,12 +173,17 @@ struct ReinventedAtlasView: View {
                 }
                 .frame(maxWidth: .infinity, minHeight: 160)
             case .loaded:
-                ScrollView { loaded }
-                    .refreshable {
-                        await model.load()
-                        await strands.load()
-                        await strandsMine.load()
-                    }
+                ScrollViewReader { proxy in
+                    ScrollView { loaded.modifier(ReinventedRaisesSheet()) }
+                        .refreshable {
+                            await model.load()
+                            await strands.load()
+                            await strandsMine.load()
+                        }
+                        .modifier(ReinventedListArrowKeys(keys: keys, lines: keyLines, proxy: proxy) { id in
+                            if let moment = model.moments.first(where: { $0.id == id }) { onOpen(moment) }
+                        })
+                }
             }
         }
         .frame(maxHeight: .infinity, alignment: .top)
@@ -198,6 +215,7 @@ struct ReinventedAtlasView: View {
                 LazyVGrid(columns: columns, spacing: 6) {
                     ForEach(day.moments) { moment in
                         card(moment)
+                            .reinventedKeyLine(moment.id, keys)
                             .task { await model.loadMoreIfNeeded(after: moment) }
                     }
                 }
@@ -206,12 +224,16 @@ struct ReinventedAtlasView: View {
                 ProgressView().frame(maxWidth: .infinity)
             }
         }
+        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { if WideLayout.mayBeBigScreen { gridWidth = $0 } }
         .padding(.horizontal, Spacing.s4)
         .padding(.bottom, Spacing.s6)
     }
 
     private func card(_ moment: MomentDTO) -> some View {
-        Button { onOpen(moment) } label: {
+        Button {
+            keys.opened(moment.id)
+            onOpen(moment)
+        } label: {
             ReinventedAtlasPicture(moment: moment)
                 .aspectRatio(3 / 4, contentMode: .fill)
                 .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
@@ -225,6 +247,8 @@ struct ReinventedAtlasView: View {
                         .padding(5)
                 }
                 .contentShape(Rectangle())
+                .reinventedKeyRing(keys, row: moment.id, cornerRadius: 10)
+                .pointerLift(cornerRadius: 10)
         }
         .buttonStyle(.plain)
         .accessibilityLabel(Self.spoken(moment))

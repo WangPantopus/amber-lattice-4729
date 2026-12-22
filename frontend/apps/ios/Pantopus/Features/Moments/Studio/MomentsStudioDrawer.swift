@@ -203,6 +203,7 @@ struct MomentsStudioDrawer: View {
             .padding(Spacing.s3)
             .background(RoundedRectangle(cornerRadius: Radii.md, style: .continuous).fill(Theme.Color.appSurfaceRaised))
             .contentShape(Rectangle())
+            .pointerCardHover(cornerRadius: Radii.md)
         }
         .buttonStyle(.plain)
         .accessibilityIdentifier("moments.studio.drawer.toPost")
@@ -295,6 +296,7 @@ struct MomentsStudioDrawer: View {
                                 .stroke(selected ? Theme.Color.primarySolid : Theme.Color.appBorder, lineWidth: 1)
                         )
                         .contentShape(Rectangle())
+                        .pointerLift(cornerRadius: 12)
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel(hours == 1 ? "1 hour" : "\(hours) hours")

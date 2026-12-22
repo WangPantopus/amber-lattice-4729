@@ -28,6 +28,8 @@ struct ReinventedReachDial: View {
     /// Half height for the choices; the circles' pages open at full height, so a keyboard closing never leaves a form
     /// at half height with taps above it closing the dial.
     @State private var detent: PresentationDetent = .medium
+    /// How tall the choices are, for the card on an iPad.
+    @State private var choicesHeight: CGFloat = 400
     /// A Moment or post a magazine opened: opened once the dial has gone.
     @State private var opening: String?
     @Environment(\.openURL) private var openURL
@@ -44,15 +46,18 @@ struct ReinventedReachDial: View {
 
     var body: some View {
         NavigationStack(path: $path) {
-            ScrollView { choices }
-                .readableColumn()
-                .navigationDestination(for: ReinventedCircleRoute.self) { route in destination(route).readableColumn() }
-                .toolbar(.hidden, for: .navigationBar)
+            ScrollView {
+                choices
+                    .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { choicesHeight = $0 }
+            }
+            .readableColumn()
+            .navigationDestination(for: ReinventedCircleRoute.self) { route in destination(route).readableColumn() }
+            .toolbar(.hidden, for: .navigationBar)
         }
-        // On an iPad window, a page-wide card as tall as a list sheet: the choices fit, and the circles' pages lay out
-        // their columns and scroll in it (a navigation stack has no height of its own). Phones and the Duo keep half
+        // On an iPad window, a page-wide card as tall as the choices, and as a list sheet for the circles' pages, which lay
+        // out their columns and scroll in it (a navigation stack has no height of its own). Phones and the Duo keep half
         // height for the choices and full height for the circles' pages.
-        .frame(idealHeight: MomentsSheetHeight.list)
+        .frame(idealHeight: path.isEmpty ? min(choicesHeight, MomentsSheetHeight.list) : MomentsSheetHeight.list)
         .presentationSizingPageFittedOnIPad([.medium, .large], selection: $detent)
         .onChange(of: path) { _, pages in if !pages.isEmpty { detent = .large } }
         .task(id: reach == "close") { if reach == "close" { await circles.read() } }
@@ -166,6 +171,7 @@ struct ReinventedReachDial: View {
                 }
                 .frame(minHeight: 40)
                 .contentShape(Rectangle())
+                .pointerTextRowHover()
             }
             .buttonStyle(.plain)
             .accessibilityIdentifier("reinventedPulse.dial.circles")
@@ -189,6 +195,7 @@ struct ReinventedReachDial: View {
             }
             .frame(minHeight: 36)
             .contentShape(Rectangle())
+            .pointerTextRowHover()
         }
         .buttonStyle(.plain)
         .accessibilityAddTraits(on ? [.isButton, .isSelected] : .isButton)
@@ -198,8 +205,12 @@ struct ReinventedReachDial: View {
     @ViewBuilder
     private func destination(_ route: ReinventedCircleRoute) -> some View {
         switch route {
-        case .circles: ReinventedCirclesView(path: $path)
-        case .new: ReinventedNewCircleView(path: $path)
+        case .circles: ReinventedCirclesPage(path: $path)
+        case .new:
+            ReinventedNewCircleView { made in
+                if path.last == .new { path.removeLast() }
+                path.append(.circle(made))
+            }
         case let .circle(id): ReinventedCircleDetail(circleId: id, path: $path)
         case let .magazine(id):
             ReinventedMagazineView(circleId: id) { link in
@@ -232,6 +243,7 @@ struct ReinventedReachDial: View {
             .background(RoundedRectangle(cornerRadius: Radii.lg).fill(on ? Theme.Color.primary50 : Theme.Color.appSurface))
             .overlay(RoundedRectangle(cornerRadius: Radii.lg).stroke(Theme.Color.appBorder, lineWidth: 1))
             .contentShape(Rectangle())
+            .pointerCardHover(cornerRadius: Radii.lg)
         }
         .buttonStyle(.plain)
         .accessibilityAddTraits(on ? [.isButton, .isSelected] : .isButton)

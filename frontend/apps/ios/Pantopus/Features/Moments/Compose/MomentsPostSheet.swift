@@ -401,6 +401,7 @@ struct MomentsPostSheet: View {
                                 .stroke(selected ? Theme.Color.primarySolid : Theme.Color.appBorder, lineWidth: 1)
                         )
                         .contentShape(Rectangle())
+                        .pointerLift(cornerRadius: 12)
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel(hours == 1 ? "1 hour" : "\(hours) hours")
@@ -434,6 +435,7 @@ struct MomentsPostSheet: View {
                         .shadow(color: .black.opacity(selected ? 0.12 : 0), radius: 1.5, x: 0, y: 1)
                 )
                 .contentShape(Rectangle())
+                .pointerLift(cornerRadius: 9)
         }
         .buttonStyle(.plain)
         .disabled(!usable)
@@ -466,9 +468,7 @@ private extension MomentsPostSheet {
     var postButton: some View {
         Button {
             Keyboard.close()
-            Task {
-                if await model.post() { onPosted() }
-            }
+            Task { if await model.post() { onPosted() } }
         } label: {
             ZStack {
                 Text(model.postLabel)
@@ -481,6 +481,7 @@ private extension MomentsPostSheet {
             .background(Capsule().fill(Theme.Color.primarySolid))
             .opacity(model.canPost ? 1 : 0.5)
             .contentShape(Capsule())
+            .pointerLift(cornerRadius: Radii.pill)
         }
         .buttonStyle(.plain)
         .disabled(!model.canPost)

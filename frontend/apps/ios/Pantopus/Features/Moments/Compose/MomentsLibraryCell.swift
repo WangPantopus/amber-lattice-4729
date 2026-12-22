@@ -36,6 +36,7 @@ struct MomentsLibraryCell: View {
                     if selecting, !tooLong { MomentsLibraryBadge(order: order).padding(6) }
                 }
                 .contentShape(Rectangle())
+                .pointerLift(cornerRadius: 0)
         }
         .buttonStyle(.plain)
         .disabled(tooLong)

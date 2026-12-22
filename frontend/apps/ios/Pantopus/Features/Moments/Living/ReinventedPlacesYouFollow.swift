@@ -137,7 +137,6 @@ struct ReinventedFollowedPlacesSection: View {
     let moment: (MomentDTO) -> Void
     let post: (String) -> Void
     private let model = ReinventedPlacesYouFollow.shared
-    @State private var finding = false
 
     private static let followNote = "Follow a hometown or a far place, and what people there share with everyone comes into "
         + "Explore. Nobody sees what you follow."
@@ -165,6 +164,7 @@ struct ReinventedFollowedPlacesSection: View {
                                 Icon(.x, size: 12, strokeWidth: 2.6, color: Theme.Color.appTextSecondary)
                                     .frame(width: 22, height: 22)
                                     .contentShape(Rectangle())
+                                    .pointerHighlight(cornerRadius: Radii.md)
                             }
                             .buttonStyle(.plain)
                             .accessibilityLabel("Stop following \(place.label)")
@@ -177,7 +177,10 @@ struct ReinventedFollowedPlacesSection: View {
                         .overlay(Capsule().stroke(Theme.Color.appBorder, lineWidth: 1))
                     }
                     if model.places.count < ReinventedPlacesYouFollow.most {
-                        Button { finding = true } label: {
+                        Button {
+                            pulse.followSearch = ReinventedPlaceSearch()
+                            pulse.followsPlace = true
+                        } label: {
                             HStack(spacing: 5) {
                                 Icon(.plus, size: 13, strokeWidth: 2.4, color: .white)
                                 Text("Follow a place")
@@ -187,9 +190,19 @@ struct ReinventedFollowedPlacesSection: View {
                             .padding(.horizontal, 12)
                             .frame(height: 32)
                             .background(Capsule().fill(Theme.Color.primarySolid))
+                            .pointerLift(cornerRadius: Radii.pill)
                         }
                         .buttonStyle(.plain)
                         .accessibilityIdentifier("reinventedPlaces.follow")
+                        // On a big screen the search hangs from the button, with the map and the list in view round it.
+                        .background {
+                            if WideLayout.mayBeBigScreen {
+                                Color.clear.popover(isPresented: finderOpen(popover: true)) {
+                                    finder(note: Self.followNote)
+                                        .frame(idealWidth: 400, maxWidth: .infinity, idealHeight: 520, maxHeight: .infinity)
+                                }
+                            }
+                        }
                     }
                 }
             }
@@ -220,16 +233,27 @@ struct ReinventedFollowedPlacesSection: View {
         }
         .padding(.bottom, Spacing.s2)
         .task { await model.load() }
-        .sheet(isPresented: $finding) {
-            ReinventedPlaceFinder { label, coordinate in
+        .sheet(isPresented: finderOpen(popover: false)) { finder(note: nil) }
+        .accessibilityIdentifier("reinventedPlaces")
+    }
+
+    private func finderOpen(popover: Bool) -> Binding<Bool> {
+        Binding(
+            get: { pulse.followsPlace && WideLayout.isBigScreen == popover },
+            set: { shown in if !shown, WideLayout.isBigScreen == popover { pulse.followsPlace = false } }
+        )
+    }
+
+    @ViewBuilder
+    private func finder(note: String?) -> some View {
+        if let search = pulse.followSearch {
+            ReinventedPlaceFinder(search: search, note: note) { label, coordinate in
                 Task {
                     if await model.follow(label: label, at: coordinate) { await pulse.refresh() }
                 }
-                finding = false
+                pulse.followsPlace = false
             }
-            .presentationSizingPageOnIPad()
         }
-        .accessibilityIdentifier("reinventedPlaces")
     }
 
     private func card(_ entry: ReinventedExploreItemDTO) -> some View {
@@ -262,6 +286,7 @@ struct ReinventedFollowedPlacesSection: View {
                         .frame(width: 128, alignment: .leading)
                 }
             }
+            .pointerHighlight(cornerRadius: Radii.md)
         }
         .buttonStyle(.plain)
         .accessibilityIdentifier("reinventedPlaces.item.\(entry.id)")
@@ -270,8 +295,10 @@ struct ReinventedFollowedPlacesSection: View {
 
 /// The phone's own place search (MapKit): type a town, pick it, follow it.
 private struct ReinventedPlaceFinder: View {
+    @Bindable var search: ReinventedPlaceSearch
+    /// What following does, said until something is typed; nil leaves the list empty, as on a phone.
+    let note: String?
     let onPick: (String, CLLocationCoordinate2D) -> Void
-    @State private var search = ReinventedPlaceSearch()
     @Environment(\.dismiss) private var dismiss
 
     var body: some View {
@@ -298,6 +325,19 @@ private struct ReinventedPlaceFinder: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
+            }
+            .overlay {
+                if let note, search.text.isEmpty {
+                    VStack(spacing: Spacing.s3) {
+                        Icon(.mapPin, size: 28, color: Theme.Color.primaryTint)
+                        Text(note)
+                            .pulseFont(14)
+                            .foregroundStyle(Theme.Color.appTextSecondary)
+                            .multilineTextAlignment(.center)
+                    }
+                    .padding(.horizontal, Spacing.s5)
+                    .allowsHitTesting(false)
+                }
             }
             .readableColumn()
         }

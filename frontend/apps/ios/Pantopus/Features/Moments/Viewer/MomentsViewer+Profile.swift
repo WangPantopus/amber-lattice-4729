@@ -101,6 +101,7 @@ extension MomentsViewer {
                     Capsule().fill(inactive ? Color.black.opacity(0.55) : Theme.Color.businessSolid.opacity(0.92))
                 )
                 .overlay(Capsule().stroke(Color.white.opacity(0.24), lineWidth: 1))
+                .pointerLift(cornerRadius: Radii.pill)
             }
             .buttonStyle(.plain)
             .disabled(inactive)
@@ -244,7 +245,7 @@ struct MomentsProfilePage: View {
         }
         // A ring tapped here would open a second viewer over the first: the Moment under this page is one close away.
         .environment(\.momentsRingsPlay, false)
-        .sheet(item: $shared) { SystemShareSheet(items: [$0.link]) }
+        .systemShareSheet(item: $shared) { [$0.link] }
         .accessibilityIdentifier("moments.viewer.profile")
     }
 

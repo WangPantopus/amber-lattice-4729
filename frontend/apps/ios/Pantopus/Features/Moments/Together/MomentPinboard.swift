@@ -149,8 +149,9 @@ final class PinboardPrompt {
     /// A tap on a piece of the board `startId`, read and ready to play; `scheme` is how the board looks now, `window` the
     /// one over the map it shows in, if any: its pieces play there.
     func play(_ session: MomentsWatchSession, from startId: String, scheme: ColorScheme, in window: ReinventedPostWindowModel?) {
+        if let window, window.board == nil { return } // closed while the piece was read
         piece = ObjectIdentifier(session.model)
-        if let window, window.board != nil {
+        if let window {
             window.play(session)
             return
         }
@@ -194,9 +195,9 @@ final class PinboardPrompt {
         overBoard = nil
     }
 
-    /// That piece's sheet has gone (`onDismiss`).
+    /// That piece's sheet has gone (`onDismiss`): not when it only went to another window, where it still shows.
     func overBoardGone() {
-        piece = nil
+        if overBoard == nil { piece = nil }
     }
 
     /// A Moment of a pinboard opens the board (switch on), in that Pulse's own window over the map on a screen wide enough
@@ -212,11 +213,12 @@ final class PinboardPrompt {
     func addPiece(to board: PinboardDTO) {
         fromList = nil
         inViewer = nil
-        TogetherStudio.shared.reset()
-        TogetherStudio.shared.context = .pinboardPiece(startId: board.startId, prompt: board.prompt)
         Task {
             try? await Task.sleep(for: .milliseconds(600))
-            ReinventedStudioPresenter.shared.composing = MomentsComposeRequest(model: MomentsComposerModel(), studio: true)
+            ReinventedStudioPresenter.shared.open(
+                MomentsComposeRequest(model: MomentsComposerModel(), studio: true),
+                for: .pinboardPiece(startId: board.startId, prompt: board.prompt)
+            )
         }
     }
 }
@@ -278,6 +280,7 @@ struct MomentPinboardView: View {
                                 .foregroundStyle(.white)
                                 .frame(maxWidth: .infinity, minHeight: 44)
                                 .background(Capsule().fill(Theme.Color.primarySolid))
+                                .pointerLift(cornerRadius: Radii.pill)
                         }
                         .buttonStyle(.plain)
                         .accessibilityIdentifier("together.pinboard.add")
@@ -354,11 +357,10 @@ struct MomentPinboardView: View {
     }
 
     private func pieces(_ pieces: [PinboardDTO.Piece]) -> some View {
-        // Two across on every iPhone (288–408 pt inside the sheet's margins); as many as fit in the page-sized sheet on
-        // an iPad and on the open Duo.
-        LazyVGrid(columns: [GridItem(.adaptive(minimum: 136), spacing: Spacing.s2)], spacing: Spacing.s2) {
+        // Two across on every iPhone; as many as fit at 164 pt in the page-sized sheet on an iPad and on the open Duo.
+        LazyVGrid(columns: WideLayout.gridColumns(phone: 2, minimum: 164, spacing: Spacing.s2), spacing: Spacing.s2) {
             ForEach(pieces) { piece in
-                Button { open(piece) } label: { tile(piece) }
+                Button { open(piece) } label: { tile(piece).pointerCardHover(cornerRadius: Radii.md) }
                     .buttonStyle(.plain)
                     .accessibilityLabel("\(piece.author?.name ?? "Someone")’s piece")
                     .accessibilityHint("Plays the piece")
@@ -369,9 +371,7 @@ struct MomentPinboardView: View {
 
     private func tile(_ piece: PinboardDTO.Piece) -> some View {
         VStack(alignment: .leading, spacing: 4) {
-            Color.clear
-                .frame(maxWidth: .infinity)
-                .frame(height: 180)
+            TogetherTile(standing: WideLayout.isBigScreen) { Color.clear }
                 .overlay {
                     AsyncImage(url: piece.picture) { image in
                         image.resizable().scaledToFill()
@@ -461,6 +461,7 @@ struct MomentPinboardChip: View {
                 .background(Capsule().fill(Color.black.opacity(0.45)))
                 .overlay(Capsule().stroke(Color.white.opacity(0.35), lineWidth: 1))
                 .contentShape(Capsule())
+                .pointerHighlight(cornerRadius: Radii.pill)
             }
             .buttonStyle(.plain)
             .accessibilityHint("Opens the pinboard's pieces")

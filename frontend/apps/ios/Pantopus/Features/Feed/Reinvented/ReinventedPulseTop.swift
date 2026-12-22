@@ -85,6 +85,7 @@ struct ReinventedPulseTopLine: View {
             .padding(.horizontal, 10)
             .frame(height: 36)
             .background(Capsule().fill(.regularMaterial))
+            .pointerLift(cornerRadius: Radii.pill)
             .frame(minHeight: 44)
             .contentShape(Capsule())
         }
@@ -152,6 +153,7 @@ struct ReinventedPulseTopLine: View {
             .padding(.horizontal, 8)
             .frame(height: 32)
             .background(Capsule().fill(on ? Theme.Color.primarySolid : Color.clear))
+            .pointerControl(filled: on, cornerRadius: Radii.pill)
             .frame(minHeight: 44)
             .contentShape(Capsule())
         }
@@ -169,6 +171,7 @@ struct ReinventedPulseTopLine: View {
             Icon(.search, size: 18, strokeWidth: 2.2, color: Theme.Color.appText)
                 .frame(width: 36, height: 36)
                 .background(Circle().fill(.regularMaterial))
+                .pointerLift(cornerRadius: Radii.pill)
                 .frame(width: 44, height: 44)
                 .contentShape(Circle())
         }

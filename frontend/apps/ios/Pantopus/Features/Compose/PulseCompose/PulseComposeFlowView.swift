@@ -60,6 +60,21 @@ public final class PulseComposeSession {
         return held
     }
 
+    /// The composer is gone from the screen for good. Posted, or gone on as a Moment, that counts for nothing here.
+    func closed() {
+        let at: ReinventedMaking.Step = switch step {
+        case .targetPicker: .place
+        case .purposePicker: .purpose
+        case .draft: .form
+        }
+        studioDraft?.making?.closed(at: at)
+    }
+
+    /// Something is written or picked in it that its own ✕ asks about, also while "Change" on a quote shows the first step.
+    var holdsChanges: Bool {
+        draft?.model.isDirty == true
+    }
+
     /// The post is going out: "Moment" waits. Taken then, the composer closed over a send that went on behind it, and
     /// the Studio offered the same picture and words again.
     fileprivate var isSending: Bool {
@@ -192,6 +207,14 @@ public struct PulseComposeFlowView: View {
     }
 
     public var body: some View {
+        momentQuestion(steps, at: .screen)
+            .background(Theme.Color.appBg)
+            .accessibilityIdentifier("pulseComposeFlow")
+            // Its steps keep their Back when a page open beside a list ("Share to the feed" on a task) shows it over itself.
+            .environment(\.isOpenedBesideList, false)
+    }
+
+    private var steps: some View {
         Group {
             switch current.step {
             case .targetPicker:
@@ -226,25 +249,34 @@ public struct PulseComposeFlowView: View {
                 ReinventedPostMomentBar {
                     // Never while the post is going out; and over more than a Moment takes, the form's own question
                     // first: the tap closed the composer as ✕ does, without the question ✕ asks.
-                    guard !current.isSending else { return }
+                    guard !current.isSending, ReinventedStudioPresenter.shared.hasRoomOrShowsIt() else { return }
                     if current.momentLeavesBehind { asksMomentSwitch = true } else { switchToMoment() }
                 }
+                .dialogsOpenHere { momentQuestion($0, at: .button(Self.momentSwitch)) }
             }
         }
-        .confirmationDialog("Discard changes?", isPresented: $asksMomentSwitch, titleVisibility: .visible) {
+    }
+
+    private static let momentSwitch = "moment"
+
+    /// "Discard changes?" on the way to a Moment: from the screen on phones, from the Moment | Post switch on a big screen.
+    private func momentQuestion(_ view: some View, at place: DialogPlace) -> some View {
+        view.confirmationDialog(
+            "Discard changes?",
+            isPresented: place.isPresented(asksMomentSwitch ? Self.momentSwitch : nil) { asksMomentSwitch = false },
+            titleVisibility: .visible
+        ) {
             Button("Discard", role: .destructive) { switchToMoment() }
             Button("Keep editing", role: .cancel) {}
         } message: {
             Text("You'll lose any unsaved edits.")
         }
-        .background(Theme.Color.appBg)
-        .accessibilityIdentifier("pulseComposeFlow")
-        // Its steps keep their Back when a page open beside a list ("Share to the feed" on a task) shows it over itself.
-        .environment(\.isOpenedBesideList, false)
     }
 
     /// "Moment" on the bar: the composer closes and the Studio opens with the first picture and the words.
     private func switchToMoment() {
+        // A Moment is being made in another window: the words stay here, and the person is told.
+        guard ReinventedStudioPresenter.shared.hasRoomOrShowsIt() else { return }
         let held = current.heldForStudio
         current.dropPostLayers()
         onCancel()
@@ -292,6 +324,8 @@ public struct PulseComposeFlowView: View {
                 // Stamp, Play and Illuminate on the first photo: only on a composer the new Pulse's + opened.
                 if current.studioDraft != nil, editingPostId == nil, quoting == nil {
                     model.postLayers = replaced?.postLayers ?? ReinventedPostLayers()
+                    model.fromPulse = true
+                    model.making = current.studioDraft?.making
                 }
                 return model
             },

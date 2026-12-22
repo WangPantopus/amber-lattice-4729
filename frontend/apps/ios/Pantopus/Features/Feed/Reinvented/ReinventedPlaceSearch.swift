@@ -218,6 +218,7 @@ struct ReinventedLensPlaces: View {
                 }
                 .frame(minHeight: 44)
                 .contentShape(Rectangle())
+                .pointerTextRowHover()
             }
             .buttonStyle(.plain)
             .accessibilityIdentifier("reinventedPulse.lens.place")
@@ -248,6 +249,7 @@ struct ReinventedLensPlaces: View {
                 .padding(.horizontal, 10)
                 .frame(height: 30)
                 .overlay(Capsule().stroke(Theme.Color.appBorder, lineWidth: 1))
+                .pointerHighlight(cornerRadius: Radii.pill)
                 .frame(minWidth: 44, minHeight: 44)
                 .contentShape(Rectangle())
         }
@@ -275,6 +277,7 @@ struct ReinventedPlacePill: View {
                     .frame(width: 28, height: 28)
                     .frame(width: 36, height: 44)
                     .contentShape(Rectangle())
+                    .pointerHighlight(cornerRadius: Radii.md)
             }
             .buttonStyle(.plain)
             .frame(width: 30, height: 32)
@@ -329,6 +332,10 @@ extension ReinventedPulseView {
         return ReinventedMapBox(ReinventedPulseWindowArea.shown(region, from: top, to: bottom))
     }
 
+    func openLens() {
+        withAnimation(.snappy(duration: 0.2)) { lensOpen = true }
+    }
+
     /// The plans' tickets on the part of the map the list follows. The list holds posts and Moments, so the sheet's count
     /// and its empty note name them, never "nothing here" beside a ticket on the map.
     var plansHere: Int {
@@ -363,8 +370,11 @@ extension ReinventedPulseView {
     func follow(in geo: GeometryProxy, sideBySide: Bool) {
         let searched = map.searched
         let open = openArea(in: geo, sideBySide: sideBySide)
-        if let open { searched.lastOpen = open }
-        searched.halfOpen = openArea(in: geo, sideBySide: sideBySide, rest: .half)
+        let half = openArea(in: geo, sideBySide: sideBySide, rest: .half)
+        // Under the open list nothing of the map shows: what a flight aims for is what will, once the sheet steps down to
+        // half (Pulse can open with the list open, 2026-12-21).
+        if let part = open ?? half { searched.lastOpen = part }
+        searched.halfOpen = half
         guard !inAtlas, model.reach == "around", map.shownRegion != nil else {
             model.follow(nil)
             return
@@ -391,12 +401,23 @@ extension ReinventedPulseView {
         }
     }
 
+    /// The rows a pin stands for in the list, a ring's newest Moment first; a plan's ticket has none.
+    func rowIds(of item: ReinventedMapModel.Item) -> [String] {
+        switch item {
+        case let .ring(ring): ring.moments.map { "moment-\($0.id)" }
+        case let .mark(mark): ["post-\(mark.post.id)"]
+        case let .kept(kept): ["moment-\(kept.moment.id)"]
+        case .ticket: []
+        }
+    }
+
     /// A pin's first tap with the sheet at its peek: the sheet rises to half, which leaves the list a smaller part of the
     /// map to follow. That part's first page keeps the pin's row in view, and a pin the sheet would cover is flown into
     /// what stays open (`half`). Without these the list went back to its top and the pin ended under the sheet.
-    func raise(for item: ReinventedMapModel.Item, row: String, into half: ReinventedMapBox?) {
-        model.flying(toRow: row)
+    func raise(for item: ReinventedMapModel.Item, rows: [String], into half: ReinventedMapBox?) {
+        let flies = half.map { !$0.holds(item.coordinate) } ?? false
+        model.goTo(rows: rows, flies: flies)
         setHeight(.half)
-        if let half, !half.holds(item.coordinate) { map.light(item, in: half) }
+        if flies { map.light(item, in: half) }
     }
 }

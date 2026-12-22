@@ -35,6 +35,7 @@ struct ReinventedNoPlaceRow: View {
                 .background(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous).fill(Theme.Color.appSurface))
                 .overlay(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous).stroke(Theme.Color.appBorder, lineWidth: 1))
                 .contentShape(Rectangle())
+                .pointerLift(cornerRadius: Radii.lg)
             }
             .buttonStyle(.plain)
             .accessibilityLabel(words)
@@ -56,6 +57,8 @@ struct ReinventedEmptyActions: View {
     let map: ReinventedMapModel?
     let onClearFilters: () -> Void
     let onWiden: () -> Void
+    /// "Post here": what it asks hangs from it on a big screen.
+    @State private var postHere = UUID()
 
     var body: some View {
         let following = model.box != nil
@@ -81,8 +84,9 @@ struct ReinventedEmptyActions: View {
                     }
                 } else if model.reach == "around" {
                     pill("Post here", primary: false, id: "reinventedPulse.empty.post") {
-                        ReinventedCreateSwitch.shared.ask()
+                        ReinventedCreateSwitch.shared.ask(at: postHere)
                     }
+                    .holdsCreateQuestion(askedAt: postHere)
                 }
             }
             .padding(.top, Spacing.s1)
@@ -100,6 +104,7 @@ struct ReinventedEmptyActions: View {
                 .frame(height: 36)
                 .background(Capsule().fill(primary ? Theme.Color.primary50 : Theme.Color.appSurface))
                 .overlay(Capsule().stroke(primary ? Color.clear : Theme.Color.appBorder, lineWidth: 1))
+                .pointerLift(cornerRadius: Radii.pill)
                 .frame(minHeight: 44)
                 .contentShape(Capsule())
         }
