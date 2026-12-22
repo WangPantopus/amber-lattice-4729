@@ -109,7 +109,12 @@ struct AssistantMemoryView: View {
     @ViewBuilder private var pane: some View {
         if let row = openedRow {
             AssistantMemoryPane(row: row, draft: $drafts[row.id]) { fact in
-                await viewModel.save(row, fact: fact)
+                let problem = await viewModel.save(row, fact: fact)
+                // Deleted on another device: its editor went with it, so the reason shows over the list.
+                if let problem, !viewModel.rows.contains(where: { $0.id == row.id }) {
+                    viewModel.toast = ToastMessage(text: problem, kind: .error)
+                }
+                return problem
             } onClose: {
                 if openedId == row.id { openedId = nil }
             }

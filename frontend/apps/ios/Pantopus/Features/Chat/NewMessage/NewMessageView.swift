@@ -42,6 +42,8 @@ public struct NewMessageView: View {
             searchBar
             content
         }
+        // On an iPad window that holds two columns of people the picker takes the window's whole width.
+        .wideColumnsScreen()
         .background(Theme.Color.appBg)
         .offlineBanner(isOffline: !NetworkMonitor.shared.isOnline)
         .task { await viewModel.load() }
@@ -132,7 +134,7 @@ public struct NewMessageView: View {
                 )
         )
         .clipShape(RoundedRectangle(cornerRadius: Radii.md, style: .continuous))
-        .padding(.horizontal, Spacing.s4)
+        .wideColumnsMargins(Spacing.s4)
         .padding(.vertical, Spacing.s3)
         .background(Theme.Color.appSurface)
         .overlay(alignment: .bottom) {
@@ -153,49 +155,6 @@ public struct NewMessageView: View {
                 title: "Couldn't search right now"
             ) { viewModel.retrySearch() }
         case let .error(message): errorFrame(message)
-        }
-    }
-
-    private var loadingFrame: some View {
-        ScrollView {
-            VStack(spacing: 18) {
-                ForEach(0..<2, id: \.self) { _ in
-                    sectionSkeleton
-                }
-            }
-            .padding(.horizontal, Spacing.s4)
-            .padding(.top, Spacing.s3)
-        }
-        .accessibilityIdentifier("newMessageLoading")
-    }
-
-    private var sectionSkeleton: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            Shimmer(width: 100, height: 11, cornerRadius: Radii.xs)
-                .padding(.leading, Spacing.s1)
-            VStack(spacing: Spacing.s0) {
-                ForEach(0..<3, id: \.self) { idx in
-                    HStack(spacing: 11) {
-                        Shimmer(width: 38, height: 38, cornerRadius: 19)
-                        VStack(alignment: .leading, spacing: 5) {
-                            Shimmer(width: 140, height: 12, cornerRadius: Radii.xs)
-                            Shimmer(width: 100, height: 10, cornerRadius: Radii.xs)
-                        }
-                        Spacer(minLength: Spacing.s0)
-                    }
-                    .padding(.horizontal, 14)
-                    .padding(.vertical, 10)
-                    if idx < 2 {
-                        Rectangle().fill(Theme.Color.appBorder.opacity(0.6)).frame(height: 1).padding(.leading, 14)
-                    }
-                }
-            }
-            .background(Theme.Color.appSurface)
-            .overlay(
-                RoundedRectangle(cornerRadius: Radii.xl, style: .continuous)
-                    .stroke(Theme.Color.appBorder, lineWidth: 1)
-            )
-            .clipShape(RoundedRectangle(cornerRadius: Radii.xl, style: .continuous))
         }
     }
 
@@ -273,7 +232,7 @@ public struct NewMessageView: View {
                     searchEmptyState
                 }
             }
-            .padding(.horizontal, Spacing.s4)
+            .wideColumnsMargins(Spacing.s4)
             .padding(.top, Spacing.s3)
             .padding(.bottom, Spacing.s6)
         }
@@ -334,6 +293,69 @@ public struct NewMessageView: View {
                     .stroke(Theme.Color.appBorder, lineWidth: 1)
             )
             .clipShape(RoundedRectangle(cornerRadius: Radii.xl, style: .continuous))
+    }
+}
+
+/// The frames shown while the contacts load.
+private extension NewMessageView {
+    var loadingFrame: some View {
+        ScrollView {
+            if WideLayout.isBigScreen {
+                // The cards the people come in.
+                WideColumns {
+                    ForEach(0..<6, id: \.self) { index in
+                        contactCard { rowSkeleton.frame(minHeight: 68) }
+                            .padding(.bottom, 10)
+                            .placeColumn(index.isMultiple(of: 2) ? .leading : .trailing, order: index)
+                    }
+                }
+                .wideColumnsMargins(Spacing.s4)
+                .padding(.top, Spacing.s3)
+            } else {
+                VStack(spacing: 18) {
+                    ForEach(0..<2, id: \.self) { _ in
+                        sectionSkeleton
+                    }
+                }
+                .padding(.horizontal, Spacing.s4)
+                .padding(.top, Spacing.s3)
+            }
+        }
+        .accessibilityIdentifier("newMessageLoading")
+    }
+
+    var sectionSkeleton: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Shimmer(width: 100, height: 11, cornerRadius: Radii.xs)
+                .padding(.leading, Spacing.s1)
+            VStack(spacing: Spacing.s0) {
+                ForEach(0..<3, id: \.self) { idx in
+                    rowSkeleton
+                    if idx < 2 {
+                        Rectangle().fill(Theme.Color.appBorder.opacity(0.6)).frame(height: 1).padding(.leading, 14)
+                    }
+                }
+            }
+            .background(Theme.Color.appSurface)
+            .overlay(
+                RoundedRectangle(cornerRadius: Radii.xl, style: .continuous)
+                    .stroke(Theme.Color.appBorder, lineWidth: 1)
+            )
+            .clipShape(RoundedRectangle(cornerRadius: Radii.xl, style: .continuous))
+        }
+    }
+
+    var rowSkeleton: some View {
+        HStack(spacing: 11) {
+            Shimmer(width: 38, height: 38, cornerRadius: 19)
+            VStack(alignment: .leading, spacing: 5) {
+                Shimmer(width: 140, height: 12, cornerRadius: Radii.xs)
+                Shimmer(width: 100, height: 10, cornerRadius: Radii.xs)
+            }
+            Spacer(minLength: Spacing.s0)
+        }
+        .padding(.horizontal, 14)
+        .padding(.vertical, 10)
     }
 }
 

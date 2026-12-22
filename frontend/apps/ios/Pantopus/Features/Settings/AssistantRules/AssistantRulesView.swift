@@ -161,10 +161,13 @@ struct AssistantRulesView: View {
                     }
                 }
             }
-            .padding(Spacing.s4)
+            .wideColumnsMargins(Spacing.s4)
+            .padding(.vertical, Spacing.s4)
         }
         .background(Theme.Color.appBg)
         .refreshable { [weak viewModel] in await viewModel?.refresh() }
+        // On an iPad window that holds two columns the cards take the window's whole width.
+        .wideColumnsScreen()
         .accessibilityIdentifier("rules.list")
     }
 

@@ -26,7 +26,7 @@ public struct KnownBusinessesView: View {
                 VStack(alignment: .leading, spacing: Spacing.s4) {
                     content
                 }
-                .padding(.horizontal, Spacing.s4)
+                .wideColumnsMargins(Spacing.s4)
                 .padding(.top, Spacing.s2)
                 .padding(.bottom, Spacing.s10)
             }
@@ -113,6 +113,8 @@ public struct KnownBusinessesView: View {
                             .placeColumn(index.isMultiple(of: 2) ? .leading : .trailing, order: index)
                     }
                 }
+                // On an iPad window that holds two columns the cards take the window's whole width.
+                .wideColumnsScreen()
             } else {
                 card {
                     ForEach(Array(businesses.enumerated()), id: \.element.id) { index, business in
