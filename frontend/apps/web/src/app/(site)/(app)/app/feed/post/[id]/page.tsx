@@ -349,6 +349,7 @@ export default function PostDetailPage() {
       await api.posts.solvePost(post.id);
       const now = new Date().toISOString();
       setPost((p: Post | null) => (p ? { ...p, state: 'solved', solved_at: now, resolved_at: now } : p));
+      patchPostInFeedCaches(queryClient, post.id, { state: 'solved', solved_at: now, resolved_at: now });
       showToast('Marked as solved');
     } catch {
       showToast('Failed to resolve');
