@@ -7,7 +7,8 @@
 //  sits in the shell's `filters` slot (above the results), and results
 //  reuse the feed's `GigRow`. Reached from the Gigs feed search bar. On an
 //  iPad and the open iPhone Duo a task opens beside the results, and the
-//  newest tasks near you stand there before a word is typed.
+//  newest tasks near you stand there before a word is typed, under what was
+//  searched for lately.
 //
 
 import SwiftUI
@@ -31,6 +32,7 @@ public struct GigSearchView: View {
 
     public var body: some View {
         search
+            .onSubmit { viewModel.keepSearch() }
             .offlineBanner(isOffline: !NetworkMonitor.shared.isOnline)
             // The shell paints its own header (back chevron + field); hide the
             // system bar so there's no double chrome.
@@ -57,10 +59,22 @@ public struct GigSearchView: View {
             ),
             results: viewModel.results,
             isLoading: viewModel.isLoading,
+            // The shell's own list of them, where no newest task could be read.
+            recentQueries: listsNewest ? viewModel.recentSearches : [],
+            onRecentTap: searchAgain,
             filters: AnyView(
                 VStack(alignment: .leading, spacing: Spacing.s0) {
                     GigsCategoryChipRow(active: viewModel.activeCategory) { category in
                         Task { await viewModel.selectCategory(category) }
+                    }
+                    if listsNewest, viewModel.isBlank, !viewModel.recentSearches.isEmpty,
+                       viewModel.isLoading || !viewModel.results.isEmpty {
+                        GigSearchRecents(
+                            searches: viewModel.recentSearches,
+                            onSearch: searchAgain,
+                            onRemove: viewModel.removeRecentSearch,
+                            onClear: viewModel.clearRecentSearches
+                        )
                     }
                     if listsNewest, viewModel.isBlank, !viewModel.results.isEmpty {
                         Text(viewModel.newestAreNear ? "New near you" : "Newest tasks", style: .overline)
@@ -77,10 +91,10 @@ public struct GigSearchView: View {
             listsBeforeTyping: listsNewest,
             // Two across where there is room for them but not for a task beside them (the open Duo held upright).
             resultColumns: WideLayout.gridColumns(phone: 1, minimum: 320, spacing: 0, alignment: .top),
-            row: { GigSearchRow(content: $0, onOpenGig: onOpenGig) },
+            row: { GigSearchRow(content: $0, onOpenGig: openGig, onOpenedBeside: viewModel.keepSearch) },
             onCancel: onBack
         )
-        .opensFromKeys { onOpenGig($0.id) }
+        .opensFromKeys { openGig($0.id) }
         // No tab root to ask for the task's screen (the Tasks tab): it pushes there, as on a phone.
         guard let openBeside else { return search }
         return search.opensBeside(
@@ -90,12 +104,24 @@ public struct GigSearchView: View {
             { openBeside(HubRoute.gigDetail(gigId: $0.id), YouRoute.gigDetail(gigId: $0.id)) }
         )
     }
+
+    /// A search made before.
+    private func searchAgain(_ words: String) {
+        Task { await viewModel.search(for: words) }
+    }
+
+    /// A task it found, as a screen of its own.
+    private func openGig(_ id: String) {
+        viewModel.keepSearch()
+        onOpenGig(id)
+    }
 }
 
 /// One result, the feed's row: its task opens beside the results where they keep a column, else as a screen of its own.
 private struct GigSearchRow: View {
     let content: GigCardContent
     let onOpenGig: @MainActor (String) -> Void
+    let onOpenedBeside: @MainActor () -> Void
     @Environment(\.searchResultOpener) private var opener
 
     var body: some View {
@@ -120,6 +146,10 @@ private struct GigSearchRow: View {
         .buttonStyle(.plain)
         .accessibilityAddTraits(isOpen ? .isSelected : [])
         .accessibilityIdentifier("gigsRow_\(content.id)")
+        // By a tap or from the keys.
+        .onChange(of: isOpen) { _, isOpen in
+            if isOpen { onOpenedBeside() }
+        }
     }
 }
 
