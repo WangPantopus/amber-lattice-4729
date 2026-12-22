@@ -222,6 +222,8 @@ struct BusinessSubTabHub<Content: View>: View {
             ink: Theme.Color.business,
             line: Theme.Color.business
         )
+        // Off the half-folded Duo's crease, as every strip.
+        .besideFold()
         .background(Theme.Color.appSurface)
         .accessibilityIdentifier("business.\(tab.id).subTabs")
     }
@@ -278,7 +280,7 @@ struct BusinessAccessNote: View {
             .centeredClearOfFold()
             .accessibilityIdentifier(identifier)
         } else if isReading {
-            VStack(spacing: Spacing.s3) {
+            LevelCardGrid(phoneSpacing: Spacing.s3) {
                 ForEach(0..<3, id: \.self) { _ in Shimmer(height: 76, cornerRadius: Radii.lg) }
             }
             .padding(Spacing.s4)

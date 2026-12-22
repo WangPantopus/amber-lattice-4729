@@ -150,11 +150,11 @@ struct BusinessCommandCenter: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: Spacing.s2) {
-            let waiting = waiting
-            if !waiting.isEmpty {
-                let columns = columns(for: waiting.count, phone: 1, minimum: 280)
-                LazyVGrid(columns: columns, alignment: .leading, spacing: Spacing.s2) {
-                    ForEach(waiting) { row in waitingRow(row, isLong: isLong(columns)) }
+            let rows = waiting
+            if !rows.isEmpty {
+                let across = columns(for: rows.count, phone: 1, minimum: 280)
+                LazyVGrid(columns: across, alignment: .leading, spacing: Spacing.s2) {
+                    ForEach(rows) { row in waitingRow(row, isLong: isLong(across)) }
                 }
             }
             LazyVGrid(columns: columns(for: tiles.count, phone: 2, minimum: 150), alignment: .leading, spacing: Spacing.s2) {
@@ -178,9 +178,11 @@ struct BusinessCommandCenter: View {
         }
     }
 
-    /// A line too long to read across: "Open" then follows its words instead of standing at the far end.
+    /// A line too long to read across: "Open" then follows its words instead of standing at the far end. Not at the
+    /// accessibility sizes, where the words need the whole line and wrap.
     private func isLong(_ columns: [GridItem]) -> Bool {
-        WideLayout.isBigScreen && hinge == nil && width / CGFloat(max(1, columns.count)) > 568
+        WideLayout.isBigScreen && !typeSize.isAccessibilitySize && hinge == nil
+            && width / CGFloat(max(1, columns.count)) > 568
     }
 
     private func waitingRow(_ row: Waiting, isLong: Bool) -> some View {
@@ -191,11 +193,11 @@ struct BusinessCommandCenter: View {
                     .scaledFont(15, weight: .bold)
                     .foregroundStyle(Theme.Color.appText)
                 Spacer(minLength: Spacing.s2)
-                    .frame(maxWidth: isLong ? Spacing.s4 : nil)
                 Text("Open \u{2192}")
                     .scaledFont(13.5, weight: .bold)
                     .foregroundStyle(row.isUrgent ? Theme.Color.error : Theme.Color.warning)
             }
+            .fixedSize(horizontal: isLong, vertical: false)
             .padding(.horizontal, Spacing.s3)
             .frame(maxWidth: .infinity, minHeight: 48, alignment: .leading)
             .background(

@@ -3354,6 +3354,13 @@ public struct HubTabRoot: View {
                 onPreview: {
                     Task { @MainActor in
                         if !path.isEmpty { path.removeLast() }
+                        // On a big screen the page stands beside the editor and the button opens it: in the editor's place,
+                        // unless it was under the editor.
+                        switch path.last {
+                        case .businessProfile?, .businessProfilePage?: break
+                        default:
+                            if WideLayout.isBigScreen { path.append(.businessProfile(businessId: businessId)) }
+                        }
                     }
                 },
                 onClosed: { Task { @MainActor in showMyBusinesses(afterClosing: businessId) } }

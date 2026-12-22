@@ -114,7 +114,7 @@ extension OrderBookShopView {
     /// The results as they lie in a page this wide: ↑ ↓ ← → go through them (`listKeys`).
     func resultLines(width: CGFloat) -> [[String]] {
         guard !model.failed, !model.needsPlace else { return [] }
-        let columns = WideLayout.gridColumnCount(width: width - 2 * Spacing.s4, phone: 1, minimum: 280, spacing: Spacing.s3)
+        let columns = resultsAcross(in: width)
         return [model.shownItems.map(\.id), model.shownBusinesses.map(\.id), model.shownListings.map(\.id)]
             .flatMap { $0.inLines(of: columns) }
     }
@@ -211,6 +211,7 @@ extension OrderBookShopView {
                 .scaledFont(11)
                 .foregroundStyle(Theme.Color.appTextMuted)
                 .fixedSize(horizontal: false, vertical: true)
+                .modifier(OrderBookShopLine())
         }
     }
 
@@ -226,7 +227,9 @@ extension OrderBookShopView {
             )
             link(icon: .home, "Add your home", identifier: "orderBookShop.addHome") { actions.addHome() }
         }
-        .frame(maxWidth: .infinity)
+        // The note keeps its own height, so the link stands right under it.
+        .fixedSize(horizontal: false, vertical: true)
+        .centeredClearOfFold(minHeight: noteHeight)
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("orderBookShop.needsPlace")
     }

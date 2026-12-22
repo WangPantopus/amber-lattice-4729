@@ -3,7 +3,8 @@
 //  Pantopus
 //
 //  Business Mode's Customers · Reviews: what people wrote about the business, each with its reply box, as the
-//  dashboard's own Reviews section draws them, which stays there too. Android: `BusinessReviewsScreen`.
+//  dashboard's own Reviews section draws them, which stays there too. On a big screen they stand side by side, the
+//  rating first among them. Android: `BusinessReviewsScreen`.
 //
 
 import SwiftUI
@@ -203,27 +204,34 @@ struct BusinessReviewsTab: View {
 
     private var list: some View {
         ScrollView {
-            LazyVStack(alignment: .leading, spacing: Spacing.s2) {
-                RatingDistribution(average: model.average, count: model.total, distribution: model.shares)
-                if canReply, let toReply = model.toReply {
-                    Text(toReply)
-                        .scaledFont(12.5, weight: .semibold)
-                        .foregroundStyle(Theme.Color.business)
-                        .padding(.top, Spacing.s1)
-                        .accessibilityIdentifier("businessReviews.toReply")
-                }
+            LevelCardGrid(phoneSpacing: Spacing.s2) {
+                rating
                 ForEach(model.reviews) { review in
                     ReviewReplyComposer(review: review, businessName: businessName, onSubmit: replier(to: review))
                 }
                 if model.hasMore { older }
             }
-            .padding(.horizontal, Spacing.s4)
+            .wideColumnsMargins(Spacing.s4)
             .padding(.top, Spacing.s3)
             .padding(.bottom, Spacing.s10)
         }
         // Its own task: the iOS 18 SDK cancels a refresh task on redraw (PR 4536).
         .refreshable { await Task { await model.read() }.value }
         .accessibilityIdentifier("businessReviews.list")
+    }
+
+    /// The stars, and how many people wait for a word back: over the reviews, or the first card among them.
+    private var rating: some View {
+        VStack(alignment: .leading, spacing: Spacing.s2) {
+            RatingDistribution(average: model.average, count: model.total, distribution: model.shares)
+            if canReply, let toReply = model.toReply {
+                Text(toReply)
+                    .scaledFont(12.5, weight: .semibold)
+                    .foregroundStyle(Theme.Color.business)
+                    .padding(.top, Spacing.s1)
+                    .accessibilityIdentifier("businessReviews.toReply")
+            }
+        }
     }
 
     private func replier(to review: OwnerReviewItem) -> (@MainActor (String) -> Void)? {
@@ -258,11 +266,13 @@ struct BusinessReviewsTab: View {
 
     private var loading: some View {
         VStack(spacing: Spacing.s2) {
-            Shimmer(height: 104, cornerRadius: Radii.lg)
-            ForEach(0..<3, id: \.self) { _ in Shimmer(height: 124, cornerRadius: Radii.lg) }
+            LevelCardGrid(phoneSpacing: Spacing.s2) {
+                Shimmer(height: 104, cornerRadius: Radii.lg)
+                ForEach(0..<3, id: \.self) { _ in Shimmer(height: 124, cornerRadius: Radii.lg) }
+            }
             Spacer(minLength: Spacing.s0)
         }
-        .padding(.horizontal, Spacing.s4)
+        .wideColumnsMargins(Spacing.s4)
         .padding(.top, Spacing.s3)
         .accessibilityIdentifier("businessReviews.loading")
     }
