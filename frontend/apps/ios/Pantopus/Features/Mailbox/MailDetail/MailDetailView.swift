@@ -113,6 +113,7 @@ public struct MailDetailView: View {
                     MailPaper.tableNight.ignoresSafeArea()
                 } else {
                     loaded(content)
+                        .mailReadingPlace(viewModel.readingPlace)
                 }
             case let .error(message):
                 errorLayout(message)

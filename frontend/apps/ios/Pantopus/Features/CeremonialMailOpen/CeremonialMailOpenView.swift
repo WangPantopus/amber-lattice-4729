@@ -181,9 +181,6 @@ public struct CeremonialMailOpenView: View {
                 isVoicePlaying: viewModel.isVoicePlaying,
                 isSaved: viewModel.isSaved,
                 actionInFlight: viewModel.actionInFlight,
-                // A phone has one layout: coming back from a reply starts at the top there, as before.
-                keptScrollOffset: WideLayout.mayBeBigScreen ? viewModel.keptScrollOffset : 0,
-                onScrollOffset: { viewModel.keptScrollOffset = $0 },
                 onToggleVoice: { viewModel.toggleVoicePlayback() },
                 onReply: {
                     viewModel.enterReplying()
@@ -193,6 +190,8 @@ public struct CeremonialMailOpenView: View {
                 onSave: { Task { await viewModel.performOutcome("save") } },
                 onArchive: { Task { await viewModel.performOutcome("archive") } }
             )
+            // A phone has one layout: coming back from a reply starts at the top there, as before.
+            .mailReadingPlace(viewModel.readingPlace)
             .accessibilityIdentifier("ceremonialMail_frame_open")
         case .replying:
             ReplyHandoffFrame(
@@ -486,8 +485,6 @@ private struct ReadingFrame: View {
     let isVoicePlaying: Bool
     let isSaved: Bool
     let actionInFlight: Bool
-    let keptScrollOffset: CGFloat
-    let onScrollOffset: (CGFloat) -> Void
     let onToggleVoice: @MainActor () -> Void
     let onReply: @MainActor () -> Void
     let onClose: @MainActor () -> Void
@@ -518,6 +515,7 @@ private struct ReadingFrame: View {
                 VStack(alignment: .leading, spacing: Spacing.s0) {
                     CeremonialSenderRow(letter: letter)
                     CeremonialLetterWords(letter: letter)
+                        .marksReadingPiece()
                     if letter.voicePostscriptUri != nil {
                         voicePostscript
                             .padding(.top, 18)
@@ -534,7 +532,7 @@ private struct ReadingFrame: View {
                 .accessibilityIdentifier("ceremonialMailOpenContent")
             }
             .scrollIndicators(.hidden)
-            .modifier(MailPageScrollPlace(offset: keptScrollOffset, onChange: onScrollOffset))
+            .keepsReadingPlace()
             VStack {
                 Spacer()
                 stickyBottomBar
@@ -547,6 +545,7 @@ private struct ReadingFrame: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: Spacing.s0) {
                     CeremonialLetterWords(letter: letter)
+                        .marksReadingPiece()
                     endOrnament
                 }
                 .padding(.horizontal, 22)
@@ -558,7 +557,7 @@ private struct ReadingFrame: View {
                 .accessibilityIdentifier("ceremonialMailOpenContent")
             }
             .scrollIndicators(.hidden)
-            .modifier(MailPageScrollPlace(offset: keptScrollOffset, onChange: onScrollOffset))
+            .keepsReadingPlace()
             ScrollView {
                 VStack(alignment: .leading, spacing: Spacing.s5) {
                     CeremonialSenderRow(letter: letter)

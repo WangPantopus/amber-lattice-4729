@@ -22,8 +22,8 @@ public final class CeremonialMailOpenViewModel {
     public private(set) var actionInFlight = false
     public private(set) var didArchive = false
     public var toast: String?
-    /// How far the letter is scrolled, for the page a turned iPad lays out anew. Not drawn from here.
-    @ObservationIgnored var keptScrollOffset: CGFloat = 0
+    /// Where in the letter somebody is, for the page a turned iPad lays out anew. Not drawn from here.
+    let readingPlace = MailReadingPlace()
 
     private let mailId: String
     private let api: APIClient

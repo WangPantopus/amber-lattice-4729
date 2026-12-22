@@ -126,11 +126,7 @@ public struct MailItemDetailShell<
         if WideLayout.mayBeBigScreen {
             // Read in layout, so the first pass already picks one column or the panel.
             GeometryReader { proxy in
-                if showsSidePanel(width: proxy.size.width) {
-                    paneled(width: proxy.size.width)
-                } else {
-                    oneColumn
-                }
+                page(panelWidth: showsSidePanel(width: proxy.size.width) ? Self.panelWidth(in: proxy.size.width) : nil)
             }
             // Where the reading column is narrower than the piece beside its panel (the open Duo's), the page asks it
             // for the screen's width from there. An iPad's column holds both already.
@@ -138,51 +134,34 @@ public struct MailItemDetailShell<
                 from: hasSidePanel && columnWidth < Self.sidePanelMinimumWidth ? Self.sidePanelMinimumWidth : .infinity
             )
         } else {
-            oneColumn
+            page(panelWidth: nil)
         }
     }
 
-    /// The page as on a phone: one column, the actions pinned at the bottom.
-    private var oneColumn: some View {
+    /// One column with the actions pinned at the bottom, as on a phone, or the piece beside its panel, each scrolling
+    /// on its own. The piece is the same view in both, so a turned iPad keeps the place in a letter half read, and a
+    /// video in it.
+    private func page(panelWidth: CGFloat?) -> some View {
         ZStack(alignment: .bottom) {
             VStack(spacing: Spacing.s0) {
                 MailItemDetailTopBar(config: topBar)
-                ScrollView {
-                    VStack(alignment: .leading, spacing: Spacing.s3) {
-                        heroContent
-                            .accessibilityElement(children: .contain)
-                            .accessibilityIdentifier("mailItemDetail_hero")
-                        if let aiElf {
-                            AIElfStripView(content: aiElf)
-                                .accessibilityIdentifier("mailItemDetail_aiElf")
+                if WideLayout.mayBeBigScreen {
+                    HStack(alignment: .top, spacing: Spacing.s0) {
+                        piece(besidePanel: panelWidth != nil)
+                        if let panelWidth {
+                            sidePanel
+                                .frame(width: panelWidth)
+                                .accessibilityElement(children: .contain)
+                                .accessibilityIdentifier("mailItemDetail_sidePanel")
                         }
-                        keyFactsSection
-                        bodySection
-                        if let attachments {
-                            AttachmentsRowView(content: attachments)
-                                .accessibilityIdentifier("mailItemDetail_attachments")
-                        }
-                        senderSection
-                        Spacer(minLength: actionsBottomInset)
                     }
-                    .padding(.horizontal, Spacing.s4)
-                    .padding(.top, Spacing.s3)
-                    .padding(.bottom, Spacing.s10)
-                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .environment(\.mailItemSidePanel, panelWidth != nil)
+                } else {
+                    piece(besidePanel: false)
                 }
-                .background(Theme.Color.appBg)
-                .onGeometryChange(for: CGSize.self) { proxy in
-                    proxy.size
-                } action: { size in
-                    scrollSize = size
-                }
-                .environment(
-                    \.mailItemReadingArea,
-                    MailItemReadingArea(size: scrollSize, coveredBottom: actionsShelfHeight)
-                )
             }
             // A letter that gets the page draws its actions at its end instead (`MailItemWideLayout.letterBeside`).
-            if wideLayout != .letterBeside {
+            if panelWidth == nil, wideLayout != .letterBeside {
                 actionsShelf
                     .onGeometryChange(for: CGFloat.self) { proxy in
                         proxy.size.height
@@ -195,11 +174,55 @@ public struct MailItemDetailShell<
         .accessibilityIdentifier("mailItemDetailShell")
     }
 
+    /// The page's main column: all of the page, or the hero and body with the rest in the panel beside it.
+    private func piece(besidePanel: Bool) -> some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: Spacing.s3) {
+                if !(besidePanel && wideLayout == .letterBeside) {
+                    heroSection
+                }
+                if !besidePanel {
+                    if let aiElf {
+                        AIElfStripView(content: aiElf)
+                            .accessibilityIdentifier("mailItemDetail_aiElf")
+                    }
+                    keyFactsSection
+                }
+                bodySection
+                    .marksReadingPiece()
+                if !besidePanel {
+                    if let attachments {
+                        AttachmentsRowView(content: attachments)
+                            .accessibilityIdentifier("mailItemDetail_attachments")
+                    }
+                    senderSection
+                    Spacer(minLength: actionsBottomInset)
+                }
+            }
+            .padding(.leading, besidePanel ? WideLayout.margin : Spacing.s4)
+            .padding(.trailing, besidePanel ? Spacing.s0 : Spacing.s4)
+            .padding(.top, Spacing.s3)
+            .padding(.bottom, Spacing.s10)
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .background(Theme.Color.appBg)
+        .onGeometryChange(for: CGSize.self) { proxy in
+            proxy.size
+        } action: { size in
+            scrollSize = size
+        }
+        .environment(
+            \.mailItemReadingArea,
+            MailItemReadingArea(size: scrollSize, coveredBottom: besidePanel ? 0 : actionsShelfHeight)
+        )
+        .keepsReadingPlace()
+    }
+
     // MARK: - iPad side panel
 
-    /// The narrowest page that holds the piece's column beside the panel.
+    /// The narrowest page that holds the piece's column beside the panel: the width that holds two columns anywhere.
     private static var sidePanelMinimumWidth: CGFloat {
-        760
+        WideLayout.minimumScreenWidth
     }
 
     /// The panel's width, its margins included: a phone's content width, a little more on a big page.
@@ -221,64 +244,35 @@ public struct MailItemDetailShell<
             || KeyFacts.self != EmptyView.self || Sender.self != EmptyView.self
     }
 
-    /// The piece in the main column and the panel beside it, each scrolling on its own.
-    private func paneled(width: CGFloat) -> some View {
-        VStack(spacing: Spacing.s0) {
-            MailItemDetailTopBar(config: topBar)
-            HStack(alignment: .top, spacing: Spacing.s0) {
-                ScrollView {
-                    VStack(alignment: .leading, spacing: Spacing.s3) {
-                        if wideLayout != .letterBeside {
-                            heroSection
-                        }
-                        bodySection
-                    }
-                    .padding(.leading, WideLayout.margin)
-                    .padding(.top, Spacing.s3)
-                    .padding(.bottom, Spacing.s10)
-                    .frame(maxWidth: .infinity, alignment: .leading)
+    /// The actions first, then what the page knows about the piece.
+    private var sidePanel: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: Spacing.s3) {
+                if wideLayout == .letterBeside {
+                    heroSection
                 }
-                .onGeometryChange(for: CGSize.self) { proxy in
-                    proxy.size
-                } action: { size in
-                    scrollSize = size
+                if Actions.self != EmptyView.self {
+                    actionsContent
+                        .accessibilityElement(children: .contain)
+                        .accessibilityIdentifier("mailItemDetail_actions")
                 }
-                .environment(\.mailItemReadingArea, MailItemReadingArea(size: scrollSize, coveredBottom: 0))
-                ScrollView {
-                    VStack(alignment: .leading, spacing: Spacing.s3) {
-                        if wideLayout == .letterBeside {
-                            heroSection
-                        }
-                        if Actions.self != EmptyView.self {
-                            actionsContent
-                                .accessibilityElement(children: .contain)
-                                .accessibilityIdentifier("mailItemDetail_actions")
-                        }
-                        if let aiElf {
-                            AIElfStripView(content: aiElf)
-                                .accessibilityIdentifier("mailItemDetail_aiElf")
-                        }
-                        keyFactsSection
-                        if let attachments {
-                            AttachmentsRowView(content: attachments)
-                                .accessibilityIdentifier("mailItemDetail_attachments")
-                        }
-                        senderSection
-                    }
-                    .padding(.horizontal, WideLayout.margin)
-                    .padding(.top, Spacing.s3)
-                    .padding(.bottom, Spacing.s10)
-                    .frame(maxWidth: .infinity, alignment: .leading)
+                if let aiElf {
+                    AIElfStripView(content: aiElf)
+                        .accessibilityIdentifier("mailItemDetail_aiElf")
                 }
-                .scrollBounceBehavior(.basedOnSize)
-                .frame(width: Self.panelWidth(in: width))
-                .accessibilityElement(children: .contain)
-                .accessibilityIdentifier("mailItemDetail_sidePanel")
+                keyFactsSection
+                if let attachments {
+                    AttachmentsRowView(content: attachments)
+                        .accessibilityIdentifier("mailItemDetail_attachments")
+                }
+                senderSection
             }
-            .environment(\.mailItemSidePanel, true)
+            .padding(.horizontal, WideLayout.margin)
+            .padding(.top, Spacing.s3)
+            .padding(.bottom, Spacing.s10)
+            .frame(maxWidth: .infinity, alignment: .leading)
         }
-        .background(Theme.Color.appBg)
-        .accessibilityIdentifier("mailItemDetailShell")
+        .scrollBounceBehavior(.basedOnSize)
     }
 
     private var heroSection: some View {
