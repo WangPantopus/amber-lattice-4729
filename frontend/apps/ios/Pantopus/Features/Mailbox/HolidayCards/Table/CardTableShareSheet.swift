@@ -112,6 +112,7 @@ struct CardTableShareSheet: View {
         .presentationCornerRadius(22)
         .presentationBackground(MailPaper.tableSheet)
         .preferredColorScheme(.dark)
+        .closesOnEscape { dismiss() }
         .sheet(item: $request) { $0.makeView() }
         .task(id: key) { draw() }
         // A thank-you card has no share video (Wave 5).

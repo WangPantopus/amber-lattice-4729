@@ -46,6 +46,7 @@ struct MailSenderSheet: View {
             .padding(.bottom, Spacing.s6)
         }
         .background(Theme.Color.appSurface)
+        .closesOnEscape { dismiss() }
         .accessibilityIdentifier("mailSenderSheet")
     }
 

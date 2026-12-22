@@ -326,6 +326,7 @@ public struct PackageGigView: View {
         })
         .buttonStyle(.plain)
         .disabled(!viewModel.canSubmit)
+        .sendsOnCommandReturn("Post", enabled: viewModel.canSubmit) { Task { await viewModel.create() } }
         .accessibilityIdentifier("packageGig_submit")
     }
 

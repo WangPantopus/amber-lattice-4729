@@ -81,6 +81,7 @@ struct CardPhotoViewer: View {
             .ignoresSafeArea()
         }
         .environment(\.colorScheme, .dark)
+        .closesOnEscape("Close the photo", perform: close)
         .accessibilityElement(children: .contain)
         .accessibilityAction(.escape, close)
         .accessibilityIdentifier("cardPhotoViewer")

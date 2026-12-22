@@ -124,6 +124,7 @@ struct CardTravelTownSheet: View {
         .background(MailPaper.letter.ignoresSafeArea())
         .environment(\.colorScheme, .light)
         .task(id: typed) { await look() }
+        .mailClosesOnEscape("Cancel", perform: onCancel)
         .accessibilityIdentifier("cardTownSheet")
     }
 

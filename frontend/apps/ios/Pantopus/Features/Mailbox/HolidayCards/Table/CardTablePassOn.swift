@@ -40,6 +40,7 @@ struct CardTablePassOnPage: View {
             }
         }
         .environment(\.colorScheme, .dark)
+        .mailClosesOnEscape("Back to the card", dropsWords: !(model.message.isEmpty && model.email.isEmpty)) { onClose(false) }
         .task { await model.load() }
         .onAppear { model.done = { onClose(true) } }
         .sheet(isPresented: $model.asksTown) {
@@ -171,6 +172,7 @@ private struct CardPassOnSheet: View {
             HolidayCardWaxButton(title: "Send it on", isLoading: model.checking, isEnabled: model.canSend) {
                 Task { await model.sendItOn() }
             }
+            .sendsOnCommandReturn("Send it on", enabled: model.canSend) { Task { await model.sendItOn() } }
             .padding(.top, Spacing.s4)
             .accessibilityIdentifier("cardPassOnSend")
             Text(model.freeLine)

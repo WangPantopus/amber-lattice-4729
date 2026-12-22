@@ -301,6 +301,7 @@ private struct PorchFrame: View {
                     .pointerLift(cornerRadius: Radii.pill)
             }
             .buttonStyle(.plain)
+            .mailClosesOnEscape { onClose() }
             .accessibilityLabel("Close")
             .accessibilityIdentifier("ceremonialMail_close")
         }
@@ -534,6 +535,7 @@ private struct ReadingFrame: View {
                     .pointerLift(cornerRadius: Radii.pill)
             }
             .buttonStyle(.plain)
+            .mailClosesOnEscape { onClose() }
             .accessibilityLabel("Close")
             .accessibilityIdentifier("ceremonialMailReading_close")
             Spacer()

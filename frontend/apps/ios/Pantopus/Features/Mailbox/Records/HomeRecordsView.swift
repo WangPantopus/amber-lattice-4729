@@ -447,6 +447,7 @@ public struct HomeRecordsView: View {
         // A card sized to its suggestions on an iPad; the phone's full sheet as before. The navigation stack doesn't pass
         // its content's height on, so it says it: the title bar and about 64 pt a row, never shorter than the note.
         .frame(idealHeight: max(400, CGFloat(viewModel.suggestions.count) * 64 + 100))
+        .closesOnEscape("Done") { viewModel.dismissSuggestions() }
         .presentationDetentsFittingContentOnIPad([.large])
         .accessibilityIdentifier("homeRecords_suggestions")
     }

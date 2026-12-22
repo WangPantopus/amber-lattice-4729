@@ -247,6 +247,7 @@ struct HolidayCardNoteHelpSheet: View {
             .padding(Spacing.s5)
         }
         .scrollDismissesKeyboard(.interactively)
+        .mailClosesOnEscape { dismiss() }
         .accessibilityIdentifier("sendCardNoteHelpPanel")
     }
 

@@ -2,9 +2,9 @@
 //  MailboxKeys.swift
 //  Pantopus
 //
-//  The Mailbox and mail search from an iPad's keyboard and pointer. ↑ ↓ go through the mail the list shows and ↩ opens
-//  the piece they are on, as a tap does; going over a piece opens nothing, since opening marks it read. A row tints
-//  under the pointer. Phones have none of this.
+//  Mail from an iPad's keyboard and pointer. In the Mailbox and mail search ↑ ↓ go through the mail the list shows and
+//  ↩ opens the piece they are on, as a tap does; going over a piece opens nothing, since opening marks it read. A row
+//  tints under the pointer. Phones have none of this. Esc closes Mail's full-screen pages and sheets.
 //
 
 import SwiftUI
@@ -105,6 +105,30 @@ extension MailboxRootViewModel {
     /// ↩ on one of them, as a tap on its row.
     func openFromKeys(_ id: String) {
         if showsSent { openSentCard(id) } else { openMail(id) }
+    }
+}
+
+extension View {
+    /// Esc on a page or sheet where words are typed: leaves the text box, then does what the page's ✕ or Cancel does
+    /// (`close`). Where that would drop words not sent yet (`dropsWords`) Esc only leaves the text box; ✕ closes.
+    func mailClosesOnEscape(
+        _ title: String = "Close",
+        dropsWords: Bool = false,
+        perform close: @escaping @MainActor () -> Void
+    ) -> some View {
+        modifier(MailEscape(title: title, dropsWords: dropsWords, close: close))
+    }
+}
+
+private struct MailEscape: ViewModifier {
+    let title: String
+    let dropsWords: Bool
+    let close: @MainActor () -> Void
+
+    func body(content: Content) -> some View {
+        content.closesOnEscape(title, enabled: TextEditingState.shared.isEditing || !dropsWords) {
+            if TextEditingState.shared.isEditing { Keyboard.close() } else { close() }
+        }
     }
 }
 

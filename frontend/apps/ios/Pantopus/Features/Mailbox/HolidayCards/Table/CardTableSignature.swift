@@ -252,6 +252,8 @@ struct CardTableSignPad: View {
         .frame(maxWidth: 560)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         .background(MailPaper.cardPaper(nil).ignoresSafeArea())
+        // Not over a name just signed: Close drops it.
+        .closesOnEscape(enabled: strokes == initial.map(CardTableSignature.points) ?? []) { dismiss() }
         .onAppear {
             guard !loaded else { return }
             loaded = true

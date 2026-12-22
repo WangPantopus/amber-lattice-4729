@@ -399,6 +399,7 @@ struct StampBooksSheet: View {
             .padding(Spacing.s5)
         }
         .background(MailPaper.cardDesk.ignoresSafeArea())
+        .closesOnEscape { dismiss() }
         .accessibilityIdentifier("stampBooks")
     }
 

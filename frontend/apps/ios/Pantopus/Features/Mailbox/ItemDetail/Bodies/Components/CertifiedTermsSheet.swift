@@ -80,6 +80,7 @@ public struct CertifiedTermsSheet: View {
         .background(Theme.Color.appBg)
         // On an iPad, a card fitted to what it says instead of a half-empty sheet.
         .presentationDetentsFittingContentOnIPad([.medium, .large], dragIndicator: .visible)
+        .closesOnEscape { onDismiss() }
         .accessibilityIdentifier("certifiedTermsSheet")
     }
 }

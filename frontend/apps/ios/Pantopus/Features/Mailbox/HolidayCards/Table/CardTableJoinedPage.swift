@@ -197,6 +197,9 @@ struct CardTableJoinedPage: View {
             .animation(.easeInOut(duration: 0.3), value: readsInPrint)
         }
         .environment(\.colorScheme, .dark)
+        .closesOnEscape(closeLabel, enabled: !readsInPrint) {
+            if menuOpen { menuOpen = false } else { onClose() }
+        }
         .onAppear(perform: land)
         // An iPhone may turn sideways here too (option B, round on).
         .cardTableTurns(HolidayCardDoors.shared.improved)
