@@ -20,6 +20,8 @@ struct MailCardGrid<Content: View>: View {
     var alignment: Alignment = .top
     /// One under another whatever the room (mail at the largest text sizes).
     var oneAcross = false
+    /// Told how many lie side by side, for what goes by the cards' lines (the arrow keys, `MailCardKeys`).
+    var across: Binding<Int>?
     @ViewBuilder let content: () -> Content
 
     @State private var width: CGFloat = 0
@@ -46,9 +48,21 @@ struct MailCardGrid<Content: View>: View {
                 .frame(minWidth: 0, maxWidth: .infinity, alignment: .leading)
                 .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
                 .readsPlaceHinge($hinge)
+                .onChange(of: columnCount, initial: true) { _, count in across?.wrappedValue = count }
         } else {
             grid
         }
+    }
+
+    private var columnCount: Int {
+        MailPadLayout.cardColumnCount(
+            in: width,
+            hinge: hinge,
+            phone: phone,
+            minimum: minimum,
+            spacing: spacing,
+            oneAcross: oneAcross
+        )
     }
 }
 
@@ -65,18 +79,38 @@ extension MailPadLayout {
         oneAcross: Bool = false
     ) -> [GridItem] {
         if oneAcross { return [GridItem(.flexible(), alignment: alignment)] }
-        func across(_ room: CGFloat) -> Int {
-            max(0, Int((room + spacing) / (minimum + spacing)))
-        }
-        guard WideLayout.isBigScreen, let hinge, min(across(hinge.minX), across(width - hinge.maxX)) > 0 else {
+        guard let hinge, let each = cardsEachSide(of: hinge, in: width, minimum: minimum, spacing: spacing) else {
             return WideLayout.gridColumns(phone: phone, minimum: minimum, spacing: spacing, alignment: alignment)
         }
-        let each = min(across(hinge.minX), across(width - hinge.maxX))
         let leading = (hinge.minX - CGFloat(each - 1) * spacing) / CGFloat(each)
         return (1...each).map { column in
             // The last one before the fold keeps clear of it.
             GridItem(.fixed(leading), spacing: column == each ? hinge.maxX - hinge.minX : spacing, alignment: alignment)
         } + Array(repeating: GridItem(.flexible(), spacing: spacing, alignment: alignment), count: each)
+    }
+
+    /// How many columns those are.
+    @MainActor
+    static func cardColumnCount(
+        in width: CGFloat,
+        hinge: PlaceHinge?,
+        phone: Int = 1,
+        minimum: CGFloat,
+        spacing: CGFloat,
+        oneAcross: Bool = false
+    ) -> Int {
+        if oneAcross { return 1 }
+        if let hinge, let each = cardsEachSide(of: hinge, in: width, minimum: minimum, spacing: spacing) { return 2 * each }
+        return WideLayout.gridColumnCount(width: width, phone: phone, minimum: minimum, spacing: spacing)
+    }
+
+    /// As many cards as fit on the narrower side of the open Duo's fold; nil where one side has no room for any.
+    @MainActor
+    private static func cardsEachSide(of hinge: PlaceHinge, in width: CGFloat, minimum: CGFloat, spacing: CGFloat) -> Int? {
+        guard WideLayout.isBigScreen else { return nil }
+        let side = min(hinge.minX, width - hinge.maxX)
+        let each = Int((side + spacing) / (minimum + spacing))
+        return each > 0 ? each : nil
     }
 }
 

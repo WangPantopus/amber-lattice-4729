@@ -2,9 +2,10 @@
 //  MailboxKeys.swift
 //  Pantopus
 //
-//  Mail from an iPad's keyboard and pointer. In the Mailbox and mail search ↑ ↓ go through the mail the list shows and
-//  ↩ opens the piece they are on, as a tap does; going over a piece opens nothing, since opening marks it read. A row
-//  tints under the pointer. Phones have none of this. Esc closes Mail's full-screen pages and sheets.
+//  Mail from an iPad's keyboard and pointer. In the Mailbox and mail search ↑ ↓ go through the mail the list shows (← →
+//  too where it lies two across) and ↩ opens the piece they are on, as a tap does; going over a piece opens nothing,
+//  since opening marks it read. A row tints under the pointer. Phones have none of this. Esc closes Mail's full-screen
+//  pages and sheets. The pages of cards beside the Mailbox have their own keys (`MailCardKeys`).
 //
 
 import SwiftUI
@@ -20,20 +21,27 @@ extension EnvironmentValues {
 /// ↑ ↓ ↩ through a list of mail, on the list itself. Its rows show the piece the keys are on (`mailRowEffects(id:)`).
 struct MailListKeys<Row: Hashable>: ViewModifier {
     let proxy: ScrollViewProxy
-    /// The rows the list shows, top to bottom, by the ids it scrolls to.
-    let rows: @MainActor () -> [Row]
+    /// The rows the list shows, by the ids it scrolls to: line by line, as many in each as lie side by side (handed over).
+    let lines: @MainActor (_ across: Int) -> [[Row]]
+    /// How many lie side by side; nil for as many as the Mailbox has in this width (`MailPadLayout.piecesAcross`).
+    var across: Int?
     /// A row's piece.
     let pieceId: @MainActor (Row) -> String
     let open: @MainActor (Row) -> Void
+    @State private var piecesAcross = 1
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @State private var row: Row?
     @Environment(\.openMailPieceId) private var openPieceId
 
     func body(content: Content) -> some View {
         if WideLayout.mayBeBigScreen {
             content
+                .onGeometryChange(for: Int.self) { MailPadLayout.piecesAcross(in: $0.size.width) } action: { piecesAcross = $0 }
                 .environment(\.mailKeyRow, row.map(pieceId))
                 // In a view of its own behind the list: moving a row draws that and the two rows, not the list.
-                .background { MailListKeyButtons(row: $row, proxy: proxy, rows: rows, pieceId: pieceId, open: open) }
+                .background {
+                    MailListKeyButtons(row: $row, proxy: proxy, rows: rows, lines: linesOnShow, pieceId: pieceId, open: open)
+                }
                 // The piece opened beside the list has its outline there, and ↑ ↓ go on from it.
                 .onChange(of: openPieceId) { _, id in
                     if id != nil { row = nil }
@@ -49,6 +57,7 @@ private struct MailListKeyButtons<Row: Hashable>: View {
     @Binding var row: Row?
     let proxy: ScrollViewProxy
     let rows: @MainActor () -> [Row]
+    let lines: @MainActor () -> [[Row]]
     let pieceId: @MainActor (Row) -> String
     let open: @MainActor (Row) -> Void
     @Environment(\.openMailPieceId) private var openPieceId
@@ -61,7 +70,7 @@ private struct MailListKeyButtons<Row: Hashable>: View {
             // While anything is typed (a note beside the Mailbox, the Vault's search) the keys are the text's.
             if takesKeys, !TextEditingState.shared.isEditing(in: sceneID) {
                 Color.clear
-                    .arrowKeysMove(selection: place(in: rows), through: rows, scrollingWith: proxy) { target in
+                    .arrowKeysMove(selection: place(in: rows), through: lines(), scrollingWith: proxy) { target in
                         // The piece already open beside the list isn't opened again.
                         if pieceId(target) == openPieceId { row = nil } else { open(target) }
                     }
@@ -83,26 +92,47 @@ private struct MailListKeyButtons<Row: Hashable>: View {
     }
 }
 
-extension MailboxRootViewModel {
-    /// The mail ↑ ↓ go through: none while an offer or the Earn wallet is open beside the Mailbox, where ↩ would put a
-    /// piece in its place.
-    var mailInOrder: [String] {
-        openOffer == nil && !showsEarnWallet ? mailOnShow : []
+private extension MailListKeys {
+    /// One across at the largest text sizes, as the lists are.
+    func linesOnShow() -> [[Row]] {
+        lines(dynamicTypeSize.isAccessibilitySize ? 1 : across ?? piecesAcross)
     }
 
-    /// The mail on show, top to bottom: what was sent, or this tab's pieces and the Vault's matches or archived mail.
+    /// The same rows top to bottom.
+    func rows() -> [Row] {
+        linesOnShow().flatMap(\.self)
+    }
+}
+
+extension MailboxRootViewModel {
+    /// The mail ↑ ↓ ← → go through, line by line where `across` lie side by side; on the Counter each has a line of its own.
+    /// None while an offer or the Earn wallet is open beside the Mailbox, where ↩ would put a piece in its place.
+    func mailLines(across: Int) -> [[String]] {
+        guard openOffer == nil, !showsEarnWallet else { return [] }
+        let isCounter = !showsSent && currentTab == .counter
+        return mailGrids.flatMap { $0.inLines(of: isCounter ? 1 : across) }
+    }
+
+    /// The mail on show, top to bottom.
     var mailOnShow: [String] {
+        mailGrids.flatMap(\.self)
+    }
+
+    /// The same in its parts, each starting a new line: what waits for the pickup and each day of what was sent, or this
+    /// tab's days, in the Vault its matches or what is filed and what is archived.
+    private var mailGrids: [[String]] {
         if showsSent {
             guard case .loaded = sent.state else { return [] }
-            return (sent.waiting + sent.days.flatMap(\.pieces)).map(\.id)
+            return ([sent.waiting] + sent.days.map(\.pieces)).map { $0.map(\.id) }
         }
         guard !(isLive && showsClosedHome) else { return [] }
-        let filed = pieceSections.flatMap(\.pieces)
+        let days = pieceSections.map(\.pieces)
         switch state {
         case .loading, .error: return []
         case .loaded, .empty:
-            guard currentTab == .vault else { return filed.map(\.id) }
-            return (vaultResults ?? filed + (openFolder == nil ? archivedPieces : [])).map(\.id)
+            guard currentTab == .vault else { return days.map { $0.map(\.id) } }
+            let shelves = vaultResults.map { [$0] } ?? [days.flatMap(\.self), openFolder == nil ? archivedPieces : []]
+            return shelves.map { $0.map(\.id) }
         }
     }
 
