@@ -130,7 +130,7 @@ struct MomentsMapView: View {
         .onChange(of: viewModel.placeRequest) { _, place in showPlace(place) }
         .onChange(of: uploads.finished) { _, _ in
             // "Your Moment is live" while the map shows somewhere else: go to the new ring.
-            if let spot = uploads.liveSpot {
+            if let spot = uploads.liveSpot, AppScenes.shared.takesLinks(in: sceneID) {
                 uploads.liveSpot = nil
                 bringIntoView(spot)
             }
