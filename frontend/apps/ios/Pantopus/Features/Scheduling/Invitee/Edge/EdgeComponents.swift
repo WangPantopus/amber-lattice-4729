@@ -80,16 +80,15 @@ struct EdgeIconHalo: View {
 /// The translucent bottom dock the edge designs pin their CTAs to. Place via
 /// `.safeAreaInset(edge: .bottom) { EdgeDock { … } }`.
 struct EdgeDock<Content: View>: View {
+    /// Where the page is in two columns, the buttons sit under the right-hand one, whose step they finish.
+    var underTrailingColumn = false
     @ViewBuilder var content: Content
 
     var body: some View {
         VStack(spacing: Spacing.s2) {
             content
         }
-        // On an iPad the buttons keep a button's width; half folded like a book, they sit beside the Duo's fold.
-        .padBottomActionWidth()
-        .besideFold()
-        .padding(.horizontal, Spacing.s4)
+        .dockedAction(margin: Spacing.s4, underTrailingColumn: underTrailingColumn)
         .padding(.top, Spacing.s3)
         .padding(.bottom, Spacing.s2)
         .frame(maxWidth: .infinity)

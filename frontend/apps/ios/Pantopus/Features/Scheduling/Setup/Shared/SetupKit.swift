@@ -91,7 +91,9 @@ struct SetupIdentityPills: View {
         .background(Theme.Color.appSurface)
         .clipShape(Capsule())
         .overlay(Capsule().stroke(Theme.Color.appBorder, lineWidth: 1))
-        .padding(.horizontal, Spacing.s4)
+        .overLeadingColumn()
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .wideColumnsMargins()
         .padding(.top, Spacing.s3)
         .padding(.bottom, 14)
         .background(
@@ -278,7 +280,6 @@ struct SetupSectionHeader: View {
                 }
             }
         }
-        .padding(.horizontal, Spacing.s4)
         .padding(.top, Spacing.s5)
         .padding(.bottom, Spacing.s2)
     }

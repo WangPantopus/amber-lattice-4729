@@ -111,10 +111,10 @@ struct MessageTemplateEditorView: View {
                     }
                     Color.clear.frame(height: Spacing.s4)
                 }
-                .padding(.horizontal, Spacing.s3)
+                .wideColumnsMargins(Spacing.s3)
                 .padding(.top, Spacing.s3)
             }
-            AutoSheetFooter {
+            AutoSheetFooter(underTrailingColumn: true) {
                 AutoPrimaryButton(
                     title: model.isSaving ? "Saving" : "Done",
                     icon: .check,
@@ -124,6 +124,7 @@ struct MessageTemplateEditorView: View {
                 )
             }
         }
+        .wideColumnsScreen()
     }
 
     private func sectionHeader(_ text: String) -> some View {
@@ -271,15 +272,20 @@ struct MessageTemplateEditorView: View {
 
     private var loadingBody: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: Spacing.s4) {
-                ForEach(0..<4, id: \.self) { _ in
-                    Shimmer(width: 90, height: 9, cornerRadius: Radii.xs)
-                    Shimmer(height: 60, cornerRadius: Radii.xl)
+            // In the page's columns: the channel, name and switch, then the message.
+            WideColumns {
+                ForEach(0..<4, id: \.self) { order in
+                    VStack(alignment: .leading, spacing: Spacing.s4) {
+                        Shimmer(width: 90, height: 9, cornerRadius: Radii.xs)
+                        Shimmer(height: 60, cornerRadius: Radii.xl)
+                    }
+                    .schedulingSection(order < 3 ? .leading : .trailing, order: order)
                 }
             }
-            .padding(.horizontal, Spacing.s3)
+            .wideColumnsMargins(Spacing.s3)
             .padding(.top, Spacing.s4)
         }
+        .wideColumnsScreen()
     }
 }
 

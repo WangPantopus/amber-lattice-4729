@@ -43,6 +43,8 @@ struct CancelBookingSheet: View {
         }
         .scrollBounceBehavior(.basedOnSize)
         .background(Theme.Color.appBg)
+        // A reason being written is kept.
+        .closesOnEscape("Keep booking", enabled: !isCancelling && reason.isEmpty, perform: onKeep)
     }
 
     private var form: some View {

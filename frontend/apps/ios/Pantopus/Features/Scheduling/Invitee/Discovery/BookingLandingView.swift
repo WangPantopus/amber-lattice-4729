@@ -63,12 +63,13 @@ struct BookingLandingView: View {
                     Group { middle() }
                         .schedulingSection(.trailing, order: 1, spacing: Spacing.s3, alignment: .center)
                 }
-                .padding(.horizontal, 14)
+                .wideColumnsMargins(14)
                 .padding(.top, -34) // overlap the banner
                 .padding(.bottom, Spacing.s6)
             }
         }
         .ignoresSafeArea(edges: .top)
+        .wideColumnsScreen()
         .overlay(alignment: .topLeading) { backButton }
     }
 
@@ -178,7 +179,8 @@ struct BookingLandingView: View {
             VStack(spacing: Spacing.s0) {
                 Color(Theme.Color.appSurfaceSunken)
                     .frame(height: 96 + 44)
-                VStack(alignment: .leading, spacing: Spacing.s3) {
+                // In the columns the page arrives in: the host's card, then the services.
+                WideColumns {
                     VStack(alignment: .leading, spacing: Spacing.s0) {
                         Circle().fill(Theme.Color.appSurfaceSunken)
                             .frame(width: 64, height: 64)
@@ -190,13 +192,18 @@ struct BookingLandingView: View {
                     }
                     .padding(14)
                     .background(card())
-                    ForEach(0..<3, id: \.self) { _ in Shimmer(height: 64, cornerRadius: Radii.xl) }
+                    .schedulingSection(.leading, order: 0, spacing: Spacing.s3)
+                    ForEach(1..<4, id: \.self) { order in
+                        Shimmer(height: 64, cornerRadius: Radii.xl)
+                            .schedulingSection(.trailing, order: order, spacing: Spacing.s3)
+                    }
                 }
-                .padding(.horizontal, 14)
+                .wideColumnsMargins(14)
                 .padding(.top, -34)
             }
         }
         .ignoresSafeArea(edges: .top)
+        .wideColumnsScreen()
         .accessibilityLabel("Loading booking page")
     }
 

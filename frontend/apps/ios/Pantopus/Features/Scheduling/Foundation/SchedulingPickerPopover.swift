@@ -24,6 +24,7 @@ extension View {
     ) -> some View {
         popover(isPresented: isPresented) {
             content()
+                .dismissesOnEscape()
                 .frame(idealWidth: idealWidth, idealHeight: idealHeight)
                 .presentationCompactAdaptation(.sheet)
         }

@@ -132,6 +132,10 @@ struct AddToCalendarSheet: View {
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(Theme.Color.appSurface)
+        // From the calendars back to the choices first, as its arrow goes.
+        .closesOnEscape(showCalendarPicker ? "Back" : "Done") {
+            if showCalendarPicker { showCalendarPicker = false } else { onDone() }
+        }
         .accessibilityIdentifier("scheduling.addToCalendarSheet")
     }
 

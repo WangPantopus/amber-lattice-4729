@@ -41,22 +41,32 @@ struct BlockOffTimeView: View {
                 // default 20pt rhythm is looser than the availability frames.
                 VStack(alignment: .leading, spacing: Spacing.s3) {
                     sheetOverline
-                    detailsCard
-                    if let conflict = viewModel.conflict {
-                        conflictCard(conflict)
-                    }
-                    repeatsCard
-                    if viewModel.isSaving {
-                        savingBar
-                    } else {
-                        AvailabilityLockFootnote(
-                            text: "This time won't be offered for booking. It's private to you."
-                        )
-                        .padding(.horizontal, Spacing.s3)
+                    // Where the form holds two phone-wide columns, the month stands open beside the details, over how
+                    // often the time repeats; elsewhere one column in this order, the date a field in the details.
+                    WideColumns {
+                        detailsCard.schedulingSection(.leading, order: 0, spacing: Spacing.s3)
+                        if let conflict = viewModel.conflict {
+                            conflictCard(conflict).schedulingSection(.leading, order: 2, spacing: Spacing.s3)
+                        }
+                        SchedulingSplitOnly { monthCard.padding(.bottom, Spacing.s3) }
+                            .schedulingSection(.trailing, order: 1, spacing: Spacing.s0)
+                        repeatsCard.schedulingSection(.trailing, order: 3, spacing: Spacing.s3)
+                        Group {
+                            if viewModel.isSaving {
+                                savingBar
+                            } else {
+                                AvailabilityLockFootnote(
+                                    text: "This time won't be offered for booking. It's private to you."
+                                )
+                            }
+                        }
+                        .schedulingSection(.leading, order: 4, spacing: Spacing.s3)
                     }
                 }
+                .wideColumnsMargins(Spacing.s3)
             }
         )
+        .wideColumnsScreen()
         .offlineBanner(isOffline: !NetworkMonitor.shared.isOnline)
         .accessibilityIdentifier("scheduling.blockOffTime")
         .alert("Couldn't save", isPresented: saveErrorPresented) {
@@ -73,7 +83,6 @@ struct BlockOffTimeView: View {
             .tracking(0.8)
             .foregroundStyle(Theme.Color.personal)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(.horizontal, Spacing.s3)
             .accessibilityIdentifier("scheduling.blockOff.overline")
     }
 
@@ -93,16 +102,20 @@ struct BlockOffTimeView: View {
                     .pantopusTextStyle(.caption)
                     .foregroundStyle(Theme.Color.appTextSecondary)
             }
-            VStack(alignment: .leading, spacing: Spacing.s1) {
-                AvailabilityFieldLabel(text: "Date")
-                AvailabilityFieldButton(
-                    icon: .calendar,
-                    value: Self.dateLabel(viewModel.date),
-                    accessibilityLabel: "Date, \(Self.dateLabel(viewModel.date))",
-                    disabled: viewModel.isSaving
-                ) { activePicker = .date }
-                    .accessibilityIdentifier("scheduling.blockOff.dateField")
-                    .pickerPopover(isPresented: pickerShown(.date)) { pickerSheet(.date) }
+            SchedulingOneColumnOnly {
+                VStack(alignment: .leading, spacing: Spacing.s1) {
+                    AvailabilityFieldLabel(text: "Date")
+                    AvailabilityFieldButton(
+                        icon: .calendar,
+                        value: Self.dateLabel(viewModel.date),
+                        accessibilityLabel: "Date, \(Self.dateLabel(viewModel.date))",
+                        disabled: viewModel.isSaving
+                    ) { activePicker = .date }
+                        .accessibilityIdentifier("scheduling.blockOff.dateField")
+                        .pickerPopover(isPresented: pickerShown(.date)) { pickerSheet(.date) }
+                }
+                // The field makes room for the open month when the window widens: its picker goes with it for good.
+                .onDisappear { if activePicker == .date { activePicker = nil } }
             }
             // Design `DetailsCard` renders this as a `ToggleRow icon="sun"` —
             // a 30pt leading tile, not a bare labelled switch.
@@ -143,6 +156,23 @@ struct BlockOffTimeView: View {
                         .pantopusTextStyle(.caption)
                         .foregroundStyle(Theme.Color.error)
                 }
+            }
+        }
+    }
+
+    /// The month, open, in place of the date's field where it has a column to stand in.
+    private var monthCard: some View {
+        AvailabilityCard {
+            VStack(alignment: .leading, spacing: Spacing.s1) {
+                AvailabilityFieldLabel(text: "Date")
+                DatePicker("Date", selection: $viewModel.date, displayedComponents: .date)
+                    .datePickerStyle(.graphical)
+                    .tint(Theme.Color.primary600)
+                    .labelsHidden()
+                    .disabled(viewModel.isSaving)
+                    .frame(maxWidth: 440)
+                    .frame(maxWidth: .infinity)
+                    .accessibilityIdentifier("scheduling.blockOff.month")
             }
         }
     }
@@ -199,7 +229,6 @@ struct BlockOffTimeView: View {
                 .font(.system(size: 11.5, weight: .semibold))
                 .foregroundStyle(Theme.Color.appTextMuted)
         }
-        .padding(.horizontal, Spacing.s3)
         .accessibilityIdentifier("scheduling.blockOff.savingBar")
     }
 
@@ -271,7 +300,6 @@ struct BlockOffTimeView: View {
             RoundedRectangle(cornerRadius: Radii.xl, style: .continuous)
                 .stroke(Theme.Color.warningLight, lineWidth: 1)
         )
-        .padding(.horizontal, Spacing.s3)
         .accessibilityElement(children: .combine)
         .accessibilityIdentifier("scheduling.blockOff.conflictWarning")
     }
