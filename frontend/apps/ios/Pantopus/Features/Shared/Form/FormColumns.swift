@@ -188,6 +188,9 @@ struct FormColumnsStack<Content: View>: View {
                 )
             }
             .readsPlaceHinge($hinge)
+            // The order above is the form's own: what stands beside the form (a page's title, a button) is read before
+            // or after it as written, not after all of it.
+            .accessibilityElement(children: .contain)
         } else {
             layout { content() }
                 .readsPlaceHinge($hinge)
