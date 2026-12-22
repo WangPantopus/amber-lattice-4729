@@ -167,6 +167,8 @@ private extension PaymentsView {
                             .padSectionColumn(.trailing, order: 5)
                     }
                 }
+                // Both columns are read before the footer under them.
+                .accessibilityElement(children: .contain)
                 .padWideMargins()
                 Text(loaded.footerCaption)
                     .font(.system(size: 11, design: .monospaced))
@@ -603,17 +605,22 @@ private extension PaymentsView {
 
     private var loadingFrame: some View {
         ScrollView {
-            VStack(spacing: Spacing.s3) {
+            // In the loaded page's columns, so nothing moves when it arrives.
+            PadSectionStack {
                 Shimmer(height: 96, cornerRadius: 18)
                     .padding(.horizontal, Spacing.s3)
                     .padding(.top, 14)
-                ForEach(0..<3, id: \.self) { _ in
+                    .padSectionColumn(.leading, order: 0)
+                ForEach(0..<3, id: \.self) { index in
                     Shimmer(height: 110, cornerRadius: Radii.lg)
                         .padding(.horizontal, Spacing.s3)
-                        .padding(.top, Spacing.s3)
+                        .padding(.top, Spacing.s6)
+                        .padSectionColumn(index == 1 ? .leading : .trailing, order: index + 1, trimsTop: Spacing.s6 - 14)
                 }
             }
+            .padWideMargins()
         }
+        .padSectionScreen()
         .accessibilityIdentifier("paymentsLoading")
     }
 
