@@ -69,7 +69,8 @@ const PLAN_STEPS = Object.freeze({
 
 /**
  * Pure: the Pulse block, for the report's window: events and distinct people (counted, never listed) per step, what
- * opened the list, what a refused post still needed, where one was left, and begun against sent by kind and platform.
+ * opened the list, what a refused post still needed, where one was left, and how many of the Moments and Posts begun were
+ * sent, by platform.
  */
 function summarizePulse(rows) {
   const steps = Object.keys(PULSE_EVENT_VALUES);
@@ -92,7 +93,10 @@ function summarizePulse(rows) {
     if (step === 'refused' && meta.decision in refusedFor) refusedFor[meta.decision] += 1;
     if (step === 'left' && meta.action in leftAt) leftAt[meta.action] += 1;
     if (step !== 'started' && step !== 'sent') continue;
-    const [kind, platform] = [shortLabel(meta.kind), shortLabel(meta.platform)];
+    // By what was chosen from the +. A post opens the full form and a Moment the Studio, so what was sent counts for the
+    // screen it was made on: "+ Ask / Kind" sends a post from the Studio, which was begun as a Moment.
+    const begunAs = step === 'sent' ? { form: 'post', studio: 'moment' }[meta.action] : null;
+    const [kind, platform] = [begunAs || shortLabel(meta.kind), shortLabel(meta.platform)];
     const key = `${kind}|${platform}`;
     if (!made.has(key)) made.set(key, { kind, platform, started: 0, sent: 0 });
     made.get(key)[step] += 1;

@@ -953,7 +953,8 @@
 .rp-items[data-stale] {
   opacity: 0.6;
 }
-.rp-items > li[data-selected] {
+.rp-items > li[data-selected],
+.rp-items > li[data-mine] {
   border-radius: 18px;
   box-shadow: 0 0 0 2px var(--rp-brand);
 }
@@ -1432,6 +1433,12 @@
   touch-action: pan-y;
   padding: 4px 12px calc(var(--rp-sheet-below, 0px) + 24px);
   transition: opacity 0.16s ease;
+}
+/* Small, and opened by a swipe up (listPull.ts): a drag up or down on it is the page's own, sideways stays the browser's. Said
+   again on what scrolls in it (the strips, a box for words), which starts over with a `touch-action` of its own. */
+.rp-list[data-pull],
+.rp-list[data-pull] :is(.rp-alive-row, .hw-windows ul, textarea:not(:focus)) {
+  touch-action: pan-x;
 }
 /* At peek on phone width, hide clipped list rows so nothing bleeds behind translucent bottom chrome. */
 .rp-sheet[data-rest='peek']:not([data-dragging]) .rp-list {

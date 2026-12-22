@@ -39,6 +39,7 @@ import PostAssist, { usePostAssist } from './composer/PostAssist';
 import { mediaTakenNear, nearestMediaLocation, readMediaLocations, useMediaLocations, type MediaLocation } from './composer/mediaLocation';
 import { PURPOSE_TO_POST_TYPE, getPostTypeConfig } from '@pantopus/ui-utils';
 import QuotedPostCard from './QuotedPostCard';
+import { countRefused, type Making, type Refusal } from '@/lib/pulseCounts';
 import PostAsChoice, { PostingAsBar } from '@/components/penName/PostAsChoice';
 import { PenNameAvatar } from '@/components/penName/MadeUpName';
 import { PEN_NAME_POST_TYPES, isMadeUp, usePenNameMe } from '@/components/penName/penName';
@@ -298,6 +299,8 @@ interface PostComposerProps {
    * once the post's first attachment is a photo. Never set anywhere else, so every other composer is today's.
    */
   studioBar?: boolean;
+  /** Begun from the new Pulse's "+": where it stands and why a press of Post was refused are counted (lib/pulseCounts.ts). */
+  making?: Making | null;
 }
 
 function visibilityForAudience(audience: Audience): PostVisibility {
@@ -352,6 +355,7 @@ export default function PostComposer({
   handoff = null,
   draftRef,
   studioBar = false,
+  making = null,
 }: PostComposerProps) {
   const isEdit = editPost != null;
   // The new Pulse's one name for each kind while the switch is on for the person; off, today's names.
@@ -427,6 +431,11 @@ export default function PostComposer({
       setField('content', initialSportsContentSeed);
     }
   }, [initialSportsPostType, initialSportsContentSeed, selectIntent, setField]);
+
+  useEffect(() => {
+    // One way only: a press outside the empty form, or Cancel, folds it back to the kinds.
+    if (making && !making.over && f.selectedIntent) making.at = 'form';
+  }, [making, f.selectedIntent]);
 
   // The red message goes once anything it could be about changes: the kind, the place, who it is for, the dates, the tags,
   // the phone, the photos. (Only typing took it away, so it stood there after the person had done what it said.)
@@ -866,19 +875,24 @@ export default function PostComposer({
     if (!onPost || !f.content.trim() || !f.selectedIntent || postAssist.assist.kind === 'writing') return;
 
     setSubmitError(null);
+    // Every press that Post turns down says why, once; most in the red message too.
+    const refuse = (what: Refusal, words?: string) => {
+      countRefused(making, what);
+      if (words) setSubmitError(words);
+    };
 
     const timeError = f.selectedIntent === 'event' ? eventTimeError(f.eventDate, f.eventEndDate) : null;
     if (timeError) {
-      setSubmitError(timeError);
+      refuse('details', timeError);
       return;
     }
     if (parseTags(f.tags).length > 3) {
-      setSubmitError('Use up to 3 tags.');
+      refuse('details', 'Use up to 3 tags.');
       return;
     }
 
     if (isGlobalComposer && !selectedIdentity) {
-      setSubmitError('Loading posting identities…');
+      refuse('details', 'Loading posting identities…');
       return;
     }
 
@@ -902,58 +916,59 @@ export default function PostComposer({
     }
 
     if (canUseGlobalAudience && targetPostAs === 'business') {
-      setSubmitError('Business identities cannot create Pulse posts. Choose your personal or Home identity.');
+      refuse('details', 'Business identities cannot create Pulse posts. Choose your personal or Home identity.');
       return;
     }
 
     if (canUseGlobalAudience && !allowedPostTypes.includes(targetPostType)) {
       setShowPurposePicker(true);
-      setSubmitError('Choose a post type that fits this identity.');
+      refuse('kind', 'Choose a post type that fits this identity.');
       return;
     }
 
     if (LOCAL_PUBLIC_AUDIENCES.has(targetAudience) && targetPostType === 'general') {
       setShowPurposePicker(true);
+      refuse('kind');
       return;
     }
 
     if (LOCAL_PUBLIC_AUDIENCES.has(targetAudience) && targetPostType === 'deal' && !f.dealExpires) {
-      setSubmitError('A deal needs an expiry date.');
+      refuse('details', 'A deal needs an expiry date.');
       return;
     }
 
     if (homeNeighborhoodLocked) {
-      setSubmitError('Only Home Owners and Admins can post to a home Place feed.');
+      refuse('place', 'Only Home Owners and Admins can post to a home Place feed.');
       return;
     }
 
     if (requiresExplicitLocation(targetPostAs, targetAudience) && !f.location) {
-      setSubmitError('Choose a location before posting there.');
+      refuse('place', 'Choose a location before posting there.');
       return;
     }
 
-    if (requiresExplicitLocation(targetPostAs, targetAudience) && placeRefused) return;
+    if (requiresExplicitLocation(targetPostAs, targetAudience) && placeRefused) return refuse('place');
 
     if (penMode) {
       if (!f.location) {
-        setSubmitError('Choose a location before posting there.');
+        refuse('place', 'Choose a location before posting there.');
         return;
       }
       if (f.mediaFiles.length > 0) {
-        setSubmitError(PEN_NAME_WORDS_ONLY);
+        refuse('details', PEN_NAME_WORDS_ONLY);
         return;
       }
-      if (penPlaceRefused) return;
+      if (penPlaceRefused) return refuse('place');
     }
 
     const contactPhoneDigits = f.contactPhone.replace(/\D/g, '');
     if (f.selectedIntent === 'lost_found' && f.contactPref === 'phone') {
       if (!contactPhoneDigits) {
-        setSubmitError('Add a phone number for contact.');
+        refuse('details', 'Add a phone number for contact.');
         return;
       }
       if (contactPhoneDigits.length < 7 || contactPhoneDigits.length > 15) {
-        setSubmitError('Enter a valid phone number.');
+        refuse('details', 'Enter a valid phone number.');
         return;
       }
     }
