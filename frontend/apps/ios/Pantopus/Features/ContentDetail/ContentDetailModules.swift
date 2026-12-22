@@ -138,19 +138,23 @@ public struct ContentDetailLocationMap: Sendable, Hashable {
     public let isApproximate: Bool
     public let footnote: String
     public let category: GigsCategory
+    /// The address of an exact pin, as the page's "Where" row has it; nil for an approximate one.
+    public let address: String?
 
     public init(
         latitude: Double,
         longitude: Double,
         isApproximate: Bool,
         footnote: String,
-        category: GigsCategory
+        category: GigsCategory,
+        address: String? = nil
     ) {
         self.latitude = latitude
         self.longitude = longitude
         self.isApproximate = isApproximate
         self.footnote = footnote
         self.category = category
+        self.address = isApproximate ? nil : address
     }
 }
 

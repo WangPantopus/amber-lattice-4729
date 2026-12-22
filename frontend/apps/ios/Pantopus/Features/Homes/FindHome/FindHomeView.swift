@@ -18,6 +18,10 @@ public struct FindHomeView: View {
     /// The field takes the keyboard when the screen opens, not again on the
     /// way back from a claim (founder report 2026-10-29).
     @State private var focusedOnOpen = false
+    /// The screen's width and the Duo's fold down it: on a big screen the invite code stands beside the results.
+    @State private var width: CGFloat = 0
+    @State private var hinge: PlaceHinge?
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
     private let onBack: @MainActor () -> Void
     private let onOpenClaimOwnership: @MainActor (String) -> Void
@@ -38,10 +42,21 @@ public struct FindHomeView: View {
     public var body: some View {
         VStack(spacing: Spacing.s0) {
             topBar
-            searchHeader
-            resultsArea
-            inviteSection
+            let layout = inviteBeside
+                ? AnyLayout(HStackLayout(alignment: .top, spacing: hinge.map { $0.maxX - $0.minX } ?? 0))
+                : AnyLayout(VStackLayout(spacing: Spacing.s0))
+            layout {
+                VStack(spacing: Spacing.s0) {
+                    searchHeader
+                    resultsArea
+                }
+                inviteSection
+            }
         }
+        .frame(minWidth: 0, maxWidth: .infinity)
+        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
+        .readsPlaceHinge($hinge)
+        .readableColumnWidens(from: WideLayout.isBigScreen ? Self.besideWidth : .infinity)
         .background(Theme.Color.appBg)
         .navigationBarBackButtonHidden(true)
         .offlineBanner(isOffline: !NetworkMonitor.shared.isOnline)
@@ -63,6 +78,19 @@ public struct FindHomeView: View {
             .readableColumn()
         }
         .accessibilityIdentifier("findHome")
+    }
+
+    /// Room for the results at a phone's width and the invite code beside them.
+    private static let besideWidth: CGFloat = 720
+
+    private var inviteBeside: Bool {
+        WideLayout.isBigScreen && !dynamicTypeSize.isAccessibilitySize && width >= Self.besideWidth
+    }
+
+    /// From the Duo's fold to the edge where the fold runs down the screen; nil under the results.
+    private var inviteWidth: CGFloat? {
+        guard inviteBeside else { return nil }
+        return hinge.map { width - $0.maxX } ?? 340
     }
 
     // MARK: - Chrome
@@ -217,8 +245,11 @@ public struct FindHomeView: View {
     private func resultsList(_ homes: [DiscoveredHomeDTO]) -> some View {
         ScrollView {
             LazyVStack(spacing: Spacing.s2) {
-                ForEach(homes) { home in
-                    FindHomeResultRow(home: home) { viewModel.selectHome(home) }
+                // One column on a phone, as many as fit beside the invite code on an iPad.
+                LazyVGrid(columns: WideLayout.gridColumns(phone: 1, minimum: 320, spacing: Spacing.s2), spacing: Spacing.s2) {
+                    ForEach(homes) { home in
+                        FindHomeResultRow(home: home) { viewModel.selectHome(home) }
+                    }
                 }
                 addMissingLink
                     .padding(.top, Spacing.s2)
@@ -303,8 +334,10 @@ public struct FindHomeView: View {
 
     // MARK: - Invite code
 
+    /// A row that opens under the results; beside them it is open and has nothing to close.
     private var inviteSection: some View {
-        VStack(alignment: .leading, spacing: Spacing.s2) {
+        let isOpen = viewModel.isInviteSectionExpanded || inviteBeside
+        return VStack(alignment: .leading, spacing: Spacing.s2) {
             Button { viewModel.toggleInviteSection() } label: {
                 HStack(spacing: Spacing.s2) {
                     Icon(.scanLine, size: 18, color: Theme.Color.primaryInk)
@@ -312,22 +345,20 @@ public struct FindHomeView: View {
                         .pantopusTextStyle(.body)
                         .foregroundStyle(Theme.Color.primaryInk)
                     Spacer(minLength: Spacing.s0)
-                    Icon(
-                        viewModel.isInviteSectionExpanded ? .chevronUp : .chevronDown,
-                        size: 16,
-                        color: Theme.Color.primaryInk
-                    )
+                    if !inviteBeside {
+                        Icon(isOpen ? .chevronUp : .chevronDown, size: 16, color: Theme.Color.primaryInk)
+                    }
                 }
                 .frame(minHeight: 44)
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
-            .accessibilityLabel(
-                viewModel.isInviteSectionExpanded ? "Hide invite code field" : "Enter an invite code"
-            )
+            .allowsHitTesting(!inviteBeside)
+            .accessibilityLabel(inviteBeside ? "Have an invite code?" : isOpen ? "Hide invite code field" : "Enter an invite code")
+            .accessibilityRemoveTraits(inviteBeside ? .isButton : [])
             .accessibilityIdentifier("findHomeInviteToggle")
 
-            if viewModel.isInviteSectionExpanded {
+            if isOpen {
                 HStack(spacing: Spacing.s2) {
                     TextField(
                         "Enter a home invite code to continue.",
@@ -382,9 +413,13 @@ public struct FindHomeView: View {
         .padding(.horizontal, Spacing.s4)
         .padding(.top, Spacing.s3)
         .padding(.bottom, Spacing.s4)
+        .frame(width: inviteWidth)
+        .frame(maxHeight: inviteBeside ? .infinity : nil, alignment: .top)
         .background(Theme.Color.appSurface)
-        .overlay(alignment: .top) {
-            Rectangle().fill(Theme.Color.appBorderSubtle).frame(height: 1)
+        .overlay(alignment: inviteBeside ? .leading : .top) {
+            Rectangle()
+                .fill(Theme.Color.appBorderSubtle)
+                .frame(width: inviteBeside ? 1 : nil, height: inviteBeside ? nil : 1)
         }
         .accessibilityIdentifier("findHomeInviteSection")
     }
