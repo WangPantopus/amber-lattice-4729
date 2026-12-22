@@ -150,7 +150,7 @@ function decodeCursor(text, { reach, miles, chip, circle = null, filters = null,
   if (sameAsk && state.z === 'box' && box) {
     const key = state.k;
     if (key == null || (Number.isFinite(order ? key.b : key.d) && Number.isFinite(key.at) && typeof key.id === 'string')) {
-      return { stage: 'box', key: key ?? null };
+      return { stage: 'box', key: key ?? null, near: Boolean(state.nr) };
     }
   }
   if (sameAsk && state.z === 'np' && noPlace) {
@@ -898,7 +898,7 @@ async function boxListFor(userId, {
     .filter((item) => afterKey(item.key, from?.key ?? null)).slice(0, limit)));
   const connectionsOnly = filters?.shared === 'connections';
   const boxPostOpts = {
-    userId, ...box, limit: MAP_CAP, allowWide: true,
+    userId, ...box, limit: MAP_CAP, allowWide: true, withReposts: Boolean(order),
     includePlace: !connectionsOnly, includeConnections: true,
     ...(filtersOf.FORWARD_TIMES.includes(filters?.time) ? { postType: 'event' } : {}),
     // With the time row, read from before its start (Today's midnight is the place's own, never more than a day
@@ -912,6 +912,9 @@ async function boxListFor(userId, {
     filteredRead,
     originRead,
   ]);
+  // The bands in a cursor count from where its first page did: with the reader's place read then and not now (or the other
+  // way round) the same numbers mean other rows, and a page would skip or repeat some.
+  if (origin && from && from.near !== origin.near) throw fail(400, 'INVALID_CURSOR', 'This list has changed. Pull to refresh.');
   const { posts, capped: postsCapped, reposts } = postFeed;
   const shape = filtered ? filtered.shape : CHIPS[chip];
   const placedPosts = posts.filter((post) => inBox(post, box));
@@ -946,7 +949,8 @@ async function boxListFor(userId, {
   const bands = noPlace ? [...shownBands, NO_PLACE_BAND] : shownBands;
   const items = left.slice(0, limit)
     .map((item) => ({ ...item, bandIndex: shownBands.length && item.key.b >= 0 ? bandOf(item) : null }));
-  let next = left.length > limit ? { z: 'box', k: items[items.length - 1].key, ...askMarks } : null;
+  let next = left.length > limit
+    ? { z: 'box', k: items[items.length - 1].key, ...askMarks, ...(origin?.near ? { nr: 1 } : {}) } : null;
   if (!next && noPlace) {
     if (items.length < limit) {
       const np = await noPlacePage(userId, { shape, filtered, chip, mark: null, room: limit - items.length });
