@@ -289,6 +289,11 @@ private struct PackagePill: View {
         package.isActive == false
     }
 
+    /// A tap opens it to edit.
+    private var opens: Bool {
+        !isArchived && canEdit
+    }
+
     private var accessibilityLabel: String {
         var parts = [package.name, subtitle, isArchived ? "archived" : "active"]
         if let sold = package.soldCount, sold > 0 { parts.append("\(sold) sold") }
@@ -326,10 +331,10 @@ private struct PackagePill: View {
             if canEdit { trailing }
         }
         .padding(.vertical, 12)
-        .cardRowKeysAndPointer(inset: PkgRowCardInset.side)
+        .cardRowKeysAndPointer(inset: PkgRowCardInset.side, opens: opens)
         .opacity(isArchived ? 0.6 : 1)
         .contentShape(Rectangle())
-        .onTapGesture { if !isArchived, canEdit { onTap() } }
+        .onTapGesture { if opens { onTap() } }
         .accessibilityElement(children: .combine)
         .accessibilityLabel(accessibilityLabel)
     }

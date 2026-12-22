@@ -120,15 +120,6 @@ final class BookingsInboxViewModel {
         phase == .ready && bookings.isEmpty
     }
 
-    /// False once the list has none, or couldn't be read: nothing beside it then asks to pick one.
-    var mayHaveRows: Bool {
-        switch phase {
-        case .loading: true
-        case .ready: !bookings.isEmpty
-        case .error: false
-        }
-    }
-
     func eventName(for booking: BookingDTO) -> String? {
         booking.serviceName ?? booking.eventTypeId.flatMap { eventNames[$0] }
     }
@@ -140,7 +131,8 @@ final class BookingsInboxViewModel {
         didLoad = true
         await loadEventNames()
         await loadSummary()
-        await fetch()
+        // Business Mode may have asked for the requests meanwhile ("1 booking request"): the list just read stays on screen.
+        await fetch(quietly: phase == .ready)
     }
 
     func refresh() async {
@@ -152,6 +144,7 @@ final class BookingsInboxViewModel {
     /// Back from a booking that may have been changed: what is on screen stays while it reads, and when it can't.
     func reread() async {
         guard phase == .ready else { return }
+        lastUpcoming = []
         await readAccess()
         await loadSummary()
         guard phase == .ready else { return }
@@ -353,6 +346,8 @@ final class BookingsInboxViewModel {
     @ObservationIgnored var putAwayId: String?
     /// What the list last read says beside itself while nothing is open (`factsShown`). Nil before the first.
     private(set) var besideFacts: BesideFacts?
+    /// Upcoming as last read, whole, for the note beside an empty tab. Empty once a booking changed since.
+    @ObservationIgnored var lastUpcoming: [BookingDTO] = []
 
     /// A row's tap and "View details".
     func openDetail(_ booking: BookingDTO) {

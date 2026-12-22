@@ -19,6 +19,7 @@ struct BookingDetailView: View {
     @Environment(\.isOpenedBesideList) private var isBesideList
     /// The inbox it is open beside, which goes on to the next request once this one is answered and left alone.
     @Environment(BookingsInboxViewModel.self) private var inbox: BookingsInboxViewModel?
+    @Environment(\.mainButtonKind) private var mainButtonKind
 
     init(viewModel: BookingDetailViewModel) {
         _viewModel = State(wrappedValue: viewModel)
@@ -355,7 +356,8 @@ struct BookingDetailView: View {
 
 extension BookingDetailView {
     /// Filled primary button — design `BtnPrimary`: always the brand
-    /// `PRIMARY` (`blue600`), never the owner accent.
+    /// `PRIMARY` (`blue600`), never the owner accent. Beside the list on
+    /// Business Mode's own tab it is violet, as the row's Approve next to it.
     private func dockPrimary(title: String, icon: PantopusIcon, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             HStack(spacing: Spacing.s1) {
@@ -364,7 +366,7 @@ extension BookingDetailView {
             }
             .foregroundStyle(Theme.Color.appTextInverse)
             .frame(maxWidth: .infinity, minHeight: 46)
-            .background(Theme.Color.primarySolid)
+            .background(mainButtonKind == .business ? Theme.Color.businessSolid : Theme.Color.primarySolid)
             .clipShape(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
         }
         .buttonStyle(.plain)
