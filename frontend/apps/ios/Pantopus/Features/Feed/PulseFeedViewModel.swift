@@ -1630,6 +1630,8 @@ public final class PulseFeedViewModel {
         content.story = PulseStory(aroundYou: post.aroundYou, source: post.source, text: post.content)
         content.conversation = live.commentCount > 0 ? PulseConversation(post.conversation) : nil
         content.madeUp = madeUp
+        content.postKind = ReinventedPostKind(post)
+        if isSolved { content.postKind.isSolved = true } // "Mark solved" tapped here, before the next read
         return content
     }
 
