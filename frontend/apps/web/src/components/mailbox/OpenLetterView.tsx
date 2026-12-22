@@ -28,6 +28,7 @@ import type { EscrowClaimErrorCode, EscrowedMailView, GuestOpenCardResponse } fr
 import { BadgeCheck, Clock, Loader2, Mail, MailCheck, MailX, X, type LucideIcon } from 'lucide-react';
 import { confirmStore } from '@/components/ui/confirm-store';
 import { isMissingName } from '@/components/profile/NamePrompt';
+import { stillSignedIn } from '@/components/storefront/asMyself';
 import { launchFeatures } from '@/lib/featureFlags';
 import CardLinkScene, { cardLinkStyles as table, type CardLinkSceneFront } from './cards/CardLinkScene';
 import CardDay from './cards/CardDay';
@@ -122,15 +123,25 @@ function fmtDate(iso?: string | null): string {
   return new Date(iso).toLocaleDateString('en-US', { month: 'long', day: 'numeric', year: 'numeric' });
 }
 
-// Signed in or not, kept current when this or another tab signs in or out.
+// Signed in or not, kept current when this or another tab signs in or out. Asked of the server first: a sign-in ends after a
+// week away and its mark stays in the browser for a month, and with only the mark the first thing this page read of the
+// account sent a card's reader to the sign-in page instead of their card.
 function useSignedIn(): boolean | null {
   const [signedIn, setSignedIn] = useState<boolean | null>(null);
   useEffect(() => {
-    const check = () => setSignedIn(api.hasActiveSession());
+    let known = false;
+    let latest = 0;
+    const check = () => {
+      latest += 1;
+      const mine = latest;
+      const marked = api.hasActiveSession();
+      if (!marked || known) { setSignedIn(marked); return; }
+      void stillSignedIn('card_link').then((still) => { if (mine === latest) { known = still; setSignedIn(still); } });
+    };
     const storage = (event: StorageEvent) => { if (event.key === null || event.key === api.AUTH_SESSION_CHANGE_KEY) check(); };
     const unsubscribe = api.onTokenChange(check);
     window.addEventListener('storage', storage); window.addEventListener('focus', check); check();
-    return () => { unsubscribe(); window.removeEventListener('storage', storage); window.removeEventListener('focus', check); };
+    return () => { latest = -1; unsubscribe(); window.removeEventListener('storage', storage); window.removeEventListener('focus', check); };
   }, []);
   return signedIn;
 }

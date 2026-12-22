@@ -21,14 +21,14 @@ export async function asMyself<T>(ask: () => Promise<T>, asNobody?: (answer: T) 
 
 /**
  * Whether the server still knows this person. A sign-in that ran out is renewed; one that has ended (after a week away)
- * can't be, though this browser still has its mark, and they order as anyone without an account does.
+ * can't be, though this browser still has its mark, and they order, or read a card, as anyone without an account does.
  */
-export async function stillSignedIn(): Promise<boolean> {
+export async function stillSignedIn(trigger = 'ordering'): Promise<boolean> {
   if (getAuthToken() === null) return false;
   // Asked directly: the API client would leave the page for a sign-in that has ended.
   const res = await fetch('/api/users/profile', { credentials: 'same-origin' }).catch(() => null);
   if (res?.status !== 401) return true;
-  if ((await refreshAuthSession({ trigger: 'ordering' }).catch(() => null))?.status !== 'invalid') return true;
+  if ((await refreshAuthSession({ trigger }).catch(() => null))?.status !== 'invalid') return true;
   // Its mark goes too, as when /session/refresh finds one ended: with it, the order's page would ask them to sign in.
   document.cookie = `pantopus_session=; Max-Age=0; Path=/; SameSite=Lax${window.location.protocol === 'https:' ? '; Secure' : ''}`;
   return false;
