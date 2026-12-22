@@ -145,6 +145,8 @@ public struct SensitiveScreenGuard<Content: View>: View {
         case .authenticated:
             if away >= gracePeriod, !manager.isWithinSensitiveGracePeriod(gracePeriod) {
                 phase = .pending
+                // Not for a screen in another tab: what is typed now is not its own.
+                if isOnScreen { AppLockWindowPresenter.endTyping(in: sceneID.flatMap(AppScenes.scene(withID:)) ?? AppScenes.current) }
                 if AppLockWindowPresenter.isSomethingPresented(in: sceneID) { hasPassed = false }
             }
         case .pending, .authenticating:
