@@ -443,6 +443,21 @@ export interface FunnelLadder {
   record_opens?: number; ask_opens?: number; ends_reached?: number;
 }
 
+type PulseStep = 'list_opened' | 'started' | 'refused' | 'left' | 'sent';
+/** The new Pulse (Pulse step 1), for the window: counts only. */
+export interface FunnelPulse {
+  events: Record<PulseStep, number>;
+  /** Distinct people per step. */
+  people: Record<PulseStep, number>;
+  opened_by: Record<'swipe' | 'header' | 'remembered', number>;
+  /** What a refused post still needed. */
+  refused_for: Record<'kind' | 'place' | 'title' | 'words' | 'details' | 'server', number>;
+  /** Where one was closed without posting. */
+  left_at: Record<'where' | 'what_for' | 'form' | 'studio', number>;
+  /** Only what happened. `rate`: posted over begun, 0 to 1. */
+  made: { kind: string; platform: string; started: number; sent: number; rate: number | null }[];
+}
+
 export interface FunnelSummary {
   days: number;
   since: string;
@@ -461,6 +476,8 @@ export interface FunnelSummary {
   cards: FunnelCardCounts & { days: (FunnelCardCounts & { day: string })[] };
   /** Null when it couldn't be read; absent from older servers. */
   around_you?: { last_7_days: FunnelAroundYouCounts; last_30_days: FunnelAroundYouCounts } | null;
+  /** Absent from older servers. */
+  pulse?: FunnelPulse;
 }
 
 export async function getFunnelSummary(days = 30): Promise<FunnelSummary> {

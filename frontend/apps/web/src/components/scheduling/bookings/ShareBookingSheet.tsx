@@ -15,6 +15,7 @@ import { ShimmerBlock } from "@/components/ui/Shimmer";
 import ErrorState from "@/components/ui/ErrorState";
 import ShareLink from "@/components/scheduling/ShareLink";
 import { decodeError } from "@/components/scheduling/decodeError";
+import { schedulingHref } from "@/components/scheduling/schedulingOwner";
 import type { Pillar } from "@/components/scheduling/pillarTokens";
 
 export default function ShareBookingSheet({
@@ -91,7 +92,7 @@ export default function ShareBookingSheet({
             with.
           </p>
           <Link
-            href="/app/scheduling/booking-page"
+            href={schedulingHref("/app/scheduling/booking-page", owner)}
             onClick={onClose}
             className="inline-flex items-center gap-1.5 rounded-lg bg-primary-600 px-4 py-2 text-sm font-semibold text-white transition hover:bg-primary-700"
           >

@@ -53,6 +53,8 @@ function LadderHead({ first }: { first: string }) {
   );
 }
 
+const PLATFORM_NAMES: Record<string, string> = { ios: 'iPhone', android: 'Android', web: 'web' };
+
 /** The cards table's columns: a heading, what it means (the header's tooltip), and the cell. */
 const CARD_COLUMNS: { label: string; title: string; cell: (c: CardCounts) => string }[] = [
   { label: 'Looked', title: 'Visitors who saw a public card page', cell: (c) => num(c.looked) },
@@ -221,6 +223,43 @@ export default function AdminFunnelPage() {
                           label, `${num(summary.around_you?.last_7_days[key])} · ${num(summary.around_you?.last_30_days[key])}`,
                         ])}
                       />
+                    )}
+                    {summary.pulse && (
+                      <>
+                        <KeyValues
+                          title={`The new Pulse (last ${summary.days} days): times · people`}
+                          testId="admin-funnel-pulse"
+                          rows={([
+                            ['Opened the list', 'list_opened'], ['Began a Moment or Post', 'started'], ['Post was refused', 'refused'],
+                            ['Closed without posting', 'left'], ['Posted', 'sent'],
+                          ] as const).map(([label, key]): [string, string] => [
+                            label, `${num(summary.pulse?.events[key])} · ${num(summary.pulse?.people[key])}`,
+                          ])}
+                        />
+                        {summary.pulse.made.length > 0 && (
+                          <KeyValues
+                            title="The new Pulse: posted, of those begun"
+                            testId="admin-funnel-pulse-made"
+                            rows={summary.pulse.made.map((m): [string, string] => [
+                              `${m.kind === 'moment' ? 'Moments' : 'Posts'}, ${PLATFORM_NAMES[m.platform] ?? m.platform}`,
+                              `${num(m.sent)} of ${num(m.started)} · ${pct(m.rate)}`,
+                            ])}
+                          />
+                        )}
+                        <KeyValues
+                          title="The new Pulse: what opened the list, what a refused post needed, where it was left"
+                          testId="admin-funnel-pulse-why"
+                          rows={[
+                            ['Opened by a swipe', num(summary.pulse.opened_by.swipe)], ['Opened by its header', num(summary.pulse.opened_by.header)],
+                            ['Open from last time', num(summary.pulse.opened_by.remembered)],
+                            ['Needed a kind', num(summary.pulse.refused_for.kind)], ['Needed a place', num(summary.pulse.refused_for.place)],
+                            ['Needed a title', num(summary.pulse.refused_for.title)], ['Needed words', num(summary.pulse.refused_for.words)],
+                            ['Needed its details', num(summary.pulse.refused_for.details)], ['Refused by the server', num(summary.pulse.refused_for.server)],
+                            ['Left at Where', num(summary.pulse.left_at.where)], ['Left at What for', num(summary.pulse.left_at.what_for)],
+                            ['Left at the form', num(summary.pulse.left_at.form)], ['Left in the Studio', num(summary.pulse.left_at.studio)],
+                          ]}
+                        />
+                      </>
                     )}
                     <KeyValues
                       title="The ladder"

@@ -60,6 +60,8 @@ final class MomentsComposerModel {
 
     private(set) var locating: Locating = .locating
     private(set) var place: MomentPlacePreviewDTO?
+    /// The spot `place` was read for.
+    @ObservationIgnored private(set) var placeSpot: CLLocationCoordinate2D?
     /// The server has said what this spot reads as and whether the 18+ answer is on file (or couldn't be reached).
     var previewSettled = false
     /// Location was asked for here and didn't come: the card offers Settings.
@@ -252,6 +254,7 @@ final class MomentsComposerModel {
                 longitude: longitude
             ))
             place = reply
+            placeSpot = CLLocationCoordinate2D(latitude: latitude, longitude: longitude)
             // A new spot starts where it was taken: a place is always picked for the spot on the sheet.
             pinsAtPlace = false
             if let has = reply.hasConnections { hasConnections = has }
