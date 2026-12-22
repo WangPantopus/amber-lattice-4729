@@ -354,7 +354,6 @@ public struct TokenAcceptView: View {
 
     private func acceptedFrame(offer _: TokenAcceptOffer, message: String) -> some View {
         VStack(spacing: 14) {
-            Spacer()
             Icon(.check, size: 36, color: Theme.Color.success)
                 .frame(width: 72, height: 72)
                 .background(Theme.Color.successBg)
@@ -367,15 +366,13 @@ public struct TokenAcceptView: View {
                 .foregroundStyle(Theme.Color.appTextSecondary)
                 .multilineTextAlignment(.center)
                 .padding(.horizontal, Spacing.s8)
-            Spacer()
         }
-        .frame(maxWidth: .infinity)
+        .inviteResult()
         .accessibilityIdentifier("tokenAcceptAccepted")
     }
 
     private var declinedFrame: some View {
         VStack(spacing: Spacing.s3) {
-            Spacer()
             Icon(.x, size: 32, color: Theme.Color.appTextSecondary)
             Text("Invitation declined")
                 .font(.system(size: 18, weight: .bold))
@@ -385,8 +382,8 @@ public struct TokenAcceptView: View {
                 .foregroundStyle(Theme.Color.appTextSecondary)
                 .multilineTextAlignment(.center)
                 .padding(.horizontal, Spacing.s8)
-            Spacer()
         }
+        .inviteResult()
         .accessibilityIdentifier("tokenAcceptDeclined")
     }
 
@@ -396,7 +393,6 @@ public struct TokenAcceptView: View {
         identifier: String = "tokenAcceptExpiredFrame"
     ) -> some View {
         VStack(spacing: Spacing.s3) {
-            Spacer()
             Icon(.alertCircle, size: 36, color: Theme.Color.warning)
             Text(title)
                 .font(.system(size: 18, weight: .bold))
@@ -406,14 +402,13 @@ public struct TokenAcceptView: View {
                 .foregroundStyle(Theme.Color.appTextSecondary)
                 .multilineTextAlignment(.center)
                 .padding(.horizontal, Spacing.s8)
-            Spacer()
         }
+        .inviteResult()
         .accessibilityIdentifier(identifier)
     }
 
     private func errorFrame(message: String) -> some View {
         VStack(spacing: Spacing.s3) {
-            Spacer()
             Icon(.alertCircle, size: 36, color: Theme.Color.error)
             Text("Couldn't load this invite")
                 .font(.system(size: 18, weight: .bold))
@@ -436,8 +431,8 @@ public struct TokenAcceptView: View {
             }
             .buttonStyle(.plain)
             .accessibilityIdentifier("tokenAcceptRetry")
-            Spacer()
         }
+        .inviteResult()
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("tokenAcceptError")
     }
@@ -467,6 +462,14 @@ public struct TokenAcceptView: View {
             label = "Guest pass"
         }
         return (label, bg, fg)
+    }
+}
+
+private extension View {
+    /// How an invitation ended, alone in the middle of its page. On a big screen its lines are no longer than a card's,
+    /// and it stands beside the fold of a half-folded Duo; phones center it as before.
+    func inviteResult() -> some View {
+        padBottomActionWidth().centeredClearOfFold()
     }
 }
 

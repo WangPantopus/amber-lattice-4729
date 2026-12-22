@@ -48,6 +48,8 @@ public struct StatusWaitingView: View {
                     )
                     Spacer(minLength: Spacing.s6)
                 }
+                // As wide as the buttons under it on a big screen, not a card across the reading column.
+                .padBottomActionWidth()
                 .padding(Spacing.s4)
                 .frame(maxWidth: .infinity)
                 // Signed out on a big screen ("Check your email", the reset link's page): a form's column in the room
