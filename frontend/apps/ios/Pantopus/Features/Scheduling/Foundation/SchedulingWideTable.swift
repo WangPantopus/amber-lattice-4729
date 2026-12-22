@@ -14,15 +14,19 @@ import SwiftUI
 struct SchedulingTableColumns: Equatable {
     /// The card's own margin inside its edges.
     static let inset = Spacing.s4
+    /// The widest the names' part gets where no fold keeps the two apart: past it a name would stand too far from its
+    /// first value, so the values take the rest of a big window.
+    private static let widestLeading: CGFloat = 440
 
     let leading: CGFloat
     let gap: CGFloat
     let trailing: CGFloat
 
-    init(_ split: PlaceColumnsSplit) {
-        leading = split.leadingWidth
+    init(_ split: PlaceColumnsSplit, keepsToFold: Bool) {
+        let spare = keepsToFold ? 0 : max(0, split.leadingWidth - Self.widestLeading)
+        leading = split.leadingWidth - spare
         gap = max(0, split.trailingX - split.leadingWidth)
-        trailing = split.trailingWidth
+        trailing = split.trailingWidth + spare
     }
 }
 
@@ -41,7 +45,7 @@ struct SchedulingWideTable<Table: View, Stack: View>: View {
         let allowed = WideLayout.isBigScreen && !dynamicTypeSize.isAccessibilitySize
         VStack(spacing: Spacing.s0) {
             if allowed, let split = WideLayout.columns(width: width, hinge: hinge) {
-                table(SchedulingTableColumns(split))
+                table(SchedulingTableColumns(split, keepsToFold: hinge != nil))
             } else {
                 stack()
             }
