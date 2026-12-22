@@ -269,20 +269,31 @@ struct PostGigV1PhotoTile: View {
 struct PostGigV1CancellationPolicyField: View {
     let selected: PostGigV1CancellationPolicy
     let onSelect: (PostGigV1CancellationPolicy) -> Void
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
     var body: some View {
         VStack(alignment: .leading, spacing: Spacing.s2) {
             PostGigV1FieldLabel("Cancellation policy", required: false)
-            // All three on one line where the form is one wide column; under each other in a phone-wide one.
-            FittingColumns(minimum: 180, most: 3, spacing: Spacing.s2, equalHeights: true) {
-                ForEach(PostGigV1CancellationPolicy.allCases) { policy in
-                    policyCard(policy)
+            // All three on one line where the form is wide enough for them; under each other anywhere else.
+            ViewThatFits(in: .horizontal) {
+                if WideLayout.isBigScreen, !dynamicTypeSize.isAccessibilitySize {
+                    HStack(alignment: .top, spacing: Spacing.s2) {
+                        policyCards(oneHeight: true).frame(minWidth: 180, idealWidth: 180, maxWidth: .infinity)
+                    }
+                    .fixedSize(horizontal: false, vertical: true)
                 }
+                VStack(alignment: .leading, spacing: Spacing.s2) { policyCards(oneHeight: false) }
             }
         }
     }
 
-    private func policyCard(_ policy: PostGigV1CancellationPolicy) -> some View {
+    private func policyCards(oneHeight: Bool) -> some View {
+        ForEach(PostGigV1CancellationPolicy.allCases) { policy in
+            policyCard(policy, oneHeight: oneHeight)
+        }
+    }
+
+    private func policyCard(_ policy: PostGigV1CancellationPolicy, oneHeight: Bool) -> some View {
         Button {
             onSelect(policy)
         } label: {
@@ -309,7 +320,7 @@ struct PostGigV1CancellationPolicyField: View {
             .frame(minHeight: 44)
             .padding(.horizontal, Spacing.s3)
             .padding(.vertical, Spacing.s2)
-            .frame(maxHeight: .infinity, alignment: .top)
+            .frame(maxHeight: oneHeight ? .infinity : nil, alignment: .top)
             .background(policy == selected ? Theme.Color.primary50 : Theme.Color.appSurface)
             .clipShape(RoundedRectangle(cornerRadius: Radii.md, style: .continuous))
             .overlay(
@@ -477,7 +488,7 @@ struct PostGigV1ItemsField: View {
                     onUpdate(copy)
                 }
             }
-            FittingColumns(minimum: 140, spacing: Spacing.s2) {
+            FittingColumns(minimum: 136, spacing: Spacing.s2) {
                 field("Budget cap", text: item.budgetCap, identifier: "postGigV1_itemBudget_\(item.id)") { value in
                     var copy = item
                     copy.budgetCap = value
