@@ -74,6 +74,7 @@ struct ListBesideDetail<Item: Hashable, ListContent: View, Detail: View, Placeho
                 .frame(maxWidth: beside ? nil : .infinity)
                 .opacity(collapsed ? 0 : 1)
                 .allowsHitTesting(!collapsed)
+                .keysRest(while: collapsed)
                 .accessibilityHidden(collapsed)
             if beside {
                 if foldGap > 0 {
@@ -145,6 +146,7 @@ struct ListBesideDetail<Item: Hashable, ListContent: View, Detail: View, Placeho
                 .padding(.horizontal, Spacing.s4)
                 .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
                 .contentShape(Rectangle())
+                .pointerRowHover()
             }
             .buttonStyle(.plain)
             .accessibilityIdentifier("listBesideDetailBack")

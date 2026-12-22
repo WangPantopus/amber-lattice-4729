@@ -84,12 +84,18 @@ public struct ListOfRowsView<DataSource: ListOfRowsDataSource, Header: View>: Vi
     @State private var hasShownContent = false
     /// The search bar has the keyboard: a tap on the rows only closes it.
     @FocusState private var searchFocused: Bool
+    /// Kept alive behind another page: the keys are that page's.
+    @Environment(\.isHiddenSubTab) private var isHiddenSubTab
     /// A screen's own view for a row, nil for the shell's (`rowContent(_:)`).
     private var rowOverride: (@MainActor (RowModel) -> AnyView?)?
     /// The opened row's view beside the list on a big screen, nil for a row that pushes as before (`opensBeside`).
     private var besideDetail: (@MainActor (RowModel) -> AnyView?)?
     /// What shows beside the list while nothing is open.
     private var besidePlaceholder = ""
+    /// The icon over it; nil for the rows' own.
+    private var besideIcon: PantopusIcon?
+    /// The rows' own icon, kept while another tab's rows are read.
+    @State private var rowsIcon: PantopusIcon?
     /// The row open beside the list.
     @State private var openedRow: OpenedRow?
     /// Where the open row was last seen in the rows.
@@ -118,12 +124,16 @@ public struct ListOfRowsView<DataSource: ListOfRowsDataSource, Header: View>: Vi
     /// On a big screen wide enough, the list keeps a column and a tapped row opens beside it (`ListBesideDetail`)
     /// with the view `detail` gives for it; a row it gives none for pushes as before. Phones, the closed Duo and narrow
     /// windows keep the list alone and push. `placeholder` shows beside the list while nothing is open, unless the list
-    /// is empty or couldn't be read. The opened view is told `\.isOpenedBesideList`, so a screen there hides its own Back.
+    /// is empty or couldn't be read, with the list's title, its tabs' counts and its + action (`BesideListNote`); `icon`
+    /// stands over it, the first row's own if nil. The opened view is told `\.isOpenedBesideList`, so a screen there
+    /// hides its own Back.
     public func opensBeside(
         placeholder: String = "Pick one to see it here.",
+        icon: PantopusIcon? = nil,
         _ detail: @escaping @MainActor (RowModel) -> AnyView?
     ) -> Self {
         var copy = self
+        copy.besideIcon = icon
         copy.besideDetail = detail
         copy.besidePlaceholder = placeholder
         return copy
@@ -142,6 +152,9 @@ public struct ListOfRowsView<DataSource: ListOfRowsDataSource, Header: View>: Vi
                     },
                     placeholder: { besidePlaceholderView }
                 )
+                .onChange(of: BesideListNote.rowIcon(of: dataSource.state), initial: true) { _, icon in
+                    if let icon { rowsIcon = icon }
+                }
                 .onChange(of: loadedRowIDs) { _, ids in
                     if let ids { closeOpenedRowOnceGone(from: ids) }
                 }
@@ -247,6 +260,8 @@ public struct ListOfRowsView<DataSource: ListOfRowsDataSource, Header: View>: Vi
                     .padding(Spacing.s4)
             }
         }
+        // Not while the opened row covers the list in a narrow window: its search bar isn't seen.
+        .offersKeys(search: besideTap != nil || openedRow == nil ? searchKey : nil)
     }
 
     /// The ids of the rows the list shows now, none when it is empty; nil while it loads or after it failed to.
@@ -256,6 +271,12 @@ public struct ListOfRowsView<DataSource: ListOfRowsDataSource, Header: View>: Vi
         case .empty: []
         case .loading, .error: nil
         }
+    }
+
+    /// ⌘F types in the list's own search bar.
+    private var searchKey: AppCommandAction? {
+        guard dataSource.searchBar != nil, !isHiddenSubTab else { return nil }
+        return AppCommandAction(title: "Search \(dataSource.title)") { searchFocused = true }
     }
 
     /// Rows to pick one from, or still reading them.
@@ -320,12 +341,7 @@ public struct ListOfRowsView<DataSource: ListOfRowsDataSource, Header: View>: Vi
     }
 
     private var besidePlaceholderView: some View {
-        Text(besidePlaceholder)
-            .font(.system(size: 15))
-            .foregroundStyle(Theme.Color.appTextSecondary)
-            .multilineTextAlignment(.center)
-            .padding(Spacing.s6)
-            .accessibilityIdentifier("listOfRowsBesidePlaceholder")
+        BesideListNote(list: dataSource, line: besidePlaceholder, icon: besideIcon ?? rowsIcon)
     }
 
     @ViewBuilder private func stateBody(besideTap: (@MainActor (RowModel) -> Bool)?) -> some View {
@@ -350,7 +366,9 @@ public struct ListOfRowsView<DataSource: ListOfRowsDataSource, Header: View>: Vi
                 isTyping: searchFocused,
                 rowOverride: rowOverride,
                 besideTap: besideTap,
-                openedRowID: besideTap == nil ? nil : openedRow?.id
+                openedRowID: besideTap == nil ? nil : openedRow?.id,
+                // The opened row covers the list in a narrow window: its keys are the opened screen's.
+                takesKeys: besideTap != nil || openedRow == nil
             )
             .onAppear { hasShownContent = true }
         case let .empty(content):
@@ -462,6 +480,7 @@ struct TabStrip: View {
                                 .frame(height: 2)
                         }
                         .frame(minHeight: 44)
+                        .pointerHighlightsWords()
                         .hitArea(horizontal: 8)
                     }
                     .buttonStyle(.plain)
@@ -542,6 +561,7 @@ private struct ChipStripRow: View {
                                 .stroke(borderColor(for: chip.id), lineWidth: 1)
                         )
                         .clipShape(RoundedRectangle(cornerRadius: Radii.pill, style: .continuous))
+                        .pointerLift(cornerRadius: Radii.pill)
                         // 44 pt to tap, inside the strip's own padding; the
                         // chip draws as before.
                         .hitArea(vertical: 7)
@@ -688,8 +708,25 @@ private struct LoadedList: View {
     var besideTap: (@MainActor (RowModel) -> Bool)?
     /// The row open beside the list, tinted.
     var openedRowID: String?
+    /// ↑ ↓ ↩ from an iPad's keyboard go through the rows (`ListOfRowsKeys`).
+    var takesKeys = true
 
     var body: some View {
+        if WideLayout.mayBeBigScreen {
+            ScrollViewReader { proxy in
+                list.modifier(ListOfRowsKeys(
+                    rows: sections.flatMap(\.rows),
+                    openedRowID: openedRowID,
+                    isOn: takesKeys && !isTyping,
+                    proxy: proxy
+                ) { opening($0).onTap() })
+            }
+        } else {
+            list
+        }
+    }
+
+    private var list: some View {
         List {
             if let listingContext {
                 Section {
@@ -725,6 +762,7 @@ private struct LoadedList: View {
                     Button("Try again", action: onRetryLoadMore)
                         .font(.system(size: 14, weight: .semibold))
                         .frame(minHeight: 44)
+                        .pointerHighlightsWords()
                         .accessibilityIdentifier("listOfRowsLoadMoreRetry")
                 }
                 .frame(maxWidth: .infinity)
@@ -782,6 +820,7 @@ private struct LoadedList: View {
                 let drawn = opening(row)
                 let custom = rowOverride?(drawn)
                 flatRow(drawn, custom: custom)
+                    .listOfRowsKeyHighlight(row.id)
                     .closesKeyboardFirst(isTyping)
                     .listRowInsets(EdgeInsets())
                     .listRowSeparator(.hidden)
@@ -804,6 +843,7 @@ private struct LoadedList: View {
                             cardContext: .grouped(isLast: index == section.rows.count - 1),
                             isOpen: row.id == openedRowID
                         )
+                        .listOfRowsKeyHighlight(row.id, cornerRadius: 0)
                         .closesKeyboardFirst(isTyping)
                         if index < section.rows.count - 1 {
                             Divider().background(Theme.Color.appBorder)
@@ -889,6 +929,7 @@ private struct LoadedList: View {
                             .foregroundStyle(Theme.Color.primaryInk)
                         Icon(.chevronRight, size: 12, color: Theme.Color.primaryInk)
                     }
+                    .pointerHighlightsWords()
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel("See all \(header)")
@@ -938,7 +979,7 @@ private struct BannerCard: View {
         // When a CTA is present, the focused action is the pill — don't
         // wrap the whole card in a Button (would steal the CTA's tap).
         if config.cta == nil, let onTap = config.onTap {
-            Button(action: onTap) { content }
+            Button(action: onTap) { content.pointerCardHover(cornerRadius: Radii.md) }
                 .buttonStyle(.plain)
         } else {
             content
@@ -998,6 +1039,7 @@ private struct BannerCTAButton: View {
             .padding(.vertical, 7)
             .background(tintColor)
             .clipShape(RoundedRectangle(cornerRadius: Radii.sm, style: .continuous))
+            .pointerLift(cornerRadius: Radii.sm)
         }
         .buttonStyle(.plain)
         .accessibilityLabel(cta.accessibilityLabel)
@@ -1054,6 +1096,7 @@ private struct ListingContextHeader: View {
                                 .frame(width: 28, height: 28)
                                 .background(Theme.Color.primary50)
                                 .clipShape(Circle())
+                                .pointerLift(cornerRadius: Radii.pill)
                             }
                             .buttonStyle(.plain)
                             .accessibilityLabel("Edit price")
@@ -1153,7 +1196,7 @@ private struct ListingContextHeader: View {
                     sortMenu(label: sortLabel)
                 } else if let onSort = config.onSort {
                     Button(action: onSort) {
-                        sortLabelView(sortLabel)
+                        sortLabelView(sortLabel).pointerHighlightsWords()
                     }
                     .buttonStyle(.plain)
                     .accessibilityIdentifier("listingContextSort")
@@ -1179,7 +1222,7 @@ private struct ListingContextHeader: View {
                 .accessibilityIdentifier("listingContextSortOption-\(option.id)")
             }
         } label: {
-            sortLabelView(label)
+            sortLabelView(label).pointerHighlightsWords()
         }
         .buttonStyle(.plain)
         .accessibilityIdentifier("listingContextSort")
@@ -1769,6 +1812,7 @@ private struct TrailingView: View {
                     Icon(.moreHorizontal, size: 20, color: Theme.Color.appTextSecondary)
                         .frame(width: 44, height: 44)
                         .contentShape(Rectangle())
+                        .pointerHighlight()
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel(rowTitle.isEmpty ? "More actions" : "More actions for \(rowTitle)")
@@ -1790,6 +1834,7 @@ private struct TrailingView: View {
                     Icon(icon, size: 17, color: foreground)
                 }
                 .frame(width: 38, height: 38)
+                .pointerLift(cornerRadius: Radii.pill)
             }
             .buttonStyle(.plain)
             .accessibilityLabel(accessibilityLabel)
@@ -1851,6 +1896,7 @@ private struct PillTrailingButton: View {
                 .background(background)
                 .overlay(Capsule().stroke(border, lineWidth: 1))
                 .clipShape(Capsule())
+                .pointerLift(cornerRadius: Radii.pill)
         }
         .buttonStyle(.plain)
         .accessibilityLabel("\(label) \(rowTitle)")
@@ -1891,6 +1937,7 @@ private struct IconActionButton: View {
                 Icon(action.icon, size: 15, color: action.foreground)
             }
             .frame(width: 32, height: 32)
+            .pointerLift(cornerRadius: Radii.sm)
         }
         .buttonStyle(.plain)
         .accessibilityLabel(action.accessibilityLabel)
@@ -2225,6 +2272,7 @@ private struct EngagementStrip: View {
                                 .fontWeight(.semibold)
                                 .foregroundStyle(Theme.Color.primaryInk)
                         }
+                        .pointerHighlightsWords()
                     }
                     .buttonStyle(.plain)
                     .accessibilityLabel(cta.accessibilityLabel)
@@ -2260,7 +2308,7 @@ struct FABButton: View {
 
     var body: some View {
         Button(action: action.handler) {
-            content
+            content.pointerLift(cornerRadius: Radii.pill)
         }
         .buttonStyle(.plain)
         .accessibilityLabel(action.accessibilityLabel)

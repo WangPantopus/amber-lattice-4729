@@ -5,7 +5,8 @@
 //  Keys for an iPad's hardware keyboard: ⌘1–⌘9 the tabs, and ⌘F search and
 //  ⌘N new post where the screen in use offers them (the app's menus: the iPad
 //  menu bar and the list held ⌘ shows); on the screens that have them, ⌘↩
-//  sends, Esc closes, ↑ ↓ move through a list and ↩ opens the row.
+//  sends, Esc closes, ↑ ↓ (and ← → in columns) move through a list and ↩
+//  opens the row.
 //
 //  The menus are the app's (`AppCommands`, in `PantopusApp`); what each key
 //  does comes from the window in use, whose tab bar view offers the tabs, and
@@ -129,6 +130,8 @@ private enum AppKeys {
         if let presented = scene?.keyWindow?.rootViewController?.presentedViewController, !presented.isBeingDismissed {
             return
         }
+        // Nor under a guidance card, which is a window of its own.
+        guard !GuidanceCenter.shared.coversWindow(scene?.session.persistentIdentifier) else { return }
         action.perform()
     }
 }
@@ -175,9 +178,15 @@ private struct CommandOffer<Value>: ViewModifier {
 
 extension View {
     /// ⌘↩ sends: put it on a composer (chat, reply, comment, post) with what its Send button does, and `enabled`
-    /// as the button's (false with an empty draft). Listed as "Send" in the list held ⌘ shows.
-    func sendsOnCommandReturn(_ title: String = "Send", enabled: Bool = true, perform: @escaping @MainActor () -> Void) -> some View {
-        unseenShortcut(title, KeyboardShortcut(.return, modifiers: .command), enabled: enabled, action: perform)
+    /// as the button's (false with an empty draft). Listed as "Send" in the list held ⌘ shows. Holding it sends once
+    /// (`SendKey`): what stays open after it has sent, such as a form or a wizard's step, says so with `isSending`.
+    func sendsOnCommandReturn(
+        _ title: String = "Send",
+        enabled: Bool = true,
+        isSending: Bool = false,
+        perform: @escaping @MainActor () -> Void
+    ) -> some View {
+        modifier(SendKey(title: title, enabled: enabled, isSending: isSending, perform: perform))
     }
 
     /// Esc closes: put it on a sheet or cover with what its Close, Cancel or Done button does (a Cancel that asks
@@ -198,24 +207,54 @@ extension View {
 
     /// A key that does `action` with no button to show: an unseen button, so it does not show or speak (the visible
     /// controls do the same for touch and VoiceOver). It shows in the list held ⌘ shows under `title`. It rests while
-    /// the app is locked, while its screen isn't showing, and while a sheet, a cover or the side menu is over it.
+    /// the app is locked, while its screen isn't showing, and while a sheet, a cover or the side menu is over it: under
+    /// the menu, Esc closes the menu. Under a guidance card it is off, so the card's own Esc and ↩ are the only ones
+    /// (`GuidanceKeys`).
     func unseenShortcut(
         _ title: String,
         _ shortcut: KeyboardShortcut,
         enabled: Bool = true,
         action: @escaping @MainActor () -> Void
     ) -> some View {
-        modifier(UnseenShortcut(title: title, shortcut: shortcut, enabled: enabled) { _ in action() })
+        modifier(UnseenShortcut(title: title, shortcut: shortcut, wanted: enabled) { _ in action() })
+    }
+
+    /// For a part of a screen that stays alive behind what shows (a hub's other sub-tab, the list under the item opened from
+    /// it, a page under its Face ID cover or a question drawn over it): while `hidden`, its keys do nothing and leave
+    /// the key to what shows. Put it where the part is hidden; inside a hidden part it can't wake the keys again.
+    func keysRest(while hidden: Bool) -> some View {
+        modifier(KeysRest(hidden: hidden))
+    }
+}
+
+extension EnvironmentValues {
+    /// Asked by whatever offers a key. Set it with `keysRest(while:)`, which keeps an outer hidden part in mind.
+    @Entry var keysRest = false
+}
+
+private struct KeysRest: ViewModifier {
+    let hidden: Bool
+    @Environment(\.keysRest) private var isInsideOne
+
+    func body(content: Content) -> some View {
+        content.environment(\.keysRest, hidden || isInsideOne)
     }
 }
 
 private struct UnseenShortcut: ViewModifier {
     let title: String
     let shortcut: KeyboardShortcut
-    let enabled: Bool
+    /// Whether the screen offers the key now. It is `enabled` only while this part of the screen shows, too.
+    let wanted: Bool
     let action: @MainActor (KeyPlace) -> Void
+    @Environment(\.keysRest) private var keysRest
     @State private var place = KeyPlace()
     @Environment(RootTabModel.self) private var tabs: RootTabModel?
+    @Environment(\.appSceneID) private var sceneID
+
+    private var enabled: Bool {
+        wanted && !keysRest
+    }
 
     func body(content: Content) -> some View {
         content.background {
@@ -223,17 +262,26 @@ private struct UnseenShortcut: ViewModifier {
                 KeyPlaceProbe(place: place)
                 Button(title) {
                     // The key may have been pressed just as the app locked.
-                    guard place.isInUse, !place.isUnderMenu(of: tabs), !AppLockManager.shared.isLocked else { return }
+                    guard place.isInUse, !AppLockManager.shared.isLocked else { return }
+                    guard !place.isUnderMenu(of: tabs) else {
+                        // Esc is the menu's then, but of two buttons with one key SwiftUI presses the first it finds.
+                        if shortcut.key.character == KeyEquivalent.escape.character { tabs?.showsNavigationMenu = false }
+                        return
+                    }
                     AppScenes.shared.use(place.view?.window?.windowScene)
                     action(place)
                 }
                 .buttonStyle(.plain)
-                .keyboardShortcut(enabled && !AppLockManager.shared.isLocked ? shortcut : nil)
+                .keyboardShortcut(isOn ? shortcut : nil)
                 .opacity(0)
             }
             .frame(width: 1, height: 1)
             .accessibilityHidden(true)
         }
+    }
+
+    private var isOn: Bool {
+        enabled && !AppLockManager.shared.isLocked && !GuidanceCenter.shared.coversWindow(sceneID)
     }
 }
 
@@ -248,7 +296,7 @@ private struct DismissesOnEscape: ViewModifier {
             .modifier(UnseenShortcut(
                 title: "Close",
                 shortcut: KeyboardShortcut(.escape, modifiers: []),
-                enabled: enabled && sheet.answering.isEmpty
+                wanted: enabled && sheet.answering.isEmpty
             ) { place in
                 if place.sheetCanBeSwipedAway { dismiss() }
             })
@@ -271,6 +319,7 @@ private extension EnvironmentValues {
 private struct AnswersEscape: ViewModifier {
     let enabled: Bool
     @Environment(\.sheetEscape) private var sheet
+    @Environment(\.keysRest) private var keysRest
     @State private var id = UUID()
     @State private var isShowing = false
 
@@ -281,7 +330,7 @@ private struct AnswersEscape: ViewModifier {
                 isShowing = false
                 sheet?.answering.remove(id)
             }
-            .onChange(of: isShowing && enabled) { _, answers in
+            .onChange(of: isShowing && enabled && !keysRest) { _, answers in
                 if answers { sheet?.answering.insert(id) } else { sheet?.answering.remove(id) }
             }
     }
@@ -340,7 +389,7 @@ private struct KeyPlaceProbe: UIViewRepresentable {
     }
 }
 
-// MARK: - ↑ ↓ through a list
+// MARK: - Arrows through a list
 
 extension View {
     /// ↑ and ↓ move the highlighted row of a list, ↩ opens it, from an iPad's keyboard. `selection` is the highlighted
@@ -354,17 +403,29 @@ extension View {
         scrollingWith proxy: ScrollViewProxy? = nil,
         open: @escaping @MainActor (ID) -> Void
     ) -> some View {
-        let move: @MainActor (Int) -> Void = { offset in
-            let next = arrowKeyStep(selection.wrappedValue, in: order, by: offset)
-            selection.wrappedValue = next
-            if let next, let proxy {
-                withAnimation(.easeOut(duration: 0.15)) { proxy.scrollTo(next) }
-            }
-        }
-        return unseenShortcut("Previous", KeyboardShortcut(.upArrow, modifiers: [])) { move(-1) }
-            .unseenShortcut("Next", KeyboardShortcut(.downArrow, modifiers: [])) { move(1) }
-            .unseenShortcut("Open", KeyboardShortcut(.return, modifiers: []), enabled: selection.wrappedValue != nil) {
-                if let current = selection.wrappedValue, order.contains(current) { open(current) }
+        arrowKeys(ArrowKeyRows(lines: order.map { [$0] }, selection: selection, proxy: proxy), open: open)
+    }
+
+    /// The same for a list that lies in columns. `lines` holds the rows' ids line by line, each as it reads: ↑ and ↓ go to
+    /// the same column of the line above or below (its last row where that line is shorter), ← and → to the row before or
+    /// after. While each line has one row this is the list above, and ← and → aren't taken.
+    func arrowKeysMove<ID: Hashable>(
+        selection: Binding<ID?>,
+        through lines: [[ID]],
+        scrollingWith proxy: ScrollViewProxy? = nil,
+        open: @escaping @MainActor (ID) -> Void
+    ) -> some View {
+        let rows = ArrowKeyRows(lines: lines, selection: selection, proxy: proxy)
+        return arrowKeys(rows, open: open)
+            .unseenShortcut("Left", KeyboardShortcut(.leftArrow, modifiers: []), enabled: rows.inColumns) { rows.move(rows: -1) }
+            .unseenShortcut("Right", KeyboardShortcut(.rightArrow, modifiers: []), enabled: rows.inColumns) { rows.move(rows: 1) }
+    }
+
+    private func arrowKeys<ID: Hashable>(_ rows: ArrowKeyRows<ID>, open: @escaping @MainActor (ID) -> Void) -> some View {
+        unseenShortcut(rows.inColumns ? "Up" : "Previous", KeyboardShortcut(.upArrow, modifiers: [])) { rows.move(lines: -1) }
+            .unseenShortcut(rows.inColumns ? "Down" : "Next", KeyboardShortcut(.downArrow, modifiers: [])) { rows.move(lines: 1) }
+            .unseenShortcut("Open", KeyboardShortcut(.return, modifiers: []), enabled: rows.selection.wrappedValue != nil) {
+                if let current = rows.selection.wrappedValue, rows.lines.contains(where: { $0.contains(current) }) { open(current) }
             }
     }
 
@@ -380,8 +441,60 @@ extension View {
     }
 }
 
-private func arrowKeyStep<ID: Hashable>(_ current: ID?, in order: [ID], by offset: Int) -> ID? {
-    guard !order.isEmpty else { return nil }
-    guard let current, let index = order.firstIndex(of: current) else { return order.first }
-    return order[min(max(index + offset, 0), order.count - 1)]
+extension Array {
+    /// A section's rows line by line, as they lie in a grid this many columns wide (`WideLayout.gridColumnCount`), for
+    /// `arrowKeysMove(selection:through:)`. A list with sections joins each section's lines: a section starts a new line.
+    func inLines(of columns: Int) -> [[Element]] {
+        let columns = Swift.max(1, columns)
+        return stride(from: 0, to: count, by: columns).map { Array(self[$0..<Swift.min($0 + columns, count)]) }
+    }
+}
+
+/// A list's rows as they lie on the page, for the arrow keys.
+private struct ArrowKeyRows<ID: Hashable> {
+    let lines: [[ID]]
+    let selection: Binding<ID?>
+    let proxy: ScrollViewProxy?
+
+    var inColumns: Bool {
+        lines.contains { $0.count > 1 }
+    }
+
+    /// Goes some lines down (or up), or some rows on (or back), as far as the list goes.
+    @MainActor
+    func move(lines down: Int = 0, rows on: Int = 0) {
+        let next = down == 0 ? row(on) : line(down)
+        selection.wrappedValue = next
+        guard let next, let proxy else { return }
+        // A held key moves faster than the list could glide after it, and would leave it behind.
+        withAnimation(ArrowKeyPace.isHeld() ? nil : .easeOut(duration: 0.15)) { proxy.scrollTo(next) }
+    }
+
+    private func row(_ on: Int) -> ID? {
+        let rows = lines.flatMap(\.self)
+        guard let current = selection.wrappedValue, let index = rows.firstIndex(of: current) else { return rows.first }
+        return rows[min(max(index + on, 0), rows.count - 1)]
+    }
+
+    private func line(_ down: Int) -> ID? {
+        let lines = lines.filter { !$0.isEmpty }
+        guard let current = selection.wrappedValue, let line = lines.firstIndex(where: { $0.contains(current) }),
+              let column = lines[line].firstIndex(of: current) else { return lines.first?.first }
+        let next = line + down
+        guard lines.indices.contains(next) else { return current }
+        return lines[next][min(column, lines[next].count - 1)]
+    }
+}
+
+/// How fast the arrow keys come.
+@MainActor
+private enum ArrowKeyPace {
+    private static var last: TimeInterval = 0
+
+    /// A step sooner after the last one than a glide takes: the key is held down.
+    static func isHeld() -> Bool {
+        let now = ProcessInfo.processInfo.systemUptime
+        defer { last = now }
+        return now - last < 0.2
+    }
 }

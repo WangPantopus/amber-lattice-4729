@@ -56,7 +56,7 @@ struct OrderTrackerView: View {
                 onClose: { model.reviewClosed($0, posted: false) }
             )
         }
-        .toolbar(.hidden, for: .navigationBar)
+        .navigationBarHiddenUnlessBesideList()
         .accessibilityIdentifier("orderTracker")
     }
 

@@ -69,6 +69,7 @@ public struct IdentitySwitcherPillRow: View {
                     .frame(height: 30)
                     .background(active ? option.accent : Color.clear)
                     .clipShape(RoundedRectangle(cornerRadius: Radii.pill, style: .continuous))
+                    .pointerHighlight(cornerRadius: Radii.pill)
                 }
                 .buttonStyle(.plain)
                 .accessibilityIdentifier("\(identifierPrefix)_\(option.id)")

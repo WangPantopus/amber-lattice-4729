@@ -63,10 +63,15 @@ struct CommentComposer: View {
                 .frame(width: sendSize, height: sendSize)
                 .background(canSend || isFocusedPresentation ? Theme.Color.primarySolid : Theme.Color.appSurfaceSunken)
                 .clipShape(Circle())
+                .pointerLift(cornerRadius: Radii.pill)
             }
             .buttonStyle(.plain)
             .disabled(!canSend)
-            .sendsOnCommandReturn(enabled: canSend, perform: onSend)
+            // Ask Pantopus can be open beside the post with a box of its own: ⌘↩ sends what is being typed.
+            .sendsOnCommandReturn(
+                enabled: canSend && (composerFocused || !TextEditingState.shared.isEditing),
+                perform: onSend
+            )
             .accessibilityIdentifier("pulsePostDetail-sendComment")
             .accessibilityLabel(LaunchFeatures.pulseRedesign ? "Send reply" : "Send comment")
         }
@@ -89,6 +94,7 @@ struct CommentComposer: View {
                 .frame(minHeight: 44)
         } else {
             TextField(placeholder, text: $text)
+                .focused($composerFocused)
                 .font(.system(size: PantopusTextStyle.small.size))
                 .foregroundStyle(Theme.Color.appText)
                 .submitLabel(.send)
@@ -135,6 +141,7 @@ struct CommentRow: View {
                     ringProgress: 1,
                     size: comment.indentLevel > 0 ? 24 : 28
                 )
+                .pointerLift(cornerRadius: Radii.pill)
             }
             .buttonStyle(.plain)
             .accessibilityIdentifier("pulsePostDetail-commentAvatar-\(comment.id)")
@@ -204,6 +211,7 @@ struct CommentRow: View {
                         .font(.system(size: 10.5, weight: .semibold))
                         .foregroundStyle(Theme.Color.appTextSecondary)
                         .frame(minHeight: 44, alignment: .center)
+                        .pointerHighlightsWords()
                         .accessibilityIdentifier("pulsePostDetail-reply-\(comment.id)")
                         .accessibilityLabel("Reply to \(comment.authorName)")
 
@@ -221,6 +229,7 @@ struct CommentRow: View {
                     }
                     .buttonStyle(.plain)
                     .frame(minHeight: 44, alignment: .center)
+                    .pointerHighlightsWords()
                     .accessibilityIdentifier("pulsePostDetail-commentHeart-\(comment.id)")
                     .accessibilityLabel("Heart \(comment.authorName)'s reply, \(comment.reactionCount)")
                     .accessibilityAddTraits(comment.userReacted ? [.isButton, .isSelected] : .isButton)
@@ -231,6 +240,7 @@ struct CommentRow: View {
                             .font(.system(size: 10.5, weight: .semibold))
                             .foregroundStyle(Theme.Color.error)
                             .frame(minHeight: 44, alignment: .center)
+                            .pointerHighlightsWords()
                             .accessibilityIdentifier("pulsePostDetail-deleteComment-\(comment.id)")
                             .accessibilityLabel("Delete your reply")
                     }
@@ -241,6 +251,7 @@ struct CommentRow: View {
                             .font(.system(size: 10.5, weight: .semibold))
                             .foregroundStyle(Theme.Color.appTextSecondary)
                             .frame(minHeight: 44, alignment: .center)
+                            .pointerHighlightsWords()
                             .accessibilityIdentifier("pulsePostDetail-reportComment-\(comment.id)")
                             .accessibilityLabel("Report \(comment.authorName)'s reply")
                             .background { reportDialogs?() }
@@ -258,6 +269,7 @@ struct CommentRow: View {
             Text(comment.authorName)
                 .font(.system(size: PantopusTextStyle.caption.size, weight: .semibold))
                 .foregroundStyle(Theme.Color.appText)
+                .pointerHighlightsWords()
         }
         .buttonStyle(.plain)
         .accessibilityLabel(authorTapLabel)
@@ -289,6 +301,7 @@ struct CommentRow: View {
                     .frame(width: 64, height: 64)
                     .clipShape(RoundedRectangle(cornerRadius: Radii.md, style: .continuous))
                     .contentShape(Rectangle())
+                    .pointerLift(cornerRadius: Radii.md)
                     .onTapGesture { attachmentViewerIndex = MediaViewerSelection(index: index) }
                     .accessibilityLabel("Comment photo \(index + 1)")
             }
@@ -410,6 +423,7 @@ private struct QuickReplyChip: View {
                     .stroke(Theme.Color.appBorder, lineWidth: 1)
             }
             .clipShape(RoundedRectangle(cornerRadius: Radii.pill, style: .continuous))
+            .pointerLift(cornerRadius: Radii.pill)
         }
         .buttonStyle(.plain)
         .accessibilityIdentifier("pulsePostDetail-quickReply-\(prompt.id)")
