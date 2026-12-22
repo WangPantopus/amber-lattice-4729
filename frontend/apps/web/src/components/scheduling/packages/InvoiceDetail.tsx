@@ -11,8 +11,7 @@
 // real fields and degrade gracefully.
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { useRouter } from "next/navigation";
-import Link from "next/link";
+import Link, { useOwnerRouter } from "@/components/scheduling/OwnerLink";
 import clsx from "clsx";
 import {
   Activity,
@@ -67,7 +66,7 @@ export default function InvoiceDetail({
   id: string;
   owner: SchedulingOwnerRef;
 }) {
-  const router = useRouter();
+  const router = useOwnerRouter();
   const pillar = pillarForOwner(owner.ownerType);
 
   // "denied": the server refused the invoice (403): this person may not see the business's money.

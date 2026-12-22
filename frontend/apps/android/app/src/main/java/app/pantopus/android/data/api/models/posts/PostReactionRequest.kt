@@ -35,6 +35,13 @@ data class PostReactionCountDto(
     val count: Int = 0,
 )
 
+/** One signal's count on a post, as the new Pulse reads it: `signals: [{ "signal": "want_to_go", "count": 8 }]`. */
+@JsonClass(generateAdapter = true)
+data class PostSignalCountDto(
+    val signal: String? = null,
+    val count: Int = 0,
+)
+
 /**
  * How people react to a post, the same on web, iPhone and Android and in the author's notice
  * (`backend/utils/postReaction.js`): Going on an event, one emoji per person ([PostReactionEmoji]) on every other kind.
