@@ -73,20 +73,14 @@ struct MoneyQRCode: View {
     }
 }
 
-/// What the system share sheet is handed (a link, a file, some text).
-struct MoneyShareItem: Identifiable {
-    let id = UUID()
-    let items: [Any]
-}
-
-/// Copy link · Share · Print, under a link or the counter QR.
+/// Copy link · Share · Print, under a link or the counter QR. Share opens from its button: on an iPad it points at it.
 @MainActor
 struct MoneyLinkActions: View {
     let url: String
     var showsPrint = false
     var printTitle = "Pantopus QR"
     let onCopied: @MainActor () -> Void
-    let onShare: @MainActor (MoneyShareItem) -> Void
+    @State private var isSharing = false
 
     var body: some View {
         HStack(spacing: Spacing.s2) {
@@ -94,9 +88,8 @@ struct MoneyLinkActions: View {
                 UIPasteboard.general.string = url
                 onCopied()
             }
-            action("Share", icon: .share, identifier: "money.link.share") {
-                onShare(MoneyShareItem(items: [URL(string: url) ?? url]))
-            }
+            action("Share", icon: .share, identifier: "money.link.share") { isSharing = true }
+                .systemShareSheet(isPresented: $isSharing) { [URL(string: url) ?? url] }
             if showsPrint {
                 action("Print", icon: .printer, identifier: "money.link.print") {
                     MoneyQRCode.print(url, title: printTitle)

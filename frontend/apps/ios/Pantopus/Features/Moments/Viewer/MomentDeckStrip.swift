@@ -156,6 +156,8 @@ struct MomentDeckStrip: View {
 /// A saved deck in the reader's field guide: each step's words, in order.
 struct MomentsSavedDeckRow: View {
     let deck: SavedDeckDTO
+    /// "Let it go" as a swipe too, where the deck has its row to itself.
+    var swipes = true
     let onLetGo: () -> Void
 
     var body: some View {
@@ -187,7 +189,7 @@ struct MomentsSavedDeckRow: View {
         }
         .padding(.vertical, 4)
         .swipeActions {
-            Button("Let it go", role: .destructive, action: onLetGo)
+            if swipes { Button("Let it go", role: .destructive, action: onLetGo) }
         }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("moments.fieldGuide.deck")

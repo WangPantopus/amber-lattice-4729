@@ -54,6 +54,9 @@ struct MessagePreviewView: View {
             AutoSheetHeader(title: "Preview", onClose: onClose)
             content
         }
+        // Here rather than on the loaded page: the width is known before the message is, so an iPad opens on every
+        // channel instead of on the tabs first.
+        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
         .background(Theme.Color.appBg)
         .task { await model.load() }
         .accessibilityIdentifier("scheduling.templates.preview")
@@ -96,7 +99,6 @@ struct MessagePreviewView: View {
             }
             footer
         }
-        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
     }
 
     /// Every channel's mock with its name, two by two.

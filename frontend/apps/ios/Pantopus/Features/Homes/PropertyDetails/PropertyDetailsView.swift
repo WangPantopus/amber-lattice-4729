@@ -87,6 +87,8 @@ public struct PropertyDetailsView: View {
                 DocumentFactsSheet(answer: answer) { facts in
                     await viewModel.saveDocumentFacts(kind: answer.kind, facts: facts)
                 }
+                // A long page in a sheet: Apple's page-sized sheet on an iPad, so more of it shows; phones as before.
+                .presentationSizingPageOnIPad()
             }
     }
 
@@ -672,7 +674,7 @@ private struct ErrorBody: View {
                         await MainActor.run { onRetry() }
                     }
                 )
-                .frame(height: 400)
+                .homeStateFrame()
                 .padding(.horizontal, Spacing.s4)
             }
         )

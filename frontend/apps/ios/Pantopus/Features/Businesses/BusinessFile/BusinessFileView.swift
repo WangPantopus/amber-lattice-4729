@@ -579,6 +579,9 @@ private struct BusinessFileFixSheet: View {
     let onSave: (String) -> Void
     let onCancel: () -> Void
     @State private var value: String
+    /// The iPad card's height at the default text size: a one-line answer, or the description's several.
+    @ScaledMetric(relativeTo: .body) private var cardHeight: CGFloat = 320
+    @ScaledMetric(relativeTo: .body) private var descriptionHeight: CGFloat = 480
 
     init(line: BusinessFileLine, onSave: @escaping (String) -> Void, onCancel: @escaping () -> Void) {
         self.line = line
@@ -642,6 +645,7 @@ private struct BusinessFileFixSheet: View {
                 }
             }
         }
+        .frame(idealHeight: line.key == "description" ? descriptionHeight : cardHeight)
     }
 }
 
@@ -653,6 +657,8 @@ private struct BusinessFileAnswerSheet: View {
     let onSave: (String) -> Void
     let onCancel: () -> Void
     @State private var text: String
+    /// The iPad card's height for this form at the default text size.
+    @ScaledMetric(relativeTo: .body) private var cardHeight: CGFloat = 440
 
     init(
         line: BusinessFileLine,
@@ -721,5 +727,6 @@ private struct BusinessFileAnswerSheet: View {
                 }
             }
         }
+        .frame(idealHeight: cardHeight)
     }
 }

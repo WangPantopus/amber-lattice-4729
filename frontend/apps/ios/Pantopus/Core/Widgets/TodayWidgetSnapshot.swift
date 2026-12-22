@@ -5,7 +5,8 @@
 //  Shared contract between the app and the "Today at your address" widget
 //  (`PantopusWidgets/TodayWidget.swift`). The widget never fetches: the app
 //  writes this snapshot of the Today tab's last load into the shared App
-//  Group, and the widget draws the living sky and one useful line from it.
+//  Group, and the widget draws the living sky and one useful line from it
+//  (and, in an iPad's large sizes, the day's readings and the next dates).
 //  Compiled into BOTH targets (see `project.yml`); keep it Foundation-only.
 //
 
@@ -100,12 +101,15 @@ public struct TodayWidgetSnapshot: Codable, Sendable, Equatable {
         public let date: String
         /// "home" for what the household set itself.
         public let scope: String
+        /// "unverified" for what the Today tab marks "unconfirmed, please double-check"; nil in older snapshots.
+        public let confidence: String?
 
-        public init(kind: String, title: String, date: String, scope: String) {
+        public init(kind: String, title: String, date: String, scope: String, confidence: String? = nil) {
             self.kind = kind
             self.title = title
             self.date = date
             self.scope = scope
+            self.confidence = confidence
         }
     }
 }

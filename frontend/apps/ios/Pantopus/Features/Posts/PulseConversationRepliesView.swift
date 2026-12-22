@@ -19,6 +19,8 @@ struct PulseConversationRepliesView: View {
     let onHelpful: (PulseReplyDTO) -> Void
     let onThank: (PulseReplyDTO) -> Void
     let onMenu: (PulseReplyDTO) -> Void
+    /// The dialogs of a reply's ⋯ on a big screen (`PulseConversationReplyView.menuDialogs`).
+    var menuDialogs: ((PulseReplyDTO) -> AnyView)?
 
     var body: some View {
         LazyVStack(alignment: .leading, spacing: Spacing.s3) {
@@ -72,7 +74,8 @@ struct PulseConversationRepliesView: View {
             onReply: { onReply(reply) },
             onHelpful: { onHelpful(reply) },
             onThank: { onThank(reply) },
-            onMenu: { onMenu(reply) }
+            onMenu: { onMenu(reply) },
+            menuDialogs: menuDialogs?(reply)
         )
         .id(reply.id)
     }

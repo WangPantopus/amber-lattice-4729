@@ -27,6 +27,9 @@ public struct TasksMapView: View {
     /// Rail scroll-snap position (item id) — kept in lockstep with
     /// `viewModel.selectedId` for the pin↔card sync.
     @State private var railPosition: String?
+    /// Counts pin taps, so the list panel shows a tapped pin's task even when it was already selected.
+    @State private var pinTapToken = 0
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private let onOpenTask: @MainActor (String) -> Void
     private let onCompose: @MainActor (GigsCategory) -> Void
@@ -64,6 +67,7 @@ public struct TasksMapView: View {
             detent: $detent,
             onPinTap: { id in
                 viewModel.select(id)
+                pinTapToken += 1
                 snapTo(.standard)
             },
             onClusterTap: { id in
@@ -356,9 +360,14 @@ public struct TasksMapView: View {
     @ViewBuilder private var sheetBody: some View {
         switch viewModel.state {
         case .loading:
-            loadingBody
+            TasksMapPanelReader { inPanel in
+                if inPanel { panelLoadingBody } else { loadingBody }
+            }
         case let .populated(items):
-            populatedBody(items)
+            // Whether the list is a panel beside the map is set inside the shell, so a child view reads it.
+            TasksMapPanelReader { inPanel in
+                populatedBody(items, inPanel: inPanel)
+            }
         case .empty:
             emptyBody
         case let .error(message):
@@ -368,14 +377,15 @@ public struct TasksMapView: View {
 
     /// Populated body per detent: header-only when collapsed, the card
     /// rail at the standard stop, the full vertical list when expanded.
-    @ViewBuilder private func populatedBody(_ items: [TaskMapItem]) -> some View {
-        switch TasksMapSheetMode.mode(for: detent) {
+    /// In a panel beside the map (a big screen) the full list always shows, with a tapped pin's task marked in it.
+    @ViewBuilder private func populatedBody(_ items: [TaskMapItem], inPanel: Bool) -> some View {
+        switch inPanel ? .fullList : TasksMapSheetMode.mode(for: detent) {
         case .headerOnly:
             Spacer(minLength: Spacing.s0)
         case .rail:
             railBody(items)
         case .fullList:
-            fullListBody(items)
+            fullListBody(items, marksSelection: inPanel)
         }
     }
 
@@ -390,6 +400,21 @@ public struct TasksMapView: View {
             .padding(.horizontal, Spacing.s4)
             .padding(.bottom, Spacing.s3)
         }
+        .accessibilityIdentifier("tasksMapLoading")
+        .accessibilityLabel("Loading tasks")
+    }
+
+    /// Loading in the panel beside the map: placeholder rows shaped like its full list.
+    private var panelLoadingBody: some View {
+        VStack(spacing: Spacing.s2) {
+            ForEach(0..<4, id: \.self) { _ in
+                GigRow(content: Self.placeholderItem.cardContent)
+                    .redacted(reason: .placeholder)
+            }
+            Spacer(minLength: Spacing.s0)
+        }
+        .padding(.horizontal, Spacing.s3)
+        .accessibilityElement(children: .ignore)
         .accessibilityIdentifier("tasksMapLoading")
         .accessibilityLabel("Loading tasks")
     }
@@ -426,23 +451,47 @@ public struct TasksMapView: View {
         }
     }
 
-    /// Expanded detent — full vertical list reusing the feed's `GigRow`.
-    private func fullListBody(_ items: [TaskMapItem]) -> some View {
-        ScrollView {
-            LazyVStack(spacing: Spacing.s2) {
-                ForEach(items) { item in
-                    Button {
-                        viewModel.select(item.id)
-                        onOpenTask(item.id)
-                    } label: {
-                        GigRow(content: item.cardContent)
+    /// Expanded detent — full vertical list reusing the feed's `GigRow`. With `marksSelection` (the panel beside the
+    /// map) the selected task is outlined and a pin tap brings its task into view, as the sheet's rail shows its card.
+    private func fullListBody(_ items: [TaskMapItem], marksSelection: Bool) -> some View {
+        ScrollViewReader { proxy in
+            ScrollView {
+                LazyVStack(spacing: Spacing.s2) {
+                    ForEach(items) { item in
+                        let marked = marksSelection && item.id == viewModel.selectedId
+                        Button {
+                            viewModel.select(item.id)
+                            onOpenTask(item.id)
+                        } label: {
+                            GigRow(content: item.cardContent)
+                                .overlay {
+                                    if marked {
+                                        RoundedRectangle(cornerRadius: Radii.xl, style: .continuous)
+                                            .strokeBorder(item.category.color, lineWidth: 2)
+                                    }
+                                }
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityAddTraits(marked ? .isSelected : [])
+                        .accessibilityIdentifier("tasksMap.fullListRow_\(item.id)")
+                        .id(item.id)
                     }
-                    .buttonStyle(.plain)
-                    .accessibilityIdentifier("tasksMap.fullListRow_\(item.id)")
+                    Spacer(minLength: Spacing.s10)
                 }
-                Spacer(minLength: Spacing.s10)
+                .padding(.horizontal, Spacing.s3)
             }
-            .padding(.horizontal, Spacing.s3)
+            // In the panel the selected task is brought into view (scrolling only as far as needed) when the list appears
+            // (the screen widened to show it) and on every pin tap; a tap on a row in the list doesn't move it.
+            .onAppear {
+                guard marksSelection, let selected = viewModel.selectedId else { return }
+                proxy.scrollTo(selected)
+            }
+            .onChange(of: pinTapToken) {
+                guard marksSelection, let selected = viewModel.selectedId else { return }
+                withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.25)) {
+                    proxy.scrollTo(selected)
+                }
+            }
         }
         .accessibilityIdentifier("tasksMap.fullList")
     }
@@ -576,6 +625,19 @@ public struct TasksMapView: View {
         distanceLabel: "0.0 mi",
         bidCount: 0
     )
+}
+
+// MARK: - Panel reader
+
+/// Hands its content whether the map-and-list shell shows the list as a panel beside the map (`mapListShowsPanel`,
+/// set on the shell's slots, so only a view inside them reads it).
+private struct TasksMapPanelReader<Content: View>: View {
+    @Environment(\.mapListShowsPanel) private var showsPanel
+    @ViewBuilder let content: (Bool) -> Content
+
+    var body: some View {
+        content(showsPanel)
+    }
 }
 
 // MARK: - Rail card

@@ -66,6 +66,7 @@ struct CommentComposer: View {
             }
             .buttonStyle(.plain)
             .disabled(!canSend)
+            .sendsOnCommandReturn(enabled: canSend, perform: onSend)
             .accessibilityIdentifier("pulsePostDetail-sendComment")
             .accessibilityLabel(LaunchFeatures.pulseRedesign ? "Send reply" : "Send comment")
         }
@@ -114,6 +115,8 @@ struct CommentRow: View {
     var onDelete: (@MainActor () -> Void)?
     /// Someone else's reply, under any name: the post's own report reasons.
     var onReport: (@MainActor () -> Void)?
+    /// What Report opens, drawn behind it (`BodyReactionsBody`).
+    var reportDialogs: (@MainActor () -> AnyView)?
     /// Wave B: taps the hydrated action chip on a verified business comment.
     var onBusinessAction: (@MainActor (PostCommentBusinessAttachmentDTO) -> Void)?
 
@@ -240,6 +243,7 @@ struct CommentRow: View {
                             .frame(minHeight: 44, alignment: .center)
                             .accessibilityIdentifier("pulsePostDetail-reportComment-\(comment.id)")
                             .accessibilityLabel("Report \(comment.authorName)'s reply")
+                            .background { reportDialogs?() }
                     }
                 }
                 .padding(.leading, Spacing.s1)

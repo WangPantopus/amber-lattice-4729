@@ -248,6 +248,8 @@ struct ProfileShareLinkEditor: View {
                     Section { Text(error).foregroundStyle(Theme.Color.error) }
                 }
             }
+            // Page-sized on an iPad: the list in a reading column, not the sheet's whole width.
+            .readableColumn()
             .navigationTitle(link == nil ? "New link" : link?.name ?? "")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {

@@ -92,8 +92,17 @@ enum BookingLinkActions {
             top = presented
         }
         let activity = UIActivityViewController(activityItems: items, applicationActivities: nil)
-        activity.popoverPresentationController?.sourceView = top.view
+        centerPopover(of: activity, on: top.view)
         top.present(activity, animated: true)
+    }
+
+    /// On an iPad the share sheet is a popover: centred over what it opens from, with no arrow (this doesn't know the
+    /// button), not pointing at its top-left corner. iPhones show it as a sheet and ignore this.
+    static func centerPopover(of controller: UIViewController, on view: UIView) {
+        guard let popover = controller.popoverPresentationController else { return }
+        popover.sourceView = view
+        popover.sourceRect = CGRect(x: view.bounds.midX, y: view.bounds.midY, width: 0, height: 0)
+        popover.permittedArrowDirections = []
     }
 }
 

@@ -63,6 +63,8 @@ public struct GigComposeWizardView: View {
                 GigComposeErrorBanner(message: error)
             }
         }
+        // On a big screen wide enough, the task as helpers will see it, beside the step.
+        .livePreview { draftPreview }
         .onAppear {
             restoreIfNeeded()
             if let stepNumber = viewModel.currentStep.stepNumber {
@@ -83,6 +85,16 @@ public struct GigComposeWizardView: View {
         .sheet(item: $bindable.activePickerSheet) { sheet in
             GigPickerSheetHost(sheet: sheet, viewModel: viewModel)
         }
+    }
+
+    private var draftPreview: some View {
+        let isDescribing = viewModel.currentStep == .describe && viewModel.form.composeMode == .magic
+        return GigComposeDraftPreview(
+            form: viewModel.form,
+            isDescribing: isDescribing,
+            readTitle: isDescribing ? viewModel.magicDraft?.title : nil,
+            isPosted: viewModel.currentStep == .success
+        )
     }
 
     @ViewBuilder

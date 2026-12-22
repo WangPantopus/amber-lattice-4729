@@ -113,6 +113,7 @@ final class MomentsViewerModel {
         MomentSoundPlayer.shared.quietOthers(than: nil)
         MomentPinsStore.shared.closeCard()
         MomentDotPrompt.shared.closeOthers(than: nil)
+        MomentPlayStore.shared.answersOf = nil
         MomentTogetherSheets.viewerGone(self)
         video.stopAll()
     }

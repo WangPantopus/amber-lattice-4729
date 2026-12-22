@@ -60,7 +60,7 @@ struct PostcardWidget: Widget {
         }
         .configurationDisplayName("Postcards")
         .description("The newest postcard from the people closest to you, from your Mail.")
-        .supportedFamilies(PostcardWidgetStorage.isOn ? [.systemSmall, .systemMedium] : [])
+        .supportedFamilies(PostcardWidgetStorage.isOn ? PantopusWidgetSizes.home : [])
         .contentMarginsDisabled()
     }
 }
@@ -123,39 +123,70 @@ struct PostcardWidgetView: View {
         }
     }
 
+    /// The large and extra-large sizes (iPad): the same postcard, its picture filling the room,
+    /// the words in a larger hand.
+    private var big: Bool {
+        family.isBig
+    }
+
     @ViewBuilder private var content: some View {
         if !entry.isOn {
             Text("Open Pantopus")
-                .font(.system(size: 14, weight: .semibold))
+                .font(.system(size: big ? 20 : 14, weight: .semibold))
                 .foregroundStyle(Color(red: 0.25, green: 0.2, blue: 0.15))
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
         } else if let postcard = entry.postcard, postcard.locked == true {
             Text("A postcard is waiting")
-                .font(.system(size: 14, weight: .bold))
+                .font(.system(size: big ? 20 : 14, weight: .bold))
                 .foregroundStyle(Color(red: 0.25, green: 0.2, blue: 0.15))
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomLeading)
-                .padding(12)
+                .padding(big ? 20 : 12)
         } else if let postcard = entry.postcard {
-            VStack(alignment: .leading, spacing: 2) {
+            VStack(alignment: .leading, spacing: big ? 4 : 2) {
                 Spacer(minLength: 0)
+                if big {
+                    Text("From your Mail")
+                        .font(.system(size: 12, weight: .semibold))
+                        .textCase(.uppercase)
+                        .opacity(0.85)
+                }
                 Text("A postcard from \(postcard.from)")
-                    .font(.system(size: family == .systemSmall ? 13 : 15, weight: .bold))
+                    .font(.system(size: big ? 22 : family == .systemSmall ? 13 : 15, weight: .bold))
                     .lineLimit(2)
                     .privacySensitive()
                 Text(Self.when(postcard.deliveredAt, on: entry.date))
-                    .font(.system(size: 11.5, weight: .semibold))
+                    .font(.system(size: big ? 14 : 11.5, weight: .semibold))
                     .opacity(0.9)
             }
             .foregroundStyle(entry.picture == nil ? Color(red: 0.25, green: 0.2, blue: 0.15) : .white)
             .shadow(color: entry.picture == nil ? .clear : .black.opacity(0.6), radius: 3, y: 1)
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomLeading)
-            .padding(12)
+            .padding(big ? 20 : 12)
             .background(alignment: .bottom) {
                 if entry.picture != nil {
                     LinearGradient(colors: [.clear, .black.opacity(0.55)], startPoint: .top, endPoint: .bottom)
-                        .frame(height: 70)
+                        .frame(height: big ? 150 : 70)
                 }
             }
+        } else if big {
+            // No postcard yet, in the big sizes: the same words centered in a larger hand, so the card doesn't read as
+            // a scrap of text in one corner of a half-screen tile.
+            VStack(spacing: 8) {
+                Image(systemName: "envelope.open")
+                    .font(.system(size: 34, weight: .regular))
+                    .opacity(0.7)
+                    .padding(.bottom, 4)
+                Text("Postcards")
+                    .font(.system(size: 22, weight: .bold))
+                Text("Postcards from the people closest to you show here.")
+                    .font(.system(size: 15))
+                    .multilineTextAlignment(.center)
+                    .opacity(0.85)
+                    .frame(maxWidth: 320)
+            }
+            .foregroundStyle(Color(red: 0.25, green: 0.2, blue: 0.15))
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .padding(24)
         } else {
             VStack(alignment: .leading, spacing: 4) {
                 Text("Postcards")
