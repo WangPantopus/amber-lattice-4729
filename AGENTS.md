@@ -98,8 +98,9 @@ PRs, screenshots and chat. Preserve unrelated local work.
   bottom bar (Home · Orders · Catalog · Money · Customers; a tab or sub-tab shows only to someone who may open it) and a
   menu of `← Back to Personal` and the setup rows; web pins the same five in the business sidebar, and as the bottom bar
   at phone width. A new business screen goes inside one of the five or into setup. A personal link or notification
-  leaves Business Mode first; a business one opens in it. Today and today's Pulse have search and `+` (Create or ask)
-  beside Messages; the new Pulse keeps its own `+` and chooser and has a shopping-bag button for Order, book & shop.
+  leaves Business Mode first; a business one opens in it, and a chat opens over the business tab. Today and today's Pulse
+  have search and `+` (Create or ask) beside Messages; the new Pulse keeps its own `+` and chooser and has a shopping-bag
+  button for Order, book & shop.
   Older addresses, `?tab=` links and notifications keep opening the matching segment or tab. None of it is behind a
   switch.
   On December 21 the founder approved step 1 of "Pulse, made simple" for the new Pulse on iOS, Android and web (what

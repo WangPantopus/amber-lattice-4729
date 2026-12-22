@@ -8,6 +8,7 @@ import androidx.lifecycle.viewModelScope
 import app.pantopus.android.core.LaunchFeatures
 import app.pantopus.android.core.notifications.GigActiveNotification
 import app.pantopus.android.core.notifications.GigActiveNotifier
+import app.pantopus.android.core.notifications.taskLine
 import app.pantopus.android.data.api.models.gigs.CancellationPreviewResponse
 import app.pantopus.android.data.api.models.gigs.GigActiveStatusResponse
 import app.pantopus.android.data.api.models.gigs.GigBidDto
@@ -314,20 +315,21 @@ class GigDetailViewModel
              * the owner); null once resolved (confirmed complete,
              * cancelled) or outside the active lifecycle.
              */
-            fun activeNotificationLine(gig: GigDto): String? =
-                when (gig.status?.lowercase()) {
-                    "assigned" ->
-                        when (gig.workerAckStatus) {
-                            "starting_now" -> "Worker on the way"
-                            "running_late" ->
-                                gig.workerAckEtaMinutes?.let { "Running ~$it min late" } ?: "Running late"
-                            else -> "Assigned — waiting for worker"
-                        }
-                    "in_progress" -> "In progress"
-                    "completed" ->
-                        if (gig.ownerConfirmedAt.isNullOrEmpty()) "Marked done — confirm completion" else null
-                    else -> null
-                }
+            fun activeNotificationLine(gig: GigDto): String? {
+                val phase =
+                    when (gig.status?.lowercase()) {
+                        "assigned" ->
+                            when (gig.workerAckStatus) {
+                                "starting_now" -> "onMyWay"
+                                "running_late" -> "runningLate"
+                                else -> "assigned"
+                            }
+                        "in_progress" -> "inProgress"
+                        "completed" -> if (gig.ownerConfirmedAt.isNullOrEmpty()) "markedDone" else "confirmed"
+                        else -> return null
+                    }
+                return taskLine(phase, gig.workerAckEtaMinutes)
+            }
 
             /**
              * Engagement modes whose owner surface RN drives from the v2
@@ -338,6 +340,9 @@ class GigDetailViewModel
 
             /** True when this gig's owner surface should ask for ranked offers. */
             internal fun usesScoredOffers(gig: GigDto): Boolean = gig.engagementMode?.lowercase() in SCORED_OFFER_MODES
+
+            /** The helper said they are coming (`worker_ack_status`). */
+            private val ON_THE_WAY = listOf("starting_now", "running_late")
 
             /** Room events emitted by `emitGigUpdate` (`backend/routes/gigs.js:413`). */
             internal val GIG_ROOM_EVENTS =
@@ -1287,6 +1292,7 @@ class GigDetailViewModel
                         title = gig.title,
                         phaseLine = line,
                         categoryKey = gig.category,
+                        moving = gig.status?.lowercase() == "assigned" && gig.workerAckStatus in ON_THE_WAY,
                     ),
                 )
             } else {

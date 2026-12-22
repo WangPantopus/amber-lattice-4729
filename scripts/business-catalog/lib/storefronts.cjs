@@ -19,6 +19,11 @@
 //   5. No Pantopus home is at the address. The build can't see homes, so the server looks each one up by the
 //      `permit_key` written here and hides the pin (backend/services/businessMap/exclusions.js).
 //
+// A listing's address can be hidden only because of a guess: an official record of the same business gives an address
+// with no suite, floor or building in it, or a PO box, so it may be run from home. A permit for a storefront at that very
+// address that passes the same five checks shows it after all, with a `permit_key` for check 5. A contractor's or a
+// person's own licence, or a kind of business that works from home, is no guess: nothing here shows those.
+//
 // A state without its registry file gets no pins from permits. A pinned row takes its name, address, point, kind and
 // registry record from the permit itself, never from another record of the same business, which may hold its owner's
 // home address. Prints counts only, never a name or an address.
@@ -477,7 +482,7 @@ const spotsSql = `
       WITH listings AS (
         SELECT s.g, s.name, s.brand, s.category_code, s.street_raw AS street, s.city, s.state, s.zipcode AS zip5, s.lat_raw AS lat, s.lng_raw AS lng,
           coalesce(s.open_status, 'open') <> 'closed' AS live, s.home_like,
-          regexp_extract(coalesce(s.street_raw, ''), '^\\s*0*(\\d+)', 1) AS house_num, ${cellSql('s.lat_raw', 's.lng_raw')}
+          s.home_like_guessed AS guessed, regexp_extract(coalesce(s.street_raw, ''), '^\\s*0*(\\d+)', 1) AS house_num, ${cellSql('s.lat_raw', 's.lng_raw')}
         FROM shown s WHERE s.has_place_listing
       ),
       near AS (
@@ -502,14 +507,14 @@ const besideSql = (state, pairsFile, permitsFile, namedFile) => `
       SELECT p.rid, s.g, ${metresSql('p.lat', 'p.lng', 's.lat', 's.lng')}
         FROM mine p JOIN spots s ON s.zip5 = p.zip5 AND s.house_num = p.house_num;
     COPY (
-      SELECT b.rid, s.g, s.name, s.brand, s.category_code AS category, s.grp AS "group", s.street, s.house_num, s.city, s.zip5, s.live, s.home_like, round(b.m) AS m
+      SELECT b.rid, s.g, s.name, s.brand, s.category_code AS category, s.grp AS "group", s.street, s.house_num, s.city, s.zip5, s.live, s.home_like, s.guessed, round(b.m) AS m
       FROM beside b JOIN mine p USING (rid) JOIN spots s ON s.g = b.g
       WHERE s.house_num = p.house_num OR left(s.squash, 4) = left(p.squash, 4) OR list_has_any(s.words, p.words)
         OR jaro_winkler_similarity(s.squash, p.squash) >= 0.88
       ORDER BY b.rid, b.m, s.name, s.g
     ) TO ${literal(pairsFile)} (FORMAT JSON);
     COPY (
-      SELECT p.rid, p.g, p.source, p.source_id, p.shop_name AS name, p.kind AS category, p.permit_proof AS proof, p.unit, p.street, p.city, p.zip5,
+      SELECT p.rid, p.g, p.listed, p.source, p.source_id, p.shop_name AS name, p.kind AS category, p.permit_proof AS proof, p.unit, p.street, p.city, p.zip5,
         p.house_num, p.street_norm, p.lat, p.lng, p.land_use, p.on_record,
         -- By address, so one yard with five businesses on it doesn't make its neighbour a place of business.
         count(DISTINCT nullif(s.house_num, '')) FILTER (WHERE b.m <= ${NEARBY_M} AND s.live AND NOT s.home_like AND list_contains([${[...VISITED].map(literal).join(', ')}], s.grp)) AS storefronts
@@ -571,6 +576,9 @@ const FROM_PERMIT = {
   reg_source: 'p.source', reg_source_id: 'p.source_id', reg_kind: 'p.reg_kind', reg_status: 'p.reg_status', reg_since: 'p.reg_since',
   reg_licence: 'p.reg_licence', reg_identifiers_json: 'p.reg_identifiers_json', reg_facts_json: 'p.reg_facts_json',
 };
+
+/** What a listing shown after all gets back: its own address and point. */
+const ITS_OWN = { street: 's.street_raw', lat: 's.lat_raw', lng: 's.lng_raw', home_like: 'FALSE', address_status: 's.address_status_raw' };
 
 /**
  * The step's parts, in the order build.cjs runs them:
@@ -634,9 +642,10 @@ function storefrontPins({ run, workDir, log }) {
 
   async function pin() {
     await run(`
-      CREATE TABLE candidates AS SELECT g.g, p.*, l.* EXCLUDE (rid, zip5)
+      CREATE TABLE candidates AS SELECT g.g, s.has_place_listing AS listed, p.*, l.* EXCLUDE (rid, zip5)
         FROM permits p JOIN permit_places l USING (rid) JOIN permit_groups g USING (rid) JOIN shown s USING (g)
-        WHERE NOT s.has_place_listing AND NOT s.is_individual AND s.not_commercial_kind IS NULL AND s.open_status IS DISTINCT FROM 'closed';
+        WHERE s.not_commercial_kind IS NULL AND s.open_status IS DISTINCT FROM 'closed'
+          AND CASE WHEN s.has_place_listing THEN s.home_like_guessed ELSE NOT s.is_individual END;
       CREATE TABLE named AS SELECT DISTINCT g.g, p.source, p.name, regexp_extract(p.street, '^\\s*0*(\\d+)', 1) AS house_num FROM permits p JOIN permit_groups g USING (rid) JOIN shown s USING (g)
         WHERE s.has_place_listing;
       DROP TABLE permits; DROP TABLE permit_places; DROP TABLE permit_groups;
@@ -648,13 +657,14 @@ function storefrontPins({ run, workDir, log }) {
     await run(`CREATE TABLE kinds AS SELECT * FROM read_json(${literal(file('kinds.ndjson'))}, format='newline_delimited', columns={code: 'VARCHAR', grp: 'VARCHAR'});
       ${spotsSql}`, { threads: 2 });
 
-    const report = { states, unlisted_permits: 0, pinned: 0, by_source: {}, refused: {} };
-    for (const row of rowsOf(await run("SELECT coalesce(problem, '') AS problem, count(*) AS n FROM candidates GROUP BY 1 ORDER BY 1"))) {
+    const report = { states, unlisted_permits: 0, pinned: 0, by_source: {}, refused: {}, listings_shown: 0 };
+    for (const row of rowsOf(await run("SELECT coalesce(problem, '') AS problem, count(*) AS n FROM candidates WHERE NOT listed GROUP BY 1 ORDER BY 1"))) {
       report.unlisted_permits += row.n;
       if (row.problem) report.refused[row.problem] = row.n;
     }
     const refuse = (why, n = 1) => { report.refused[why] = (report.refused[why] || 0) + n; };
     const pins = [];
+    const proved = new Map(); // a listing's group -> the key of its address
     for (const { state } of rowsOf(await run('SELECT DISTINCT state FROM here ORDER BY state'))) {
       await run(besideSql(state, file('pairs.ndjson'), file('permits.ndjson'), file('named.ndjson')), { threads: 2 });
       const listings = new Map();
@@ -669,28 +679,45 @@ function storefrontPins({ run, workDir, log }) {
       for await (const { g, ...permit } of readRows(file('named.ndjson'))) name(g, permit);
       const unlisted = [];
       const kitchens = new Map();
+      const houseOf = (permit) => [permit.source, permit.zip5, permit.house_num, permit.street_norm].join('|');
+      const forGuessed = [];
       for await (const permit of readRows(file('permits.ndjson'))) {
         const near = listings.get(permit.rid) || [];
-        const same = near.filter((listing) => isListing(permit, listing, namedBy.get(listing.g)));
+        const same = near.filter((listing) => (permit.listed ? listing.g === permit.g : isListing(permit, listing, namedBy.get(listing.g))));
+        for (const listing of same) if (listing.guessed) forGuessed.push([permit, listing]);
+        if (permit.listed) continue;
         for (const listing of same) name(listing.g, permit);
         if (same.length) { refuse('already_listed'); continue; }
         unlisted.push(permit);
-        const house = [permit.source, permit.zip5, permit.house_num, permit.street_norm].join('|');
-        kitchens.set(house, (kitchens.get(house) || new Set()).add(squashed(permit.name)));
+        kitchens.set(houseOf(permit), (kitchens.get(houseOf(permit)) || new Set()).add(squashed(permit.name)));
       }
-      const passed = [];
-      for (const permit of unlisted) {
+      /** What is listed at a permit's address, and why the address shows no storefront of its own, if it doesn't. */
+      const lookAround = (permit) => {
         const atAddress = (listings.get(permit.rid) || [])
           .map((listing) => ({ ...listing, key: compactKey(listing.street, listing.zip5 || permit.zip5, state) }))
           .filter(({ key, m }) => sameHouse(permit, key) || (key?.house_num === permit.house_num && m != null && m <= AT_ADDRESS_M));
         const live = atAddress.filter((listing) => listing.live && !listing.home_like);
-        const fitting = atAddress.filter((listing) => listing.live && couldBeSame(permit, listing));
         const businesses = live.filter((listing) => VISITED.has(listing.group)).length;
+        const inside = live.some(BEHIND_A_DOOR) || (businesses < SEVERAL && live.some(RENTS_LOCKERS));
+        const shared = (kitchens.get(houseOf(permit))?.size || 0) >= SHARED_KITCHEN;
+        return { atAddress, businesses, problem: (inside && 'inside_another_place') || (shared && 'shared_kitchen') || null };
+      };
+      for (const [permit, listing] of forGuessed) {
+        const key = compactKey(listing.street, listing.zip5, state);
+        if (proved.has(listing.g) || !key || !sameHouse(permit, key)) continue;
+        const { atAddress, problem } = lookAround(permit);
+        if (problem || !isBusinessAddress(permit, atAddress)) continue;
+        proved.set(listing.g, permitKey({ ...key, unit: listing.unit }));
+        report.listings_shown += 1;
+      }
+      const passed = [];
+      for (const permit of unlisted) {
+        const { atAddress, businesses, problem } = lookAround(permit);
+        const fitting = atAddress.filter((listing) => listing.live && couldBeSame(permit, listing));
         const rivals = fitting.filter((listing, i) => !fitting.slice(0, i).some((other) => nameFit(listing, other))).length;
         const stillFits = fitting.filter((listing) => (permit.unit && listing.unit === permit.unit)
           || !isAnother(permit, listing, { named: namedBy.get(listing.g), rivals, businesses }));
-        if (live.some(BEHIND_A_DOOR) || (businesses < SEVERAL && live.some(RENTS_LOCKERS))) refuse('inside_another_place');
-        else if (kitchens.get([permit.source, permit.zip5, permit.house_num, permit.street_norm].join('|')).size >= SHARED_KITCHEN) refuse('shared_kitchen');
+        if (problem) refuse(problem);
         else if (stillFits.length) refuse('may_be_listed');
         else if (!isBusinessAddress(permit, atAddress)) refuse('not_shown_commercial');
         else passed.push(permit);
@@ -704,14 +731,18 @@ function storefrontPins({ run, workDir, log }) {
     }
     report.pinned = pins.length;
     writeRows(file('pins.ndjson'), pins);
+    writeRows(file('proved.ndjson'), [...proved].map(([g, key]) => ({ g, permit_key: key })));
     await run(`
       CREATE TABLE pins AS SELECT c.* REPLACE (coalesce(c.city, (SELECT mode(s.city) FROM shown s
           WHERE s.has_place_listing AND s.state = c.state AND s.zipcode = c.zip5 AND s.city <> upper(s.city))) AS city), p.* EXCLUDE (rid)
         FROM candidates c JOIN read_json(${literal(file('pins.ndjson'))}, format='newline_delimited',
         columns={rid: 'BIGINT', pin_kind: 'VARCHAR', pin_street: 'VARCHAR', permit_key: 'VARCHAR'}) p USING (rid);
       CREATE TABLE shown_with_pins AS SELECT s.* REPLACE (
-          ${Object.entries(FROM_PERMIT).map(([column, sql]) => `CASE WHEN p.g IS NULL THEN s.${column} ELSE ${sql} END AS ${column}`).join(',\n          ')}
-        ), p.permit_key FROM shown s LEFT JOIN pins p USING (g);
+          ${Object.entries(FROM_PERMIT).map(([column, sql]) => `CASE WHEN p.g IS NOT NULL THEN ${sql}${
+    ITS_OWN[column] ? ` WHEN v.g IS NOT NULL THEN ${ITS_OWN[column]}` : ''} ELSE s.${column} END AS ${column}`).join(',\n          ')}
+        ), coalesce(p.permit_key, v.permit_key) AS permit_key
+        FROM shown s LEFT JOIN pins p USING (g) LEFT JOIN read_json(${literal(file('proved.ndjson'))}, format='newline_delimited',
+          columns={g: 'BIGINT', permit_key: 'VARCHAR'}) v USING (g);
       DROP TABLE shown; ALTER TABLE shown_with_pins RENAME TO shown;
       DROP TABLE pins; DROP TABLE candidates; DROP TABLE named; DROP TABLE kinds; DROP TABLE here; DROP TABLE reach; DROP TABLE spots;
     `, { threads: 2 });

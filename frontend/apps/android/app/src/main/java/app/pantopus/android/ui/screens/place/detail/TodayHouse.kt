@@ -60,8 +60,8 @@ data class TodayHouseCard(
     val agendaTaskIds: Set<String>,
     /** A pickup evening: "Garbage and recycling", and the way to the pickup schedule, as the bins. Null on other days. */
     val pickup: Pair<String, () -> Unit>?,
-    /** The person has a home here: with nothing to list the card says so instead of hiding. */
-    val hasHome: Boolean,
+    /** The person has a home here: with nothing to list the card says so instead of hiding, once that is known. */
+    val saysQuiet: Boolean,
 )
 
 /** Tasks "Coming up at home" may also list (AI assistant phase 3 brief section 3, decision 2). */

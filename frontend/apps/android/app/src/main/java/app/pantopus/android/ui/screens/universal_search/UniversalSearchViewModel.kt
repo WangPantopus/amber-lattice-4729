@@ -17,6 +17,7 @@ import app.pantopus.android.data.api.net.displayMessage
 import app.pantopus.android.data.businessdiscovery.BusinessMapFeature
 import app.pantopus.android.data.universalsearch.SearchItemsRepository
 import app.pantopus.android.data.universalsearch.UniversalSearchRepository
+import app.pantopus.android.ui.screens.businessmap.asOpening
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
@@ -111,6 +112,18 @@ class UniversalSearchViewModel
         private var offersItemsFor: String? = null
 
         private var searchJob: Job? = null
+        private var opened = false
+
+        /** The screen opened on [tab] with [words] typed already; once, so coming back to it finds it as it was left. */
+        fun open(
+            tab: UniversalSearchTab,
+            words: String,
+        ) {
+            if (opened) return
+            opened = true
+            selectTab(tab)
+            if (words.isNotBlank()) onQueryChange(words)
+        }
 
         /**
          * Debounced search kicked on every keystroke. Cancels the
@@ -532,7 +545,7 @@ class UniversalSearchViewModel
                     subtitle = listing.category?.nonBlank() ?: "Nearby business",
                     meta = listing.city?.nonBlank(),
                     imageUrl = null,
-                    destination = UniversalSearchDestination.BusinessListing(listing.id),
+                    destination = UniversalSearchDestination.BusinessListing(listing.asOpening()),
                 )
 
             /** Home row projection — RN `src/app/discover.tsx:173`. */

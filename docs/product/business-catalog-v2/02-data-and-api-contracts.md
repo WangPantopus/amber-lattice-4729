@@ -132,7 +132,7 @@ Old readers ignore unknown columns; new readers inspect `PRAGMA table_info(place
 | Column | Type | Added In | Semantics |
 | --- | --- | --- | --- |
 | `address_status` | `TEXT` (`NULL` \| `'verified'` \| `'pin_corrected'` \| `'unverified_street'`) | Step 4 | Result of Address Registry (NAD) validation. `NULL` on older files or home-like rows. |
-| `permit_key` | `TEXT` (`NULL` on every other row) | Step 5 | A storefront pinned from a public permit, by its address: `zip5\|house_num\|name\|pre\|suffix\|post\|unit` (`backend/services/propertyRecords/compactKey.js#permitKey`). Such a row has `has_place_listing = 0`; it is on the map because this is set (§2.4). |
+| `permit_key` | `TEXT` (`NULL` on every other row) | Step 5 | The address of a storefront a public permit shows: `zip5\|house_num\|name\|pre\|suffix\|post\|unit` (`backend/services/propertyRecords/compactKey.js#permitKey`). On a row with `has_place_listing = 0` it is a pin made from the permit, on the map because this is set. On a listing it says that the permit is why its address is shown (§2.4). |
 
 `source_date` stays the existing column, now populated from the **winning address member's date** rather than `max(source_date)` across unrelated merged rows (Step 1).
 
@@ -166,7 +166,9 @@ Written to private bucket only: `build/<YYYY-MM>/flagged_addresses.parquet` (nev
 4. **A place of business:** the registry says commercial or mixed; where it says nothing, other storefronts have to show it (how many depends on the permit; one salon or other kind people often run from home shows nothing). An address the registry has as residential never makes a pin.
 5. **Nobody's home:** the server looks up every Pantopus home at a permit's address when it loads the exclusions and hides the pin (`backend/services/businessMap/homesAt.js`). OpenStreetMap's copy of a hidden, claimed or moved listing stays hidden too (`exclusions.current().taken`).
 
-A permit whose shop already has a listing makes none. The row keeps its `biz_*` id, its registry record and `phone_is_registry = 1`, so no phone is shown, and it takes nothing from other records of the same business: one of them may hold its owner's home address. The build stops if a pinned row breaks a rule, and `measure.cjs` checks the finished file again. `report.json` counts the pins by source and the refusals by reason (`counts.storefronts`), with no names or addresses.
+A permit whose shop already has a listing makes none. Where that listing's address was hidden only because a record's address looked like a home (07-data-design.md, section 8, rule 3), a permit that passes the same five checks at the listing's own address shows it: the listing gets the permit's `permit_key`, so the check for Pantopus homes covers it too (`counts.listings_shown_by_permit`). A shop at an address its chain's own store list gives is shown without a permit (`on_store_list` in the private `businesses.parquet`, `counts.listings_shown_by_store_list`).
+
+The row of a pin keeps its `biz_*` id, its registry record and `phone_is_registry = 1`, so no phone is shown, and it takes nothing from other records of the same business: one of them may hold its owner's home address. The build stops if a pinned row breaks a rule, and `measure.cjs` checks the finished file again. `report.json` counts the pins by source and the refusals by reason (`counts.storefronts`), with no names or addresses.
 
 Every reader asks `catalog.onMap(handle, row)` whether a row may be shown (a place listing, or a row with `permit_key`); place objects carry the answer as `on_map`.
 

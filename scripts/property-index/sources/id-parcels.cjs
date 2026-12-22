@@ -1,6 +1,6 @@
 'use strict';
-// Idaho: the Governor's Office of Information Technology Services' Public Idaho Parcels, from the 13 counties that share
-// theirs, with the counties' improvement table: year built, size, stories, bedrooms, baths and heating where a county fills
+// Idaho: the Governor's Office of Information Technology Services' Public Idaho Parcels, from 12 of the 13 counties that share
+// theirs (Ada's rows have no address or value: id-ada reads the county's own), with the counties' improvement table: year built, size, stories, bedrooms, baths and heating where a county fills
 // them. Terms (read November 7, 2026): no warranty, used at the user's risk, and not for use as a mailing or telephone list
 // (Idaho Code 74-120); nothing here is either. Idaho assesses at market value. Owner, mailing and homeowner-exemption columns
 // are never asked for.
@@ -17,7 +17,7 @@ const BASE = 'https://services1.arcgis.com/CNPdEkvnGl65jCX8/arcgis/rest/services
 const PARCELS = `${BASE}/0`;
 const IMPROVEMENTS = `${BASE}/8`;
 const COUNTIES = {
-  16001: 'Ada', 16007: 'Bear Lake', 16015: 'Boise', 16025: 'Camas', 16047: 'Gooding', 16053: 'Jerome', 16063: 'Lincoln', 16067: 'Minidoka', 16069: 'Nez Perce', 16071: 'Oneida',
+  16007: 'Bear Lake', 16015: 'Boise', 16025: 'Camas', 16047: 'Gooding', 16053: 'Jerome', 16063: 'Lincoln', 16067: 'Minidoka', 16069: 'Nez Perce', 16071: 'Oneida',
   16081: 'Teton', 16085: 'Valley', 16087: 'Washington',
 };
 const PARCEL_COLUMNS = ['PARCEL_ID', 'County', 'UPDATED', 'FIPS', 'ASR_ACRES', 'SITE_ADD', 'SITE_CITY', 'SITE_ZIP', 'ASR_CATS', 'LGL_DESCR', 'VAL_LAND', 'VAL_IMPVTS', 'VAL_TOTAL'];

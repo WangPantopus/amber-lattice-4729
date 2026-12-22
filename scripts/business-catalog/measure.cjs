@@ -80,8 +80,9 @@ async function main() {
       pointOnRegistryOnly += raw.prepare(`SELECT count(*) AS n FROM places WHERE has_place_listing = 0 AND NOT (${storefront})
         AND (lat IS NOT NULL OR lng IS NOT NULL OR geohash6 IS NOT NULL)`).get().n;
       if (columns.includes('permit_key')) {
+        // A listing can have a permit's key too (its address is shown because of the permit); its phone is its own.
         const pins = raw.prepare(`SELECT count(*) AS n, coalesce(sum(phone_e164 IS NOT NULL AND phone_is_registry = 0), 0) AS phones FROM places
-          WHERE permit_key IS NOT NULL`).get();
+          WHERE permit_key IS NOT NULL AND has_place_listing = 0`).get();
         storefronts += pins.n;
         storefrontPhones += pins.phones;
       }

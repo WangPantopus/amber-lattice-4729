@@ -63,6 +63,7 @@ import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.testTagsAsResourceId
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -139,7 +140,7 @@ fun PantopusBottomBar(
                 .slidesAway(progress = { awayProgress.value }, navigationPx, reduceMotion, strip = background)
                 .takesNoTouchesWhile(away),
     ) {
-        val labelFontScale = tabLabelFontScale(tabs = tabs, tabWidth = maxWidth / tabs.size.coerceAtLeast(1))
+        val labelFontScale = tabLabelFontScale(labels = tabs.map { it.label }, tabWidth = maxWidth / tabs.size.coerceAtLeast(1))
         // Blurred tint layer — behind the content. On pre-S devices `blur`
         // is a no-op so we fall back to the solid translucent fill.
         Box(
@@ -314,19 +315,20 @@ private val tabLabelStyle = PantopusTextStyle.caption.copy(fontSize = 10.sp)
 
 /**
  * The text scale the labels share: the system's, at most [TAB_LABEL_MAX_FONT_SCALE], and no larger than lets the
- * widest label fit a [tabWidth]-wide tab, so a narrow phone, a large display size or six tabs never cut a label.
+ * widest label, drawn in [style], fit a [tabWidth]-wide tab, so a narrow phone, a large display size or six tabs never
+ * cut a label. Business Mode's bar follows it too.
  */
 @Composable
-private fun tabLabelFontScale(
-    tabs: List<PantopusRoute>,
+internal fun tabLabelFontScale(
+    labels: List<String>,
     tabWidth: Dp,
+    style: TextStyle = tabLabelStyle,
 ): Float {
     val density = LocalDensity.current
     val measurer = rememberTextMeasurer()
-    val labels = tabs.map { it.label }
-    return remember(labels, tabWidth, density) {
+    return remember(labels, tabWidth, density, style) {
         val unscaled = Density(density.density, 1f)
-        val widest = labels.maxOfOrNull { measurer.measure(it, tabLabelStyle, maxLines = 1, density = unscaled).size.width } ?: 0
+        val widest = labels.maxOfOrNull { measurer.measure(it, style, maxLines = 1, density = unscaled).size.width } ?: 0
         // A pixel short of the room, so rounding never tips the widest label into an ellipsis.
         val room = with(density) { (tabWidth - TAB_HORIZONTAL_PADDING * 2).toPx() } - 1f
         val fits = if (widest > 0) room / widest else TAB_LABEL_MAX_FONT_SCALE

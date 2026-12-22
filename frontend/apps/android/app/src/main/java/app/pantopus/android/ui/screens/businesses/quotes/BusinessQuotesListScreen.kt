@@ -26,7 +26,9 @@ import app.pantopus.android.data.api.models.dispatch.DispatchInviteCardDto
 import app.pantopus.android.data.api.net.NetworkError
 import app.pantopus.android.data.api.net.NetworkResult
 import app.pantopus.android.data.businesses.BusinessQuotesRepository
+import app.pantopus.android.data.businesses.BusinessWaitingRepository
 import app.pantopus.android.data.businesses.moneyMessage
+import app.pantopus.android.data.businesses.waitsForAQuote
 import app.pantopus.android.data.chats.ChatRepository
 import app.pantopus.android.data.dispatch.DispatchRepository
 import app.pantopus.android.data.guidance.GuidanceRepository
@@ -93,6 +95,7 @@ class BusinessQuotesListViewModel
         private val chats: ChatRepository,
         private val dispatch: DispatchRepository,
         private val guidance: GuidanceRepository,
+        private val waiting: BusinessWaitingRepository,
         savedStateHandle: SavedStateHandle,
     ) : ViewModel() {
         private val businessId: String = savedStateHandle[QUOTES_BUSINESS_ID_KEY] ?: ""
@@ -174,7 +177,11 @@ class BusinessQuotesListViewModel
                 val open = async { dispatch.invites(businessId) }
                 val doing = async { dispatch.jobs(businessId, JOBS_ACTIVE) }
                 when (val result = open.await()) {
-                    is NetworkResult.Success -> invites = result.data.invites.orEmpty().filter { !it.dispatchId.isNullOrBlank() }
+                    is NetworkResult.Success -> {
+                        invites = result.data.invites.orEmpty().filter { !it.dispatchId.isNullOrBlank() }
+                        // The number on the Quotes tab and on the business's Home follows this list.
+                        waiting.noteQuotes(businessId, invites.count { it.waitsForAQuote })
+                    }
                     is NetworkResult.Failure -> if (result.error is NetworkError.NotFound) invites = emptyList()
                 }
                 when (val result = doing.await()) {

@@ -187,6 +187,7 @@ struct PlanPrivatePreviewScreen: View {
     private func sheetButton(title: String, icon: PantopusIcon, identifier: String) -> some View {
         Button {
             Task {
+                guard !model.isPosting else { return }
                 model.privacy.opensInviteSheet = true
                 if await !model.post() { model.privacy.opensInviteSheet = false }
             }

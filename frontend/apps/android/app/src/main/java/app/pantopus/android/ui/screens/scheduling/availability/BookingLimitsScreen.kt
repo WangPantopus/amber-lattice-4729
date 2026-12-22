@@ -94,7 +94,11 @@ private fun LimitsBody(
     ) {
         // Design booking-limits-frames.jsx has no "Applies to" event-type selector —
         // the sheet is scoped to the event type it was opened from.
-        SectionOverline("Personal · ${form.selectedName}", modifier = Modifier.padding(start = Spacing.s1, top = Spacing.s1))
+        SectionOverline(
+            "${viewModel.pillar.name} · ${form.selectedName}",
+            modifier = Modifier.padding(start = Spacing.s1, top = Spacing.s1),
+            color = viewModel.pillar.accent,
+        )
         Text(
             "Sensible defaults are set, so you usually don't need to touch these.",
             color = PantopusColors.appTextSecondary,

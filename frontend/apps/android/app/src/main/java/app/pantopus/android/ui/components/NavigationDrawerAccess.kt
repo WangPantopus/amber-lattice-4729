@@ -33,6 +33,8 @@ data class NavigationDrawerAccess(
     val isVerified: Boolean = false,
     /** Business: the Money hub is on for this member (the web's `moneyHubOn`). */
     val moneyHubOn: Boolean = false,
+    /** Business: pay links are on, and with them the counter code anyone who sees the money may show. */
+    val payLinksOn: Boolean = false,
     /** Business: the `business_file` server switch is on for the person. */
     val businessFileOn: Boolean = false,
     /** Business: its team can send mail campaigns and redeem their coupons (`business_mail_campaigns`). */
@@ -43,6 +45,10 @@ data class NavigationDrawerAccess(
     val takesOrders: Boolean = false,
     /** Business: the server has punch cards, and this person may see the business's (Wave 1). */
     val punchCardOn: Boolean = false,
+    /** Business: it takes orders now or has paused them; null while it takes none, or when that read failed. */
+    val ordersNow: BusinessOrdersNow? = null,
+    /** Business: its page is live, as the dashboard says; null when that read failed. */
+    val isPublished: Boolean? = null,
 ) {
     /** A Home section the web sidebar shows: a verified member who may see the Home (`home.view`) and holds [permission]. */
     fun home(permission: String): Boolean = hasAccess && isVerified && "home.view" in permissions && permission in permissions
@@ -108,12 +114,16 @@ class NavigationDrawerAccessReader
                         punchCard.cancel()
                         refusal(result.error)
                     }
-                    is NetworkResult.Success ->
+                    is NetworkResult.Success -> {
+                        val board = dashboard.await()
                         business(result.data, money.await(), file.await(), offers.await()).copy(
-                            insightsOn = dashboard.await()?.features?.insightsV2 == true,
-                            takesOrders = dashboard.await()?.commerceSettings != null,
+                            insightsOn = board?.features?.insightsV2 == true,
+                            takesOrders = board?.commerceSettings != null,
                             punchCardOn = punchCard.await(),
+                            ordersNow = BusinessOrdersNow.of(board?.commerceSettings),
+                            isPublished = board?.profile?.isPublished,
                         )
+                    }
                 }
             }
 
@@ -122,16 +132,19 @@ class NavigationDrawerAccessReader
             money: NetworkResult<BusinessMoneyHubDto>,
             fileOn: Boolean,
             offersOn: Boolean,
-        ): NavigationDrawerAccess =
-            NavigationDrawerAccess(
+        ): NavigationDrawerAccess {
+            val hub = (money as? NetworkResult.Success)?.data
+            return NavigationDrawerAccess(
                 hasAccess = access.hasAccess,
                 isOwner = access.isOwner,
                 permissions = access.permissions.toSet(),
                 // A failed Money read leaves Invoices and Payments, as the web does.
-                moneyHubOn = (money as? NetworkResult.Success)?.data?.hubOn == true,
+                moneyHubOn = hub?.hubOn == true,
+                payLinksOn = hub?.switches?.payLinks == true,
                 businessFileOn = fileOn,
                 mailOffersOn = offersOn,
             )
+        }
 
         /** A refused read (403, 404) opens nothing; any other failure is unknown. */
         private fun refusal(error: NetworkError): NavigationDrawerAccess? =
