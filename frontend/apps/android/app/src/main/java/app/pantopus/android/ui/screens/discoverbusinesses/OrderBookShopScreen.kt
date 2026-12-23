@@ -68,12 +68,17 @@ import androidx.compose.ui.unit.sp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import app.pantopus.android.data.api.models.mailbox.CardSheetKind
 import app.pantopus.android.data.api.models.orders.BuyerOrderDto
 import app.pantopus.android.data.api.models.rewards.LoyaltyCardDto
 import app.pantopus.android.ui.components.ToastController
 import app.pantopus.android.ui.components.ToastHost
 import app.pantopus.android.ui.components.keepsKeyboard
 import app.pantopus.android.ui.screens.businessmap.BusinessMapOpening
+import app.pantopus.android.ui.screens.mailbox.cards.sheet.CardGoing
+import app.pantopus.android.ui.screens.mailbox.cards.sheet.CardSearchAnswerRow
+import app.pantopus.android.ui.screens.mailbox.cards.sheet.CardSheetViewModel
+import app.pantopus.android.ui.screens.mailbox.cards.sheet.cardAnswer
 import app.pantopus.android.ui.screens.orders.PickupOrdersViewModel
 import app.pantopus.android.ui.screens.place.today.hasLocationPermission
 import app.pantopus.android.ui.screens.rewards.RewardsViewModel
@@ -111,6 +116,8 @@ class OrderBookShopRoutes(
     val onOpenRewards: () -> Unit,
     val onAddHome: () -> Unit,
     val onInviteBusiness: () -> Unit,
+    /** A card to send ("birthday card"), or with no kind all of them. */
+    val onOpenCard: (CardSheetKind?, CardGoing) -> Unit,
 )
 
 @Composable
@@ -119,8 +126,12 @@ fun OrderBookShopScreen(
     viewModel: OrderBookShopViewModel = hiltViewModel(),
     orders: PickupOrdersViewModel = hiltViewModel(),
     rewards: RewardsViewModel = hiltViewModel(),
+    cardSheet: CardSheetViewModel = hiltViewModel(),
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
+    val sheet by cardSheet.search.collectAsStateWithLifecycle()
+    // The card the words ask for ("birthday card for my sister"), matched on this phone, over what the shops have.
+    val card = remember(state.text, sheet) { cardAnswer(state.text, sheet) }
     val pickups by orders.ui.collectAsStateWithLifecycle()
     val cards by rewards.ui.collectAsStateWithLifecycle()
     val toast = remember { ToastController() }
@@ -149,6 +160,16 @@ fun OrderBookShopScreen(
     Box(modifier = Modifier.fillMaxSize().testTag("orderBookShop")) {
         ShopPage(state, viewModel, routes) {
             item(key = "intents") { IntentChips(state, viewModel) }
+            if (card != null) {
+                item(key = "card") {
+                    CardSearchAnswerRow(
+                        card,
+                        onOpen = routes.onOpenCard,
+                        onAll = { routes.onOpenCard(null, CardGoing()) },
+                        modifier = Modifier.padding(start = Spacing.s4, end = Spacing.s4, top = Spacing.s2),
+                    )
+                }
+            }
             if (shortcuts.any) {
                 item(key = "shortcuts") { ShortcutChips(shortcuts, onAgain = orders::orderAgain, onRewards = routes.onOpenRewards) }
             }

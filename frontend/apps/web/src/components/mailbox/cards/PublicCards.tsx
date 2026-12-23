@@ -127,7 +127,7 @@ function SampleCardTable({
 
 /** The way back to the sheet, at the top of every page a stamp there opens. */
 export function AllTheCards({ inviteCode, className = '' }: { inviteCode: string | null; className?: string }) {
-  return <Link href={withRef('/cards', inviteCode)} className={`${styles.back} ${className}`} data-testid="publicCardsAll"><ChevronLeft aria-hidden="true" />All the cards</Link>;
+  return <Link href={withRef('/cards', inviteCode)} className={`${styles.back} ${className}`} data-web-only data-testid="publicCardsAll"><ChevronLeft aria-hidden="true" />All the cards</Link>;
 }
 
 /** The top of a card's page: the way back, and its stamp in the corner, where the one tapped on the sheet lands (stampTravel). */
@@ -178,7 +178,7 @@ export function PaperPage({ children }: { children: ReactNode }) {
 // Under it, the way on from a card to the rest of Pantopus: the guide to sending one, what it costs, the app and help.
 export function Foot({ className = '', guide = true }: { className?: string; /** The guide is to Christmas cards: another day's page leaves it out. */ guide?: boolean }) {
   return (
-    <div className={`${styles.foot} ${className}`}>
+    <div className={`${styles.foot} ${className}`} data-web-only>
       <p>Pantopus — your household, organized. <Link href="/start">What is Pantopus?</Link></p>
       <nav className={styles.footLinks} aria-label="More of Pantopus">
         {guide ? <Link href="/guides/how-to-send-a-christmas-card-online">How to send a Christmas card online</Link> : null}
@@ -335,7 +335,7 @@ export function PublicCardPage({
                   Have an account? Sign in to add a photo or your voice
                 </Link>
                 {store ? <PreferTheApp store={store} label="Prefer the Pantopus app?" testId="publicCardGetApp" /> : null}
-                <Link href={withRef(up.path, inviteCode)} className={styles.link} data-testid="publicCardsAll">{up.label}</Link>
+                <Link href={withRef(up.path, inviteCode)} className={styles.link} data-web-only data-testid="publicCardsAll">{up.label}</Link>
                 <Foot />
               </>
             )}

@@ -64,7 +64,7 @@ export const monthDay = (day: string): string => new Date(`${day}T12:00:00`).toL
 
 const SEND = 'Pick a picture, write up to 300 letters on the back, sign it and seal it. You get a link to send by text, email or any chat. We don’t contact anyone.';
 const NEEDS = { q: 'What do they need to open it?', a: 'Only the link. It opens in any browser, on a phone or a computer.' };
-const WHO = { q: 'Who can read it?', a: 'Anyone who has the link, so send it only to the person it’s for. You can take the card back from the browser you made it in.' };
+const WHO = { q: 'Who can read it?', a: 'Anyone who has the link, so send it only to the person it’s for. You can take the card back on the phone or computer you made it on.' };
 const OWN_PICTURE = { q: 'Can I put my own picture on it?', a: 'Yes. Choose the first picture, “Yours”, and place your photo in a frame. Only people with the link can see it, and it’s removed after the card’s 90 days, or as soon as you take the card back.' };
 const PRINT = { q: 'Can I print it?', a: 'Yes. Once it’s sealed, choose “Save or print”. It’s one sheet of ordinary paper, printed on one side, that folds twice into a card for an A2 envelope. Whoever you send it to can print it too.' };
 const LASTS = { q: 'How long does it last?', a: 'The link works for 90 days from the day the card can be opened. To keep the card, save it as a picture or print it.' };

@@ -45,6 +45,18 @@ December 23, 2026. The founder asked that anyone who comes for one card gets str
 
 - The assistant's buttons are `pantopus://cards` and `pantopus://cards/<page>` (`services/ai/appGuide.js`), only for a client that lists `card_sheet` among what it can show.
 
+## In the Android app
+
+"Send a card" is the same sheet, drawn by the app from the same list, on the card screens' own cream desk. It asks for no fingerprint, since nothing on it is anyone's mail.
+
+- **Ways in:** four stamps in Mail under the Christmas cards, each straight to its card, with "See all"; a search for a card ("birthday card for my sister"), in "Order, book & shop" and across Pantopus; and Pantopus AI's buttons (`pantopus://cards`, `pantopus://cards/<page>`).
+- **A tap** on Christmas opens the app's own card screens. Every other card opens its page from the website inside the app, under the app's own bar: written, sealed, shared and taken back there exactly as on pantopus.com. So a new occasion reaches the app the day it is on the website.
+- **What Android's web view lacks** the app gives the page: sharing, printing, and saving. A picture goes to the phone's photos, a birthday to its calendar app. The page is kept while the phone is turned or folded, so a card half made stays.
+- **Cards you made here,** at the end of the sheet, brings back the links. Only that phone has them. They go when the account signs out or is deleted: the cards keep working, but can't be taken back any more, and the question before signing out says so. Android's web view has one storage for the whole app, so a page that still finds another account's cards there clears them first.
+- **The website's own `/cards` links** go on to the browser, though Android hands the app every pantopus.com link: one can carry its sender's words and invite.
+
+The code is in `ui/screens/mailbox/cards/sheet`. `CardSheetSearch.kt` and `CardSheetDays.kt` are `cardSearch.ts` in Kotlin: **a change to one is a change to both.** `CardPage.kt` is a card's page, `CardPageScript.kt` what it is told (`<html data-app="android">` puts away the website's own links out), and `/cards/made` the page behind "Cards you made here". The menu's row and the + button are unchanged; both need the founder's yes.
+
 ## Privacy
 
 What someone types in the box is matched on their own device. The words aren't sent, logged, counted or put in an address.

@@ -70,6 +70,7 @@ import app.pantopus.android.ui.screens.profile.sources.ProfileShareSheet
 import app.pantopus.android.ui.screens.profile.sources.ProfileSourcesState
 import app.pantopus.android.ui.screens.root.ScrollAwayHeaderLayout
 import app.pantopus.android.ui.screens.root.ScrollAwayHeaderPage
+import app.pantopus.android.ui.screens.settings.signOutWords
 import app.pantopus.android.ui.screens.shared.content_detail.ContentDetailShell
 import app.pantopus.android.ui.screens.shared.content_detail.ContentDetailTopBar
 import app.pantopus.android.ui.screens.shared.content_detail.ContentDetailTopBarAction
@@ -892,9 +893,7 @@ fun PublicProfileScreen(
             AlertDialog(
                 onDismissRequest = { showLogOutConfirm = false },
                 title = { Text("Sign out of Pantopus?") },
-                text = {
-                    Text("You'll need to sign in again to use your account. Signing out removes what Pantopus saved on this phone.")
-                },
+                text = { Text(signOutWords()) },
                 modifier = Modifier.testTag("ownerLogOutDialog"),
                 confirmButton = {
                     TextButton(

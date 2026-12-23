@@ -76,6 +76,11 @@ data class HolidayCardsResponse(
      * design, name, strip and envelope. Absent: nothing new. The phone's clock never decides it.
      */
     @Json(name = "photo_card_everyday") val photoCardEveryday: PhotoCardRules? = null,
+    /**
+     * The sheet ("What's it for?"): every occasion there is a card for, by the person's own clock. Null while the server has
+     * only Christmas cards.
+     */
+    val sheet: CardSheetList? = null,
 )
 
 /** The year-round photo card can be sent now: only from a read that says `improved`. */

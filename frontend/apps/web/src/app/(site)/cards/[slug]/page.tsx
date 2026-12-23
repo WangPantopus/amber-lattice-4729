@@ -17,7 +17,7 @@ import { backIn } from '@/components/mailbox/cards/cardSearch';
 import { OccasionAwayPage, OccasionCardPage } from '@/components/mailbox/cards/OccasionCards';
 import { PublicCardPage, PublicCardsTrouble } from '@/components/mailbox/cards/PublicCards';
 import { launchFeatures } from '@/lib/featureFlags';
-import { cardsStoreLink, fetchPublicCardDesigns, fetchPublicSharedCard, getStoreDownloadCta, occasionBySlug, openThankYou, publicShelvesOn, retiredDesign, shareRefFrom, sheetOf, storePlatform } from '@/lib/publicShare';
+import { cardsStoreLink, fetchPublicCardDesigns, fetchPublicSharedCard, getStoreDownloadCta, inPhoneApp, occasionBySlug, openThankYou, publicShelvesOn, retiredDesign, shareRefFrom, sheetOf, storePlatform } from '@/lib/publicShare';
 import type { PublicOccasion } from '@/lib/publicShare';
 import type { PublicCardsStore } from '@/components/mailbox/cards/PublicCards';
 import { cardDescription, cardLd, cardTrailLd, cardsJsonLd, CHRISTMAS_STEP, collectionOf, hasTwin } from '../_lib/structuredData';
@@ -152,7 +152,9 @@ export async function generateViewport({ params, searchParams }: CardPageProps):
   const asked = occasion ? await pictureAsked(occasion, searchParams) : null;
   const first = asked === YOURS ? occasion?.photo : occasion?.designs.find((one) => one.id === asked) ?? occasion?.designs[0];
   const { design, retired } = await designFor(slug);
-  return { width: 'device-width', initialScale: 1, themeColor: tableEdge((first ?? design ?? retired)?.table) };
+  // Inside the phone app the page reaches the bottom of the screen: it keeps clear of the Home indicator itself.
+  const cover = inPhoneApp((await headers()).get('user-agent')) ? ({ viewportFit: 'cover' } as const) : {};
+  return { width: 'device-width', initialScale: 1, themeColor: tableEdge((first ?? design ?? retired)?.table), ...cover };
 }
 
 export default async function OneCardPage({ params, searchParams }: CardPageProps) {
@@ -239,12 +241,12 @@ export default async function OneCardPage({ params, searchParams }: CardPageProp
 
 /**
  * On a phone, the store button that carries the sending flow (`path`) through the install, or the join link of the
- * code in `ref` when it is a creator's code (`cardsStoreLink`); null anywhere else.
+ * code in `ref` when it is a creator's code (`cardsStoreLink`); null anywhere else, and inside the app itself.
  */
 async function phoneStore(path: string, ref: string | null): Promise<PublicCardsStore | null> {
   const userAgent = (await headers()).get('user-agent') || '';
   const platform = storePlatform(userAgent);
-  if (!platform) return null;
+  if (!platform || inPhoneApp(userAgent)) return null;
   const carried = await cardsStoreLink(path, ref);
   const cta = getStoreDownloadCta(userAgent, carried.path);
   return cta ? { href: cta.href, copyPath: cta.copyPath ?? null, platform, ...(carried.joins ? { joins: true } : {}) } : null;
