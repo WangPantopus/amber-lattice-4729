@@ -2264,7 +2264,7 @@ You asked for Pulse and Moments to be easy to use and good to scroll and post in
 
 It is for everyone with the new Pulse on, which is everyone in production, so the website changes with your next promotion and the phones with their next store builds. The older Pulse is as it was.
 
-- [x] **The list opens with a swipe up,** and opens at the size the person last chose. One tap opens a post, and the map stays still.
+- [x] **The list opens with a swipe up,** and opens at the size the person last chose. One tap opens a post, and the map stays still. Opening never empties the list, also for someone with no place of their own or in a quiet area.
 - [x] **The order is the one our public page promises:** by distance from the person's own place, then newest. Moving the map no longer shuffles the list.
 - [x] **Your own new post comes first,** with one line that says who can see it. "Set your Home once…" waits at least 8 seconds after it.
 - [x] **One name for each kind of post,** said once on its card, and the author reads "Omar wants to go, thanks to your post".
