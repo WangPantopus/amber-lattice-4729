@@ -7,6 +7,7 @@ import { KpiSkeleton, KpiTile } from '@/components/business/insights/InsightsPar
 import SetupFold from '@/components/business/home/SetupFold';
 import { businessTabHref } from '@/components/business/workspaceTabs';
 import { kindLabel } from '@/components/business/shared/catalogItemForm';
+import { priceLine } from '@/components/businessMap/format';
 import { formatCents } from '@/components/money/money';
 import * as api from '@pantopus/api';
 import type {
@@ -27,6 +28,8 @@ interface OverviewTabProps {
   locations: BusinessLocation[];
   team: Record<string, any>[];
   catalog: Record<string, any>[];
+  /** How many there are: `catalog` is the first 50. */
+  catalogTotal?: number;
   pages: Record<string, any>[];
   businessId: string;
   onboarding: OnboardingStatus | null;
@@ -52,6 +55,7 @@ export default function OverviewTab({
   locations,
   team,
   catalog,
+  catalogTotal,
   pages,
   businessId,
   onboarding,
@@ -131,7 +135,7 @@ export default function OverviewTab({
   // Quick stats
   const stats: { label: string; value: number; icon: LucideIcon; tab: string; one: string; many: string }[] = [
     { label: 'Locations', value: locations.length, icon: MapPin, tab: 'locations', one: 'location', many: 'locations' },
-    { label: 'Catalog items', value: catalog.length, icon: Package, tab: 'catalog', one: 'catalog item', many: 'catalog items' },
+    { label: 'Catalog items', value: Math.max(catalogTotal ?? 0, catalog.length), icon: Package, tab: 'catalog', one: 'catalog item', many: 'catalog items' },
     { label: 'Team members', value: team.length, icon: Users, tab: 'team', one: 'team member', many: 'team members' },
     { label: 'Pages', value: pages.length, icon: FileText, tab: 'pages', one: 'page', many: 'pages' },
   ];
@@ -352,11 +356,11 @@ export default function OverviewTab({
               <div key={item.id} className="flex items-center justify-between py-1.5">
                 <div>
                   <div className="text-sm font-medium text-app">{item.name}</div>
-                  <div className="text-xs text-app-secondary capitalize">{kindLabel(item.kind)}</div>
+                  <div className="text-xs text-app-secondary">{kindLabel(item.kind)}</div>
                 </div>
                 {item.price_cents != null && (
                   <div className="text-sm font-semibold text-app-strong">
-                    ${(item.price_cents / 100).toFixed(2)}
+                    {priceLine(item.price_cents, item.price_max_cents, item.price_unit, item.currency)}
                   </div>
                 )}
               </div>

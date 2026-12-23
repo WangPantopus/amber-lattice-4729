@@ -39,7 +39,7 @@ export default function MenuFilters({ menu }: { menu: ReturnType<typeof useMenu>
       {menu.searchable && (
         <div className="relative">
           <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-app-text-muted" aria-hidden />
-          <input type="search" value={menu.words} onChange={(e) => menu.setWords(e.target.value)} aria-label="Search this menu" placeholder="Search this menu"
+          <input type="search" value={menu.words} onChange={(e) => menu.setWords(e.target.value)} aria-label="Search these items" placeholder="Search these items"
             className="h-11 w-full rounded-xl border border-app-border bg-app-surface pl-9 pr-10 text-base text-app-text sm:text-sm [&::-webkit-search-cancel-button]:hidden" />
           {menu.words && (
             <button type="button" onClick={() => menu.setWords('')} aria-label="Clear the search" className="absolute right-2 top-1/2 -translate-y-1/2 rounded p-1.5 text-app-text-secondary hover:bg-app-hover"><X className="h-4 w-4" aria-hidden /></button>
