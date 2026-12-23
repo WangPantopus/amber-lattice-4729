@@ -1251,6 +1251,9 @@ extension RootTabView {
                 PlansNavigator.shared.pendingHost = PlansHostRequest(start: nil)
                 model.selected = .plans
             }
+        case .card:
+            // Every occasion on one sheet; Back from it is the tab it was asked on.
+            model.openLink("pantopus://cards")
         case .help:
             if DispatchFlags.shared.isOn {
                 model.askingForHelp = true

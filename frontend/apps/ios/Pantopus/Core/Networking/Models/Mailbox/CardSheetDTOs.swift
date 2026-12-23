@@ -65,6 +65,8 @@ public struct CardSheetList: Codable, Sendable, Hashable {
         public let line: String?
         /// For a hard day: never in Coming up.
         public let quiet: Bool?
+        /// Somebody has died, and whoever a search names may be the one who did: no name goes along.
+        public let mourns: Bool?
         /// Its next days, soonest first ("2027-02-14").
         public let days: [String]?
         /// What to say of a day that can fall on either of two.
@@ -88,7 +90,7 @@ public struct CardSheetList: Codable, Sendable, Hashable {
         }
 
         private enum CodingKeys: String, CodingKey {
-            case kind, slug, name, group, stamp, open, line, quiet, days, season, until, lead, most, words, not, fits, picture
+            case kind, slug, name, group, stamp, open, line, quiet, mourns, days, season, until, lead, most, words, not, fits, picture
             case dayWords = "day_words"
         }
     }
@@ -101,6 +103,7 @@ public struct CardSheetList: Codable, Sendable, Hashable {
         public let words: String?
         public let not: String?
         public let quiet: Bool?
+        public let mourns: Bool?
     }
 
     /// Who a card is for: the words that name them, and what they are usually sent, most often first.
@@ -150,8 +153,13 @@ public struct CardSheetList: Codable, Sendable, Hashable {
         ownPicture.flatMap { own in kinds.first { $0.kind == own.kind && $0.open } }
     }
 
+    /// The ones that can be sent now. A day's cards come down when it's over (founder, 2026-12-23).
+    var up: [Kind] {
+        kinds.filter(\.open)
+    }
+
     /// Too few for the stamps to need groups.
     var isFew: Bool {
-        kinds.count < 20
+        up.count < 20
     }
 }
