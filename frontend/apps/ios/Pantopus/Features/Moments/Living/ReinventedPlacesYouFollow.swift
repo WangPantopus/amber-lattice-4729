@@ -233,6 +233,7 @@ struct ReinventedFollowedPlacesSection: View {
         }
         .padding(.bottom, Spacing.s2)
         .task { await model.load() }
+        .task(id: WideLayout.isBigScreen) { pulse.movesFollowSearch() }
         .sheet(isPresented: finderOpen(popover: false)) { finder(note: nil) }
         .accessibilityIdentifier("reinventedPlaces")
     }
@@ -369,5 +370,18 @@ final class ReinventedPlaceSearch: NSObject, MKLocalSearchCompleterDelegate {
     func coordinate(of completion: MKLocalSearchCompletion) async -> CLLocationCoordinate2D? {
         let response = try? await MKLocalSearch(request: MKLocalSearch.Request(completion: completion)).start()
         return response?.mapItems.first?.placemark.coordinate
+    }
+}
+
+extension ReinventedPulseModel {
+    /// The Duo was opened or closed with "Follow a place" on the screen: the sheet goes and the card at the button comes, or
+    /// the other way round. One asked for while the other still leaves never came, so it waits for that; the words stay.
+    func movesFollowSearch() {
+        guard WideLayout.mayBeBigScreen, followsPlace, let search = followSearch else { return }
+        followsPlace = false
+        Task {
+            try? await Task.sleep(for: .milliseconds(700))
+            if followSearch === search { followsPlace = true }
+        }
     }
 }
