@@ -6,6 +6,7 @@ import Link from 'next/link';
 import { plans } from '@pantopus/api';
 import { useRouter } from 'next/navigation';
 import type { PublicPlan, PublicPlanBring, PublicPlanChipIn, PublicPlanDates, PublicPlanGift, PublicPlanGuestState } from '@/lib/publicShare';
+import { rememberCardTo } from '@/components/mailbox/cards/guestCards';
 import { Icon, KindGlyph, kindColors } from '@/components/plans/planKind';
 import { safeHttpUrl } from '@/lib/safeHttpUrl';
 import { stampEntryIntent } from '@/lib/entryIntent';
@@ -1006,7 +1007,7 @@ function GuestAnswerPage(props: GuestAnswerProps) {
               Send {hostFirst} a quick thank-you card, or draft your own gathering in 30 seconds — free, with no app needed for guests.
             </p>
             <div className="flex flex-col gap-2">
-              <Link href="/cards" className={PRIMARY}>
+              <Link href="/cards/thank-you" className={PRIMARY} onClick={() => rememberCardTo(hostFirst)}>
                 Send {hostFirst} a thank-you card
               </Link>
               <Link href="/plans" className={SECONDARY}>

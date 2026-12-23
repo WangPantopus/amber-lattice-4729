@@ -88,13 +88,23 @@ export function cardToHere(): string {
   try { return window.sessionStorage.getItem(TO_KEY) ?? ''; } catch { return ''; }
 }
 
-/** What the next card for any occasion is for, in their words, until it's sealed (this tab only): never in an address, which is kept and shared. */
+/**
+ * What the next card for any occasion is for, in their words, until it's sealed (this tab only): never in an address, which
+ * is kept and shared. `quiet`: it's for a hard day, so its page is a quiet one.
+ */
 const WORDS_KEY = 'pantopus:card-next-words';
-export function rememberCardWords(words: string): void {
-  try { window.sessionStorage.setItem(WORDS_KEY, words.slice(0, 40)); } catch { /* storage off: they type it */ }
+const QUIET_KEY = 'pantopus:card-next-quiet';
+export function rememberCardWords(words: string, quiet = false): void {
+  try {
+    window.sessionStorage.setItem(WORDS_KEY, words.slice(0, 40));
+    if (quiet) window.sessionStorage.setItem(QUIET_KEY, '1'); else window.sessionStorage.removeItem(QUIET_KEY);
+  } catch { /* storage off: they type it */ }
 }
 export function cardWordsHere(): string {
   try { return window.sessionStorage.getItem(WORDS_KEY) ?? ''; } catch { return ''; }
+}
+export function quietCardHere(): boolean {
+  try { return window.sessionStorage.getItem(QUIET_KEY) === '1'; } catch { return false; }
 }
 
 /** The link as people read it, without "https://". */

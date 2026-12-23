@@ -258,6 +258,16 @@ const ANY_OCCASION: OccasionWords = {
   ],
 };
 
+/** The same card, for someone who came for a hard day that has no card of its own yet (CardSheet): a quiet picture, and nothing cheerful around it. */
+export const QUIET_CARD = {
+  design: 'thank-you-23',
+  heading: 'A card in your own words',
+  lead: 'Take your time. The line under the picture can be yours, or stay as it is.',
+  field: 'Under the picture, if you like',
+  placeholder: 'Thinking of you today.',
+  openers: ['I’ve been thinking about ', 'I’ll always remember ', 'I wanted you to know ', 'You don’t have to '],
+};
+
 const WORDS: Record<string, OccasionWords> = { new_year: NEW_YEAR, valentines: VALENTINES, birthday: BIRTHDAY, thanks: THANKS, moved: MOVED, any_occasion: ANY_OCCASION };
 
 /** This build's words for a kind of card, or null when it has none. */

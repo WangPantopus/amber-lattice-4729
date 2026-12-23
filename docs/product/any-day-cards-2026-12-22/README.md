@@ -4,7 +4,7 @@ December 22, 2026. The founder asked for cards for every occasion. The [New Year
 
 ## What it does
 
-**Where they are.** `/cards` starts with "What's it for?" and a stamp for each kind of card. While Christmas cards can be sent, they follow under the stamps. Once they are over the stamps are the page, and a Christmas card's own page leads there instead of offering something that can't be sent. The website's Mail screen has one row for all of these: the next holiday from three weeks before it, otherwise "Cards for any day". The homepage's card demo ends with "Write one like this".
+**Where they are.** Since December 23, `/cards` is [the sheet](../card-sheet-2026-12-23/README.md): a stamp for each kind of card and a box that finds one. Christmas cards have a page of their own, `/cards/christmas`. The website's Mail screen has one row for all of these: the next holiday from three weeks before it, otherwise "Cards for any day". The homepage's card demo ends with "Write one like this".
 
 | Page | Opens | What its reader does |
 |---|---|---|

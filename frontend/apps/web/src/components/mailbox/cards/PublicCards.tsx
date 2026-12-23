@@ -12,6 +12,7 @@
 import { useEffect, useRef, useState, type CSSProperties, type MouseEvent, type ReactNode } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
+import { ChevronLeft } from 'lucide-react';
 import * as api from '@pantopus/api';
 import { authPageHref } from '@/lib/auth-utils';
 import StoreLink from '@/components/public-share/StoreLink';
@@ -20,8 +21,12 @@ import { cardHand } from './cardFont';
 import { PaperFront } from './CardPaper';
 import { openingPicks, Row, scrollToStart, useNearPicture } from './CardShelves';
 import CardTable, { type TableCard } from './CardTable';
+import CardAway from './CardAway';
+import { backIn } from './cardSearch';
 import { readPublicCardDraft, savePublicCardDraft } from './cardDraft';
+import { withRef } from './cardLinks';
 import GuestCardMaker, { CardsMadeHere } from './GuestCardMaker';
+import { landStamp } from './stampTravel';
 import { stampEntryIntent } from '@/lib/entryIntent';
 import { launchFeatures } from '@/lib/featureFlags';
 import styles from './PublicCards.module.css';
@@ -120,12 +125,33 @@ function SampleCardTable({
   );
 }
 
-export const withRef = (path: string, ref: string | null) => (ref ? `${path}?ref=${encodeURIComponent(ref)}` : path);
+/** The way back to the sheet, at the top of every page a stamp there opens. */
+export function AllTheCards({ inviteCode, className = '' }: { inviteCode: string | null; className?: string }) {
+  return <Link href={withRef('/cards', inviteCode)} className={`${styles.back} ${className}`} data-testid="publicCardsAll"><ChevronLeft aria-hidden="true" />All the cards</Link>;
+}
 
-export function TablePage({ table, children }: { table?: string | null; children: ReactNode }) {
+/** The top of a card's page: the way back, and its stamp in the corner, where the one tapped on the sheet lands (stampTravel). */
+export function CardTop({ slug, stamp, inviteCode }: { slug: string; stamp: string; inviteCode: string | null }) {
+  const corner = useRef<HTMLImageElement>(null);
+  useEffect(() => { landStamp(slug, corner.current); }, [slug]);
+  return (
+    <div className={styles.cardTop}>
+      <AllTheCards inviteCode={inviteCode} />
+      {/* eslint-disable-next-line @next/next/no-img-element */}
+      <img ref={corner} src={art(stamp)} alt="" width={242} height={300} />
+    </div>
+  );
+}
+
+/** Where a card's page leads up to: all the Christmas cards, or the thank-you cards. */
+export type CardsUp = { path: string; label: string };
+const UP: CardsUp = { path: '/cards', label: 'All the cards' };
+
+/** `dim`: less light on the table, under a page of small words. */
+export function TablePage({ table, dim = false, children }: { table?: string | null; dim?: boolean; children: ReactNode }) {
   const edge = tableEdge(table ?? SLATE);
   return (
-    <main className={styles.page} style={{ backgroundColor: edge, '--edge': edge } as CSSProperties} data-testid="publicCards">
+    <main className={`${styles.page} ${dim ? styles.dim : ''}`} style={{ backgroundColor: edge, '--edge': edge } as CSSProperties} data-testid="publicCards">
       {/* Dark from the first paint, so the browser's own bars take the table's colour (over the site's own class on the body). */}
       <style>{`:root,:root body{background:${edge}}`}</style>
       <div className={styles.layers} aria-hidden="true" style={{ backgroundColor: edge }}>
@@ -172,8 +198,10 @@ export function PublicCardPage({
   mediaFreeLimit = null,
   guestSend = false,
   closed = false,
+  up = UP,
 }: {
   design: PublicDesign;
+  up?: CardsUp;
   /** Christmas cards are over for this year: the card is shown, and the way on is to the ones that can be sent. */
   closed?: boolean;
   year: number;
@@ -297,7 +325,7 @@ export function PublicCardPage({
                   Have an account? Sign in to add a photo or your voice
                 </Link>
                 {store ? <PreferTheApp store={store} label="Prefer the Pantopus app?" testId="publicCardGetApp" /> : null}
-                <Link href={withRef('/cards', inviteCode)} className={styles.link} data-testid="publicCardsAll">See all the cards</Link>
+                <Link href={withRef(up.path, inviteCode)} className={styles.link} data-testid="publicCardsAll">{up.label}</Link>
                 <Foot />
               </>
             )}
@@ -414,7 +442,7 @@ export function PublicCardPage({
             />
           ) : null}
           {design.verse ? <blockquote className={`${styles.verseText} ${styles.verseUnder}`} data-testid="publicCardVerseUnder">{design.verse}</blockquote> : null}
-          {closed ? null : <Link href={withRef('/cards', inviteCode)} className={styles.link} data-testid="publicCardsAll">See all the cards</Link>}
+          {closed ? null : <Link href={withRef(up.path, inviteCode)} className={styles.link} data-testid="publicCardsAll">{up.label}</Link>}
           <Foot guide={!closed} />
         </div>
         </div>
@@ -457,12 +485,23 @@ function AllCardsLine({ improved, guestSend }: { improved: boolean; guestSend: b
   );
 }
 
+/** Christmas cards between two seasons (/cards/christmas): the day they are for next, and how long before it they are back. */
+export type ChristmasAway = { day: string; lead?: number };
+function AwayLine({ away, inviteCode }: { away: ChristmasAway; inviteCode: string | null }) {
+  return (
+    <>
+      <p>Put away until {backIn(away.day, away.lead)}. Have a look, or send a card for any day.</p>
+      <CardAway plural="Christmas cards" slug="christmas" day={away.day} lead={away.lead} yearly inviteCode={inviteCode} />
+    </>
+  );
+}
+
 /**
  * What sending costs and how the card gets there, which the page didn't say. `freeCards`: with digital stamps on, the
  * free cards an account starts with (the server's `free_cards`); a sender also gets one for each person their card
  * brings in. Without stamps a card is simply free.
  */
-function HowSendingWorks({
+export function HowSendingWorks({
   freeCards,
   improved = false,
   mediaFreeLimit = null,
@@ -521,15 +560,17 @@ export function PublicCardsPage({
   improved = false,
   mediaFreeLimit = null,
   guestSend = false,
-  next = null,
+  sheet = false,
+  away = null,
 }: {
+  /** There is a page of every occasion above this one. */
+  sheet?: boolean;
+  away?: ChristmasAway | null;
   designs: PublicDesign[];
   collections: PublicCollection[];
   inviteCode: string | null;
   store?: PublicCardsStore | null;
   freeCards?: number | null;
-  /** The other days' cards (OccasionStamps), above the title; null while there are none. */
-  next?: ReactNode;
   /** All cards this Christmas (travelling card Part 8, D3): a small map and its line, drawn by the page; null while it's off. */
   goal?: ReactNode;
   year?: number;
@@ -550,12 +591,12 @@ export function PublicCardsPage({
   return (
     <TablePage>
       <div className={styles.all}>
-        {next}
+        {sheet ? <CardTop slug="christmas" stamp="stamp-christmas.webp" inviteCode={inviteCode} /> : null}
         <header className={styles.allHead}>
           <h1>Christmas cards</h1>
-          <AllCardsLine improved={improved} guestSend={guestSend} />
+          {away ? <AwayLine away={away} inviteCode={inviteCode} /> : <AllCardsLine improved={improved} guestSend={guestSend} />}
           <div className={styles.sampleRow}>
-            {sampleDesign ? (
+            {sampleDesign && !away ? (
               <button
                 type="button"
                 className={styles.sampleBtn}
@@ -565,9 +606,9 @@ export function PublicCardsPage({
                 Open a sample card
               </button>
             ) : null}
-            {store ? <PreferTheApp store={store} label="Prefer the app?" testId="publicCardsGetApp" /> : null}
+            {store && !away ? <PreferTheApp store={store} label="Prefer the app?" testId="publicCardsGetApp" /> : null}
           </div>
-          <HowSendingWorks freeCards={freeCards} improved={improved} mediaFreeLimit={mediaFreeLimit} guestSend={guestSend} />
+          {away ? null : <HowSendingWorks freeCards={freeCards} improved={improved} mediaFreeLimit={mediaFreeLimit} guestSend={guestSend} />}
           {goal}
         </header>
         {shelves.map((shelf) => (
@@ -608,33 +649,14 @@ export function PublicCardsPage({
   );
 }
 
-/**
- * /cards once Christmas cards are over: the stamps, what sending costs, the cards made here, and the thank-you collections
- * that are open, each card with a page of its own.
- */
-export function PublicAnyDayPage({ stamps, designs, collections, inviteCode, ownPicture = false }: {
-  stamps: ReactNode; designs: PublicDesign[]; collections: PublicCollection[]; inviteCode: string | null; ownPicture?: boolean;
-}) {
-  useEffect(() => { api.recordFunnelEvent('card_door_viewed', { page: 'all' }); }, []);
-  const shelves = shelvesFrom(designs, collections);
-  return (
-    <TablePage>
-      <div className={`${styles.all} ${styles.anyDay}`} data-testid="publicAnyDay">
-        {stamps}
-        <HowSendingWorks freeCards={null} guestSend media={false} ownPicture={ownPicture} />
-        <div className={styles.madeSlot}><CardsMadeHere /></div>
-        {shelves.map((shelf) => (
-          <section key={shelf.id} id={shelfAnchor(shelf.slug)} className={styles.shelf} aria-labelledby={`${shelfAnchor(shelf.slug)}-name`}>
-            <h2 id={`${shelfAnchor(shelf.slug)}-name`}>More thank-you cards</h2>
-            <ul className={styles.grid}>
-              {shelf.cards.map((card, i) => <li key={card.id}><PublicTile design={card} inviteCode={inviteCode} eager={i < 2} /></li>)}
-            </ul>
-          </section>
-        ))}
-        <Foot className={styles.allFoot} guide={false} />
-      </div>
-    </TablePage>
-  );
+/** Every thank-you picture there is now (Wave 5), under the page a thank-you card is made on: each has a page of its own. */
+export function MoreThankYouCards({ designs, inviteCode }: { designs: PublicDesign[]; inviteCode: string | null }) {
+  return designs.length ? (
+    <section className={`${styles.all} ${styles.shelf}`} aria-labelledby="more-thank-you" data-testid="moreThankYou">
+      <h2 id="more-thank-you">More thank-you cards</h2>
+      <ul className={styles.grid}>{designs.map((card) => <li key={card.id}><PublicTile design={card} inviteCode={inviteCode} /></li>)}</ul>
+    </section>
+  ) : null;
 }
 
 type PublicShelf = PublicCollection & { slug: string; cards: PublicDesign[] };
@@ -689,12 +711,14 @@ export function PublicShelvesPage({
   improved = false,
   mediaFreeLimit = null,
   guestSend = false,
-  next = null,
+  sheet = false,
+  away = null,
 }: {
+  /** There is a page of every occasion above this one. */
+  sheet?: boolean;
+  away?: ChristmasAway | null;
   designs: PublicDesign[];
   collections: PublicCollection[];
-  /** The other days' cards (OccasionStamps), above the title; null while there are none. */
-  next?: ReactNode;
   /** The opening row's order of collections (the server's `opening`, SPEC E2). */
   opening?: string[] | null;
   inviteCode: string | null;
@@ -745,13 +769,13 @@ export function PublicShelvesPage({
   return (
     <TablePage>
       <div className={`${styles.all} ${styles.shelves}`} data-testid="publicShelves">
-        {next}
+        {sheet ? <CardTop slug="christmas" stamp="stamp-christmas.webp" inviteCode={inviteCode} /> : null}
         <header className={styles.shelvesHead}>
           <div>
             <h1>Christmas cards</h1>
-            <AllCardsLine improved={improved} guestSend={guestSend} />
+            {away ? <AwayLine away={away} inviteCode={inviteCode} /> : <AllCardsLine improved={improved} guestSend={guestSend} />}
             <div className={styles.sampleRow}>
-              {sampleDesign ? (
+              {sampleDesign && !away ? (
                 <button
                   type="button"
                   className={styles.sampleBtn}
@@ -761,11 +785,11 @@ export function PublicShelvesPage({
                   Open a sample card
                 </button>
               ) : null}
-              {store ? <PreferTheApp store={store} label="Prefer the app?" testId="publicCardsGetApp" /> : null}
+              {store && !away ? <PreferTheApp store={store} label="Prefer the app?" testId="publicCardsGetApp" /> : null}
             </div>
           </div>
           {/* On a phone the cards come first: what sending costs and the goal follow "One from each collection". */}
-          <HowSendingWorks freeCards={freeCards} improved={improved} mediaFreeLimit={mediaFreeLimit} guestSend={guestSend} className={styles.wideOnly} />
+          {away ? null : <HowSendingWorks freeCards={freeCards} improved={improved} mediaFreeLimit={mediaFreeLimit} guestSend={guestSend} className={styles.wideOnly} />}
           {goal ? <div className={`${styles.goalSlot} ${styles.wideOnly}`}>{goal}</div> : null}
         </header>
         <div className={styles.madeSlot}><CardsMadeHere /></div>
@@ -800,7 +824,7 @@ export function PublicShelvesPage({
           </section>
         ) : null}
         <div className={`${styles.afterPicks} ${styles.phoneOnly}`}>
-          <HowSendingWorks freeCards={freeCards} improved={improved} mediaFreeLimit={mediaFreeLimit} guestSend={guestSend} />
+          {away ? null : <HowSendingWorks freeCards={freeCards} improved={improved} mediaFreeLimit={mediaFreeLimit} guestSend={guestSend} />}
           {goal}
         </div>
         {shelves.map((shelf) => (
@@ -855,8 +879,10 @@ export function PublicCollectionPage({
   year = 2026,
   improved = false,
   guestSend = false,
+  up = UP,
 }: {
   collection: PublicCollection;
+  up?: CardsUp;
   designs: PublicDesign[];
   inviteCode: string | null;
   store?: PublicCardsStore | null;
@@ -883,7 +909,7 @@ export function PublicCollectionPage({
   return (
     <TablePage>
       <div className={`${styles.all} ${styles.collection}`} data-testid={`publicCollection.${collection.slug}`}>
-        <Link href={withRef('/cards', inviteCode)} className={styles.back} data-testid="publicCollectionBack">All the cards</Link>
+        <Link href={withRef(up.path, inviteCode)} className={styles.back} data-testid="publicCollectionBack"><ChevronLeft aria-hidden="true" />{up.label}</Link>
         <h1>{collection.name}</h1>
         {collection.line ? <p>{collection.line}</p> : null}
         <div className={styles.sampleRow}>

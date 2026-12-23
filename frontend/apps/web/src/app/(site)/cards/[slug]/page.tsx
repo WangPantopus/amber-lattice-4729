@@ -12,12 +12,13 @@ import { notFound, permanentRedirect, redirect } from 'next/navigation';
 import { SITE_URL, siteFaqLd } from '@/lib/site/jsonLd';
 import { tableEdge } from '@/components/mailbox/cards/cardArt';
 import { beforeDayPacific, dayWords, occasionAnswers, occasionWords, todayPacific } from '@/components/mailbox/cards/cardOccasions';
-import { OccasionCardPage } from '@/components/mailbox/cards/OccasionCards';
+import { backIn } from '@/components/mailbox/cards/cardSearch';
+import { OccasionAwayPage, OccasionCardPage } from '@/components/mailbox/cards/OccasionCards';
 import { PublicCardPage, PublicCardsTrouble } from '@/components/mailbox/cards/PublicCards';
 import { launchFeatures } from '@/lib/featureFlags';
-import { cardsStoreLink, fetchPublicCardDesigns, fetchPublicSharedCard, getStoreDownloadCta, occasionBySlug, openThankYou, publicShelvesOn, retiredDesign, shareRefFrom, storePlatform } from '@/lib/publicShare';
+import { cardsStoreLink, fetchPublicCardDesigns, fetchPublicSharedCard, getStoreDownloadCta, occasionBySlug, openThankYou, publicShelvesOn, retiredDesign, shareRefFrom, sheetOf, storePlatform } from '@/lib/publicShare';
 import type { PublicCardsStore } from '@/components/mailbox/cards/PublicCards';
-import { cardDescription, cardLd, cardTrailLd, cardsJsonLd, collectionOf, hasTwin } from '../_lib/structuredData';
+import { cardDescription, cardLd, cardTrailLd, cardsJsonLd, CHRISTMAS_STEP, collectionOf, hasTwin } from '../_lib/structuredData';
 
 // Rendered on every request. A build or a first visit that met the server with
 // cards off (or down) would otherwise be saved as a fixed "not found" page, and
@@ -44,10 +45,25 @@ async function sharedCardFor(slug: string, searchParams: CardPageProps['searchPa
 
 /**
  * Another day's cards by their page's name (/cards/new-year, /cards/birthday), or null: made on that page and handed on by
- * link, on the table (launch key card_table). Outside its days, where it has any, the page goes to all the cards.
+ * link, on the table (launch key card_table). Outside its days, where it has any, its page says when it is back.
  */
 async function occasionFor(slug: string) {
   return launchFeatures.cardTable ? occasionBySlug((await fetchPublicCardDesigns()).data, slug) : null;
+}
+
+/** The occasions' pages. One leads to all the cards while those are switched off, so a link to it is never a dead end. */
+const OCCASION_PAGES = new Set(['birthday', 'thank-you', 'weve-moved', 'any-occasion', 'new-year', 'valentines-day']);
+
+/** Its row on the sheet, for the day it comes round next while its cards can't be sent. */
+async function awayKind(kind: string) {
+  const { data } = await fetchPublicCardDesigns();
+  const row = data ? sheetOf(data)?.kinds.find((one) => one.kind === kind) : null;
+  return row?.days?.length ? row : null;
+}
+/** Where a thank-you card's page leads up to: the page thank-you cards are made on, while there is one. */
+async function thankYouUp() {
+  const occasion = await occasionFor('thank-you');
+  return occasion?.open ? { path: '/cards/thank-you', label: 'See the thank-you cards' } : { path: '/cards', label: 'See all the cards' };
 }
 
 async function designFor(slug: string) {
@@ -84,7 +100,9 @@ export async function generateMetadata({ params, searchParams }: CardPageProps):
   const words = occasionWords(occasion?.kind);
   if (occasion && words) {
     const image = { url: words.picture.url, width: 1200, height: 630, alt: words.picture.alt };
-    const day = dayWords(words, beforeDayPacific(occasion.sealed_day, occasion.sealed_hour));
+    const away = occasion.open ? null : await awayKind(occasion.kind);
+    const said = dayWords(words, beforeDayPacific(occasion.sealed_day, occasion.sealed_hour));
+    const day = away?.days ? { ...said, description: `${occasion.plural.charAt(0).toUpperCase() + occasion.plural.slice(1)} are put away until ${backIn(away.days[0], away.lead)}. Until then, write a card for any day and send its link. Free, with no account.` } : said;
     return {
       metadataBase: new URL(SITE_URL),
       title: { absolute: day.pageTitle },
@@ -131,15 +149,19 @@ export default async function OneCardPage({ params, searchParams }: CardPageProp
   const { design: listed, retired, collection, twin, shelves, year, improved, mediaFreeLimit, guestSend, closed, status } = await designFor(slug);
   const inviteCode = shareRefFrom((await searchParams).ref);
   const occasion = await occasionFor(slug);
-  if (occasion && !occasion.open) redirect(inviteCode ? `/cards?ref=${encodeURIComponent(inviteCode)}` : '/cards');
+  if (occasion && !occasion.open) {
+    const away = await awayKind(occasion.kind);
+    if (!away) redirect(inviteCode ? `/cards?ref=${encodeURIComponent(inviteCode)}` : '/cards');
+    return <OccasionAwayPage occasion={occasion} kind={away} inviteCode={inviteCode} />;
+  }
   const words = occasionWords(occasion?.kind);
   if (occasion && words) {
     const before = beforeDayPacific(occasion.sealed_day, occasion.sealed_hour);
     return (
       <>
-        <OccasionCardPage occasion={occasion} inviteCode={inviteCode} before={before} today={todayPacific()} />
+        <OccasionCardPage occasion={occasion} inviteCode={inviteCode} before={before} today={todayPacific()} more={occasion.kind === 'thanks' ? openThankYou((await fetchPublicCardDesigns()).data).designs : []} />
         <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: cardsJsonLd(siteFaqLd(occasionAnswers(words, before, Boolean(occasion.photo)))) }} />
-        <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: cardsJsonLd(cardTrailLd([{ name: occasion.plural.charAt(0).toUpperCase() + occasion.plural.slice(1), path: `/cards/${occasion.slug}` }], 'Cards')) }} />
+        <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: cardsJsonLd(cardTrailLd([{ name: occasion.plural.charAt(0).toUpperCase() + occasion.plural.slice(1), path: `/cards/${occasion.slug}` }])) }} />
       </>
     );
   }
@@ -166,6 +188,7 @@ export default async function OneCardPage({ params, searchParams }: CardPageProp
   }
   const design = listed;
   if (!design) {
+    if (status === 200 && OCCASION_PAGES.has(slug)) redirect(inviteCode ? `/cards?ref=${encodeURIComponent(inviteCode)}` : '/cards');
     // Not one of the cards, or the feature is off (the server says 404). Anything else: the server didn't answer.
     if (status === 200 || status === 404) notFound();
     return <PublicCardsTrouble />;
@@ -183,6 +206,7 @@ export default async function OneCardPage({ params, searchParams }: CardPageProp
         mediaFreeLimit={mediaFreeLimit}
         guestSend={guestSend}
         closed={closed}
+        up={design.kind === 'thank_you' ? await thankYouUp() : { path: '/cards/christmas', label: 'See all the Christmas cards' }}
       />
       {/* For search engines, what this card is (data only; nothing drawn). */}
       <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: cardsJsonLd(cardLd({ design, collection, shelves, twin })) }} />
@@ -191,9 +215,10 @@ export default async function OneCardPage({ params, searchParams }: CardPageProp
         dangerouslySetInnerHTML={{
           __html: cardsJsonLd(
             cardTrailLd([
+              ...(design.kind === 'thank_you' ? [] : [CHRISTMAS_STEP]),
               ...(shelves && collection?.slug ? [{ name: collection.name, path: `/cards/collection/${collection.slug}` }] : []),
               { name: design.caption, path: `/cards/${design.slug}` },
-            ], design.kind === 'thank_you' ? 'Cards' : undefined),
+            ]),
           ),
         }}
       />

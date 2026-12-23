@@ -41,7 +41,7 @@ const FREE = [
   { href: '/businesses', label: 'Verified business page', text: 'Claim your business, link state licenses and publish pantopus.com/b/your-name for $0 forever. Nobody pays to rank.' },
   { href: '/mail', label: 'Letters', text: 'Letters are free. Sending one takes a verified home, so every letter comes from a real address.' },
   { href: '/support-train', label: 'Support Train', text: 'Starting a Support Train and signing up to help are free.' },
-  ...(CARDS_ON ? [{ href: '/cards', label: `Your first ${FREE_CARDS} Christmas cards`, text: `Pick a card, write a few words, sign it and seal it. The first ${FREE_CARDS} cost nothing.` }] : []),
+  ...(CARDS_ON ? [{ href: '/cards/christmas', label: `Your first ${FREE_CARDS} Christmas cards`, text: `Pick a card, write a few words, sign it and seal it. The first ${FREE_CARDS} cost nothing.` }] : []),
 ];
 
 // The card round (the server's public card read): on or off, and the free photo or voice cards while it's on (0: none).
@@ -119,7 +119,7 @@ export default async function PricingPage() {
           <div className={r.column}>
             <Blocks
               blocks={[
-                { p: `Every account starts with ${FREE_CARDS} free stamps, so your first ${FREE_CARDS} [Christmas cards](/cards) cost nothing. After that, each card takes one stamp.` },
+                { p: `Every account starts with ${FREE_CARDS} free stamps, so your first ${FREE_CARDS} [Christmas cards](/cards/christmas) cost nothing. After that, each card takes one stamp.` },
                 { p: 'Stamps are sold in books. On the web, in U.S. dollars:' },
                 { ul: STAMP_BOOKS.map((b) => `${b.stamps} stamps: ${b.price}`) },
                 ...(media ? [{ p: media }] : []),
