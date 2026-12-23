@@ -22,6 +22,8 @@ public struct StampsView: View {
     @State private var stamps = MailStampStore()
     /// The stamp books' words while a thank-you card can be sent (Wave 5), from the cards read; nil: as before.
     @State private var season: StampSeasonWords?
+    /// A card by link needs no stamp (`link_free`): the stamp books say so.
+    @State private var linkFree = false
 
     public init(viewModel: StampsViewModel) {
         _viewModel = State(initialValue: viewModel)
@@ -52,6 +54,7 @@ public struct StampsView: View {
             guard LaunchFeatures.holidayCards, LaunchFeatures.mailbox else { return }
             let cards: HolidayCardsResponse? = try? await APIClient.shared.request(HolidayCardEndpoints.cards())
             season = StampSeasonWords(cards)
+            linkFree = cards?.linkFree == true
             await stamps.recover(history: true)
             await stamps.watch()
         }
@@ -59,7 +62,7 @@ public struct StampsView: View {
             isPresented: $viewModel.showsStampBooks,
             onDismiss: { Task { await stamps.refresh(history: true) } },
             content: {
-                StampBooksSheet(store: stamps, season: season)
+                StampBooksSheet(store: stamps, linkFree: linkFree, season: season)
             }
         )
     }

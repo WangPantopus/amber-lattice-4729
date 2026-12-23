@@ -6,7 +6,7 @@ import { ProtectedRecoverySlot } from '../home/tasks/TaskRecoveryStorage';
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const actions = ['cancel', 'reopen_bidding', 'worker_release', 'close'];
 const reasons = ['changed_plans', 'found_someone_else', 'too_expensive', 'emergency',
-  'other', 'schedule_conflict', 'unable_to_complete', 'safety_concern'];
+  'other', 'schedule_conflict', 'unable_to_complete', 'safety_concern', 'bigger_than_described'];
 const termsKeys: (keyof GigStopTerms)[] = ['gigId', 'ownerId', 'workerId', 'paymentId', 'amountCents',
   'currency', 'gigStatus', 'acceptedAt', 'acceptedBidId', 'policy', 'policyFeeCents'];
 const object = (value: unknown): value is Record<string, unknown> => value !== null && typeof value === 'object';

@@ -7,6 +7,7 @@ const { DateTime } = require('luxon');
 const supabaseAdmin = require('../../config/supabaseAdmin');
 const logger = require('../../utils/logger');
 const parsePostGISPoint = require('../../utils/parsePostGISPoint');
+const { readByIds } = require('../businessMoney/shared');
 const { timezoneFromCoordinates, validTimezone } = require('../../utils/timezone');
 
 const minutesOf = (time) => {
@@ -146,6 +147,8 @@ function datesBetween(from, to) {
 // ── What a business's page shows ──
 
 const UPCOMING_DAYS = 30;
+// A chain's hours are read this many locations at a time: one read answers 1,000 rows at most, and a location can have 21.
+const LOCATIONS_A_READ = 25;
 
 /** Whether it is open now: true, false, or null when its hours or its time zone aren't known (as Discover reads it). */
 function isOpenNow({ timezone, weekly, special }, nowMs = Date.now()) {
@@ -169,19 +172,21 @@ async function publicHours(locations) {
   const ids = (locations || []).map((l) => l.id);
   if (ids.length === 0) return { hours: [], special_hours: [], locations: locations || [] };
   const now = DateTime.utc();
-  const [weekly, special] = await Promise.all([
-    supabaseAdmin.from('BusinessHours').select('*').in('location_id', ids)
-      .order('day_of_week').order('open_time', { ascending: true }),
+  let unread = false;
+  const read = (rows) => readByIds(ids, rows, LOCATIONS_A_READ).catch((err) => {
+    logger.warn('Public business hours not read in full', { error: err.message });
+    unread = true;
+    return [];
+  });
+  const [weeklyRows, specialRows] = await Promise.all([
+    read((some) => supabaseAdmin.from('BusinessHours').select('*').in('location_id', some)
+      .order('day_of_week').order('open_time', { ascending: true })),
     // From yesterday in the furthest-behind time zone (its late hours can run into today).
-    supabaseAdmin.from('BusinessSpecialHours').select('id, location_id, date, label, open_time, close_time, is_closed')
-      .in('location_id', ids).gte('date', now.minus({ days: 3 }).toISODate()).lte('date', now.plus({ days: UPCOMING_DAYS + 1 }).toISODate())
-      .order('date'),
+    read((some) => supabaseAdmin.from('BusinessSpecialHours').select('id, location_id, date, label, open_time, close_time, is_closed')
+      .in('location_id', some).gte('date', now.minus({ days: 3 }).toISODate()).lte('date', now.plus({ days: UPCOMING_DAYS + 1 }).toISODate())
+      .order('date')),
   ]);
-  if (weekly.error || special.error) {
-    logger.warn('Public business hours not read in full', { error: (weekly.error || special.error).message });
-  }
-  const weeklyRows = weekly.data || [];
-  const specialRows = special.data || [];
+  specialRows.sort((a, b) => String(a.date).localeCompare(String(b.date)));
   const zoneOf = new Map(locations.map((l) => [l.id, validTimezone(l.timezone) || 'utc']));
   const upcoming = specialRows.filter((row) => {
     const today = now.setZone(zoneOf.get(row.location_id));
@@ -193,7 +198,7 @@ async function publicHours(locations) {
     locations: locations.map((l) => ({
       ...l,
       // A holiday that couldn't be read is not "open as usual".
-      is_open_now: weekly.error || special.error ? null : isOpenNow({
+      is_open_now: unread ? null : isOpenNow({
         timezone: l.timezone, weekly: weeklyRows.filter((h) => h.location_id === l.id), special: specialRows.filter((s) => s.location_id === l.id),
       }),
     })),

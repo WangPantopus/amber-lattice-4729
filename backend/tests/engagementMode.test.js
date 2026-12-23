@@ -12,14 +12,11 @@ const {
 } = require('../services/offerScoringService');
 
 describe('inferEngagementMode', () => {
-  // ── instant_accept inference ──
+  // ── an urgent task is still a set price: "Need now" is the poster's own choice ──
 
-  test('should infer instant_accept for ASAP + non-pro category', () => {
-    expect(inferEngagementMode('Moving', 'asap', null)).toBe('instant_accept');
-  });
-
-  test('should infer instant_accept for ASAP + Cleaning', () => {
-    expect(inferEngagementMode('Cleaning', 'asap', null)).toBe('instant_accept');
+  test('should infer curated_offers for ASAP + non-pro category', () => {
+    expect(inferEngagementMode('Moving', 'asap', null)).toBe('curated_offers');
+    expect(inferEngagementMode('Cleaning', 'asap', null)).toBe('curated_offers');
   });
 
   // ── quotes inference (pro categories) ──
@@ -80,11 +77,11 @@ describe('inferEngagementMode', () => {
   });
 
   test('should handle null category gracefully', () => {
-    expect(inferEngagementMode(null, 'asap', null)).toBe('instant_accept');
+    expect(inferEngagementMode(null, 'asap', null)).toBe('curated_offers');
   });
 
   test('should handle undefined category gracefully', () => {
-    expect(inferEngagementMode(undefined, 'asap', null)).toBe('instant_accept');
+    expect(inferEngagementMode(undefined, 'asap', null)).toBe('curated_offers');
   });
 
   test('should handle both null category and schedule_type', () => {

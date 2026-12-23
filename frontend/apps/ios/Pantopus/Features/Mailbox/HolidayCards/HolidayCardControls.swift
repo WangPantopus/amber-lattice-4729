@@ -134,7 +134,7 @@ struct HolidayCardRow: View {
             if phase == .active, cards.postageEnabled { Task { await stamps.refresh() } }
         }
         .sheet(isPresented: $showsStampBooks) {
-            StampBooksSheet(store: stamps, season: StampSeasonWords(cards))
+            StampBooksSheet(store: stamps, linkFree: cards.linkFree, season: StampSeasonWords(cards))
                 .task { await stamps.recover()
                     await stamps.watch()
                 }
@@ -167,9 +167,11 @@ struct HolidayCardRow: View {
                     .font(.system(size: 14, weight: .semibold))
                     .foregroundStyle(MailPaper.cardText)
             }
-            Text("Free cards first. Then 1 stamp per recipient.")
+            Text(cards.linkFree ? "By link, always free. When we deliver it, free cards go first, then 1 stamp each."
+                : "Free cards first. Then 1 stamp per recipient.")
                 .font(.system(size: 12.5))
                 .foregroundStyle(MailPaper.cardTextMuted)
+                .fixedSize(horizontal: false, vertical: true)
             VStack(spacing: Spacing.s2) {
                 // With the round on and a card to send with, making a card leads; with nothing left to send with,
                 // the stamp books do, as before (polish P3, founder November 29).
@@ -200,10 +202,10 @@ struct HolidayCardRow: View {
     }
 
     /// The round is on, a card can be sent now (Christmas cards, or thank-you cards once only they are open), and
-    /// there is a free card or a stamp to send it with.
+    /// there is a free card or a stamp to send it with, or a link, which needs neither.
     private var leadsWithCreate: Bool {
         cards.improved && cards.open
-            && (stamps.balance?.available ?? cards.stamps?.available ?? 0) > 0
+            && (cards.linkFree || (stamps.balance?.available ?? cards.stamps?.available ?? 0) > 0)
     }
 
     private var createTitle: String {
@@ -224,10 +226,15 @@ struct HolidayCardRow: View {
                         .font(.system(size: 15, weight: .semibold))
                         .foregroundStyle(today == nil ? MailPaper.wax : MailPaper.cardText)
                         .lineLimit(1)
-                    Text(HolidayCardWords.rowLine(today: today, postageEnabled: cards.postageEnabled, stamps: cards.stamps))
-                        .font(.system(size: 13))
-                        .foregroundStyle(MailPaper.cardTextMuted)
-                        .fixedSize(horizontal: false, vertical: true)
+                    Text(HolidayCardWords.rowLine(
+                        today: today,
+                        postageEnabled: cards.postageEnabled,
+                        stamps: cards.stamps,
+                        linkFree: cards.linkFree
+                    ))
+                    .font(.system(size: 13))
+                    .foregroundStyle(MailPaper.cardTextMuted)
+                    .fixedSize(horizontal: false, vertical: true)
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
                 Icon(.chevronRight, size: 20, color: MailPaper.cardFooter)
@@ -316,6 +323,8 @@ struct StampLineChip: View {
 /// A visible buying action below the step heading, with an explicit free/paid balance.
 struct StampChip: View {
     let store: MailStampStore
+    /// A card by link needs none (`link_free`).
+    var linkFree = false
     let onOpen: () -> Void
 
     var body: some View {
@@ -326,7 +335,8 @@ struct StampChip: View {
                         Text("\(balance.freeRemaining) free \(balance.freeRemaining == 1 ? "card" : "cards")")
                             .font(.system(size: 14, weight: .semibold))
                             .foregroundStyle(MailPaper.cardText)
-                        Text("\(max(0, balance.paidRemaining)) paid \(balance.paidRemaining == 1 ? "stamp" : "stamps") · 1 stamp = 1 card")
+                        Text("\(max(0, balance.paidRemaining)) paid \(balance.paidRemaining == 1 ? "stamp" : "stamps") · "
+                            + (linkFree ? "a link needs none" : "1 stamp = 1 card"))
                             .font(.system(size: 12.5))
                             .foregroundStyle(MailPaper.cardTextMuted)
                             .fixedSize(horizontal: false, vertical: true)

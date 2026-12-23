@@ -655,7 +655,12 @@ struct HolidayCardLookEnd: View {
                     : rightAway ? HolidayCardWords.rightAwayNote : HolidayCardWords.sealNote(byEmail: byEmail)
             )
             if viewModel.cards?.postageEnabled == true, let design = viewModel.design {
-                StampPostageLine(store: viewModel.stamps, design: design.id, media: viewModel.mediaSpendsBoughtStamp)
+                StampPostageLine(
+                    store: viewModel.stamps,
+                    design: design.id,
+                    media: viewModel.mediaSpendsBoughtStamp,
+                    free: viewModel.goesFree
+                )
             }
         }
         .padding(.top, Spacing.s3)
@@ -689,9 +694,9 @@ struct HolidayCardLookFooter: View {
     @Environment(\.colorScheme) private var scheme
 
     /// Postage on and no stamps left, or no bought stamp for the card's photo or greeting: the button opens the stamp
-    /// books.
+    /// books. A card by link needs none (`goesFree`).
     private var needsStamps: Bool {
-        viewModel.cards?.postageEnabled == true && (viewModel.stamps.isOut || needsBoughtStamp)
+        viewModel.cards?.postageEnabled == true && !viewModel.goesFree && (viewModel.stamps.isOut || needsBoughtStamp)
     }
 
     private var needsBoughtStamp: Bool {

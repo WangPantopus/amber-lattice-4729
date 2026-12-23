@@ -150,6 +150,11 @@ const inCatalog = (county, title) => async () => {
   return { url: `${PASDA}${county}/MapServer/${newest.id}`, date: last < today ? last : today };
 };
 const itsMonth = (about, posted) => posted;
+/** "1 1/2 STORY" is 1.5. */
+const floors = (text) => {
+  const [, whole, half] = /^\s*(\d)( 1\/2)? STORY/.exec(text || '') || [];
+  return whole ? Number(whole) + (half ? 0.5 : 0) : null;
+};
 /** Venango's types: R homes (RA apartments), A farms, V and L land, C, I and U business and utilities. */
 function venango(row) {
   const said = String(row.PropertyTy ?? '').trim();
@@ -430,6 +435,18 @@ module.exports = severalLayers('pa-counties', [
     list: {
       layer: inCatalog('ChesterCounty', 'Chester County Address Points'), columns: ['UPI', 'FULL_ADDRE', 'UNIT_TYPE', 'UNIT_ID', 'ZIP_CODE_S'], parcel: (row) => row.UPI, options: { pageSize: 1000 },
       line: chesterStreet, unit: (row) => (/^BLDG/.test(row.UNIT_TYPE || '') && row.UNIT_ID ? `BLDG ${row.UNIT_ID}` : row.UNIT_ID), zip: (row) => row.ZIP_CODE_S,
+    },
+  }),
+  // Juniata (Mifflintown): the county's parcels and structures of August 2024 in the state's catalog, "For educational/demonstration purposes only"; the founder decided on December 23, 2026 that they may be used. Its
+  // address list says how many floors a house has (1, 2, 3), MFC for a manufactured home, APT, and words for businesses and offices; a blank is mostly a home. Values and sales that old aren't kept, so none is asked for.
+  mapped({
+    fips: '42067', state: 'PA', name: 'Juniata County', publisher: 'Juniata County and Pennsylvania Spatial Data Access', dataset: 'parcels and structures of 2024',
+    layer: inCatalog('JuniataCounty', 'Juniata County - Parcels'), read: { outlines: true, pageSize: 1000 }, zones: () => censusZones('170', '172', '178'), slow: true, asOf: itsMonth, least: 9900,
+    number: 'PARCELID', year: 'Year_Built', sqft: 'Square_Foo', stories: { columns: ['Stories'], of: (row) => floors(row.Stories) }, acres: 'Assess_Acr', drawnAcres: 'Calc_AC',
+    list: {
+      layer: inCatalog('JuniataCounty', 'Juniata County - Structures'), columns: ['FULLADDR', 'Unit', 'Post_Comm', 'Post_Code', 'STRUCTURE'], options: { oid: 'OBJECTID_1', pageSize: 1000, where: "STATUS = 'Current'" },
+      line: (row) => withoutUnit(row.FULLADDR, row.Unit), unit: (row) => row.Unit, city: (row) => row.Post_Comm, zip: (row) => row.Post_Code, use: (row) => String(row.STRUCTURE ?? '').trim() || 'HOME',
+      homes: { 1: ['property', 'house'], 2: ['property', 'house'], 3: ['property', 'house'], MFC: ['property', 'mobile_home'], APT: ['building', 'apartment'], HOME: ['property', null] },
     },
   }),
   mapped({

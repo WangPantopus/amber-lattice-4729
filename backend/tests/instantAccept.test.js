@@ -23,6 +23,12 @@ jest.mock('../stripe/stripeService', () => ({
   })),
 }));
 
+// Need now goes to people with a verified home (services/gigPriceRules.js); the helper here has one.
+jest.mock('../services/dispatch/homes', () => ({
+  verifiedHomeIds: jest.fn(async () => ['home-1']),
+  listedAsMinor: jest.fn(async () => false),
+}));
+
 const { resetTables, seedTable, getTable, setRpcMock } = require('./__mocks__/supabaseAdmin');
 const { createNotification } = require('../services/notificationService');
 const stripeService = require('../stripe/stripeService');

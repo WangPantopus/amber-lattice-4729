@@ -133,6 +133,8 @@ export interface Gig {
   schedule_type?: string | null;
   pay_type?: string | null;
   engagement_mode?: string | null;
+  /** How its price works, as the server says it. */
+  price_style?: 'set_price' | 'need_now' | 'quotes' | 'open_bids';
   source_flow?: string | null;
 
   // Delivery

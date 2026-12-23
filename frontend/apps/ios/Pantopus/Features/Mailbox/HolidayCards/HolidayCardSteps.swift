@@ -195,7 +195,7 @@ struct HolidayCardToStep: View {
                                 .font(.system(size: 15, weight: .semibold))
                                 .foregroundStyle(linkInk)
                         }
-                        Text(HolidayCardWords.linkLine(improved: viewModel.improved))
+                        Text(HolidayCardWords.linkLine(improved: viewModel.improved, free: viewModel.cards?.linkFree == true))
                             .font(.system(size: 13))
                             .foregroundStyle(HolidayCardDesk.muted(scheme))
                             .multilineTextAlignment(textAlignment)
@@ -977,12 +977,12 @@ struct HolidayCardWriteStep: View {
         // A photo dragged here from another app goes on the card as a picked one does.
         .acceptsDroppedPhotos(
             limit: 1,
-            enabled: takesMedia && cards.takesPhoto && !viewModel.isPhotoCard,
+            enabled: takesMedia && viewModel.takesPhoto && !viewModel.isPhotoCard,
             isLoading: Binding { viewModel.attachments.isAddingDropped } set: { viewModel.attachments.isAddingDropped = $0 }
         ) { photos in
             guard let photo = photos.first else { return }
             Keyboard.close()
-            if needsStamp { viewModel.openStampsForMedia() } else { viewModel.attachments.add(photo.data) }
+            if photoNeedsStamp { viewModel.openStampsForMedia() } else { viewModel.attachments.add(photo.data) }
         }
         .sheet(isPresented: $viewModel.isSigning) {
             CardTableSignPad(
@@ -1123,16 +1123,17 @@ struct HolidayCardWriteStep: View {
         }
         let attachments = viewModel.attachments
         if attachments.photo != nil || attachments.voice != nil || attachments.recorder.recording
-            || (takesMedia && (cards.takesPhoto || cards.takesVoice)) {
+            || (takesMedia && (viewModel.takesPhoto || cards.takesVoice)) {
             HolidayCardMediaRow(
                 attachments: attachments,
-                takesPhoto: takesMedia && cards.takesPhoto,
+                takesPhoto: takesMedia && viewModel.takesPhoto,
                 takesVoice: takesMedia && cards.takesVoice,
-                takesLive: takesMedia && cards.takesLivePhoto,
+                takesLive: takesMedia && viewModel.takesPhoto && cards.takesLivePhoto,
                 liveMaxBytes: cards.livePhotoMaxBytes,
                 forName: viewModel.greetingFor,
                 gift: CardTableMood(mood: design.mood, number: design.number) == .reverence,
                 needsStamp: needsStamp,
+                photoNeedsStamp: photoNeedsStamp,
                 needsStampText: viewModel.mediaNeedsStampLine,
                 freeHint: viewModel.freeMediaHint,
                 photoIsFront: viewModel.isPhotoCard
@@ -1140,7 +1141,7 @@ struct HolidayCardWriteStep: View {
                 // A photo shared to Mail from another app's share sheet goes on the card here, as if picked
                 // (`ShareInCardPhoto`). Where this card can't take one it waits, and the row says why.
                 .onAppear {
-                    if takesMedia, cards.takesPhoto, !needsStamp, attachments.photo == nil,
+                    if takesMedia, viewModel.takesPhoto, !photoNeedsStamp, attachments.photo == nil,
                        let shared = ShareInCardPhoto.shared.take() {
                         attachments.add(shared)
                     }
@@ -1174,6 +1175,11 @@ struct HolidayCardWriteStep: View {
     /// Adding either opens the stamp books instead.
     private var needsStamp: Bool {
         cards.mediaStamp == .buy || viewModel.mediaNeedsAnyStamp
+    }
+
+    /// Not a photo that goes with the card for nothing.
+    private var photoNeedsStamp: Bool {
+        needsStamp && !viewModel.photoGoesFree
     }
 
     /// "Help me write it": three notes from Pantopus AI to pick from; the one picked lands on the back, face up.

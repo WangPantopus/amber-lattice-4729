@@ -9,6 +9,7 @@ import * as api from '@pantopus/api';
 import { businessAccessQuery } from '@/components/business/useBusinessData';
 import { businessTabHref } from '@/components/business/workspaceTabs';
 import { clock } from '@/components/businessMap/format';
+import OtherLocations, { saveAtEach, savedAtEach, useOtherLocations } from '@/components/business/shared/OtherLocations';
 
 const DAY_NAMES = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'] as const;
 type WeeklyHour = {
@@ -82,6 +83,10 @@ function BusinessLocationHoursEditor({ businessId, locationId }: { businessId: s
   const canEdit = !access.isError && !!access.data?.hasAccess
     && (access.data.isOwner || access.data.permissions.includes('hours.edit'));
   const [specialForm, setSpecialForm] = useState(emptySpecial);
+  // A business with several places sets the same hours, or the same holiday, at all of them in one go.
+  const others = useOtherLocations(businessId, locationId, canEdit);
+  const [weeklyAlso, setWeeklyAlso] = useState<Set<string>>(new Set());
+  const [specialAlso, setSpecialAlso] = useState<Set<string>>(new Set());
   // The saved special day being changed; null while the form adds one.
   const [editingSpecial, setEditingSpecial] = useState<string | null>(null);
   const [showPast, setShowPast] = useState(false);
@@ -151,7 +156,7 @@ function BusinessLocationHoursEditor({ businessId, locationId }: { businessId: s
     setSaving(true);
     setError('');
     try {
-      const res = await api.businesses.setLocationHours(businessId, locationId, {
+      const week = {
         hours: hours.filter((h) => h.present).map((h) => ({
           day_of_week: h.day_of_week,
           open_time: h.is_closed ? undefined : h.open_time || undefined,
@@ -159,9 +164,15 @@ function BusinessLocationHoursEditor({ businessId, locationId }: { businessId: s
           is_closed: h.is_closed,
           notes: h.notes,
         })),
-      });
+      };
+      const res = await api.businesses.setLocationHours(businessId, locationId, week);
       setHours(editableHours(res.hours));
-      setNotice('Weekly hours saved.');
+      const also = others.filter((place) => weeklyAlso.has(place.id));
+      const failed = await saveAtEach(also, (id) => api.businesses.setLocationHours(businessId, id, week));
+      const said = savedAtEach(also.length, failed);
+      setWeeklyAlso(new Set(failed.map((place) => place.id)));
+      setNotice(also.length ? said.notice : 'Weekly hours saved.');
+      setError(said.error);
     } catch (e: unknown) {
       setError(e instanceof Error ? e.message : 'Failed to save weekly hours');
     } finally {
@@ -198,15 +209,24 @@ function BusinessLocationHoursEditor({ businessId, locationId }: { businessId: s
         setSpecialHours((prev) => prev.map((h) => (h.id === editingSpecial ? specialHour : h)).sort((a, b) => a.date.localeCompare(b.date)));
         setNotice('Special hours saved.');
       } else {
-        const res = await api.businesses.addSpecialHours(businessId, locationId, {
+        const day = {
           date,
           ...(endDate && endDate !== date ? { end_date: endDate } : {}),
           label: label || undefined,
           open_time: open || undefined,
           close_time: close || undefined,
           is_closed: closed,
-        });
+        };
+        const res = await api.businesses.addSpecialHours(businessId, locationId, day);
         setSpecialHours((prev) => [...prev, ...(res.specialHours || [res.specialHour])].sort((a, b) => a.date.localeCompare(b.date)));
+        const also = others.filter((place) => specialAlso.has(place.id));
+        if (also.length) {
+          const failed = await saveAtEach(also, (id) => api.businesses.addSpecialHours(businessId, id, day));
+          setNotice(savedAtEach(also.length, failed).notice);
+          // This day is saved here now, so saving it again would be refused: the others are named instead.
+          setError(failed.length ? `Not added at ${failed.map((place) => place.label || place.city).join('; ')}: open that location to add it, or to change the special hours it already has.` : '');
+          setSpecialAlso(new Set());
+        }
       }
       setEditingSpecial(null);
       setSpecialForm(emptySpecial);
@@ -336,6 +356,7 @@ function BusinessLocationHoursEditor({ businessId, locationId }: { businessId: s
                 </div>
               ); })}
             </fieldset>
+            <OtherLocations locations={canEdit ? others : []} picked={weeklyAlso} onChange={setWeeklyAlso} disabled={saving} legend="Save the same week at my other locations" />
             <button
               onClick={saveWeekly}
               disabled={saving || !canEdit}
@@ -375,6 +396,7 @@ function BusinessLocationHoursEditor({ businessId, locationId }: { businessId: s
                   </label>
                 </>}
               </fieldset>
+              {!editingSpecial && <div className="mb-3"><OtherLocations locations={others} picked={specialAlso} onChange={setSpecialAlso} disabled={specialOff} legend="Add it at my other locations too" /></div>}
               <div className="flex gap-2">
                 <button type="submit" disabled={specialOff} className="px-3 py-1.5 rounded-lg border border-app-border text-sm text-app-text-strong hover:bg-app-hover disabled:opacity-50">
                   {editingSpecial ? 'Save Special Hours' : 'Add Special Hours'}

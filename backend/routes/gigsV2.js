@@ -22,6 +22,8 @@ const { createNotification } = require('../services/notificationService');
 const stripeService = require('../stripe/stripeService');
 const blockService = require('../services/blockService');
 const gigEligibility = require('../services/gigEligibility');
+const gigPriceRules = require('../services/gigPriceRules');
+const { recover } = require('../services/legacyGigAuthorization');
 const { PAYMENT_STATES } = require('../stripe/paymentStateMachine');
 const { emitPrivateGigUpdate } = require('../socket/chatSocketio');
 const parsePostGISPoint = require('../utils/parsePostGISPoint');
@@ -110,7 +112,8 @@ router.post('/:gigId/instant-accept', verifyToken, async (req, res) => {
     } catch {
       return res.status(503).json({ error: 'Task acceptance is temporarily unavailable. Please retry.' });
     }
-    const refusal = replay ? null : await gigEligibility.takeRefusal(helperId, gig, 'take tasks');
+    const refusal = replay ? null
+      : (await gigEligibility.takeRefusal(helperId, gig, 'take tasks')) || (await gigPriceRules.needNowRefusal(helperId));
     if (refusal) return res.status(refusal.status).json(refusal.body);
 
     const gigPrice = Number(gig.price);
@@ -136,8 +139,8 @@ router.post('/:gigId/instant-accept', verifyToken, async (req, res) => {
       }
     }
 
-    // Reserve the payment and assignment in one transaction before any intent.
-    // Only the owner may start checkout through assigned authorization recovery.
+    // Reserve the payment and assignment in one transaction before any intent, on the card the owner chose for this
+    // task while posting. Without one, only the owner may start checkout through assigned authorization recovery.
     const { data: reservation, error: reserveError } = await supabaseAdmin.rpc('reserve_instant_gig', {
       p_gig_id: gigId, p_helper_id: helperId, p_updated_at: gig.updated_at,
       p_customer_id: customerId, p_platform_fee: platformFee,
@@ -164,19 +167,34 @@ router.post('/:gigId/instant-accept', verifyToken, async (req, res) => {
     }
     const updated = reservation.gig;
 
+    // Hold the money now, so the helper sets off knowing it is there. If the bank refuses or the answer is lost, the
+    // assignment stands and the owner is asked for the payment, as for a task without a saved card.
+    let paymentHeld = updated.payment_status === PAYMENT_STATES.AUTHORIZED;
+    if (reservation.onCard || (reservation.reused && gigPrice > 0 && !paymentHeld)) {
+      try {
+        const hold = await recover({ gigId, scheduler: true, mode: reservation.onCard ? 'resume' : 'check', expectedPaymentId: updated.payment_id });
+        paymentHeld = hold.authorizationReady === true;
+        if (hold.paymentStatus) updated.payment_status = hold.paymentStatus;
+      } catch (holdErr) {
+        logger.warn('Instant accept: the hold on the saved card is not confirmed', { gigId, code: holdErr.code, error: holdErr.message });
+      }
+    }
+
     // A successful retry returns the existing assignment without duplicate alerts.
     if (!reservation.reused) try {
       await createNotification({
         userId: gig.user_id,
         type: 'task_accepted',
         title: 'Someone accepted your task!',
-        body: `Your task "${gig.title}" has been accepted.`,
+        body: paymentHeld
+          ? `Someone is on their way for "${gig.title}". ${gigPriceRules.money(gigPrice)} is held on your card until you confirm the work.`
+          : `Your task "${gig.title}" has been accepted.`,
         icon: '⚡',
         link: `/gig/${gigId}`,
         metadata: { gig_id: gigId },
       });
 
-      if (gigPrice > 0) {
+      if (gigPrice > 0 && !paymentHeld) {
         // A payment hold can start only a day before the task, and the hourly job reminds the owner then.
         const opensLater = Date.parse(gig.scheduled_start) - Date.now() > 24 * 60 * 60 * 1000;
         await createNotification({
@@ -202,7 +220,8 @@ router.post('/:gigId/instant-accept', verifyToken, async (req, res) => {
       message: 'Task accepted successfully',
       gig: updated,
       paymentRequired: gigPrice > 0,
-      requiresPaymentSetup: gigPrice > 0 && updated.payment_status !== PAYMENT_STATES.AUTHORIZED,
+      paymentHeld,
+      requiresPaymentSetup: gigPrice > 0 && !paymentHeld,
       isSetupIntent: false,
       payment: null,
       assignment: {

@@ -631,8 +631,32 @@ export async function getCatalogItems(businessId: string, params?: {
   is_featured?: string;
   limit?: number;
   offset?: number;
-}): Promise<{ items: CatalogItem[] }> {
+}): Promise<{ items: CatalogItem[]; total?: number }> {
   return get(`/api/businesses/${businessId}/catalog/items`, params);
+}
+
+/** One item, archived or not. */
+export async function getCatalogItem(businessId: string, itemId: string): Promise<{ item: CatalogItem }> {
+  return get(`/api/businesses/${businessId}/catalog/items/${itemId}`);
+}
+
+/** One change to many items, all or none; `prices_kept` counts the ones whose price stayed (a register's, or none). */
+export async function changeCatalogItems(businessId: string, itemIds: string[], changes: {
+  status?: 'active' | 'draft' | 'archived';
+  /** null takes them out of their category. */
+  category_id?: string | null;
+  is_featured?: boolean;
+  /** 10 raises prices by 10%, -10 lowers them. */
+  price_percent?: number;
+  /** 1 (the cent), 5, 10, 25, 50 or 100 (the dollar). */
+  price_round_cents?: number;
+}): Promise<{ updated: number; prices_kept: number }> {
+  return post(`/api/businesses/${businessId}/catalog/items/bulk`, { item_ids: itemIds, ...changes });
+}
+
+/** More of a public catalog too long for its page (the page carries the first 300 and `catalog_total`), 100 at a time. */
+export async function getPublicCatalogItems(username: string, offset: number): Promise<{ items: PublicCatalogItem[]; total: number }> {
+  return get(`/api/b/${encodeURIComponent(username)}/catalog/items`, { offset });
 }
 
 export async function updateCatalogItem(businessId: string, itemId: string, data: Partial<{
@@ -647,8 +671,9 @@ export async function updateCatalogItem(businessId: string, itemId: string, data
   price_unit: string;
   currency: string;
   duration_minutes: number | null;
-  image_file_id: string;
-  image_url: string;
+  /** Both null: the photo is taken off. */
+  image_file_id: string | null;
+  image_url: string | null;
   gallery_file_ids: string[];
   status: string;
   is_featured: boolean;
@@ -816,6 +841,8 @@ export async function getPublicBusinessProfile(username: string, options?: Publi
   pages: BusinessPage[];
   defaultPage: (BusinessPage & { blocks: PageBlock[] }) | null;
   catalog: PublicCatalogItem[];
+  /** How many active items there are; the page carries the first 300 (absent from an older server). */
+  catalog_total?: number;
   founding_slot?: { slot_number: number } | null;
   /** "Ask for a quote" for this viewer (Wave C). */
   can_ask_quote?: boolean;
@@ -1391,6 +1418,8 @@ export async function getPublicBusinessPage(username: string, options?: PublicRe
   locations: BusinessLocation[];
   hours: BusinessHours[];
   catalog: PublicCatalogItem[];
+  /** How many active items there are; the page carries the first 300 (absent from an older server). */
+  catalog_total?: number;
   review_summary: {
     average_rating: number | null;
     review_count: number;
@@ -1423,6 +1452,8 @@ export async function getPublicBusinessPageBySlug(username: string, slug: string
   locations: BusinessLocation[];
   hours: BusinessHours[];
   catalog: PublicCatalogItem[];
+  /** How many active items there are; the page carries the first 300 (absent from an older server). */
+  catalog_total?: number;
   review_summary: {
     average_rating: number | null;
     review_count: number;

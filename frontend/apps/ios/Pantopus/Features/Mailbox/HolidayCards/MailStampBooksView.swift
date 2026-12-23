@@ -191,9 +191,11 @@ struct StampPostageLine: View {
     /// The cards on a list whose photo or greeting goes only with a bought stamp (cards-next Wave 2: past the free
     /// photo cards); 0 for a card without one.
     var mediaCards = 0
+    /// A card by link with no greeting on it: it takes no stamp, whatever is left (`link_free`).
+    var free = false
 
     var body: some View {
-        if let balance = store.balance {
+        if free || store.balance != nil {
             HStack(spacing: Spacing.s3) {
                 if let art = StampArt.image(forDesign: design) {
                     Image(uiImage: art)
@@ -208,9 +210,9 @@ struct StampPostageLine: View {
                         .font(.system(size: 11, weight: .semibold))
                         .tracking(1.3)
                         .foregroundStyle(MailPaper.cardFooter)
-                    Text(count > 1 ? listLine(balance) : line(balance))
+                    Text(words)
                         .font(.system(size: 14))
-                        .foregroundStyle(isShort(balance) ? MailPaper.wax : MailPaper.cardText)
+                        .foregroundStyle(isShort ? MailPaper.wax : MailPaper.cardText)
                         .fixedSize(horizontal: false, vertical: true)
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -225,8 +227,15 @@ struct StampPostageLine: View {
         }
     }
 
-    private func isShort(_ balance: StampBalance) -> Bool {
-        balance.available < count || ((media || mediaCards > 0) && balance.paidRemaining < max(1, boughtForMedia))
+    private var words: String {
+        if free { return "\(HolidayCardWords.linkIsFree) It takes no stamp." }
+        guard let balance = store.balance else { return "" }
+        return count > 1 ? listLine(balance) : line(balance)
+    }
+
+    private var isShort: Bool {
+        guard !free, let balance = store.balance else { return false }
+        return balance.available < count || ((media || mediaCards > 0) && balance.paidRemaining < max(1, boughtForMedia))
     }
 
     /// Of `count`, the cards that spend a bought stamp for their photo or greeting.
@@ -279,8 +288,11 @@ struct StampBooksSheet: View {
     let store: MailStampStore
     /// Opened for a list whose cards need more stamps than are left.
     var short: StampShort?
-    /// Opened for a card's photo or greeting, which go only with a bought stamp.
+    /// Opened for a card's photo or greeting, which go only with a bought stamp, and the line that says so.
     var forMedia = false
+    var mediaLine = HolidayCardMediaRow.needsStampLine
+    /// A card by link needs no stamp (`link_free`), said beside what one sends.
+    var linkFree = false
     /// The words while a thank-you card can be sent (Wave 5); nil: as before.
     var season: StampSeasonWords?
     @Environment(\.dismiss) private var dismiss
@@ -302,7 +314,8 @@ struct StampBooksSheet: View {
                             .foregroundStyle(MailPaper.cardText)
                             .fixedSize(horizontal: false, vertical: true)
                             .accessibilityAddTraits(.isHeader)
-                        Text(season?.lede ?? Self.lede)
+                        Text([season?.lede ?? Self.lede, linkFree ? HolidayCardWords.linkIsFree : nil].compactMap(\.self)
+                            .joined(separator: " "))
                             .font(.system(size: 15))
                             .foregroundStyle(MailPaper.cardTextMuted)
                     }
@@ -324,7 +337,7 @@ struct StampBooksSheet: View {
                         .accessibilityIdentifier("stampBooksShort")
                 }
                 if forMedia {
-                    Text(HolidayCardMediaRow.needsStampLine)
+                    Text(mediaLine)
                         .font(.system(size: 15, weight: .semibold))
                         .foregroundStyle(MailPaper.wax)
                         .fixedSize(horizontal: false, vertical: true)

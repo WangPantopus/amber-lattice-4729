@@ -292,7 +292,7 @@ public final class GigsFeedViewModel {
         isPostingDraft = true
         defer { isPostingDraft = false }
         do {
-            _ = try await api.request(GigsEndpoints.magicPost(body: body), as: MagicPostResponse.self)
+            _ = try await GigAdultAsk.send(GigsEndpoints.magicPost(body: body), api: api, as: MagicPostResponse.self)
             draftQueue.remove(id: draft.id)
             toast = ToastMessage(text: "Draft posted", kind: .success)
             await fetch()

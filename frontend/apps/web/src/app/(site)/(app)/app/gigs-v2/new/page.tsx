@@ -6,7 +6,8 @@ import * as api from '@pantopus/api';
 import { askingAdult } from '@/lib/askingAdult';
 import { getAuthToken } from '@pantopus/api';
 import { GIG_CATEGORIES } from '@pantopus/ui-utils';
-import { PRO_CATEGORIES } from '@pantopus/types';
+import PriceStep, { EMPTY_PRICE, isLicensedCategory, priceFields, priceProblem, type PriceChoice } from '@/components/gigs/PriceStep';
+import { money } from '@/components/gigs/priceWords';
 import LocationPicker, { type SelectedLocation } from '@/components/LocationPicker';
 import { toast } from '@/components/ui/toast-store';
 import type {
@@ -37,22 +38,7 @@ const SCHEDULE_OPTIONS: { value: ScheduleType; label: string; icon: string }[] =
   { value: 'flexible', label: 'Flexible', icon: '🤷' },
 ];
 
-const PAY_PRESETS = [20, 40, 60];
-
-const ENGAGEMENT_LABELS: Record<string, { icon: string; label: string }> = {
-  instant_accept: { icon: '⚡', label: 'Instant Accept' },
-  curated_offers: { icon: '📋', label: 'Offers' },
-  quotes: { icon: '💼', label: 'Quotes' },
-};
-
 const ALL_CATEGORIES = ['General', ...GIG_CATEGORIES];
-
-function inferEngagementMode(category: string, scheduleType: ScheduleType): string {
-  const isPro = PRO_CATEGORIES.some(c => c.toLowerCase() === (category || '').toLowerCase());
-  if (isPro) return 'quotes';
-  if (scheduleType === 'asap') return 'instant_accept';
-  return 'curated_offers';
-}
 
 // ─── Undo Toast ──────────────────────────────────────────────────────
 
@@ -148,10 +134,30 @@ function QuickComposerContent() {
 
   // ── Composer fields ──
   const [text, setText] = useState('');
+  // The words of a request that found nobody ("Post a task" in DispatchPicker), once.
+  useEffect(() => {
+    try {
+      const words = sessionStorage.getItem('task_words');
+      sessionStorage.removeItem('task_words');
+      if (words) setText(words);
+    } catch { /* storage refused: starts empty */ }
+  }, []);
   const [scheduleType, setScheduleType] = useState<ScheduleType>('asap');
   const [scheduledDate, setScheduledDate] = useState('');
-  const [price, setPrice] = useState('');
-  const [openToOffers, setOpenToOffers] = useState(false);
+  const [choice, setChoice] = useState<PriceChoice>(EMPTY_PRICE);
+  // Need now starts when someone accepts it, so it and a later time put each other back.
+  const choosePrice = (next: PriceChoice) => {
+    if (next.way === 'need_now' && choice.way !== 'need_now') setScheduleType('asap');
+    setChoice(next);
+  };
+  const chooseWhen = (when: ScheduleType) => {
+    setScheduleType(when);
+    if (when !== 'asap') setChoice((now) => (now.way === 'need_now' ? { ...now, way: 'set_price' } : now));
+  };
+  const chooseCategory = (next: string) => {
+    setDraftCategory(next);
+    setChoice((now) => (now.way === 'need_now' ? now : { ...now, way: isLicensedCategory(next) ? 'quotes' : 'set_price' }));
+  };
   const [selectedLocation, setSelectedLocation] = useState<SelectedLocation | null>(null);
 
   // ── Templates ──
@@ -199,7 +205,6 @@ function QuickComposerContent() {
   const [draftError, setDraftError] = useState('');
   const [draftResponse, setDraftResponse] = useState<MagicDraftResponse | null>(null);
   const [draftCategory, setDraftCategory] = useState('');
-  const [engagementMode, setEngagementMode] = useState('curated_offers');
   const [showCategoryPicker, setShowCategoryPicker] = useState(false);
 
   // ── Post state ──
@@ -221,14 +226,11 @@ function QuickComposerContent() {
             selectedLocation?.mode === 'address' || selectedLocation?.mode === 'custom'
               ? 'address'
             : selectedLocation?.mode || 'home',
-          ...(price && !openToOffers ? { budget: Number(price) } : {}),
+          ...(choice.way !== 'quotes' && Number(choice.price) > 0 ? { budget: Number(choice.price) } : {}),
         },
       });
       setDraftResponse(response);
-      setDraftCategory(response.draft.category || '');
-      setEngagementMode(
-        inferEngagementMode(response.draft.category, response.draft.schedule_type)
-      );
+      chooseCategory(response.draft.category || '');
     } catch (err: any) {
       setDraftError(err?.message || 'Something went wrong. Try again.');
     } finally {
@@ -245,7 +247,7 @@ function QuickComposerContent() {
   const showLogistics = activeArchetype === 'home_service' || activeArchetype === 'pro_service_quote' || activeArchetype === 'event_shift';
   const showRemote = activeArchetype === 'remote_task';
   const showEvent = activeArchetype === 'event_shift';
-  const showUrgent = scheduleType === 'asap';
+  const showUrgent = choice.way === 'need_now';
 
   const handlePost = async () => {
     if (!draftResponse) return;
@@ -256,6 +258,9 @@ function QuickComposerContent() {
       setPostError('Please select a location before posting.');
       return;
     }
+    const problem = priceProblem(choice);
+    if (problem) { setPostError(problem); return; }
+    const priced = priceFields(choice);
 
     setPosting(true);
     setPostError('');
@@ -268,8 +273,11 @@ function QuickComposerContent() {
         ...(scheduleType === 'scheduled' && scheduledDate
           ? { time_window_start: new Date(scheduledDate).toISOString() }
           : {}),
-        ...(price && !openToOffers ? { budget_fixed: Number(price), pay_type: 'fixed' } : {}),
-        ...(openToOffers ? { pay_type: 'offers' } : {}),
+        pay_type: priced.pay_type,
+        hourly_rate: undefined,
+        budget_fixed: priced.price || undefined,
+        budget_range: undefined,
+        estimated_hours: choice.hours ?? undefined,
       };
 
       // Override archetype if user selected one
@@ -305,11 +313,6 @@ function QuickComposerContent() {
         mergedDraft.is_urgent = true;
       }
 
-      // Determine engagement mode
-      let finalEngagement = engagementMode;
-      if (showProServices) finalEngagement = 'quotes';
-      if (showUrgent) finalEngagement = 'instant_accept';
-
       const result = await askingAdult(() => api.magicTask.magicPost({
         text,
         draft: mergedDraft as any,
@@ -326,7 +329,8 @@ function QuickComposerContent() {
         } : undefined,
         ...(showRemote ? { task_format: 'remote' as const } : {}),
         source_flow: 'magic',
-        engagement_mode: finalEngagement as any,
+        engagement_mode: priced.engagement_mode,
+        ...('hold_payment_method_id' in priced ? { hold_payment_method_id: priced.hold_payment_method_id } : {}),
         ai_confidence: draftResponse.confidence,
       }));
       setPostResult(result);
@@ -343,7 +347,9 @@ function QuickComposerContent() {
     const prefill = JSON.stringify({
       title: draft.title,
       description: draft.description,
-      price: draft.budget_fixed || draft.hourly_rate || '',
+      price: choice.price,
+      way: choice.way,
+      estimated_duration: choice.hours ?? null,
       category: draftCategory,
       tags: draft.tags?.join(',') || '',
       ...(selectedLocation ? {
@@ -363,13 +369,7 @@ function QuickComposerContent() {
 
   const handleTemplateSelect = (t: SmartTemplate) => {
     if (t.template.title) setText(t.template.title);
-    if (t.template.schedule_type) setScheduleType(t.template.schedule_type);
-  };
-
-  const cycleEngagement = () => {
-    const modes = ['instant_accept', 'curated_offers', 'quotes'] as const;
-    const idx = modes.indexOf(engagementMode as any);
-    setEngagementMode(modes[(idx + 1) % modes.length]);
+    if (t.template.schedule_type) chooseWhen(t.template.schedule_type);
   };
 
   const handleUndone = useCallback(() => {
@@ -381,19 +381,8 @@ function QuickComposerContent() {
   }, []);
 
   const draft = draftResponse?.draft;
-  const payLabel = (() => {
-    // User-set price takes priority
-    if (price && !openToOffers) return `$${price}`;
-    if (openToOffers) return 'Open to offers';
-    if (!draft) return '';
-    // AI draft values
-    if (draft.pay_type === 'hourly' && draft.hourly_rate) return `$${draft.hourly_rate}/hr`;
-    if (draft.pay_type === 'fixed' && draft.budget_fixed) return `$${draft.budget_fixed}`;
-    // AI-suggested range
-    if (draft.budget_range) return `$${draft.budget_range.min}–$${draft.budget_range.max}`;
-    return 'Open to offers';
-  })();
-  const engInfo = ENGAGEMENT_LABELS[engagementMode] || ENGAGEMENT_LABELS.curated_offers;
+  const payLabel = choice.way === 'quotes' ? 'Get quotes'
+    : `${Number(choice.price) > 0 ? money(choice.price) : 'No price yet'}${choice.way === 'need_now' ? ' · Need now' : ''}`;
   const scheduleLabel = draft
     ? SCHEDULE_OPTIONS.find(s => s.value === scheduleType)
     : null;
@@ -464,7 +453,7 @@ function QuickComposerContent() {
               {SCHEDULE_OPTIONS.map(opt => (
                 <button
                   key={opt.value}
-                  onClick={() => setScheduleType(opt.value)}
+                  onClick={() => chooseWhen(opt.value)}
                   className={`px-4 py-2 rounded-full text-sm font-medium transition-colors ${
                     scheduleType === opt.value
                       ? 'bg-primary-600 text-white'
@@ -491,47 +480,8 @@ function QuickComposerContent() {
             <LocationPicker value={selectedLocation} onChange={setSelectedLocation} />
           </div>
 
-          {/* Budget (optional) */}
-          <div>
-            <label className="block text-sm font-medium text-app-text-secondary mb-2">
-              Budget <span className="text-gray-400 font-normal">(optional)</span>
-            </label>
-            <div className="flex flex-wrap gap-2 items-center">
-              {PAY_PRESETS.map(amt => (
-                <button
-                  key={amt}
-                  onClick={() => { setPrice(String(amt)); setOpenToOffers(false); }}
-                  className={`px-4 py-2 rounded-full text-sm font-medium transition-colors ${
-                    price === String(amt) && !openToOffers
-                      ? 'bg-primary-600 text-white'
-                      : 'bg-gray-100 text-gray-700 hover:bg-gray-200'
-                  }`}
-                >
-                  ${amt}
-                </button>
-              ))}
-              <input
-                type="number"
-                placeholder="Custom"
-                value={openToOffers ? '' : price}
-                onChange={e => { setPrice(e.target.value); setOpenToOffers(false); }}
-                className="w-24 rounded-full border border-app-border px-3 py-2 text-sm"
-              />
-              <button
-                onClick={() => { setOpenToOffers(!openToOffers); if (!openToOffers) setPrice(''); }}
-                className={`px-4 py-2 rounded-full text-sm font-medium transition-colors ${
-                  openToOffers
-                    ? 'bg-primary-600 text-white'
-                    : 'bg-gray-100 text-gray-700 hover:bg-gray-200'
-                }`}
-              >
-                Open to offers
-              </button>
-            </div>
-            {!price && !openToOffers && (
-              <p className="text-xs text-gray-400 mt-1.5">Leave empty and AI will suggest a price range</p>
-            )}
-          </div>
+          <PriceStep value={choice} onChange={choosePrice} category={draftCategory}
+            latitude={selectedLocation?.latitude} longitude={selectedLocation?.longitude} />
 
           {/* Archetype selection (after draft ready) */}
           {draftResponse && (
@@ -623,8 +573,7 @@ function QuickComposerContent() {
                           <button
                             key={cat}
                             onClick={() => {
-                              setDraftCategory(cat);
-                              setEngagementMode(inferEngagementMode(cat, draft.schedule_type));
+                              chooseCategory(cat);
                               setShowCategoryPicker(false);
                             }}
                             className={`block w-full text-left px-3 py-2 text-sm hover:bg-gray-50 ${
@@ -648,17 +597,6 @@ function QuickComposerContent() {
                     {payLabel}
                   </span>
                 </div>
-
-                {/* Engagement mode */}
-                <button
-                  onClick={cycleEngagement}
-                  className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-sm font-medium bg-primary-50 text-primary-700 border border-primary-200 hover:bg-primary-100 mb-3"
-                >
-                  {engInfo.icon} {engInfo.label}
-                  <svg className="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M8 7h12m0 0l-4-4m4 4l-4 4m0 6H4m0 0l4 4m-4-4l4-4" />
-                  </svg>
-                </button>
 
                 {/* Privacy note */}
                 <div className="flex items-center gap-1.5 pt-3 border-t border-gray-100 text-xs text-gray-500">

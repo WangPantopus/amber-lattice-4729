@@ -130,7 +130,9 @@ private const val GLASS_ALPHA = 0.32f
 /** Block kinds that lead the first tab, right under the tab bar (DECISIONS 11-23, boards 1, 2, 4). */
 private fun ProfileBlock.leads(): Boolean =
     when (this) {
-        // KnownForHidden stands where Known for would be (the owner's row when every line is hidden).
+        // The wall opens the tab; KnownForHidden stands where Known for would be (the owner's row when every line is
+        // hidden).
+        is ProfileBlock.Wall,
         is ProfileBlock.Says,
         is ProfileBlock.KnownFor,
         is ProfileBlock.KnownForHidden,
@@ -147,7 +149,7 @@ private fun ProfilePageTab.keyLines(): ProfileBlock.Lines? =
     }
 
 /** What waits for the owner (notices, "Lines for you", cards left): drawn first on the first tab, under the tab bar. */
-private fun ProfileBlock.waitsForOwner(): Boolean =
+internal fun ProfileBlock.waitsForOwner(): Boolean =
     this is ProfileBlock.Notice || this is ProfileBlock.LinesForYou || this is ProfileBlock.Cards
 
 /** What the page around the blocks needs from today's screen. */

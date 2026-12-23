@@ -24,6 +24,7 @@ import type { BusinessUser, BusinessProfile, BusinessLocation, BusinessHours, Bu
 import { compareHoursRows, formatHoursInterval, PublicBlock } from './PublicBlockRenderer';
 import { EndorsementSummary, EndorsementButton } from '@/components/endorsement';
 import { categoryLabel } from '@/components/discover/constants';
+import { priceLine } from '@/components/businessMap/format';
 import { toast } from '@/components/ui/toast-store';
 import { authPageHref } from '@/lib/auth-utils';
 import ErrorState from '@/components/ui/ErrorState';
@@ -77,6 +78,14 @@ export default function BusinessPublicProfile({ username, currentUser, initialSl
   const [pages, setPages] = useState<BusinessPage[]>(() => (seeded ? initialData.pages || [] : []));
   const [defaultPage, setDefaultPage] = useState<BusinessPage | null>(() => (seeded ? initialData.defaultPage || null : null));
   const [catalog, setCatalog] = useState<CatalogItem[]>(() => (seeded ? initialData.catalog || [] : []));
+  // How many items there are: the page carries the first 300, and "Show more" reads on.
+  const [catalogTotal, setCatalogTotal] = useState<number>(() => (seeded ? initialData.catalog_total || 0 : 0));
+  const readMore = useCallback(async () => {
+    const { items, total } = await api.businesses.getPublicCatalogItems(username, catalog.length);
+    setCatalog((now) => [...now, ...items.filter((item) => !now.some((row) => row.id === item.id))]);
+    // Nothing new came: there is no more to offer, whatever was counted.
+    setCatalogTotal(items.length ? total : 0);
+  }, [username, catalog.length]);
   // Ordering here (Wave D): nothing from an older server, and then the page is as it always was.
   const [commerce, setCommerce] = useState<StorefrontCommerce | null>(() => (seeded ? initialData.commerce || null : null));
   // Its loyalty card and its gift cards (Phase C1), where the server says it has them.
@@ -191,6 +200,7 @@ export default function BusinessPublicProfile({ username, currentUser, initialSl
       setPages(res.pages || []);
       setDefaultPage(res.defaultPage || null);
       setCatalog(res.catalog || []);
+      setCatalogTotal(res.catalog_total || 0);
       setCommerce(res.commerce || null);
       setLoyaltySummary(res.loyalty_summary || null);
       setGiftCardOffer(res.gift_cards || null);
@@ -370,12 +380,7 @@ export default function BusinessPublicProfile({ username, currentUser, initialSl
     tabs.push({ key: 'locations', label: 'Locations & Hours' });
   }
   if (catalog.length > 0) {
-    const catalogLabel = catalog.some((c) => c.kind === 'menu_item')
-      ? 'Menu'
-      : catalog.some((c) => c.kind === 'service')
-      ? 'Services'
-      : 'Catalog';
-    tabs.push({ key: 'catalog', label: catalogLabel });
+    tabs.push({ key: 'catalog', label: catalogLabel(catalog) });
   }
   // Add custom published pages (non-default)
   for (const page of pages) {
@@ -721,7 +726,7 @@ export default function BusinessPublicProfile({ username, currentUser, initialSl
 
         {/* Catalog */}
         {activeTab === 'catalog' && (
-          <CatalogTab catalog={catalog} linkedItemId={linkedItemId} businessId={String(business.id)} signedIn={!!currentUser} canAskQuote={canAskQuote} confirmCanAsk={confirmCanAsk} getSource={inquirySource} />
+          <CatalogTab catalog={catalog} left={Math.max(0, catalogTotal - catalog.length)} onMore={readMore} linkedItemId={linkedItemId} businessId={String(business.id)} signedIn={!!currentUser} canAskQuote={canAskQuote} confirmCanAsk={confirmCanAsk} getSource={inquirySource} />
         )}
 
         {/* Reviews */}
@@ -758,6 +763,15 @@ function OrderingLine({ commerce }: { commerce: StorefrontCommerce }) {
   const now = useStorefront()?.commerce ?? commerce;
   const line = storeLine(now);
   return <p className={`mt-2 text-sm font-medium ${line.open ? 'text-green-700' : 'text-app-text-secondary'}`} data-testid="ordering-line">{line.text}</p>;
+}
+
+
+/** What the tab of everything it sells is called: one service among a shop's products doesn't make them "Services". */
+function catalogLabel(catalog: CatalogItem[]): string {
+  const kinds = new Set<string>(catalog.map((item) => item.kind));
+  if (kinds.has('menu_item')) return 'Menu';
+  if (!kinds.has('product')) return kinds.has('service') ? 'Services' : 'Catalog';
+  return kinds.size === 1 ? 'Products' : 'Products & services';
 }
 
 
@@ -865,7 +879,7 @@ function LocationsHoursTab({ locations, hours, specialHours }: { locations: Busi
 
 /* ─── Catalog Tab ──────────────────────────── */
 
-function CatalogTab({ catalog, linkedItemId = null, businessId, signedIn, canAskQuote, confirmCanAsk, getSource }: { catalog: CatalogItem[]; linkedItemId?: string | null; businessId: string; signedIn: boolean; canAskQuote: boolean; confirmCanAsk: () => Promise<boolean>; getSource?: () => api.InquirySource }) {
+function CatalogTab({ catalog, left = 0, onMore, linkedItemId = null, businessId, signedIn, canAskQuote, confirmCanAsk, getSource }: { catalog: CatalogItem[]; left?: number; onMore?: () => Promise<void>; linkedItemId?: string | null; businessId: string; signedIn: boolean; canAskQuote: boolean; confirmCanAsk: () => Promise<boolean>; getSource?: () => api.InquirySource }) {
   const linkedItem = useRef<HTMLDivElement | null>(null);
   useEffect(() => {
     linkedItem.current?.scrollIntoView({ block: 'center' });
@@ -873,8 +887,20 @@ function CatalogTab({ catalog, linkedItemId = null, businessId, signedIn, canAsk
   // What is sold out is read again while the page is open; until then, and where nobody orders, it is the page's own.
   const store = useStorefront();
   const menu = useMenu(store?.catalog ?? catalog);
-  // Grouped by kind; where people order, by the business's own groups (Breads, Coffee…) when it has them.
-  const byCategory = Boolean(store) && menu.categories.length > 0;
+  const [reading, setReading] = useState(false);
+  const more = async () => {
+    if (!onMore) return;
+    setReading(true);
+    try {
+      await onMore();
+    } catch (e: unknown) {
+      toast.error(e instanceof Error ? e.message : 'We couldn’t load more items. Please try again.');
+    } finally {
+      setReading(false);
+    }
+  };
+  // By the business's own groups (Breads, Coffee…) when it has them, otherwise by kind.
+  const byCategory = menu.categories.length > 0;
   const grouped: Record<string, CatalogItem[]> = {};
   for (const item of menu.shown) {
     const k = byCategory ? item.category_name?.trim() || 'other' : item.kind || 'other';
@@ -889,6 +915,8 @@ function CatalogTab({ catalog, linkedItemId = null, businessId, signedIn, canAsk
     class: 'Classes',
     rental: 'Rentals',
     membership: 'Memberships',
+    event: 'Events',
+    donation: 'Donations',
     other: 'Other',
   };
 
@@ -921,7 +949,7 @@ function CatalogTab({ catalog, linkedItemId = null, businessId, signedIn, canAsk
                     <h4 className="text-sm font-semibold text-app-text">{item.name}</h4>
                     {item.price_cents != null && (
                       <span className="text-sm font-bold text-app-text whitespace-nowrap">
-                        ${(item.price_cents / 100).toFixed(2)}
+                        {priceLine(item.price_cents, item.price_max_cents, item.price_unit, item.currency)}
                       </span>
                     )}
                   </div>
@@ -939,6 +967,12 @@ function CatalogTab({ catalog, linkedItemId = null, businessId, signedIn, canAsk
           </div>
         </div>
       ))}
+      {left > 0 && (
+        <button type="button" onClick={() => void more()} disabled={reading} data-testid="catalog-more"
+          className="w-full rounded-xl border border-app-border bg-app-surface py-3 text-sm font-semibold text-violet-600 hover:bg-app-hover disabled:opacity-60">
+          {reading ? 'Loading…' : `Show more (${left} left)`}
+        </button>
+      )}
     </div>
   );
 }

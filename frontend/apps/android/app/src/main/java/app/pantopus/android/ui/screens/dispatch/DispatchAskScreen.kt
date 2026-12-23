@@ -64,7 +64,8 @@ private val READABLE_WIDTH = 640.dp
 /**
  * "What do you need?" (Track A 2A). [onSent] opens the request's own page in this screen's place; [onOpenLink] opens a
  * server link (the shop's storefront); [onPostAsk] opens the Pulse composer with the server's calm ask (D2-INV-4);
- * [onVerifyHome] opens Place to verify a home when asking needs one.
+ * [onPostTask] opens the task composer with the request's summary, while Open Gigs is on (paid help from people nearby
+ * is Gigs', the founder, 2026-12-23); [onVerifyHome] opens Place to verify a home when asking needs one.
  */
 @Suppress("LongParameterList") // Each door of the ask opens its own screen (the request, a shop, Pulse, selling, a want, Place).
 @Composable
@@ -73,6 +74,7 @@ fun DispatchAskScreen(
     onSent: (dispatchId: String) -> Unit,
     onOpenLink: (String) -> Unit,
     onPostAsk: ((String) -> Unit)?,
+    onPostTask: ((String) -> Unit)? = null,
     /** 2C: "Sell, rent out or give away" and "Looking for something?", for the same Home. */
     onSell: ((homeId: String?) -> Unit)? = null,
     onLookFor: ((homeId: String?) -> Unit)? = null,
@@ -115,7 +117,7 @@ fun DispatchAskScreen(
                     GoodsDoors(onSell?.let { { it(viewModel.homeId) } }, onLookFor?.let { { it(viewModel.homeId) } })
                 } else {
                     AskedLine(ui.prompt, onEdit = viewModel::edit)
-                    AskAnswer(ui, viewModel, onOpenLink, onPostAsk)
+                    AskAnswer(ui, viewModel, onOpenLink, onPostAsk, onPostTask)
                 }
                 ui.error?.let { message ->
                     Text(
@@ -198,6 +200,7 @@ private fun AskAnswer(
     viewModel: DispatchAskViewModel,
     onOpenLink: (String) -> Unit,
     onPostAsk: ((String) -> Unit)?,
+    onPostTask: ((String) -> Unit)?,
 ) {
     val draft = ui.draft ?: return
     val storefront = draft.storefrontHandoff?.takeIf { draft.suggestedRoute == DispatchAskUi.ROUTE_STOREFRONT }
@@ -212,7 +215,13 @@ private fun AskAnswer(
         ui.businesses.isNotEmpty() -> PickerCard(ui, viewModel, asOthers = storefront != null || asksPeople || draft.crewDay != null)
     }
     val fallback = draft.fallback?.text?.takeIf { it.isNotBlank() }
-    if (fallback != null && ui.businesses.isEmpty()) FallbackCard(fallback, onPostAsk)
+    if (fallback != null && ui.businesses.isEmpty()) {
+        // Not for something to buy, nor for work a licence covers: a task like that takes bids only from licensed businesses.
+        val taskFits = draft.licenseRequired != true && draft.suggestedRoute != DispatchAskUi.ROUTE_STOREFRONT
+        // The scrubbed summary, not the words as typed: a task is public.
+        val postTask = onPostTask?.takeIf { taskFits }?.let { open -> { open(draft.dispatch?.scope?.summary.orEmpty()) } }
+        FallbackCard(fallback, onPostAsk, postTask)
+    }
     val offersNothing = listOf(storefront, fallback, draft.crewDay).all { it == null } && ui.businesses.isEmpty()
     if (offersNothing && !asksPeople) {
         // An answer with nothing to offer (a server older than this app's reading): a calm line, never "0 results".
@@ -403,6 +412,7 @@ private fun paidBeforeLine(business: DispatchCandidateDto): String? {
 private fun FallbackCard(
     text: String,
     onPostAsk: ((String) -> Unit)?,
+    onPostTask: (() -> Unit)?,
 ) {
     Column(
         modifier = Modifier.fillMaxWidth().placeSurface().padding(14.dp).testTag("dispatchAsk.fallback"),
@@ -420,6 +430,19 @@ private fun FallbackCard(
                 title = "Post this ask",
                 onClick = { post(text) },
                 modifier = Modifier.fillMaxWidth().testTag("dispatchAsk.fallback.post"),
+            )
+        }
+        onPostTask?.let { post ->
+            Text(
+                "Want to pay someone for it? Post a task and people nearby send offers.",
+                fontSize = 14.sp,
+                color = PantopusColors.appTextSecondary,
+                modifier = Modifier.padding(top = Spacing.s1),
+            )
+            GhostButton(
+                title = "Post a task",
+                onClick = post,
+                modifier = Modifier.fillMaxWidth().testTag("dispatchAsk.fallback.postTask"),
             )
         }
     }

@@ -178,6 +178,9 @@ final class ProfilePageModel {
         content?.header.userId
     }
 
+    /// How many times the page has been read, for what is tried again on each read.
+    private(set) var reads = 0
+
     /// Reads the page. A failed refresh keeps the page on screen; a failed first read hands the screen back.
     func load() async {
         do {
@@ -189,6 +192,7 @@ final class ProfilePageModel {
                 selectedTab = first.key
             }
             state = .loaded(content)
+            reads += 1
             if previewAs == nil, let tab = ProfileOpenTab.take(for: [identifier, page.header.userId, page.header.username]),
                content.tabs.contains(where: { $0.key == tab }) {
                 selectedTab = tab

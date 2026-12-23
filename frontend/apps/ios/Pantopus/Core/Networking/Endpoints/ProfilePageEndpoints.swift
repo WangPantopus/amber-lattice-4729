@@ -472,10 +472,11 @@ public struct ProfileLinksEnabledBody: Encodable, Sendable {
 /// "Cards left for you". For anything waiting for the person in a part not named here, the server sends a `notice`
 /// row that opens it on pantopus.com. `handshake`: the handshake sheet, "Met in person" and your own handshakes.
 /// `distances` (P5.1, board 15): Who sees what's tracks, so the share read sends each part's `choices` and its stored
-/// distance, and Preview as lists the distances. `ask` (P5.3, board 16): Ask the record.
+/// distance, and Preview as lists the distances. `ask` (P5.3, board 16): Ask the record. `wall`: "On Maria's wall" at
+/// the front of the first tab.
 public enum ProfilePageParts {
     public static let header = "X-Pantopus-Profile-Parts"
-    public static let drawn = "pieces, credits, roles, circle, shelf, known_for, doors, handshake, distances, ask"
+    public static let drawn = "pieces, credits, roles, circle, shelf, known_for, doors, handshake, distances, ask, wall"
 
     /// The header for a profile-page request, none for any other.
     public static func headers(for path: String) -> [String: String] {

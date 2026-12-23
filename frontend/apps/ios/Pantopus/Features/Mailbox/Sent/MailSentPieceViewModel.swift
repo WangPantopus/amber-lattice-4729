@@ -113,7 +113,8 @@ final class MailSentPieceViewModel {
             return
         }
         self.cards = cards
-        canSendAnother = cards.postageEnabled ? (cards.stamps?.available ?? 0) > 0 : HolidayCardWords.today(cards) == nil
+        canSendAnother = cards.postageEnabled ? cards.linkFree || (cards.stamps?.available ?? 0) > 0
+            : HolidayCardWords.today(cards) == nil
     }
 
     /// Whether the send flow would keep this picture (or, for the photo card, open its studio), as it decides once it

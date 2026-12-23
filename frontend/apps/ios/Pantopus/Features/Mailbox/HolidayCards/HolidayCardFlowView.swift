@@ -49,6 +49,11 @@ struct HolidayCardFlowView: View {
         viewModel.cards?.postageEnabled == true
     }
 
+    /// The stamps left stand over the steps while a card may need one.
+    private var showsStamps: Bool {
+        postageOn && !viewModel.hidesStamps
+    }
+
     /// The moments the stamps can have moved: each step, a card or list sent, a card taken back.
     private var stampsMoment: String {
         let sent = viewModel.sent?.id ?? "\(viewModel.listResults?.count ?? 0)"
@@ -172,6 +177,8 @@ struct HolidayCardFlowView: View {
                 store: viewModel.stamps,
                 short: viewModel.stampShort,
                 forMedia: viewModel.stampsForMedia,
+                mediaLine: viewModel.linkMediaLine ?? HolidayCardMediaRow.needsStampLine,
+                linkFree: viewModel.cards?.linkFree == true,
                 season: StampSeasonWords(viewModel.cards)
             )
         }
@@ -235,7 +242,7 @@ struct HolidayCardFlowView: View {
                     .accessibilityAddTraits(.isHeader)
                     .accessibilityIdentifier("sendCardTitle")
                 // An iPad's desk: the stamps as a pill beside the dots, as on the web.
-                if padDesk, postageOn, !shelves {
+                if padDesk, showsStamps, !shelves {
                     StampPill(store: viewModel.stamps) { viewModel.showsStampBooks = true }
                         .padding(.trailing, heading.dots == nil ? 14 : 6)
                 }
@@ -248,11 +255,11 @@ struct HolidayCardFlowView: View {
             .padding(.top, Spacing.s2)
             // On an iPad, Back in the window's top-left corner and the dots in its top-right.
             .topBarSpansWindow()
-            if postageOn, !shelves, !padDesk {
+            if showsStamps, !shelves, !padDesk {
                 if WideLayout.mayBeBigScreen {
                     // Over the step's column: the first of two columns, else no wider than a phone's page.
                     let room = column
-                    StampChip(store: viewModel.stamps) { viewModel.showsStampBooks = true }
+                    StampChip(store: viewModel.stamps, linkFree: viewModel.cards?.linkFree == true) { viewModel.showsStampBooks = true }
                         .frame(maxWidth: padRoom == .twoColumns
                             ? max(0, (min(room.width, width - 2 * room.margin) - HolidayCardPad.gap) / 2)
                             : 560)
@@ -260,7 +267,7 @@ struct HolidayCardFlowView: View {
                         .padding(.horizontal, room.margin)
                         .frame(maxWidth: .infinity)
                 } else {
-                    StampChip(store: viewModel.stamps) { viewModel.showsStampBooks = true }
+                    StampChip(store: viewModel.stamps, linkFree: viewModel.cards?.linkFree == true) { viewModel.showsStampBooks = true }
                         .padding(.horizontal, Spacing.s4)
                 }
             }
@@ -518,7 +525,7 @@ struct HolidayCardFlowView: View {
                         .accessibilityIdentifier("sendCardTookBack")
                 }
                 if viewModel.step != .to, let recipient = viewModel.recipient {
-                    if shelves, postageOn {
+                    if shelves, showsStamps {
                         // The card shelves: the stamps left as a chip at the line's end, where the box was.
                         HStack(spacing: Spacing.s2) {
                             toLine(recipient)

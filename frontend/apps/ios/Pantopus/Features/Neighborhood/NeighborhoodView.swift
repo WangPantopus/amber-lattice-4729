@@ -6,9 +6,9 @@
 //  page since the founder's November 7 decision; before that the Nearby tab's
 //  Neighborhood segment): the density window (`NearbyCellsMapCard`), the
 //  meter and "Invite your neighbors", or "Set up a home" before there is one.
-//  The meter controls the local marketplace and tasks preview and preserves
-//  privacy floors. With the Pulse redesign on (launch cut #11), the Pulse
-//  tab's quiet card (`PulseQuietCard`) carries the meter as well.
+//  The meter is a status that preserves privacy floors: the local marketplace
+//  and tasks are open whatever it says. With the Pulse redesign on (launch
+//  cut #11), the Pulse tab's quiet card (`PulseQuietCard`) carries the meter as well.
 //
 
 import SwiftUI
@@ -112,26 +112,21 @@ struct NeighborhoodView: View {
         .padding(.top, Spacing.s10)
     }
 
-    // MARK: - Locked (forming / growing)
+    // MARK: - Forming / growing
 
     private func lockedBody(_ meter: NeighborhoodMeterDTO) -> some View {
         VStack(alignment: .leading, spacing: Spacing.s4) {
             // The window (Wedge v2 §4): alive whatever the meter says.
             if let cells = viewModel.cells { window(cells) }
-            // Launch cuts #3/#4: the meter counts toward the local marketplace
-            // and tasks; with both hidden it goes with them.
+            // Launch cuts #3/#4: with both hidden, the meter goes with them.
             if !Self.launchSurfaces.isEmpty { meterCard(meter) }
             inviteButton
             if !Self.launchSurfaces.isEmpty {
-                Text("Local marketplace and tasks")
+                Text("Near you")
                     .font(.system(size: 16, weight: .bold))
                     .foregroundStyle(Theme.Color.appText)
                     .padding(.top, Spacing.s2)
-                VStack(spacing: Spacing.s3) {
-                    ForEach(Self.launchSurfaces, id: \.title) { surface in
-                        lockedRow(surface)
-                    }
-                }
+                surfaceRows
             }
         }
     }
@@ -146,9 +141,8 @@ struct NeighborhoodView: View {
         let available = LaunchFeatures.beacon ? "Pulse and Beacons are available now." : "Pulse is available now."
         let copy = isForming
             ? "Your area is just forming — be one of the first \(meter.kAnonMin) verified households "
-            + "here. Local marketplace and tasks open at \(meter.threshold). \(available)"
-            : "\(meter.verifiedCount ?? 0) households have verified their address nearby. "
-            + "Local marketplace and tasks open at \(meter.threshold). \(available)"
+            + "here. \(available)"
+            : "\(meter.verifiedCount ?? 0) households have verified their address nearby. \(available)"
 
         return VStack(alignment: .leading, spacing: Spacing.s3) {
             HStack {
@@ -172,7 +166,7 @@ struct NeighborhoodView: View {
             }
             .frame(height: 10)
             .accessibilityElement()
-            .accessibilityLabel("Verified households toward local marketplace and tasks")
+            .accessibilityLabel("Verified households nearby")
             .accessibilityValue("\(countLabel) of \(meter.threshold)")
             Text(copy)
                 .font(.system(size: 13.5))
@@ -206,81 +200,58 @@ struct NeighborhoodView: View {
         .accessibilityIdentifier("nearbyInvite")
     }
 
-    private func lockedRow(_ surface: SurfaceRow) -> some View {
-        HStack(spacing: Spacing.s3) {
-            ZStack {
-                RoundedRectangle(cornerRadius: Radii.md).fill(Theme.Color.appBorder.opacity(0.5))
-                Icon(surface.icon, size: 20, color: Theme.Color.appTextSecondary)
-            }
-            .frame(width: 44, height: 44)
-            VStack(alignment: .leading, spacing: 2) {
-                Text(surface.title)
-                    .font(.system(size: 15, weight: .bold))
-                    .foregroundStyle(Theme.Color.appText)
-                Text(surface.subtitle)
-                    .pantopusTextStyle(.caption)
-                    .foregroundStyle(Theme.Color.appTextSecondary)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-            Spacer()
-            Icon(.lock, size: 16, color: Theme.Color.appTextSecondary)
-                .accessibilityLabel("Locked")
-        }
-        .padding(Spacing.s4)
-        .background(Theme.Color.appSurface)
-        .clipShape(RoundedRectangle(cornerRadius: Radii.lg))
-        .overlay(RoundedRectangle(cornerRadius: Radii.lg).stroke(Theme.Color.appBorder))
-        .opacity(0.85)
-    }
-
     // MARK: - Unlocked
 
     private func unlockedBody(_ meter: NeighborhoodMeterDTO) -> some View {
         VStack(alignment: .leading, spacing: Spacing.s4) {
             if let cells = viewModel.cells { window(cells) }
-            // Launch cuts #3/#4: the "open" banner goes with the surfaces it announces.
+            // Launch cuts #3/#4: the banner goes with the surfaces.
             if !Self.launchSurfaces.isEmpty {
                 HStack(spacing: Spacing.s2) {
                     Icon(.sparkles, size: 16, color: Theme.Color.primaryInk)
-                    Text("Local marketplace and tasks are open — "
-                        + "\(meter.verifiedCount ?? meter.threshold) verified households \(areaSuffix(meter)).")
+                    Text("\(meter.verifiedCount ?? meter.threshold) verified households \(areaSuffix(meter)).")
                         .font(.system(size: 13, weight: .semibold))
                         .foregroundStyle(Theme.Color.primaryInk)
                         .fixedSize(horizontal: false, vertical: true)
                 }
             }
-            VStack(spacing: Spacing.s3) {
-                ForEach(Self.launchSurfaces, id: \.title) { surface in
-                    Button {
-                        onOpenSurface(surface.destination)
-                    } label: {
-                        HStack(spacing: Spacing.s3) {
-                            ZStack {
-                                RoundedRectangle(cornerRadius: Radii.md).fill(Theme.Color.primary600)
-                                Icon(surface.icon, size: 20, color: .white)
-                            }
-                            .frame(width: 44, height: 44)
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text(surface.title)
-                                    .font(.system(size: 15, weight: .bold))
-                                    .foregroundStyle(Theme.Color.appText)
-                                Text(surface.subtitle)
-                                    .pantopusTextStyle(.caption)
-                                    .foregroundStyle(Theme.Color.appTextSecondary)
-                                    .fixedSize(horizontal: false, vertical: true)
-                            }
-                            Spacer()
-                            Icon(.chevronRight, size: 18, color: Theme.Color.appTextSecondary)
+            surfaceRows
+        }
+    }
+
+    /// Tasks and Marketplace, always open: the meter is a status and never gates access (founder decision, September 16).
+    private var surfaceRows: some View {
+        VStack(spacing: Spacing.s3) {
+            ForEach(Self.launchSurfaces, id: \.title) { surface in
+                Button {
+                    onOpenSurface(surface.destination)
+                } label: {
+                    HStack(spacing: Spacing.s3) {
+                        ZStack {
+                            RoundedRectangle(cornerRadius: Radii.md).fill(Theme.Color.primary600)
+                            Icon(surface.icon, size: 20, color: .white)
                         }
-                        .padding(Spacing.s4)
-                        .background(Theme.Color.appSurface)
-                        .clipShape(RoundedRectangle(cornerRadius: Radii.lg))
-                        .overlay(RoundedRectangle(cornerRadius: Radii.lg).stroke(Theme.Color.appBorder))
-                        .pointerCardHover(cornerRadius: Radii.lg)
+                        .frame(width: 44, height: 44)
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(surface.title)
+                                .font(.system(size: 15, weight: .bold))
+                                .foregroundStyle(Theme.Color.appText)
+                            Text(surface.subtitle)
+                                .pantopusTextStyle(.caption)
+                                .foregroundStyle(Theme.Color.appTextSecondary)
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
+                        Spacer()
+                        Icon(.chevronRight, size: 18, color: Theme.Color.appTextSecondary)
                     }
-                    .buttonStyle(.plain)
-                    .accessibilityIdentifier("nearbySurface.\(surface.destination.rawValue)")
+                    .padding(Spacing.s4)
+                    .background(Theme.Color.appSurface)
+                    .clipShape(RoundedRectangle(cornerRadius: Radii.lg))
+                    .overlay(RoundedRectangle(cornerRadius: Radii.lg).stroke(Theme.Color.appBorder))
+                    .pointerCardHover(cornerRadius: Radii.lg)
                 }
+                .buttonStyle(.plain)
+                .accessibilityIdentifier("nearbySurface.\(surface.destination.rawValue)")
             }
         }
     }
