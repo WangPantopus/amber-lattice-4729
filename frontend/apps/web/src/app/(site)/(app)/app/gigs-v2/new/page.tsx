@@ -148,6 +148,14 @@ function QuickComposerContent() {
 
   // ── Composer fields ──
   const [text, setText] = useState('');
+  // The words of a request that found nobody ("Post a task" in DispatchPicker), once.
+  useEffect(() => {
+    try {
+      const words = sessionStorage.getItem('task_words');
+      sessionStorage.removeItem('task_words');
+      if (words) setText(words);
+    } catch { /* storage refused: starts empty */ }
+  }, []);
   const [scheduleType, setScheduleType] = useState<ScheduleType>('asap');
   const [scheduledDate, setScheduledDate] = useState('');
   const [price, setPrice] = useState('');
