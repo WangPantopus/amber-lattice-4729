@@ -51,6 +51,47 @@ The apps show the server's own sentence (`error`) for every refusal above. Offer
 in `backend/jobs/lapseGigOffers.js`. The money steps of a new price are in `backend/services/gigNewPrice.js` and in the
 database (`return_offer_at_agreed_price`), so the offer can never come back at the old price.
 
+## The screens, on the web, iPhone and Android
+
+The same words on all three, inside each app's existing composer and task page. `$40` stands for the task's price; whole
+dollars are shown without cents.
+
+**Posting (the composer's price step).** In this order:
+
+1. "How long will it take?": 30 min · 1 hour · 2 hours · Half a day · Not sure. Sent as `estimated_duration` 0.5, 1, 2 or 4
+   hours; "Not sure" sends none.
+2. Three choices, one selected. **Set a price**: "People say yes to it and you pick." **Need now**: "The first person with a
+   verified home who accepts gets it." **Get quotes**: "Each person names a price. Best for licensed or large work."
+   Set a price is selected first; for a licensed category Get quotes is. The older choices (Hourly, Open to bids, Instant
+   accept, Curated offers) are not shown for a new task. Editing an `open_bids` task keeps what it has.
+3. For the first two, the price, a whole or decimal dollar amount above 0. Under it, once a length is chosen: `source: "local"`:
+   "Neighbors paid $35 to $55 for about an hour." `source: "estimate"`: "Typical: $35 to $55 for about an hour. Our estimate,
+   not prices from your area." Nothing when there is no range. The range never fills in or blocks the price.
+4. For Need now, the card: "$40 will be held on Visa ···· 4242 as soon as someone accepts. If nobody does, nothing is held." with
+   Change, or Add a card, through the app's existing saved cards. Posting waits for a card.
+
+**The task page, for a helper.** On `set_price` the main button is **I'll do it for $40** (`at_posted_price: true`) and a quiet
+**Suggest a different price** below it opens a small form: the price (more than $40), "Why?" (required) and "You can do this
+once. They'll say yes or pass." After a yes: "You said yes to $40. They have until Thu 9:40 PM to pick." After a suggestion:
+"You suggested $55." with the same second line, and **Do it for $40 instead** (saves the posted amount on the same offer).
+Both have **Take it back**. An offer they passed on: "They passed on $55. You can still do it for $40." On `need_now` the one
+button is **Accept for $40**; then "It's yours. $40 is held for you." or, when `paymentHeld` is false, "It's yours, but don't set off
+yet: the payment isn't held. We've asked them to fix it." On `quotes` the existing form reads "Send a quote".
+
+**The task page, for the poster.** The list keeps the server's order. Each row: name, "Verified home" when they have one, "New here"
+or their rating and finished tasks, the distance, and "Yes to $40" or "Suggests $55" with the reason. **Pick** (the existing
+accept and payment step) and **Pass**. Above the list, the earliest `expires_at`: "Pick by Thu 9:40 PM, or the first offer lapses."
+No counter-offer on `set_price`.
+
+**Bigger than described.** The assigned helper, before starting, on `set_price` and `need_now` (and an accepted offer from either): a
+quiet **Bigger than described?** opens a form with the new total, "Why?" and "You can ask once, before you start." While it waits:
+"You asked for $65. Waiting for an answer." with **Take it back**, and Start waits. When they keep the price: "They're keeping it at
+$40. You can do it for that, or leave without a mark against you." with **Leave this task**, which uses the existing
+`worker_release` with the reason "Bigger than described". The poster sees "Sam asks for $65" with the reason, **Agree to $65** and
+**Keep $40**. Agree says first: "We'll release the $40 and ask you to approve $65." It then goes straight into the existing accept
+and payment step for `next.bid_id`. If they leave that step, the offer waits at the top of their list. On 202 the app asks again
+every 2 seconds, up to 10 times.
+
 ## Waiting for the founder
 
 - **The starting ranges** in `backend/config/gigStartingPrices.js` are our estimates and need the founder's yes before
