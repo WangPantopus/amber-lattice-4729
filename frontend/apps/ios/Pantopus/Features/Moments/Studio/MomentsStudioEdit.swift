@@ -16,7 +16,7 @@ import SwiftUI
 
 @Observable
 @MainActor
-final class MomentsStudioEditModel {
+final class MomentsStudioEditModel: Identifiable {
     let moment: MomentDTO
     var caption: String
     var stamps: [MomentStampPlacement]
@@ -181,8 +181,8 @@ struct MomentsStudioEdit: View {
     /// controls the right, as in the Studio (`MomentsStudioDuo`); on a table the picture has the half that stands.
     @State private var duo = MomentsDuoScreen()
 
-    init(moment: MomentDTO, picture: UIImage?, onSaved: @escaping (MomentDTO) -> Void, onClose: @escaping () -> Void) {
-        _model = State(initialValue: MomentsStudioEditModel(moment: moment))
+    init(model: MomentsStudioEditModel, picture: UIImage?, onSaved: @escaping (MomentDTO) -> Void, onClose: @escaping () -> Void) {
+        _model = State(initialValue: model)
         self.picture = picture
         self.onSaved = onSaved
         self.onClose = onClose

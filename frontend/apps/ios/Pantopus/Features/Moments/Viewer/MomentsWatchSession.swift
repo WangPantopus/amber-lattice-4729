@@ -35,6 +35,8 @@ final class MomentsWatchSession: Identifiable {
     var isPaying = false
     /// What its chip sells, being bought over the Moment (Wave D).
     var buying: MomentPurchase?
+    /// The 15-minute edit open over it, with what is changed so far: turning the Duo gives the Moment another screen.
+    var edit: MomentsStudioEditModel?
     /// On a table, the big pause button (board T1): it stays paused until it's tapped again. Off the table it plays on
     /// (the viewer clears it).
     var paused = false
