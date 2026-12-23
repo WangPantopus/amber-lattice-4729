@@ -265,9 +265,32 @@ const hamblenKind = (row) => {
   if (/\b11\b/.test(use)) return positive(row.IMPVAL) ? ['property', null] : ['parcel', null];
   return !use || /^(?:81|83|91|92|93|99)\b/.test(use) ? ['parcel', null] : ['other', null];
 };
+// Williamson's land classes: the state's, after 1025 (00 homes, 10 to 13 farms, forest and open space), and two of its own for condominiums, 1307088 and, taxed as businesses, 1307091. Its parcel type 6 is a unit in one.
+const WILLIAMSON_HOMES = /^(?:1025(?:00|10|11|12|13)|1307088)$/;
+function williamsonKind(row, unit) {
+  if (!positive(row.IMP_VAL)) return ['parcel', null];
+  if (!WILLIAMSON_HOMES.test(String(row.PROP_TYP))) return ['other', null];
+  return String(row.PARCEL_TYP) === '6' ? [unit ? 'unit' : 'property', unit ? 'condo' : null] : ['property', null];
+}
+// "063D B 00700 00001063D" is map 63D, group B, parcel 7.00; the three digits after it are a unit's or an interest's, and the rest repeats the district and the map.
+const williamsonNumber = {
+  columns: ['PARCEL_ID'],
+  of: (row) => {
+    const [, map, group, whole, part, letter, interest] = /^(\d{3}[A-Z ]) ([A-Z ]) (\d{3})(\d{2})([A-Z ])(\d{3})\d{2}\d{3}[A-Z]?$/.exec(row.PARCEL_ID || '') || [];
+    return map ? [map.trim(), group.trim(), `${whole}.${part}`, `${letter.trim()}${interest === '000' ? '' : interest}`].filter(Boolean).join(' ') : null;
+  },
+};
 // Counties whose layers aren't in the shared system's columns. Chester's and Hardin's are on their towns' accounts: Chester's from a table of the county's own, Hardin's with nothing but addresses, whose lots are measured on the map.
 // The Comptroller says any company may use Hardin's parcels; it doesn't keep Chester's, and no limit on use is stated on them or on the county's own pages.
 const OTHERS = severalLayers('tn-counties', [
+  // Williamson (Franklin, Brentwood): the layer the county's own public map draws, with address, living area, appraised values and lot. Its sales have no dates. The Property Assessor's search site bars collecting
+  // from it in bulk, so nothing is read there; the map and its layer state only a disclaimer. The founder decided on December 23, 2026 that the layer may be used.
+  mapped({
+    fips: '47187', state: 'TN', name: 'Williamson County', publisher: 'Williamson County', dataset: 'parcels with assessment data',
+    layer: 'https://services8.arcgis.com/hkhKI6Qq7rjvBjZU/arcgis/rest/services/Parcels/FeatureServer/0', read: { oid: 'FID' }, zones: () => censusZones('370', '371', '372', '384'), areas: '2274', least: 84700,
+    number: williamsonNumber, line: 'ADDRESS', sqft: 'SQFT_ASSES', market: 'TOTAL_MARK', land: 'LAND_MARKE', building: 'IMP_VAL',
+    kind: { columns: ['PROP_TYP', 'PARCEL_TYP', 'IMP_VAL'], of: williamsonKind }, shared: { columns: ['PARCEL_TYP'], of: (row) => String(row.PARCEL_TYP) === '6' },
+  }),
   mapped({
     fips: '47023', state: 'TN', name: 'Chester County', publisher: 'Chester County and the City of Henderson', dataset: 'parcels and assessments',
     layer: 'https://services5.arcgis.com/MIyIwJK6ULSfzkuo/arcgis/rest/services/CHESTER_COUNTY_DATA/FeatureServer/3', zones: () => censusZones('383'), least: 6000, slow: true,
