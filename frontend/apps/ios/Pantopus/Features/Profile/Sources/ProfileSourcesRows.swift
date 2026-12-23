@@ -189,18 +189,21 @@ struct ProfileShelfBlock: View {
 
     private var shelf: some View {
         VStack(alignment: .leading, spacing: 10) {
-            HStack(alignment: .bottom, spacing: 4) {
-                ForEach(objects) { object in
-                    picture(object)
-                        .frame(maxWidth: .infinity, maxHeight: 96, alignment: .bottom)
-                        .accessibilityLabel(object.caption)
+            // The things stand on the board.
+            VStack(spacing: Spacing.s0) {
+                HStack(alignment: .bottom, spacing: 4) {
+                    ForEach(objects) { object in
+                        picture(object)
+                            .frame(maxWidth: .infinity, maxHeight: 96, alignment: .bottom)
+                            .accessibilityLabel(object.caption)
+                    }
                 }
+                .frame(height: 96, alignment: .bottom)
+                RoundedRectangle(cornerRadius: 3)
+                    .fill(Theme.Color.warmAmber.opacity(0.55))
+                    .frame(height: 9)
+                    .accessibilityHidden(true)
             }
-            .frame(height: 96, alignment: .bottom)
-            RoundedRectangle(cornerRadius: 3)
-                .fill(Theme.Color.warmAmber.opacity(0.55))
-                .frame(height: 9)
-                .accessibilityHidden(true)
             // Each caption in its ink, as the web's LineText draws it (the server sends Said: the person's own words).
             HStack(alignment: .top, spacing: 4) {
                 ForEach(Array(objects.enumerated()), id: \.element.id) { index, object in

@@ -43,6 +43,7 @@ const { fanoutUrgentTask } = require('../services/urgentFanoutService');
 const { alertMatchingSavedSearches } = require('../services/savedSearchAlertService');
 const { checkHomePermission } = require('../utils/homePermissions');
 const { hasUsableCoordinates } = require('../services/seederProvisioningService');
+const { adultRefusal } = require('../services/gigEligibility');
 
 // ── Undo window duration (ms) ────────────────────────────────
 const UNDO_WINDOW_MS = 10_000; // 10 seconds
@@ -437,6 +438,9 @@ router.post('/magic-post', verifyToken, validate(magicPostSchema), async (req, r
   if (scheduleError) return res.status(400).json({ error: scheduleError, code: 'INVALID_SCHEDULE' });
 
   try {
+    const refusal = await adultRefusal(userId, 'post a task');
+    if (refusal) return res.status(refusal.status).json(refusal.body);
+
     // ── Proxy posting check ──
     let effectiveUserId = userId;
     let createdBy = userId;

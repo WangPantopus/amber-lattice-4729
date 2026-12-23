@@ -221,7 +221,9 @@ class CardSheetSearch(val sheet: CardSheetList) {
         val top = scored.firstOrNull() ?: return Found(person = who(typed), own = theirs, ownFirst = true)
         val likely = scored.filter { it.match.score >= top.match.score * 0.65 }
         val kinds = likely.mapNotNull { it.entry.kind }.filter { it.kind != CardSheetList.ANY_OCCASION }
-        val person = who(typed, top.match.words)
+        // Someone has died: whoever is named may be the one who did ("my dad passed"), so nobody's name goes along.
+        val mourns = top.entry.kind?.mourns ?: top.entry.later?.mourns ?: false
+        val person = if (mourns) null else who(typed, top.match.words)
         // They said more than its own name ("50th anniversary").
         val saidMore = top.match.full && !top.match.whole
         val later = top.entry.later

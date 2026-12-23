@@ -313,20 +313,21 @@ object MailSentWords {
 
     /**
      * Sent today by the sender's clock: taking it back frees today's card. Never a card passed on (travelling card plan
-     * Part 4), which is free and never the day's card.
+     * Part 4) or one by link that took no stamp (`link_free`), which are free and never the day's card.
      */
     fun sentToday(
         card: SentCard,
         zone: ZoneId,
     ): Boolean =
         card.travel?.passedOn != true &&
+            !card.noStamp &&
             HolidayCardTimes.parse(card.sentAt)?.atZone(zone)?.toLocalDate() == Instant.now().atZone(zone).toLocalDate()
 
-    /** Taking it back gives its stamp back: with stamp books on, and never for a card passed on, which took none. */
+    /** Taking it back gives its stamp back: with stamp books on, and never for a card passed on or by link, which took none. */
     fun stampComesBack(
         card: SentCard,
         postageEnabled: Boolean,
-    ): Boolean = postageEnabled && card.travel?.passedOn != true
+    ): Boolean = postageEnabled && card.travel?.passedOn != true && !card.noStamp
 
     /** A waiting link without a name can come back from the server addressed to "them". */
     fun nameOnEnvelope(card: SentCard): String? =

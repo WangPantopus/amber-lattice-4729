@@ -7,6 +7,12 @@
 //   Boyd (Ashland): the Administrator's parcels of October 2024 on the City of Ashland's account, about half the county, no terms stated, with use, year built and lot (read December 23, 2026)
 //   Meade (Brandenburg): the county's lot lines and 911 addresses as its 911 center posts them, "as is", with address and lot (read December 23, 2026)
 // Values and sales only in Pulaski, and no bedrooms or baths. Simpson's and Meade's name, address lines, city, state and ZIP are the owner's and are never asked for, nor Boyd's taxable value.
+// Read December 23, 2026, after the founder's yes of that day:
+//   Jefferson (Louisville): LOJIC's open data, "in the public domain", free to copy, store and show, credited on the data sources page. Fayette (Lexington): the government's open parcels, with class and lot. Both ask whoever uses them
+//     to answer for claims that come of it, as does McCracken (Paducah), the City of Paducah's county-wide parcels of January 2023
+//   Grayson (Leitchfield): the parcels posted "for Grayson Co 911". Todd (Elkton): those of the regional planning district, "to be used with land use and zoning". Their name and address lines are the owner's and never asked for
+// Campbell (Newport, Fort Thomas) and Pendleton (Falmouth): the parcels on the map server of LINK-GIS, the counties' shared GIS office, which also sells them, at a price on request with no words on their use (read December 23,
+//   2026), with assessed value and lot, and in Campbell use and last sale. Kenton's, on the same server, aren't read: its Administrator sells them under terms of its own. Names, mail and taxable value are never asked for
 
 const { severalLayers } = require('../lib/one-layer.cjs');
 const { mapped } = require('../lib/mapped-layer.cjs');
@@ -33,6 +39,26 @@ const pulaski = (row) => {
 };
 const MEADE = 'https://services1.arcgis.com/ufOeQWjwz5JyJXKQ/arcgis/rest/services/Meade_Co_KY_Addresses_Roads_Lot_Lines_WFL1/FeatureServer/';
 const simpson = (row) => SIMPSON[String(row.ResidenceT ?? '').trim()] || [String(row.Commercial ?? '').trim() ? 'other' : 'property', null, null];
+
+const LOJIC = 'https://gis.lojic.org/maps/rest/services/LojicSolutions/';
+
+const LINK = 'https://maps.linkgis.org/server/rest/services/CC_KC_PCTheme/MapServer/';
+/** Campbell's uses in words. "SINGLE FAMILY RENTAL" and "PUBLIC HOUSING" say who lives there, so they read as the home alone. */
+const CAMPBELL = {
+  'SINGLE FAMILY RESIDENCE': ['property', 'house', 'Single-family home'], 'SINGLE FAMILY RENTAL': ['property', 'house', 'Single-family home'], '2 FAMILY DWELLING': ['building', 'multi_unit', 'Duplex'], '3 FAMILY DWELLING': ['building', 'multi_unit', 'Triplex'], TOWNHOUSE: ['property', 'townhouse', 'Townhouse'],
+  LANDOMINIUM: ['property', 'townhouse', 'Townhouse'], 'MOBILE HOME LAND': ['property', 'mobile_home', 'Manufactured home'], 'SEASONAL HOME/COTTAGE': ['property', 'house', 'Seasonal home'], 'MULTIPLE RESIDENCES': ['property', null, 'Residential'], 'RES WITH MINIMAL COMMERCIAL USE': ['property', null, 'Residential'],
+  'APARTMENTS UNDER 12 UNITS': ['building', 'apartment', 'Apartments'], 'APARTMENT COMPLEX 12 OR MORE UNITS': ['building', 'apartment', 'Apartments'], 'PUBLIC HOUSING': ['property', null, null], 'MIXED USE': ['building', null, null], 'WITH AN OUTBUILDING': ['parcel', null, 'Land with an outbuilding'],
+};
+function campbell(row, unit) {
+  const said = String(row.LAND_USE ?? '').replace(/\s+/g, ' ').trim();
+  if (/^CONDO/.test(said) && !/COMMON/.test(said)) return [...(unit ? ['unit', 'condo'] : ['property', null]), 'Condominium'];
+  return CAMPBELL[said] || (/^VACANT LAND/.test(said) ? ['parcel', null, 'Vacant land'] : [said ? 'other' : 'property', null, null]);
+}
+/** Pendleton's classes: CL10 homes, CL20 farms, CL40 business, CL9x exempt; with nothing built there, land. */
+function pendleton(row) {
+  const said = String(row.CLASS ?? '').trim(); const built = Number(row.Improvemen) > 0;
+  return /^CL[12]0$/.test(said) || !said ? [built ? 'property' : 'parcel', null, built ? { CL10: 'Residential', CL20: 'Farm' }[said] || null : 'Vacant land'] : ['other', null, null];
+}
 
 module.exports = severalLayers('ky-counties', [
   mapped({
@@ -70,5 +96,49 @@ module.exports = severalLayers('ky-counties', [
       layer: `${MEADE}0`, columns: ['FULLADDRES', 'UNIT', 'Post_Comm', 'ZIPCODE', 'ADDTYPE'], line: (row) => row.FULLADDRES, unit: (row) => String(row.UNIT ?? '').replace(/^(?:APT|UNIT|LOT|STE)\.?\s*/i, ''), city: (row) => row.Post_Comm,
       use: (row) => (/^(?:RESIDENTIAL|SINGLE FAMILY|CONST SFD)$/.test(row.ADDTYPE || '') ? 'home' : 'other'), options: { oid: 'OBJECTID_12', where: "ADDTYPE <> 'OUTSIDE COUNTY'" },
     },
+  }),
+  // The largest of the state: its parcels carry a number and a shape, and its addresses the number they belong to. What stands there isn't said.
+  mapped({
+    fips: '21111', state: 'KY', name: 'Jefferson County', publisher: 'LOJIC (Louisville and Jefferson County Information Consortium)', dataset: 'parcels and address points',
+    layer: `${LOJIC}OpenDataPVA/MapServer/1`, read: { outlines: true }, zones: () => censusZones('402', '400', '401'), areas: '2246', least: 284000,
+    number: 'PARCELID',
+    list: {
+      layer: `${LOJIC}OpenDataAddresses/MapServer/0`, columns: ['HOUSENO', 'HAFHOUSE', 'DIR', 'STRNAME', 'TYPE', 'APT', 'ZIPCODE', 'PARCELID'], parcel: (row) => row.PARCELID,
+      line: (row) => [row.HOUSENO, row.HAFHOUSE, row.DIR, row.STRNAME, row.TYPE].map((part) => String(part ?? '').trim()).filter(Boolean).join(' '), unit: (row) => row.APT, zip: (row) => row.ZIPCODE,
+    },
+  }),
+  mapped({
+    fips: '21067', state: 'KY', name: 'Fayette County', publisher: 'Lexington-Fayette Urban County Government and the Fayette County Property Valuation Administrator', dataset: 'parcels',
+    layer: 'https://services1.arcgis.com/Mg7DLdfYcSWIaDnu/arcgis/rest/services/Parcel/FeatureServer/0', zones: () => censusZones('405', '403', '404'), areas: '2246', least: 90000,
+    number: 'PVANUM', line: 'ADDRESS', unit: 'UNIT', acres: 'PVA_ACRE',
+    kind: { columns: ['CLASS'], of: (row) => (/^[RF]$/.test(String(row.CLASS ?? '').trim()) ? ['property', null] : String(row.CLASS ?? '').trim() === 'M' ? ['building', null] : ['other', null]) }, words: { columns: ['CLASS'], of: (row) => ({ R: 'Residential', F: 'Farm' }[String(row.CLASS ?? '').trim()] || null) },
+  }),
+  mapped({
+    fips: '21145', state: 'KY', name: 'McCracken County', publisher: 'City of Paducah and McCracken County', dataset: 'parcels',
+    layer: 'https://services1.arcgis.com/xkOPDyh2DVxtFEGe/arcgis/rest/services/CITY_PARCELS/FeatureServer/0', zones: () => censusZones('420'), areas: '2247', slow: true, least: 23000,
+    number: 'PVA_PIN', line: 'ADDRESS',
+  }),
+  mapped({
+    fips: '21085', state: 'KY', name: 'Grayson County', publisher: 'Grayson County 911', dataset: 'parcels',
+    layer: 'https://services.arcgis.com/1dHtrr85qgmhF0bk/arcgis/rest/services/Parcels/FeatureServer/0', read: { oid: 'OBJECTID_1' }, zones: () => censusZones('427', '421', '401'), least: 12400,
+    number: 'pidn', line: numberLast('location'), drawnAcres: 'acres',
+  }),
+  mapped({
+    fips: '21219', state: 'KY', name: 'Todd County', publisher: 'Todd County and the Pennyrile Area Development District', dataset: 'parcels',
+    layer: 'https://services2.arcgis.com/UAAKLK1ZNmY4DOkd/arcgis/rest/services/Parcels/FeatureServer/6', read: { oid: 'OBJECTID_1' }, zones: () => censusZones('422', '420'), least: 4500,
+    number: 'PARCEL_ID', line: 'LOCATION', drawnAcres: 'ACRES',
+  }),
+  mapped({
+    fips: '21037', state: 'KY', name: 'Campbell County', publisher: 'LINK-GIS and the Campbell County Property Valuation Administrator', dataset: 'parcels',
+    layer: `${LINK}7`, read: { outlines: true, pageSize: 1000 }, zones: () => censusZones('410'), least: 28000,
+    number: 'PIDN', line: ['PROPERTY_LOCATION_NUMBER', 'PROPERTY_LOCATION_STREET', 'PROPERTY_LOCATION_SUFFIX'], zip: 'PROPERTY_LOCATION_ZIP', acres: 'LOT_ACRE', assessed: 'TOTAL_ASSESSMENT', land: 'LAND_VALUE', building: 'IMPROVEMENT_VALUE', valueYear: 'TAX_YEAR',
+    kind: { columns: ['LAND_USE'], of: (row, unit) => campbell(row, unit).slice(0, 2) }, words: { columns: ['LAND_USE'], of: (row) => campbell(row, '')[2] },
+    sale: { price: 'SALE_PRICE', date: 'SALE_DATE', good: { columns: ['SALES_CODE_NAME'], of: (row) => /^(?:GOOD SALE|FMV DOC|NEW CONSTRUCTION)/.test(row.SALES_CODE_NAME || '') } },
+  }),
+  mapped({
+    fips: '21191', state: 'KY', name: 'Pendleton County', publisher: 'LINK-GIS and the Pendleton County Property Valuation Administrator', dataset: 'parcels',
+    layer: `${LINK}18`, read: { outlines: true, pageSize: 1000 }, zones: () => censusZones('410', '403'), least: 5500,
+    number: 'PARCEL_ID', line: 'LOC_ADDRESS', acres: 'ACRES', assessed: { columns: ['Land', 'Improvemen'], of: (row) => (Number(row.Land) || 0) + (Number(row.Improvemen) || 0) || null }, land: 'Land', building: 'Improvemen',
+    kind: { columns: ['CLASS', 'Improvemen'], of: (row) => pendleton(row).slice(0, 2) }, words: { columns: ['CLASS', 'Improvemen'], of: (row) => pendleton(row)[2] },
   }),
 ]);

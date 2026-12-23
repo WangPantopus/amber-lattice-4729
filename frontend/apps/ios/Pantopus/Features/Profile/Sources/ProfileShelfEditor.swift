@@ -110,6 +110,7 @@ final class ProfileShelfEditorModel {
             items[index].fileId = answer.file.id
             items[index].pictureURL = URL(string: answer.file.url)
             items[index].uploading = false
+            if problem == Self.waiting, !items.contains(where: \.uploading) { problem = nil }
         } catch {
             items.removeAll { $0.id == key }
             problem = ProfilePieceEditorModel.sentence(error, otherwise: "Couldn't add that picture. Try another one.")
@@ -146,10 +147,13 @@ final class ProfileShelfEditorModel {
         }
     }
 
+    /// Said when Save comes before the pictures are in, and taken back once they are.
+    private static let waiting = "Wait for the pictures to finish adding."
+
     /// Saves the whole shelf; the id of the first thing left without words when there is one.
     func save() async -> (saved: Bool, missing: String?) {
         if items.contains(where: \.uploading) {
-            problem = "Wait for the pictures to finish adding."
+            problem = Self.waiting
             return (false, nil)
         }
         if let empty = items.first(where: { $0.caption.trimmingCharacters(in: .whitespaces).isEmpty }) {

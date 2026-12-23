@@ -16,7 +16,8 @@ import { cardPicture, longDay } from './cardArt';
 import CardDay from './CardDay';
 import { cardHand } from './cardFont';
 import { PaperFront } from './CardPaper';
-import { dayOpensHere, dayWords, occasionAnswers, occasionWords, QUIET_CARD } from './cardOccasions';
+import { dayWords, occasionAnswers, occasionWords, QUIET_CARD } from './cardOccasions';
+import { useBeforeDay } from './dayClock';
 import CardAway from './CardAway';
 import { backIn } from './cardSearch';
 import CardTable, { preloadTable, type TableCard } from './CardTable';
@@ -41,13 +42,6 @@ const tableCardOf = (occasion: PublicOccasion, design: OccasionDesign): TableCar
   year: occasion.year, sealed: false, credit: design.credit ?? null,
   kind: occasion.kind as CardKind, name: occasion.name, strip: occasion.strip, ...(occasion.envelope ? { envelope: occasion.envelope } : {}),
 });
-
-/** Whether its day hasn't come by this browser's clock; what the server took it to be until the page is up. */
-function useBeforeDay(day: string | null, hour: number, server: boolean): boolean {
-  const [before, setBefore] = useState(server);
-  useEffect(() => { setBefore(day !== null && Date.now() < dayOpensHere(day, hour)); }, [day, hour]);
-  return before;
-}
 
 /** "See how it opens": the page its reader gets, with someone else's card in it, then the card on the table. */
 function OccasionSample({ occasion, table, mailedOn, onWrite, onClose }: { occasion: PublicOccasion; table: TableCard; mailedOn: string; onWrite: () => void; onClose: () => void }) {

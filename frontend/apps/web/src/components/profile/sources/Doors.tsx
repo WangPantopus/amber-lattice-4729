@@ -266,11 +266,14 @@ export function CardsForYou({ title, cards, onChanged }: { title: string; cards:
             <li key={c.id} className={`${card} px-5 py-4 flex flex-col gap-3`}>
               <div className="flex items-center gap-3">
                 <CircleFace person={{ name: c.from?.name ?? null, user_id: c.from?.user_id ?? null, portrait_url: c.from?.portrait_url ?? null, did: null, ink: 'seen' }} size={44} />
-                <div className="min-w-0 flex-1">
-                  <p className="text-[1rem] leading-5 font-semibold text-app [overflow-wrap:anywhere]">{name}</p>
-                  {c.from?.seen_as ? <p className="text-[0.8125rem] leading-[1.125rem] text-app-secondary [overflow-wrap:anywhere]">{c.from.seen_as}</p> : null}
+                {/* The day goes under the name where large text leaves no room beside it. */}
+                <div className="min-w-0 flex-1 flex flex-wrap items-center gap-x-3 gap-y-0.5">
+                  <div className="min-w-0 grow basis-[6.5rem]">
+                    <p className="text-[1rem] leading-5 font-semibold text-app [overflow-wrap:anywhere]">{name}</p>
+                    {c.from?.seen_as ? <p className="text-[0.8125rem] leading-[1.125rem] text-app-secondary [overflow-wrap:anywhere]">{c.from.seen_as}</p> : null}
+                  </div>
+                  {c.left_at ? <span className="text-xs text-app-muted">{dayText(c.left_at)}</span> : null}
                 </div>
-                {c.left_at ? <span className="shrink-0 text-xs text-app-muted">{dayText(c.left_at)}</span> : null}
               </div>
               {/* The visitor's own words, in quotes under their name: never Pantopus speaking. */}
               {c.text ? <p className="font-serif italic text-[1.0625rem] leading-6 text-app [overflow-wrap:anywhere]">“{c.text}”</p> : null}

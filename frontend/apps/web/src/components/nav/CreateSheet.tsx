@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import dynamic from 'next/dynamic';
 import { usePathname, useRouter } from 'next/navigation';
-import { ArrowLeft, CalendarPlus, Camera, ChevronRight, Mail, Megaphone, Sparkles, Store, X, type LucideIcon } from 'lucide-react';
+import { ArrowLeft, Briefcase, CalendarPlus, Camera, ChevronRight, Mail, Megaphone, Sparkles, Store, X, type LucideIcon } from 'lucide-react';
 import BottomSheet from '@/components/ui/BottomSheet';
 import { openFeedComposer, openPulseStudio } from '@/lib/feedComposerEvents';
 import { useMomentsAccess } from '@/components/moments/useMomentsAccess';
@@ -12,6 +12,7 @@ import { useFeatureFlagState } from '@/hooks/useFeatureFlag';
 import { useDispatchOn } from '@/lib/dispatch';
 import { useCardSheet } from '@/components/mailbox/cards/cardDoors';
 import { doorwayHref } from '@/lib/doorway';
+import { launchFeatures } from '@/lib/featureFlags';
 import { pickBusiness, useMyBusinessList } from './ownerBusinesses';
 
 const WhatDoYouNeed = dynamic(() => import('@/components/dispatch/WhatDoYouNeed'), { ssr: false });
@@ -19,7 +20,8 @@ const WhatDoYouNeed = dynamic(() => import('@/components/dispatch/WhatDoYouNeed'
 // "Create or ask" (navigation simplification, spec 2.1): one sheet with the things a person can start, each only
 // while its feature is on for them, opened by `+` on Today and Pulse, Today's "Post" pill and the menu's "Post or ask".
 // Every tile opens a flow that already exists: the Pulse composer, the Moment composer (the new Pulse's Studio while
-// "Pulse, reinvented" is on), a new Plan, a card for any occasion (founder, 2026-12-23: the sheet, /cards), and "What do you
+// "Pulse, reinvented" is on), a new Plan, a card for any occasion (founder, 2026-12-23: the sheet, /cards), a task
+// for people nearby to bid on (while `open_gigs` is on), and "What do you
 // need?" (the business search while dispatch is off).
 
 export const CREATE_SHEET_OPEN_EVENT = 'pantopus:create-sheet-open';
@@ -94,6 +96,7 @@ function Sheet({ onClose }: { onClose: () => void }) {
               {momentsOn && <Tile icon={Camera} label="Post a Moment" sub="Share a live photo or short clip" tone="bg-teal-50 text-teal-700 dark:bg-teal-900/30 dark:text-teal-300" onClick={postMoment} testId="create-moment" />}
               {plansOn && <Tile icon={CalendarPlus} label="Start a Plan" sub="Invite people to a dinner, game, or event" tone="bg-amber-50 text-amber-700 dark:bg-amber-900/30 dark:text-amber-300" onClick={() => go('/app/plans/new')} testId="create-plan" />}
               {cards && <Tile icon={Mail} label="Send a card" sub="A birthday, a thank-you, or your own words" tone="bg-rose-50 text-rose-700 dark:bg-rose-900/30 dark:text-rose-300" onClick={() => go('/cards')} testId="create-card" />}
+              {launchFeatures.openGigs && <Tile icon={Briefcase} label="Post a task" sub="Say what you need and get offers" tone="bg-green-50 text-green-700 dark:bg-green-900/30 dark:text-green-300" onClick={() => go('/app/gigs-v2/new')} testId="create-task" />}
               <Tile icon={Sparkles} label="Find help or quotes" sub={dispatchOn && !askGone ? 'Ask Pantopus to match local pros or helpers' : 'Search local pros and businesses'} tone="bg-violet-50 text-violet-700 dark:bg-violet-900/30 dark:text-violet-300" onClick={findHelp} testId="create-find-help" />
             </div>
             {business && (

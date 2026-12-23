@@ -2,6 +2,7 @@
 
 import {
   createContext,
+  startTransition,
   useContext,
   useEffect,
   useMemo,
@@ -85,7 +86,9 @@ export function BadgeProvider({ children }: { children: ReactNode }) {
   const [counts, setCounts] = useState<BadgeCounts>(defaultCounts);
   // The Mail tab's count, from MailUnreadReader (rendered below while Mailbox is on).
   const [mail, setMail] = useState({ unreadMail: 0, mailKnown: false });
-  const takeMail = useCallback((unreadMail: number, mailKnown: boolean) => setMail({ unreadMail, mailKnown }), []);
+  // Counts that arrive on their own are transitions, as the socket is (SocketContext): one that came before the page's
+  // scripts made React throw away the page the server drew.
+  const takeMail = useCallback((unreadMail: number, mailKnown: boolean) => startTransition(() => setMail({ unreadMail, mailKnown })), []);
   const socketNotifications = useRef<number | null>(null);
   // When this session's last full badge read succeeded, and the notification
   // total it saw. The socket's own badge:update on connect carries the same
@@ -120,7 +123,7 @@ export function BadgeProvider({ children }: { children: ReactNode }) {
         const value = notifRes.value as { count?: number; total?: number };
         polledNotifications.current = Number(value.total ?? value.count) || 0;
       }
-      setCounts((previous) => {
+      startTransition(() => setCounts((previous) => {
         const next = { ...previous };
         if (notifRes.status === 'fulfilled' && notifRes.value) {
           const value = notifRes.value as { count?: number; total?: number; byContext?: { personal?: number; audience?: number; platform?: number } };
@@ -137,7 +140,7 @@ export function BadgeProvider({ children }: { children: ReactNode }) {
         }
         if (offersRes.status === 'fulfilled' && Array.isArray(offersRes.value?.offers)) next.pendingOffers = offersRes.value.offers.filter((offer: { status?: string }) => offer.status === 'pending').length;
         return next;
-      });
+      }));
       return succeeded;
     })().finally(() => { if (pollInFlight.current?.promise === promise) pollInFlight.current = null; });
     pollInFlight.current = { marker, promise };
@@ -158,13 +161,13 @@ export function BadgeProvider({ children }: { children: ReactNode }) {
             count?: number; total?: number; byContext?: { personal?: number; audience?: number; platform?: number };
           };
           if (!active.current || marker !== api.authSessionMarker() || !value) return;
-          if (!notificationAgain.current) setCounts((previous) => ({ ...previous,
+          if (!notificationAgain.current) startTransition(() => setCounts((previous) => ({ ...previous,
             notifications: Number(value.total ?? value.count ?? previous.notifications) || 0,
             notificationsByContext: value.byContext ? {
               personal: Number(value.byContext.personal ?? 0) || 0,
               audience: Number(value.byContext.audience ?? 0) || 0,
               platform: Number(value.byContext.platform ?? 0) || 0,
-            } : previous.notificationsByContext }));
+            } : previous.notificationsByContext })));
         } catch { /* The next foreground or badge signal retries. */ }
       } while (notificationAgain.current && navigator.onLine && document.visibilityState === 'visible' && marker === api.authSessionMarker());
     })().finally(() => { if (notificationInFlight.current === promise) notificationInFlight.current = null; });
@@ -223,12 +226,12 @@ export function BadgeProvider({ children }: { children: ReactNode }) {
           if (!repeatsRead) void refreshNotificationContexts();
         }
       }
-      setCounts((prev) => ({
+      startTransition(() => setCounts((prev) => ({
         ...prev,
         unreadMessages: Number(data?.unmutedUnreadMessages ?? data?.unreadMessages ?? prev.unreadMessages) || 0,
         totalMessages: Number(data?.totalMessages ?? prev.totalMessages) || 0,
         pendingOffers: Number(data?.pendingOffers ?? prev.pendingOffers) || 0,
-      }));
+      })));
     };
 
     socket.on('badge:update', handleBadgeUpdate);

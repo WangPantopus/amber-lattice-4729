@@ -2,9 +2,8 @@
 //  ProfilePageModel.swift
 //  Pantopus
 //
-//  Reads the profile with sources (CONTRACT.md v1) beside today's profile read, so the page's first call is no
-//  slower than today's (SPEC 4.13). Anything but a page (the server's switch off, an older server, an error) leaves
-//  the profile screen exactly as it is today: the app never draws half of the new page.
+//  Reads the profile with sources (CONTRACT.md v1) beside today's profile read (SPEC 4.13). Anything but a page (the
+//  server's switch off, an older server, an error) leaves the profile screen as it is today, never half of the new page.
 //
 
 import Foundation
@@ -32,7 +31,7 @@ struct ProfileSourcesContent: Equatable {
         rings = ProfileRings(from: raw.from, now: raw.now, lanes: [.home: raw.home, .work: raw.work, .others: raw.others])
         let owner = page.view == "owner"
         let firstName = page.header.firstName
-        tabs = page.tabs.compactMap { tab in
+        var shown: [ProfileSourcesTab] = page.tabs.compactMap { tab in
             // The owner's Work stays even when empty: it is where "Add a piece" and the offered jobs are (SPEC 2A).
             guard let key = ProfileSourcesTab.Key(rawValue: tab.key), !tab.blocks.isEmpty || (owner && key == .work) else {
                 return nil
@@ -40,6 +39,11 @@ struct ProfileSourcesContent: Equatable {
             let blocks = owner && key == .person ? Self.withOwnShelfAndDoors(tab.blocks, firstName: firstName) : tab.blocks
             return ProfileSourcesTab(key: key, title: tab.title, blocks: blocks)
         }
+        // The server leaves out an empty Work; your own page keeps the tab, or there'd be nowhere to add the first piece.
+        if owner, !shown.isEmpty, !shown.contains(where: { $0.key == .work }) {
+            shown.insert(ProfileSourcesTab(key: .work, title: "Work", blocks: []), at: 1)
+        }
+        tabs = shown
     }
 
     /// The tab a link names, when it was sent.
@@ -108,8 +112,7 @@ final class ProfilePageModel {
     /// The piece opened from Work.
     private(set) var openedPiece: ProfilePieceReadDTO?
     var openingPieceId: String?
-    /// The owner's pieces with the jobs and plans offered (`GET /me/pieces`); nil for anyone else, or on a server
-    /// without it (the owner then keeps phase 1's "Add or remove pieces").
+    /// The owner's pieces with the jobs and plans offered (`GET /me/pieces`); nil for anyone else, or an older server.
     private(set) var ownerPieces: ProfileMyPiecesDTO?
     /// "Asked of you" on your own Work (P2.5); nil for anyone else or while the server's ties are off.
     private(set) var asks: [ProfileAskDTO]?
@@ -189,8 +192,7 @@ final class ProfilePageModel {
             if previewAs == nil, let tab = ProfileOpenTab.take(for: [identifier, page.header.userId, page.header.username]),
                content.tabs.contains(where: { $0.key == tab }) {
                 selectedTab = tab
-                // The first tab starts at the top of the page (its opening run and any notice sit above the tabs);
-                // Work and Record are below them.
+                // The first tab starts at the top of the page; Work and Record are below its opening run.
                 scrollsToTabs = tab != .person
             }
             if previewAs == nil { watchPage() }
@@ -288,8 +290,7 @@ final class ProfilePageModel {
         await load()
     }
 
-    /// Opens a piece from Work; nil when it isn't there for this viewer (the sheet closes). `owner` when the piece
-    /// is another person's (one this person signed, "With Maria").
+    /// Opens a piece from Work; nil when it isn't there for this viewer. `owner`: another person's ("With Maria").
     func open(pieceId: String, owner: String? = nil, ownerName: String? = nil) async {
         openingPieceId = pieceId
         openedPieceOwner = owner

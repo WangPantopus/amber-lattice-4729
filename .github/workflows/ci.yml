@@ -91,7 +91,7 @@ jobs:
               - 'frontend/tsconfig.base.json'
               # Web tests read the native color tokens and run the association-file generator.
               - 'frontend/apps/ios/Pantopus/Resources/Assets.xcassets/Colors/{Neutral,Semantic,Identity}/**'
-              - 'frontend/apps/android/app/src/main/java/app/pantopus/android/ui/theme/Color.kt'
+              - 'frontend/apps/android/data/src/main/java/app/pantopus/android/ui/theme/Color.kt'
               - 'tools/gen-association-files.mjs'
               - 'package.json'
               - 'pnpm-lock.yaml'

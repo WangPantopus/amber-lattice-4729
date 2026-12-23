@@ -32,11 +32,14 @@ Everything below is merged into `dev`. **None of it is in production.** The prom
 | [#6907](https://github.com/WangPantopus/amber-lattice-4729/pull/6907), [#6909](https://github.com/WangPantopus/amber-lattice-4729/pull/6909), [#6910](https://github.com/WangPantopus/amber-lattice-4729/pull/6910), [#6915](https://github.com/WangPantopus/amber-lattice-4729/pull/6915) | The sheet on the website: real cards first, a stamp for the rest, a box that finds a card; the ways in from Mail, search, the homepage and the assistant; what people looked for and didn't find |
 | [#6917](https://github.com/WangPantopus/amber-lattice-4729/pull/6917), [#6921](https://github.com/WangPantopus/amber-lattice-4729/pull/6921) | The sheet in the iPhone and Android apps |
 | [#6922](https://github.com/WangPantopus/amber-lattice-4729/pull/6922) | A card is whole on an iPad held upright |
+| [#6925](https://github.com/WangPantopus/amber-lattice-4729/pull/6925), [#6927](https://github.com/WangPantopus/amber-lattice-4729/pull/6927), [#6928](https://github.com/WangPantopus/amber-lattice-4729/pull/6928) | "Send a card" under +, on the website and both phones; a day's cards come down when it's over; "New home" and "Congratulations" |
+| [#6926](https://github.com/WangPantopus/amber-lattice-4729/pull/6926) | A sympathy card |
 
 | Kind of card | Website | iPhone and Android |
 |---|---|---|
 | Christmas | 122 pictures, no account needed | Yes, signed in |
-| New Year, birthday, thank-you, "We've moved", Valentine's, and one for any occasion in the sender's own words | Each on its own page, sent by link | The same pages, inside the app, in builds from December 23 on |
+| New Year, birthday, thank-you, "We've moved", Valentine's, sympathy, and one for any occasion in the sender's own words | Each on its own page, sent by link | The same pages, inside the app, in builds from December 23 on |
+| [The red envelope](../red-envelope-2026-12-23/README.md) for Lunar New Year | Built, and off in production until its words have been read by people who speak them | The same page |
 | Every other kind | The search knows it, and offers the card for any occasion with its name written under the picture | The same |
 
 A stamp, a front, a few beginnings and a way of opening are already drawn and written for 40 kinds. They are drafts, kept outside the repository ("What isn't here", below).

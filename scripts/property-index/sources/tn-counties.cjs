@@ -259,6 +259,7 @@ function montgomeryKind(row) {
   return /RESIDENTIAL UNITS/.test(type) ? ['building', null] : ['other', null];
 }
 // Land use 11 is "household units", alone or beside a farm's 81 or idle land's 91.
+const dyerKind = (row, unit) => kindOf(String(row.IMPTYPE ?? '').trim(), unit, { vacant: !positive(row.BLDGS), mobile: positive(row.NUM_MH), built: positive(row.IMPVAL), landClass: String(row.PROPTYPE ?? '').trim() });
 const hamblenKind = (row) => {
   const use = word(row.LANDUSE) || '';
   if (/\b11\b/.test(use)) return positive(row.IMPVAL) ? ['property', null] : ['parcel', null];
@@ -299,6 +300,14 @@ const OTHERS = severalLayers('tn-counties', [
     layer: 'https://services.mh-gis.com/server/rest/services/ParcelPublishing/Parcels/FeatureServer/0', zones: () => censusZones('377', '378'), least: 23900,
     number: 'GISLINK', id: 'GISLINK', line: { columns: ['ST_NUM', 'STREET'], of: (row) => siteLine(row) || '' }, market: 'APPRAISAL', land: 'LANDVAL', building: 'IMPVAL', acres: 'CAMADEEDAC', drawnAcres: 'CALC_ACRE', year: 'YRBLT', stories: 'STORIES',
     kind: { columns: ['LANDUSE'], of: hamblenKind },
+  }),
+  // Dyer (Dyersburg): the county's parcels in the state's shared system, as the City of Dyersburg posts them. The city's terms have a reader hold it harmless, which the founder accepted on December 23, 2026.
+  mapped({
+    fips: '47045', state: 'TN', name: 'Dyer County', publisher: 'Dyer County and the City of Dyersburg', dataset: 'parcels and assessments',
+    layer: 'https://services9.arcgis.com/VMOLE8yZydgJ7F44/arcgis/rest/services/OpenGov/FeatureServer/2', read: { oid: 'FID' }, zones: () => censusZones('380', '382', '383'), least: 13000,
+    number: 'GISLINK', id: 'PARCELID', line: { columns: ['ST_NUM', 'STREET'], of: (row) => siteLine(row) || '' }, market: 'APPRAISAL', land: 'LANDVAL', building: 'IMPVAL', drawnAcres: 'CALC_ACRE', year: 'YRBLT', effective: 'EFFYRBLT', sqft: 'SFLA', stories: 'STORIES',
+    kind: { columns: ['IMPTYPE', 'BLDGS', 'NUM_MH', 'IMPVAL', 'PROPTYPE'], of: dyerKind }, words: { columns: ['IMPTYPE', 'BLDGS', 'NUM_MH', 'IMPVAL', 'PROPTYPE'], of: (row) => { const [kind, home] = dyerKind(row, ''); return USES[home] || (kind === 'parcel' ? 'Vacant land' : null); } },
+    sale: { price: 'PRICE', date: 'SALEDATE', deed: 'DEEDBKPG', good: { columns: ['AR', 'VI'], of: (row) => row.AR === 'A' && row.VI === 'I' } },
   }),
 ]);
 

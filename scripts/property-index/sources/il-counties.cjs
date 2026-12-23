@@ -21,6 +21,16 @@
 //   McDonough (Macomb) and Hancock (Carthage): the counties' parcels as Western Illinois University's GIS Center keeps them for the counties' public maps, "for reference purposes only" (read December 23, 2026)
 // Address, class (not Madison, McLean or Morgan) and lot; assessed values, a third of market value by law, in most; the last sale in seven; year built and size in Coles, Marion and part of Effingham.
 // No bedrooms or baths. Owner, mailing, exemption and owner-occupancy columns are never asked for.
+// Read December 23, 2026:
+//   Lee (Dixon): the county GIS's own map server, whose data "is available to everyone at no cost", with class, assessed value, last sale and lot. Columns ending in flg say who has an exemption and are never asked for
+//   Marshall (Lacon): the parcels of the county's official map, with class and lot; its website's terms speak of the website, which the founder said that day may be read so
+//   Monroe (Waterloo, Columbia): the county's own parcels of February 2026, no terms stated on them, with class and lot (read December 23, 2026). It also sells data, with a disclaimer to sign
+//   Greene (Carrollton, White Hall, Roodhouse): the county's parcels as Western Illinois University's GIS Center posts them for the counties' 911 board, no terms stated, with class and lot (read December 23, 2026)
+//   Vermilion (Danville): the "Tax Parcels (Public)" the City of Danville posts, over half the county, no terms stated, with class and lot (read December 23, 2026)
+
+//   Sangamon (Springfield, Chatham, Rochester): the county GIS's own map server: its parcels, and the address points it keeps for permits, with class and lot (read December 23, 2026). Its entry for the parcels is a disclaimer ("no
+//     liability whatsoever associated with the use or misuse of this data") that ends "All Rights Reserved"; the founder said that day to use it. Its download page wants a sign-in and isn't used. The class comes from a table of tax year
+//     2022, older than the parcels and addresses. The same table has owners, billing, mortgage, exemption and tax sale columns, and none is ever asked for
 
 const path = require('node:path');
 const { word } = require('../lib/values.cjs');
@@ -60,6 +70,22 @@ const HOSTED = 'services.arcgis.com/4YineAQdtmx0tv46/arcgis/rest/services';
 const MCLEAN = 'https://www.mcgisweb.org/mcgc/rest/services/OpenData/';
 
 let addresses = null;
+/** Lee's columns, each under its table's name. */
+const LEE = (name) => `dbo_gis_data_${name}`;
+
+const SANGAMON = 'https://sangis.co.sangamon.il.us/server/rest/services/';
+const [SANG_LOT, SANG_2022] = [(name) => `SOA.SANGIS.Parcel_Poly.${name}`, (name) => `SOA.SANGIS.Reg_ptinfo.${name}`];
+const sangClass = (row) => String(row[SANG_2022('ClassCode')] ?? '').trim();
+/** Sangamon's class of 2022: the 40s homes, 11 a farm's homestead, 60 and the 80s business. A lot that was vacant then has an address now, or it isn't here, and 95 isn't explained: what stands there isn't said. */
+const sangamon = (row) => {
+  const said = sangClass(row);
+  if (/^4\d$/.test(said)) return ['property', null, 'Residential'];
+  if (said === '11') return ['property', null, 'Farm'];
+  return /^(?:6|8)\d$/.test(said) ? ['other', null, said[0] === '6' ? 'Commercial' : 'Industrial'] : ['property', null, null];
+};
+const joined = (...parts) => parts.map((part) => String(part ?? '').trim()).filter(Boolean).join(' ');
+const FRACTION = /^\d\/\d$/;
+
 module.exports = severalLayers('il-counties', [
   {
     fips: '17111', state: 'IL', name: 'McHenry County', publisher: 'McHenry County', dataset: 'tax parcels',
@@ -263,5 +289,30 @@ module.exports = severalLayers('il-counties', [
   // Its four values have only numbers for names: by class, the first two are land (homes', then farms'), the last two what's built on each.
   county('17039', 'De Witt', `${HOSTED}/Parcel_DeWittIL/FeatureServer/0`, {
     read: { oid: 'ObjectId', where: 'UseCode <> 21' }, code: 'UseCode', land: ['ValuationSlot1', 'ValuationSlot2'], building: ['ValuationSlot3', 'ValuationSlot4'], least: 6200, number: 'ParcelNumber', ...wholeAddress('SiteAddress', 'IL'), acres: 'Acreage2', areas: '3436', zones: () => censusZones('617', '625', '618'),
+  }),
+  county('17103', 'Lee', 'gis.leecountyil.gov/leecogis/rest/services/Parcel_Polygons/MapServer/0', {
+    code: LEE('class'), land: [LEE('non_farm_land'), LEE('farm_land')], building: [LEE('non_farm_building'), LEE('farm_building')], read: { outlines: true }, areas: '3436', least: 12500,
+    number: LEE('parcel_number'), // Three in ten of its addresses are a number and no street.
+    line: { columns: [LEE('site_address')], of: (row) => (/[A-Z]/i.test(row[LEE('site_address')] || '') ? row[LEE('site_address')] : '') }, ...townIn(LEE('site_csz')), acres: LEE('gross_acres'), sale: { price: LEE('sale_amount'), date: LEE('date_of_sale') }, zones: () => censusZones('610', '613', '612'),
+  }),
+  county('17123', 'Marshall', `${HOSTED}/Parcel_MarshallIL/FeatureServer/0`, { code: 'UseCode', least: 6500, number: 'ParcelNumber', ...wholeAddress('SiteAddress', 'IL'), acres: 'Acreage_1', zones: () => censusZones('613', '614', '615', '616') }),
+  county('17133', 'Monroe', 'services.arcgis.com/AZVIEb4WFZST2UYx/arcgis/rest/services/Parcels2019/FeatureServer/0', { code: 'UseCode', least: 12600, number: 'PARCEL_NUM', ...wholeAddress('SiteAdd', 'IL'), acres: 'Acreage', zones: () => censusZones('622') }),
+  county('17183', 'Vermilion', 'gis.cityofdanville.org/arcgis/rest/services/Hosted/Tax_Parcels_Public/FeatureServer/0', {
+    publisher: 'City of Danville and Vermilion County', dataset: 'public tax parcels, in and around Danville', read: { oid: 'objectid' }, code: 'class_code', least: 15000, number: 'parcel_id', line: 'site_address', city: 'site_city', zip: 'site_zip', acres: 'gross_acres', zones: () => censusZones('618', '609', '619'),
+  }),
+  county('17061', 'Greene', 'services6.arcgis.com/BN5dINZZvv0oeIev/arcgis/rest/services/West_Central_basemap/FeatureServer/13', {
+    publisher: 'Greene County and Western Illinois University', code: 'UseCode', least: 5000, number: 'ParcelNumb', ...wholeAddress('SiteAddres', 'IL'), acres: 'Acreage', zones: () => censusZones('620', '626'), areas: '3436',
+  }),
+  mapped({
+    fips: '17167', state: 'IL', name: 'Sangamon County', publisher: 'Sangamon County GIS', dataset: 'parcels and address points',
+    layer: `${SANGAMON}SangCadastral/MapServer/3`, read: { oid: SANG_LOT('OID'), outlines: true, pageSize: 1000 }, zones: () => censusZones('626', '627', '625'), areas: '3436', least: 75000,
+    // A home's address in the table of 2022 stands where no address point does.
+    number: SANG_LOT('PIN'), line: { columns: ['PropHouseNo', 'PropDir', 'PropStreet', 'ClassCode'].map(SANG_2022), of: (row) => (/^(?:4\d|11)$/.test(sangClass(row)) && Number(row[SANG_2022('PropHouseNo')]) > 0 ? joined(Number(row[SANG_2022('PropHouseNo')]), row[SANG_2022('PropDir')], row[SANG_2022('PropStreet')]) : '') },
+    drawnAcres: SANG_LOT('TOTACRES'), kind: { columns: [SANG_2022('ClassCode')], of: (row) => sangamon(row).slice(0, 2) }, words: { columns: [SANG_2022('ClassCode')], of: (row) => sangamon(row)[2] },
+    list: {
+      layer: `${SANGAMON}SangamonCountyEPL/MapServer/0`, columns: ['HN', 'HNSFFX', 'PREDIR', 'STNAME', 'STTYPE', 'SUFDIR', 'ZIP', 'PO_CITY'],
+      // What follows a house number is an apartment's, unless it's a half.
+      line: (row) => joined(row.HN, FRACTION.test(joined(row.HNSFFX)) ? row.HNSFFX : '', row.PREDIR, row.STNAME, row.STTYPE, row.SUFDIR), unit: (row) => (FRACTION.test(joined(row.HNSFFX)) ? '' : joined(row.HNSFFX)), city: (row) => row.PO_CITY, zip: (row) => row.ZIP,
+    },
   }),
 ]);

@@ -80,11 +80,14 @@ enum class ReinventedCreateKind(
 
 /**
  * What the chooser adds below Moment and Post (nav simplification, BRIEF section 9, N3), each only while it is on:
- * "Start a Plan" (`plans`), "Find help or quotes" (What do you need?, else the business search) and, for a person with a
- * business, "Posting for <Business>? Switch to Business →".
+ * "Start a Plan" (`plans`), "Send a card" (founder, 2026-12-23), "Post a task" (Open Gigs, launch cut #4), "Find help or
+ * quotes" (What do you need?, else the business search) and, for a person with a business, "Posting for <Business>?
+ * Switch to Business →".
  */
 data class ReinventedCreateMore(
     val onStartPlan: (() -> Unit)? = null,
+    val onSendCard: (() -> Unit)? = null,
+    val onPostTask: (() -> Unit)? = null,
     val onFindHelp: (() -> Unit)? = null,
     val findHelpMatches: Boolean = false,
     val ownerBusiness: String? = null,
@@ -163,6 +166,10 @@ internal fun ReinventedCreateChooser(
             more?.onStartPlan?.let { start ->
                 MoreChoice(PantopusIcon.CalendarPlus, "Start a Plan", "Invite people to a dinner, game, or event", "plan") { pick(start) }
             }
+            more?.onSendCard?.let { card ->
+                MoreChoice(PantopusIcon.Mail, "Send a card", "A birthday, a thank-you, or your own words", "card") { pick(card) }
+            }
+            more?.onPostTask?.let { MoreChoice(PantopusIcon.Briefcase, "Post a task", TASK_LINE, "task") { pick(it) } }
             more?.onFindHelp?.let { help ->
                 MoreChoice(
                     PantopusIcon.Sparkles,
@@ -262,3 +269,4 @@ private fun MoreChoice(
 
 /** The icon's tile, and the least a choice is tall: 44 dp to the finger. */
 private val TILE = 44.dp
+private const val TASK_LINE = "Say what you need and get offers"

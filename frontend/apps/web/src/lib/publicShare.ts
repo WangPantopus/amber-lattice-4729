@@ -72,6 +72,8 @@ export type PublicCardDesigns = {
     kind?: 'thank_you' }[];
   /** With digital stamps on: the free cards an account starts with. Absent: sending is free, one card a day. */
   free_cards?: number;
+  /** With them on: a card by link takes no stamp, a member's as well (December 23, 2026). */
+  link_free?: boolean;
   /** True while the card round of November 28 is on (CARD_IMPROVEMENTS); absent while it's off. */
   improved?: boolean;
   /** While the round is on with digital stamps: how many cards with a photo or voice greeting are free. Absent: none. */
@@ -128,7 +130,9 @@ export type PublicOccasion = {
   /** Its sender may say what it's for, in this many letters at most: written under the picture in place of its line. */
   own_words?: number;
   designs: { id: string; number: number | null; caption: string; paper: string; table: string;
-    mood?: 'reverence' | 'santa' | 'nostalgia' | null; credit?: string | null }[];
+    mood?: 'reverence' | 'santa' | 'nostalgia' | null; credit?: string | null;
+    /** The day this one stays sealed until, where it has one of its own (a Korean New Year's envelope). */
+    sealed_day?: string }[];
   /** Its front can also be the sender's own picture: the design it is then, and how one is framed. Absent while it can't. */
   photo?: { design: string; paper: string; table: string; mood: 'reverence' | 'santa' | 'nostalgia' | null }
     & Pick<NonNullable<HolidayCards['photo_card']>, 'frames' | 'default_frame' | 'caption_limit' | 'shapes' | 'styles'>;

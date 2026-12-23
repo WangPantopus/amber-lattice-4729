@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { dayOpensHere } from './cardOccasions';
 
 /** This device's time until `until`, second by second; null when there's nothing to wait for. `drift`: how far the
  *  server's clock is ahead of this one, so a phone set a few minutes wrong still opens a card on time. */
@@ -45,4 +46,11 @@ export const some = (n: number, one: string) => `${n} ${one}${n === 1 ? '' : 's'
 export function timeLeft(left: number): string {
   const minutes = Math.ceil(left / 60_000);
   return minutes >= 2880 ? some(Math.floor(minutes / 1440), 'day') : minutes > 90 ? some(Math.round(minutes / 60), 'hour') : some(minutes, 'minute');
+}
+
+/** Whether its day hasn't come by this browser's clock; what the server took it to be until the page is up. */
+export function useBeforeDay(day: string | null, hour: number, server: boolean): boolean {
+  const [before, setBefore] = useState(server);
+  useEffect(() => { setBefore(day !== null && Date.now() < dayOpensHere(day, hour)); }, [day, hour]);
+  return before;
 }

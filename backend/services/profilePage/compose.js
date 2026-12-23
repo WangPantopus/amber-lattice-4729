@@ -100,6 +100,11 @@ function plural(n, one, many) {
   return `${n} ${n === 1 ? one : many}`;
 }
 
+/** "8 months", "3 years": under two years in months, as the header's record strip writes them on every app. */
+function monthsWords(months) {
+  return months < 24 ? plural(months, 'month', 'months') : `${Math.round(months / 12)} years`;
+}
+
 /** The date in a time zone as YYYY-MM-DD, and the clock as "7:12 PM". */
 function localDate(now, tz) {
   const parts = new Intl.DateTimeFormat('en-US', { timeZone: tz, year: 'numeric', month: '2-digit', day: '2-digit' })
@@ -617,17 +622,18 @@ function buildRecord(ctx, sources, { now }) {
   (sources.certifications || []).forEach((cert, i) => {
     const im = monthOf(cert.issue_date);
     const em = monthOf(cert.expiry_date);
+    const expired = Boolean(em) && em < nowMonth;
     let ln;
     if (cert.is_verified) {
       // Nothing records who checked a certification or with whom, so the line says only that Pantopus verified it.
-      ln = line('signed', cert.certification_name, em ? `Verified by Pantopus, good through ${monthLabel(em)}` : 'Verified by Pantopus', 'work', null);
+      ln = line('signed', cert.certification_name, em ? `Verified by Pantopus, ${expired ? 'expired' : 'good through'} ${monthLabel(em)}` : 'Verified by Pantopus', 'work', null);
     } else {
       const bits = [cert.certification_name, cert.issuing_organization, im ? im.slice(0, 4) : null].filter(Boolean);
       ln = line('said', `${bits.join(', ')}.`, `In ${first}'s words`, 'work', null);
     }
     entries.push({ id: `cert_${i}`, parts: ['record_work'], place: 'record_work', line: ln, order: cert.is_verified ? 2 : 4 });
     entries.push({ id: `owns_cert_${i}`, parts: ['work'], place: 'owns', line: { ...ln, badge: null }, order: 1 });
-    if (cert.is_verified && !entries.some((e) => e.id === 'key_cert')) {
+    if (cert.is_verified && !expired && !entries.some((e) => e.id === 'key_cert')) {
       entries.push({ id: 'key_cert', parts: ['record_work'], place: 'key', line: ln, rank: 1 });
     }
     const cm = im || monthOf(cert.created_at);
@@ -921,8 +927,8 @@ function composePage(ctx, sources, extras, { now = new Date() } = {}) {
     if (entry.make) return entry.make(entry.cityAware ? cityOk : linkView);
     return entry.line;
   };
-  const shownEntries = (place) => record.entries
-    .filter((e) => e.place === place && visible(e))
+  const shownEntries = (where, keep = () => true) => record.entries
+    .filter((e) => e.place === where && visible(e) && keep(e))
     .sort((a, b) => (a.order ?? 0) - (b.order ?? 0))
     .map(lineOf);
 
@@ -1087,7 +1093,11 @@ function composePage(ctx, sources, extras, { now = new Date() } = {}) {
     person.push({ kind: 'pinned_posts', id: 'pinned_posts', title: 'Pinned', user_id: ctx.userData.id,
       source: `/api/posts/user/${ctx.userData.id}/pinned` });
   }
-  const others = shownEntries('others');
+  // What this tab already says above isn't said again here: the people met (a key line) and the lines in Known for.
+  // Record's own With others keeps them all.
+  const knownForShown = person.some((b) => b.kind === 'known_for');
+  const metShown = record.entries.some((e) => e.id === 'key_met' && visible(e) && keyLines.some((l) => l.text === e.line.text));
+  const others = shownEntries('others', (e) => !(knownForShown && String(e.id).startsWith('known_for_')) && !(metShown && e.id === 'met'));
   if (others.length) person.push({ kind: 'lines', id: 'with_others', title: 'With others', lines: others, more: null });
   // The person's own links (Edit profile's website and social links), to signed-in views only: never on a link.
   if (!linkView) {
@@ -1135,7 +1145,7 @@ function composePage(ctx, sources, extras, { now = new Date() } = {}) {
       const perYear = {};
       for (const p of live) if (p.month) perYear[p.month.slice(0, 4)] = (perYear[p.month.slice(0, 4)] || 0) + 1;
       work.push({
-        kind: 'work_rings', id: 'work_rings', title: `${plural(wr.summary.years, 'year', 'years')} of work`,
+        kind: 'work_rings', id: 'work_rings', title: `Work since ${wr.from}`,
         from: wr.from, now: nowDate, months: wr.strings.work,
         dots: live.filter((p) => p.month).map((p) => ({ piece_id: p.row.id, month: p.month, ink: p.piece.ink })),
         years: Object.entries(perYear).sort((a, b) => b[0].localeCompare(a[0])).map(([year, n]) => ({ year: Number(year), pieces: n })),
@@ -1161,9 +1171,11 @@ function composePage(ctx, sources, extras, { now = new Date() } = {}) {
   const recordTab = [];
   const chartLanes = ['home', 'work', 'others'].filter((lane) => on(LANE_PART[lane]) && rings.strings[lane].some((s) => /[123]/.test(s)));
   if (chartLanes.length) {
+    // The first year and what adds up, as the header says them: counting calendar years made fourteen months read as
+    // "2 years on record".
     recordTab.push({
-      kind: 'record_chart', id: 'record_chart', title: `${plural(rings.summary.years, 'year', 'years')} on record`,
-      subtitle: `${rings.from} to today`, from: rings.from, now: nowDate,
+      kind: 'record_chart', id: 'record_chart', title: `On record since ${rings.from}`,
+      subtitle: monthsWords(rings.summary.seen_months + rings.summary.signed_months + rings.summary.said_months), from: rings.from, now: nowDate,
       lanes: chartLanes.map((lane) => ({ lane, months: rings.strings[lane] })),
       note: `The centre is ${rings.from} and the outer ring is this year. Open a ring to see what happened in it.`,
       as_of: nowDate,

@@ -13,6 +13,7 @@
 const { isLaunchFeatureEnabled, areLaunchFeaturesEnabled, aroundYouEnabled } = require('../../utils/featureFlags');
 const holidayCards = require('../holidayCards');
 const { openCards } = require('../cardSheet');
+const mailStamps = require('../mailStamps');
 const { isUuid } = require('./assistantKit');
 
 const SECTION_SLUGS = ['today', 'your-home', 'risk', 'block', 'money', 'civic'];
@@ -327,6 +328,9 @@ function sideMenu({ openGigs }) {
     + 'Today also has a magnifying glass (Order, book & shop) and a + (Post or ask) at the top right, and Ask Pantopus, Order & Book, Pay and Post under the weather.';
 }
 
+/** Digital stamps are on for everyone (MAIL_STAMPS_ENABLED): a card Pantopus delivers takes one, a card by link none. */
+const stampsOn = () => mailStamps.enabled();
+
 /** The cards on the sheet (services/cardSheet), by the names on their stamps. */
 function cardsForAnyDay({ links }) {
   const names = openCards().filter((card) => card.kind !== 'any_occasion').map((card) => card.name).join(', ');
@@ -445,7 +449,7 @@ ${sports ? '- Your teams: Settings → Notifications → Games and teams opens t
 - "Pantopus read this for you" is a short note at the top of a piece with its key facts. Businesses and Pantopus write their own; otherwise AI writes it when the piece is first opened.
 - The ⋯ menu in Mail has Mail tasks, Home records, Stamps and Hold my mail, which keeps their own mail while they're away and brings it as one bundle the morning they're back.${letters ? `
 - Writing a letter: the pencil button in Mail (who it's to, the address, the letter, then seal and send).${letterDrafts ? ' You can write one for them with draft_letter: the wizard opens with who it is to and the letter filled in.' : ''}` : ''}${cards ? `
-- Christmas cards: "Send a Christmas card" at the top of Me and in the side menu. They pick who it's for and a card, write on the back, choose when it arrives (the next morning, sealed until Christmas, or Christmas morning), look it over, then seal and send. A card can be taken back until the 7 AM pickup, and the season closes December 31.${cardDrafts ? ' You can put one together with draft_christmas_card (find_cards for the pictures, find_recipients for who it is to): the card screen opens with it filled in.' : (links ? ' You can look through the cards with find_cards and open the card screen on one (christmas_card with its design_id, or christmas_cards).' : ' You can look through the cards with find_cards.')}` : ''}${cardSheet && openCards().length ? `
+- Christmas cards: "Send a Christmas card" at the top of Me and in the side menu. They pick who it's for and a card, write on the back, choose when it arrives (the next morning, sealed until Christmas, or Christmas morning), look it over, then seal and send. A card can be taken back until the 7 AM pickup, and the season closes December 31.${stampsOn() ? ` A card they send by its own link is always free. One Pantopus delivers, to a mailbox or by email, takes a stamp: everyone starts with ${mailStamps.FREE_CARDS} free, and more are sold in books.` : ''}${cardDrafts ? ' You can put one together with draft_christmas_card (find_cards for the pictures, find_recipients for who it is to): the card screen opens with it filled in.' : (links ? ' You can look through the cards with find_cards and open the card screen on one (christmas_card with its design_id, or christmas_cards).' : ' You can look through the cards with find_cards.')}` : ''}${cardSheet && openCards().length ? `
 ${cardsForAnyDay({ links })}` : ''}
 - On the phones, Mail opens after the phone's face or fingerprint unlock, or its passcode; so does the Wallet.
 - ${identity ? `You can look through their Mail and read a piece (find_mail, get_mail_item${links ? '; mail_item opens one' : ''}). ` : ''}${letterDrafts || cardDrafts ? 'What you draft, they send themselves from Mail. ' : ''}You can't pay, file or delete mail${letterDrafts || cardDrafts ? '' : ', or send any'}: they do that on the piece.`);

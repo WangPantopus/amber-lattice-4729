@@ -13,6 +13,9 @@
 //   Grant (John Day): the county's tax lots of March 2023 and its addresses, on the same account, with lot (read December 23, 2026). The county also sells its data, with no words on its use
 //   Gilliam (Condon, Arlington): the county's tax lots on Harney County's account, as its own public map draws them, only disclaimers (read December 23, 2026), with year built
 //   Coos (Coos Bay, North Bend): the county's tax lots of February 2025 as the City of Coos Bay posts them, no terms stated on them or on the county's pages. Year built, bedrooms, baths and the last sale
+// Read December 23, 2026. All ask whoever uses the data to answer for claims that come of it, which the founder accepted that day:
+//   Columbia (St. Helens, Scappoose): the county's current public tax map, with class and lot. Baker (Baker City): the county's parcels outside public land, with year built, building area and lot
+//   Wasco (The Dalles): the county's tax lots and its public addresses, for address and lot
 
 const path = require('node:path');
 const { layerRows, layerAreas, cached } = require('../lib/services.cjs');
@@ -72,6 +75,8 @@ function crookKind(row, home, worth, unit) {
   if (/^Apartment/.test(home.words || '')) return ['building', 'apartment'];
   return ['property', /^RES /.test(home.words || '') ? 'house' : null];
 }
+
+const WASCO = 'https://public.co.wasco.or.us/gisserver/rest/services/';
 
 module.exports = severalLayers('or-counties', [
   {
@@ -161,5 +166,22 @@ module.exports = severalLayers('or-counties', [
     fips: '41031', state: 'OR', name: 'Jefferson County', publisher: 'Jefferson County GIS Department', dataset: 'tax lots',
     layer: 'https://services9.arcgis.com/dIA9AjOhvJOMDUJZ/arcgis/rest/services/Jefferson_County_Taxlots/FeatureServer/0', read: { oid: 'FID' }, zones: () => censusZones('977'), least: 8100,
     number: 'MapTaxlot', id: ['MapTaxlot', 'ACCOUNT_ID'], line: ['HOUSE_NUMB', 'PRE_DIRECT', 'STREET_NAM', 'STREET_TYP', 'DIRECTION'], unit: 'UNIT_NUMBE', city: 'CITY', zip: 'ZIP', acres: 'ACRES', code: 'PROPERTY_C', kind: classed('PROPERTY_C'), words: said('PROPERTY_C'),
+  }),
+  mapped({
+    fips: '41009', state: 'OR', name: 'Columbia County', publisher: 'Columbia County', dataset: 'tax lots',
+    layer: 'https://gis.columbiacountymaps.com/server/rest/services/BaseData/Tax_Map/MapServer/0', read: { oid: 'OBJECTID_1', outlines: true, pageSize: 2000 }, zones: () => censusZones('970', '971', '972'), least: 17000,
+    number: 'MAP_TAX', id: ['MAP_TAX', 'ACCOUNT_ID'], ...wholeAddress('PRIMARY_SI', 'OR', ['ST\\.? HELENS', 'SAINT HELENS', 'SCAPPOOSE', 'RAINIER', 'CLATSKANIE', 'VERNONIA', 'WARREN', 'DEER ISLAND', 'COLUMBIA CITY', 'PORTLAND', 'WESTPORT', 'BIRKENFELD', 'MIST', 'PRESCOTT', 'BUXTON', 'GALES CREEK', 'HILLSBORO', 'NORTH PLAINS', 'BANKS', 'TIMBER']),
+    acres: 'ACRES', code: 'PROPERTY_C', kind: classed('PROPERTY_C'), words: said('PROPERTY_C'),
+  }),
+  mapped({
+    fips: '41001', state: 'OR', name: 'Baker County', publisher: 'Baker County', dataset: 'parcels outside public land',
+    layer: 'https://services3.arcgis.com/QNL6ESLaMOiSE2DQ/arcgis/rest/services/M56_OwnershipLayer/FeatureServer/0', read: { oid: 'FID' }, zones: () => censusZones('978', '979'), least: 7000,
+    number: 'REFNO', line: ['HSENO', 'HSEEXT', 'DIRECTN', 'STRDNAME', 'STTYPE'], acres: 'ACRES', year: 'YRBLT', sqft: 'BLDSQFT',
+  }),
+  mapped({
+    fips: '41065', state: 'OR', name: 'Wasco County', publisher: 'Wasco County GIS', dataset: 'tax lots and public addresses',
+    layer: `${WASCO}Taxlots/MapServer/0`, read: { outlines: true, pageSize: 100 }, zones: () => censusZones('970', '977'), least: 10400,
+    number: 'MapTaxlot', id: ['MapTaxlot', 'AccountNum'], drawnAcres: 'CalculatedAcres',
+    list: { layer: `${WASCO}PublicAddresses/MapServer/0`, columns: ['SITUS_ADDRESS', 'ZIP'], line: (row) => row.SITUS_ADDRESS, options: { pageSize: 1000 } },
   }),
 ]);

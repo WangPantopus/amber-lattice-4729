@@ -16,6 +16,11 @@ import com.squareup.moshi.JsonClass
 @JsonClass(generateAdapter = true)
 data class HolidayCardsResponse(
     @Json(name = "postage_enabled") val postageEnabled: Boolean = false,
+    /**
+     * A card by link takes no stamp, with its sender's own photo on it too; a voice greeting on it does (December 23,
+     * 2026). False from older servers and with digital stamps off: a link costs what any card does.
+     */
+    @Json(name = "link_free") val linkFree: Boolean = false,
     /** Digital stamps left (postage on; null when they couldn't be read). */
     val stamps: HolidayCardStamps? = null,
     val open: Boolean = false,
@@ -598,6 +603,8 @@ data class SentHolidayCard(
     @Json(name = "by_email") val byEmail: Boolean = false,
     /** Sent by a link: [byEmail] stays true as well, so older apps still show something sensible. */
     @Json(name = "by_link") val byLink: Boolean = false,
+    /** It took no digital stamp (a card by link, [HolidayCardsResponse.linkFree]), so none comes back with it. */
+    @Json(name = "no_stamp") val noStamp: Boolean = false,
     val arrival: String? = null,
     /** By email, set to go at the sender's 7 a.m. or on Christmas morning: when. Absent once it went, or when it went at once. */
     @Json(name = "email_send_at") val emailSendAt: String? = null,
@@ -961,6 +968,8 @@ data class SentCard(
     @Json(name = "by_email") val byEmail: Boolean = false,
     /** Sent by a link: [byEmail] stays true as well, so older apps still show something sensible. */
     @Json(name = "by_link") val byLink: Boolean = false,
+    /** It took no digital stamp (a card by link, [HolidayCardsResponse.linkFree]), so none comes back with it. */
+    @Json(name = "no_stamp") val noStamp: Boolean = false,
     val arrival: String? = null,
     val status: String? = null,
     @Json(name = "arrives_at") val arrivesAt: String? = null,

@@ -14,9 +14,9 @@
 //  round it. With ⌘N, or half folded (the system keeps a sheet to one half of the Duo, off its fold), it is the sheet.
 //
 //  Navigation & UX Simplification (lead's ruling, 2026-12-20, BRIEF 9): below Moment and Post, kept exactly, the
-//  chooser also offers "Start a Plan" (while `plans` is on), "Find help or quotes" and, for a person with a business,
-//  "Posting for <Business>? Switch to Business →": what "Create or ask" offers on Today, so the new Pulse needs no
-//  second +. Those open as Create or ask's tiles do (`RootTabModel.createRequest`).
+//  chooser also offers "Start a Plan" (while `plans` is on), "Send a card" (founder, 2026-12-23), "Find help or quotes"
+//  and, for a person with a business, "Posting for <Business>? Switch to Business →": what "Create or ask" offers on
+//  Today, so the new Pulse needs no second +. Those open as Create or ask's tiles do (`RootTabModel.createRequest`).
 //
 
 import SwiftUI
@@ -143,9 +143,10 @@ private struct ReinventedCreateQuestion: ViewModifier {
         ReinventedCreateChooser(more: moreRows, onMore: { create.choose($0) }, onChoose: { create.choose($0) })
     }
 
-    /// Start a Plan (plans on), Find help or quotes, and the owner line.
+    /// Start a Plan (plans on), Send a card (while there are any), Find help or quotes, and the owner line.
     private var moreRows: [CreateOrAskTile] {
         var rows: [CreateOrAskTile] = PlansFlags.shared.plans ? [.plan] : []
+        if HolidayCardDoors.shared.sheet != nil { rows.append(.card) }
         rows.append(.help)
         if let business = rootTabs?.ownerBusiness { rows.append(.business(id: business.id, name: business.title)) }
         return rows
@@ -205,7 +206,7 @@ struct ReinventedCreateChooser: View {
         .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height = $0 }
     }
 
-    /// A row below Moment and Post, in the same style: Start a Plan, Find help or quotes, or the owner line.
+    /// A row below Moment and Post, in the same style: Start a Plan, Send a card, Find help or quotes, or the owner line.
     /// What a row below Moment and Post says.
     private struct MoreWords {
         let icon: PantopusIcon
@@ -218,6 +219,8 @@ struct ReinventedCreateChooser: View {
         switch tile {
         case .plan:
             MoreWords(icon: .calendarPlus, title: "Start a Plan", line: "Invite people to a dinner, game or event", identifier: "plan")
+        case .card:
+            MoreWords(icon: .mail, title: "Send a card", line: "A birthday, a thank-you, or your own words", identifier: "card")
         case .help:
             MoreWords(
                 icon: .sparkles,

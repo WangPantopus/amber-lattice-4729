@@ -142,6 +142,8 @@ internal fun ToStep(
     cardName: String = CHRISTMAS_CARD,
     /** "If they join from your card, you get one more free card." under the email address (polish P4). */
     joinReward: Boolean = false,
+    /** A card by link takes no stamp (`link_free`): said under "Send it by link". */
+    linkFree: Boolean = false,
 ) {
     if (form.byEmail) return EmailForm(form, viewModel, improved, cardName, joinReward)
     val query by viewModel.query.collectAsStateWithLifecycle()
@@ -214,7 +216,7 @@ internal fun ToStep(
                 modifier = Modifier.padding(top = Spacing.s1).testTag("sendCardByLink"),
             )
             Text(
-                if (improved) GUEST_LINK_LINE else "Text it, or paste it anywhere. The first person to open it keeps the card.",
+                linkLine(improved, linkFree),
                 fontSize = 13.sp,
                 lineHeight = 18.sp,
                 color = PantopusColors.cardTextQuiet,
@@ -1092,18 +1094,20 @@ private fun MediaUnderTheNote(
     words: CardMediaWords,
     beforeAdd: () -> Unit,
 ) {
+    // On a card by link a photo needs no stamp, so its button doesn't ask for one; the greeting's still does.
+    val buyForPhoto = buyStamp.takeIf { words.photoBuysStamp }
     if (photos != null) {
         // A photo shared to Mail from another app's share sheet goes on the card here, as if picked
         // ([ShareInCardPhoto]). Where this card can't take one it waits, and the row says why.
         val context = LocalContext.current
-        if (buyStamp == null && photo == null) {
+        if (buyForPhoto == null && photo == null) {
             LaunchedEffect(Unit) {
                 ShareInCardPhoto.take(context)?.let { file ->
                     photos.onAdd(FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file))
                 }
             }
         }
-        PhotoUnderTheNote(photo, fromName, photos, buyStamp, beforeAdd)
+        PhotoUnderTheNote(photo, fromName, photos, buyForPhoto, beforeAdd)
     }
     if (voices != null) {
         VoiceUnderTheNote(
@@ -1204,6 +1208,7 @@ internal fun SealStep(
             count = several ?: 1,
             media = several == null && cards.mediaSpendsBoughtStamp(form),
             mediaCards = several?.let { cards.mediaBoughtCards(form, it) } ?: 0,
+            free = cards.goesFree(form),
         )
         Spacer(Modifier.height(endRoom))
     }

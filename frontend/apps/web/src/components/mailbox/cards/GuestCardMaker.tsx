@@ -60,6 +60,25 @@ const shareWords = (card: MadeCard) =>
 /** A new address as it's typed: up to five short lines (the server checks it again). */
 const ADDRESS_MAX = 240;
 
+/** What putting a card away needs: what's on it, how to send it, and what to show once it's there to hand on. */
+export type Sealing = {
+  note: string; fromName: string; toName: string; signature: CardSignature | null;
+  onSeal: () => Promise<{ ok: true } | { ok: false; message: string | null }>;
+  onClose: () => void; closeLabel: string;
+  /** It's made; `gone`, its link and what can be done with it; `went`, shared from here. */
+  made: boolean; gone: ReactNode; goneWords: string; went: boolean;
+  /** Something lies over it. */
+  paused: boolean;
+};
+/** One that doesn't lie on the table as every card does (the red envelope): how it's shown, how it's put away, and its words. */
+export type CardLook = {
+  className: string;
+  words: { begin: string; seal: string; back: string; another: string; note: string };
+  /** `box`: the box to write in, which has to be on the page before it's asked for. */
+  lying: (parts: { writing: boolean; start: () => void; box: ReactNode; fromName: string; toName: string; signature: CardSignature | null }) => ReactNode;
+  sealing: (sealing: Sealing) => ReactNode;
+};
+
 /** The open envelope a card lies on while it's chosen. */
 export function LyingEnvelope({ table }: { table: TableCard }) {
   return (
@@ -72,7 +91,7 @@ export function LyingEnvelope({ table }: { table: TableCard }) {
   );
 }
 
-export default function GuestCardMaker({ design, table, year, mailedOn, words, after, onPreview, begin = 0, occasion = null, beforeDay = false, own = null, ownWords = '', onDone, openers }: {
+export default function GuestCardMaker({ design, table, year, mailedOn, words, after, onPreview, begin = 0, occasion = null, beforeDay = false, own = null, ownWords = '', onDone, openers, look = null, blessing = null, sealedDay }: {
   design: PublicDesign;
   /** The card as the table draws it (its cloth, strip and envelope). */
   table: TableCard;
@@ -98,6 +117,11 @@ export default function GuestCardMaker({ design, table, year, mailedOn, words, a
   openers?: string[];
   /** Its card is sealed and put away: the page starts clean too. */
   onDone?: () => void;
+  look?: CardLook | null;
+  /** A red envelope's blessing, by its id. */
+  blessing?: string | null;
+  /** The day this one stays sealed until, where its picture has one of its own. */
+  sealedDay?: string;
 }) {
   const thanks = design.kind === 'thank_you';
   const day = occasionWords(occasion?.kind);
@@ -110,7 +134,7 @@ export default function GuestCardMaker({ design, table, year, mailedOn, words, a
   const [sealWanted, setSealWanted] = useState(!picksDay);
   const [chosen, setChosen] = useState('');
   const seals = canSeal && sealWanted;
-  const sealedTo = seals ? (picksDay ? chosen : occasion?.sealed_day ?? '') : '';
+  const sealedTo = seals ? (picksDay ? chosen : sealedDay ?? occasion?.sealed_day ?? '') : '';
   const [address, setAddress] = useState('');
   const [writing, setWriting] = useState(false);
   const [showBack, setShowBack] = useState(true);
@@ -150,7 +174,7 @@ export default function GuestCardMaker({ design, table, year, mailedOn, words, a
     if (writing && !made) savePublicCardDraft({ designId: draftKey, message: note, toName: to, address, words: ownWords });
   }, [writing, made, draftKey, note, to, address, ownWords]);
   // Another picture, or what it's for, is another card to the server, whatever the note.
-  useEffect(() => { requestId.current = null; }, [design.id, own, ownWords]);
+  useEffect(() => { requestId.current = null; }, [design.id, own, ownWords, blessing]);
 
   // For counting: the day it's for. Nothing of what they wrote.
   const counting: Record<string, string> = occasion ? { occasion: occasion.kind } : {};
@@ -218,6 +242,7 @@ export default function GuestCardMaker({ design, table, year, mailedOn, words, a
         ...(picksDay && sealedTo ? { opens_day: sealedTo } : {}),
         ...(occasion?.address && address.trim() ? { new_address: address } : {}),
         ...(occasion?.own_words && ownWords.trim() ? { own_words: ownWords.trim() } : {}),
+        ...(blessing ? { blessing } : {}),
         ...(own ? { front: { frame: own.frame, caption: own.caption || null } } : {}),
       }, own?.file);
       const card: MadeCard = { id: answer.card.id, link: answer.link, keep: answer.keep, design: design.id, to: to.trim(), at: Date.now(),
@@ -265,9 +290,9 @@ export default function GuestCardMaker({ design, table, year, mailedOn, words, a
   const [keeping, setKeeping] = useState(false);
   const pageFront = useContext(PhotoFrontContext);
   const kept = useMemo<KeptCard>(() => ({
-    card: table, note: note.trim(), fromName: asSigned(from), signature, mailedOn: new Date().toISOString(),
+    card: table, note: note.trim(), fromName: asSigned(from), toName: to.trim() || null, signature, mailedOn: new Date().toISOString(),
     address: occasion?.address ? address.split('\n').map((line) => line.trim()).filter(Boolean).slice(0, 5).join('\n') || null : null, front: own ? pageFront : null,
-  }), [table, note, from, signature, address, occasion, own, pageFront]);
+  }), [table, note, from, to, signature, address, occasion, own, pageFront]);
   /**
    * A birthday comes back: next year's in their own calendar, made here, so whose it is stays on this device. The day is
    * the one the card opens on; without one it's asked for, since a card is often made a few days before.
@@ -284,8 +309,60 @@ export default function GuestCardMaker({ design, table, year, mailedOn, words, a
   const share = typeof navigator !== 'undefined' && 'share' in navigator;
   const who = to.trim();
 
+  const noteBox = (
+    <>
+      <label htmlFor="guest-card-note" className="sr-only">{look?.words.note ?? 'Your note on the back of the card'}</label>
+      <textarea
+        ref={box}
+        id="guest-card-note"
+        value={note}
+        onChange={(event) => write(event.target.value)}
+        placeholder={who ? `Dear ${who},` : 'Write here…'}
+        aria-invalid={problem?.field === 'note' || undefined}
+        className="h-full w-full resize-none border-0 bg-transparent p-0 placeholder:text-[#2c4a8a]/45 focus:outline-none focus:ring-0"
+        style={noteStyle}
+        tabIndex={writing && showBack ? 0 : -1}
+        data-testid="guestCardNote"
+      />
+    </>
+  );
+  const gone = made ? (
+    <>
+      <p data-testid="guestCardNext">{handed ?? `Now send it${made.to ? ` to ${made.to}` : ''}. It isn’t on its way until you do.`}</p>
+      <div data-row>
+        {went ? <button type="button" data-strong onClick={another} data-testid="guestCardAnother">{look?.words.another ?? 'Same card for someone else'}</button> : null}
+        {share ? <button type="button" data-strong={went ? undefined : true} onClick={() => { void pass(false); }} data-testid="guestCardShare">{went ? 'Send it again' : made.to ? `Send it to ${brief(made.to)}` : 'Send the link'}</button> : null}
+        <button type="button" data-strong={share || went ? undefined : true} onClick={() => { void pass(true); }} data-testid="guestCardCopy">Copy link</button>
+      </div>
+      <p data-testid="guestCardLink" style={{ userSelect: 'text', WebkitUserSelect: 'text' }}>{plainLink(made.link)}</p>
+      {birthday !== null ? (
+        <div data-row>
+          <label>Their birthday <input type="date" autoFocus value={birthday} onChange={(event) => setBirthday(event.target.value)} data-testid="guestCardBirthday" /></label>
+          <button type="button" disabled={!birthday} onClick={() => nextYear(birthday)} data-testid="guestCardBirthdayAdd">Add to my calendar</button>
+          <button type="button" onClick={() => setBirthday(null)}>Not now</button>
+        </div>
+      ) : (
+      <div data-row>
+        <a href={made.link} target="_blank" rel="noreferrer" data-testid="guestCardSee">See it as they will</a>
+        <button type="button" onClick={() => setKeeping(true)} data-testid="guestCardKeep">Save or print</button>
+        {went ? null : <button type="button" onClick={another} data-testid="guestCardAnother">{look?.words.another ?? 'Same card for someone else'}</button>}
+        <button type="button" onClick={() => { void takeBack(); }} data-testid="guestCardTakeBack">Take it back</button>
+        {occasion?.kind === 'birthday' ? <button type="button" onClick={() => nextYear(made.opensDay)} data-testid="guestCardNextYear">Remind me next year</button> : null}
+      </div>
+      )}
+    </>
+  ) : null;
+  const closeTable = () => { setSealing(false); if (made) { setMade(null); setWriting(false); setNote(''); setTo(''); setAddress(''); setChosen(''); setSignature(null); requestId.current = null; onDone?.(); } };
+  const closeLabel = made ? 'Done' : 'Back to writing';
+  const goneWords = went ? `On its way${made?.to ? ` to ${made.to}` : ''}.` : look ? 'It’s ready.' : 'Your card is ready.';
+
   return (
     <>
+      {look ? (
+        <div ref={top} className={look.className} data-writing={writing || undefined} data-testid="guestCard">
+          <CardStripContext.Provider value={strip}>{look.lying({ writing, start: () => start(), box: noteBox, fromName: asSigned(from) || '…', toName: who, signature })}</CardStripContext.Provider>
+        </div>
+      ) : (
       <div ref={top} className={`${styles.lying} ${writing ? styles.writing : ''}`} data-testid="guestCard">
         <LyingEnvelope table={table} />
         <div className={styles.card} data-lands>
@@ -300,32 +377,23 @@ export default function GuestCardMaker({ design, table, year, mailedOn, words, a
             back={(
               <CardStripContext.Provider value={strip}>
               <CardBack number={design.number} paper={design.paper} fromName={asSigned(from) || '…'} year={year} signature={signature}>
-                <label htmlFor="guest-card-note" className="sr-only">Your note on the back of the card</label>
-                <textarea
-                  ref={box}
-                  id="guest-card-note"
-                  value={note}
-                  onChange={(event) => write(event.target.value)}
-                  placeholder={who ? `Dear ${who},` : 'Write here…'}
-                  aria-invalid={problem?.field === 'note' || undefined}
-                  className="h-full w-full resize-none border-0 bg-transparent p-0 placeholder:text-[#2c4a8a]/45 focus:outline-none focus:ring-0"
-                  style={noteStyle}
-                  tabIndex={writing && showBack ? 0 : -1}
-                  data-testid="guestCardNote"
-                />
+                {noteBox}
               </CardBack>
               </CardStripContext.Provider>
             )}
           />
         </div>
       </div>
+      )}
       <div className={styles.side}>
         {writing ? (
           <div className={styles.maker} data-testid="guestCardMaker">
             <div className={styles.makerRow}>
+              {look ? <span /> : (
               <button type="button" className={styles.ghost} aria-pressed={!showBack} onClick={() => setShowBack((back) => !back)} data-testid="guestCardTurn">
                 {showBack ? 'Turn it over' : 'Back to writing'}
               </button>
+              )}
               <span aria-live="polite" className={styles.count} data-full={count >= NOTE_MAX || undefined}>{count} of {NOTE_MAX} letters</span>
             </div>
             {count === 0 ? (
@@ -395,7 +463,7 @@ export default function GuestCardMaker({ design, table, year, mailedOn, words, a
         <div className={styles.makerBar}>
           {problem ? <p role="alert" className={styles.problem} data-testid="guestCardProblem">{problem.text}</p> : null}
           <button type="button" className={styles.primary} onClick={() => (writing ? seal() : start())} data-testid="guestCardGo">
-            {writing ? 'Seal it' : 'Write on this card'}
+            {writing ? look?.words.seal ?? 'Seal it' : look?.words.begin ?? 'Write on this card'}
           </button>
         </div>
         <div className={styles.actions}>
@@ -408,7 +476,7 @@ export default function GuestCardMaker({ design, table, year, mailedOn, words, a
             <p className={styles.small}>Free, with no account and no app. You get a link to text them, and it opens in any browser.</p>
           )}
           {writing
-            ? <button type="button" className={styles.link} onClick={turnBack} data-testid="guestCardBack">Back to the picture</button>
+            ? <button type="button" className={styles.link} onClick={turnBack} data-testid="guestCardBack">{look?.words.back ?? 'Back to the picture'}</button>
             : <button type="button" className={styles.secondary} onClick={onPreview} data-testid="publicCardTryOpen">See how it opens</button>}
           <CardsMadeHere />
           {after}
@@ -420,7 +488,7 @@ export default function GuestCardMaker({ design, table, year, mailedOn, words, a
           onDone={(signed) => { requestId.current = null; setSignature(signed); setSigning(false); }} />
       ) : null}
       {sealing && made && keeping ? <CardKeep kept={kept} onClose={() => setKeeping(false)} /> : null}
-      {sealing ? (
+      {sealing ? (look ? look.sealing({ note: note.trim(), fromName: asSigned(from), toName: who || 'Someone special', signature, onSeal: send, onClose: closeTable, closeLabel, made: made !== null, gone, goneWords, went, paused: keeping }) : (
         <CardTable
           paused={keeping}
           card={{ ...table, signature, ...(sealedTo && day?.seal ? { sealed: true, sealed_mark: day.seal.stamp(sealedTo) } : {}) }}
@@ -428,42 +496,17 @@ export default function GuestCardMaker({ design, table, year, mailedOn, words, a
           fromName={asSigned(from)}
           toName={who || 'Someone special'}
           improved
-          closeLabel={made ? 'Done' : 'Back to writing'}
-          onClose={() => { setSealing(false); if (made) { setMade(null); setWriting(false); setNote(''); setTo(''); setAddress(''); setChosen(''); setSignature(null); requestId.current = null; onDone?.(); } }}
+          closeLabel={closeLabel}
+          onClose={closeTable}
           sendMoment={{
             firstName: who || 'whoever opens your link',
             onSeal: send,
             stays: !went,
-            goneWords: went ? `On its way${made?.to ? ` to ${made.to}` : ''}.` : 'Your card is ready.',
-            gone: made ? (
-              <>
-                <p data-testid="guestCardNext">{handed ?? `Now send it${made.to ? ` to ${made.to}` : ''}. It isn’t on its way until you do.`}</p>
-                <div data-row>
-                  {went ? <button type="button" data-strong onClick={another} data-testid="guestCardAnother">Same card for someone else</button> : null}
-                  {share ? <button type="button" data-strong={went ? undefined : true} onClick={() => { void pass(false); }} data-testid="guestCardShare">{went ? 'Send it again' : made.to ? `Send it to ${brief(made.to)}` : 'Send the link'}</button> : null}
-                  <button type="button" data-strong={share || went ? undefined : true} onClick={() => { void pass(true); }} data-testid="guestCardCopy">Copy link</button>
-                </div>
-                <p data-testid="guestCardLink" style={{ userSelect: 'text', WebkitUserSelect: 'text' }}>{plainLink(made.link)}</p>
-                {birthday !== null ? (
-                  <div data-row>
-                    <label>Their birthday <input type="date" autoFocus value={birthday} onChange={(event) => setBirthday(event.target.value)} data-testid="guestCardBirthday" /></label>
-                    <button type="button" disabled={!birthday} onClick={() => nextYear(birthday)} data-testid="guestCardBirthdayAdd">Add to my calendar</button>
-                    <button type="button" onClick={() => setBirthday(null)}>Not now</button>
-                  </div>
-                ) : (
-                <div data-row>
-                  <a href={made.link} target="_blank" rel="noreferrer" data-testid="guestCardSee">See it as they will</a>
-                  <button type="button" onClick={() => setKeeping(true)} data-testid="guestCardKeep">Save or print</button>
-                  {went ? null : <button type="button" onClick={another} data-testid="guestCardAnother">Same card for someone else</button>}
-                  <button type="button" onClick={() => { void takeBack(); }} data-testid="guestCardTakeBack">Take it back</button>
-                  {occasion?.kind === 'birthday' ? <button type="button" onClick={() => nextYear(made.opensDay)} data-testid="guestCardNextYear">Remind me next year</button> : null}
-                </div>
-                )}
-              </>
-            ) : null,
+            goneWords,
+            gone,
           }}
         />
-      ) : null}
+      )) : null}
     </>
   );
 }

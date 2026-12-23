@@ -7,6 +7,7 @@ import app.pantopus.android.data.api.models.gigs.GigAssignedAuthorizationDto
 import app.pantopus.android.data.api.net.NetworkResult
 import app.pantopus.android.data.api.services.GigsApi
 import com.squareup.moshi.Moshi
+import io.mockk.mockk
 import kotlinx.coroutines.test.runTest
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
@@ -24,6 +25,7 @@ class GigAssignedAuthorizationApiTest {
         GigsRepository(
             Retrofit.Builder().baseUrl(server.url("/")).addConverterFactory(MoshiConverterFactory.create(moshi))
                 .build().create(GigsApi::class.java),
+            GigAdultAsk(mockk()),
         )
 
     @Test fun statusEndpointCarriesNoResumeIntentAndSuccessDoesNotDecodeAsReady() =

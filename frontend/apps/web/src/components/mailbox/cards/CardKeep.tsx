@@ -17,6 +17,7 @@ import { useCardMediaUrl, type PrintSource } from './CardPrint';
 import type { TableCard } from './CardTable';
 import { letterPdf } from './letterPdf';
 import type { PhotoFront } from './PhotoCardFront';
+import { drawRedKeepsake, drawRedSheet } from './redPicture';
 import { drawKeepsake, drawPrintSheet, PRINT_SHEET, type ShareDetails } from './sharePicture';
 import { useDarkPage } from './useDarkPage';
 import styles from './CardKeep.module.css';
@@ -25,6 +26,8 @@ export type KeptCard = {
   card: TableCard;
   note: string;
   fromName: string;
+  /** The name on a red envelope. */
+  toName?: string | null;
   signature?: CardSignature | null;
   mailedOn?: string | null;
   address?: string | null;
@@ -65,7 +68,9 @@ function Keep({ kept, until = null, onClose, onAgain }: KeepProps & { onAgain: (
   useDarkPage(true, '#1b1512');
   // The card as it was when this opened: drawn once, however often the page under it is drawn again.
   const [mine] = useState(kept);
-  const { card, note, fromName, signature = null, mailedOn = null, address = null, photoFrom = null } = mine;
+  const { card, note, fromName, toName = null, signature = null, mailedOn = null, address = null, photoFrom = null } = mine;
+  // A red envelope is kept as what it is, and prints as a real one (redPicture).
+  const red = card.kind === 'lunar_new_year';
   const own = useCardMediaUrl(photoFrom);
   const front = useMemo<PhotoFront | null>(() => mine.front ?? (photoFrom && own.url && card.front ? {
     design: card.design, frame: card.front.frame, caption: card.front.caption, src: own.url,
@@ -91,17 +96,17 @@ function Keep({ kept, until = null, onClose, onAgain }: KeepProps & { onAgain: (
     };
     const draw = async () => {
       if (own.failed) throw new Error('its picture');
-      const blob = await drawKeepsake(details);
+      const blob = red ? await drawRedKeepsake(details, card.blessing ?? null, toName) : await drawKeepsake(details);
       if (gone) return;
       setPicture({ url: shown(blob), file: new File([blob], `${name}.jpg`, { type: 'image/jpeg' }) });
       // Ready before it's asked for: a phone opens its own list only straight from a press.
-      const page = await drawPrintSheet(details, card.credit ?? null);
+      const page = red ? await drawRedSheet(details, card.blessing ?? null, toName) : await drawPrintSheet(details, card.credit ?? null);
       const pdf = await letterPdf(page, PRINT_SHEET.width, PRINT_SHEET.height);
       if (!gone) setSheet({ url: shown(page), pdf: new File([pdf], `${name}-to-print.pdf`, { type: 'application/pdf' }) });
     };
     draw().catch(() => { if (!gone) setFailed(true); });
     return () => { gone = true; urls.forEach((url) => URL.revokeObjectURL(url)); };
-  }, [waiting, own.failed, front, card, note, fromName, signature, mailedOn, address]);
+  }, [waiting, own.failed, front, card, red, note, fromName, toName, signature, mailedOn, address]);
 
   const root = useRef<HTMLDivElement>(null);
   const closeNow = useRef(onClose);
@@ -148,22 +153,22 @@ function Keep({ kept, until = null, onClose, onAgain }: KeepProps & { onAgain: (
           <div className={styles.inner}>
             <div className={styles.head}>
               <button type="button" className={styles.close} onClick={onClose} aria-label="Close" data-testid="cardKeepClose"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" /></svg></button>
-              <h2 id="card-keep-title">Keep this card</h2>
+              <h2 id="card-keep-title">{red ? 'Keep this envelope' : 'Keep this card'}</h2>
             </div>
             <div className={styles.picture} data-tall={address ? '1' : undefined}>
               {picture ? (
                 // eslint-disable-next-line @next/next/no-img-element
-                <img src={picture.url} alt="The card lying open: its picture, and the note beside it" data-testid="cardKeepPicture" />
+                <img src={picture.url} alt={red ? 'The envelope, and its slip beside it' : 'The card lying open: its picture, and the note beside it'} data-testid="cardKeepPicture" />
               ) : failed ? (
                 <p role="alert">Couldn’t draw it just now. <button type="button" className={styles.again} onClick={onAgain}>Try again</button></p>
               ) : <p role="status"><Loader2 size={17} className="animate-spin" /> Laying it open…</p>}
             </div>
             <button type="button" className={styles.primary} disabled={!picture} onClick={() => { void save(); }} data-testid="cardKeepSave">Save the picture</button>
-            <p className={styles.small}>{until ? `Its link works until ${until}. A picture or a print is yours to keep.` : 'It has everything on the card, so mind who you show it to.'}</p>
+            <p className={styles.small}>{until ? `Its link works until ${until}. A picture or a print is yours to keep.` : red ? 'It shows what’s inside, so mind who you show it to.' : 'It has everything on the card, so mind who you show it to.'}</p>
             <div className={styles.paper}>
-              <Folds />
+              {red ? null : <Folds />}
               <button type="button" className={styles.secondary} disabled={!sheet} onClick={() => { void print(); }} data-testid="cardKeepPrint">Print it at home</button>
-              <p className={styles.small}>{apple ? 'Choose Print in the list that opens. ' : ''}One sheet, printed on one side. With the printing outside, fold the top half back, then the left half back. It fits an ordinary card envelope (A2, 4⅜ by 5¾ inches).</p>
+              <p className={styles.small}>{apple ? 'Choose Print in the list that opens. ' : ''}{red ? 'One sheet makes a real envelope and the slip inside it: cut them out, fold on the lines and glue the two tabs. Then put in whatever you like.' : 'One sheet, printed on one side. With the printing outside, fold the top half back, then the left half back. It fits an ordinary card envelope (A2, 4⅜ by 5¾ inches).'}</p>
             </div>
           </div>
         </div>,

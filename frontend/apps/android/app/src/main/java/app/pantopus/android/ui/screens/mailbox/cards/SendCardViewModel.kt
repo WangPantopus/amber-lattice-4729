@@ -332,6 +332,9 @@ private const val TOOK_BACK = "You took your card back. You can send a card agai
 /** Step 1 once a card was taken back, with digital stamps on: the stamp it used is back. */
 private const val TOOK_BACK_STAMP = "You took your card back, and its stamp is back with you."
 
+/** The same for a card by link, which took no stamp (`link_free`). */
+private const val TOOK_BACK_FREE = "You took your card back."
+
 /** Step 4 when the server can't show the look; "Seal and send" is then on step 4. */
 private const val LOOK_UNAVAILABLE = "Pantopus can’t show how your card will look yet. You can still seal and send it."
 
@@ -986,7 +989,10 @@ class SendCardViewModel
                 when (val result = repo.takeBack(card.id)) {
                     is NetworkResult.Success -> {
                         _query.value = ""
-                        _form.value = SendCardForm(signature = signatureKeeper.saved, tookBack = true).inOrder(improved)
+                        // A card by link took no stamp, so none comes back.
+                        val note = TOOK_BACK_FREE.takeIf { card.noStamp }
+                        _form.value =
+                            SendCardForm(signature = signatureKeeper.saved, tookBack = true, takenBackNote = note).inOrder(improved)
                     }
                     is NetworkResult.Failure ->
                         _form.update { it.copy(takingBack = false, takeBackError = takeBackMessage(result.error)) }

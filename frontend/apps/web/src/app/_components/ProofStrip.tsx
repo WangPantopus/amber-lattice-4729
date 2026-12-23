@@ -13,7 +13,7 @@ export default function ProofStrip({ stats }: { stats: HomePageData['stats'] }) 
   const numbers: Array<{ value: string; line: string }> = [
     { value: stats.businessesDisplay, line: `U.S. businesses indexed across ${stats.registriesCount} public state & federal registries` },
     { value: String(stats.homeFactsMax), line: 'Sourced home facts per county record — value, risks & systems' },
-    { value: stats.cardsCatalogDisplay, line: `Keepsake cards to seal by hand — your first ${stats.freeCardsCount} are free` },
+    { value: stats.cardsCatalogDisplay, line: 'Keepsake cards to seal by hand, free to send by link' },
     { value: stats.mailDeliveryTime, line: 'Morning household mail delivery in your own time zone' },
     { value: '0', line: 'Ads sold on your address. Paid rankings. Crime-panic alerts.' },
   ];

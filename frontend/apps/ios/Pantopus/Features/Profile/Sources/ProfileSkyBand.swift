@@ -119,8 +119,9 @@ struct ProfileSkyBand: View {
         }
         // Clear of the status bar and the top bar when the band runs up under them.
         let moon = CGRect(x: size.width * 0.84, y: max(size.height * 0.18, size.height - 72), width: 18, height: 18)
-        context.fill(Path(ellipseIn: moon), with: .color(SkyPalette.moon.color))
-        context.fill(Path(ellipseIn: moon.offsetBy(dx: 5, dy: -3)), with: .color(palette.top.color))
+        // Cut out of the disc: painted over it, the bite showed as a darker disc beside the moon.
+        let crescent = Path(ellipseIn: moon).subtracting(Path(ellipseIn: moon.offsetBy(dx: 5, dy: -3)))
+        context.fill(crescent, with: .color(SkyPalette.moon.color))
     }
 
     /// Each cloud's box, as parts of the band's width and height, and how light it is.

@@ -13,6 +13,14 @@
 //   St. Mary (Morgan City, Franklin): the parcels of November 2026 that the parish's own zoning map draws, no terms stated, with assessed value and lot (read December 23, 2026)
 //   Caddo (Shreveport): the parish's lots with their assessed values, on the City of Shreveport's account, no terms stated
 // St. Tammany's and Calcasieu's addresses don't say which parcel they're on, so each is matched to the parcel it stands on. Owner and occupant columns are never asked for, nor Lafayette's homestead and taxable values and what kind of owner or tax status a property has.
+// Read December 23, 2026, after the founder's yes of that day. All with address and lot; assessed value and last sale in the first two:
+//   Ascension (Gonzales): the parish government's own map server, no terms stated. Its parcel type may mark a tax seizure and isn't asked for
+//   De Soto (Mansfield): the Assessor's own public map, whose notice asks the user to answer for claims. Ouachita (Monroe): the 911 parcels on the City of Monroe's account, posted for its permit program; its homestead and property type
+//     columns are never asked for
+//   Acadia's public layer has no address, and its fuller one, with lenders and tax sales, isn't the one made for the public: neither is read
+//   St. James (Lutcher, Gramercy, Vacherie): the Assessor's own tax parcels, whose file it gives away, with assessed value, last sale and lot (read December 23, 2026); its map has the user hold the office harmless, which the founder
+//     accepted that day
+//   St. Charles (Destrehan, Luling): the parish government's base map parcels, no terms stated, with assessed value, last sale and lot measured on the map (read December 23, 2026)
 
 const path = require('node:path');
 const { severalLayers, homeRecord } = require('../lib/one-layer.cjs');
@@ -71,6 +79,9 @@ function lafayette(row, unit) {
 
 let addresses = null;
 const pieces = new Map();
+/** "123 MAIN STREET GRAMERCY": the towns of St. James, after the street. */
+const ST_JAMES = /[\s,]+(?:LUTCHER|GRAMERCY|VACHERIE|CONVENT|PAULINA|HESTER|GARYVILLE|DARROW|UNCLE SAM|DONALDSONVILLE|(?:ST\.?|SAINT) JAMES)$/;
+
 module.exports = severalLayers('la-parishes', [
   {
     fips: '22071', state: 'LA', name: 'Orleans Parish', publisher: 'City of New Orleans', dataset: 'parcels',
@@ -195,5 +206,34 @@ module.exports = severalLayers('la-parishes', [
     layer: 'https://services9.arcgis.com/jGlVpYnGiHmSg9fR/arcgis/rest/services/SMP_Parcel_06032025/FeatureServer/100', zones: () => censusZones('703', '705'), homeLots: 1500, least: 31600,
     number: 'PIN', line: { columns: ['ADDRESS_NUMBER', 'STREET_DIRECTION', 'STREET_NAME'], of: (row) => (/^N\/?A$/i.test(String(row.STREET_NAME ?? 'N/A').trim()) ? '' : [row.ADDRESS_NUMBER, /^[NSEW]$/.test(row.STREET_DIRECTION || '') ? row.STREET_DIRECTION : '', row.STREET_NAME].filter(Boolean).join(' ')) },
     city: 'PHYS_CITY', assessed: 'ASSESSED_VALUE', drawnAcres: 'CALC_AC', kind: { columns: [], of: () => ['property', null] },
+  }),
+  mapped({
+    fips: '22005', state: 'LA', name: 'Ascension Parish', publisher: 'Ascension Parish Government and the Ascension Parish Assessor', dataset: 'assessor parcels',
+    layer: 'https://gis.ascensionparishla.gov/server/rest/services/AssessorData/Assessor_Parcels/MapServer/317', read: { oid: 'OBJECTID_12', outlines: true }, zones: () => censusZones('707', '703', '700'), areas: '3452', least: 35000,
+    number: 'PN_Join', line: ['Address_Number', 'Street_Direction', 'Street_Name'], assessed: 'Assessed_Value',
+    sale: { price: 'SalesPrice', date: 'SaleDate', good: { columns: ['Qualified'], of: (row) => Number(row.Qualified) === 1 } },
+  }),
+  mapped({
+    fips: '22031', state: 'LA', name: 'De Soto Parish', publisher: 'DeSoto Parish Assessor', dataset: 'parcels',
+    layer: 'https://services6.arcgis.com/pbafaqRkYgys7ElS/arcgis/rest/services/Parcels_AGOL_view/FeatureServer/0', zones: () => censusZones('710', '711', '714'), areas: '3451', least: 9900,
+    number: 'ParcelNumber', line: ['Address_Number', 'Street_Direction', 'Street_Name'], assessed: 'Assessed_Value',
+    sale: { price: 'SalesPrice', date: 'SaleDate', good: { columns: ['Qualified'], of: (row) => Number(row.Qualified) === 1 } },
+  }),
+  mapped({
+    fips: '22073', state: 'LA', name: 'Ouachita Parish', publisher: 'City of Monroe GIS and Ouachita Parish 911', dataset: 'parcels with addresses',
+    layer: 'https://services7.arcgis.com/MwglueBMxIOHOjKe/arcgis/rest/services/MGO_Parcels/FeatureServer/0', read: { oid: 'FID' }, zones: () => censusZones('712', '710'), least: 59100,
+    number: 'PIN', line: { columns: ['Situs_Numb', 'Situs_Stre'], of: (row) => (Number(row.Situs_Numb) > 0 ? `${row.Situs_Numb} ${String(row.Situs_Stre ?? '').replace(/\s*\(.*$/, '')}` : '') }, city: 'Situs_City', zip: 'Situs_Zip', drawnAcres: 'Calc_Acre',
+  }),
+  mapped({
+    fips: '22093', state: 'LA', name: 'St. James Parish', publisher: 'St. James Parish Assessor', dataset: 'tax parcels',
+    layer: 'https://services7.arcgis.com/UgFir2NPOBP6GiJV/arcgis/rest/services/Tax_Parcels_View_2/FeatureServer/0', read: { oid: 'FID' }, zones: () => censusZones('700', '707'), least: 6000,
+    number: 'PIN', line: { columns: ['Physical_A'], of: (row) => String(row.Physical_A ?? '').toUpperCase().replace(/[\s,]+(?:LA[\s,]*)?(?:7\d{4}(?:-\d{4})?)?\s*$/, '').replace(ST_JAMES, '') }, zip: { columns: ['Physical_A'], of: (row) => /\b(7\d{4})\b(?:-\d{4})?\s*$/.exec(row.Physical_A || '')?.[1] || '' },
+    drawnAcres: 'CALC_ACRE', assessed: 'Assessed_V', land: 'LandValue', building: 'ImpValue', sale: { price: 'Purchase_P', date: 'TransferDa' },
+  }),
+  mapped({
+    fips: '22089', state: 'LA', name: 'St. Charles Parish', publisher: 'St. Charles Parish GIS', dataset: 'base map parcels of November 2026',
+    layer: 'https://services7.arcgis.com/Nj65ZtNghtksKPeG/arcgis/rest/services/BaseMap_WMS/FeatureServer/2', read: { oid: 'objectid' }, zones: () => censusZones('700', '703'), areas: '3452', least: 18000,
+    number: 'uid', line: ['housenum', 'street'], city: { columns: ['city_zip'], of: (row) => String(row.city_zip ?? '').replace(/,?\s+LA\b.*$/i, '') }, zip: { columns: ['city_zip'], of: (row) => /\b(7\d{4})\b/.exec(row.city_zip || '')?.[1] || '' },
+    assessed: 'assessed_v', sale: { price: 'salesprice', date: 'date_' },
   }),
 ]);

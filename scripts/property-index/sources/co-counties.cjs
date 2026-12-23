@@ -4,6 +4,7 @@
 //   Pueblo: the county's parcels of January 2026 with actual (market) values, and its addresses, as the City of Pueblo posts them, no terms stated. The county also sells its layers, with no words on their use
 // Not here: Moffat. The address on the City of Craig's copy of its parcels is where the owner gets mail: a third of its lines are on parcels far apart.
 // No year built, size, bedrooms, baths or sales. Owner and mailing columns, and the senior's exemption, are never asked for.
+//   Saguache: the county's parcels and addresses, for address and lot; its public map asks whoever uses them to answer for claims, which the founder accepted on December 23, 2026
 
 const path = require('node:path');
 const { severalLayers } = require('../lib/one-layer.cjs');
@@ -23,6 +24,8 @@ function classOf(row) {
   return said === 'APARTMENTS' ? ['building', 'apartment'] : ['other', null];
 }
 const WORDS = { RESIDENTIAL: 'Residential', AG_IMPROVED: 'Farm', AGRICULTURAL: 'Agricultural', VACANT_LAND: 'Vacant land', AG_VACANT: 'Farmland', APARTMENTS: 'Apartments', COMM_IMPROVED: 'Commercial', COMM_VACANT: 'Vacant commercial land', IND_IMPROVED: 'Industrial' };
+
+const SAGUACHE = 'https://services1.arcgis.com/zH7gQ37AKcpvTX6d/arcgis/rest/services/';
 
 module.exports = severalLayers('co-counties', [
   mapped({
@@ -51,4 +54,9 @@ module.exports = severalLayers('co-counties', [
     },
     facts: { market_value: ['LandActualValue', 'ImprovementsActualValue'], market_land_value: 'LandActualValue', market_building_value: 'ImprovementsActualValue', lot_sqft: 'its shape', zoning: 'Zoning' },
   },
+  mapped({
+    fips: '08109', state: 'CO', name: 'Saguache County', publisher: 'Saguache County', dataset: 'parcels and addresses',
+    layer: `${SAGUACHE}Parcels/FeatureServer/300`, zones: () => censusZones('811', '812'), least: 6000,
+    number: 'Account', drawnAcres: 'GIS_Acres', list: { layer: `${SAGUACHE}SaguAddressesOct31/FeatureServer/74`, columns: ['LABEL'], line: (row) => row.LABEL },
+  }),
 ]);
