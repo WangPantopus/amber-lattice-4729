@@ -36,10 +36,15 @@
 //   Not here: Columbia (Evans), whose map server has every fact but says documents from it are for personal use: that's the county's to answer
 //   Ware (Waycross): the county GIS's "primary public GIS data", only a disclaimer (read December 23, 2026), with class, address and lot
 
+//   Cobb (Marietta, Smyrna, Kennesaw): the county's own map server, which its Tax Assessor's parcels reach every day, with class, market value and lot (read December 23, 2026). The layer says "Copyright Cobb County. All rights
+//     reserved"; the county's own portal says of this service only that users should check it and the county isn't liable, and where to order the files it sells ($22,000 for the parcels, no words on their use). The founder said that
+//     day it may be used. The county's websites ask scripts to stay out, so what they say hasn't been read
+
 const path = require('node:path');
 const { severalLayers } = require('../lib/one-layer.cjs');
 const { mapped, withoutUnit } = require('../lib/mapped-layer.cjs');
 const { censusZones } = require('../lib/zip-zones.cjs');
+const { layerRows, cached } = require('../lib/services.cjs');
 const { buildingTable } = require('../lib/building-table.cjs');
 const { positive } = require('../lib/values.cjs');
 const { parcelRecords, homesFirst } = require('../lib/parcel-addresses.cjs');
@@ -78,6 +83,28 @@ const WARE = 'https://services9.arcgis.com/XAyIBOsw3fLfDjTY/arcgis/rest/services
 
 // Camden's parcels as it gives them to those who'd assess a storm's damage, with each home's year and heated area.
 const camdenHomes = buildingTable({ fips: '13039', layer: `${CAMDEN}Juvare_Parcels/FeatureServer/0`, columns: ['YR_BUILT', 'HEATEDAREA'], parcel: 'GISParcel', key: 'GISParcel', least: 15000, read: { oid: 'FID' }, home: (row) => Number(row.YR_BUILT) > 0 || Number(row.HEATEDAREA) > 0 });
+
+const COBB = 'https://gis.cobbcounty.org/gisserver/rest/services/tax/taxassessorsdaily/MapServer/0';
+// Cobb draws a condominium's home twice under one PARID, once with a unit. Two in three have a house number of their own, and the unit says nothing: it's kept, by PARID, only where several share an address.
+const cobbUnits = new Map();
+async function cobbCondominiums(work) {
+  cobbUnits.clear();
+  const at = new Map();
+  for await (const row of cached(path.join(work, 'ga-counties', '13067', 'units.jsonl.gz'), () => layerRows(COBB, ['PARID', 'SITUS_ADDR', 'UNIT_NUM'], { where: "UNIT_NUM <> ''", pageSize: 1000 }))) {
+    const [parcel, address, unit] = [row.PARID, row.SITUS_ADDR, row.UNIT_NUM].map((text) => String(text ?? '').replace(/\s+/g, ' ').trim());
+    if (parcel && address && unit) at.set(address, (at.get(address) || new Map()).set(parcel, unit));
+  }
+  for (const homes of at.values()) if (homes.size > 1) for (const [parcel, unit] of homes) cobbUnits.set(parcel, unit);
+  if (cobbUnits.size < 2500) throw new Error('Cobb County no longer gives its condominiums\' units');
+}
+const cobbUnit = (row) => cobbUnits.get(String(row.PARID ?? '').trim()) || '';
+/** Georgia's digest classes: R homes, C, I and U business and utilities, A and V farms and conserved land. E pays no tax: a church or a housing authority's homes, so what stands there isn't said. */
+const cobb = (row, unit) => {
+  const [letter] = String(row.CLASS ?? '').trim(); const built = positive(row.FMV_BLDG);
+  if (letter === 'R') return !built ? ['parcel', null, 'Vacant land'] : unit ? ['unit', 'condo', 'Condominium'] : ['property', null, 'Residential'];
+  if (/^[CIU]$/.test(letter || '')) return ['other', null, { C: 'Commercial', I: 'Industrial', U: null }[letter]];
+  return [built ? 'property' : 'parcel', null, null];
+};
 
 module.exports = severalLayers('ga-counties', [
   {
@@ -316,5 +343,13 @@ module.exports = severalLayers('ga-counties', [
     fips: '13299', state: 'GA', name: 'Ware County', publisher: 'Ware County GIS', dataset: 'parcels and address points',
     layer: `${WARE}38`, read: { oid: 'OBJECTID_1' }, zones: () => censusZones('315', '316', '310'), least: 14000,
     number: 'PARCEL_NO', acres: 'TotalAcre', drawnAcres: 'calc_ac', list: { layer: `${WARE}0`, columns: ['ADDR_LABEL', 'UNIT'], line: (row) => row.ADDR_LABEL, unit: (row) => row.UNIT },
+  }),
+  mapped({
+    fips: '13067', state: 'GA', name: 'Cobb County', publisher: 'Cobb County', dataset: 'tax parcels',
+    layer: COBB, read: { outlines: true, pageSize: 1000 }, before: cobbCondominiums, zones: () => censusZones('300', '301', '303'), areas: '2240', least: 230000,
+    // PARID is the tax parcel's number. The units of a condominium share a PIN, the number of the land they're on.
+    number: 'PARID', line: 'SITUS_ADDR', unit: { columns: ['PARID'], of: cobbUnit }, drawnAcres: 'ACRES', market: 'FMV_TOTAL', land: 'FMV_LAND', building: 'FMV_BLDG',
+    kind: { columns: ['CLASS', 'FMV_BLDG'], of: (row, unit) => cobb(row, unit).slice(0, 2) }, words: { columns: ['CLASS', 'FMV_BLDG'], of: (row) => cobb(row, cobbUnit(row))[2] },
+    shared: { columns: ['PARID'], of: (row) => Boolean(cobbUnit(row)) },
   }),
 ]);
