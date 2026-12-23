@@ -3137,22 +3137,22 @@ class GigDetailViewModel
                     id = bid.id,
                     initials = initials.ifEmpty { "?" },
                     displayName = name,
-                    ratingLine = bidderTrustLine(bid.bidderIdentity()),
+                    ratingLine = bidderTrustLine(bid),
                     amount = amountLabel,
-                    verified = bid.bidderIdentity()?.resolvedVerified() == true,
+                    verified = bid.hasVerifiedHome(),
                     won = won,
                     dimmed = dimmed,
                 )
             }
 
             /**
-             * A bid row's trust line, from the bid payload only: "Verified neighbor" when the bidder is
-             * verified, else their rating ("4.8 · 12 jobs"), else no line.
+             * A bid row's trust line, from the bid payload only: "Verified home" when the bidder has one,
+             * else their rating ("4.8 · 12 jobs"), else no line.
              */
-            internal fun bidderTrustLine(bidder: GigCreator?): String? {
-                if (bidder == null) return null
-                if (bidder.resolvedVerified()) return "Verified home"
-                val rating = bidder.averageRating?.takeIf { it > 0 } ?: return null
+            internal fun bidderTrustLine(bid: GigBidDto): String? {
+                if (bid.hasVerifiedHome()) return "Verified home"
+                val bidder = bid.bidderIdentity()
+                val rating = bidder?.averageRating?.takeIf { it > 0 } ?: return null
                 val base = String.format(Locale.US, "%.1f", rating)
                 val jobs = bidder.gigsCompleted?.takeIf { it > 0 } ?: return base
                 return "$base · $jobs ${if (jobs == 1) "job" else "jobs"}"

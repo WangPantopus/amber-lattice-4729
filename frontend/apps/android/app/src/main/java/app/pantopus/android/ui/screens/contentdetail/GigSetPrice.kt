@@ -145,13 +145,8 @@ internal object GigPriceCopy {
 
     fun acceptLabel(gig: GigDto): String = gig.price?.takeIf { it > 0.0 }?.let { "Accept for ${gigMoney(it)}" } ?: "Accept this task"
 
-    /** Under the price: how it works. */
-    fun priceCaption(gig: GigDto): String =
-        when (gig.priceStyle) {
-            GigPriceStyle.SET_PRICE -> "set price"
-            GigPriceStyle.NEED_NOW -> "need now"
-            else -> "budget"
-        }
+    /** Beside the price. Nothing on a price the poster set: the "mode" tile already says how it works. */
+    fun priceCaption(gig: GigDto): String? = if (gig.hasPostedPrice) null else "budget"
 
     /** The "mode" tile. */
     fun mode(gig: GigDto): String? =

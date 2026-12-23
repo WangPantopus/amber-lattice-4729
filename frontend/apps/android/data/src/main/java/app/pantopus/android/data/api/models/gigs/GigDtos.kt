@@ -261,6 +261,9 @@ data class GigBidDto(
 ) {
     fun bidderIdentity(): GigCreator? = bidder ?: legacyBidder
 
+    /** They live at a verified home. A verified account alone doesn't say so. */
+    fun hasVerifiedHome(): Boolean = bidderVerifiedHome ?: bidderIdentity()?.badges.orEmpty().contains("verified_resident")
+
     /** A counter from the poster is outstanding on this bid. */
     val hasPendingCounter: Boolean get() = counterStatus == "pending" && counterAmount != null
 }

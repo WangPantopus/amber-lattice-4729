@@ -1716,12 +1716,12 @@ private fun StickyDock(
                 modifier =
                     Modifier
                         .weight(1f)
+                        // The shadow goes under the button: drawn after its color, it darkened the button's own edges.
+                        .then(if (primaryEnabled) Modifier.shadow(8.dp, RoundedCornerShape(Radii.lg)) else Modifier)
                         .clip(RoundedCornerShape(Radii.lg))
                         .then(
                             if (primaryEnabled) {
-                                Modifier
-                                    .background(PantopusColors.primary600)
-                                    .shadow(elevation = 8.dp, shape = RoundedCornerShape(Radii.lg))
+                                Modifier.background(PantopusColors.primary600)
                             } else {
                                 Modifier
                                     .background(PantopusColors.appSurfaceSunken)

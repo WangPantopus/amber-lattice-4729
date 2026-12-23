@@ -89,7 +89,7 @@ internal fun GigPriceFields(
                 label = "Your price ($)",
                 value = choice.price,
                 onValueChange = onPrice,
-                placeholder = "40",
+                placeholder = "0",
                 state = choice.priceError?.let { PantopusFieldState.Error(it) } ?: PantopusFieldState.Default,
                 keyboardType = KeyboardType.Decimal,
                 fieldTestTag = "gigPrice.amount",

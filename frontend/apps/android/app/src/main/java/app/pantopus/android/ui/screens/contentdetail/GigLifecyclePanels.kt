@@ -539,7 +539,7 @@ private fun GigOwnerBidRow(
                         fontWeight = FontWeight.SemiBold,
                         color = PantopusColors.appText,
                     )
-                    if (identity?.resolvedVerified() == true) {
+                    if (bid.hasVerifiedHome()) {
                         PantopusIconImage(
                             icon = PantopusIcon.ShieldCheck,
                             contentDescription = "Verified home",
