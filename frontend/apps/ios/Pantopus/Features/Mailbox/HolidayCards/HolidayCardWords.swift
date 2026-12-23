@@ -20,9 +20,6 @@ enum HolidayCardWords {
     /// "Take your card back?" with digital stamps on.
     static let stampComesBack = "Its stamp comes back to you."
 
-    /// What a card by link costs its sender (`link_free`).
-    static let linkIsFree = "A card you send by link is free."
-
     /// "Take your card back?" for a card by email whose email hasn't gone out: it waits for the time chosen
     /// (`email_send_at`), or Sent says it didn't go (`email_status`; taking it back stops the tries).
     static let notEmailedYet = "We haven’t emailed them yet, so nothing will go out."
@@ -199,9 +196,6 @@ enum HolidayCardWords {
         let until = "\(clockTime(card.takeBackUntil, calendar: calendar)) \(shortDay(card.takeBackUntil, calendar: calendar))"
         return "You can take it back until \(until), when the carrier picks it up."
     }
-
-    /// With no stamp left: what still goes (`link_free`).
-    static let outButByLink = "You’re out of stamps. A card by link is still free."
 
     /// With digital stamps on: what's left to send with.
     static func stampsLine(_ stamps: HolidayCardStamps?, linkFree: Bool = false) -> String {
@@ -468,6 +462,12 @@ extension HolidayCardWords {
                 : "They get an email now and can open it once they join with that address."
         )
     }
+
+    /// What a card by link costs its sender (`link_free`).
+    static let linkIsFree = "A card you send by link is free."
+
+    /// With no stamp left: what still goes (`link_free`).
+    static let outButByLink = "You’re out of stamps. A card by link is still free."
 
     /// Under "Send it by link": with `improved` it opens before they join.
     static func linkLine(improved: Bool, free: Bool = false) -> String {
