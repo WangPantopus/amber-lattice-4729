@@ -24,18 +24,24 @@ export const dynamic = 'force-dynamic';
 
 const PAGE_TITLE = 'Free ecards for any occasion, written by you | Pantopus';
 const TITLE = 'What’s it for? A card for any occasion';
-const DESCRIPTION = 'Birthday, thank-you, Christmas, New Year and Valentine’s cards, or one in your own words. Write it and send its link. Free, with no account and no app.';
+/** The cards there are today: a day's come down when it's over. */
+const descriptionOf = (names: string[]) => `${names.length ? `${names.length > 1 ? `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}` : names[0]} cards, or one in your own words.` : 'A card in your own words.'} Write it and send its link. Free, with no account and no app.`;
 const IMAGE = { url: '/holiday-cards/share/cards-link.jpg', width: 1200, height: 630, alt: 'Stamps for a birthday, a thank-you, a new address, Christmas, New Year and Valentine’s Day' };
 
-export const metadata: Metadata = {
-  metadataBase: new URL(SITE_URL),
-  title: { absolute: PAGE_TITLE },
-  description: DESCRIPTION,
-  alternates: { canonical: '/cards' },
-  robots: { index: true, follow: true },
-  openGraph: { type: 'website', url: '/cards', siteName: 'Pantopus', title: TITLE, description: DESCRIPTION, images: [IMAGE] },
-  twitter: { card: 'summary_large_image', title: TITLE, description: DESCRIPTION, images: [IMAGE.url] },
-};
+export async function generateMetadata(): Promise<Metadata> {
+  // The same answer the page draws, kept a minute (fetchPublicCardDesigns).
+  const kinds = sheetOf((await fetchPublicCardDesigns()).data)?.kinds ?? [];
+  const description = descriptionOf(kinds.filter((kind) => kind.open && !kind.quiet && kind.kind !== 'any_occasion').map((kind) => kind.name).slice(0, 6));
+  return {
+    metadataBase: new URL(SITE_URL),
+    title: { absolute: PAGE_TITLE },
+    description,
+    alternates: { canonical: '/cards' },
+    robots: { index: true, follow: true },
+    openGraph: { type: 'website', url: '/cards', siteName: 'Pantopus', title: TITLE, description, images: [IMAGE] },
+    twitter: { card: 'summary_large_image', title: TITLE, description, images: [IMAGE.url] },
+  };
+}
 
 export const viewport: Viewport = { width: 'device-width', initialScale: 1, themeColor: '#f6f1e7' };
 
