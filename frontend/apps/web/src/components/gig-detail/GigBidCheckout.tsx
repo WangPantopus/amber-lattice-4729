@@ -166,12 +166,12 @@ function Checkout({ gigId, actorId, onAccepted, requestedBid }: Props & { reques
   const selectedAmount = bid?.counter_status === 'accepted' ? bid.counter_amount : bid?.bid_amount;
   return (
     <section id="payment-checkout" aria-label="Bid payment" className="rounded-xl border border-app-border bg-app-surface p-5 space-y-3">
-      <h3 className="font-semibold text-app-text">{completed ? 'Bid accepted' : 'Confirm this bid'}</h3>
+      <h3 className="font-semibold text-app-text">{completed ? 'Offer accepted' : 'Confirm this offer'}</h3>
       {completed ? <p>Bid acceptance is confirmed. See the current gig status above.</p> : bid && (
         <>
           <p>{Number.isFinite(Number(selectedAmount)) && Number(selectedAmount) > 0
-            ? `The selected bid is $${Number(selectedAmount).toFixed(2)}. Authorize the agreed amount before the worker starts; capture follows your completion confirmation.`
-            : 'Confirm the selected bid to assign this gig.'}</p>
+            ? `The selected offer is $${Number(selectedAmount).toFixed(2)}. Authorize the agreed amount before the worker starts; capture follows your completion confirmation.`
+            : 'Confirm the selected offer to assign this task.'}</p>
           <button disabled={busy} onClick={() => void continueCheckout()} className="rounded-lg bg-emerald-600 px-4 py-2 text-white disabled:opacity-50">
             {busy ? 'Confirming…' : needsFinalize ? 'Confirm authorization' : bid.status === 'pending_payment' ? 'Resume payment' : 'Continue'}
           </button>

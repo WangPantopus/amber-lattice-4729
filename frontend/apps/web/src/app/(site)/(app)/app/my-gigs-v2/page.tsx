@@ -31,7 +31,7 @@ function listStatus(gig: GigListItem) {
 }
 
 const ENGAGEMENT_CONFIG: Record<string, { label: string; cls: string }> = {
-  instant_accept: { label: '⚡ Instant', cls: 'bg-amber-50 text-amber-700 border border-amber-200' },
+  instant_accept: { label: '⚡ Need now', cls: 'bg-amber-50 text-amber-700 border border-amber-200' },
   curated_offers: { label: '📋 Offers', cls: 'bg-blue-50 text-blue-700 border border-blue-200' },
   quotes: { label: '💼 Quotes', cls: 'bg-purple-50 text-purple-700 border border-purple-200' },
 };

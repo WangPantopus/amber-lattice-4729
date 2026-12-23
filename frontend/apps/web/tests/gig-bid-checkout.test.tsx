@@ -42,14 +42,14 @@ beforeEach(() => {
 test('starts only after confirmation and presents the durable amount', async () => {
   calls.acceptBid.mockResolvedValue({ ...payment, amountCents: 3100 });
   render(<GigBidCheckout gigId="gig-a" actorId="payer" />);
-  await screen.findByText(/selected bid is \$27.00/);
+  await screen.findByText(/selected offer is \$27.00/);
   expect(calls.acceptBid).not.toHaveBeenCalled();
   await proceed();
   expect(await screen.findByText('3100 cents for bid-a')).toBeInTheDocument();
   expect(calls.acceptBid).toHaveBeenCalledWith('gig-a', 'bid-a');
   expect(window.sessionStorage.length).toBe(0);
   fireEvent.click(screen.getByRole('button', { name: 'SDK success' }));
-  await screen.findByRole('heading', { name: 'Bid accepted' });
+  await screen.findByRole('heading', { name: 'Offer accepted' });
   expect(calls.finalizeAccept).toHaveBeenCalledWith('gig-a', 'bid-a');
 });
 
@@ -57,7 +57,7 @@ test('verified hold finalizes without presenting payment again', async () => {
   calls.acceptBid.mockResolvedValue({ ...payment, authorizationReady: true, clientSecret: null });
   render(<GigBidCheckout gigId="gig-a" actorId="payer" />);
   await proceed();
-  await screen.findByRole('heading', { name: 'Bid accepted' });
+  await screen.findByRole('heading', { name: 'Offer accepted' });
   expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
 });
 
@@ -68,7 +68,7 @@ test('lost finalization response retains same-bid confirmation without another a
   fireEvent.click(await screen.findByRole('button', { name: 'SDK success' }));
   await screen.findByRole('alert');
   fireEvent.click(screen.getByRole('button', { name: 'Confirm authorization' }));
-  await screen.findByRole('heading', { name: 'Bid accepted' });
+  await screen.findByRole('heading', { name: 'Offer accepted' });
   expect(calls.acceptBid).toHaveBeenCalledTimes(1);
   expect(calls.finalizeAccept).toHaveBeenCalledTimes(2);
 });
@@ -160,7 +160,7 @@ test('free acceptance requires exact accepted receipt without SDK', async () => 
   calls.acceptBid.mockResolvedValue(accepted);
   render(<GigBidCheckout gigId="gig-a" actorId="payer" />);
   await proceed();
-  await screen.findByRole('heading', { name: 'Bid accepted' });
+  await screen.findByRole('heading', { name: 'Offer accepted' });
   expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
   expect(calls.finalizeAccept).not.toHaveBeenCalled();
 });

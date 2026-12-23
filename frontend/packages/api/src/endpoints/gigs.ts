@@ -289,6 +289,8 @@ export async function placeBid(data: {
   bid_amount?: number; // Alias for amount
   proposed_timeline?: string;
   message?: string;
+  /** A yes to the price on the screen: refused if the price has moved since. */
+  at_posted_price?: boolean;
 }): Promise<{ bid: GigBid }> {
   const { gig_id, amount, bid_amount, ...rest } = data;
   const bidAmount = amount || bid_amount;
@@ -1077,8 +1079,14 @@ export async function createChangeOrder(
 export async function approveChangeOrder(
   gigId: string,
   orderId: string
-): Promise<{ change_order: ChangeOrder }> {
-  return post<{ change_order: ChangeOrder }>(`/api/gigs/${gigId}/change-orders/${orderId}/approve`);
+): Promise<{
+  change_order: ChangeOrder;
+  /** After a new price: the helper's offer, waiting to be accepted at it. */
+  next?: { action: 'accept_offer'; bid_id: string; amount: number };
+  /** HOLD_RELEASING while the first amount is still being let go: ask again. */
+  code?: string;
+}> {
+  return post(`/api/gigs/${gigId}/change-orders/${orderId}/approve`);
 }
 
 /**
@@ -1115,6 +1123,8 @@ export interface InstantAcceptResponse {
   gig: Gig;
   message: string;
   paymentRequired?: boolean;
+  /** The money is held on the poster's saved card already. */
+  paymentHeld?: boolean;
   requiresPaymentSetup?: boolean;
   isSetupIntent?: boolean;
   payment?: {
@@ -1271,6 +1281,19 @@ export interface PriceBenchmark {
   basis: string;
   comparable_count: number;
   category: string;
+  /** With a job length: what neighbors paid nearby, or our own starting estimate. */
+  source?: 'local' | 'estimate';
+  duration_hours?: number;
+}
+
+/** The typical price for a job of this kind and length (30 minutes, 1, 2 or 4 hours), or null when there is none. */
+export async function getTypicalGigPrice(
+  category: string,
+  hours: number,
+  lat?: number | null,
+  lng?: number | null,
+): Promise<{ benchmark: PriceBenchmark | null }> {
+  return get('/api/gigs/price-benchmark', { category, duration_hours: hours, ...(lat != null && lng != null ? { lat, lng } : {}) });
 }
 
 /**

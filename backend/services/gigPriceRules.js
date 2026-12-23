@@ -10,6 +10,8 @@ const supabaseAdmin = require('../config/supabaseAdmin');
 const homes = require('./dispatch/homes');
 const { createNotification } = require('./notificationService');
 const { loadTaskPersonName } = require('../utils/listingCreatorIdentity');
+const { userTimeZone } = require('./ai/chatContext');
+const { localParts, zonedInstant } = require('./plans/planRules');
 const logger = require('../utils/logger');
 
 const PICK_HOURS = 12;
@@ -28,12 +30,25 @@ function priceStyle(gig) {
 
 const isSuggested = (bid) => bid.posted_price != null && cents(bid.bid_amount) !== cents(bid.posted_price);
 
-/** When an offer made now lapses: 12 hours to pick on a set price, 48 elsewhere, and never past the task's deadline. */
-function offerExpiry(gig) {
-  const hours = priceStyle(gig) === 'set_price' ? PICK_HOURS : 48;
-  const at = Date.now() + hours * HOUR_MS;
+/** An instant that falls between 9 PM and 11 AM for this person, moved to that 11 AM: the reminder then comes at 8. */
+async function notOvernight(at, userId) {
+  const zone = await userTimeZone(userId);
+  const { hour } = localParts(at, zone);
+  if (hour >= 11 && hour < 21) return at;
+  const day = localParts(hour >= 21 ? new Date(at.getTime() + 12 * HOUR_MS) : at, zone);
+  return zonedInstant(day.year, day.month, day.day, 11, 0, zone);
+}
+
+/**
+ * When an offer made now lapses: on a set price after 12 hours but never overnight for the poster, elsewhere after 48,
+ * and never past the task's deadline.
+ */
+async function offerExpiry(gig) {
+  const setPrice = priceStyle(gig) === 'set_price';
+  let at = new Date(Date.now() + (setPrice ? PICK_HOURS : 48) * HOUR_MS);
+  if (setPrice) at = new Date(await notOvernight(at, gig.user_id));
   const deadline = gig.deadline ? Date.parse(gig.deadline) : NaN;
-  return new Date(Number.isFinite(deadline) ? Math.min(at, deadline) : at).toISOString();
+  return new Date(Number.isFinite(deadline) ? Math.min(at.getTime(), deadline) : at.getTime()).toISOString();
 }
 
 /**
@@ -145,11 +160,12 @@ async function notifyOffer(gig, bid) {
   const name = await loadTaskPersonName(bid.user_id, 'Someone');
   const title = gig.title || 'your task';
   const suggested = isSuggested(bid);
+  const by = new Date(bid.expires_at).toLocaleString('en-US', { timeZone: await userTimeZone(gig.user_id), weekday: 'short', hour: 'numeric', minute: '2-digit' });
   return createNotification({
     userId: gig.user_id,
     type: 'bid_received',
     title: suggested ? `${name} suggests ${money(bid.bid_amount)}` : `${name} will do it for ${money(bid.bid_amount)}`,
-    body: suggested ? `"${title}": ${String(bid.message).trim().slice(0, 140)}` : `"${title}". Pick someone within ${PICK_HOURS} hours.`,
+    body: suggested ? `"${title}": ${String(bid.message).trim().slice(0, 140)}` : `"${title}". Pick someone by ${by}.`,
     icon: '🙋',
     link: `/gigs/${gig.id}`,
     metadata: { gig_id: gig.id, bid_id: bid.id, suggested_price: suggested },
@@ -158,13 +174,14 @@ async function notifyOffer(gig, bid) {
 
 /**
  * Lapses the offers whose time is up and tells each helper once, so nobody keeps an evening free for a task that will not
- * come. `gigId` limits it to one task (its poster is looking at the list now); the job runs it for all of them.
+ * come. `gigId` or `userId` limits it to one task or one helper (whoever is looking at a list now); the job runs it for all.
  */
-async function lapseOffers({ gigId = null } = {}) {
+async function lapseOffers({ gigId = null, userId = null } = {}) {
   const now = new Date().toISOString();
   let query = supabaseAdmin.from('GigBid').update({ status: 'expired', updated_at: now })
     .eq('status', 'pending').not('expires_at', 'is', null).lt('expires_at', now);
   if (gigId) query = query.eq('gig_id', gigId);
+  if (userId) query = query.eq('user_id', userId);
   const { data: lapsed, error } = await query.select('id, gig_id, user_id, posted_price');
   if (error) throw new Error(error.message);
   const told = (lapsed || []).filter((bid) => bid.posted_price != null);

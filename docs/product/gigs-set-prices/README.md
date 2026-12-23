@@ -16,8 +16,8 @@ There are three ways to post a task. The screens and notices for the first two s
 - **One other price, once.** Under "I'll do it for $40" a helper can suggest a higher price with a reason. The poster
   accepts or passes. There is no counter-offer. Nobody can offer less than the posted price, so helpers never undercut
   each other. After a pass the helper can still say yes to the posted price.
-- **Twelve hours to pick.** An offer lapses 12 hours after it was made (or at the task's deadline). The poster is reminded
-  3 hours before; the helper is told when it lapses, so nobody is left waiting.
+- **Twelve hours to pick, never overnight.** An offer lapses 12 hours after it was made (or at the task's deadline); one that
+  would lapse between 9 PM and 11 AM for the poster lapses at 11 AM instead. The poster is reminded 3 hours before; the helper is told when it lapses, so nobody is left waiting.
 - **Verified homes first.** The poster's list puts people with a verified home first, then the posted price before a
   suggested one. Someone with no finished tasks reads "New here", not "100% reliable".
 - **Need now holds the money at once.** The poster picks a saved card while posting. When a helper accepts, the amount is
@@ -40,6 +40,7 @@ composers no longer make one.
 | `POST /api/gigs`, `POST /api/gigs/magic-post` | `hold_payment_method_id`: the saved card (an `id` from `GET /api/payments/methods`) for a paid Need now (`engagement_mode: "instant_accept"`). Without one: 400 `CARD_REQUIRED`; past its date: 400 `CARD_EXPIRED`. A set price is `engagement_mode: "curated_offers"`, `pay_type: "fixed"` and a price above 0; quotes are `engagement_mode: "quotes"`, `pay_type: "offers"`. |
 | `POST /api/gigs/:id/bids` | On a set price: the posted amount is a yes. A higher amount needs a `message` and is allowed once (409 `PRICE_ALREADY_SUGGESTED`). Without one: 400 `REASON_NEEDED`. A lower one: 400 `BELOW_POSTED_PRICE`. `at_posted_price: true` answers 409 `PRICE_CHANGED` if the price moved. On Need now: 409 `ACCEPT_INSTEAD`. |
 | `GET /api/gigs/:id/bids`, `GET /api/v2/gigs/:id/offers` | Each offer has `posted_price`, `is_suggested_price`, `bidder_verified_home`, `bidder_is_new`, `expires_at`; sorted as above. |
+| `GET /api/gigs/:id/my-bid` | The helper's newest offer with `posted_price`, `expires_at` and `is_suggested_price`; beside it `price_suggested`: they have already named another price once. |
 | `POST /api/gigs/:id/bids/:bidId/counter` | 409 `NO_COUNTER` on a set price. |
 | `PATCH /api/gigs/:id` | Raising a set price moves the waiting yeses up with it. Lowering it while someone waits: 409 `OFFERS_WAITING`. |
 | `POST /api/gigs/:id/instant-accept` | 403 `VERIFIED_HOME_REQUIRED`. The reply has `paymentHeld`. |

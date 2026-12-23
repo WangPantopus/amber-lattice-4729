@@ -1798,14 +1798,8 @@ router.get('/my-bids', verifyToken, async (req, res) => {
 
     logger.info('Fetching user bids (no join)', { userId, limit, statusFilter });
 
-    // Auto-expire user's bids that have passed their expiry time
-    await supabaseAdmin
-      .from('GigBid')
-      .update({ status: 'expired', updated_at: new Date().toISOString() })
-      .eq('user_id', userId)
-      .eq('status', 'pending')
-      .not('expires_at', 'is', null)
-      .lt('expires_at', new Date().toISOString());
+    // Their offers whose time is up lapse before they see the list.
+    await gigPriceRules.lapseOffers({ userId }).catch((err) => logger.warn('Offers not lapsed', { userId, error: err.message }));
 
     // 1) Fetch bids (NO nested relation)
     let q = supabaseAdmin
@@ -4206,7 +4200,7 @@ router.post('/:gigId/bids', verifyToken, validate(createBidSchema), async (req, 
         message: message || null,
         proposed_time: proposed_time || null,
         status: 'pending',
-        expires_at: gigPriceRules.offerExpiry(gig),
+        expires_at: await gigPriceRules.offerExpiry(gig),
         ...(setPrice ? { posted_price: gig.price } : {}),
       })
       .select()
@@ -7730,13 +7724,11 @@ router.get('/:id/my-bid', verifyToken, async (req, res) => {
     const { data, error } = await supabaseAdmin
       .from('GigBid')
       .select(
-        'id, gig_id, user_id, bid_amount, message, proposed_time, status, created_at, updated_at'
+        'id, gig_id, user_id, bid_amount, posted_price, message, proposed_time, status, created_at, updated_at, expires_at'
       )
       .eq('gig_id', gigId)
       .eq('user_id', userId)
-      .order('created_at', { ascending: false })
-      .limit(1)
-      .maybeSingle();
+      .order('created_at', { ascending: false });
 
     if (error) {
       logger.error('Error fetching my bid', { error: error.message, gigId, userId });
@@ -7744,10 +7736,12 @@ router.get('/:id/my-bid', verifyToken, async (req, res) => {
     }
 
     // Normalize 'assigned' → 'accepted' for backwards compat
-    const bid = data
-      ? { ...data, status: data.status === 'assigned' ? 'accepted' : data.status }
+    const [latest] = data || [];
+    const bid = latest
+      ? { ...latest, status: latest.status === 'assigned' ? 'accepted' : latest.status, is_suggested_price: gigPriceRules.isSuggested(latest) }
       : null;
-    return res.json({ bid });
+    // Another price can be suggested once a task, in whatever offer that was.
+    return res.json({ bid, price_suggested: (data || []).some(gigPriceRules.isSuggested) });
   } catch (err) {
     logger.error('My bid fetch error', { error: err.message, gigId, userId });
     return res.status(500).json({ error: 'Failed to fetch my bid' });

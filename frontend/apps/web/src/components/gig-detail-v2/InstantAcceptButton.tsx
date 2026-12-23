@@ -4,15 +4,18 @@ import { useState } from 'react';
 import * as api from '@pantopus/api';
 import { askingAdult } from '@/lib/askingAdult';
 import { toast } from '@/components/ui/toast-store';
+import { money } from '@/components/gigs/priceWords';
 
 interface InstantAcceptButtonProps {
   gigId: string;
+  price?: number;
   onAccepted: () => void;
 }
 
-export default function InstantAcceptButton({ gigId, onAccepted }: InstantAcceptButtonProps) {
+export default function InstantAcceptButton({ gigId, price = 0, onAccepted }: InstantAcceptButtonProps) {
   const [state, setState] = useState<'idle' | 'loading' | 'success' | 'error'>('idle');
   const [errorMsg, setErrorMsg] = useState('');
+  const [yours, setYours] = useState("It's yours.");
 
   const handlePress = async () => {
     if (state === 'loading' || state === 'success') return;
@@ -20,12 +23,13 @@ export default function InstantAcceptButton({ gigId, onAccepted }: InstantAccept
     setErrorMsg('');
     try {
       const resp = await askingAdult(() => api.gigs.instantAccept(gigId));
+      const words = !resp.requiresPaymentSetup
+        ? `It's yours.${price > 0 ? ` ${money(price)} is held for you.` : ''}`
+        : "It's yours, but don't set off yet: the payment isn't held. We've asked them to fix it.";
+      setYours(words);
       setState('success');
-      if ((resp as any)?.requiresPaymentSetup) {
-        toast.success("You're assigned! Waiting for the task owner to finish payment authorization.");
-      } else {
-        toast.success("You're assigned!");
-      }
+      if (resp.requiresPaymentSetup) toast.warning(words, 8000);
+      else toast.success(words);
       setTimeout(onAccepted, 800);
     } catch (err: any) {
       // The API client reports the HTTP status as `statusCode`.
@@ -43,7 +47,7 @@ export default function InstantAcceptButton({ gigId, onAccepted }: InstantAccept
   if (state === 'success') {
     return (
       <div className="bg-green-700 text-white text-center py-4 rounded-xl font-bold text-lg animate-pulse">
-        &#10003; You&apos;re assigned!
+        &#10003; {yours}
       </div>
     );
   }
@@ -61,7 +65,7 @@ export default function InstantAcceptButton({ gigId, onAccepted }: InstantAccept
             Accepting&hellip;
           </span>
         ) : (
-          'I Can Help! \uD83E\uDD1D'
+          price > 0 ? `Accept for ${money(price)}` : 'I Can Help! \uD83E\uDD1D'
         )}
       </button>
       {errorMsg && <p className="text-red-600 text-sm text-center mt-2">{errorMsg}</p>}
