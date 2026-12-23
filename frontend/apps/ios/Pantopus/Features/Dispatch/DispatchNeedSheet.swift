@@ -5,17 +5,19 @@
 //  "What do you need?" (Track A Sub-Wave 2A): the person says it in their own words; the draft comes back with the
 //  1-tap rebook of a business they paid before, or 2–3 claimed local businesses to ask privately (ticked by the
 //  server, theirs to change), or a local shop to buy it from (Wave D's storefront). Nothing goes to any business until
-//  they tap Send. There is never an empty board (D2-INV-4): with nobody to ask, it says so calmly. After sending, the
+//  they tap Send. There is never an empty board (D2-INV-4): with nobody to ask, it says so calmly, and offers "Post a
+//  task" while Open Gigs is on (paid help from people nearby is Gigs', the founder, 2026-12-23). After sending, the
 //  request opens here and its quotes arrive in Needs you.
 //
 
 import SwiftUI
 
 struct DispatchNeedSheet: View {
-    /// Where the sheet's own stack goes: the request once sent, or the Pulse ask when nobody can take it.
+    /// Where the sheet's own stack goes: the request once sent, or the Pulse ask or a task when nobody can take it.
     enum Route: Hashable {
         case request(String)
         case pulseAsk(String)
+        case task(String)
     }
 
     @State private var model: DispatchNeedModel
@@ -65,6 +67,12 @@ struct DispatchNeedSheet: View {
                         onCancel: { path.removeAll() },
                         onPosted: { _ in onClose() }
                     )
+                    .toolbar(.hidden, for: .navigationBar)
+                case let .task(words):
+                    GigComposeWizardView(words: words) { gigId in
+                        onClose()
+                        DeepLinkRouter.shared.handle(path: "/gigs/\(gigId)")
+                    }
                     .toolbar(.hidden, for: .navigationBar)
                 }
             }
@@ -358,6 +366,16 @@ extension DispatchNeedSheet {
                     .fixedSize(horizontal: false, vertical: true)
                 PrimaryButton(title: "Ask on Pulse") { path.append(.pulseAsk(text)) }
                     .accessibilityIdentifier("dispatch.need.pulseAsk")
+            }
+            // Not for something to buy, nor for work a licence covers: a task like that takes bids only from licensed
+            // businesses. It starts from the scrubbed summary, not the words as typed: a task is public.
+            if LaunchFeatures.openGigs, !draft.licenseRequired, draft.suggestedRoute != "wave_d_storefront" {
+                Text("Want to pay someone for it? Post a task and people nearby send offers.")
+                    .scaledFont(13.5)
+                    .foregroundStyle(Theme.Color.appTextSecondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                GhostButton(title: "Post a task") { path.append(.task(draft.dispatch?.scope?.summary ?? "")) }
+                    .accessibilityIdentifier("dispatch.need.postTask")
             }
         }
     }

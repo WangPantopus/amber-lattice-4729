@@ -856,6 +856,8 @@ extension RootTabView {
         guard !PlanFirstOpen.shared.deciding else { return false }
         // Not while the Christmas card they joined for is on screen (cards-next 4.1): the next visit outside it.
         guard !GuidanceCenter.shared.joinedForCardOnScreen else { return false }
+        // Not over what + opened: this sheet would close it, and what they typed there.
+        guard !model.showsCreateSheet, !model.composingPost, !model.askingForHelp else { return false }
         return switch model.selected {
         case .place: model.placeAtRoot && !model.placeVerifySheetUp && addHomeRequest == nil
         case .today: true
