@@ -99,6 +99,8 @@ public struct PantopusTextField: View {
                     .allowsHitTesting(false)
             }
             .padding(.horizontal, Spacing.s3)
+            // Lines that wrap keep off the box's edge; a single line stays 44pt tall.
+            .padding(.vertical, axis == .vertical ? Spacing.s2 : Spacing.s0)
             .frame(minHeight: 44)
             // A tap anywhere in the box types in the field, not only on its line of text.
             .typesInFieldOnTap($isFocused)

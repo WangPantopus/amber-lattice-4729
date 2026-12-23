@@ -747,16 +747,17 @@ private struct SuggestedLabel: View {
 
     var body: some View {
         HStack(alignment: .firstTextBaseline) {
-            Text(label)
-                .font(.system(size: 10.5, weight: .semibold))
-                .foregroundStyle(Theme.Color.appTextSecondary)
-                .textCase(.uppercase)
-            if isRequired {
-                Text("*")
-                    .font(.system(size: 10.5, weight: .semibold))
-                    .foregroundStyle(Theme.Color.error)
-                    .accessibilityHidden(true)
+            HStack(spacing: 2) {
+                Text(label)
+                    .foregroundStyle(Theme.Color.appTextSecondary)
+                    .textCase(.uppercase)
+                if isRequired {
+                    Text("*")
+                        .foregroundStyle(Theme.Color.error)
+                        .accessibilityHidden(true)
+                }
             }
+            .font(.system(size: 10.5, weight: .semibold))
             Spacer()
             if showsAIBadge {
                 HStack(spacing: 3) {
