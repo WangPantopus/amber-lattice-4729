@@ -52,6 +52,13 @@ export default function EditListingPage() {
   const [price, setPrice] = useState('');
   const [isFree, setIsFree] = useState(false);
   const [condition, setCondition] = useState('good');
+  // Food & Baked Goods: what buyers read about it. Someone looking for food (Wanted) gives neither.
+  const [isWanted, setIsWanted] = useState(false);
+  const [ingredients, setIngredients] = useState('');
+  const [bestByDate, setBestByDate] = useState('');
+  const needsFoodDetails = category === 'food_baked_goods' && !isWanted;
+  const ingredientList = ingredients.split(/[,\n]/).map((item) => item.trim()).filter(Boolean);
+  const foodDetailsMissing = needsFoodDetails && (ingredientList.length === 0 || !bestByDate);
 
   // ── Media ───────────────────────────────────────────────────
   const [existingMedia, setExistingMedia] = useState<string[]>([]);
@@ -89,6 +96,9 @@ export default function EditListingPage() {
         setCondition(listing.condition || 'good');
         setIsFree(!!listing.is_free);
         setPrice(listing.price != null && !listing.is_free ? String(listing.price) : '');
+        setIsWanted(!!listing.is_wanted);
+        setIngredients((listing.ingredients || []).join(', '));
+        setBestByDate(listing.best_by_date || '');
         setExistingMedia(listing.media_urls || []);
 
         // Pre-fill location mode from stored precision
@@ -119,7 +129,7 @@ export default function EditListingPage() {
 
   // ── Save ────────────────────────────────────────────────────
   const handleSave = async () => {
-    if (!title.trim()) return;
+    if (!title.trim() || foodDetailsMissing) return;
     setSaving(true);
 
     try {
@@ -135,6 +145,11 @@ export default function EditListingPage() {
         data.price = parseFloat(price);
       } else if (isFree) {
         data.price = 0;
+      }
+
+      if (needsFoodDetails) {
+        data.ingredients = ingredientList;
+        data.bestByDate = bestByDate;
       }
 
       // Existing media that wasn't removed
@@ -273,6 +288,34 @@ export default function EditListingPage() {
                 ))}
               </div>
             </div>
+
+            {/* What buyers of food need to know */}
+            {needsFoodDetails && (
+              <>
+                <div>
+                  <label htmlFor="listing-ingredients" className="block text-sm font-medium text-app-text-strong mb-1">Ingredients *</label>
+                  <textarea
+                    id="listing-ingredients"
+                    value={ingredients}
+                    onChange={(e) => setIngredients(e.target.value)}
+                    placeholder="Flour, butter, eggs..."
+                    rows={2}
+                    className="w-full px-3 py-2.5 rounded-lg border border-app-border text-sm focus:outline-none focus:ring-2 focus:ring-primary-500 focus:border-primary-500 resize-none"
+                  />
+                  <p className="text-xs text-app-text-muted mt-1">Separate them with commas.</p>
+                </div>
+                <div>
+                  <label htmlFor="listing-best-by" className="block text-sm font-medium text-app-text-strong mb-1">Best by *</label>
+                  <input
+                    id="listing-best-by"
+                    type="date"
+                    value={bestByDate}
+                    onChange={(e) => setBestByDate(e.target.value)}
+                    className="w-full px-3 py-2.5 rounded-lg border border-app-border text-sm focus:outline-none focus:ring-2 focus:ring-primary-500 focus:border-primary-500"
+                  />
+                </div>
+              </>
+            )}
 
             {/* Price + Free toggle */}
             <div>
@@ -458,7 +501,7 @@ export default function EditListingPage() {
               <button
                 type="button"
                 onClick={handleSave}
-                disabled={!title.trim() || saving}
+                disabled={!title.trim() || foodDetailsMissing || saving}
                 className="px-6 py-2.5 bg-primary-600 text-white rounded-lg hover:bg-primary-700 font-medium text-sm disabled:opacity-50 disabled:cursor-not-allowed"
               >
                 {saving ? 'Saving...' : 'Save Changes'}

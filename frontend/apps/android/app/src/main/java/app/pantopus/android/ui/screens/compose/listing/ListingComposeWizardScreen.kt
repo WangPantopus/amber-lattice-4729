@@ -86,6 +86,8 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.pantopus.android.data.analytics.Analytics
 import app.pantopus.android.data.analytics.AnalyticsEvent
+import app.pantopus.android.data.api.models.listings.ListingBestByDay
+import app.pantopus.android.data.api.models.listings.ListingCategory
 import app.pantopus.android.ui.components.PantopusFieldState
 import app.pantopus.android.ui.components.PantopusTextField
 import app.pantopus.android.ui.components.Shimmer
@@ -106,6 +108,7 @@ import coil.compose.AsyncImage
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import java.time.LocalDate
 
 /** Test tag applied to the Snap & Sell wizard container. */
 const val LISTING_COMPOSE_SCREEN_TAG = "listingComposeWizard"
@@ -1021,6 +1024,13 @@ private fun SnapReviewStep(
     SuggestionsBanner(suggestion = state.form.priceSuggestion)
     SuggestedTitleField(state = state, vm = vm)
     SuggestedCategoryField(state = state, vm = vm)
+    SuggestedItemKindFields(
+        form = state.form,
+        isSuggested = state.aiDraftApplied,
+        onPickKind = vm::setItemKind,
+        onIngredients = vm::setIngredients,
+        onBestBy = vm::setBestByDay,
+    )
     SuggestedPriceField(state = state, vm = vm)
     SuggestedConditionControl(state = state, vm = vm)
     PickupDeliveryPanel(state = state, vm = vm)
@@ -1349,6 +1359,108 @@ private fun CategoryChip(
     )
 }
 
+/** What kind of item it is, as the photos suggest, and what an offer of food has to say about itself. */
+@Composable
+private fun SuggestedItemKindFields(
+    form: ListingComposeFormState,
+    isSuggested: Boolean,
+    onPickKind: (ListingCategory) -> Unit,
+    onIngredients: (String) -> Unit,
+    onBestBy: (LocalDate) -> Unit,
+) {
+    if (form.asksItemKind) {
+        val kind = form.itemKind?.label
+        ItemKindMenu(form = form, testTag = "listingComposeSnapItemKind", onPick = onPickKind) { open ->
+            SuggestedFieldShell(
+                label = "Kind of item",
+                isTextBox = false,
+                showsAiBadge = isSuggested && kind != null,
+                boxModifier = Modifier.opensChoice("Kind of item", kind, "listingComposeSnapItemKind", onOpen = open),
+            ) {
+                ChosenText(value = kind, placeholder = "Choose one")
+                PantopusIconImage(
+                    icon = PantopusIcon.ChevronDown,
+                    contentDescription = null,
+                    size = 14.dp,
+                    tint = PantopusColors.appTextMuted,
+                )
+            }
+        }
+    }
+    if (form.needsFoodDetails) {
+        // The seller's to give: no photo shows what is in it.
+        FoodIngredientsField(form = form, onIngredients = onIngredients)
+        FoodBestByField(form = form, onBestBy = onBestBy)
+    }
+}
+
+@Composable
+private fun FoodIngredientsField(
+    form: ListingComposeFormState,
+    onIngredients: (String) -> Unit,
+) {
+    SuggestedFieldShell(
+        label = "Ingredients",
+        hint = form.ingredientsProblem ?: "Separate them with commas.",
+        showsAiBadge = false,
+        isRequired = true,
+    ) {
+        BasicTextField(
+            value = form.ingredients,
+            onValueChange = onIngredients,
+            textStyle = PantopusTextStyle.body.copy(fontWeight = FontWeight.SemiBold, color = PantopusColors.appText),
+            cursorBrush = SolidColor(PantopusColors.primary600),
+            modifier = Modifier.weight(1f).padding(vertical = Spacing.s2).testTag("listingComposeSnapIngredients"),
+            decorationBox = { inner ->
+                if (form.ingredients.isEmpty()) {
+                    Text("Flour, butter, eggs", style = PantopusTextStyle.body, color = PantopusColors.appTextMuted)
+                }
+                inner()
+            },
+        )
+    }
+}
+
+@Composable
+private fun FoodBestByField(
+    form: ListingComposeFormState,
+    onBestBy: (LocalDate) -> Unit,
+) {
+    val picked = ListingBestByDay.label(form.bestByDay)
+    BestByPicker(day = form.bestByDay, onPick = onBestBy) { open ->
+        SuggestedFieldShell(
+            label = "Best by",
+            isTextBox = false,
+            showsAiBadge = false,
+            isRequired = true,
+            boxModifier = Modifier.opensChoice("Best by", picked, "listingComposeSnapBestBy", isRequired = true, onOpen = open),
+        ) {
+            PantopusIconImage(
+                icon = PantopusIcon.Calendar,
+                contentDescription = null,
+                size = 14.dp,
+                tint = PantopusColors.appTextSecondary,
+            )
+            ChosenText(value = picked, placeholder = "Choose a date")
+        }
+    }
+}
+
+/** What was picked in a box that opens a choice, or what to do there. */
+@Composable
+private fun RowScope.ChosenText(
+    value: String?,
+    placeholder: String,
+) {
+    Text(
+        text = value ?: placeholder,
+        style = PantopusTextStyle.body,
+        fontWeight = FontWeight.SemiBold,
+        color = if (value == null) PantopusColors.appTextMuted else PantopusColors.appText,
+        modifier = Modifier.weight(1f),
+    )
+}
+
 @Composable
 private fun SuggestedPriceField(
     state: ListingComposeUiState,
@@ -1621,10 +1733,13 @@ private fun SuggestedFieldShell(
     label: String,
     hint: String? = null,
     isTextBox: Boolean = true,
+    showsAiBadge: Boolean = true,
+    isRequired: Boolean = false,
+    boxModifier: Modifier = Modifier,
     content: @Composable RowScope.() -> Unit,
 ) {
     Column(verticalArrangement = Arrangement.spacedBy(Spacing.s2)) {
-        SuggestedLabel(label)
+        SuggestedLabel(label, showsAiBadge = showsAiBadge, isRequired = isRequired)
         Row(
             modifier =
                 (if (isTextBox) Modifier.keepsKeyboard() else Modifier)
@@ -1633,6 +1748,7 @@ private fun SuggestedFieldShell(
                     .clip(RoundedCornerShape(Radii.lg))
                     .background(PantopusColors.appSurface)
                     .border(1.dp, PantopusColors.appBorder, RoundedCornerShape(Radii.lg))
+                    .then(boxModifier)
                     .padding(horizontal = Spacing.s3),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(Spacing.s2),
@@ -1646,13 +1762,22 @@ private fun SuggestedFieldShell(
 }
 
 @Composable
-private fun SuggestedLabel(label: String) {
+private fun SuggestedLabel(
+    label: String,
+    showsAiBadge: Boolean = true,
+    isRequired: Boolean = false,
+) {
     Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
         Text(label.uppercase(), style = PantopusTextStyle.overline, color = PantopusColors.appTextSecondary)
+        if (isRequired) {
+            Text(" *", style = PantopusTextStyle.overline, color = PantopusColors.error)
+        }
         Box(modifier = Modifier.weight(1f))
-        Row(horizontalArrangement = Arrangement.spacedBy(3.dp), verticalAlignment = Alignment.CenterVertically) {
-            PantopusIconImage(icon = PantopusIcon.Sparkles, contentDescription = null, size = 10.dp, tint = PantopusColors.magic)
-            Text("AI suggested", style = PantopusTextStyle.overline, color = PantopusColors.magic)
+        if (showsAiBadge) {
+            Row(horizontalArrangement = Arrangement.spacedBy(3.dp), verticalAlignment = Alignment.CenterVertically) {
+                PantopusIconImage(icon = PantopusIcon.Sparkles, contentDescription = null, size = 10.dp, tint = PantopusColors.magic)
+                Text("AI suggested", style = PantopusTextStyle.overline, color = PantopusColors.magic)
+            }
         }
     }
 }
@@ -1698,6 +1823,14 @@ private fun TitleCategoryStep(
                 isSelected = state.form.category == category,
                 onTap = { vm.setCategory(category) },
             )
+            if (state.form.category == category && state.form.asksItemKind) {
+                ItemKindFields(
+                    form = state.form,
+                    onPickKind = vm::setItemKind,
+                    onIngredients = vm::setIngredients,
+                    onBestBy = vm::setBestByDay,
+                )
+            }
         }
     }
 }
@@ -1889,6 +2022,13 @@ private fun buildReviewRows(state: ListingComposeUiState): List<ReviewSummaryRow
     rows += ReviewSummaryRow("Photos", photoSummary(state.form))
     rows += ReviewSummaryRow("Title", state.form.title.trim())
     rows += ReviewSummaryRow("Category", state.form.category?.label ?: "—")
+    state.form.itemKind?.takeIf { state.form.asksItemKind }?.let {
+        rows += ReviewSummaryRow("Kind of item", it.label)
+    }
+    if (state.form.needsFoodDetails) {
+        rows += ReviewSummaryRow("Ingredients", state.form.ingredientList.joinToString(", "))
+        rows += ReviewSummaryRow("Best by", ListingBestByDay.label(state.form.bestByDay) ?: "—")
+    }
     state.form.condition?.let {
         rows += ReviewSummaryRow("Condition", it.label)
     }
@@ -2185,6 +2325,7 @@ private fun SnapReviewStepPreview(state: ListingComposeUiState) {
     SuggestionsBanner(suggestion = state.form.priceSuggestion ?: previewPriceSuggestion)
     ReadOnlySuggestedField("Title", state.form.title, "Snap-and-sell pulled this from the photos")
     ReadOnlySuggestedField("Category", state.form.category?.label ?: "Goods")
+    SuggestedItemKindFields(form = state.form, isSuggested = true, onPickKind = {}, onIngredients = {}, onBestBy = {})
     SuggestedPriceReadOnly(
         amount = state.form.priceAmount.ifEmpty { "280" },
         suggestion = state.form.priceSuggestion ?: previewPriceSuggestion,
@@ -2321,6 +2462,9 @@ private fun TitleCategoryStepPreview(state: ListingComposeUiState) {
                 testTag = "listingCompose_category_${category.key}",
                 onTap = {},
             )
+            if (state.form.category == category && state.form.asksItemKind) {
+                ItemKindFields(form = state.form, onPickKind = {}, onIngredients = {}, onBestBy = {})
+            }
         }
     }
 }

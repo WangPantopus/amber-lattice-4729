@@ -110,7 +110,7 @@ const toolDefinitions = [
         description:       { type: 'string', description: '1-3 sentence description' },
         price:             { type: ['number', 'null'], description: 'Price in dollars, null for free/wanted' },
         isFree:            { type: 'boolean', description: 'True for giveaway listings' },
-        category:          { type: 'string', description: 'Category: electronics, furniture, clothing, sports, books, toys, tools, automotive, home_garden, collectibles, music, baby_kids, other' },
+        category:          { type: 'string', description: 'Category: electronics, furniture, clothing, sports, books, toys, tools, automotive, home_garden, collectibles, music, baby_kids, food_baked_goods, plants_garden, pet_supplies, arts_crafts, tickets_events, other' },
         condition:         { type: ['string', 'null'], enum: ['new', 'like_new', 'good', 'fair', 'for_parts', null] },
         tags:              { type: 'array', items: { type: 'string' }, description: 'Up to 3 search tags' },
         listingType:       { type: 'string', enum: ['sell_item', 'free_item', 'wanted_request', 'rent_sublet', 'vehicle_sale', 'vehicle_rent', 'service_gig'] },

@@ -22,6 +22,13 @@ struct ListingComposeReviewStep: View {
             ReviewSummaryRow(label: "Title", value: viewModel.trimmedTitle),
             ReviewSummaryRow(label: "Category", value: viewModel.form.category?.label ?? "—")
         ]
+        if viewModel.asksItemKind, let kind = viewModel.itemKind {
+            summary.append(ReviewSummaryRow(label: "Kind of item", value: kind.label))
+        }
+        if viewModel.needsFoodDetails {
+            summary.append(ReviewSummaryRow(label: "Ingredients", value: viewModel.ingredientList.joined(separator: ", ")))
+            summary.append(ReviewSummaryRow(label: "Best by", value: ListingBestByDay.label(viewModel.form.bestByDay) ?? "—"))
+        }
         if let condition = viewModel.form.condition {
             summary.append(ReviewSummaryRow(label: "Condition", value: condition.label))
         }

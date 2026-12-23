@@ -191,13 +191,14 @@ const createListingSchema = Joi.object({
   if ((value.latitude != null) !== (value.longitude != null)) {
     return helpers.error('any.custom', { message: 'latitude and longitude must both be provided together' });
   }
-  // Food category validation: require ingredients and bestByDate
-  if (value.category === 'food_baked_goods') {
+  // Food category validation: require ingredients and bestByDate of whoever offers food, not of someone looking for it
+  const isWantedRequest = value.isWanted || value.listingType === 'wanted_request';
+  if (value.category === 'food_baked_goods' && !isWantedRequest) {
     if (!value.ingredients || value.ingredients.length === 0) {
-      return helpers.error('any.custom', { message: 'ingredients are required for food_baked_goods category' });
+      return helpers.message('Food needs a list of its ingredients.');
     }
     if (!value.bestByDate) {
-      return helpers.error('any.custom', { message: 'bestByDate is required for food_baked_goods category' });
+      return helpers.message('Food needs a best-by date.');
     }
   }
   // Auto-derive layer from category if not provided
@@ -247,6 +248,8 @@ const updateListingSchema = Joi.object({
   availableFrom: Joi.date().iso().allow(null),
   availableUntil: Joi.date().iso().allow(null),
   tags: Joi.array().items(Joi.string().max(50)).max(3),
+  ingredients: Joi.array().items(Joi.string().max(200)).max(50).allow(null),
+  bestByDate: Joi.date().iso().allow(null),
 }).min(1);
 
 const reportListingSchema = Joi.object({
@@ -367,6 +370,9 @@ function normalizeListing(row) {
     budget_max: row.budget_max || null,
     expires_at: row.expires_at || null,
     carousel_score: row.carousel_score || null,
+    // What a seller of food has to give, for buyers to read. A listing moved out of food keeps them stored, not shown.
+    ingredients: (row.category === 'food_baked_goods' && row.ingredients) || null,
+    best_by_date: (row.category === 'food_baked_goods' && row.best_by_date) || null,
   };
 }
 

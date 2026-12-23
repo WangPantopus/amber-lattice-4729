@@ -127,6 +127,17 @@ public enum ListingComposeCategory: String, CaseIterable, Codable, Sendable, Has
         }
     }
 
+    /// The kinds of item to choose from under this category: the website's list, less what the category says already.
+    /// Rentals and Vehicles ask for none, as on the website.
+    public var itemKinds: [ListingCategory] {
+        switch self {
+        case .goods: ListingCategory.allCases.filter { $0 != .vehicles && $0 != .freeStuff }
+        case .wanted: ListingCategory.allCases.filter { $0 != .freeStuff }
+        case .free: ListingCategory.allCases
+        case .rentals, .vehicles: []
+        }
+    }
+
     public var isFreeDefault: Bool {
         self == .free
     }
@@ -318,10 +329,15 @@ public struct ListingComposeFormState: Codable, Sendable, Equatable {
     public var deliveryEnabled: Bool
     public var locationKind: ListingComposeLocationKind?
     public var locationLabel: String
-    /// Backend product category (`furniture`, `electronics`, …) —
-    /// AI-derived for snap drafts, hydrated from the listing in edit
-    /// mode. Falls back to `category.fallbackBackendCategory` at submit.
+    /// Backend product category (`furniture`, `electronics`, …): the
+    /// "Kind of item" picked, AI-derived for snap drafts, hydrated from
+    /// the listing in edit mode. Falls back to
+    /// `category.fallbackBackendCategory` at submit.
     public var backendCategory: String?
+    /// Food & Baked Goods only: the ingredients as typed, separated by
+    /// commas, and the best-by day (`ListingBestByDay`).
+    public var ingredients: String
+    public var bestByDay: String?
     /// Comp-range suggestion returned with the AI vision draft.
     public var priceSuggestion: ListingComposePriceSuggestion?
 
@@ -340,6 +356,8 @@ public struct ListingComposeFormState: Codable, Sendable, Equatable {
         locationKind: ListingComposeLocationKind? = nil,
         locationLabel: String = "",
         backendCategory: String? = nil,
+        ingredients: String = "",
+        bestByDay: String? = nil,
         priceSuggestion: ListingComposePriceSuggestion? = nil
     ) {
         self.step = step
@@ -356,6 +374,8 @@ public struct ListingComposeFormState: Codable, Sendable, Equatable {
         self.locationKind = locationKind
         self.locationLabel = locationLabel
         self.backendCategory = backendCategory
+        self.ingredients = ingredients
+        self.bestByDay = bestByDay
         self.priceSuggestion = priceSuggestion
     }
 
@@ -374,6 +394,8 @@ public struct ListingComposeFormState: Codable, Sendable, Equatable {
         case locationKind
         case locationLabel
         case backendCategory
+        case ingredients
+        case bestByDay
         case priceSuggestion
     }
 
@@ -393,6 +415,8 @@ public struct ListingComposeFormState: Codable, Sendable, Equatable {
         locationKind = try container.decodeIfPresent(ListingComposeLocationKind.self, forKey: .locationKind)
         locationLabel = try container.decodeIfPresent(String.self, forKey: .locationLabel) ?? ""
         backendCategory = try container.decodeIfPresent(String.self, forKey: .backendCategory)
+        ingredients = try container.decodeIfPresent(String.self, forKey: .ingredients) ?? ""
+        bestByDay = try container.decodeIfPresent(String.self, forKey: .bestByDay)
         priceSuggestion = try container.decodeIfPresent(ListingComposePriceSuggestion.self, forKey: .priceSuggestion)
     }
 
@@ -413,4 +437,8 @@ public struct ListingComposeFormState: Codable, Sendable, Equatable {
     public static let titleMaxLength = 80
     public static let descriptionMinLength = 20
     public static let descriptionMaxLength = 2000
+
+    /// The server's limits on `ingredients` (`backend/routes/listings.js`).
+    public static let maxIngredients = 50
+    public static let ingredientMaxLength = 200
 }
