@@ -143,9 +143,10 @@ extension CardPageModel: WKNavigationDelegate, WKUIDelegate {
         phase = .failed
     }
 
-    /// iOS took the page's memory back while the app was away.
+    /// iOS took the page's memory back while the app was away. It loads again, and says so when it can't.
     func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
-        webView.reload()
+        phase = .loading
+        if webView.reload() == nil { load() }
     }
 
     func webView(

@@ -17,14 +17,15 @@ public enum HolidayCardEndpoints {
     }
 
     /// `POST /api/public/funnel-events` — someone looked on the sheet for an occasion there is no card of its own for: which
-    /// of the server's own occasions, or "other" (the website's `recordCardWanted`). Never the words, and sent signed out,
-    /// so it says what is missing and not who missed it.
+    /// of the server's own occasions, or "other" (the website's `recordCardWanted`). Never the words, and sent signed out
+    /// and without this phone's number, so it says what is missing and not who missed it.
     public static func wanted(_ kind: String) -> Endpoint {
         Endpoint(
             method: .post,
             path: "/api/public/funnel-events",
             body: CardWantedBody(eventType: "card_door_viewed", meta: .init(page: "search", wanted: kind)),
-            authenticated: false
+            authenticated: false,
+            namesDevice: false
         )
     }
 

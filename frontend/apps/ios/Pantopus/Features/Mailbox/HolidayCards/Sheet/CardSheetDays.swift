@@ -18,8 +18,10 @@ enum CardSheetDay {
         return calendar
     }()
 
-    /// The date on this phone's own clock.
-    static func today(_ now: Date = ChristmasClock.now, calendar: Calendar = .current) -> String {
+    /// The date on this phone's own clock, by the server's calendar even where the phone counts years by another.
+    static func today(_ now: Date = ChristmasClock.now, timeZone: TimeZone = .current) -> String {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = timeZone
         let day = calendar.dateComponents([.year, .month, .day], from: now)
         return String(format: "%04d-%02d-%02d", day.year ?? 0, day.month ?? 0, day.day ?? 0)
     }

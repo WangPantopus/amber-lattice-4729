@@ -746,6 +746,9 @@ final class DeepLinkRouter {
                 spot: planToken("spot", in: comps)
             )
         case "cards" where LaunchFeatures.mailbox && LaunchFeatures.holidayCards && segments.count <= 2:
+            // Not the website's own links, tapped in a chat: one can carry its sender's words and invite
+            // (`?card=&ref=`), for its page alone.
+            if url.scheme == "http" || url.scheme == "https" { return .unknown(url) }
             return .cards(slug: segments.dropFirst().first)
         case "notifications":
             return .notifications

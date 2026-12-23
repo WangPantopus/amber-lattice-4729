@@ -1260,7 +1260,7 @@ public struct HubTabRoot: View {
     private func makeMailboxRoot(
         push: @escaping @MainActor @Sendable (HubRoute) -> Void
     ) -> some View {
-        MailboxRootView(viewModel: makeMailboxRootModel(push: push))
+        MailboxRootView(viewModel: mailScreenModels.model(for: .mailboxRoot) { makeMailboxRootModel(push: push) })
     }
 
     private func makeMailboxRootModel(
@@ -1581,16 +1581,41 @@ public struct HubTabRoot: View {
         }
     }
 
-    /// A mailbox screen opened from a link or another tab. In the Mail tab it
-    /// opens over the Mailbox at the root, so Back returns there and a second
-    /// Mailbox is never pushed; in the Place stack, over a pushed Mailbox.
     /// A card's page, over the Mailbox showing Sent, which may not be open yet.
     private func openSentCard(_ id: String) {
-        MailboxRootViewModel.pendingShowSent = true
-        NotificationCenter.default.post(name: .mailboxShowSent, object: nil)
+        askForSent()
         openMailboxScreen(.mailSentCard(id: id))
     }
 
+    /// The Mailbox shows Sent: the Mail tab's now, or the one about to open in this stack. That one asks as it opens; told
+    /// out loud, the Mail tab's would take it.
+    private func askForSent() {
+        MailboxRootViewModel.pendingShowSent = true
+        if mode == .mailbox { NotificationCenter.default.post(name: .mailboxShowSent, object: nil) }
+    }
+
+    /// "See it in Sent", from the card flow: back to the Mailbox it was opened from, which shows Sent and the card (a list:
+    /// Sent itself). Opened from the sheet, a search, Pantopus AI or a link it has no Mailbox under it, and one opens there.
+    private func seeInSent(_ cardId: String?) {
+        let card = LaunchFeatures.cardTable ? cardId : nil
+        if let card, mode == .mailbox {
+            openSentCard(card)
+            return
+        }
+        pop()
+        if mode == .mailbox ? path.isEmpty : path.last == .mailboxRoot {
+            NotificationCenter.default.post(name: .mailboxOpenSent, object: cardId)
+        } else if let card {
+            openSentCard(card)
+        } else {
+            askForSent()
+            if mode == .mailbox { path.removeAll { _ in true } } else { path.append(.mailboxRoot) }
+        }
+    }
+
+    /// A mailbox screen opened from a link or another tab. In the Mail tab it
+    /// opens over the Mailbox at the root, so Back returns there and a second
+    /// Mailbox is never pushed; in the Place stack, over a pushed Mailbox.
     private func openMailboxScreen(_ route: HubRoute) {
         guard mode == .mailbox else {
             path.append(.mailboxRoot)
@@ -4311,18 +4336,7 @@ public struct HubTabRoot: View {
                         draft: draft
                     )
                 },
-                onSeeInSent: { cardId in
-                    Task { @MainActor in
-                        // A link may have opened this flow, with no Mailbox opened under it.
-                        if let cardId, LaunchFeatures.cardTable, mode == .mailbox {
-                            openSentCard(cardId)
-                            return
-                        }
-                        // Back to the Mailbox, which shows Sent and the card (a list: Sent itself).
-                        pop()
-                        NotificationCenter.default.post(name: .mailboxOpenSent, object: cardId)
-                    }
-                },
+                onSeeInSent: { cardId in Task { @MainActor in seeInSent(cardId) } },
                 onDone: {
                     Task { @MainActor in
                         // Sent from a card's page ("Send {first name} a card"): Done goes to the Mailbox, as on web,
@@ -4346,8 +4360,7 @@ public struct HubTabRoot: View {
             )
         case let .cardPage(page):
             CardPageView(
-                page: page,
-                account: currentUserId,
+                model: mailScreenModels.model(for: route) { CardPageModel(page: page, account: currentUserId) },
                 onSheet: {
                     pop()
                     if path.last != .cardSheet { push(.cardSheet) }

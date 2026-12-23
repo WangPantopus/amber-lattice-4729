@@ -57,15 +57,16 @@ struct CardPageView: View {
     /// To the sheet, from a page that leads to all the cards.
     let onSheet: @MainActor () -> Void
     let onBack: @MainActor () -> Void
+    /// Kept by the stack while an iPad's window changes size or a Duo folds, so a card half made stays: its photo, its
+    /// signature, the link just sealed.
     @State private var model: CardPageModel
 
     init(
-        page: CardPage,
-        account: String?,
+        model: CardPageModel,
         onSheet: @escaping @MainActor () -> Void,
         onBack: @escaping @MainActor () -> Void
     ) {
-        _model = State(initialValue: CardPageModel(page: page, account: account))
+        _model = State(initialValue: model)
         self.onSheet = onSheet
         self.onBack = onBack
     }
