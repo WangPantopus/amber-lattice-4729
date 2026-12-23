@@ -48,7 +48,8 @@ const words = (value) => {
 /** The City's use words say what each property is. */
 function useOf(row, unit) {
   const use = (words(row.LandUseCode) || '').toUpperCase();
-  if (/CONDO MAIN/.test(use)) return ['other', null];
+  // A time share ("TS Condo") is nobody's home.
+  if (/CONDO MAIN|^TS CONDO/.test(use)) return ['other', null];
   if (/RES(IDENT)?\s+CONDO|^RES CONDO/.test(use)) return ['unit', 'condo'];
   if (/SINGLE FAM|ESTATE|SEASON/.test(use)) return ['property', 'house'];
   if (/2-3 FAMILY|4-5 FAMILY/.test(use)) return ['building', 'multi_unit'];

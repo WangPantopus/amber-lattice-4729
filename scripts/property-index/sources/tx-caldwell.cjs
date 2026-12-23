@@ -16,4 +16,6 @@ module.exports = pacsCounty({
   baths: ['Plumbing'],
   // The district's state code list: A9 and E1 are non-residential improvements, M2 and M3 aircraft and vehicles, O inventory lots.
   uses: { A9: 'other', E1: 'other', M2: 'other', M3: 'other', O: 'parcel' },
+  // E1, "non-residential on non-qualified ag land": the main building on 951 is called a residence, a middle 1,812 square feet at $157 a square foot (December 22, 2026).
+  lived: ['E1'],
 });

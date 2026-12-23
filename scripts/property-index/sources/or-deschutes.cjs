@@ -47,12 +47,13 @@ function fromAccount(row, building, value, sale, valueYear) {
   put(facts, 'land_use', word(building?.Stat_Class_Desc_1));
   put(facts, 'property_class', word(building?.Property_Class));
   put(facts, 'subdivision', word(row.Subdivision));
-  if (building && (home || kind === 'building')) put(facts, 'year_built', year(building.Year_Built_1));
+  // Where the kind isn't said, the building listed first is a shed or a second small home: its year, size and garage aren't the home's.
+  if (building && homeType) put(facts, 'year_built', year(building.Year_Built_1));
   if (building && home) {
-    put(facts, 'living_sqft', positive(building.Total_Sqft_1));
+    if (homeType) put(facts, 'living_sqft', positive(building.Total_Sqft_1));
     put(facts, 'bedrooms', positive(building.Bedrooms));
     put(facts, 'bathrooms', positive(building.Bathrooms));
-    put(facts, 'garage_sqft', positive(building.Garage_Sqft_1));
+    if (homeType) put(facts, 'garage_sqft', positive(building.Garage_Sqft_1));
   } else if (building && kind === 'building') put(facts, 'gross_sqft', positive(building.Total_Sqft_1));
   if (building && kind !== 'unit') put(facts, 'lot_acres', positive(building.Land_Size_Acres));
   if (value) {
