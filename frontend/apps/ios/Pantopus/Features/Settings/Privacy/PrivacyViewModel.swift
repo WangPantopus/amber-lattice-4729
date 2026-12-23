@@ -439,6 +439,8 @@ public final class PrivacySettingsViewModel: GroupedListDataSource {
         // remembered "Welcome back" hint.
         if let deletedUserID {
             await auth.removeRememberedAccount(userId: deletedUserID)
+            // And the links and drafts its cards' pages kept on this phone.
+            await CardPageModel.forget(account: deletedUserID)
         } else {
             await auth.signOut()
         }

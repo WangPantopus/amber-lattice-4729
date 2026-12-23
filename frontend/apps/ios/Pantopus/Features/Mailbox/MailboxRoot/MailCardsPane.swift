@@ -53,6 +53,12 @@ struct MailCardsPane: View {
                     .padding(.horizontal, Spacing.s6)
                     .padding(.top, Spacing.s6)
             }
+            if let sheet = mailbox.cardStamps {
+                CardStampsRow(sheet: sheet, onOpen: { mailbox.onOpenCard?($0) }, onAll: { mailbox.onOpenCard?(nil) })
+                    .frame(maxWidth: 600)
+                    .padding(.horizontal, Spacing.s6)
+                    .padding(.top, Spacing.s4)
+            }
         }
     }
 }

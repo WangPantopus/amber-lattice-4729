@@ -295,6 +295,11 @@ private struct MailboxPieceList: View {
                         .padding(.horizontal, Spacing.s4)
                         .padding(.top, Spacing.s4)
                 }
+                if !inPane, let sheet = viewModel.cardStamps {
+                    CardStampsRow(sheet: sheet, onOpen: { viewModel.onOpenCard?($0) }, onAll: { viewModel.onOpenCard?(nil) })
+                        .padding(.horizontal, Spacing.s4)
+                        .padding(.top, Spacing.s3)
+                }
                 if viewModel.isLive, viewModel.selectedDrawer == .home, let waiting = viewModel.homesWaitingForProof.first {
                     MailHomeWaitingBanner(home: waiting) { viewModel.onVerifyHome?(waiting.homeId) }
                         .padding(.horizontal, Spacing.s4)

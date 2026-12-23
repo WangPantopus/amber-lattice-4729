@@ -506,9 +506,9 @@ async function forgetAll(): Promise<void> {
   if (yes) forgetMadeCards();
 }
 
-/** The cards made on this device, each with its link again. Nothing shows until there is one. */
-export function CardsMadeHere() {
-  const [cards, setCards] = useState<MadeCard[]>([]);
+/** The cards made on this device, each with its link again. Until there is one nothing shows, or `empty` on a page of their own. */
+export function CardsMadeHere({ empty }: { empty?: string }) {
+  const [cards, setCards] = useState<MadeCard[] | null>(null);
   const [copied, setCopied] = useState<string | null>(null);
   const [all, setAll] = useState(false);
   useEffect(() => {
@@ -516,7 +516,7 @@ export function CardsMadeHere() {
     read();
     return onMadeCardsChange(read);
   }, []);
-  if (!cards.length) return null;
+  if (!cards?.length) return cards && empty ? <p className={styles.small}>{empty}</p> : null;
   const pass = async (card: MadeCard) => {
     const how = await handOn(card.link, shareWords(card));
     if (how !== 'shared' && how !== 'copied') return;

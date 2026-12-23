@@ -718,6 +718,9 @@ export function storePlatform(userAgent: string): 'ios' | 'android' | null {
   return null;
 }
 
+/** Whether a phone app shows this page inside itself (a card's page: `CardPageView` on the iPhone, `CardPageScreen` on Android). */
+export const inPhoneApp = (userAgent: string | null | undefined): boolean => /\bPantopusApp\b/.test(userAgent ?? '');
+
 /** A page's own path (`/join/abc`, `/plans/x?invite=…`): the only links a store button carries. */
 function carriedPath(path: string | null | undefined): string | null {
   return path && path.startsWith('/') && !path.startsWith('//') ? path : null;

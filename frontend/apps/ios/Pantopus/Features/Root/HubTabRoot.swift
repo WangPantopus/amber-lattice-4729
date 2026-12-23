@@ -479,6 +479,10 @@ public enum HubRoute: Hashable {
         samePicture: Bool = false,
         draft: AIChristmasCardDraft? = nil
     )
+    /// "Send a card": every occasion on one sheet, with a box that finds one.
+    case cardSheet
+    /// A card's own page on the website, inside the app: every card but Christmas is made there.
+    case cardPage(CardPage)
     /// A card in Sent (`mailbox`): what they got, its trail, and Take it back.
     case mailSentCard(id: String)
     /// Family Mail Party — household co-opening (discover / join / start /
@@ -779,7 +783,8 @@ public struct HubTabRoot: View {
             openMap: openMap,
             openSearch: { words in push(words.isEmpty ? HubRoute.universalSearch : .universalSearchFor(words: words)) },
             openRewards: { push(HubRoute.rewards) },
-            addHome: { push(HubRoute.addHome) }
+            addHome: { push(HubRoute.addHome) },
+            openCard: { kind, going in push(kind.map { HubRoute.card($0, going) } ?? .cardSheet) }
         )
         return OrderBookShopView(actions: actions)
     }
@@ -793,6 +798,7 @@ public struct HubTabRoot: View {
         UniversalSearchView(
             viewModel: UniversalSearchViewModel(initialTab: tab, words: words),
             onOpen: { destination in push(Self.route(forUniversalSearch: destination)) },
+            onOpenCard: { kind, going in push(kind.map { .card($0, going) } ?? .cardSheet) },
             onBrowseNearbyBusinesses: { push(BusinessMapFlags.shared.isOn ? .businessMap : .discoverBusinesses) },
             onBack: { pop() }
         )
@@ -1286,6 +1292,7 @@ public struct HubTabRoot: View {
         model.onOpenWelcome = { mail in push(.mailWelcome(mail)) }
         model.mayOpenWelcome = { path.last == nil || path.last == .mailboxRoot }
         model.onOpenChristmasCards = { push(.christmasCards()) }
+        model.onOpenCard = { kind in push(kind.map { .card($0) } ?? .cardSheet) }
         model.onOpenSentCard = { id in push(.mailSentCard(id: id)) }
         return model
     }
@@ -1381,7 +1388,7 @@ public struct HubTabRoot: View {
              .businessOrders, .order, .businessPunchCard, .dispatchDetail,
              .cancelClaim, .propertyCorrection,
              .quickPostGig, .editGig, .transferOwnership, .mailRoutingQueue, .mailDay,
-             .homeClaimReview, .christmasCards, .mailSentCard, .businessMap, .businessMapAt:
+             .homeClaimReview, .christmasCards, .cardSheet, .cardPage, .mailSentCard, .businessMap, .businessMapAt:
             true
         // Forms and wizards with their own Close.
         case .logMaintenance, .editMaintenance, .startPoll, .editAccessCode, .addCalendarEvent,
@@ -2066,6 +2073,11 @@ public struct HubTabRoot: View {
         case let .mailCards(design):
             // A public card page's link: the card flow with its picture chosen, over the Mailbox.
             openMailboxScreen(.christmasCards(design: design))
+            _ = router.consume()
+        case let .cards(slug):
+            // The sheet, and that card over it: Back is all the cards.
+            if path.last != .cardSheet { path.append(.cardSheet) }
+            if let slug { path.append(slug == CardSheetList.christmas ? .christmasCards() : .cardPage(CardPage(slug: slug))) }
             _ = router.consume()
         case let .neighborMessage(messageId):
             path.append(.neighborMessage(messageId: messageId))
@@ -4326,6 +4338,22 @@ public struct HubTabRoot: View {
                 onClose: { Task { @MainActor in pop() } }
             )
             .id(draft)
+        case .cardSheet:
+            CardSheetView(
+                onOpen: { kind, going in push(.card(kind, going)) },
+                onMade: { push(.cardPage(.made)) },
+                onBack: { pop() }
+            )
+        case let .cardPage(page):
+            CardPageView(
+                page: page,
+                account: currentUserId,
+                onSheet: {
+                    pop()
+                    if path.last != .cardSheet { push(.cardSheet) }
+                },
+                onBack: { pop() }
+            )
         case let .mailSentCard(id):
             MailSentPieceView(
                 viewModel: mailScreenModels.model(for: route) { MailSentPieceViewModel(id: id) },
@@ -5158,12 +5186,18 @@ extension HubRoute {
         case .mailboxRoot, .mailboxMap, .mailboxSearch, .mailboxVault, .mailItemDetail, .mailWelcome, .vacationHold,
              .mailRoutingQueue, .mailDay, .stamps, .mailTask, .mailTaskList, .homeRecords, .mailSentCard:
             LaunchFeatures.mailbox
-        // Launch cuts #12 + #10: sending a Christmas card.
-        case .christmasCards:
+        // Launch cuts #12 + #10: sending a card, Christmas or any other.
+        case .christmasCards, .cardSheet, .cardPage:
             LaunchFeatures.holidayCards && LaunchFeatures.mailbox
         default:
             true
         }
+    }
+
+    /// A card from the sheet, or from a door that leads straight to one: Christmas in the app's own screens, every other
+    /// on its page.
+    static func card(_ kind: CardSheetList.Kind, _ going: CardGoing = CardGoing()) -> HubRoute {
+        kind.kind == CardSheetList.christmas ? .christmasCards() : .cardPage(CardPage(slug: kind.slug, going: going))
     }
 }
 
