@@ -62,13 +62,6 @@ extension BusinessMapView {
         if let there = map.flyAroundAgain() { list.arrivalMoved(to: there) }
     }
 
-    /// The window changed its shape: what was in the middle would stand under the list, which is on another side now. Once
-    /// the map has come to rest, the picked pin, or else what was in the middle, moves into the part left open.
-    func bringBack() {
-        guard let kept = map.takeKeptMiddle() else { return }
-        map.bringBack(kept, picked: map.position.positionedByUser ? nil : map.chosen?.coordinate)
-    }
-
     /// The list has something to show: the sheet comes up from its peek, the panel back from the window's edge.
     func raiseList() {
         guard height == .peek || map.listPutAway else { return }

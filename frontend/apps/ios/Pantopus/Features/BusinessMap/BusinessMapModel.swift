@@ -33,8 +33,8 @@ final class BusinessMapModel {
     private(set) var region: MKCoordinateRegion?
     /// What stood in the middle of the part left open then, and how many degrees of longitude there were to a point.
     @ObservationIgnored var middle: Middle?
-    /// The window changed its shape and the map hasn't come to rest since: what is to come back to the middle, and since when.
-    @ObservationIgnored var stays: (middle: Middle, since: Date)?
+    /// The window changed its shape: what is to stay in the middle of the open part (`bringBack`).
+    @ObservationIgnored var stays: Stays?
     /// The map's size on screen, to know how far apart pins must be not to overlap, and the zoom.
     var mapSize: CGSize = .zero {
         didSet {
