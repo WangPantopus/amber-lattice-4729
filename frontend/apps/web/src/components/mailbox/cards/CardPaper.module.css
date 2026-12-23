@@ -31,10 +31,12 @@
   position: absolute; left: 8cqw; right: 8cqw; top: 9cqw; height: 83.6cqw;
   background: repeating-linear-gradient(to bottom, rgba(0, 0, 0, 0) 0, rgba(0, 0, 0, 0) calc(var(--rule) - 1px), rgba(74, 84, 118, 0.2) calc(var(--rule) - 1px), rgba(74, 84, 118, 0.2) var(--rule));
 }
-.note { position: absolute; left: 8cqw; right: 7cqw; top: 9cqw; color: #1b2a5c; mix-blend-mode: multiply; overflow: hidden; height: 83.6cqw; }
+/* The first line begins 9cqw down. The 3.5cqw over it are for what stands taller (a J, "Ś", "Ğ", Korean), or it loses its top. */
+.note { box-sizing: border-box; position: absolute; left: 8cqw; right: 7cqw; top: 5.5cqw; padding-top: 3.5cqw; color: #1b2a5c; mix-blend-mode: multiply; overflow: hidden; height: 87.1cqw; }
 .note p { margin: 0; min-height: 1lh; }
 .word { display: inline-block; max-width: 100%; white-space: pre-wrap; overflow-wrap: anywhere; }
-.writing { position: absolute; left: 8cqw; right: 7cqw; top: 9cqw; height: 83.6cqw; }
+/* The same room over the first line (CardBack writingStyle). */
+.writing { position: absolute; left: 8cqw; right: 7cqw; top: 5.5cqw; height: 87.1cqw; }
 .from { position: absolute; left: 8cqw; right: 8cqw; top: 97cqw; display: flex; align-items: baseline; gap: 2cqw; }
 .from b { font: 2.3cqw/1 var(--card-serif); letter-spacing: 0.24em; color: #6a5f52; font-weight: 400; flex: none; }
 /* Letters of other alphabets stand taller than the pen's: the padding is room for them, or their tops are cut off (a Korean

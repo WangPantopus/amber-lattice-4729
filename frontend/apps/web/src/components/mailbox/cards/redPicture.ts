@@ -15,11 +15,11 @@ const NAME = `${cardPen.style.fontFamily}, 'Kaiti SC', 'Kaiti TC', STKaiti, Biau
 const PAPER = { red: ['#cd2832', '#a3131e'], white: ['#fbf6ea', '#efe6d3'] } as const;
 
 type Parts = { front: HTMLImageElement; flap: HTMLImageElement; head: HTMLImageElement; saying: HTMLImageElement | null; paper: 'red' | 'white'; blessing: Blessing | null };
-async function load(details: ShareDetails, blessingId: string | null): Promise<[Parts, Art]> {
+async function load(details: ShareDetails, blessingId: string | null, to: string | null): Promise<[Parts, Art]> {
   const { design } = details.card;
   const { paper } = faceOf(design);
   const blessing = blessingOf(blessingId);
-  const [front, flap, head, saying, art] = await Promise.all([image(redArt(`${design}-front`)), image(redArt(`${design}-flap`)), image(redArt(`${paper}-slip`)), blessing ? image(sayingArt(blessing.id)) : null, loadArt(design, false), loadFonts()]);
+  const [front, flap, head, saying, art] = await Promise.all([image(redArt(`${design}-front`)), image(redArt(`${design}-flap`)), image(redArt(`${paper}-slip`)), blessing ? image(sayingArt(blessing.id)) : null, loadArt(design, false), loadFonts(`${details.note} ${details.fromName} ${to ?? ''}`)]);
   return [{ front, flap, head, saying, paper, blessing }, art];
 }
 
@@ -67,7 +67,7 @@ function slip(ctx: Ctx, details: ShareDetails, parts: Parts, art: Art, w: number
 
 /** The envelope, shut, beside its slip, on the table: 1600 pixels wide. */
 export async function drawRedKeepsake(details: ShareDetails, blessing: string | null, to: string | null): Promise<Blob> {
-  const [parts, art] = await load(details, blessing);
+  const [parts, art] = await load(details, blessing, to);
   const [width, height] = [800, 590];
   const [canvas, ctx] = canvasOf(width, height);
   tableCloth(ctx, art, tableTint(details.card.table), width, height);
@@ -96,7 +96,7 @@ const TAB = 0.42 * IN;
 const flapPath = (w: number) => new Path2D(`M0 0H${w}V${w * 0.25}Q${w / 2} ${w * 0.81} 0 ${w * 0.25}Z`);
 
 export async function drawRedSheet(details: ShareDetails, blessing: string | null, to: string | null): Promise<Blob> {
-  const [parts, art] = await load(details, blessing);
+  const [parts, art] = await load(details, blessing, to);
   const [width, height] = [PRINT_SHEET.width / 2, PRINT_SHEET.height / 2];
   const [canvas, ctx] = canvasOf(width, height);
   ctx.fillStyle = '#ffffff';

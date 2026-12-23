@@ -119,7 +119,8 @@ export function useNoteFit(note: string): NoteFit {
     let live = true;
     const measure = () => { if (live) setFit(measureNote(note)); };
     measure();
-    void document.fonts?.load(`48px ${PEN_STACK}`).then(measure).catch(() => {});
+    // With the note's own letters: the pen may take some from another hand (cardFont).
+    void document.fonts?.load(`48px ${PEN_STACK}`, note || ' ').then(measure).catch(() => {});
     return () => { live = false; };
   }, [note]);
   return fit;
@@ -215,7 +216,7 @@ export function useNoteLeaves(note: string, number: number | null | undefined, o
     let live = true;
     const measure = () => { if (live) setCut(measureLeaves(note)); };
     measure();
-    void document.fonts?.load(`48px ${PEN_STACK}`).then(measure).catch(() => {});
+    void document.fonts?.load(`48px ${PEN_STACK}`, note || ' ').then(measure).catch(() => {});
     return () => { live = false; };
   }, [note, on]);
   return useMemo(() => {
