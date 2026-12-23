@@ -27,7 +27,7 @@ Sessions you start for one job (Instant Screens, Nearby Plans, single fixes) wor
 
 Checked on December 21 against GitHub, the code and the live servers. The sections below keep their own history, and what is already built or released is ticked there with its date.
 
-- **Production** runs the December 17 promotion ([#6111](https://github.com/WangPantopus/amber-lattice-4729/pull/6111)). Nothing has been promoted since.
+- **Production** runs the December 17 promotion ([#6111](https://github.com/WangPantopus/amber-lattice-4729/pull/6111)). Nothing has been promoted since. The next one is open as [#6886](https://github.com/WangPantopus/amber-lattice-4729/pull/6886), and on December 22 you said not to promote yet.
 - **Store builds 2.3.0** were cut from that promotion and uploaded the same night, to TestFlight and Play's internal track. The last public versions written down here are iPhone 2.2.0 and Android 2.2.1, on December 3.
 - **Waiting on `dev` for your next promotion**, with 29 database migrations: Wave D, Wave 1, the easier navigation with Business Mode, the business catalog's second version, and three pieces with no section of their own: the new homepage ([#6112](https://github.com/WangPantopus/amber-lattice-4729/pull/6112) to [#6115](https://github.com/WangPantopus/amber-lattice-4729/pull/6115), [#6128](https://github.com/WangPantopus/amber-lattice-4729/pull/6128)), search suggestions with Ask the Map ([#6437](https://github.com/WangPantopus/amber-lattice-4729/pull/6437), [#6439](https://github.com/WangPantopus/amber-lattice-4729/pull/6439)) and profile links that open the app ([#6127](https://github.com/WangPantopus/amber-lattice-4729/pull/6127)). Added late on December 21: step 1 of Pulse, made simple, with one more migration (its own section). Real-World Dispatch and gift cards come along switched off.
 - **On for everyone in production**, from the migrations, the release checklist and the live site: Pulse, reinvented; business claim and the business file; payment links, tips, refunds and the business statement; Moments with elevation; Around you; card shelves, travelling cards and thank-you cards; the public business directory. Also live, with no section of their own: Today's long brief, businesses answering people in Pulse, quotes and bookings, and the business insights.
@@ -39,6 +39,7 @@ Checked on December 21 against GitHub, the code and the live servers. The sectio
 - December 24, 7:17 AM Pacific: the address registry's monthly run, from `master`. With the promotion in before it, the business catalog gets its checked addresses without a run by hand ("Business catalog, second version").
 - December 26, 1:17 AM Pacific: the monthly business catalog build runs from `master` (same section).
 - December 26: thank-you cards open by themselves. Christmas cards stop sending when December 31 ends, and the year-round photo card opens January 1.
+- December 30: the last useful day to promote for New Year cards ("Cards for every occasion").
 - December 31, before the evening: promote `dev` to `master`. Until then production tells Camas homes with Friday garbage to put their bins out that night, and the city doesn't collect on January 1 (section 2).
 - January 9: the month's county record builds start again from `master`, so repaired sources need promoting first ("County home records").
 - January 28: Google Play's Location permissions declaration ("Google Play: Child Safety Standards notice").
@@ -1614,6 +1615,22 @@ You asked on December 21 why people weren’t sending cards and, if there was ho
 - [ ] Promote `dev` to `master`, by December 23 if you can. `CARD_GUEST_SEND=0` on the server turns it off again.
 - [ ] Text one to 20 people you know, and look at the Funnel page on December 27.
 - [ ] Decide whether members' cards should be free too. A visitor's are; a member pays after seven.
+
+## Cards for every occasion (added December 22)
+
+You asked on December 22 for cards for everything people send cards for, not just Christmas. [Where it stands and what comes next](docs/product/cards-for-every-occasion/README.md).
+
+- [x] On the website, sent by link with no account: New Year, birthday, thank-you, "We've moved" and Valentine's cards, beside the Christmas ones ([#6681](https://github.com/WangPantopus/amber-lattice-4729/pull/6681), [#6868](https://github.com/WangPantopus/amber-lattice-4729/pull/6868)).
+- [x] Your own picture on the front ([#6877](https://github.com/WangPantopus/amber-lattice-4729/pull/6877)); saving, printing and a yearly birthday reminder ([#6879](https://github.com/WangPantopus/amber-lattice-4729/pull/6879)).
+- [x] A Christmas card's link opens for someone whose old sign-in has ended ([#6880](https://github.com/WangPantopus/amber-lattice-4729/pull/6880)).
+- [ ] **Next: make it very easy to find the card you came for,** on the website and in both phone apps, for every occasion on your list. You asked for this on December 22, ahead of any new card. It is researched and designed first, and nothing is built until you have picked a design.
+- [ ] Then the red envelope for Lunar New Year (February 6), and the other days by date.
+
+These are yours:
+
+- [ ] Add `card_table` to `NEXT_PUBLIC_LAUNCH_FEATURES` for staging's website in Vercel, then redeploy. Until then staging shows only the Christmas cards.
+- [ ] Promote when you're ready. All of the above waits for it, and so do the Christmas cards without an account.
+- [ ] After that, make one card on your own phone, open it on another, and print one. No real phone or printer has been tried.
 
 ## Christmas cards: easier to read, answer and send (added November 17)
 
