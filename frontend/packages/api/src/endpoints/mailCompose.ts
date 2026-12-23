@@ -55,6 +55,8 @@ export interface EscrowedMailView {
        * count down by, and `send` is the page to make its sender one back on, while there is one and it's open.
        */
       web_only?: boolean; now?: string; send?: string; opens_day?: string;
+      /** A red envelope: which one (its design), shut or not. What is in it comes only once it's opened. */
+      face?: string;
       /** A card that travels (server key card_travel): its envelope's postmarks, the towns and the miles it came. */
       travel?: { postmarks: { town: string; state: string | null; on: string }[]; towns: number; miles: number } } | null;
   };
@@ -94,6 +96,8 @@ export interface GuestOpenCardResponse {
     kind?: CardKind; name?: string; strip?: string; envelope?: CardEnvelope;
     /** "We've moved" (`moved`): its sender's new address, a line each, as they typed it. Absent: they left it out. */
     new_address?: string;
+    /** A red envelope: the blessing at the head of its slip, by its id (redEnvelopes). */
+    blessing?: string;
   };
   journey: string | null;
   by_link: boolean;
@@ -307,6 +311,8 @@ export interface GuestCardDraft {
   new_address?: string | null;
   /** A card for any occasion: what it's for, in their own words ("Good luck, Mina"), written under its picture. Kept the same way. */
   own_words?: string | null;
+  /** A red envelope: the blessing at the head of the note, by its id. Kept the same way. */
+  blessing?: string | null;
   /** Its sender's own picture on the front (`design` "photo-card", the file beside it): its frame and the line under it. */
   front?: { frame: CardFrame; caption: string | null };
   /** One per card: a repeat (a double tap, a lost answer) answers the card it made. */

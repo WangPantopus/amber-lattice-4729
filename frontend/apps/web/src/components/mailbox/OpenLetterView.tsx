@@ -34,6 +34,8 @@ import CardLinkScene, { cardLinkStyles as table, type CardLinkSceneFront } from 
 import CardDay from './cards/CardDay';
 import CardKeep from './cards/CardKeep';
 import NewYearNight from './cards/NewYearNight';
+import RedEnvelopeDay from './cards/RedEnvelopeDay';
+import { preloadRed } from './cards/RedEnvelope';
 import { PaperFront } from './cards/CardPaper';
 import CardTable, { preloadTable, type TableMenuItem } from './cards/CardTable';
 import { firstNameOf } from './cards/cardArt';
@@ -983,7 +985,8 @@ export default function OpenLetterView({ mailId, token, isCard = false, day = nu
       if (opened.card.sealed) await reread();
       else {
         // With its picture ready, so it's there as the table comes.
-        if (played) await Promise.all([played, preloadTable(opened.card.envelope, opened.card.design)]);
+        if (opened.card.blessing) await preloadRed(opened.card.design, opened.card.blessing);
+        else if (played) await Promise.all([played, preloadTable(opened.card.envelope, opened.card.design)]);
         setGuestCard(opened);
         setGuestTableOpen(true);
         setGuestOpenedOnce(true);
@@ -1088,7 +1091,7 @@ export default function OpenLetterView({ mailId, token, isCard = false, day = nu
   };
 
   if (state.phase === 'loading' || (taken && checkingTaken)) {
-    if (launchFeatures.cardTable && isCard && day) return day === 'new_year' ? <NewYearNight letter={null} /> : <CardDay kind={day} letter={null} />;
+    if (launchFeatures.cardTable && isCard && day) return day === 'new_year' ? <NewYearNight letter={null} /> : day === 'lunar_new_year' ? <RedEnvelopeDay letter={null} /> : <CardDay kind={day} letter={null} />;
     if (launchFeatures.cardTable && isCard) {
       return (
         <CardLinkScene>
@@ -1213,10 +1216,15 @@ export default function OpenLetterView({ mailId, token, isCard = false, day = nu
     const photo = guestCard?.card.front && guestCard.card.photo ? guestCard.card.photo : null;
     const keep = keeping && guestCard ? (
       <CardKeep onClose={() => setKeeping(false)} until={letter.expiresAt ? new Date(letter.expiresAt).toLocaleDateString('en-US', { month: 'long', day: 'numeric' }) : null}
-        kept={{ card: guestCard.card, note: guestCard.note, fromName: guestCard.senderName, signature: guestCard.card.signature ?? null, mailedOn: guestCard.mailedOn,
+        kept={{ card: guestCard.card, note: guestCard.note, fromName: guestCard.senderName, toName: guestCard.toName ?? null, signature: guestCard.card.signature ?? null, mailedOn: guestCard.mailedOn,
           address: guestCard.card.new_address ?? null, photoFrom: photo ? { claim: mailId, token, fileId: photo.file_id, tz: timeZoneHere() } : null }} />
     ) : null;
     if (kind === 'new_year') return <>{onTable ?? <NewYearNight {...page} onOpen={() => void openDay()} />}{keep}</>;
+    // A red envelope never lies on the table: it's taken, waits under the pillow and is opened on its own page.
+    if (kind === 'lunar_new_year') {
+      const inside = guestTableOpen && guestCard ? { note: guestCard.note, fromName: guestCard.senderName, signature: guestCard.card.signature ?? null, blessing: guestCard.card.blessing ?? null, paper: guestCard.card.paper, year: guestCard.card.year, strip: guestCard.card.strip ?? null } : null;
+      return <><RedEnvelopeDay {...page} opened={inside} onOpen={() => void openDay()} onKeep={canKeep ? () => setKeeping(true) : undefined} onClose={() => setGuestTableOpen(false)} />{keep}</>;
+    }
     // The page stays under the table: the card comes over the candle's smoke, and closing it finds everything as it was.
     return <><CardDay {...page} kind={kind} covered={onTable !== null} hidden={onTable !== null && guestTableShown} onKeep={canKeep ? () => setKeeping(true) : undefined} onOpen={(played) => void openDay(played)} />{onTable}{keep}</>;
   }

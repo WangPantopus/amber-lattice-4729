@@ -682,7 +682,7 @@ function kindFields(card, { short = false } = {}) {
   // The year-round photo card is one too ("photo", "photo card", the year alone, the cream envelope). A Christmas card
   // has no kind; it has a `strip` only if it carries one of its own (stripOf), which none does today.
   if (!kind) return !short && stripOf(card) ? { strip: stripOf(card) } : {};
-  return { kind: kind.kind, name: kind.name,
+  return { kind: kind.kind, name: cardOccasions.ownDesign(card?.design)?.name || kind.name,
     ...(short ? {} : { strip: stripOf(card), envelope: kind.envelope }) };
 }
 /** What to call this card, one and several: "Christmas card(s)", "thank-you card(s)" or "photo card(s)" (a design id works too). */
@@ -728,7 +728,7 @@ function pictureDesign(id) {
 function occasionDesign(occasion, id) {
   const row = occasion?.designs.find((design) => design.id === String(id || ''));
   const design = row && pictureDesign(row.id);
-  return design ? { ...design, caption: row.caption } : null;
+  return design ? { ...design, caption: row.caption, ...(row.new_year ? { new_year: row.new_year } : {}), ...(row.sealed_day ? { sealed_day: row.sealed_day } : {}) } : null;
 }
 /**
  * An occasion's card with its sender's own picture on the front (services/guestCardPhoto): the year-round photo card's
@@ -750,10 +750,11 @@ function occasionsPublic(timeZone, now = new Date(), { photo = false } = {}) {
       // How many letters its sender may say what it's for in, written under the picture in place of its line.
       ...(occasion.own_words ? { own_words: occasion.own_words } : {}),
       open: cardOccasions.sendingWindow(occasion, timeZone, now) === 'open',
-      ...(photo ? { photo: { design: EVERYDAY_PHOTO_CARD.id, paper: EVERYDAY_PHOTO_CARD.paper, table: ownPictureDesign(occasion).table, mood: EVERYDAY_PHOTO_CARD.mood,
+      ...(photo && occasion.photo !== false ? { photo: { design: EVERYDAY_PHOTO_CARD.id, paper: EVERYDAY_PHOTO_CARD.paper, table: ownPictureDesign(occasion).table, mood: EVERYDAY_PHOTO_CARD.mood,
         frames: PHOTO_CARD_FRAMES, default_frame: PHOTO_CARD_FRAMES[0], styles: [], caption_limit: PHOTO_CARD_CAPTION_LIMIT, shapes: PHOTO_CARD_SHAPES } } : {}),
       designs: occasion.designs.map((row) => occasionDesign(occasion, row.id))
-        .map((design) => ({ id: design.id, number: design.number, caption: design.caption, paper: design.paper, table: design.table, mood: design.mood, credit: listedCredit(design) })) };
+        .map((design) => ({ id: design.id, number: design.number, caption: design.caption, paper: design.paper, table: design.table, mood: design.mood, credit: listedCredit(design),
+          ...(design.sealed_day ? { sealed_day: design.sealed_day } : {}) })) };
   });
 }
 /** A card that opens on the website alone, on its link's page: an occasion's. It can't be saved to a mailbox. */
@@ -869,7 +870,7 @@ function isByLink(mail) {
 }
 
 /** What a send asked for, as one digest: the same request ID with other content asks for another card. */
-function requestDigest({ design, message, arrival, toUserId, toEmail, signature = null, media = null, travel = false, toName = null, front = null, occasion = null, sealed = false, opensDay = null, address = null, ownWords = null }) {
+function requestDigest({ design, message, arrival, toUserId, toEmail, signature = null, media = null, travel = false, toName = null, front = null, occasion = null, sealed = false, opensDay = null, address = null, ownWords = null, blessing = null }) {
   // A signed card's strokes count too, and a card's own photo and voice (their ids and the photo's description),
   // whether it travels (card_travel), and the name on a link's envelope; a card without them has the digest it always had.
   const parts = [design, message, arrival, toUserId || null, toEmail || null, ...(signature ? [signature] : []),
@@ -877,7 +878,7 @@ function requestDigest({ design, message, arrival, toUserId, toEmail, signature 
     // A photo card's frame and line; a card without them has the digest it always had. An occasion's card, its
     // occasion, whether it's sealed until the day, the day its sender chose, the new address on it and what it says it's for.
     ...(front ? [{ front }] : []),
-    ...(occasion ? [{ occasion, sealed, ...(opensDay ? { opensDay } : {}), ...(address ? { address } : {}), ...(ownWords ? { ownWords } : {}) }] : [])];
+    ...(occasion ? [{ occasion, sealed, ...(opensDay ? { opensDay } : {}), ...(address ? { address } : {}), ...(ownWords ? { ownWords } : {}), ...(blessing ? { blessing } : {}) }] : [])];
   return crypto.createHash('sha256').update(JSON.stringify(parts)).digest('hex');
 }
 
@@ -937,6 +938,12 @@ function newAddressOf(payload) {
 function ownWordsOf(payload) {
   const words = payload?.body?.payload?.own_words;
   return typeof words === 'string' && words ? words : null;
+}
+
+/** The blessing at the head of a red envelope's note, by its id (cardOccasions `blessings`), or null: kept as the words are. */
+function blessingOf(payload) {
+  const blessing = payload?.body?.payload?.blessing;
+  return typeof blessing === 'string' && blessing ? blessing : null;
 }
 
 /** The signature kept in a card's private stored copy (the payload mailObjects.readPayload answers), or null. */
@@ -1534,7 +1541,7 @@ module.exports = {
   PHOTO_CARD, isPhotoCardDesign, photoCardControls, photoCardShape, cleanFront, photoCardMood, frontOf, designOf, joinedFor,
   THANK_YOU, isThankYouDesign, isThankYou, thankYouOpen, thankYouSendable, sendingOpen, thankYouControls, thankYouPublic,
   kindFields, cardWords, subjectOf, replySubjectOf, collectionOf, pictureDesign, sendThankYou,
-  occasionDesign, occasionsPublic, ownPictureDesign, isWebOnly, sealLifts, newAddressOf, ownWordsOf,
+  occasionDesign, occasionsPublic, ownPictureDesign, isWebOnly, sealLifts, newAddressOf, ownWordsOf, blessingOf,
   EVERYDAY_PHOTO_CARD, EVERYDAY_PHOTO, isEverydayPhotoDesign, everydayPhotoOpen, everydayPhotoControls, everydayPhotoPublic,
   kindOf, tagOf, stripOf,
   SIGNATURE_BOX, SIGNATURE_MAX_BYTES, cleanSignature, signatureOf, mediaOf, mediaView,

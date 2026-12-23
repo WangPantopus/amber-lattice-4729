@@ -14,6 +14,7 @@ December 22, 2026. The founder asked for cards for every occasion. The [New Year
 | `/cards/valentines-day` | At 7 a.m. on February 14, or right away if its sender says so. It can be sent through that day | Presses and holds a kiss |
 | `/cards/any-occasion` (December 23) | Right away, or at 7 a.m. on a day its sender picks, up to 60 days ahead | Taps the envelope |
 | `/cards/sympathy` (December 23) | Right away | Taps the envelope |
+| `/cards/lunar-new-year` (December 23) | At 7 a.m. on New Year's morning, or right away if its sender says so | Takes it with both hands ([its own document](../red-envelope-2026-12-23/README.md)) |
 
 **Making one.** Pick a front, write on the back (a few beginnings are offered, never a finished note), sign it, seal it by hand, send the link. "See how it opens" plays the real opening with a sample card.
 

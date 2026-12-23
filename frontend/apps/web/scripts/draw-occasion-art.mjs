@@ -72,6 +72,10 @@ const STAMPS = {
   christmas: { word: 'CHRISTMAS', bar: '#0a3d5c', ink: '#eaf3f8', art: `${ground('#0f5678')}<path d="M0 40V33.6Q18 28.6 36 33.6V40Z" fill="#0b4766"/><circle cx="26.4" cy="8.8" r="3.2" fill="#f6d783"/>
     ${[[5, 5.4], [11.6, 3.4], [31.6, 16.6], [4.2, 15.8], [30.6, 25.4], [6.4, 25.6], [19.4, 4.4]].map(([x, y]) => `<circle cx="${x}" cy="${y}" r=".42" fill="#dcebf3"/>`).join('')}
     <path d="M18 6.6L23.6 15.6H21.4L26.4 23.6H23.6L29 33.4H7L12.4 23.6H9.6L14.6 15.6H12.4Z" fill="#e8f1f5"/><path d="M18 6.6L23.6 15.6H21.4L26.4 23.6H23.6L29 33.4H18Z" fill="#bcd3df"/><path d="M16.6 33.4H19.4V36.6H16.6Z" fill="#7c5438"/>` },
+  // The animal changes every year; so does the one on the red envelopes (draw-red-envelopes.mjs).
+  goat: { word: 'LUNAR NEW YEAR', small: true, bar: '#7d1219', ink: '#f7dc9a', art: `${ground('#b4222b')}
+    <circle cx="18" cy="19.5" r="13.4" fill="#efc15a"/><circle cx="18" cy="19.5" r="13.4" fill="none" stroke="#f9dfa0" stroke-width=".5"/><path d="M-1 42C6 32.5 12 31.4 18 32.6C25 34 31 33.4 37 37V47H-1Z" fill="#8c1620"/>
+    <g transform="translate(0 1)"><path d="M9.8 18.6C11 16.4 14 15.7 17.6 16C20.6 16.2 22 15.3 22.8 13.2L23.4 11.6C24.2 10.2 25.8 9.9 27 10.8L29.2 12.8C29.7 13.4 29.4 14.3 28.6 14.4L26.8 14.6C26.9 17.6 26 21.2 23.6 23.2L23.8 32.2H21.7L21 24.6C18.6 25.2 16 25.1 13.9 24.5L13.1 32.4H11L10.9 24.2C9.4 22.7 8.9 20.4 9.8 18.6Z" fill="#fdf3dc"/><path d="M14.4 24.6L15.6 31.8H13.9L13.2 26ZM19.8 24.6L19.6 31.8H18L18.3 24.8Z" fill="#e6d3ab"/><path d="M27 14.6L26.4 17.6L25.4 14.7Z" fill="#fdf3dc"/><path d="M9.9 18.4L7.9 17.2L9.4 20.4Z" fill="#fdf3dc"/><path d="M24.4 10.6C23.4 8.2 21.4 7 19 7.4C20.6 8 21.8 9.4 22.4 11.6Z" fill="#8a5a2a"/><circle cx="25.9" cy="12.2" r=".42" fill="#3a2418"/></g>` },
   // For someone who has lost a person: one candle, and nothing else.
   candle: { word: 'WITH SYMPATHY', small: true, bar: '#2f3742', ink: '#ece6d8', art: `${ground('#566272')}
     <circle cx="18" cy="14.4" r="10.4" fill="#69768a"/><circle cx="18" cy="14.4" r="6.6" fill="#8390a3"/>${flame(18, 18.2, 7.4, '#f2cf86', '#fff7dc')}<rect x="14.6" y="19" width="6.8" height="16" fill="#efe8d8"/><path d="M18 19H21.4V35H18Z" fill="#dcd3be"/>
@@ -157,6 +161,7 @@ const OCCASIONS = [
   { kind: 'thanks', stamp: 'jam', fronts: ['thanks-01', 'thanks-02'], link: 'thank-you' },
   { kind: 'moved', stamp: 'house', fronts: ['moved-01', 'moved-02'], link: 'weve-moved' },
   { kind: 'valentines', stamp: 'heart', fronts: ['valentines-01', 'valentines-02'], link: 'valentines-day', envelope: 'blush-' },
+  { kind: 'lunar_new_year', stamp: 'goat', fronts: [] },
   { kind: 'sympathy', stamp: 'candle', fronts: ['sympathy-01', 'sympathy-02'], link: 'sympathy', envelope: 'mist-' },
   { kind: 'any_occasion', stamp: 'pencil', fronts: ['any-occasion-01', 'any-occasion-02'], link: 'any-occasion' },
 ];

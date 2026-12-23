@@ -58,7 +58,7 @@ export type OccasionWords = {
 };
 
 /** The colour at the edges of each kind's own page, which the browser's bars take: a street at night, a dark room, a porch at dusk, the table. */
-const PAGE_COLORS: Record<string, string> = { new_year: '#0b1030', birthday: '#241019', moved: '#3a444a', valentines: '#2e161a', thanks: '#281b10', any_occasion: '#1b2233', sympathy: '#1c2229' };
+const PAGE_COLORS: Record<string, string> = { new_year: '#0b1030', birthday: '#241019', moved: '#3a444a', valentines: '#2e161a', thanks: '#281b10', any_occasion: '#1b2233', sympathy: '#1c2229', lunar_new_year: '#2a1413' };
 export const dayColor = (kind: string): string => PAGE_COLORS[kind] ?? '#171e2d';
 /** The hour a sealed one opens: midnight for New Year, 7 a.m. for any other (the server's cardOccasions `sealed_hour`). */
 export const cardOpensHour = (kind: string): number => (kind === 'new_year' ? 0 : 7);
@@ -253,6 +253,56 @@ const ANY_OCCASION: OccasionWords = {
 };
 
 /**
+ * A red envelope for Lunar New Year (December 23, 2026; docs/product/red-envelope-2026-12-23). Its blessings, and the rules of the
+ * custom every word here keeps, are in redEnvelopes.ts.
+ */
+const LUNAR_NEW_YEAR: OccasionWords = {
+  before: {
+    pageTitle: 'Free red envelope to send online, Lunar New Year 2027 | Pantopus',
+    shareTitle: 'A red envelope, with your words inside',
+    description: 'A red envelope for Chinese New Year, Tết or Seollal: a blessing in gold and your own words. They take it with both hands and open it on New Year’s morning. Free, with no account.',
+    heading: 'A red envelope',
+    lead: 'They take it with both hands. It waits under their pillow until New Year’s morning.',
+    opens: 'On New Year’s morning, at 7 a.m. where they are: February 6, or February 7 for Seollal. Until then it lies under their pillow, and nobody can read it. You can also send one that opens right away.',
+  },
+  after: {
+    pageTitle: 'Free red envelope to send online, Lunar New Year 2027 | Pantopus',
+    shareTitle: 'A red envelope, with your words inside',
+    description: 'A red envelope for Chinese New Year, Tết or Seollal: a blessing in gold and your own words. They take it with both hands to open it. Free, with no account.',
+    heading: 'A red envelope',
+    lead: 'A blessing in gold, and your own words under it. They take it with both hands.',
+    opens: 'As soon as they take it.',
+  },
+  label: 'Lunar New Year',
+  picture: { url: '/holiday-cards/share/lunar-new-year-link.jpg', alt: 'A tall red envelope with the character fu in gold, and three mandarins beside it' },
+  openers: ['This year I promise you ', 'I’m proud of how you ', 'When I was your age, ', 'I hope this year '],
+  toWhom: 'Mei',
+  sample: { note: 'One whole day with no dishes. You pick the day, and I’ll wash. I saw how you looked after your brother this year.', from: 'Aunt Lin' },
+  art: { stamp: 'stamp-goat.webp', postmark: ANY_POSTMARK },
+  seal: {
+    label: 'Opens on New Year’s morning',
+    line: 'It waits under their pillow until 7 a.m. that day, by the clock where they are.',
+    off: 'They can open it as soon as they take it.',
+    stamp: () => 'New Year’s\nmorning',
+    opens: () => 'on New Year’s morning',
+  },
+  share: () => 'I have a red envelope for you:',
+  open: { button: 'Open it' },
+  back: (first) => `Thank ${first}`,
+  questions: [
+    free('a red envelope'),
+    { q: 'What goes inside?', a: 'A blessing, written in gold, and up to 300 letters from you. A promise goes well in one: a day with no dishes, or a trip to the zoo.' },
+    { q: 'When does it open?', a: null },
+    { q: 'Which new year is it for?', a: 'Chinese New Year and Tết are on February 6, 2027, and Seollal is on February 7. Each has its own envelope and its own blessings. Chinese ones come in traditional or simplified characters.' },
+    { q: 'Can I print a real one?', a: 'Yes. Once it’s closed, choose “Save or print”. One sheet of paper makes a red envelope to cut out and glue, with their name on it and your slip to put inside.' },
+    { q: 'Can I send money with it?', a: 'Not from here: we don’t hold or send money. What you put in a printed one is between you and them.' },
+    { q: 'Will I know when it’s opened?', a: 'No. It’s polite to open one in private, so we don’t say.' },
+    { q: 'How do I send it?', a: 'Pick an envelope and a blessing, write inside and close it. You get a link to send by text, email or any chat. We don’t contact anyone.' },
+    NEEDS, WHO, LASTS,
+  ],
+};
+
+/**
  * For someone who has lost a person (December 23, 2026). What grief groups and studies say hurts is kept out of every word here:
  * no comfort explained, no advice, nobody hurried, and nothing asks for an answer. What helps is in the question on what to write.
  */
@@ -292,7 +342,7 @@ export const QUIET_CARD = {
   openers: ['I’ve been thinking about ', 'I’ll always remember ', 'I wanted you to know ', 'You don’t have to '],
 };
 
-const WORDS: Record<string, OccasionWords> = { new_year: NEW_YEAR, valentines: VALENTINES, birthday: BIRTHDAY, thanks: THANKS, moved: MOVED, sympathy: SYMPATHY, any_occasion: ANY_OCCASION };
+const WORDS: Record<string, OccasionWords> = { new_year: NEW_YEAR, valentines: VALENTINES, birthday: BIRTHDAY, thanks: THANKS, moved: MOVED, lunar_new_year: LUNAR_NEW_YEAR, sympathy: SYMPATHY, any_occasion: ANY_OCCASION };
 
 /** This build's words for a kind of card, or null when it has none. */
 export const occasionWords = (kind: string | null | undefined): OccasionWords | null => (kind && WORDS[kind]) || null;

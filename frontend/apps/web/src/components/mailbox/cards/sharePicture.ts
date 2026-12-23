@@ -62,17 +62,18 @@ export type ShareTravel = { journey: string | null; postmarks: CardTravelPostmar
 const SCALE = 2;
 const PEN = `${cardPen.style.fontFamily}, ui-serif, Georgia, serif`;
 const HAND = `${cardHand.style.fontFamily}, ui-serif, Georgia, serif`;
-const SERIF = PAPER_SERIF;
+export const SERIF = PAPER_SERIF;
 // Open card (design plan 11.2): 1600 x 1200, drawn at 2x like the others.
 const SIZES = { story: [540, 960], post: [540, 675], open: [800, 600] } as const;
 const POSTMARK_LINES = 'M58 21q6-8 12 0t12 0t12 0M58 30q6-8 12 0t12 0t12 0M58 39q6-8 12 0t12 0t12 0';
 
-type Ctx = CanvasRenderingContext2D;
+// What is exported from here on is also what a red envelope is drawn with (redPicture).
+export type Ctx = CanvasRenderingContext2D;
 
 const loaded = new Map<string, Promise<HTMLImageElement>>();
 
 /** A picture, trying again before giving up: a weak connection is no reason to lose it. */
-function image(src: string): Promise<HTMLImageElement> {
+export function image(src: string): Promise<HTMLImageElement> {
   // (A person's own picture lives at an address of this device's own, for as long as its page shows it.)
   const own = src.startsWith('blob:');
   const known = own ? undefined : loaded.get(src);
@@ -94,7 +95,7 @@ function image(src: string): Promise<HTMLImageElement> {
 
 const artImage = (name: string) => image(`${TABLE_ART}${name}`);
 
-function canvasOf(width: number, height: number): [HTMLCanvasElement, Ctx] {
+export function canvasOf(width: number, height: number): [HTMLCanvasElement, Ctx] {
   const canvas = document.createElement('canvas');
   canvas.width = Math.max(1, Math.ceil(width * SCALE));
   canvas.height = Math.max(1, Math.ceil(height * SCALE));
@@ -122,7 +123,7 @@ function roundedRect(ctx: Ctx, x: number, y: number, w: number, h: number, r: nu
 }
 
 /** A canvas shadow ignores the drawing's turn and scale; a CSS one turns with its element. */
-function setShadow(ctx: Ctx, x: number, y: number, blur: number, color: string, turn = 0) {
+export function setShadow(ctx: Ctx, x: number, y: number, blur: number, color: string, turn = 0) {
   const angle = (turn * Math.PI) / 180;
   ctx.shadowOffsetX = (x * Math.cos(angle) - y * Math.sin(angle)) * SCALE;
   ctx.shadowOffsetY = (x * Math.sin(angle) + y * Math.cos(angle)) * SCALE;
@@ -381,7 +382,7 @@ function layOutNote(ctx: Ctx, note: string, number: number | null | undefined, l
   return { words, rtl };
 }
 
-function cardBack(ctx: Ctx, details: ShareDetails, art: Art, fit: NoteFit, width: number, x: number, y: number, turn: number) {
+export function cardBack(ctx: Ctx, details: ShareDetails, art: Art, fit: NoteFit, width: number, x: number, y: number, turn: number) {
   const { card, note, plain = false } = details;
   cardSheet(ctx, plain ? '#ffffff' : card.paper, width, x, y, turn, (u, h) => {
     if (fit.rules && !plain) {
@@ -568,7 +569,7 @@ function travelSlip(ctx: Ctx, art: Art, travel: ShareTravel, x: number, y: numbe
 }
 
 /** The slip under every picture: the name slip, or a travelling card's (as wide, at the same place). */
-function drawSlip(ctx: Ctx, art: Art, details: ShareDetails, x: number, y: number, turn: number, textWidth: number, h: number, nameSize: number, lineSize: number) {
+export function drawSlip(ctx: Ctx, art: Art, details: ShareDetails, x: number, y: number, turn: number, textWidth: number, h: number, nameSize: number, lineSize: number) {
   if (details.travel && !details.card.sealed) {
     travelSlip(ctx, art, details.travel, x, y - nameSize * 0.6, turn, textWidth + (h * 0.36), nameSize * 1.05);
     return;
@@ -630,7 +631,7 @@ function doNotOpen(ctx: Ctx, left: number, top: number, fontSize: number) {
 }
 
 /** The one grey cloth, multiplied by the picture's colour. */
-function tableCloth(ctx: Ctx, art: Art, tint: string, width: number, height: number) {
+export function tableCloth(ctx: Ctx, art: Art, tint: string, width: number, height: number) {
   const outW = width + 20;
   const outH = height + 20;
   const scale = Math.max(outW / art.cloth.naturalWidth, outH / art.cloth.naturalHeight);
@@ -645,7 +646,7 @@ function tableCloth(ctx: Ctx, art: Art, tint: string, width: number, height: num
 }
 
 /** Morning light, the darker edges and the fine grain lie over everything. */
-function tableLight(ctx: Ctx, art: Art, width: number, height: number) {
+export function tableLight(ctx: Ctx, art: Art, width: number, height: number) {
   ctx.save();
   ctx.globalCompositeOperation = 'soft-light';
   ctx.globalAlpha = 0.95;
@@ -670,7 +671,7 @@ function tableLight(ctx: Ctx, art: Art, width: number, height: number) {
   ctx.restore();
 }
 
-type Art = {
+export type Art = {
   picture: HTMLImageElement;
   cloth: HTMLImageElement;
   light: HTMLImageElement;
@@ -685,7 +686,7 @@ type Art = {
   wax: HTMLImageElement;
 };
 
-async function loadArt(design: string, sealed: boolean, cream = false, own: string | null = null): Promise<Art> {
+export async function loadArt(design: string, sealed: boolean, cream = false, own: string | null = null): Promise<Art> {
   // A thank-you card's cream linen envelope (Wave 5) has the same parts as the red one.
   const env = cream ? 'cream-env-' : 'env-';
   const [cloth, light, grain, paper, flapIn, flapOut, flapShadow, inside, pocket, pocketShadow, wax] = await Promise.all(
@@ -700,7 +701,7 @@ async function loadArt(design: string, sealed: boolean, cream = false, own: stri
 /** A thank-you card's cream envelope (Wave 5). */
 const creamEnvelope = (card: ShareCard): boolean => isCreamCard(card);
 
-async function loadFonts() {
+export async function loadFonts() {
   await Promise.all([
     document.fonts?.load(`48px ${PEN}`, 'Dear friend').catch(() => {}),
     document.fonts?.load(`48px ${HAND}`, 'Come finish').catch(() => {}),
@@ -744,7 +745,7 @@ function openCard(ctx: Ctx, details: ShareDetails, art: Art, showNote: boolean) 
   drawSlip(ctx, art, details, 261, 504, -1.2, 262, 46, 12, 12);
 }
 
-async function toJpeg(canvas: HTMLCanvasElement): Promise<Blob> {
+export async function toJpeg(canvas: HTMLCanvasElement): Promise<Blob> {
   return new Promise<Blob>((resolve, reject) => {
     canvas.toBlob((blob) => {
       if (blob) resolve(blob);
