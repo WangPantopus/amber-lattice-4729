@@ -5,6 +5,7 @@ import { useEffect, useState } from 'react';
 import { useMutation } from '@tanstack/react-query';
 import { MessageCircle } from 'lucide-react';
 import * as api from '@pantopus/api';
+import { askingAdult } from '@/lib/askingAdult';
 import { toast } from '@/components/ui/toast-store';
 import { confirmStore } from '@/components/ui/confirm-store';
 
@@ -83,7 +84,7 @@ export default function BidPanel({
           return;
         }
       }
-      await api.gigs.placeBid({ gig_id: gigId, amount, message: message || undefined });
+      await askingAdult(() => api.gigs.placeBid({ gig_id: gigId, amount, message: message || undefined }));
     },
     onMutate: () => setSubmittingBid(true),
     onSuccess: async () => {

@@ -183,6 +183,11 @@ const regulatedTradesNamed = (...texts) => {
   return [...keys];
 };
 
+/** The regulated trades whose own work these words name: the narrower half of `regulatedTradesNamed`, without the fixtures. */
+const regulatedWorkNamed = (...texts) => REGULATED_PATTERNS
+  .filter(([key, pattern]) => key && texts.some((text) => pattern.test(String(text || ''))))
+  .map(([key]) => key);
+
 /**
  * Every trade a business must hold a licence for to take this request: the kind of work it is filed under, and each
  * regulated trade its words or summary name. "Rewire the panel and replace the water heater" needs both.
@@ -253,6 +258,7 @@ function businessDoes(categoryKey, texts) {
 }
 
 module.exports = {
-  TRADES, FAVOR_CATEGORIES, PAID_HELP_CATEGORIES, categories, tradeOf, classify, licenseRequiredFor, namesRegulatedWork, regulatedTradesNamed, tradesToLicense,
+  TRADES, FAVOR_CATEGORIES, PAID_HELP_CATEGORIES, categories, tradeOf, classify, licenseRequiredFor, namesRegulatedWork, regulatedTradesNamed, regulatedWorkNamed,
+  tradesToLicense,
   businessDoes,
 };

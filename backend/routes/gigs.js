@@ -39,6 +39,7 @@ const { ilikeContains } = require('../utils/escapeIlike');
 const { publicPayment, payeePayment, publicGigFee } = require('../stripe/gigPaymentProof');
 const paidGigAcceptance = require('../services/gigPaymentAcceptance');
 const gigStop = require('../services/gigStopService');
+const gigEligibility = require('../services/gigEligibility');
 const { PAYMENT_STATES, getPaymentStateInfo } = require('../stripe/paymentStateMachine');
 const browseCache = require('../services/gig/browseCacheService');
 const affinityService = require('../services/gig/affinityService');
@@ -1220,6 +1221,9 @@ router.post('/', verifyToken, validate(createGigSchema), async (req, res) => {
   logger.info('Creating gig', { userId, beneficiary_user_id });
 
   try {
+    const refusal = await gigEligibility.adultRefusal(userId, 'post a task');
+    if (refusal) return res.status(refusal.status).json(refusal.body);
+
     // Posting from a Home needs home.view there: its members see these tasks on the Home help card.
     if (location.homeId && !(await checkHomePermission(location.homeId, userId, 'home.view')).hasAccess) {
       return res.status(403).json({ error: "You can't post from that Home." });
@@ -4091,7 +4095,7 @@ router.post('/:gigId/bids', verifyToken, validate(createBidSchema), async (req, 
     // Use admin to avoid RLS surprises
     const { data: gig, error: gigError } = await supabaseAdmin
       .from('Gig')
-      .select('id, user_id, status, title, deadline, price, category')
+      .select(`id, user_id, status, title, deadline, price, ${gigEligibility.LICENCE_COLUMNS}`)
       .eq('id', gigId)
       .single();
 
@@ -4112,6 +4116,9 @@ router.post('/:gigId/bids', verifyToken, validate(createBidSchema), async (req, 
     if (await blockService.isBlocked(gig.user_id, userId)) {
       return res.status(403).json({ error: 'Cannot bid on this task' });
     }
+
+    const refusal = await gigEligibility.takeRefusal(userId, gig);
+    if (refusal) return res.status(refusal.status).json(refusal.body);
 
     // A paid proposal needs payout onboarding even when the advertised budget is zero.
     // They don't need to be fully verified — just need to have begun the process.
@@ -4533,7 +4540,7 @@ router.post('/:gigId/bids/:bidId/accept', verifyToken, async (req, res) => {
     // 1) Fetch gig (admin client to avoid RLS surprises)
     const { data: gig, error: gigErr } = await supabaseAdmin
       .from('Gig')
-      .select('id, user_id, status, accepted_by, title, price, scheduled_start, origin_home_id')
+      .select(`id, user_id, status, accepted_by, title, price, scheduled_start, origin_home_id, ${gigEligibility.LICENCE_COLUMNS}`)
       .eq('id', gigId)
       .single();
 
@@ -4570,6 +4577,16 @@ router.post('/:gigId/bids/:bidId/accept', verifyToken, async (req, res) => {
     // Recheck old bids and membership changes before payment or worker assignment.
     if (await onBusinessSide(gig.user_id, bid.user_id)) {
       return res.status(400).json({ error: 'You cannot accept your own task' });
+    }
+    // The task may have been edited, or the bidder's age or licence changed, since the bid.
+    const refusal = await gigEligibility.takeRefusal(bid.user_id, gig);
+    if (refusal) {
+      return res.status(refusal.status === 503 ? 503 : 409).json(refusal.status === 503 ? refusal.body : {
+        code: 'BIDDER_NOT_ELIGIBLE',
+        error: refusal.body.code === 'LICENSE_REQUIRED'
+          ? 'This work needs a license, and we have none on file for this bidder. Choose someone else.'
+          : "This bidder can't take tasks right now. Choose someone else.",
+      });
     }
 
     const agreedPrice = Number(bid.bid_amount);
