@@ -75,13 +75,16 @@ public struct UnboxingView: View {
                 UnboxNav(accent: accent, onBack: onBack)
                 ScrollView {
                     scrollBody
+                        .marksReadingPiece()
                         .padding(.horizontal, Spacing.s4)
                         .padding(.top, Spacing.s3)
                         .padding(.bottom, 150)
                         .frame(maxWidth: .infinity, alignment: .leading)
                 }
                 .background(Theme.Color.appBg)
+                .keepsReadingPlace()
             }
+            .mailReadingPlace(viewModel.readingPlace)
             actionShelf
         }
         .background(Theme.Color.appBg)

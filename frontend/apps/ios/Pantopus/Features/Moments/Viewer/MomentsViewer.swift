@@ -60,6 +60,8 @@ struct MomentsViewer: View {
     /// screen that opened it read it.
     @State private var ownScreen: MomentsDuoScreen?
     @Environment(\.momentsDuoScreen) private var openerScreen
+    /// The column under a small picture says its words (`MomentRepliesChip` too).
+    @Environment(\.momentWordsBeside) var wordsBeside
     @Environment(\.scenePhase) private var scenePhase
     let onHideAuthor: @MainActor (String) -> Void
     let onShowAuthor: @MainActor (String) -> Void

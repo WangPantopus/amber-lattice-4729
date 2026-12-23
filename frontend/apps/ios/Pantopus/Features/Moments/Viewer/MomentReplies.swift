@@ -96,6 +96,8 @@ struct MomentRepliesChip: View {
     /// pin is dropped: its card is too wide and too tall for the picture on the standing half.
     var onTable = false
     @State private var prompt = MomentRepliesPrompt.shared
+    /// The column under the picture shows them (the window on the open Duo).
+    @Environment(\.momentWordsBeside) private var wordsBeside
 
     var body: some View {
         // Phase 3's chips under the header: the replies and pins where replies show (8a, 8b), a Retake's (8e).
@@ -103,7 +105,7 @@ struct MomentRepliesChip: View {
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(spacing: Spacing.s2) {
                     if let replies = model.shownReplies {
-                        chip(replies, moment: moment)
+                        if !wordsBeside { chip(replies, moment: moment) }
                         MomentPinControls(moment: moment, canDrop: replies.canReply && !onTable)
                     }
                     MomentRetakeChip(model: model)

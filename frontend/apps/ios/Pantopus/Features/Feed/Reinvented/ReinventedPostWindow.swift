@@ -169,8 +169,7 @@ final class ReinventedPostWindowModel {
         // With what the Moment was opened from, whose row stayed marked.
         clear()
         moved = .zero
-        // The phone's full-screen viewer keeps today's end: past the last Moment it closes.
-        watching?.model.restsAtEnd = false
+        // It still rests at the last Moment, as it did in the window: one that had rested there closed as the Duo turned.
         if let watching { ReinventedViewerPresenter.shared.watching = watching }
     }
 }
@@ -256,6 +255,7 @@ struct ReinventedPostWindowHost: View {
             topBar(width: frame.width)
             parts {
                 viewer(session, card: laid.card)
+                    .environment(\.momentWordsBeside, laid.card.width < Self.column)
                     .frame(width: laid.beside ? laid.card.width : frame.width)
                 // Upright, or on one screen of the open Duo, the column stands under the picture, in the same window.
                 MomentBesideColumn(session: session)

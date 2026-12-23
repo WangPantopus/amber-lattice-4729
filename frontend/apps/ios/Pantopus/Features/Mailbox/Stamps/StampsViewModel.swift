@@ -156,6 +156,8 @@ public final class StampsViewModel {
                 ? .empty
                 : .loaded(content)
         } catch {
+            // Drawn anew by a turn or a fold: the new page reads.
+            if Task.isCancelled { return }
             collection = .error(
                 message: (error as? APIError)?.errorDescription
                     ?? "We couldn't load your stamp collection."

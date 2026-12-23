@@ -309,7 +309,8 @@ struct HolidayCardSentView: View {
                         cardId: card.id,
                         link: viewModel.sentLink,
                         fromName: viewModel.fromName,
-                        thankYou: viewModel.cardThankYou
+                        thankYou: viewModel.cardThankYou,
+                        shares: viewModel.shares
                     )
                     .padding(.top, Spacing.s4)
                 }

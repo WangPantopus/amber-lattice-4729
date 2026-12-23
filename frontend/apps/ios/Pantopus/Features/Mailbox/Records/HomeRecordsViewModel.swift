@@ -270,6 +270,8 @@ public final class HomeRecordsViewModel {
             }
             state = assets.isEmpty ? .empty : .loaded(assets: assets, rooms: rooms)
         } catch {
+            // Drawn anew by a turn or a fold: the new page reads.
+            if Task.isCancelled { return }
             state = .error(
                 message: (error as? APIError)?.errorDescription
                     ?? "We couldn't load your home records."

@@ -10,6 +10,26 @@
 import SwiftUI
 import UIKit
 
+/// The share sheet a card's page has open. The page's model keeps it, for the Mail tab draws the page anew when the Duo is
+/// turned or folded, and the sheet closed with the old one.
+@Observable
+@MainActor
+final class CardTableShares {
+    fileprivate var words: Words?
+    fileprivate var ready: Ready?
+
+    fileprivate struct Words: Identifiable {
+        let id = UUID()
+        let text: String
+    }
+
+    fileprivate struct Ready: Identifiable {
+        let id = UUID()
+        let art: CardTableArt
+        let picture: UIImage?
+    }
+}
+
 /// A card's link, for its sender: the link itself just after sending, Copy link and the phone's share sheet. Copied
 /// again later it's read from the server, which says in its own words what happened if the link has stopped working.
 struct CardTableLinkActions: View {
@@ -20,14 +40,11 @@ struct CardTableLinkActions: View {
     /// A thank-you card's own fields (Wave 5): its share words name it.
     var thankYou: CardThankYou?
 
+    /// Kept by the page's model.
+    @Bindable var shares: CardTableShares
+
     @State private var said: String?
     @State private var isLoading = false
-    @State private var shareWords: ShareWords?
-
-    private struct ShareWords: Identifiable {
-        let id = UUID()
-        let text: String
-    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: Spacing.s3) {
@@ -57,7 +74,7 @@ struct CardTableLinkActions: View {
                     Task { await share() }
                 }
                 // On an iPad a popover from this button, as Apple's apps show it; a sheet on phones as before.
-                .systemShareSheet(item: $shareWords) { [$0.text] }
+                .systemShareSheet(item: $shares.words) { [$0.text] }
                 .accessibilityIdentifier("sendCardShareLink")
             }
             if let said {
@@ -99,7 +116,7 @@ struct CardTableLinkActions: View {
         said = nil
         guard let link = await theLink() else { return }
         let kind = HolidayCardWords.kindWithArticle(thankYou)
-        shareWords = ShareWords(text: "\(kind) for you from \(HolidayCardWords.firstName(fromName)): \(link)")
+        shares.words = CardTableShares.Words(text: "\(kind) for you from \(HolidayCardWords.firstName(fromName)): \(link)")
     }
 }
 
@@ -111,15 +128,10 @@ struct CardTableSentShareButton: View {
     /// "Public link" changed in the sheet: the new id (nil: private), for Sent's page to keep. `content` comes from that
     /// page with the last change on it, made here or on the table, so the sheet opened again starts from it.
     var onPublicChange: (String?) -> Void = { _ in }
+    /// Kept by the page's model.
+    @Bindable var shares: CardTableShares
 
-    @State private var ready: Ready?
     @State private var isLoading = false
-
-    private struct Ready: Identifiable {
-        let id = UUID()
-        let art: CardTableArt
-        let picture: UIImage?
-    }
 
     var body: some View {
         HolidayCardPaperButton(title: "Share", isLoading: isLoading, fullWidth: true) {
@@ -129,11 +141,11 @@ struct CardTableSentShareButton: View {
                 let art = await CardTableArt.load(letter: content.thankYou?.cream == true)
                 let picture = await CardTablePicture.load(content.design)
                 isLoading = false
-                ready = Ready(art: art, picture: picture)
+                shares.ready = CardTableShares.Ready(art: art, picture: picture)
             }
         }
         .accessibilityIdentifier("mailSentShare")
-        .sheet(item: $ready) { ready in
+        .sheet(item: $shares.ready) { ready in
             CardTableShareSheet(content: shared, art: ready.art, picture: ready.picture, isSender: true) { publicId in
                 onPublicChange(publicId)
             }

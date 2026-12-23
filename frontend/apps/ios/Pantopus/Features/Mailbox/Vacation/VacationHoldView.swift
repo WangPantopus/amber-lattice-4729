@@ -23,11 +23,6 @@ import SwiftUI
 
 public struct VacationHoldView: View {
     @State private var viewModel: VacationHoldViewModel
-    /// A14.8 — "End hold early" is destructive (the backend marks the
-    /// hold `cancelled` and clears `User.vacation_mode`), so it confirms.
-    @State private var showsEndHoldConfirm = false
-    /// The From / To row whose date picker sheet is open.
-    @State private var pickingDate: VacationDateField?
 
     public init(viewModel: VacationHoldViewModel) {
         _viewModel = State(initialValue: viewModel)
@@ -54,11 +49,11 @@ public struct VacationHoldView: View {
                                 dateError: viewModel.dateError,
                                 onPickFromDate: {
                                     viewModel.tapFromDate()
-                                    pickingDate = .from
+                                    viewModel.pickingDate = .from
                                 },
                                 onPickToDate: {
                                     viewModel.tapToDate()
-                                    pickingDate = .to
+                                    viewModel.pickingDate = .to
                                 },
                                 onToggleScope: { kind, isOn in viewModel.toggleScope(kind, isOn: isOn) },
                                 onToggleForwarding: { viewModel.toggleForwarding($0) },
@@ -70,7 +65,7 @@ public struct VacationHoldView: View {
                                 hold: hold,
                                 onTapForwarding: { viewModel.tapForwarding() },
                                 onTapEmergency: { viewModel.tapEmergency() },
-                                onEndHold: { showsEndHoldConfirm = true }
+                                onEndHold: { viewModel.showsEndHoldConfirm = true }
                             )
                         }
                     }
@@ -84,9 +79,9 @@ public struct VacationHoldView: View {
         .background(Theme.Color.appBg)
         .accessibilityIdentifier("vacationHold")
         .offlineBanner(isOffline: !NetworkMonitor.shared.isOnline)
-        .task { await viewModel.load() }
+        .task { await viewModel.loadIfNeeded() }
         .onAppear { Analytics.track(.screenVacationHoldViewed(mode: modeAnalyticsTag)) }
-        .sheet(item: $pickingDate) { field in
+        .sheet(item: $viewModel.pickingDate) { field in
             if case let .scheduling(draft) = viewModel.mode {
                 VacationDatePickerSheet(
                     title: field == .from ? "From" : "To",
@@ -98,13 +93,15 @@ public struct VacationHoldView: View {
                     } else {
                         viewModel.setToDate(day)
                     }
-                    pickingDate = nil
+                    viewModel.pickingDate = nil
                 }
             }
         }
+        // "End hold early" is destructive (the backend marks the hold `cancelled` and clears `User.vacation_mode`), so it
+        // confirms.
         .confirmationDialog(
             "End the hold?",
-            isPresented: $showsEndHoldConfirm,
+            isPresented: $viewModel.showsEndHoldConfirm,
             titleVisibility: .visible
         ) {
             Button("End the hold", role: .destructive) {

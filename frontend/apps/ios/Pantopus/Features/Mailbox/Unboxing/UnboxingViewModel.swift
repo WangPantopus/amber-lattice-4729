@@ -47,6 +47,8 @@ public final class UnboxingViewModel {
     public let mailId: String?
     /// Non-nil marker for the preview / test seam: skips every network leg.
     private let isSeeded: Bool
+    /// How far it is read: the Mail tab draws the page anew in each layout.
+    let readingPlace = MailReadingPlace()
     private let client: APIClient
     private let uploader: MultipartUploader
     private let onScanNext: @MainActor () -> Void

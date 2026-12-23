@@ -233,6 +233,8 @@ final class HolidayCardFlowViewModel {
     private(set) var takenBackNote: String?
     /// Asks "Take your card back?" first.
     var confirmsTakeBack = false
+    /// The share sheet open under the card just sent: the Mail tab draws the page anew in each layout.
+    let shares = CardTableShares()
     /// "Seal and send" opened the table to seal it by hand (plan Part 2, `card_table`).
     var sealsAtTable = false
     /// "Let it travel" (travelling card plan Part 2, `HolidayCardFlowViewModel+Travel.swift`): on to begin with.
@@ -529,6 +531,8 @@ final class HolidayCardFlowViewModel {
             // Pick a card opens with its pictures there.
             if response.showsShelves { HolidayCardPicture.loadAhead(response.shelvesFirstScreen, thumb: true) }
         } catch {
+            // Drawn anew by a turn or a fold: the new page reads.
+            if Task.isCancelled { return }
             state = .error(message: Self.loadFailure(error))
         }
     }

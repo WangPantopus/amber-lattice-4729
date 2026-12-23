@@ -34,12 +34,16 @@ struct EarnOffersTab: View {
             "Offer code",
             isPresented: Binding(
                 get: { viewModel.revealedCode != nil },
-                set: { if !$0 { viewModel.dismissRevealedCode() } }
+                // Its buttons put it away. Turning the Duo draws this page anew, and that took the code away too.
+                set: { _ in }
             ),
             presenting: viewModel.revealedCode
         ) { revealed in
             if let code = revealed.code {
-                Button("Copy code") { UIPasteboard.general.string = code }
+                Button("Copy code") {
+                    UIPasteboard.general.string = code
+                    viewModel.dismissRevealedCode()
+                }
             }
             Button("Done", role: .cancel) { viewModel.dismissRevealedCode() }
         } message: { revealed in
