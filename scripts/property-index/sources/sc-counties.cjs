@@ -19,6 +19,10 @@
 //   Lee (Bishopville): the county's parcels and address points, as its public map draws them, with market value and lot (read December 23, 2026). The address list names occupants, who are never asked for
 // No limit on use is stated on any of them or on the county's own pages. Rooms only in Greenwood, and sales only in Dillon, Berkeley, Jasper and Laurens.
 //   Cherokee (Gaffney): the parcels and 911 addresses the Appalachian Council of Governments posts, no limit stated; the addresses were put up for one check of them, which the founder said on December 23, 2026 may be used
+//   Kershaw (Camden): the county's public parcel boundaries, CC BY, credited on the data sources page, and its public addresses (read December 23, 2026). The license for files it sells says the opposite; the founder said that day
+//     that the entry on the data itself may be followed
+//   Orangeburg: the county GIS's public tax parcel map, no terms stated, with address and lot; its addresses' applicants and their telephone numbers are never asked for. Darlington: the county's own parcels, with year built, market value
+//     and lot; its website's terms, an unfinished template, speak of the website, which the founder said on December 23, 2026 may be read so. Columns on who lives there are never asked for, nor its assessed value, which they set
 
 const path = require('node:path');
 const { severalLayers } = require('../lib/one-layer.cjs');
@@ -43,6 +47,18 @@ const JASPER = 'https://gis.jaspercountysc.gov/server/rest/services/JasperCounty
 
 let addresses = null;
 const APPALACHIAN = 'https://services.arcgis.com/EFxunwq1ilSJYCXa/arcgis/rest/services/';
+
+const KERSHAW = 'https://services6.arcgis.com/kyYrMHheB5jkAnFA/arcgis/rest/services/';
+
+const ORANGEBURG = 'https://services2.arcgis.com/bUKn95BqgpYYTnx3/arcgis/rest/services/Main_Public_Tax_Parcel_Map_WFL1/FeatureServer/';
+/** Darlington's types: RESIDENTIAL and SUB (a subdivision's lots) homes, AG farms, MHP a park of manufactured homes. A year built says a building stands there; without one a subdivision's lot or a farm is land. */
+function darlington(row) {
+  const said = String(row.TYPE ?? '').trim(); const built = Number(row.YEAR_BUILT) > 1700;
+  if (said === 'RESIDENTIAL' || (built && /^(?:SUB|AG)$/.test(said))) return ['property', null, said === 'AG' ? 'Agricultural' : 'Residential'];
+  if (/^(?:SUB|AG)$/.test(said)) return ['parcel', null, said === 'AG' ? 'Agricultural' : 'Vacant land'];
+  if (said === 'APARTMENTS') return ['building', 'apartment', 'Apartments'];
+  return !said || /^(?:MHP|MIXED)$/.test(said) ? ['property', null, null] : ['other', null, null];
+}
 
 module.exports = severalLayers('sc-counties', [
   {
@@ -181,5 +197,21 @@ module.exports = severalLayers('sc-counties', [
     fips: '45021', state: 'SC', name: 'Cherokee County', publisher: 'Cherokee County and the Appalachian Council of Governments', dataset: 'parcels and 911 addresses',
     layer: `${APPALACHIAN}ParcelsForOnline/FeatureServer/0`, zones: () => censusZones('293', '297'), areas: '2273', least: 25400,
     number: 'PIN', list: { layer: `${APPALACHIAN}Cherokee_Address_Analysis_WFL1/FeatureServer/0`, columns: ['COMPLETE_A', 'UNIT', 'POSTAL_TOW', 'ZIPCODE'], line: (row) => row.COMPLETE_A, unit: (row) => row.UNIT, city: (row) => row.POSTAL_TOW, zip: (row) => row.ZIPCODE, options: { oid: 'FID' } },
+  }),
+  mapped({
+    fips: '45055', state: 'SC', name: 'Kershaw County', publisher: 'Kershaw County GIS', dataset: 'public parcel boundaries and addresses',
+    layer: `${KERSHAW}Kershaw_County_Parcel_Boundaries_Public/FeatureServer/0`, zones: () => censusZones('290', '291', '295', '297'), areas: '2273', least: 30900,
+    number: 'Name', list: { layer: `${KERSHAW}Addresses_view/FeatureServer/0`, columns: ['Full_Add', 'Community', 'Zip_Code'], line: (row) => row.Full_Add, city: (row) => row.Community, zip: (row) => row.Zip_Code },
+  }),
+  mapped({
+    fips: '45075', state: 'SC', name: 'Orangeburg County', publisher: 'Orangeburg County GIS', dataset: 'public tax parcel map',
+    layer: `${ORANGEBURG}0`, zones: () => censusZones('290', '291', '294', '298'), least: 34000,
+    number: 'MAPBLOLOT', drawnAcres: 'CalculatedAcres', list: { layer: `${ORANGEBURG}1`, columns: ['PHYS_ADDR', 'ADD_ZIP', 'MAPBLOLOT'], parcel: (row) => row.MAPBLOLOT, line: (row) => row.PHYS_ADDR, zip: (row) => row.ADD_ZIP, options: { oid: 'OBJECTID_1', where: "AddStatus = 'ACTIVE'" } },
+  }),
+  mapped({
+    fips: '45031', state: 'SC', name: 'Darlington County', publisher: 'Darlington County', dataset: 'parcels',
+    layer: 'https://services5.arcgis.com/8FJikaProY6O3ncx/arcgis/rest/services/PARCELS/FeatureServer/1', zones: () => censusZones('290', '295'), least: 21000,
+    number: 'MBP', line: ['E911_STNUM', 'E911_STREE'], drawnAcres: 'GIS_ACRES', year: 'YEAR_BUILT', market: 'TOT_MARKET',
+    kind: { columns: ['TYPE', 'YEAR_BUILT'], of: (row) => darlington(row).slice(0, 2) }, words: { columns: ['TYPE', 'YEAR_BUILT'], of: (row) => darlington(row)[2] },
   }),
 ]);
