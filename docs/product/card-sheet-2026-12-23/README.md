@@ -10,12 +10,12 @@ December 23, 2026. The founder asked that anyone who comes for one card gets str
 - **Coming up** shows at most three days that are near, as real cards, soonest first. Each day has its own lead: Christmas 45 days, Valentine's 30, New Year 14. A day stays until it's over. With nothing near, the row isn't drawn.
 - **Any day** has two real cards in every season: Birthday, and **Your own picture**, which opens the card for any occasion on an empty frame with "Choose your photo".
 - **A real card** opens its page on the picture that was tapped, and lies down on the table there. "Picture made with AI" stands under one that was.
-- **More cards** has a stamp for every occasion that isn't a real card above. From twenty occasions on, the stamps stand in groups instead: Any day, With care, Big moments, Days of the year. There Coming up holds copies.
+- **More cards** has a stamp for every occasion that isn't a real card above. From twenty occasions on, the stamps stand in groups instead: Any day, With care, Big moments, Days of the year. There Coming up holds copies. A hard day's card (`quiet`) isn't among them: while there are few it has a grey row of its own under the stamps, and "With care" is its group once there are many.
 - **Something else,** the pencil stamp, takes the sender's own words ([a card for any occasion](../any-day-cards-2026-12-22/README.md)).
 
 **Occasions with no card of their own yet.** The search knows all forty from the start. "Graduation" offers the card for any occasion with "Happy graduation" written under the picture, which the sender can change. So nobody's search ends with nothing.
 
-**A hard day.** Someone who types that a person died is never offered those words on a stamp, and the name they typed isn't put on the envelope, since it may be the one who died. They get a page with a quiet picture and quiet words around it. Quiet occasions are never in Coming up.
+**A hard day.** Someone who types that a person died is never offered those words on a stamp, and the name they typed isn't put on the envelope, since it may be the one who died. They get the sympathy card, or for a day with no card of its own yet, a page with a quiet picture and quiet words around it. Which rows these are is `mourns` in the server's list. Quiet occasions are never in Coming up.
 
 **When a day is over** its cards come down (the founder, December 23, 2026: "we take Christmas cards down after 12/31"): no stamp on the sheet until they can be sent again. The box still finds them ("Back in November"), and their page keeps its address. `/cards/new-year` in February says "Put away until December", offers a reminder for the person's own calendar, and leads to a card for any day. For the few days a late card can still be sent, the stamp says "Until Jan 10".
 

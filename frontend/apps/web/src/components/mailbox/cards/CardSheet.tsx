@@ -72,7 +72,9 @@ export default function CardSheet({ sheet, inviteCode, today: server, children }
   const few = up.length < MANY;
   const others = up.filter((kind) => kind !== birthday && !(few && soon.includes(kind)));
   const anyDay = few ? [] : others.filter((kind) => kind.group === 'any');
-  const groups = (few ? [{ id: 'more', name: 'More cards', kinds: others }] : sheet.groups.filter((group) => group.id !== 'any').map((group) => ({ ...group, kinds: others.filter((kind) => kind.group === group.id) })))
+  // While there are few, a hard day's card stands apart from the glad ones; "With care" is its group once there are many.
+  const calm = few ? others.filter((kind) => kind.quiet) : [];
+  const groups = (few ? [{ id: 'more', name: 'More cards', kinds: others.filter((kind) => !kind.quiet) }] : sheet.groups.filter((group) => group.id !== 'any').map((group) => ({ ...group, kinds: others.filter((kind) => kind.group === group.id) })))
     .filter((group) => group.kinds.length);
 
   /** `picture`: which of its page's pictures it opens on, or `YOURS`. */
@@ -193,6 +195,12 @@ export default function CardSheet({ sheet, inviteCode, today: server, children }
               <h2>{group.name}</h2>
               <ul className={styles.grid}>{group.kinds.map((kind) => tile(kind, dayLabel(kind, today)))}</ul>
             </section>
+          ))}
+          {calm.map((kind) => (
+            <Link key={kind.kind} {...link(kind)} className={`${styles.also} ${styles.calm}`} data-testid={`sheet.${kind.slug}`}>
+              <Stamp className={styles.stamp} file={kind.stamp} />
+              <span><b>{kind.name}</b>{kind.line ? <span>{kind.line}</span> : null}</span>
+            </Link>
           ))}
           {own && !few ? (
             <Link {...link(own)} className={styles.also} data-testid="sheetNotHere">
