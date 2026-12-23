@@ -1627,6 +1627,7 @@ You asked on December 22 for cards for everything people send cards for, not jus
 - [x] Decided on December 23: a day's cards come down when it's over (Christmas after December 31); "Send a card" goes under +; "New neighbor" is now "New home" and "Congrats" is "Congratulations"; sympathy is the next occasion.
 - [x] A sympathy card, `/cards/sympathy`: paintings first, a slate envelope, one tap to open, and help with what to write. Please read its words once before you promote ([what it says and why](docs/product/any-day-cards-2026-12-22/README.md)).
 - [x] The red envelope for Lunar New Year (February 6): built on the website, and in both phone apps through the same page. [What it does](docs/product/red-envelope-2026-12-23/README.md).
+- [x] Decided on December 23 ("Yes, links free"): a card a member sends by link is free, with their own photo on it too, as it is for a visitor. A stamp is for a card we deliver (to a mailbox, by email, to a list) and for a voice greeting; everyone keeps their 7 free stamps ([the rules](docs/payments/christmas-stamp-books.md)). The server decides it, so it holds in the apps people already have; the apps' own words for it come with the next store builds.
 - [ ] **You:** have someone who speaks Chinese, someone who speaks Vietnamese and someone who speaks Korean read [its words](docs/product/red-envelope-2026-12-23/README.md#the-words-to-read-first), best by January 11. It stays off in production until then; say so, and it is one small change to turn on.
 - [ ] The other days by date.
 

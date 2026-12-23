@@ -205,7 +205,7 @@ export default function AdminFunnelPage() {
                   </div>
                   <p className="mt-2 text-xs text-app-text-muted">
                     Stamps on cards sent: {num(cards.by_stamp.free)} free, {num(cards.by_stamp.paid)} bought
-                    {cards.by_stamp.none ? `, ${num(cards.by_stamp.none)} with stamps off` : ''}. Cards that travel: {num(cards.travels)}.
+                    {cards.by_stamp.none ? `, ${num(cards.by_stamp.none)} with none (by link, or stamps off)` : ''}. Cards that travel: {num(cards.travels)}.
                   </p>
                   {cards.sheet ? (
                     <p className="mt-1 text-xs text-app-text-muted" data-testid="admin-funnel-cards-sheet">

@@ -205,7 +205,6 @@ export function PublicCardPage({
   shared = null,
   sendable = true,
   improved = false,
-  mediaFreeLimit = null,
   guestSend = false,
   closed = false,
   up = UP,
@@ -223,8 +222,6 @@ export function PublicCardPage({
   sendable?: boolean;
   /** True while the Nov 28 card improvements (`CARD_IMPROVEMENTS`) are on: recipients open without an account. */
   improved?: boolean;
-  /** How many cards with a photo or voice greeting are free (while `improved` is on). */
-  mediaFreeLimit?: number | null;
   /** Someone signed out makes the card right here and gets its link, with no account (server switch CARD_GUEST_SEND). */
   guestSend?: boolean;
 }) {
@@ -274,9 +271,7 @@ export function PublicCardPage({
   const previewFrom = shared ? (shared.from || 'A friend') : hasCustomNote ? 'You' : 'Clara';
   const previewTo = shared ? 'You' : hasCustomNote ? (toName.trim() || 'Someone special') : 'You';
   const helperCopy = improved
-    ? `Free to send by link or email. They open it right in their browser — no account needed.${
-        mediaFreeLimit ? ` Your first ${mediaFreeLimit} with a photo or voice greeting are free too.` : ''
-      }`
+    ? 'Free to send by link, with your own photo too. They open it right in their browser, with no account.'
     : 'It arrives with their morning mail, and they open it like real mail.';
 
   // Signed out, with cards that can be made without an account (GuestCardMaker, below).
@@ -537,7 +532,7 @@ export function HowSendingWorks({
         <li>You send the link yourself, so it comes from you. We don’t contact anyone.</li>
         <li>Or print it at home: one sheet of paper folds twice into a card.</li>
         {ownPicture ? <li>Pick one of our pictures, or put your own on the front.</li> : null}
-        {media ? <li>To put your own photo or voice in a card, sign in.{mediaFreeLimit ? ` Your first ${mediaFreeLimit} are free.` : ''}</li> : null}
+        {media ? <li>To put your own photo or voice inside, sign in. By link, your photo is free too.</li> : null}
       </ul>
     );
   }

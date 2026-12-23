@@ -45,7 +45,7 @@ export default function MailCardsSection({ data }: { data: HomePageData }) {
             <div className={`${styles.glass} ${styles.info}`}>
               <span className={styles.infoTag}>Cards</span>
               <b>
-                {stats.cardsCatalogDisplay} keepsake cards&nbsp;— your first {stats.freeCardsCount} free
+                {stats.cardsCatalogDisplay} keepsake cards, free to send by link
               </b>
               <p>
                 Holiday editions, museum paintings, thank-you notes, your own photos and Travelling Cards that collect town

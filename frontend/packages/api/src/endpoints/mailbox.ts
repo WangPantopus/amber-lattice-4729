@@ -678,6 +678,8 @@ export interface SentHolidayCard {
   by_email: boolean;
   /** Sent as a link anyone can open (launch key card_table). `by_email` is true too, so older apps still show something sensible. */
   by_link?: boolean;
+  /** It took no digital stamp (a card by link, `link_free`), so none comes back with it. */
+  no_stamp?: boolean;
   arrival: HolidayCardArrival;
   /** By email, set to go at your 7 a.m. or on Christmas morning: when (absent once it went, or when it went at once). */
   email_send_at?: string;
@@ -875,6 +877,11 @@ export interface HolidayCards {
     bought_stamp?: { required: boolean; remaining: number | null; state: 'ready' | 'buy' | 'unavailable' };
   };
   postage_enabled?: boolean;
+  /**
+   * A card by link takes no stamp, with its sender's own photo too; a voice greeting on it does (December 23, 2026). Absent:
+   * a link costs what any card does.
+   */
+  link_free?: boolean;
   /**
    * The server keeps a signature beside FROM: its box and most bytes. Absent: set the typed name. `saves`: the account
    * can keep one for the next cards (saveCardSignature / forgetCardSignature); `saved` is the one it keeps, or null.
@@ -1197,6 +1204,8 @@ export interface SentPiece {
   by_email: boolean;
   /** Sent as a link anyone can open (launch key card_table). `to_name` is "them" until someone opens it. */
   by_link?: boolean;
+  /** It took no digital stamp (a card by link), so none comes back with it. */
+  no_stamp?: boolean;
   /**
    * A card by email whose email hasn't gone out while it waits: 'retrying' while the server keeps trying (about an hour),
    * then 'failed'. Absent when the email went (or for anything else).
