@@ -138,7 +138,7 @@ function snyder(row) {
 
 const PASDA = 'https://mapservices.pasda.psu.edu/server/rest/services/pasda/';
 /**
- * A county's file in the state's catalog by its name, which ends in its month ("Bucks County - Parcels 202605"): the newest, and that month's last day. Its place in the list shifts when the county adds a file, and Bucks keeps one
+ * A county's file in the state's catalog by its name, which ends in its month ("Bucks County - Parcels 202605"): the newest, and that month's last day. Its place in the list can shift when a file is added, and Bucks keeps one
  * there, its Preserved Parcels, that isn't for business use: `title` is the whole name, so no other is ever read.
  */
 const inCatalog = (county, title) => async () => {
