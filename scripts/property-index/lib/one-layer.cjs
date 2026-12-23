@@ -164,7 +164,7 @@ function oneLayer(county) {
     if (count > 0 && total < 0.99 * count) throw new Error(`Only ${total} of ${name}'s ${count} rows were there to read`);
     if (before) await before(work);
     const drawn = new Map();
-    if (areas) for await (const { OBJECTID: id, area } of cached(path.join(work, dir, 'areas.jsonl.gz'), () => layerAreas(layer, areas, { pageSize: read.pageSize || 1000, oid: read.oid }))) drawn.set(id, area);
+    if (areas) for await (const { OBJECTID: id, area } of cached(path.join(work, dir, 'areas.jsonl.gz'), () => layerAreas(layer, areas, { pageSize: read.pageSize || 1000, oid: read.oid, where: read.where }))) drawn.set(id, area);
     const records = [];
     const middles = new Map();
     for (const [number, row] of rows) {

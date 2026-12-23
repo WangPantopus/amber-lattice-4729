@@ -14,6 +14,10 @@
 //   Lee (Leesburg): the county's parcels of October 2026 with its Tax Assessor's facts (year built, size, stories, value) and its address points, "for information purposes only"
 //   Baldwin (Milledgeville): the county's parcels of February 2026, with class, "as is"
 //   Rockdale (Conyers): the county's parcels of April 2023, with year built
+//   Houston (Warner Robins, Perry) and Peach (Fort Valley): the counties' parcels on the City of Warner Robins' map, kept up to date by the city, with address and lot (read December 23, 2026). Its
+//     values don't add up, so they aren't read
+//   Fayette (Peachtree City, Fayetteville): the county's parcels on its own map server and its address points on ArcGIS Online, which say what each address is for (read December 23, 2026)
+//   Whitfield (Dalton): the county's own map server, with value and living area, "free of charge" and to be used without limit (read December 23, 2026). The county also sells a subscription with more in it
 //   No limit on use is stated on any but Muscogee's or on their counties' own pages
 // Address, ZIP and lot, measured from the map in Muscogee and Spalding. Columns that say whether a home has its owner's homestead exemption are never asked for.
 
@@ -21,12 +25,20 @@ const path = require('node:path');
 const { severalLayers } = require('../lib/one-layer.cjs');
 const { mapped } = require('../lib/mapped-layer.cjs');
 const { censusZones } = require('../lib/zip-zones.cjs');
-const { parcelRecords } = require('../lib/parcel-addresses.cjs');
+const { parcelRecords, homesFirst } = require('../lib/parcel-addresses.cjs');
 const { addressPoints, addressesByPlace, addressesByParcel } = require('../lib/address-lists.cjs');
 
 const COLUMBUS = 'https://ccggisprod.columbusga.org/server/rest/services/';
 const HENRY = 'https://arcgis.co.henry.ga.us/server/rest/services/';
 const LEE = 'https://services7.arcgis.com/xWHrkwYCAX9v0Owj/arcgis/rest/services/';
+const FAYETTE = 'https://gis.fayettecountyga.gov/arcgis/rest/services/Pictometry/';
+
+/** A county's part of the City of Warner Robins' parcels. */
+const warnerRobins = (fips, name, least) => mapped({
+  fips, state: 'GA', name: `${name} County`, publisher: `${name} County and the City of Warner Robins`, dataset: 'parcels',
+  layer: 'https://services6.arcgis.com/wtKwyZlCD3bY8Zh4/arcgis/rest/services/Base_Map_Polygon/FeatureServer/0', read: { where: `County = '${name}'` }, zones: () => censusZones('310', '312'), areas: '2240', least,
+  number: 'Parcel_No', line: 'Address',
+});
 
 let addresses = null;
 module.exports = severalLayers('ga-counties', [
@@ -168,5 +180,35 @@ module.exports = severalLayers('ga-counties', [
     fips: '13247', state: 'GA', name: 'Rockdale County', publisher: 'Rockdale County', dataset: 'parcels of April 2023',
     layer: 'https://services.arcgis.com/Tbke9ca9DhtF4VIx/arcgis/rest/services/Parcel_Polygons_working/FeatureServer/0', zones: () => censusZones('300', '302'), least: 26000, slow: true,
     number: 'PARCEL_NO', line: 'BOA_Addres', city: 'Parcel_Cit', zip: 'ZiipCode', acres: 'Acreage', year: 'Yr_Built',
+  }),
+  warnerRobins('13153', 'Houston', 55000),
+  warnerRobins('13225', 'Peach', 8300),
+  {
+    fips: '13113', state: 'GA', name: 'Fayette County', publisher: 'Fayette County', dataset: 'parcels and address points',
+    layer: 'https://gis.fayettecountyga.gov/arcgis/rest/services/Pictometry/parcelsRO/MapServer/0', read: { oid: 'OBJECTID_1' },
+    columns: ['PARCEL_NO', 'acres'],
+    areas: '2240',
+    least: 38000,
+    before: async (work) => {
+      addresses = await addressesByParcel(path.join(work, 'ga-counties', '13113', 'addresses.jsonl.gz'), 'https://services5.arcgis.com/Hg5aLg4LtSINzVWa/arcgis/rest/services/Address_Points/FeatureServer/0', {
+        // The line has the unit in it: "123 MAIN ST #4".
+        columns: ['PARID', 'FullAddr', 'City', 'ZipCode', 'OccType'], read: { oid: 'FID', where: "STATUS IS NULL OR STATUS NOT IN ('Retired', 'NSN', 'Other')" }, parcel: (row) => row.PARID, least: 40000,
+        address: (row) => ({ line: row.FullAddr, city: row.City, zip: row.ZipCode, use: /^\s*(?:COMM|INDUS|ASSEMB|RECR|RECER|CEMET|EDUC|CELL|UTIL|SIGN|REST)/.test(row.OccType || '') ? 'other' : 'home' }),
+      });
+    },
+    key: (row) => row.PARCEL_NO,
+    record: (row, { today }) => {
+      const [here, kind] = homesFirst(addresses.get(String(row.PARCEL_NO).trim()) || []);
+      return parcelRecords({ fips: '13113', county: 'Fayette County', number: String(row.PARCEL_NO).replace(/\s+/g, ' ').trim(), kind: () => kind, acres: row.acres, drawnSqft: row.area }, here, today);
+    },
+    facts: { lot_acres: 'acres', lot_sqft: 'its shape' },
+  },
+  // Its address1 to address3, city, state and ZIP are the owner's mail. A home's improvements and a business's are valued apart.
+  mapped({
+    fips: '13313', state: 'GA', name: 'Whitfield County', publisher: 'Whitfield County', dataset: 'tax parcels',
+    layer: 'https://gis.whitfieldcountyga.com/server/rest/services/TaxAssessMapping/MapServer/4', read: { oid: 'OBJECTID_1', pageSize: 1000, outlines: true }, zones: () => censusZones('307'), least: 30000,
+    number: 'PARCEL_FUL', line: ['house_no', 'stdirect', 'street_nam', 'sttype'], unit: 'unit', market: 'curr_val', land: 'land_value',
+    building: { columns: ['Res_Imp', 'Comm_Imp', 'ACC_Imp'], of: (row) => (Number(row.Res_Imp) || 0) + (Number(row.Comm_Imp) || 0) + (Number(row.ACC_Imp) || 0) || null }, acres: 'totalacres', sqft: 'heatedarea',
+    kind: { columns: ['Res_Imp', 'Comm_Imp'], of: (row) => (Number(row.Res_Imp) > 0 ? ['property', null] : Number(row.Comm_Imp) > 0 ? ['other', null] : ['parcel', null]) },
   }),
 ]);

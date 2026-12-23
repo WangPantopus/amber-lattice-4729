@@ -12,6 +12,8 @@
 //     offers the map "to the public at no cost", and sells a shape file. The bath column doesn't say what it counts, so it isn't read
 //   Kern (Bakersfield): the City of Bakersfield's own parcels and address points, which go past the city line, "for display purposes only" and no replacement for recorded documents. The county's own roll is sold
 //     under terms the founder hasn't agreed to, and none of it is read
+//   Mendocino (Ukiah, Fort Bragg; read December 23): the county's parcels with the Assessor's roll, whose user promises not to hold the county liable. Its class codes have no list
+//   Lake (Clearlake, Lakeport; read December 23): the county's own map server, "for general information purposes only", with the Assessor's roll and year built
 // Address and lot in all of them, and value in all but Trinity, Marin, Kings and Kern.
 
 const path = require('node:path');
@@ -85,6 +87,18 @@ async function kingsTables(work) {
 }
 
 module.exports = severalLayers('ca-counties', [
+  // Its net value is after the homeowner's exemption, and its tax, penalty and payment columns say what an owner owes, so none is asked for.
+  mapped({
+    fips: '06033', state: 'CA', name: 'Lake County', publisher: 'Lake County', dataset: 'parcels',
+    layer: 'https://gis.lakecountyca.gov/server/rest/services/Parcels/MapServer/0', read: { outlines: true }, zones: () => censusZones('954'), least: 45000,
+    number: 'PARCEL_NO', line: 'SITUS1', city: 'SITUSFULL', zip: 'SITUSZIP', assessed: both('LAND', 'STRUC'), land: 'LAND', building: 'STRUC', valueYear: 'TAXYEAR', year: 'BUILT', acres: 'ACRES',
+    kind: { columns: ['STRUC', 'BUILT'], of: (row) => [Number(row.STRUC) > 0 || Number(row.BUILT) > 0 ? 'property' : 'parcel', null] },
+  }),
+  mapped({
+    fips: '06045', state: 'CA', name: 'Mendocino County', publisher: 'Mendocino County', dataset: 'assessor parcels',
+    layer: 'https://services8.arcgis.com/vVsGmpWOxUEQGPFl/arcgis/rest/services/Assessors_Parcels/FeatureServer/0', read: { oid: 'FID' }, zones: () => censusZones('954', '955'), areas: '2226', least: 34000,
+    number: 'APNFULL', line: ['SITUS_NO', 'SITUS_DIR', 'SITUS_ST', 'ST_TYPE'], unit: 'APT', city: 'SITUS_CTY', assessed: both('LANDV', 'IMPV'), land: 'LANDV', building: 'IMPV', acres: 'ACRES',
+  }),
   mapped({
     fips: '06025', state: 'CA', name: 'Imperial County', publisher: 'County of Imperial', dataset: 'parcels',
     layer: 'https://services7.arcgis.com/RomaVqqozKczDNgd/arcgis/rest/services/Parcels_07272022/FeatureServer/0', read: { oid: 'FID' }, zones: () => censusZones('922'), areas: '2230', least: 40000,

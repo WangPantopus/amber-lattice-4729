@@ -9,13 +9,15 @@
 //   Dillon: the county's parcels as the Pee Dee Regional Council of Governments posts them, with the last sale and year built on part of them
 //   Berkeley: the parcels and the address points the county's public map draws, on its own map server, updated every night, with lot and last sale. It also sells its data, and states no price and no limit on
 //     use. By their names the parcels' street, city and ZIP columns are the owner's mail and the tax value depends on who lives there, so none is asked for. What stands on a parcel isn't said
-// No limit on use is stated on any of them or on the county's own pages. Rooms only in Greenwood, and sales only in Dillon and Berkeley.
+//   Oconee (Seneca, Walhalla, Westminster): the county's own map server, no terms stated, with its addresses, each matched to the parcel it stands on, and what each is for (read December 23, 2026)
+//   Jasper (Hardeeville, Ridgeland): the county's own map server, no terms stated, with its addresses, year built on part of them and the last sale. Its size and room columns are empty (read December 23, 2026)
+// No limit on use is stated on any of them or on the county's own pages. Rooms only in Greenwood, and sales only in Dillon, Berkeley and Jasper.
 
 const path = require('node:path');
 const { severalLayers } = require('../lib/one-layer.cjs');
 const { mapped } = require('../lib/mapped-layer.cjs');
-const { parcelRecords } = require('../lib/parcel-addresses.cjs');
-const { addressesByParcel } = require('../lib/address-lists.cjs');
+const { parcelRecords, homesFirst } = require('../lib/parcel-addresses.cjs');
+const { addressPoints, addressesByParcel, addressesByPlace } = require('../lib/address-lists.cjs');
 const { censusZones } = require('../lib/zip-zones.cjs');
 const { kindInWords } = require('../lib/state-classes.cjs');
 
@@ -24,6 +26,8 @@ const plain = (column) => ({ columns: [column], of: (row) => Number(String(row[c
 const sum = (...columns) => ({ columns, of: (row) => columns.reduce((total, name) => total + (Number(row[name]) || 0), 0) || null });
 
 const BERKELEY = 'https://gis.berkeleycountysc.gov/arcgis/rest/services/desktop/internet_map/MapServer/';
+const OCONEE = 'https://arcserver2.oconeesc.com/arcgis/rest/services/';
+const JASPER = 'https://gis.jaspercountysc.gov/server/rest/services/JasperCountyWebMap_MIL1/MapServer/';
 
 let addresses = null;
 module.exports = severalLayers('sc-counties', [
@@ -83,4 +87,50 @@ module.exports = severalLayers('sc-counties', [
     layer: 'https://services3.arcgis.com/kIUSrhB16MDdazrs/arcgis/rest/services/Dillon_County_Parcels2026/FeatureServer/0', read: { oid: 'FID' }, zones: () => censusZones('295'), least: 7000,
     number: 'CAMA_PIN', line: { columns: ['taxDescrip'], of: (row) => String(row.taxDescrip ?? '').split(/[;:]/)[0] }, year: 'taxYearBui', acres: { columns: ['Acreage'], of: (row) => /^\s*(\d*\.?\d+)/.exec(row.Acreage || '')?.[1] || null }, sale: { price: plain('taxSalesPr'), date: { columns: ['taxSaleDat'], of: (row) => String(row.taxSaleDat ?? '').split(' ')[0] } },
   }),
+  // An address is for a home, a shop, a church, a farm's building or a meter; meters aren't read.
+  {
+    fips: '45073', state: 'SC', name: 'Oconee County', publisher: 'Oconee County', dataset: 'parcels and addresses',
+    layer: `${OCONEE}CitizenServe/MapServer/1`, read: { pageSize: 1000 },
+    columns: ['TMS_NUMBER', 'TMS_ACRES', 'GIS_ACRES'],
+    least: 34000,
+    before: async (work) => {
+      const dir = path.join(work, 'sc-counties', '45073');
+      const points = await addressPoints(path.join(dir, 'points.jsonl.gz'), `${OCONEE}AddressExternal/MapServer/0`, {
+        columns: ['MVADDR', 'UNIT', 'City', 'Zip', 'ADDRESS_TYPE'], line: (row) => row.MVADDR, unit: (row) => row.UNIT, city: (row) => row.City, zip: (row) => row.Zip, use: (row) => (/^RES_/.test(row.ADDRESS_TYPE || '') ? 'home' : 'other'),
+        options: { where: "STATUS = 'V' AND ADDRESS_TYPE NOT LIKE '%UTIL'", pageSize: 1000 },
+      });
+      addresses = await addressesByPlace(path.join(dir, 'shapes.jsonl.gz'), `${OCONEE}CitizenServe/MapServer/1`, { field: 'TMS_NUMBER', points });
+    },
+    key: (row) => row.TMS_NUMBER,
+    record: (row, { today, pieces }) => {
+      const [here, kind] = homesFirst(addresses.get(String(row.TMS_NUMBER).trim()) || []);
+      return parcelRecords({ fips: '45073', county: 'Oconee County', number: row.TMS_NUMBER, kind: () => kind, acres: row.TMS_ACRES, drawnAcres: pieces === 1 ? row.GIS_ACRES : null }, here, today);
+    },
+    facts: { lot_acres: ['TMS_ACRES', 'GIS_ACRES'] },
+  },
+  // Its parcels don't say their number, and their addresses do. A sale's code is 1 when it was at the market's price.
+  {
+    fips: '45053', state: 'SC', name: 'Jasper County', publisher: 'Jasper County', dataset: 'parcels and address points',
+    layer: `${JASPER}6`,
+    columns: ['DBO_Parcels_DeedAc', 'DBO_Parcels_GISAC', 'CAMA_Table_Year_Built', 'CAMA_Table_Consideration_', 'CAMA_Table_Instrmnt_Dt_YYYYMMDD', 'CAMA_Table_True_Sale_Code'],
+    least: 13000,
+    before: async (work) => {
+      const dir = path.join(work, 'sc-counties', '45053');
+      const points = await addressPoints(path.join(dir, 'points.jsonl.gz'), `${JASPER}7`, {
+        columns: ['FULL_STREET', 'UNIT', 'COMMUNITY', 'ZIP_CODE', 'PARCEL_PIN'], line: (row) => row.FULL_STREET, unit: (row) => row.UNIT, city: (row) => row.COMMUNITY, zip: (row) => row.ZIP_CODE, use: (row) => String(row.PARCEL_PIN ?? '').replace(/\s+/g, ''),
+      });
+      addresses = await addressesByPlace(path.join(dir, 'shapes.jsonl.gz'), `${JASPER}6`, { field: 'OBJECTID', points });
+    },
+    key: (row) => row.OBJECTID,
+    record: (row, { today }) => {
+      const here = addresses.get(String(row.OBJECTID)) || [];
+      const numbers = new Set(here.map(({ use }) => use));
+      if (numbers.size !== 1 || !here[0].use) return null;
+      return parcelRecords({
+        fips: '45053', county: 'Jasper County', number: here[0].use, kind: () => ['property', null], year: row.CAMA_Table_Year_Built, acres: row.DBO_Parcels_DeedAc, drawnAcres: row.DBO_Parcels_GISAC,
+        sale: { price: row.CAMA_Table_Consideration_, date: String(row.CAMA_Table_Instrmnt_Dt_YYYYMMDD ?? ''), market: row.CAMA_Table_True_Sale_Code === 1 },
+      }, here, today);
+    },
+    facts: { year_built: 'CAMA_Table_Year_Built', lot_acres: ['DBO_Parcels_DeedAc', 'DBO_Parcels_GISAC'], sale_price: 'CAMA_Table_Consideration_', sale_date: 'CAMA_Table_Instrmnt_Dt_YYYYMMDD' },
+  },
 ]);

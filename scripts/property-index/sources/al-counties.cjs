@@ -8,7 +8,9 @@
 //   St. Clair (Pell City, Moody, Springville): the county's own map server, with year built, value and the last sale, no terms stated. The county also sells its layers, with no words on their use
 //   Montgomery: the county's parcels for tax year 2026 as the City of Montgomery's map server gives them: no terms stated by either
 //   Etowah (Gadsden): the county's parcels as the City of Gadsden's map server gives them, half with an address: no terms stated
-// Address, appraised (market) value in the first two, Blount and Montgomery, lot measured from the parcel map, the last sale in Lee and year built in Elmore. No size or rooms, and what a parcel is used for isn't said: a parcel with a
+//   Mobile: the Revenue Commission's own public parcels, "for information", with address and the lot its map measures (read December 23, 2026). The City of Mobile's copy asks for permission and isn't read
+//   Limestone (Athens): the county's own map server, with appraised value, only disclaimers (read December 23, 2026)
+// Address, appraised (market) value in the first two, Blount, Montgomery and Limestone, lot measured from the parcel map, the last sale in Lee and year built in Elmore. No size or rooms, and what a parcel is used for isn't said: a parcel with a
 // building is a property whose kind isn't known. Owner, mailing, exemption and assessed value columns are never asked for: the last says who lives in their own home.
 
 const { severalLayers, homeRecord } = require('../lib/one-layer.cjs');
@@ -74,6 +76,19 @@ module.exports = severalLayers('al-counties', [
     fips: '01055', state: 'AL', name: 'Etowah County', publisher: 'Etowah County and the City of Gadsden', dataset: 'parcels',
     layer: 'https://coggis.cityofgadsden.com/arcgis/rest/services/Overlays/TaxParcel/MapServer/0', read: { pageSize: 1000 }, point: ['Longitude', 'Latitude'], zones: () => censusZones('359', '350', '351', '362'), least: 14000,
     number: 'PARCELID', line: 'SiteAddress', drawnAcres: 'Acres',
+  }),
+  // One row to a parcel, and what stands on it isn't said.
+  mapped({
+    fips: '01097', state: 'AL', name: 'Mobile County', publisher: 'Mobile County Revenue Commission', dataset: 'public parcels',
+    layer: 'https://services8.arcgis.com/HND1NcQt6vgOGn1z/arcgis/rest/services/MCRC_Public_Parcels/FeatureServer/0', zones: () => censusZones('365', '366'), least: 170000,
+    number: 'Parcel_Number', line: 'PropAddr1', city: { columns: ['PropCity'], of: (row) => String(row.PropCity ?? '').replace(/,.*$/, '').trim() }, zip: 'PropZip', drawnSqft: 'Sqft',
+  }),
+  // Its assessment class says who lives there, so it's never asked for.
+  mapped({
+    fips: '01083', state: 'AL', name: 'Limestone County', publisher: 'Limestone County', dataset: 'parcels',
+    layer: 'https://gis.limestonecounty-al.gov/arcgis/rest/services/Limestone_Public_ISV_ReMap/MapServer/103', read: { outlines: true }, zones: () => censusZones('356', '357', '358'), least: 45000,
+    number: 'ParcelNo', line: 'PropertyAddr1', city: { columns: ['PropertyCity'], of: (row) => /^\s*([A-Z][A-Z .'-]*[A-Z])/i.exec(row.PropertyCity || '')?.[1] || '' }, zip: 'PropertyZip',
+    market: 'TotalValue', land: 'TotalLandValue', building: 'TotalImpValue', valueYear: 'RecordYear', drawnAcres: 'CALC_ACRE',
   }),
   // Its city, state and ZIP are the owner's.
   mapped({

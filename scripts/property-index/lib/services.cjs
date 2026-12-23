@@ -118,13 +118,13 @@ async function layerMiddles(url, field, options = {}) {
  * Mercator, which overstates areas away from the equator). Rings are summed with their signs, so holes come out.
  * @param {string} url    The layer, ending in its number
  * @param {string} outSR  The state plane system's code, in US feet
- * @param {object} [options] { pageSize, fields: columns to send with each area, such as a parcel number when the shapes are another layer's, oid: the layer's object ID column }
+ * @param {object} [options] { pageSize, fields: columns to send with each area, such as a parcel number when the shapes are another layer's, oid: the layer's object ID column, where: which of its rows }
  * @returns {AsyncGenerator<{ OBJECTID: number, area: number }>}
  */
-async function* layerAreas(url, outSR, { pageSize = 1000, fields = [], oid = 'OBJECTID' } = {}) {
+async function* layerAreas(url, outSR, { pageSize = 1000, fields = [], oid = 'OBJECTID', where = '1=1' } = {}) {
   let last = -1;
   for (;;) {
-    const query = new URLSearchParams({ where: `${oid} > ${last}`, outFields: [oid, ...fields].join(','), returnGeometry: 'true', outSR, orderByFields: oid, resultRecordCount: String(pageSize), f: 'json' });
+    const query = new URLSearchParams({ where: where === '1=1' ? `${oid} > ${last}` : `(${where}) AND ${oid} > ${last}`, outFields: [...new Set([oid, ...fields])].join(','), returnGeometry: 'true', outSR, orderByFields: oid, resultRecordCount: String(pageSize), f: 'json' });
     const page = await getJson(`${url}/query?${query}`, 'A parcel shape page');
     const features = page.features || [];
     if (!features.length) return;
@@ -152,7 +152,7 @@ async function* layerShapes(url, fields, { where = '1=1', oid = 'OBJECTID', page
   let rows = 0;
   for (;;) {
     const query = new URLSearchParams({
-      where: `(${where}) AND ${oid} > ${last}`, outFields: [oid, ...fields].join(','), returnGeometry: 'true', outSR: '4326', geometryPrecision: '7',
+      where: `(${where}) AND ${oid} > ${last}`, outFields: [...new Set([oid, ...fields])].join(','), returnGeometry: 'true', outSR: '4326', geometryPrecision: '7',
       orderByFields: oid, resultRecordCount: String(pageSize), f: 'json',
     });
     const page = await getJson(`${url}/query?${query}`, `A parcel shape page at row ${rows}`);
