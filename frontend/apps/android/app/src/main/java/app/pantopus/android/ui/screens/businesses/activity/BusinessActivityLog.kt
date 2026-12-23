@@ -182,6 +182,7 @@ internal object BusinessActivityWords {
             "update_catalog_item" to "Changed an item",
             "delete_catalog_item" to "Archived an item",
             "reorder_catalog" to "Reordered the items",
+            "bulk_update_catalog" to "Changed several items",
             "catalog_booking_request" to "Asked to book a service",
             "catalog.booking_on" to "Turned on online booking for a service",
             "catalog.booking_off" to "Turned off online booking for a service",

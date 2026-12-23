@@ -177,6 +177,7 @@ enum BusinessActivityWords {
         "update_catalog_item": "Changed an item",
         "delete_catalog_item": "Archived an item",
         "reorder_catalog": "Reordered the items",
+        "bulk_update_catalog": "Changed several items",
         "catalog_booking_request": "Asked to book a service",
         "catalog.booking_on": "Turned on online booking for a service",
         "catalog.booking_off": "Turned off online booking for a service",

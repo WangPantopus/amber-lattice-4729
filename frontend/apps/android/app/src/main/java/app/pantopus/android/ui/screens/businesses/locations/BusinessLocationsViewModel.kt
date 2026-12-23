@@ -143,6 +143,8 @@ class BusinessLocationsViewModel
 
         private fun subtitle(location: BusinessLocationDto): String? {
             val parts = mutableListOf<String>()
+            // One added while creating the business has no pin until its owner says what it is (it may be a home).
+            if (location.location == null && location.locationType != "mailing_only") parts.add("Not on the map yet, tap to finish")
             location.streetLine?.let(parts::add)
             val locality =
                 listOfNotNull(location.city?.trimmedNonEmpty(), location.state?.trimmedNonEmpty())

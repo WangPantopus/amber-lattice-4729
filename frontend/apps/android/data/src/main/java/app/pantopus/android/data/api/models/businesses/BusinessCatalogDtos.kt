@@ -2,6 +2,7 @@
 
 package app.pantopus.android.data.api.models.businesses
 
+import app.pantopus.android.data.api.models.orders.CatalogModifierGroupDto
 import com.squareup.moshi.Json
 import com.squareup.moshi.JsonClass
 
@@ -98,6 +99,31 @@ data class BusinessCatalogManagedItemDto(
     @Json(name = "stock_quantity") val stockQuantity: Int? = null,
     /** `square`, `shopify` or `stripe_products` when a POS keeps this item in step. */
     @Json(name = "external_provider") val externalProvider: String? = null,
+    @Json(name = "image_url") val imageUrl: String? = null,
+    @Json(name = "image_file_id") val imageFileId: String? = null,
+    /** How long it takes to make, and what a customer picks with it (Wave D). */
+    @Json(name = "prep_minutes") val prepMinutes: Int? = null,
+    val modifiers: List<CatalogModifierGroupDto>? = null,
+)
+
+/** `POST …/catalog/items/bulk` body for showing, hiding, archiving or putting back: all of them or none. */
+@JsonClass(generateAdapter = true)
+data class BusinessCatalogStatusRequest(
+    @Json(name = "item_ids") val itemIds: List<String>,
+    val status: String,
+)
+
+/** `POST …/catalog/items/bulk` answer: how many items changed. */
+@JsonClass(generateAdapter = true)
+data class BusinessCatalogBulkResponse(
+    val updated: Int = 0,
+)
+
+/** `POST /api/upload/catalog-item-media/:businessId` answer: both go on the item when it is saved. */
+@JsonClass(generateAdapter = true)
+data class CatalogItemPhotoDto(
+    val url: String,
+    @Json(name = "file_id") val fileId: String? = null,
 )
 
 /** An item's online booking, as the catalog list tells it. */
@@ -147,6 +173,14 @@ data class BusinessCatalogItemRequest(
     /** How many are left, sent only while [sendsStock]; null then stops counting them. */
     val stockQuantity: Int? = null,
     val sendsStock: Boolean = false,
+    /** Its photo, sent only while [sendsPhoto]; null then takes it off. */
+    val imageUrl: String? = null,
+    val imageFileId: String? = null,
+    val sendsPhoto: Boolean = false,
+    /** How long it takes and its options, sent only while [sendsMaking]. */
+    val prepMinutes: Int? = null,
+    val modifiers: List<CatalogModifierGroupDto> = emptyList(),
+    val sendsMaking: Boolean = false,
 )
 
 /** One `{ id, sort_order }` pair in the reorder body. */

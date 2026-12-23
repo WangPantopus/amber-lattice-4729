@@ -586,6 +586,7 @@ object BusinessProfileMapper {
             icon = PantopusIcon.Tag,
             quotable = canAskForQuote(business) && item.canAskQuote == true,
             booking = if (isCustomer(business)) booking(item, booksHere) else null,
+            imageUrl = item.imageUrl,
         )
 
     /** Nobody books or asks for a quote from a business they work for. */
