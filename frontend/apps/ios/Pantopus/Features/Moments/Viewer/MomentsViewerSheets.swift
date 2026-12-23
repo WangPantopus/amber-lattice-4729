@@ -80,8 +80,7 @@ struct MomentsViewerSheets: ViewModifier {
             .presentationDragIndicator(.visible)
         case let .sky(id):
             MomentConvergenceView(id: id)
-                .presentationSizingPageOnIPad()
-                .presentationDragIndicator(.visible)
+                .presentationSizingPageFittedOnIPad([.large], dragIndicator: .visible)
         case let .pinboard(id):
             MomentPinboardView(id: id, viewer: model) { board in
                 leave()

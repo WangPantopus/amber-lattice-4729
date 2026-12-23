@@ -158,8 +158,7 @@ struct MomentConvergenceListSheet: ViewModifier {
     func body(content: Content) -> some View {
         content.sheet(item: AppScenes.shared.oneWindow($prompt.fromList, "moments.sky.list", in: sceneID)) { open in
             MomentConvergenceView(id: open.id)
-                .presentationSizingPageOnIPad()
-                .presentationDragIndicator(.visible)
+                .presentationSizingPageFittedOnIPad([.large], dragIndicator: .visible)
         }
     }
 }
@@ -207,6 +206,8 @@ struct MomentConvergenceView: View {
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(Spacing.s4)
         }
+        // As a card on an iPad it is as tall as this; not a sliver first, while it loads.
+        .frame(idealHeight: piece == nil ? 460 : nil)
         .background(Theme.Color.appBg)
         .task(id: id) { await read() }
         .sheet(item: $shown) { item in
