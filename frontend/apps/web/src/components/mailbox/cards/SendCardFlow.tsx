@@ -3367,7 +3367,8 @@ export default function SendCardFlow({ chosenDesign = null, chosenPerson = null,
         onBack={back}
         headingRef={headingRef}
         steps={steps}
-        trailing={data.postage_enabled ? <StampChip stamps={stamps} onOpen={() => { setStampShort(null); setStampReason(null); setStampSheet(true); }} /> : null}
+        // Not over a card by link, which takes none.
+        trailing={data.postage_enabled && !goesFree ? <StampChip stamps={stamps} onOpen={() => { setStampShort(null); setStampReason(null); setStampSheet(true); }} /> : null}
       />
       {data.postage_enabled ? (
         <StampSheet open={stampSheet} onClose={() => { setStampSheet(false); setStampShort(null); setStampReason(null); }} stamps={stamps} short={stampShort} reason={stampReason} overTable={Boolean(sealing)} thankYou={thankYou ?? (everyday ? { only: true, closes_on: null } : null)} linkFree={linkFree} />
