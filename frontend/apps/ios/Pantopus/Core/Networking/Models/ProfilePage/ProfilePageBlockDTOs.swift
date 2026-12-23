@@ -30,6 +30,8 @@ public struct ProfilePageBlockDTO: Decodable, Sendable, Hashable, Identifiable {
         case inCommon(ProfileInCommon)
         case doors([ProfileDoorDTO], leaveCard: ProfileLeaveCardDTO?, signInNote: String?)
         case shelf([ProfileShelfObjectDTO])
+        /// "On Maria's wall": pictures, lines and certificates this viewer may see, hung at the front of the first tab.
+        case wall(ProfileWallDTO)
         case prompts([ProfilePromptLineDTO])
         case pinnedPosts(userId: String)
         case rows([ProfilePageRowDTO])
@@ -99,6 +101,8 @@ public struct ProfilePageBlockDTO: Decodable, Sendable, Hashable, Identifiable {
             )
         case "shelf":
             content = .shelf(Array(list(.objects).prefix(5)))
+        case "wall":
+            content = try .wall(ProfileWallDTO(from: decoder))
         case "prompts":
             content = .prompts(list(.prompts))
         case "pinned_posts":

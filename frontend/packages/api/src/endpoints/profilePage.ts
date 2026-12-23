@@ -257,6 +257,42 @@ export interface ProfileShelfBlock extends BlockBase {
   objects: ProfileShelfObject[];
 }
 
+/**
+ * One thing on the wall: a piece's picture, a line someone wrote, a certificate, or the person's rings. The frame is
+ * drawn from its ink: Said is a pinned print, Signed a brass frame, Seen a solid one.
+ */
+export interface ProfileWallFrame {
+  id: string;
+  kind: 'picture' | 'letter' | 'certificate' | 'rings' | string;
+  ink: ProfileInk;
+  title: string;
+  /** Under the ink's word on the label: "A paid job, signed by Dan Reyes". */
+  how: string | null;
+  /** The year, after the title. */
+  when: string | null;
+  picture_url: string | null;
+  /** A letter's words, "Good through April 2028", "Since 2023". */
+  text: string | null;
+  /** A letter's writer; on a link only `did` ("Someone who hired Maria"). */
+  who?: { name: string | null; user_id: string | null; username?: string | null; portrait_url: string | null; did: string | null } | null;
+  link: ProfileLink | null;
+}
+
+/**
+ * "On Maria's wall": what this viewer may see anyway, hung at the front of the first tab. Sent only to an app that names
+ * `wall` in its parts, and empty only to the owner.
+ */
+export interface ProfileWallBlock extends BlockBase {
+  kind: 'wall';
+  /** The time of day over the person's city, where this viewer sees the city; else day. */
+  light: 'dawn' | 'day' | 'evening' | 'night' | string;
+  frames: ProfileWallFrame[];
+  more?: ProfileMore | null;
+  /** The owner alone: how the wall hangs, and the empty place's words. */
+  note?: string | null;
+  add?: { text: string } | null;
+}
+
 /** Get to know: said lines with the prompt's catalog key (skip a key the app doesn't know). */
 export interface ProfilePromptsBlock extends BlockBase {
   kind: 'prompts';
@@ -450,6 +486,7 @@ export type ProfileKnownBlock =
   | ProfileInCommonBlock
   | ProfileDoorsBlock
   | ProfileShelfBlock
+  | ProfileWallBlock
   | ProfileNoticeBlock
   | ProfilePromptsBlock
   | ProfilePinnedPostsBlock
