@@ -3,8 +3,8 @@
 /**
  * The part of a home's record anyone who looks up its address sees (~/pantopus-home-record/SPEC.md, sections 2 and 4):
  *
- *   facts    the county record's fixed list only (rule 4): home type, year built, living area, lot size, bedrooms,
- *            bathrooms, stories. Never a fact marked `value` or `owner` in propertyRecords/facts.js.
+ *   facts    the county record's fixed list only (rule 4): home type, year built, living area (or usable area, where that's
+ *            the size the record gives), lot size, bedrooms, bathrooms, stories. Never a fact marked `value` or `owner` in propertyRecords/facts.js.
  *   meters   the area's ratings the lookup already composes (FEMA's flood map, USGS seismic design, USFS wildfire
  *            hazard, today's air) and FEMA's National Risk Index by tract (riskIndex.js), each on the lookup's own time
  *            budget: a slow source is left out, never waited on.
@@ -28,7 +28,7 @@ const serves = require('./serves');
 const { positive, grouped, countWord, dateLabel, plural, HOME_TYPES, AREA_NOTE, PRIVACY_NOTE, PROMISE, OWNER_PROMISE } = require('./words');
 
 // The open facts (rule 4). Anything else on the record stays on the server.
-const OPEN_FACTS = ['year_built', 'living_sqft', 'lot_acres', 'lot_sqft', 'bedrooms', 'bathrooms', 'stories'];
+const OPEN_FACTS = ['year_built', 'living_sqft', 'usable_sqft', 'lot_acres', 'lot_sqft', 'bedrooms', 'bathrooms', 'stories'];
 for (const name of OPEN_FACTS) {
   if (!FACTS[name] || FACTS[name].value || FACTS[name].owner) throw new Error(`homeRecord: ${name} can't be an open fact`);
 }
@@ -54,10 +54,11 @@ function factsBlock(copy) {
   if (!copy?.facts) return null;
   const facts = Object.fromEntries(OPEN_FACTS.filter((name) => copy.facts[name] !== undefined).map((name) => [name, copy.facts[name]]));
   const year = positive(facts.year_built);
-  const living = positive(facts.living_sqft);
+  // Some states' size can count a finished basement: it goes by its own name, and only where the record gives no living area.
+  const sized = ['living_sqft', 'usable_sqft'].find((name) => positive(facts[name]));
   const tiles = [
     year && year >= 1600 && year <= 2200 ? { label: 'Built', value: String(Math.round(year)), unit: null } : null,
-    living ? { label: 'Living area', value: grouped(Math.round(living)), unit: 'sq ft' } : null,
+    sized ? { label: FACTS[sized].label, value: grouped(Math.round(positive(facts[sized]))), unit: 'sq ft' } : null,
     lotTile(facts),
   ].filter(Boolean);
   const bedrooms = positive(facts.bedrooms);
