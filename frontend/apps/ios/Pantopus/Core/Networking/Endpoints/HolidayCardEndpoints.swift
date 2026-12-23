@@ -16,6 +16,19 @@ public enum HolidayCardEndpoints {
         Endpoint(method: .get, path: "/api/mailbox/cards")
     }
 
+    /// `POST /api/public/funnel-events` — someone looked on the sheet for an occasion there is no card of its own for: which
+    /// of the server's own occasions, or "other" (the website's `recordCardWanted`). Never the words, and sent signed out
+    /// and without this phone's number, so it says what is missing and not who missed it.
+    public static func wanted(_ kind: String) -> Endpoint {
+        Endpoint(
+            method: .post,
+            path: "/api/public/funnel-events",
+            body: CardWantedBody(eventType: "card_door_viewed", meta: .init(page: "search", wanted: kind)),
+            authenticated: false,
+            namesDevice: false
+        )
+    }
+
     /// `PUT /api/mailbox/cards/signature` — route `backend/routes/mailbox.js` (next to `GET /cards`). Keeps this
     /// signature on the account for the next cards, replacing any saved one; answers `{ signature }` as kept.
     public static func saveSignature(_ signature: CardSignature) -> Endpoint {

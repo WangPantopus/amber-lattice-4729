@@ -599,7 +599,7 @@ final class APIClient: @unchecked Sendable {
         // Device identity travels on every request once it exists (CONTRACT
         // "Headers"): the backend uses it for push-token linkage and audit,
         // never as proof — proof is the DPoP signature.
-        if let deviceId = await auth.deviceId {
+        if endpoint.namesDevice, let deviceId = await auth.deviceId {
             request.setValue(deviceId, forHTTPHeaderField: Self.deviceIdHeader)
         }
 
@@ -705,6 +705,8 @@ public struct Endpoint: Sendable {
     /// Off for a quick check that must answer within its own budget (one try, no retry after a blip): the Around you
     /// check of a `/posts/<id>` link (AYM contract §3.6) opens the post page instead.
     public let retries: Bool
+    /// Off, with `authenticated` off, for a plain count that says neither who sent it nor from which phone.
+    public let namesDevice: Bool
 
     public init(
         method: Method,
@@ -720,6 +722,7 @@ public struct Endpoint: Sendable {
         verifiesCredential: Bool = false,
         reportsServerErrors: Bool = true,
         retries: Bool = true,
+        namesDevice: Bool = true,
         dispatchGuard: (@MainActor @Sendable () throws -> Void)? = nil
     ) {
         self.dispatchGuard = dispatchGuard
@@ -736,6 +739,7 @@ public struct Endpoint: Sendable {
         self.verifiesCredential = verifiesCredential
         self.reportsServerErrors = reportsServerErrors
         self.retries = retries
+        self.namesDevice = namesDevice
     }
 }
 

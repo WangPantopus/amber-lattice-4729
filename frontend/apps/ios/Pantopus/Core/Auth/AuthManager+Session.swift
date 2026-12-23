@@ -588,17 +588,15 @@ extension AuthManager {
     func clearLocalSession(preservingContentArrival: Bool = false, preservingLoginArrival: String? = nil) -> Bool {
         invalidateRequestSession()
         let hadSession = accessToken != nil || store.get(SecureStoreKey.accessToken) != nil
+        let userID: String? = if case let .signedIn(user) = state {
+            user.id
+        } else {
+            store.get(SecureStoreKey.userId)
+        }
         if preservingContentArrival {
             // Concurrent terminal responses after the first teardown must not
             // erase the already preserved handoff when tokens are now absent.
-            if hadSession {
-                let userID: String? = if case let .signedIn(user) = state {
-                    user.id
-                } else {
-                    store.get(SecureStoreKey.userId)
-                }
-                PendingDeepLinkStore.retainForReauthentication(userID: userID)
-            }
+            if hadSession { PendingDeepLinkStore.retainForReauthentication(userID: userID) }
         } else if let preservingLoginArrival, PendingDeepLinkStore.peek() == preservingLoginArrival {
             // Explicit account switching has already saved this unbound link.
             // Preserve only that exact handoff before publishing signedOut.
@@ -644,8 +642,9 @@ extension AuthManager {
         ChatLocalStore.shared.clear()
         // A Christmas card's own photos and voice greetings this account opened or added.
         HolidayCardMediaStore.shared.clear()
-        // And the card this account was writing (kept across the system closing the app).
+        // And the card this account was writing (kept across the system closing the app), here or on a card's own page.
         HolidayCardDraftStore.clear()
+        CardPageModel.signedOut(userID)
         // A Moment still posting was this account's: it stops and its files go.
         stopUploadsAndCards()
         MomentPinPictures.shared.reset()
