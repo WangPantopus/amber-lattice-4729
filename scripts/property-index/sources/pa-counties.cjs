@@ -31,7 +31,10 @@
 //   Snyder (Selinsgrove, Middleburg): the parcels of the county's public map, July 2025, with class, assessed value, last sale and lot (read December 23, 2026); its terms ask whoever uses them to answer for claims, which the founder
 //     accepted that day. Its farm tax break is never asked for
 //   Cambria (Johnstown, Ebensburg), Columbia (Bloomsburg), Montour (Danville) and Venango (Oil City, Franklin): the parcels and addresses each county gives the state's open catalog, where their use has no constraint but, in Cambria, a
-//     disclaimer (read December 23, 2026), with address and lot. Bucks, Chester and Fayette are there on the same terms, but their own sites limit use, and Lehigh's is of 2021: none of the four is read
+//     disclaimer (read December 23, 2026), with address and lot. Lehigh's, of 2021, isn't read
+//   Bucks (Levittown, Doylestown), Chester (West Chester, Phoenixville) and Fayette (Uniontown, Connellsville): the same, where each file's page says "Use Constraints: None". The counties' own copies say otherwise: Bucks's "Not for commercial
+//     use or resale", Chester's non-commercial and share-alike, and Fayette's property search "solely for personal use". The founder said on December 23, 2026 to use the catalog's; the counties' own are never read. Bucks has assessed value
+//     and lot, Chester those and the last sale, Fayette lot. Chester's columns ADDR and ZIP1 are the owner's mail, and its farm values and the exempt codes say who has a tax break: none is asked for or kept
 
 //   Dauphin (Harrisburg, Hershey, Middletown): the county's "Parcel Boundaries", "for reference use only", with assessed value and lot (read December 23, 2026). The county ties a license that passes its own terms on to every later user
 //     to other items (its Tax Roll Table, its list of use codes, its buildings), and those aren't read. One of the codes that pay no tax holds some 560 ordinary houses, so no code is kept and none of them is called anything but a home
@@ -41,7 +44,7 @@ const { word } = require('../lib/values.cjs');
 const { severalLayers, homeRecord } = require('../lib/one-layer.cjs');
 const { censusZones } = require('../lib/zip-zones.cjs');
 const { mapped, withoutUnit } = require('../lib/mapped-layer.cjs');
-const { newestService } = require('../lib/services.cjs');
+const { getJson, newestService } = require('../lib/services.cjs');
 const { parcelRecords } = require('../lib/parcel-addresses.cjs');
 const { addressesByParcel } = require('../lib/address-lists.cjs');
 const { positive } = require('../lib/values.cjs');
@@ -134,6 +137,19 @@ function snyder(row) {
 }
 
 const PASDA = 'https://mapservices.pasda.psu.edu/server/rest/services/pasda/';
+/**
+ * A county's file in the state's catalog by its name, which ends in its month ("Bucks County - Parcels 202605"): the newest, and that month's last day. Its place in the list can shift when a file is added, and Bucks keeps one
+ * there, its Preserved Parcels, that isn't for business use: `title` is the whole name, so no other is ever read.
+ */
+const inCatalog = (county, title) => async () => {
+  const { layers = [] } = await getJson(`${PASDA}${county}/MapServer?f=json`, 'The state catalog\'s list of a county\'s files');
+  const [newest] = layers.map(({ id, name }) => ({ id, month: name.startsWith(`${title} `) ? /^(20\d\d)(0[1-9]|1[0-2])$/.exec(name.slice(title.length + 1)) : null })).filter(({ month }) => month).sort((a, b) => b.month[0] - a.month[0]);
+  if (!newest) throw new Error(`The state's catalog no longer has "${title}"`);
+  const [, year, month] = newest.month;
+  const [last, today] = [new Date(Date.UTC(year, month, 0)), new Date()].map((day) => day.toISOString().slice(0, 10));
+  return { url: `${PASDA}${county}/MapServer/${newest.id}`, date: last < today ? last : today };
+};
+const itsMonth = (about, posted) => posted;
 /** Venango's types: R homes (RA apartments), A farms, V and L land, C, I and U business and utilities. */
 function venango(row) {
   const said = String(row.PropertyTy ?? '').trim();
@@ -152,6 +168,26 @@ const dauphin = (row) => {
   if (letter === 'R') return [built ? 'property' : 'parcel', null, built ? 'Residential' : 'Vacant land'];
   if (letter === 'L') return ['parcel', null, null];
   return letter === 'C' ? ['other', null, 'Commercial'] : [built ? 'property' : 'parcel', null, null];
+};
+
+/** Bucks's codes: those in the 1000s are homes, in the 2000s land. The catalog doesn't explain the rest, so what stands there isn't said. */
+const bucks = (row) => {
+  const [first] = String(row.LAND_USE_C ?? '').trim(); const built = positive(row.BUILDING_V);
+  if (first === '1') return [built ? 'property' : 'parcel', null, built ? 'Residential' : 'Vacant land'];
+  return [built && first !== '2' ? 'property' : 'parcel', null, null];
+};
+const bucksAcres = (text) => { const [, size, unit] = /^\s*([\d.]+)\s*(AC|SQFT)\b/i.exec(text || '') || []; return size ? Number(size) / (/^AC/i.test(unit) ? 1 : 43560) : null; };
+/** Chester's classes: R a home, F a farm, C, I and U business and utilities. E pays no tax and A isn't explained: what stands there isn't said. */
+const chester = (row) => {
+  const said = String(row.CLASS ?? '').trim(); const built = positive(row.PROP_ASSES);
+  if (/^[RF]$/.test(said)) return [built ? 'property' : 'parcel', null, said === 'F' ? 'Farm' : built ? 'Residential' : 'Vacant land'];
+  return /^[CIU]$/.test(said) ? ['other', null, null] : [built ? 'property' : 'parcel', null, null];
+};
+// Chester's own short street words.
+const CHESTER = { LA: 'LN', AV: 'AVE', WY: 'WAY', CI: 'CIR', PK: 'PIKE', HW: 'HWY', BL: 'BLVD', RN: 'RUN' };
+const chesterStreet = (row) => {
+  const unit = String(row.UNIT_TYPE ?? '').trim();
+  return (unit ? String(row.FULL_ADDRE ?? '').replace(new RegExp(`\\s+${unit}\\b.*$`), '') : String(row.FULL_ADDRE ?? '')).trim().replace(/ (?:APT|UNIT|STE)$/, '').replace(/ (LA|AV|WY|CI|PK|HW|BL|RN)(?= BLDG |$)/, (all, word) => ` ${CHESTER[word]}`);
 };
 
 module.exports = severalLayers('pa-counties', [
@@ -349,23 +385,23 @@ module.exports = severalLayers('pa-counties', [
     sale: { price: 'SaleAmt', date: { columns: ['SaleCn', 'SaleYr', 'SaleMo', 'SaleDa'], of: (row) => { const at = Number(wholeYear(row.SaleCn, row.SaleYr)); return at > 1900 && Number(row.SaleMo) > 0 ? `${at}-${String(row.SaleMo).padStart(2, '0')}-${String(Number(row.SaleDa) || 1).padStart(2, '0')}` : null; } } },
   }),
   mapped({
-    fips: '42021', state: 'PA', name: 'Cambria County', publisher: 'Cambria County and Pennsylvania Spatial Data Access', dataset: 'parcels of January 2025 and address points',
-    layer: `${PASDA}CambriaCounty/MapServer/13`, read: { outlines: true, pageSize: 1000 }, zones: () => censusZones('159', '155', '166', '156'), areas: '2272', asOf: () => '2025-01-31', least: 56700,
-    number: 'PARCELID', list: { layer: `${PASDA}CambriaCounty/MapServer/12`, columns: ['FULLADDR'], line: (row) => row.FULLADDR, options: { pageSize: 1000 } },
+    fips: '42021', state: 'PA', name: 'Cambria County', publisher: 'Cambria County and Pennsylvania Spatial Data Access', dataset: 'parcels and address points',
+    layer: inCatalog('CambriaCounty', 'Cambria County Parcels'), read: { outlines: true, pageSize: 1000 }, zones: () => censusZones('159', '155', '166', '156'), areas: '2272', asOf: itsMonth, least: 56700,
+    number: 'PARCELID', list: { layer: inCatalog('CambriaCounty', 'Cambria County Address Points'), columns: ['FULLADDR'], line: (row) => row.FULLADDR, options: { pageSize: 1000 } },
   }),
   mapped({
-    fips: '42037', state: 'PA', name: 'Columbia County', publisher: 'Columbia County GIS and Pennsylvania Spatial Data Access', dataset: 'tax parcels and site address points of February 2024',
-    layer: `${PASDA}ColumbiaCounty/MapServer/2`, read: { outlines: true, pageSize: 1000 }, zones: () => censusZones('178', '179', '186', '180', '182'), areas: '2271', slow: true, asOf: () => '2024-02-29', least: 25100,
-    number: 'PIN', list: { layer: `${PASDA}ColumbiaCounty/MapServer/0`, columns: ['fulladdr', 'unitid'], line: (row) => withoutUnit(row.fulladdr, row.unitid), unit: (row) => row.unitid, options: { pageSize: 1000, where: "status <> 'Retired'" } },
+    fips: '42037', state: 'PA', name: 'Columbia County', publisher: 'Columbia County GIS and Pennsylvania Spatial Data Access', dataset: 'tax parcels and site address points',
+    layer: inCatalog('ColumbiaCounty', 'Columbia County Tax Parcels'), read: { outlines: true, pageSize: 1000 }, zones: () => censusZones('178', '179', '186', '180', '182'), areas: '2271', slow: true, asOf: itsMonth, least: 25100,
+    number: 'PIN', list: { layer: inCatalog('ColumbiaCounty', 'Columbia County Site Address Points'), columns: ['fulladdr', 'unitid'], line: (row) => withoutUnit(row.fulladdr, row.unitid), unit: (row) => row.unitid, options: { pageSize: 1000, where: "status <> 'Retired'" } },
   }),
   mapped({
-    fips: '42093', state: 'PA', name: 'Montour County', publisher: 'Montour County and Pennsylvania Spatial Data Access', dataset: 'tax parcels and site address points of February 2024',
-    layer: `${PASDA}MontourCounty/MapServer/2`, read: { outlines: true, pageSize: 1000 }, zones: () => censusZones('178', '177'), areas: '2271', slow: true, asOf: () => '2024-02-29', least: 7100,
-    number: 'PIN', list: { layer: `${PASDA}MontourCounty/MapServer/0`, columns: ['fulladdr', 'unitid'], line: (row) => withoutUnit(row.fulladdr, row.unitid), unit: (row) => row.unitid, options: { pageSize: 1000, where: "status = 'Current'" } },
+    fips: '42093', state: 'PA', name: 'Montour County', publisher: 'Montour County and Pennsylvania Spatial Data Access', dataset: 'tax parcels and site address points',
+    layer: inCatalog('MontourCounty', 'Montour County Tax Parcels'), read: { outlines: true, pageSize: 1000 }, zones: () => censusZones('178', '177'), areas: '2271', slow: true, asOf: itsMonth, least: 7100,
+    number: 'PIN', list: { layer: inCatalog('MontourCounty', 'Montour County Site Address Points'), columns: ['fulladdr', 'unitid'], line: (row) => withoutUnit(row.fulladdr, row.unitid), unit: (row) => row.unitid, options: { pageSize: 1000, where: "status = 'Current'" } },
   }),
   mapped({
-    fips: '42121', state: 'PA', name: 'Venango County', publisher: 'Venango County and Pennsylvania Spatial Data Access', dataset: 'parcels of June 2023',
-    layer: `${PASDA}VenangoCounty/MapServer/1`, read: { outlines: true, pageSize: 1000 }, zones: () => censusZones('163', '160', '162', '164'), slow: true, asOf: () => '2023-06-30', least: 22000,
+    fips: '42121', state: 'PA', name: 'Venango County', publisher: 'Venango County and Pennsylvania Spatial Data Access', dataset: 'parcels',
+    layer: inCatalog('VenangoCounty', 'Venango Parcels'), read: { outlines: true, pageSize: 1000 }, zones: () => censusZones('163', '160', '162', '164'), slow: true, asOf: itsMonth, least: 22000,
     number: 'ParcelNumb', line: 'Situs', acres: 'TotalDeede', kind: { columns: ['PropertyTy'], of: (row) => venango(row).slice(0, 2) }, words: { columns: ['PropertyTy'], of: (row) => venango(row)[2] },
   }),
   mapped({
@@ -374,5 +410,34 @@ module.exports = severalLayers('pa-counties', [
     number: 'PID', line: { columns: ['house_numb', 'prefix_dir', 'street_nam', 'street_suf', 'post_direc'], of: dauphinStreet }, unit: { columns: ['street_nam'], of: (row) => DAUPHIN_UNIT.exec(said(row.street_nam))?.[1] || '' },
     acres: 'acres', assessed: { columns: ['land', 'building'], of: (row) => (Number(row.land) || 0) + (Number(row.building) || 0) || null }, land: 'land', building: 'building',
     kind: { columns: ['py_used_co', 'building'], of: (row) => dauphin(row).slice(0, 2) }, words: { columns: ['py_used_co', 'building'], of: (row) => dauphin(row)[2] },
+  }),
+  mapped({
+    fips: '42017', state: 'PA', name: 'Bucks County', publisher: 'Bucks County Planning Commission and Pennsylvania Spatial Data Access', dataset: 'parcels and site address points',
+    layer: inCatalog('BucksCounty', 'Bucks County - Parcels'), read: { outlines: true, pageSize: 1000 }, zones: () => censusZones('189', '190', '194', '180', '181'), areas: '2272', slow: true, asOf: itsMonth, least: 190000,
+    // A parcel the list has no numbered address for keeps its own.
+    number: 'PARCEL_NUM', line: 'ADDRESS', acres: { columns: ['DEED_AREA'], of: (row) => bucksAcres(row.DEED_AREA) }, assessed: 'TOTAL_VALU', land: 'LAND_VALUE', building: 'BUILDING_V',
+    kind: { columns: ['LAND_USE_C', 'BUILDING_V'], of: (row) => bucks(row).slice(0, 2) }, words: { columns: ['LAND_USE_C', 'BUILDING_V'], of: (row) => bucks(row)[2] },
+    list: {
+      layer: inCatalog('BucksCounty', 'Bucks County - Site Address Points'), columns: ['ParcelID', 'Full_Addr', 'Unit', 'Post_Comm', 'Post_Code'], parcel: (row) => row.ParcelID, options: { pageSize: 1000, where: "Add_Number <> '0'" },
+      line: (row) => withoutUnit(row.Full_Addr, row.Unit), unit: (row) => row.Unit, city: (row) => row.Post_Comm, zip: (row) => row.Post_Code,
+    },
+  }),
+  mapped({
+    fips: '42029', state: 'PA', name: 'Chester County', publisher: 'Chester County and Pennsylvania Spatial Data Access', dataset: 'parcels and address points',
+    layer: inCatalog('ChesterCounty', 'Chester County Parcels'), read: { oid: 'OBJECTID_1', outlines: true, pageSize: 1000 }, zones: () => censusZones('193', '194', '190', '195', '175', '196'), slow: true, asOf: itsMonth, least: 175600,
+    number: 'UPI', acres: 'ACRE_PLAN_', assessed: 'TOT_ASSESS', land: 'LOT_ASSESS', building: 'PROP_ASSES', valueYear: 'TAXYR', sale: { price: 'LAST_SALE_', date: 'DEED_REC_D', deed: ['BOOK', 'PAGE'] },
+    kind: { columns: ['CLASS', 'PROP_ASSES'], of: (row) => chester(row).slice(0, 2) }, words: { columns: ['CLASS', 'PROP_ASSES'], of: (row) => chester(row)[2] },
+    list: {
+      layer: inCatalog('ChesterCounty', 'Chester County Address Points'), columns: ['UPI', 'FULL_ADDRE', 'UNIT_TYPE', 'UNIT_ID', 'ZIP_CODE_S'], parcel: (row) => row.UPI, options: { pageSize: 1000 },
+      line: chesterStreet, unit: (row) => (/^BLDG/.test(row.UNIT_TYPE || '') && row.UNIT_ID ? `BLDG ${row.UNIT_ID}` : row.UNIT_ID), zip: (row) => row.ZIP_CODE_S,
+    },
+  }),
+  mapped({
+    fips: '42051', state: 'PA', name: 'Fayette County', publisher: 'Fayette County and Pennsylvania Spatial Data Access', dataset: 'parcels and address points',
+    layer: inCatalog('FayetteCounty', 'Fayette County Parcels region'), read: { outlines: true, pageSize: 1000 }, zones: () => censusZones('154', '150', '156', '155'), areas: '2272', slow: true, asOf: itsMonth, least: 56600,
+    number: 'TAXIDNUM', list: {
+      layer: inCatalog('FayetteCounty', 'Fayette County Address Points'), columns: ['FULL_ADDRE', 'Unit', 'Post_Comm', 'Post_Code'], options: { oid: 'OBJECTID_1', pageSize: 1000 },
+      line: (row) => withoutUnit(row.FULL_ADDRE, row.Unit), unit: (row) => (/^REAR$/i.test(row.Unit || '') ? '' : row.Unit), city: (row) => row.Post_Comm, zip: (row) => row.Post_Code,
+    },
   }),
 ]);
