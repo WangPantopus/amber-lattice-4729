@@ -286,20 +286,20 @@ struct ReinventedPlacePill: View {
                 pinAndName
             }
             Button(action: onClear) {
+                // 30 drawn, 44 to the finger, over the end of the name: on its other side Map begins.
                 Icon(.x, size: 13, strokeWidth: 2.4, color: Theme.Color.primaryTint)
-                    .frame(width: 28, height: 28)
-                    .frame(width: 36, height: 44)
+                    .frame(width: 30, height: 44)
+                    .frame(width: 44, alignment: .trailing)
                     .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
-            .frame(width: 30, height: 32)
+            .frame(width: 30, height: 32, alignment: .trailing)
             .accessibilityLabel("Stop showing \(place.label)")
             .accessibilityIdentifier("reinventedPulse.place.clear")
         }
         .frame(height: 32)
         .background(Capsule().fill(.regularMaterial))
         .overlay(Capsule().fill(Theme.Color.primaryTint.opacity(0.12)).allowsHitTesting(false))
-        .fixedSize(horizontal: onOpenDial == nil, vertical: true)
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("reinventedPulse.place")
     }
@@ -311,6 +311,7 @@ struct ReinventedPlacePill: View {
                 .pulseFont(sized: 13, weight: .semibold)
                 .foregroundStyle(Theme.Color.primaryTint)
                 .lineLimit(1)
+                .minimumScaleFactor(0.85) // as the town's in the scope pill
         }
         .padding(.leading, 10)
     }
