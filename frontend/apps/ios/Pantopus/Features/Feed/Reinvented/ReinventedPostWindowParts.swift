@@ -77,6 +77,12 @@ struct ReinventedPostWindowChrome<Handle: View>: ViewModifier {
     }
 }
 
+extension EnvironmentValues {
+    /// A Moment's picture smaller than a phone's (the window on the open Duo) with its words and replies in the column under
+    /// it: the picture doesn't say them again, letter by letter over itself.
+    @Entry var momentWordsBeside = false
+}
+
 /// The map behind the window, dimmed 10% (it takes no touches: the map keeps every pan, pinch and turn).
 struct ReinventedPostWindowDim: View {
     let model: ReinventedPostWindowModel

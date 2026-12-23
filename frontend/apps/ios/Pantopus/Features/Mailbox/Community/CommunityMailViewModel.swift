@@ -260,6 +260,8 @@ public final class CommunityMailViewModel {
                 state = .loaded(items: items, total: response.total ?? items.count)
             }
         } catch {
+            // Drawn anew by a turn or a fold: the new page reads.
+            if Task.isCancelled { return }
             guard generation == loadGeneration else { return }
             state = .error(
                 message: (error as? APIError)?.errorDescription

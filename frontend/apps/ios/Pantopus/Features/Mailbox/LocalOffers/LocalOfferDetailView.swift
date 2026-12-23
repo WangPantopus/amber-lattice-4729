@@ -15,12 +15,16 @@
 
 import SwiftUI
 
+/// What is open on an offer's page. Its model keeps it: the Mail tab draws the page anew when the Duo is turned or folded.
+struct LocalOfferOpenParts {
+    var settings = false
+    var confirmsStop = false
+    var finePrint = false
+}
+
 @MainActor
 struct LocalOfferDetailView: View {
     @State private var viewModel: LocalOfferDetailViewModel
-    @State private var showsSettings = false
-    @State private var confirmsStop = false
-    @State private var showsFinePrint = false
     @State private var isVisible = false
     /// The page's width: the ticket goes beside its actions where it holds two columns.
     @State private var pageWidth: CGFloat = 0
@@ -74,7 +78,7 @@ struct LocalOfferDetailView: View {
             // Staff may have scanned it while the app was away.
             if phase == .active, isVisible { Task { await viewModel.reread() } }
         }
-        .onChange(of: showsSettings) { _, _ in syncForeground() }
+        .onChange(of: viewModel.open.settings) { _, _ in syncForeground() }
         .onChange(of: isOrdering) { _, ordering in
             syncForeground()
             onOrdering?(ordering)
@@ -98,14 +102,14 @@ struct LocalOfferDetailView: View {
         .fullScreenCover(item: $viewModel.storefront, onDismiss: { Task { await viewModel.reread() } }, content: { shop in
             MomentsProfilePage(profile: shop) { viewModel.storefront = nil }
         })
-        .sheet(isPresented: $showsSettings) {
+        .sheet(isPresented: $viewModel.open.settings) {
             if let homeId = viewModel.homeId {
                 HomeOfferSettingsSheet(homeId: homeId)
             }
         }
         .confirmationDialog(
             "Stop offers from \(viewModel.offer?.business.name ?? "this business")?",
-            isPresented: $confirmsStop,
+            isPresented: $viewModel.open.confirmsStop,
             titleVisibility: .visible
         ) {
             Button("Stop offers", role: .destructive) { Task { await viewModel.stopBusiness() } }
@@ -121,7 +125,7 @@ struct LocalOfferDetailView: View {
 
     /// Reading time counts only with this screen on top of an active app.
     private func syncForeground() {
-        viewModel.setForeground(isVisible && scenePhase == .active && !showsSettings && !isOrdering)
+        viewModel.setForeground(isVisible && scenePhase == .active && !viewModel.open.settings && !isOrdering)
     }
 
     // MARK: - Chrome
@@ -391,14 +395,14 @@ private extension LocalOfferDetailView {
     func finePrintCard(_ text: String) -> some View {
         VStack(alignment: .leading, spacing: Spacing.s2) {
             Button {
-                showsFinePrint.toggle()
+                viewModel.open.finePrint.toggle()
             } label: {
                 HStack {
                     Text("Fine print")
                         .font(.system(size: 13, weight: .semibold))
                         .foregroundStyle(Theme.Color.appText)
                     Spacer()
-                    Icon(showsFinePrint ? .chevronUp : .chevronDown, size: 16, color: Theme.Color.appTextMuted)
+                    Icon(viewModel.open.finePrint ? .chevronUp : .chevronDown, size: 16, color: Theme.Color.appTextMuted)
                 }
                 .frame(minHeight: 44)
                 .contentShape(Rectangle())
@@ -406,7 +410,7 @@ private extension LocalOfferDetailView {
             }
             .buttonStyle(.plain)
             .accessibilityIdentifier("localOfferDetail.finePrint")
-            if showsFinePrint {
+            if viewModel.open.finePrint {
                 Text(text)
                     .font(.system(size: 12.5))
                     .foregroundStyle(Theme.Color.appTextSecondary)
@@ -429,7 +433,7 @@ private extension LocalOfferDetailView {
         VStack(spacing: Spacing.s0) {
             Rectangle().fill(Theme.Color.appBorder).frame(height: 1)
             Button {
-                confirmsStop = true
+                viewModel.open.confirmsStop = true
             } label: {
                 Text("\(viewModel.homeId == nil ? "Stop mail" : "Stop offers") from \(offer.business.name)")
                     .font(.system(size: 13, weight: .medium))
@@ -443,7 +447,7 @@ private extension LocalOfferDetailView {
             .accessibilityIdentifier("localOfferDetail.stop")
             if viewModel.homeId != nil {
                 Button {
-                    showsSettings = true
+                    viewModel.open.settings = true
                 } label: {
                     Text("Household offer settings")
                         .font(.system(size: 13, weight: .medium))

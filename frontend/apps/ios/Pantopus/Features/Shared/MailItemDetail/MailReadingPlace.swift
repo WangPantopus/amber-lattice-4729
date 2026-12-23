@@ -18,6 +18,8 @@ final class MailReadingPlace {
     fileprivate(set) var line: CGFloat?
     /// How far the page is scrolled, for a place above the piece (a letter's envelope).
     fileprivate(set) var offset: CGFloat = 0
+    /// "Pantopus read this for you" was opened with More.
+    var noteIsOpen = false
 }
 
 /// The scroll view around a piece, to go to a place in it.
@@ -26,9 +28,12 @@ private struct MailReadingScroll {
     let proxy: ScrollViewProxy
 }
 
-private extension EnvironmentValues {
+extension EnvironmentValues {
     /// The place the page's model keeps.
     @Entry var mailReadingPlace: MailReadingPlace?
+}
+
+private extension EnvironmentValues {
     /// Set by `keepsReadingPlace()`.
     @Entry var mailReadingScroll: MailReadingScroll?
 }

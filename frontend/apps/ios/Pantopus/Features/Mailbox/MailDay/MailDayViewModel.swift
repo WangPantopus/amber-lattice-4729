@@ -96,6 +96,7 @@ public final class MailDayViewModel {
                 ? .empty(content)
                 : .populated(content)
         } catch {
+            if Task.isCancelled { return } // drawn anew by a turn or a fold: the new page reads
             // A failed read (offline, a server error, an unreadable reply)
             // shows the error state with Try again. Sample pieces are only
             // for previews and tests that inject `content`; real users never

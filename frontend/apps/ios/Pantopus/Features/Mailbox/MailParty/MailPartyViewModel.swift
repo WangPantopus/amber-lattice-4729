@@ -296,6 +296,8 @@ public final class MailPartyViewModel {
                 ? .empty
                 : .loaded(sessions: sessions, startable: startable)
         } catch {
+            // Drawn anew by a turn or a fold: the new page reads.
+            if Task.isCancelled { return }
             discover = .error(
                 message: (error as? APIError)?.errorDescription
                     ?? "Couldn't load mail parties."

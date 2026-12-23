@@ -346,7 +346,8 @@ public struct MailDetailView: View {
                 },
                 onDownloadProof: { Task { await viewModel.downloadCertifiedProof() } },
                 proofSaved: viewModel.certifiedProofSaved,
-                proofInFlight: viewModel.certifiedProofInFlight
+                proofInFlight: viewModel.certifiedProofInFlight,
+                keptOpen: viewModel.certifiedOpen
             )
         } else {
             generic(content)

@@ -20,7 +20,6 @@ public struct StampsView: View {
     @State private var viewModel: StampsViewModel
     /// Digital stamps for Christmas cards: the real wallet, shown only while they're on for the person.
     @State private var stamps = MailStampStore()
-    @State private var showsStampBooks = false
     /// The stamp books' words while a thank-you card can be sent (Wave 5), from the cards read; nil: as before.
     @State private var season: StampSeasonWords?
 
@@ -57,7 +56,7 @@ public struct StampsView: View {
             await stamps.watch()
         }
         .sheet(
-            isPresented: $showsStampBooks,
+            isPresented: $viewModel.showsStampBooks,
             onDismiss: { Task { await stamps.refresh(history: true) } },
             content: {
                 StampBooksSheet(store: stamps, season: season)
@@ -83,7 +82,7 @@ public struct StampsView: View {
             )
         } else if stamps.balance?.enabled == true {
             // Digital stamps are on: the real wallet (balance, the stamps used, their history, stamp books).
-            StampsRealWalletBody(store: stamps, collection: viewModel.collection, season: season) { showsStampBooks = true }
+            StampsRealWalletBody(store: stamps, collection: viewModel.collection, season: season) { viewModel.showsStampBooks = true }
         } else if case let .error(message) = viewModel.collection {
             StampsErrorBody(message: message) { Task { await viewModel.fetchCollection() } }
         } else {

@@ -226,7 +226,7 @@ extension MomentsViewer {
                         .allowsHitTesting(false)
                 }
                 .overlay(alignment: .bottom) {
-                    if let caption = model.moment?.caption, !caption.isEmpty, model.moment?.kind != .text, !isReplying {
+                    if let caption = model.moment?.caption, !caption.isEmpty, model.moment?.kind != .text, !isReplying, !wordsBeside {
                         MomentsMentionCaption(caption: caption, moment: model.moment, onPerson: openMention).padding(.bottom, captionBottom)
                     }
                 }

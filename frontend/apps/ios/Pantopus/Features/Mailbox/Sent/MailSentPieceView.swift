@@ -47,13 +47,16 @@ struct MailSentPieceView: View {
             MailPadPanelPage { panel in
                 ScrollView {
                     content(panel)
+                        .marksReadingPiece()
                         .padding(.horizontal, panel?.margin ?? Spacing.s4)
                         .padding(.top, Spacing.s1)
                         .padding(.bottom, Spacing.s8)
                         .frame(maxWidth: .infinity)
                 }
                 .refreshable { await viewModel.load() }
+                .keepsReadingPlace()
             }
+            .mailReadingPlace(viewModel.readingPlace)
         }
         .background(Theme.Color.appBg.ignoresSafeArea())
         .toolbar(.hidden, for: .navigationBar)
@@ -201,7 +204,13 @@ struct MailSentPieceView: View {
                 MailPieceView(model: envelope)
                 // While nobody has opened it, its link can still be copied.
                 if piece.byLink, piece.canTakeBack {
-                    CardTableLinkActions(cardId: piece.id, link: nil, fromName: envelope.from, thankYou: piece.card.thankYou)
+                    CardTableLinkActions(
+                        cardId: piece.id,
+                        link: nil,
+                        fromName: envelope.from,
+                        thankYou: piece.card.thankYou,
+                        shares: viewModel.shares
+                    )
                 }
             }
             if piece.isLetter {
@@ -232,7 +241,12 @@ struct MailSentPieceView: View {
                     }
                     // Never a photo card's (cards-next 4.2).
                     if !content.isPhotoCard {
-                        CardTableSentShareButton(content: content, sharesSealed: piece.sealed) { keepPublicChange($0) }
+                        CardTableSentShareButton(
+                            content: content,
+                            sharesSealed: piece.sealed,
+                            onPublicChange: { keepPublicChange($0) },
+                            shares: viewModel.shares
+                        )
                     }
                 }
             }

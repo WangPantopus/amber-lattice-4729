@@ -30,7 +30,8 @@ struct HolidayCardCollectionRow: View {
                 }
                 .padding(.horizontal, Spacing.s4)
             }
-            // Out to the screen's edges, so the names scroll under them.
+            // Out to the screen's edges, so the names scroll under them; on the open Duo not under the clock at its side.
+            .clipped()
             .padding(.horizontal, -Spacing.s4)
             // The one shown sits mid-row, clear of the edges; back from step
             // 3 that's the collection holding the chosen card.

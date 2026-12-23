@@ -135,6 +135,9 @@ public final class MailDetailViewModel {
     /// across folds). Not drawn from here.
     @ObservationIgnored var bookletPlace = BookletPlace()
     let readingPlace = MailReadingPlace()
+    let certifiedOpen = CertifiedOpen()
+    /// "Block …?" on a reply's page.
+    var confirmsReplyBlock = false
     /// How far a phone's page is scrolled.
     @ObservationIgnored var keptScrollOffset: CGFloat = 0
 

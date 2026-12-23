@@ -47,6 +47,7 @@ struct MailReadForYouNote: View {
     /// It shows two lines and "More" until opened, so the letter has the screen (plan Part 10).
     @State private var isOpen = false
     @Environment(\.mailItemReadingArea) private var readingArea
+    @Environment(\.mailReadingPlace) private var place
 
     /// On a big screen's page this tall and wide all of it shows from the start, with the letter still in view under it.
     private var hasRoom: Bool {
@@ -77,6 +78,7 @@ struct MailReadForYouNote: View {
             if folds, !isOpen {
                 Button {
                     isOpen = true
+                    place?.noteIsOpen = true
                 } label: {
                     Text("More")
                         .font(.system(size: 14, weight: .semibold))
@@ -136,6 +138,7 @@ struct MailReadForYouNote: View {
         }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("mailLetterNote")
+        .onAppear { if place?.noteIsOpen == true { isOpen = true } }
     }
 }
 

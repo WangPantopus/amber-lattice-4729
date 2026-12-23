@@ -184,6 +184,8 @@ public final class MailRoutingQueueViewModel {
             total = queue.count
             applyCurrent()
         } catch {
+            // Drawn anew by a turn or a fold: the new page reads.
+            if Task.isCancelled { return }
             state = .error(
                 message: (error as? APIError)?.errorDescription
                     ?? "Couldn't load the routing queue."

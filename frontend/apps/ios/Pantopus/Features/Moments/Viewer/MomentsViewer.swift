@@ -30,9 +30,6 @@ struct MomentsViewer: View {
     @State var confirmsDelete = false
     @State var showsReport = false
     @State var showsBlock = false
-    /// "Pulse, reinvented": your own Moment open in the Studio's 15-minute edit (`MomentsStudioEdit`); never set while
-    /// the switch is off.
-    @State var editing: MomentDTO?
     /// Where the finger has moved the viewer, down or sideways (`MomentsViewerMotion.swift`): never read by this
     /// view's own body, so a finger moving doesn't build the viewer again.
     @State var motion = MomentsViewerMotion()
@@ -60,6 +57,8 @@ struct MomentsViewer: View {
     /// screen that opened it read it.
     @State private var ownScreen: MomentsDuoScreen?
     @Environment(\.momentsDuoScreen) private var openerScreen
+    /// The column under a small picture says its words (`MomentRepliesChip` too).
+    @Environment(\.momentWordsBeside) var wordsBeside
     @Environment(\.scenePhase) private var scenePhase
     let onHideAuthor: @MainActor (String) -> Void
     let onShowAuthor: @MainActor (String) -> Void
@@ -227,7 +226,7 @@ struct MomentsViewer: View {
     private var covered: Bool {
         showsMenu || showsReport || showsBlock || confirmsDelete || session.profile != nil || session.isPaying
             || session.buying != nil
-            || (session.showsSeenBy && !seenByBeside) || (session.paused && duo.pose == .table) || editing != nil
+            || (session.showsSeenBy && !seenByBeside) || (session.paused && duo.pose == .table) || session.edit != nil
             || model.guessCovers || session.isUnderStudio
     }
 }

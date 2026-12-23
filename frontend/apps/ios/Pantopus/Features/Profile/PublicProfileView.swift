@@ -855,6 +855,8 @@ public struct PublicProfileView: View {
                     // Launch cut #3 (Marketplace): no "Marketplace reviews" section, as on Android.
                     if LaunchFeatures.marketplace {
                         ReceivedReviewsSection(userId: payload.profile.id)
+                            // In a big screen's column in line with what stands over it.
+                            .padding(.horizontal, WideLayout.isBigScreen ? Spacing.s4 : 0)
                     }
                     // Launch cuts #1 + #2: the persona broadcasts feed ("No broadcasts
                     // yet … Follow") is hidden; the rest of the profile stays.
