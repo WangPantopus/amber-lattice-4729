@@ -199,7 +199,7 @@ export function stopProgressMessage(progress: GigStopProgress): string {
     : progress.financialStatus === 'release_pending'
       ? 'The payment hold release is pending. The task action is not complete yet.'
       : 'The task action is pending. Check its status before continuing.';
-  const outcome = progress.receipt?.gigStatus === 'open' ? 'The task is open for bidding.' : 'The task is cancelled.';
+  const outcome = progress.receipt?.gigStatus === 'open' ? 'The task is open for offers again.' : 'The task is cancelled.';
   const receipt = progress.receipt;
   return progress.financialStatus === 'refunded' ? `${outcome} The refund is confirmed; your bank may take additional time to show it.`
     : progress.financialStatus === 'released' ? `${outcome} The payment hold release is confirmed.`

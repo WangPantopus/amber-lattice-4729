@@ -80,7 +80,7 @@ button is **Accept for $40**; then "It's yours. $40 is held for you." or, when `
 yet: the payment isn't held. We've asked them to fix it." On `quotes` the existing form reads "Send a quote".
 
 **The task page, for the poster.** The list keeps the server's order. Each row: name, "Verified home" when they have one, "New here"
-or their rating and finished tasks, the distance, and "Yes to $40" or "Suggests $55" with the reason. **Pick** (the existing
+or their rating and finished tasks, the distance in whole miles (never finer: a few tasks would otherwise show where a helper lives), and "Yes to $40" or "Suggests $55" with the reason. **Pick** (the existing
 accept and payment step) and **Pass**. Above the list, the earliest `expires_at`: "Pick by Thu 9:40 PM, or the first offer lapses."
 No counter-offer on `set_price`.
 

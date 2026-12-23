@@ -4353,19 +4353,9 @@ router.get('/:gigId/bids', verifyToken, async (req, res) => {
 
     if (bidderIds.length > 0) {
       // Extract gig coordinates (prefer exact, fall back to approx)
-      let gigLat = null;
-      let gigLng = null;
-      const gigLocRaw = gig.exact_location || gig.approx_location;
-      if (gigLocRaw) {
-        // Supabase returns geography as GeoJSON: {"type":"Point","coordinates":[lng,lat]}
-        try {
-          const parsed = typeof gigLocRaw === 'string' ? JSON.parse(gigLocRaw) : gigLocRaw;
-          if (parsed && parsed.coordinates) {
-            gigLng = parsed.coordinates[0];
-            gigLat = parsed.coordinates[1];
-          }
-        } catch { /* not valid JSON — skip distance */ }
-      }
+      const gigPoint = parsePostGISPoint(gig.exact_location || gig.approx_location);
+      const gigLat = gigPoint?.latitude ?? null;
+      const gigLng = gigPoint?.longitude ?? null;
 
       // Run distance + category completion queries in parallel
       const hasGigCoords = gigLat != null && gigLng != null;
@@ -4406,17 +4396,14 @@ router.get('/:gigId/bids', verifyToken, async (req, res) => {
           let homeLat = home.map_center_lat;
           let homeLng = home.map_center_lng;
           if ((homeLat == null || homeLng == null) && home.location) {
-            try {
-              const loc = typeof home.location === 'string' ? JSON.parse(home.location) : home.location;
-              if (loc && loc.coordinates) {
-                homeLng = loc.coordinates[0];
-                homeLat = loc.coordinates[1];
-              }
-            } catch { /* skip */ }
+            const point = parsePostGISPoint(home.location);
+            homeLat = point?.latitude;
+            homeLng = point?.longitude;
           }
 
           if (homeLat != null && homeLng != null) {
-            distanceMap[row.user_id] = Math.round(haversineMiles(gigLat, gigLng, homeLat, homeLng) * 10) / 10;
+            // Whole miles, never under one: finer steps over a few tasks would show a poster where the helper lives.
+            distanceMap[row.user_id] = Math.max(1, Math.round(haversineMiles(gigLat, gigLng, homeLat, homeLng)));
           }
         }
       }
