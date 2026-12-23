@@ -17,6 +17,8 @@
 // Read December 23, 2026. Both ask whoever uses the data to answer for claims that come of it, which the founder accepted that day:
 //   Ellis (Hays): the county's parcels on the account it shares with the city, with class, appraised value and lot. Its users also promise not to solicit from its names and addresses, as Kansas law asks: owners' names are never asked for
 //   Cloud (Concordia): the parcels of the county's public map, with kind and lot
+//   Reno (Hutchinson), Saline (Salina) and Seward (Liberal), read December 23, 2026: each county's own parcels, with class, lot and in Saline appraised value. The first two counties' website terms, a site builder's template, speak of the
+//     websites, and Seward has users hold it harmless; the founder accepted both that day
 
 const { severalLayers } = require('../lib/one-layer.cjs');
 const { mapped, wholeAddress } = require('../lib/mapped-layer.cjs');
@@ -44,6 +46,8 @@ function byFunction(row, unit) {
 }
 
 const cloud = wholeAddress('SitusAddress', 'KS');
+
+const KANSAS_WORDS = { R: 'Residential', F: 'Farm home', V: 'Vacant land', A: 'Agricultural' };
 
 module.exports = severalLayers('ks-counties', [
   mapped({
@@ -150,5 +154,20 @@ module.exports = severalLayers('ks-counties', [
     number: 'QuickRefID', ...cloud, line: { columns: cloud.line.columns, of: (row) => cloud.line.of(row).replace(/\s*\/.*$/, '') }, acres: 'ACRES',
     kind: { columns: ['PropTypeDesc'], of: (row) => (/^(?:Residential|Farm Homesite)$/.test(row.PropTypeDesc || '') ? ['property', null] : /^(?:Vacant|Agricultural Use)$/.test(row.PropTypeDesc || '') ? ['parcel', null] : ['other', null]) },
     words: { columns: ['PropTypeDesc'], of: (row) => ({ Residential: 'Residential', 'Farm Homesite': 'Farm home', Vacant: 'Vacant land', 'Agricultural Use': 'Agricultural' }[row.PropTypeDesc] || null) },
+  }),
+  mapped({
+    fips: '20155', state: 'KS', name: 'Reno County', publisher: 'Reno County', dataset: 'parcels',
+    layer: 'https://services6.arcgis.com/Z4v2bMJenWjCbO4R/arcgis/rest/services/EH_Project_Updates_view/FeatureServer/7', zones: () => censusZones('675', '670', '671'), least: 22300,
+    number: 'QuickRefNum', ...wholeAddress('PROPADD', 'KS'), acres: 'ACRES', kind: byLetter('CLASS'), words: { columns: ['CLASS'], of: (row) => KANSAS_WORDS[String(row.CLASS ?? '').trim()] || null },
+  }),
+  mapped({
+    fips: '20169', state: 'KS', name: 'Saline County', publisher: 'Saline County', dataset: 'parcels',
+    layer: 'https://services2.arcgis.com/cuBVqVP04yYSBGZ9/arcgis/rest/services/Parcels_1/FeatureServer/0', read: { oid: 'FID', pageSize: 1000 }, zones: () => censusZones('674', '672'), least: 19200,
+    number: 'QUICKREFID', line: 'SITUSADDRE', city: 'SITUSCITY', zip: 'SITUSZIP', acres: 'CLACRE', market: 'TOTALVAL', land: 'LANDVAL', building: 'BUILDVAL', kind: byLetter('PROPCL'), words: { columns: ['PROPCL'], of: (row) => KANSAS_WORDS[String(row.PROPCL ?? '').trim()] || null },
+  }),
+  mapped({
+    fips: '20175', state: 'KS', name: 'Seward County', publisher: 'Seward County and the City of Liberal', dataset: 'parcels',
+    layer: 'https://services6.arcgis.com/nRkmtZHjCBp13izw/arcgis/rest/services/Parcels_CityDec032024/FeatureServer/31', read: { oid: 'FID' }, zones: () => censusZones('679', '678'), least: 6000,
+    number: 'QuickRef_1', line: 'SitusAdd_1', acres: 'ACREAGE',
   }),
 ]);

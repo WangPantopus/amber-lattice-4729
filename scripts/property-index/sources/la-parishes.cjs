@@ -18,6 +18,9 @@
 //   De Soto (Mansfield): the Assessor's own public map, whose notice asks the user to answer for claims. Ouachita (Monroe): the 911 parcels on the City of Monroe's account, posted for its permit program; its homestead and property type
 //     columns are never asked for
 //   Acadia's public layer has no address, and its fuller one, with lenders and tax sales, isn't the one made for the public: neither is read
+//   St. James (Lutcher, Gramercy, Vacherie): the Assessor's own tax parcels, whose file it gives away, with assessed value, last sale and lot (read December 23, 2026); its map has the user hold the office harmless, which the founder
+//     accepted that day
+//   St. Charles (Destrehan, Luling): the parish government's base map parcels, no terms stated, with assessed value, last sale and lot measured on the map (read December 23, 2026)
 
 const path = require('node:path');
 const { severalLayers, homeRecord } = require('../lib/one-layer.cjs');
@@ -76,6 +79,9 @@ function lafayette(row, unit) {
 
 let addresses = null;
 const pieces = new Map();
+/** "123 MAIN STREET GRAMERCY": the towns of St. James, after the street. */
+const ST_JAMES = /[\s,]+(?:LUTCHER|GRAMERCY|VACHERIE|CONVENT|PAULINA|HESTER|GARYVILLE|DARROW|UNCLE SAM|DONALDSONVILLE|(?:ST\.?|SAINT) JAMES)$/;
+
 module.exports = severalLayers('la-parishes', [
   {
     fips: '22071', state: 'LA', name: 'Orleans Parish', publisher: 'City of New Orleans', dataset: 'parcels',
@@ -217,5 +223,17 @@ module.exports = severalLayers('la-parishes', [
     fips: '22073', state: 'LA', name: 'Ouachita Parish', publisher: 'City of Monroe GIS and Ouachita Parish 911', dataset: 'parcels with addresses',
     layer: 'https://services7.arcgis.com/MwglueBMxIOHOjKe/arcgis/rest/services/MGO_Parcels/FeatureServer/0', read: { oid: 'FID' }, zones: () => censusZones('712', '710'), least: 59100,
     number: 'PIN', line: { columns: ['Situs_Numb', 'Situs_Stre'], of: (row) => (Number(row.Situs_Numb) > 0 ? `${row.Situs_Numb} ${String(row.Situs_Stre ?? '').replace(/\s*\(.*$/, '')}` : '') }, city: 'Situs_City', zip: 'Situs_Zip', drawnAcres: 'Calc_Acre',
+  }),
+  mapped({
+    fips: '22093', state: 'LA', name: 'St. James Parish', publisher: 'St. James Parish Assessor', dataset: 'tax parcels',
+    layer: 'https://services7.arcgis.com/UgFir2NPOBP6GiJV/arcgis/rest/services/Tax_Parcels_View_2/FeatureServer/0', read: { oid: 'FID' }, zones: () => censusZones('700', '707'), least: 6000,
+    number: 'PIN', line: { columns: ['Physical_A'], of: (row) => String(row.Physical_A ?? '').toUpperCase().replace(/[\s,]+(?:LA[\s,]*)?(?:7\d{4}(?:-\d{4})?)?\s*$/, '').replace(ST_JAMES, '') }, zip: { columns: ['Physical_A'], of: (row) => /\b(7\d{4})\b(?:-\d{4})?\s*$/.exec(row.Physical_A || '')?.[1] || '' },
+    drawnAcres: 'CALC_ACRE', assessed: 'Assessed_V', land: 'LandValue', building: 'ImpValue', sale: { price: 'Purchase_P', date: 'TransferDa' },
+  }),
+  mapped({
+    fips: '22089', state: 'LA', name: 'St. Charles Parish', publisher: 'St. Charles Parish GIS', dataset: 'base map parcels of November 2026',
+    layer: 'https://services7.arcgis.com/Nj65ZtNghtksKPeG/arcgis/rest/services/BaseMap_WMS/FeatureServer/2', read: { oid: 'objectid' }, zones: () => censusZones('700', '703'), areas: '3452', least: 18000,
+    number: 'uid', line: ['housenum', 'street'], city: { columns: ['city_zip'], of: (row) => String(row.city_zip ?? '').replace(/,?\s+LA\b.*$/i, '') }, zip: { columns: ['city_zip'], of: (row) => /\b(7\d{4})\b/.exec(row.city_zip || '')?.[1] || '' },
+    assessed: 'assessed_v', sale: { price: 'salesprice', date: 'date_' },
   }),
 ]);

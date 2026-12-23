@@ -4,9 +4,13 @@
 //   Kenai Peninsula (Kenai, Soldotna, Homer, Seward): the borough's "redacted" parcels, with what each is used as. No year, size or sales
 //   Juneau: the parcels of the borough's public viewer, with year built and living area
 // Owner, attention and mailing columns are never asked for, nor the taxable or exempt value.
+//   Matanuska-Susitna (Palmer, Wasilla): the borough's open parcels and addresses. They're its copyright, for a business to use and to make other data from; passing the original on "without value added" needs its written word,
+//     and what's made from it carries its citation, which every record here does. Its net tax gives away an exemption and is never asked for, nor its owners' names, which some asked it to hide
+//   Sitka: the borough's own parcels of March 2026, with use, value and lot; its website's terms, for personal or non-commercial use, speak of the website, which the founder said that day may be read so. Its exempt and taxable values are
+//     never asked for
 
 const { severalLayers } = require('../lib/one-layer.cjs');
-const { mapped } = require('../lib/mapped-layer.cjs');
+const { mapped, withoutUnit } = require('../lib/mapped-layer.cjs');
 const { censusZones } = require('../lib/zip-zones.cjs');
 
 /** Kenai's uses, by number: 100, 105 and 190 land and sheds, 110 a house, 112 two to four homes, 120 and 122 cabins, 130 and 132 manufactured homes, 140 a condominium, 310 apartments. */
@@ -20,6 +24,21 @@ const kenai = (row) => { const [code] = /^\d{3}/.exec(String(row.USAGE_ASSESS ??
 const several = (column, mark) => ({ columns: [column], of: (row) => String(row[column] ?? '').split(mark).map((text) => text.replace(/\s+/g, ' ').trim()).filter((text) => /^\d/.test(text)) });
 const amount = (column) => ({ columns: [column], of: (row) => Number(String(row[column] ?? '').replace(/[$,\s]/g, '')) || null });
 
+const MATSU = 'https://maps.matsugov.us/map/rest/services/OpenData/';
+/** Matanuska-Susitna's uses: RES a home, DPLX two, MLTF several, COND a condominium, VACL land. LIHT, housing with an income limit, says who lives there, so it reads as a home alone. */
+function matsu(row, unit) {
+  const said = String(row.LANDUSE ?? '').trim();
+  if (said === 'RES') return Number(row.BLDGVALUE) > 0 ? ['property', null, 'Residential'] : ['parcel', null, 'Vacant land'];
+  if (said === 'COND') return [...(unit ? ['unit', 'condo'] : ['property', null]), 'Condominium'];
+  return { DPLX: ['building', 'multi_unit', 'Duplex'], MLTF: ['building', 'apartment', 'Apartments'], VACL: ['parcel', null, 'Vacant land'], LIHT: ['property', null, null] }[said] || [said ? 'other' : 'property', null, null];
+}
+
+/** Sitka's uses: "R - Residential", "V - Vacant Land", "M - Mobile Home", "A - Apartment", "Condominiums". */
+const sitka = (row) => {
+  const said = String(row.Use_Code ?? '').trim();
+  return { R: ['property', null, 'Residential'], V: ['parcel', null, 'Vacant land'], M: ['property', 'mobile_home', 'Manufactured home'], A: ['building', 'apartment', 'Apartments'], MP: ['property', null, null] }[/^([A-Z]{1,2}) -/.exec(said)?.[1]] || (/^Condo/.test(said) ? ['property', null, 'Condominium'] : [said ? 'other' : 'property', null, null]);
+};
+
 module.exports = severalLayers('ak-boroughs', [
   mapped({
     fips: '02122', state: 'AK', name: 'Kenai Peninsula Borough', publisher: 'Kenai Peninsula Borough', dataset: 'parcels',
@@ -31,5 +50,19 @@ module.exports = severalLayers('ak-boroughs', [
     fips: '02110', state: 'AK', name: 'Juneau City and Borough', publisher: 'City and Borough of Juneau', dataset: 'parcels of the public parcel viewer',
     layer: 'https://services6.arcgis.com/BWss3QchpgiQNW02/arcgis/rest/services/Temp_Parcel_Viewer_WFL1/FeatureServer/1', zones: () => censusZones('998'), least: 11200,
     number: 'tax_id', lines: several('site_addrs', ';'), acres: amount('prc_acres'), year: amount('AE_YRBUILT'), sqft: amount('AE_LIVAREA'), market: amount('AE_CAMAVAL'), land: amount('AE_LANDVAL'), building: amount('AE_BLDGVAL'), valueYear: amount('AE_TAXYR'),
+  }),
+  mapped({
+    fips: '02170', state: 'AK', name: 'Matanuska-Susitna Borough', publisher: 'Matanuska-Susitna Borough', dataset: 'cadastral parcels and public safety addresses',
+    notice: 'Cadastral Parcels was originally obtained from the Matanuska-Susitna Borough Office of Information Technology and was used to create this product; its addresses, uses and lot sizes are rewritten here',
+    layer: `${MATSU}Cadastral_Parcels/FeatureServer/0`, zones: () => censusZones('996', '995'), least: 56000,
+    number: 'ACCOUNT', acres: 'ACRES', market: { columns: ['LANDVALUE', 'BLDGVALUE'], of: (row) => (Number(row.LANDVALUE) || 0) + (Number(row.BLDGVALUE) || 0) || null }, land: 'LANDVALUE', building: 'BLDGVALUE',
+    kind: { columns: ['LANDUSE', 'BLDGVALUE'], of: (row, unit) => matsu(row, unit).slice(0, 2) }, words: { columns: ['LANDUSE', 'BLDGVALUE'], of: (row) => matsu(row, '')[2] },
+    list: { layer: `${MATSU}PublicSafety_Addresses/FeatureServer/0`, columns: ['ACCOUNT', 'ADDRESS', 'unitid'], parcel: (row) => row.ACCOUNT, line: (row) => withoutUnit(row.ADDRESS, row.unitid), unit: (row) => row.unitid },
+  }),
+  mapped({
+    fips: '02220', state: 'AK', name: 'Sitka City and Borough', publisher: 'City and Borough of Sitka', dataset: 'parcels of March 2026',
+    layer: 'https://services7.arcgis.com/EozEvrS4g3SEhtG3/arcgis/rest/services/CBS_Parcels_March_2026/FeatureServer/0', read: { oid: 'FID' }, zones: () => censusZones('998'), areas: '102631', least: 2800,
+    number: 'Parcel_Num', line: ['House_Numb', 'Pre_Direct', 'Street_Nam', 'Post_Type', 'Post_Direc'], unit: 'Unit', market: amount('Total_Asse'), land: amount('Land_Asses'), building: amount('Improved_A'), valueYear: amount('Tax_Year'),
+    kind: { columns: ['Use_Code'], of: (row) => sitka(row).slice(0, 2) }, words: { columns: ['Use_Code'], of: (row) => sitka(row)[2] },
   }),
 ]);

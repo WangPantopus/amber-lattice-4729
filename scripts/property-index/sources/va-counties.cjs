@@ -11,6 +11,7 @@
 //   Greene (Stanardsville, Ruckersville): the county's own parcels and address points, as its public map draws them, only a disclaimer (read December 23, 2026), with lot measured on the map
 //   Harrisonburg, an independent city: the parcels and addresses behind its own property map, with lot (read December 23, 2026). "These real estate assessment records are public information", its Real Estate office
 //     says. Each address is matched to the parcel it stands on and says whether it's a home. The layer's state codes have no list, and the city's values are on a page for one home at a time
+//   Campbell (Rustburg, Altavista): the county GIS Office's own parcels and 911 addresses, only a disclaimer (read December 23, 2026), for address and lot
 
 const path = require('node:path');
 const { severalLayers } = require('../lib/one-layer.cjs');
@@ -47,6 +48,8 @@ const AUGUSTA = { Apartments: ['building', 'apartment'], Duplex: ['building', 'm
 const NOT_HOMES = /^(?:Commercial|Church|Local Govt|Industrial|State Govt|HOA|Other Non-Profit Org|Federal Govt|Public Utility|School|(?:Active|Inactive) Mineral|Railroad)$/;
 
 let addresses = null;
+const CAMPBELL = 'https://services1.arcgis.com/d6RVn1EQDwncFtWo/arcgis/rest/services/';
+
 module.exports = severalLayers('va-counties', [
   {
     fips: '51660', state: 'VA', name: 'City of Harrisonburg', publisher: 'City of Harrisonburg', dataset: 'parcels and addresses',
@@ -115,5 +118,11 @@ module.exports = severalLayers('va-counties', [
     layer: 'https://services7.arcgis.com/nMfXWhdCyTwElIOK/arcgis/rest/services/Parcels/FeatureServer/0', zones: () => censusZones('244', '229'), least: 2000,
     number: 'AMMAP_', id: 'AMMAP_', line: 'ParcelAddress1', ...townAndZip('ParcelAddress2'), acres: 'AMACRE', year: 'AMYBLT', stories: 'AM_STR', beds: 'AM_BDR', full: 'AM_BTH', half: 'AMHBTH', market: 'AMMKVL',
     kind: { columns: ['AMDWEL', 'AMYBLT'], of: (row) => { const words = String(row.AMDWEL ?? '').trim(); return /^DWELL/.test(words) || (!words && Number(row.AMYBLT) > 1600) ? ['property', null] : /^VACANT$|^$/.test(words) ? ['parcel', null] : ['other', null]; } },
+  }),
+  mapped({
+    fips: '51031', state: 'VA', name: 'Campbell County', publisher: 'Campbell County GIS Office', dataset: 'parcels and 911 addresses',
+    layer: `${CAMPBELL}Parcels/FeatureServer/12`, zones: () => censusZones('245', '241'), areas: '2284', least: 23900,
+    // MAPNO is the map's sheet, not the parcel.
+    number: 'ACCOUNT', list: { layer: `${CAMPBELL}911_Addresses/FeatureServer/11`, columns: ['FULLADDR', 'UNITID', 'ZIP_CODE'], line: (row) => row.FULLADDR, unit: (row) => row.UNITID, zip: (row) => row.ZIP_CODE },
   }),
 ]);
