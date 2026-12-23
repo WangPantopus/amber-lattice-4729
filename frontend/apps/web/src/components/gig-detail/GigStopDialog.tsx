@@ -7,7 +7,7 @@ import { RefreshCw, Hand, DollarSign, Siren, Calendar, XCircle, AlertTriangle, M
 import { stopActionLabel, stopProgressMessage } from './gigStopRecovery';
 import { useGigStopRequest, type GigStopOptions } from './useGigStopRequest';
 
-interface Props extends GigStopOptions { isOwner: boolean; onClose: () => void }
+interface Props extends GigStopOptions { isOwner: boolean; onClose: () => void; initialReason?: GigStopReason }
 const ownerReasons: [GigStopReason, string][] = [['changed_plans', 'Changed my plans'],
   ['found_someone_else', 'Found someone else'], ['too_expensive', 'Bids too expensive'],
   ['emergency', 'Emergency'], ['other', 'Other']];
@@ -15,11 +15,11 @@ const workerReasons: [GigStopReason, string][] = [['schedule_conflict', 'Schedul
   ['unable_to_complete', 'Unable to complete'], ['emergency', 'Emergency'],
   ['safety_concern', 'Safety concern'], ['other', 'Other']];
 const reasonIcons = { changed_plans: RefreshCw, found_someone_else: Hand, too_expensive: DollarSign,
-  emergency: Siren, schedule_conflict: Calendar, unable_to_complete: XCircle, safety_concern: AlertTriangle, other: MessageCircle };
+  emergency: Siren, schedule_conflict: Calendar, unable_to_complete: XCircle, safety_concern: AlertTriangle, bigger_than_described: AlertTriangle, other: MessageCircle };
 
 export default function GigStopDialog(props: Props) {
   const state = useGigStopRequest(props);
-  const [reason, setReason] = useState<GigStopReason | ''>('');
+  const [reason, setReason] = useState<GigStopReason | ''>(props.initialReason ?? '');
   const [customReason, setCustomReason] = useState('');
   const action = state.attempt?.action ?? props.action;
   const title = stopActionLabel(action);
@@ -106,8 +106,9 @@ export default function GigStopDialog(props: Props) {
           : state.preview ? <>
             {!state.preview.eligible ? !startedFree && <p role="status">This action needs review before it can continue. No completed cancellation or fee charge has been confirmed.</p>
               : <p>{action === 'reopen_bidding' || action === 'worker_release'
-                ? 'This will remove the current assignment and reopen the task for bids once any payment operation is confirmed.'
+                ? 'This will remove the current assignment and reopen the task for offers once any payment operation is confirmed.'
                 : 'The task will be cancelled once any payment operation is confirmed.'}</p>}
+            {state.preview.eligible && reason === 'bigger_than_described' && <p className="text-sm">They’ll be told it was bigger than described. This leaves no mark against you.</p>}
             {financial === 'release' && <p className="text-sm">The payment authorization hold must be released before this action completes.</p>}
             {financial === 'refund' && <p className="text-sm">A refund of the remaining captured payment must be confirmed before this action completes.</p>}
           </> : !state.error && <p role="status">Loading current task action details…</p>}

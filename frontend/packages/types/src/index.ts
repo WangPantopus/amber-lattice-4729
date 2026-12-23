@@ -1597,6 +1597,8 @@ export interface MagicPostRequest {
   beneficiary_user_id?: string | null;
   source_flow?: TaskSourceFlow;
   engagement_mode?: 'instant_accept' | 'curated_offers' | 'quotes' | null;
+  /** The saved card a paid "Need now" task is held on when someone accepts. */
+  hold_payment_method_id?: string | null;
   task_archetype?: TaskArchetype;
   /** Helper-engagement format; the backend defaults a missing one to in_person. */
   task_format?: 'in_person' | 'drop_off' | 'remote' | 'hybrid' | null;
