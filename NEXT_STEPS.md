@@ -40,7 +40,7 @@ Checked on December 21 against GitHub, the code and the live servers. The sectio
 - December 26, 1:17 AM Pacific: the monthly business catalog build runs from `master` (same section).
 - December 26: thank-you cards open by themselves. Christmas cards stop sending when December 31 ends, and the year-round photo card opens January 1.
 - December 30: the last useful day to promote for New Year cards ("Cards for every occasion").
-- December 31, before the evening: promote `dev` to `master`. Until then production tells Camas homes with Friday garbage to put their bins out that night, and the city doesn't collect on January 1 (section 2).
+- December 31, before the evening: promote `dev` to `master`. Until then production tells Camas homes with Friday garbage to put their bins out that night, and the city doesn't collect on January 1 (section 2). The same promotion keeps homes' winter checklists: without it, what a household ticked off in December comes back undone on January 1.
 - January 9: the month's county record builds start again from `master`, so repaired sources need promoting first ("County home records").
 - January 28: Google Play's Location permissions declaration ("Google Play: Child Safety Standards notice").
 - January 31: security fixes end for Next.js 15, which the website runs on ("Upgrades due").

@@ -2057,11 +2057,14 @@ router.get('/:id/public-profile', verifyToken, async (req, res) => {
  */
 router.post('/:id/request-household-from-owner', verifyToken, validate(requestHouseholdFromOwnerSchema), async (req, res) => {
   try {
+    // Read before anything is saved: an owner on either side of a block with the requester isn't told about the request.
+    // The answer counts every owner, so it never says who blocked whom.
+    const blocked = await homeInvitationService.blockedAround(req.user.id);
     const result = await homeInvitationService.write({ homeId: req.params.id, actorId: req.user.id,
       action: 'request', payload: { requested_identity: req.body.requested_identity } });
     try {
       await require('../services/notificationService').notifyHouseholdAccessRequest({
-        ownerUserIds: result.notify_user_ids, requesterName: await homeInvitationService.personName(req.user.id, 'Someone'), homeLabel: result.home_label,
+        ownerUserIds: result.notify_user_ids.filter((ownerId) => !blocked.has(ownerId)), requesterName: await homeInvitationService.personName(req.user.id, 'Someone'), homeLabel: result.home_label,
         homeId: req.params.id, requesterUserId: req.user.id, requestedIdentity: req.body.requested_identity,
         requestId: result.request_id,
       });

@@ -17,6 +17,9 @@
  *             NO content — this is health-adjacent data, revocation
  *             must actually pull it. Unknown codes: uniform
  *             { valid: false }.
+ *   household — a card belongs to the household that made it. Once none of
+ *             them lives there, the link reads as no longer active and
+ *             whoever lives there next never sees the card (stillTheirs).
  *   honesty — nothing here reaches 911 dispatch. Serialized copy and
  *             clients must never imply it does.
  */
@@ -25,6 +28,7 @@ const crypto = require('crypto');
 const supabaseAdmin = require('../config/supabaseAdmin');
 const logger = require('../utils/logger');
 const { generateLetterCode, normalizeLetterCode, addressLine1FromHome, webBaseUrl } = require('./residencyLetterService');
+const { NON_RESIDENT_ROLES, currentOccupancy, resolveHomeRole } = require('../utils/homeAccessPolicy');
 
 // Section vocabulary — fixed so clients can render icons/order without
 // trusting free-form keys.
@@ -187,18 +191,61 @@ async function issueCard({ homeId, userId, label, sections, clientRequestId }) {
   return serializeCard(saved);
 }
 
-/** The home's cards, newest first — visible to any home member. */
+/**
+ * Everyone who lives or lived at the home, and whether it is rented out: what stillTheirs decides from. Ended
+ * memberships stay as rows, so people the household brought in later can be traced to who brought them.
+ */
+async function readHousehold(homeId) {
+  const [home, people] = await Promise.all([
+    supabaseAdmin.from('Home').select('tenure_mode').eq('id', homeId).maybeSingle(),
+    supabaseAdmin.from('HomeOccupancy')
+      .select('user_id, added_by_user_id, role, role_base, is_active, verification_status, start_at, end_at, access_start_at, access_end_at')
+      .eq('home_id', homeId),
+  ]);
+  if (home.error || people.error || !Array.isArray(people.data)) {
+    throw new Error((home.error || people.error)?.message || 'Household unreadable');
+  }
+  return { rented: ['rental', 'managed_property'].includes(home.data?.tenure_mode), people: people.data };
+}
+
+/**
+ * Does someone from the household that made this card still live there? That household is its maker, whoever lived
+ * there when it was issued, and anyone they brought in since. The next tenant, who proved the address on their own,
+ * is none of these. A landlord or manager doesn't live there, unless the card is theirs.
+ */
+function stillTheirs(card, { rented, people }) {
+  const resident = (person) => {
+    if (person.user_id === card.created_by) return true;
+    const role = resolveHomeRole(person);
+    return !!role && !NON_RESIDENT_ROLES.has(role) && role !== 'manager' && !(rented && role === 'owner');
+  };
+  const residents = people.filter(resident);
+  const theirs = new Set(residents.filter((person) => person.user_id === card.created_by
+    || !person.start_at || Date.parse(person.start_at) <= Date.parse(card.issued_at)).map((person) => person.user_id));
+  for (let grew = true; grew;) {
+    const brought = residents.filter((person) => !theirs.has(person.user_id) && theirs.has(person.added_by_user_id));
+    brought.forEach((person) => theirs.add(person.user_id));
+    grew = brought.length > 0;
+  }
+  return residents.some((person) => theirs.has(person.user_id) && currentOccupancy(person)
+    && person.verification_status === 'verified');
+}
+
+/** The household's own cards, newest first — visible to any home member. */
 async function listCards({ homeId }) {
-  const { data, error } = await supabaseAdmin
-    .from('FridgeCard')
-    .select('id, home_id, created_by, label, content, status, card_code, issued_at, revoked_at, view_count, last_viewed_at')
-    .eq('home_id', homeId)
-    .order('issued_at', { ascending: false });
-  if (error) {
-    logger.error('fridgeCard: list failed', { homeId, error: error.message });
+  const [{ data, error }, household] = await Promise.all([
+    supabaseAdmin
+      .from('FridgeCard')
+      .select('id, home_id, created_by, label, content, status, card_code, issued_at, revoked_at, view_count, last_viewed_at')
+      .eq('home_id', homeId)
+      .order('issued_at', { ascending: false }),
+    readHousehold(homeId).catch((err) => ({ error: err })),
+  ]);
+  if (error || household.error) {
+    logger.error('fridgeCard: list failed', { homeId, error: (error || household.error).message });
     throw new Error('Could not load cards');
   }
-  return (data || []).map((row) => serializeCard(row));
+  return (data || []).filter((row) => stillTheirs(row, household)).map((row) => serializeCard(row));
 }
 
 /**
@@ -240,7 +287,7 @@ async function revokeCard({ homeId, cardId }) {
 /**
  * Public card fetch by code.
  *   active  → full frozen card
- *   revoked → status only, NO content (health-adjacent data)
+ *   revoked, or the household has left → status only, NO content (health-adjacent data)
  *   unknown → uniform { valid: false }
  */
 async function getCardByCode(code) {
@@ -249,13 +296,19 @@ async function getCardByCode(code) {
 
   const { data, error } = await supabaseAdmin
     .from('FridgeCard')
-    .select('id, home_id, label, content, status, issued_at, revoked_at, view_count')
+    .select('id, home_id, created_by, label, content, status, issued_at, revoked_at, view_count')
     .eq('card_code', normalized)
     .maybeSingle();
   if (error || !data) return { valid: false };
 
   if (data.status !== 'active') {
     return { valid: true, status: data.status, revoked_at: data.revoked_at };
+  }
+  try {
+    if (!stillTheirs(data, await readHousehold(data.home_id))) return { valid: true, status: 'revoked', revoked_at: null };
+  } catch (err) {
+    // Someone may be reading this in an emergency: a failed check never hides a card its household hasn't revoked.
+    logger.error('fridgeCard: household check failed', { cardId: data.id, error: err.message });
   }
 
   // View telemetry for the household (best-effort).
