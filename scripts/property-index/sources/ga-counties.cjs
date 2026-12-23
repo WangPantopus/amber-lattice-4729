@@ -17,6 +17,11 @@
 //     values don't add up, so they aren't read
 //   Fayette (Peachtree City, Fayetteville): the county's parcels on its own map server and its address points on ArcGIS Online, which say what each address is for (read December 23, 2026)
 //   Whitfield (Dalton): the county's own map server, with value and living area, "free of charge" and to be used without limit (read December 23, 2026). The county also sells a subscription with more in it
+//   Monroe (Forsyth): the county's parcels of August 2026 and its 911 addresses, as its regional commission posts them, no limit stated (read December 23, 2026)
+//   Early (Blakely) and Decatur (Bainbridge), the parcels of January 2024 as the Southwest Georgia Regional Commission posts them, and Talbot (Talbotton) and Clay (Fort Gaines), as the River Valley Regional
+//     Commission does: no limit stated on them or on the counties' own pages, with address and lot (read December 23, 2026). The City of Bainbridge's copy of Decatur's has columns for owners' personal numbers
+//     and is never read
+//   Evans (Claxton): the county's own "master parcel layer" of February 2024, no limit stated, with address and lot (read December 23, 2026)
 //   Dooly (Vienna, Unadilla): the county's parcels, no limit stated on them, and its own terms of use say public records "are available for reuse" (read December 23, 2026), with address and lot
 //   Camden (Kingsland, St. Marys): the county's tax parcels for 2026 and its 911 addresses, only disclaimers (read December 23, 2026)
 //   No limit on use is stated on any but Muscogee's or on their counties' own pages
@@ -34,6 +39,7 @@ const COLUMBUS = 'https://ccggisprod.columbusga.org/server/rest/services/';
 const HENRY = 'https://arcgis.co.henry.ga.us/server/rest/services/';
 const LEE = 'https://services7.arcgis.com/xWHrkwYCAX9v0Owj/arcgis/rest/services/';
 const FAYETTE = 'https://gis.fayettecountyga.gov/arcgis/rest/services/Pictometry/';
+const RIVER_VALLEY = 'https://services1.arcgis.com/Ug5xGQbHsD8zuZzM/arcgis/rest/services/';
 const CAMDEN = 'https://services3.arcgis.com/feUM6sTOP0Mfde8s/ArcGIS/rest/services/';
 
 /** A county's part of the City of Warner Robins' parcels. */
@@ -215,4 +221,26 @@ module.exports = severalLayers('ga-counties', [
     layer: 'https://services9.arcgis.com/x9uoDq5JB3OouaRv/arcgis/rest/services/Parcel_Regions_w_WinGAP/FeatureServer/0', read: { oid: 'FID' }, zones: () => censusZones('310', '317'), least: 3000,
     number: 'Parcel_No', id: 'Parcel_No', line: ['house_no', 'stdirect', 'street_nam', 'sttype'], unit: 'unit', acres: 'Deed_Acres', drawnAcres: 'Draw_Acres',
   }),
+  mapped({
+    fips: '13109', state: 'GA', name: 'Evans County', publisher: 'Evans County', dataset: 'parcels of February 2024',
+    layer: 'https://services6.arcgis.com/vgwS5Le2XfU2EPjI/arcgis/rest/services/Cloud_permitting_parcels/FeatureServer/0', read: { oid: 'FID', pageSize: 1000 }, zones: () => censusZones('304', '303'), least: 3000, slow: true,
+    number: 'PARCEL_NO', id: 'PARCEL_NO', line: ['HOUSE_NO', 'STDIRECT', 'STREET_NAM', 'STTYPE'], unit: 'UNIT', acres: 'TOTALACRES', drawnAcres: 'ACRES',
+  }),
+  mapped({
+    fips: '13207', state: 'GA', name: 'Monroe County', publisher: 'Monroe County and the Middle Georgia Regional Commission', dataset: 'parcels and 911 addresses',
+    layer: `${RIVER_VALLEY}MonroeCountyParcels_Jan2026/FeatureServer/15`, zones: () => censusZones('310', '312', '302'), least: 7500,
+    number: 'PARCELID', drawnAcres: 'Acres',
+    list: {
+      layer: `${RIVER_VALLEY}Monroe_County_Site_Address_Points_911/FeatureServer/0`, columns: ['HOUSE_NO', 'EXTENSION', 'STDIRECT', 'STREET_NAM', 'STTYPE', 'UNIT'], unit: (row) => row.UNIT,
+      line: (row) => [`${row.HOUSE_NO > 0 ? row.HOUSE_NO : ''}${/^[A-Z]$/i.test(row.EXTENSION || '') ? row.EXTENSION : ''}`, row.STDIRECT, row.STREET_NAM, row.STTYPE].map((part) => String(part ?? '').trim()).filter(Boolean).join(' '),
+    },
+  }),
+  ...[['13099', 'Early County', 'Parcels', ['HOUSE_NO', 'STDIRECT', 'STREET_NAM', 'STTYPE'], 'Parcel_No', 2500], ['13087', 'Decatur County', 'Parcels012924', ['ADDRESS_NU', 'STREET'], 'PARCEL_NUM', 7500]].map(([fips, name, layer, line, number, least]) => mapped({
+    fips, state: 'GA', name, publisher: `${name} and the Southwest Georgia Regional Commission`, dataset: 'parcels of January 2024',
+    layer: `https://services3.arcgis.com/aYlIod9kh71mtnDG/arcgis/rest/services/${layer}/FeatureServer/0`, read: { oid: 'FID' }, zones: () => censusZones('398', '317'), least, slow: true, number, id: number, line, acres: 'TOTAL_ACRE', drawnAcres: 'CALC_ACRES',
+  })),
+  ...[['13263', 'Talbot County', 'Parcels2025/FeatureServer/2', 'July 2025', 2400], ['13061', 'Clay County', 'Clay_County_Parcels_10_23/FeatureServer/0', 'October 2023', 900]].map(([fips, name, layer, month, least]) => mapped({
+    fips, state: 'GA', name, publisher: `${name} and the River Valley Regional Commission`, dataset: `parcels of ${month}`,
+    layer: `${RIVER_VALLEY}${layer}`, read: { oid: 'FID' }, zones: () => censusZones('318', '310', '398', '319'), least, slow: true, number: 'Parcel_No', id: 'Parcel_No', line: ['house_no', 'stdirect', 'street_nam', 'sttype'], unit: 'unit', acres: 'Deed_Acres', drawnAcres: 'Draw_Acres',
+  })),
 ]);

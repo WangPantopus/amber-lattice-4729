@@ -10,6 +10,8 @@
 //   Dallas (West Des Moines, Waukee, Adel): the parcels on the county's own map server, with class, value, living area and stories, no terms stated
 //   Warren (Indianola, Norwalk, Carlisle): the county's parcels on its own map server, with class, value and the last sale, no terms stated (read December 23, 2026)
 //   Marshall (Marshalltown) and Jasper (Newton): the counties' own map servers, with class, and value in Marshall: only disclaimers (read December 23, 2026). Marshall also sells its parcels, with no words on their use
+//   Grundy (Grundy Center): the county's "public cadastral parcel layer", with class (read December 23, 2026)
+//   Chickasaw (New Hampton): the county's parcels as the City of New Hampton posts them, no terms stated, with lot measured on the map (read December 23, 2026)
 // Address and lot in all of them, and value in Cerro Gordo, Van Buren, Black Hawk, Dallas, Warren and Marshall. No year built, bedrooms or baths, size only in Dallas and sales only in Warren. The deed and contract holders' columns are never asked for.
 
 const path = require('node:path');
@@ -132,5 +134,18 @@ module.exports = severalLayers('ia-counties', [
     fips: '19099', state: 'IA', name: 'Jasper County', publisher: 'Jasper County', dataset: 'parcels',
     layer: 'https://gis.jasperia.org/arcgis/rest/services/Public/Parcels/MapServer/0', read: { pageSize: 1000, outlines: true }, zones: () => censusZones('502', '500', '501'), areas: '3418', least: 14100,
     number: 'ParcelID', line: 'FullSitus', acres: 'NetAcres', ...lettered('PropClass', 'NumOfDwell'),
+  }),
+  mapped({
+    fips: '19075', state: 'IA', name: 'Grundy County', publisher: 'Grundy County', dataset: 'parcels',
+    layer: 'https://services9.arcgis.com/OByJ3xhDbxAXgMbp/arcgis/rest/services/Parcels/FeatureServer/0', zones: () => censusZones('506', '504', '500'), areas: '3417', least: 4500,
+    number: 'PARCELID', line: 'ADDRESS', acres: 'CMSGROSSAC',
+    // "A" is farmland, "A, AD" a farm with a home on it, and "C, R" a business and a home.
+    kind: { columns: ['CLASS'], of: (row) => ({ R: ['property', null], 'A, AD': ['property', null], A: ['parcel', null], M: ['building', 'apartment'], 'C, R': ['building', null], '': ['property', null] }[String(row.CLASS ?? '').trim()] || ['other', null]) },
+    words: { columns: ['CLASS'], of: (row) => ({ R: 'Residential', 'A, AD': 'Farm with a home', A: 'Farmland', M: 'Apartments', C: 'Commercial', I: 'Industrial' }[String(row.CLASS ?? '').trim()] || null) },
+  }),
+  mapped({
+    fips: '19037', state: 'IA', name: 'Chickasaw County', publisher: 'Chickasaw County and the City of New Hampton', dataset: 'parcels',
+    layer: 'https://services6.arcgis.com/gTVQjOemHjQpAWul/arcgis/rest/services/Parcels/FeatureServer/0', read: { oid: 'FID' }, zones: () => censusZones('506', '521', '504'), areas: '3417', least: 4300,
+    number: 'ParcelNum', line: 'Situs',
   }),
 ]);

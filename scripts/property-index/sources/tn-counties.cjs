@@ -27,6 +27,7 @@ const DISTRICT = 'the Southeast Tennessee Development District';
 // names are in small letters. `old`: its assessments are from before 2024. `dash`: its addresses are "STREET-NUMBER".
 const COUNTIES = {
   47003: { name: 'Bedford', layer: 'services5.arcgis.com/stdeQLycoro1cFrh/arcgis/rest/services/ParcelsNEW/FeatureServer/0', oid: 'FID', least: 13000, old: true },
+  47007: { name: 'Bledsoe', and: DISTRICT, layer: `${SOUTHEAST}Parcels_Joined_3_7_25/FeatureServer/0`, oid: 'FID', read: 'export', least: 3500 },
   47009: { name: 'Blount', layer: 'services3.arcgis.com/NIOS5f3vobGvnGtD/arcgis/rest/services/BlountParcels/FeatureServer/0' },
   47015: { name: 'Cannon', and: 'the Upper Cumberland Development District', layer: 'services1.arcgis.com/EMZFDxQzNQloLbAf/arcgis/rest/services/Parcels_Cannon_CAMA/FeatureServer/0', oid: 'FID', read: 'plain', least: 4500, old: true },
   47031: { name: 'Coffee', and: 'the City of Manchester\u2019s water and sewer department', layer: 'services8.arcgis.com/zy33d4XAzkBSw7Ve/arcgis/rest/services/Coffee_County_Parcels/FeatureServer/0', oid: 'FID', read: 'export', least: 20000, parts: true },
@@ -286,6 +287,11 @@ const OTHERS = severalLayers('tn-counties', [
     kind: { columns: ['BldgTypeDesc', 'NoUnits', 'TotalCards', 'VacantLand'], of: montgomeryKind }, words: { columns: ['BldgTypeDesc'], of: (row, unit) => USES[montgomeryKind(row, unit)[1]] || null },
     // "Q": the county counts it as a market sale. Others are gifts, several parcels on one deed, or worse.
     sale: { price: { columns: ['SalesPrice', 'ReasonCode'], of: (row) => (row.ReasonCode === 'Q' ? money(row.SalesPrice) : null) }, date: 'SalesDate', good: { columns: ['ReasonCode', 'SaleType'], of: (row) => row.ReasonCode === 'Q' && row.SaleType === 'IMPROVED' } },
+  }),
+  mapped({
+    fips: '47159', state: 'TN', name: 'Smith County', publisher: 'Smith County and the Upper Cumberland Development District', dataset: 'parcels of September 2024',
+    layer: 'https://services1.arcgis.com/EMZFDxQzNQloLbAf/arcgis/rest/services/Smith_Parcels_240930/FeatureServer/0', read: { oid: 'FID' }, zones: () => censusZones('370', '385', '371'), least: 7000, slow: true,
+    number: 'Parcel_Num', id: 'Parcel_Num', line: numberLast('Address'), acres: 'Deed_Acres',
   }),
   // Hamblen (Morristown): the county's parcels as Morristown-Hamblen GIS posts them, only disclaimers (read December 23, 2026). Its one sale is of the land before it was built on, and its ZIP is the owner's: neither is asked for.
   mapped({

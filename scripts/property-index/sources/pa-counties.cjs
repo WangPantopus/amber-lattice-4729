@@ -14,6 +14,8 @@
 //     CC-BY-SA tag on its data site's own entry is what the site software writes there, and none of its data says it
 //   Bradford (Towanda, Sayre): the county's tax parcels, posted again under a new date now and then, with only disclaimers, and its address list as the state's clearinghouse gives it, with no constraint stated
 //     (read December 23, 2026), with lot and the last sale. The county also sells its data, with no words on its use
+//   Blair (Altoona, Hollidaysburg): the parcels on the county's own map server, as its public Parcel Viewer shows them, "as is" (read December 23, 2026), with living area, stories, the assessment of its base
+//     year, 2017, and the last sale. The county also sells its data ($1,442.89 at the most), with no words on its use. The clearinghouse's copy asks for an indemnity and isn't read
 //   Butler (Cranberry, Butler, Zelienople): the county's own map server, only disclaimers (read December 23, 2026). The county also sells its data, with no words on its use
 //   Clinton (Lock Haven, Mill Hall): the county's own map server, no terms stated (read December 23, 2026). The county also sells a subscription to its assessment pages, with no words on its use
 // Address, kind (Northumberland, Union, Butler), the assessment of each county's own base year (not Adams, Fulton or Lycoming), lot, and the last sale in Northumberland, Bedford, Adams, Union, Northampton, Butler and Clinton. Rooms only in Northampton, and year and size only there and in Bedford and Union. ZIPs come from the Census
@@ -65,6 +67,16 @@ const centreKind = (row, units) => {
 };
 
 let addresses = null;
+const BLAIR = { house: 'Single-family home', multi_unit: 'Two or three homes', mobile_home: 'Manufactured home', apartment: 'Apartments' };
+/** Blair's uses: 101 a one-family house, 102 and 103 two and three families, 108 a manufactured home. Its types: R, RT and T homes, A farms, RA apartments, V, L1 and L2 land. */
+function blairKind(row) {
+  const [use, type, lived] = [String(row.LAND_USE_CODE ?? '').trim(), String(row.PROPERTY_TYPE ?? '').trim(), Number(row.LIVING_AREA_SQFT) > 0];
+  if (type === 'RA') return ['building', 'apartment'];
+  if (lived && /^10[1238]$/.test(use)) return use === '101' ? ['property', 'house'] : use === '108' ? ['property', 'mobile_home'] : ['building', 'multi_unit'];
+  if (/^(?:R|RT|RO|T|A)$/.test(type)) return [lived ? 'property' : 'parcel', null];
+  return /^(?:V|L\d)$/.test(type) || !type ? ['parcel', null] : ['other', null];
+}
+
 module.exports = severalLayers('pa-counties', [
   {
     fips: '42027', state: 'PA', name: 'Centre County', publisher: 'Centre County', dataset: 'parcels with assessment data and address points',
@@ -215,5 +227,11 @@ module.exports = severalLayers('pa-counties', [
     number: 'parcel_id', id: 'taxrecordid', line: ['situsnumber', 'situsstreet'], assessed: 'totalvalue', land: 'landvalue', building: 'improvementvalue', acres: 'acresdeeded', sale: { price: 'saleprice', date: 'saledate' },
     kind: { columns: ['propertytype', 'improvementvalue'], of: (row) => (/^[CI]$/.test(String(row.propertytype ?? '').trim()) ? ['other', null] : [positive(row.improvementvalue) ? 'property' : 'parcel', null]) },
     words: { columns: ['propertytype', 'improvementvalue'], of: (row) => (row.propertytype === 'R' && !positive(row.improvementvalue) ? 'Vacant land' : { R: 'Residential', C: 'Commercial', I: 'Industrial' }[String(row.propertytype ?? '').trim()] || null) },
+  }),
+  mapped({
+    fips: '42013', state: 'PA', name: 'Blair County', publisher: 'Blair County', dataset: 'parcels',
+    layer: 'https://gis.blaircountypa.gov/server/rest/services/BCDES_CoWeb/MapServer/8', read: { outlines: true, pageSize: 1000 }, zones: () => censusZones('166', '168', '155', '159'), least: 45000,
+    number: 'PAR_NUM', id: 'PAR_NUM', line: 'SITUS_ADD', assessed: 'NEW_MV_TOTAL', land: 'NEW_MV_LAND', building: 'NEW_MV_BLDG', acres: 'DEED_AC', sqft: 'LIVING_AREA_SQFT', stories: { columns: ['NUMBER_OF_STORIES'], of: (row) => Number(row.NUMBER_OF_STORIES) || null },
+    sale: { price: 'SALE_PRICE', date: 'L_SALE_DATE' }, kind: { columns: ['LAND_USE_CODE', 'PROPERTY_TYPE', 'LIVING_AREA_SQFT'], of: blairKind }, words: { columns: ['LAND_USE_CODE', 'PROPERTY_TYPE', 'LIVING_AREA_SQFT'], of: (row, unit) => BLAIR[blairKind(row, unit)[1]] || null },
   }),
 ]);

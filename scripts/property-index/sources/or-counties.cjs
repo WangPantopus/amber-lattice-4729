@@ -9,6 +9,8 @@
 //   Morrow (Boardman, Heppner): the county's tax lots with the Assessor's facts, no terms stated. Year built, bedrooms, baths and the last sale
 //   Crook (Prineville): the county's open data tax lots and assessment tables, "free of charge", on its own map server (read December 23, 2026). Year built, living area, stories, bedrooms, baths, real market
 //     value and the last sale. The CC-BY-SA tag on its data site's own entry is what the site software writes there, and none of its data says it
+//   Lake (Lakeview): the county's tax lots on Harney County's account, as its own maps draw them, with class and lot (read December 23, 2026). The county also sells them, with no words on their use
+//   Grant (John Day): the county's tax lots of March 2023 and its addresses, on the same account, with lot (read December 23, 2026). The county also sells its data, with no words on its use
 //   Gilliam (Condon, Arlington): the county's tax lots on Harney County's account, as its own public map draws them, only disclaimers (read December 23, 2026), with year built
 //   Coos (Coos Bay, North Bend): the county's tax lots of February 2025 as the City of Coos Bay posts them, no terms stated on them or on the county's pages. Year built, bedrooms, baths and the last sale
 
@@ -22,6 +24,7 @@ const { parcelRecords } = require('../lib/parcel-addresses.cjs');
 const { addressesByParcel } = require('../lib/address-lists.cjs');
 
 const CURRY = 'CurryAssessmentRollExport_';
+const EASTERN = 'https://services3.arcgis.com/e3KSI9Py4B7m3xu6/arcgis/rest/services/';
 
 const classed = (code, year) => ({ columns: year ? [code, year] : [code], of: (row, unit) => oregonKind(row[code], unit, year ? row[year] > 0 : /[19]$/.test(String(row[code] || '').trim())) });
 /** The same where a building's year is often missing: bedrooms say it's lived in, and what it's worth that something stands there. */
@@ -137,9 +140,20 @@ module.exports = severalLayers('or-counties', [
   // A row is a building on the lot. Barns, sheds and grain bins aren't read, so a lot's first row is its home, or the lot alone.
   mapped({
     fips: '41021', state: 'OR', name: 'Gilliam County', publisher: 'Gilliam County', dataset: 'tax lots',
-    layer: 'https://services3.arcgis.com/e3KSI9Py4B7m3xu6/arcgis/rest/services/Gilliam01_TL/FeatureServer/6', read: { where: "STAT_CLASS_DESC IS NULL OR STAT_CLASS_DESC LIKE 'RES %' OR STAT_CLASS_DESC LIKE 'MS %' OR STAT_CLASS_DESC LIKE 'Commercial%'" },
+    layer: `${EASTERN}Gilliam01_TL/FeatureServer/6`, read: { where: "STAT_CLASS_DESC IS NULL OR STAT_CLASS_DESC LIKE 'RES %' OR STAT_CLASS_DESC LIKE 'MS %' OR STAT_CLASS_DESC LIKE 'Commercial%'" },
     zones: () => censusZones('978', '970'), least: 600, number: 'MapTaxlot', ...wholeAddress('SITUS', 'OR', ['CONDON', 'ARLINGTON', 'LONEROCK', 'LONE ROCK', 'OLEX', 'MIKKALO', 'BLALOCK']), acres: 'TaxlotAcre', drawnAcres: 'MapAcres', year: 'YEAR_BUILT',
     stories: { columns: ['STAT_CLASS_DESC'], of: (row) => ({ One: 1, Two: 2, 'One and': 1.5 }[/^RES (One and|One|Two)/i.exec(row.STAT_CLASS_DESC || '')?.[1]] || null) },
     kind: { columns: ['STAT_CLASS_DESC'], of: (row) => { const said = String(row.STAT_CLASS_DESC ?? ''); return /^RES /.test(said) ? ['property', 'house'] : /^MS /.test(said) ? ['property', 'mobile_home'] : /^Commercial/.test(said) ? ['other', null] : ['parcel', null]; } },
+  }),
+  mapped({
+    fips: '41037', state: 'OR', name: 'Lake County', publisher: 'Lake County', dataset: 'tax lots',
+    layer: `${EASTERN}Lake01_TL_Addresspoints/FeatureServer/1`, read: { pageSize: 1000 }, zones: () => censusZones('976', '977', '974', '978'), least: 3000,
+    number: 'MapTaxlot', line: 'siteAddNam', city: 'SiteAddCty', zip: 'SiteAddZip', acres: 'TaxlotAcre', drawnAcres: 'MapAcres', code: 'PrpClass', kind: classed('PrpClass'), words: said('PrpClass'),
+  }),
+  mapped({
+    fips: '41023', state: 'OR', name: 'Grant County', publisher: 'Grant County', dataset: 'tax lots and addresses',
+    layer: `${EASTERN}Grant01/FeatureServer/0`, read: { pageSize: 1000 }, zones: () => censusZones('978', '979', '977'), slow: true, least: 2300,
+    number: 'MapTaxlot', acres: 'TaxlotAcre', drawnAcres: 'MapAcres',
+    list: { layer: `${EASTERN}Grant03_address/FeatureServer/0`, columns: ['srcFullAdr', 'unit', 'postComm', 'zipCode'], line: (row) => row.srcFullAdr, unit: (row) => String(row.unit ?? '').replace(/^#\s*/, ''), city: (row) => row.postComm, zip: (row) => row.zipCode },
   }),
 ]);

@@ -4,7 +4,7 @@
 const path = require('node:path');
 const { homeRecord } = require('./one-layer.cjs');
 const { addressPoints, addressesByPlace } = require('./address-lists.cjs');
-const { parcelRecords } = require('./parcel-addresses.cjs');
+const { parcelRecords, homesFirst } = require('./parcel-addresses.cjs');
 const { word, positive } = require('./values.cjs');
 
 // The fact each column gives, for the dictionary.
@@ -51,7 +51,8 @@ function wholeAddress(column, state, towns = []) {
  *   letters    A letter after the house number is the home's ("123 A MAIN ST" is 123A), where the county's lines show it: others there share the number
  *   point      [longitude, latitude]: the columns that say where a parcel is, for a layer that gives no shapes
  *   list       { layer, columns, line, unit, city, zip, use, options }: the county's own address list, as addressPoints takes it, for parcels that give no address of their own. Each
- *              address goes to the parcel it stands on; `line` and `unit` above aren't given then
+ *              address goes to the parcel it stands on; `line` and `unit` above aren't given then. `use: (row) => 'home'` for an address people live at, where the list says, decides what
+ *              stands there
  */
 function mapped(county) {
   const { number, id, line, unit, city, zip, sale = {}, kind, shared, point, letters = false, list, ...rest } = county;
@@ -99,7 +100,11 @@ function mapped(county) {
         drawnAcres: pieces === 1 ? told.drawnAcres : null, drawnSqft: pieces === 1 ? told.drawnSqft : null, shared: Boolean(shared?.of(row)), aged,
         sale: sale.price && { price: read(row, sale.price), date: read(row, sale.date), month: read(row, sale.month), deed: sale.deed && read(row, sale.deed), words: [sale.words || []].flat().map((at) => read(row, at)), market: Boolean(sale.good?.of(row)) },
       };
-      return list ? parcelRecords(parcel, addresses.get(String(row[number]).trim()) || [], today) : homeRecord(parcel, today);
+      if (!list) return homeRecord(parcel, today);
+      const here = addresses.get(String(row[number]).trim()) || [];
+      if (!list.use) return parcelRecords(parcel, here, today);
+      const [homes, standing] = homesFirst(here);
+      return parcelRecords({ ...parcel, kind: () => standing }, homes, today);
     },
     facts: {
       ...Object.fromEntries(Object.entries(facts).map(([name, at]) => [/^(land|building)$/.test(name) ? `${type}_${FACTS[name]}` : FACTS[name], at.from || (columnsOf(at).length ? columnsOf(at) : 'its shape')])),
