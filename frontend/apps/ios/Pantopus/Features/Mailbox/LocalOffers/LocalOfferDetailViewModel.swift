@@ -50,12 +50,12 @@ final class LocalOfferDetailViewModel {
     /// 0 to 1 of the foreground time a read needs.
     private(set) var readProgress: Double = 0
     private(set) var readOutcome: ReadOutcome = .reading
-
     private(set) var qr: OfferQRResponse?
     /// The QR on screen can still be scanned. False once it ran out before a new one came: it is never shown as live then.
     private(set) var qrIsLive = false
     private(set) var isLoadingQR = false
     var showsQR = false
+    var open = LocalOfferOpenParts()
     private(set) var isClipping = false
     private(set) var isStopping = false
     /// Set once the business is stopped or the piece dismissed: the screen closes.

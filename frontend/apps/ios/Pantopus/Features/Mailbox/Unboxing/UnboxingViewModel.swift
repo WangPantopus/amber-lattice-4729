@@ -49,6 +49,10 @@ public final class UnboxingViewModel {
     private let isSeeded: Bool
     /// How far it is read: the Mail tab draws the page anew in each layout.
     let readingPlace = MailReadingPlace()
+    /// Where a condition photo comes from, and the camera or the library itself: open through a turn or a fold.
+    var showsPhotoSourcePicker = false
+    var showsCamera = false
+    var showsLibrary = false
     private let client: APIClient
     private let uploader: MultipartUploader
     private let onScanNext: @MainActor () -> Void

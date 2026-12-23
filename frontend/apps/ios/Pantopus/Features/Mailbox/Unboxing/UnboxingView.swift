@@ -33,9 +33,6 @@ import UIKit
 
 public struct UnboxingView: View {
     @State private var viewModel: UnboxingViewModel
-    @State private var showsPhotoSourcePicker = false
-    @State private var showsCamera = false
-    @State private var showsLibrary = false
     @State private var pickerItem: PhotosPickerItem?
     private let reduceMotionOverride: Bool?
     private let onBack: @MainActor () -> Void
@@ -100,25 +97,25 @@ public struct UnboxingView: View {
         .pantopusAnimation(.componentState, value: viewModel.toast)
         .confirmationDialog(
             "Add a condition photo",
-            isPresented: $showsPhotoSourcePicker,
+            isPresented: $viewModel.showsPhotoSourcePicker,
             titleVisibility: .visible
         ) {
             if UIImagePickerController.isSourceTypeAvailable(.camera) {
-                Button("Take photo") { showsCamera = true }
+                Button("Take photo") { viewModel.showsCamera = true }
                     .accessibilityIdentifier("unboxing_photo_camera")
             }
-            Button("Choose from library") { showsLibrary = true }
+            Button("Choose from library") { viewModel.showsLibrary = true }
                 .accessibilityIdentifier("unboxing_photo_library")
             Button("Cancel", role: .cancel) {}
         }
-        .fullScreenCover(isPresented: $showsCamera) {
-            SystemCameraPicker(isPresented: $showsCamera) { image in
+        .fullScreenCover(isPresented: $viewModel.showsCamera) {
+            SystemCameraPicker(isPresented: $viewModel.showsCamera) { image in
                 guard let data = image.jpegData(compressionQuality: 0.85) else { return }
                 Task { await viewModel.capture(photo: data) }
             }
             .ignoresSafeArea()
         }
-        .photosPicker(isPresented: $showsLibrary, selection: $pickerItem, matching: .images)
+        .photosPicker(isPresented: $viewModel.showsLibrary, selection: $pickerItem, matching: .images)
         .onChange(of: pickerItem) { _, item in
             guard let item else { return }
             Task {
@@ -147,7 +144,7 @@ public struct UnboxingView: View {
         if viewModel.mailId == nil {
             viewModel.capture()
         } else {
-            showsPhotoSourcePicker = true
+            viewModel.showsPhotoSourcePicker = true
         }
     }
 

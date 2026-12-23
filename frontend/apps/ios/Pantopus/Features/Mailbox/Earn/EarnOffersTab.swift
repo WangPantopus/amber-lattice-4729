@@ -15,6 +15,8 @@ struct EarnOffersTab: View {
     let viewModel: EarnOffersViewModel
     /// How many offers lie side by side, for the arrow keys.
     @State private var across = 1
+    /// The code's alert is up. The code itself stays with the model until one of its buttons puts it away.
+    @State private var showsCode = false
 
     var body: some View {
         ZStack(alignment: .bottom) {
@@ -30,13 +32,16 @@ struct EarnOffersTab: View {
         }
         .background(Theme.Color.appBg)
         .task { await viewModel.loadIfNeeded() }
+        .onChange(of: viewModel.revealedCode?.id) { _, id in showsCode = id != nil }
+        // Drawn anew with a code open (the Duo turned): up again once the page before has put its own away.
+        .task {
+            guard viewModel.revealedCode != nil else { return }
+            try? await Task.sleep(for: .milliseconds(600))
+            showsCode = viewModel.revealedCode != nil
+        }
         .alert(
             "Offer code",
-            isPresented: Binding(
-                get: { viewModel.revealedCode != nil },
-                // Its buttons put it away. Turning the Duo draws this page anew, and that took the code away too.
-                set: { _ in }
-            ),
+            isPresented: $showsCode,
             presenting: viewModel.revealedCode
         ) { revealed in
             if let code = revealed.code {

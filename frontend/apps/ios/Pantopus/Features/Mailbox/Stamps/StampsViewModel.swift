@@ -40,6 +40,8 @@ public enum StampsSeed: Sendable, Hashable {
 @MainActor
 public final class StampsViewModel {
     public private(set) var state: StampsState = .loading
+    /// The stamp books' sheet: open through a turn or a fold.
+    var showsStampBooks = false
     /// Which half of the screen is on show — RN's header toggle.
     public private(set) var mode: StampsViewMode = .stamps
     /// Live stamp collection (`GET /p3/stamps`).

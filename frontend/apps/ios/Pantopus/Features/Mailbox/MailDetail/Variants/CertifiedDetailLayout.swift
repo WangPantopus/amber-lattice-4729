@@ -19,6 +19,16 @@ import SwiftUI
 
 // swiftlint:disable file_length type_body_length multiple_closures_with_trailing_closure
 
+/// What is open over a certified letter. Its model keeps it: the Mail tab draws the page anew when the iPad or the Duo is
+/// turned, and "Sign for delivery" came up again after "Review first".
+@Observable
+@MainActor
+final class CertifiedOpen {
+    var asksToSign = false
+    var didAskToSign = false
+    var showsTerms = false
+}
+
 @MainActor
 struct CertifiedDetailLayout: View {
     /// Beside the Mailbox the list is the way back (`mailPieceShowsBack`).
@@ -50,9 +60,12 @@ struct CertifiedDetailLayout: View {
     var proofSaved: Bool = false
     /// `true` while the proof fetch is in flight.
     var proofInFlight: Bool = false
-    @State private var showsConfirmGate = false
-    @State private var didAutoPresentConfirmGate = false
-    @State private var showsTermsSheet = false
+    /// The page's model keeps what is open over it (nil: this page alone, as in a snapshot).
+    var keptOpen: CertifiedOpen?
+    @State private var ownOpen = CertifiedOpen()
+    private var open: CertifiedOpen {
+        keptOpen ?? ownOpen
+    }
 
     var body: some View {
         MailItemDetailShell(
@@ -74,27 +87,27 @@ struct CertifiedDetailLayout: View {
             actions: { actionsRow }
         )
         .onAppear {
-            guard !didAutoPresentConfirmGate, shouldShowConfirmGate else { return }
-            didAutoPresentConfirmGate = true
-            showsConfirmGate = true
+            guard !open.didAskToSign, shouldShowConfirmGate else { return }
+            open.didAskToSign = true
+            open.asksToSign = true
         }
-        .sheet(isPresented: $showsConfirmGate) {
+        .sheet(isPresented: Bindable(open).asksToSign) {
             CertifiedConfirmGate(
                 senderName: content.senderDisplayName,
                 referenceNumber: certified.referenceNumber,
                 deadlineLabel: certified.acknowledgeBy.flatMap(formatDeadline),
                 isSigning: ackInFlight,
-                onReviewFirst: { showsConfirmGate = false },
+                onReviewFirst: { open.asksToSign = false },
                 onSign: {
-                    showsConfirmGate = false
+                    open.asksToSign = false
                     onAcknowledge()
                 }
             )
         }
-        .sheet(isPresented: $showsTermsSheet) {
+        .sheet(isPresented: Bindable(open).showsTerms) {
             if let termsURL = certified.termsURL {
                 CertifiedTermsSheet(termsURL: termsURL) {
-                    showsTermsSheet = false
+                    open.showsTerms = false
                 }
             }
         }
@@ -308,7 +321,7 @@ struct CertifiedDetailLayout: View {
 
     private var termsSummaryAction: (@MainActor () -> Void)? {
         guard certified.termsURL != nil else { return nil }
-        return { showsTermsSheet = true }
+        return { open.showsTerms = true }
     }
 
     /// Until the backend surfaces carrier metadata on the V1 detail, we
@@ -387,7 +400,7 @@ struct CertifiedDetailLayout: View {
 
     private func handleAcknowledgeTap() {
         if shouldShowConfirmGate {
-            showsConfirmGate = true
+            open.asksToSign = true
         } else {
             onAcknowledge()
         }

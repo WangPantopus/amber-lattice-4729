@@ -15,7 +15,6 @@ struct MailReplyPage: View {
     let onClose: () -> Void
 
     @State private var reportsSender = false
-    @State private var confirmsBlock = false
     @State private var blockInFlight = false
     @State private var note: String?
 
@@ -49,7 +48,7 @@ struct MailReplyPage: View {
             } message: {
                 Text("It's gone from your mailbox. You can bring it back for 30 days.")
             }
-            .confirmationDialog("Block \(first)?", isPresented: $confirmsBlock, titleVisibility: .visible) {
+            .confirmationDialog("Block \(first)?", isPresented: Bindable(viewModel).confirmsReplyBlock, titleVisibility: .visible) {
                 Button("Block", role: .destructive) { Task { await block() } }
                     .accessibilityIdentifier("cardJoinedBlockConfirm")
                 Button("Cancel", role: .cancel) {}
@@ -95,7 +94,9 @@ struct MailReplyPage: View {
         })
         if senderPersonId != nil {
             items.append(CardTableMenuItem(title: "Report this card", identifier: "cardJoinedMenuReport") { reportsSender = true })
-            items.append(CardTableMenuItem(title: "Block \(first)", identifier: "cardJoinedMenuBlock") { confirmsBlock = true })
+            items.append(CardTableMenuItem(title: "Block \(first)", identifier: "cardJoinedMenuBlock") {
+                viewModel.confirmsReplyBlock = true
+            })
         }
         return items
     }
