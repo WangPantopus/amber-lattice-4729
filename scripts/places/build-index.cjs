@@ -27,9 +27,9 @@ const { encodeGeohash } = require('../../backend/utils/geohash');
 const placesIndex = require('../../backend/services/plans/placesIndexFormat');
 
 const GEOFABRIK_INDEX = 'https://download.geofabrik.de/index-v1-nogeom.json';
-// A month's build asks Geofabrik for over an hour, and their server can refuse every connection for some minutes (it did
-// on 2026-12-23). curl's plain --retry doesn't count a refused connection as worth another try; this waits up to ten
-// minutes for any failure.
+// A month's build asks Geofabrik for over an hour, so one dropped or refused connection shouldn't end it: this waits up
+// to ten minutes for any failure (curl's plain --retry doesn't try a refused connection again). A machine Geofabrik
+// refuses altogether is places-index.yml's to change.
 const CURL = ['-fsSL', '--retry', '10', '--retry-delay', '60', '--retry-all-errors'];
 
 function parseArgs(argv) {
