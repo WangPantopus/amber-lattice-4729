@@ -13,6 +13,7 @@
 //   Quay (Tucumcari): the county's parcels, "for reference", with lot measured on the map (read December 23, 2026)
 //   San Miguel (Las Vegas): the Assessor's parcels of 2025 and the county's 911 addresses, with what stands at each, credited on the data sources page (read December 23, 2026). The address list has
 //     people's names and telephone numbers in it, which are never asked for
+//   Cibola (Grants, Milan) and Colfax (Raton, Angel Fire): the parcels each county's official public map draws, "as is", with full value (read December 23, 2026). Cibola calls its GIS data public domain
 //   Rio Arriba (Española, Chama): the Assessor's parcels of 2026, as its public map draws them, with lot (read December 23, 2026)
 
 const { severalLayers } = require('../lib/one-layer.cjs');
@@ -25,6 +26,17 @@ const sum = (...columns) => ({ columns, of: (row) => columns.reduce((total, name
 function streetOnly(row) {
   const [whole, town] = [row.GIS_Site_Address, `${row.SiteCity ?? ''} ${row.SiteZip ?? ''}`].map((text) => String(text ?? '').replace(/\s+/g, ' ').trim());
   return town && whole.toUpperCase().endsWith(` ${town.toUpperCase()}`) ? whole.slice(0, -town.length).trim() : whole;
+}
+
+// Two counties' official public maps, hosted for them by a company.
+const HOSTED = 'https://services.arcgis.com/4YineAQdtmx0tv46/arcgis/rest/services/';
+const CIBOLA = ['CLASSCD1_DESC', 'CLASSCD2_DESC', 'CLASSCD3_DESC', 'CLASSCD4_DESC', 'CLASSCD5_DESC'];
+/** "Residential Improvement" among a parcel's classes is a home, "Non-Residential Improvement" or a commercial building isn't, and land alone is land. */
+function cibola(row) {
+  const said = CIBOLA.map((name) => String(row[name] ?? '').trim()).filter(Boolean);
+  if (said.some((words) => /^(?:Residential|Mobile Home|Manufactured).*Improvement|^Single Family/i.test(words))) return ['property', null];
+  if (said.some((words) => /Improvement|Building|Improved/i.test(words))) return ['other', null];
+  return [said.length ? 'parcel' : 'property', null];
 }
 
 const LOS_ALAMOS = {
@@ -114,5 +126,18 @@ module.exports = severalLayers('nm-counties', [
     fips: '35037', state: 'NM', name: 'Quay County', publisher: 'Quay County', dataset: 'parcels',
     layer: 'https://services6.arcgis.com/wGmVYwBpZBpXLfsK/arcgis/rest/services/PARCEL_MAINT_ExportFeatures10_view/FeatureServer/0', zones: () => censusZones('884', '881', '883'), areas: '2257', least: 3500,
     number: 'UPC', line: 'Situs_Address',
+  }),
+  // A parcel's classes say what stands there, land and building each in one of five columns. Its address is sometimes only a number.
+  mapped({
+    fips: '35006', state: 'NM', name: 'Cibola County', publisher: 'Cibola County Assessor', dataset: 'parcels',
+    layer: `${HOSTED}ParcelPoly_CibolaNM/FeatureServer/0`, read: { oid: 'ObjectID' }, zones: () => censusZones('870', '873'), areas: '2259', least: 7700,
+    number: 'PARCELID', line: 'SiteAddress', city: 'LOCCITY', market: 'TotalCurrentValue', valueYear: 'TAXYEAR',
+    kind: { columns: CIBOLA, of: (row) => cibola(row) }, words: { columns: CIBOLA, of: (row) => ({ parcel: 'Vacant land' }[cibola(row)[0]] || (CIBOLA.some((name) => /^(?:Residential Improvement|Single Family)/i.test(row[name] || '')) ? 'Residential' : null)) },
+  }),
+  mapped({
+    fips: '35007', state: 'NM', name: 'Colfax County', publisher: 'Colfax County Assessor', dataset: 'parcels of May 2026',
+    layer: `${HOSTED}Parcel_Colfax/FeatureServer/0`, read: { oid: 'FID', where: "ACCOUNTNO <> ''" }, zones: () => censusZones('877', '875'), least: 5500,
+    number: 'ACCOUNTNO', line: { columns: ['STREETNO', 'DIRECTION', 'STREETNAME', 'DESIGNATIO', 'SUFFIX'], of: (row) => (Number(row.STREETNO) > 0 && row.STREETNAME ? [row.STREETNO, row.DIRECTION, row.STREETNAME, row.DESIGNATIO, row.SUFFIX].filter(Boolean).join(' ') : '') },
+    unit: 'UNITNUMBER', city: { columns: ['LOCCITY'], of: (row) => (/^RURAL$/i.test(row.LOCCITY || '') ? '' : row.LOCCITY) }, market: sum('LANDACT', 'IMPACT'), land: 'LANDACT', building: 'IMPACT', valueYear: 'TAXYEAR', acres: 'ACRES', drawnAcres: 'ACRE',
   }),
 ]);

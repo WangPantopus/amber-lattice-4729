@@ -10,6 +10,7 @@
 //   Gratiot (Alma, Ithaca): the county's parcels of 2024, address and lot, no terms stated
 //   Cass (Dowagiac), Newaygo (Fremont), Branch (Coldwater) and Benzie (Frankfort): the counties' parcels, Branch's on the City of Coldwater's account. Cass and Benzie also sell them, with no words on their use
 //   Lenawee (Adrian, Tecumseh): the county's public parcels, "made available as a public service", address and lot (read December 23, 2026)
+//   Lapeer: the parcels as the county's GIS office gave them to its road commission, no limit stated. The county also sells them, with no words on their use (read December 23, 2026)
 // Address, class, assessed value (half of market value by law) and lot. No year built, size, bedrooms or baths. Owner, mailing, taxable value and principal
 // residence columns are never asked for.
 
@@ -236,5 +237,16 @@ module.exports = severalLayers('mi-counties', [
       acres: row.ACREREC, drawnAcres: row.ACRECALC,
     }),
     facts: { lot_acres: ['ACREREC', 'ACRECALC'] },
+  }),
+  // The layer is called 2023's and its newest rows are of October 2024, so its values and sales are too old to show.
+  county('26087', 'Lapeer County', {
+    layer: ONLINE('services8.arcgis.com/n1QQsnAVBkeegRxs', 'Parcels_2023/FeatureServer/0'), dataset: 'parcels of October 2024',
+    columns: ['PID', 'Address', 'Apt', 'City', 'Zip', 'Class', 'MapAcres'],
+    read: { oid: 'FID' }, slow: true, asOf: () => '2024-10-23',
+    zones: () => censusZones('484', '480', '483', '487'),
+    least: 29000,
+    key: (row) => row.PID,
+    said: (row) => ({ number: row.PID, line: row.Address, unit: row.Apt, city: row.City, zip: row.Zip, code: row.Class, drawnAcres: row.MapAcres }),
+    facts: { lot_acres: 'MapAcres', county_use_code: 'Class' },
   }),
 ]);

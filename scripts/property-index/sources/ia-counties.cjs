@@ -121,7 +121,7 @@ module.exports = severalLayers('ia-counties', [
   }),
   mapped({
     fips: '19127', state: 'IA', name: 'Marshall County', publisher: 'Marshall County', dataset: 'parcels',
-    layer: 'https://gis.marshallcountyia.gov/arcgis/rest/services/WebParcels/MapServer/0', read: { oid: 'OBJECTID_12', pageSize: 1000, outlines: true }, zones: () => censusZones('501', '500', '506', '502'), least: 14500,
+    layer: 'https://gis.marshallcountyia.gov/arcgis/rest/services/WebParcels/MapServer/0', read: { oid: 'OBJECTID_12', pageSize: 1000, outlines: true }, zones: () => censusZones('501', '500', '506', '502'), homeLots: 20000, least: 14500,
     number: 'parcel_number', line: 'property_address', ...townLine('property_csz'), acres: 'gross_acres', market: 'assessed_value',
     kind: { columns: ['property_class'], of: (row) => {
       const said = String(row.property_class ?? '').trim();
