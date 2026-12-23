@@ -47,16 +47,20 @@ final class CardPageModel: NSObject {
     }
 
     /// The page keeps the links of the cards made here, the keys that take them back and a card half written, and nothing
-    /// else holds them. Each account on this phone has its own, which stays when it signs out.
+    /// else holds them. Each account on this phone has its own, until it signs out (`signedOut`).
     private static func storage(_ account: String?) -> WKWebsiteDataStore {
         account.flatMap(UUID.init(uuidString:)).map(WKWebsiteDataStore.init(forIdentifier:)) ?? .nonPersistent()
     }
 
-    /// With the account itself, what its cards' pages kept goes too.
-    static func forget(account: String) async {
-        HolidayCardDoors.shared.noteCardsMade(0, account: account)
-        guard let id = UUID(uuidString: account) else { return }
-        try? await WKWebsiteDataStore.remove(forIdentifier: id)
+    /// Signing out removes what Pantopus saved on this phone, and with it all the account's card pages kept. The question
+    /// before it says what that means for cards already made (`SignOutWords`).
+    static func signedOut(_ account: String?) {
+        guard let account, HolidayCardDoors.shared.forgetCardPages(account: account), let id = UUID(uuidString: account) else { return }
+        Task {
+            // Emptied first: a page that is still closing holds on to the store itself.
+            let kept = WKWebsiteDataStore(forIdentifier: id)
+            await kept.removeData(ofTypes: WKWebsiteDataStore.allWebsiteDataTypes(), modifiedSince: .distantPast)
+        }
     }
 
     private func makeWebView() -> WKWebView {

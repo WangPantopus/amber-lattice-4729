@@ -39,7 +39,7 @@ December 23, 2026. The founder asked that anyone who comes for one card gets str
 
 - **Ways in:** four stamps in Mail under the Christmas cards, each straight to its card, with "See all"; a search for a card ("birthday card for my sister"), in "Order, book & shop" and across Pantopus; and Pantopus AI's buttons.
 - **A tap** on Christmas opens the app's own card screens. Every other card opens its page from the website inside the app, under the app's own bar: written, sealed, shared and taken back there exactly as on pantopus.com. So a new occasion reaches the app the day it is on the website.
-- **Cards you made here,** at the end of the sheet, brings back the links. Only that phone has them. Each account on a phone has its own, they stay when it signs out, and they go when the account is deleted.
+- **Cards you made here,** at the end of the sheet, brings back the links. Only that phone has them. They go when the account signs out or is deleted, as everything Pantopus saved on the phone does: the cards keep working, but can't be taken back any more. The question before signing out says so to someone who made one.
 - With large type the stamps stand three or two across instead of four.
 
 The menu's row and the + button are unchanged; both need the founder's yes.

@@ -145,6 +145,15 @@ final class HolidayCardDoors {
         if noted == account, cardsMade != count { cardsMade = count }
     }
 
+    /// Signed out: the count goes. False for an account that never opened a card's page, which has nothing else to forget.
+    func forgetCardPages(account gone: String) -> Bool {
+        let key = Self.madeKey(gone)
+        guard defaults.object(forKey: key) != nil else { return false }
+        defaults.removeObject(forKey: key)
+        if gone == account, cardsMade != 0 { cardsMade = 0 }
+        return true
+    }
+
     /// Puts the side menu's row away until next Christmas's cards.
     func hideMenuRow() {
         defaults.set(season, forKey: Self.hiddenSeasonKey)
