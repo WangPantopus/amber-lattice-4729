@@ -58,8 +58,8 @@ Old addresses keep working: `/app/invoices` (and its `?view=`), `/app/orders`, `
 ## Today and Pulse
 
 - **🔍 · + · 💬** top right on Today and today's Pulse. 🔍 opens **Order, book & shop** (next section). **+** opens
-  **Create or ask**: Post to Pulse · Post a Moment · Start a Plan · Find help or quotes (each only while its feature is
-  on), and "Posting for <Business>? Switch to Business" for owners.
+  **Create or ask**: Post to Pulse · Post a Moment · Start a Plan · Send a card (the founder, December 23) · Find help or
+  quotes (each only while its feature is on), and "Posting for <Business>? Switch to Business" for owners.
 - **Today, At home:** a quick strip under the house (Ask Pantopus · Order & Book · Pay · Post), then Needs you, above the
   hours: ready orders, bills, waiting quotes, today's appointments and, for a business's team, new orders come first, and
   the reminders it already had follow. "Nothing needs you today." is said only once everything has answered, never while it

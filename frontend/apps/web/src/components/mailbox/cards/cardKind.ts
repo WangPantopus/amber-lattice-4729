@@ -41,8 +41,11 @@ export const cardStrip = (card: Stripped): string | null => card?.strip || null;
 
 /** The cream linen envelope, where the read names it. */
 export const isCreamCard = (card: Enveloped): boolean => card?.envelope === 'cream';
-/** What the names of its envelope's pictures begin with: 'cream-', a valentine's 'blush-', or nothing for the red one. */
-export const envelopeArt = (card: Enveloped): '' | 'cream-' | 'blush-' => (card?.envelope === 'cream' ? 'cream-' : card?.envelope === 'blush' ? 'blush-' : '');
+/** The envelopes that aren't the red one, by what the server calls them: a valentine's is 'blush', a sympathy card's 'mist'. */
+const ENVELOPES = ['cream', 'blush', 'mist'] as const;
+/** What the names of its envelope's pictures begin with ('cream-'), or nothing for the red one. */
+export type EnvelopeArt = '' | `${(typeof ENVELOPES)[number]}-`;
+export const envelopeArt = (card: Enveloped): EnvelopeArt => { const own = ENVELOPES.find((name) => name === card?.envelope); return own ? `${own}-` : ''; };
 
 /** The read's own fields for a card of a kind, or with a strip, to hand on with the card; nothing for a card without. */
 export function kindFields<K extends string, E extends string>(

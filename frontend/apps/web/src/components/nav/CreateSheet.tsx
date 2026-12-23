@@ -3,22 +3,24 @@
 import { useCallback, useEffect, useState } from 'react';
 import dynamic from 'next/dynamic';
 import { usePathname, useRouter } from 'next/navigation';
-import { ArrowLeft, CalendarPlus, Camera, ChevronRight, Megaphone, Sparkles, Store, X, type LucideIcon } from 'lucide-react';
+import { ArrowLeft, CalendarPlus, Camera, ChevronRight, Mail, Megaphone, Sparkles, Store, X, type LucideIcon } from 'lucide-react';
 import BottomSheet from '@/components/ui/BottomSheet';
 import { openFeedComposer, openPulseStudio } from '@/lib/feedComposerEvents';
 import { useMomentsAccess } from '@/components/moments/useMomentsAccess';
 import { useReinventedOn } from '@/components/reinvented/pulse/useReinventedOn';
 import { useFeatureFlagState } from '@/hooks/useFeatureFlag';
 import { useDispatchOn } from '@/lib/dispatch';
+import { useCardSheet } from '@/components/mailbox/cards/cardDoors';
 import { doorwayHref } from '@/lib/doorway';
 import { pickBusiness, useMyBusinessList } from './ownerBusinesses';
 
 const WhatDoYouNeed = dynamic(() => import('@/components/dispatch/WhatDoYouNeed'), { ssr: false });
 
-// "Create or ask" (navigation simplification, spec 2.1): one sheet with the four things a person can start, each only
+// "Create or ask" (navigation simplification, spec 2.1): one sheet with the things a person can start, each only
 // while its feature is on for them, opened by `+` on Today and Pulse, Today's "Post" pill and the menu's "Post or ask".
 // Every tile opens a flow that already exists: the Pulse composer, the Moment composer (the new Pulse's Studio while
-// "Pulse, reinvented" is on), a new Plan, and "What do you need?" (the business search while dispatch is off).
+// "Pulse, reinvented" is on), a new Plan, a card for any occasion (founder, 2026-12-23: the sheet, /cards), and "What do you
+// need?" (the business search while dispatch is off).
 
 export const CREATE_SHEET_OPEN_EVENT = 'pantopus:create-sheet-open';
 
@@ -30,8 +32,9 @@ export function openCreateSheet(): void {
 
 function Tile({ icon: Icon, label, sub, tone, onClick, testId }: { icon: LucideIcon; label: string; sub: string; tone: string; onClick: () => void; testId: string }) {
   return (
+    // The last one of an odd number takes the whole row.
     <button type="button" onClick={onClick} data-testid={testId}
-      className="flex min-h-[7.5rem] flex-col items-start gap-1.5 rounded-2xl border border-app-border bg-app-surface p-4 text-left transition hover:border-primary-300 hover:bg-app-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-500">
+      className="flex min-h-[7.5rem] last:odd:col-span-2 last:odd:min-h-0 flex-col items-start gap-1.5 rounded-2xl border border-app-border bg-app-surface p-4 text-left transition hover:border-primary-300 hover:bg-app-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary-500">
       <span className={`flex h-9 w-9 items-center justify-center rounded-xl ${tone}`} aria-hidden><Icon className="h-5 w-5" /></span>
       <span className="text-sm font-semibold text-app-text">{label}</span>
       <span className="text-xs leading-snug text-app-text-secondary">{sub}</span>
@@ -46,6 +49,7 @@ function Sheet({ onClose }: { onClose: () => void }) {
   const reinventedOn = useReinventedOn(momentsOn);
   const plansOn = useFeatureFlagState('plans').enabled;
   const dispatchOn = useDispatchOn();
+  const cards = useCardSheet();
   const { list } = useMyBusinessList();
   const business = pickBusiness(list) ?? list[0] ?? null;
   const [asking, setAsking] = useState(false);
@@ -89,6 +93,7 @@ function Sheet({ onClose }: { onClose: () => void }) {
               <Tile icon={Megaphone} label="Post to Pulse" sub="Share a local update, alert, or question" tone="bg-primary-50 text-primary-700 dark:bg-primary-900/30 dark:text-primary-300" onClick={postToPulse} testId="create-post" />
               {momentsOn && <Tile icon={Camera} label="Post a Moment" sub="Share a live photo or short clip" tone="bg-teal-50 text-teal-700 dark:bg-teal-900/30 dark:text-teal-300" onClick={postMoment} testId="create-moment" />}
               {plansOn && <Tile icon={CalendarPlus} label="Start a Plan" sub="Invite people to a dinner, game, or event" tone="bg-amber-50 text-amber-700 dark:bg-amber-900/30 dark:text-amber-300" onClick={() => go('/app/plans/new')} testId="create-plan" />}
+              {cards && <Tile icon={Mail} label="Send a card" sub="A birthday, a thank-you, or your own words" tone="bg-rose-50 text-rose-700 dark:bg-rose-900/30 dark:text-rose-300" onClick={() => go('/cards')} testId="create-card" />}
               <Tile icon={Sparkles} label="Find help or quotes" sub={dispatchOn && !askGone ? 'Ask Pantopus to match local pros or helpers' : 'Search local pros and businesses'} tone="bg-violet-50 text-violet-700 dark:bg-violet-900/30 dark:text-violet-300" onClick={findHelp} testId="create-find-help" />
             </div>
             {business && (

@@ -105,6 +105,22 @@ const OCCASIONS = [
     ],
   },
   {
+    // For someone who has lost a person (founder, December 23, 2026). Quiet from end to end: paintings before drawings, no day to
+    // wait for, and nothing that asks its reader to answer.
+    kind: 'sympathy', slug: 'sympathy', name: 'sympathy card', plural: 'sympathy cards', envelope: 'mist',
+    entry: 'Send a sympathy card', subject: 'A sympathy card', replySubject: 'A reply to a sympathy card',
+    strip: 'WITH SYMPATHY', year: null, tag: 'sympathy',
+    opens_on: null, closes_on: null, sealed_day: null, sealed_hour: MORNING, reply: null,
+    designs: [
+      { id: 'thank-you-23', caption: 'Thinking of you.' },
+      { id: 'christmas-2026-123', caption: 'I’m so sorry.' },
+      { id: 'thank-you-20', caption: 'With you, now and after.' },
+      { id: 'thank-you-15', caption: 'No need to answer.' },
+      { id: 'sympathy-02', caption: 'Supper’s on the step.', paper: '#f7f0e2', height: 1024, table: '#3b4c6e', mood: 'nostalgia' },
+      { id: 'sympathy-01', caption: 'A light for you tonight.', paper: '#f7f0e2', height: 1024, table: '#3b4c6e', mood: 'nostalgia' },
+    ],
+  },
+  {
     // Whatever has no card of its own, in its sender's words (founder, December 23, 2026). Its lines suit a hard day too.
     kind: 'any_occasion', slug: 'any-occasion', name: 'card', plural: 'cards for any occasion', envelope: 'cream',
     entry: 'Write a card for anything', subject: 'A card', replySubject: 'A reply to a card',

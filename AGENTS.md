@@ -103,6 +103,8 @@ PRs, screenshots and chat. Preserve unrelated local work.
   button for Order, book & shop.
   Older addresses, `?tab=` links and notifications keep opening the matching segment or tab. None of it is behind a
   switch.
+  On December 23 the founder put "Send a card" under `+` (Create or ask, and the new Pulse's own), and said a day's cards
+  come down when it's over, as Christmas cards do after December 31.
   On December 20 the founder also asked that every iOS screen use the big screens of the open iPhone Duo and of every
   iPad window, upright and sideways, "not the same as iPhone simply" (what was built:
   [docs/product/big-screens](docs/product/big-screens/README.md)). The open Duo turns both ways; iPhones and the closed

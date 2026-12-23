@@ -56,6 +56,11 @@ export function backOn(day: string, lead = 14): Date {
 }
 /** The month of that: "November". */
 export const backIn = (day: string, lead?: number): string => backOn(day, lead).toLocaleDateString('en-US', { month: 'long' });
+/** For one that can't be sent now: "Back in November"; '' for one without a day. */
+export function backWords(kind: Pick<SheetKind, 'days' | 'lead'>, today: string): string {
+  const next = nextDay(kind, today);
+  return next ? `Back in ${backIn(next.day, kind.lead)}` : '';
+}
 
 /** Letters alone: "Mother’s Day" and "mothers day" are one, "b-day" is "bday", and "quinceañera" is "quinceanera". */
 const plain = (text: string) => text.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/['’‘]/g, '').replace(/(^|[^a-z])([a-z])-(?=[a-z])/g, '$1$2').replace(/[^a-z0-9]+/g, ' ').trim();
@@ -204,11 +209,12 @@ export function findCards(sheet: CardSheetList, text: string, today: string, lim
   const theirs = { name: words, says: words, quiet: false };
   const top = scored[0];
   if (!top) return { kinds: [], person: personIn([]), own: theirs, ownFirst: true };
-  const person = personIn(top.words);
+  const { later } = top.entry;
+  // Someone has died: whoever is named may be the one who did ("my dad passed"), so nobody's name goes along.
+  const person = (top.entry.kind ?? later)?.mourns ? null : personIn(top.words);
   const likely = scored.filter(({ score }) => score >= top.score * 0.65);
   const kinds = likely.flatMap(({ entry }) => (entry.kind && entry.kind.kind !== 'any_occasion' ? [entry.kind] : []));
-  const { later } = top.entry;
-  // Someone has died: the card is offered, and no words with it. Whoever is named may be the one who did ("my dad passed").
+  // A hard day we have no words for: the card is offered, and none with it.
   if (later && !later.says) return { kinds, person: null, own: { name: later.name, says: '', quiet: true, kind: later.kind }, ownFirst: true };
   // It's known, only without a card of its own yet: its own words, unless they said more ("50th anniversary").
   if (later) return { kinds, person, own: { ...(top.full && !top.whole ? theirs : { name: later.name, says: later.says! }), quiet: Boolean(later.quiet), kind: later.kind }, ownFirst: true };

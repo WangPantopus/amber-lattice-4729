@@ -349,7 +349,7 @@ export default function GuestCardMaker({ design, table, year, mailedOn, words, a
             <div className={styles.names}>
               <label className={styles.composeField}>
                 <span className={styles.composeLabel}>To</span>
-                <input type="text" value={to} maxLength={NAME_MAX} autoComplete="off" placeholder="Mom" className={styles.composeInput}
+                <input type="text" value={to} maxLength={NAME_MAX} autoComplete="off" placeholder={day?.toWhom ?? 'Mom'} className={styles.composeInput}
                   onChange={(event) => { requestId.current = null; setTo(event.target.value); }} data-testid="guestCardTo" />
               </label>
               <label className={styles.composeField}>

@@ -20,7 +20,7 @@ import type { CardEnvelope, CardKind, CardPhoto, CardSignature, CardVoice, CardT
 import CardPrint, { useCardMediaUrl, type PrintSource } from './CardPrint';
 import { PhotoFrontContext, type PhotoFront } from './PhotoCardFront';
 import { usePhotoStyles } from './photoStyles';
-import { CardStripContext, cardKindName, cardKindTitle, cardStrip, envelopeArt } from './cardKind';
+import { CardStripContext, cardKindName, cardKindTitle, cardStrip, envelopeArt, type EnvelopeArt } from './cardKind';
 import { occasionWords } from './cardOccasions';
 import CardGreeting, { spokenLength } from './CardGreeting';
 import { PaperBack, PaperFront, PaperLeaf, useNoteLeaves } from './CardPaper';
@@ -30,21 +30,19 @@ import styles from './CardTable.module.css';
 
 const art = (name: string) => `${TABLE_ART}${name}`;
 const PEN = `${cardPen.style.fontFamily}, ui-serif, Georgia, serif`;
-const WAX_WHOLE = art('wax-gold.webp');
-const WAX_CRACKED = art('wax-gold-cracked.webp');
-// A letter (design plan Part 10): the same envelope made in cream, with a red seal, on a slate cloth.
-const LETTER_WAX_WHOLE = art('wax-red.webp');
-const LETTER_WAX_CRACKED = art('wax-red-cracked.webp');
+/** The seal on each envelope: gold on the red one, red on the cream (a letter's too) and the blush, slate on a sympathy card's. */
+const WAX: Record<EnvelopeArt, string> = { '': 'wax-gold', 'cream-': 'wax-red', 'blush-': 'wax-red', 'mist-': 'wax-slate' };
 const LETTER_STAMP = art('stamp-peak.webp');
 // Everything the envelope is made of: it waits for these and the card's picture before it arrives.
 const ALL_ART = ['env-front.webp', 'env-pocket.webp', 'env-flap-out.webp', 'env-flap-in.webp', 'env-inside.webp', 'env-flap-gold.webp',
   'env-pocket-shadow.webp', 'env-flap-shadow.webp', 'wax-gold.webp', 'wax-gold-cracked.webp', 'postmark-blank.webp', 'table-cloth.webp',
   'light.webp', 'grain.png', 'paper.webp'].map(art);
+/** The same with another envelope's paper and seal. */
+const tableArt = (set: EnvelopeArt) => ALL_ART.map((src) => src.replace(/\/(env-|wax-gold)([^/]*)$/, (_, part: string, rest: string) => (part === 'env-' ? `/${set}env-${rest}` : `/${WAX[set]}${rest}`)));
 
 /** Fetches the table's pictures ahead, for the envelope this card names; a slow connection holds nobody up for more than 4 seconds. */
 export function preloadTable(envelope: string | null | undefined, picture: string | null = null): Promise<unknown> {
-  const set = envelopeArt({ envelope });
-  const all = [...ALL_ART.map((src) => (set ? src.replace(/\/env-([^/]*)$/, `/${set}env-$1`) : src)), ...(picture ? [cardTrimmedPicture(picture)] : [])];
+  const all = [...tableArt(envelopeArt({ envelope })), ...(picture ? [cardTrimmedPicture(picture)] : [])];
   const ready = Promise.all(all.map((src) => { const image = new Image(); image.src = src; return image.decode().catch(() => {}); }));
   return Promise.race([ready, new Promise((late) => { window.setTimeout(late, 4000); })]);
 }
@@ -393,14 +391,14 @@ export default function CardTable({
   // A long note runs onto a second leaf on a table that can be turned (Part 9); the sealing moment keeps one side.
   const leavesOn = !isLetter && !card.sealed && !sendMoment;
   const leaves = useNoteLeaves(leavesOn ? note : '', card.number, leavesOn);
-  // The envelope's pictures: the cream set for a letter, and for a card whose read names it (`envelope`: cream, or a
-  // valentine's blush), with the letter's red wax and inks.
+  // The envelope's pictures: the cream set for a letter, and for a card whose read names it (`envelope`: cream, a
+  // valentine's blush, a sympathy card's mist), with the letter's inks.
   const envelopeSet = isLetter ? 'cream-' : envelopeArt(card);
   const cream = envelopeSet !== '';
   const kindTitle = cardKindTitle(card);
   const envArt = (name: string) => art(`${envelopeSet}${name}`);
-  const waxWhole = cream ? LETTER_WAX_WHOLE : WAX_WHOLE;
-  const waxCracked = cream ? LETTER_WAX_CRACKED : WAX_CRACKED;
+  const waxWhole = art(`${WAX[envelopeSet]}.webp`);
+  const waxCracked = art(`${WAX[envelopeSet]}-cracked.webp`);
   // A card for another day (cardOccasions) has a stamp and a postmark of its own.
   const dayArt = occasionWords(card.kind)?.art ?? null;
   const stampSrc = isLetter ? LETTER_STAMP : dayArt ? art(dayArt.stamp) : cardStampFile(card.number, card.design, card.mood);
@@ -495,9 +493,7 @@ export default function CardTable({
     stage.dataset.loading = '1';
     engine.restart(false);
     (stage.querySelector('[data-el="lFront"]') as HTMLElement).style.visibility = 'hidden';
-    const pictures = isLetter
-      ? [...ALL_ART.map((src) => src.replace(/\/(env-|wax-gold)([^/]*)$/, (_, a: string, b: string) => (a === 'env-' ? `/cream-env-${b}` : `/wax-red${b}`))), stampSrc]
-      : [...ALL_ART.map((src) => (envelopeSet ? src.replace(/\/env-([^/]*)$/, `/${envelopeSet}env-$1`) : src)), ...(card.design ? [cardTrimmedPicture(card.design)] : []), stampSrc, postmarkSrc];
+    const pictures = [...tableArt(envelopeSet), stampSrc, ...(isLetter ? [] : [...(card.design ? [cardTrimmedPicture(card.design)] : []), postmarkSrc])];
     const ready = pictures.map((src) => {
       const image = new Image();
       image.src = src;
@@ -806,6 +802,7 @@ export default function CardTable({
         data-send={sendMoment ? '1' : undefined}
         data-mood={isLetter ? 'letter' : mood}
         data-envelope={cream && !isLetter ? 'cream' : undefined}
+        data-seal={envelopeSet === 'mist-' ? 'slate' : undefined}
         data-over={over || undefined}
         data-loading="1"
         style={{ backgroundColor: tableEdge(card.table) }}

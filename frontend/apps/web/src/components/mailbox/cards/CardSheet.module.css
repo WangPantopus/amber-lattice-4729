@@ -77,6 +77,8 @@
 .also .stamp { width: 3.5rem; }
 .also b { display: block; font: 400 1.0625rem/1.25 var(--serif); overflow-wrap: anywhere; }
 .also > span:last-child > span { display: block; margin-top: 0.125rem; font-size: 0.875rem; line-height: 1.35; color: var(--cream-soft); }
+/* A hard day's card, while there are few: apart from the glad ones, on the grey "With care" has. */
+.calm { border: 0; background: rgba(118, 126, 142, 0.14); }
 
 .after { display: flex; flex-direction: column; gap: 1.25rem; max-width: 30rem; margin: 1.5rem auto 0; padding-bottom: max(2rem, env(safe-area-inset-bottom, 0px)); }
 .credit { margin: 1rem 0 0; font-size: 0.78125rem; line-height: 1.4; text-align: center; color: var(--cream-faint); }
@@ -105,6 +107,7 @@
   .more h2 { text-align: center; }
   .more .grid { display: flex; flex-wrap: wrap; justify-content: center; gap: 0.875rem 0.5rem; }
   .more li { width: 6.75rem; }
+  .calm { width: fit-content; margin-left: auto; margin-right: auto; padding-right: 1.25rem; }
   .grid { grid-template-columns: repeat(8, minmax(0, 1fr)); }
   .tile b { font-size: 0.875rem; }
   .tile > span:last-child:not(.stamp) { font-size: 0.8125rem; }

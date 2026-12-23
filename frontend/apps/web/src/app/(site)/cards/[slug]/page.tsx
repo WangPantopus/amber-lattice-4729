@@ -61,7 +61,7 @@ async function pictureAsked(occasion: PublicOccasion, searchParams: CardPageProp
 }
 
 /** The occasions' pages. One leads to all the cards while those are switched off, so a link to it is never a dead end. */
-const OCCASION_PAGES = new Set(['birthday', 'thank-you', 'weve-moved', 'any-occasion', 'new-year', 'valentines-day']);
+const OCCASION_PAGES = new Set(['birthday', 'thank-you', 'weve-moved', 'any-occasion', 'sympathy', 'new-year', 'valentines-day']);
 
 /** Its row on the sheet, for the day it comes round next while its cards can't be sent. */
 async function awayKind(kind: string) {
