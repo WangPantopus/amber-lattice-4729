@@ -16,11 +16,11 @@ import app.pantopus.android.data.api.models.businesses.CatalogItemPhotoDto
 import app.pantopus.android.data.api.net.NetworkResult
 import app.pantopus.android.data.api.net.safeApiCall
 import app.pantopus.android.data.api.services.BusinessCatalogApi
-import javax.inject.Inject
-import javax.inject.Singleton
 import okhttp3.MediaType.Companion.toMediaTypeOrNull
 import okhttp3.MultipartBody
 import okhttp3.RequestBody.Companion.toRequestBody
+import javax.inject.Inject
+import javax.inject.Singleton
 
 /**
  * Wraps the owner catalog CRUD endpoints in the [NetworkResult] taxonomy.
