@@ -182,6 +182,9 @@ export default function CreateListingModal({
       setSelectedType(b.listingType);
       if (b.listingType === 'vehicle_sale' || b.listingType === 'vehicle_rent') {
         setCategory('vehicles');
+      } else if (b.category === 'food_baked_goods' && LISTING_TYPE_TEMPLATES[b.listingType].layer !== 'goods') {
+        // As when the type is picked by hand: no category picker shows for it, so food would stay unseen
+        setCategory('other');
       }
       setLocationMode(LOCATION_MODE_DEFAULTS[b.listingType] || 'meetup');
     } else {

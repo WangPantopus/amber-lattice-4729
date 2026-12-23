@@ -364,9 +364,10 @@ final class ListingComposeWizardViewModel: WizardModel {
 
     func setCategory(_ category: ListingComposeCategory) {
         // A kind of item the new category doesn't offer goes with the old one, so none is sent unseen. Rentals keep
-        // theirs: a tool to rent out is still a tool.
-        if category != form.category, category != .rentals, let kind = itemKind, !category.itemKinds.contains(kind) {
-            form.backendCategory = nil
+        // theirs, a tool to rent out is still a tool, but nothing rented out is Free Stuff.
+        if category != form.category, let kind = itemKind {
+            let keepsKind = category == .rentals ? kind != .freeStuff : category.itemKinds.contains(kind)
+            if !keepsKind { form.backendCategory = nil }
         }
         form.category = category
         // Category implies price kind for Free and clears stale condition

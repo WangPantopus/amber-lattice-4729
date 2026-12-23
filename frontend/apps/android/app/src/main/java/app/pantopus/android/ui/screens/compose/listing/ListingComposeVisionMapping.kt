@@ -20,10 +20,14 @@ internal object ListingComposeVisionMapping {
         category: ListingComposeCategory,
     ): ListingComposeFormState {
         // A kind of item the new category doesn't offer goes with the old one, so none is sent unseen. Rentals keep
-        // theirs: a tool to rent out is still a tool.
+        // theirs, a tool to rent out is still a tool, but nothing rented out is Free Stuff.
         val kind = form.itemKind
         val keepsKind =
-            category == form.category || category == ListingComposeCategory.Rentals || kind == null || kind in category.itemKinds
+            when {
+                category == form.category || kind == null -> true
+                category == ListingComposeCategory.Rentals -> kind != ListingCategory.FreeStuff
+                else -> kind in category.itemKinds
+            }
         var next = form.copy(category = category, backendCategory = form.backendCategory.takeIf { keepsKind })
         // Category implies price kind for Free; clear stale state when switching out of Free.
         if (category == ListingComposeCategory.Free) {
