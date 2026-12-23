@@ -186,7 +186,7 @@ module.exports = severalLayers('pa-counties', [
     layer: async () => { const { url, date } = await newestService('https://services8.arcgis.com/bSNrOyyLV2jNLiBS/arcgis/rest/services', (name) => /^TaxParcels(\d\d)(\d\d)(\d{4})$/.exec(name)?.slice(1).join('-').replace(/^(\d\d)-(\d\d)-(\d{4})$/, '$3-$1-$2')); return { url: `${url}/1`, date }; },
     asOf: (about, posted) => posted,
     columns: ['ParcelJoin', 'ACREAGE', 'PRICE', 'SALEDATE', 'Instrument'],
-    least: 15000,
+    least: 28000,
     before: async (work) => {
       addresses = await addressesByParcel(path.join(work, 'pa-counties', '42015', 'addresses.jsonl.gz'), 'https://mapservices.pasda.psu.edu/server/rest/services/pasda/BradfordCounty/MapServer/0', {
         // A parcel number under 10 has lost its first zero.

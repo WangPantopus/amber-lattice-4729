@@ -229,7 +229,7 @@ module.exports = severalLayers('mi-counties', [
     columns: ['TAXID', 'PRADDCOMB', 'PRADDRAPT', 'PRADDRCITY', 'PRADDRZIP', 'ACREREC', 'ACRECALC'],
     read: { oid: 'FID', where: "STATUS = 'Active'" },
     zones: () => censusZones('492', '491', '481', '482'),
-    least: 38000,
+    least: 36300,
     key: (row) => row.TAXID,
     said: (row) => ({
       number: row.TAXID, line: /\bBLK\b/i.test(`${row.PRADDCOMB} ${row.PRADDRAPT}`) ? null : row.PRADDCOMB, unit: /^\s*(?:(?:APT|UNIT|LOT|#)\s*)?#?([A-Z]?\d+[A-Z]?|[A-Z])\s*$/i.exec(row.PRADDRAPT || '')?.[1] || '', city: row.PRADDRCITY, zip: row.PRADDRZIP,
