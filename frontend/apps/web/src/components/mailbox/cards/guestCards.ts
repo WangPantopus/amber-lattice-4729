@@ -88,6 +88,15 @@ export function cardToHere(): string {
   try { return window.sessionStorage.getItem(TO_KEY) ?? ''; } catch { return ''; }
 }
 
+/** What the next card for any occasion is for, in their words, until it's sealed (this tab only): never in an address, which is kept and shared. */
+const WORDS_KEY = 'pantopus:card-next-words';
+export function rememberCardWords(words: string): void {
+  try { window.sessionStorage.setItem(WORDS_KEY, words.slice(0, 40)); } catch { /* storage off: they type it */ }
+}
+export function cardWordsHere(): string {
+  try { return window.sessionStorage.getItem(WORDS_KEY) ?? ''; } catch { return ''; }
+}
+
 /** The link as people read it, without "https://". */
 export const plainLink = (link: string) => link.replace(/^https?:\/\//, '');
 

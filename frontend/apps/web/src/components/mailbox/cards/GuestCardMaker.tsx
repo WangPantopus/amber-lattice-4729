@@ -25,7 +25,7 @@ import { CardStripContext, envelopeArt } from './cardKind';
 import { dayFromHere, nextBirthday, occasionShareWords, occasionWords } from './cardOccasions';
 import { readPublicCardDraft, savePublicCardDraft } from './cardDraft';
 import {
-  cardToHere, cardsMadeHere, forgetMadeCard, forgetMadeCards, handOn, keepFromName, keepMadeCard, lastFromName, markHandedOn, onMadeCardsChange, plainLink, rememberCardTo, type MadeCard,
+  cardToHere, cardWordsHere, cardsMadeHere, forgetMadeCard, forgetMadeCards, handOn, keepFromName, keepMadeCard, lastFromName, markHandedOn, onMadeCardsChange, plainLink, rememberCardTo, type MadeCard,
 } from './guestCards';
 import { downloadIcs } from '@/components/hub/around-you/calendar';
 import type { PublicOccasion } from '@/lib/publicShare';
@@ -60,7 +60,7 @@ const shareWords = (card: MadeCard) =>
 /** A new address as it's typed: up to five short lines (the server checks it again). */
 const ADDRESS_MAX = 240;
 
-export default function GuestCardMaker({ design, table, year, mailedOn, words, after, onPreview, begin = 0, occasion = null, beforeDay = false, own = null }: {
+export default function GuestCardMaker({ design, table, year, mailedOn, words, after, onPreview, begin = 0, occasion = null, beforeDay = false, own = null, ownWords = '', onDone }: {
   design: PublicDesign;
   /** The card as the table draws it (its cloth, strip and envelope). */
   table: TableCard;
@@ -80,10 +80,14 @@ export default function GuestCardMaker({ design, table, year, mailedOn, words, a
   beforeDay?: boolean;
   /** Its front is their own picture (the page draws it, PhotoFrontContext): the file goes with the card as it's sealed. */
   own?: Pick<PhotoCardMade, 'file' | 'frame' | 'caption'> | null;
+  /** What a card for any occasion is for, in their words (the page asks; `design` has them as its line). */
+  ownWords?: string;
+  /** Its card is sealed and put away: the page starts clean too. */
+  onDone?: () => void;
 }) {
   const thanks = design.kind === 'thank_you';
   const day = occasionWords(occasion?.kind);
-  const strip = occasion ? occasion.strip : thanks ? 'THANK YOU' : null;
+  const strip = table.strip ?? null;
   // One draft for all of an occasion's pictures, so choosing another keeps what was written.
   const draftKey = occasion ? `occasion-${occasion.kind}` : design.id;
   // Before its day comes here (the server decides again as the card is made), or a day of its sender's choosing.
@@ -119,7 +123,9 @@ export default function GuestCardMaker({ design, table, year, mailedOn, words, a
   const noteStyle = writingStyle(useNoteFit(note));
 
   useEffect(() => {
-    const draft = readPublicCardDraft(draftKey);
+    const kept = readPublicCardDraft(draftKey);
+    // What it's for was said again since, and differently: that is another card, so the note kept for the last one stays out of it.
+    const draft = kept?.words && cardWordsHere() && kept.words !== cardWordsHere().trim() ? null : kept;
     if (draft) setNote(clip(draft.message, NOTE_MAX));
     if (draft?.address) setAddress(draft.address);
     setTo(draft?.toName || cardToHere());
@@ -127,10 +133,10 @@ export default function GuestCardMaker({ design, table, year, mailedOn, words, a
   }, [draftKey]);
   // Kept on this device as it's written, so leaving the page (or the app the link opened in) doesn't lose it.
   useEffect(() => {
-    if (writing && !made) savePublicCardDraft({ designId: draftKey, message: note, toName: to, address });
-  }, [writing, made, draftKey, note, to, address]);
-  // Another picture is another card to the server, whatever the words.
-  useEffect(() => { requestId.current = null; }, [design.id, own]);
+    if (writing && !made) savePublicCardDraft({ designId: draftKey, message: note, toName: to, address, words: ownWords });
+  }, [writing, made, draftKey, note, to, address, ownWords]);
+  // Another picture, or what it's for, is another card to the server, whatever the note.
+  useEffect(() => { requestId.current = null; }, [design.id, own, ownWords]);
 
   // For counting: the day it's for. Nothing of what they wrote.
   const counting: Record<string, string> = occasion ? { occasion: occasion.kind } : {};
@@ -197,6 +203,7 @@ export default function GuestCardMaker({ design, table, year, mailedOn, words, a
         ...(occasion ? { occasion: occasion.kind, seal: seals } : {}),
         ...(picksDay && sealedTo ? { opens_day: sealedTo } : {}),
         ...(occasion?.address && address.trim() ? { new_address: address } : {}),
+        ...(occasion?.own_words && ownWords.trim() ? { own_words: ownWords.trim() } : {}),
         ...(own ? { front: { frame: own.frame, caption: own.caption || null } } : {}),
       }, own?.file);
       const card: MadeCard = { id: answer.card.id, link: answer.link, keep: answer.keep, design: design.id, to: to.trim(), at: Date.now(),
@@ -360,7 +367,7 @@ export default function GuestCardMaker({ design, table, year, mailedOn, words, a
                 </label>
                 {picksDay && sealWanted ? (
                   <label className={styles.dayRow}>
-                    <span>Their birthday</span>
+                    <span>{day.seal.pick}</span>
                     <span className={styles.dayBox} data-empty={!chosen || undefined}>
                       <input ref={dayBox} type="date" value={chosen} min={dayFromHere(1)} max={dayFromHere(picksDay)} aria-invalid={problem?.field === 'day' || undefined} className={styles.composeInput}
                         onChange={(event) => { requestId.current = null; setProblem(null); setChosen(event.target.value); }} data-testid="guestCardDay" />
@@ -414,7 +421,7 @@ export default function GuestCardMaker({ design, table, year, mailedOn, words, a
           toName={who || 'Someone special'}
           improved
           closeLabel={made ? 'Done' : 'Back to writing'}
-          onClose={() => { setSealing(false); if (made) { setMade(null); setWriting(false); setNote(''); setTo(''); setAddress(''); setChosen(''); setSignature(null); requestId.current = null; } }}
+          onClose={() => { setSealing(false); if (made) { setMade(null); setWriting(false); setNote(''); setTo(''); setAddress(''); setChosen(''); setSignature(null); requestId.current = null; onDone?.(); } }}
           sendMoment={{
             firstName: who || 'whoever opens your link',
             onSeal: send,

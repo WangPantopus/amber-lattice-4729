@@ -15,7 +15,7 @@
 
 import { createContext, useContext, type CSSProperties, type ReactNode } from 'react';
 import type { CardFrame } from '@pantopus/api';
-import { PAPER_SERIF, postmarkDay, postmarkYear } from './cardArt';
+import { handLineSize, PAPER_SERIF, postmarkDay, postmarkYear } from './cardArt';
 import { cardHand } from './cardFont';
 import { CardStripContext } from './cardKind';
 import paper from './CardPaper.module.css';
@@ -107,7 +107,7 @@ export default function PhotoCardFront({
   const box = photoBox(frame, front.aspect);
   const text = (caption || '').trim();
   const hand = frame === 'heirloom';
-  const captionSize = hand ? Math.min(4.8, 70 / Math.max(1, text.length * 0.53)) : Math.min(4.2, 82 / Math.max(1, text.length * 0.55));
+  const captionSize = hand ? handLineSize(text) : Math.min(4.2, 82 / Math.max(1, text.length * 0.55));
   const day = postmarkDay(mailedOn || new Date().toISOString());
   const boxStyle: CSSProperties = { left: `${box.left}cqw`, top: `${box.top}cqw`, width: `${box.width}cqw`, height: `${box.height}cqw` };
   const inBox = front.crop ?? (front.covered ? (

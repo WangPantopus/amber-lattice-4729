@@ -41,9 +41,9 @@ export type OccasionWords = {
   art: { stamp: string; postmark: string; snow?: boolean };
   /**
    * Sealed until its day, or until the day its sender chooses: what the switch says, on and off, what the envelope is
-   * stamped, and when it opens, mid-sentence. `day` is that day ("2027-02-14").
+   * stamped, and when it opens, mid-sentence. `day` is that day ("2027-02-14"). `pick`: what the day they choose is called.
    */
-  seal?: { label: string; line: string; off: string; stamp: (day: string) => string; opens: (day: string) => string };
+  seal?: { label: string; line: string; off: string; stamp: (day: string) => string; opens: (day: string) => string; pick?: string };
   /** What a card's link is shared with, in place of "I made you a {name}:"; `address`: the new address is on it. */
   share?: (address: boolean) => string;
   /** What its reader does to open it: on the button, and in a hint over it. */
@@ -57,7 +57,7 @@ export type OccasionWords = {
 };
 
 /** The colour at the edges of each kind's own page, which the browser's bars take: a street at night, a dark room, a porch at dusk, the table. */
-const PAGE_COLORS: Record<string, string> = { new_year: '#0b1030', birthday: '#241019', moved: '#3a444a', valentines: '#2e161a', thanks: '#281b10' };
+const PAGE_COLORS: Record<string, string> = { new_year: '#0b1030', birthday: '#241019', moved: '#3a444a', valentines: '#2e161a', thanks: '#281b10', any_occasion: '#1b2233' };
 export const dayColor = (kind: string): string => PAGE_COLORS[kind] ?? '#171e2d';
 /** The hour a sealed one opens: midnight for New Year, 7 a.m. for any other (the server's cardOccasions `sealed_hour`). */
 export const cardOpensHour = (kind: string): number => (kind === 'new_year' ? 0 : 7);
@@ -169,6 +169,7 @@ const BIRTHDAY: OccasionWords = {
     off: 'They can open it as soon as you send it.',
     stamp: (day) => `Do not open\nuntil ${monthDay(day)}`,
     opens: (day) => `on ${longDay(day)}`,
+    pick: 'Their birthday',
   },
   open: { button: 'Blow out the candle', hint: 'Make a wish.' },
   cheer: (to) => (to ? `Happy birthday, ${to}!` : 'Happy birthday!'),
@@ -224,7 +225,40 @@ const MOVED: OccasionWords = {
   ],
 };
 
-const WORDS: Record<string, OccasionWords> = { new_year: NEW_YEAR, valentines: VALENTINES, birthday: BIRTHDAY, thanks: THANKS, moved: MOVED };
+/** Whatever has no card of its own, named by its sender (December 23, 2026). It opens plainly, since it may be for a hard day. */
+const ANY_OCCASION: OccasionWords = {
+  after: {
+    pageTitle: 'Make your own card online for any occasion, free | Pantopus',
+    shareTitle: 'A card for any occasion, in your own words',
+    description: 'Good luck, a new job, a quinceañera: say what it’s for, write on the back and send its link, or print it at home. Free, with no account.',
+    heading: 'A card for any occasion',
+    lead: 'Say what it’s for, and your words go under the picture.',
+    opens: 'As soon as they tap the link you send, or at 7 a.m. on a day you choose, where they are. Until then its page shows who it’s from, and nobody can read it.',
+  },
+  label: 'Something else',
+  picture: { url: '/holiday-cards/share/any-occasion-link.jpg', alt: 'An envelope with a pencil stamp, beside a blue front door with a note taped to it' },
+  bandPicture: 'any-occasion-01',
+  openers: ['I heard about ', 'I’ve been thinking about ', 'I wanted you to know ', 'I’m so glad you '],
+  sample: { note: 'I heard you got the keys to the shop. I’ll be first in line on Saturday, with flowers and an empty stomach.', from: 'Clara' },
+  art: { stamp: 'stamp-pencil.webp', postmark: ANY_POSTMARK },
+  seal: {
+    label: 'Keep it shut until a day you choose',
+    line: 'It opens at 7 a.m. that morning, by the clock where they are.',
+    off: 'They can open it as soon as you send it.',
+    stamp: (day) => `Do not open\nuntil ${monthDay(day)}`,
+    opens: (day) => `on ${longDay(day)}`,
+    pick: 'The day it opens',
+  },
+  open: { button: 'Open your card' },
+  back: (first) => `Write back to ${first}`,
+  questions: [
+    free('a card'),
+    { q: 'What can I write it for?', a: 'Anything with no card of its own here: good luck, a new job, a quinceañera, an adoption day. Your words, up to 40 letters, go under the picture in handwriting. They see them once they open it.' },
+    { q: 'When does it open?', a: null }, { q: 'How do I send it?', a: SEND }, NEEDS, WHO, PRINT, LASTS,
+  ],
+};
+
+const WORDS: Record<string, OccasionWords> = { new_year: NEW_YEAR, valentines: VALENTINES, birthday: BIRTHDAY, thanks: THANKS, moved: MOVED, any_occasion: ANY_OCCASION };
 
 /** This build's words for a kind of card, or null when it has none. */
 export const occasionWords = (kind: string | null | undefined): OccasionWords | null => (kind && WORDS[kind]) || null;

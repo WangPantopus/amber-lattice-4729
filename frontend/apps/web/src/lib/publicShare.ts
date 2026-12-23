@@ -120,6 +120,8 @@ export type PublicCardDesigns = {
 export type PublicOccasion = {
   kind: string; slug: string; name: string; plural: string; entry: string; envelope: CardEnvelope | null; year: number; strip: string;
   opens_on: string | null; closes_on: string | null; sealed_day: string | null; sealed_hour?: number; pick_days?: number; address?: boolean; open: boolean;
+  /** Its sender may say what it's for, in this many letters at most: written under the picture in place of its line. */
+  own_words?: number;
   designs: { id: string; number: number | null; caption: string; paper: string; table: string;
     mood?: 'reverence' | 'santa' | 'nostalgia' | null; credit?: string | null }[];
   /** Its front can also be the sender's own picture: the design it is then, and how one is framed. Absent while it can't. */

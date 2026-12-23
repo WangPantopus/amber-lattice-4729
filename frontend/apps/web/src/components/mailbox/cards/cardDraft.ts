@@ -125,21 +125,24 @@ export type PublicCardDraft = {
   toName: string;
   /** "We've moved": the new address typed so far. */
   address?: string;
+  /** A card for any occasion: what it's for, in their words. */
+  words?: string;
   savedAt: number;
 };
 
 /** Keep a note started on a public /cards/<slug> page across sign-up, email verification in a new tab, sign-in, or returning to the card. */
-export function savePublicCardDraft(draft: { designId: string; message: string; toName?: string; address?: string }): void {
+export function savePublicCardDraft(draft: { designId: string; message: string; toName?: string; address?: string; words?: string }): void {
   try {
     const designId = draft.designId.trim();
     const message = draft.message.slice(0, 500);
     const toName = (draft.toName ?? '').trim().replace(/\s+/g, ' ').slice(0, 40);
     const address = (draft.address ?? '').slice(0, 400);
+    const words = (draft.words ?? '').trim().slice(0, 40);
     if (!designId || (!message.trim() && !toName && !address.trim())) {
       localStorage.removeItem(PUBLIC_KEY);
       return;
     }
-    localStorage.setItem(PUBLIC_KEY, JSON.stringify({ v: 1, designId, message, toName, ...(address.trim() ? { address } : {}), savedAt: Date.now() }));
+    localStorage.setItem(PUBLIC_KEY, JSON.stringify({ v: 1, designId, message, toName, ...(address.trim() ? { address } : {}), ...(words ? { words } : {}), savedAt: Date.now() }));
   } catch { /* storage unavailable */ }
 }
 
@@ -149,7 +152,7 @@ export function readPublicCardDraft(designId: string): PublicCardDraft | null {
     const raw = JSON.parse(localStorage.getItem(PUBLIC_KEY) || 'null') as PublicCardDraft | null;
     if (!raw || raw.v !== 1 || raw.designId !== designId || !Number.isFinite(raw.savedAt) || Date.now() - raw.savedAt > PUBLIC_TTL) return null;
     if (!isText(raw.message, 500) || !isText(raw.toName ?? '', 40)) return null;
-    return { ...raw, toName: raw.toName ?? '', address: isText(raw.address, 400) ? raw.address : '' };
+    return { ...raw, toName: raw.toName ?? '', address: isText(raw.address, 400) ? raw.address : '', words: isText(raw.words, 40) ? raw.words : '' };
   } catch {
     return null;
   }

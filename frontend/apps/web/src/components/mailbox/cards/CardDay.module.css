@@ -116,7 +116,7 @@
 /* ---- An envelope: its front, or a valentine's back ---- */
 .letter { position: relative; z-index: 2; display: block; width: var(--stage); aspect-ratio: 1200 / 1392; transform: rotate(-2.5deg); filter: drop-shadow(3px 10px 14px rgba(20, 6, 8, 0.55)); }
 .letter > img { position: absolute; inset: 0; height: 100%; }
-.day[data-kind='thanks'], .day[data-kind='waiting'] { --stage: min(72vw, 40dvh, 23rem); }
+.day[data-plain], .day[data-kind='waiting'] { --stage: min(72vw, 40dvh, 23rem); }
 .paper { position: absolute; inset: 0; display: block; }
 .wobble { animation: wobble 0.5s ease; }
 @keyframes wobble { 0%, 100% { transform: none; } 20% { transform: rotate(-2.6deg) translateX(-1%); } 45% { transform: rotate(2.2deg) translateX(1%); } 70% { transform: rotate(-1.2deg); } }
@@ -128,7 +128,7 @@
 .addressee { left: 12%; top: 46%; line-height: 1.1; color: #1b2a5c; transform: rotate(-1.6deg); }
 .front[data-envelope='red'] .sender, .front[data-envelope='red'] .addressee { color: #fbeed2; }
 .mark { left: 50%; top: 77%; transform: translate(-50%, -50%) rotate(-6deg); padding: 0.4em 0.75em; border: 0.16em double #a5352b; border-radius: 0.3em; color: #a5352b; font: 700 calc(var(--stage) * 0.043) / 1.22 var(--serif); letter-spacing: 0.09em; text-align: center; text-transform: uppercase; white-space: pre; }
-.day[data-kind='thanks']:not([data-moment='still']) .letter { animation: lift 0.42s ease both; }
+.day[data-plain]:not([data-moment='still']) .letter { animation: lift 0.42s ease both; }
 @keyframes lift { to { transform: rotate(0) translateY(-3%) scale(1.05); } }
 
 /* The kiss: pressed and held, it warms, and the flap comes up. */

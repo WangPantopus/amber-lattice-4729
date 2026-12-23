@@ -5,7 +5,7 @@
 // on the site, because Facebook reads them from the page.
 // ============================================================
 
-import { cardStampFile, firstNameOf, isVerseReference, PAPER_SERIF, postmarkDay, postmarkYear, TABLE_ART, tableTint, cardTrimmedPicture } from './cardArt';
+import { cardStampFile, firstNameOf, isVerseReference, PAPER_SERIF, postmarkDay, postmarkYear, TABLE_ART, tableTint, cardTrimmedPicture, handLineSize } from './cardArt';
 import { postmarksSvgString } from './TravelPostmarks';
 import { cardHand, cardPen } from './cardFont';
 import { cardStrip, isCreamCard, stripFooter } from './cardKind';
@@ -289,7 +289,7 @@ function photoFront(ctx: Ctx, details: ShareDetails, art: Art, width: number, x:
 
     const text = (line || '').trim();
     const hand = frame === 'heirloom';
-    const size = u * (hand ? Math.min(4.8, 70 / Math.max(1, text.length * 0.53)) : Math.min(4.2, 82 / Math.max(1, text.length * 0.55)));
+    const size = u * (hand ? handLineSize(text) : Math.min(4.2, 82 / Math.max(1, text.length * 0.55)));
     ctx.fillStyle = ink.caption;
     ctx.font = hand ? `${size}px ${HAND}` : `italic ${size}px ${SERIF}`;
     const textTop = u * { heirloom: 107.4, midnight: 105.6, arch: 103.4 }[frame];
@@ -320,7 +320,7 @@ function cardFront(ctx: Ctx, details: ShareDetails, art: Art, width: number, x: 
     ctx.strokeRect((u * 1.7) - 0.25, (u * 1.7) - 0.25, photoW + 0.5, photoH + 0.5);
 
     const caption = card.caption || '';
-    const size = u * Math.min(4.8, 70 / Math.max(1, caption.length * 0.53));
+    const size = u * handLineSize(caption);
     ctx.fillStyle = '#1d2b63';
     // A verse reference prints in the card's serif, italic, so the colon reads (design plan 1.12).
     ctx.font = isVerseReference(caption) ? `italic ${size}px ${SERIF}` : `${size}px ${HAND}`;

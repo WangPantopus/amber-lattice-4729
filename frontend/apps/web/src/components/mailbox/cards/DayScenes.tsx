@@ -13,8 +13,11 @@ import { occasionWords } from './cardOccasions';
 import styles from './CardDay.module.css';
 
 export type Moment = 'still' | 'playing' | 'done' | 'past';
-/** How long each takes before the card is on the table, in ms. */
-export const MOMENT_MS: Record<string, number> = { birthday: 2300, moved: 1750, valentines: 900, thanks: 420 };
+/** How long each takes before the card is on the table, in ms; any other is its envelope, lifted. */
+const MOMENT_MS: Record<string, number> = { birthday: 2300, moved: 1750, valentines: 900 };
+export const momentMs = (kind: string): number => MOMENT_MS[kind] ?? 420;
+/** Opened by a tap on its envelope and nothing else. */
+export const opensPlainly = (kind: string): boolean => !(kind in MOMENT_MS);
 /** A kiss held this long opens it. */
 const HOLD_MS = 850;
 

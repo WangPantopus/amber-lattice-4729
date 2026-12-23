@@ -10,7 +10,7 @@
 // ============================================================
 
 import { useContext, useEffect, useMemo, useState, type CSSProperties, type ReactNode } from 'react';
-import { cardTrimmedPicture, firstNameOf, isVerseReference, PAPER_SERIF, postmarkDay, postmarkYear, seededRandom } from './cardArt';
+import { cardTrimmedPicture, firstNameOf, handLineSize, isVerseReference, PAPER_SERIF, postmarkDay, postmarkYear, seededRandom } from './cardArt';
 import { cardHand, cardPen } from './cardFont';
 import { SignatureInk, drawableSignature } from './cardSignature';
 import type { CardSignature } from '@pantopus/api';
@@ -333,7 +333,7 @@ export function PaperFront({
   // A thank-you card (Wave 5): the page's strip, unless this front was given its own.
   const pageStrip = useContext(CardStripContext);
   const text = caption || '';
-  const captionSize = Math.min(4.8, 70 / Math.max(1, text.length * 0.53));
+  const captionSize = handLineSize(text);
   const day = postmarkDay(mailedOn || new Date().toISOString());
   if (photoFront && photoFront.design === design) {
     return (

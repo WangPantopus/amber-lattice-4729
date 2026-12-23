@@ -7,7 +7,7 @@
 // strip are the server's (lib/publicShare `occasions`); the words are cardOccasions'. And the stamps that lead here.
 // ============================================================
 
-import { useEffect, useRef, useState, type ComponentProps } from 'react';
+import { useEffect, useMemo, useRef, useState, type ComponentProps } from 'react';
 import Link from 'next/link';
 import { ImagePlus } from 'lucide-react';
 import * as api from '@pantopus/api';
@@ -21,6 +21,8 @@ import CardTable, { preloadTable, type TableCard } from './CardTable';
 import GuestCardMaker from './GuestCardMaker';
 import { FRAME_NAMES, PhotoFrontContext, type PhotoFront } from './PhotoCardFront';
 import PhotoCardStudio, { type PhotoCardMade } from './PhotoCardStudio';
+import { readPublicCardDraft } from './cardDraft';
+import { cardWordsHere, rememberCardWords } from './guestCards';
 import { Foot, TablePage, withRef } from './PublicCards';
 import styles from './PublicCards.module.css';
 
@@ -91,13 +93,22 @@ export function OccasionCardPage({ occasion, inviteCode, before: server, today }
   const [framing, setFraming] = useState<ComponentProps<typeof PhotoCardStudio>['initial']>(null);
   const chooser = useRef<HTMLInputElement>(null);
   useEffect(() => () => { if (own) URL.revokeObjectURL(own.url); }, [own]);
+  // A card for any occasion says what it's for, as they put it here or where they came from (rememberCardWords): the line
+  // under its picture, their own picture's too.
+  const [said, setSaid] = useState('');
+  useEffect(() => { if (occasion.own_words) setSaid(cardWordsHere() || readPublicCardDraft(`occasion-${occasion.kind}`)?.words || ''); }, [occasion.own_words, occasion.kind]);
+  const say = (text: string) => { setSaid(text); rememberCardWords(text); };
+  const line = occasion.own_words ? said.replace(/\s+/g, ' ').trim() : '';
+  // The same one until something of it changes: the maker takes another as another card.
+  const framed = useMemo(() => (own && occasion.own_words ? { ...own, caption: line } : own), [own, occasion.own_words, line]);
   const [sampleOpen, setSampleOpen] = useState(false);
   const [begin, setBegin] = useState(0);
   useEffect(() => { api.recordFunnelEvent('card_door_viewed', { page: 'occasion', occasion: occasion.kind }); }, [occasion.kind]);
   if (!words) return null;
-  const mine = photo && own && picked === photo.design ? own : null;
-  const design: OccasionDesign = mine && photo ? { id: photo.design, number: null, caption: mine.caption, paper: photo.paper, table: photo.table, mood: photo.mood }
+  const mine = photo && picked === photo.design ? framed : null;
+  const picture: OccasionDesign = mine && photo ? { id: photo.design, number: null, caption: mine.caption, paper: photo.paper, table: photo.table, mood: photo.mood }
     : occasion.designs.find((one) => one.id === picked) ?? occasion.designs[0];
+  const design = line ? { ...picture, caption: line } : picture;
   const front: PhotoFront | null = mine ? { design: design.id, frame: mine.frame, caption: mine.caption || null, aspect: mine.aspect, src: mine.url } : null;
   const table = tableCardOf(occasion, design);
   const day = dayWords(words, before);
@@ -108,6 +119,13 @@ export function OccasionCardPage({ occasion, inviteCode, before: server, today }
         <header className={styles.occasionHead}>
           <h1>{day.heading}</h1>
           <p>{day.lead}</p>
+          {occasion.own_words ? (
+            <label className={`${styles.composeField} ${styles.saidField}`}>
+              <span className={styles.composeLabel}>What’s it for?</span>
+              <input type="text" value={said} maxLength={occasion.own_words} autoComplete="off" enterKeyHint="done" placeholder="Good luck, new job, quinceañera…" className={styles.composeInput}
+                onChange={(event) => say(event.target.value)} onKeyDown={(event) => { if (event.key === 'Enter') event.currentTarget.blur(); }} data-testid="occasionOwnWords" />
+            </label>
+          ) : null}
           <fieldset className={styles.picker}>
             <legend className="sr-only">Pick a picture</legend>
             {photo && own ? (
@@ -136,6 +154,8 @@ export function OccasionCardPage({ occasion, inviteCode, before: server, today }
         <GuestCardMaker
           occasion={occasion}
           own={mine}
+          ownWords={said}
+          onDone={() => say('')}
           beforeDay={before}
           design={{ ...design, number: design.number ?? 0, slug: occasion.slug }}
           table={table}
@@ -175,9 +195,9 @@ export function OccasionCardPage({ occasion, inviteCode, before: server, today }
         </PhotoFrontContext.Provider>
       ) : null}
       {framing && photo ? (
-        <PhotoCardStudio key={`${framing.file.name}-${framing.file.lastModified}`} config={photo} year={occasion.year} strip={occasion.strip} title="Your picture on the front" action="Use this picture"
-          frameNames={FRAMES} initial={framing} onClose={() => setFraming(null)}
-          onUse={(made) => { setOwn({ ...made, url: URL.createObjectURL(made.file) }); setPicked(photo.design); setFraming(null); }} />
+        <PhotoCardStudio key={`${framing.file.name}-${framing.file.lastModified}`} config={occasion.own_words ? { ...photo, caption_limit: occasion.own_words } : photo} year={occasion.year} strip={occasion.strip} title="Your picture on the front" action="Use this picture"
+          frameNames={FRAMES} initial={line ? { ...framing, caption: line } : framing} onClose={() => setFraming(null)}
+          onUse={(made) => { setOwn({ ...made, url: URL.createObjectURL(made.file) }); setPicked(photo.design); setFraming(null); if (occasion.own_words) say(made.caption); }} />
       ) : null}
     </TablePage>
   );
