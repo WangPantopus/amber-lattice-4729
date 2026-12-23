@@ -11,11 +11,11 @@
 
 import Foundation
 
-struct CardSheetSearch: Sendable {
+struct CardSheetSearch {
     /// What a search found.
-    struct Found: Sendable, Equatable {
+    struct Found: Equatable {
         /// Who the words name: `said` as it's read back ("your sister", "Mom"), `name` when it can go on the envelope.
-        struct Person: Sendable, Equatable {
+        struct Person: Equatable {
             let said: String
             let name: String?
         }
@@ -23,7 +23,7 @@ struct CardSheetSearch: Sendable {
         /// The card for any occasion, for what has none of its own yet or isn't known here. `says` is what to write on
         /// it; empty for a hard day, where nobody's words are put on it for them. `quiet`: it begins with a quiet picture.
         /// `kind`: the occasion it stands in for, when it's one of ours.
-        struct Own: Sendable, Equatable {
+        struct Own: Equatable {
             var name = ""
             var says = ""
             var quiet = false
@@ -38,12 +38,12 @@ struct CardSheetSearch: Sendable {
         var ownFirst = false
     }
 
-    private struct Term: Sendable {
+    private struct Term {
         let words: [String]
         let isName: Bool
     }
 
-    private struct Entry: Sendable {
+    private struct Entry {
         let kind: CardSheetList.Kind?
         let later: CardSheetList.Later?
         let order: Int
@@ -55,7 +55,7 @@ struct CardSheetSearch: Sendable {
         }
     }
 
-    private struct Who: Sendable {
+    private struct Who {
         let row: CardSheetList.Person
         let words: Set<String>
         let names: Set<String>
@@ -96,7 +96,7 @@ struct CardSheetSearch: Sendable {
     init(_ sheet: CardSheetList) {
         self.sheet = sheet
         let filler = Set(Self.words(of: sheet.filler))
-        // A term's own small words don't have to be typed ("Fourth of July", "sorry for your loss").
+        /// A term's own small words don't have to be typed ("Fourth of July", "sorry for your loss").
         func term(_ text: String, isName: Bool = false) -> Term {
             let all = Self.words(of: text)
             let telling = all.filter { !filler.contains($0) }
@@ -160,7 +160,7 @@ extension CardSheetSearch {
         return .found(found)
     }
 
-    enum Asked: Sendable, Equatable {
+    enum Asked: Equatable {
         case found(Found)
         case any
     }

@@ -12,8 +12,8 @@
 import Foundation
 
 /// The body of `HolidayCardEndpoints.wanted`.
-struct CardWantedBody: Encodable, Sendable {
-    struct Meta: Encodable, Sendable {
+struct CardWantedBody: Encodable {
+    struct Meta: Encodable {
         let page: String
         let wanted: String
     }

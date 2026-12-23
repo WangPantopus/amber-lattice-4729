@@ -59,7 +59,7 @@ The menu's row and the + button are unchanged; both need the founder's yes.
 
 ## Privacy
 
-What someone types in the box is matched on their own device, on the website and in the app. The words aren't sent, logged, counted or put in an address.
+What someone types in the box is matched on their own device, on the website and in the apps. The words aren't sent, logged, counted or put in an address.
 
 When a search ends on an occasion with no card of its own, one thing is counted: which of our forty occasions it was, or "something we don't list". It is sent without the visitor's number, so it says what is missing and not who missed it.
 
