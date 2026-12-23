@@ -67,10 +67,10 @@ class AccountDeviceData
         private val postcards: PostcardWidgetStore,
         private val liveCards: LiveCards,
         private val ownNew: ReinventedOwnNewStore,
-    ) {
+    ) : AccountDeviceCleanup {
         /** Never throws: a part that fails is logged and the rest is still cleared. */
         @OptIn(ExperimentalCoilApi::class)
-        suspend fun clear() {
+        override suspend fun clear() {
             // First, so a reply still in flight can't write the last account's data back (generation number).
             ReinventedHomePromptOffers.clearAccount()
             liveCards.clearAccount()

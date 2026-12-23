@@ -1,5 +1,3 @@
-import java.util.Properties
-
 plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.kotlin.android)
@@ -18,50 +16,19 @@ plugins {
     id("org.gradle.test-retry") version "1.6.2"
 }
 
-// Select staging without overwriting the developer's .env. An explicitly
-// selected missing file must fail instead of silently building for localhost.
-val selectedEnvFile = providers.gradleProperty("pantopus.envFile").orNull ?: System.getenv("PANTOPUS_ENV_FILE")
-val envFile = rootProject.file(selectedEnvFile ?: ".env")
-if (selectedEnvFile != null && !envFile.isFile) {
-    throw GradleException("Selected Pantopus env file does not exist; supply -Ppantopus.envFile with a readable file.")
-}
-val localEnv =
-    Properties().apply {
-        if (envFile.exists()) {
-            envFile.inputStream().use { load(it) }
-        }
-    }
-
-fun envOr(
-    key: String,
-    default: String,
-): String = (localEnv.getProperty(key) ?: System.getenv(key) ?: default).trim()
+// .env's settings and the version, shared with `:data`.
+apply(from = rootProject.file("gradle/build-values.gradle.kts"))
+val envOr: (String, String) -> String by extra
+val apiBaseUrl: String by extra
+val launchFeatures: String by extra
+val appVersionCode: Int by extra
+val appVersionName: String by extra
+val debugVersionSuffix: String by extra
 
 // Config values baked into BuildConfig. Resolved once so the release guard
 // below can validate the exact strings the release variant will ship.
-val apiBaseUrl = envOr("PANTOPUS_API_BASE_URL", "http://10.0.2.2:8000")
-val socketUrl = envOr("PANTOPUS_SOCKET_URL", "http://10.0.2.2:8000")
 val stripeKey = envOr("STRIPE_PUBLISHABLE_KEY", "pk_test_REPLACE_ME")
-val sentryDsn = envOr("SENTRY_DSN", "")
 val mapsApiKey = envOr("MAPS_API_KEY", "")
-// PANTOPUS_ENV tags Sentry + tunes trace sampling. Debug defaults to `local`,
-// release to `production`; an explicit value (e.g. `staging`) overrides both.
-val pantopusEnvDebug = envOr("PANTOPUS_ENV", "local")
-val pantopusEnvRelease = envOr("PANTOPUS_ENV", "production")
-
-// The commit being built, empty outside a git checkout. Local builds keep versionCode 1 (only Play uploads
-// get new ones), so the screens' saved copies use it to tell builds apart (data/store/SavedCopies.kt).
-val gitCommit =
-    runCatching {
-        providers
-            .exec {
-                commandLine("git", "rev-parse", "HEAD")
-                workingDir = projectDir
-                isIgnoreExitValue = true
-            }.standardOutput.asText
-            .get()
-            .trim()
-    }.getOrDefault("")
 
 android {
     namespace = "app.pantopus.android"
@@ -77,39 +44,28 @@ android {
         applicationId = "com.pantopus.app"
         minSdk = 26
         targetSdk = 36
-        // Play refuses a versionCode it already has, so fastlane's `beta` lane passes the next free one and the
-        // android-vX.Y.Z tag's version name (fastlane/Fastfile). Every other build keeps the development version code below.
-        versionCode = providers.gradleProperty("pantopus.versionCode").orNull?.toInt() ?: 1
-        versionName = providers.gradleProperty("pantopus.versionName").orNull ?: "2.0.4"
+        versionCode = appVersionCode
+        versionName = appVersionName
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         vectorDrawables.useSupportLibrary = true
 
         // Inject config into BuildConfig — read via BuildConfig.PANTOPUS_API_BASE_URL etc.
-        // These are the defaultConfig values; the release buildType overrides
-        // PANTOPUS_ENV to production below.
+        // What the data layer reads is in its own BuildConfig (data/build.gradle.kts).
         buildConfigField("String", "PANTOPUS_API_BASE_URL", "\"$apiBaseUrl\"")
         // The web origin the share card links to (`/start?address=`). Wedge v2 D5.
         buildConfigField("String", "PANTOPUS_WEB_BASE_URL", "\"${envOr("PANTOPUS_WEB_BASE_URL", "https://pantopus.com")}\"")
-        buildConfigField("String", "PANTOPUS_SOCKET_URL", "\"$socketUrl\"")
         buildConfigField("String", "STRIPE_PUBLISHABLE_KEY", "\"$stripeKey\"")
-        buildConfigField("String", "SENTRY_DSN", "\"$sentryDsn\"")
-        buildConfigField("String", "PANTOPUS_ENV", "\"$pantopusEnvDebug\"")
-        buildConfigField("String", "GIT_COMMIT", "\"$gitCommit\"")
 
         // PostHog product analytics — matches iOS. Empty key disables the
         // vendor (analytics no-ops in dev / CI); host defaults to EU Cloud.
         buildConfigField("String", "POSTHOG_API_KEY", "\"${envOr("POSTHOG_API_KEY", "")}\"")
         buildConfigField("String", "POSTHOG_HOST", "\"${envOr("POSTHOG_HOST", "https://eu.i.posthog.com")}\"")
 
-        // First-launch scope (2026-09-27): LaunchFeature keys switched back on,
-        // comma-separated (e.g. `marketplace,open_gigs`, or `all`). Empty keeps
-        // every cut feature hidden. Read via core/LaunchFeatures.kt.
-        buildConfigField("String", "PANTOPUS_LAUNCH_FEATURES", "\"${envOr("PANTOPUS_LAUNCH_FEATURES", "")}\"")
         // Launch cut #4 (Open Gigs): the "Tasks near me" widget browses open
         // gigs, so the manifest enables its receiver only when `open_gigs`
         // (or `all`) is listed; widget pickers then never offer it.
-        val launchFeatureKeys = envOr("PANTOPUS_LAUNCH_FEATURES", "").split(',').map { it.trim().lowercase() }
+        val launchFeatureKeys = launchFeatures.split(',').map { it.trim().lowercase() }
         resValue("bool", "launch_open_gigs", ("all" in launchFeatureKeys || "open_gigs" in launchFeatureKeys).toString())
 
         // Google Maps API key — read from gradle.properties, ~/.gradle/gradle.properties,
@@ -139,16 +95,12 @@ android {
         debug {
             isMinifyEnabled = false
             applicationIdSuffix = ".debug"
-            versionNameSuffix = "-debug"
+            versionNameSuffix = debugVersionSuffix
             isDebuggable = true
         }
         release {
             isMinifyEnabled = true
             isShrinkResources = true
-            // Production environment tag: drives Sentry's environment + the
-            // 0.1 trace sample rate (vs 1.0 in dev). Overrides the local
-            // default from defaultConfig.
-            buildConfigField("String", "PANTOPUS_ENV", "\"$pantopusEnvRelease\"")
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro",
@@ -167,6 +119,8 @@ android {
         // where the Paparazzi snapshot tests read view-model state directly on
         // purpose (StateFlowValueCalledInComposition). App code is still checked.
         ignoreTestSources = true
+        // `:app:lintDebug` checks the data layer (`:data`) too, against the app's own manifest.
+        checkDependencies = true
     }
 
     kotlinOptions {
@@ -239,6 +193,14 @@ androidComponents {
             }
         variant.sources.res?.addGeneratedSourceDirectory(shortcuts, LauncherShortcutsTask::outputDirectory)
     }
+}
+
+// The data layer was part of this module until December 2026, and the screens still use it that way: they call what it
+// marks `internal` and smart-cast its properties (`if (dto.lat != null) show(dto.lat)`). Kotlin allows both only inside
+// one module, or to a module's friend. So this module and its tests are friends of `:data`.
+tasks.withType<org.jetbrains.kotlin.gradle.tasks.KotlinCompile>().configureEach {
+    val dataModuleOutput = rootProject.file("data/build")
+    friendPaths.from(libraries.filter { it.startsWith(dataModuleOutput) })
 }
 
 // kotlinx-coroutines' "fast" Main-dispatcher service loader has a lazy-init
@@ -334,6 +296,8 @@ if (buildingRelease) {
 }
 
 dependencies {
+    // The data layer: everything the screens read from and write to (see the README's Modules).
+    implementation(project(":data"))
     implementation("com.android.billingclient:billing-ktx:8.0.0")
     // Core + lifecycle
     implementation(libs.androidx.core.ktx)
@@ -508,13 +472,15 @@ abstract class VerifyPantopusIconsTask : DefaultTask() {
 tasks.register<VerifyPantopusIconsTask>("verifyPantopusIcons") {
     group = "verification"
     description = "Reject direct Material-icon or ic_lucide_* usage outside ui/theme/Icons.kt."
-    sources.from(
-        fileTree("src/main/java/app/pantopus/android") {
-            include("**/*.kt")
-            exclude("ui/theme/Icons.kt")
-            exclude("ui/screens/_internal/**")
-        },
-    )
+    listOf(projectDir, rootProject.file("data")).forEach { module ->
+        sources.from(
+            fileTree(module.resolve("src/main/java/app/pantopus/android")) {
+                include("**/*.kt")
+                exclude("ui/theme/Icons.kt")
+                exclude("ui/screens/_internal/**")
+            },
+        )
+    }
     rootDirectory.set(rootProject.layout.projectDirectory)
 }
 tasks.named("check") { dependsOn("verifyPantopusIcons") }
@@ -606,7 +572,7 @@ abstract class VerifyPantopusTokensTask : DefaultTask() {
 
         sources.forEach { file ->
             val rel = root.relativize(file.toPath()).toString().replace('\\', '/')
-            val relInsideAndroid = rel.substringAfter("app/src/main/java/app/pantopus/android/", rel)
+            val relInsideAndroid = rel.substringAfter("/src/main/java/app/pantopus/android/", rel)
             if (relInsideAndroid.startsWith(themeRel)) return@forEach
             val exemptFromHex = hexExempt.any { relInsideAndroid.endsWith(it) }
             file.readLines().forEachIndexed { index, line ->
@@ -660,15 +626,17 @@ abstract class VerifyPantopusTokensTask : DefaultTask() {
 tasks.register<VerifyPantopusTokensTask>("verifyPantopusTokens") {
     group = "verification"
     description = "Reject untokenised hex colors and on-scale spacing/radii literals in feature code."
-    sources.from(
-        fileTree("src/main/java/app/pantopus/android") {
-            include("**/*.kt")
-            // Token definitions and the design-system module themselves are exempt;
-            // _internal galleries demonstrate raw tokens for the design team.
-            exclude("ui/theme/**")
-            exclude("ui/screens/_internal/**")
-        },
-    )
+    listOf(projectDir, rootProject.file("data")).forEach { module ->
+        sources.from(
+            fileTree(module.resolve("src/main/java/app/pantopus/android")) {
+                include("**/*.kt")
+                // Token definitions and the design-system module themselves are exempt;
+                // _internal galleries demonstrate raw tokens for the design team.
+                exclude("ui/theme/**")
+                exclude("ui/screens/_internal/**")
+            },
+        )
+    }
     rootDirectory.set(rootProject.layout.projectDirectory)
 }
 tasks.named("check") { dependsOn("verifyPantopusTokens") }
