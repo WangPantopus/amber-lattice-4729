@@ -137,7 +137,7 @@ module.exports = severalLayers('ia-counties', [
   }),
   mapped({
     fips: '19075', state: 'IA', name: 'Grundy County', publisher: 'Grundy County', dataset: 'parcels',
-    layer: 'https://services9.arcgis.com/OByJ3xhDbxAXgMbp/arcgis/rest/services/Parcels/FeatureServer/0', zones: () => censusZones('506', '504', '500'), areas: '3417', least: 4500,
+    layer: 'https://services9.arcgis.com/OByJ3xhDbxAXgMbp/arcgis/rest/services/Parcels/FeatureServer/0', zones: () => censusZones('506', '504', '500'), areas: '3417', least: 5200,
     number: 'PARCELID', line: 'ADDRESS', acres: 'CMSGROSSAC',
     // "A" is farmland, "A, AD" a farm with a home on it, and "C, R" a business and a home.
     kind: { columns: ['CLASS'], of: (row) => ({ R: ['property', null], 'A, AD': ['property', null], A: ['parcel', null], M: ['building', 'apartment'], 'C, R': ['building', null], '': ['property', null] }[String(row.CLASS ?? '').trim()] || ['other', null]) },
@@ -145,7 +145,7 @@ module.exports = severalLayers('ia-counties', [
   }),
   mapped({
     fips: '19037', state: 'IA', name: 'Chickasaw County', publisher: 'Chickasaw County and the City of New Hampton', dataset: 'parcels',
-    layer: 'https://services6.arcgis.com/gTVQjOemHjQpAWul/arcgis/rest/services/Parcels/FeatureServer/0', read: { oid: 'FID' }, zones: () => censusZones('506', '521', '504'), areas: '3417', least: 4300,
+    layer: 'https://services6.arcgis.com/gTVQjOemHjQpAWul/arcgis/rest/services/Parcels/FeatureServer/0', read: { oid: 'FID' }, zones: () => censusZones('506', '521', '504'), areas: '3417', least: 5200,
     number: 'ParcelNum', line: 'Situs',
   }),
 ]);

@@ -89,7 +89,7 @@ module.exports = severalLayers('nm-counties', [
   }),
   mapped({
     fips: '35055', state: 'NM', name: 'Taos County', publisher: 'Taos County Assessor', dataset: 'parcels and addresses',
-    layer: `${TAOS}1`, read: { oid: 'FID' }, zones: () => censusZones('875', '877', '871'), least: 9000,
+    layer: `${TAOS}1`, read: { oid: 'FID' }, zones: () => censusZones('875', '877', '871'), least: 14400,
     number: 'UPC', drawnAcres: 'acres',
     list: {
       layer: `${TAOS}2`, columns: ['ADD_NUMBER', 'ADD_SUFFIX', 'STR_DIR', 'STR_NAME', 'STR_TYPE', 'STR_POST_D', 'COMM_USPS', 'ZIP'], options: { oid: 'FID' }, city: (row) => row.COMM_USPS, zip: (row) => row.ZIP,
@@ -98,12 +98,12 @@ module.exports = severalLayers('nm-counties', [
   }),
   mapped({
     fips: '35039', state: 'NM', name: 'Rio Arriba County', publisher: 'Rio Arriba County Assessor', dataset: 'parcels of 2026',
-    layer: 'https://services6.arcgis.com/6gDz3aQl2Pya7uIo/arcgis/rest/services/RAC_Parcels_2026/FeatureServer/0', zones: () => censusZones('875', '870', '871', '874'), least: 9000,
+    layer: 'https://services6.arcgis.com/6gDz3aQl2Pya7uIo/arcgis/rest/services/RAC_Parcels_2026/FeatureServer/0', zones: () => censusZones('875', '870', '871', '874'), least: 12100,
     number: 'UPC', id: 'UPC', line: ['STREETNO', 'STREETNAME', 'DESIGNATION', 'DIRECTIONSUFFIX'], unit: 'UNITNUMBER', city: 'LOCCITY', zip: 'ZIPCODE1', drawnAcres: 'CALC_ACRES',
   }),
   mapped({
     fips: '35047', state: 'NM', name: 'San Miguel County', publisher: 'San Miguel County', dataset: 'parcels and rural addresses',
-    layer: `${SAN_MIGUEL}Assessor_Parcels_07102025/FeatureServer/0`, read: { oid: 'FID' }, zones: () => censusZones('877', '875', '884', '883'), areas: '2257', least: 5000,
+    layer: `${SAN_MIGUEL}Assessor_Parcels_07102025/FeatureServer/0`, read: { oid: 'FID' }, zones: () => censusZones('877', '875', '884', '883'), areas: '2257', least: 8300,
     number: 'UPC',
     list: {
       layer: `${SAN_MIGUEL}E911_SMC_DATA_Address_Points/FeatureServer/0`, columns: ['FULL_ADDRE', 'SUB_UNIT', 'MSAG_COM', 'ZIPCODE', 'STRUCTURE_'], options: { oid: 'FID' }, line: (row) => row.FULL_ADDRE, unit: (row) => row.SUB_UNIT, city: (row) => row.MSAG_COM, zip: (row) => row.ZIPCODE,
@@ -112,7 +112,7 @@ module.exports = severalLayers('nm-counties', [
   }),
   mapped({
     fips: '35037', state: 'NM', name: 'Quay County', publisher: 'Quay County', dataset: 'parcels',
-    layer: 'https://services6.arcgis.com/wGmVYwBpZBpXLfsK/arcgis/rest/services/PARCEL_MAINT_ExportFeatures10_view/FeatureServer/0', zones: () => censusZones('884', '881', '883'), areas: '2257', least: 3000,
+    layer: 'https://services6.arcgis.com/wGmVYwBpZBpXLfsK/arcgis/rest/services/PARCEL_MAINT_ExportFeatures10_view/FeatureServer/0', zones: () => censusZones('884', '881', '883'), areas: '2257', least: 3500,
     number: 'UPC', line: 'Situs_Address',
   }),
 ]);

@@ -95,7 +95,7 @@ module.exports = severalLayers('va-counties', [
   }),
   mapped({
     fips: '51079', state: 'VA', name: 'Greene County', publisher: 'Greene County', dataset: 'parcels and addresses',
-    layer: `${GREENE}Parcels/FeatureServer/0`, zones: () => censusZones('229', '227'), areas: '2283', least: 7000,
+    layer: `${GREENE}Parcels/FeatureServer/0`, zones: () => censusZones('229', '227'), areas: '2283', least: 8900,
     number: 'PIN', list: { layer: `${GREENE}Address/FeatureServer/0`, columns: ['FULLADDR', 'UNITID'], line: (row) => row.FULLADDR, unit: (row) => row.UNITID },
   }),
   mapped({
@@ -112,7 +112,7 @@ module.exports = severalLayers('va-counties', [
   }),
   mapped({
     fips: '51091', state: 'VA', name: 'Highland County', publisher: 'Highland County', dataset: 'parcels',
-    layer: 'https://services7.arcgis.com/nMfXWhdCyTwElIOK/arcgis/rest/services/Parcels/FeatureServer/0', zones: () => censusZones('244', '229'), least: 1500,
+    layer: 'https://services7.arcgis.com/nMfXWhdCyTwElIOK/arcgis/rest/services/Parcels/FeatureServer/0', zones: () => censusZones('244', '229'), least: 2000,
     number: 'AMMAP_', id: 'AMMAP_', line: 'ParcelAddress1', ...townAndZip('ParcelAddress2'), acres: 'AMACRE', year: 'AMYBLT', stories: 'AM_STR', beds: 'AM_BDR', full: 'AM_BTH', half: 'AMHBTH', market: 'AMMKVL',
     kind: { columns: ['AMDWEL', 'AMYBLT'], of: (row) => { const words = String(row.AMDWEL ?? '').trim(); return /^DWELL/.test(words) || (!words && Number(row.AMYBLT) > 1600) ? ['property', null] : /^VACANT$|^$/.test(words) ? ['parcel', null] : ['other', null]; } },
   }),

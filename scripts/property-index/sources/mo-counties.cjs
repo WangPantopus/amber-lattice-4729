@@ -106,7 +106,7 @@ module.exports = severalLayers('mo-counties', [
   }),
   mapped({
     fips: '29219', state: 'MO', name: 'Warren County', publisher: 'Warren County 911', dataset: 'parcels of November 2023',
-    layer: 'https://services9.arcgis.com/cBq8sJQnlaTIjTBI/arcgis/rest/services/WarrenCoMO_parcels_051321/FeatureServer/7', read: { oid: 'FID' }, zones: () => censusZones('633', '630'), asOf: () => '2023-11-17', slow: true, least: 12000,
+    layer: 'https://services9.arcgis.com/cBq8sJQnlaTIjTBI/arcgis/rest/services/WarrenCoMO_parcels_051321/FeatureServer/7', read: { oid: 'FID' }, zones: () => censusZones('633', '630'), asOf: () => '2023-11-17', slow: true, least: 15700,
     number: 'PID', line: 'SITUS_ADDR', acres: 'DEEDED_ACR', drawnAcres: 'GIS_ACRE', year: 'RESYEARBLT', sqft: 'RESTLA', stories: storiesOf('RESSTYLE'), ...classWords('CLASS', 'RESYEARBLT'),
   }),
   // "123 CO.RD.456"
@@ -117,7 +117,7 @@ module.exports = severalLayers('mo-counties', [
   }),
   mapped({
     fips: '29157', state: 'MO', name: 'Perry County', publisher: 'Perry County and the Southeast Missouri Regional Planning Commission', dataset: 'parcels',
-    layer: `${SOUTHEAST}Perry_CO/PerryCo_PublicBase/MapServer/39`, read: { outlines: true }, zones: () => censusZones('637', '636'), least: 6000,
+    layer: `${SOUTHEAST}Perry_CO/PerryCo_PublicBase/MapServer/39`, read: { outlines: true }, zones: () => censusZones('637', '636'), least: 7300,
     number: 'Parcel_Number', line: 'Site_Address', acres: 'Assessed_Acres', drawnAcres: 'GIS_AC',
   }),
   mapped({
@@ -127,7 +127,7 @@ module.exports = severalLayers('mo-counties', [
   }),
   mapped({
     fips: '29093', state: 'MO', name: 'Iron County', publisher: 'Iron County and the Southeast Missouri Regional Planning Commission', dataset: 'parcels',
-    layer: `${SOUTHEAST}Iron_CO/IronCo_Assessment/MapServer/0`, read: { outlines: true }, zones: () => censusZones('636', '654', '639'), least: 2800,
+    layer: `${SOUTHEAST}Iron_CO/IronCo_Assessment/MapServer/0`, read: { outlines: true }, zones: () => censusZones('636', '654', '639'), least: 3800,
     number: 'Parcel_Number', line: { columns: ['Site_No', 'Site_Street'], of: (row) => (/^\s*\d+[A-Z]?\s*$/i.test(row.Site_No || '') ? `${String(row.Site_No).trim()} ${row.Site_Street ?? ''}` : '') }, acres: 'Assess_Acres', drawnAcres: 'GIS_AC',
   }),
 ]);

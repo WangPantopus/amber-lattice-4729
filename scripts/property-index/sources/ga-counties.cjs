@@ -212,34 +212,34 @@ module.exports = severalLayers('ga-counties', [
   }),
   mapped({
     fips: '13039', state: 'GA', name: 'Camden County', publisher: 'Camden County', dataset: 'tax parcels and 911 addresses',
-    layer: `${CAMDEN}2025_Tax_Parcels/FeatureServer/0`, read: { oid: 'FID' }, zones: () => censusZones('315'), least: 18000,
+    layer: `${CAMDEN}2025_Tax_Parcels/FeatureServer/0`, read: { oid: 'FID' }, zones: () => censusZones('315'), least: 26400,
     number: 'GISParcel', drawnAcres: 'Calculated',
     list: { layer: `${CAMDEN}Site_Addresses_1/FeatureServer/0`, columns: ['fulladdr', 'unitid', 'PSTLCITY', 'ZIP'], line: (row) => row.fulladdr, unit: (row) => row.unitid, city: (row) => row.PSTLCITY, zip: (row) => row.ZIP },
   }),
   mapped({
     fips: '13093', state: 'GA', name: 'Dooly County', publisher: 'Dooly County', dataset: 'parcels',
-    layer: 'https://services9.arcgis.com/x9uoDq5JB3OouaRv/arcgis/rest/services/Parcel_Regions_w_WinGAP/FeatureServer/0', read: { oid: 'FID' }, zones: () => censusZones('310', '317'), least: 3000,
+    layer: 'https://services9.arcgis.com/x9uoDq5JB3OouaRv/arcgis/rest/services/Parcel_Regions_w_WinGAP/FeatureServer/0', read: { oid: 'FID' }, zones: () => censusZones('310', '317'), least: 4300,
     number: 'Parcel_No', id: 'Parcel_No', line: ['house_no', 'stdirect', 'street_nam', 'sttype'], unit: 'unit', acres: 'Deed_Acres', drawnAcres: 'Draw_Acres',
   }),
   mapped({
     fips: '13109', state: 'GA', name: 'Evans County', publisher: 'Evans County', dataset: 'parcels of February 2024',
-    layer: 'https://services6.arcgis.com/vgwS5Le2XfU2EPjI/arcgis/rest/services/Cloud_permitting_parcels/FeatureServer/0', read: { oid: 'FID', pageSize: 1000 }, zones: () => censusZones('304', '303'), least: 3000, slow: true,
+    layer: 'https://services6.arcgis.com/vgwS5Le2XfU2EPjI/arcgis/rest/services/Cloud_permitting_parcels/FeatureServer/0', read: { oid: 'FID', pageSize: 1000 }, zones: () => censusZones('304', '303'), least: 3700, slow: true,
     number: 'PARCEL_NO', id: 'PARCEL_NO', line: ['HOUSE_NO', 'STDIRECT', 'STREET_NAM', 'STTYPE'], unit: 'UNIT', acres: 'TOTALACRES', drawnAcres: 'ACRES',
   }),
   mapped({
     fips: '13207', state: 'GA', name: 'Monroe County', publisher: 'Monroe County and the Middle Georgia Regional Commission', dataset: 'parcels and 911 addresses',
-    layer: `${RIVER_VALLEY}MonroeCountyParcels_Jan2026/FeatureServer/15`, zones: () => censusZones('310', '312', '302'), least: 7500,
+    layer: `${RIVER_VALLEY}MonroeCountyParcels_Jan2026/FeatureServer/15`, zones: () => censusZones('310', '312', '302'), least: 9700,
     number: 'PARCELID', drawnAcres: 'Acres',
     list: {
       layer: `${RIVER_VALLEY}Monroe_County_Site_Address_Points_911/FeatureServer/0`, columns: ['HOUSE_NO', 'EXTENSION', 'STDIRECT', 'STREET_NAM', 'STTYPE', 'UNIT'], unit: (row) => row.UNIT,
       line: (row) => [`${row.HOUSE_NO > 0 ? row.HOUSE_NO : ''}${/^[A-Z]$/i.test(row.EXTENSION || '') ? row.EXTENSION : ''}`, row.STDIRECT, row.STREET_NAM, row.STTYPE].map((part) => String(part ?? '').trim()).filter(Boolean).join(' '),
     },
   }),
-  ...[['13099', 'Early County', 'Parcels', ['HOUSE_NO', 'STDIRECT', 'STREET_NAM', 'STTYPE'], 'Parcel_No', 2500], ['13087', 'Decatur County', 'Parcels012924', ['ADDRESS_NU', 'STREET'], 'PARCEL_NUM', 7500]].map(([fips, name, layer, line, number, least]) => mapped({
+  ...[['13099', 'Early County', 'Parcels', ['HOUSE_NO', 'STDIRECT', 'STREET_NAM', 'STTYPE'], 'Parcel_No', 4500], ['13087', 'Decatur County', 'Parcels012924', ['ADDRESS_NU', 'STREET'], 'PARCEL_NUM', 10500]].map(([fips, name, layer, line, number, least]) => mapped({
     fips, state: 'GA', name, publisher: `${name} and the Southwest Georgia Regional Commission`, dataset: 'parcels of January 2024',
     layer: `https://services3.arcgis.com/aYlIod9kh71mtnDG/arcgis/rest/services/${layer}/FeatureServer/0`, read: { oid: 'FID' }, zones: () => censusZones('398', '317'), least, slow: true, number, id: number, line, acres: 'TOTAL_ACRE', drawnAcres: 'CALC_ACRES',
   })),
-  ...[['13263', 'Talbot County', 'Parcels2025/FeatureServer/2', 'July 2025', 2400], ['13061', 'Clay County', 'Clay_County_Parcels_10_23/FeatureServer/0', 'October 2023', 900]].map(([fips, name, layer, month, least]) => mapped({
+  ...[['13263', 'Talbot County', 'Parcels2025/FeatureServer/2', 'July 2025', 2900], ['13061', 'Clay County', 'Clay_County_Parcels_10_23/FeatureServer/0', 'October 2023', 1200]].map(([fips, name, layer, month, least]) => mapped({
     fips, state: 'GA', name, publisher: `${name} and the River Valley Regional Commission`, dataset: `parcels of ${month}`,
     layer: `${RIVER_VALLEY}${layer}`, read: { oid: 'FID' }, zones: () => censusZones('318', '310', '398', '319'), least, slow: true, number: 'Parcel_No', id: 'Parcel_No', line: ['house_no', 'stdirect', 'street_nam', 'sttype'], unit: 'unit', acres: 'Deed_Acres', drawnAcres: 'Draw_Acres',
   })),

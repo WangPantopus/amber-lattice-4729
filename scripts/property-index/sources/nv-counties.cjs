@@ -55,13 +55,13 @@ module.exports = severalLayers('nv-counties', [
   }),
   mapped({
     fips: '32013', state: 'NV', name: 'Humboldt County', publisher: 'Humboldt County Assessor', dataset: 'parcels and addresses',
-    layer: `${HUMBOLDT}SidwellParcels/FeatureServer/0`, read: { oid: 'FID' }, zones: () => censusZones('894', '898'), least: 5000,
+    layer: `${HUMBOLDT}SidwellParcels/FeatureServer/0`, read: { oid: 'FID' }, zones: () => censusZones('894', '898'), least: 7200,
     number: 'PIN', drawnAcres: 'PACRES', ...use('YLDUSE'),
     list: { layer: `${HUMBOLDT}HC_Address_Points/FeatureServer/0`, columns: ['Label', 'APT', 'SPACE'], options: { oid: 'FID' }, line: (row) => row.Label, unit: (row) => row.APT || row.SPACE },
   }),
   mapped({
     fips: '32023', state: 'NV', name: 'Nye County', publisher: 'Nye County', dataset: 'parcels',
-    layer: 'https://services.arcgis.com/4YineAQdtmx0tv46/arcgis/rest/services/Parcel_Nye/FeatureServer/0', zones: () => censusZones('890', '893', '894'), least: 18000,
+    layer: 'https://services.arcgis.com/4YineAQdtmx0tv46/arcgis/rest/services/Parcel_Nye/FeatureServer/0', zones: () => censusZones('890', '893', '894'), least: 50600,
     number: 'PARCELID', line: [{ columns: ['Loc1'], of: (row) => (Number(row.Loc1) > 0 ? String(Number(row.Loc1)) : '') }, 'Dir', 'street_name'], unit: 'unit', acres: 'py_mapped_acres', sqft: 'ResSqFt', year: 'year_of_construction', ...use('py_use_code'),
   }),
 ]);

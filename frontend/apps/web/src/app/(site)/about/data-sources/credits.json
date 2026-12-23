@@ -1,5 +1,5 @@
 {
-  "updated": "December 22, 2026",
+  "updated": "December 23, 2026",
   "groups": [
     {
       "title": "National sources",
@@ -453,6 +453,13 @@
           "url": "https://services2.arcgis.com/fxB2C8mQfjMb1848/arcgis/rest/services/Tax_Parcels_(Public)/FeatureServer/0",
           "license": "Free to use and pass on, credit encouraged",
           "dataset": "Tax parcels"
+        },
+        {
+          "id": "nm-counties",
+          "publisher": "San Miguel County Rural Addressing Division, New Mexico",
+          "url": "https://www.arcgis.com/home/item.html?id=4b5d959c2094415ba6db189077d97987",
+          "license": "Free to use, the points and their description unchanged",
+          "dataset": "Address points"
         },
         {
           "id": "mi-counties",

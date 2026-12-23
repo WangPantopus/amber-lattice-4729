@@ -28,7 +28,7 @@ module.exports = severalLayers('ky-counties', [
   }),
   mapped({
     fips: '21211', state: 'KY', name: 'Shelby County', publisher: 'Shelby County and the Triple S Planning Commission', dataset: 'parcels',
-    layer: 'https://services2.arcgis.com/VqPd1Ybcc46AvijK/arcgis/rest/services/Parcels_Service/FeatureServer/0', read: { pageSize: 1000 }, zones: () => censusZones('400', '403', '406'), areas: '2246', least: 9000,
+    layer: 'https://services2.arcgis.com/VqPd1Ybcc46AvijK/arcgis/rest/services/Parcels_Service/FeatureServer/0', read: { pageSize: 1000 }, zones: () => censusZones('400', '403', '406'), areas: '2246', least: 15200,
     number: 'PARCEL_ID', line: numberLast('Location'),
   }),
 ]);

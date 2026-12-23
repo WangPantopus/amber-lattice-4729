@@ -122,7 +122,7 @@ module.exports = severalLayers('mn-counties', [
   }),
   mapped({
     fips: '27151', state: 'MN', name: 'Swift County', publisher: 'Swift County', dataset: 'parcels',
-    layer: 'https://services3.arcgis.com/D3VRNSq5Pf3sYZAp/arcgis/rest/services/Swift_Parcels/FeatureServer/0', zones: () => censusZones('562'), least: 3500,
+    layer: 'https://services3.arcgis.com/D3VRNSq5Pf3sYZAp/arcgis/rest/services/Swift_Parcels/FeatureServer/0', zones: () => censusZones('562'), least: 4700,
     number: 'PIN', line: ['ADPH', 'ADPSDR', 'ADPSNM'], zip: 'ADPZIP', drawnAcres: 'GIS_Acres',
   }),
 ]);

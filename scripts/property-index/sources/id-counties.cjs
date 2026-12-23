@@ -115,7 +115,7 @@ module.exports = severalLayers('id-counties', [
   // One row a parcel, with its dwelling's facts. Its whole size counts the basement, so the floors above it are added up. "15" is a story and a half.
   mapped({
     fips: '16039', state: 'ID', name: 'Elmore County', publisher: 'Elmore County and the Idaho Transportation Department', dataset: 'parcels of May 2023',
-    layer: 'https://services1.arcgis.com/Qqv4dYPC8Vv8e3c3/arcgis/rest/services/D3_Parcels/FeatureServer/3', read: { oid: 'FID', pageSize: 1000 }, zones: () => censusZones('833', '836', '837'), asOf: () => '2023-05-31', slow: true, least: 7000,
+    layer: 'https://services1.arcgis.com/Qqv4dYPC8Vv8e3c3/arcgis/rest/services/D3_Parcels/FeatureServer/3', read: { oid: 'FID', pageSize: 1000 }, zones: () => censusZones('833', '836', '837'), asOf: () => '2023-05-31', slow: true, least: 8300,
     number: 'PARCEL_ID', line: 'PM_PROP_AD', zip: 'PM_PROP_ZP', acres: 'PM_PV_ACRE', drawnAcres: 'Acres', year: 'IM_YR_BLT', beds: 'IM_BEDROOM', baths: 'IM_BATHRM',
     stories: { columns: ['IM_STORIES'], of: (row) => { const said = Number(row.IM_STORIES) || 0; return said > 9 ? said / 10 : said || null; } },
     sqft: { columns: ['IM_1ST_SQF', 'IM_2ND_SQF', 'IM_ATT_SQF'], of: (row) => ['IM_1ST_SQF', 'IM_2ND_SQF', 'IM_ATT_SQF'].reduce((sum, name) => sum + (Number(row[name]) || 0), 0) },
@@ -127,7 +127,7 @@ module.exports = severalLayers('id-counties', [
   }),
   mapped({
     fips: '16043', state: 'ID', name: 'Fremont County', publisher: 'Fremont County', dataset: 'parcels and addresses',
-    layer: `${FREMONT}Parcels/FeatureServer/6`, read: { oid: 'FID' }, zones: () => censusZones('834'), areas: '2241', least: 6500,
+    layer: `${FREMONT}Parcels/FeatureServer/6`, read: { oid: 'FID' }, zones: () => censusZones('834'), areas: '2241', least: 8300,
     number: 'PIDN',
     list: { layer: `${FREMONT}Address/FeatureServer/55`, columns: ['LABEL_NAME', 'SUB_UNIT', 'COMMUNITY', 'ZIP'], options: { oid: 'FID' }, line: (row) => row.LABEL_NAME, unit: (row) => row.SUB_UNIT, city: (row) => row.COMMUNITY, zip: (row) => row.ZIP },
   }),

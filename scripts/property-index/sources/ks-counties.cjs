@@ -129,7 +129,7 @@ module.exports = severalLayers('ks-counties', [
   }),
   mapped({
     fips: '20077', state: 'KS', name: 'Harper County', publisher: 'Harper County', dataset: 'parcels',
-    layer: 'https://services6.arcgis.com/GKq4RnDdbsaLi3mo/arcgis/rest/services/Parcels/FeatureServer/0', zones: () => censusZones('670', '671'), areas: '3420', least: 3000,
+    layer: 'https://services6.arcgis.com/GKq4RnDdbsaLi3mo/arcgis/rest/services/Parcels/FeatureServer/0', zones: () => censusZones('670', '671'), areas: '3420', least: 3300,
     number: 'PID', ...wholeAddress('PropertyAddress', 'KS'), market: 'FinalTotal', land: 'FinalLand', building: 'FinalBuilding', valueYear: 'TaxYr1', acres: 'Acres', kind: byLetter('PropertyTypeCode'),
   }),
 ]);

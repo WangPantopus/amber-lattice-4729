@@ -147,12 +147,12 @@ module.exports = severalLayers('or-counties', [
   }),
   mapped({
     fips: '41037', state: 'OR', name: 'Lake County', publisher: 'Lake County', dataset: 'tax lots',
-    layer: `${EASTERN}Lake01_TL_Addresspoints/FeatureServer/1`, read: { pageSize: 1000 }, zones: () => censusZones('976', '977', '974', '978'), least: 3000,
+    layer: `${EASTERN}Lake01_TL_Addresspoints/FeatureServer/1`, read: { pageSize: 1000 }, zones: () => censusZones('976', '977', '974', '978'), least: 3600,
     number: 'MapTaxlot', line: 'siteAddNam', city: 'SiteAddCty', zip: 'SiteAddZip', acres: 'TaxlotAcre', drawnAcres: 'MapAcres', code: 'PrpClass', kind: classed('PrpClass'), words: said('PrpClass'),
   }),
   mapped({
     fips: '41023', state: 'OR', name: 'Grant County', publisher: 'Grant County', dataset: 'tax lots and addresses',
-    layer: `${EASTERN}Grant01/FeatureServer/0`, read: { pageSize: 1000 }, zones: () => censusZones('978', '979', '977'), slow: true, least: 2300,
+    layer: `${EASTERN}Grant01/FeatureServer/0`, read: { pageSize: 1000 }, zones: () => censusZones('978', '979', '977'), slow: true, least: 3400,
     number: 'MapTaxlot', acres: 'TaxlotAcre', drawnAcres: 'MapAcres',
     list: { layer: `${EASTERN}Grant03_address/FeatureServer/0`, columns: ['srcFullAdr', 'unit', 'postComm', 'zipCode'], line: (row) => row.srcFullAdr, unit: (row) => String(row.unit ?? '').replace(/^#\s*/, ''), city: (row) => row.postComm, zip: (row) => row.zipCode },
   }),

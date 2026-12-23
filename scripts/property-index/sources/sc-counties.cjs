@@ -138,7 +138,7 @@ module.exports = severalLayers('sc-counties', [
   },
   mapped({
     fips: '45061', state: 'SC', name: 'Lee County', publisher: 'Lee County', dataset: 'parcels and addresses',
-    layer: `${LEE}Web_Parcels/FeatureServer/0`, zones: () => censusZones('290', '291', '295', '291'), least: 6000,
+    layer: `${LEE}Web_Parcels/FeatureServer/0`, zones: () => censusZones('290', '291', '295', '291'), least: 10200,
     number: 'Parcel_Polygons_PID', acres: 'Parcel_Polygons_DEEDAC', drawnAcres: 'Parcel_Polygons_GISAC',
     market: sum('CAMA_TEMP_Tot_Market_Acres', 'CAMA_TEMP_Tot_Market_Bldgs', 'CAMA_TEMP_Tot_Market_Lots'), land: sum('CAMA_TEMP_Tot_Market_Acres', 'CAMA_TEMP_Tot_Market_Lots'), building: 'CAMA_TEMP_Tot_Market_Bldgs',
     list: { layer: `${LEE}Address_Pts/FeatureServer/0`, columns: ['Full_add', 'Apt'], options: { oid: 'OBJECTID_1' }, line: (row) => row.Full_add, unit: (row) => String(row.Apt ?? '').replace(/^(?:APT|UNIT|LOT)\.?\s*/i, '') },

@@ -184,7 +184,7 @@ module.exports = severalLayers('la-parishes', [
   }),
   mapped({
     fips: '22087', state: 'LA', name: 'St. Bernard Parish', publisher: 'St. Bernard Parish Government', dataset: 'parcels of December 2025',
-    layer: 'https://lucity.sbpg.net/arcgis/rest/services/ComDev/Parcels3/FeatureServer/0', read: { pageSize: 500 }, zones: () => censusZones('700'), areas: '3452', asOf: () => '2025-12-09', slow: true, least: 13000,
+    layer: 'https://lucity.sbpg.net/arcgis/rest/services/ComDev/Parcels3/FeatureServer/0', read: { pageSize: 500 }, zones: () => censusZones('700'), areas: '3452', asOf: () => '2025-12-09', slow: true, least: 16900,
     number: 'ParcelNumber', id: 'ParcelNumber', line: ['Address_Number', 'Street_Name'], assessed: 'Assessed_Value', sale: { price: 'SalesPrice', date: 'SaleDate' },
     kind: { columns: [], of: () => ['property', null] },
   }),

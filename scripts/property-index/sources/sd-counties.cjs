@@ -148,24 +148,24 @@ module.exports = severalLayers('sd-counties', [
     },
     facts: { year_built: 'YEARBUILT', lot_sqft: ['SQFT', 'GIS_Parcels.SqFeet', 'Parcel.SqFtCalc'], lot_acres: 'GIS_Parcels.ReAcres' },
   },
-  firstDistrict('46005', 'Beadle', 5000, 'beadlemapnetpro/MapServer/1', 'PROPERTY_A', {
+  firstDistrict('46005', 'Beadle', 6900, 'beadlemapnetpro/MapServer/1', 'PROPERTY_A', {
     assessed: 'TOTAL_AV', land: 'LAND_TV', building: { columns: ['BUILD_TV', 'M_H_TV'], of: (row) => (row.BUILD_TV || 0) + (row.M_H_TV || 0) }, year: 'YEAR_BUILT',
     // Its sales of type 2 are ones the county doesn't count.
     sale: { price: { columns: ['SALE_PR', 'SALE_TYPE'], of: (row) => (Number(row.SALE_TYPE) === 1 ? row.SALE_PR : null) }, date: 'SALE_DATE' },
   }),
-  firstDistrict('46045', 'Edmunds', 1200, 'edmundsmapnetpro/MapServer/2', 'PROPERTY_A', {
+  firstDistrict('46045', 'Edmunds', 2100, 'edmundsmapnetpro/MapServer/2', 'PROPERTY_A', {
     assessed: 'TOTAL_TV', land: 'LAND_TV', building: { columns: ['BUILD_TV', 'MH_TV'], of: (row) => (row.BUILD_TV || 0) + (row.MH_TV || 0) }, year: 'YEAR_BUILT',
   }, '6572'),
-  firstDistrict('46029', 'Codington', 8000, 'codingtonmapnetpro/MapServer/9', 'PROP_STREE'),
-  firstDistrict('46039', 'Deuel', 1200, 'deuelmapnetpro/MapServer/3', 'PROP_STREE', {
+  firstDistrict('46029', 'Codington', 9700, 'codingtonmapnetpro/MapServer/9', 'PROP_STREE'),
+  firstDistrict('46039', 'Deuel', 1900, 'deuelmapnetpro/MapServer/3', 'PROP_STREE', {
     assessed: 'ASSESSED_T', land: 'ASSESSED_L', building: { columns: ['ASSESSED_B', 'ASSESSED_M'], of: (row) => (row.ASSESSED_B || 0) + (row.ASSESSED_M || 0) },
   }),
-  firstDistrict('46057', 'Hamlin', 1200, 'hamlinmapnetpro/MapServer/9', 'PROPERTY_A'),
-  firstDistrict('46077', 'Kingsbury', 1200, 'kingsburymapnetpro/MapServer/4', 'PROP_STREE'),
-  firstDistrict('46109', 'Roberts', 1500, 'robertsmapnetpro2/MapServer/2', 'PROPERTY_A'),
+  firstDistrict('46057', 'Hamlin', 3000, 'hamlinmapnetpro/MapServer/9', 'PROPERTY_A'),
+  firstDistrict('46077', 'Kingsbury', 2300, 'kingsburymapnetpro/MapServer/4', 'PROP_STREE'),
+  firstDistrict('46109', 'Roberts', 3400, 'robertsmapnetpro2/MapServer/2', 'PROPERTY_A'),
   mapped({
     fips: '46041', state: 'SD', name: 'Dewey County', publisher: 'Dewey County', dataset: 'parcels',
-    layer: 'https://services3.arcgis.com/VaWuldDb7HYFU2ja/arcgis/rest/services/DEWEY_COUNTY_LAYERS2/FeatureServer/4', zones: () => censusZones('576', '575'), areas: '4457', least: 600,
+    layer: 'https://services3.arcgis.com/VaWuldDb7HYFU2ja/arcgis/rest/services/DEWEY_COUNTY_LAYERS2/FeatureServer/4', zones: () => censusZones('576', '575'), areas: '4457', least: 700,
     number: 'PARCEL_NUMBER', line: ['HOUSE_NUMBER', 'ADDRESS'],
   }),
 ]);
