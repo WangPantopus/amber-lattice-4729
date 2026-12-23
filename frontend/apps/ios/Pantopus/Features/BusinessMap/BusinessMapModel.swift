@@ -61,6 +61,8 @@ final class BusinessMapModel {
     var moving = false
     /// Counts the map's rests, so the list can follow the area.
     private(set) var rests = 0
+    /// Counts the times it stood still on another area, glides too.
+    private(set) var stops = 0
     /// Counts the times it came to a place just picked, opened or searched for (`arrivedAt`), so its pin can be seen to.
     private(set) var arrivals = 0
     @ObservationIgnored private(set) var arrivedAt: CLLocationCoordinate2D?
@@ -213,6 +215,7 @@ final class BusinessMapModel {
         if let last = self.region, ReinventedMapBox(last).isAbout(ReinventedMapBox(region)) { return }
         self.region = region
         middle = openMiddle
+        stops += 1
         if let there = surroundings?.asked, position.positionedByUser || box?.shows(there) == true { surroundings = nil }
         // A glide to a swiped card keeps the pins it had (the deck would change under the finger); a move of the
         // person's own reads again.
