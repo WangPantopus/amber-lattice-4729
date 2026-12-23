@@ -178,8 +178,8 @@ async function respondToTrade({ tradeId, targetUserId, action }) {
   if (action === 'accept') {
     await assertListingInteractionAllowed(trade.target_user_id, trade.proposer_id);
 
-    // Hold every listing in the trade first: active -> pending_pickup (the listing_status enum has no
-    // 'reserved'). Only active listings match, so a listing already promised elsewhere stops the accept, and a
+    // Hold every listing in the trade first: active -> pending_pickup, as an accepted offer does
+    // (never 'reserved'). Only active listings match, so a listing already promised elsewhere stops the accept, and a
     // failed write fails it instead of leaving the listings on sale.
     const listingIds = [trade.target_listing_id, ...(trade.offered_listing_ids || [])];
     const { data: held, error: holdErr } = await supabaseAdmin
@@ -268,7 +268,7 @@ async function completeTrade({ tradeId, userId }) {
   if (refused) throw updateErr;
   if (updateErr) throw new Error(`Failed to complete trade: ${updateErr.message}`);
 
-  // Mark every listing in the trade as gone: 'sold' (the listing_status enum has no 'traded').
+  // Mark every listing in the trade as gone: 'sold', which the screens and the money flow read (never 'traded').
   const tradedIds = [trade.target_listing_id, ...(trade.offered_listing_ids || [])];
   const now = new Date().toISOString();
   const { error: soldErr } = await supabaseAdmin

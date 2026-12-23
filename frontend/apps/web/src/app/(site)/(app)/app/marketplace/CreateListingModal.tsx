@@ -90,12 +90,18 @@ export default function CreateListingModal({
   const [deliveryAvailable, setDeliveryAvailable] = useState(false);
   const [openToTrades, setOpenToTrades] = useState(false);
   const [isNegotiable, setIsNegotiable] = useState(false);
+  // Food & Baked Goods: the server refuses one without ingredients and a best-by date
+  const [ingredients, setIngredients] = useState('');
+  const [bestByDate, setBestByDate] = useState('');
   const [priceSuggestion, setPriceSuggestion] = useState<{ low: number; high: number; basis?: string } | null>(null);
 
   // Draft auto-save
   const { saveDraft, clearDraft, draft: existingDraft, hasDraft } = useListingDraft();
 
   const template = selectedType ? LISTING_TYPE_TEMPLATES[selectedType] : null;
+  const isFood = category === 'food_baked_goods';
+  const ingredientList = ingredients.split(/[,\n]/).map((item) => item.trim()).filter(Boolean);
+  const foodDetailsMissing = isFood && (ingredientList.length === 0 || !bestByDate);
 
   // Auto-save draft on field changes
   useEffect(() => {
@@ -103,9 +109,9 @@ export default function CreateListingModal({
     saveDraft({
       title, description, price, category, condition,
       meetupPreference, deliveryAvailable, openToTrades,
-      isNegotiable, isAddressAttached,
+      isNegotiable, isAddressAttached, ingredients, bestByDate,
     });
-  }, [title, description, price, category, condition, meetupPreference, deliveryAvailable, openToTrades, isNegotiable, isAddressAttached, saveDraft]);
+  }, [title, description, price, category, condition, meetupPreference, deliveryAvailable, openToTrades, isNegotiable, isAddressAttached, ingredients, bestByDate, saveDraft]);
 
   // Restore draft on mount
   useEffect(() => {
@@ -119,6 +125,8 @@ export default function CreateListingModal({
     if (existingDraft.deliveryAvailable != null) setDeliveryAvailable(existingDraft.deliveryAvailable);
     if (existingDraft.openToTrades != null) setOpenToTrades(existingDraft.openToTrades);
     if (existingDraft.isNegotiable != null) setIsNegotiable(existingDraft.isNegotiable);
+    if (existingDraft.ingredients) setIngredients(existingDraft.ingredients);
+    if (existingDraft.bestByDate) setBestByDate(existingDraft.bestByDate);
     if (existingDraft.title || existingDraft.description) setStep('form');
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
@@ -186,6 +194,9 @@ export default function CreateListingModal({
     // Auto-set category for vehicles
     if (key === 'vehicle_sale' || key === 'vehicle_rent') {
       setCategory('vehicles');
+    } else if (isFood && LISTING_TYPE_TEMPLATES[key].layer !== 'goods') {
+      // Rentals and services have no category picker, so a food pick made before would stay unseen
+      setCategory('other');
     }
     // Set default location mode per listing type
     setLocationMode(LOCATION_MODE_DEFAULTS[key] || 'meetup');
@@ -193,7 +204,7 @@ export default function CreateListingModal({
   };
 
   const handleCreate = async () => {
-    if (!title.trim() || !selectedType) return;
+    if (!title.trim() || !selectedType || foodDetailsMissing) return;
     setCreating(true);
     try {
       const locOption = LOCATION_OPTIONS.find(o => o.key === locationMode);
@@ -227,6 +238,7 @@ export default function CreateListingModal({
         deliveryAvailable,
         openToTrades,
         isNegotiable,
+        ...(isFood ? { ingredients: ingredientList, bestByDate } : {}),
       } as any;
 
       const result = await api.listings.createListing(data);
@@ -360,6 +372,34 @@ export default function CreateListingModal({
                     ))}
                   </div>
                 </div>
+              )}
+
+              {/* What the server needs for food */}
+              {isFood && (
+                <>
+                  <div>
+                    <label htmlFor="listing-ingredients" className="block text-sm font-medium text-app-text-strong mb-1">Ingredients *</label>
+                    <textarea
+                      id="listing-ingredients"
+                      value={ingredients}
+                      onChange={(e) => setIngredients(e.target.value)}
+                      placeholder="Flour, butter, eggs..."
+                      rows={2}
+                      className="w-full px-3 py-2.5 rounded-lg border border-app-border text-sm focus:outline-none focus:ring-2 focus:ring-primary-500 focus:border-primary-500 resize-none"
+                    />
+                    <p className="text-xs text-app-text-muted mt-1">Separate them with commas.</p>
+                  </div>
+                  <div>
+                    <label htmlFor="listing-best-by" className="block text-sm font-medium text-app-text-strong mb-1">Best by *</label>
+                    <input
+                      id="listing-best-by"
+                      type="date"
+                      value={bestByDate}
+                      onChange={(e) => setBestByDate(e.target.value)}
+                      className="w-full px-3 py-2.5 rounded-lg border border-app-border text-sm focus:outline-none focus:ring-2 focus:ring-primary-500 focus:border-primary-500"
+                    />
+                  </div>
+                </>
               )}
 
               {/* Price (for sell/rent/gig types) */}
@@ -566,7 +606,7 @@ export default function CreateListingModal({
               </button>
               <button
                 onClick={handleCreate}
-                disabled={!title.trim() || creating}
+                disabled={!title.trim() || foodDetailsMissing || creating}
                 className="flex-1 px-4 py-2.5 bg-primary-600 text-white rounded-lg hover:bg-primary-700 font-medium text-sm disabled:opacity-50 disabled:cursor-not-allowed"
               >
                 {creating ? 'Creating...' : 'Create Listing'}
