@@ -9,6 +9,7 @@
  * Endpoints:
  *   GET  /sitemap             — Published business paths + custom page slugs for sitemap.xml
  *   GET  /:username           — Full public business profile + trust signals
+ *   GET  /:username/catalog/items — More of a catalog too long for the page
  *   GET  /:username/:slug     — Published custom page by slug + trust signals
  */
 
@@ -33,7 +34,9 @@ const { pageExtras } = require('../services/businessCommerce/pageExtras');
 const PAGE_ITEM_COLUMNS = 'id, name, description, kind, price_cents, price_max_cents, price_unit, duration_minutes, currency, image_url, image_file_id, is_featured, tags';
 const { businessCardExtras } = require('../services/businessMap/live');
 
-const SITEMAP_LIMIT = 5000;
+const SITEMAP_LIMIT = 45000;
+// The Data API answers 1,000 rows at most, whatever the limit asked for.
+const SITEMAP_READ = 1000;
 
 const publicPageLimiter = rateLimit({
   windowMs: 60 * 1000,
@@ -70,6 +73,13 @@ function logPageView(req, businessId) {
   })().catch(() => {});
 }
 
+/** A read that failed isn't "no such business": told that, the web says the page is gone and search engines drop it. */
+function unreadPage(res, username, error) {
+  logger.error('Public business page unread', { error: error.message, username });
+  res.set('Retry-After', '5');
+  return res.status(503).json({ error: "This page couldn't be loaded right now. Please try again." });
+}
+
 
 // ============ ROUTES ============
 
@@ -80,15 +90,21 @@ function logPageView(req, businessId) {
  */
 router.get('/sitemap', async (req, res) => {
   try {
-    const { data: profiles, error: profErr } = await supabaseAdmin
-      .from('BusinessProfile')
-      .select('business_user_id, updated_at, created_at')
-      .eq('is_published', true)
-      .order('updated_at', { ascending: false })
-      .limit(SITEMAP_LIMIT);
-
-    if (profErr) throw profErr;
-    const rows = profiles || [];
+    // Newest changes first. A profile saved between two reads can come twice, so each is kept once.
+    const byId = new Map();
+    for (let from = 0; from < SITEMAP_LIMIT; from += SITEMAP_READ) {
+      const { data: profiles, error: profErr } = await supabaseAdmin
+        .from('BusinessProfile')
+        .select('business_user_id, updated_at, created_at')
+        .eq('is_published', true)
+        .order('updated_at', { ascending: false })
+        .order('business_user_id')
+        .range(from, from + SITEMAP_READ - 1);
+      if (profErr) throw profErr;
+      for (const row of profiles || []) if (!byId.has(row.business_user_id)) byId.set(row.business_user_id, row);
+      if ((profiles || []).length < SITEMAP_READ) break;
+    }
+    const rows = [...byId.values()];
     if (!rows.length) {
       res.set('Cache-Control', 'public, max-age=900, stale-while-revalidate=1800');
       return res.json({ businesses: [] });
@@ -149,6 +165,44 @@ router.get('/sitemap', async (req, res) => {
 });
 
 /**
+ * GET /:username/catalog/items?offset= — more of a long catalog: the page itself carries the first 300 items and
+ * `catalog_total`. The same items, drawn the same way, 100 at a time.
+ */
+const MORE_ITEMS = 100;
+router.get('/:username/catalog/items', optionalAuth, async (req, res) => {
+  try {
+    const { username } = req.params;
+    const offset = Math.min(Math.max(Number.parseInt(req.query.offset, 10) || 0, 0), 100000);
+    const { data: bizUser, error: userErr } = await supabaseAdmin.from('User').select('id')
+      .eq('username', username).eq('account_type', 'business').maybeSingle();
+    if (userErr) return unreadPage(res, username, userErr);
+    const { data: profile, error: profileErr } = bizUser ? await supabaseAdmin.from('BusinessProfile').select('business_type')
+      .eq('business_user_id', bizUser.id).eq('is_published', true).maybeSingle() : {};
+    if (profileErr) return unreadPage(res, username, profileErr);
+    if (!profile) return res.status(404).json({ error: 'Business not found' });
+
+    const page = await storefrontPage.forPage({
+      businessUserId: bizUser.id, columns: PAGE_ITEM_COLUMNS, featuredFirst: true, offset, limit: MORE_ITEMS, most: MORE_ITEMS,
+    });
+    if (page.unread) return unreadPage(res, username, new Error('catalog unread'));
+    const [items, canAsk] = await Promise.all([
+      attachBooking(page.items, { businessId: bizUser.id, viewerId: req.user?.id }),
+      canAskQuote({ businessId: bizUser.id, businessType: profile.business_type, items: page.items, viewerId: req.user?.id }),
+    ]);
+    if (req.user) {
+      res.set('Cache-Control', 'private, no-store');
+    } else {
+      res.set('Cache-Control', 'public, max-age=60, stale-while-revalidate=120');
+      res.vary('Authorization, Cookie');
+    }
+    return res.json({ items: withAskQuote(items, canAsk), total: page.total, offset });
+  } catch (err) {
+    logger.error('Public business catalog error', { error: err.message, username: req.params.username });
+    return res.status(500).json({ error: 'Failed to fetch items' });
+  }
+});
+
+/**
  * GET /:username/:slug — Public business page by slug
  *
  * Returns the same payload as /:username, with currentPage.blocks resolved
@@ -163,19 +217,21 @@ router.get('/:username/:slug', optionalAuth, async (req, res) => {
       .select('id, username, name, email, profile_picture_url, cover_photo_url, bio, tagline, average_rating, review_count, account_type, gigs_completed')
       .eq('username', username)
       .eq('account_type', 'business')
-      .single();
+      .maybeSingle();
 
-    if (userErr || !bizUser) {
+    if (userErr) return unreadPage(res, username, userErr);
+    if (!bizUser) {
       return res.status(404).json({ error: 'Business not found' });
     }
 
-    const { data: profile } = await supabaseAdmin
+    const { data: profile, error: profileErr } = await supabaseAdmin
       .from('BusinessProfile')
       .select('business_type, categories, description, logo_file_id, banner_file_id, public_email, public_phone, website, social_links, founded_year, employee_count, service_area, theme, attributes, avg_response_minutes, verification_status, verified_at, created_at')
       .eq('business_user_id', bizUser.id)
       .eq('is_published', true)
-      .single();
+      .maybeSingle();
 
+    if (profileErr) return unreadPage(res, username, profileErr);
     if (!profile) {
       return res.status(404).json({ error: 'Business profile not published' });
     }
@@ -288,6 +344,7 @@ router.get('/:username/:slug', optionalAuth, async (req, res) => {
       hours: allHours,
       special_hours: specialHours,
       catalog: withAskQuote(await catalog, canAsk),
+      catalog_total: storefront.total,
       ...(storefront.commerce ? { commerce: storefront.commerce } : {}),
       ...(await extras),
       can_ask_quote: canAsk,
@@ -341,20 +398,22 @@ router.get('/:username', optionalAuth, async (req, res) => {
       .select('id, username, name, email, profile_picture_url, cover_photo_url, bio, tagline, average_rating, review_count, account_type, gigs_completed')
       .eq('username', username)
       .eq('account_type', 'business')
-      .single();
+      .maybeSingle();
 
-    if (userErr || !bizUser) {
+    if (userErr) return unreadPage(res, username, userErr);
+    if (!bizUser) {
       return res.status(404).json({ error: 'Business not found' });
     }
 
     // 2. Get published profile
-    const { data: profile } = await supabaseAdmin
+    const { data: profile, error: profileErr } = await supabaseAdmin
       .from('BusinessProfile')
       .select('business_type, categories, description, logo_file_id, banner_file_id, public_email, public_phone, website, social_links, founded_year, employee_count, service_area, theme, attributes, avg_response_minutes, verification_status, verified_at, created_at')
       .eq('business_user_id', bizUser.id)
       .eq('is_published', true)
-      .single();
+      .maybeSingle();
 
+    if (profileErr) return unreadPage(res, username, profileErr);
     if (!profile) {
       return res.status(404).json({ error: 'Business profile not published' });
     }
@@ -471,6 +530,7 @@ router.get('/:username', optionalAuth, async (req, res) => {
       hours: allHours,
       special_hours: specialHours,
       catalog: withAskQuote(await catalog, canAsk),
+      catalog_total: storefront.total,
       ...(storefront.commerce ? { commerce: storefront.commerce } : {}),
       ...(await extras),
       can_ask_quote: canAsk,

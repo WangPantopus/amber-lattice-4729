@@ -79,6 +79,7 @@ export default function BusinessDashboardPage() {
     locations,
     team,
     catalog,
+    catalogTotal,
     pages,
     access,
     onboarding,
@@ -416,6 +417,7 @@ export default function BusinessDashboardPage() {
             locations={locations}
             team={team}
             catalog={catalog}
+            catalogTotal={catalogTotal}
             pages={pages}
             businessId={businessId}
             onboarding={can('profile.edit') ? onboarding : null}
@@ -450,7 +452,7 @@ export default function BusinessDashboardPage() {
           />
         )}
         {tabAllowed && tab === 'catalog' && (
-          <CatalogTab canEdit={can('catalog.edit')} canManage={can('catalog.manage')} catalog={catalog} businessId={businessId} onUpdate={refresh}
+          <CatalogTab canEdit={can('catalog.edit')} canManage={can('catalog.manage')} catalog={catalog} businessId={businessId} onUpdate={refresh} firstKind={catalogTitle(profile).startsWith('Menu') ? 'menu_item' : 'service'}
             commerce={commerceSettings} canStock={can('orders.manage')} posConnections={posConnections} website={profile?.website}
             pageHref={profile?.is_published ? `/b/${business?.username}` : null} payoutsHref={payoutsHref}
             startImport={catalogLink.importLane} readNow={catalogLink.readNow} posReturn={catalogLink.pos} onLinkRead={forgetCatalogLink} />

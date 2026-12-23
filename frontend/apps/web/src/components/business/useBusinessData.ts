@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
+import { toast } from '@/components/ui/toast-store';
 import { useQueryClient } from '@tanstack/react-query';
 import * as api from '@pantopus/api';
 import { getAuthToken } from '@pantopus/api';
@@ -37,6 +38,8 @@ export interface UseBusinessDataReturn {
   locations: BusinessLocation[];
   team: Record<string, any>[];
   catalog: Record<string, any>[];
+  /** How many items there are: `catalog` is the first 50. */
+  catalogTotal: number | undefined;
   pages: Record<string, any>[];
   access: BusinessAccess;
   onboarding: OnboardingStatus | null;
@@ -64,6 +67,7 @@ export function useBusinessData(businessId: string): UseBusinessDataReturn {
   const [locations, setLocations] = useState<BusinessLocation[]>([]);
   const [team, setTeam] = useState<Record<string, any>[]>([]);
   const [catalog, setCatalog] = useState<Record<string, any>[]>([]);
+  const [catalogTotal, setCatalogTotal] = useState<number | undefined>(undefined);
   const [pages, setPages] = useState<Record<string, any>[]>([]);
   const [access, setAccess] = useState<BusinessAccess>({ hasAccess: false, isOwner: false, role_base: null, permissions: [] });
   const [onboarding, setOnboarding] = useState<OnboardingStatus | null>(null);
@@ -73,14 +77,20 @@ export function useBusinessData(businessId: string): UseBusinessDataReturn {
   const [pendingOrders, setPendingOrders] = useState<number | null>(null);
   const [posConnections, setPosConnections] = useState<PosConnectionSummary[] | null>(null);
   const reads = useRef({ generation: 0 }).current;
+  // The business already on screen. Reading it again after a change stays in the background: the page used to give way to
+  // "Loading business…" each time, and whoever was working down a long list lost their search and their place.
+  const shown = useRef<string | null>(null);
 
   const refresh = useCallback(async () => {
     const generation = ++reads.generation;
     const marker = api.authSessionMarker();
     const current = () => generation === reads.generation && marker === api.authSessionMarker();
-    setLoading(true);
+    const quiet = shown.current === businessId;
+    if (!quiet) {
+      setLoading(true);
+      setFoundingOffer(null);
+    }
     setError('');
-    setFoundingOffer(null);
     try {
       const token = getAuthToken();
       if (!token) { router.push('/login'); return; }
@@ -90,11 +100,13 @@ export function useBusinessData(businessId: string): UseBusinessDataReturn {
         queryClient.fetchQuery(businessAccessQuery(businessId)),
       ]);
       if (!current()) return;
+      shown.current = businessId;
       setBusiness(res.business);
       setProfile(res.profile);
       setLocations(res.locations || []);
       setTeam(res.team || []);
       setCatalog(res.catalog || []);
+      setCatalogTotal((res as { catalog_total?: number }).catalog_total);
       setPages(res.pages || []);
       setAccess(currentAccess);
       setOnboarding(res.onboarding || null);
@@ -112,6 +124,13 @@ export function useBusinessData(businessId: string): UseBusinessDataReturn {
     } catch (e: unknown) {
       if (!current()) return;
       const msg = e instanceof Error ? e.message : 'Failed to load dashboard';
+      const status = (e as { statusCode?: number } | null)?.statusCode;
+      // What is on screen stays when only the reading again failed; someone who lost access sees that at once.
+      if (quiet && ![401, 403, 404].includes(status ?? 0)) {
+        toast.error('Your change is saved, but this page couldn’t be refreshed. Reload it to see the latest.');
+        return;
+      }
+      shown.current = null;
       setError(msg);
     } finally {
       if (current()) setLoading(false);
@@ -129,6 +148,7 @@ export function useBusinessData(businessId: string): UseBusinessDataReturn {
     locations,
     team,
     catalog,
+    catalogTotal,
     pages,
     access,
     onboarding,

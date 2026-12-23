@@ -446,10 +446,11 @@ async function syncServiceBooking(item) {
 async function linksByItem(items, columns) {
   const ids = (items || []).map((i) => i.id);
   if (!ids.length || !schedulingOn()) return new Map();
-  const { data, error } = await supabaseAdmin.from('EventType').select(`${columns}, catalog_item_id, page:page_id(slug, is_live, is_paused)`).in('catalog_item_id', ids);
-  if (error) throw error;
+  // A hundred ids at a time: a long catalog's, all in one address, are refused, and no service could be booked.
+  const rows = await readByIds(ids, (some) => supabaseAdmin.from('EventType')
+    .select(`${columns}, catalog_item_id, page:page_id(slug, is_live, is_paused)`).in('catalog_item_id', some));
   const links = new Map();
-  for (const link of data || []) if (!links.has(link.catalog_item_id) || link.is_active) links.set(link.catalog_item_id, link);
+  for (const link of rows) if (!links.has(link.catalog_item_id) || link.is_active) links.set(link.catalog_item_id, link);
   return links;
 }
 

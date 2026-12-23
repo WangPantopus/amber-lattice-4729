@@ -45,7 +45,9 @@
  *   GET    /:businessId/pages/:pageId/revisions       — List revisions
  *   POST   /:businessId/pages/:pageId/revisions/:rev/restore — Restore revision to draft
  *
+ *   GET    /:businessId/catalog/items/:itemId         — One catalog item, archived or not
  *   POST   /:businessId/catalog/items/reorder         — Bulk reorder catalog items
+ *   POST   /:businessId/catalog/items/bulk            — One change to many catalog items
  *
  *   GET    /:businessId/private                       — Get sensitive business data (owner)
  *   PATCH  /:businessId/private                       — Update sensitive business data (owner)
@@ -135,6 +137,7 @@ const storefrontPage = require('../services/businessCommerce/storefront');
 // Pickup times are worked out from the opening hours: a change to them is not answered from the list kept before it.
 const { forget: forgetPickupSlots } = require('../services/businessCommerce/pickupSlots');
 const { pageExtras } = require('../services/businessCommerce/pageExtras');
+const catalogItems = require('../services/businessCatalogItems');
 
 const BUSINESS_LOCATION_TYPES = ['storefront', 'office', 'warehouse', 'home_based_private', 'service_area_only', 'mailing_only', 'unknown'];
 const LOCATION_INTENTS = ['CUSTOMER_FACING', 'OFFICE_NOT_PUBLIC', 'WAREHOUSE', 'HOME_BASED_PRIVATE', 'SERVICE_AREA_ONLY', 'MAILING_ONLY'];
@@ -386,11 +389,11 @@ const createCatalogItemSchema = Joi.object({
   name: Joi.string().min(1).max(200).required(),
   description: Joi.string().max(5000).optional().allow('', null),
   kind: Joi.string().valid(...CATALOG_ITEM_KINDS).optional(),
-  price_cents: Joi.number().integer().min(0).optional().allow(null),
-  price_max_cents: Joi.number().integer().min(0).optional().allow(null),
+  price_cents: Joi.number().integer().min(0).max(catalogItems.MAX_PRICE_CENTS).optional().allow(null),
+  price_max_cents: Joi.number().integer().min(0).max(catalogItems.MAX_PRICE_CENTS).optional().allow(null),
   price_unit: Joi.string().max(30).optional().allow('', null),
   currency: Joi.string().max(5).optional(),
-  duration_minutes: Joi.number().integer().min(0).optional().allow(null),
+  duration_minutes: Joi.number().integer().min(0).max(catalogItems.MAX_PRICE_CENTS).optional().allow(null),
   image_file_id: Joi.string().uuid().optional().allow(null),
   image_url: Joi.string().uri().optional().allow('', null),
   gallery_file_ids: Joi.array().items(Joi.string().uuid()).max(20).optional(),
@@ -591,6 +594,14 @@ async function fillLocationTimezone(locationId, { address, city, state, zipcode,
   if (error) throw error;
 }
 
+/** The wizard's suite or unit: the create function takes the street alone. A failure is logged; Locations can add it. */
+async function saveWizardSuite(businessUserId, locationId, { address, address2, city, state, zipcode, country }) {
+  const { error } = await supabaseAdmin.from('BusinessLocation')
+    .update({ address2, address_hash: computeAddressHash(address, address2, city, state || '', zipcode || '', country || 'US') })
+    .eq('id', locationId);
+  if (error) logger.error('Suite not saved after create', { businessUserId, locationId, error: error.message });
+}
+
 // What the create wizard is told when its address fails the checks the locations route runs. The phone wizards show
 // the sentence under Create; nothing has been created, so the owner can change the address or skip it.
 const WIZARD_ADDRESS_IN_USE = 'This address is already used by a home or business on Pantopus. '
@@ -604,14 +615,19 @@ const WIZARD_ADDRESS_REJECTIONS = {
   cmra_detected: 'A mailbox store address can\'t be a business location. '
     + 'Go back and enter the street address, or tap Skip location for now.',
   undeliverable: 'We couldn\'t find this address. Go back and check it, or tap Skip location for now.',
-  // The wizard has no suite field.
+  // An app from before the wizard had a suite line sends none (wizardAddressRefusal tells the two apart).
   need_suite: 'This building needs a suite number, which this step can\'t take yet. '
     + 'Tap Skip location for now and add the address from your business\'s Locations page.',
   service_error: WIZARD_ADDRESS_UNCHECKED,
 };
 
-function wizardAddressRefusal(verdict) {
+const WIZARD_SUITE_NEEDED = 'This address has several businesses in it. Go back and add your suite or unit.';
+
+function wizardAddressRefusal(verdict, location) {
   const status = verdict?.decision?.status;
+  if (status === 'need_suite' && location?.address2 !== undefined) {
+    return { status: 422, code: 'ADDRESS_REJECTED', error: WIZARD_SUITE_NEEDED };
+  }
   if (status === 'conflict') {
     // A table that couldn't be read counts as a conflict (fail closed); the owner hears the check didn't run.
     const error = {
@@ -868,6 +884,7 @@ const createBusinessFullSchema = Joi.object({
   location: Joi.object({
     label: Joi.string().max(100).optional(),
     address: Joi.string().max(200).required(),
+    address2: Joi.string().max(255).allow('', null).optional(),
     city: Joi.string().max(100).required(),
     state: Joi.string().max(100).allow('', null).optional(),
     zipcode: Joi.string().max(20).allow('', null).optional(),
@@ -948,6 +965,7 @@ router.post('/create-full', verifyToken, validate(createBusinessFullSchema), asy
     if (location) {
       const verdict = await validateBusinessAddress({
         address: location.address,
+        address2: location.address2 || '',
         city: location.city,
         state: location.state || '',
         zipcode: location.zipcode || '',
@@ -957,7 +975,7 @@ router.post('/create-full', verifyToken, validate(createBusinessFullSchema), asy
         business_user_id: null,
         business_name: name,
       });
-      const refusal = wizardAddressRefusal(verdict);
+      const refusal = wizardAddressRefusal(verdict, location);
       if (refusal) return res.status(refusal.status).json({ error: refusal.error, code: refusal.code });
     }
 
@@ -1016,6 +1034,8 @@ router.post('/create-full', verifyToken, validate(createBusinessFullSchema), asy
     calculateAndStoreCompleteness(businessUserId).catch((err) => {
       logger.error('Post-creation completeness calculation failed', { businessUserId, error: err.message });
     });
+
+    if (data.location_id && location?.address2) await saveWizardSuite(businessUserId, data.location_id, location);
 
     if (data.location_id) {
       fillLocationTimezone(data.location_id, location).catch((err) => {
@@ -1336,6 +1356,8 @@ router.get('/discover', verifyToken, async (req, res) => {
 });
 
 
+const BUSINESS_UNREAD = "This business couldn't be loaded right now. Please try again.";
+
 // What anyone outside a business may see of its account row and profile (GET /:businessId). The account
 // row's email and phone appear only when its own show_email / show_phone say so.
 const PUBLIC_BUSINESS_USER_FIELDS = ['id', 'username', 'name', 'profile_picture_url', 'cover_photo_url', 'bio',
@@ -1388,26 +1410,30 @@ router.get('/:businessId', verifyToken, async (req, res) => {
       .select('*')
       .eq('id', businessId)
       .eq('account_type', 'business')
-      .single();
+      .maybeSingle();
 
-    if (userErr || !bizUser) {
+    // An id that isn't one names no business; any other failed read is one to retry.
+    if (userErr && userErr.code !== '22P02') return res.status(503).json({ error: BUSINESS_UNREAD });
+    if (!bizUser) {
       return res.status(404).json({ error: 'Business not found' });
     }
 
     // Get profile
-    const { data: profile } = await supabaseAdmin
+    const { data: profile, error: profileErr } = await supabaseAdmin
       .from('BusinessProfile')
       .select('*')
       .eq('business_user_id', businessId)
-      .single();
+      .maybeSingle();
 
     // Get locations
-    const { data: locations } = await supabaseAdmin
+    const { data: locations, error: locationsErr } = await supabaseAdmin
       .from('BusinessLocation')
       .select('*')
       .eq('business_user_id', businessId)
       .eq('is_active', true)
       .order('sort_order');
+    // Without them a published business would read as not published, or as one with no address.
+    if (profileErr || locationsErr) return res.status(503).json({ error: BUSINESS_UNREAD });
 
     if (!access.hasAccess) {
       // A business that isn't published is not there for outsiders, as on the public page.
@@ -1506,7 +1532,7 @@ router.get('/:businessId/dashboard', verifyToken, async (req, res) => {
         id, display_name, display_avatar_file_id, role_base, contact_method,
         is_active, invite_status, created_at
       `).eq('business_user_id', businessId).eq('is_active', true).order('created_at'),
-      supabaseAdmin.from('BusinessCatalogItem').select('id, name, kind, status, is_featured, price_cents, sort_order').eq('business_user_id', businessId).neq('status', 'archived').order('sort_order').limit(50),
+      supabaseAdmin.from('BusinessCatalogItem').select('id, name, kind, status, is_featured, price_cents, price_max_cents, price_unit, currency, sort_order', { count: 'exact' }).eq('business_user_id', businessId).neq('status', 'archived').order('sort_order').order('id').limit(50),
       supabaseAdmin.from('BusinessPage').select('id, slug, title, is_default, published_revision, draft_revision').eq('business_user_id', businessId).order('nav_order'),
     ]);
     // Missing reads must not become empty collections or an incomplete setup checklist.
@@ -1514,7 +1540,7 @@ router.get('/:businessId/dashboard', verifyToken, async (req, res) => {
       return res.status(503).json({ error: DASHBOARD_UNAVAILABLE });
     }
     const [{ data: bizUser }, { data: profile }, { data: locations }, { data: teamMembers },
-      { data: catalogItems }, { data: pages }] = results;
+      { data: catalogItems, count: catalogTotal }, { data: pages }] = results;
     // A business without a profile row still loads as before (profile null), so its team keeps the other tabs.
     if (!bizUser) return res.status(404).json({ error: 'Business not found' });
 
@@ -1587,6 +1613,8 @@ router.get('/:businessId/dashboard', verifyToken, async (req, res) => {
       locations: locations || [],
       team: teamMembers || [],
       catalog: catalogItems || [],
+      // How many there are: `catalog` is the first 50.
+      catalog_total: catalogTotal ?? (catalogItems || []).length,
       pages: pages || [],
       verification_status: profile?.verification_status || 'unverified',
       features: { insights_v2: insightsV2 === true },
@@ -1679,8 +1707,15 @@ router.patch('/:businessId', verifyToken, validate(updateBusinessSchema), async 
     // map-pinned location that the create wizard's location never has and this route can't set, so the web
     // dashboard's Publish button stopped a business the wizard published fine. The requirements stay as guidance
     // (the draft reminder, profile completeness).
+    // Saying "published" again of a page that is live isn't publishing it: the day it went live stays.
     if (profileFields.is_published === true) {
-      profileFields.published_at = new Date().toISOString();
+      const { data: live, error: liveError } = await supabaseAdmin.from('BusinessProfile')
+        .select('is_published').eq('business_user_id', businessId).maybeSingle();
+      if (liveError) {
+        logger.error('Error reading whether the business is published', { error: liveError.message });
+        return res.status(500).json({ error: 'Failed to update profile' });
+      }
+      if (live?.is_published !== true) profileFields.published_at = new Date().toISOString();
     }
 
     // Update User
@@ -1783,6 +1818,7 @@ router.post('/:businessId/publish', verifyToken, async (req, res) => {
     }
 
     const now = new Date().toISOString();
+    // One already live is left as it is (a second tap, a retry): the day it went live stays.
     const { error } = await supabaseAdmin
       .from('BusinessProfile')
       .update({
@@ -1790,7 +1826,8 @@ router.post('/:businessId/publish', verifyToken, async (req, res) => {
         published_at: now,
         updated_at: now,
       })
-      .eq('business_user_id', businessId);
+      .eq('business_user_id', businessId)
+      .not('is_published', 'is', true);
 
     if (error) {
       logger.error('Publish business error', { error: error.message, businessId, userId });
@@ -2417,13 +2454,8 @@ router.post('/:businessId/mailing-address', verifyToken, validate(createMailingA
       is_primary: true,
     };
 
-    // Deactivate any existing primary mailing address for this business
-    await supabaseAdmin
-      .from('BusinessMailingAddress')
-      .update({ is_primary: false, updated_at: new Date().toISOString() })
-      .eq('business_user_id', businessId)
-      .eq('is_primary', true);
-
+    // The new one goes in before the old one goes: a save that fails leaves the business the address it had. Until the
+    // old one is unmarked the newest is the one in use (GET reads it that way).
     const { data: mailingAddress, error } = await supabaseAdmin
       .from('BusinessMailingAddress')
       .insert(mailingData)
@@ -2435,11 +2467,21 @@ router.post('/:businessId/mailing-address', verifyToken, validate(createMailingA
       return res.status(500).json({ error: 'Failed to create mailing address' });
     }
 
-    // Link to BusinessProfile
-    await supabaseAdmin
-      .from('BusinessProfile')
-      .update({ mailing_address_id: mailingAddress.id, updated_at: new Date().toISOString() })
-      .eq('business_user_id', businessId);
+    const [{ error: oldError }, { error: linkError }] = await Promise.all([
+      supabaseAdmin
+        .from('BusinessMailingAddress')
+        .update({ is_primary: false, updated_at: new Date().toISOString() })
+        .eq('business_user_id', businessId)
+        .eq('is_primary', true)
+        .neq('id', mailingAddress.id),
+      supabaseAdmin
+        .from('BusinessProfile')
+        .update({ mailing_address_id: mailingAddress.id, updated_at: new Date().toISOString() })
+        .eq('business_user_id', businessId),
+    ]);
+    if (oldError || linkError) {
+      logger.error('Mailing address saved but not settled', { businessId, error: (oldError || linkError).message });
+    }
 
     await writeAuditLog(businessId, userId, 'create_mailing_address', 'BusinessMailingAddress', mailingAddress.id, {
       is_cmra: mailingData.is_cmra,
@@ -2748,6 +2790,9 @@ router.delete('/:businessId/locations/:locationId/special-hours/:shId', verifyTo
 //  CATALOG
 // ================================================================
 
+const ITEM_GONE = "That item isn't in this catalog any more.";
+const CATEGORY_GONE = "That category isn't in this catalog any more.";
+
 // --- Categories ---
 
 // A catalog create keeps its identity through an uncertain reply: the same client_request_id maps to one row id
@@ -2854,12 +2899,13 @@ router.patch('/:businessId/catalog/categories/:catId', verifyToken, validate(upd
       .eq('id', catId)
       .eq('business_user_id', businessId)
       .select()
-      .single();
+      .maybeSingle();
 
     if (error) {
       logger.error('Error updating category', { error: error.message });
       return res.status(500).json({ error: 'Failed to update category' });
     }
+    if (!category) return res.status(404).json({ error: CATEGORY_GONE });
 
     res.json({ category });
   } catch (err) {
@@ -2921,11 +2967,15 @@ router.post('/:businessId/catalog/items', verifyToken, validate(createCatalogIte
     if (req.body.image_url && !isPublicStorageUrl(req.body.image_url)) {
       return res.status(400).json({ error: CATALOG_OUTSIDE_IMAGE_ERROR });
     }
+    const pricesProblem = catalogItems.priceProblem(req.body);
+    if (pricesProblem) return res.status(400).json({ error: pricesProblem, code: 'VALIDATION', field: 'price_max_cents' });
     const orderingProblem = storefrontPage.checkItem(req.body);
     if (orderingProblem) return res.status(400).json(orderingProblem);
 
     const { client_request_id: requestId, ...sent } = req.body;
     const fields = { ...sent, ...storefrontPage.itemWrites(sent) };
+    // A new item goes last. The phones don't say where, and the column's own 0 put it among the first.
+    if (fields.sort_order === undefined) fields.sort_order = await catalogItems.nextPlace(businessId);
     let created;
     try {
       const id = catalogRequestId('catalog-item', businessId, userId, requestId);
@@ -2987,33 +3037,25 @@ router.get('/:businessId/catalog/items', verifyToken, async (req, res) => {
       return res.status(403).json({ error: 'No access' });
     }
 
-    const { kind, category_id, status, is_featured, limit = 100, offset = 0 } = req.query;
-
-    let query = supabaseAdmin
-      .from('BusinessCatalogItem')
-      .select('*, category:category_id (id, name, slug)')
-      .eq('business_user_id', businessId)
-      .order('sort_order')
-      // Items never put in order share a place: without a second key a page could repeat one and miss another.
-      .order('id')
-      .range(Number(offset), Number(offset) + Number(limit) - 1);
-
-    if (kind) query = query.eq('kind', kind);
-    if (category_id) query = query.eq('category_id', category_id);
-    if (status) query = query.eq('status', status);
-    if (is_featured === 'true') query = query.eq('is_featured', true);
-
-    const { data: items, error } = await query;
-
-    if (error) {
-      logger.error('Error fetching catalog items', { error: error.message });
-      return res.status(500).json({ error: 'Failed to fetch items' });
-    }
-
-    res.json({ items: await serviceBooking.attachOwnerBooking((items || []).map(storefrontPage.teamItem)) });
+    res.json(await catalogItems.listItems(businessId, req.query));
   } catch (err) {
     logger.error('Get catalog items error', { error: err.message });
     res.status(500).json({ error: 'Failed to fetch items' });
+  }
+});
+
+
+router.get('/:businessId/catalog/items/:itemId', verifyToken, async (req, res) => {
+  try {
+    const { businessId, itemId } = req.params;
+    const access = await checkBusinessPermission(businessId, req.user.id, 'catalog.view');
+    if (!access.hasAccess) return res.status(403).json({ error: 'No access' });
+    const item = Joi.string().uuid().validate(itemId).error ? null : await catalogItems.readItem(businessId, itemId);
+    if (!item) return res.status(404).json({ error: ITEM_GONE });
+    res.json({ item });
+  } catch (err) {
+    logger.error('Get catalog item error', { error: err.message });
+    res.status(500).json({ error: 'Failed to fetch item' });
   }
 });
 
@@ -3056,7 +3098,10 @@ router.patch('/:businessId/catalog/items/:itemId', verifyToken, validate(updateC
         .eq('business_user_id', businessId)
         .maybeSingle();
       if (storedError) return res.status(503).json({ error: 'Could not check the item. Please try again.' });
-      const orderingProblem = stored ? storefrontPage.checkItem(req.body, stored) : null;
+      if (!stored) return res.status(404).json({ error: ITEM_GONE });
+      const pricesProblem = catalogItems.priceProblem(req.body, stored);
+      if (pricesProblem) return res.status(400).json({ error: pricesProblem, code: 'VALIDATION', field: 'price_max_cents' });
+      const orderingProblem = storefrontPage.checkItem(req.body, stored);
       if (orderingProblem) return res.status(400).json(orderingProblem);
     }
 
@@ -3066,7 +3111,7 @@ router.patch('/:businessId/catalog/items/:itemId', verifyToken, validate(updateC
       .eq('id', itemId)
       .eq('business_user_id', businessId)
       .select()
-      .single();
+      .maybeSingle();
 
     if (error) {
       if (error.code === '23514' && error.message === 'CATALOG_CATEGORY_UNAVAILABLE') {
@@ -3075,8 +3120,11 @@ router.patch('/:businessId/catalog/items/:itemId', verifyToken, validate(updateC
       logger.error('Error updating catalog item', { error: error.message });
       return res.status(500).json({ error: 'Failed to update item' });
     }
+    if (!item) return res.status(404).json({ error: ITEM_GONE });
     // What customers book follows the service. A failure is an edit that didn't finish: saving again finishes it.
     await serviceBooking.syncServiceBooking(item);
+    // The team's activity list has always had a line for this. Which fields were sent, never what they say.
+    await writeAuditLog(businessId, userId, 'update_catalog_item', 'BusinessCatalogItem', itemId, { name: item.name, fields: Object.keys(req.body) });
 
     // Recalculate profile completeness after catalog mutation
     calculateAndStoreCompleteness(businessId).catch((err) => {
@@ -3114,9 +3162,13 @@ router.delete('/:businessId/catalog/items/:itemId', verifyToken, async (req, res
       logger.error('Error deleting catalog item', { error: error.message });
       return res.status(500).json({ error: 'Failed to delete item' });
     }
-    if (archived) await serviceBooking.syncServiceBooking(archived); // no longer bookable online
+    if (!archived) return res.status(404).json({ error: ITEM_GONE });
+    await serviceBooking.syncServiceBooking(archived); // no longer bookable online
 
-    await writeAuditLog(businessId, userId, 'delete_catalog_item', 'BusinessCatalogItem', itemId, {});
+    await writeAuditLog(businessId, userId, 'delete_catalog_item', 'BusinessCatalogItem', itemId, { name: archived.name });
+    calculateAndStoreCompleteness(businessId).catch((err) => {
+      logger.error('Post-catalog-archive completeness calculation failed', { businessId, error: err.message });
+    });
     res.json({ message: 'Item archived' });
   } catch (err) {
     logger.error('Delete catalog item error', { error: err.message });
@@ -3171,43 +3223,54 @@ router.post('/:businessId/catalog/items/:itemId/booking', verifyToken, validate(
 
 
 /**
- * POST /:businessId/catalog/items/reorder — Bulk update sort_order
+ * POST /:businessId/catalog/items/reorder — Bulk update sort_order, all or none
  * Body: { items: [{ id, sort_order }] }
  */
-router.post('/:businessId/catalog/items/reorder', verifyToken, async (req, res) => {
+router.post('/:businessId/catalog/items/reorder', verifyToken, validate(catalogItems.reorderSchema), async (req, res) => {
   try {
     const { businessId } = req.params;
     const userId = req.user.id;
-    const { items } = req.body;
-
-    if (!Array.isArray(items) || items.length === 0) {
-      return res.status(400).json({ error: 'items array is required' });
-    }
-
     const access = await checkBusinessPermission(businessId, userId, 'catalog.edit');
     if (!access.hasAccess) {
       return res.status(403).json({ error: 'No permission to edit catalog' });
     }
 
-    // Update each item's sort_order
-    const updates = items.map(({ id, sort_order }) =>
-      supabaseAdmin
-        .from('BusinessCatalogItem')
-        .update({ sort_order, updated_at: new Date().toISOString() })
-        .eq('id', id)
-        .eq('business_user_id', businessId)
-    );
-
-    await Promise.all(updates);
-
-    await writeAuditLog(businessId, userId, 'reorder_catalog', 'BusinessCatalogItem', null, {
-      count: items.length,
-    });
-
-    res.json({ message: 'Reorder saved', count: items.length });
+    const count = await catalogItems.reorderItems(businessId, req.body.items);
+    await writeAuditLog(businessId, userId, 'reorder_catalog', 'BusinessCatalogItem', null, { count });
+    res.json({ message: 'Reorder saved', count });
   } catch (err) {
     logger.error('Reorder catalog items error', { error: err.message });
     res.status(500).json({ error: 'Failed to reorder items' });
+  }
+});
+
+/**
+ * POST /:businessId/catalog/items/bulk — one change to many items, all or none.
+ * Body: { item_ids, and any of status, category_id (null: none), is_featured, price_percent (with price_round_cents) }.
+ * Archiving needs catalog.manage, as archiving one does.
+ */
+router.post('/:businessId/catalog/items/bulk', verifyToken, validate(catalogItems.bulkSchema), async (req, res) => {
+  try {
+    const { businessId } = req.params;
+    const userId = req.user.id;
+    const access = await checkBusinessPermission(businessId, userId, req.body.status === 'archived' ? 'catalog.manage' : 'catalog.edit');
+    if (!access.hasAccess) {
+      return res.status(403).json({ error: 'No permission to edit catalog' });
+    }
+
+    const result = await catalogItems.changeItems(businessId, req.body);
+    const { item_ids: _ids, ...changes } = req.body;
+    await writeAuditLog(businessId, userId, 'bulk_update_catalog', 'BusinessCatalogItem', null, { count: result.updated, changes });
+    calculateAndStoreCompleteness(businessId).catch((err) => {
+      logger.error('Post-catalog-bulk completeness calculation failed', { businessId, error: err.message });
+    });
+    res.json(result);
+  } catch (err) {
+    if (err.code === '23514' && err.message === 'CATALOG_CATEGORY_UNAVAILABLE') {
+      return res.status(400).json({ error: 'Choose an active category from this business.', code: 'CATALOG_CATEGORY_UNAVAILABLE' });
+    }
+    logger.error('Bulk catalog change error', { error: err.message });
+    res.status(500).json({ error: "That didn't go through. Nothing was changed. Please try again." });
   }
 });
 
@@ -4134,9 +4197,11 @@ router.get('/public/:username', optionalAuth, async (req, res) => {
       .select('id, username, name, email, show_email, profile_picture_url, cover_photo_url, bio, tagline, average_rating, review_count, account_type')
       .eq('username', username)
       .eq('account_type', 'business')
-      .single();
+      .maybeSingle();
 
-    if (userErr || !bizUser) {
+    // A read that failed isn't "no such business": the apps offer to try again.
+    if (userErr) return res.status(503).json({ error: BUSINESS_UNREAD });
+    if (!bizUser) {
       return res.status(404).json({ error: 'Business not found' });
     }
     // The account email is public only when the business says so; public_email is the contact address.
@@ -4144,13 +4209,14 @@ router.get('/public/:username', optionalAuth, async (req, res) => {
     delete bizUser.show_email;
 
     // Get published profile
-    const { data: profile } = await supabaseAdmin
+    const { data: profile, error: profileErr } = await supabaseAdmin
       .from('BusinessProfile')
       .select('business_type, categories, description, logo_file_id, banner_file_id, public_email, public_phone, website, social_links, founded_year, employee_count, service_area, theme, attributes, founding_badge, active_from, active_until')
       .eq('business_user_id', bizUser.id)
       .eq('is_published', true)
-      .single();
+      .maybeSingle();
 
+    if (profileErr) return res.status(503).json({ error: BUSINESS_UNREAD });
     if (!profile) {
       return res.status(404).json({ error: 'Business profile not published' });
     }
@@ -4206,7 +4272,7 @@ router.get('/public/:username', optionalAuth, async (req, res) => {
 
     // The featured catalog items, with storefront ordering (Wave D): each item's ordering fields and the page's
     // `commerce` object, read in one go. Never throws.
-    const storefront = await storefrontPage.forPage({ businessUserId: bizUser.id, columns: PUBLIC_PAGE_ITEM_COLUMNS, locations });
+    const storefront = await storefrontPage.forPage({ businessUserId: bizUser.id, columns: PUBLIC_PAGE_ITEM_COLUMNS, featuredFirst: true, locations });
     // "Ask for a quote" (never throws); checked while the rest of the page is read.
     const asking = askForQuote.canAskQuote({ businessId: bizUser.id, businessType: profile.business_type, items: storefront.items, viewerId: req.user?.id });
 
@@ -4247,6 +4313,7 @@ router.get('/public/:username', optionalAuth, async (req, res) => {
         blocks: defaultBlocks,
       } : null,
       catalog: askForQuote.withAskQuote(await catalog, canAsk),
+      catalog_total: storefront.total,
       ...(storefront.commerce ? { commerce: storefront.commerce } : {}),
       ...extras,
       can_ask_quote: canAsk,

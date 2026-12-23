@@ -2078,6 +2078,69 @@ router.post('/business-media/:businessId', uploadLimiter, verifyToken, authorize
   }
 });
 
+// ============ CATALOG ITEM PHOTO ============
+
+/**
+ * POST /api/upload/catalog-item-media/:businessId
+ * A photo of something the business sells. It changes no item by itself: the answer's `url` and `file_id` go in the item's
+ * image_url and image_file_id when it is saved, so a new item can have one too. For whoever may edit the catalog.
+ */
+async function authorizeCatalogItemMediaUpload(req, res, next) {
+  try {
+    const access = await checkBusinessPermission(req.params.businessId, req.user.id, 'catalog.edit', { throwOnError: true });
+    if (!access.hasAccess) return res.status(403).json({ error: 'No permission to edit catalog' });
+    return next();
+  } catch (err) {
+    logger.error('Catalog item media authz error', { error: err.message });
+    return res.status(503).json({ error: 'Business access could not be checked. Please retry.' });
+  }
+}
+
+router.post('/catalog-item-media/:businessId', uploadLimiter, verifyToken, authorizeCatalogItemMediaUpload, upload.single('file'), enforceFileSizeLimits, validateAndStripUploads, async (req, res) => {
+  try {
+    const { businessId } = req.params;
+    const file = req.file;
+    if (!file) return res.status(400).json({ error: 'No file provided' });
+    if (!file.mimetype.startsWith('image/')) return res.status(400).json({ error: 'Choose a photo.' });
+    if (!sharp) return res.status(503).json({ error: "Photos can't be prepared right now. Try again in a moment." });
+
+    // Always re-encoded: turned upright and made smaller, with nothing of the original file (its EXIF, its name) kept.
+    let processed;
+    try {
+      processed = await sharp(await readFileBuffer(file)).rotate()
+        .resize(1200, 1200, { fit: 'inside', withoutEnlargement: true }).webp({ quality: 82 }).toBuffer();
+    } catch {
+      return res.status(400).json({ error: "That picture couldn't be read. Try another one." });
+    }
+
+    const name = `item-${Date.now()}-${require('crypto').randomBytes(8).toString('hex')}.webp`;
+    const key = `business-catalog/${businessId}/${name}`;
+    const { url } = await s3.uploadToS3(processed, key, 'image/webp');
+    const { data: fileRecord, error: fileErr } = await supabaseAdmin.from('File').insert({
+      user_id: req.user.id,
+      filename: name,
+      original_filename: name,
+      file_path: key,
+      file_url: url,
+      file_size: processed.length,
+      mime_type: 'image/webp',
+      file_extension: 'webp',
+      file_type: 'other',
+      visibility: 'public',
+      processing_status: 'completed',
+    }).select('id').single();
+    if (fileErr) {
+      await s3.deleteFromS3(key);
+      logger.error('Failed to create File record for catalog photo', { error: fileErr.message });
+      return res.status(500).json({ error: 'Failed to upload the photo' });
+    }
+    return res.json({ url, file_id: fileRecord.id });
+  } catch (err) {
+    logger.error('Catalog photo upload error', { error: err.message });
+    return res.status(500).json({ error: 'Failed to upload the photo' });
+  }
+});
+
 // ============ MAIL CAMPAIGN PHOTO (Wave E) ============
 
 /**

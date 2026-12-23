@@ -3,7 +3,9 @@
 import { useCallback, useEffect, useState } from 'react';
 import Link from 'next/link';
 import { useParams, useRouter } from 'next/navigation';
+import { useQuery } from '@tanstack/react-query';
 import * as api from '@pantopus/api';
+import { businessAccessQuery } from '@/components/business/useBusinessData';
 import type { CatalogCategory } from '@pantopus/api';
 import CatalogItemFields from '@/components/business/shared/CatalogItemFields';
 import { catalogItemFields, catalogItemForm } from '@/components/business/shared/catalogItemForm';
@@ -24,13 +26,15 @@ export default function BusinessCatalogEditPage() {
   const [found, setFound] = useState(false);
   // The server says of each item whether it can be ordered (Wave D); one that doesn't takes no orders.
   const [ordering, setOrdering] = useState(false);
+  const [photoBusy, setPhotoBusy] = useState(false);
+  const access = useQuery({ ...businessAccessQuery(businessId), retry: false });
+  const canManage = !!access.data?.hasAccess && (access.data.isOwner || access.data.permissions.includes('catalog.manage'));
 
   const load = useCallback(async () => {
     setLoading(true);
     setError('');
     try {
-      const [item, groups] = await Promise.all([readItem(businessId, itemId), api.businesses.getCatalogCategories(businessId)]);
-      if (!item) throw new Error('Catalog item not found');
+      const [{ item }, groups] = await Promise.all([api.businesses.getCatalogItem(businessId, itemId), api.businesses.getCatalogCategories(businessId)]);
       setForm(catalogItemForm(item));
       setOrdering(typeof item.is_orderable === 'boolean');
       setCategories(groups.categories || []);
@@ -69,27 +73,19 @@ export default function BusinessCatalogEditPage() {
   return (
     <div className="max-w-2xl mx-auto px-4 sm:px-6 py-6">
       <div className="flex items-center justify-between mb-6">
-        <h1 className="text-xl font-semibold text-app-text">Edit Catalog Item</h1>
+        <h1 className="text-xl font-semibold text-app-text">Edit item</h1>
         <Link href={catalogHref} className="px-3 py-1.5 rounded-lg border border-app-border text-sm text-app-text-strong hover:bg-app-hover">
           Back
         </Link>
       </div>
       <div className="bg-app-surface border border-app-border rounded-xl p-5 space-y-4">
-        {found && <CatalogItemFields form={form} onChange={(change) => setForm((now) => ({ ...now, ...change }))} categories={categories} ordering={ordering} />}
-        {error && <div className="text-sm text-red-600">{error}</div>}
-        {found && <button onClick={save} disabled={saving} className="px-4 py-2 rounded-lg bg-violet-600 text-white text-sm font-semibold hover:bg-violet-700 disabled:opacity-50">
-          {saving ? 'Saving...' : 'Save Changes'}
+        {found && <CatalogItemFields businessId={businessId} form={form} onChange={(change) => setForm((now) => ({ ...now, ...change }))} categories={categories} ordering={ordering}
+          onPhotoBusy={setPhotoBusy} onCategoryAdded={canManage ? () => {} : undefined} />}
+        {error && <div role="alert" className="text-sm text-red-600">{error}</div>}
+        {found && <button onClick={save} disabled={saving || photoBusy} className="px-4 py-2 rounded-lg bg-violet-600 text-white text-sm font-semibold hover:bg-violet-700 disabled:opacity-50">
+          {saving ? 'Saving…' : 'Save changes'}
         </button>}
       </div>
     </div>
   );
-}
-
-/** One item, wherever it is in a long catalog: the list comes 100 at a time. */
-async function readItem(businessId: string, itemId: string) {
-  for (let offset = 0; ; offset += 100) {
-    const { items } = await api.businesses.getCatalogItems(businessId, { limit: 100, offset });
-    const item = (items || []).find((candidate) => candidate.id === itemId);
-    if (item || (items || []).length < 100) return item;
-  }
 }
