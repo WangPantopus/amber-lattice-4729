@@ -3,11 +3,11 @@
 //  Pantopus
 //
 //  "Create or ask" (Navigation & UX Simplification, founder 2026-12-20, spec 2.1): the one sheet behind + on Today and
-//  Pulse, the ➕ Post pill on Today and the side menu's "Post or ask". Four tiles, each shown only while what it opens is
+//  Pulse, the ➕ Post pill on Today and the side menu's "Post or ask". Its tiles, each shown only while what it opens is
 //  on for the person: Post to Pulse (the composer every other "post" opens), Post a Moment (while Moments is on), Start
-//  a Plan (while `plans` is on), and Find help or quotes ("What do you need?" while `real_world_dispatch` is on, else
-//  the business search). For a person with a business, a last line switches to it. `RootTabView` hosts the sheet above
-//  every tab, and opens what was picked once the sheet has gone.
+//  a Plan (while `plans` is on), Post a task (while Open Gigs is on, launch cut #4), and Find help or quotes ("What do you
+//  need?" while `real_world_dispatch` is on, else the business search). For a person with a business, a last line
+//  switches to it. `RootTabView` hosts the sheet above every tab, and opens what was picked once the sheet has gone.
 //
 
 import SwiftUI
@@ -17,6 +17,7 @@ enum CreateOrAskTile: Hashable {
     case post
     case moment
     case plan
+    case task
     case help
     /// "Posting for <Business>? Switch to Business →".
     case business(id: String, name: String)
@@ -74,6 +75,15 @@ struct CreateOrAskSheet: View {
                 title: "Start a Plan",
                 line: "Invite people to a dinner, game or event",
                 identifier: "createOrAsk.plan"
+            ))
+        }
+        if LaunchFeatures.openGigs {
+            tiles.append(Tile(
+                tile: .task,
+                icon: .briefcase,
+                title: "Post a task",
+                line: "Say what you need and get offers",
+                identifier: "createOrAsk.task"
             ))
         }
         tiles.append(Tile(

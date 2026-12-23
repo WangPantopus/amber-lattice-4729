@@ -1497,7 +1497,7 @@ public final class GigDetailViewModel {
     ) async -> Bool {
         guard rawGig?.status?.lowercased() == "open", !viewerIsOwner, !viewerHasActiveBid else { return false }
         do {
-            let _: PlaceBidResponse = try await api.request(
+            let _: PlaceBidResponse = try await GigAdultAsk.send(
                 GigsEndpoints.placeBid(
                     gigId: gigId,
                     body: PlaceBidBody(
@@ -1505,7 +1505,8 @@ public final class GigDetailViewModel {
                         message: message,
                         proposedTime: proposedTime
                     )
-                )
+                ),
+                api: api
             )
             await load()
             return true
@@ -1927,7 +1928,7 @@ public extension GigDetailViewModel {
     func instantAccept() async -> String? {
         guard canInstantAccept else { return "This task can't be instantly accepted." }
         do {
-            let _: GigInstantAcceptResponse = try await api.request(GigsEndpoints.instantAccept(gigId: gigId))
+            let _: GigInstantAcceptResponse = try await GigAdultAsk.send(GigsEndpoints.instantAccept(gigId: gigId), api: api)
             await refreshSilently()
             return nil
         } catch {

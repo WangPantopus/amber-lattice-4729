@@ -590,8 +590,9 @@ public final class PostGigV1ViewModel {
                     GigsEndpoints.update(id: editGigId, body: buildUpdateBody(from: state.form, place: place))
                 )
             } else {
-                try await api.request(
-                    GigsEndpoints.create(buildCreateBody(from: state.form, place: place))
+                try await GigAdultAsk.send(
+                    GigsEndpoints.create(buildCreateBody(from: state.form, place: place)),
+                    api: api
                 )
             }
             state.postedGigId = response.gig.id

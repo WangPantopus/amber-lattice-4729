@@ -71,9 +71,10 @@ struct ReinventedCreateChoiceSheet: ViewModifier {
         create.choosing = false
     }
 
-    /// Start a Plan (plans on), Find help or quotes, and the owner line.
+    /// Start a Plan (plans on), Post a task (Open Gigs on), Find help or quotes, and the owner line.
     private var moreRows: [CreateOrAskTile] {
         var rows: [CreateOrAskTile] = PlansFlags.shared.plans ? [.plan] : []
+        if LaunchFeatures.openGigs { rows.append(.task) }
         rows.append(.help)
         if let business = rootTabs?.ownerBusiness { rows.append(.business(id: business.id, name: business.title)) }
         return rows
@@ -100,6 +101,18 @@ struct ReinventedCreateChooser: View {
     @State private var height: CGFloat = 400
 
     var body: some View {
+        ScrollView {
+            choices
+                .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height = $0 }
+        }
+        .scrollBounceBehavior(.basedOnSize)
+        .background(Theme.Color.appBg)
+        .presentationDetentsFittingContentOnIPad([.height(height)], dragIndicator: .visible)
+        .accessibilityIdentifier("reinventedCreate.chooser")
+    }
+
+    /// Everything it offers; it scrolls where a phone is shorter than that.
+    private var choices: some View {
         VStack(alignment: .leading, spacing: Spacing.s3) {
             Text("What would you like to share?")
                 .font(.system(size: 17, weight: .bold))
@@ -115,12 +128,7 @@ struct ReinventedCreateChooser: View {
         .padding(.horizontal, Spacing.s4)
         .padding(.top, Spacing.s6)
         .padding(.bottom, Spacing.s4)
-        .fixedSize(horizontal: false, vertical: true)
-        .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height = $0 }
-        .frame(maxHeight: .infinity, alignment: .top)
-        .background(Theme.Color.appBg)
-        .presentationDetentsFittingContentOnIPad([.height(height)], dragIndicator: .visible)
-        .accessibilityIdentifier("reinventedCreate.chooser")
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 
     /// A row below Moment and Post, in the same style: Start a Plan, Find help or quotes, or the owner line.
@@ -136,6 +144,8 @@ struct ReinventedCreateChooser: View {
         switch tile {
         case .plan:
             MoreWords(icon: .calendarPlus, title: "Start a Plan", line: "Invite people to a dinner, game or event", identifier: "plan")
+        case .task:
+            MoreWords(icon: .briefcase, title: "Post a task", line: "Say what you need and get offers", identifier: "task")
         case .help:
             MoreWords(
                 icon: .sparkles,

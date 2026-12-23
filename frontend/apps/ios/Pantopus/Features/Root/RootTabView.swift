@@ -1251,6 +1251,9 @@ extension RootTabView {
                 PlansNavigator.shared.pendingHost = PlansHostRequest(start: nil)
                 model.selected = .plans
             }
+        case .task:
+            // The composer over the task list, as a `/gigs/new` link opens it.
+            DeepLinkRouter.shared.handle(path: "/gigs/new")
         case .help:
             if DispatchFlags.shared.isOn {
                 model.askingForHelp = true
