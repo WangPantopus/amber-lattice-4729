@@ -2934,8 +2934,8 @@ private struct RadonReportControl: View {
     }
 }
 
-/// A date row: its title, then the date on a chip that opens the system
-/// calendar. The chip always reads like "Nov 10, 2026": the compact picker
+/// A date row: its title, then the date on a chip that opens the month
+/// (`DayPickerSheet`). The chip always reads like "Nov 10, 2026": the compact picker
 /// sized its chip for another date and squeezed a longer one into "11/10/26".
 /// At accessibility text sizes the title moves above the chip.
 private struct PlaceDateRow: View {
@@ -2977,14 +2977,8 @@ private struct PlaceDateRow: View {
         .buttonStyle(.plain)
         .accessibilityLabel(accessibilityLabel ?? title)
         .accessibilityValue(Text(date, format: .dateTime.month(.wide).day().year()))
-        .popover(isPresented: $choosing) {
-            DatePicker(title, selection: $date, in: range, displayedComponents: .date)
-                .datePickerStyle(.graphical)
-                .labelsHidden()
-                .accessibilityLabel(accessibilityLabel ?? title)
-                .frame(width: 320)
-                .padding(Spacing.s2)
-                .presentationCompactAdaptation(.popover)
+        .pickerPopover(isPresented: $choosing, idealWidth: DayPickerSheet.width) {
+            DayPickerSheet(title: title, spokenTitle: accessibilityLabel, date: $date, range: range) { choosing = false }
         }
     }
 }

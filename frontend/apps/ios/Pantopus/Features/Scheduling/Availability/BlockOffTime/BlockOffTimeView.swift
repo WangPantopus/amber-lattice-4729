@@ -112,7 +112,7 @@ struct BlockOffTimeView: View {
                         disabled: viewModel.isSaving
                     ) { activePicker = .date }
                         .accessibilityIdentifier("scheduling.blockOff.dateField")
-                        .pickerPopover(isPresented: pickerShown(.date)) { pickerSheet(.date) }
+                        .pickerPopover(isPresented: pickerShown(.date), idealWidth: DayPickerSheet.width) { pickerSheet(.date) }
                 }
                 // The field makes room for the open month when the window widens: its picker goes with it for good.
                 .onDisappear { if activePicker == .date { activePicker = nil } }
@@ -247,7 +247,7 @@ struct BlockOffTimeView: View {
     private func pickerSheet(_ picker: BlockPicker) -> some View {
         switch picker {
         case .date:
-            BlockDatePickerSheet(date: $viewModel.date) { activePicker = nil }
+            DayPickerSheet(title: "Date", date: $viewModel.date) { activePicker = nil }
         case .start:
             BlockTimePickerSheet(title: "Start time", time: $viewModel.startTime) { activePicker = nil }
         case .end:
@@ -311,31 +311,6 @@ struct BlockOffTimeView: View {
 
     private var saveErrorPresented: Binding<Bool> {
         Binding(get: { viewModel.saveError != nil }, set: { if !$0 { viewModel.saveError = nil } })
-    }
-}
-
-/// Date picker sheet opened from the block-off "Date" field button.
-private struct BlockDatePickerSheet: View {
-    @Binding var date: Date
-    let onDone: () -> Void
-
-    var body: some View {
-        VStack(spacing: Spacing.s4) {
-            Text("Date")
-                .font(.system(size: 16, weight: .semibold))
-                .foregroundStyle(Theme.Color.appText)
-                .padding(.top, Spacing.s4)
-            DatePicker("Date", selection: $date, displayedComponents: .date)
-                .datePickerStyle(.graphical)
-                .tint(Theme.Color.primary600)
-                .labelsHidden()
-                .padding(.horizontal, Spacing.s4)
-            PrimaryButton(title: "Done") { await MainActor.run { onDone() } }
-                .padding(.horizontal, Spacing.s4)
-            Spacer(minLength: 0)
-        }
-        .background(Theme.Color.appBg)
-        .presentationDetentsFittingContentOnIPad([.medium, .large], dragIndicator: .visible)
     }
 }
 
