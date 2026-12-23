@@ -277,12 +277,7 @@ public final class ListingDetailViewModel {
         if let condition = conditionLabel(listing.condition) {
             detailRows.append(ContentDetailDetailsGrid.Row(key: "Condition", value: condition))
         }
-        if let ingredients = listing.ingredients, !ingredients.isEmpty {
-            detailRows.append(ContentDetailDetailsGrid.Row(key: "Ingredients", value: ingredients.joined(separator: ", ")))
-        }
-        if let bestBy = ListingBestByDay.label(listing.bestByDate) {
-            detailRows.append(ContentDetailDetailsGrid.Row(key: "Best by", value: bestBy))
-        }
+        detailRows += foodRows(for: listing)
         if let where_ = listing.locationName, !where_.isEmpty {
             detailRows.append(ContentDetailDetailsGrid.Row(key: "Location", value: where_))
         }
@@ -370,6 +365,18 @@ public final class ListingDetailViewModel {
 }
 
 extension ListingDetailViewModel {
+    /// What the seller of food has to say about it: the server sends both for Food & Baked Goods only.
+    private static func foodRows(for listing: ListingDTO) -> [ContentDetailDetailsGrid.Row] {
+        var rows: [ContentDetailDetailsGrid.Row] = []
+        if let ingredients = listing.ingredients, !ingredients.isEmpty {
+            rows.append(ContentDetailDetailsGrid.Row(key: "Ingredients", value: ingredients.joined(separator: ", ")))
+        }
+        if let bestBy = ListingBestByDay.label(listing.bestByDate) {
+            rows.append(ContentDetailDetailsGrid.Row(key: "Best by", value: bestBy))
+        }
+        return rows
+    }
+
     public var hasCheckoutAction: Bool {
         !isSold && !isOwnedByMe && (acceptedOffer != nil || checkoutReadFailed || isAwaitingConfirmation)
     }
