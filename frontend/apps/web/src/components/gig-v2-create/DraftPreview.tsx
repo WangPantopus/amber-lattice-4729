@@ -4,6 +4,7 @@ import { useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { ArrowLeft, Lock, ArrowLeftRight } from 'lucide-react';
 import * as api from '@pantopus/api';
+import { askingAdult } from '@/lib/askingAdult';
 import type { MagicTaskDraft, ScheduleType, MagicPostResponse } from '@pantopus/types';
 import { inferEngagementMode } from '@/lib/engagementHelpers';
 
@@ -95,14 +96,14 @@ export default function DraftPreview({
             }
           : undefined;
 
-      const result = await api.magicTask.magicPost({
+      const result = await askingAdult(() => api.magicTask.magicPost({
         text: originalText,
         draft: { ...draft, category },
         location: requestLocation,
         source_flow: 'magic',
         engagement_mode: engagementMode as any,
         ai_confidence: confidence,
-      });
+      }));
       onPost(result);
     } catch (err: any) {
       setError(err?.message || 'Failed to post task. Please try again.');
