@@ -40,7 +40,6 @@ public struct GigDetailView: View {
     @State private var namedPrice: GigNamedPrice?
     @State private var newPriceToAgree: GigChangeOrderDTO?
     @State private var showPayoutPrompt = false
-    @State private var stopReason = GigStopReason.changedPlans
     @State private var showReportSheet = false
     @State private var showNoShowSheet = false
     @State private var reviewTarget: LeaveReviewSheetTarget?
@@ -184,7 +183,7 @@ public struct GigDetailView: View {
                 Task { await viewModel.refreshAfterRefund() }
             },
             content: { target in
-                GigStopView(model: target, reason: stopReason, hasPostersPrice: viewModel.hasPostersPrice)
+                GigStopView(model: target, reason: target.openingReason, hasPostersPrice: viewModel.hasPostersPrice)
             }
         )
         .modifier(GigSetPriceSheets(
@@ -549,8 +548,8 @@ public struct GigDetailView: View {
     }
 
     private func presentStop(_ action: GigStopAction, reason: GigStopReason = .changedPlans) {
-        stopReason = reason
         stopLifetime = viewModel.makeStopViewModel(action: action)
+        stopLifetime?.openingReason = reason
         stopTarget = stopLifetime
         if stopTarget == nil { toast = ToastMessage(text: "Reopen this task in your current session to continue.", kind: .error) }
     }
