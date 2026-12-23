@@ -90,6 +90,18 @@ export function getFunnelAnonId(): string | null {
 }
 
 /**
+ * Someone looked on the cards page for an occasion there is no card of its own for: which of the sheet's own occasions
+ * (`later`), or 'other'. Never the words, and sent without the visitor's id, so nobody can be told apart by it.
+ */
+export function recordCardWanted(wanted: string): void {
+  try {
+    void post('/api/public/funnel-events', { event_type: 'card_door_viewed', meta: { page: 'search', wanted } }).catch(() => {});
+  } catch {
+    // Beacons are best-effort by design.
+  }
+}
+
+/**
  * Fire one funnel beacon. Never throws, never blocks — call it and move on.
  */
 export function recordFunnelEvent(

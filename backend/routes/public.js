@@ -1390,6 +1390,7 @@ router.post('/place/reading', optionalAuth, express.json({ limit: '4kb' }), asyn
   }
 });
 
+const CARD_KINDS = new Set(require('../services/cardSheet').KINDS.map((row) => row.kind));
 // ── POST /api/public/funnel-events ──────────────────────────
 // Client-side funnel beacons for the anonymous stretch of the wedge
 // ladder. Whitelisted event types only (server-owned events like
@@ -1398,7 +1399,12 @@ router.post('/place/reading', optionalAuth, express.json({ limit: '4kb' }), asyn
 // a beacon must never surface an error to the funnel UI.
 router.post('/funnel-events', express.json({ limit: '2kb' }), (req, res) => {
   const eventType = typeof req.body?.event_type === 'string' ? req.body.event_type : '';
-  if (CLIENT_POSTABLE_EVENT_TYPES.includes(eventType)) {
+  if (eventType === 'card_door_viewed' && req.body?.meta?.page === 'search') {
+    // An occasion someone looked for and there is no card of its own for: one of our own list (services/cardSheet), and
+    // never the words or the visitor's id, whatever was sent.
+    const { wanted } = req.body.meta;
+    recordFunnelEvent(eventType, { meta: { page: 'search', wanted: CARD_KINDS.has(wanted) ? wanted : 'other' } });
+  } else if (CLIENT_POSTABLE_EVENT_TYPES.includes(eventType)) {
     recordFunnelEvent(eventType, {
       anonId: typeof req.body?.anon_id === 'string' ? req.body.anon_id : null,
       meta:

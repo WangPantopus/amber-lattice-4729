@@ -133,8 +133,9 @@ export type Found = {
   /**
    * The card for any occasion, for what has none of its own yet or isn't known here: `says` is what to write on it.
    * `quiet`: it's for a hard day, so it begins with a quiet picture. With no `says`, nobody's words are put on it for them.
+   * `kind`: the occasion it stands in for, when it's one of ours (sheet `later`).
    */
-  own: { name: string; says: string; quiet: boolean } | null;
+  own: { name: string; says: string; quiet: boolean; kind?: string } | null;
   /** That one is the answer, and `kinds` only come close. */
   ownFirst: boolean;
 };
@@ -208,9 +209,9 @@ export function findCards(sheet: CardSheetList, text: string, today: string, lim
   const kinds = likely.flatMap(({ entry }) => (entry.kind && entry.kind.kind !== 'any_occasion' ? [entry.kind] : []));
   const { later } = top.entry;
   // Someone has died: the card is offered, and no words with it. Whoever is named may be the one who did ("my dad passed").
-  if (later && !later.says) return { kinds, person: null, own: { name: later.name, says: '', quiet: true }, ownFirst: true };
+  if (later && !later.says) return { kinds, person: null, own: { name: later.name, says: '', quiet: true, kind: later.kind }, ownFirst: true };
   // It's known, only without a card of its own yet: its own words, unless they said more ("50th anniversary").
-  if (later) return { kinds, person, own: { ...(top.full && !top.whole ? theirs : { name: later.name, says: later.says! }), quiet: Boolean(later.quiet) }, ownFirst: true };
+  if (later) return { kinds, person, own: { ...(top.full && !top.whole ? theirs : { name: later.name, says: later.says! }), quiet: Boolean(later.quiet), kind: later.kind }, ownFirst: true };
   if (top.entry.kind?.kind === 'any_occasion') return { kinds, person, own: { name: '', says: '', quiet: false }, ownFirst: true };
   // They said more than the card's own name, or something else there is no card for yet: their words can go on one too.
   const other = likely.find(({ entry, full }) => full && entry.later?.says)?.entry.later;

@@ -43,7 +43,13 @@ December 23, 2026. The founder asked that anyone who comes for one card gets str
 
 ## Privacy
 
-What someone types in the box is matched on their own device. It isn't sent, logged, counted or put in an address.
+What someone types in the box is matched on their own device. The words aren't sent, logged, counted or put in an address.
+
+When a search ends on an occasion with no card of its own, one thing is counted: which of our forty occasions it was, or "something we don't list". It is sent without the visitor's number, so it says what is missing and not who missed it.
+
+## Learning from it
+
+The admin Funnel page has a line for `/cards`: how many came, how many left without opening a card, and what was looked for that has no card of its own yet, most often first. That list is the order to build the missing occasions in.
 
 ## To add an occasion
 

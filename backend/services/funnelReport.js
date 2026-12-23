@@ -42,6 +42,7 @@ const supabaseAdmin = require('../config/supabaseAdmin');
 const logger = require('../utils/logger');
 const { FUNNEL_EVENT_TYPES, PULSE_EVENT_VALUES } = require('./funnelEvents');
 const { OCCASIONS: CARD_OCCASIONS } = require('./cardOccasions');
+const { KINDS: CARD_KINDS } = require('./cardSheet');
 const { currentOccupancy, resolveHomeRole, NON_RESIDENT_ROLES } = require('../utils/homeAccessPolicy');
 
 const MAX_ROWS = 50000;
@@ -296,7 +297,9 @@ const utcDay = (value) => new Date(value).toISOString().slice(0, 10);
  * `joiners_who_sent`: those joiners who sent a card of their own within 7 days of taking theirs, counted on the day
  * they took it. `loop`: joiners who sent their own per sender. Stamp books come from MailStampPurchase (bought in the
  * window, refunds apart, at list price), as creatorLinks.salesReport reads them. `occasions`: the same counts for each
- * other day's cards alone (services/cardOccasions), for the whole window; they are in the totals too.
+ * other day's cards alone (services/cardOccasions), for the whole window; they are in the totals too. `sheet`: who came to
+ * /cards (`visitors`) and went on to no card at all (`left`), and what was looked for there that has no card of its own
+ * yet (`wanted`, most often first; `other`: an occasion we don't list). Those searches have no visitor to count.
  */
 function summarizeCards(rows, purchases = [], { since, now = Date.now(), prices = {} } = {}) {
   const total = emptyCardCounts();
@@ -310,7 +313,15 @@ function summarizeCards(rows, purchases = [], { since, now = Date.now(), prices 
     return days.get(key);
   };
   const byOccasion = new Map(CARD_OCCASIONS.map((occasion) => [occasion.kind, emptyCardCounts()]));
-  const cardRows = (rows || []).filter((row) => CARD_EVENTS.includes(row.event_type) && Number.isFinite(Date.parse(row.created_at)));
+  const allRows = (rows || []).filter((row) => CARD_EVENTS.includes(row.event_type) && Number.isFinite(Date.parse(row.created_at)));
+  const wanted = new Map();
+  const came = new Set();
+  const wentOn = new Set();
+  for (const row of allRows) {
+    if (row.meta?.page === 'search') wanted.set(row.meta.wanted || 'other', (wanted.get(row.meta.wanted || 'other') || 0) + 1);
+    else if (row.anon_id && CARD_STEPS[row.event_type]) (row.event_type === 'card_door_viewed' && row.meta?.page === 'all' ? came : wentOn).add(String(row.anon_id));
+  }
+  const cardRows = allRows.filter((row) => row.meta?.page !== 'search');
   const sentBy = new Map();
   for (const row of cardRows) {
     if (row.event_type === 'card_sent' && row.user_id) {
@@ -371,6 +382,12 @@ function summarizeCards(rows, purchases = [], { since, now = Date.now(), prices 
   return {
     ...finishCardCounts(total),
     occasions: CARD_OCCASIONS.map(({ kind, plural }) => ({ kind, name: plural, ...finishCardCounts(byOccasion.get(kind)) })),
+    sheet: {
+      visitors: came.size,
+      left: [...came].filter((id) => !wentOn.has(id)).length,
+      wanted: [...wanted.entries()].sort((a, b) => b[1] - a[1])
+        .map(([kind, count]) => ({ kind, name: CARD_KINDS.find((row) => row.kind === kind)?.name || 'Something we don’t list', count })),
+    },
     days: [...days.entries()].sort(([a], [b]) => a.localeCompare(b)).map(([day, c]) => ({ day, ...finishCardCounts(c) })),
   };
 }
