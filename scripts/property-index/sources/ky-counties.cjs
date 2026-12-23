@@ -7,6 +7,10 @@
 //   Boyd (Ashland): the Administrator's parcels of October 2024 on the City of Ashland's account, about half the county, no terms stated, with use, year built and lot (read December 23, 2026)
 //   Meade (Brandenburg): the county's lot lines and 911 addresses as its 911 center posts them, "as is", with address and lot (read December 23, 2026)
 // Values and sales only in Pulaski, and no bedrooms or baths. Simpson's and Meade's name, address lines, city, state and ZIP are the owner's and are never asked for, nor Boyd's taxable value.
+// Read December 23, 2026, after the founder's yes of that day:
+//   Jefferson (Louisville): LOJIC's open data, "in the public domain", free to copy, store and show, credited on the data sources page. Fayette (Lexington): the government's open parcels, with class and lot. Both ask whoever uses them
+//     to answer for claims that come of it, as does McCracken (Paducah), the City of Paducah's county-wide parcels of January 2023
+//   Grayson (Leitchfield): the parcels posted "for Grayson Co 911". Todd (Elkton): those of the regional planning district, "to be used with land use and zoning". Their name and address lines are the owner's and never asked for
 
 const { severalLayers } = require('../lib/one-layer.cjs');
 const { mapped } = require('../lib/mapped-layer.cjs');
@@ -33,6 +37,8 @@ const pulaski = (row) => {
 };
 const MEADE = 'https://services1.arcgis.com/ufOeQWjwz5JyJXKQ/arcgis/rest/services/Meade_Co_KY_Addresses_Roads_Lot_Lines_WFL1/FeatureServer/';
 const simpson = (row) => SIMPSON[String(row.ResidenceT ?? '').trim()] || [String(row.Commercial ?? '').trim() ? 'other' : 'property', null, null];
+
+const LOJIC = 'https://gis.lojic.org/maps/rest/services/LojicSolutions/';
 
 module.exports = severalLayers('ky-counties', [
   mapped({
@@ -70,5 +76,36 @@ module.exports = severalLayers('ky-counties', [
       layer: `${MEADE}0`, columns: ['FULLADDRES', 'UNIT', 'Post_Comm', 'ZIPCODE', 'ADDTYPE'], line: (row) => row.FULLADDRES, unit: (row) => String(row.UNIT ?? '').replace(/^(?:APT|UNIT|LOT|STE)\.?\s*/i, ''), city: (row) => row.Post_Comm,
       use: (row) => (/^(?:RESIDENTIAL|SINGLE FAMILY|CONST SFD)$/.test(row.ADDTYPE || '') ? 'home' : 'other'), options: { oid: 'OBJECTID_12', where: "ADDTYPE <> 'OUTSIDE COUNTY'" },
     },
+  }),
+  // The largest of the state: its parcels carry a number and a shape, and its addresses the number they belong to. What stands there isn't said.
+  mapped({
+    fips: '21111', state: 'KY', name: 'Jefferson County', publisher: 'LOJIC (Louisville and Jefferson County Information Consortium)', dataset: 'parcels and address points',
+    layer: `${LOJIC}OpenDataPVA/MapServer/1`, read: { outlines: true }, zones: () => censusZones('402', '400', '401'), areas: '2246', least: 284000,
+    number: 'PARCELID',
+    list: {
+      layer: `${LOJIC}OpenDataAddresses/MapServer/0`, columns: ['HOUSENO', 'HAFHOUSE', 'DIR', 'STRNAME', 'TYPE', 'APT', 'ZIPCODE', 'PARCELID'], parcel: (row) => row.PARCELID,
+      line: (row) => [row.HOUSENO, row.HAFHOUSE, row.DIR, row.STRNAME, row.TYPE].map((part) => String(part ?? '').trim()).filter(Boolean).join(' '), unit: (row) => row.APT, zip: (row) => row.ZIPCODE,
+    },
+  }),
+  mapped({
+    fips: '21067', state: 'KY', name: 'Fayette County', publisher: 'Lexington-Fayette Urban County Government and the Fayette County Property Valuation Administrator', dataset: 'parcels',
+    layer: 'https://services1.arcgis.com/Mg7DLdfYcSWIaDnu/arcgis/rest/services/Parcel/FeatureServer/0', zones: () => censusZones('405', '403', '404'), areas: '2246', least: 90000,
+    number: 'PVANUM', line: 'ADDRESS', unit: 'UNIT', acres: 'PVA_ACRE',
+    kind: { columns: ['CLASS'], of: (row) => (/^[RF]$/.test(String(row.CLASS ?? '').trim()) ? ['property', null] : String(row.CLASS ?? '').trim() === 'M' ? ['building', null] : ['other', null]) }, words: { columns: ['CLASS'], of: (row) => ({ R: 'Residential', F: 'Farm' }[String(row.CLASS ?? '').trim()] || null) },
+  }),
+  mapped({
+    fips: '21145', state: 'KY', name: 'McCracken County', publisher: 'City of Paducah and McCracken County', dataset: 'parcels',
+    layer: 'https://services1.arcgis.com/xkOPDyh2DVxtFEGe/arcgis/rest/services/CITY_PARCELS/FeatureServer/0', zones: () => censusZones('420'), areas: '2247', slow: true, least: 23000,
+    number: 'PVA_PIN', line: 'ADDRESS',
+  }),
+  mapped({
+    fips: '21085', state: 'KY', name: 'Grayson County', publisher: 'Grayson County 911', dataset: 'parcels',
+    layer: 'https://services.arcgis.com/1dHtrr85qgmhF0bk/arcgis/rest/services/Parcels/FeatureServer/0', read: { oid: 'OBJECTID_1' }, zones: () => censusZones('427', '421', '401'), least: 12400,
+    number: 'pidn', line: numberLast('location'), drawnAcres: 'acres',
+  }),
+  mapped({
+    fips: '21219', state: 'KY', name: 'Todd County', publisher: 'Todd County and the Pennyrile Area Development District', dataset: 'parcels',
+    layer: 'https://services2.arcgis.com/UAAKLK1ZNmY4DOkd/arcgis/rest/services/Parcels/FeatureServer/6', read: { oid: 'OBJECTID_1' }, zones: () => censusZones('422', '420'), least: 4500,
+    number: 'PARCEL_ID', line: 'LOCATION', drawnAcres: 'ACRES',
   }),
 ]);

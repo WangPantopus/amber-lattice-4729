@@ -9,6 +9,8 @@
 //   Elmore (Mountain Home): the county's parcels of May 2023 as the Idaho Transportation Department posts them, with year built, size, stories, bedrooms and baths (read December 23, 2026)
 //   Benewah (St. Maries): the county's parcels as the Panhandle Health District posts them, with class and lot
 // No year built, size, bedrooms or baths but in Franklin and Elmore.
+//   Clearwater (Orofino): the parcels of the county's public map, no terms stated on them, with class, year built and lot (read December 23, 2026). The county bars passing its address points on, so those are never read, nor the values it is
+//     still working on
 
 const path = require('node:path');
 const { severalLayers, homeRecord } = require('../lib/one-layer.cjs');
@@ -42,6 +44,15 @@ const NOT_HOMES = /\|(?:13|14|16|17|21|22|27|35|36|38|39|42|43|81)\|/;
 
 const FREMONT = 'https://services6.arcgis.com/tNgqqEFlzKrVeDPz/arcgis/rest/services/';
 let addresses = null;
+/** Clearwater's classes in words: "541 -Residential Imp on Cat 20", "547 - Mh Improvement on Land", "520 -Vacant Res City Lot/Ac 20", "442 - Commercial Imp on Cat 21". */
+function clearwater(row) {
+  const said = String(row.PropClassDescr ?? '').replace(/^\s*\d+\s*-?\s*/, '');
+  if (/^(?:Attached MH|Mh? ?H? |MH )/i.test(said)) return ['property', 'mobile_home', 'Manufactured home'];
+  if (/^Residential/i.test(said)) return ['property', null, 'Residential'];
+  if (/Vacant|Land|Crop|Forest|Grazing/i.test(said) && !/Exempt|Waste/i.test(said)) return ['parcel', null, 'Vacant land'];
+  return said ? ['other', null, null] : ['property', null, null];
+}
+
 module.exports = severalLayers('id-counties', [
   mapped({
     fips: '16067', state: 'ID', name: 'Minidoka County', publisher: 'Minidoka County', dataset: 'parcels',
@@ -130,5 +141,10 @@ module.exports = severalLayers('id-counties', [
     layer: `${FREMONT}Parcels/FeatureServer/6`, read: { oid: 'FID' }, zones: () => censusZones('834'), areas: '2241', least: 8300,
     number: 'PIDN',
     list: { layer: `${FREMONT}Address/FeatureServer/55`, columns: ['LABEL_NAME', 'SUB_UNIT', 'COMMUNITY', 'ZIP'], options: { oid: 'FID' }, line: (row) => row.LABEL_NAME, unit: (row) => row.SUB_UNIT, city: (row) => row.COMMUNITY, zip: (row) => row.ZIP },
+  }),
+  mapped({
+    fips: '16035', state: 'ID', name: 'Clearwater County', publisher: 'Clearwater County', dataset: 'parcels',
+    layer: 'https://services2.arcgis.com/bkAz0G7Qq4dmkYCg/arcgis/rest/services/Parcels_view/FeatureServer/0', zones: () => censusZones('835', '838'), least: 4300,
+    number: 'PARCEL_ID', line: 'SitusAddress', city: 'SitusCity', zip: 'SitusZip', acres: 'LegalAcres', year: 'YrBlt', kind: { columns: ['PropClassDescr'], of: (row) => clearwater(row).slice(0, 2) }, words: { columns: ['PropClassDescr'], of: (row) => clearwater(row)[2] },
   }),
 ]);

@@ -21,6 +21,9 @@
 //   McDonough (Macomb) and Hancock (Carthage): the counties' parcels as Western Illinois University's GIS Center keeps them for the counties' public maps, "for reference purposes only" (read December 23, 2026)
 // Address, class (not Madison, McLean or Morgan) and lot; assessed values, a third of market value by law, in most; the last sale in seven; year built and size in Coles, Marion and part of Effingham.
 // No bedrooms or baths. Owner, mailing, exemption and owner-occupancy columns are never asked for.
+// Read December 23, 2026:
+//   Lee (Dixon): the county GIS's own map server, whose data "is available to everyone at no cost", with class, assessed value, last sale and lot. Columns ending in flg say who has an exemption and are never asked for
+//   Marshall (Lacon): the parcels of the county's official map, with class and lot; its website's terms speak of the website, which the founder said that day may be read so
 
 const path = require('node:path');
 const { word } = require('../lib/values.cjs');
@@ -60,6 +63,9 @@ const HOSTED = 'services.arcgis.com/4YineAQdtmx0tv46/arcgis/rest/services';
 const MCLEAN = 'https://www.mcgisweb.org/mcgc/rest/services/OpenData/';
 
 let addresses = null;
+/** Lee's columns, each under its table's name. */
+const LEE = (name) => `dbo_gis_data_${name}`;
+
 module.exports = severalLayers('il-counties', [
   {
     fips: '17111', state: 'IL', name: 'McHenry County', publisher: 'McHenry County', dataset: 'tax parcels',
@@ -264,4 +270,10 @@ module.exports = severalLayers('il-counties', [
   county('17039', 'De Witt', `${HOSTED}/Parcel_DeWittIL/FeatureServer/0`, {
     read: { oid: 'ObjectId', where: 'UseCode <> 21' }, code: 'UseCode', land: ['ValuationSlot1', 'ValuationSlot2'], building: ['ValuationSlot3', 'ValuationSlot4'], least: 6200, number: 'ParcelNumber', ...wholeAddress('SiteAddress', 'IL'), acres: 'Acreage2', areas: '3436', zones: () => censusZones('617', '625', '618'),
   }),
+  county('17103', 'Lee', 'gis.leecountyil.gov/leecogis/rest/services/Parcel_Polygons/MapServer/0', {
+    code: LEE('class'), land: [LEE('non_farm_land'), LEE('farm_land')], building: [LEE('non_farm_building'), LEE('farm_building')], read: { outlines: true }, areas: '3436', least: 12500,
+    number: LEE('parcel_number'), // Three in ten of its addresses are a number and no street.
+    line: { columns: [LEE('site_address')], of: (row) => (/[A-Z]/i.test(row[LEE('site_address')] || '') ? row[LEE('site_address')] : '') }, ...townIn(LEE('site_csz')), acres: LEE('gross_acres'), sale: { price: LEE('sale_amount'), date: LEE('date_of_sale') }, zones: () => censusZones('610', '613', '612'),
+  }),
+  county('17123', 'Marshall', `${HOSTED}/Parcel_MarshallIL/FeatureServer/0`, { code: 'UseCode', least: 6500, number: 'ParcelNumber', ...wholeAddress('SiteAddress', 'IL'), acres: 'Acreage_1', zones: () => censusZones('613', '614', '615', '616') }),
 ]);

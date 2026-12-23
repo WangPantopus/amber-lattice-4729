@@ -14,6 +14,9 @@
 //   Nemaha (Seneca, Sabetha) on the City of Sabetha's account, Mitchell (Beloit) and Harper (Anthony): the counties' parcels, the first and last with value (read December 23, 2026)
 //   Finney (Garden City): the county's parcels, with value (read December 23, 2026). Its land and building values don't add up to it, so they aren't read
 // None of them limits use, on the layer or on the county's own pages. No bedrooms or baths but in Jefferson and Sumner.
+// Read December 23, 2026. Both ask whoever uses the data to answer for claims that come of it, which the founder accepted that day:
+//   Ellis (Hays): the county's parcels on the account it shares with the city, with class, appraised value and lot. Its users also promise not to solicit from its names and addresses, as Kansas law asks: owners' names are never asked for
+//   Cloud (Concordia): the parcels of the county's public map, with kind and lot
 
 const { severalLayers } = require('../lib/one-layer.cjs');
 const { mapped, wholeAddress } = require('../lib/mapped-layer.cjs');
@@ -39,6 +42,8 @@ function byFunction(row, unit) {
   if (/^9020$|^1199$/.test(code)) return ['property', null];
   return /^(?:99\d\d|9010|9050)$/.test(code) ? ['parcel', null] : ['other', null];
 }
+
+const cloud = wholeAddress('SitusAddress', 'KS');
 
 module.exports = severalLayers('ks-counties', [
   mapped({
@@ -131,5 +136,19 @@ module.exports = severalLayers('ks-counties', [
     fips: '20077', state: 'KS', name: 'Harper County', publisher: 'Harper County', dataset: 'parcels',
     layer: 'https://services6.arcgis.com/GKq4RnDdbsaLi3mo/arcgis/rest/services/Parcels/FeatureServer/0', zones: () => censusZones('670', '671'), areas: '3420', least: 3300,
     number: 'PID', ...wholeAddress('PropertyAddress', 'KS'), market: 'FinalTotal', land: 'FinalLand', building: 'FinalBuilding', valueYear: 'TaxYr1', acres: 'Acres', kind: byLetter('PropertyTypeCode'),
+  }),
+  mapped({
+    fips: '20051', state: 'KS', name: 'Ellis County', publisher: 'Ellis County and the City of Hays', dataset: 'parcels',
+    layer: 'https://services7.arcgis.com/SS8n1Cwx5lEASI6w/arcgis/rest/services/PW_Map_Data/FeatureServer/7', zones: () => censusZones('676', '675'), least: 10200,
+    number: 'QuickRefID', ...wholeAddress('SitusAddre', 'KS'), acres: 'Size_Acres', market: 'AppraisedT', land: 'AppraisedL', building: 'AppraisedB', kind: byLetter('PropertyTy'),
+    words: { columns: ['PropertyTy'], of: (row) => ({ R: 'Residential', F: 'Farm home', V: 'Vacant land', A: 'Agricultural' }[String(row.PropertyTy ?? '').trim()] || null) },
+  }),
+  mapped({
+    fips: '20029', state: 'KS', name: 'Cloud County', publisher: 'Cloud County', dataset: 'parcels',
+    layer: 'https://services9.arcgis.com/yGerJCngvNpaN2km/arcgis/rest/services/CloudCoKSwebGIS_gdb/FeatureServer/6', zones: () => censusZones('669', '674', '672'), least: 6500,
+    // "123 N 80TH RD / US81HWY": the road's other name after a slash.
+    number: 'QuickRefID', ...cloud, line: { columns: cloud.line.columns, of: (row) => cloud.line.of(row).replace(/\s*\/.*$/, '') }, acres: 'ACRES',
+    kind: { columns: ['PropTypeDesc'], of: (row) => (/^(?:Residential|Farm Homesite)$/.test(row.PropTypeDesc || '') ? ['property', null] : /^(?:Vacant|Agricultural Use)$/.test(row.PropTypeDesc || '') ? ['parcel', null] : ['other', null]) },
+    words: { columns: ['PropTypeDesc'], of: (row) => ({ Residential: 'Residential', 'Farm Homesite': 'Farm home', Vacant: 'Vacant land', 'Agricultural Use': 'Agricultural' }[row.PropTypeDesc] || null) },
   }),
 ]);

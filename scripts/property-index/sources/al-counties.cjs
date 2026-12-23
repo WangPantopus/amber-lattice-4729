@@ -16,12 +16,46 @@
 //   Limestone (Athens): the county's own map server, with appraised value, only disclaimers (read December 23, 2026)
 // Address, appraised (market) value in the first two, Blount, Montgomery, Tallapoosa and Limestone, lot measured from the parcel map, the last sale in Lee and year built in Elmore. No size or rooms, and what a parcel is used for isn't said: a parcel with a
 // building is a property whose kind isn't known. Owner, mailing, exemption and assessed value columns are never asked for: the last says who lives in their own home.
+//   Baldwin (Bay Minette, Fairhope, Gulf Shores): the county's 911 addresses with its Revenue Commission's values, on its own server, posted "for use within OpenGov application software for the City of Orange Beach" (read December 23,
+//     2026; the founder said that day that such a layer may be used). Market value, what's built, address, ZIP. Its property class, assessment rate, tax due and flags say who lives there and are never asked for
 
+const path = require('node:path');
 const { severalLayers, homeRecord } = require('../lib/one-layer.cjs');
 const { mapped } = require('../lib/mapped-layer.cjs');
 const { censusZones } = require('../lib/zip-zones.cjs');
+const { layerRows, cached } = require('../lib/services.cjs');
 
 const kindOf = (building) => (building > 0 ? ['property', null] : ['parcel', null]);
+
+const BALDWIN = 'https://gisportal.baldwincountyal.gov/server/rest/services/OpenGov/OpenGov_OrangeBeach/MapServer/0';
+// Baldwin gives a row to each address of each parcel: a park of manufactured homes is one parcel at many addresses, a condominium tower many parcels at one. Address -> its parcels, and the row that speaks for it;
+// parcel -> how many addresses.
+let counted = null;
+const baldwinAt = (row) => [row.Full_Number, row.Full_Name, row.Post_Code].map((part) => String(part ?? '').trim().toUpperCase()).join(' ');
+async function baldwinCounts(work) {
+  counted = { places: new Map(), parcels: new Map() };
+  for await (const row of cached(path.join(work, 'al-counties', '01003', 'counts.jsonl.gz'), () => layerRows(BALDWIN, ['OBJECTID', 'PPIN', 'Full_Number', 'Full_Name', 'Post_Code'], { where: null }))) {
+    const at = baldwinAt(row);
+    if (!counted.places.has(at)) counted.places.set(at, { first: row.OBJECTID, parcels: new Set() });
+    counted.places.get(at).parcels.add(row.PPIN);
+    if (!counted.parcels.has(row.PPIN)) counted.parcels.set(row.PPIN, new Set());
+    counted.parcels.get(row.PPIN).add(at);
+  }
+}
+/** An address is read once. Where it has several parcels (the units of a building, whose numbers the list leaves out) or its parcel has several addresses, no value or lot is that one home's. */
+function baldwin(row) {
+  const here = counted.places.get(baldwinAt(row));
+  const line = here?.first === row.OBJECTID ? `${row.Full_Number ?? ''} ${row.Full_Name ?? ''}` : '';
+  return { line, several: here?.parcels.size > 1, alone: here?.parcels.size === 1 && counted.parcels.get(row.PPIN)?.size === 1 };
+}
+/** "Res/Com, Garage", "Manuf Home, Barn", "Condominium,": the buildings the county lists on a parcel, a home and a business alike under "Res/Com". */
+function baldwinKind(row) {
+  const said = String(row.ImpDescrip ?? '');
+  if (/Condominium/.test(said)) return [...(baldwin(row).several ? ['building', 'condo'] : ['property', null]), 'Condominium'];
+  if (/^Manuf Home/.test(said) && !/Res\/Com/.test(said)) return ['property', 'mobile_home', 'Manufactured home'];
+  if (/Res\/Com|Manuf Home|M H Park/.test(said)) return ['property', null, null];
+  return [Number(row.CImpValue) > 20000 ? 'property' : 'parcel', null, null];
+}
 
 module.exports = severalLayers('al-counties', [
   {
@@ -118,5 +152,13 @@ module.exports = severalLayers('al-counties', [
     fips: '01123', state: 'AL', name: 'Tallapoosa County', publisher: 'Tallapoosa County and the City of Alexander City', dataset: 'parcels',
     layer: 'https://cityworks.alexandercityal.gov/arcgis/rest/services/AC_Parcels/FeatureServer/0', zones: () => censusZones('350', '368', '362', '360'), areas: '102629', least: 18000,
     number: 'PARCEL_ID', line: 'P_ADDRESS', market: 'TOTALVALUE', land: 'TOTALLAND', building: 'TOTALBUILD',
+  }),
+  mapped({
+    fips: '01003', state: 'AL', name: 'Baldwin County', publisher: 'Baldwin County, its Revenue Commission and Baldwin County 911', dataset: 'addresses with parcel data',
+    layer: BALDWIN, read: { where: null }, before: baldwinCounts, least: 109200,
+    number: 'PPIN', id: { columns: ['OBJECTID'], of: (row) => row.OBJECTID }, line: { columns: ['Full_Number', 'Full_Name', 'OBJECTID'], of: (row) => baldwin(row).line }, city: 'Post_Comm', zip: 'Post_Code', point: ['Longitude', 'Latitude'],
+    ...Object.fromEntries(Object.entries({ market: 'TTV', land: 'CLandValue', building: 'CImpValue', acres: 'CalcAcres' }).map(([fact, column]) => [fact, { columns: [column], of: (row) => (baldwin(row).alone ? row[column] : null) }])),
+    shared: { columns: [], of: (row) => !baldwin(row).alone },
+    kind: { columns: ['ImpDescrip', 'CImpValue'], of: (row) => baldwinKind(row).slice(0, 2) }, words: { columns: ['ImpDescrip', 'CImpValue'], of: (row) => baldwinKind(row)[2] },
   }),
 ]);

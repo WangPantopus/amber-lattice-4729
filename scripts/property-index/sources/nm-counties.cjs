@@ -15,6 +15,7 @@
 //     people's names and telephone numbers in it, which are never asked for
 //   Cibola (Grants, Milan) and Colfax (Raton, Angel Fire): the parcels each county's official public map draws, "as is", with full value (read December 23, 2026). Cibola calls its GIS data public domain
 //   Rio Arriba (Española, Chama): the Assessor's parcels of 2026, as its public map draws them, with lot (read December 23, 2026)
+//   Doña Ana (Las Cruces): the Assessor's own parcels, with year built, value and lot; its note asks users to answer for claims, which the founder accepted on December 23, 2026. The town and ZIP there are the owner's and never asked for
 
 const { severalLayers } = require('../lib/one-layer.cjs');
 const { mapped } = require('../lib/mapped-layer.cjs');
@@ -139,5 +140,11 @@ module.exports = severalLayers('nm-counties', [
     layer: `${HOSTED}Parcel_Colfax/FeatureServer/0`, read: { oid: 'FID', where: "ACCOUNTNO <> ''" }, zones: () => censusZones('877', '875'), least: 5500,
     number: 'ACCOUNTNO', line: { columns: ['STREETNO', 'DIRECTION', 'STREETNAME', 'DESIGNATIO', 'SUFFIX'], of: (row) => (Number(row.STREETNO) > 0 && row.STREETNAME ? [row.STREETNO, row.DIRECTION, row.STREETNAME, row.DESIGNATIO, row.SUFFIX].filter(Boolean).join(' ') : '') },
     unit: 'UNITNUMBER', city: { columns: ['LOCCITY'], of: (row) => (/^RURAL$/i.test(row.LOCCITY || '') ? '' : row.LOCCITY) }, market: sum('LANDACT', 'IMPACT'), land: 'LANDACT', building: 'IMPACT', valueYear: 'TAXYEAR', acres: 'ACRES', drawnAcres: 'ACRE',
+  }),
+  mapped({
+    fips: '35013', state: 'NM', name: 'Doña Ana County', publisher: 'Doña Ana County Assessor', dataset: 'parcels',
+    layer: 'https://services7.arcgis.com/JMIoqakAkedEx0oU/arcgis/rest/services/DAC_Parcels/FeatureServer/0', zones: () => censusZones('880', '879'), least: 67000,
+    number: 'ACCOUNTNUMBER', line: 'SITUSADDRS', year: 'RESIDENTIAL_YEAR_BUILT', acres: 'TOTALACRES', market: sum('LANDVALUE', 'BLDGVALUE'), land: 'LANDVALUE', building: 'BLDGVALUE',
+    kind: { columns: ['RESIDENTIAL_YEAR_BUILT', 'BLDGVALUE'], of: (row) => [Number(row.RESIDENTIAL_YEAR_BUILT) > 1700 || Number(row.BLDGVALUE) > 0 ? 'property' : 'parcel', null] },
   }),
 ]);

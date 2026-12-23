@@ -14,6 +14,9 @@
 //   Chickasaw (New Hampton): the county's parcels as the City of New Hampton posts them, no terms stated, with lot measured on the map (read December 23, 2026)
 //   Decatur (Leon, Lamoni): the parcels of June 2026 that the county's public map draws, no terms stated, with class and value (read December 23, 2026). The county is moving to another map, so this copy may stop
 // Address and lot in all of them, and value in Cerro Gordo, Van Buren, Black Hawk, Dallas, Warren, Marshall and Decatur. No year built, bedrooms or baths, size only in Dallas and sales only in Warren. The deed and contract holders' columns are never asked for.
+// Read December 23, 2026, after the founder's yes of that day:
+//   Pottawattamie (Council Bluffs): the county GIS's public parcels and the assessor's sales, with value and lot; its terms ask whoever uses them to answer for claims. Crawford (Denison): the county's official public map, with value;
+//     its website's terms speak of the website. Jones (Anamosa): parcels and addresses of July 2023 as Linn County posts them, for address and lot
 
 const path = require('node:path');
 const { layerRows, cached } = require('../lib/services.cjs');
@@ -43,6 +46,19 @@ async function dallasHomes(work) {
   const homes = () => layerRows(`${DALLAS}Assessor/ResidentialParcelInfo/MapServer/70`, ['PARCELID', 'TotalLivingArea', 'StoryHeight', 'RecCount'], { pageSize: 1000 });
   for await (const row of cached(path.join(work, 'ia-counties', '19049', 'homes.jsonl.gz'), homes)) if (Number(row.RecCount) === 1) dallas.set(row.PARCELID, row);
   if (dallas.size < 30000) throw new Error('Dallas County\'s list of homes is no longer all there');
+}
+
+const JONES = 'https://services.arcgis.com/i14SLLmXo7Hn9vNc/arcgis/rest/services/Jones_County_Data/FeatureServer/';
+const POTTAWATTAMIE = 'https://gis.pottcounty-ia.gov/arcgis/rest/services/PublicDataEnterprise/';
+// Pottawattamie's sales, by parcel: the newest of those its assessor calls normal.
+const sold = new Map();
+async function pottawattamieSales(work) {
+  sold.clear();
+  const rows = () => layerRows(`${POTTAWATTAMIE}PublicData_Assessor_Sale/FeatureServer/0`, ['GISNUM', 'NUTCODE', 'SLSAMT', 'SLSDATE']);
+  for await (const row of cached(path.join(work, 'ia-counties', '19155', 'sales.jsonl.gz'), rows)) {
+    const key = String(row.GISNUM ?? '').trim();
+    if (/^0+\b/.test(row.NUTCODE || '') && !(sold.get(key)?.SLSDATE >= row.SLSDATE)) sold.set(key, row);
+  }
 }
 
 module.exports = severalLayers('ia-counties', [
@@ -154,5 +170,22 @@ module.exports = severalLayers('ia-counties', [
     layer: 'https://services.arcgis.com/4YineAQdtmx0tv46/arcgis/rest/services/Parcel_Decatur/FeatureServer/0', zones: () => censusZones('501', '500', '502'), areas: '3418', least: 3100,
     number: 'ParcelNumber', line: ['SitusStreetNumber', 'SitusPreDirection', 'SitusStreetName', 'SitusStreetType', 'SitusPostDirection'], market: 'FullTotalValue', land: 'FullLandValue', building: sum('FullBuildingValue', 'FullDwellingValue'), acres: 'NetAcres', drawnAcres: 'Acreage',
     ...lettered('PropertyClass', 'FullDwellingValue'),
+  }),
+  mapped({
+    fips: '19155', state: 'IA', name: 'Pottawattamie County', publisher: 'Pottawattamie County GIS and Assessor', dataset: 'parcels and assessor sales',
+    layer: `${POTTAWATTAMIE}PublicData_Parcels/FeatureServer/0`, before: pottawattamieSales, zones: () => censusZones('515', '514', '516'), least: 29000,
+    number: 'PIN', ...wholeAddress('ADDRESS', 'IA'), acres: 'NETACRES', market: 'TOTALVALUE', land: 'LANDVALUE', building: sum('DWELLVALUE', 'BLDGVALUE'), ...lettered('PROPCLASS', 'DWELLVALUE'),
+    sale: { price: { columns: [], from: ['SLSAMT'], of: (row) => sold.get(String(row.PIN).trim())?.SLSAMT }, date: { columns: [], from: ['SLSDATE'], of: (row) => sold.get(String(row.PIN).trim())?.SLSDATE }, good: { columns: [], of: () => true } },
+  }),
+  mapped({
+    fips: '19047', state: 'IA', name: 'Crawford County', publisher: 'Crawford County Assessor', dataset: 'parcels',
+    layer: 'https://services.arcgis.com/4YineAQdtmx0tv46/arcgis/rest/services/Parcel_CrawfordIA/FeatureServer/0', read: { oid: 'ObjectId2' }, zones: () => censusZones('514', '515', '510'), areas: '3417', least: 6400,
+    number: 'ParcelNumber', line: ['SitusStreetNumber', 'SitusStreetName'], city: 'SitusCityName', zip: 'SitusPostalCode', acres: 'NetAcres', market: 'AssessedTotalValue', land: 'AssessedLandValue', building: sum('AssessedDwellingValue', 'AssessedBuildingValue'),
+    kind: { columns: ['AssessedDwellingValue', 'AssessedBuildingValue'], of: (row) => [Number(row.AssessedDwellingValue) > 0 ? 'property' : Number(row.AssessedBuildingValue) > 20000 ? 'other' : 'parcel', null] },
+  }),
+  mapped({
+    fips: '19105', state: 'IA', name: 'Jones County', publisher: 'Jones County, as Linn County posts it', dataset: 'parcels and addresses of 2023',
+    layer: `${JONES}1`, zones: () => censusZones('522', '523', '520'), areas: '3417', slow: true, least: 8000,
+    number: 'PIN', list: { layer: `${JONES}0`, columns: ['Address', 'City', 'Zip'], line: (row) => row.Address, city: (row) => row.City, zip: (row) => row.Zip },
   }),
 ]);

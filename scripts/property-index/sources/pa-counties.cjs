@@ -20,6 +20,10 @@
 //   Clinton (Lock Haven, Mill Hall): the county's own map server, no terms stated (read December 23, 2026). The county also sells a subscription to its assessment pages, with no words on its use
 // Address, kind (Northumberland, Union, Butler), the assessment of each county's own base year (not Adams, Fulton or Lycoming), lot, and the last sale in Northumberland, Bedford, Adams, Union, Northampton, Butler and Clinton. Rooms only in Northampton, and year and size only there and in Bedford and Union. ZIPs come from the Census
 // Bureau's ZIP areas. Owner, billing, residency and exemption columns are never asked for.
+// Read December 23, 2026, after the founder's yes of that day:
+//   Washington: the county GIS's parcels, with class and lot. Perry (New Bloomfield): the county's parcels with its assessment's facts (year built, living area, last sale, lot); its columns called fair market value don't agree with its
+//     sales and aren't read. Both ask whoever uses them to answer for claims. Names, owners' addresses and farm tax breaks are never asked for
+//   Jefferson (Punxsutawney): the county's parcels on the regional planning commission's account, given for a brownfields inventory, with class and lot
 
 const path = require('node:path');
 const { word } = require('../lib/values.cjs');
@@ -75,6 +79,30 @@ function blairKind(row) {
   if (lived && /^10[1238]$/.test(use)) return use === '101' ? ['property', 'house'] : use === '108' ? ['property', 'mobile_home'] : ['building', 'multi_unit'];
   if (/^(?:R|RT|RO|T|A)$/.test(type)) return [lived ? 'property' : 'parcel', null];
   return /^(?:V|L\d)$/.test(type) || !type ? ['parcel', null] : ['other', null];
+}
+
+// Washington's street column goes on with the town, cut short where the column ends: "MAIN ST CANONSBU".
+const WASHINGTON = ['WASHINGTON', 'CANONSBURG', 'MCMURRAY', 'CHARLEROI', 'VENETIA', 'FINLEYVILLE', 'MCDONALD', 'HOUSTON', 'DONORA', 'MONONGAHELA', 'EIGHTY FOUR', 'BURGETTSTOWN', 'AVELLA', 'CLAYSVILLE', 'MARIANNA', 'HICKORY', 'BULGER', 'FREDERICKTOWN', 'FREDRICKTOWN', 'ALEXANDER',
+  'COAL CENTER', 'MIDWAY', 'DAISYTOWN', 'BROWNSVILLE', 'BENTLEYVILLE', 'ELLSWORTH', 'PROSPERITY', 'COKEBURG', 'RICHEYVILLE', 'CECIL', 'LAWRENCE', 'MEADOWLANDS', 'NEW EAGLE', 'BRIDGEVILLE', 'ROSCOE', 'LANGELOTH', 'CLARKSVILLE', 'MUSE', 'VESTABURG', 'STRABANE', 'SCENERY HILL', 'PITTSBURGH',
+  'FINLEY', 'STOCKDALE', 'SLOVAN', 'DUNLEVY', 'ELRAMA', 'ATLASBURG', 'MILLSBORO', 'AMITY', 'WESTLAND', 'CLINTON', 'DENBO', 'ELCO', 'VAN VOORHIS', 'JOFFRE', 'MIDDLETOWN', 'GASTONVILLE', 'CALIFORNIA', 'SOUTHVIEW', 'SOUTH PARK', 'LIBRARY', 'IMPERIAL', 'MONONGHAELA', 'EIGHTYFOUR', 'BEALLSVILLE', 'ALLENPORT', 'SPEERS'];
+const STREET_END = /^(?:AVE|AVENUE|ST|STREET|RD|ROAD|DR|DRIVE|LN|LANE|CT|COURT|PL|PLACE|BLVD|WAY|CIR|CIRCLE|TER|TERRACE|PIKE|HWY|HIGHWAY|TRL|TRAIL|PKWY|LOOP|EXT|SQ|ALY|ALLEY|RUN|ROW|PLZ|XING|PATH)$/;
+function washingtonLine(row) {
+  const words = ['legdat_adrno', 'legdat_adrdir', 'legdat_adrstr', 'legdat_adrsuf'].map((name) => String(row[name] ?? '').trim().toUpperCase()).filter(Boolean).join(' ').split(/\s+/);
+  for (const count of [3, 2, 1]) {
+    const [street, town] = [words.slice(0, -count), words.slice(-count).join(' ').replace(/^(?:N|S|E|W|NORTH|SOUTH|EAST|WEST) (?=[A-Z])/, '')];
+    const ends = STREET_END.test(street[street.length - 1] || '');
+    // A town cut short counts only after a street's own last word; one in full also after any street's name ("BROADWAY CHARLEROI").
+    if (town.length >= 4 && (ends ? WASHINGTON.some((name) => name.startsWith(town)) : WASHINGTON.includes(town) && street.length > 1 && /^[A-Z]{4,}$/.test(street[street.length - 1]) && !/^(?:PORT|FORT|MOUNT|LAKE|WEST|EAST|NORTH|SOUTH)$/.test(street[street.length - 1]))) return street.join(' ');
+  }
+  return words.join(' ');
+}
+/** Perry's columns say the same as Blair's, under names of their own. */
+const perry = (row) => ({ LAND_USE_CODE: row.LAND_USE_C, PROPERTY_TYPE: row.PROPERTY_T, LIVING_AREA_SQFT: row.TOT_LIV_A });
+/** Jefferson's letters: R homes, F and A farms, VA land. Its columns for values are empty, so whether a home stands there isn't said. */
+function jefferson(row) {
+  const letter = String(row.ParcelType ?? '').trim();
+  if (!letter || /^(?:R|F|A|M|TR)$/.test(letter)) return ['property', null, { R: 'Residential', F: 'Farm', A: 'Agricultural' }[letter] || null];
+  return letter === 'VA' ? ['parcel', null, 'Vacant land'] : ['other', null, null];
 }
 
 module.exports = severalLayers('pa-counties', [
@@ -233,5 +261,23 @@ module.exports = severalLayers('pa-counties', [
     layer: 'https://gis.blaircountypa.gov/server/rest/services/BCDES_CoWeb/MapServer/8', read: { outlines: true, pageSize: 1000 }, zones: () => censusZones('166', '168', '155', '159'), least: 45000,
     number: 'PAR_NUM', id: 'PAR_NUM', line: 'SITUS_ADD', assessed: 'NEW_MV_TOTAL', land: 'NEW_MV_LAND', building: 'NEW_MV_BLDG', acres: 'DEED_AC', sqft: 'LIVING_AREA_SQFT', stories: { columns: ['NUMBER_OF_STORIES'], of: (row) => Number(row.NUMBER_OF_STORIES) || null },
     sale: { price: 'SALE_PRICE', date: 'L_SALE_DATE' }, kind: { columns: ['LAND_USE_CODE', 'PROPERTY_TYPE', 'LIVING_AREA_SQFT'], of: blairKind }, words: { columns: ['LAND_USE_CODE', 'PROPERTY_TYPE', 'LIVING_AREA_SQFT'], of: (row, unit) => BLAIR[blairKind(row, unit)[1]] || null },
+  }),
+  mapped({
+    fips: '42125', state: 'PA', name: 'Washington County', publisher: 'Washington County GIS and Department of Tax Revenue', dataset: 'parcels',
+    layer: 'https://services2.arcgis.com/LgK9DpUhNjdU0HLy/arcgis/rest/services/Parcel_Boundaries_of_Washington_County_PA/FeatureServer/1', read: { where: "pardat_class <> 'Deleted'" }, zones: () => censusZones('150', '153', '154'), least: 78000,
+    number: 'PIN', line: { columns: ['legdat_adrno', 'legdat_adrdir', 'legdat_adrstr', 'legdat_adrsuf'], of: washingtonLine }, zip: 'legdat_zip1', acres: 'parcel_acres',
+    kind: { columns: ['pardat_class'], of: (row) => (/^(?:Residential|Agricultural|)$/.test(String(row.pardat_class ?? '').trim()) ? ['property', null] : ['other', null]) }, words: { columns: ['pardat_class'], of: (row) => /^(?:Residential|Agricultural)$/.exec(String(row.pardat_class ?? '').trim())?.[0] || null },
+  }),
+  mapped({
+    fips: '42099', state: 'PA', name: 'Perry County', publisher: 'Perry County', dataset: 'parcels with assessment data',
+    layer: 'https://services.arcgis.com/b1rOZp0BNgsXJwyv/arcgis/rest/services/Perry_Field_gdb/FeatureServer/3', zones: () => censusZones('170', '178', '172'), least: 16200,
+    number: 'PIN', line: 'COMBINED_S', acres: 'DEEDED_ACR', year: 'YEAR_BUILT', sqft: 'TOT_LIV_A', sale: { price: 'SALE_PRICE', date: 'SALE_DATE' },
+    kind: { columns: ['LAND_USE_C', 'PROPERTY_T', 'TOT_LIV_A'], of: (row) => blairKind(perry(row)) }, words: { columns: ['LAND_USE_C', 'PROPERTY_T', 'TOT_LIV_A'], of: (row) => { const [kind, home] = blairKind(perry(row)); return BLAIR[home] || (kind === 'parcel' ? 'Vacant land' : null); } },
+  }),
+  mapped({
+    fips: '42065', state: 'PA', name: 'Jefferson County', publisher: 'Jefferson County and the North Central Pennsylvania Regional Planning and Development Commission', dataset: 'parcels',
+    layer: 'https://services1.arcgis.com/qXvbYftT9ld1YWzi/arcgis/rest/services/Jefferson_County_Parcels_View/FeatureServer/0', zones: () => censusZones('157', '158', '162', '163'), areas: '2271', least: 18700,
+    number: 'ParcelId', line: { columns: ['AdrLabel'], of: (row) => (/[A-Z]/i.test(row.AdrLabel || '') ? row.AdrLabel.replace(/\s+(?:&|PRESC[A-Z]*)\s*$/i, '') : '') }, zip: 'AdrZip5',
+    kind: { columns: ['ParcelType'], of: (row) => jefferson(row).slice(0, 2) }, words: { columns: ['ParcelType'], of: (row) => jefferson(row)[2] },
   }),
 ]);

@@ -13,6 +13,11 @@
 //   Lapeer: the parcels as the county's GIS office gave them to its road commission, no limit stated. The county also sells them, with no words on their use (read December 23, 2026)
 // Address, class, assessed value (half of market value by law) and lot. No year built, size, bedrooms or baths. Owner, mailing, taxable value and principal
 // residence columns are never asked for.
+// Read December 23, 2026:
+//   Kent (Grand Rapids): the county's own parcels, "meant for public usage", with class, assessed value and lot. Muskegon: the county GIS's own, "for the use of public applications", with the same. An older note here held both for a
+//     "limited and revocable" data agreement: those are Allegan County's words, and neither Kent's nor Muskegon's open data sets a limit
+//   Bay (Bay City): the county's parcels, with class, assessed value, last sale and lot; its website's terms speak of the website. Ionia: the county's tax parcels, with lot; its terms ask whoever uses them to answer for claims. The
+//     founder accepted both that day. Bay's homestead, capped and taxable columns are never asked for
 
 const path = require('node:path');
 const { layerRows, newestService, cached } = require('../lib/services.cjs');
@@ -45,6 +50,12 @@ async function eatonPoints(work) {
     if (address && zipCode(row.Post_Code) && row.Longitude < 0) listed.push({ ...address, zip: zipCode(row.Post_Code), city: word(row.Post_Comm)?.toUpperCase(), x: Number(row.Longitude), y: Number(row.Latitude) });
   }
   return listed;
+}
+
+/** "123 MAIN ST IONIA MI 48846", whose town is in a column of its own: the street. */
+function beforeTown(whole, town) {
+  const [text, name] = [String(whole ?? '').replace(/\s+/g, ' ').trim().toUpperCase().replace(/,?\s*MI\b[\s\d-]*$/, ''), String(town ?? '').replace(/\s+/g, ' ').trim().toUpperCase()];
+  return name && text.endsWith(` ${name}`) ? text.slice(0, -name.length).replace(/[,\s]+$/, '') : text;
 }
 
 module.exports = severalLayers('mi-counties', [
@@ -248,5 +259,29 @@ module.exports = severalLayers('mi-counties', [
     key: (row) => row.PID,
     said: (row) => ({ number: row.PID, line: row.Address, unit: row.Apt, city: row.City, zip: row.Zip, code: row.Class, drawnAcres: row.MapAcres }),
     facts: { lot_acres: 'MapAcres', county_use_code: 'Class' },
+  }),
+  county('26067', 'Ionia County', {
+    layer: ONLINE('services9.arcgis.com/i2awudUyJK8gxxEe', 'Ionia_County_Tax_Parcels/FeatureServer/0'), read: { pageSize: 1000 },
+    columns: ['CountyParcels_PIN', 'PROPERTYFULLADDR', 'Parcel_Data_PROPERTYCITY', 'Parcel_Data_PROPERTYZIP', 'Acreage'], least: 20000, key: (row) => row.CountyParcels_PIN,
+    said: (row) => ({ number: row.CountyParcels_PIN, line: beforeTown(row.PROPERTYFULLADDR, row.Parcel_Data_PROPERTYCITY), city: row.Parcel_Data_PROPERTYCITY, zip: row.Parcel_Data_PROPERTYZIP, acres: row.Acreage }), facts: { lot_acres: 'Acreage' },
+  }),
+  county('26017', 'Bay County', {
+    layer: ONLINE('services9.arcgis.com/VCZSohy9bsHzD6Fq', 'Parcels/FeatureServer/0'), read: { oid: 'FID' },
+    columns: ['PARCELID', 'propstreet', 'propcity', 'propzip', 'propclass', 'totalacres', 'mborass', 'lastSaleDa', 'lastSalePr'], least: 40000, key: (row) => row.PARCELID,
+    said: (row) => ({ number: row.PARCELID, line: row.propstreet, city: row.propcity, zip: row.propzip, code: row.propclass, assessed: row.mborass, acres: row.totalacres, sale: { price: row.lastSalePr, date: row.lastSaleDa } }),
+    facts: { assessed_value: 'mborass', lot_acres: 'totalacres', county_use_code: 'propclass', sale_price: 'lastSalePr', sale_date: 'lastSaleDa' },
+  }),
+  // Its value is the state equalized one, half of what the home is worth. A "4 MILE RD" is a street's name here, not a unit.
+  county('26081', 'Kent County', {
+    layer: 'https://gis.kentcountymi.gov/agisprod/rest/services/ParcelsPublicView/FeatureServer/0',
+    columns: ['PPN_TEXT', 'PROPERTYADDRESS', 'PROPADDRESSCITY', 'PROPADDRESSSTATE_ZIPCODE', 'PROPERTYCLASS', 'SEVTRIBUNAL1', 'ACREAGE'], least: 196200, key: (row) => row.PPN_TEXT,
+    said: (row) => ({ number: row.PPN_TEXT, line: row.PROPERTYADDRESS, city: row.PROPADDRESSCITY, zip: /(\d{5})(?:-?\d{4})?\s*$/.exec(row.PROPADDRESSSTATE_ZIPCODE || '')?.[1] || '', code: row.PROPERTYCLASS, assessed: row.SEVTRIBUNAL1, acres: row.ACREAGE }),
+    facts: { assessed_value: 'SEVTRIBUNAL1', lot_acres: 'ACREAGE', county_use_code: 'PROPERTYCLASS' },
+  }),
+  county('26121', 'Muskegon County', {
+    layer: 'https://maps.muskegoncountygis.com/arcgis/rest/services/Layers/Parcels_Base/MapServer/31', read: { pageSize: 1000 },
+    columns: ['PIN', 'Property_Address_Combined', 'Property_Address_City', 'Property_Address_ZipCode', 'Property_Class_Code', 'Assessed_Value', 'Acreage_per_Assessor', 'Acreage_per_GIS'], least: 60000, key: (row) => row.PIN,
+    said: (row) => ({ number: row.PIN, line: row.Property_Address_Combined, city: row.Property_Address_City, zip: row.Property_Address_ZipCode, code: row.Property_Class_Code, assessed: row.Assessed_Value, acres: row.Acreage_per_Assessor, drawnAcres: row.Acreage_per_GIS }),
+    facts: { assessed_value: 'Assessed_Value', lot_acres: ['Acreage_per_Assessor', 'Acreage_per_GIS'], county_use_code: 'Property_Class_Code' },
   }),
 ]);
