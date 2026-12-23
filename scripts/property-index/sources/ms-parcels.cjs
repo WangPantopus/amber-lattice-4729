@@ -24,15 +24,15 @@ const SERVER = 'https://gis.mississippi.edu/server/rest/services/';
 const COLUMNS = ['PARNO', 'SITEADD', 'TAXACRES', 'GISACRES', 'LANDVAL', 'TOTVAL', 'TAXYEAR', 'LATDEC', 'LONGDEC'];
 // Each county, the half of the state it's in, and fewer records than it can have unless its part of the map has changed.
 const COUNTIES = {
-  '007': ['Attala', 'East', 6300], '009': ['Benton', 'East', 2200], '019': ['Choctaw', 'East', 4400], '031': ['Covington', 'East', 8100], '045': ['Hancock', 'East', 22800], '047': ['Harrison', 'East', 69900], '049': ['Hinds', 'West', 71600],
-  '051': ['Holmes', 'West', 6100], '057': ['Itawamba', 'East', 9300], '059': ['Jackson', 'East', 51500], '061': ['Jasper', 'East', 7200], '063': ['Jefferson', 'West', 3600], '075': ['Lauderdale', 'East', 26000], '079': ['Leake', 'East', 8000], '085': ['Lincoln', 'West', 12500],
-  '087': ['Lowndes', 'East', 19300], '089': ['Madison', 'West', 36900], '091': ['Marion', 'West', 3200], '103': ['Noxubee', 'East', 5000], '113': ['Pike', 'West', 15100], '115': ['Pontotoc', 'East', 10000], '117': ['Prentiss', 'East', 10000],
-  '119': ['Quitman', 'West', 3000], '121': ['Rankin', 'West', 48800], '131': ['Stone', 'East', 5300], '135': ['Tallahatchie', 'West', 3700], '139': ['Tippah', 'East', 7900], '141': ['Tishomingo', 'East', 7100], '149': ['Warren', 'West', 16000], '151': ['Washington', 'West', 18600],
+  '007': ['Attala', 'East', 6300], '009': ['Benton', 'East', 1900], '019': ['Choctaw', 'East', 4300], '031': ['Covington', 'East', 8100], '045': ['Hancock', 'East', 22200], '047': ['Harrison', 'East', 69900], '049': ['Hinds', 'West', 71600],
+  '051': ['Holmes', 'West', 6000], '057': ['Itawamba', 'East', 9200], '059': ['Jackson', 'East', 51100], '061': ['Jasper', 'East', 7100], '063': ['Jefferson', 'West', 3500], '075': ['Lauderdale', 'East', 25800], '079': ['Leake', 'East', 7200], '085': ['Lincoln', 'West', 12400],
+  '087': ['Lowndes', 'East', 19200], '089': ['Madison', 'West', 37600], '091': ['Marion', 'West', 3200], '103': ['Noxubee', 'East', 4800], '113': ['Pike', 'West', 14900], '115': ['Pontotoc', 'East', 9800], '117': ['Prentiss', 'East', 9800],
+  '119': ['Quitman', 'West', 2900], '121': ['Rankin', 'West', 52400], '131': ['Stone', 'East', 5300], '135': ['Tallahatchie', 'West', 3600], '139': ['Tippah', 'East', 7600], '141': ['Tishomingo', 'East', 7000], '149': ['Warren', 'West', 15900], '151': ['Washington', 'West', 18600],
   '155': ['Webster', 'East', 5000], '159': ['Winston', 'East', 11100], '161': ['Yalobusha', 'West', 5100],
 };
 
 // Eleven counties' lists of addresses. `columns` are those of the two that don't follow the state's standard, and `only` marks the two whose parcels' own street line isn't used: Harrison's is a house number
-// alone, and an eighth of Winston's are one address on three parcels and more, miles apart.
+// alone, and an eighth of Winston's are one address on three parcels and more, some of them miles apart.
 const LISTS = {
   '019': { name: 'Choctaw_PointAddresses_2022' }, '031': { name: 'Covington_PointAddresses_2022' }, '047': { name: 'Harrrison_PointAddresses_Oct2022', columns: ['ADDRESS', 'UNIT', 'COMMUNITY', 'ZCTA5CE10'], only: true },
   '057': { name: 'Itawamba_PointAddresses_2022' }, '063': { name: 'Jefferson_PointAddresses_2022' }, '089': { name: 'Madison_PointAddresses_2023' }, '103': { name: 'Noxubee_PointAddresses_2022' }, '117': { name: 'Prentiss_PointAddresses_2022' },
@@ -86,6 +86,9 @@ async function* build({ work, today }) {
       pieces.set(number, (pieces.get(number) || 0) + 1);
     }
     const listed = LISTS[code] ? await listedAddresses(path.join(work, 'ms-parcels'), `${code}`, layer, where) : new Map();
+    const lineOf = (row) => word(row.SITEADD)?.toUpperCase().replace(/\s+/g, ' ');
+    const onLine = new Map();
+    for (const row of rows.values()) onLine.set(lineOf(row), (onLine.get(lineOf(row)) || 0) + 1);
     const records = [];
     const middles = new Map();
     for (const [number, row] of rows) {
@@ -97,6 +100,8 @@ async function* build({ work, today }) {
         acres: row.TAXACRES, drawnAcres: pieces.get(number) === 1 ? row.GISACRES : null, aged,
       };
       const own = LISTS[code]?.only ? null : homeRecord({ ...said, line: row.SITEADD }, day);
+      // Bare land carries the address of a house elsewhere on the farm: the house keeps it.
+      if (own?.kind === 'parcel' && onLine.get(lineOf(row)) > 1) continue;
       for (const made of own ? [own] : parcelRecords(said, listed.get(String(row.PARNO).trim()) || [], day)) {
         const at = made.point || (row.LATDEC > 30 && row.LONGDEC < -88 ? [row.LONGDEC, row.LATDEC] : null);
         delete made.point;
