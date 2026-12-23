@@ -386,7 +386,7 @@ private extension GigOwnerBidsPanel {
         }
     }
 
-    /// "Verified home · New here · 0.4 mi", or their rating and finished tasks in place of "New here".
+    /// "Verified home · New here · 1 mi away", or their rating and finished tasks in place of "New here".
     static func helperLine(_ offer: GigBidDTO) -> String {
         var pieces: [String] = []
         if offer.bidderVerifiedHome == true { pieces.append("Verified home") }
@@ -396,7 +396,7 @@ private extension GigOwnerBidsPanel {
             if let rating = offer.bidder?.averageRating, rating > 0 { pieces.append(String(format: "%.1f★", rating)) }
             if let tasks = offer.bidder?.gigsCompleted, tasks > 0 { pieces.append("\(tasks) task\(tasks == 1 ? "" : "s")") }
         }
-        if let distance = GigDetailViewModel.distanceLabel(offer.bidderDistanceMiles) { pieces.append(distance) }
+        if let miles = offer.bidderDistanceMiles { pieces.append("\(Int(miles.rounded())) mi away") }
         return pieces.joined(separator: " · ")
     }
 }
