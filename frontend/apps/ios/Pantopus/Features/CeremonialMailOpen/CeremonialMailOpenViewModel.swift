@@ -48,6 +48,8 @@ public final class CeremonialMailOpenViewModel {
 
     public func load() async {
         guard !drawnFromList else { return }
+        // An iPad or the Duo draws the page anew when it is turned or folded: an opened letter isn't sealed again.
+        if WideLayout.mayBeBigScreen, letter != nil { return }
         state = .loading
         do {
             let response: MailboxV2ItemResponse =
