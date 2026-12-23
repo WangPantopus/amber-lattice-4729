@@ -96,8 +96,7 @@ data class CatalogOptionGroupDraft(
         }
 
         /** The first thing to fix before these can be saved. */
-        fun problem(groups: List<CatalogOptionGroupDraft>): String? =
-            groups.filterNot { it.isEmpty }.firstNotNullOfOrNull { problemIn(it) }
+        fun problem(groups: List<CatalogOptionGroupDraft>): String? = groups.filterNot { it.isEmpty }.firstNotNullOfOrNull { problemIn(it) }
 
         private fun problemIn(group: CatalogOptionGroupDraft): String? {
             val name = group.name.trim()
