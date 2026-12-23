@@ -6,6 +6,7 @@ import app.pantopus.android.data.api.models.businesses.BusinessFeatureFlagRespon
 import app.pantopus.android.data.api.models.businesses.BusinessFilePatchRequest
 import app.pantopus.android.data.api.models.businesses.BusinessFileResponse
 import app.pantopus.android.data.api.models.businesses.BusinessFindResponse
+import app.pantopus.android.data.api.models.businesses.BusinessWebsiteCheck
 import app.pantopus.android.data.api.models.businesses.ClaimConfirmRequest
 import app.pantopus.android.data.api.models.businesses.ClaimDomainStartRequest
 import app.pantopus.android.data.api.models.businesses.ClaimPhoneStartRequest
@@ -130,4 +131,10 @@ interface BusinessClaimApi {
         @Path("businessId") businessId: String,
         @Body body: BusinessFilePatchRequest,
     ): BusinessFileResponse
+
+    /** `POST /api/businesses/:businessId/file/website-check`: reads the business's own website; nothing is saved. */
+    @POST("api/businesses/{businessId}/file/website-check")
+    suspend fun checkWebsite(
+        @Path("businessId") businessId: String,
+    ): BusinessWebsiteCheck
 }
