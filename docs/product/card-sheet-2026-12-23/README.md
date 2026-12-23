@@ -1,6 +1,6 @@
 # The sheet: "What's it for?"
 
-December 23, 2026. The founder asked that anyone who comes for one card gets straight to it, as Pantopus grows from Christmas cards to about forty occasions. Of three designs they picked this one, "The sheet". The same day they picked how it begins: "Real cards first". It is on the website first, then iPhone, then Android.
+December 23, 2026. The founder asked that anyone who comes for one card gets straight to it, as Pantopus grows from Christmas cards to about forty occasions. Of three designs they picked this one, "The sheet". The same day they picked how it begins: "Real cards first". It is on the website and in the iPhone and Android apps.
 
 ## What it does
 
@@ -54,8 +54,7 @@ The menu's row and the + button are unchanged; both need the founder's yes.
 - `CardSheet.tsx` draws it, `cardSearch.ts` has the dates and the search, `stampTravel.ts` moves the tapped card or stamp to its place on the next page. `CardAnswer.tsx` is search's answer, `StampsRow` in `SendCardRow.tsx` is Mail's. All in `frontend/apps/web/src/components/mailbox/cards`.
 - The words for the card for any occasion, and a name like "Mom" for the envelope, go to the next page in the browser's own storage for that tab.
 - From a server without `sheet`, the page is made from the occasions that answer has. With `CARD_OCCASIONS=0`, or without the website's `card_table` key, `/cards` leads to `/cards/christmas`.
-
-- The iPhone: `CardSheetView` and what is beside it in `Features/Mailbox/HolidayCards/Sheet`. `CardSheetSearch.swift` and `CardSheetDays.swift` are `cardSearch.ts` in Swift: **a change to one is a change to both.** `CardPageView` shows a card's page. It marks the page (`<html data-app="ios">`, which puts away the website's own links out), hands over the words and the name in that page's own storage, and opens links that leave the cards in the phone's browser sheet. `/cards/made` is the page behind "Cards you made here".
+- The iPhone: `CardSheetView` and what is beside it in `Features/Mailbox/HolidayCards/Sheet`. `CardSheetSearch.swift` and `CardSheetDays.swift` are `cardSearch.ts` in Swift, and Android has them in Kotlin: **a change to one is a change to all three.** `CardPageView` shows a card's page. It marks the page (`<html data-app="ios">`, which puts away the website's own links out), hands over the words and the name in that page's own storage, and opens links that leave the cards in the phone's browser sheet. `/cards/made` is the page behind "Cards you made here".
 - The assistant's buttons are `pantopus://cards` and `pantopus://cards/<page>` (`services/ai/appGuide.js`), only for a client that lists `card_sheet` among what it can show.
 
 ## In the Android app
@@ -68,7 +67,7 @@ The menu's row and the + button are unchanged; both need the founder's yes.
 - **Cards you made here,** at the end of the sheet, brings back the links. Only that phone has them. They go when the account signs out or is deleted: the cards keep working, but can't be taken back any more, and the question before signing out says so. Android's web view has one storage for the whole app, so a page that still finds another account's cards there clears them first.
 - **The website's own `/cards` links** go on to the browser, though Android hands the app every pantopus.com link: one can carry its sender's words and invite.
 
-The code is in `ui/screens/mailbox/cards/sheet`. `CardSheetSearch.kt` and `CardSheetDays.kt` are `cardSearch.ts` in Kotlin: **a change to one is a change to both.** `CardPage.kt` is a card's page, `CardPageScript.kt` what it is told (`<html data-app="android">` puts away the website's own links out), and `/cards/made` the page behind "Cards you made here". The menu's row and the + button are unchanged; both need the founder's yes.
+The code is in `ui/screens/mailbox/cards/sheet`. `CardSheetSearch.kt` and `CardSheetDays.kt` are `cardSearch.ts` in Kotlin, and the iPhone has them in Swift: **a change to one is a change to all three.** `CardPage.kt` is a card's page, `CardPageScript.kt` what it is told (`<html data-app="android">` puts away the website's own links out), and `/cards/made` the page behind "Cards you made here". The menu's row and the + button are unchanged; both need the founder's yes.
 
 ## Privacy
 
