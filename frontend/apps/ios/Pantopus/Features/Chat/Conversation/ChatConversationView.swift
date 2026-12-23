@@ -1376,9 +1376,17 @@ public struct ChatConversationView: View {
         returnsToComposer = false
         for delayMs: UInt64 in [80, 250] {
             try? await Task.sleep(nanoseconds: delayMs * 1_000_000)
-            guard !Task.isCancelled, !composerFocused else { return }
+            guard !Task.isCancelled, !composerFocused else { break }
             composerFocused = true
         }
+        // The Duo opened or folded with the keyboard up: a screen made meanwhile may never hear of it and leave its composer
+        // underneath. Put away and called again, the keyboard is known to it.
+        guard WideLayout.mayBeBigScreen else { return }
+        try? await Task.sleep(for: .milliseconds(700))
+        guard !Task.isCancelled, composerFocused, FirstResponder.isUnderKeyboard else { return }
+        composerFocused = false
+        try? await Task.sleep(for: .milliseconds(150))
+        composerFocused = true
     }
 
     private var emojiDismissGesture: some Gesture {

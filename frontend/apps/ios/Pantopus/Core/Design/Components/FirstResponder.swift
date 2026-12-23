@@ -31,3 +31,11 @@ private extension UIResponder {
         FirstResponder.found = self
     }
 }
+
+extension FirstResponder {
+    /// The box being typed in stands behind the keyboard.
+    static var isUnderKeyboard: Bool {
+        guard let box = textBox, let window = box.window else { return false }
+        return box.convert(box.bounds, to: window).midY > window.keyboardLayoutGuide.layoutFrame.minY
+    }
+}
