@@ -16,6 +16,11 @@ export interface CatalogItemForm {
   tags: string;
   is_featured: boolean;
   status: string;
+  /** Its photo, uploaded when it is chosen and put on the item when the item is saved; "" for none. */
+  image_url: string;
+  image_file_id: string | null;
+  /** `image_url` as the item came: the photo is sent only when it was changed. */
+  image_was: string;
   // Ordering (Wave D).
   is_orderable: boolean;
   prep_minutes: string;
@@ -41,7 +46,11 @@ export interface OptionGroupForm {
 export const ORDERED_KINDS = new Set(['product', 'menu_item']);
 
 export const CATALOG_KINDS = ['service', 'product', 'menu_item', 'class', 'rental', 'event', 'membership', 'other'];
-export const kindLabel = (kind: string | null | undefined) => (kind || '').replace('_', ' ');
+/** "Service", "Menu item". */
+export const kindLabel = (kind: string | null | undefined) => {
+  const words = (kind || '').replace('_', ' ');
+  return words.charAt(0).toUpperCase() + words.slice(1);
+};
 
 export function catalogItemForm(item?: Partial<CatalogItem> | null): CatalogItemForm {
   const stock = item?.track_inventory && item.stock_quantity != null ? String(item.stock_quantity) : '';
@@ -57,6 +66,9 @@ export function catalogItemForm(item?: Partial<CatalogItem> | null): CatalogItem
     tags: (item?.tags || []).join(', '),
     is_featured: item?.is_featured === true,
     status: item?.status || 'active',
+    image_url: item?.image_url || '',
+    image_file_id: item?.image_file_id || null,
+    image_was: item?.image_url || '',
     is_orderable: item?.is_orderable === true,
     prep_minutes: item?.prep_minutes ? String(item.prep_minutes) : '',
     stock,
@@ -65,6 +77,16 @@ export function catalogItemForm(item?: Partial<CatalogItem> | null): CatalogItem
       id: group.id, name: group.name, required: group.required, many: group.max_select > 1, max_select: group.max_select,
       options: group.options.map((option) => ({ id: option.id, name: option.name, price: option.price_delta_cents ? priceInputFromCents(option.price_delta_cents) : '' })),
     })),
+  };
+}
+
+/** The form for a new item that starts as this one: everything but its place, its count and being featured. */
+export function catalogItemCopy(item: Partial<CatalogItem>): CatalogItemForm {
+  const form = catalogItemForm(item);
+  // Its photo is the new item's to send, and its groups of options are its own.
+  return {
+    ...form, name: `${form.name} (copy)`.slice(0, 200), is_featured: false, status: form.status === 'archived' ? 'active' : form.status,
+    stock: '', stock_was: '', image_was: '',
   };
 }
 
@@ -125,6 +147,7 @@ export function catalogItemFields(form: CatalogItemForm, ordering = false) {
         } : {}),
         // Turned into something people book or ask about: it can't be ordered any more, and the switch for it is gone.
       } : ordering && form.is_orderable ? { is_orderable: false } : {}),
+      ...(form.image_url !== form.image_was ? { image_url: form.image_url || null, image_file_id: form.image_url ? form.image_file_id : null } : {}),
       name,
       kind: form.kind,
       category_id: form.category_id || null,

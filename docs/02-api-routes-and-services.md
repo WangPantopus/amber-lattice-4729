@@ -179,7 +179,9 @@ All routes mounted under `/api` prefix in `app.js`.
 | POST | `/:id/catalog/items` | Token+Perm | Create item |
 | GET | `/:id/catalog/items` | Token+Perm | List items |
 | PATCH | `/:id/catalog/items/:iid` | Token+Perm | Update item |
+| GET | `/:id/catalog/items/:iid` | Token+Perm | One item, archived or not |
 | POST | `/:id/catalog/items/reorder` | Token+Perm | Reorder items |
+| POST | `/:id/catalog/items/bulk` | Token+Perm | One change to many items (show, hide, archive, category, prices) |
 
 **Pages & Blocks:**
 
