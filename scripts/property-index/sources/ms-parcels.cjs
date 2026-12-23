@@ -114,7 +114,7 @@ async function* build({ work, today }) {
     placeNearby(records, ({ id }) => middles.get(id), { work, fips, state: 'MS', name });
     await zoneRecords(records, ({ id }) => middles.get(id), { name, zones });
     yield {
-      fips, state: 'MS', name, publisher: 'Mississippi Department of Environmental Quality and MARIS', dataset: `${release} statewide parcels from the county tax offices`, method: 'state', source: 'ms-parcels', title: 'State records', as_of: asOf, stale_after_days: stands, records,
+      fips, state: 'MS', name, publisher: 'Mississippi Department of Environmental Quality', dataset: `${release} statewide parcels from the county tax offices`, method: 'state', source: 'ms-parcels', title: 'State records', as_of: asOf, stale_after_days: stands, records,
     };
   }
   if (failed.length) throw new Error(`${failed.length} of ${wanted.length} counties weren't built, for want of addresses: ${failed.join(', ')}`);

@@ -54,7 +54,9 @@ function lineOf(row) {
   // Madison County writes its house numbers in five digits: "00123".
   const [number, name] = [word(row.Ph_Rd_Num)?.replace(/^0+(?=\d)/, ''), word(row.Ph_Rd_Name)];
   const [, what = '', unit = ''] = /(?:\b(UNIT|APT|APARTMENT|LOT|STE|SUITE|SPC|SPACE|TRLR)\b\.?\s*#?\s*|#\s*)([A-Z0-9][A-Z0-9-]*)\b/i.exec(word(row.Situs_Address) || word(row.Ph_Full_Address) || '') || [];
-  const line = number && name ? [number, row.Ph_Pre_Dir, name, row.Ph_Rd_Type, row.Ph_Suf_Dir].map(word).filter(Boolean).join(' ') : '';
+  // Sioux County's "S-B ROAD" is looked for as "S B RD".
+  const road = name?.replace(/^([NSEW])-(?=[A-Z0-9]{1,3} )/i, '$1 ');
+  const line = number && road ? [number, row.Ph_Pre_Dir, road, row.Ph_Rd_Type, row.Ph_Suf_Dir].map(word).filter(Boolean).join(' ') : '';
   // A few street names went through a spreadsheet and came out as dates ("1900-01-05 00:00:00 ROAD").
   return { line: /\d:\d/.test(line) ? '' : line.toUpperCase(), unit: unit.toUpperCase(), lot: /^(?:LOT|SPC|SPACE|TRLR)$/i.test(what) };
 }

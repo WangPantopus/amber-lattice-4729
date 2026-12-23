@@ -415,7 +415,7 @@
           "url": "https://gis.siouxfalls.gov/arcgis/rest/services/Data/Property/MapServer",
           "license": "CC BY 4.0",
           "license_url": "https://creativecommons.org/licenses/by/4.0/",
-          "dataset": "Addresses and parcels in Minnehaha County"
+          "dataset": "Addresses and parcels in Minnehaha and Lincoln counties"
         },
         {
           "id": "il-counties",
