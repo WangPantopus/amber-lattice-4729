@@ -12,7 +12,8 @@
 //   Marshall (Marshalltown) and Jasper (Newton): the counties' own map servers, with class, and value in Marshall: only disclaimers (read December 23, 2026). Marshall also sells its parcels, with no words on their use
 //   Grundy (Grundy Center): the county's "public cadastral parcel layer", with class (read December 23, 2026)
 //   Chickasaw (New Hampton): the county's parcels as the City of New Hampton posts them, no terms stated, with lot measured on the map (read December 23, 2026)
-// Address and lot in all of them, and value in Cerro Gordo, Van Buren, Black Hawk, Dallas, Warren and Marshall. No year built, bedrooms or baths, size only in Dallas and sales only in Warren. The deed and contract holders' columns are never asked for.
+//   Decatur (Leon, Lamoni): the parcels of June 2026 that the county's public map draws, no terms stated, with class and value (read December 23, 2026). The county is moving to another map, so this copy may stop
+// Address and lot in all of them, and value in Cerro Gordo, Van Buren, Black Hawk, Dallas, Warren, Marshall and Decatur. No year built, bedrooms or baths, size only in Dallas and sales only in Warren. The deed and contract holders' columns are never asked for.
 
 const path = require('node:path');
 const { layerRows, cached } = require('../lib/services.cjs');
@@ -147,5 +148,11 @@ module.exports = severalLayers('ia-counties', [
     fips: '19037', state: 'IA', name: 'Chickasaw County', publisher: 'Chickasaw County and the City of New Hampton', dataset: 'parcels',
     layer: 'https://services6.arcgis.com/gTVQjOemHjQpAWul/arcgis/rest/services/Parcels/FeatureServer/0', read: { oid: 'FID' }, zones: () => censusZones('506', '521', '504'), areas: '3417', least: 5200,
     number: 'ParcelNum', line: 'Situs',
+  }),
+  mapped({
+    fips: '19053', state: 'IA', name: 'Decatur County', publisher: 'Decatur County', dataset: 'parcels of June 2026',
+    layer: 'https://services.arcgis.com/4YineAQdtmx0tv46/arcgis/rest/services/Parcel_Decatur/FeatureServer/0', zones: () => censusZones('501', '500', '502'), areas: '3418', least: 3100,
+    number: 'ParcelNumber', line: ['SitusStreetNumber', 'SitusPreDirection', 'SitusStreetName', 'SitusStreetType', 'SitusPostDirection'], market: 'FullTotalValue', land: 'FullLandValue', building: sum('FullBuildingValue', 'FullDwellingValue'), acres: 'NetAcres', drawnAcres: 'Acreage',
+    ...lettered('PropertyClass', 'FullDwellingValue'),
   }),
 ]);
