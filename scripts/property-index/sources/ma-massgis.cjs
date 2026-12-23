@@ -120,7 +120,9 @@ const styleWord = (value) => {
 
 function fromMassGis(row, fips, county, town) {
   const code = useOf(row.USE_CODE);
-  const [kind, homeType, useWord] = USES[code] || ['other', null, null];
+  let [kind, homeType, useWord] = USES[code] || ['other', null, null];
+  // 01x is a home with a shop, a farm or woods. Any other class whose building has a living area (a farm's, a shop's with a flat over it) has a home that may be the address's.
+  if ((kind === 'other' || kind === 'parcel') && positive(row.BLDG_VAL) >= 20000 && (/^01/.test(code) || positive(row.RES_AREA))) [kind, useWord] = ['property', /^01/.test(code) ? 'Residential with another use' : null];
   const facts = { parcel_number: row.PROP_ID, county, fips, municipality: town };
   const on = kind !== 'parcel' && kind !== 'other';
   // A town's extract keeps the unit in LOCATION, or leaves it at the end of the site address.

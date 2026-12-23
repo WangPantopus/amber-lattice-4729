@@ -237,6 +237,9 @@ struct OrderBookShopView: View {
                 heading("Items")
                 ForEach(model.shownItems) { item in itemRow(item) }
             }
+            if let line = model.closestLine {
+                BusinessMapClosestLine(text: line)
+            }
             if !model.shownBusinesses.isEmpty {
                 heading(model.searched.isEmpty ? "Businesses near you" : "Businesses on Pantopus")
                 ForEach(model.shownBusinesses) { business in businessRow(business) }

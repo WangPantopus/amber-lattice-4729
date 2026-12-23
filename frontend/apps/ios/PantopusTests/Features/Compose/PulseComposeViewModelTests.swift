@@ -245,8 +245,24 @@ final class PulseComposeViewModelTests: XCTestCase {
         vm.announceAudience = .followers
         let request = vm.buildRequest()
         XCTAssertEqual(request.postType, "local_update")
-        XCTAssertEqual(request.audience, "nearby")
+        XCTAssertEqual(request.audience, "connections")
         XCTAssertEqual(request.visibility, "followers")
+    }
+
+    /// "Who can see this" decides where a post goes, with or without a place chosen first, a tagged place included.
+    func testConnectionsChoiceDecidesTheAudience() {
+        let place = PulsePostingTarget.currentLocation(latitude: 45.5, longitude: -122.4, label: "Camas, WA")
+        for target in [nil, place] {
+            for intent in PulseComposeIntent.allCases {
+                let vm = PulseComposeViewModel(intent: intent, postingTarget: target, api: makeAPI())
+                vm.selectPlaceTag(Self.placeTag)
+                XCTAssertEqual(vm.buildRequest().audience, "nearby", "\(intent)")
+                vm.visibility = .connections
+                let request = vm.buildRequest()
+                XCTAssertEqual(request.audience, "connections", "\(intent)")
+                XCTAssertEqual(request.visibility, "connections", "\(intent)")
+            }
+        }
     }
 
     func testHeadsUpRequestCarriesSafetyAlertKind() {

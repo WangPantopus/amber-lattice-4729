@@ -1,5 +1,6 @@
 'use client';
 
+import { useState } from 'react';
 import { Calendar, FileText, MapPin, Sparkles, Store, X } from 'lucide-react';
 
 export interface PulseCitation {
@@ -27,7 +28,8 @@ interface Props {
   fallbackTime?: string | null;
   fallbackCount?: number;
   onCitation(citation: PulseCitation): void;
-  onSwitchTime?(time: 'all'): void;
+  /** Asks the same of All time; false when it couldn't. The card stays until that answer is here. */
+  onAllTime?(): Promise<boolean>;
   onClear(): void;
 }
 
@@ -39,7 +41,7 @@ function CitationIcon({ kind }: { kind: PulseCitation['kind'] }) {
 }
 
 /**
- * Grounded neighborhood answer card for Pulse "Ask the map": shows a concise answer synthesized
+ * Grounded answer card for Pulse "Ask the map": shows a concise answer synthesized
  * strictly from visible items in view, clickable citations, and optional All-time recovery.
  */
 export default function PulseAnswerCard({
@@ -48,9 +50,19 @@ export default function PulseAnswerCard({
   fallbackTime,
   fallbackCount = 0,
   onCitation,
-  onSwitchTime,
+  onAllTime,
   onClear,
 }: Props) {
+  const [looking, setLooking] = useState(false);
+  const [failed, setFailed] = useState(false);
+  const allTime = async () => {
+    if (looking || !onAllTime) return;
+    setLooking(true);
+    setFailed(false);
+    const found = await onAllTime();
+    setLooking(false);
+    setFailed(!found);
+  };
   return (
     <section className="am-answer-card" aria-label={`Map answer for ${query}`}>
       <div className="am-answer-head">
@@ -86,14 +98,15 @@ export default function PulseAnswerCard({
           ))}
         </div>
       )}
-      {fallbackTime === 'all' && fallbackCount > 0 && onSwitchTime && (
-        <button
-          type="button"
-          className="am-answer-recovery"
-          onClick={() => onSwitchTime('all')}
-        >
-          {`Show ${fallbackCount} earlier ${fallbackCount === 1 ? 'match' : 'matches'} in All time`}
+      {fallbackTime === 'all' && fallbackCount > 0 && onAllTime && (
+        <button type="button" className="am-answer-recovery" aria-disabled={looking || undefined} onClick={() => void allTime()}>
+          {looking ? 'Looking through All time…' : `Show ${fallbackCount} earlier ${fallbackCount === 1 ? 'match' : 'matches'} in All time`}
         </button>
+      )}
+      {failed && (
+        <p className="am-said" role="alert">
+          Couldn’t look that up. Try again.
+        </p>
       )}
     </section>
   );

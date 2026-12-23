@@ -28,11 +28,13 @@ const COLUMNS = ['PIN', 'CALC_ACRES', 'ACREAGE', 'SALE_PRICE', 'DATE_RECOR', 'PA
 function useOf(row, unit) {
   const main = String(row.USE_DESC || '').split('|')[0].trim().toUpperCase();
   const cls = String(row.PARCEL_CLA || '').trim().toUpperCase();
-  if (/^(COMMERCIAL|INDUSTRIAL|EXEMPT)$/.test(cls)) return ['other', null];
-  if (positive(row.LIVING_ARE)) {
-    if (/MOHO|MOBILE HOME$|SINGLE WIDE|DOUBLE WIDE/.test(main)) return ['property', 'mobile_home'];
+  const mobile = /MOHO|MOBILE HOME$|SINGLE WIDE|DOUBLE WIDE/.test(main);
+  if (positive(row.LIVING_ARE) && !/^(COMMERCIAL|INDUSTRIAL|EXEMPT)$/.test(cls)) {
+    if (mobile) return ['property', 'mobile_home'];
     return unit ? ['unit', 'condo'] : ['property', 'house'];
   }
+  // Bedrooms on a business's or a church's parcel, or with no living area given: a home, of a kind the class doesn't say.
+  if (positive(row.BEDROOMS)) return mobile ? ['property', 'mobile_home'] : [unit ? 'unit' : 'property', null];
   if (/^(RESIDENTIAL|AGRICULTURE)$/.test(cls)) return ['parcel', null];
   return ['other', null];
 }

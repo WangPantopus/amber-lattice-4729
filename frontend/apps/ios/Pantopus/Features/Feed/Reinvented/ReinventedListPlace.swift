@@ -51,6 +51,20 @@ final class ReinventedListPlace {
     var arriving = 0
     /// Whose rows are drawn: which list, and for which part of the map.
     var shown: (list: String, box: ReinventedMapBox?)?
+    /// The sheet is open, and what the map showed is still drawn: everything within reach is on its way (`openWhole`).
+    var opening = false
+    /// The rows drawn are not (all) what the map shows: opening the sheet stopped its read, or it is asked for again.
+    var unread = false
+    /// Open over Around me: the part of the map under the list, which is the list when everything within reach holds nothing
+    /// of the person's own area (2026-12-22). Nil while the sheet is small, or another list is open.
+    var part: ReinventedMapBox?
+    /// Since it was opened, everything within reach has been on the screen with something of their own area in it: a distance,
+    /// a filter or a When picked there gets its own answer, be it nothing.
+    var wholeShown = false
+    /// The part of the map last asked for because of that: it held nothing either, or didn't come.
+    var tried: ReinventedMapBox?
+    /// The list is open and about to be read for a part of the map, whatever is within reach (`follow`).
+    var heading = false
     /// With other rows, the line that stays where it was, by its row in the new list; nil: the list starts at its top.
     var landing: Spot?
     var sought: Sought?

@@ -1,13 +1,19 @@
 'use strict';
-// Pennsylvania counties with an open parcel layer of their own (both read December 22, 2026):
+// Pennsylvania counties with an open parcel layer of their own (all read December 22, 2026):
 //   Lackawanna (Scranton), its own map server: no terms stated on it, and the county site's terms page is blank
 //   Northumberland (Sunbury, Shamokin), "County-wide address and parcel data" for tax year 2027: no terms stated; the county's websites ask scripts to stay out and aren't read
-// Address, kind (Northumberland), the assessment of each county's old base year, lot, and Northumberland's last sale. No year built, size or rooms. ZIPs come from the Census
+//   Bedford: the county's parcels on its ArcGIS Online, no terms stated there or on the county's GIS and assessment pages, with year built, living area and the last sale
+// Address, kind (Northumberland), the assessment of each county's old base year, lot, and Northumberland's and Bedford's last sales. No rooms, and year and size only in Bedford. ZIPs come from the Census
 // Bureau's ZIP areas. Owner, billing, residency and exemption columns are never asked for.
 
 const { word } = require('../lib/values.cjs');
 const { severalLayers, homeRecord } = require('../lib/one-layer.cjs');
 const { censusZones } = require('../lib/zip-zones.cjs');
+const { mapped } = require('../lib/mapped-layer.cjs');
+const { positive } = require('../lib/values.cjs');
+
+/** A year in two columns, its century ("20") and the rest ("7"). */
+const wholeYear = (century, year) => (positive(century) ? `${century}${String(year ?? '').padStart(2, '0')}` : String(year ?? ''));
 
 const number = (text) => Number(String(text ?? '').replace(/[$,\s]/g, '')) || null;
 
@@ -32,12 +38,13 @@ module.exports = severalLayers('pa-counties', [
     least: 70000,
     key: (row) => row.ParcelPIN,
     record: (row, { today }) => {
-      // The dwelling codes have no list: 007 and 008 are the ones nearly every home has, and the rest cover shops, cabins and land with or without a building.
+      // The dwelling codes have no list: nearly every home has 007 or 008, and the rest cover shops, cabins and more, so what stands there isn't said, but for those that are words
+      // (GOV, CNT, MUN, STT and OTE, which no tax is paid on).
       const [code, building] = [word(row.DwellingCode), number(row.ImprovedValue)];
-      const kind = !building ? ['parcel', null] : /^00[78]$/.test(code || '') ? ['property', null] : ['other', null];
+      const kind = [!building ? 'parcel' : /^(?:GOV|CNT|MUN|STT|OTE)$/.test(code || '') ? 'other' : 'property', null];
       const { line, zip } = lackawannaLine(row.LOCATION);
       return homeRecord({
-        fips: '42069', county: 'Lackawanna County', number: row.ParcelPIN, line, zip, city: String(row.Municipality || '').replace(/ City$/i, (city) => (/dickson/i.test(row.Municipality) ? city : '')), kind: () => kind, words: { property: 'Residential', parcel: 'Vacant land' }[kind[0]],
+        fips: '42069', county: 'Lackawanna County', number: row.ParcelPIN, line, zip, city: String(row.Municipality || '').replace(/ City$/i, (city) => (/dickson/i.test(row.Municipality) ? city : '')), kind: () => kind, words: !building ? 'Vacant land' : /^00[78]$/.test(code || '') ? 'Residential' : null,
         assessed: number(row.TotalValue), land: number(row.LandValue), building, acres: row.ASSESSEDACRES,
       }, today);
     },
@@ -63,4 +70,13 @@ module.exports = severalLayers('pa-counties', [
     },
     facts: { assessed_value: 'TOTAL_ASSESSED_VALUE', assessed_land_value: 'LAND_ASSESSED_VALUE', assessed_building_value: 'BLDG_ASSESSED_VALUE', lot_acres: 'DEED_ACRES', sale_price: 'SALE_PRICE', sale_date: 'SALE_DATE' },
   },
+  mapped({
+    fips: '42009', state: 'PA', name: 'Bedford County', publisher: 'Bedford County', dataset: 'parcels',
+    layer: 'https://services2.arcgis.com/tXFMtuwRfEDEFdnG/arcgis/rest/services/April2023Parcels/FeatureServer/0', read: { oid: 'FID' }, zones: () => censusZones('155', '166', '156'), least: 5000,
+    number: 'taxidnum', line: 'SITUS_DESC', assessed: 'TOT_VAL', land: 'LAND_VAL', building: 'IMPROV_VAL', acres: 'ACRES', year: { columns: ['CENTURY_BU', 'YEAR_BUILT'], of: (row) => wholeYear(row.CENTURY_BU, row.YEAR_BUILT) }, sqft: 'GROSS_LIVI',
+    sale: { price: 'SALE_AMT', date: { columns: ['SALE_CENTU', 'SALE_YEAR', 'SALE_MTH', 'SALE_DAY'], of: (row) => {
+      const year = wholeYear(row.SALE_CENTU, row.SALE_YEAR);
+      return /^(?:19|20)\d\d$/.test(year) && positive(row.SALE_MTH) ? `${year}-${String(row.SALE_MTH).padStart(2, '0')}-${String(positive(row.SALE_DAY) || 1).padStart(2, '0')}` : null;
+    } } },
+  }),
 ]);

@@ -2,23 +2,27 @@
 
 // Unified 5-type autocomplete for reinvented Pulse (`POST /api/reinvented/suggest`):
 // Places & street addresses · Nearby businesses & listings · Posts & Moments in view (with All-time fallback) ·
-// Upcoming Plans & events · People / neighbors.
+// Upcoming Plans & events · People.
 // Query text arrives in POST body only, never in URLs or logs.
 
 const { DateTime } = require('luxon');
 const logger = require('../../utils/logger');
 const { displayNameFromUser } = require('../../utils/identityProfiles');
 const { chosenUsernameOrNull } = require('../../utils/personalUsername');
-const geoProvider = require('../geo');
-const { geoCache } = require('../../utils/geoCache');
 const businessMapSuggest = require('../businessMap/suggest');
+const { businessMapOn } = require('../businessMap/on');
+const searchWords = require('../businessMap/searchWords');
 const businessCatalog = require('../businessCatalog');
 const { findPersonCandidates, checkedSearchPeople } = require('../personSearch');
 const pulseMap = require('./map');
 const pulseSearch = require('./search');
-const { haversineMeters } = require('../../utils/trustState');
 
-const DEADLINE_MS = 550;
+// Places come from another service, so they get less time. A group that isn't read in time is left out without a word, so
+// our own have long enough for a slow moment; they are usually there in a fifth of it.
+const PLACES_MS = 550;
+const DEADLINE_MS = 1000;
+// Whoever's name isn't there to show.
+const SOMEONE = 'Someone nearby';
 
 const STARTER_PROMPTS = [
   { id: 'whats-around', label: "What's around right now", query: "What's around", icon: 'sparkles' },
@@ -79,114 +83,77 @@ function textExcerpt(text, max = 90) {
   return clean.length > max ? `${clean.slice(0, max - 1).trimEnd()}…` : clean;
 }
 
-/** Source 1: Cached Mapbox places & street addresses. */
+/** Source 1: Cached Mapbox places & street addresses, as the business map suggests them. */
 async function suggestPlaces(q, center, intent, limit = 3) {
   if (intent === 'overview' || intent === 'weekend' || intent === 'tonight') return [];
   const trimmed = q.trim();
   if (trimmed.length < 3 || trimmed.split(/\s+/).length > 7 || /\?$/.test(trimmed)) return [];
-  const near = center ? { lat: Number(center.lat.toFixed(2)), lng: Number(center.lng.toFixed(2)) } : null;
-  const cacheKey = `ac:${trimmed.toLowerCase()}${near ? `:${near.lat.toFixed(2)},${near.lng.toFixed(2)}` : ''}`;
-  try {
-    let raw;
-    const cached = geoCache.get(cacheKey);
-    if (cached && Array.isArray(cached.suggestions)) {
-      raw = cached.suggestions.map((s) => ({
-        suggestion_id: s.suggestion_id || s.place_id,
-        primary_text: s.primary_text || s.text || s.label,
-        secondary_text: s.secondary_text || '',
-        label: s.label || '',
-        center: Array.isArray(s.center) ? { lng: s.center[0], lat: s.center[1] } : s.center,
-        kind: s.kind || 'place',
-      }));
-    } else {
-      const res = await geoProvider.autocomplete(trimmed, {
-        limit: 5,
-        country: 'us',
-        ...(near ? { proximity: near } : {}),
-      });
-      raw = res?.suggestions || [];
-      geoCache.set(cacheKey, {
-        suggestions: raw.map((s) => ({
-          place_id: s.suggestion_id,
-          label: s.label,
-          center: s.center ? [s.center.lng, s.center.lat] : undefined,
-          text: s.primary_text,
-          suggestion_id: s.suggestion_id,
-          primary_text: s.primary_text,
-          secondary_text: s.secondary_text,
-          kind: s.kind,
-        })),
-      }, 60_000);
-    }
-    const seen = new Set();
-    const out = [];
-    for (const s of raw) {
-      const lat = s.center?.lat;
-      const lng = s.center?.lng;
-      if (!Number.isFinite(lat) || !Number.isFinite(lng) || (lat === 0 && lng === 0)) continue;
-      const title = String(s.primary_text || s.label || '').trim();
-      const subtitle = String(s.secondary_text || '').trim();
-      const label = [title, subtitle].filter(Boolean).join(', ');
-      if (!title || seen.has(label.toLowerCase())) continue;
-      seen.add(label.toLowerCase());
-      const isAddress = s.kind === 'address';
-      const dist = center ? Math.round(haversineMeters(center.lat, center.lng, lat, lng)) : null;
-      out.push({
-        id: `${isAddress ? 'address' : 'place'}:${s.suggestion_id || label}`,
-        kind: isAddress ? 'address' : 'place',
-        title,
-        subtitle: subtitle || (isAddress ? 'Address' : 'Area'),
-        label,
-        lat,
-        lng,
-        is_address: isAddress,
-        distance_m: dist,
-      });
-      if (out.length >= limit) break;
-    }
-    return out;
-  } catch (err) {
-    logger.warn('pulse.suggest_places_failed', { error: err.message });
-    return [];
-  }
+  const found = await businessMapSuggest.searchAddressSuggestions({
+    q: trimmed, center, streets: searchWords.readsAsAddress(trimmed) || /^\d{5}$/.test(trimmed), limit,
+  });
+  return found.map((s) => ({
+    id: s.id,
+    kind: s.kind,
+    title: s.title,
+    subtitle: s.subtitle,
+    label: [s.title, s.subtitle].filter((part) => part && !['Address', 'Area'].includes(part)).join(', '),
+    lat: s.lat,
+    lng: s.lng,
+    is_address: s.kind === 'address',
+    distance_m: s.distance_m,
+  }));
 }
 
-/** Source 2: Nearby businesses & catalog listings via unified businessMapSuggest. */
-async function suggestBusinesses(q, center, box, intent, topicWords, limit = 3) {
-  if (intent === 'overview') return [];
-  const bizQuery = (intent === 'question' || intent === 'weekend' || intent === 'tonight')
-    ? topicWords.slice(0, 3).join(' ')
-    : q.trim();
-  if (bizQuery.length < 2) return [];
-  try {
-    const res = await businessMapSuggest.suggest({
-      q: bizQuery,
+/**
+ * The businesses and listings that answer what was typed or asked, as the business map suggests them (Ask the map uses it
+ * too). A question is asked by its own words, and when nothing holds them all by the kind of business it names. `rank_m`:
+ * how far each is, for our own use; one that serves an area doesn't say.
+ */
+async function businessesFor(user, { q, center, box, intent, topicWords, limit, waitMs, patient = false }) {
+  const asked = ['question', 'weekend', 'tonight'].includes(intent) ? topicWords.slice(0, 5).join(' ') : q.trim();
+  if (asked.length < 2) return [];
+  const until = Date.now() + waitMs;
+  const catalogOn = await businessMapOn(user);
+  const ask = async (words) => {
+    const { suggestions } = await businessMapSuggest.suggest({
+      q: words,
       center,
       view: box ? businessCatalog.viewOf(box) : null,
-      limit: limit + 1,
-      includeAddresses: false,
-      catalogOn: Boolean(businessCatalog.mapHandle()),
+      limit: limit + 2,
+      catalogOn,
+      ranked: true,
+      patient,
+      waitMs: Math.max(0, until - Date.now()),
     });
-    return (res?.suggestions || [])
-      .filter((s) => s.kind === 'business' || s.kind === 'listing')
-      .slice(0, limit)
-      .map((s) => ({
-        id: s.id,
-        kind: s.kind,
-        title: s.title,
-        subtitle: s.subtitle,
-        category: s.category,
-        lat: s.lat,
-        lng: s.lng,
-        distance_m: s.distance_m,
-        serves_area: Boolean(s.serves_area),
-        open_now: s.open_now,
-        on_pantopus: Boolean(s.on_pantopus),
-        verified: Boolean(s.verified),
-        business_user_id: s.business_user_id || null,
-        username: s.username || null,
-        listing_id: s.listing_id || null,
-      }));
+    return suggestions.filter((s) => s.kind === 'business' || s.kind === 'listing').slice(0, limit);
+  };
+  const found = await ask(asked);
+  const kind = found.length ? null : searchWords.kindIn(asked);
+  return kind && until - Date.now() > 100 ? ask(kind) : found;
+}
+
+/** Source 2: Nearby businesses & catalog listings. */
+async function suggestBusinesses(user, q, center, box, intent, topicWords, limit = 3) {
+  if (intent === 'overview') return [];
+  try {
+    const found = await businessesFor(user, { q, center, box, intent, topicWords, limit, waitMs: DEADLINE_MS - 50 });
+    return found.map((s) => ({
+      id: s.id,
+      kind: s.kind,
+      title: s.title,
+      subtitle: s.subtitle,
+      category: s.category,
+      lat: s.lat,
+      lng: s.lng,
+      distance_m: s.distance_m,
+      serves_area: Boolean(s.serves_area),
+      open_now: s.open_now,
+      on_pantopus: Boolean(s.on_pantopus),
+      verified: Boolean(s.verified),
+      business_user_id: s.business_user_id || null,
+      username: s.username || null,
+      listing_id: s.listing_id || null,
+    }));
   } catch (err) {
     logger.warn('pulse.suggest_businesses_failed', { error: err.message });
     return [];
@@ -251,7 +218,7 @@ function collectVisiblePostsFromMap(mapData, outsideTime, limit) {
   for (const mark of mapData?.marks || []) {
     const p = mark.post;
     if (!p) continue;
-    const author = p.creator?.name || p.author?.name || p.author_name || null;
+    const author = p.creator?.displayName || p.author?.displayName || null;
     const title = textExcerpt(p.title || p.content || 'Post', 68);
     const body = p.title && p.content ? textExcerpt(p.content, 64) : null;
     out.push({
@@ -270,12 +237,12 @@ function collectVisiblePostsFromMap(mapData, outsideTime, limit) {
   for (const ring of mapData?.rings || []) {
     const m = ring.moments?.[0];
     if (!m) continue;
-    const author = ring.author?.name || ring.author?.username || 'Neighbor';
+    const author = ring.author?.name || ring.author?.username || SOMEONE;
     out.push({
       id: m.id,
       kind: 'moment',
-      title: textExcerpt(m.text || m.caption || `${author}'s moment`, 68),
-      subtitle: [author, 'Live moment'].filter(Boolean).join(' · '),
+      title: textExcerpt(m.text || m.caption || (author === SOMEONE ? 'A Moment nearby' : `${author}'s Moment`), 68),
+      subtitle: [author, 'Live Moment'].filter(Boolean).join(' · '),
       author_name: author,
       lat: ring.latitude ?? null,
       lng: ring.longitude ?? null,
@@ -290,7 +257,7 @@ function collectVisiblePostsFromMap(mapData, outsideTime, limit) {
 function formatPostPreviews(posts, moments, outsideTime, limit) {
   const out = [];
   for (const p of posts || []) {
-    const author = p.creator?.name || p.author?.name || p.author_name || null;
+    const author = p.creator?.displayName || p.author?.displayName || null;
     const title = textExcerpt(p.title || p.content || 'Post', 68);
     const snippet = p.title && p.content ? textExcerpt(p.content, 60) : null;
     out.push({
@@ -313,7 +280,7 @@ function formatPostPreviews(posts, moments, outsideTime, limit) {
       id: row?.id || moment?.id,
       kind: 'moment',
       title: textExcerpt(text, 68),
-      subtitle: [author, outsideTime ? 'Earlier moment' : 'Moment'].filter(Boolean).join(' · '),
+      subtitle: [author, outsideTime ? 'Earlier Moment' : 'Moment'].filter(Boolean).join(' · '),
       author_name: author,
       lat: moment?.latitude ?? null,
       lng: moment?.longitude ?? null,
@@ -378,7 +345,10 @@ function matchesPerson(typed, { tier, name, handle, profile }) {
   if (words.every((word) => own.includes(word))) return true;
   if (tier === 4) {
     const ownWords = own.split(/[\s_.-]+/).filter(Boolean);
-    return words.every((word) => ownWords.some((w) => businessMapSuggest.editDistanceBounded(word, w, word.length >= 6 ? 2 : 1) <= (word.length >= 6 ? 2 : 1)));
+    return words.every((word) => {
+      const most = word.length >= 6 ? 2 : 1;
+      return ownWords.some((w) => searchWords.editDistance(word, w, most) <= most);
+    });
   }
   const about = folded([profile?.tagline, profile?.public_city, profile?.public_state, profile?.public_neighborhood].filter(Boolean).join(' '));
   return !words.every((word) => about.includes(word));
@@ -428,8 +398,8 @@ async function suggestPeople(user, q, intent, limit = 2) {
   }
 }
 
-/** Unified 5-type autocomplete for the Pulse search lens. */
-async function suggest(user, { q = '', box = null, time = 'live' } = {}) {
+/** Unified 5-type autocomplete for the Pulse search lens. `center`: what "nearby" is counted from (`vague`: only in order). */
+async function suggest(user, { q = '', box = null, time = 'live', center = null } = {}) {
   const trimmed = String(q || '').replace(/\s+/g, ' ').trim().slice(0, 100);
   if (trimmed.length < 2) {
     return {
@@ -444,11 +414,10 @@ async function suggest(user, { q = '', box = null, time = 'live' } = {}) {
   }
   const intent = classifyIntent(trimmed);
   const topicWords = extractTopicWords(trimmed);
-  const center = box ? { lat: (box.south + box.north) / 2, lng: (box.west + box.east) / 2 } : null;
 
   const [rawPlaces, businesses, posts, plans, people] = await Promise.all([
-    withDeadline(suggestPlaces(trimmed, center, intent, 3), DEADLINE_MS, []),
-    withDeadline(suggestBusinesses(trimmed, center, box, intent, topicWords, 3), DEADLINE_MS, []),
+    withDeadline(suggestPlaces(trimmed, center, intent, 3), PLACES_MS, []),
+    withDeadline(suggestBusinesses(user, trimmed, center, box, intent, topicWords, 3), DEADLINE_MS, []),
     withDeadline(suggestPosts(user, trimmed, box, time, intent, 4), DEADLINE_MS, []),
     withDeadline(suggestPlans(user, trimmed, box, intent, topicWords, 3), DEADLINE_MS, []),
     withDeadline(suggestPeople(user, trimmed, intent, 2), DEADLINE_MS, []),
@@ -461,12 +430,13 @@ async function suggest(user, { q = '', box = null, time = 'live' } = {}) {
   const places = hasLocalContent
     ? rawPlaces.filter((p) => p.is_address || p.distance_m == null || p.distance_m <= 150_000 || p.title.toLowerCase() === qLower)
     : rawPlaces;
+  const told = (rows) => (center?.vague ? rows.map((row) => ({ ...row, distance_m: null })) : rows);
 
   return {
     intent,
     starters: [],
-    places,
-    businesses,
+    places: told(places),
+    businesses: told(businesses),
     posts,
     plans,
     people,
@@ -475,6 +445,9 @@ async function suggest(user, { q = '', box = null, time = 'live' } = {}) {
 
 module.exports = {
   suggest,
+  businessesFor,
+  withDeadline,
+  SOMEONE,
   classifyIntent,
   extractTopicWords,
   formatPlanTime,

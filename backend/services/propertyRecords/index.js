@@ -23,7 +23,7 @@ const reader = require('./reader');
 const identity = require('./identity');
 const { suppressionHash, addressSuppressed, parcelSuppressed } = require('./suppressions');
 const { municipalRelease } = require('./format');
-const { parse, otherRoadNames, sortKey, zip5, city: cityKey, stateCode } = require('./addressKey');
+const { parse, otherRoadNames, otherGridRoads, sortKey, zip5, city: cityKey, stateCode } = require('./addressKey');
 
 const MATCH_RANK = { exact: 0, building_only: 1, parcel_only: 2, ambiguous: 3, restricted: 4, unsupported: 5, stale: 6 };
 
@@ -76,16 +76,16 @@ async function lookup(address, { serves = router.serves } = {}) {
 }
 
 /**
- * What a numbered road's other names answer (addressKey.js otherRoadNames), when nothing is on record at the person's line. Only where no county asked has a road by the name the
+ * What a numbered road's other names answer (addressKey.js otherRoadNames and otherGridRoads), when nothing is on record at the person's line. Only where no county asked has a road by the name the
  * person used, so a house missing from a road the county has stays missing; and only when one name alone answers. Null otherwise.
  */
 async function onRoadByAnotherName(query, state, counties, stateFile) {
-  const names = otherRoadNames(query.name, state);
-  if (!names.length) return null;
+  const others = [...otherRoadNames(query.name, state).map((name) => ({ name })), ...otherGridRoads(query)];
+  if (!others.length) return null;
   const read = counties.filter((fips) => stateFile.jurisdictions[fips].status !== 'withdrawn');
   const roads = await Promise.all(read.map((fips) => reader.recordsNear(fips, stateFile.jurisdictions[fips].release, sortKey(query))));
   if (roads.some((records) => records.length)) return null;
-  const answers = await Promise.all(names.map((name) => answerAt({ ...query, name }, counties, stateFile)));
+  const answers = await Promise.all(others.map((road) => answerAt({ ...query, ...road }, counties, stateFile)));
   const found = answers.filter(({ match, reason }) => match !== 'unsupported' || reason !== 'no_record');
   return found.length === 1 ? found[0] : null;
 }

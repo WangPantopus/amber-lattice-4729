@@ -42,8 +42,10 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.pantopus.android.core.LaunchFeatures
 import app.pantopus.android.data.api.models.businessdiscovery.BusinessListingDetail
+import app.pantopus.android.data.api.models.businessdiscovery.BusinessSearchListing
 import app.pantopus.android.data.pulse.ReinventedPoint
 import app.pantopus.android.data.scheduling.SchedulingFeatureFlags
+import app.pantopus.android.ui.components.Shimmer
 import app.pantopus.android.ui.screens.business_profile.BusinessProfileContent
 import app.pantopus.android.ui.screens.business_profile.BusinessProfileMapper
 import app.pantopus.android.ui.screens.business_profile.BusinessServiceBooking
@@ -97,20 +99,20 @@ internal fun BusinessCardView(
     Column(modifier = modifier.fillMaxWidth().padding(horizontal = 20.dp).padding(top = 4.dp, bottom = 24.dp).testTag(tag)) {
         when (card) {
             is BusinessCard.Loading -> CardLoading(card.pin, origin)
-            is BusinessCard.Failed -> CardFailed(card.pin, actions)
+            is BusinessCard.Failed -> CardFailed(card, actions)
             is BusinessCard.Listing -> ListingCard(card.detail, card.pin, origin, actions)
             is BusinessCard.OnPantopus -> PantopusCard(card, origin, actions)
         }
     }
 }
 
-/** While the card is read: its name and kind at once, the rest as quiet placeholders. */
+/** While the card is read: its name and kind at once, the rest as quiet placeholders (its name too, from a link with only its id). */
 @Composable
 private fun CardLoading(
     pin: BusinessPin,
     origin: BusinessOrigin?,
 ) {
-    Title(pin.name)
+    if (pin.name.isBlank()) Shimmer(width = 180.dp, height = 24.dp) else Title(pin.name)
     pinSubtitle(pin, origin)?.let { Subtitle(it) }
     Spacer(Modifier.height(14.dp))
     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -128,16 +130,17 @@ private fun CardLoading(
 
 @Composable
 private fun CardFailed(
-    pin: BusinessPin,
+    card: BusinessCard.Failed,
     actions: BusinessCardActions,
 ) {
-    Title(pin.name)
+    if (card.pin.name.isNotBlank()) Title(card.pin.name)
     Text(
-        "Couldn't load this business.",
+        if (card.gone) "This listing isn't on the map any more." else "Couldn't load this business.",
         fontSize = 15.sp,
         color = PantopusColors.appTextSecondary,
         modifier = Modifier.padding(top = 6.dp),
     )
+    if (card.gone) return
     CardButton("Try again", primary = true, modifier = Modifier.padding(top = 12.dp).fillMaxWidth(), onClick = actions.retry)
 }
 
@@ -183,11 +186,7 @@ private fun ListingCard(
             site?.let { add { FactLine(siteWords(it), onClick = { actions.website(it) }) } }
             listing.officialLines.forEach { line ->
                 add {
-                    val source =
-                        listOfNotNull(
-                            line.sourceLabel?.replaceFirstChar { it.lowercase(Locale.US) },
-                            monthWords(line.checkedOn),
-                        ).joinToString(", ")
+                    val source = listOfNotNull(line.sourceLabel, monthWords(line.checkedOn)).joinToString(", ")
                     FactLine(
                         buildAnnotatedString {
                             append("${line.label}: ${line.value}")
@@ -676,7 +675,14 @@ internal fun pinSubtitle(
 
 private const val METRES_PER_MILE = 1_609.344
 
-/** "0.4 mi from home", or "0.4 mi" when [short]; "away" when measured from the phone. */
+/** Where a listing found by a search is, in its row: how far, else its town; one that serves an area, that town. */
+internal fun placeWords(listing: BusinessSearchListing): String? {
+    val town = listing.city?.takeIf { it.isNotBlank() }
+    if (listing.servesArea) return town?.let { "Serves $it" } ?: "Serves this area"
+    return listing.distanceM?.let { milesWords(it) } ?: town
+}
+
+/** "0.4 mi from home", or "0.4 mi" when [short]; "from here" for a searched address, "away" when measured from the phone. */
 internal fun distanceWords(
     origin: BusinessOrigin,
     to: ReinventedPoint,
@@ -686,6 +692,7 @@ internal fun distanceWords(
     return when {
         short -> words
         origin.home -> "$words from home"
+        origin.searched -> "$words from here"
         else -> "$words away"
     }
 }

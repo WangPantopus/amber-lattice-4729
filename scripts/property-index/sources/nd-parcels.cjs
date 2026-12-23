@@ -19,6 +19,7 @@ const { streetParts, isoDate, year, zipCode, onRecord } = require('../lib/addres
 const { positive, put, word } = require('../lib/values.cjs');
 const { measure, pointFinder, pointsAlone, addressFinder } = require('../lib/parcel-points.cjs');
 const { condoBuildings } = require('../lib/condos.cjs');
+const { standing } = require('../lib/one-layer.cjs');
 const { mapLot } = require('../lib/held.cjs');
 const { legalText } = require('../lib/legal.cjs');
 const { log } = require('../lib/log.cjs');
@@ -40,9 +41,13 @@ const sum = (row, names) => names.reduce((total, name) => total + (positive(row[
 
 // The roll says a parcel is residential, which in North Dakota is a building of up to three homes, and never which kind. One with a value for its land and none for a building is
 // land; one with a single value for both doesn't say.
-function kindOf(row, unit) {
+function kindOf(row, unit, splits) {
   if (positive(row.ResidentialStructureValue)) return unit ? ['unit', 'condo'] : ['property', null];
-  if (/^RES/i.test(row.PrimaryParcelUse || '') && positive(row.TotalValue) && !positive(row.CommercialStructureValue)) return [positive(row.ResidentialLandValue) ? 'parcel' : 'property', null];
+  const use = word(row.PrimaryParcelUse);
+  // No use stated, or a county that gives land and building one value: what stands there isn't said.
+  if (!use || (/^RES/i.test(use) && positive(row.TotalValue) && !positive(row.CommercialStructureValue))) return [splits && positive(row.ResidentialLandValue) ? 'parcel' : 'property', null];
+  // A farm or a home whose building's value is in another column: worth $20,000 or more, what stands there isn't said.
+  if (/^(?:RES|AG)/i.test(use) && row.CommercialStructureValue >= 20000) return ['property', null];
   return ['other', null];
 }
 
@@ -83,6 +88,7 @@ const countyKey = (name) => String(name || '').toUpperCase().replace(/ COUNTY$/,
 
 /** One county's records from its roll's rows, its shapes by their number, its address points and, where its city says more, `buildings` by parcel number. */
 function recordsOf(roll, shapes, points, { fips, name, buildings }) {
+  const splits = roll.some((row) => positive(row.ResidentialStructureValue));
   const { complete, unmapped, standing } = addressFinder(points, { degrees: true });
   // A shape with several accounts on it (a condominium) says nothing of which is whose.
   const accounts = new Map();
@@ -108,7 +114,7 @@ function recordsOf(roll, shapes, points, { fips, name, buildings }) {
     if (place.matched) count.matched += 1;
     if (own && !shape) count.unmapped += 1;
     const city = buildings?.get(cityKey(parcel));
-    const [kind, homeType, words] = city ? cityKind(city, address.unit) : kindOf(row, address.unit);
+    const [kind, homeType, words] = city ? cityKind(city, address.unit) : kindOf(row, address.unit, splits);
     const facts = { parcel_number: parcel, county: name, fips };
     put(facts, 'address_on_record', own ? line : place.line);
     const use = words || word(row.PrimaryParcelUse)?.replace(/^Commerical/i, 'Commercial');
@@ -139,7 +145,7 @@ function recordsOf(roll, shapes, points, { fips, name, buildings }) {
   return { found: [...records.values()], count };
 }
 
-async function* build({ work }) {
+async function* build({ work, today }) {
   const only = (process.env.PROPERTY_INDEX_ONLY || '').split(',').filter(Boolean);
   const dir = path.join(work, 'nd-parcels');
   const folder = path.join(dir, 'gdb');
@@ -186,8 +192,9 @@ async function* build({ work }) {
     shapesBy.delete(fips);
     if (!found.length) continue;
     for (const building of condoBuildings(found, { fips, county: name })) found.push(building);
+    const asOf = isoDate(Math.max(...roll.map((row) => row.DateImported || 0)));
     yield {
-      fips, state: 'ND', name, publisher: `${name} and the State of North Dakota's parcel program`, dataset: `statewide parcels and tax roll${buildings ? ', with the City of Bismarck\u2019s parcel records' : ''}`, method: 'state', source: 'nd-parcels', title: 'State records', as_of: isoDate(Math.max(...roll.map((row) => row.DateImported || 0))), stale_after_days: 540,
+      fips, state: 'ND', name, publisher: `${name} and the State of North Dakota's parcel program`, dataset: `statewide parcels and tax roll${buildings ? ', with the City of Bismarck\u2019s parcel records' : ''}`, method: 'state', source: 'nd-parcels', title: 'State records', as_of: asOf, stale_after_days: standing(found, asOf, today.toISOString().slice(0, 10)),
       held_from: { mapped_lots: { lot_acres: 'Measured from the State of North Dakota\u2019s parcel map', lot_sqft: 'Measured from the State of North Dakota\u2019s parcel map' } }, records: found,
     };
   }

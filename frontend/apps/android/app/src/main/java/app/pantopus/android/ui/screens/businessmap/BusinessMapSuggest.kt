@@ -303,7 +303,8 @@ internal fun BusinessSuggestionDto.asListingPin(): BusinessPin.Listing? {
         category = category,
         point = pt,
         openNow = openNow,
-        city = subtitle,
+        // The row says "Serves Camas, WA"; the card and the list say "Serves" themselves.
+        city = subtitle?.removePrefix("Serves "),
         servesArea = servesArea,
         distanceM = distanceM,
     )

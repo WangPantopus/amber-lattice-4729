@@ -22,6 +22,11 @@ function useOf(row, unit) {
   if (main === 'Manufactured Home') return ['property', 'mobile_home'];
   if (main === 'Dwelling') return /[2-5]/.test(last) ? ['building', 'multi_unit'] : ['property', last === '1' ? 'townhouse' : 'house'];
   if (/^Multiple Residence/.test(main)) return ['building', 'apartment'];
+  // No improvement is named, but on land classed for homes, tracts, farms or forest a building is worth $20,000 or more: what stands there isn't said.
+  if (!main && row.total_real_market_value_impr >= 20000) {
+    if (/^7/.test(code)) return ['building', 'apartment'];
+    if (/^[1456]/.test(code)) return ['property', null];
+  }
   return !main && /^(?:[1-6]00|550|640)$/.test(code) ? ['parcel', null] : ['other', null];
 }
 

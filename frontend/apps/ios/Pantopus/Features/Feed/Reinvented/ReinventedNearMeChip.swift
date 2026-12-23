@@ -15,6 +15,8 @@ import SwiftUI
 
 struct ReinventedNearMeChip: View {
     let map: ReinventedMapModel
+    /// Where they are is known, and the map is about to fly there.
+    let onFound: () -> Void
     @State private var asking = false
     @State private var refused = false
     /// Found once this visit: the chip goes, the map is where they are.
@@ -64,6 +66,7 @@ struct ReinventedNearMeChip: View {
         }
         found = true
         map.lookMoved()
+        onFound()
         if let open = ReinventedSearchedPlace.shared.lastOpen, map.shownRegion != nil {
             map.flyTown(to: coordinate, into: open)
         } else {
@@ -139,7 +142,7 @@ extension ReinventedMapModel {
                 // Allowed, but no fix yet: the map follows the phone once it has one and stays where it is until then
                 // (never `.automatic`, which frames the map's own pins: `ReinventedMapStart`).
                 let stays = shownRegion.map { MapCameraPosition.region($0) } ?? position
-                start.onGlobe = false
+                (start.onGlobe, start.fresh) = (false, true)
                 withAnimation(.easeInOut(duration: 0.5)) { position = .userLocation(fallback: stays) }
             }
         }

@@ -463,6 +463,8 @@ public struct GigDetailView: View {
         .padding(Spacing.s4)
         .background(RoundedRectangle(cornerRadius: Radii.lg).fill(Theme.Color.appSurface))
         .overlay(RoundedRectangle(cornerRadius: Radii.lg).stroke(Theme.Color.appBorder, lineWidth: 1))
+        .padding(.horizontal, Spacing.s5)
+        .padding(.top, 22)
         .accessibilityIdentifier("gigDetail.workerBusinessPrompt")
     }
 
@@ -488,6 +490,8 @@ public struct GigDetailView: View {
         .padding(Spacing.s4)
         .background(RoundedRectangle(cornerRadius: Radii.lg).fill(Theme.Color.appSurface))
         .overlay(RoundedRectangle(cornerRadius: Radii.lg).stroke(Theme.Color.appBorder, lineWidth: 1))
+        .padding(.horizontal, Spacing.s5)
+        .padding(.top, 22)
         .sheet(isPresented: $invitingWorker) {
             if let text = BusinessMapOpen.inviteText(name: viewModel.pendingReview?.revieweeName ?? "") {
                 SystemShareSheet(items: [text]).presentationDetents([.medium, .large])

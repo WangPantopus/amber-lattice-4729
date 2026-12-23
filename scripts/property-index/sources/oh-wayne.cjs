@@ -21,15 +21,17 @@ const COLUMNS = ['Parcel', 'PPAddress', 'PPClassCode', 'PPAcres', 'PPDwellCount'
 // The line runs into its town with no comma ("... RD APPLE CREEK OH 44606"): the county's post offices whose names are two words.
 const TWO_WORDS = /(?:APPLE CREEK|BIG PRAIRIE|CANAL FULTON|MOUNT EATON|MT EATON|NORTH LAWRENCE|WEST SALEM)$/;
 
-// Ohio's land use codes: 510-515 a one-family dwelling (by lot size), 550 a condominium unit, 560 a mobile home, 520 and 530 two and three
+// Ohio's land use codes: 510-515 a one-family dwelling (by lot size), 550 a condominium unit, 560 a mobile home, 520-525 and 530-535 two and three
 // families, 401-403 apartments, 500-505 residential vacant land.
-function useOf(code, unit) {
+function useOf(code, unit, dwelling) {
   const c = String(code || '').trim();
   if (/^51[0-5]$/.test(c)) return ['property', 'house'];
   if (c === '550') return unit ? ['unit', 'condo'] : ['property', 'townhouse'];
   if (c === '560') return ['property', 'mobile_home'];
-  if (c === '520' || c === '530') return ['building', 'multi_unit'];
+  if (/^5[23][0-5]$/.test(c)) return ['building', 'multi_unit'];
   if (/^40[1-3]$/.test(c)) return ['building', 'apartment'];
+  // Bedrooms in a building with a value, or a farm's living area: a home, of a kind the class doesn't say.
+  if (dwelling) return [unit ? 'unit' : 'property', null];
   if (/^50[0-5]$/.test(c)) return ['parcel', null];
   return ['other', null];
 }
@@ -54,7 +56,7 @@ function fromRow(row) {
   const address = site && /^[1-9]/.test(site.street) ? parse(site.street) : null;
   const parcel = word(row.Parcel);
   if (!address || !parcel) return null;
-  const [kind, homeType] = useOf(row.PPClassCode, address.unit);
+  const [kind, homeType] = useOf(row.PPClassCode, address.unit, positive(row.PPImprValue) && (positive(row.Bed_Rooms) || (/^\s*1/.test(row.PPClassCode) && positive(row.Living_Area))));
   const facts = { parcel_number: parcel, county: COUNTY, fips: FIPS };
   const home = kind === 'property' || kind === 'unit';
   const one = Number(row.PPDwellCount) === 1;

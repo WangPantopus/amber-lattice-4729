@@ -66,7 +66,7 @@ open class SearchItemsRepository
             knownPlace() ?: device.requestCurrent(waitMillis)?.let { ReinventedPoint(it.latitude, it.longitude) }
 
         /** Null with a home: the server searches around it. Without one, [knownPlace]. */
-        private suspend fun pointWithoutHome(): ReinventedPoint? = if (hasHome()) null else knownPlace()
+        open suspend fun pointWithoutHome(): ReinventedPoint? = if (hasHome()) null else knownPlace()
 
         /**
          * The place the person chose for Pulse or the map, or where the phone was seen lately; the phone is never asked

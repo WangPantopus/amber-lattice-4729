@@ -27,14 +27,15 @@ const DWELLINGS = 'https://services2.arcgis.com/IxVN2oUE9EYLSnPE/arcgis/rest/ser
 const DWELLING_COLUMNS = ['PARCELID', 'CARD', 'RMBED', 'FIXBATH', 'FIXHALF', 'YRBLT', 'SFLA', 'TAXYR'];
 const CLASS_WORDS = { R3: 'Residential', R4: 'Residential, small tract', R9: 'Residential, multi-family', C3: 'Commercial', C4: 'Commercial, small tract', E1: 'Exempt', E2: 'Exempt', I3: 'Industrial' };
 
-function useOf(code, hasUnit) {
+function useOf(code, hasUnit, bedrooms) {
   const c = String(code ?? '').trim();
   if (c === 'R3' || c === 'R4') return hasUnit ? ['unit', 'condo'] : ['property', 'house'];
   if (c === 'R9') return ['building', 'apartment'];
-  return ['other', null];
+  // Bedrooms on the dwelling card of a parcel whose building has a value (a church's, a shop's, a farm's): a home, of a kind the class doesn't say.
+  return bedrooms ? [hasUnit ? 'unit' : 'property', null] : ['other', null];
 }
 
-function fromRow(row) {
+function fromRow(row, dwellings) {
   const unit = realUnit(word(row.UNIT_NO) || word(row.UNIT));
   // The site address carries its city after the street, before the comma ("1234 X RD DECATUR, GA ..."): left there, the city reads as part of
   // the street's name, and a person's own address finds nothing.
@@ -45,7 +46,7 @@ function fromRow(row) {
   const parcel = word(row.PARCELID) || word(row.LOWPARCELI);
   if (!address || !parcel) return null;
   const code = word(row.CLASSDSCRP);
-  const [kind, homeType] = useOf(code, address.unit);
+  const [kind, homeType] = useOf(code, address.unit, positive(row.TOTAPR1) > (positive(row.LNDVALUE) || 0) && dwellings.get(parcel)?.some(({ bedrooms }) => bedrooms));
   const facts = { parcel_number: parcel, county: COUNTY, fips: FIPS };
   put(facts, 'address_on_record', onRecord(line, unit));
   put(facts, 'land_use', CLASS_WORDS[code]);
@@ -63,11 +64,12 @@ async function* build({ work }) {
   const about = await getJson(`${LAYER}?f=json`, 'The layer\'s description');
   const asOf = isoDate(about.editingInfo?.dataLastEditDate || about.editingInfo?.lastEditDate);
   if (!asOf) throw new Error('The layer no longer says when it changed');
+  const { dwellings, taxYear } = await dwellingsOf(work);
   const records = [];
   const seen = new Set();
   let noAddress = 0;
   for await (const row of cached(path.join(work, 'ga-dekalb', 'parcels.jsonl.gz'), () => layerRows(LAYER, COLUMNS, { oid: 'FID' }))) {
-    const record = fromRow(row);
+    const record = fromRow(row, dwellings);
     if (!record) noAddress += 1;
     else if (!seen.has(record.id)) {
       seen.add(record.id);
@@ -75,7 +77,6 @@ async function* build({ work }) {
     }
   }
   log(`${COUNTY}: ${records.length} parcels, ${noAddress} without a street number`);
-  const { dwellings, taxYear } = await dwellingsOf(work);
   const counts = fillHomes(records, dwellings);
   log(describe(COUNTY, counts));
   for (const building of condoBuildings(records, { fips: FIPS, county: COUNTY })) records.push(building);

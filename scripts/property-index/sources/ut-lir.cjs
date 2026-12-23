@@ -25,40 +25,59 @@ const COUNTIES = {
 const STALE_AFTER_DAYS = 1095;
 const COLUMNS = ['PARCEL_ID', 'SERIAL_NUM', 'PARCEL_ADD', 'PARCEL_CITY', 'TOTAL_MKT_VALUE', 'LAND_MKT_VALUE', 'PARCEL_ACRES', 'PROP_CLASS', 'PROP_TYPE', 'HOUSE_CNT', 'SUBDIV_NAME', 'BLDG_SQFT', 'FLOORS_CNT', 'BUILT_YR', 'EFFBUILT_YR', 'CURRENT_ASOF', 'TAX_DISTRICT'];
 
-function useOf(row, unit) {
-  const text = `${row.PROP_CLASS || ''} ${row.PROP_TYPE || ''}`.toUpperCase();
+// In most counties the house count is of every building, sheds and garages too: over half of Davis's and Duchesne's homes have more than one. It's a count
+// of homes only where few do (Salt Lake, Utah and Washington counties: 1 to 3 percent).
+const FEW = 0.15;
+// Davis's count is of floors, and its size and year are the house's.
+const COUNTS_FLOORS = new Set(['49011']);
+// Weber's size and year are a shed's or a deck's: three parcels in four with a home worth over $100,000 say under 400 square feet.
+const NOT_THE_HOMES = new Set(['49057']);
+// More than this over the land's value is something a person could live in, whatever the county's word for the parcel.
+const BUILT = 20000;
+const HOMES = /RESIDENTIAL|SINGLE|UNKNOWN/;
+
+function useOf(row, unit, count, countsHomes) {
+  const text = `${row.PROP_CLASS || ''} ${row.PROP_TYPE || ''}`.toUpperCase().trim();
+  const worth = (positive(row.TOTAL_MKT_VALUE) || 0) - (positive(row.LAND_MKT_VALUE) || 0);
+  const built = positive(row.BLDG_SQFT) || year(row.BUILT_YR);
+  const some = unit ? ['unit', null] : ['property', null];
   if (/CONDO/.test(text) && !/APARTMENT/.test(text)) return ['unit', 'condo'];
   if (/APARTMENT/.test(text)) return unit ? ['unit', 'condo'] : ['building', 'apartment'];
-  if (/VACANT|UNDEVEL|GREENBELT/.test(text)) return ['parcel', null];
+  if (/MULTI-FAMILY|SUBSIDIZED/.test(text)) return unit ? ['unit', null] : ['building', 'multi_unit'];
+  if (/VACANT|UNDEVEL|GREENBELT|^LAND$/.test(text)) return built && worth > BUILT ? some : ['parcel', null];
   if (/MOBILE|MANUF/.test(text)) return ['property', 'mobile_home'];
   if (/TOWN ?H|PUD/.test(text)) return ['property', 'townhouse'];
   if (/RESIDENTIAL|SINGLE/.test(text)) {
     if (unit) return ['unit', 'condo'];
-    return Number(row.HOUSE_CNT) > 1 ? ['building', 'multi_unit'] : ['property', 'house'];
+    // A lot in a residential class, with nothing on it and no value but the land's.
+    if (!built && worth <= 0 && positive(row.LAND_MKT_VALUE)) return ['parcel', null];
+    if (count <= 1) return ['property', 'house'];
+    return countsHomes ? ['building', 'multi_unit'] : ['property', null];
   }
-  // Some counties send no class at all (Emery: "Unknown" on every parcel). Their house count still says a home stands there,
-  // but without a class it can count outbuildings, so it's one home, not several units; a county with neither (San Juan)
-  // can't tell a house from a barn, so its buildings stay other.
-  if ((!text.trim() || /^UNKNOWN\s*$/.test(text.trim())) && Number(row.HOUSE_CNT) >= 1) return unit ? ['unit', 'condo'] : ['property', null];
+  // No class (all of Emery and San Juan say "Unknown"), or one a farmhouse, a cabin or a flat over a shop can have: what stands there may be a home or not. Bare land is land with a value and nothing on it.
+  if (!text || /^UNKNOWN$|AGRICULT|MIXED|RECREATION|PERSONAL PROPERTY/.test(text)) return built || worth > 0 || !positive(row.LAND_MKT_VALUE) ? some : ['parcel', null];
   return ['other', null];
 }
 
-function fromRow(row, fips, county) {
+function fromRow(row, fips, county, countsHomes) {
   const parsed = parse(row.PARCEL_ADD);
   const parcel = word(row.SERIAL_NUM) || word(row.PARCEL_ID);
   if (!parsed || !parcel) return null;
-  const [kind, homeType] = useOf(row, parsed.unit);
+  const count = COUNTS_FLOORS.has(fips) ? 1 : Number(row.HOUSE_CNT) || 0;
+  const [kind, homeType] = useOf(row, parsed.unit, count, countsHomes);
   const facts = { parcel_number: parcel, county, fips };
-  const on = kind === 'property' || kind === 'unit' || kind === 'building';
+  // The size, floors and year are one building's. Where a parcel has several, that's often a shed (a third of them in Duchesne), so none is given.
+  const theHomes = !NOT_THE_HOMES.has(fips) && (countsHomes || count <= 1);
+  const on = theHomes && (kind === 'property' || kind === 'unit' || kind === 'building');
   put(facts, 'municipality', word(row.PARCEL_CITY));
   put(facts, 'address_on_record', word(row.PARCEL_ADD));
   put(facts, 'year_built', on ? year(row.BUILT_YR) : null);
   put(facts, 'effective_year_built', on ? year(row.EFFBUILT_YR) : null);
   // The state says this "typically includes above ground and basement", so it's a building's area, not its living area.
-  put(facts, 'usable_sqft', kind === 'property' || kind === 'unit' ? positive(row.BLDG_SQFT) : null);
-  put(facts, 'gross_sqft', kind === 'building' ? positive(row.BLDG_SQFT) : null);
+  put(facts, 'usable_sqft', on && kind !== 'building' ? positive(row.BLDG_SQFT) : null);
+  put(facts, 'gross_sqft', on && kind === 'building' ? positive(row.BLDG_SQFT) : null);
   put(facts, 'stories', on ? positive(row.FLOORS_CNT) : null);
-  if (kind === 'property' && !homeType && Number(row.HOUSE_CNT) > 1) facts.buildings_on_parcel = Number(row.HOUSE_CNT);
+  if (kind === 'property' && !countsHomes && count > 1) facts.buildings_on_parcel = count;
   if (kind !== 'unit') put(facts, 'lot_acres', positive(row.PARCEL_ACRES));
   put(facts, 'subdivision', word(row.SUBDIV_NAME));
   put(facts, 'land_use', word(row.PROP_CLASS));
@@ -80,18 +99,26 @@ async function* build({ work }) {
     const seen = new Set();
     let noAddress = 0;
     let asOf = null;
-    const rows = cached(path.join(work, 'ut-lir', `${fips}.jsonl.gz`), () => layerRows(`${BASE}/Parcels_${layer}_LIR/FeatureServer/0`, COLUMNS, { optional: ['PROP_TYPE'] }));
-    for await (const row of rows) {
+    const rows = () => cached(path.join(work, 'ut-lir', `${fips}.jsonl.gz`), () => layerRows(`${BASE}/Parcels_${layer}_LIR/FeatureServer/0`, COLUMNS, { optional: ['PROP_TYPE'] }));
+    let homes = 0;
+    let several = 0;
+    for await (const row of rows()) {
+      if (!HOMES.test(String(row.PROP_CLASS ?? '').toUpperCase())) continue;
+      homes += 1;
+      if (Number(row.HOUSE_CNT) > 1) several += 1;
+    }
+    const countsHomes = several < homes * FEW;
+    for await (const row of rows()) {
       const date = isoDate(row.CURRENT_ASOF);
       if (date && (!asOf || date > asOf)) asOf = date;
-      const record = fromRow(row, fips, county);
+      const record = fromRow(row, fips, county, countsHomes);
       if (!record) noAddress += 1;
       else if (!seen.has(record.id)) {
         seen.add(record.id);
         records.push(record);
       }
     }
-    log(`${county}: ${records.length} records, ${noAddress} without a street number`);
+    log(`${county}: ${records.length} records, ${noAddress} without a street number; ${several} of ${homes} homes have a house count over one`);
     if (!asOf) throw new Error(`${county}'s layer no longer says when it was current`);
     for (const building of condoBuildings(records, { fips, county })) records.push(building);
     yield {

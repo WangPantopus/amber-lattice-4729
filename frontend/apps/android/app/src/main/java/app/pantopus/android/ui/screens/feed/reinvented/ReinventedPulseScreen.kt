@@ -54,6 +54,7 @@ import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import app.pantopus.android.core.routing.DeepLinkRouter
 import app.pantopus.android.data.api.models.moments.MomentDto
 import app.pantopus.android.data.api.models.moments.MomentRingDto
 import app.pantopus.android.data.api.models.reinvented.shownConvergence
@@ -700,16 +701,14 @@ private fun ReinventedPulseLayout(
                             val bizId = biz.businessUserId
                             if (bizId != null) {
                                 actions.onOpenAuthor?.invoke(PulseAuthorLink.Business(bizId))
+                            } else if (biz.listingId != null) {
+                                openPulseListing(biz.listingId, biz.lat, biz.lng)
                             } else if (biz.lat != null && biz.lng != null) {
                                 showOnMap(biz.lat, biz.lng)
                             }
                         },
                         onPickPost = { post ->
-                            if (post.kind == "post") {
-                                actions.onOpenPost(post.id)
-                            } else if (post.lat != null && post.lng != null) {
-                                showOnMap(post.lat, post.lng)
-                            }
+                            if (post.kind == "moment") DeepLinkRouter.handle("/moments/${post.id}") else actions.onOpenPost(post.id)
                         },
                         onPickPlan = { plan -> actions.onOpenPlan(plan.id) },
                         onPickPerson = { person -> actions.onOpenAuthor?.invoke(PulseAuthorLink.Person(person.id)) },
@@ -876,18 +875,21 @@ private fun ReinventedPulseLayout(
         val onAskCitation: (LivingAskCitationDto) -> Unit = { citation ->
             when (citation.kind) {
                 "post" -> actions.onOpenPost(citation.id)
+                "moment" -> DeepLinkRouter.handle("/moments/${citation.id}")
                 "plan" -> actions.onOpenPlan(citation.id)
                 "business", "listing" -> {
                     val bizId = citation.businessUserId
                     if (bizId != null) {
                         actions.onOpenAuthor?.invoke(PulseAuthorLink.Business(bizId))
+                    } else if (citation.listingId != null) {
+                        openPulseListing(citation.listingId, citation.lat, citation.lng)
                     } else if (citation.lat != null && citation.lng != null) {
-                        mapModel.flyTo(app.pantopus.android.data.pulse.ReinventedPoint(citation.lat, citation.lng))
+                        showOnMap(citation.lat, citation.lng)
                     }
                 }
                 else ->
                     if (citation.lat != null && citation.lng != null) {
-                        mapModel.flyTo(app.pantopus.android.data.pulse.ReinventedPoint(citation.lat, citation.lng))
+                        showOnMap(citation.lat, citation.lng)
                     }
             }
         }

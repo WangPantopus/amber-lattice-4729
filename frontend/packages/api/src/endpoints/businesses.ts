@@ -946,7 +946,11 @@ export async function searchNearbyBusinesses(params: {
   viewer_home_id?: string;
   page?: number;
   page_size?: number;
-}): Promise<DiscoverySearchResponse> {
+  /** 1: catalog listings beside the results (CONTRACT §7; ignored while `business_map` is off). */
+  listings?: 1;
+  /** The listings' own page (1 first). */
+  listings_page?: number;
+}): Promise<BusinessMapSearchResponse> {
   return get('/api/businesses/search', params);
 }
 
@@ -1007,6 +1011,8 @@ export interface MapBusinessesResponse {
   /** Everything in view after the filters; `listings` holds at most 400 of them, the best first. */
   listings_total?: number;
   listings_truncated?: boolean;
+  /** The first look at a place: some of its shops are still being read. Ask again in a moment. */
+  listings_pending?: boolean;
   release?: string;
   attribution?: string;
 }
@@ -1114,14 +1120,20 @@ export async function getBusinessesForMap(params: {
   return get('/api/businesses/map', params, options);
 }
 
+/** Where a listing is, when that is known: a map-only storefront (`osm:…`) is found again by it (CONTRACT §6). */
+export interface ListingPoint {
+  lat: number;
+  lng: number;
+}
+
 /** One catalog listing's card (signed in; 404 while `business_map` is off, and for a row the map never answers). */
-export async function getBusinessListing(id: string): Promise<{ listing: BusinessListing; attribution?: string }> {
-  return get(`/api/businesses/listings/${encodeURIComponent(id)}`);
+export async function getBusinessListing(id: string, at?: ListingPoint | null): Promise<{ listing: BusinessListing; attribution?: string }> {
+  return get(`/api/businesses/listings/${encodeURIComponent(id)}`, at ? { lat: at.lat, lng: at.lng } : undefined);
 }
 
 /** A person's report of a listing: 201 when new, 200 when that person already has it open. */
-export async function reportBusinessListing(id: string, body: { kind: ListingReportKind; note?: string }): Promise<{ report?: { id: string; status: string } }> {
-  return post(`/api/businesses/listings/${encodeURIComponent(id)}/reports`, body);
+export async function reportBusinessListing(id: string, body: { kind: ListingReportKind; note?: string }, at?: ListingPoint | null): Promise<{ report?: { id: string; status: string } }> {
+  return post(`/api/businesses/listings/${encodeURIComponent(id)}/reports${at ? `?lat=${at.lat}&lng=${at.lng}` : ''}`, body);
 }
 
 export interface BusinessListingSubmissionBody {
@@ -1170,8 +1182,12 @@ export interface BusinessMapSearchResponse extends DiscoverySearchResponse {
   listings_total?: number;
   listings_page?: number;
   listings_has_more?: boolean;
-  /** True when nothing matched in the panned box and the server widened via FTS5 around center. */
+  /** The first look at a place, as on the map: some of its shops are still being read. Ask again in a moment. */
+  listings_pending?: boolean;
+  /** Nothing where they looked holds the words, on Pantopus or not: these are the closest that do, nearest first. */
   expanded_search?: boolean;
+  /** The nearest one's town, and its point (null when it keeps its address private or serves an area). */
+  expanded_near?: { city: string | null; state: string | null; lat: number | null; lng: number | null } | null;
 }
 
 export type BusinessSuggestKind = 'business' | 'listing' | 'category' | 'address' | 'place';

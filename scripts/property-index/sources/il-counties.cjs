@@ -5,14 +5,44 @@
 //   Madison (Granite City, Alton, Edwardsville): the county GIS department's parcels, CC BY 4.0, credited on the data sources page
 //   McLean (Bloomington, Normal): the county's open data parcels and addresses, "for display and reference purposes only". The addresses don't say which parcel
 //     they're on, so each is matched to the parcel it stands on
-// Address, class (McHenry) and lot. No year built, size, bedrooms or sales. Owner and mailing columns are never asked for.
+//   Kankakee, Adams (Quincy), Coles (Charleston, Mattoon), Marion (Centralia, Salem), Woodford (Eureka), Effingham, Morgan (Jacksonville), Iroquois (Watseka), Shelby (Shelbyville), Jersey (Jerseyville),
+//     Douglas (Tuscola), Fulton (Canton), Wayne (Fairfield), Bond (Greenville), Lawrence (Lawrenceville) and Ford (Paxton): each county's parcels on ArcGIS Online, no limit on use stated on them or on the
+//     county's own pages
+// Address, class (not Madison, McLean or Morgan) and lot; assessed values, a third of market value by law, in most; the last sale in seven; year built and size in Coles, Marion and part of Effingham.
+// No bedrooms or baths. Owner, mailing, exemption and owner-occupancy columns are never asked for.
 
 const path = require('node:path');
 const { word } = require('../lib/values.cjs');
 const { severalLayers, homeRecord } = require('../lib/one-layer.cjs');
 const { parcelRecords } = require('../lib/parcel-addresses.cjs');
+const { mapped, wholeAddress } = require('../lib/mapped-layer.cjs');
+const { censusZones } = require('../lib/zip-zones.cjs');
 const { addressPoints, addressesByPlace } = require('../lib/address-lists.cjs');
 const { illinois, illinoisWords } = require('../lib/state-classes.cjs');
+
+/** "$5,310" as a number too. */
+const amount = (value) => Number(String(value ?? '').replace(/[$,\s]/g, '')) || 0;
+const added = (...columns) => ({ columns, of: (row) => columns.reduce((sum, name) => sum + amount(row[name]), 0) || null });
+/** A county whose layer has the state's class, and assessed values (a third of market value by law) in four parts: homes and farms, land and building. */
+const county = (fips, name, layer, { code, land = [], building = [], ...rest }) => mapped({
+  fips, state: 'IL', name: `${name} County`, publisher: `${name} County`, dataset: 'parcels', layer: `https://${layer}`,
+  ...(typeof code === 'string' ? { code, kind: { columns: [code], of: (row) => illinois(String(row[code] ?? '').trim().padStart(4, '0')) }, words: { columns: [code], of: (row) => illinoisWords(row[code]) } } : {}),
+  ...(code?.of ? { code, kind: { columns: code.columns, of: (row) => illinois(code.of(row) || '') }, words: { columns: code.columns, of: (row) => illinoisWords(code.of(row)) } } : {}),
+  ...(land.length ? { assessed: added(...land, ...building), land: added(...land), building: added(...building) } : {}), ...rest,
+});
+/** "Mar 12 2024 12:00AM" */
+const writtenDay = (text) => {
+  const [, month, day, year] = /^([A-Z][a-z]{2}) +(\d{1,2}) +(\d{4})\b/.exec(text || '') || [];
+  const at = 'JanFebMarAprMayJunJulAugSepOctNovDec'.indexOf(month || '-') / 3;
+  return at >= 0 ? `${year}-${String(at + 1).padStart(2, '0')}-${day.padStart(2, '0')}` : null;
+};
+/** "1 1/2 Story Frame", "Two Story": how many. */
+const storiesIn = (words) => {
+  const said = /^(1 1\/2|2 1\/2|1|2|3|One|Two|Three) Story/i.exec(words || '')?.[1]?.toLowerCase();
+  return said ? { '1 1/2': 1.5, '2 1/2': 2.5, one: 1, two: 2, three: 3 }[said] || Number(said) : null;
+};
+/** "BLOOMINGTON, IL 61701": the town and ZIP of a site's address. */
+const townIn = (column) => ({ city: { columns: [column], of: (row) => /^\s*(.*?),?\s+IL\b/i.exec(row[column] || '')?.[1] || '' }, zip: { columns: [column], of: (row) => /\b(6[012]\d{3})\b/.exec(row[column] || '')?.[1] || '' } });
 
 const MCLEAN = 'https://www.mcgisweb.org/mcgc/rest/services/OpenData/';
 
@@ -65,4 +95,71 @@ module.exports = severalLayers('il-counties', [
     }, addresses.get(String(row.PIN).trim()) || [], today),
     facts: { lot_acres: 'COMPUTED_AC' },
   },
+  county('17091', 'Kankakee', 'services2.arcgis.com/wtCeg7DiC1GyX2L9/arcgis/rest/services/Parcels_and_Subdivisions_AGOL/FeatureServer/0', {
+    code: 'use_code', land: ['nonfarm_land', 'farm_land'], building: ['nonfarm_building', 'farm_building'], least: 32000, number: 'pin', line: 'site_address', city: 'site_city', zip: 'site_zip', acres: 'gross_acres', areas: '3435', zones: () => censusZones('609'),
+  }),
+  county('17001', 'Adams', 'services3.arcgis.com/BXTAaNPMn1VANOeH/arcgis/rest/services/ParcelsOnlineMap/FeatureServer/0', { code: 'UseCode', least: 23000, number: 'PIN', line: 'SiteAddress', acres: 'Acres', areas: '3436', assessed: 'TotalValue', zones: () => censusZones('623') }),
+  county('17029', 'Coles', 'services2.arcgis.com/MgTN1xrZnaahv1AF/arcgis/rest/services/City_of_Mattoon_2026_Zoning_Map_WFL1/FeatureServer/46', {
+    read: { oid: 'FID' }, code: 'class', land: ['non_farm_l', 'farm_land'], building: ['non_farm_b', 'farm_build'], least: 17000, number: 'PIN', line: 'site_addre', ...townIn('site_csz'), acres: 'gross_acre', year: 'RESYEARBLT', sqft: 'RESTLA',
+    stories: { columns: ['RESSTYLE'], of: (row) => storiesIn(row.RESSTYLE) }, sale: { price: 'SALEAMT', date: 'SALEDATE' }, areas: '3435', zones: () => censusZones('619', '624'),
+    kind: { columns: ['class', 'RESSTYLE'], of: (row) => (/^Mfd Home/.test(row.RESSTYLE || '') ? ['property', 'mobile_home'] : illinois(String(row.class ?? '').trim().padStart(4, '0'))) },
+  }),
+  county('17121', 'Marion', 'services8.arcgis.com/bcQYzj0jmLWRU0zq/arcgis/rest/services/REACH_Parcels/FeatureServer/0', {
+    code: 'class', land: ['non_farm_land', 'farm_land'], building: ['non_farm_building', 'farm_building'], least: 14000, number: 'PIN', line: 'site_address', ...townIn('site_csz'), acres: 'gross_acres', drawnAcres: 'CalcAcres', valueYear: 'current_assessment_year',
+    year: 'yr_built', sqft: 'sq_ft', stories: { columns: ['structure_type'], of: (row) => storiesIn(row.structure_type) }, zones: () => censusZones('628', '622'),
+    kind: { columns: ['class', 'structure_type'], of: (row) => (/^(?:Single|Double)wide/.test(row.structure_type || '') ? ['property', 'mobile_home'] : illinois(String(row.class ?? '').trim().padStart(4, '0'))) },
+  }),
+  county('17203', 'Woodford', 'services1.arcgis.com/iOG1OLysrxLAswZi/arcgis/rest/services/Parcels_with_Devnet_Public_View/FeatureServer/36', {
+    code: 'Property_Class', land: ['Non_Farm_Land', 'Farm_Homesite', 'Farm_Land'], building: ['Non_Farm_Building', 'Farm_Dwelling', 'Farm_Building'], least: 14000, number: 'PIN', line: 'Site_Address_1', city: { columns: ['Site_Address_2'], of: (row) => String(row.Site_Address_2 ?? '').replace(/,?\s+IL\b.*$/i, '') },
+    zip: { columns: ['Site_Address_2'], of: (row) => /\b(6[012]\d{3})\b/.exec(row.Site_Address_2 || '')?.[1] || '' }, acres: 'Gross_Acreage', sale: { price: 'Net_Sale_Price', date: 'Sale_Date' }, areas: '3436', zones: () => censusZones('615', '616', '617'),
+    kind: { columns: ['Property_Class', 'Land_Use_Code'], of: (row) => ({ MH: ['property', 'mobile_home'], DUPLEX: ['building', 'multi_unit'], APTBLDG: ['building', 'apartment'] }[String(row.Land_Use_Code ?? '').trim()] || illinois(String(row.Property_Class ?? '').trim().padStart(4, '0'))) },
+  }),
+  county('17049', 'Effingham', 'services5.arcgis.com/4aeqJB5xSs86LgEv/arcgis/rest/services/parcels/FeatureServer/0', {
+    publisher: 'Effingham County and the City of Effingham', read: { oid: 'FID', pageSize: 1000 }, code: { columns: ['PropertyCl'], of: (row) => /^\s*(\d+)/.exec(row.PropertyCl || '')?.[1]?.padStart(4, '0') },
+    land: ['NonFarmLan', 'FarmLand'], building: ['NonFarmBui', 'FarmBuildi'], least: 14000, number: 'PARCELID', ...townIn('SiteCSZ'), acres: 'GrossAcres', year: 'YearBuilt', sqft: 'SquareFoot',
+    // The street's column ends with the town, state and ZIP, and the house number is sometimes only in a column of its own.
+    line: { columns: ['SiteHouse', 'SiteAddres', 'SiteCSZ'], of: (row) => {
+      const [house, whole, town] = [row.SiteHouse, row.SiteAddres, row.SiteCSZ].map((text) => String(text ?? '').replace(/\s+/g, ' ').trim());
+      const street = town && whole.toUpperCase().endsWith(town.toUpperCase()) ? whole.slice(0, -town.length).trim() : whole;
+      return /^\d+ /.test(street) || !/^\d+$/.test(house) ? street : `${house} ${street}`;
+    } },
+    sale: { price: { columns: ['GrossSelli'], of: (row) => amount(row.GrossSelli) }, date: { columns: ['DateOfSale'], of: (row) => writtenDay(row.DateOfSale) }, deed: 'SaleType', good: { columns: ['ValidSale'], of: (row) => /^Y/i.test(row.ValidSale || '') } }, zones: () => censusZones('624', '628'),
+  }),
+  county('17137', 'Morgan', 'services3.arcgis.com/95PFahBF8eyGEfuc/arcgis/rest/services/TaxParcels/FeatureServer/0', {
+    read: { oid: 'OBJECTID_1', pageSize: 1000 }, land: ['non_farm_l', 'farm_land'], building: ['non_farm_b', 'farm_build'], least: 12000, number: 'pin', line: 'site_addre', ...townIn('site_csz'), acres: 'gross_acre', sale: { price: 'gross_sale', date: 'date_last_' }, zones: () => censusZones('626', '620', '627'),
+  }),
+  county('17075', 'Iroquois', 'services6.arcgis.com/6FZQl5a5SiSFMv8P/arcgis/rest/services/Parcels/FeatureServer/0', {
+    code: 'ClassCode', land: ['NonFarmLandAssessment', 'FarmLandAssessment'], building: ['NonFarmBuildingAssessment', 'FarmBuildingAssessment'], least: 11000, number: 'ParcelNumber', acres: 'Acres', sale: { price: 'LastSalePrice', date: 'LastSaleDate' }, areas: '3435', zones: () => censusZones('609'),
+    ...wholeAddress('SiteAddress', 'IL', ['Watseka', 'Milford', 'Loda', 'Gilman', 'Clifton', 'Onarga', 'Cissna Park', 'Sheldon', 'Beaverville', 'Ashkum', 'Buckley', 'Crescent City', 'Martinton', 'Chebanse', 'Danforth', 'Donovan', 'Wellington', 'Thawville', 'Woodland', 'Iroquois', 'St\\.? Anne',
+      'Hoopeston', 'Papineau', 'Claytonville', 'Herscher', 'Stockland', 'Goodwine', 'Rankin', 'Paxton']),
+  }),
+  county('17173', 'Shelby', 'services6.arcgis.com/nVxsrc8f8eCUeWXM/arcgis/rest/services/REACH_Parcels/FeatureServer/0', { code: 'UseCode', least: 8000, number: 'PIN_with_Dash', acres: 'Acreage', areas: '3435', ...wholeAddress('SiteAddress', 'IL'), zones: () => censusZones('624', '625', '619', '620') }),
+  county('17083', 'Jersey', 'services5.arcgis.com/4E4kKjeF2wUJQ8Fi/arcgis/rest/services/Parcel_JerseyIL/FeatureServer/0', {
+    code: 'class', land: ['non_farm_land', 'farm_land'], building: ['non_farm_building', 'farm_building'], least: 9000, number: 'parcel_number', line: 'site_address', ...townIn('site_csz'), acres: 'gross_acres', drawnAcres: 'Acreage', areas: '3436', zones: () => censusZones('620'),
+  }),
+  county('17041', 'Douglas', 'services3.arcgis.com/HXjsHxkFFcZquC8P/arcgis/rest/services/Parcels/FeatureServer/0', {
+    read: { oid: 'FID', pageSize: 1000 }, code: 'class', land: ['non_farm_l', 'farm_land'], building: ['non_farm_b', 'farm_build'], least: 7000, number: 'parcel_num', ...townIn('site_csz'), acres: 'gross_acre', areas: '3435',
+    // "1036E CO RD 1650N"
+    line: { columns: ['site_addre'], of: (row) => String(row.site_addre ?? '').replace(/^(\d+)([NSEW]) (?=CO )/i, '$1 $2 ') }, zones: () => censusZones('619'),
+  }),
+  // Its assessments and sales are from 2021 and before, so they're left out.
+  county('17057', 'Fulton', 'services7.arcgis.com/O9Z7JkIFFJ6nOIIq/arcgis/rest/services/Parcels/FeatureServer/0', { read: { oid: 'OBJECTID_12' }, code: 'class', least: 11000, slow: true, number: 'PIN', line: 'site_addre', ...townIn('site_csz'), acres: 'gross_acre', drawnAcres: 'GIS_Acreag', zones: () => censusZones('614', '615', '616') }),
+  county('17191', 'Wayne', 'services3.arcgis.com/uPUVi2srVxNIkSU7/arcgis/rest/services/Parcel_WayneIL/FeatureServer/0', {
+    code: { columns: ['StateCodeClass'], of: (row) => (row.StateCodeClass ? String(row.StateCodeClass).padStart(4, '0') : null) }, land: ['NonFarmLandAssessedValue', 'FarmLandAssessedValue'], building: ['NonFarmImprovAssessedValue', 'FarmImprovAssessedValue'],
+    least: 6000, number: 'ParcelNumber', line: 'SitusAddress1', city: 'SitusCity', zip: 'SitusPostalCode', acres: 'TotalAcres', areas: '3435', zones: () => censusZones('628', '624', '629'),
+  }),
+  // Bond's and Ford's farmland (0021) carries the address of the farm's house, miles away, so a field with nothing on it isn't read.
+  county('17005', 'Bond', 'services.arcgis.com/VbP0KHITyLTMBTy3/arcgis/rest/services/Parcels/FeatureServer/0', {
+    read: { oid: 'OBJECTID_1', where: "class <> '0021'" }, code: 'class', land: ['non_farm_land', 'farm_land'], building: ['non_farm_building', 'farm_building'], least: 6000, number: 'parcel_number', line: 'site_address', city: 'SiteCity', zip: 'SiteZip', acres: 'gross_acres', areas: '3436',
+    zones: () => censusZones('622', '620', '628'),
+  }),
+  county('17101', 'Lawrence', 'services2.arcgis.com/AtoBX9sHdZu4i3gx/arcgis/rest/services/Parcels/FeatureServer/0', {
+    code: { columns: ['PropertyUseCode'], of: (row) => (row.PropertyUseCode ? String(row.PropertyUseCode).padStart(4, '0') : null) }, land: ['LandValue', 'FarmlandValue'], building: ['BuildingValue', 'FarmBuildingValue'], least: 5000, number: 'IndexNumber',
+    ...wholeAddress('SiteAddress', 'IL', ['Lawrenceville', 'Bridgeport', 'Sumner', 'S(?:ain|)t\\.? Francisville', 'Russellville', 'Birds', 'Claremont', 'Flat Rock', 'Mount Carmel', 'Mt\\.? Carmel', 'Allendale', 'Olney', 'Chauncey', 'Pinkstaff', 'Vincennes']),
+    acres: 'TotalAcres', drawnAcres: 'CalcAcres', sale: { price: 'LastSalePrice', date: 'LastSaleDate', deed: 'DocumentType' }, zones: () => censusZones('624', '628'),
+  }),
+  county('17053', 'Ford', 'services6.arcgis.com/rdrF6CgpwvNG5KF2/arcgis/rest/services/Parcels/FeatureServer/2', {
+    read: { where: "PropertyUseCode <> '0021'" }, code: 'PropertyUseCode', land: ['LandValue', 'FarmLandValue'], building: ['ImprovementValue', 'FarmImprovementValue'], least: 5500, number: 'ParcelNumber', line: 'SiteAddress', ...townIn('SiteCityStateZip'), acres: 'StatedGrossAcres', drawnAcres: 'CalcAcres',
+    sale: { price: 'LastSaleGrossPrice', date: 'LastSaleDate' }, zones: () => censusZones('609', '618', '617', '619'),
+  }),
 ]);

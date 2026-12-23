@@ -63,8 +63,9 @@ const optionalAuth = require('../middleware/optionalAuth');
 const validate = require('../middleware/validate');
 const Joi = require('joi');
 const logger = require('../utils/logger');
-const { escapeIlike } = require('../utils/escapeIlike');
 const { geocodeAddress } = require('../utils/geocoding');
+const { businessesByText } = require('../services/businessDiscovery/textSearch');
+const { businessMapOn } = require('../services/businessMap/on');
 const { timezoneFromCoordinates, validTimezone } = require('../utils/timezone');
 const {
   validateBusinessAddress, verifiedNameTakenAtOwnLocations, PUBLIC_LOCATION_COLUMNS, toPublicBusinessLocation,
@@ -198,12 +199,6 @@ const addressValidationLimiter = rateLimit({
   message: { error: 'Too many address validation requests. Please try again later.' },
 });
 
-
-// A value placed in an .or() filter goes in double quotes with `\` and `"` escaped, so a comma, parenthesis, quote or
-// period in what someone typed stays part of the value instead of ending the filter.
-function quotedFilterValue(value) {
-  return `"${String(value).replace(/[\\"]/g, (ch) => `\\${ch}`)}"`;
-}
 
 // ============ VALIDATION SCHEMAS ============
 
@@ -1229,6 +1224,15 @@ router.get('/my-businesses', verifyToken, async (req, res) => {
   }
 });
 
+/** What a business that names no kind is, from its legal type; the plain ones say nothing. */
+const LEGAL_TYPE_IN_WORDS = {
+  home_service: 'Home service',
+  nonprofit_501c3: 'Nonprofit',
+  religious_org: 'Religious organization',
+  community_group: 'Community group',
+  pop_up_temporary: 'Pop-up',
+};
+
 /**
  * GET /discover — Search published businesses for discovery
  * Query:
@@ -1240,10 +1244,7 @@ router.get('/discover', verifyToken, async (req, res) => {
   try {
     const { q = '', limit = 20, offset = 0 } = req.query;
     const viewerId = req.user.id;
-    const queryText = String(q || '').trim();
-    const normalizedQuery = queryText.toLowerCase();
-    const tokens = normalizedQuery.split(/\s+/).filter(Boolean).slice(0, 6);
-    const primaryToken = tokens[0] || normalizedQuery;
+    const queryText = require('../services/businessMap/searchWords').typedText(q);
     const safeLimit = Math.min(parseInt(limit) || 20, 50);
     const safeOffset = Math.max(parseInt(offset) || 0, 0);
 
@@ -1251,168 +1252,82 @@ router.get('/discover', verifyToken, async (req, res) => {
       return res.status(400).json({ error: 'Query must be at least 2 characters' });
     }
 
-    const fullSearchTerm = quotedFilterValue(`%${escapeIlike(queryText)}%`);
-    const broadSearchTerm = quotedFilterValue(`%${escapeIlike(primaryToken)}%`);
-    const candidateLimit = Math.min(Math.max((safeOffset + safeLimit) * 8, 80), 400);
-
-    // 1) Candidate business users
-    const { data: businesses, error: bizErr } = await supabaseAdmin
-      .from('User')
-      .select('id, username, name, profile_picture_url, city, state, average_rating, review_count')
-      .eq('account_type', 'business')
-      .or(
-        `username.ilike.${fullSearchTerm},name.ilike.${fullSearchTerm},city.ilike.${fullSearchTerm},state.ilike.${fullSearchTerm},username.ilike.${broadSearchTerm},name.ilike.${broadSearchTerm},city.ilike.${broadSearchTerm},state.ilike.${broadSearchTerm}`
-      )
-      .order('review_count', { ascending: false })
-      .range(0, candidateLimit - 1);
-
-    if (bizErr) {
-      logger.error('Business discover search error', { error: bizErr.message });
-      return res.status(500).json({ error: 'Failed to search businesses' });
-    }
-
-    const rows = businesses || [];
-    let result = [];
-    if (rows.length > 0) {
-      const businessIds = rows.map((b) => b.id);
-
-    // 2) Profiles + primary location for published businesses
-    const [{ data: profiles }, { data: primaryLocations }, { data: follows }] = await Promise.all([
-      supabaseAdmin
-        .from('BusinessProfile')
-        .select('business_user_id, business_type, categories, description, public_phone, website, is_published')
-        .in('business_user_id', businessIds)
-        .eq('is_published', true),
-      supabaseAdmin
-        .from('BusinessLocation')
-        .select('business_user_id, city, state')
-        .in('business_user_id', businessIds)
-        .eq('is_primary', true),
-      supabaseAdmin
-        .from('BusinessFollow')
-        .select('business_user_id')
+    // Where the person is, or their home: nearer businesses come first.
+    let lat = parseFloat(req.query.lat) || parseFloat(req.query.latitude) || null;
+    let lng = parseFloat(req.query.lng) || parseFloat(req.query.lon) || parseFloat(req.query.longitude) || null;
+    if (lat == null || lng == null) {
+      const { data: occ } = await supabaseAdmin
+        .from('HomeOccupancy')
+        .select('home_id')
         .eq('user_id', viewerId)
-        .in('business_user_id', businessIds),
-    ]);
+        .eq('is_active', true)
+        .order('created_at', { ascending: true })
+        .limit(1)
+        .maybeSingle();
+      if (occ?.home_id) {
+        const { data: h } = await supabaseAdmin
+          .from('Home')
+          .select('location, map_center_lat, map_center_lng')
+          .eq('id', occ.home_id)
+          .maybeSingle();
+        const pt = h ? parsePostGISPoint(h.location) : null;
+        lat = pt?.latitude ?? (h?.map_center_lat != null ? Number(h.map_center_lat) : null);
+        lng = pt?.longitude ?? (h?.map_center_lng != null ? Number(h.map_center_lng) : null);
+      }
+    }
+    const center = Number.isFinite(lat) && Number.isFinite(lng) ? { lat, lng } : null;
 
-    const profileMap = new Map((profiles || []).map((p) => [p.business_user_id, p]));
-    const locationMap = new Map((primaryLocations || []).map((l) => [l.business_user_id, l]));
+    // 1) The published businesses that hold what was typed: in their name, kind, items, description or town, wherever
+    // they are (services/businessDiscovery/textSearch.js).
+    let rows = [];
+    let unread = false;
+    try {
+      rows = await businessesByText({ q: queryText, center, towns: true, limit: safeOffset + safeLimit });
+    } catch (searchErr) {
+      logger.error('Business discover search error', { error: searchErr.message });
+      unread = true;
+    }
+    const pageRows = rows.slice(safeOffset, safeOffset + safeLimit);
+
+    // 2) Which of them the person follows
+    const { data: follows } = pageRows.length ? await supabaseAdmin
+      .from('BusinessFollow')
+      .select('business_user_id')
+      .eq('user_id', viewerId)
+      .in('business_user_id', pageRows.map((b) => b.business_user_id)) : { data: [] };
     const followingSet = new Set((follows || []).map((f) => f.business_user_id));
 
-    const ranked = rows
-      .filter((b) => profileMap.has(b.id))
-      .map((b) => {
-        const p = profileMap.get(b.id);
-        const loc = locationMap.get(b.id);
-        const city = loc?.city || b.city || null;
-        const state = loc?.state || b.state || null;
-        const businessType = p?.business_type || null;
-        const categories = p?.categories || [];
-        const description = p?.description || null;
-        const searchable = [
-          b.username,
-          b.name,
-          city,
-          state,
-          businessType,
-          categories.join(' '),
-          description,
-        ]
-          .filter(Boolean)
-          .join(' ')
-          .toLowerCase();
-
-        let score = 4;
-        const usernameLc = String(b.username || '').toLowerCase();
-        const nameLc = String(b.name || '').toLowerCase();
-        if (usernameLc === normalizedQuery || nameLc === normalizedQuery) {
-          score = 0;
-        } else if (usernameLc.startsWith(normalizedQuery) || nameLc.startsWith(normalizedQuery)) {
-          score = 1;
-        } else if (searchable.includes(normalizedQuery)) {
-          score = 2;
-        } else if (tokens.every((token) => searchable.includes(token))) {
-          score = 3;
-        }
-
-        return {
-          id: b.id,
-          username: b.username,
-          name: b.name,
-          profile_picture_url: b.profile_picture_url,
-          city,
-          state,
-          average_rating: b.average_rating || 0,
-          review_count: b.review_count || 0,
-          business_type: businessType,
-          categories,
-          description,
-          public_phone: p?.public_phone || null,
-          website: p?.website || null,
-          following: followingSet.has(b.id),
-          _searchable: searchable,
-          _score: score,
-        };
-      })
-      .filter((b) => tokens.every((token) => b._searchable.includes(token)))
-      .sort((a, b) => {
-        if (a._score !== b._score) return a._score - b._score;
-        if (a.review_count !== b.review_count) return b.review_count - a.review_count;
-        return String(a.username || '').localeCompare(String(b.username || ''));
-      });
-
-      result = ranked
-        .slice(safeOffset, safeOffset + safeLimit)
-        .map(({ _searchable, _score, ...rest }) => rest);
-    }
+    const result = pageRows.map((b) => ({
+      id: b.business_user_id,
+      username: b.username,
+      name: b.name,
+      profile_picture_url: b.profile_picture_url,
+      city: b.primary_city || null,
+      state: b.primary_state || null,
+      average_rating: b.average_rating || 0,
+      review_count: b.review_count || 0,
+      // The apps print this under the name as it is, so it is the kind of business in words, not the legal type's key.
+      business_type: b.categories?.[0] || LEGAL_TYPE_IN_WORDS[b.business_type] || null,
+      categories: b.categories || [],
+      description: b.description || null,
+      public_phone: b.public_phone || null,
+      website: b.website || null,
+      following: followingSet.has(b.business_user_id),
+    }));
 
     // Optional catalog listings for Universal Search (when `include_listings=1` and `business_map` is on).
     let listings;
-    if (req.query.include_listings === '1' && safeOffset === 0) {
+    if (req.query.include_listings === '1' && safeOffset === 0 && await businessMapOn(req.user)) {
       try {
-        const { isFeatureEnabled } = require('../services/featureFlagService');
-        const mapEnabled = (await isFeatureEnabled('business_map', req.user.role === undefined ? req.user.id : req.user)) === true;
-        if (mapEnabled) {
-          let lat = parseFloat(req.query.lat) || parseFloat(req.query.latitude) || null;
-          let lng = parseFloat(req.query.lng) || parseFloat(req.query.lon) || parseFloat(req.query.longitude) || null;
-          if (lat == null || lng == null) {
-            const parsePostGISPoint = require('../utils/parsePostGISPoint');
-            const { data: occ } = await supabaseAdmin
-              .from('HomeOccupancy')
-              .select('home_id')
-              .eq('user_id', viewerId)
-              .eq('is_active', true)
-              .order('created_at', { ascending: true })
-              .limit(1)
-              .maybeSingle();
-            if (occ?.home_id) {
-              const { data: h } = await supabaseAdmin
-                .from('Home')
-                .select('location, map_center_lat, map_center_lng')
-                .eq('id', occ.home_id)
-                .maybeSingle();
-              const pt = h ? parsePostGISPoint(h.location) : null;
-              lat = pt?.latitude ?? (h?.map_center_lat != null ? Number(h.map_center_lat) : null);
-              lng = pt?.longitude ?? (h?.map_center_lng != null ? Number(h.map_center_lng) : null);
-            }
-          }
-          const { expandedCatalogSearch } = require('../services/businessMap/suggest');
-          if (Number.isFinite(lat) && Number.isFinite(lng)) {
-            const expanded = await expandedCatalogSearch({
-              q: queryText,
-              center: { lat, lng },
-              pageSize: safeLimit,
-            });
-            listings = expanded.listings;
-          } else {
-            listings = [];
-          }
-        }
+        const { listingsFor } = require('../services/businessMap/suggest');
+        listings = await listingsFor({ q: queryText, center, businesses: rows, limit: safeLimit });
       } catch (listErr) {
         logger.warn('Business discover catalog listings failed (non-critical)', { error: listErr.message });
       }
     }
 
+    // Without the businesses on Pantopus the listings still answer; with neither, the apps offer to try again.
+    if (unread && !listings?.length) return res.status(500).json({ error: 'Failed to search businesses' });
     res.json(listings !== undefined ? { businesses: result, listings } : { businesses: result });
   } catch (err) {
     logger.error('Business discover error', { error: err.message });

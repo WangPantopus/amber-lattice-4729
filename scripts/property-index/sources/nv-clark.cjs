@@ -39,10 +39,12 @@ const inRange = (value, most) => {
 };
 
 // The residential table says whether a home is a house ("RES") or a condominium ("COND"); a parcel without a residential row is land or not a home.
-function useOf(building, unit) {
+function useOf(building, unit, worth) {
   const type = String(building?.TYPE || '').trim().toUpperCase();
   if (type === 'RES') return unit ? ['unit', 'condo'] : ['property', 'house'];
   if (type === 'COND') return unit ? ['unit', 'condo'] : ['property', 'townhouse'];
+  // Bedrooms in a building with a value whose type is "MISC", or none: a home, of a kind it doesn't say.
+  if (worth && positive(building?.BEDROOMS)) return [unit ? 'unit' : 'property', null];
   return [building ? 'other' : 'parcel', null];
 }
 
@@ -53,7 +55,7 @@ function fromRow(row, building, latest) {
   const address = /^\d+[A-Z]?$/i.test(number) && word(row.LOC_STRNAME) ? streetParts({ number, numberSuffix: fraction, pre: word(row.LOC_STRDIR) || '', name: word(row.LOC_STRNAME) || '', suffix: word(row.LOC_STRTYPE) || '', unit }) : null;
   const parcel = word(row.PARCEL);
   if (!address || !parcel) return null;
-  const [kind, homeType] = useOf(building, address.unit);
+  const [kind, homeType] = useOf(building, address.unit, positive(row.IMPVAL));
   const facts = { parcel_number: parcel, county: COUNTY, fips: FIPS };
   const home = kind === 'property' || kind === 'unit';
   put(facts, 'address_on_record', onRecord([number, fraction, row.LOC_STRDIR, row.LOC_STRNAME, row.LOC_STRTYPE].map(word).filter(Boolean).join(' '), unit));

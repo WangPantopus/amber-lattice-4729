@@ -14,8 +14,12 @@ data class BusinessDiscoverySearchResponse(
     @Json(name = "listings") val listings: List<BusinessSearchListing> = emptyList(),
     /** The catalog's places page on their own, after the businesses on Pantopus. */
     @Json(name = "listings_has_more") val listingsHasMore: Boolean = false,
-    /** Nothing fitted within the distance: [listings] are from farther away, maybe another state. */
+    /** Nothing fitted within the distance: [results] and [listings] are the closest that do, maybe in another state. */
     @Json(name = "expanded_search") val expandedSearch: Boolean = false,
+    /** Where the closest of them is. */
+    @Json(name = "expanded_near") val expandedNear: BusinessMapNear? = null,
+    /** Some of the shops there were still being read: the same question has them a moment later. */
+    @Json(name = "listings_pending") val listingsPending: Boolean = false,
 ) {
     @JsonClass(generateAdapter = true)
     data class Pagination(

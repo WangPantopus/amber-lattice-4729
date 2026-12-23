@@ -15,7 +15,9 @@ import { BookOpen, ChevronDown, ChevronRight, LocateFixed, Map as MapGlyph, MapP
 import * as api from '@pantopus/api';
 import type { Post } from '@pantopus/api';
 import type { Moment } from '@pantopus/api/endpoints/moments';
-import { doorwayHref } from '@/lib/doorway';
+import { doorwayHref, listingMapHref } from '@/lib/doorway';
+import { buildUserProfilePath } from '@pantopus/utils';
+import { businessPagePath } from '@/components/business/public/publicEvents';
 import { useMe } from '@/lib/me';
 import NotificationBell from '@/components/NotificationBell';
 import MessagesGlyph from '@/components/MessagesGlyph';
@@ -55,9 +57,8 @@ import { beginMaking, countLeft, countListOpened, countSent, switchMaking, touch
 import { startHomeWait, whenPulseInFront } from '../HomePrompt';
 import type { StudioPosted } from '../studio/Studio';
 import { readBeams, readSounds } from './mapLight';
-import { post } from '@pantopus/api/client';
-import AskTheMap, { litFor, type FoundPlace, type Lit, type PulseSuggestBusiness, type PulseSuggestPerson } from './AskTheMap';
-import PulseAnswerCard, { type PulseAnswer, type PulseCitation } from './PulseAnswerCard';
+import AskTheMap, { askMap, litFor, pinKeys, type FoundPlace, type Lit, type PulseSuggestBusiness, type PulseSuggestPerson } from './AskTheMap';
+import PulseAnswerCard, { type PulseCitation } from './PulseAnswerCard';
 import FollowedPlaces, { useFollow } from './FollowedPlaces';
 import Constellations from './Constellations';
 import Echoes from '../echoes/Echoes';
@@ -126,6 +127,8 @@ interface Back {
   mine?: Mine | null;
   /** A When the wider first look widened for this visit only (never kept): Back finds it, not the kept When. */
   visitTime?: MapTime | null;
+  /** The answer on screen ("Ask the map"): something it named was opened. */
+  lit?: Lit | null;
 }
 /**
  * What a map pin opens in the viewer as part of a group's run (openPin): a person's Moments from their first unseen, someone's
@@ -670,7 +673,23 @@ export default function ReinventedPulse() {
   const [lit, setLit] = useState<Lit | null>(null);
   // Listen to the town (CONTRACT 9g): off until the reader turns it on; the map's place sounds for its box and time.
   const [listening, setListening] = useState(false);
-  useEffect(() => setLit(null), [reach, view, time]);
+  /** The answer about All time, kept over the change of time that shows it. */
+  const allTimeLit = useRef<Lit | null>(null);
+  const timeNow = useRef(time);
+  timeNow.current = time;
+  useEffect(() => {
+    setLit(allTimeLit.current);
+    allTimeLit.current = null;
+  }, [reach, view, time]);
+  // Back finds the answer again, once the kept When is there too (its change ends an answer, just above).
+  const backLit = useRef(back?.lit ?? null);
+  useEffect(() => {
+    if (!filtersRead || !backLit.current) return;
+    setLit(backLit.current);
+    backLit.current = null;
+  }, [filtersRead]);
+  const litNow = useRef<Lit | null>(null);
+  litNow.current = litFor(lit, box);
   const [now, setNow] = useState(Date.now);
   useEffect(() => {
     const t = setInterval(() => setNow(Date.now()), 60_000);
@@ -1338,7 +1357,7 @@ export default function ReinventedPulse() {
         const row = kept0?.key ?? null,
           rowTop = kept0?.top ?? 0;
         const visitTime = persistTime ? null : time;
-        const kept: Back = { at: Date.now(), who: account, view: mapView.current?.() ?? null, rest, row, rowTop, reach, circle, miles, searched, keptBox, away, point, visitTime, mine };
+        const kept: Back = { at: Date.now(), who: account, view: mapView.current?.() ?? null, rest, row, rowTop, reach, circle, miles, searched, keptBox, away, point, visitTime, mine, lit: litNow.current };
         window.sessionStorage.setItem(BACK_KEY, JSON.stringify(kept));
       } catch {
         /* storage blocked: Back opens the new Pulse as new */
@@ -2171,7 +2190,12 @@ export default function ReinventedPulse() {
     if (!lensOpen) return undefined;
     // Opened, the focus goes into its field, so typed words land there (the last walk: they went nowhere); Escape gives it
     // back to the lens button.
-    const field = window.setTimeout(() => board.current?.querySelector<HTMLElement>('.rp-lens-card input, .rp-lens-card textarea')?.focus({ preventScroll: true }), 0);
+    const field = window.setTimeout(() => {
+      const input = board.current?.querySelector<HTMLInputElement>('.rp-lens-card input');
+      input?.focus({ preventScroll: true });
+      // The words asked last are still there: typing takes their place.
+      input?.select();
+    }, 0);
     const key = (e: KeyboardEvent) => {
       if (e.key !== 'Escape') return;
       setLensOpen(false);
@@ -2400,8 +2424,22 @@ export default function ReinventedPulse() {
   // At a phone's width the line has room for one pill: the place's, whose pin and name open the dial.
   const onePill = phoneTop && !!placeHere;
 
+  // From the lens or an answer to another page: Back finds the map, the list and the answer as they were.
+  const leaveFor = (href: string) => {
+    saveBack();
+    router.push(href);
+  };
+  // A business found by the lens or named in an answer: its page, or a listing's card on the business map.
+  const openBusiness = (b: PulseSuggestBusiness | PulseCitation) => {
+    const page = b.username || b.business_user_id;
+    if (page) leaveFor(businessPagePath(page, 'search'));
+    else if (b.listing_id) leaveFor(listingMapHref({ id: b.listing_id, lat: b.lat ?? null, lng: b.lng ?? null }));
+  };
   // The lit pins while the map still shows the part that was asked about (AskTheMap): what the map lights and the lens counts.
-  const litHere = litFor(lit, box);
+  const litHere = useMemo(() => {
+    const here = litFor(lit, box);
+    return here && { ...here, pins: pinKeys(here.matches, map.data) };
+  }, [lit, box, map.data]);
   const topLine = (
     <div className="rp-top" data-phone={phoneTop || undefined} onPointerDown={onTopDown} onClickCapture={onTopClick}>
       {phoneTop && (
@@ -2507,14 +2545,13 @@ export default function ReinventedPulse() {
             account={account}
             box={canFilter ? box : null}
             time={time}
-            data={map.data}
             lit={lit}
             shown={litHere ? pins.filter((p) => litHere.pins.has(p.key)).length : 0}
             onLit={(next) => {
               setLit(next);
               if (next?.answer && rest === 'peek') setRest('half');
             }}
-            onSearch={(words) => router.push(doorwayHref(words))}
+            onSearch={(words) => leaveFor(doorwayHref(words))}
             searchAlways={phoneTop}
             near={fallback ? { lat: fallback.latitude, lng: fallback.longitude } : null}
             onPlace={view === 'pulse' ? pickPlace : undefined}
@@ -2522,18 +2559,8 @@ export default function ReinventedPulse() {
             onOpenPost={openPost}
             onOpenMoment={(id) => setViewing({ id, ids: [id] })}
             onOpenPlan={openPlan}
-            onOpenBusiness={(b: PulseSuggestBusiness) => {
-              if (b.username) router.push(`/app/businesses/${encodeURIComponent(b.username)}`);
-              else if (b.business_user_id) router.push(`/app/businesses/${encodeURIComponent(b.business_user_id)}`);
-              else if (b.lat != null && b.lng != null) {
-                pickPlace({ label: b.title, latitude: b.lat, longitude: b.lng, kind: 'address' });
-              } else {
-                router.push('/app/businesses/map');
-              }
-            }}
-            onOpenPerson={(person: PulseSuggestPerson) => {
-              router.push(`/app/u/${encodeURIComponent(person.username)}`);
-            }}
+            onOpenBusiness={openBusiness}
+            onOpenPerson={(person: PulseSuggestPerson) => leaveFor(buildUserProfilePath(person.username))}
             onCloseLens={() => setLensOpen(false)}
             placesOnly={!canFilter}
             scope={reach}
@@ -2878,43 +2905,19 @@ export default function ReinventedPulse() {
                     if (c.kind === 'post') openPost(c.id);
                     else if (c.kind === 'moment') setViewing({ id: c.id, ids: [c.id] });
                     else if (c.kind === 'plan') openPlan(c.id);
-                    else if (c.username) router.push(`/app/businesses/${encodeURIComponent(c.username)}`);
-                    else if (c.business_user_id) router.push(`/app/businesses/${encodeURIComponent(c.business_user_id)}`);
-                    else if (c.lat != null && c.lng != null) {
-                      pickPlace({ label: c.title, latitude: c.lat, longitude: c.lng, kind: 'address' });
-                    }
+                    else openBusiness(c);
                   }}
-                  onSwitchTime={(nextTime) => {
-                    const prevQ = litHere.q;
-                    setTime(nextTime);
-                    if (box) {
-                      void post<{
-                        matches: Array<{ type: 'moment' | 'post' | 'plan'; id: string; words: string[] }>;
-                        more: boolean;
-                        intent?: string;
-                        answer?: PulseAnswer | null;
-                        fallback_time?: string | null;
-                        fallback_count?: number;
-                      }>('/api/reinvented/map/ask', { q: prevQ, ...box, time: nextTime })
-                        .then((ans) => {
-                          const pinMap = new Map<string, string[]>();
-                          for (const m of ans.matches || []) {
-                            const k = m.type === 'post' ? `mark:${m.id}` : m.type === 'plan' ? `ticket:${m.id}` : `kept:${m.id}`;
-                            pinMap.set(k, m.words || []);
-                          }
-                          setLit({
-                            q: prevQ,
-                            pins: pinMap,
-                            more: !!ans.more,
-                            box,
-                            intent: ans.intent,
-                            answer: ans.answer ?? null,
-                            fallbackTime: ans.fallback_time ?? null,
-                            fallbackCount: ans.fallback_count ?? 0,
-                          });
-                        })
-                        .catch(() => {});
+                  onAllTime={async () => {
+                    if (!box) return false;
+                    const next = await askMap(litHere.q, box, 'all').catch(() => null);
+                    if (!next) return false;
+                    // Set to All time meanwhile: nothing changes any more to bring it in.
+                    if (timeNow.current === 'all') setLit(next);
+                    else {
+                      allTimeLit.current = next;
+                      setTime('all');
                     }
+                    return true;
                   }}
                   onClear={() => setLit(null)}
                 />

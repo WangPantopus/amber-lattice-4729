@@ -36,7 +36,8 @@ Checked on December 21 against GitHub, the code and the live servers. The sectio
 **Dates to keep:**
 
 - December 23, if you can: promote `dev` to `master` so cards without an account are live for December 24 and 25, when searches for online Christmas cards peak ("Cards without an account").
-- December 26, 1:17 AM Pacific: the monthly business catalog build runs from `master` ("Business catalog, second version").
+- December 24, 7:17 AM Pacific: the address registry's monthly run, from `master`. With the promotion in before it, the business catalog gets its checked addresses without a run by hand ("Business catalog, second version").
+- December 26, 1:17 AM Pacific: the monthly business catalog build runs from `master` (same section).
 - December 26: thank-you cards open by themselves. Christmas cards stop sending when December 31 ends, and the year-round photo card opens January 1.
 - December 31, before the evening: promote `dev` to `master`. Until then production tells Camas homes with Friday garbage to put their bins out that night, and the city doesn't collect on January 1 (section 2).
 - January 9: the month's county record builds start again from `master`, so repaired sources need promoting first ("County home records").
@@ -2263,7 +2264,7 @@ You asked for Pulse and Moments to be easy to use and good to scroll and post in
 
 It is for everyone with the new Pulse on, which is everyone in production, so the website changes with your next promotion and the phones with their next store builds. The older Pulse is as it was.
 
-- [x] **The list opens with a swipe up,** and opens at the size the person last chose. One tap opens a post, and the map stays still.
+- [x] **The list opens with a swipe up,** and opens at the size the person last chose. One tap opens a post, and the map stays still. Opening never empties the list, also for someone with no place of their own or in a quiet area.
 - [x] **The order is the one our public page promises:** by distance from the person's own place, then newest. Moving the map no longer shuffles the list.
 - [x] **Your own new post comes first,** with one line that says who can see it. "Set your Home once…" waits at least 8 seconds after it.
 - [x] **One name for each kind of post,** said once on its card, and the author reads "Omar wants to go, thanks to your post".
@@ -2318,14 +2319,18 @@ The county records on a home's page come from builds that run by themselves on s
 - [ ] **Yours: promote the repairs before January 9**, or run those sources by hand. Oklahoma County tries again every Wednesday; the others try once a month, next from the evening of January 9 to January 20.
 - [x] Oklahoma County keeps showing after its records' date, January 2. The switch for that was already on, as it is for 162 counties; a run on December 21 confirmed it.
 
-## Business catalog, second version (added December 21)
+## Business catalog, second version (added December 21, updated December 22)
 
-Better addresses and pins, businesses the catalog misses, and ways for people to correct a listing. All of its code so far is on `dev`, with admin pages for reports, suggestions and corrections ([#6473](https://github.com/WangPantopus/amber-lattice-4729/pull/6473)). What was built and what is left is in [the handoff](docs/product/business-catalog-v2/06-handoff-and-status.md).
+Better addresses and pins, businesses the catalog misses, and ways for people to correct a listing. Every step is built and on `dev`, with admin pages for reports, suggestions and corrections ([#6473](https://github.com/WangPantopus/amber-lattice-4729/pull/6473)). You gave the legal sign-off for pins from public permits (Step 5) and for reading businesses' own websites (Step 7b) on December 21, and both are in. What was built, what was checked and what is left is in [the handoff](docs/product/business-catalog-v2/06-handoff-and-status.md).
 
-- [ ] **Before December 26, 1:17 AM Pacific:** merge [#5924](https://github.com/WangPantopus/amber-lattice-4729/pull/5924) and promote, or start the monthly build by hand afterwards. Without [#5924](https://github.com/WangPantopus/amber-lattice-4729/pull/5924) the build can skip the SEC's list of about 46,000 advisers, as it did on December 8 and 9, and without the promotion it runs without the second version.
-- [ ] **Yours, before Foursquare's data goes in:** at least 100 GB of disk on the API server.
-- [ ] **Yours, optional; the build skips what is not set:** the Foursquare token (its line is under "Fast business onboarding"), the `PROPERTY_INDEX_*` settings for checking addresses (run the address registry workflow first), and `WDC_PARQUET_S3_URI`.
-- [ ] **Waiting on a lawyer:** pins from public permits and inspections (Step 5), and reading businesses' own websites (Step 7b).
+- [ ] **Yours: promote,** at the latest before December 26, 1:17 AM Pacific, best before December 24, 7:17 AM. The monthly build runs from `master` on the 26th. AllThePlaces, which lists the chains' stores, changed its file format on December 19, and only the build on `dev` reads it ([#6633](https://github.com/WangPantopus/amber-lattice-4729/pull/6633)). Without the promotion the build finds half of the stores and refuses its own file, and the live one stays as it is. The repair for the SEC's list of about 46,000 advisers, which was skipped on December 8 and 9, has been on `dev` since December 22 ([#5924](https://github.com/WangPantopus/amber-lattice-4729/pull/5924)).
+- [ ] **Yours, only if you promote after December 24, 7:17 AM Pacific:** GitHub → Actions → **Address Registry** → Run workflow, branch `master`, as it stands (about 1 h 40 min). Checked addresses and permit pins come from it. Before that hour it runs by itself. Its settings are all there; nothing to add.
+- [ ] **Yours, after those two:** one catalog build by hand (three to four hours, free): Actions → **Business Catalog** → Run workflow, branch `master`, states empty, both boxes on. On the 24th, start it after about 9:30 AM, when the address registry's own run is done; started earlier it works too, only without checked addresses until the 26th. A session can check the settings first in 12 minutes (the same run with states `WA,OR` and both boxes off). The biggest source took in 2.3 million more US entries in December, which puts the total about 5% above the December 9 file, and 5% is the most the build publishes by itself. A rehearsal on December 22 was read for it: every state grew, and nothing is missing. The December 26 build then passes on its own. If you skip this and that build stops with "Total rows moved", nothing breaks: the map keeps the file it has.
+- [ ] **Yours, after the promotion:** Actions → **Places Index** → Run workflow, branch `master`, "Publish" on, once (about an hour, free). Its December run was cut off on a slow day, so the map still shows November's OpenStreetMap places. The servers then read them from S3.
+- [x] **Decided December 22: old Foursquare entries stay visible.** 33,473 of the 497,724 business pins in Washington and Oregon are known only from a Foursquare entry nobody has refreshed since 2025, and most of those places are probably gone. They are listed behind confirmed ones, as now, and anyone can report one as closed ([section 4](docs/product/business-catalog-v2/06-handoff-and-status.md)).
+- [ ] **Yours, to decide: shops hidden by a guess.** About 24,500 listings in the two states show no street or pin because some official record at the same address looks run from home. Many are ordinary shops, but showing them would also show some people's homes, so nothing changes without your clear yes (same section).
+- [ ] **Yours, when you want Foursquare's own data:** the Foursquare token (its line is under "Fast business onboarding"). Its file holds many more old entries like those above, and by that decision they will show too. The API server's 80 GB of disk are enough for one change at a time then too; 100 GB ($1.60 more a month) would leave room for a second build within a day. The first build with it grows the total by more than the build allows by itself: read its report, then run it by hand with "accept changes" on.
+- [ ] **Yours, optional, no hurry:** `WDC_PARQUET_S3_URI`, businesses' addresses from a public web crawl of late 2024. The file has to be made and uploaded first; a session can prepare it when you want it.
 
 ## Upgrades due (added December 21)
 

@@ -43,6 +43,7 @@ Because `catalog.sqlite` and `registries.sqlite` open with `{ readOnly: true }` 
   - **FTS5 pool (`wordSearch.js`):** `size = 2`, `mostWaiting = 24`.
   - Dispatch to the first idle worker; if all busy, enqueue up to `mostWaiting` (fast-fail expired jobs before dispatch).
   - Keep per-worker stuck-job termination (`KILL_GRACE_MS = 1000`): terminating one stuck worker never stalls or interrupts the remaining workers in the pool.
+  - The map/search workers start with the server, and the exclusions and OpenStreetMap's list of areas are read then (`reads.warm()`), so the first searches after a restart don't wait for a worker to load its code.
 - **Fast-lane bypass:** `cells` mode (`countsInView`) and `listings/:id` check L1 cache on the main thread **before** entering the worker pool, so zoomed-out map pans never queue behind a heavy `open_now` search.
 
 ### 3.2 Versioned `ex` Snapshot Push (Zero Per-Request Cloning)
@@ -106,7 +107,7 @@ Every key incorporates `catalog.release` + `ex.version` so monthly swaps and adm
   - `registries.sqlite`: ~5–8 GB
   - `venues.bin` + `venues-manifest.json`: ~0.5–1.0 GB
   - **2× headroom for 24-hour atomic swap:** ~55–65 GB peak.
-- **Volume target:** Resize `/var/lib/pantopus/business-catalog` from 30 GB to **100 GB gp3 EBS** (3,000 IOPS, 250 MB/s throughput; ~$8/mo).
+- **Volume target:** `/var/lib/pantopus/business-catalog` at **100 GB gp3 EBS** once Foursquare is in. Production has had 80 GB since December 9 (30 GB was planned before), which holds one change at a time but not a second build within a day (3,000 IOPS, 250 MB/s throughput; ~$8/mo).
 - **Fast autoscaling boot:** Support parallel S3 range download in `watcher.js` (or AZ-local pre-warmed EBS snapshot) so a brand-new API instance boots serving the catalog in **<60 s**.
 
 ### 5.2 Local SSD Mirror for OSM `venues.bin` (Eliminate GitHub Releases SPOF)
@@ -133,7 +134,7 @@ In `watcher.js#installRelease()` **before** `catalog.swap(nextPrimary, nextReg)`
 | Failure Mode | Automatic Behavior | User-Visible Impact |
 | --- | --- | --- |
 | Worker pool saturated or query exceeds deadline | Per-request timeout (1.5–2.5 s); stuck worker terminated & respawned; `businessDiscovery.js` still returns Pantopus `markers` / `results` | Listings omitted or served from stale L1; Pantopus businesses always render; never 500 |
-| OSM `venues` slow / missing | Hard **100 ms** timeout + 2-min circuit breaker cooldown | Catalog pins & cards render normally without OSM fallback/hours |
+| OSM `venues` slow / missing | Hard **100 ms** timeout; the map and the search then say `listings_pending` and the apps ask again. 2-min circuit breaker cooldown after three failures of the index itself (an error, or over 2 s), never for a slow comparison | Catalog pins & cards render normally without OSM fallback/hours |
 | Postgres / `exclusions.load()` fails | Retain last-known `ex` snapshot in memory (`exclusions.js` already preserves this); fail closed only on cold boot with zero known state | Zero disruption during transient DB blips |
 | Monthly catalog build fails checks (`checks.cjs`) | Written to `quarantine/<YYYY-MM>/`; `search/current.json` untouched; workflow exits non-zero as alert | Last good catalog stays live |
 | Bad catalog noticed after publish | Repoint `search/current.json` to prior release (retained 24 h on host disk); `watcher.js` swaps back automatically | Full rollback in minutes with zero code deploy |

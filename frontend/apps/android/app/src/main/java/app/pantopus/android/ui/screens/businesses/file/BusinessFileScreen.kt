@@ -33,6 +33,8 @@ import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.pantopus.android.data.api.models.businesses.BusinessFileLine
+import app.pantopus.android.data.api.models.businesses.BusinessWebsiteChange
+import app.pantopus.android.data.api.models.businesses.BusinessWebsiteCheck
 import app.pantopus.android.data.api.models.businesses.displayValue
 import app.pantopus.android.ui.components.EmptyState
 import app.pantopus.android.ui.components.ErrorState
@@ -76,6 +78,8 @@ fun BusinessFileScreen(
     val state by viewModel.state.collectAsStateWithLifecycle()
     val busyKey by viewModel.busyKey.collectAsStateWithLifecycle()
     val toast by viewModel.toast.collectAsStateWithLifecycle()
+    val website by viewModel.website.collectAsStateWithLifecycle()
+    val websiteWork by viewModel.websiteWork.collectAsStateWithLifecycle()
     var fixing by remember { mutableStateOf<BusinessFileLine?>(null) }
     var responding by remember { mutableStateOf<BusinessFileLine?>(null) }
     LaunchedEffect(Unit) { viewModel.load() }
@@ -118,6 +122,9 @@ fun BusinessFileScreen(
                                 onRespond = { responding = it },
                                 onUnrespond = viewModel::unrespond,
                             ),
+                        websiteCard = { address ->
+                            WebsiteCard(address, website, websiteWork, onCheck = viewModel::checkWebsite, onTake = viewModel::take)
+                        },
                     )
             }
         }
@@ -184,6 +191,7 @@ private fun FileLoaded(
     state: BusinessFileUiState.Loaded,
     busyKey: String?,
     actions: FileActions,
+    websiteCard: @Composable (String) -> Unit,
 ) {
     Column(
         modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(Spacing.s4),
@@ -204,6 +212,9 @@ private fun FileLoaded(
         if (state.official.isNotEmpty()) {
             OfficialGroup(state.official, busyKey, actions.onConfirmAll, actions.onRespond, actions.onUnrespond)
         }
+        state.others.firstOrNull { it.key == "website" && it.status != STATUS_HIDDEN }
+            ?.let { displayValue(it.value) }
+            ?.let { websiteCard(it) }
         state.others.forEach { line ->
             LineCard(line, busy = busyKey == line.key, actions.onConfirm, actions.onFix, actions.onHide, actions.onUnhide)
         }
@@ -212,6 +223,75 @@ private fun FileLoaded(
                 "Fixing a line changes what your page says, and it's shown as your answer. It doesn't change the state's " +
                     "record. Licence, bond and insurance lines always show what the state says.",
             tone = ClaimNoteTone.Info,
+        )
+    }
+}
+
+/** The business's own website, read when the owner asks: what it says differently, taken a line at a time or all at once. */
+@Composable
+private fun WebsiteCard(
+    address: String,
+    check: BusinessWebsiteCheck?,
+    work: String?,
+    onCheck: () -> Unit,
+    onTake: (List<BusinessWebsiteChange>) -> Unit,
+) {
+    val domain = remember(address) { address.replace(Regex("^https?://(www\\.)?|/$", RegexOption.IGNORE_CASE), "") }
+    val changes = check?.changes.orEmpty()
+    ClaimCard(modifier = Modifier.testTag("businessFile.website")) {
+        Text(
+            "FROM YOUR WEBSITE",
+            style = PantopusTextStyle.overline,
+            color = PantopusColors.appTextSecondary,
+            modifier = Modifier.padding(vertical = Spacing.s1).semantics { heading() },
+        )
+        Text(
+            "See if $domain has a newer phone, email or hours, and use them here.",
+            style = PantopusTextStyle.small,
+            color = PantopusColors.appTextSecondary,
+        )
+        changes.forEach { change ->
+            ClaimDivider()
+            Column(Modifier.padding(vertical = Spacing.s2), verticalArrangement = Arrangement.spacedBy(Spacing.s1)) {
+                Text(change.label, style = PantopusTextStyle.small, color = PantopusColors.appTextSecondary)
+                Text(change.found, style = PantopusTextStyle.h3, color = PantopusColors.appText)
+                Text(
+                    change.now?.let { "Your page says $it" } ?: "Your page has none",
+                    style = PantopusTextStyle.small,
+                    color = PantopusColors.appTextSecondary,
+                )
+                GhostButton(
+                    title = "Use this",
+                    onClick = { onTake(listOf(change)) },
+                    isLoading = work == change.key,
+                    isEnabled = work == null || work == change.key,
+                    modifier = Modifier.fillMaxWidth().testTag("businessFile.website.${change.key}.use"),
+                )
+            }
+        }
+        check?.message?.let {
+            ClaimNote(
+                text = it,
+                tone = if (check.read) ClaimNoteTone.Info else ClaimNoteTone.Warning,
+                modifier = Modifier.padding(top = Spacing.s2),
+                testTag = "businessFile.website.message",
+            )
+        }
+        if (changes.size > 1) {
+            PrimaryButton(
+                title = "Use all ${changes.size}",
+                onClick = { onTake(changes) },
+                isLoading = work == BusinessFileViewModel.WEBSITE_ALL,
+                isEnabled = work == null || work == BusinessFileViewModel.WEBSITE_ALL,
+                modifier = Modifier.fillMaxWidth().padding(top = Spacing.s2).testTag("businessFile.website.useAll"),
+            )
+        }
+        GhostButton(
+            title = if (check == null) "Check your website" else "Check again",
+            onClick = onCheck,
+            isLoading = work == BusinessFileViewModel.WEBSITE_READ,
+            isEnabled = work == null || work == BusinessFileViewModel.WEBSITE_READ,
+            modifier = Modifier.fillMaxWidth().padding(vertical = Spacing.s2).testTag("businessFile.website.check"),
         )
     }
 }

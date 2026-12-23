@@ -132,6 +132,9 @@ With `listings=1` the answer keeps `markers`, `count` and `nearest_activity_cent
 - `listings` holds at most 400, the best first (the server's order); `listings_total` is everything in view after the
   filters, and `listings_truncated` says the cap cut some.
 - `open_now` on a listing is `true`, `false` or `null` (hours not known). An app never guesses it.
+- `listings_pending: true` (only when so): the first look at a place since the server started, and the shops only
+  OpenStreetMap has are still being read. The app draws what came and asks again about 1.5 seconds later, three times in
+  all, without a loading sign. Such an answer isn't kept by any cache.
 - Each marker in `markers` gains `listing_id` (the catalog id it claimed, or null) and `group`. `groups` and `verified`
   filter the markers too; `on_pantopus=true` and `verified=true` leave `listings` empty (a listing is neither).
 - Signed in, and while Moments and Business Moments (`business_moments`) are on for the caller, each marker also gains
@@ -212,6 +215,12 @@ home-like, so **Home services** shows few pins (0.9%) and most of its businesses
 - A home-like listing (`serves_area: true`) has `street`, `lat` and `lng` null; its city, state and ZIP stay.
 - Signed out: 401. A claimed listing still answers, with `claimed_by`.
 - `distance` is the app's to work out, from the home or the device.
+- An OpenStreetMap storefront (`osm:…`, the ones the file doesn't have) isn't in the file: an app that has its point sends
+  it (`?lat=&lng=`, on the card and on a report), and the server finds it again there after a restart.
+- A card has one address, for every way in: `/app/discover?view=map&place=<id>&at=<lat>,<lng>` (`at` is missing for one
+  that serves an area). The web, iPhone and Android open the map there with the card up.
+- What stands at somebody's home and is no business is never listed anywhere: a little free library, a historic house, a
+  house kept as a landmark (`atSomeonesHome` in `services/businessCatalog/groups.js`, and the build leaves them out).
 
 ## 7. Search, and the list
 
@@ -224,9 +233,32 @@ home-like, so **Home services** shows few pins (0.9%) and most of its businesses
   "listings_total": 214, "listings_page": 1, "listings_has_more": true }
 ```
 
-- `q` is a name or a kind. With no `q` the list is what the box holds, nearest first. A word matches the start of a
-  word of the listing's name, brand or kind, shortened a little (`plumber` finds "Plumbing", `bakeries` "Bakery").
+- `q` is a name or a kind. With no `q` the list is what the box holds, nearest first. Every typed word must be found, as
+  the start of a word of the listing's name, brand or kind (`plumber` finds "Plumbing", `bakeries` "Bakery"); with two
+  words or more, one may be its town or ZIP (`pizza camas`); and a typed address is also looked for in the streets of
+  places people go to. Words that mean the same find each other (`bbq` "Barbecue", `tacos` "Mexican"), and so do a
+  street word's spellings (`St` "Street", `NE` "Northeast"). When nothing holds them all, words that say nothing about a
+  business are left out ("best pizza in camas"). One module has these rules, for every search:
+  `backend/services/businessMap/searchWords.js`.
+- A mistyped word is read as the closest one used around there (`starbuks`, `resturant`), when few places nearby are
+  written the way it was typed and many more the other way. What does hold the words as typed is still found, and comes
+  first. "Closest" goes by the distance between the words, never by what somebody searched before.
+- `results` are found by the same words in a business's name, kinds, what it sells and its description, however many
+  businesses there are around (`find_businesses_by_text`), and by a mistyped name when nobody has the exact words. With a
+  box they are looked for in all of it, however far out the map is; without words they are the ones within 25 miles of
+  its middle.
+- `listings` hold the file's rows as corrected since, the businesses people added, and the OpenStreetMap storefronts the
+  file doesn't have (read apart and never stored). One that a business on Pantopus claimed, or that is the same business
+  as one of `results`, is left out. A shop the file has under another name is found by OpenStreetMap's name too, and the
+  answer is the file's listing ("Costco Pharmacy", the file's "Costco").
+- When nothing in view holds the words, neither in `results` nor in `listings`, the answer is the closest that do, both
+  kinds, nearest first, and it says so: `"expanded_search": true` and `"expanded_near": { "city", "state", "lat", "lng" }`,
+  the nearest one's town and point (the point is null when that one keeps its address private or serves an area). The apps
+  show "No matches right here — showing closest near <town>" and move the map there.
 - Paging: `listings_page` (from 1) and `page_size` (at most 50, shared with `results`).
+- `listings_pending: true` (only when so) is §5's: some of the shops only OpenStreetMap has are still being read here. The
+  apps ask for the first page again after a moment, twice at most, until somebody scrolls on. Until they are read a search
+  that finds nothing in view doesn't look farther out: one of them may be the match, so that comes with the next answer.
 - With a box and no `lat`/`lon`, the box's middle is the centre and its half-diagonal the radius for `results`. The box,
   `groups` and `listings_page` are read only with `listings=1` and the switch on; `groups` filter `results` too.
 - The chips of §3 apply as on the map: `open_now=true` keeps only listings known to be open (and Pantopus businesses
@@ -239,6 +271,19 @@ home-like, so **Home services** shows few pins (0.9%) and most of its businesses
 - In a box too dense to read whole (about 20,000 listings), the nearest part is read, growing from the centre until
   the page is full; `listings_total` is then what was found so far (a lower bound) and `listings_has_more` is true.
   Measured on the regional file: 1–77 ms for the listings part (Midtown with no word, 5 miles: 69 ms).
+
+**While somebody types**: `GET /api/businesses/suggest` (signed in; `q`, `lat`/`lng`, the box, the chips,
+`include_addresses=1`) answers up to 10 rows, `{ "query", "suggestions": [{ "kind", "title", "subtitle", "lat", "lng",
+"distance_m", … }] }`, of these kinds: `business` (on Pantopus), `listing`, `category`, `address` and `place`. They come
+from the same places as the list, however far, so what is suggested is found: names first, then nearness. A listing that
+serves an area and a business that keeps its address private have no street and no point; the row says the town it
+serves. Universal Search asks `GET /api/businesses/discover?include_listings=1` (its `business_type` is the business's
+kind in words, which every app prints under the name) and Pulse `POST /api/reinvented/suggest` and `/map/ask`; the listings in
+their answers are these too, while the switch is on for the caller.
+
+**Tagging a place** (`GET /api/geo/places/search`, the place picker of posts, Moments and plans) lists the same businesses
+among OpenStreetMap's venues, 50 km around at most and only those with a point: on Pantopus (`business:<user id>`) and
+listings (`cat:<pantopus_id>`). A shop hidden here, moved or renamed is not among the venues either.
 
 ## 8. Claim, invite, report
 

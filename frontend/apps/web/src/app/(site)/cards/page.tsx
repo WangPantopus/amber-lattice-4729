@@ -96,7 +96,7 @@ export default async function AllCardsPage({ searchParams }: { searchParams: Pro
     const more = openThankYou(data);
     return (
       <>
-        <PublicAnyDayPage stamps={<OccasionStamps occasions={occasions} inviteCode={inviteCode} today={todayPacific()} title="h1" />} designs={more.designs} collections={more.collections} inviteCode={inviteCode} />
+        <PublicAnyDayPage stamps={<OccasionStamps occasions={occasions} inviteCode={inviteCode} today={todayPacific()} title="h1" />} designs={more.designs} collections={more.collections} inviteCode={inviteCode} ownPicture={occasions.some((one) => one.photo)} />
         <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: cardsJsonLd(occasionListLd(occasions)) }} />
         <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: cardsJsonLd(cardTrailLd([], 'Cards')) }} />
       </>

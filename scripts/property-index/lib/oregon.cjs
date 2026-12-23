@@ -5,14 +5,16 @@
 
 const WORDS = { house: 'Single-family home', condo: 'Condominium', townhouse: 'Condominium', mobile_home: 'Manufactured home', apartment: 'Apartments' };
 
-/** A tax lot's kind of home, from its class: `built` when the assessor gives its building a year. Returns [kind, home_type]. */
-function oregonKind(code, unit, built) {
-  const [, use, how] = /^(\d)\d(\d)$/.exec(String(code ?? '').trim().padStart(3, '0')) || [];
+/** A tax lot's kind of home, from its class (a county may put a digit of its own after it): `built` when the assessor gives its building a year, and what the building is `worth`. */
+function oregonKind(code, unit, built, worth = 0) {
+  const [, use, how] = /^(\d)\d(\d)\d?$/.exec(String(code ?? '').trim().padStart(3, '0')) || [];
   if (use === '7') return how === '0' ? ['parcel', null] : how === '7' ? ['other', null] : ['building', 'apartment'];
   if (!/^[1456]$/.test(use || '')) return ['other', null];
   if (how === '9') return ['property', 'mobile_home'];
   if (how === '2' && use === '1') return unit ? ['unit', 'condo'] : ['property', 'townhouse'];
   if (built) return ['property', 'house'];
+  // No year, but a building worth $20,000 or more: what stands there isn't said.
+  if (worth >= 20000) return ['property', null];
   return how === '0' ? ['parcel', null] : ['other', null];
 }
 const oregonWords = ([kind, homeType]) => WORDS[homeType] || (kind === 'parcel' ? 'Vacant land' : null);

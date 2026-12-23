@@ -40,11 +40,12 @@ import app.pantopus.android.ui.components.firstTapClosesKeyboard
 import app.pantopus.android.ui.screens.businesses.create_business.BusinessCategory
 import app.pantopus.android.ui.screens.businessmap.BusinessLogo
 import app.pantopus.android.ui.screens.businessmap.BusinessRowMark
+import app.pantopus.android.ui.screens.businessmap.ClosestLine
 import app.pantopus.android.ui.screens.businessmap.PantopusBusiness
 import app.pantopus.android.ui.screens.businessmap.asOpening
 import app.pantopus.android.ui.screens.businessmap.asPin
 import app.pantopus.android.ui.screens.businessmap.distanceWords
-import app.pantopus.android.ui.screens.businessmap.milesWords
+import app.pantopus.android.ui.screens.businessmap.placeWords
 import app.pantopus.android.ui.screens.orders.CommercePill
 import app.pantopus.android.ui.screens.orders.CommerceThumb
 import app.pantopus.android.ui.screens.orders.CommerceTone
@@ -85,6 +86,7 @@ internal fun LazyListScope.shopResults(
                 }
             }
             itemRows(items, state, viewModel, routes)
+            state.closestLine?.let { line -> item(key = "closest") { ClosestLine(line, Modifier.padding(horizontal = Spacing.s4)) } }
             if (state.noneFit) item(key = "noneFit") { NoneFit(state.intent, onShowAll = { viewModel.pick(null) }) }
             businessRows(businesses, state, viewModel, routes)
             if (state.unread) item(key = "failed") { CouldNotSearch(hasRows = !nothing, onRetry = viewModel::refresh) }
@@ -150,7 +152,7 @@ private fun LazyListScope.placeRows(
     val onMap = routes.onMap ?: return
     if (state.places.isEmpty()) return
     item(key = "places") { SectionHeading(if (state.placesFarther) "Farther away" else "More businesses nearby") }
-    items(state.places, key = { "place.${it.id}" }) { place -> PlaceCard(place) { onMap(place.asOpening()) } }
+    items(state.places, key = { "place.${it.id}" }) { place -> PlaceCard(place) { onMap(place.asOpening(state.near)) } }
     item(key = "places.map") {
         ShopLink("See all on the map", PantopusIcon.Map, "orderBookShop.seeAll") { onMap(state.mapOpening(state.searched)) }
     }
@@ -207,11 +209,9 @@ private fun PlaceCard(
     place: BusinessSearchListing,
     onClick: () -> Unit,
 ) {
-    val area = place.city?.let { "Serves $it" } ?: "Serves this area"
-    val where = if (place.servesArea) area else place.distanceM?.let(::milesWords) ?: place.city
     ShopCard(
         title = place.name,
-        lines = listOf(listOfNotNull(place.category, where, "Open now".takeIf { place.openNow == true }).joinToString(" · ")),
+        lines = listOf(listOfNotNull(place.category, placeWords(place), "Open now".takeIf { place.openNow == true }).joinToString(" · ")),
         action = null,
         tag = "orderBookShop.listing",
         onClick = onClick,

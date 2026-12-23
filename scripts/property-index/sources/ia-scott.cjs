@@ -23,11 +23,13 @@ module.exports = oneLayer({
     const kind = (unit) => {
       if (/^R$|\bAD\b/.test(use) && lived) return unit ? ['unit', 'condo'] : ['property', 'house'];
       if (/^M$/.test(use) && lived) return ['building', 'multi_unit'];
-      return !lived && !(row.ImpVal > 0) && /^[RA]$/.test(use) ? ['parcel', null] : ['other', null];
+      // Homes with a shop ("C; R"), and a farm with a building worth $20,000 or more: what stands there isn't said.
+      if (lived || (use === 'A' && row.ImpVal >= 20000)) return [/^[CI];/.test(use) ? 'building' : 'property', null];
+      return !(row.ImpVal > 0) && /^[RA]$/.test(use) ? ['parcel', null] : ['other', null];
     };
     const [what] = kind();
     return homeRecord({
-      fips: FIPS, county: COUNTY, number: row.PIN, line: row.PropertyAddress, kind, words: { property: 'Residential', building: 'Several homes', parcel: 'Vacant land' }[what], code: use,
+      fips: FIPS, county: COUNTY, number: row.PIN, line: row.PropertyAddress, kind, words: { property: use === 'A' ? 'Agricultural' : 'Residential', building: /^[CI];/.test(use) ? 'Homes with a business' : 'Several homes', parcel: 'Vacant land' }[what], code: use,
       market: row.TotVal, land: row.LandVal, building: (Number(row.DwellVal) || 0) + (Number(row.ImpVal) || 0), acres: pieces === 1 ? row.Net_AC || row.Gross_AC : null, sale: { price: row.SalePrice, date: row.SaleDate, deed: row.DeedDoc },
     }, today);
   },

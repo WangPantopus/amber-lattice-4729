@@ -54,7 +54,9 @@ function fromRow(row) {
   const parcel = word(row.PARID);
   if (!address || !parcel) return null;
   const code = String(row.LUC || '').trim().toUpperCase();
-  const [kind, homeType] = (USES[KIND_OF.get(code)] || USES.other)(address.unit);
+  let [kind, homeType] = (USES[KIND_OF.get(code)] || USES.other)(address.unit);
+  // A farm, a lot called vacant or a shop whose card has a dwelling: a home, of a kind the code doesn't say.
+  if ((kind === 'other' || kind === 'parcel') && positive(row.BLDG_VALUE) && (positive(row.SFLA) || positive(row.BEDROOMS))) [kind, homeType] = [address.unit ? 'unit' : 'property', null];
   const facts = { parcel_number: parcel, county: COUNTY, fips: FIPS };
   const home = kind === 'property' || kind === 'unit';
   put(facts, 'address_on_record', onRecord([row.ADRNO, row.ADRDIR, row.ADRSTR, row.ADRSUF].map(word).filter(Boolean).join(' '), unit));

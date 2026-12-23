@@ -30,8 +30,12 @@ function useOf(code, description, unit, row) {
   if (c === '1014') return ['property', 'townhouse'];
   if ((c === '1191' || c === '1192') && positive(row.bedroom) && positive(row.total_area)) return unit ? ['unit', 'condo'] : ['property', 'house'];
   if (c === '1500') return unit ? ['unit', 'condo'] : ['property', 'townhouse'];
-  if (c === '2100') return ['building', 'multi_unit'];
+  if (c === '2100' || /^MULTIPLE RESIDENCES/i.test(String(description || '').trim())) return ['building', 'multi_unit'];
+  if (/^MANUFACTURED HOME$/i.test(String(description || '').trim())) return ['property', 'mobile_home'];
+  // Bedrooms in a building of another use (a farm's, a shop's with a flat): a home, of a kind the use doesn't say.
+  if (positive(row.bedroom) && positive(row.total_area)) return [unit ? 'unit' : 'property', null];
   if (/^VACANT RESIDENTIAL/i.test(String(description || '').trim())) return ['parcel', null];
+  if (/^MIXED USE COMM\w* & RES/i.test(String(description || '').trim())) return ['building', null];
   return ['other', null];
 }
 

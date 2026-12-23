@@ -949,6 +949,37 @@ const askSchema = Joi.object({
   time: Joi.string().valid(...pulseMap.TIMES).default('live'),
 });
 
+// The person's home, kept a minute: words are asked about letter by letter.
+const HOME_KEPT_MS = 60 * 1000;
+const HOMES_KEPT = 2000;
+const homesKept = new Map(); // user id -> { until, home: Promise<{ lat, lng } | null> }
+
+function homeOf(userId) {
+  const kept = homesKept.get(userId);
+  if (kept && kept.until > Date.now()) return kept.home;
+  const { resolveViewerHomeId, resolveHomeLocation } = require('./businessDiscovery').helpers;
+  const home = resolveViewerHomeId(userId)
+    .then((homeId) => (homeId ? resolveHomeLocation(homeId) : null))
+    .then((found) => (found?.lat != null && found?.lon != null ? { lat: found.lat, lng: found.lon } : null))
+    .catch(() => { homesKept.delete(userId); return null; });
+  homesKept.delete(userId);
+  homesKept.set(userId, { until: Date.now() + HOME_KEPT_MS, home });
+  if (homesKept.size > HOMES_KEPT) homesKept.delete(homesKept.keys().next().value);
+  return home;
+}
+
+// Wider than this (degrees; a state and more) the middle of the map is nowhere near the person: no distance is told.
+const VAGUE_DEGREES = 5;
+
+/** What "nearby" is counted from: the person's home while the map shows it, else the middle of what it shows. */
+async function hereIn(box, userId) {
+  if (!box) return null;
+  const home = await pulseSuggest.withDeadline(homeOf(userId), 200, null);
+  if (home && home.lat >= box.south && home.lat <= box.north && home.lng >= box.west && home.lng <= box.east) return home;
+  const vague = box.north - box.south > VAGUE_DEGREES || box.east - box.west > VAGUE_DEGREES;
+  return { lat: (box.south + box.north) / 2, lng: (box.west + box.east) / 2, vague };
+}
+
 const suggestSchema = Joi.object({
   q: Joi.string().max(100).allow('').default(''),
   south: Joi.number().min(-90).max(90),
@@ -967,7 +998,7 @@ router.post('/suggest', suggestLimiter, async (req, res) => {
     const hasBox = [south, west, north, east].every((n) => typeof n === 'number' && Number.isFinite(n))
       && south < north && west < east;
     const box = hasBox ? { south, west, north, east } : null;
-    res.json(await pulseSuggest.suggest(req.user, { q, box, time }));
+    res.json(await pulseSuggest.suggest(req.user, { q, box, time, center: await hereIn(box, req.user.id) }));
   } catch (error) {
     sendError(res, error, 'pulse_suggest');
   }
@@ -982,7 +1013,7 @@ router.post('/map/ask', searchLimiter, async (req, res) => {
     if (box.south >= box.north || box.west >= box.east) {
       return res.status(400).json({ error: 'Send a map area with south < north and west < east.', code: 'SEARCH_INVALID' });
     }
-    res.json(await mapAsk.askMapEnhanced(req.user, { q, box, time }));
+    res.json(await mapAsk.askMapEnhanced(req.user, { q, box, time, center: await hereIn(box, req.user.id) }));
   } catch (error) {
     sendError(res, error, 'map_ask');
   }

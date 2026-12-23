@@ -49,6 +49,16 @@ async function* build({ work }) {
   }
   log(`${COUNTY}: ${dwellings.size} parcels with a building card in the county's buildings layer`);
   const entry = await countyParcels(work, FIPS);
+  // The state's class for a farm, a church or a shop doesn't say a home is there. Where the Assessor's cards for it have bedrooms, one is, of a kind the class doesn't say.
+  const ids = new Set(entry.records.map(({ id }) => id));
+  let found = 0;
+  for (const record of entry.records) {
+    const id = record.id.replace(/^pp:(other|parcel):/, 'pp:property:');
+    if (ids.has(id) || !dwellings.get(key(record.facts.parcel_number))?.some(({ bedrooms }) => bedrooms)) continue;
+    Object.assign(record, { id, kind: 'property', home_type: null });
+    found += 1;
+  }
+  log(`${COUNTY}: ${found} farms and other parcels have a home by the Assessor's building cards`);
   const counts = fillHomes(entry.records, dwellings, { keyOf: (record) => key(record.facts.parcel_number) });
   log(describe(COUNTY, counts));
   yield {

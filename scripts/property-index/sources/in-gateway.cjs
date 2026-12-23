@@ -49,6 +49,9 @@ function useOf(code, unit, built) {
   if (/^40[123]$/.test(code)) return ['building', 'apartment'];
   // A house on leased land (around the lakes) is taxed apart from the land under it.
   if (code === '598') return built ? ['property', 'house'] : ['parcel', null];
+  // A farm's class (100 to 199) doesn't say whether a house stands on it. Where its buildings are worth $20,000 or more, or a lot classed vacant has one that is,
+  // what stands there isn't said.
+  if (/^(1\d\d|50\d)$/.test(code) && built >= 20000) return ['property', null];
   if (/^(50\d|100|300|309|400|409)$/.test(code)) return ['parcel', null];
   return ['other', null];
 }

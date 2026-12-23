@@ -23,13 +23,15 @@ const LAYER = 'https://services1.arcgis.com/vXSRPZbyyOmH9pek/arcgis/rest/service
 const COLUMNS = ['PARCELNUMBER', 'ACCOUNTNUMBER', 'ACCOUNTTYPE', 'ZONING', 'ACTUALYEARBUILT', 'ARCHITECTURESTYLE', 'BATHS', 'BEDROOMS', 'FINALACTUALVALUE', 'IMPROVEMENTSACTUAL', 'LANDACTUAL', 'LEGALSUMMARY', 'LIVINGAREA', 'PARCELSIZE', 'PARCELSIZEUNITOFMEASURE', 'PLATTEDSUBDIVISION', 'PROPERTYUSE', 'ROOFCOVER', 'SALEDOCUMENTTYPE', 'SALEDATE', 'SALEPRICE', 'STORIES', 'SUBAREA_BSMTFN', 'SUBAREA_GARATT', 'SUBAREA_GARDET', 'TAXYEAR', 'UNITS', 'GIS_ACRES', 'SITUS_ADDRESS_NUMBER', 'SITUS_ADDRESS_NUMBER_SUFFIX', 'SITUS_STREET_PREDIRECTIONAL', 'SITUS_STREET_PRETYPE', 'SITUS_STREET_NAME', 'SITUS_STREET_POSTTYPE', 'SITUS_STREET_POSTDIRECTIONAL', 'SITUS_UNIT_TYPE', 'SITUS_UNIT_IDENTIFIER', 'PLATTEDLOT'];
 
 // The Assessor's property use words.
-function useOf(use, unit) {
+function useOf(use, unit, bedrooms) {
   const u = String(use || '').replace(/\s+/g, ' ').trim().toUpperCase();
-  if (u === 'RESIDENTIAL SINGLE FAMILY') return unit ? ['unit', 'condo'] : ['property', 'house'];
+  if (u === 'RESIDENTIAL SINGLE FAMILY' || u === 'RESIDENTIAL SINGLE FAMILY W / AG') return unit ? ['unit', 'condo'] : ['property', 'house'];
   if (u === 'RESIDENTIAL TOWNHOUSE') return unit ? ['unit', 'condo'] : ['property', 'townhouse'];
   if (u === 'RESIDENTIAL CONDOMINIUM') return unit ? ['unit', 'condo'] : ['property', 'townhouse'];
   if (u === 'RESIDENTIAL DUPLEX TRIPLEX') return ['building', 'multi_unit'];
   if (/^APARTMENT /.test(u)) return ['building', 'apartment'];
+  // Bedrooms in a building with a value, on a farm, over a shop or at a church: a home, of a kind the use doesn't say.
+  if (bedrooms) return [unit ? 'unit' : 'property', null];
   if (u === 'RESIDENTIAL LAND' || u === 'COMMON AREA RESIDENTIAL') return ['parcel', null];
   return ['other', null];
 }
@@ -46,7 +48,7 @@ function fromRow(row) {
   const address = /^\d+$/.test(number) && name ? streetParts({ number, numberSuffix: word(row.SITUS_ADDRESS_NUMBER_SUFFIX) || '', pre: word(row.SITUS_STREET_PREDIRECTIONAL) || '', name, suffix: word(row.SITUS_STREET_POSTTYPE) || '', post: word(row.SITUS_STREET_POSTDIRECTIONAL) || '', unit }) : null;
   const parcel = word(row.ACCOUNTNUMBER) || word(row.PARCELNUMBER);
   if (!address || !parcel) return null;
-  const [kind, homeType] = useOf(row.PROPERTYUSE, address.unit);
+  const [kind, homeType] = useOf(row.PROPERTYUSE, address.unit, positive(row.IMPROVEMENTSACTUAL) && positive(row.BEDROOMS));
   const facts = { parcel_number: word(row.PARCELNUMBER) || parcel, county: COUNTY, fips: FIPS };
   const home = kind === 'property' || kind === 'unit';
   put(facts, 'address_on_record', onRecord([number, word(row.SITUS_ADDRESS_NUMBER_SUFFIX), row.SITUS_STREET_PREDIRECTIONAL, name, row.SITUS_STREET_POSTTYPE, row.SITUS_STREET_POSTDIRECTIONAL].map(word).filter(Boolean).join(' '), [word(row.SITUS_UNIT_TYPE), unit].filter(Boolean).join(' ')));

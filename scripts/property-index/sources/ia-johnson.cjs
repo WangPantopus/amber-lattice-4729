@@ -18,15 +18,17 @@ module.exports = oneLayer({
   record: (row, { today }) => {
     // The assessors' classes: R residential, A farm and AD the dwelling on it, M several homes, C commercial.
     const use = word(row.PropClass) || '';
-    const homes = Number(row.DwellCount) || 0;
+    const homes = Number(row.DwellCount) || (row.DwellValue_Full > 0 ? 1 : 0);
     const kind = (unit) => {
       if (/^R$|\bAD\b/.test(use) && homes) return unit ? ['unit', 'condo'] : ['property', 'house'];
       if (/^M$|, M$/.test(use)) return ['building', homes > 4 ? 'apartment' : 'multi_unit'];
-      return !homes && !(row.BldgValue_Full > 0) && /^[RA]$/.test(use) ? ['parcel', null] : ['other', null];
+      // Homes with a shop ("C, R"), and a farm with a building worth $20,000 or more: what stands there isn't said.
+      if (homes || (use === 'A' && row.BldgValue_Full >= 20000)) return [/^[CI],/.test(use) ? 'building' : 'property', null];
+      return !(row.BldgValue_Full > 0) && /^[RA]$/.test(use) ? ['parcel', null] : ['other', null];
     };
     const [what] = kind();
     return homeRecord({
-      fips: FIPS, county: COUNTY, number: row.PPN, line: [row.HouseNumber, row.PreDirection, row.Street, row.StreetSuffix, row.PostDirection].map(word).filter(Boolean).join(' '), unit: word(row.AptUnit)?.replace(/^#/, ''), city: row.City, zip: row.ZipCode, kind, words: { property: 'Residential', building: 'Several homes', parcel: 'Vacant land' }[what], code: use,
+      fips: FIPS, county: COUNTY, number: row.PPN, line: [row.HouseNumber, row.PreDirection, row.Street, row.StreetSuffix, row.PostDirection].map(word).filter(Boolean).join(' '), unit: word(row.AptUnit)?.replace(/^#/, ''), city: row.City, zip: row.ZipCode, kind, words: { property: use === 'A' ? 'Agricultural' : 'Residential', building: /^[CI],/.test(use) ? 'Homes with a business' : 'Several homes', parcel: 'Vacant land' }[what], code: use,
       market: row.TotalValue_Full, land: row.LandValue_Full, building: (Number(row.DwellValue_Full) || 0) + (Number(row.BldgValue_Full) || 0), valueYear: row.Year, acres: row.Acres_Net,
     }, today);
   },

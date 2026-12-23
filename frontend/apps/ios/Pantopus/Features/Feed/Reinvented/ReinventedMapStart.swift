@@ -42,6 +42,9 @@ struct ReinventedMapOpening {
     var flown = false
     /// Location was not allowed when it opened, and the map has not been taken to the person since.
     var withoutLocation = false
+    /// The flight out takes the person to another place (`fly`): the list there starts at its top, not at the row that was
+    /// first on the screen. That one stays for a move by their own hand (2026-12-22).
+    var fresh = false
 }
 
 /// The Home, or the limit, whichever comes first: the one who waits is answered once.

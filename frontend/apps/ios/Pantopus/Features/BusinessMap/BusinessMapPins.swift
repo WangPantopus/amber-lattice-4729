@@ -88,7 +88,7 @@ struct BusinessMapListingPin: View {
         }
         .shadow(color: .black.opacity(chosen ? 0 : 0.3), radius: 2, y: 1)
         .overlay(alignment: .leading) {
-            if showsName || chosen {
+            if showsName || chosen, !listing.name.isEmpty {
                 Text(listing.name)
                     .font(.system(size: 12, weight: .semibold))
                     .foregroundStyle(Theme.Color.appText)

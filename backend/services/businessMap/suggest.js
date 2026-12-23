@@ -1,90 +1,41 @@
 'use strict';
 
 /**
- * Instant typeahead & expanded search for the Business Map, Discover Businesses, Order/Book/Shop,
- * and Universal Search (`GET /api/businesses/suggest`, plus fallback expansion for `GET /api/businesses/search`).
+ * Suggestions while somebody types (`GET /api/businesses/suggest`: the Business Map, Discover Businesses, Order, book &
+ * shop, Universal Search and Pulse), and every listing that answers what was typed, best first, for Universal Search
+ * (`GET /api/businesses/discover`).
  *
- * Runs independent sources in parallel under a tight deadline:
- *   1. Published Pantopus business accounts (Postgres — text-filtered in SQL before any distance cap).
- *   2. National business catalog (`catalog.sqlite` via `places_fts` prefix='2', expanding nearby → town → state,
- *      plus a bounded local fuzzy/typo scan when FTS5 finds few local hits).
- *   3. Read-time OSM commercial storefront fallback (`venues.bin`, 100 ms fail-open, deduped).
- *   4. Category / group hints (instant in-memory prefix + synonym match).
- *   5. Optional street addresses, cities & ZIPs (`geoProvider.autocomplete`, cached via `geoCache`).
+ * Asked at the same time, each with its own deadline:
+ *   1. Businesses on Pantopus by name, kind, what they sell and description (businessDiscovery/textSearch.js).
+ *   2. The nearest listings, however far: the catalog's with what was corrected and added since, and the OpenStreetMap
+ *      storefronts it doesn't have (reads.js, listingsMatching).
+ *   3. Kinds of business, from memory.
+ *   4. Addresses, towns and ZIPs when asked for (`geoProvider.autocomplete`, cached via `geoCache`).
+ * With few businesses found, or none by the words as they are, the words are read again as somebody may have mistyped them.
  *
- * Privacy invariants (CONTRACT.md §4):
- *   - Never returns `is_individual`, registry-only (unless pinned from a public permit), closed, non-commercial,
- *     or suppressed listings.
- *   - Home-like catalog listings (`serves_area: true`) and private-address Pantopus businesses never
- *     expose a street address or exact pin (`lat: null, lng: null, distance_m: null` for home-like listings).
- *   - Never exposes registry phones, owner names, or emails.
+ * Privacy (CONTRACT.md §4): a listing that serves an area from a home and a Pantopus business that keeps its address
+ * private come without a street and a point; individuals, closed and hidden listings, registry phones, owners and emails
+ * never come at all.
  */
 
-const supabaseAdmin = require('../../config/supabaseAdmin');
 const logger = require('../../utils/logger');
 const { geoCache } = require('../../utils/geoCache');
-const { ilikeContains } = require('../../utils/escapeIlike');
-const parsePostGISPoint = require('../../utils/parsePostGISPoint');
-const { namesAgree } = require('../../utils/businessTieRule');
-const { PANTOPUS_VERIFIED_STATUSES, HIDDEN_ADDRESS_TYPES } = require('../../utils/businessConstants');
-const catalog = require('../businessCatalog');
+const { PANTOPUS_VERIFIED_STATUSES } = require('../../utils/businessConstants');
 const { fold } = require('../businessCatalog/format');
 const businessGroups = require('../businessCatalog/groups');
+const { businessesByText } = require('../businessDiscovery/textSearch');
 const geoProvider = require('../geo');
-const exclusions = require('./exclusions');
-const osmFallback = require('./osmFallback');
-const { submissionToCatalogPlace } = require('./submissions');
-const { openState } = require('./hours');
+const { sameBusiness, besides, shown } = require('./closest');
+const reads = require('./reads');
+const searchWords = require('./searchWords');
 
 const MAX_LIMIT = 15;
 const DEFAULT_LIMIT = 10;
-const DEDUPE_METERS = 120;
-const FUZZY_MAX_SCAN = 4500;
-const FUZZY_RADIUS_M = 16000; // ~10 mi around focus point for typo fallback
-
-/** Common search synonyms (bidirectional single/multi-word expansions for catalog FTS & category hints). */
-const SYNONYMS = {
-  coffee: ['cafe', 'espresso', 'roaster'],
-  cafe: ['coffee'],
-  bbq: ['barbecue'],
-  barbecue: ['bbq'],
-  vet: ['veterinarian', 'veterinary', 'animal hospital'],
-  veterinarian: ['vet'],
-  dentist: ['dental'],
-  dental: ['dentist'],
-  doctor: ['clinic', 'medical', 'physician'],
-  doc: ['doctor', 'clinic'],
-  mechanic: ['auto repair', 'car repair'],
-  haircut: ['barber', 'hair salon', 'salon'],
-  barber: ['haircut', 'hair salon'],
-  salon: ['hair', 'beauty'],
-  grocery: ['groceries', 'supermarket', 'market'],
-  groceries: ['grocery', 'supermarket'],
-  gym: ['fitness'],
-  fitness: ['gym'],
-  pizza: ['pizzeria'],
-  pub: ['bar', 'tavern', 'brewery'],
-  bar: ['pub', 'brewery', 'tavern'],
-  plumber: ['plumbing'],
-  plumbing: ['plumber'],
-  electrician: ['electrical'],
-  electrical: ['electrician'],
-  roofer: ['roofing'],
-  roofing: ['roofer'],
-  cleaner: ['cleaning', 'maid'],
-  cleaning: ['cleaner', 'janitorial'],
-  mover: ['moving'],
-  moving: ['mover'],
-  handyman: ['home repair'],
-  daycare: ['childcare', 'preschool'],
-  childcare: ['daycare', 'preschool'],
-  bakery: ['baker', 'pastry'],
-  pet: ['pets', 'grooming', 'veterinarian'],
-  sushi: ['japanese'],
-  tacos: ['mexican', 'taqueria'],
-  burger: ['burgers'],
-  burgers: ['burger'],
-};
+// Fewer businesses than this, and the words are read again.
+const FEW = 4;
+// A street further than this is not what somebody typing a business or a town means; a town they typed whole is, this far.
+const STREET_FAR_M = 150_000;
+const TOWN_FAR_M = 400_000;
 
 /** Popular searchable categories surfaced as quick `kind: 'category'` suggestions. */
 const CATEGORY_HINTS = [
@@ -122,124 +73,61 @@ function inView(lat, lng, view) {
     && lat >= view.south && lat <= view.north && lng >= view.west && lng <= view.east;
 }
 
-/**
- * Split glued letter/digit tokens ("feast316" -> "feast 316") and return up to 3 folded query variants
- * (original folded, split letter-digit if different, and primary synonym if single-word).
- */
-function queryVariants(raw) {
-  const base = fold(raw);
-  if (!base) return [];
-  const out = [base];
-  const split = base
-    .replace(/([a-z])(\d)/g, '$1 $2')
-    .replace(/(\d)([a-z])/g, '$1 $2')
-    .replace(/\s+/g, ' ')
-    .trim();
-  if (split && split !== base) out.push(split);
-  const words = base.split(' ').filter(Boolean);
-  if (words.length === 1 && SYNONYMS[words[0]]) {
-    out.push(SYNONYMS[words[0]][0]);
-  }
-  return out;
+/** The typed text as the scoring takes it. */
+function readTyped(raw, { typing = false } = {}) {
+  const text = searchWords.readQuery(raw);
+  return {
+    text,
+    compact: text.replace(/ /g, ''),
+    words: text.split(' ').filter(Boolean),
+    terms: searchWords.readTerms(raw, { typing }),
+    // "pizza" asks for every pizza place, not for the ones that begin with the word.
+    kind: searchWords.namesAKind(raw, { typing }),
+  };
 }
 
-/** True when the typed text strongly looks like a street address ("316 NE Dallas") or US ZIP ("98607"). */
-function looksLikeAddressOrZip(raw) {
-  const trimmed = String(raw || '').trim();
-  if (/^\d{5}(-\d{4})?$/.test(trimmed)) return true;
-  if (/^\d{1,6}\s+[A-Za-z0-9]/.test(trimmed)) return true;
-  return /\b(st|street|ave|avenue|rd|road|blvd|boulevard|dr|drive|ln|lane|ct|court|way|pkwy|parkway|cir|circle|pl|place|hwy|highway)\b/i.test(trimmed)
-    && /\d/.test(trimmed);
+/** How well a business answers what was typed: 100 when it is its name, 0 when nothing of it is there. */
+function textScore({ name, brand = null, kinds = [], town = null }, typed) {
+  const said = fold(name);
+  if (!said || !typed.text) return 0;
+  if (said === typed.text) return 100;
+  if (said.startsWith(typed.text)) return typed.kind ? 78 : 88;
+  if (typed.compact.length >= 3 && said.replace(/ /g, '').startsWith(typed.compact)) return typed.kind ? 76 : 84;
+  const inName = ` ${said} `;
+  const own = typed.terms.map((term) => term.own);
+  if (searchWords.holds(inName, own)) return 72;
+  if (typed.words.every((word) => word.length >= 3 && said.includes(word))) return 58;
+  const forms = typed.terms.map((term) => term.forms);
+  const about = searchWords.hayOf(name, brand, ...kinds);
+  if (searchWords.holds(about, own)) return typed.kind ? 68 : 56;
+  if (searchWords.holds(about, forms)) return typed.kind ? 64 : 48;
+  const there = `${about}${searchWords.hayOf(town)}`;
+  if (searchWords.holds(there, own)) return 56;
+  return searchWords.holds(there, forms) ? 46 : 0;
 }
 
-/** Bounded Damerau-Levenshtein distance (returns maxDist + 1 early if exceeded). */
-function editDistanceBounded(a, b, maxDist = 2) {
-  const m = a.length;
-  const n = b.length;
-  if (Math.abs(m - n) > maxDist) return maxDist + 1;
-  if (a === b) return 0;
-  let prev2 = new Array(n + 1).fill(0);
-  let prev = Array.from({ length: n + 1 }, (_, j) => j);
-  let curr = new Array(n + 1).fill(0);
-  for (let i = 1; i <= m; i += 1) {
-    curr[0] = i;
-    let rowMin = i;
-    for (let j = 1; j <= n; j += 1) {
-      const cost = a[i - 1] === b[j - 1] ? 0 : 1;
-      let val = Math.min(prev[j] + 1, curr[j - 1] + 1, prev[j - 1] + cost);
-      if (i > 1 && j > 1 && a[i - 1] === b[j - 2] && a[i - 2] === b[j - 1]) {
-        val = Math.min(val, prev2[j - 2] + 1);
-      }
-      curr[j] = val;
-      if (val < rowMin) rowMin = val;
-    }
-    if (rowMin > maxDist) return maxDist + 1;
-    [prev2, prev, curr] = [prev, curr, prev2];
-  }
-  return prev[n];
+/** The words, how near it is, and a little for being in view, on Pantopus and well attested. */
+function scoreOf(textPoints, { distanceM, insideView = false, onPantopus = false, verified = false, confidence = 0.5 }) {
+  const km = Number.isFinite(distanceM) ? distanceM / 1000 : 120;
+  return textPoints + 42 / (1 + km / 5) + (insideView ? 8 : 0) + (onPantopus ? (verified ? 18 : 12) : 0)
+    + Math.min(4, Math.max(0, (Number(confidence) || 0.5) * 4));
 }
 
-/** Match quality score (0..100) for a business name/brand/category against folded query words. */
-function textScore(name, brand, category, queryFold, queryWords, { fuzzy = false } = {}) {
-  const n = fold(name);
-  if (!n) return 0;
-  if (n === queryFold) return 100;
-  if (n.startsWith(queryFold)) return 88;
-  const nNoSpace = n.replace(/\s+/g, '');
-  const qNoSpace = queryFold.replace(/\s+/g, '');
-  if (qNoSpace.length >= 3 && nNoSpace.startsWith(qNoSpace)) return 84;
-  const padded = ` ${n} `;
-  if (queryWords.every((w) => padded.includes(` ${w}`))) return 72;
-  if (queryWords.every((w) => n.includes(w))) return 58;
-  const extra = ` ${fold([brand, category].filter(Boolean).join(' '))} `;
-  if (queryWords.every((w) => extra.includes(` ${w}`))) return 46;
-  if (fuzzy && queryWords.length >= 1) {
-    const nameTokens = n.split(' ').filter(Boolean);
-    const allClose = queryWords.every((qw) => {
-      if (qw.length < 4) return padded.includes(` ${qw}`);
-      const maxD = qw.length >= 6 ? 2 : 1;
-      return nameTokens.some((tok) => {
-        if (tok.startsWith(qw)) return true;
-        const prefix = tok.slice(0, Math.min(tok.length, qw.length + 1));
-        return editDistanceBounded(qw, prefix, maxD) <= maxD;
-      });
-    });
-    if (allClose) return 38;
-  }
-  return 0;
-}
-
-/** Distance + viewport + Pantopus lift composite ranking score. */
-function compositeRank({ textPts, distanceM, insideView, onPantopus, verified, confidence }) {
-  const distKm = Number.isFinite(distanceM) ? distanceM / 1000 : 120;
-  const distPts = 42 / (1 + distKm / 5);
-  const viewPts = insideView ? 8 : 0;
-  const pantopusPts = onPantopus ? (verified ? 18 : 12) : 0;
-  const confPts = Math.min(4, Math.max(0, (Number(confidence) || 0.5) * 4));
-  return textPts + distPts + viewPts + pantopusPts + confPts;
-}
-
-function formatSubtitle(parts) {
-  return parts.filter((p) => typeof p === 'string' && p.trim().length > 0).join(' · ') || null;
-}
-
-function formatAddressLine(street, city, state) {
-  const loc = [city, state].filter(Boolean).join(', ');
-  return [street, loc].filter(Boolean).join(', ') || null;
-}
+const joined = (parts, by) => parts.filter((part) => typeof part === 'string' && part.trim()).join(by) || null;
+const addressLine = (street, city, state) => joined([street, joined([city, state], ', ')], ', ');
 
 /** Match category hints for instant category pills/rows. */
 function matchCategoryHints(rawQuery, wantedGroups) {
   const q = fold(rawQuery);
   if (!q || q.length < 2) return [];
-  const words = q.split(' ').filter(Boolean);
+  // "pizzas" and "bakeries" are pizza and bakery here.
+  const said = searchWords.oneAndMany(q);
   const out = [];
   for (const hint of CATEGORY_HINTS) {
     if (wantedGroups && !wantedGroups.includes(hint.group)) continue;
-    const matched = hint.keywords.some((kw) => kw.startsWith(q) || words.every((w) => kw.includes(w)))
-      || fold(hint.label).startsWith(q);
-    if (!matched) continue;
-    const exact = hint.keywords.includes(q) || fold(hint.label) === q;
+    const label = fold(hint.label);
+    const exact = said.some((one) => hint.keywords.includes(one) || label === one);
+    if (!exact && !said.some((one) => [...hint.keywords, label].some((known) => ` ${known}`.includes(` ${one}`)))) continue;
     out.push({
       id: `category:${hint.key}`,
       kind: 'category',
@@ -266,374 +154,154 @@ function matchCategoryHints(rawQuery, wantedGroups) {
   return out.slice(0, 2);
 }
 
-/**
- * Search published Pantopus business accounts directly in Postgres by text (never truncated by a
- * pre-text distance cap) and enrich with primary location & verification metadata.
- */
-async function searchPantopusSuggestions({
-  q, center, view, groups, verified, limit = 8,
-}) {
-  const trimmed = String(q || '').trim();
-  if (trimmed.length < 2) return [];
-  const variants = queryVariants(trimmed);
-  const primaryWord = (variants[0] || trimmed.toLowerCase()).split(' ').filter(Boolean)[0] || trimmed;
-  const fullTerm = ilikeContains(trimmed);
-  const wordTerm = ilikeContains(primaryWord);
+// The least a row counts for by how the database found it, whatever the name says.
+const FOUND_BY = { name: 58, item: 50, kind: 46, typo: 38, about: 34, town: 20 };
 
-  try {
-    const { data: users, error: userErr } = await supabaseAdmin
-      .from('User')
-      .select('id, username, name, profile_picture_url, city, state, average_rating, review_count')
-      .eq('account_type', 'business')
-      .or(`name.ilike.${fullTerm},username.ilike.${fullTerm},name.ilike.${wordTerm},username.ilike.${wordTerm}`)
-      .limit(80);
-    if (userErr || !users || !users.length) return [];
-
-    const ids = users.map((u) => u.id);
-    const [{ data: profiles }, { data: locations }] = await Promise.all([
-      supabaseAdmin
-        .from('BusinessProfile')
-        .select('business_user_id, categories, description, business_type, verification_status, is_published')
-        .in('business_user_id', ids)
-        .eq('is_published', true),
-      supabaseAdmin
-        .from('BusinessLocation')
-        .select('business_user_id, address, city, state, location, display_location, location_type, show_exact_location')
-        .in('business_user_id', ids)
-        .eq('is_active', true)
-        .eq('is_primary', true),
-    ]);
-
-    const profileMap = new Map((profiles || []).map((p) => [p.business_user_id, p]));
-    const locMap = new Map((locations || []).map((l) => [l.business_user_id, l]));
-    const qFold = variants[0];
-    const qWords = qFold.split(' ').filter(Boolean);
-
-    const out = [];
-    for (const u of users) {
-      const p = profileMap.get(u.id);
-      if (!p) continue;
-      const isVerified = PANTOPUS_VERIFIED_STATUSES.has(p.verification_status);
-      if (verified && !isVerified) continue;
-      const group = businessGroups.groupOf(p.categories) || 'other';
-      if (groups && !groups.includes(group)) continue;
-
-      const loc = locMap.get(u.id);
-      const addressPrivate = Boolean(loc && HIDDEN_ADDRESS_TYPES.has(loc.location_type) && loc.show_exact_location !== true);
-      const rawPt = loc ? parsePostGISPoint(addressPrivate ? (loc.display_location || loc.location) : loc.location) : null;
-      const lat = rawPt?.latitude ?? null;
-      const lng = rawPt?.longitude ?? null;
-      const dist = center && lat != null && lng != null ? metres(center.lat, center.lng, lat, lng) : null;
-      // Round private business distances to 100 m (matches find_businesses_nearby privacy invariant).
-      const safeDist = dist != null && addressPrivate ? Math.round(dist / 100) * 100 : dist;
-
-      const catLabel = Array.isArray(p.categories) && p.categories.length ? p.categories[0] : null;
-      const tScore = textScore(u.name, u.username, [catLabel, p.description].filter(Boolean).join(' '), qFold, qWords, { fuzzy: true });
-      if (tScore <= 0) continue;
-
-      const street = addressPrivate ? null : (loc?.address || null);
-      const city = loc?.city || u.city || null;
-      const state = loc?.state || u.state || null;
-
-      out.push({
-        id: `business:${u.id}`,
-        kind: 'business',
-        title: u.name || u.username,
-        subtitle: formatAddressLine(street, city, state) || formatSubtitle([catLabel, 'On Pantopus']),
-        category: catLabel,
-        group,
-        lat: addressPrivate ? null : lat,
-        lng: addressPrivate ? null : lng,
-        distance_m: safeDist,
-        serves_area: addressPrivate,
-        open_now: null,
-        on_pantopus: true,
-        verified: isVerified,
-        business_user_id: u.id,
-        username: u.username || null,
-        listing_id: null,
-        place_id: null,
-        _score: compositeRank({
-          textPts: tScore,
-          distanceM: safeDist,
-          insideView: inView(lat, lng, view),
-          onPantopus: true,
-          verified: isVerified,
-          confidence: 0.95,
-        }),
-      });
-    }
-
-    out.sort((a, b) => b._score - a._score);
-    return out.slice(0, limit);
-  } catch (err) {
-    logger.warn('business_map.suggest_pantopus_failed', { error: err.message });
-    return [];
-  }
-}
-
-/** Bounded local fuzzy scan around `center` when exact FTS5 yields too few local hits (handles typos). */
-function fuzzyNearbyCatalog(rawQuery, center, { groups, ex, limit = 8 }) {
-  const map = catalog.mapHandle();
-  if (!map || !center) return [];
-  const qFold = fold(rawQuery);
-  const qWords = qFold.split(' ').filter(Boolean);
-  if (!qWords.length || qWords.every((w) => w.length < 4)) return [];
-
-  const dLat = FUZZY_RADIUS_M / 111320;
-  const dLng = FUZZY_RADIUS_M / (111320 * Math.max(0.1, Math.cos((center.lat * Math.PI) / 180)));
-  const box = catalog.viewOf({
-    south: center.lat - dLat,
-    north: center.lat + dLat,
-    west: center.lng - dLng,
-    east: center.lng + dLng,
-  });
-  if (!box) return [];
-
-  // Tight cap: never scan huge metro cores synchronously for typos.
-  const { rows } = catalog.listRows(map.handle, box, { stems: [], groups, most: FUZZY_MAX_SCAN });
-  const scored = [];
-  for (const { row: rawRow, group } of rows) {
-    if (exclusions.hides(ex, rawRow.pantopus_id)) continue;
-    const ov = ex.overrides?.get(rawRow.pantopus_id);
-    const row = ov ? exclusions.applyOverrideToRow(rawRow, ov) : rawRow;
-    const tScore = textScore(row.name, row.brand, row.category, qFold, qWords, { fuzzy: true });
-    if (tScore <= 0) continue;
-    const servesArea = row.is_home_like === 1;
-    const dist = servesArea ? null : metres(center.lat, center.lng, row.lat, row.lng);
-    scored.push({
-      place: {
-        pantopus_id: row.pantopus_id,
-        name: row.name,
-        brand: row.brand || null,
-        category: row.category || null,
-        street: null,
-        city: row.city || null,
-        state: null,
-        lat: row.lat,
-        lng: row.lng,
-        home_like: servesArea,
-        hours: row.hours_json ? (() => { try { return JSON.parse(row.hours_json); } catch { return null; } })() : null,
-        confidence: row.confidence ?? 0.5,
-        open_status: 'open',
-        on_map: true,
-      },
+/** The businesses on Pantopus that hold what was typed. */
+async function pantopusSuggestions({ q, typed, center, view, groups, openNow, verified, loose, limit = 8 }) {
+  const rows = await businessesByText({ q, center, typing: true, loose, limit: groups || openNow || verified ? 120 : 40 });
+  const out = [];
+  for (const row of rows) {
+    const isVerified = PANTOPUS_VERIFIED_STATUSES.has(row.verification_status);
+    if (verified && !isVerified) continue;
+    const kinds = row.categories || [];
+    const group = businessGroups.groupOf(kinds) || 'other';
+    if (groups && !groups.includes(group)) continue;
+    if (openNow && row.is_open_now !== true) continue;
+    const text = Math.max(textScore({ name: row.name, brand: row.username, kinds, town: row.primary_city }, typed),
+      FOUND_BY[row.matched_by] || 0);
+    out.push({
+      id: `business:${row.business_user_id}`,
+      kind: 'business',
+      title: row.name || row.username,
+      subtitle: addressLine(row.primary_address, row.primary_city, row.primary_state) || joined([kinds[0], 'On Pantopus'], ' · '),
+      category: kinds[0] || null,
       group,
-      tScore,
-      dist,
+      lat: row.shown_lat ?? null,
+      lng: row.shown_lng ?? null,
+      distance_m: row.distance_meters ?? null,
+      serves_area: row.address_private === true,
+      open_now: row.is_open_now ?? null,
+      on_pantopus: true,
+      verified: isVerified,
+      business_user_id: row.business_user_id,
+      username: row.username || null,
+      listing_id: null,
+      place_id: null,
+      _place: { name: row.name || row.username, lat: row.shown_lat ?? null, lng: row.shown_lng ?? null, city: row.primary_city,
+        far: row.distance_meters ?? null, hidden: !row.primary_address },
+      _score: scoreOf(text, { distanceM: row.distance_meters, insideView: inView(row.shown_lat, row.shown_lng, view),
+        onPantopus: true, verified: isVerified, confidence: 0.95 }),
     });
   }
-  scored.sort((a, b) => b.tScore - a.tScore || (a.dist ?? Infinity) - (b.dist ?? Infinity));
-  return scored.slice(0, limit);
+  return out.sort((a, b) => b._score - a._score).slice(0, limit);
+}
+
+// A listing found by what a name may have been meant as ("Barger", barber) comes after the ones that have the name, in
+// the catalog or (listingSuggestions' rows, `_respelled`) on Pantopus.
+const GUESS_BEHIND = 55;
+
+/**
+ * Listings (reads.js, listingsMatching) best first: [{ listing, score }]. `readings`: the words as typed and, when others
+ * were read into them, those: a name typed right stays beside what a mistyped one would mean.
+ */
+function bestFirst(listings, { readings, view = null }) {
+  // A home-like listing's distance is from its ZIP's middle: for the order only, and nobody is told.
+  return listings.map((l) => ({
+    listing: l,
+    score: scoreOf(Math.max(...readings.map((typed) => textScore({ name: l.name, brand: l.brand, kinds: [l.category],
+      town: l.city }, typed) || 0)) || 38,
+    { distanceM: l.rank_m, insideView: inView(l.lat, l.lng, view), confidence: l.confidence }) - (l.guess ? GUESS_BEHIND : 0),
+  })).sort((a, b) => b.score - a.score);
+}
+
+/** A listing as a suggestion. */
+const listingSuggestion = ({ listing: l, score }) => ({
+  id: `listing:${l.id}`,
+  kind: 'listing',
+  title: l.name,
+  subtitle: l.serves_area ? `Serves ${joined([l.city, l.state], ', ') || 'this area'}`
+    : addressLine(l.street, l.city, l.state) || l.category,
+  category: l.category,
+  group: l.group,
+  lat: l.lat,
+  lng: l.lng,
+  distance_m: l.distance_m,
+  serves_area: l.serves_area,
+  open_now: l.open_now,
+  on_pantopus: false,
+  verified: false,
+  business_user_id: null,
+  username: null,
+  listing_id: l.id,
+  place_id: null,
+  _place: { name: l.name, lat: l.lat, lng: l.lng, city: l.city, far: l.rank_m, hidden: l.serves_area },
+  _respelled: Boolean(l.respelled && !l.guess),
+  _score: score,
+});
+
+/** The listings, and the words that found them when it wasn't the typed ones. */
+async function listingSuggestions({ q, center, view, groups, openNow, patient, now, limit }) {
+  const found = await reads.listingsMatching({ q, center, groups, openNow, typing: true, loose: true, want: 30, patient, now });
+  const reread = found.q === q ? null : readTyped(found.q, { typing: true });
+  const readings = [...new Set([q, found.meant])].map((text) => readTyped(text, { typing: true }));
+  const rows = bestFirst(found.listings, { readings, view }).slice(0, limit).map(listingSuggestion);
+  return { rows, reread };
 }
 
 /**
- * Search `catalog.sqlite` via `places_fts` (progressive nearby → town → state → nationwide),
- * with exclusions, overrides, privacy rules, variant expansion, and local typo fallback.
+ * Every listing that answers what was typed, best first, as the search has them (CONTRACT.md §7): Universal Search's
+ * (GET /api/businesses/discover). `businesses`: the ones on Pantopus found by the same words (find_businesses_by_text),
+ * whose own listing isn't shown beside them.
  */
-async function searchCatalogSuggestions({
-  q, center, view, groups, openNow, onPantopus, verified, ex, now = new Date(), limit = 15,
-}) {
-  if (onPantopus || verified || !catalog.status().available) return [];
-  const variants = queryVariants(q);
-  if (!variants.length) return [];
-
-  const qFold = variants[0];
-  const qWords = qFold.split(' ').filter(Boolean);
-  const seen = new Set();
-  const candidates = [];
-
-  // Primary FTS5 query (+ variant if glued digits or synonym).
-  const searches = variants.slice(0, 2).map((variant) => catalog.search({
-    q: variant,
-    lat: center?.lat ?? null,
-    lng: center?.lng ?? null,
-    limit: Math.max(20, limit * 2),
-    placeOnly: true,
-  }).catch(() => []));
-  const batches = await Promise.all(searches);
-
-  // What the catalog's own words can't find: approved suggestions, and listings an admin renamed.
-  const says = (name) => textScore(name, null, null, qFold, qWords) > 0;
-  batches.push([...(ex.submissions?.values() || [])].filter((sub) => says(sub.name))
-    .map((sub) => ({ ...submissionToCatalogPlace(sub), category_group: sub.category_group })));
-  const renamed = [...(ex.overrides || [])].filter(([, ov]) => ov.name && says(ov.name)).slice(0, 5);
-  batches.push(await Promise.all(renamed.map(([id]) => catalog.byId(id).catch(() => null))));
-
-  for (const list of batches) {
-    for (const place of list) {
-      if (!place || !place.pantopus_id || seen.has(place.pantopus_id)) continue;
-      if (!place.on_map || place.open_status === 'closed') continue;
-      if (exclusions.hides(ex, place.pantopus_id)) continue;
-      const ov = ex.overrides?.get(place.pantopus_id);
-      const eff = ov ? exclusions.applyOverrideToPlace(place, ov) : place;
-      const group = eff.category_group || businessGroups.groupOf([eff.category, ...(eff.categories || [])]);
-      if (!group) continue;
-      if (groups && !groups.includes(group)) continue;
-
-      const servesArea = Boolean(eff.home_like);
-      const open = Array.isArray(eff.hours) && eff.hours.length && Number.isFinite(eff.lat) && Number.isFinite(eff.lng)
-        ? openState(eff.hours, eff.lat, eff.lng, now).open_now
-        : null;
-      if (openNow && open !== true) continue;
-
-      const dist = !servesArea && center && Number.isFinite(eff.lat) && Number.isFinite(eff.lng)
-        ? metres(center.lat, center.lng, eff.lat, eff.lng)
-        : null;
-      const tScore = Math.max(
-        textScore(eff.name, eff.brand, eff.category, qFold, qWords),
-        ...variants.slice(1).map((v) => textScore(eff.name, eff.brand, eff.category, v, v.split(' ').filter(Boolean)) * 0.9),
-      );
-      if (tScore <= 0) continue;
-
-      seen.add(eff.pantopus_id);
-      candidates.push({
-        id: `listing:${eff.pantopus_id}`,
-        kind: 'listing',
-        title: eff.name,
-        subtitle: servesArea
-          ? formatSubtitle([[eff.city, eff.state].filter(Boolean).join(', '), 'Serves this area'])
-          : (formatAddressLine(eff.street, eff.city, eff.state) || eff.category),
-        category: eff.category || null,
-        group,
-        lat: servesArea ? null : (Number.isFinite(eff.lat) ? eff.lat : null),
-        lng: servesArea ? null : (Number.isFinite(eff.lng) ? eff.lng : null),
-        distance_m: dist,
-        serves_area: servesArea,
-        open_now: open,
-        on_pantopus: false,
-        verified: false,
-        business_user_id: null,
-        username: null,
-        city_raw: eff.city || null,
-        listing_id: eff.pantopus_id,
-        place_id: null,
-        _score: compositeRank({
-          textPts: tScore,
-          distanceM: dist,
-          insideView: !servesArea && inView(eff.lat, eff.lng, view),
-          onPantopus: false,
-          verified: false,
-          confidence: eff.confidence,
-        }),
-      });
-    }
-  }
-
-  // Local typo fallback when exact FTS5 returned fewer than 4 close hits.
-  const closeHits = candidates.filter((c) => c.distance_m != null && c.distance_m <= FUZZY_RADIUS_M);
-  if (closeHits.length < 4 && center) {
-    const fuzzyHits = fuzzyNearbyCatalog(q, center, { groups, ex, limit: 6 });
-    for (const { place: eff, group, tScore, dist } of fuzzyHits) {
-      if (seen.has(eff.pantopus_id)) continue;
-      const servesArea = Boolean(eff.home_like);
-      const open = Array.isArray(eff.hours) && eff.hours.length && Number.isFinite(eff.lat) && Number.isFinite(eff.lng)
-        ? openState(eff.hours, eff.lat, eff.lng, now).open_now
-        : null;
-      if (openNow && open !== true) continue;
-      seen.add(eff.pantopus_id);
-      candidates.push({
-        id: `listing:${eff.pantopus_id}`,
-        kind: 'listing',
-        title: eff.name,
-        subtitle: servesArea
-          ? formatSubtitle([eff.city, 'Serves this area'])
-          : formatSubtitle([eff.city, eff.category]),
-        category: eff.category || null,
-        group,
-        lat: servesArea ? null : eff.lat,
-        lng: servesArea ? null : eff.lng,
-        distance_m: dist,
-        serves_area: servesArea,
-        open_now: open,
-        on_pantopus: false,
-        verified: false,
-        business_user_id: null,
-        username: null,
-        city_raw: eff.city || null,
-        listing_id: eff.pantopus_id,
-        place_id: null,
-        _score: compositeRank({
-          textPts: tScore,
-          distanceM: dist,
-          insideView: !servesArea && inView(eff.lat, eff.lng, view),
-          onPantopus: false,
-          verified: false,
-          confidence: eff.confidence,
-        }),
-      });
-    }
-  }
-
-  candidates.sort((a, b) => b._score - a._score);
-  return candidates.slice(0, limit);
+async function listingsFor({ q, center = null, businesses = [], limit = 20, now = new Date() }) {
+  const found = await reads.listingsMatching({ q, center, loose: true, want: Math.max(30, limit), patient: true, now });
+  return bestFirst(besides(found.listings, businesses), { readings: [...new Set([q, found.meant])].map((text) => readTyped(text)) }).slice(0, limit)
+    .map(({ listing }) => shown(listing));
 }
 
-/** Search local OSM commercial storefronts (`venues.bin`, 100 ms fail-open) around `center`. */
-async function searchOsmSuggestions({
-  q, center, view, groups, openNow, onPantopus, verified, ex, now = new Date(),
-}) {
-  if (onPantopus || verified || !center) return [];
-  const dLat = 8000 / 111320;
-  const dLng = 8000 / (111320 * Math.max(0.1, Math.cos((center.lat * Math.PI) / 180)));
-  const searchBox = catalog.viewOf({
-    south: center.lat - dLat,
-    north: center.lat + dLat,
-    west: center.lng - dLng,
-    east: center.lng + dLng,
+/**
+ * Businesses as places to tag, for the place picker (GET /api/geo/places/search): the ones on Pantopus and the listings
+ * that hold the words, each with a point of its own, `withinM` at most from the center. The storefronts only
+ * OpenStreetMap has are left out: the picker's venues are OpenStreetMap's. `complete` is false when some came too late or
+ * couldn't be read.
+ */
+async function placesToTag({ q, center, withinM, limit = 8, waitMs = 1000, now = new Date() }) {
+  const ready = await Promise.all([
+    withDeadline(businessesByText({ q, center, radiusMeters: withinM, typing: true, limit }), waitMs, null, 'pantopus'),
+    withDeadline(reads.listingsMatching({ q, center, typing: true, loose: true, want: 30, now }), waitMs, null, 'listings'),
+  ]);
+  const complete = ready.every(Boolean);
+  const [businesses, found] = [ready[0] || [], ready[1] || { listings: [], meant: q }];
+  const readings = [...new Set([q, found.meant])].map((text) => readTyped(text, { typing: true }));
+  const listings = bestFirst(besides(found.listings, businesses), { readings }).map(({ listing }) => listing)
+    .filter((l) => Number.isFinite(l.lat) && l.rank_m <= withinM && !l.id.startsWith('osm:')).slice(0, limit);
+  const place = ({ id, name, category, group, street, city, state, lat, lng, far }) => ({
+    place_id: id,
+    name,
+    category: category || 'Business',
+    icon: { coffee: 'cafe', food_drink: 'restaurant' }[group] || 'shop',
+    address: street || city || null,
+    full_address: addressLine(street, city, state) || null,
+    center: { lat, lng },
+    kind: 'poi',
+    distance_m: Math.round(far),
   });
-  if (!searchBox) return [];
-  try {
-    const rows = await osmFallback.fallbackListingsForSearch({
-      q,
-      view: searchBox,
-      center,
-      groups,
-      openNow,
-      existingListings: [],
-      pantopusResults: [],
-      ex,
-      now,
-      maxAdd: 8,
-    });
-    const qFold = fold(q);
-    const qWords = qFold.split(' ').filter(Boolean);
-    return rows.map((row) => ({
-      id: `listing:${row.id}`,
-      kind: 'listing',
-      title: row.name,
-      subtitle: formatSubtitle([row.city, row.category]),
-      category: row.category || null,
-      group: row.group,
-      lat: row.serves_area ? null : row.lat,
-      lng: row.serves_area ? null : row.lng,
-      distance_m: row.distance_m,
-      serves_area: Boolean(row.serves_area),
-      open_now: row.open_now,
-      on_pantopus: false,
-      verified: false,
-      business_user_id: null,
-      username: null,
-      city_raw: row.city || null,
-      listing_id: row.id,
-      place_id: null,
-      _score: compositeRank({
-        textPts: Math.max(50, textScore(row.name, null, row.category, qFold, qWords)),
-        distanceM: row.distance_m,
-        insideView: !row.serves_area && inView(row.lat, row.lng, view),
-        onPantopus: false,
-        verified: false,
-        confidence: 0.65,
-      }),
-    }));
-  } catch (err) {
-    logger.warn('business_map.suggest_osm_failed', { error: err.message });
-    return [];
-  }
+  const places = [
+    ...businesses.filter((b) => Number.isFinite(b.shown_lat) && b.primary_address).map((b) => place({
+      id: `business:${b.business_user_id}`, name: b.name || b.username, category: b.categories?.[0], group: businessGroups.groupOf(b.categories || []),
+      street: b.primary_address, city: b.primary_city, state: b.primary_state, lat: b.shown_lat, lng: b.shown_lng, far: b.distance_meters,
+    })),
+    ...listings.map((l) => place({ ...l, id: `cat:${l.id}`, far: l.rank_m })),
+  ];
+  return { places, complete };
 }
 
-/** Cached street address / city / ZIP suggestions via `geoProvider.autocomplete`. */
-async function searchAddressSuggestions({ q, center, limit = 4 }) {
+/**
+ * Cached street address / city / ZIP suggestions via `geoProvider.autocomplete`: the ones that hold the most of what was
+ * typed first, then the nearest. `streets`: what was typed reads as an address. Pulse's places are these too.
+ */
+async function searchAddressSuggestions({ q, center, streets = false, limit = 4 }) {
   const trimmed = String(q || '').trim();
   if (trimmed.length < 3) return [];
   const near = center && Number.isFinite(center.lat) && Number.isFinite(center.lng)
@@ -675,6 +343,7 @@ async function searchAddressSuggestions({ q, center, limit = 4 }) {
 
     const out = [];
     const seen = new Set();
+    const terms = searchWords.termsOf(trimmed, { typing: true });
     for (const s of suggestions) {
       const lat = s.center?.lat;
       const lng = s.center?.lng;
@@ -686,10 +355,9 @@ async function searchAddressSuggestions({ q, center, limit = 4 }) {
       seen.add(key);
       const isAddress = s.kind === 'address';
       const dist = center ? metres(center.lat, center.lng, lat, lng) : null;
-      const titleFold = fold(title);
-      const qFold = fold(trimmed);
-      const exactTitle = titleFold === qFold;
-      const farNoise = !isAddress && !exactTitle && dist != null && dist > 150_000;
+      const exactTitle = fold(title) === fold(trimmed);
+      if (isAddress && !streets && dist != null && dist > STREET_FAR_M) continue;
+      const farNoise = !isAddress && !exactTitle && dist != null && dist > STREET_FAR_M;
       const baseScore = isAddress ? 82 : (farNoise ? 32 : 70);
       out.push({
         id: `${isAddress ? 'address' : 'place'}:${s.suggestion_id || key}`,
@@ -710,49 +378,54 @@ async function searchAddressSuggestions({ q, center, limit = 4 }) {
         listing_id: null,
         place_id: s.suggestion_id || null,
         _score: baseScore,
+        _held: terms.filter((forms) => searchWords.has(searchWords.hayOf(title, s.secondary_text), forms)).length,
+        _town: !isAddress && exactTitle && (dist == null || dist <= TOWN_FAR_M),
       });
-      if (out.length >= limit) break;
     }
-    return out;
+    out.sort((a, b) => b._held - a._held
+      || (streets ? 0 : Number(a.kind === 'address') - Number(b.kind === 'address'))
+      || (a.distance_m ?? 0) - (b.distance_m ?? 0));
+    // The street they mean is around here: the ones like it across the country are not.
+    const here = streets && out[0]?.distance_m != null && out[0].distance_m <= STREET_FAR_M && out[0]._held === terms.length;
+    return (here ? out.filter((row) => row.distance_m <= TOWN_FAR_M) : out).slice(0, limit);
   } catch (err) {
     logger.warn('business_map.suggest_geo_failed', { error: err.message });
     return [];
   }
 }
 
-/** Deduplicate Pantopus + catalog + OSM rows within 120 m when names agree (keeping Pantopus first). */
-function dedupeBusinessSuggestions(items) {
+/** Businesses once each, one on Pantopus before its listings, best first. Two on Pantopus are two, whatever their names. */
+function onceEach(items) {
   const kept = [];
-  for (const item of items) {
-    const dup = kept.some((existing) => {
-      if (existing.listing_id && item.listing_id && existing.listing_id === item.listing_id) return true;
-      if (existing.business_user_id && item.business_user_id && existing.business_user_id === item.business_user_id) return true;
-      if (!namesAgree(existing.title, item.title)) return false;
-      if (existing.lat != null && existing.lng != null && item.lat != null && item.lng != null) {
-        return metres(existing.lat, existing.lng, item.lat, item.lng) <= DEDUPE_METERS;
-      }
-      return existing.serves_area && item.serves_area;
-    });
-    if (!dup) kept.push(item);
+  for (const item of [...items].sort((a, b) => Number(b.on_pantopus) - Number(a.on_pantopus) || b._score - a._score)) {
+    if (!kept.some((other) => other.id === item.id
+      || (!item.on_pantopus && sameBusiness(other._place, item._place)))) kept.push(item);
   }
-  return kept;
+  return kept.sort((a, b) => b._score - a._score);
 }
 
-function stripScore(item) {
-  const { _score, city_raw, ...rest } = item;
+function stripScore({ _score, _place, _held, _town, _respelled, ...rest }) {
   return rest;
 }
 
-function withDeadline(promise, ms, fallback = []) {
+/** The same with `rank_m`, how far for the order and for our own words about it; `distance_m` stays null when nobody is told. */
+const withRank = (row) => ({ ...stripScore(row), rank_m: row._place?.far ?? row.distance_m ?? null });
+
+function withDeadline(promise, ms, fallback, what) {
   let timer;
   return Promise.race([
-    Promise.resolve(promise).catch(() => fallback),
-    new Promise((resolve) => { timer = setTimeout(() => resolve(fallback), ms); }),
+    Promise.resolve(promise).catch((err) => {
+      logger.warn('business_map.suggest_part_failed', { part: what, error: err.message });
+      return fallback;
+    }),
+    new Promise((resolve) => { timer = setTimeout(() => resolve(fallback), Math.max(0, ms)); }),
   ]).finally(() => clearTimeout(timer));
 }
 
 /**
  * Unified instant typeahead suggestions across businesses, catalog listings, categories, and addresses/places.
+ * `waitMs`: the answer is what is ready by then. `ranked`: with `rank_m` (withRank), which isn't for sending. `patient`:
+ * asked once, not letter by letter (reads.js, listingsNear).
  */
 async function suggest({
   q = '',
@@ -765,34 +438,45 @@ async function suggest({
   includeAddresses = false,
   catalogOn = false,
   limit = DEFAULT_LIMIT,
+  waitMs = 1400,
+  ranked = false,
+  patient = false,
   now = new Date(),
 } = {}) {
+  const until = Date.now() + waitMs;
   const raw = String(q || '').trim().slice(0, 100);
   if (raw.length < 2) return { query: raw, suggestions: [] };
 
   const want = Math.max(1, Math.min(Number(limit) || DEFAULT_LIMIT, MAX_LIMIT));
-  const addressFirst = looksLikeAddressOrZip(raw);
-  const ex = catalogOn ? await withDeadline(exclusions.current(), 600, {
-    claimed: new Map(), byBusiness: new Map(), suppressed: new Set(), overrides: new Map(),
-  }) : null;
+  const addressFirst = /^\d{5}(-\d{4})?$/.test(raw) || searchWords.readsAsAddress(raw);
+  const typed = readTyped(raw, { typing: true });
+  const pantopus = (loose, as = typed) => withDeadline(
+    pantopusSuggestions({ q: raw, typed: as, center, view, groups, openNow, verified, loose }),
+    Math.min(1200, until - Date.now()), [], 'pantopus');
 
-  const [pantopusRows, catalogRows, osmRows, addressRows] = await Promise.all([
-    withDeadline(searchPantopusSuggestions({ q: raw, center, view, groups, verified, limit: 8 }), 1200, []),
-    catalogOn
-      ? withDeadline(searchCatalogSuggestions({ q: raw, center, view, groups, openNow, onPantopus, verified, ex, now, limit: 15 }), 1400, [])
-      : Promise.resolve([]),
-    catalogOn
-      ? withDeadline(searchOsmSuggestions({ q: raw, center, view, groups, openNow, onPantopus, verified, ex, now }), 250, [])
-      : Promise.resolve([]),
+  // The listings have most of the time, never all of it: a mistyped name is still looked for on Pantopus after them.
+  const listingsMs = Math.round(waitMs * 0.7);
+  const [onPantopusRows, listings, addressRows] = await Promise.all([
+    pantopus(false),
+    // The chips (CONTRACT.md §3): a listing is never on Pantopus and never verified.
+    catalogOn && !onPantopus && !verified
+      ? withDeadline(listingSuggestions({ q: raw, center, view, groups, openNow, patient, now, limit: 15 }), listingsMs,
+        { rows: [] }, 'listings')
+      : { rows: [] },
     includeAddresses
-      ? withDeadline(searchAddressSuggestions({ q: raw, center, limit: addressFirst ? 5 : 3 }), 1200, [])
-      : Promise.resolve([]),
+      ? withDeadline(searchAddressSuggestions({ q: raw, center, streets: addressFirst, limit: addressFirst ? 5 : 3 }),
+        Math.min(1200, waitMs), [], 'addresses')
+      : [],
   ]);
-
-  // Rank & dedupe all business-type hits together (Pantopus rows get tie-break priority).
-  const allBusinesses = [...pantopusRows, ...catalogRows, ...osmRows]
-    .sort((a, b) => (b._score - a._score) || (Number(b.on_pantopus) - Number(a.on_pantopus)));
-  const businesses = dedupeBusinessSuggestions(allBusinesses);
+  const found = onPantopusRows.length
+    ? listings.rows.map((row) => (row._respelled ? { ...row, _score: row._score - GUESS_BEHIND } : row))
+    : listings.rows;
+  let businesses = onceEach([...onPantopusRows, ...found]);
+  // A name somebody mistyped is looked for only when little was found by the words as they are: most typed text names
+  // nobody on Pantopus.
+  if (!onPantopusRows.length && (listings.reread || businesses.length < FEW) && !addressFirst && until - Date.now() > 100) {
+    businesses = onceEach([...await pantopus(true, listings.reread || typed), ...businesses]);
+  }
   const categories = addressFirst ? [] : matchCategoryHints(raw, groups);
 
   let merged;
@@ -807,69 +491,20 @@ async function suggest({
     const addrReserve = cleanAddresses.length ? Math.min(cleanAddresses.length, businesses.length >= 6 ? 2 : 3) : 0;
     const catReserve = categories.length ? Math.min(categories.length, businesses.length >= 6 ? 1 : 2) : 0;
     const bizSlots = Math.max(1, want - addrReserve - catReserve);
+    // A town typed whole ("camas") is what they mean before the businesses named after it.
+    const areas = cleanAddresses.slice(0, addrReserve);
     merged = [
+      ...areas.filter((row) => row._town).slice(0, 1),
       ...businesses.slice(0, bizSlots),
       ...categories.slice(0, catReserve),
-      ...cleanAddresses.slice(0, addrReserve),
+      ...areas.filter((row, i) => !row._town || areas.findIndex((other) => other._town) !== i),
     ];
   }
 
   return {
     query: raw,
-    suggestions: merged.slice(0, want).map(stripScore),
+    suggestions: merged.slice(0, want).map(ranked ? withRank : stripScore),
   };
 }
 
-/**
- * Expanded FTS5 catalog search fallback used by `GET /api/businesses/search?listings=1` when
- * searching inside the current viewport/box returns 0 matches (so a match 1.7 mi outside the
- * panned frame is still found instead of returning an empty screen).
- */
-async function expandedCatalogSearch({
-  q = '', center, groups = null, openNow = false, onPantopus = false, verified = false,
-  pageSize = 20, ex: given = null, now = new Date(),
-}) {
-  if (!center || !q || onPantopus || verified || !catalog.status().available) {
-    return { listings: [], listings_total: 0, listings_page: 1, listings_has_more: false };
-  }
-  const ex = given || await exclusions.current().catch(() => ({
-    claimed: new Map(), byBusiness: new Map(), suppressed: new Set(), overrides: new Map(),
-  }));
-  const [catHits, osmHits] = await Promise.all([
-    searchCatalogSuggestions({
-      q, center, view: null, groups, openNow, onPantopus, verified, ex, now, limit: Math.min(pageSize, 50),
-    }),
-    searchOsmSuggestions({ q, center, view: null, groups, openNow, onPantopus, verified, ex, now }),
-  ]);
-  const deduped = dedupeBusinessSuggestions([...catHits, ...osmHits].sort((a, b) => b._score - a._score))
-    .slice(0, Math.min(pageSize, 50));
-
-  const listings = deduped.map((item) => ({
-    id: item.listing_id,
-    name: item.title,
-    group: item.group,
-    category: item.category,
-    city: item.city_raw || null,
-    lat: item.serves_area ? null : item.lat,
-    lng: item.serves_area ? null : item.lng,
-    serves_area: item.serves_area,
-    open_now: item.open_now,
-    distance_m: item.serves_area ? null : item.distance_m,
-  }));
-
-  return {
-    listings,
-    listings_total: listings.length,
-    listings_page: 1,
-    listings_has_more: false,
-  };
-}
-
-module.exports = {
-  suggest,
-  expandedCatalogSearch,
-  queryVariants,
-  looksLikeAddressOrZip,
-  editDistanceBounded,
-  SYNONYMS,
-};
+module.exports = { suggest, listingsFor, placesToTag, searchAddressSuggestions };

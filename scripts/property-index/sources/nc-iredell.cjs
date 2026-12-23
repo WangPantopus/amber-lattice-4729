@@ -33,6 +33,7 @@ function useOf(row) {
   if (model === '02' || use === '02' || use === '03') return ['property', 'mobile_home'];
   if (use === '09' || use === '04') return ['property', 'townhouse'];
   if (model === '01' && (use === '01' || use === '05' || use === '08')) return ['property', 'house'];
+  if (positive(row.Bedroom) && positive(row.Bldg_Value)) return ['property', null];
   return ['other', null];
 }
 

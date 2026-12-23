@@ -36,7 +36,9 @@ private struct ReinventedMapAskAnswer: Decodable {
     let fallbackCount: Int
 
     private enum CodingKeys: String, CodingKey {
-        case matches, more, intent, answer, fallbackTime, fallbackCount
+        case matches, more, intent, answer
+        case fallbackTime = "fallback_time"
+        case fallbackCount = "fallback_count"
     }
 
     init(from decoder: any Decoder) throws {
@@ -63,8 +65,10 @@ private extension ReinventedEndpoints {
 final class ReinventedMapAsk {
     struct Lit {
         let q: String
-        /// The map's pin ids (`ring-…`, `mark-…`, `kept-…`, `ticket-…`) that matched, with the words each matched.
-        let pins: [String: [String]]
+        /// The map's pin ids (`ring-…`, `mark-…`, `kept-…`, `ticket-…`) that matched, with the words each matched: found
+        /// again among the map's pins each time it is read.
+        fileprivate(set) var pins: [String: [String]]
+        fileprivate let matches: [ReinventedMapAskAnswer.Match]
         let more: Bool
         let intent: String?
         let answer: PulseAskAnswer?
@@ -78,12 +82,28 @@ final class ReinventedMapAsk {
     func signedOut() {
         clear()
         ReinventedSearchedPlace.shared.signedOut() // the place searched in the lens goes too
+        ReinventedPulseSuggestModel.signedOut() // and the words asked lately
     }
 
     private(set) var lit: Lit?
     private(set) var asking = false
     private(set) var error: String?
+    /// The When the last question was asked for, answered or on its way.
+    @ObservationIgnored private var askedFor: String?
     @ObservationIgnored private var task: Task<Void, Never>?
+
+    /// The map shows another When: what it was asked goes, unless it was asked for that When (the answer card's "Show
+    /// 3 earlier matches in All time" asks as the map turns to it).
+    func whenChanged(to time: String) {
+        if time != askedFor { clear() }
+    }
+
+    /// The map was read again: the matches light their pins among those it holds now.
+    func relight(_ items: [ReinventedMapModel.Item]) {
+        guard let lit else { return }
+        let pins = Self.pins(lit.matches, items: items)
+        if pins != lit.pins { self.lit?.pins = pins }
+    }
 
     func clear() {
         task?.cancel()
@@ -102,8 +122,8 @@ final class ReinventedMapAsk {
         lit?.pins[id]
     }
 
-    /// Asks for the map's box and time as last answered, and lights the pins of `items` that match.
-    func ask(_ text: String, items: [ReinventedMapModel.Item], timeOverride: String? = nil) {
+    /// Asks for the box the map last answered and the When it is on, and lights its pins that match.
+    func ask(_ text: String, on map: ReinventedMapModel) {
         let q = String(text.trimmingCharacters(in: .whitespacesAndNewlines).prefix(100))
         // Said, not passed over (I-M5): Search on one letter, or before the map had answered once, did nothing at all.
         guard q.count >= 2 else {
@@ -115,15 +135,17 @@ final class ReinventedMapAsk {
             return
         }
         let box = ReinventedMapBox(region) // inside the world, as the map's own read
+        let time = map.time
         let body = ReinventedMapAskBody(
             q: q,
             south: box.south,
             west: box.west,
             north: box.north,
             east: box.east,
-            time: timeOverride ?? ReinventedLivingMap.shared.time
+            time: time
         )
         task?.cancel()
+        askedFor = time
         asking = true
         error = nil
         task = Task { [weak self] in
@@ -132,7 +154,8 @@ final class ReinventedMapAsk {
                 guard !Task.isCancelled, let self else { return }
                 lit = Lit(
                     q: q,
-                    pins: Self.pins(answer.matches, items: items),
+                    pins: Self.pins(answer.matches, items: map.items),
+                    matches: answer.matches,
                     more: answer.more,
                     intent: answer.intent,
                     answer: answer.answer,
@@ -207,7 +230,7 @@ struct ReinventedAskBar: View {
                     .foregroundStyle(Theme.Color.appText)
                     .submitLabel(.search)
                     .focused($typing)
-                    .onSubmit { ask.ask(text, items: map.items) }
+                    .onSubmit { ask.ask(text, on: map) }
                     .disabled(ask.asking)
                     .accessibilityIdentifier("reinventedPulse.ask.field")
                 if ask.asking {

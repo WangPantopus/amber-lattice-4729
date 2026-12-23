@@ -138,7 +138,7 @@ export default async function OneCardPage({ params, searchParams }: CardPageProp
     return (
       <>
         <OccasionCardPage occasion={occasion} inviteCode={inviteCode} before={before} today={todayPacific()} />
-        <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: cardsJsonLd(siteFaqLd(occasionAnswers(words, before))) }} />
+        <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: cardsJsonLd(siteFaqLd(occasionAnswers(words, before, Boolean(occasion.photo)))) }} />
         <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: cardsJsonLd(cardTrailLd([{ name: occasion.plural.charAt(0).toUpperCase() + occasion.plural.slice(1), path: `/cards/${occasion.slug}` }], 'Cards')) }} />
       </>
     );

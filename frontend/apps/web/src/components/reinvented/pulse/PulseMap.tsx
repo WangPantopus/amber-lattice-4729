@@ -19,7 +19,6 @@ import { kindOf } from './kindNames';
 import { ticketWhen, type Box, type ListItem, type Point } from './listApi';
 import type { Pin } from './pins';
 import { liftOf, lightOf, nightOf, shadowOf, sunPosition, type Beam, type PlaceSound, type Sun } from './mapLight';
-import type { Lit } from './AskTheMap';
 import { globePossible, openFlat, openGlobe, type Mark, type MapEngine, type Spot } from './pulseMapEngine';
 import './sky.css';
 
@@ -67,7 +66,7 @@ interface Props {
   /** Live beams in the box (CONTRACT 9h). */
   beams?: Beam[];
   /** Ask the map (CONTRACT 9b): these pins light up with the words they matched; the rest dim. */
-  lit?: Lit | null;
+  lit?: { pins: Map<string, string[]> } | null;
   /** Listen to the town (CONTRACT 9g): the place sounds in view, heard by moving across the map. */
   sounds?: PlaceSound[] | null;
   /** The map started moving (true) and came to rest (false): the rail fades meanwhile (PHASE-6 A2). */

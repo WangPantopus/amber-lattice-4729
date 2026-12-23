@@ -32,7 +32,22 @@ import javax.inject.Singleton
 data class ReinventedPoint(
     val latitude: Double,
     val longitude: Double,
-)
+) {
+    companion object {
+        private const val MOST_LATITUDE = 90.0
+        private const val MOST_LONGITUDE = 180.0
+
+        /** The point a link carries; null unless both words are there and on the globe. */
+        fun from(
+            latitude: String?,
+            longitude: String?,
+        ): ReinventedPoint? {
+            val lat = latitude?.toDoubleOrNull()?.takeIf { it in -MOST_LATITUDE..MOST_LATITUDE } ?: return null
+            val lng = longitude?.toDoubleOrNull()?.takeIf { it in -MOST_LONGITUDE..MOST_LONGITUDE } ?: return null
+            return ReinventedPoint(lat, lng)
+        }
+    }
+}
 
 /** A box on the map, in degrees. */
 data class ReinventedBox(

@@ -247,7 +247,10 @@ export default function CardTable({
   improved = false,
   over = false,
   onShown,
+  onUncovered,
 }: {
+  /** Its reader has uncovered the sender's own picture on its front. */
+  onUncovered?: () => void;
   /** It comes over a page that stays under it (CardDay): it fades in once everything on it is ready, not before. */
   over?: boolean;
   /** It has faded in, and hides what it came over. */
@@ -376,7 +379,7 @@ export default function CardTable({
     aspect: frontPhoto.width && frontPhoto.height ? frontPhoto.width / frontPhoto.height : null,
     src: frontUrl,
     alt: frontPhoto.alt,
-    covered: frontPhoto.covered && !frontUncovered ? { name: firstNameOf(fromName), onUncover: () => setFrontUncovered(true) } : null,
+    covered: frontPhoto.covered && !frontUncovered ? { name: firstNameOf(fromName), onUncover: () => { setFrontUncovered(true); onUncovered?.(); } } : null,
   } : pageFront;
   // A decorated style's effects play here, on the reader's table and on "Open it the way they will" (never while it's
   // being sealed, nor anywhere else).
@@ -1043,7 +1046,7 @@ export default function CardTable({
               ))}
             </div>
           ) : null}
-          <div className={`${styles.words} ${words && (!toast || improved) ? '' : styles.hidden}`} data-el="words" aria-live="polite">
+          <div className={`${styles.words} ${words && (!toast || improved) ? '' : styles.hidden}`} data-el="words" data-flap={sendMoment && send === 'ready' ? '' : undefined} aria-live="polite">
             {words}
             {wordsSub && words ? <small className={travelStyles.wordsSub} data-el="wordsSub" data-testid="cardTableTravelLine">{wordsSub}</small> : null}
           </div>

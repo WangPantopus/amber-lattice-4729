@@ -47,6 +47,7 @@ import androidx.compose.ui.unit.sp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.pantopus.android.data.pulse.ReinventedBox
+import app.pantopus.android.ui.screens.feed.living.LivingPlacesViewModel
 import app.pantopus.android.ui.screens.feed.living.LivingSearchBox
 import app.pantopus.android.ui.screens.feed.living.LivingSearchLook
 import app.pantopus.android.ui.screens.feed.living.LivingSearchMode
@@ -93,6 +94,8 @@ internal class ReinventedLensActions(
     val onSearchAtlas: (String) -> Unit,
     val onPlace: ((ReinventedSearchedPlace) -> Unit)? = null,
     val pickers: ReinventedPulseLensPickers = ReinventedPulseLensPickers(),
+    /** A town was followed from its row. */
+    val onFollowed: () -> Unit = {},
 )
 
 private val LENS_LOOK =
@@ -184,9 +187,14 @@ internal fun ReinventedLensSuggestions(
     box: ReinventedBox? = null,
     time: String = "live",
     suggestModel: ReinventedPulseSuggestViewModel = hiltViewModel(),
+    placesModel: LivingPlacesViewModel = hiltViewModel(),
 ) {
     if (!lens.open) return
     val words = lens.text.trim()
+    val followed by placesModel.state.collectAsStateWithLifecycle()
+    // Only what a Follow here met is said here, not one from Explore's own row.
+    var followTried by remember { mutableStateOf(false) }
+    LaunchedEffect(placesModel) { placesModel.load() }
     val suggestState by suggestModel.state.collectAsStateWithLifecycle()
     LaunchedEffect(words, box, time) { suggestModel.update(words, box, time) }
     val focusManager = LocalFocusManager.current
@@ -260,7 +268,19 @@ internal fun ReinventedLensSuggestions(
             HorizontalDivider(color = PantopusColors.appBorder.copy(alpha = 0.6f))
         }
         if (response != null && response.hasResults) {
-            ReinventedPulseSuggestGroups(response, wrappedPickers)
+            ReinventedPulseSuggestGroups(
+                response,
+                wrappedPickers,
+                PulsePlaceFollow(
+                    followed = followed.places,
+                    saving = followed.saving,
+                    error = followed.error?.takeIf { followTried },
+                    onFollow = { name, lat, lng ->
+                        followTried = true
+                        placesModel.follow(name.take(MAX_PLACE_NAME), lat, lng, actions.onFollowed)
+                    },
+                ),
+            )
         }
         if (!isQuestion) {
             Suggestion(PantopusIcon.Sparkles, "Ask the map: “$words”", "reinventedPulse.lens.ask") {

@@ -17,6 +17,7 @@ const { streetParts, year, isoDate, zipCode, onRecord } = require('../lib/addres
 const { put, word } = require('../lib/values.cjs');
 const { measure, pointFinder, pointsAlone, addressFinder } = require('../lib/parcel-points.cjs');
 const { condoBuildings } = require('../lib/condos.cjs');
+const { standing } = require('../lib/one-layer.cjs');
 const { isHomeSale } = require('../lib/sales.cjs');
 const { mapLot } = require('../lib/held.cjs');
 const { legalText } = require('../lib/legal.cjs');
@@ -29,10 +30,10 @@ const POINTS = 'https://vginmaps.vdem.virginia.gov/arcgis/rest/services/VA_Base_
 const POINT_COLUMNS = ['ADDRNUM', 'ADDRNUMSUF', 'FULLNAME', 'UNITTYPE', 'UNITID', 'PO_NAME', 'ZIP_5', 'LAT', 'LONG'];
 
 // These keep their own connectors, which have more.
-const SERVED = new Set(['51041', '51087', '51095', '51121', '51145', '51161', '51540', '51760']);
-// Their own terms limit reuse, so the state's copy isn't used either (the founder's rule of November 8): Albemarle, Fairfax County, Orange,
+const SERVED = new Set(['51041', '51087', '51095', '51121', '51137', '51145', '51161', '51540', '51760']);
+// Their own terms limit reuse, so the state's copy isn't used either (the founder's rule of November 8): Albemarle, Fairfax County,
 // Fredericksburg and Salem. Lee's parcels carry no numbers, Martinsville's date from 2017, and Waynesboro's table comes from a data vendor.
-const LEFT_OUT = new Set(['51003', '51059', '51137', '51630', '51775', '51105', '51690', '51820']);
+const LEFT_OUT = new Set(['51003', '51059', '51630', '51775', '51105', '51690', '51820']);
 // Four towns send their own parcels, which their counties' leave out.
 const TOWNS = {
   5105544: { county: '51019', table: 'Bedford_Town', at: 'LocAddr', words: ['LandDes1'], use: 'PCDesc', lot: 'LegalAc', legal: 'legal_desc', price: 'Sale1Amt', sold: 'Sale1D' },
@@ -50,12 +51,19 @@ const CARD = { lot: 'MACRE_', land: 'MTOTLD', building: 'MIMPRV', total: 'MTOTPR
 // column and what it says of a valid sale; `hide` a column that marks a parcel its locality keeps off the internet; `condoUnit` where a condominium's
 // description opens with its unit ("UNIT 9 BLDG 2"). A list is tried in order, except under
 // `building` and `full`, where it adds up. York's and Henry's only sale columns are of the sale before the last, so they give none.
+// Chesapeake's codes come without words. The state's first digit holds (1 and 2 one-family homes, 3 several, 5 and 6 farms), ending in 000 where nothing is built. The legal
+// descriptions of 1060, 1061 and 1062 say condominium; the lots and addresses of the others marked home are those of homes.
+const CHESAPEAKE = {
+  ...Object.fromEntries([1000, 1070, 1071, 2000, 2070, 5000, 6000].map((code) => [code, 'land'])), 1010: 'house', 2010: 'house', ...Object.fromEntries([1060, 1061, 1062, 2061].map((code) => [code, 'condo'])),
+  ...Object.fromEntries([1020, 1030, 1050, 2020, 2030, 5010, 6010, 7917, 7918, 7923, 7924].map((code) => [code, 'home'])), ...Object.fromEntries([3010, 3015, 3346, 3352, 3812].map((code) => [code, 'several'])),
+};
+
 const LOCALITIES = {
   51001: { table: 'Accomack_County', cls: 'PropClas', use: 'PCDesc', legal: 'Legal1', land: 'LandVal1', building: ['DwlgVal1'], total: 'TotVal1' },
   51005: { table: 'Alleghany_County', at: ['HSE_num', 'DIRCT', 'STRT', 'STTYP'], occ: 'OCCUP', lot: 'ACRE', land: 'TOTLD', building: ['IMPRV'], total: 'TOTPR', year: 'YRBLT', beds: 'numBR', full: 'numFBTH', half: 'numHBTH', rooms: 'numROOM', size: 'TOTA', stories: 'STOR_num', zoning: 'ZONE', price: 'SELLP', sold: ['YRSLD', 'MOSLD', 'DASLD'] },
   51007: { table: 'Amelia_County', id: 'MAPNO', at: ['PROPADDRNO', 'PROPADDRPRE', 'PROPADDRORAD'], lot: 'ACRES', land: 'LANDVAL', building: ['IMPVAL'], zoning: 'Zoning' },
   51009: { ...CARD, table: 'Amherst_County', at: 'ParcelAddr', cls: 'MLUSE', words: ['MLUSE'], use: 'MLUSE', size: 'CNS_AREA_L', stories: 'MSTOR_', building: ['MTOTB'], zoning: 'MZONE', walls: 'MEXWLL', heat: 'MHEAT', water: 'MWATER', sewer: 'MSEWER', legal: 'MDESC1', price: null },
-  51011: { table: 'Appomattox_County', at: 'ParcelAddress1', words: ['AMCLAS'], use: 'AMCLAS', lot: 'AMAACR', land: 'AMLDVL', building: ['MAINSTRUCTURESVALUE', 'OTHERSTRUCTURESVALUE'], total: 'TOTALASSESSEDVALUE', legal: 'AMDSC1', price: 'AMCAMT', sold: 'AMCDAT' },
+  51011: { table: 'Appomattox_County', at: 'ParcelAddress1', cls: 'AMCLAS', use: 'AMCLAS', lot: 'AMAACR', land: 'AMLDVL', building: ['MAINSTRUCTURESVALUE', 'OTHERSTRUCTURESVALUE'], total: 'TOTALASSESSEDVALUE', legal: 'AMDSC1', price: 'AMCAMT', sold: 'AMCDAT' },
   51019: { table: 'Bedford_County', at: 'LocAddr', lot: 'LegalAc', legal: 'legal_desc', words: ['LandDes1'], use: 'PCDesc', price: 'Sale1Amt', sold: 'Sale1D' },
   51021: { ...VIEWER, table: 'Bland_County', land: null, building: null },
   51025: { table: 'Brunswick_County', at: ['HSE__', 'DIR', 'PHYS__ADDRESS'], cls: 'CL', lot: 'ACRES', land: 'LAND', building: ['IMP'], total: 'TOTAL', legal: 'DESCRIPTION_1', price: 'CONSID', sold: 'DATE' },
@@ -122,16 +130,16 @@ const LOCALITIES = {
   51193: { table: 'Westmoreland_County', lot: 'REACRE', zoning: 'ZONE' },
   51195: { ...VIEWER, table: 'Wise_County', cls: 'Class' },
   51197: { ...VIEWER, table: 'Wythe_County', cls: 'Class' },
-  51199: { table: 'York_County', at: 'ADDRESS', code: 'useCode', codes: { SI: 'house', WI: 'house', MD: 'house', TI: 'townhouse', DI: 'condo', XI: 'several', SVL: 'land', WV: 'land', OV: 'land' }, use: 'useDescrip', lot: 'legalAcres', land: 'LVAL2026', building: ['IVAL2026', 'OVAL2026'], total: 'MVAL2026', valueYear: 2026, year: 'yearBuilt', size: 'livingArea', beds: 'bedroomCou', full: 'fullBathCo', half: 'halfBathCo', rooms: 'roomCount', stories: 'storyCount', style: 'buildingSt', walls: 'exteriorWa', roof: 'roofCover', foundation: 'foundation', heat: 'heatSystem', zoning: 'zoneType', sub: 'SUBDIVISIO', legal: 'legalDescr' },
+  51199: { table: 'York_County', at: 'ADDRESS', code: 'useCode', codes: { SI: 'house', WI: 'house', LI: 'house', MD: 'house', TI: 'townhouse', DI: 'condo', XI: 'several', APTS: 'apartment', NCON: 'home', SVL: 'land', WV: 'land', OV: 'land' }, use: 'useDescrip', lot: 'legalAcres', land: 'LVAL2026', building: ['IVAL2026', 'OVAL2026'], total: 'MVAL2026', valueYear: 2026, year: 'yearBuilt', size: 'livingArea', beds: 'bedroomCou', full: 'fullBathCo', half: 'halfBathCo', rooms: 'roomCount', stories: 'storyCount', style: 'buildingSt', walls: 'exteriorWa', roof: 'roofCover', foundation: 'foundation', heat: 'heatSystem', zoning: 'zoneType', sub: 'SUBDIVISIO', legal: 'legalDescr' },
   51510: { table: 'Alexandria_City', at: 'ADDRESS_GI', words: ['LANDDESC'], use: 'LANDDESC', lotSqft: 'LAND_SF', zoning: 'ZONING' },
   51520: { ...VIEWER, table: 'Bristol_City', cls: 'Class' },
   51530: { table: 'Buena_Vista_City', id: 'MAPNUM', at: ['ADDRESS', 'DIRECTION', 'STREET'], cls: 'CLASS', lot: 'ACRES', land: 'LANDVALUE', building: ['IMPVALUE'], total: 'TotalPropV', zoning: 'ZONING', legal: 'LEGAL1' },
-  51550: { table: 'Chesapeake_City', at: 'ADDRESS', unit: 'UNIT', code: 'PROPCLASS', codes: { 1000: 'land', 1010: 'house', 2000: 'land', 2010: 'house' }, legal: 'LEGAL' },
+  51550: { table: 'Chesapeake_City', at: 'ADDRESS', unit: 'UNIT', code: 'PROPCLASS', codes: CHESAPEAKE, legal: 'LEGAL' },
   51570: { table: 'Colonial_Heights_City', at: 'Street_Address', cls: 'LandUseCode', words: ['BldgType1'], lot: 'TotalAcres', land: 'TotalLandValue', building: ['TotalBldgValue'], total: 'TotalAssessedValue', year: 'YearBuilt', gross: 'GrossBuildingArea', zoning: 'ZoningCode' },
   51580: { table: 'Covington_City', zoning: 'ZONINGDES' },
   51590: { table: 'Danville_City', at: 'ADDRESS', cls: 'PROPCLASS', lot: 'ACRES', land: 'LAND', building: ['IMPROV'], total: 'TOTAL', valueYear: 2024, year: 'YEARBUILT', zoning: 'ZONING', legal: 'LEGAL', price: 'SALEPRICE', sold: 'SALEDATE' },
   51595: { table: 'Emporia_City', at: ['StrtNumb', 'StrtName'], words: ['PropDesc', 'PUseCode'], use: 'PUseCode', lot: 'Acres', land: 'TotlLVal', building: ['TotlIVal'], year: 'YearBilt', beds: 'NumbBedr', rooms: 'NumbRoom', stories: 'NumbStor', walls: 'ExtrType', roof: 'RoofType', foundation: 'FondType', zoning: 'ZoneType', legal: 'LeglDesc', price: 'SaleAmount', sold: 'SaleDate' },
-  51600: { table: 'Fairfax_City', code: 'ELU', codes: { 'Residential - Single Detached': 'house', 'Residential - Single Attached': 'townhouse' }, use: 'ELU', zoning: 'ZONE1' },
+  51600: { table: 'Fairfax_City', code: 'ELU', codes: { 'Residential - Single Detached': 'house', 'Residential - Single Attached': 'townhouse', 'Residential - Multifamily': 'home' }, use: 'ELU', zoning: 'ZONE1' },
   51610: { table: 'Falls_Church_City', lot: 'Acres' },
   51620: { table: 'Franklin_City', at: 'REM_PRCL_LOCN', cls: 'REM_USE_CODE', lot: 'REM_LEGAL_AREA', beds: 'CNS_NUM_BEDRM', full: 'CNS_NUM_BATHRM', half: 'CNS_NUM_HALF_BATHS', rooms: 'CNS_NUM_RMS', stories: 'CNS_STORIES_DESC', walls: 'CNS_EXT_WALL_1_DESC', roof: 'CNS_ROOF_COVER_DESC', foundation: 'CNS_FOUNDATION_DESC', heat: 'CNS_HEAT_TYPE_DESC', cool: 'CNS_AC_TYPE_DESC', zoning: 'Zoning', hide: ['REM_INET_SUPPRESS', 'REM_INTRNL_SUPPRESS'] },
   51640: { ...VIEWER, table: 'Galax_City', cls: 'Class' },
@@ -150,7 +158,7 @@ const LOCALITIES = {
   51770: { table: 'Roanoke_City', at: 'LOCADDR', cls: 'PROPERTYDE', words: ['PROPERTYDE'], use: 'PROPERTYDE', lot: 'ACRES', land: 'LANDVAL1', building: ['DWELLINGVA'], total: 'TOTALVAL1', valueYear: 2026, zoning: 'ZONEDESC', legal: 'LEGALDESC', price: 'SALEAMT1', sold: 'SALEDATE1' },
   51790: { table: 'Staunton_City', at: 'P_ADDRESS', words: ['USE_CODE'], use: 'USE_CODE', lot: 'AC', zoning: 'ZONING', legal: 'LEGAL_DESC' },
   51800: { table: 'Suffolk_City', at: ['NTI_STREETNUMBER', 'NTI_STREETDIRECTION', 'NTI_STREETNAME', 'NTI_STREETMD', 'NTI_STREETSUFFIX'], code: 'REF_CLASS', codes: { Residential: 'home', Multifamily: 'several' }, lot: 'NTI_ACREAGE', sub: 'SUBDIVISION' },
-  51810: { table: 'Virginia_Beach_City', at: ['ST_NUM', 'ST_DIR', 'ST_NAME', 'ST_TYPE'], code: 'PROP_CLASS', codes: { 100: 'land', 101: 'house', 103: 'townhouse' }, use: 'LAND_USE', zoning: 'ZONING', sub: 'SUBDIVISIO' },
+  51810: { table: 'Virginia_Beach_City', at: ['ST_NUM', 'ST_DIR', 'ST_NAME', 'ST_TYPE'], code: 'PROP_CLASS', codes: { 100: 'land', 101: 'house', 103: 'townhouse', 200: 'land', 201: 'house' }, words: ['LAND_USE'], use: 'LAND_USE', zoning: 'ZONING', sub: 'SUBDIVISIO' },
   51840: { ...CARD, table: 'Winchester_City', at: ['MHSE_', 'MDIRCT', 'MSTRT', 'MSTTYP'], occ: 'MOCCUP', lot: 'MACRE', size: 'MTOTA', walls: 'EXWALLDESC', heat: 'HEATDESC', zoning: 'MZONE', sold: 'DATESOLD' },
 };
 
@@ -160,14 +168,17 @@ const KINDS = {
 };
 
 // The appraisal cards' occupancy codes, as Dinwiddie's table spells them out: 10 dwelling, 11 apartment, 15 vacant land, 20 townhouse or condominium,
-// 21, 22 and 24 a mobile home of one, two or three widths, 28 a manufactured home; 5 and 25 vacant (exempt, commercial); the rest business or exempt.
-const OCCUPANCY = { 5: 'land', 10: 'house', 11: 'apartment', 15: 'land', 20: 'condo', 21: 'mobile', 22: 'mobile', 24: 'mobile', 25: 'land', 28: 'mobile' };
+// 21, 22 and 24 a mobile home of one, two or three widths, 28 a manufactured home, 23 a lot with a mobile home that isn't the lot's; 5 and 25 vacant (exempt, commercial);
+// 13, 14, 17 and 26 business or exempt. Franklin County's 29 is a condominium, by its land use.
+const OCCUPANCY = { 5: 'land', 10: 'house', 11: 'apartment', 15: 'land', 20: 'condo', 21: 'mobile', 22: 'mobile', 23: 'home', 24: 'mobile', 25: 'land', 28: 'mobile', 29: 'condo' };
+const BUSINESS = new Set([13, 14, 17, 26, 30]);
 
 /** What a locality's words for a building say it is, or null. */
 function kindInWords(text) {
-  const t = String(text ?? '').toUpperCase();
-  if (/^RESIDENTIAL - COMMERCIAL ZONED|HOMESITE/.test(t)) return 'home';
-  if (/OFFICE|RETAIL|COMMERCIAL|MASTER CARD|COMMON AREA|COM AREA|W\/MOBILE|NONLIVING|EXEMPT/.test(t)) return 'other';
+  const t = String(text ?? '').toUpperCase().replace(/\s+/g, ' ');
+  // A lot by the lake or with a view, in Bedford; and homes no tax is paid on, which a record never says.
+  if (/^RESIDENTIAL - COMMERCIAL ZONED|HOMESITE|W\/MOBILE|SINGLE FAMILY OR DUPLEX|^F[LV] |\bDAV\b|HOUS(?:ING|\.) ?AUTH/.test(t)) return 'home';
+  if (/OFFICE|RETAIL|COMMERCIAL|MASTER CARD|COMMON AREA|COM AREA|NONLIVING|EXEMPT/.test(t)) return 'other';
   if (/CONDO/.test(t)) return 'condo';
   if (/TOWN ?HO(USE|ME)|TWNHS|\bATTACHED|SEMI-DETACHED|^VILLA/.test(t)) return 'townhouse';
   if (/(DOUBLE|SINGLE|TRIPLE) ?-?WIDE|MOBILE HOME|MANUFACTURED|\bSW\b/.test(t)) return 'mobile';
@@ -179,18 +190,29 @@ function kindInWords(text) {
 }
 
 /** The kind of property a row is. The state's classes: 1 and 2 a one-family residence (town, suburb), 3 more families; "200R" has a building, "200V" none. */
-function kindOf(row, columns, { built, dwelling }) {
-  if (columns.code) return columns.codes[String(row[columns.code] ?? '').trim()] || 'other';
-  if (columns.occ) return OCCUPANCY[Number(row[columns.occ])] || 'other';
+function kindOf(row, columns, { built, dwelling, worth }) {
+  // A code nobody explains, or none, with a building worth $20,000 or more: what stands there isn't said.
+  const unexplained = worth >= 20000 ? 'home' : 'other';
+  if (columns.occ) return OCCUPANCY[Number(row[columns.occ])] || (BUSINESS.has(Number(row[columns.occ])) ? 'other' : unexplained);
   const said = (columns.words || []).map((name) => kindInWords(row[name])).find(Boolean);
+  if (columns.code) return columns.codes[String(row[columns.code] ?? '').trim()] || said || (word(row[columns.code]) ? 'other' : unexplained);
   if (said && said !== 'land') return said;
   const stated = String(row[columns.cls] ?? '').trim().toUpperCase();
   const [, digit, letter] = /^0?(\d)\d*\s*([A-Z])?/.exec(stated) || [];
   const empty = said === 'land' || letter === 'V' || (!letter && !built);
   if (/^[12]$/.test(digit) || /^SINGLE.FAM/.test(stated)) return empty ? 'land' : 'house';
   if ((digit === '3' || /^MULTI/.test(stated)) && !empty) return 'several';
+  // "400R" is a home on land classed for business; Portsmouth calls a flat or a house made into flats residential; and New Kent's card can be of a barn beside the house.
+  if (built && (/^\d+ *R$/.test(stated) || (columns.words || []).some((name) => /^(?:EXEMPT )?RESIDENTIAL$/i.test(word(row[name]) || '') || (worth >= 20000 && /^(?:OUTBUILDING|STABLE|BARN)S?$/i.test(word(row[name]) || ''))))) return 'home';
   // A farm's or an unclassed parcel's card with bedrooms is a home's.
-  return said || (dwelling && !/^[47]/.test(digit) ? 'home' : 'other');
+  if (said || (dwelling && !/^[47]/.test(digit))) return said || 'home';
+  // The table says what's built on a parcel, and nothing is on this one.
+  const bare = !built && Boolean(list(columns.building).length) && Boolean(number(row[columns.land]));
+  // 5 and 6 are farms and undeveloped land: with a building, what stands there isn't said. Nor is it by a locality that states no class for any parcel.
+  if (/^[56]$/.test(digit) || /^AGR/.test(stated)) return built ? 'home' : bare ? 'land' : 'other';
+  // Nor by a row that leaves its class and words empty.
+  if (!stated && !(columns.words || []).some((name) => word(row[name]))) return bare ? 'land' : 'home';
+  return 'other';
 }
 
 // What a locality says of a property it doesn't tax: a church, a school, and a home whose owner is a disabled veteran. A record never says so.
@@ -315,10 +337,13 @@ async function addressPoints(dir, fips) {
   for await (const row of cached(path.join(dir, `points-${fips}.jsonl.gz`), () => layerRows(POINTS, POINT_COLUMNS, { where, pageSize: 32000, standard: true }))) {
     const zip = zipCode(row.ZIP_5);
     if (!row.LAT || !row.LONG || !zip || !row.ADDRNUM) continue;
-    const address = streetParts({ number: row.ADDRNUM, numberSuffix: word(row.ADDRNUMSUF) || '', name: word(row.FULLNAME) || '', unit: [word(row.UNITTYPE), word(row.UNITID)].filter(Boolean).join(' ') });
+    // Virginia Beach, York and Williamsburg write a building's apartments after its number: 100, "-12" is apartment 12.
+    const after = word(row.ADDRNUMSUF) || '';
+    const apartment = /^-\d/.test(after) ? after.slice(1) : '';
+    const address = streetParts({ number: row.ADDRNUM, numberSuffix: apartment ? '' : after, name: word(row.FULLNAME) || '', unit: [word(row.UNITTYPE), word(row.UNITID) || apartment].filter(Boolean).join(' ') });
     if (!address) continue;
     const on = toMap(row.LONG, row.LAT);
-    points.push({ ...address, zip, city: String(word(row.PO_NAME) || '').toUpperCase(), on, x: on[0] / FOOT, y: on[1] / FOOT, line: onRecord(`${row.ADDRNUM}${word(row.ADDRNUMSUF) ? ` ${word(row.ADDRNUMSUF)}` : ''} ${word(row.FULLNAME)}`) });
+    points.push({ ...address, zip, city: String(word(row.PO_NAME) || '').toUpperCase(), on, x: on[0] / FOOT, y: on[1] / FOOT, line: onRecord(`${row.ADDRNUM}${apartment || !after ? after : ` ${after}`} ${word(row.FULLNAME)}`) });
   }
   return points;
 }
@@ -348,11 +373,45 @@ function parcelsOf(shapes, columns, table, pointsIn) {
   return parcels;
 }
 
+/** What a parcel's account is worth and last sold for, to tell two parcels of one account from two homes; '' where nothing is said. */
+const worthOf = ({ facts }) => Object.keys(facts).filter((name) => /^(?:market|assessed)_|^sale_(?:price|date)$/.test(name)).sort().map((name) => facts[name]).join('|');
+
+/**
+ * A home on several parcels has its address on each of them, and a locality with one account for them repeats the account's values on each too (nine parcels in ten of those that share an address in Smyth, Wythe
+ * and Emporia). The parcel the address point stands on is the home's, or else the largest. The account's others are left out, and one that nothing is said of is land.
+ * @param {object[]} found  A locality's records
+ * @param {{ point: boolean, area: number }[]} sites  For each, whether its address's own point stands on it, and its area
+ */
+function oneHome(found, sites) {
+  const groups = new Map();
+  found.forEach((record, i) => {
+    if (record.kind !== 'property' || record.restricted) return;
+    const key = ['number', 'pre', 'name', 'suffix', 'post', 'unit'].map((part) => record.address[part] || '').join('|');
+    if (groups.has(key)) groups.get(key).push(i);
+    else groups.set(key, [i]);
+  });
+  const repeated = new Set();
+  for (const group of groups.values()) {
+    if (group.length < 2) continue;
+    const standing = group.filter((i) => sites[i].point);
+    const [home] = [...(standing.length ? standing : group)].sort((a, b) => sites[b].area - sites[a].area);
+    const worth = worthOf(found[home]);
+    for (const i of group) {
+      if (i === home) continue;
+      const theirs = worthOf(found[i]);
+      if (worth && theirs === worth) repeated.add(i);
+      else if (!theirs && standing.length === 1) Object.assign(found[i], { id: found[i].id.replace(':property:', ':parcel:'), kind: 'parcel', home_type: null });
+    }
+  }
+  return found.filter((record, i) => !repeated.has(i));
+}
+
 /** Each parcel's record. A town's parcels come first, so a point both cover is the town's. */
 function recordsOf(parcels, points, { fips, name }) {
   const { complete, standing } = addressFinder(points);
-  const count = { theirs: 0, matched: 0, points: 0, none: 0, crowded: 0, agreement: [] };
+  const count = { theirs: 0, matched: 0, points: 0, none: 0, crowded: 0, repeated: 0, agreement: [] };
   const found = [];
+  const sites = [];
   for (const { parcel, prefix = '', columns, row = {}, area, pieces, here, alone, middle } of parcels) {
     if (pieces > MOST_PIECES) {
       count.crowded += 1;
@@ -371,9 +430,11 @@ function recordsOf(parcels, points, { fips, name }) {
     const { address } = place;
     count[own ? 'theirs' : 'points'] += 1;
     if (place.matched) count.matched += 1;
+    sites.push({ point: !own || here.some((at) => points[at].number === address.number && points[at].name === address.name), area });
     const written = own ? onRecord(line, unit) : place.line;
     const built = list(columns.building).some((part) => number(row[part])) || number(row[columns.year]);
-    const type = kindOf(row, columns, { built, dwelling: number(row[columns.beds]) });
+    const worth = list(columns.building).reduce((sum, part) => sum + (number(row[part]) || 0), 0);
+    const type = kindOf(row, columns, { built, worth, dwelling: number(row[columns.beds]) });
     const [kind, homeType] = type === 'condo' ? (address.unit ? ['unit', 'condo'] : ['property', 'townhouse']) : KINDS[type];
     const record = { id: `pp:${kind}:${fips}:${prefix}${parcel}`, kind, home_type: homeType, address };
     if (list(columns.hide).some((part) => number(row[part]) || /^Y/i.test(String(row[part] ?? '')))) {
@@ -398,7 +459,9 @@ function recordsOf(parcels, points, { fips, name }) {
     }
     found.push({ ...record, facts, ...mapped });
   }
-  return { found, count };
+  const kept = oneHome(found, sites);
+  count.repeated = found.length - kept.length;
+  return { found: kept, count };
 }
 
 /** An item's geodatabase, unpacked. */
@@ -417,7 +480,7 @@ function geodatabase(dir, item) {
   return catalog(path.join(folder, there()));
 }
 
-async function* build({ work }) {
+async function* build({ work, today }) {
   const only = (process.env.PROPERTY_INDEX_ONLY || '').split(',').filter(Boolean);
   const wanted = (fips) => /^51\d{3}$/.test(fips) && !SERVED.has(fips) && !LEFT_OUT.has(fips) && (!only.length || only.includes(fips));
   const dir = path.join(work, 'va-parcels');
@@ -473,11 +536,12 @@ async function* build({ work }) {
     for (const parcel of parcelsOf(shapes, columns, tableOf(columns), pointsIn).values()) parcels.push(parcel);
     const { found, count } = recordsOf(parcels, points, { fips, name });
     const agreed = count.agreement.sort((a, b) => a - b)[count.agreement.length >> 1];
-    log(`${name}: ${parcels.length} parcels; ${count.theirs} with their own address (${count.matched} of them an address point's), ${count.points} with an address point's, ${count.none} with none, ${count.crowded} numbers that name no parcel${agreed ? `; their acres over the map's ${agreed.toFixed(2)}` : ''}`);
+    log(`${name}: ${parcels.length} parcels; ${count.theirs} with their own address (${count.matched} of them an address point's), ${count.points} with an address point's, ${count.none} with none, ${count.crowded} numbers that name no parcel, ${count.repeated} more parcels of a home's account left out${agreed ? `; their acres over the map's ${agreed.toFixed(2)}` : ''}`);
     if (!found.length) continue;
     for (const building of condoBuildings(found, { fips, county: name })) found.push(building);
+    const asOf = isoDate(newest || about.modified);
     yield {
-      fips, state: 'VA', name, publisher: `${name} and the Virginia Geographic Information Network`, dataset: 'the state\'s parcel map, with the locality\'s own table', method: 'state', source: 'va-parcels', title: 'State records', as_of: isoDate(newest || about.modified), stale_after_days: 450,
+      fips, state: 'VA', name, publisher: `${name} and the Virginia Geographic Information Network`, dataset: 'the state\'s parcel map, with the locality\'s own table', method: 'state', source: 'va-parcels', title: 'State records', as_of: asOf, stale_after_days: standing(found, asOf, today.toISOString().slice(0, 10)),
       held_from: { mapped_lots: { lot_acres: 'Measured from the Commonwealth of Virginia\u2019s parcel map', lot_sqft: 'Measured from the Commonwealth of Virginia\u2019s parcel map' } }, records: found,
     };
   }
