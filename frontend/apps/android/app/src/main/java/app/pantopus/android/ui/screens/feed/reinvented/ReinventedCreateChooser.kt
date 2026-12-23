@@ -169,9 +169,7 @@ internal fun ReinventedCreateChooser(
             more?.onSendCard?.let { card ->
                 MoreChoice(PantopusIcon.Mail, "Send a card", "A birthday, a thank-you, or your own words", "card") { pick(card) }
             }
-            more?.onPostTask?.let { task ->
-                MoreChoice(PantopusIcon.Briefcase, "Post a task", "Say what you need and get offers", "task") { pick(task) }
-            }
+            more?.onPostTask?.let { MoreChoice(PantopusIcon.Briefcase, "Post a task", TASK_LINE, "task") { pick(it) } }
             more?.onFindHelp?.let { help ->
                 MoreChoice(
                     PantopusIcon.Sparkles,
@@ -271,3 +269,4 @@ private fun MoreChoice(
 
 /** The icon's tile, and the least a choice is tall: 44 dp to the finger. */
 private val TILE = 44.dp
+private const val TASK_LINE = "Say what you need and get offers"

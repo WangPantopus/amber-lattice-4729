@@ -383,8 +383,7 @@ class GigsRepository
         ): NetworkResult<CompleteGigResponse> = safeApiCall { api.cancelGig(gigId, CancelGigBody(reason = reason)) }
 
         /** `POST /api/gigs` — create a new gig. */
-        suspend fun create(body: CreateGigBody): NetworkResult<CreateGigResponse> =
-            adultAsk.asking { safeApiCall { api.createGig(body) } }
+        suspend fun create(body: CreateGigBody): NetworkResult<CreateGigResponse> = adultAsk.asking { safeApiCall { api.createGig(body) } }
 
         /** `PATCH /api/gigs/:id` — owner edits an open gig (A13.8 P4 edit mode). */
         suspend fun update(
