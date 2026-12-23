@@ -16,13 +16,15 @@ const COUNTY = 'Klamath County';
 
 // Oregon's property classes, with the county's words for each: "RESIDENTIAL WITH MFS", "PLEX (2-4 UNITS)", "RURAL IMPROVED". A home on farm, forest or
 // mixed land is one where the Assessor has a dwelling's finished area.
-function useOf(code, words, unit, lived) {
+function useOf(code, words, unit, lived, worth) {
   if (/\bMFS\b/.test(words)) return ['property', 'mobile_home'];
   if (code === '102') return unit ? ['unit', 'condo'] : ['property', 'townhouse'];
   if (code === '111') return ['building', 'multi_unit'];
   if (/^7\d\d$/.test(code)) return ['building', 'apartment'];
   if (/^(?:101|106|401|406)$/.test(code)) return ['property', lived ? 'house' : null];
   if (lived && /^(?:1|4|5|6)\d\d$/.test(code)) return ['property', 'house'];
+  // Improved, with no dwelling measured but a building worth $20,000 or more: what stands there isn't said.
+  if (worth >= 20000 && /^(?:1|4|5|6)\d\d$/.test(code)) return ['property', null];
   return /VACANT/.test(words) ? ['parcel', null] : ['other', null];
 }
 
@@ -39,7 +41,7 @@ module.exports = oneLayer({
     if (!address?.name) return null;
     const code = String(row.PROP_CLASS ?? '').trim();
     const words = (word(row.PCLSD) || '').toUpperCase();
-    const [kind, homeType] = useOf(code, words, address.unit, Boolean(positive(row.FINSQFT)));
+    const [kind, homeType] = useOf(code, words, address.unit, Boolean(positive(row.FINSQFT)), row.IMP_APPR);
     const home = kind === 'property' || kind === 'unit';
     const facts = { parcel_number: String(row.MTL).trim(), county: COUNTY, fips: FIPS };
     put(facts, 'address_on_record', onRecord(line));

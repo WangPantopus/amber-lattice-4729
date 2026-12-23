@@ -21,8 +21,12 @@ function useOf(row) {
   if (/MOBILE HOME/.test(use)) return ['property', 'mobile_home'];
   if (/2 FAMILY|3 FAMILY|4 FAMILY|MULTI/.test(use)) return ['building', 'multi_unit'];
   if (/APARTMENT/.test(use)) return ['building', 'apartment'];
-  if (/VACANT/.test(use)) return ['parcel', null];
+  // A building worth more than this is something a person could live in: on a farm, on a lot called vacant, over a shop. What it is isn't said.
+  const built = positive(row.BuildingAppraisal) >= 20000;
+  if (/VACANT|\bVAC TRACT/.test(use)) return built ? ['property', null] : ['parcel', null];
   if (/1 FAMILY/.test(use)) return ['property', 'house'];
+  if (/FARM/.test(use)) return built ? ['property', null] : ['parcel', null];
+  if (/MIXED|RESID/.test(use) && !/AUXILIARY/.test(use) && built) return ['property', null];
   return ['other', null];
 }
 const said = (text) => {

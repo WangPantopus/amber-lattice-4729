@@ -17,7 +17,7 @@ module.exports = oneLayer({
   record: (row, { today }) => {
     // "SALEM, OR, 97301"
     const [, city, zip] = /^([^,]+), *OR,? *(\d{5})?/i.exec(row.SITUSCSZ || '') || [];
-    const kind = (unit) => oregonKind(row.PROPCLASS, unit, row.YEARBUILT > 0);
+    const kind = (unit) => oregonKind(row.PROPCLASS, unit, row.YEARBUILT > 0, row.RMVIMP);
     return homeRecord({
       fips: FIPS, county: COUNTY, number: row.TAXLOT, line: row.SITUS, city, zip, kind, words: oregonWords(kind()), code: row.PROPCLASS,
       year: row.YEARBUILT, zoning: String(row.ZONECODE || '').split(/[,;]/)[0], market: row.RMVTOTAL, land: row.RMVLND, building: row.RMVIMP, acres: row.ACRES, shared: /^1\d2$/.test(row.PROPCLASS || ''),

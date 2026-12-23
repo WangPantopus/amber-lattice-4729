@@ -23,6 +23,7 @@ const { measureFacts } = require('./lib/measure.cjs');
 const { holdLotRings } = require('./lib/lot-rings.cjs');
 const { STATE_FILES, compareRecords } = require('./lib/agreement.cjs');
 const { dropPlaceholders } = require('./lib/placeholders.cjs');
+const { dropAboutPeople } = require('./lib/about-people.cjs');
 const { settleMapLots } = require('./lib/held.cjs');
 const { log } = require('./lib/log.cjs');
 
@@ -147,6 +148,9 @@ async function main() {
     // A county's placeholder text ("[NONE]", "N/A", a lone "-") is no answer: read as empty before anything uses it.
     const placeholders = dropPlaceholders(records);
     if (Object.keys(placeholders).length) log(`${about.fips}: placeholder text read as empty: ${Object.entries(placeholders).map(([fact, n]) => `${fact} ${n}`).join(', ')}`);
+    // Use words that say something about the people in a home ("Disabled", "Homestead") aren't kept (lib/about-people.cjs).
+    const aboutPeople = dropAboutPeople(records);
+    if (Object.keys(aboutPeople).length) log(`${about.fips}: words about people left out: ${Object.entries(aboutPeople).map(([fact, n]) => `${fact} ${n}`).join(', ')}`);
     // deriveFacts may say, per list of held facts, where each came from in words (format.js `held_from`).
     // The rows the record implies, held off screens until the county's derived_rows switch is on (lib/derive.cjs).
     const derived = deriveFacts(records, { source: path.basename(opts.source), ...about }, { work });

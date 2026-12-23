@@ -46,13 +46,15 @@ const words = (value) => {
 };
 
 /** The City's use words say what each property is. */
-function useOf(row) {
+function useOf(row, unit) {
   const use = (words(row.LandUseCode) || '').toUpperCase();
   if (/CONDO MAIN/.test(use)) return ['other', null];
   if (/RES(IDENT)?\s+CONDO|^RES CONDO/.test(use)) return ['unit', 'condo'];
   if (/SINGLE FAM|ESTATE|SEASON/.test(use)) return ['property', 'house'];
   if (/2-3 FAMILY|4-5 FAMILY/.test(use)) return ['building', 'multi_unit'];
   if (/APARTMENT/.test(use)) return ['building', 'apartment'];
+  // Bedrooms in a building with a value, over a shop ("Combination") or on leased land: a home, of a kind the use doesn't say.
+  if (positive(text(row.TotalBuildingValue)) && count(row.Beds, 15) && !(positive(text(row.TotalFinishedArea)) > 8000)) return [unit ? 'unit' : 'property', null];
   if (/VAC|VCT/.test(use)) return ['parcel', null];
   return ['other', null];
 }
@@ -75,7 +77,7 @@ function fromRow(row) {
   const address = siteOf(row);
   const parcel = text(row.ParcelID);
   if (!address || !parcel) return null;
-  const [kind, homeType] = useOf(row);
+  const [kind, homeType] = useOf(row, address.unit);
   const facts = { parcel_number: parcel, county: COUNTY, fips: FIPS, municipality: 'Newport' };
   const home = kind === 'property' || kind === 'unit';
   const built = home || kind === 'building';

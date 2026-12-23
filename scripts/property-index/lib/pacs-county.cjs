@@ -69,6 +69,16 @@ function firstOf(imp, names) {
   return null;
 }
 
+/**
+ * Whether farm land, a vacant lot or a business's account has a home on it, of a kind its code doesn't say: bedrooms in a building with a value, or, on land, the main area
+ * of a residence worth $10 a square foot or more (a barn's is worth less). A business's building of over 8,000 square feet is the business's.
+ */
+function hasHome(kind, imp, worth, bedrooms) {
+  if (!imp || !worth || !(kind === 'parcel' || (kind === 'other' && !(imp.area > 8000)))) return false;
+  if (whole(firstOf(imp, bedrooms), 15)) return true;
+  return kind === 'parcel' && imp.area > 0 && worth >= 10 * imp.area && /^(RESIDENTIAL|MOBILE HOME|MANUFACTURED HOME|REAL PROPERTY)/.test(imp.type || '');
+}
+
 async function newestFile(page, pattern) {
   const response = await fetch(page, { headers: { 'User-Agent': USER_AGENT }, signal: AbortSignal.timeout(120000) });
   if (!response.ok) throw new Error(`The district's download page answered ${response.status}`);
@@ -91,7 +101,8 @@ function pacsCounty({ fips, county, publisher, source, page, pattern, bedrooms =
     const address = streetParts({ number: typed.number, pre: row.pre, name: typed.street, suffix: typed.suffix, unit: typed.unit });
     const account = row.partial && row.group ? row.group : row.id;
     if (!address) return null;
-    const [kind, homeType] = uses[row.state] ? USES[uses[row.state]](address.unit) : useOf(row.state, address.unit, Boolean(imp?.area));
+    let [kind, homeType] = uses[row.state] ? USES[uses[row.state]](address.unit) : useOf(row.state, address.unit, Boolean(imp?.area));
+    if (hasHome(kind, imp, positive(row.building), bedrooms)) [kind, homeType] = [address.unit ? 'unit' : 'property', null];
     const facts = { parcel_number: account, county, fips };
     const home = kind === 'property' || kind === 'unit';
     put(facts, 'address_on_record', onRecord([row.number, row.pre, row.street, row.suffix].filter(Boolean).join(' '), row.unit));

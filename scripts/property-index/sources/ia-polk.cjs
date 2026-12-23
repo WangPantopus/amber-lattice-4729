@@ -30,6 +30,8 @@ module.exports = oneLayer({
     const built = row.BldgValue > 0;
     const kind = (unit) => {
       if (row.Class === 'M') return ['building', 'apartment'];
+      // A farm, or a home no tax is paid on: its own class says no more, so what stands there isn't said.
+      if (row.Class !== 'R' && /^(?:Exempt )?(?:Residential|Agriculture)$/.test(row.ClassDesc || '') && row.BldgValue >= 20000) return [unit ? 'unit' : 'property', null];
       if (row.Class !== 'R' && row.ClassDesc !== 'Ag Dwelling') return ['other', null];
       if (!built) return ['parcel', null];
       // The class covers houses, townhouses and pairs of homes alike.
@@ -39,7 +41,7 @@ module.exports = oneLayer({
     return homeRecord({
       fips: FIPS, county: COUNTY, number: row.PIN, line: row.FullAddres, unit: word(row.UnitNbr) && /UNIT|APT|^$/.test(word(row.UnitType) || '') ? row.UnitNbr : '', city: row.City, zip: row.Zip, kind,
       // Which owners are excused a tax isn't said.
-      words: { condo: 'Condominium', apartment: 'Apartments' }[home] || { property: 'Residential', parcel: 'Vacant land' }[what] || String(row.ClassDesc || '').replace(/^Exempt /, ''), code: row.Class === 'E' ? null : row.Class,
+      words: { condo: 'Condominium', apartment: 'Apartments' }[home] || { property: /Agriculture$/.test(row.ClassDesc || '') ? 'Agriculture' : 'Residential', parcel: 'Vacant land' }[what] || String(row.ClassDesc || '').replace(/^Exempt /, ''), code: row.Class === 'E' ? null : row.Class,
       market: row.TotalValue, land: row.LandValue, building: row.BldgValue, drawnAcres: pieces === 1 ? row.AcresCalc : null, shared: home === 'condo',
     }, today);
   },

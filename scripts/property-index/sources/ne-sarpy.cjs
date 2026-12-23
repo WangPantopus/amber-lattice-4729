@@ -22,7 +22,9 @@ module.exports = oneLayer({
     const kind = () => {
       if (type === 'M') return ['property', 'mobile_home'];
       if (built && (type === 'R' || type === 'A')) return ['property', 'house'];
-      return !type && /^[147]/.test(row.USECD || '') ? ['parcel', null] : ['other', null];
+      // Uses 1, 4 and 7 are homes', farms' and empty lots; with a building that has no class but is worth $20,000 or more, what stands there isn't said.
+      if (!type && /^[147]/.test(row.USECD || '')) return [row.IMPVALUE >= 20000 ? 'property' : 'parcel', null];
+      return ['other', null];
     };
     const [what, home] = kind();
     return homeRecord({

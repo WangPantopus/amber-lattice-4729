@@ -23,6 +23,8 @@ const COUNTIES = {
 const PARCEL_COLUMNS = ['PARCEL_ID', 'County', 'UPDATED', 'FIPS', 'ASR_ACRES', 'SITE_ADD', 'SITE_CITY', 'SITE_ZIP', 'ASR_CATS', 'LGL_DESCR', 'VAL_LAND', 'VAL_IMPVTS', 'VAL_TOTAL'];
 const IMPROVEMENT_COLUMNS = ['PARCEL_ID', 'COUNTY', 'YEAR_BLD', 'IMP_TYPE', 'IMP_DESCR', 'EFF_YR_BLD', 'TOT_SQFT', 'NUM_STORY', 'NUM_BED', 'NUM_BATH', 'GARAGE_Y_N', 'SQFT_FLR_1', 'SQFT_FLR_2', 'SQFT_BSMNT', 'HEAT_TYPE', 'NUM_FIREPL'];
 // Idaho's assessment categories that mean commercial or industrial land or improvements, or exempt property.
+// The categories for a house or a manufactured home, by the land it stands on.
+const HOMES = /(^|\|)(31|34|37|41|46|48|49)(\.0)?(\||$)/;
 const NOT_HOMES = /\|?(2[1-5]|3[89]|4[2-5]|5\d|6\d|7\d|8\d|9\d)(\.0)?\|?/;
 const HEAT = (text) => {
   const value = word(String(text ?? '').trim());
@@ -80,7 +82,10 @@ function fromRow(row, fips, county, dwellings) {
   let kind;
   let homeType = null;
   if (dwelling) [kind, homeType] = parsed.unit ? ['unit', 'condo'] : ['property', dwelling.mobile ? 'mobile_home' : 'house'];
-  else kind = NOT_HOMES.test(categories) || positive(row.VAL_IMPVTS) ? 'other' : 'parcel';
+  else if (HOMES.test(categories)) kind = 'property';
+  else if (word(categories)) kind = NOT_HOMES.test(categories) || positive(row.VAL_IMPVTS) ? 'other' : 'parcel';
+  // Bear Lake, Camas, Jerome and Lincoln send neither categories nor dwellings, so what stands on a parcel isn't said. Land with a value and no building's is bare.
+  else kind = positive(row.VAL_IMPVTS) || !positive(row.VAL_LAND) ? 'property' : 'parcel';
   const facts = { parcel_number: parcel, county, fips };
   put(facts, 'address_on_record', onRecord(row.SITE_ADD, ''));
   if (kind !== 'unit') put(facts, 'lot_acres', positive(row.ASR_ACRES));

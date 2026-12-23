@@ -26,13 +26,16 @@ const TAB = { delimiter: '\t', encoding: 'latin1', quoted: false };
 
 // The county's property classes, from its code table: 111 a single-family residence, 198 a cabin, 141 a residential condominium, 118 and 119 a
 // manufactured home, 121-123 two to four units, 131-138 five or more, 910-990 undeveloped land (911 a common area is other).
-function useOf(code, unit) {
+function useOf(code, unit, dwelling, manufactured) {
   const c = String(code || '').trim();
   if (c === '111' || c === '198') return unit ? ['unit', 'condo'] : ['property', 'house'];
   if (c === '141') return unit ? ['unit', 'condo'] : ['property', 'townhouse'];
   if (c === '118' || c === '119') return ['property', 'mobile_home'];
   if (/^12[1-3]$/.test(c)) return ['building', 'multi_unit'];
   if (/^13[1-8]$/.test(c)) return ['building', 'apartment'];
+  // The county's dwelling tables have homes on farms, forest land and land it calls undeveloped, too. One whose building has no value is torn down.
+  if (dwelling) return unit ? ['unit', null] : ['property', null];
+  if (manufactured) return ['property', 'mobile_home'];
   if (/^9[1-9]\d$/.test(c) && c !== '911') return ['parcel', null];
   return ['other', null];
 }
@@ -48,7 +51,7 @@ function fromRow(parcel, { address: place, dwelling, home: manufactured, value }
   const address = streetParts({ number: place.st_no, pre: word(place.prefix) || '', name: word(place.street_name) || '', suffix: word(place.identifier) || '', post: word(place.suffix) || '', unit });
   const account = word(parcel.rp_acct_id);
   if (!address || !account) return null;
-  const [kind, homeType] = useOf(parcel.property_class, address.unit);
+  const [kind, homeType] = useOf(parcel.property_class, address.unit, ...(positive(value?.impr_av) ? [dwelling, manufactured] : []));
   const facts = { parcel_number: word(parcel.acct_no) || account, county: COUNTY, fips: FIPS };
   const home = kind === 'property' || kind === 'unit';
   put(facts, 'address_on_record', onRecord([place.st_no, place.prefix, place.street_name, place.identifier, place.suffix].map(word).filter(Boolean).join(' '), unit));

@@ -30,6 +30,8 @@ function useOf(row, unit) {
   // By December 2026 the county gave most of its duplexes the single-family land use: the building type still says which they are.
   if (/DUPLEX|TRIPLEX/.test(use) || /DUPLEX/.test(type)) return ['building', 'multi_unit'];
   // Its homesite, affordable-housing and mobile-home-subdivision land uses hold ordinary houses: the building type says so.
+  // The single-family land use takes in lots with nothing on them yet: no building type, and a value for the land alone.
+  if (/^SINGLE FAMILY/.test(use) && !type.trim() && positive(row.totlandval) && !positive(row.totalbldgval)) return ['parcel', null];
   if (/^SINGLE FAMILY/.test(use) || (/HOMESITE|AFFORDABLE|MOBILE HOME SUB/.test(use) && /^SINGLE FAMILY/.test(type))) return unit ? ['unit', 'condo'] : ['property', 'house'];
   if (/^MULTI FAMIL/.test(use)) return ['building', 'apartment'];
   if (/^VACANT/.test(use)) return ['parcel', null];

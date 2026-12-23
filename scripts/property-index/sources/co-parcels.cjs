@@ -30,8 +30,12 @@ const CODES = {
   1120: ['building', 'apartment'], 1125: ['building', 'apartment'], 1220: ['building', 'apartment'], 1225: ['building', 'apartment'], 100: ['parcel', null], 1100: ['parcel', null],
 };
 
+// Garfield puts its tax areas ("2R-5RF - 036") where the use goes, and Archuleta its tax districts ("50P") where the use's code goes.
+const NO_USE = new Set(['08007', '08045']);
+
 function useOf(row, unit) {
-  const use = String(row.landUseDsc ?? '').toUpperCase();
+  // Clear Creek fills the use with a mark that says nothing.
+  const use = /[a-z]{3}/i.test(row.landUseDsc ?? '') ? String(row.landUseDsc).toUpperCase() : '';
   if (/CONDO/.test(use)) return ['unit', 'condo'];
   if (/TOWN ?H|ROW ?H/.test(use)) return ['property', 'townhouse'];
   if (/MOBILE|MANUF/.test(use)) return ['property', 'mobile_home'];
@@ -41,13 +45,15 @@ function useOf(row, unit) {
   if (use) return ['other', null];
   const code = Number(String(row.landUseCde ?? '').trim().slice(0, 4));
   if (CODES[code]) return unit && CODES[code][0] === 'property' ? ['unit', 'condo'] : CODES[code];
-  return ['other', null];
+  // A county that states no use (San Miguel, or Clear Creek for all but 15 parcels) doesn't say what stands on one.
+  return /[1-9a-z]/i.test(row.landUseCde ?? '') ? ['other', null] : ['property', null];
 }
 
 function fromRow(row, fips, county) {
   const parsed = parse(row.situsAdd);
   const parcel = word(row.parcel_id) || word(row.account);
   if (!parsed || !parcel) return null;
+  if (NO_USE.has(fips)) Object.assign(row, { landUseDsc: '', landUseCde: '' });
   const [kind, homeType] = useOf(row, parsed.unit);
   const facts = { parcel_number: parcel, county, fips };
   put(facts, 'address_on_record', onRecord(row.situsAdd, ''));
@@ -100,8 +106,6 @@ async function* entries(work, only, own) {
     const records = [...byId.values()];
     log(`${name}: ${records.length} records, ${noAddress} without a street number`);
     if (!records.length) continue;
-    // A county that states no use for any parcel (San Miguel) doesn't say what stands on one.
-    if (!records.some(({ facts }) => facts.land_use || facts.county_use_code)) for (const record of records) Object.assign(record, { id: record.id.replace(':other:', ':property:'), kind: 'property' });
     for (const building of condoBuildings(records, { fips, county: name })) records.push(building);
     yield {
       fips, state: 'CO', name, publisher: `${name} Assessor, through the State of Colorado (OIT)`, dataset: 'Colorado Public Parcels', method: 'state', source: 'co-parcels', title: 'State records', as_of: newest, stale_after_days: 450, records,

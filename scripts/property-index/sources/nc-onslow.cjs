@@ -21,13 +21,15 @@ const LAYER = 'https://gismaps.onslowcountync.gov/server/rest/services/WEB_PUBLI
 const COLUMNS = ['PARID', 'PIN', 'VALUEYEAR', 'NBHD', 'PHYSICALADDRESS', 'PHYSICALCITY', 'PHYSICALZIP', 'UNIT', 'ACRES', 'SALEDATE', 'SALECODE', 'SALEPRICE', 'SUBDIVISION', 'PROPERTYTYPE', 'FINALFULLLANDVALUE', 'FINALFULLBUILDINGVALUE', 'TAXMARKETVALUE', 'TOTALTAXABLEVALUE', 'LANDUSECODE', 'YEARBUILT', 'EFFECTIVEYEAR', 'NUMBEROFROOMS', 'NUMBEROFBEDROOMS', 'NUMBEROFFULLBATHS', 'NUMBEROFHALFBATHS', 'HEATING', 'HEATINGFUELTYPE', 'STORYHEIGHT', 'HEATEDSQUAREFEET', 'STRUCTURESTYLE', 'STRUCTURETYPE', 'TOTALCARDS', 'LEGAL1', 'ZONING'];
 
 // The dwelling's structure style, in the county's words. A parcel with none is land (residential or vacant) or a business.
-function useOf(style, propertyType, unit) {
+function useOf(style, propertyType, unit, bedrooms) {
   const s = String(style || '').trim().toUpperCase();
   if (s === 'SINGLE FAMILY' || s === 'BEACH HOUSE') return ['property', 'house'];
   if (s === 'MULTI-SECTION MH' || s === 'SINGLE WIDE MH') return ['property', 'mobile_home'];
   if (s === 'TOWNHOME' || s === 'BEACH TOWNHOME' || s === 'BEACH CONDO' || s === 'CONDOMINIMUM') return unit ? ['unit', 'condo'] : ['property', 'townhouse'];
   if (s === 'DUPLEX' || s === 'BEACH DUPLEX' || s === 'MULTI-FAMILY') return ['building', 'multi_unit'];
   if (s === 'APARTMENT') return ['building', 'apartment'];
+  // Bedrooms with another style, or none: a home, of a kind it doesn't say.
+  if (bedrooms) return [unit ? 'unit' : 'property', null];
   if (!s && /^[RV]$/.test(String(propertyType || '').trim())) return ['parcel', null];
   return ['other', null];
 }
@@ -45,7 +47,7 @@ function fromRow(row) {
   const unit = word(row.UNIT) || '';
   const { form, ...street } = parsed;
   const address = { ...street, unit, city: word(row.PHYSICALCITY) || '', zip: zipCode(row.PHYSICALZIP) };
-  const [kind, homeType] = useOf(row.STRUCTURESTYLE, row.PROPERTYTYPE, unit);
+  const [kind, homeType] = useOf(row.STRUCTURESTYLE, row.PROPERTYTYPE, unit, positive(row.NUMBEROFBEDROOMS));
   const facts = { parcel_number: word(row.PIN) || parcel, county: COUNTY, fips: FIPS };
   const home = kind === 'property' || kind === 'unit';
   put(facts, 'address_on_record', onRecord(row.PHYSICALADDRESS, unit));

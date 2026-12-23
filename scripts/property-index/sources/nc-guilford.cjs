@@ -19,11 +19,15 @@ function useOf(row, unit) {
   const use = String(row.LAND_CLASS || '').toUpperCase();
   const building = String(row.BLDG_DESC || '').toUpperCase();
   if (use === 'CONDO' || /^04-CONDO/.test(building)) return ['unit', 'condo'];
-  if (use === 'TOWNHOUSE' || /^041-TOWNHOME|^05-PATIOHM/.test(building)) return ['property', 'townhouse'];
+  if (use === 'TOWNHOUSE' || use === 'TWINHOME' || /^041-TOWNHOME|^05-PATIOHM/.test(building)) return ['property', 'townhouse'];
   if (/MH$|MANUFHM/.test(use) || /MANUFHM/.test(building)) return ['property', 'mobile_home'];
   if (use === 'MULTI-FAMILY<4' || /DUPLEX/.test(building)) return ['building', 'multi_unit'];
   if (use === 'APART' || use === 'MULTI-FAMILY5>') return ['building', 'apartment'];
   if (use === 'RESIDENTIAL') return building ? (unit ? ['unit', 'condo'] : ['property', 'house']) : ['parcel', null];
+  // The building says what stands on a farm, in an industrial zone or on a lot still called vacant: "01-SFR" is a single-family house. Bedrooms in another are a home, of a kind it doesn't say.
+  const worth = positive(row.TOTAL_BLDG_VALUE_ASSESSED);
+  if (worth && /^01-SFR/.test(building)) return unit ? ['unit', 'condo'] : ['property', 'house'];
+  if (worth && positive(row.BEDROOMS)) return [unit ? 'unit' : 'property', null];
   if (use === 'VACANT' || use === 'COMMON AREA') return ['parcel', null];
   return ['other', null];
 }

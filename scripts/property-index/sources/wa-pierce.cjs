@@ -35,13 +35,16 @@ async function* rows(work, name) {
   for await (const line of streamLines(child.stdout)) yield line.split('|');
 }
 
-function useOf(code, words, hasUnit) {
+function useOf(code, words, hasUnit, bedrooms) {
   const c = String(code ?? '').trim();
   if (c === '1101' || c === '1800') return hasUnit ? ['unit', 'condo'] : ['property', 'house'];
-  if (c === '1152' || c === '1155') return ['property', 'mobile_home'];
+  if (c === '1152' || c === '1154' || c === '1155') return ['property', 'mobile_home'];
   if (c.startsWith('14')) return hasUnit ? ['unit', 'condo'] : ['property', 'townhouse'];
   if (c === '1202' || c === '1203' || c === '1204') return ['building', 'multi_unit'];
   if (c.startsWith('13')) return ['building', 'apartment'];
+  // Bedrooms in a building with a value, on a farm, on forest or open land or over a shop: a home, of a kind the use doesn't say.
+  if (bedrooms) return [hasUnit ? 'unit' : 'property', null];
+  if (/WITH SFR$/.test(String(words ?? '').toUpperCase())) return ['property', 'house'];
   if (/VAC|UNDEVELOPED|FOREST|FARM|AGRI|TIMBER/.test(String(words ?? '').toUpperCase())) return ['parcel', null];
   return ['other', null];
 }
@@ -63,7 +66,7 @@ function fromAccount(row, building, land, sale, parcelLines, legal) {
   if (!parcel || !line || /XXX/i.test(line)) return null;
   const address = parse(line);
   if (!address) return null;
-  const [kind, homeType] = useOf(row[4], row[5], address.unit);
+  const [kind, homeType] = useOf(row[4], row[5], address.unit, (positive(row[19]) || positive(row[11])) && positive(building?.bedrooms));
   const facts = { parcel_number: parcel, county: COUNTY, fips: FIPS };
   const home = kind === 'property' || kind === 'unit';
   put(facts, 'address_on_record', onRecord(line));

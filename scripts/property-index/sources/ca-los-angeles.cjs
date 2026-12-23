@@ -29,7 +29,12 @@ const CONDO_FORMS = new Set(['C', 'E', 'F', 'H']); // condominium, condo convers
 function useOf(row, unit, built) {
   const code = String(row.UseCode || '').toUpperCase();
   const [group, form, detail] = [code.slice(0, 2), code[2], code[3]];
-  if (row.UseType !== 'Residential') return ['other', null];
+  if (row.UseType !== 'Residential') {
+    // 121 and 172: homes with a shop or an office. Bedrooms in a building on any other parcel but a hotel's, a camp's, a hospital's or a care home's: a home whose kind isn't said.
+    if (/^1(?:21|72)/.test(code)) return [unit ? 'unit' : 'building', null];
+    const lived = positive(row.Roll_ImpValue) >= 20000 && LINES.some((n) => positive(row[`Bedrooms${n}`]));
+    return lived && !/^(?:18|6|74|75)/.test(code) ? [unit ? 'unit' : 'property', null] : ['other', null];
+  }
   if (!built || detail === 'V' || detail === 'X') return ['parcel', null];
   if (CONDO_FORMS.has(detail) || (group === '01' && unit)) return unit || group === '01' ? ['unit', 'condo'] : ['building', 'condo'];
   if (group === '01') return ['property', form === '2' ? 'townhouse' : 'house'];

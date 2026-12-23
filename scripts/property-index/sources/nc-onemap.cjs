@@ -42,23 +42,43 @@ const COUNTY_FILES = [
   'wake', 'warren', 'washington', 'watauga', 'wayne', 'wilkes', 'wilson', 'yadkin', 'yancey',
 ];
 
-// Counties word their uses their own way, or use a letter of their own. What the building layer calls the building decides
-// when the words don't.
-function useOf(text, unit, occupancy, improved) {
+// A building worth more than this is something a person could live in, whatever the county's word for the parcel: half of Surry's "vacant" parcels have
+// one worth over $100,000.
+const BUILT = 20000;
+// Words that say no more than that something stands there, or that a farm does.
+const NO_USE_SAID = /IMPROVED|OCCUPIED|RURAL|WATER ?FRONT|\bAG(RI\w*)?\b|(GENERAL )?\bFARM\b|PRESENT|\bUSE\b|VALUED?|MARKET|DEFERRED|QUALIFIED/g;
+
+// Counties word their uses their own way, or use a letter of their own. What the building layer calls the building decides when the words don't.
+// `improved` is a building's value or its year, `worth` the value.
+function useOf(text, unit, occupancy, improved, worth) {
   const use = String(text ?? '').toUpperCase();
+  const house = unit ? ['unit', 'condo'] : ['property', 'house'];
   // A county that only says R for residential: a house where something's built, land where nothing is.
-  if (/^\s*R\s*$/.test(use) && !occupancy) return improved ? (unit ? ['unit', 'condo'] : ['property', 'house']) : ['parcel', null];
-  if (/CONDO|TOWN ?H/.test(use)) return /CONDO/.test(use) || unit ? ['unit', 'condo'] : ['property', 'townhouse'];
-  if (/MOBILE|MANUFACT/.test(use)) return ['property', 'mobile_home'];
-  if (/DUPLEX|TRIPLEX|TWO FAM|2 FAM|MULTI/.test(use)) return ['building', 'multi_unit'];
-  if (/APART|\bAPT\b/.test(use)) return ['building', 'apartment'];
-  if (/VACANT|\bVAC\b|\bLAND\b|WOODED|FARM WITH NO/.test(use)) return ['parcel', null];
-  if (/SINGLE|RESID|DWELLING|HOUSE|\bRHS\b/.test(use)) return unit ? ['unit', 'condo'] : ['property', 'house'];
-  if (occupancy === 'RES1') return unit ? ['unit', 'condo'] : ['property', 'house'];
+  if (/^\s*R\s*$/.test(use) && !occupancy) return improved ? house : ['parcel', null];
+  // Dare's word for a home whose owner pays less tax is the reason, an age or a disability. The build leaves such words out (lib/about-people.cjs).
+  if (/ELDERLY|DISABLED|LOW INCOME/.test(use)) return /APART/.test(use) ? ['building', 'apartment'] : ['property', null];
+  // Not homes, whatever home their words name: an office condo, a mini-warehouse, a house turned shop, a lot with only a shed.
+  if (/WARE ?HOUSE|WHSE|AUTOMOB|MANUFACTURING|NON-DWELL|AUXILIARY|OBY ONLY|CONVERTED|MULTI-? ?USE|(BOAT|CLUB) ?HOUSE|TENANT/.test(use)) return ['other', null];
+  if (/COND/.test(use) && /\bCOMM?\b|COMMERCIAL|OFFICE|STORAGE/.test(use)) return ['other', null];
+  const land = /\bVAC(?!ATION)|VACANT|UNDEVELOPED|\bLAND\b|WOODED|FARM WITH NO|\bLOT\b/.test(use) && !/W\/ LA?ND|HOUSE/.test(use);
+  if (land && !(worth >= BUILT)) return ['parcel', null];
+  if (!land) {
+    if (/COND\/TWN/.test(use)) return unit ? ['unit', 'condo'] : ['property', null];
+    if (/CONDO/.test(use)) return ['unit', 'condo'];
+    if (/APART|\bAPT\b|APT\)/.test(use)) return ['building', 'apartment'];
+    if (/TOWN ?H|\bTWNH\b/.test(use)) return unit ? ['unit', 'condo'] : ['property', 'townhouse'];
+    if (/PARK|\bPKS\b/.test(use) && /MOBILE|MANU|MFG|TRAILER/.test(use)) return ['other', null];
+    if (/MOBILE|MANUFACTURED|MAN[UF]+ ?H|\bMFG ?H|\bMH\b/.test(use)) return ['property', 'mobile_home'];
+    if (/DUPLEX|TRIPLEX|QUADR?A?PLEX|(TWO|THREE|FOUR|[2-4])[ -]FAM|MULTI|\bMF\b/.test(use)) return ['building', 'multi_unit'];
+    if (/COMMERCIAL/.test(use) && /\bRES(ID|\b)/.test(use)) return ['property', null];
+    if (/SINGLE|\bSINGE\b|RESID|DWELLING|\bHOUSES?\b|\bRHS\b|\b1[ -]FAM|\bSFR\b|MODULAR|PATIO HOME|^\s*RES\b/.test(use)) return house;
+  }
+  if (occupancy === 'RES1') return house;
   if (occupancy === 'RES2') return ['property', 'mobile_home'];
   if (/^RES3[A-C]$/.test(occupancy || '')) return ['building', 'multi_unit'];
   if (/^RES3[D-F]$/.test(occupancy || '')) return ['building', 'apartment'];
-  return ['other', null];
+  // No use said, or only a code or a zone of the county's own: what stands there may be a home or not.
+  return land || !/[A-Z]{4}/.test(use.replace(NO_USE_SAID, '')) ? ['property', null] : ['other', null];
 }
 
 /** "2 - PARCEL DERIVED - HIGH CONFIDENCE": the value, when the layer says the parcel is where it came from. */
@@ -113,15 +133,16 @@ async function buildingsOf(work, fips, lists) {
 
 const pinOf = (parcel) => String(parcel).toUpperCase().replace(/[^0-9A-Z]/g, '').replace(/0+$/, '');
 
-function fromRow(row, fips, county, buildings) {
+function fromRow(row, fips, county, buildings, unbuilt) {
   const unit = realUnit(row.SUNIT);
   const parsed = parse(row.SITEADD, unit);
   // Some counties' newest files leave PARNO blank and put the same number here, the one the building layer uses.
   const parcel = word(row.PARNO) || word(row.ALTPARNO);
   if (!parsed || !parcel) return null;
+  const improved = positive(row.IMPROVVAL) || year(row.STRUCTYEAR);
   // The building layer keys some counties by the other parcel number OneMap carries.
   const building = [parcel, word(row.ALTPARNO)].filter(Boolean).flatMap((id) => [buildings.get(id), buildings.get(pinOf(id))]).find(Boolean);
-  const [kind, homeType] = useOf(`${row.PARUSEDESC || ''} ${row.PARUSECODE || ''}`, parsed.unit, building?.occupancy, positive(row.IMPROVVAL) || year(row.STRUCTYEAR));
+  const [kind, homeType] = useOf(`${row.PARUSEDESC || ''} ${row.PARUSECODE || ''}`, parsed.unit, building?.occupancy, improved, positive(row.IMPROVVAL));
   const facts = { parcel_number: parcel, county, fips };
   const on = kind === 'property' || kind === 'unit' || kind === 'building';
   put(facts, 'address_on_record', onRecord(row.SITEADD, unit));
@@ -145,6 +166,8 @@ function fromRow(row, fips, county, buildings) {
   if (positive(row.PARVAL)) put(facts, 'value_year', positive(/^(?:19|20)\d\d/.exec(String(row.REVISEYEAR ?? '').trim())?.[0]));
   const sold = isoDate(row.SALEDATE);
   if (sold && sold > '1800') facts.sale_date = sold;
+  // Land with a value, and no building with one, where the words name no home or only a house: is it bare? Its county's other parcels say (countyEntry).
+  if (!improved && !building && positive(row.LANDVAL) && kind === 'property' && (!homeType || homeType === 'house' || homeType === 'townhouse')) unbuilt.add(`pp:${kind}:${fips}:${parcel}`);
   return { id: `pp:${kind}:${fips}:${parcel}`, kind, home_type: homeType, address: { ...parsed, city: String(word(row.SCITY) || '').toUpperCase(), zip: zipCode(row.SZIP) }, facts, ...mapLot(facts, 'lot_acres') };
 }
 
@@ -289,6 +312,8 @@ async function countyEntry(work, lists, name, { key, date, older }, { useDescrip
   const member = tableOf(zip, name);
   const byCounty = [];
   const seen = new Set();
+  const unbuilt = new Set();
+  let valued = 0;
   const county = `${name.replace(/-/g, ' ').replace(/(^|\s)\S/g, (first) => first.toUpperCase()).replace(/^Mc(\w)/, (_, next) => `Mc${next.toUpperCase()}`)} County`;
   let noAddress = 0;
   const uses = USES_IN_OLDER_FILE.has(name) ? await olderUses(work, name, older) : null;
@@ -315,7 +340,8 @@ async function countyEntry(work, lists, name, { key, date, older }, { useDescrip
       }
       const whole = earlier ? { ...earlier.get(parcelOf(row)), ...filled(row) } : row;
       if (addresses) whole.SITEADD = addresses.street(whole.SITEADD);
-      const record = fromRow(whole, fips, county, buildings);
+      if (positive(whole.IMPROVVAL)) valued += 1;
+      const record = fromRow(whole, fips, county, buildings, unbuilt);
       if (!record) noAddress += 1;
       else if (!seen.has(record.id)) {
         seen.add(record.id);
@@ -339,6 +365,9 @@ async function countyEntry(work, lists, name, { key, date, older }, { useDescrip
   if (!byCounty.length) return null;
   for (const building of condoBuildings(byCounty, { fips, county })) byCounty.push(building);
   fillPlaces(byCounty, nearby);
+  // Where the county values buildings, a parcel with a land value and no building's is a lot, though the county calls it residential. Chowan, Camden and
+  // Martin value none.
+  if (valued > byCounty.length / 20) for (const record of byCounty) if (unbuilt.has(record.id)) Object.assign(record, { id: record.id.replace(':property:', ':parcel:'), kind: 'parcel', home_type: null });
   return {
     fips, state: 'NC', name: county, publisher: 'NC OneMap', dataset: 'county parcels and building layer', method: 'state', source: 'nc-onemap', title: 'State records', as_of: date, stale_after_days: 400, records: byCounty,
   };

@@ -53,20 +53,30 @@ function mapped(county) {
   const type = facts.assessed ? 'assessed' : 'market';
   // Land with no building on it, by the county's own values: only where it gives both.
   const bare = (row) => facts.land !== undefined && facts.building !== undefined && positive(read(row, facts.land)) && !positive(read(row, facts.building));
-  const what = kind || { of: (row) => (bare(row) ? ['parcel', null] : ['property', null]) };
+  const said = kind || { of: (row) => (bare(row) ? ['parcel', null] : ['property', null]) };
+  // A lot or a farm that its class calls land, with a building worth $20,000 or more on it: what stands there isn't said.
+  const what = {
+    of: (row, part) => {
+      const [stands, home] = said.of(row, part);
+      return stands === 'parcel' && positive(read(row, facts.building)) >= 20000 ? ['property', null] : [stands, home];
+    },
+  };
   return {
     ...rest,
     columns: [...new Set([number, id, line, unit, city, zip, kind, shared, ...Object.values(facts), sale.price, sale.date, sale.deed, ...[sale.words || []].flat(), sale.good].filter(Boolean).flatMap(columnsOf))],
     key: (row) => read(row, id || number),
     record: (row, { today, pieces, aged }) => {
-      const said = Object.fromEntries(Object.entries(facts).map(([name, at]) => [name, read(row, at)]));
+      const told = Object.fromEntries(Object.entries(facts).map(([name, at]) => [name, read(row, at)]));
+      const [stands] = what.of(row, '');
+      // A class that still calls it vacant says nothing of the building.
+      if (stands === 'property' && /^VACANT\b/i.test(told.words || '')) told.words = null;
       const own = String(read(row, number) ?? '').replace(/\s+/g, ' ').trim();
       if (!own) return null;
       return homeRecord({
-        fips: rest.fips, county: rest.name, number: own, ...(id ? { id: String(read(row, id)).replace(/\s+/g, '') } : {}), line: street(read(row, line)), unit: unit && read(row, unit), city: city && read(row, city), zip: zip && read(row, zip), ...said,
-        kind: (part) => what.of(row, part), words: said.words ?? (what.of(row, '')[0] === 'parcel' ? 'Vacant land' : null),
+        fips: rest.fips, county: rest.name, number: own, ...(id ? { id: String(read(row, id)).replace(/\s+/g, '') } : {}), line: street(read(row, line)), unit: unit && read(row, unit), city: city && read(row, city), zip: zip && read(row, zip), ...told,
+        kind: (part) => what.of(row, part), words: told.words ?? (stands === 'parcel' ? 'Vacant land' : null),
         // A parcel drawn in several shapes has each one's size.
-        drawnAcres: pieces === 1 ? said.drawnAcres : null, drawnSqft: pieces === 1 ? said.drawnSqft : null, shared: Boolean(shared?.of(row)), aged,
+        drawnAcres: pieces === 1 ? told.drawnAcres : null, drawnSqft: pieces === 1 ? told.drawnSqft : null, shared: Boolean(shared?.of(row)), aged,
         sale: sale.price && { price: read(row, sale.price), date: read(row, sale.date), deed: sale.deed && read(row, sale.deed), words: [sale.words || []].flat().map((at) => read(row, at)), market: Boolean(sale.good?.of(row)) },
       }, today);
     },
