@@ -40,6 +40,7 @@ const path = require('node:path');
 const { severalLayers } = require('../lib/one-layer.cjs');
 const { mapped, withoutUnit } = require('../lib/mapped-layer.cjs');
 const { censusZones } = require('../lib/zip-zones.cjs');
+const { buildingTable } = require('../lib/building-table.cjs');
 const { positive } = require('../lib/values.cjs');
 const { parcelRecords, homesFirst } = require('../lib/parcel-addresses.cjs');
 const { addressPoints, addressesByPlace, addressesByParcel } = require('../lib/address-lists.cjs');
@@ -74,6 +75,9 @@ const TROUP = 'https://services.arcgis.com/V4Y8xIvXuYJiVZwF/arcgis/rest/services
 const DAWSON = 'https://services7.arcgis.com/Ptz860OPLeIY55cX/ArcGIS/rest/services/Energov_Layers_Update2021/FeatureServer/';
 
 const WARE = 'https://services9.arcgis.com/XAyIBOsw3fLfDjTY/arcgis/rest/services/WareCounty_Base_gdb/FeatureServer/';
+
+// Camden's parcels as it gives them to those who'd assess a storm's damage, with each home's year and heated area.
+const camdenHomes = buildingTable({ fips: '13039', layer: `${CAMDEN}Juvare_Parcels/FeatureServer/0`, columns: ['YR_BUILT', 'HEATEDAREA'], parcel: 'GISParcel', key: 'GISParcel', least: 15000, read: { oid: 'FID' }, home: (row) => Number(row.YR_BUILT) > 0 || Number(row.HEATEDAREA) > 0 });
 
 module.exports = severalLayers('ga-counties', [
   {
@@ -237,8 +241,8 @@ module.exports = severalLayers('ga-counties', [
   }),
   mapped({
     fips: '13039', state: 'GA', name: 'Camden County', publisher: 'Camden County', dataset: 'tax parcels and 911 addresses',
-    layer: `${CAMDEN}2025_Tax_Parcels/FeatureServer/0`, read: { oid: 'FID' }, zones: () => censusZones('315'), least: 26400,
-    number: 'GISParcel', drawnAcres: 'Calculated',
+    layer: `${CAMDEN}2025_Tax_Parcels/FeatureServer/0`, read: { oid: 'FID' }, zones: () => censusZones('315'), least: 26400, before: camdenHomes.before,
+    number: 'GISParcel', drawnAcres: 'Calculated', year: camdenHomes.says('YR_BUILT'), sqft: camdenHomes.says('HEATEDAREA'),
     list: { layer: `${CAMDEN}Site_Addresses_1/FeatureServer/0`, columns: ['fulladdr', 'unitid', 'PSTLCITY', 'ZIP'], line: (row) => row.fulladdr, unit: (row) => row.unitid, city: (row) => row.PSTLCITY, zip: (row) => row.ZIP },
   }),
   mapped({
