@@ -54,11 +54,9 @@ it.each(['loading', 'error', 'no_place', 'forming', 'growing', 'unlocked'])(
     else if (state === 'no_place')
       await screen.findByText('Add a home to see verified homes nearby');
     else if (state === 'unlocked')
-      await screen.findByText(/Local marketplace and tasks are open/);
+      await screen.findByText(/12 verified households near/);
     else if (state !== 'loading')
-      await screen.findByRole('heading', {
-        name: 'Local marketplace and tasks',
-      });
+      await screen.findByRole('heading', { name: 'Near you' });
     expect(
       screen.getByRole('heading', { level: 1, name: 'Verified homes nearby' }),
     ).toBeInTheDocument();
@@ -82,11 +80,9 @@ it.each(['loading', 'error', 'no_place', 'forming', 'growing', 'unlocked'])(
         'aria-valuetext',
         'Fewer than 10 verified households',
       );
-      expect(
-        screen.queryByRole('button', { name: /^Marketplace/ }),
-      ).not.toBeInTheDocument();
     }
-    if (state === 'unlocked') {
+    // Open whatever the meter says (founder decision, September 16).
+    if (['forming', 'growing', 'unlocked'].includes(state)) {
       fireEvent.click(screen.getByRole('button', { name: /^Marketplace/ }));
       expect(push).toHaveBeenLastCalledWith('/app/marketplace');
     }
