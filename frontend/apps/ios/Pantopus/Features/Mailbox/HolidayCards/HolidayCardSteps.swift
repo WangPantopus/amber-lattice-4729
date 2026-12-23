@@ -189,7 +189,7 @@ struct HolidayCardToStep: View {
                                 .font(.system(size: 15, weight: .semibold))
                                 .foregroundStyle(linkInk)
                         }
-                        Text(HolidayCardWords.linkLine(improved: viewModel.improved))
+                        Text(HolidayCardWords.linkLine(improved: viewModel.improved, free: viewModel.cards?.linkFree == true))
                             .font(.system(size: 13))
                             .foregroundStyle(HolidayCardDesk.muted(scheme))
                             .multilineTextAlignment(textAlignment)
@@ -1103,18 +1103,20 @@ struct HolidayCardWriteStep: View {
         // `improved`, cards-next Wave 2), while the server takes them.
         let takesMedia = viewModel.improved || viewModel.recipient?.entries == nil
         let needsStamp = cards.mediaStamp == .buy || viewModel.mediaNeedsAnyStamp
+        let photoNeedsStamp = needsStamp && !viewModel.photoGoesFree
         let attachments = viewModel.attachments
         if attachments.photo != nil || attachments.voice != nil || attachments.recorder.recording
-            || (takesMedia && (cards.takesPhoto || cards.takesVoice)) {
+            || (takesMedia && (viewModel.takesPhoto || cards.takesVoice)) {
             HolidayCardMediaRow(
                 attachments: attachments,
-                takesPhoto: takesMedia && cards.takesPhoto,
+                takesPhoto: takesMedia && viewModel.takesPhoto,
                 takesVoice: takesMedia && cards.takesVoice,
-                takesLive: takesMedia && cards.takesLivePhoto,
+                takesLive: takesMedia && viewModel.takesPhoto && cards.takesLivePhoto,
                 liveMaxBytes: cards.livePhotoMaxBytes,
                 forName: viewModel.greetingFor,
                 gift: CardTableMood(mood: design.mood, number: design.number) == .reverence,
                 needsStamp: needsStamp,
+                photoNeedsStamp: photoNeedsStamp,
                 needsStampText: viewModel.mediaNeedsStampLine,
                 freeHint: viewModel.freeMediaHint,
                 photoIsFront: viewModel.isPhotoCard
@@ -1122,7 +1124,7 @@ struct HolidayCardWriteStep: View {
                 // A photo shared to Mail from another app's share sheet goes on the card here, as if picked
                 // (`ShareInCardPhoto`). Where this card can't take one it waits, and the row says why.
                 .onAppear {
-                    if takesMedia, cards.takesPhoto, !needsStamp, attachments.photo == nil,
+                    if takesMedia, viewModel.takesPhoto, !photoNeedsStamp, attachments.photo == nil,
                        let shared = ShareInCardPhoto.shared.take() {
                         attachments.add(shared)
                     }

@@ -158,7 +158,8 @@ struct MailEmptyDayCard: View {
                 }
             }
             .accessibilityHidden(true)
-            Text(stampsHeldLine(free: stamps.freeRemaining, paid: stamps.paidRemaining))
+            Text(cards.linkFree && stamps.available <= 0 ? HolidayCardWords.outButByLink
+                : stampsHeldLine(free: stamps.freeRemaining, paid: stamps.paidRemaining))
                 .font(.system(size: 14, weight: .semibold))
                 .foregroundStyle(MailPaper.cardText)
                 .fixedSize(horizontal: false, vertical: true)
