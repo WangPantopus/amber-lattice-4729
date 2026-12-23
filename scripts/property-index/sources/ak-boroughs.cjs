@@ -1,7 +1,7 @@
 'use strict';
 // Alaska boroughs whose own maps have an address, a value and a lot (read December 23, 2026). Alaska assesses at full market value. Both ask whoever uses their data to answer for claims that come of it, which the
 // founder accepted.
-//   Kenai Peninsula (Kenai, Soldotna, Homer, Seward): the borough's "redacted" parcels, with what each is used as. No year, size or sales
+//   Kenai Peninsula (Kenai, Soldotna, Homer, Seward): the borough's "redacted" parcels, with what each is used as, and their buildings, with year and finished area. No sales
 //   Juneau: the parcels of the borough's public viewer, with year built and living area
 // Owner, attention and mailing columns are never asked for, nor the taxable or exempt value.
 //   Matanuska-Susitna (Palmer, Wasilla): the borough's open parcels and addresses. They're its copyright, for a business to use and to make other data from; passing the original on "without value added" needs its written word,
@@ -14,6 +14,7 @@
 const { severalLayers } = require('../lib/one-layer.cjs');
 const { mapped, withoutUnit } = require('../lib/mapped-layer.cjs');
 const { censusZones } = require('../lib/zip-zones.cjs');
+const { buildingTable } = require('../lib/building-table.cjs');
 
 /** Kenai's uses, by number: 100, 105 and 190 land and sheds, 110 a house, 112 two to four homes, 120 and 122 cabins, 130 and 132 manufactured homes, 140 a condominium, 310 apartments. */
 const KENAI = {
@@ -24,6 +25,7 @@ const KENAI = {
 const kenai = (row) => { const [code] = /^\d{3}/.exec(String(row.USAGE_ASSESS ?? '').trim()) || []; return KENAI[code] || [code ? 'other' : 'property', null, null]; };
 /** "123 MAIN ST, 125 MAIN ST": each address of a parcel that has several, and none where it says NONE. */
 const several = (column, mark) => ({ columns: [column], of: (row) => String(row[column] ?? '').split(mark).map((text) => text.replace(/\s+/g, ' ').trim()).filter((text) => /^\d/.test(text)) });
+const plain = (text) => String(text ?? '').trim();
 const amount = (column) => ({ columns: [column], of: (row) => Number(String(row[column] ?? '').replace(/[$,\s]/g, '')) || null });
 
 const MATSU = 'https://maps.matsugov.us/map/rest/services/OpenData/';
@@ -44,11 +46,21 @@ const southeast = (text) => {
 const upTo = (town, column) => ({ columns: [column], of: (row) => { const text = String(row[column] ?? '').replace(/\s+/g, ' ').trim(); return /\bANCHORAGE\b/i.test(text) ? '' : text.replace(new RegExp(`[\\s,]+${town}\\b.*$`, 'i'), ''); } });
 const usedAs = (column) => ({ kind: { columns: [column], of: (row) => southeast(row[column]).slice(0, 2) }, words: { columns: [column], of: (row) => southeast(row[column])[2] } });
 
+const kenaiHomes = buildingTable({
+  fips: '02122', layer: 'https://services.arcgis.com/ba4DH9pIcqkXJVfl/arcgis/rest/services/KPB_Redacted_Parcels_AOB/FeatureServer/1', columns: ['IMPTYPE', 'YEAR_BUILT', 'FINISHED_AREA'], parcel: 'PARCEL_ID', key: 'PARCEL_ID', least: 24000,
+  home: (row) => /^(?:Dwelling|MobileHome)$/.test(plain(row.IMPTYPE)) && Number(row.FINISHED_AREA) > 0,
+});
+// Sitka's own map of when its buildings went up, of 2023, writes a parcel's number without its dashes.
+const sitkaHomes = buildingTable({
+  fips: '02220', layer: 'https://services7.arcgis.com/EozEvrS4g3SEhtG3/arcgis/rest/services/Building_Years_Map/FeatureServer/4', columns: ['MSYEARBLT'], parcel: 'MSPARCELID', key: 'Parcel_Num', least: 1700, read: { oid: 'FID' },
+  same: (text) => String(text ?? '').replace(/\D/g, '').replace(/^0+/, ''), home: (row) => Number(row.MSYEARBLT) > 1700,
+});
+
 module.exports = severalLayers('ak-boroughs', [
   mapped({
     fips: '02122', state: 'AK', name: 'Kenai Peninsula Borough', publisher: 'Kenai Peninsula Borough', dataset: 'parcels',
-    layer: 'https://services.arcgis.com/ba4DH9pIcqkXJVfl/arcgis/rest/services/Redacted_Parcels_view/FeatureServer/0', zones: () => censusZones('995', '996'), least: 38800,
-    number: 'PARCEL_ID', lines: several('PHYSICAL_ADDRESSES', ','), acres: 'ACREAGE', market: 'ASSESSED_VALUE', land: 'LAND_VALUE', building: 'IMPROVEMENT_VALUE',
+    layer: 'https://services.arcgis.com/ba4DH9pIcqkXJVfl/arcgis/rest/services/Redacted_Parcels_view/FeatureServer/0', zones: () => censusZones('995', '996'), least: 38800, before: kenaiHomes.before,
+    number: 'PARCEL_ID', lines: several('PHYSICAL_ADDRESSES', ','), acres: 'ACREAGE', market: 'ASSESSED_VALUE', land: 'LAND_VALUE', building: 'IMPROVEMENT_VALUE', year: kenaiHomes.says('YEAR_BUILT'), sqft: kenaiHomes.says('FINISHED_AREA'),
     kind: { columns: ['USAGE_ASSESS'], of: (row) => kenai(row).slice(0, 2) }, words: { columns: ['USAGE_ASSESS'], of: (row) => kenai(row)[2] },
   }),
   mapped({
@@ -66,8 +78,8 @@ module.exports = severalLayers('ak-boroughs', [
   }),
   mapped({
     fips: '02220', state: 'AK', name: 'Sitka City and Borough', publisher: 'City and Borough of Sitka', dataset: 'parcels of March 2026',
-    layer: 'https://services7.arcgis.com/EozEvrS4g3SEhtG3/arcgis/rest/services/CBS_Parcels_March_2026/FeatureServer/0', read: { oid: 'FID' }, zones: () => censusZones('998'), areas: '102631', least: 2800,
-    number: 'Parcel_Num', line: ['House_Numb', 'Pre_Direct', 'Street_Nam', 'Post_Type', 'Post_Direc'], unit: 'Unit', market: amount('Total_Asse'), land: amount('Land_Asses'), building: amount('Improved_A'), valueYear: amount('Tax_Year'),
+    layer: 'https://services7.arcgis.com/EozEvrS4g3SEhtG3/arcgis/rest/services/CBS_Parcels_March_2026/FeatureServer/0', read: { oid: 'FID' }, zones: () => censusZones('998'), areas: '102631', least: 2800, before: sitkaHomes.before,
+    number: 'Parcel_Num', line: ['House_Numb', 'Pre_Direct', 'Street_Nam', 'Post_Type', 'Post_Direc'], unit: 'Unit', market: amount('Total_Asse'), land: amount('Land_Asses'), building: amount('Improved_A'), valueYear: amount('Tax_Year'), year: sitkaHomes.says('MSYEARBLT'),
     ...usedAs('Use_Code'),
   }),
   mapped({
