@@ -717,6 +717,8 @@ describe('private helper tracking on the existing public task room', () => {
       ? { data: { reused: false, gig: { id: gigId, user_id: U1, price: 0,
         status: 'assigned', accepted_by: U2, accepted_at: new Date().toISOString() } }, error: null }
       : { data: null, error: { message: 'Unexpected RPC' } });
+    // Need now goes to people with a verified home; Bob has one.
+    jest.spyOn(require('../../services/dispatch/homes'), 'verifiedHomeIds').mockResolvedValue(['home']);
     const outsider = await connect(TOKEN_U3);
     await setTaskSubscription(outsider, gigId);
     const changed = waitForEvent(outsider, 'gig:status-change');

@@ -29,6 +29,7 @@ const { checkDraftBudget } = require('../services/ai/assistantBudget');
 const { resolveModel } = require('../config/anthropic');
 const { userTimeZone } = require('../services/ai/chatContext');
 const { inferEngagementMode } = require('../services/offerScoringService');
+const gigPriceRules = require('../services/gigPriceRules');
 const {
   careDetailsSchema,
   logisticsDetailsSchema,
@@ -126,6 +127,7 @@ const magicPostSchema = Joi.object({
   beneficiary_user_id: Joi.string().uuid().allow(null).optional(),
   source_flow: Joi.string().valid('magic', 'classic', 'template', 'context_shortcut').default('magic'),
   engagement_mode: Joi.string().valid('instant_accept', 'curated_offers', 'quotes').optional(),
+  hold_payment_method_id: Joi.string().uuid().allow(null).optional(),
   // T6.0b — helper-engagement format (in_person / drop_off / remote / hybrid).
   task_format: Joi.string().valid('in_person', 'drop_off', 'remote', 'hybrid').optional(),
   ai_confidence: Joi.number().min(0).max(1).allow(null).optional(),
@@ -512,6 +514,10 @@ router.post('/magic-post', verifyToken, validate(magicPostSchema), async (req, r
     // Last-resort default to satisfy the "price > 0" DB constraint.
     if (price <= 0) price = 1;
 
+    const card = await gigPriceRules.cardFor(
+      { engagement_mode: resolvedEngagementMode, pay_type: draft.pay_type, price }, effectiveUserId, req.body.hold_payment_method_id);
+    if (card.refusal) return res.status(card.refusal.status).json(card.refusal.body);
+
     const gigData = {
       title: draft.title,
       description: draft.description,
@@ -564,6 +570,7 @@ router.post('/magic-post', verifyToken, validate(magicPostSchema), async (req, r
       // Source tracking
       source_flow: source_flow || 'magic',
       engagement_mode: resolvedEngagementMode,
+      ...(card.id ? { hold_payment_method_id: card.id } : {}),
       // T6.0b — helper-engagement format. Gig.task_format is NOT NULL and an
       // explicit null skips the column default, so default it here as gigs.js does.
       task_format: task_format || 'in_person',
