@@ -86,7 +86,8 @@ struct BusinessMapView: View {
             }
             .onChange(of: map.arrivals) { _, _ in keepInSight(in: geo, beside: sides) }
             .onChange(of: list.expandedNonce) { _, _ in flyToClosest(in: geo, beside: sides) }
-            .onChange(of: map.stops) { _, _ in bringBack(in: geo, beside: sides) }
+            // What was in the middle would stand under the list, which is on another side now.
+            .onChange(of: map.stops) { _, _ in map.bringBack() }
         }
         .readsPlaceHinge($hinge)
         // Typing in the search box at the top moves nothing: the sheet and the map stay where they are.

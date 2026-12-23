@@ -31,10 +31,10 @@ final class BusinessMapModel {
     var position: MapCameraPosition
     /// The area the map shows, last time it came to rest.
     private(set) var region: MKCoordinateRegion?
-    /// What stood in the middle of the part left open then.
-    @ObservationIgnored private(set) var middle: CLLocationCoordinate2D?
-    /// The window changed its shape and the map hasn't come to rest since: what is to come back to the middle, and since when.
-    @ObservationIgnored var stays: (middle: CLLocationCoordinate2D, since: Date)?
+    /// What stood in the middle of the part left open then, and how many degrees of longitude there were to a point.
+    @ObservationIgnored var middle: Middle?
+    /// The window changed its shape: what is to stay in the middle of the open part (`bringBack`).
+    @ObservationIgnored var stays: Stays?
     /// The map's size on screen, to know how far apart pins must be not to overlap, and the zoom.
     var mapSize: CGSize = .zero {
         didSet {
@@ -103,7 +103,7 @@ final class BusinessMapModel {
     var searchedAddress: BusinessMapSearchedAddress?
 
     @ObservationIgnored private var readTask: Task<Void, Never>?
-    @ObservationIgnored private var glidingUntil: Date?
+    @ObservationIgnored var glidingUntil: Date?
     /// Where the map is on its way to, close in: a business just picked, a listing just opened or an address searched for.
     /// Nil once it is there, or on its way elsewhere.
     @ObservationIgnored private(set) var spot: CLLocationCoordinate2D?
