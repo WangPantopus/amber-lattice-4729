@@ -249,7 +249,12 @@ private fun MoreMenu(
                     .testTag("businessCatalog.more.${row.id}"),
             contentAlignment = Alignment.Center,
         ) {
-            PantopusIconImage(icon = PantopusIcon.MoreVertical, contentDescription = null, size = 18.dp, tint = PantopusColors.appTextSecondary)
+            PantopusIconImage(
+                icon = PantopusIcon.MoreVertical,
+                contentDescription = null,
+                size = 18.dp,
+                tint = PantopusColors.appTextSecondary,
+            )
         }
         DropdownMenu(expanded = isOpen, onDismissRequest = { isOpen = false }) {
             onCopy?.let { line("Copy into a new item", action = it) }
@@ -285,7 +290,13 @@ private fun ReorderChevron(
                 .testTag(testTag),
         contentAlignment = Alignment.Center,
     ) {
-        PantopusIconImage(icon = icon, contentDescription = null, size = 16.dp, strokeWidth = 2.2f, tint = PantopusColors.appTextSecondary)
+        PantopusIconImage(
+            icon = icon,
+            contentDescription = null,
+            size = 16.dp,
+            strokeWidth = 2.2f,
+            tint = PantopusColors.appTextSecondary,
+        )
     }
 }
 

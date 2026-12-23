@@ -2,8 +2,8 @@
 
 package app.pantopus.android.ui.screens.businesses.catalog
 
-import app.pantopus.android.data.api.models.orders.CatalogModifierGroupDto
 import app.pantopus.android.data.api.models.businesses.BusinessCatalogItemRequest
+import app.pantopus.android.data.api.models.orders.CatalogModifierGroupDto
 import app.pantopus.android.ui.screens.scheduling._shared.MoneyAndFlag
 import app.pantopus.android.ui.theme.PantopusIcon
 import java.util.Locale
@@ -173,7 +173,8 @@ data class BusinessCatalogItemDraft(
     val prepError: String?
         get() {
             if (orderable != true || !canBeOrdered || prepMinutes.isBlank()) return null
-            return if (prepMinutes.trim().toIntOrNull() in 1..MOST_PREP_MINUTES) null else "Enter 1 to 240 minutes, or leave it empty."
+            val minutes = prepMinutes.trim().toIntOrNull() ?: 0
+            return "Enter 1 to 240 minutes, or leave it empty.".takeUnless { minutes in 1..MOST_PREP_MINUTES }
         }
 
     private val optionsError: String?
@@ -195,7 +196,12 @@ data class BusinessCatalogItemDraft(
         get() = if (kind == BusinessCatalogKind.Donation) null else wholeNumberError(durationMinutes)
 
     val validationError: String?
-        get() = if (name.isBlank()) "Name is required" else priceError ?: maxPriceError ?: durationError ?: stockError ?: prepError ?: optionsError
+        get() =
+            if (name.isBlank()) {
+                "Name is required"
+            } else {
+                priceError ?: maxPriceError ?: durationError ?: stockError ?: prepError ?: optionsError
+            }
 
     val isValid: Boolean get() = validationError == null
 

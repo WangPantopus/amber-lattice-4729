@@ -77,9 +77,20 @@ internal fun CatalogItemPhotoField(
             contentAlignment = Alignment.Center,
         ) {
             when {
-                isUploading -> CircularProgressIndicator(modifier = Modifier.size(22.dp), color = PantopusColors.business, strokeWidth = 2.dp)
+                isUploading ->
+                    CircularProgressIndicator(
+                        modifier = Modifier.size(22.dp),
+                        color = PantopusColors.business,
+                        strokeWidth = 2.dp,
+                    )
                 imageUrl != null -> CatalogItemPicture(imageUrl, 64.dp)
-                else -> PantopusIconImage(icon = PantopusIcon.Image, contentDescription = null, size = 24.dp, tint = PantopusColors.business)
+                else ->
+                    PantopusIconImage(
+                        icon = PantopusIcon.Image,
+                        contentDescription = null,
+                        size = 24.dp,
+                        tint = PantopusColors.business,
+                    )
             }
         }
         Column {

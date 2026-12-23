@@ -64,7 +64,11 @@ data class CatalogOptionGroupDraft(
             maxSelect = if (many) minOf(limit ?: named.size, named.size) else 1,
             options =
                 named.map {
-                    CatalogModifierOptionDto(id = it.id, name = it.name.trim(), priceDeltaCents = BusinessCatalogItemDraft.centsOf(it.price) ?: 0)
+                    CatalogModifierOptionDto(
+                        id = it.id,
+                        name = it.name.trim(),
+                        priceDeltaCents = BusinessCatalogItemDraft.centsOf(it.price) ?: 0,
+                    )
                 },
         )
     }
@@ -83,19 +87,25 @@ data class CatalogOptionGroupDraft(
                 required = group.required == true,
                 many = most > 1,
                 limit = most.takeIf { it > 1 && it < options.size },
-                options = options.map { CatalogOptionDraft(it.id, it.name, it.priceDeltaCents?.takeIf { cents -> cents != 0 }?.let(MoneyAndFlag::editText).orEmpty()) },
+                options =
+                    options.map {
+                        val adds = it.priceDeltaCents?.takeIf { cents -> cents != 0 }
+                        CatalogOptionDraft(id = it.id, name = it.name, price = adds?.let(MoneyAndFlag::editText).orEmpty())
+                    },
             )
         }
 
         /** The first thing to fix before these can be saved. */
-        fun problem(groups: List<CatalogOptionGroupDraft>): String? = groups.filterNot { it.isEmpty }.firstNotNullOfOrNull(::problemIn)
+        fun problem(groups: List<CatalogOptionGroupDraft>): String? =
+            groups.filterNot { it.isEmpty }.firstNotNullOfOrNull { problemIn(it) }
 
         private fun problemIn(group: CatalogOptionGroupDraft): String? {
             val name = group.name.trim()
             val wrong = group.named.firstOrNull { it.price.isNotBlank() && BusinessCatalogItemDraft.centsOf(it.price) == null }
             return when {
                 name.isEmpty() -> "Name each group of options, like Size or Milk."
-                name.length > MOST_NAME || group.named.any { it.name.trim().length > MOST_NAME } -> "Keep each name to 60 characters or fewer."
+                name.length > MOST_NAME || group.named.any { it.name.trim().length > MOST_NAME } ->
+                    "Keep each name to 60 characters or fewer."
                 group.named.isEmpty() -> "Add at least one option to $name, or remove it."
                 wrong != null -> "In $name, enter what ${wrong.name.trim()} adds in dollars, like 1 or 0.50."
                 else -> null
@@ -117,7 +127,9 @@ internal fun CatalogOptionsEditor(
     Column(modifier = Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(Spacing.s3)) {
         groups.forEach { group -> GroupCard(group, set) { onChange(groups.filterNot { it.id == group.id }) } }
         if (groups.size < CatalogOptionGroupDraft.MOST_GROUPS) {
-            AddLine("Add options, like sizes or extras", "businessCatalog.editor.options.addGroup") { onChange(groups + CatalogOptionGroupDraft()) }
+            AddLine("Add options, like sizes or extras", "businessCatalog.editor.options.addGroup") {
+                onChange(groups + CatalogOptionGroupDraft())
+            }
         }
     }
 }
@@ -150,7 +162,9 @@ private fun GroupCard(
         Rule("They have to choose", group.required) { set(group.copy(required = it)) }
         Rule("More than one", group.many) { set(group.copy(many = it)) }
         group.options.forEach { option ->
-            val change = { changed: CatalogOptionDraft -> set(group.copy(options = group.options.map { if (it.id == changed.id) changed else it })) }
+            val change = { changed: CatalogOptionDraft ->
+                set(group.copy(options = group.options.map { if (it.id == changed.id) changed else it }))
+            }
             Row(verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(Spacing.s2)) {
                 PantopusTextField(
                     label = "Option",
@@ -175,7 +189,9 @@ private fun GroupCard(
             }
         }
         if (group.options.size < CatalogOptionGroupDraft.MOST_OPTIONS) {
-            AddLine("Add an option", "businessCatalog.editor.options.add") { set(group.copy(options = group.options + CatalogOptionDraft())) }
+            AddLine("Add an option", "businessCatalog.editor.options.add") {
+                set(group.copy(options = group.options + CatalogOptionDraft()))
+            }
         }
     }
 }

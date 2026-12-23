@@ -21,7 +21,7 @@ extension MultipartUploader {
         switch http.statusCode {
         case 200..<300: return try JSONDecoder().decode(CatalogItemPhotoDTO.self, from: data)
         case 401: throw APIError.unauthorized
-        case 403: throw APIError.forbidden
+        case 403: throw APIError.forbidden()
         case 404: throw APIError.notFound
         case 400..<500, 503: throw APIError.clientError(status: http.statusCode, message: text)
         default: throw APIError.server(status: http.statusCode, body: text ?? "")

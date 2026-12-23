@@ -21,7 +21,6 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -279,12 +278,16 @@ fun BusinessCatalogScreen(
                         CatalogMoreActions(
                             filter = filter,
                             onFilter = {
-                                if (it.show == BusinessCatalogFilter.Show.Archived && filter.show != it.show) viewModel.loadArchived()
+                                val opensArchive = it.show == BusinessCatalogFilter.Show.Archived && filter.show != it.show
+                                if (opensArchive) viewModel.loadArchived()
                                 filter = it
                             },
                             archived = archived,
                             onRetryArchived = viewModel::loadArchived,
-                            onCopy = ({ row: BusinessCatalogItemRow -> editorTarget = CatalogEditorTarget.Copy(row) }).takeIf { canEditItems },
+                            onCopy =
+                                { row: BusinessCatalogItemRow ->
+                                    editorTarget = CatalogEditorTarget.Copy(row)
+                                }.takeIf { canEditItems },
                             onStatus = if (canEditItems) viewModel::setStatus else null,
                         ),
                     accessNotice = { accessNotice(null) },
@@ -532,7 +535,10 @@ private fun CatalogList(
                 }
             isArchive ->
                 items(shown, key = { "archived-${it.id}" }) { row ->
-                    BusinessCatalogArchivedCard(row, more.onStatus?.takeUnless { isMutating }?.let { set -> { set(row, BusinessCatalogStatus.Active) } })
+                    BusinessCatalogArchivedCard(
+                        row = row,
+                        onPutBack = more.onStatus?.takeUnless { isMutating }?.let { set -> { set(row, BusinessCatalogStatus.Active) } },
+                    )
                 }
             else ->
                 itemsIndexed(shown, key = { _, row -> row.id }) { index, row ->
