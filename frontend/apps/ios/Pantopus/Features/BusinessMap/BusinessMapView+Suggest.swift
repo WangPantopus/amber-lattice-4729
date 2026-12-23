@@ -243,14 +243,19 @@ extension BusinessMapView {
 
     /// Before the map's first frame: at the place it opens on, drawn in the middle of the part left open.
     func aim(in geo: GeometryProxy, beside sides: BusinessMapSides?) {
+        // On a big screen a map already drawn says its own size, and `sidesChanged` how the window is shared: what is known
+        // here can still be the first layout, a phone's column, and it would stand for good.
+        if aimed, WideLayout.isBigScreen { return }
         let inset = geo.safeAreaInsets
         // Beside the list the map's width counts, which runs on under the window's own margins.
         map.mapSize = sides == nil ? geo.size : CGSize(
             width: geo.size.width + inset.leading + inset.trailing,
             height: geo.size.height + inset.top + inset.bottom
         )
-        map.openPart = openPart(in: geo, beside: sides)
-        map.sides = sides
+        if map.sides == nil {
+            map.openPart = openPart(in: geo, beside: sides)
+            map.sides = sides
+        }
         glide(to: map.chosen?.coordinate, in: geo, beside: sides)
         aimed = true
     }

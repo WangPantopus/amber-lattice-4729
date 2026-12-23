@@ -9,6 +9,13 @@ import CoreLocation
 import MapKit
 
 extension BusinessMapModel {
+    /// A town's few streets: listing pins from the first frame.
+    static let townSpan = MKCoordinateSpan(latitudeDelta: 0.025, longitudeDelta: 0.025)
+    /// Tight street-level span for a chosen street address or business pin.
+    static let addressSpan = MKCoordinateSpan(latitudeDelta: 0.008, longitudeDelta: 0.008)
+    /// Wider town/ZIP span when locating a city or postal area.
+    static let areaSpan = MKCoordinateSpan(latitudeDelta: 0.08, longitudeDelta: 0.08)
+
     /// Goes around `place` (else the person's home, else the phone); `wide` for a search, which looks further. Returns
     /// where it is going, nil when there is nowhere to go or the map is there already.
     func fly(around place: CLLocationCoordinate2D?, wide: Bool) -> ReinventedMapBox? {

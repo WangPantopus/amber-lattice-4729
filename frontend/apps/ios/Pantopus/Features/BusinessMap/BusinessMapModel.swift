@@ -31,6 +31,8 @@ final class BusinessMapModel {
     var position: MapCameraPosition
     /// The area the map shows, last time it came to rest.
     private(set) var region: MKCoordinateRegion?
+    /// What stood in the middle of the part left open then.
+    @ObservationIgnored private(set) var middle: CLLocationCoordinate2D?
     /// The map's size on screen, to know how far apart pins must be not to overlap, and the zoom.
     var mapSize: CGSize = .zero {
         didSet {
@@ -118,13 +120,6 @@ final class BusinessMapModel {
         center: CLLocationCoordinate2D(latitude: 39.5, longitude: -98.35),
         span: MKCoordinateSpan(latitudeDelta: 26, longitudeDelta: 52)
     )
-
-    /// A town's few streets: listing pins from the first frame.
-    static let townSpan = MKCoordinateSpan(latitudeDelta: 0.025, longitudeDelta: 0.025)
-    /// Tight street-level span for a chosen street address or business pin.
-    static let addressSpan = MKCoordinateSpan(latitudeDelta: 0.008, longitudeDelta: 0.008)
-    /// Wider town/ZIP span when locating a city or postal area.
-    static let areaSpan = MKCoordinateSpan(latitudeDelta: 0.08, longitudeDelta: 0.08)
 
     convenience init(api: APIClient = .shared, defaults: UserDefaults = .standard, opening: BusinessMapListingRef? = nil) {
         self.init(api: api, defaults: defaults, accountId: Self.activeAccountId(), opening: opening)
@@ -215,6 +210,7 @@ final class BusinessMapModel {
         arrive(in: region)
         if let last = self.region, ReinventedMapBox(last).isAbout(ReinventedMapBox(region)) { return }
         self.region = region
+        middle = openMiddle
         if let there = surroundings?.asked, position.positionedByUser || box?.shows(there) == true { surroundings = nil }
         // A glide to a swiped card keeps the pins it had (the deck would change under the finger); a move of the
         // person's own reads again.

@@ -39,27 +39,32 @@ extension BusinessMapView {
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomTrailing)
     }
 
-    /// The list beside the map where the window has room for both; nil where it is a sheet over the map.
-    func sides(in geo: GeometryProxy) -> BusinessMapSides? {
-        guard ReinventedPulseColumns.fits(width: geo.size.width) else { return nil }
-        return BusinessMapSides(size: geo.size, insets: geo.safeAreaInsets, hinge: hinge)
-    }
-
     /// How the list and the map share the window, as it is now.
     func sidesChanged(from before: BusinessMapSides?, to now: BusinessMapSides?, in geo: GeometryProxy) {
+        if before != now { changedSides = map.middle.map { ($0, Date()) } }
         map.openPart = openPart(in: geo, beside: now)
         map.sides = now
-        if before != now, let there = map.flyAroundAgain() { list.arrivalMoved(to: there) }
-        if (before == nil) != (now == nil) { changedSides = true }
+        flyThereAgain()
     }
 
-    /// The Duo was opened or turned, or a window made narrow, with a business picked: its pin would stand under the list,
-    /// which is on another side now. Once the map has come to rest, the pin glides into the part left open. A map the
-    /// person has moved since stays where they left it.
-    func bringPickedBack(in geo: GeometryProxy, beside sides: BusinessMapSides?) {
-        guard changedSides else { return }
-        changedSides = false
-        if !map.position.positionedByUser { glide(to: map.chosen?.coordinate, in: geo, beside: sides) }
+    /// The list's side of the window, and the map's own size, are known one after the other as the screen is laid out: a
+    /// search made elsewhere in the app can have set the map off by then, and waits for the area it goes to.
+    func flyThereAgain() {
+        if let there = map.flyAroundAgain() { list.arrivalMoved(to: there) }
+    }
+
+    /// The Duo was opened or turned, or a window made wider or narrower: what was in the middle would stand under the
+    /// list, which is on another side now. Once the map has come to rest at its new size, the picked pin, or else what was
+    /// in the middle, moves into the part left open. A rest long after is one of the person's own.
+    func bringBack(in geo: GeometryProxy, beside sides: BusinessMapSides?) {
+        guard let changed = changedSides else { return }
+        changedSides = nil
+        guard changed.at.timeIntervalSinceNow > -2 else { return }
+        if let chosen = map.chosen, !map.position.positionedByUser {
+            glide(to: chosen.coordinate, in: geo, beside: sides)
+        } else {
+            map.bringBack(changed.middle)
+        }
     }
 
     /// The list has something to show: the sheet comes up from its peek, the panel back from the window's edge.

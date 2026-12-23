@@ -77,6 +77,25 @@ extension BusinessMapModel {
         return Double((openAcross.lowerBound + openAcross.upperBound) / 2 / mapSize.width) - 0.5
     }
 
+    /// What stands in the middle of the part left open, as the map is now.
+    var openMiddle: CLLocationCoordinate2D? {
+        region.map {
+            CLLocationCoordinate2D(
+                latitude: $0.center.latitude + (0.5 - Double((openPart.top + openPart.bottom) / 2)) * $0.span.latitudeDelta,
+                longitude: $0.center.longitude + besideShift * $0.span.longitudeDelta
+            )
+        }
+    }
+
+    /// The Duo was opened or turned, or a window made wider or narrower: what stood in the middle of the open part comes
+    /// back there, as near as it was.
+    func bringBack(_ middle: CLLocationCoordinate2D) {
+        guard let region else { return }
+        let centre = centre(putting: middle, on: region.span, openTop: openPart.top, openBottom: openPart.bottom)
+        if ReinventedMapBox.near(centre, region.center) { return }
+        move(to: MKCoordinateRegion(center: centre, span: region.span), seconds: 0.45)
+    }
+
     /// What shows of the area the map is on: the part beside the list, all of it where the list is a sheet.
     var openRegion: MKCoordinateRegion? {
         region.map(leftOpen)
