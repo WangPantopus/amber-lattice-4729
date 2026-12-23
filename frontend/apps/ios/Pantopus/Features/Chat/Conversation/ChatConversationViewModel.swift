@@ -59,9 +59,11 @@ public struct AIChatStreamRequest: Encodable, Sendable {
     /// for the person; their taps are the draft and route requests in `AIActionAllowlist`.
     /// `new_menu`: this app has the simpler side menu (Pay & Wallet, one activity screen, Business Mode), so the
     /// assistant names its rows, not the old ones.
+    /// `card_sheet`: this app opens "Send a card" and each occasion's own card (`pantopus://cards/birthday`).
     /// Then the drafts this build opens in the app's own composers (`AIComposerDraft.cardNames`).
     public static var supportedCards: [String] {
         ["pickup_schedule", "action", "link", "state", "memory", "follow_up", "rules", "identity_ask", "dispatch", "new_menu"]
+            + (LaunchFeatures.mailbox && LaunchFeatures.holidayCards ? ["card_sheet"] : [])
             + AIComposerDraft.cardNames
     }
 

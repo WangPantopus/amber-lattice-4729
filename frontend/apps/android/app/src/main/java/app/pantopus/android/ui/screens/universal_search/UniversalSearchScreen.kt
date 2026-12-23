@@ -57,12 +57,17 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import app.pantopus.android.data.api.models.mailbox.CardSheetKind
 import app.pantopus.android.ui.components.EmptyState
 import app.pantopus.android.ui.components.ErrorState
 import app.pantopus.android.ui.components.Shimmer
 import app.pantopus.android.ui.components.firstTapClosesKeyboard
 import app.pantopus.android.ui.components.keepsKeyboard
 import app.pantopus.android.ui.screens.businessmap.ItemRow
+import app.pantopus.android.ui.screens.mailbox.cards.sheet.CardGoing
+import app.pantopus.android.ui.screens.mailbox.cards.sheet.CardSearchAnswerRow
+import app.pantopus.android.ui.screens.mailbox.cards.sheet.CardSheetViewModel
+import app.pantopus.android.ui.screens.mailbox.cards.sheet.cardAnswer
 import app.pantopus.android.ui.theme.PantopusColors
 import app.pantopus.android.ui.theme.PantopusIcon
 import app.pantopus.android.ui.theme.PantopusIconImage
@@ -90,13 +95,19 @@ fun UniversalSearchScreen(
     onBack: () -> Unit = {},
     initialTab: UniversalSearchTab = UniversalSearchTab.All,
     initialWords: String = "",
+    /** A card to send ("birthday card"), or with no kind all of them; null where cards aren't offered. */
+    onOpenCard: ((CardSheetKind?, CardGoing) -> Unit)? = null,
     viewModel: UniversalSearchViewModel = hiltViewModel(),
+    cards: CardSheetViewModel = hiltViewModel(),
 ) {
     LaunchedEffect(Unit) { viewModel.open(initialTab, initialWords) }
     val state by viewModel.state.collectAsStateWithLifecycle()
     val query by viewModel.query.collectAsStateWithLifecycle()
     val activeTab by viewModel.activeTab.collectAsStateWithLifecycle()
     val offersItems by viewModel.offersItems.collectAsStateWithLifecycle()
+    val sheet by cards.search.collectAsStateWithLifecycle()
+    // The card these words ask for, matched on this phone; "gift card" and "birthday cake" ask for none.
+    val card = remember(query, sheet) { cardAnswer(query, sheet) }?.takeIf { onOpenCard != null && activeTab == UniversalSearchTab.All }
 
     UniversalSearchContent(
         state = state,
@@ -111,6 +122,17 @@ fun UniversalSearchScreen(
         onBack = onBack,
         offersItems = offersItems,
         onMoreItems = viewModel::moreItems,
+        hasCard = card != null,
+        cardRow = {
+            if (card != null && onOpenCard != null) {
+                CardSearchAnswerRow(
+                    card,
+                    onOpen = onOpenCard,
+                    onAll = { onOpenCard(null, CardGoing()) },
+                    modifier = Modifier.padding(start = Spacing.s4, end = Spacing.s4, top = Spacing.s3),
+                )
+            }
+        },
     )
 }
 
@@ -130,6 +152,9 @@ internal fun UniversalSearchContent(
     /** The last search found things to buy or book: their tab is drawn. */
     offersItems: Boolean = false,
     onMoreItems: () -> Unit = {},
+    /** The words ask for a card to send: [cardRow], over whatever else they find. */
+    hasCard: Boolean = false,
+    cardRow: @Composable () -> Unit = {},
 ) {
     Column(
         modifier =
@@ -146,6 +171,7 @@ internal fun UniversalSearchContent(
         )
         HorizontalDivider(color = PantopusColors.appBorderSubtle, thickness = 1.dp)
         TabStrip(activeTab = activeTab, offersItems = offersItems, onSelectTab = onSelectTab)
+        cardRow()
         // While typing, the first tap on the results only puts the keyboard away.
         Box(modifier = Modifier.fillMaxSize().firstTapClosesKeyboard()) {
             when (state) {
@@ -163,7 +189,11 @@ internal fun UniversalSearchContent(
                     PromptSection(
                         tag = "universalSearchEmpty",
                         headline =
-                            if (state.beaconsUnavailable) "Beacon search is off" else "No results found",
+                            when {
+                                state.beaconsUnavailable -> "Beacon search is off"
+                                hasCard -> "Nothing else found"
+                                else -> "No results found"
+                            },
                         subcopy =
                             if (state.beaconsUnavailable) {
                                 "Beacon discovery isn't enabled on this server yet. Try another tab."

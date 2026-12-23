@@ -23,6 +23,9 @@
 .page .back { display: inline-flex; align-items: center; gap: 0.25rem; min-height: 2.75rem; padding-right: 0.75rem; color: var(--cream); font-size: 0.9375rem; font-weight: 600; text-decoration: none; }
 .page .back:hover { text-decoration: underline; text-underline-offset: 0.2em; }
 .back svg { width: 1.25rem; height: 1.25rem; margin-left: -0.3125rem; }
+/* Inside the phone apps, which mark the page as it opens: their own bar has the way back, and nothing leads out to the website, the store or its prices. */
+:global(html[data-app]) .page :is([data-web-only], .appLink) { display: none; }
+:global(html[data-app]) .cardTop { justify-content: flex-end; }
 .cardTop { position: relative; z-index: 2; display: flex; align-items: center; justify-content: space-between; width: 100%; }
 .cardTop img { display: block; width: 3rem; height: auto; rotate: 4deg; }
 
@@ -40,6 +43,8 @@
 .side { display: contents; }
 .verseBeside { display: none; }
 @media (max-width: 599px) { .lying { --card: calc(100vw - 2rem); } }
+/* An upright iPad: one column still, with room for the card, which grows with the height past a phone's column and was cut at its edges. */
+@media (min-width: 600px) { .one { max-width: 49rem; } }
 @media (min-width: 900px) and (min-height: 560px) {
   .one { flex-direction: row; justify-content: center; max-width: none; gap: clamp(2rem, 4vw, 4rem); min-height: 100dvh; }
   .lying { --card: min(720px, calc((100dvh - 3rem) / 1.66), calc(100vw - 30rem)); }
@@ -132,7 +137,8 @@
   padding: 0.75rem 0 max(0.75rem, env(safe-area-inset-bottom, 0px)); display: flex; flex-direction: column; gap: 0.5rem;
 }
 /* In the table's own dark, so it reads as the table's edge on a brown or a red one too. */
-.makerBar::before { content: ''; position: absolute; inset: 0 -1.25rem; z-index: -1; background: linear-gradient(to top, rgba(16, 12, 15, 0.92) 55%, rgba(16, 12, 15, 0)); background: linear-gradient(to top, color-mix(in srgb, var(--edge, #0c0e18) 72%, rgba(8, 6, 10, 0.86)) 55%, transparent); pointer-events: none; }
+.makerBar::before { --dark: rgba(16, 12, 15, 0.92); content: ''; position: absolute; inset: 0 -1.25rem -0.875rem; z-index: -1; background: linear-gradient(to top, transparent, var(--dark) 0.875rem, var(--dark) 60%, transparent); pointer-events: none; }
+@supports (color: color-mix(in srgb, red, blue)) { .makerBar::before { --dark: color-mix(in srgb, var(--edge, #0c0e18) 72%, rgba(8, 6, 10, 0.86)); } }
 .problem { margin: 0; padding: 0.5rem 0.75rem; border-radius: 0.5rem; background: #fdf3e3; color: #8b1d1d; font-size: 0.9375rem; font-weight: 600; line-height: 1.35; text-align: center; }
 .page button.link { border: 0; padding: 0; background: none; font: inherit; font-weight: 600; cursor: pointer; }
 .made { width: 100%; box-sizing: border-box; padding: 0.875rem 1rem; border: 1px solid var(--glass-line); border-radius: 0.875rem; background: var(--glass); text-align: left; }
@@ -143,6 +149,7 @@
 .madeWords { flex: 1; min-width: 0; display: flex; flex-direction: column; font-size: 0.8125rem; line-height: 1.35; color: var(--cream-soft); }
 .madeWords b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 0.9375rem; font-weight: 600; color: var(--cream); }
 .madeSlot { max-width: 26.25rem; }
+.madePage { position: relative; width: 100%; max-width: 30rem; margin: 0 auto; box-sizing: border-box; padding: max(1rem, env(safe-area-inset-top, 0px)) 1rem max(2rem, env(safe-area-inset-bottom, 0px)); }
 .madeSlot:not(:empty) { margin: 0 0 1.25rem; }
 .allHead .late, .shelvesHead .late { color: #fbf1dc; font-family: var(--serif); font-style: italic; font-size: 1.0625rem; }
 .made > p { display: flex; justify-content: space-between; gap: 1rem; margin: 0.5rem 0 0; }
@@ -211,6 +218,7 @@
   .occasion .occasionHead { margin-top: -0.5rem; }
   .occasion .lying:not(.writing) { --card: min(60vw, 35dvh, 20rem); margin-top: calc(var(--card) * 0.46 - 0.375rem); }
 }
+@media (min-width: 600px) and (max-width: 899px) { .occasion .lying:not(.writing) { --card: max(calc((100dvh - 26rem) / 1.66), 14rem); } }
 @media (min-width: 900px) and (min-height: 560px) {
   .occasion { display: grid; grid-template: 'card head' auto 'card side' auto / auto 26.25rem; align-content: center; justify-content: center; column-gap: clamp(2rem, 5vw, 5rem); row-gap: 1.25rem; }
   .occasion .occasionHead { grid-area: head; align-self: end; }

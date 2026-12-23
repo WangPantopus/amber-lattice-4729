@@ -1623,8 +1623,8 @@ You asked on December 22 for cards for everything people send cards for, not jus
 - [x] On the website, sent by link with no account: New Year, birthday, thank-you, "We've moved" and Valentine's cards, beside the Christmas ones ([#6681](https://github.com/WangPantopus/amber-lattice-4729/pull/6681), [#6868](https://github.com/WangPantopus/amber-lattice-4729/pull/6868)).
 - [x] Your own picture on the front ([#6877](https://github.com/WangPantopus/amber-lattice-4729/pull/6877)); saving, printing and a yearly birthday reminder ([#6879](https://github.com/WangPantopus/amber-lattice-4729/pull/6879)).
 - [x] A Christmas card's link opens for someone whose old sign-in has ended ([#6880](https://github.com/WangPantopus/amber-lattice-4729/pull/6880)).
-- [ ] **Next: make it very easy to find the card you came for,** on the website and in both phone apps, for every occasion on your list. You asked for this on December 22, ahead of any new card. It is researched and designed first, and nothing is built until you have picked a design.
-- [ ] Then the red envelope for Lunar New Year (February 6), and the other days by date.
+- [x] Make it very easy to find the card you came for, on the website and in both phone apps, for every occasion on your list. On December 23 you picked [the sheet](docs/product/card-sheet-2026-12-23/README.md), beginning with real cards: the website ([#6907](https://github.com/WangPantopus/amber-lattice-4729/pull/6907), [#6915](https://github.com/WangPantopus/amber-lattice-4729/pull/6915)), iPhone ([#6917](https://github.com/WangPantopus/amber-lattice-4729/pull/6917)) and Android ([#6921](https://github.com/WangPantopus/amber-lattice-4729/pull/6921)). The phones get it with the next store builds.
+- [ ] **Next, once you say so:** the red envelope for Lunar New Year (February 6), ready by about January 25. Then the other days by date.
 
 These are yours:
 

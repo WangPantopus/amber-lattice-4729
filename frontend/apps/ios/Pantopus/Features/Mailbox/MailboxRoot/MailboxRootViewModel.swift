@@ -304,6 +304,8 @@ public final class MailboxRootViewModel: ListOfRowsDataSource {
     var mayOpenWelcome: (@MainActor () -> Bool)?
     /// "Send a Christmas card" (`holiday_cards`): the card flow, or today's card.
     var onOpenChristmasCards: (@MainActor () -> Void)?
+    /// One of the other days' cards, or with no kind all of them (the sheet).
+    var onOpenCard: (@MainActor (CardSheetList.Kind?) -> Void)?
     /// The Christmas cards answer while sending is open (`holiday_cards` and
     /// `mailbox` on): the row at the top of Me shows it. Nil hides the row.
     private(set) var christmasCards: HolidayCardsResponse?
@@ -1090,7 +1092,7 @@ public final class MailboxRootViewModel: ListOfRowsDataSource {
     /// open there, instead of at the top of its list. Where the Mailbox stands alone they stay in its list.
     var cardsLieInPane: Bool {
         guard WideLayout.isBigScreen, christmasCards?.improved == true else { return false }
-        return !mantelCards.isEmpty || cardWelcome != nil || showsChristmasCardRow
+        return !mantelCards.isEmpty || cardWelcome != nil || showsChristmasCardRow || cardStamps != nil
     }
 
     /// The row's tap: the card flow, or today's card.
@@ -1103,6 +1105,12 @@ public final class MailboxRootViewModel: ListOfRowsDataSource {
     /// card is already the invitation (one door on a screen).
     var showsChristmasCardRow: Bool {
         isLive && !showsSent && selectedDrawer == .me && currentTab == .incoming && christmasCards != nil && !showsEmptyDayCard
+    }
+
+    /// The other days' cards, four stamps under it: they stay all year, on a day with no mail too.
+    var cardStamps: CardSheetList? {
+        guard isLive, !showsSent, selectedDrawer == .me, currentTab == .incoming, onOpenCard != nil else { return nil }
+        return HolidayCardDoors.shared.sheet?.sheet
     }
 
     /// The top card on a day with no mail, on your own (Me) mailbox, while

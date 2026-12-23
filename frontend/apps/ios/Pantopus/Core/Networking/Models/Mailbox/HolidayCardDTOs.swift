@@ -109,10 +109,13 @@ public struct HolidayCardsResponse: Decodable, Sendable, Hashable {
     /// The year-round photo card (G5.3, only while `improved`): present while one can be sent now, by the server's
     /// clock alone. Nil: nothing new is offered.
     public let photoCardEveryday: HolidayCardEverydayPhotoSpec?
+    /// The sheet ("What's it for?"): every occasion there is a card for, by the person's own clock. Nil while the server
+    /// has only Christmas cards.
+    public let sheet: CardSheetList?
 
     private enum CodingKeys: String, CodingKey {
         case open, holiday, year, designs, collections, arrivals, today, stamps, signature, media, travel, shelves, opening
-        case improved, welcome
+        case improved, welcome, sheet
         case photoCard = "photo_card"
         case photoCardEveryday = "photo_card_everyday"
         case thankYou = "thank_you"
@@ -179,6 +182,7 @@ public struct HolidayCardsResponse: Decodable, Sendable, Hashable {
         opening = only ? nil : try? c.decodeIfPresent([String].self, forKey: .opening)
         welcome = improved ? try? c.decodeIfPresent(HolidayCardWelcome.self, forKey: .welcome) : nil
         photoCard = improved ? try? c.decodeIfPresent(HolidayCardPhotoCardSpec.self, forKey: .photoCard) : nil
+        sheet = try? c.decodeIfPresent(CardSheetList.self, forKey: .sheet)
     }
 
     /// "Add a photo" shows (the server takes one now, and this build carries the memories), unless no bought stamp

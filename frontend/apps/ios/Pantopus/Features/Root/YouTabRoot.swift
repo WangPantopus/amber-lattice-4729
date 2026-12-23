@@ -557,10 +557,7 @@ public struct YouTabRoot: View {
                     }
                     Button("Cancel", role: .cancel) {}
                 } message: {
-                    Text(
-                        "You'll need to sign in again to use your account. "
-                            + "Signing out removes what Pantopus saved on this \(DeviceWords.plainName)."
-                    )
+                    Text(SignOutWords.message)
                 }
                 .sheet(isPresented: $showsEditProfile) {
                     EditProfileView {

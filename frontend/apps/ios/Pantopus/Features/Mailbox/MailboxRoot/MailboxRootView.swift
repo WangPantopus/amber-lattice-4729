@@ -311,12 +311,8 @@ private struct MailboxPieceList: View {
                     .padding(.horizontal, Spacing.s4)
                     .padding(.top, Spacing.s2)
                 }
-                // Christmas cards (holiday_cards): the way in, at the top of your own mail.
-                if !inPane, viewModel.showsChristmasCardRow, let cards = viewModel.christmasCards {
-                    HolidayCardRow(cards: cards) { viewModel.openChristmasCards() }
-                        .padding(.horizontal, Spacing.s4)
-                        .padding(.top, Spacing.s4)
-                }
+                // Christmas cards (holiday_cards): the way in, at the top of your own mail, then the other days' cards.
+                if !inPane { MailCardRows(mailbox: viewModel) }
                 if viewModel.isLive, viewModel.selectedDrawer == .home, let waiting = viewModel.homesWaitingForProof.first {
                     MailHomeWaitingBanner(home: waiting) { viewModel.onVerifyHome?(waiting.homeId) }
                         .padding(.horizontal, Spacing.s4)

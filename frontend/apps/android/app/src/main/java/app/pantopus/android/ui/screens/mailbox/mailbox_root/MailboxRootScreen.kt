@@ -56,6 +56,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.pantopus.android.core.LaunchFeatures
 import app.pantopus.android.data.analytics.Analytics
 import app.pantopus.android.data.analytics.AnalyticsEvent
+import app.pantopus.android.data.api.models.mailbox.CardSheetKind
 import app.pantopus.android.data.api.models.mailbox.HolidayCardsResponse
 import app.pantopus.android.data.api.models.mailbox.SentCard
 import app.pantopus.android.data.api.models.mailbox.onlyEntry
@@ -79,6 +80,7 @@ import app.pantopus.android.ui.screens.mailbox.cards.CardWriteBackRequest
 import app.pantopus.android.ui.screens.mailbox.cards.HolidayCardRow
 import app.pantopus.android.ui.screens.mailbox.cards.TakeBackDialog
 import app.pantopus.android.ui.screens.mailbox.cards.mantelCards
+import app.pantopus.android.ui.screens.mailbox.cards.sheet.CardStampsRow
 import app.pantopus.android.ui.screens.mailbox.cards.table.CardOnTable
 import app.pantopus.android.ui.screens.mailbox.cards.table.CardSoundsSetting
 import app.pantopus.android.ui.screens.mailbox.cards.table.CardTableDialog
@@ -138,6 +140,8 @@ fun MailboxRootScreen(
     onOpenVerificationStatus: ((homeId: String) -> Unit)? = null,
     /** "Send a Christmas card" or today's card, at the top of Me (launch keys `holiday_cards` + `mailbox`). */
     onOpenCards: () -> Unit = {},
+    /** One of the other days' cards, or with no kind all of them (the sheet). */
+    onOpenCardKind: (CardSheetKind?) -> Unit = {},
     /** A card in Sent: its own page, with its trail and Take it back. */
     onOpenSentCard: (String) -> Unit = {},
     /** Wave E: a piece on the Home drawer's "Local Offers" shelf (its delivery, and the Home it came to). */
@@ -244,6 +248,7 @@ fun MailboxRootScreen(
                         onVerify = { home -> verifyHome = home },
                         cards = cards,
                         onOpenCards = onOpenCards,
+                        onOpenCardKind = onOpenCardKind,
                         // The flag counts cards with `holiday_cards` on and letters with `mail_extras` on; Sent itself needs
                         // only `mailbox`.
                         sent =
@@ -337,6 +342,7 @@ private fun MailboxList(
     onVerify: (MailHome) -> Unit,
     cards: HolidayCardsResponse?,
     onOpenCards: () -> Unit,
+    onOpenCardKind: (CardSheetKind?) -> Unit,
     sent: SentContent,
     /** Wave E: the Home drawer's "Local Offers" shelf; nothing while its switch is off. */
     offers: LocalOffersContent,
@@ -425,6 +431,7 @@ private fun MailboxList(
         mantelItem(state, selectedDrawer, selectedTab, viewModel::openMail)
         welcomeItem(cards, selectedDrawer, selectedTab, viewModel, onOpenCards)
         holidayCardItem(cards, selectedDrawer, selectedTab, emptyDayCard, onOpenCards)
+        cardStampsItem(selectedDrawer, selectedTab, cards, onOpenCardKind)
         when (selectedTab) {
             MailboxTab.Incoming -> {
                 incomingItems(state, viewModel)
@@ -440,6 +447,18 @@ private fun MailboxList(
                 )
         }
     }
+}
+
+/** The other days' cards, four stamps under the Christmas ones in one's own new mail: they stay all year, on a day with no mail too. */
+private fun LazyListScope.cardStampsItem(
+    drawer: MailboxDrawer,
+    tab: MailboxTab,
+    cards: HolidayCardsResponse?,
+    onOpenCardKind: (CardSheetKind?) -> Unit,
+) {
+    if (drawer != MailboxDrawer.Me || tab != MailboxTab.Incoming) return
+    val sheet = cards?.sheet ?: return
+    item(key = "cardStamps") { CardStampsRow(sheet, onOpen = onOpenCardKind, onAll = { onOpenCardKind(null) }) }
 }
 
 /**

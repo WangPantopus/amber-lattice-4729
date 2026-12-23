@@ -479,6 +479,10 @@ public enum HubRoute: Hashable {
         samePicture: Bool = false,
         draft: AIChristmasCardDraft? = nil
     )
+    /// "Send a card": every occasion on one sheet, with a box that finds one.
+    case cardSheet
+    /// A card's own page on the website, inside the app: every card but Christmas is made there.
+    case cardPage(CardPage)
     /// A card in Sent (`mailbox`): what they got, its trail, and Take it back.
     case mailSentCard(id: String)
     /// Family Mail Party — household co-opening (discover / join / start /
@@ -803,7 +807,8 @@ public struct HubTabRoot: View {
             openMap: openMap,
             openSearch: { words in push(words.isEmpty ? HubRoute.universalSearch : .universalSearchFor(words: words)) },
             openRewards: { push(HubRoute.rewards) },
-            addHome: { push(HubRoute.addHome) }
+            addHome: { push(HubRoute.addHome) },
+            openCard: { kind, going in push(kind.map { HubRoute.card($0, going) } ?? .cardSheet) }
         )
         return OrderBookShopView(actions: actions)
     }
@@ -817,6 +822,7 @@ public struct HubTabRoot: View {
         UniversalSearchView(
             viewModel: UniversalSearchViewModel(initialTab: tab, words: words),
             onOpen: { destination in push(Self.route(forUniversalSearch: destination)) },
+            onOpenCard: { kind, going in push(kind.map { .card($0, going) } ?? .cardSheet) },
             onBrowseNearbyBusinesses: { push(BusinessMapFlags.shared.isOn ? .businessMap : .discoverBusinesses) },
             onBack: { pop() }
         )
@@ -1222,14 +1228,18 @@ public struct HubTabRoot: View {
         }
     }
 
-    /// The card send flow fills the Mail tab on an iPad while the round's switch is on (cards on big screens, founder
-    /// 2026-11-29: a full-screen cover, the velvet desk across the window as on the web and the card table, not a pane
-    /// beside the Mailbox). The Mailbox steps aside until Back or Done; the open Duo keeps its halves.
+    /// Sending a card fills the Mail tab on an iPad (cards on big screens, founder 2026-11-29: a full-screen cover, the
+    /// velvet desk across the window as on the web and the card table, not a pane beside the Mailbox): the sheet, a card's
+    /// own page, and Christmas while the round's switch is on. The Mailbox steps aside until Back or Done; the open Duo
+    /// keeps its halves.
     private var cardFlowFillsTab: Bool {
-        guard WideLayout.isPad, mailTabMailboxModel.christmasCards?.improved == true else { return false }
+        guard WideLayout.isPad else { return false }
         return path.routes.contains { route in
-            if case .christmasCards = route { return true }
-            return false
+            switch route {
+            case .cardSheet, .cardPage: true
+            case .christmasCards: mailTabMailboxModel.christmasCards?.improved == true
+            default: false
+            }
         }
     }
 
@@ -1308,7 +1318,7 @@ public struct HubTabRoot: View {
     private func makeMailboxRoot(
         push: @escaping @MainActor @Sendable (HubRoute) -> Void
     ) -> some View {
-        MailboxRootView(viewModel: makeMailboxRootModel(push: push))
+        MailboxRootView(viewModel: mailScreenModels.model(for: .mailboxRoot) { makeMailboxRootModel(push: push) })
     }
 
     private func makeMailboxRootModel(
@@ -1340,6 +1350,7 @@ public struct HubTabRoot: View {
         model.onOpenWelcome = { mail in push(.mailWelcome(mail)) }
         model.mayOpenWelcome = { path.last == nil || path.last == .mailboxRoot }
         model.onOpenChristmasCards = { push(.christmasCards()) }
+        model.onOpenCard = { kind in push(kind.map { .card($0) } ?? .cardSheet) }
         model.onOpenSentCard = { id in push(.mailSentCard(id: id)) }
         return model
     }
@@ -1435,7 +1446,7 @@ public struct HubTabRoot: View {
              .businessOrders, .order, .businessPunchCard, .dispatchDetail,
              .cancelClaim, .propertyCorrection,
              .quickPostGig, .editGig, .transferOwnership, .mailRoutingQueue, .mailDay,
-             .homeClaimReview, .christmasCards, .mailSentCard, .businessMap, .businessMapAt:
+             .homeClaimReview, .christmasCards, .cardSheet, .cardPage, .mailSentCard, .businessMap, .businessMapAt:
             true
         // Forms and wizards with their own Close.
         case .logMaintenance, .editMaintenance, .startPoll, .editAccessCode, .addCalendarEvent,
@@ -1656,16 +1667,41 @@ public struct HubTabRoot: View {
         }
     }
 
-    /// A mailbox screen opened from a link or another tab. In the Mail tab it
-    /// opens over the Mailbox at the root, so Back returns there and a second
-    /// Mailbox is never pushed; in the Place stack, over a pushed Mailbox.
     /// A card's page, over the Mailbox showing Sent, which may not be open yet.
     private func openSentCard(_ id: String) {
-        MailboxRootViewModel.pendingShowSent = MailboxAsk(sceneID: rootTabs.sceneID)
-        NotificationCenter.default.post(name: .mailboxShowSent, object: nil)
+        askForSent()
         openMailboxScreen(.mailSentCard(id: id))
     }
 
+    /// The Mailbox shows Sent: the Mail tab's now, or the one about to open in this stack. That one asks as it opens; told
+    /// out loud, the Mail tab's would take it.
+    private func askForSent() {
+        MailboxRootViewModel.pendingShowSent = MailboxAsk(sceneID: rootTabs.sceneID)
+        if mode == .mailbox { NotificationCenter.default.post(name: .mailboxShowSent, object: nil) }
+    }
+
+    /// "See it in Sent", from the card flow: back to the Mailbox it was opened from, which shows Sent and the card (a list:
+    /// Sent itself). Opened from the sheet, a search, Pantopus AI or a link it has no Mailbox under it, and one opens there.
+    private func seeInSent(_ cardId: String?) {
+        let card = LaunchFeatures.cardTable ? cardId : nil
+        if let card, mode == .mailbox {
+            openSentCard(card)
+            return
+        }
+        pop()
+        if mode == .mailbox ? path.isEmpty : path.last == .mailboxRoot {
+            NotificationCenter.default.post(name: .mailboxOpenSent, object: cardId)
+        } else if let card {
+            openSentCard(card)
+        } else {
+            askForSent()
+            if mode == .mailbox { path.removeAll { _ in true } } else { path.append(.mailboxRoot) }
+        }
+    }
+
+    /// A mailbox screen opened from a link or another tab. In the Mail tab it
+    /// opens over the Mailbox at the root, so Back returns there and a second
+    /// Mailbox is never pushed; in the Place stack, over a pushed Mailbox.
     private func openMailboxScreen(_ route: HubRoute) {
         guard mode == .mailbox else {
             path.append(.mailboxRoot)
@@ -2150,6 +2186,11 @@ public struct HubTabRoot: View {
         case let .mailCards(design):
             // A public card page's link: the card flow with its picture chosen, over the Mailbox.
             openMailboxScreen(.christmasCards(design: design))
+            _ = router.consume()
+        case let .cards(slug):
+            // The sheet, and that card over it: Back is all the cards.
+            if path.last != .cardSheet { path.append(.cardSheet) }
+            if let slug { path.append(slug == CardSheetList.christmas ? .christmasCards() : .cardPage(CardPage(slug: slug))) }
             _ = router.consume()
         case let .neighborMessage(messageId):
             path.append(.neighborMessage(messageId: messageId))
@@ -4397,18 +4438,7 @@ public struct HubTabRoot: View {
                         draft: draft
                     )
                 },
-                onSeeInSent: { cardId in
-                    Task { @MainActor in
-                        // A link may have opened this flow, with no Mailbox opened under it.
-                        if let cardId, LaunchFeatures.cardTable, mode == .mailbox {
-                            openSentCard(cardId)
-                            return
-                        }
-                        // Back to the Mailbox, which shows Sent and the card (a list: Sent itself).
-                        pop()
-                        NotificationCenter.default.post(name: .mailboxOpenSent, object: cardId)
-                    }
-                },
+                onSeeInSent: { cardId in Task { @MainActor in seeInSent(cardId) } },
                 onDone: {
                     Task { @MainActor in
                         // Sent from a card's page ("Send {first name} a card"): Done goes to the Mailbox, as on web,
@@ -4424,6 +4454,22 @@ public struct HubTabRoot: View {
                 onClose: { Task { @MainActor in pop() } }
             )
             .id(draft)
+        case .cardSheet:
+            CardSheetView(
+                typed: mailScreenModels.model(for: route) { CardSheetTyped() },
+                onOpen: { kind, going in push(.card(kind, going)) },
+                onMade: { push(.cardPage(.made)) },
+                onBack: { pop() }
+            )
+        case let .cardPage(page):
+            CardPageView(
+                model: mailScreenModels.model(for: route) { CardPageModel(page: page, account: currentUserId) },
+                onSheet: {
+                    pop()
+                    if path.last != .cardSheet { push(.cardSheet) }
+                },
+                onBack: { pop() }
+            )
         case let .mailSentCard(id):
             MailSentPieceView(
                 viewModel: mailScreenModels.model(for: route) { MailSentPieceViewModel(id: id) },
@@ -5262,12 +5308,18 @@ extension HubRoute {
         case .mailboxRoot, .mailboxMap, .mailboxSearch, .mailboxVault, .mailItemDetail, .mailWelcome, .vacationHold,
              .mailRoutingQueue, .mailDay, .stamps, .mailTask, .mailTaskList, .homeRecords, .mailSentCard:
             LaunchFeatures.mailbox
-        // Launch cuts #12 + #10: sending a Christmas card.
-        case .christmasCards:
+        // Launch cuts #12 + #10: sending a card, Christmas or any other.
+        case .christmasCards, .cardSheet, .cardPage:
             LaunchFeatures.holidayCards && LaunchFeatures.mailbox
         default:
             true
         }
+    }
+
+    /// A card from the sheet, or from a door that leads straight to one: Christmas in the app's own screens, every other
+    /// on its page.
+    static func card(_ kind: CardSheetList.Kind, _ going: CardGoing = CardGoing()) -> HubRoute {
+        kind.kind == CardSheetList.christmas ? .christmasCards() : .cardPage(CardPage(slug: kind.slug, going: going))
     }
 }
 

@@ -69,6 +69,8 @@ import app.pantopus.android.data.ai.AIComposerDraft
 import app.pantopus.android.data.ai.AIComposerDrafts
 import app.pantopus.android.data.ai.AIScreenContext
 import app.pantopus.android.data.api.models.businesses.BusinessPermission
+import app.pantopus.android.data.api.models.mailbox.CardSheetKind
+import app.pantopus.android.data.api.models.mailbox.CardSheetList
 import app.pantopus.android.data.businesses.BusinessBeaconSource
 import app.pantopus.android.data.businesses.BusinessWaiting
 import app.pantopus.android.data.businesses.PosReturn
@@ -431,6 +433,12 @@ import app.pantopus.android.ui.screens.mailbox.cards.SendCardViewModel
 import app.pantopus.android.ui.screens.mailbox.cards.THANK_YOU_SHELF
 import app.pantopus.android.ui.screens.mailbox.cards.WaitingCardLandingViewModel
 import app.pantopus.android.ui.screens.mailbox.cards.isChristmasMailSeason
+import app.pantopus.android.ui.screens.mailbox.cards.sheet.CARDS_MADE_SLUG
+import app.pantopus.android.ui.screens.mailbox.cards.sheet.CardGoing
+import app.pantopus.android.ui.screens.mailbox.cards.sheet.CardGoings
+import app.pantopus.android.ui.screens.mailbox.cards.sheet.CardPageScreen
+import app.pantopus.android.ui.screens.mailbox.cards.sheet.CardPageViewModel
+import app.pantopus.android.ui.screens.mailbox.cards.sheet.CardSheetScreen
 import app.pantopus.android.ui.screens.mailbox.cards.thankYouUntil
 import app.pantopus.android.ui.screens.mailbox.community.CommunityMailScreen
 import app.pantopus.android.ui.screens.mailbox.disambiguate.DISAMBIGUATE_MAIL_ID_KEY
@@ -781,6 +789,27 @@ private object ChildRoutes {
             "&$SEND_CARD_SAME_PICTURE_KEY={$SEND_CARD_SAME_PICTURE_KEY}" +
             "&${SendCardViewModel.SEND_CARD_SHELF_KEY}={${SendCardViewModel.SEND_CARD_SHELF_KEY}}" +
             "&${AIComposerDrafts.KEY}={${AIComposerDrafts.KEY}}"
+
+    /** "Send a card": every occasion on one sheet, with a box that finds one. */
+    const val CARD_SHEET = "cards"
+
+    /** A card's own page on the website, inside the app: every card but Christmas is made there. */
+    const val CARD_PAGE = "cards/{${CardPageViewModel.SLUG_KEY}}"
+
+    fun cardPage(slug: String): String = "cards/$slug"
+
+    /**
+     * A card from the sheet, or from a door that leads straight to one: Christmas in the app's own screens, every other on its
+     * page. What goes along is handed over beside the route, never in it ([CardGoings]).
+     */
+    fun card(
+        kind: CardSheetKind,
+        going: CardGoing = CardGoing(),
+    ): String {
+        if (kind.kind == CardSheetList.CHRISTMAS) return mailboxCards(null)
+        CardGoings.put(kind.slug, going)
+        return cardPage(kind.slug)
+    }
 
     /** A card the person sent, opened from Sent in the Mailbox (launch key `mailbox`). */
     const val MAILBOX_SENT_CARD = "mailbox/sent/{$MAIL_SENT_CARD_ID_KEY}"
@@ -3163,7 +3192,13 @@ private val TAB_BAR_STAYS_ROUTES = setOf(ChildRoutes.MAILBOX_ITEM_DETAIL, Pantop
  * (boards V1 to P4). Back returns to the screen underneath, where the bar is.
  */
 private val NO_TAB_BAR_ROUTES =
-    setOf(ChildRoutes.CHAT_CONVERSATION, ChildRoutes.MAILBOX_CARDS, ChildRoutes.AROUND_STORY) + MomentsRoutes.fullScreen
+    setOf(
+        ChildRoutes.CHAT_CONVERSATION,
+        ChildRoutes.MAILBOX_CARDS,
+        ChildRoutes.CARD_SHEET,
+        ChildRoutes.CARD_PAGE,
+        ChildRoutes.AROUND_STORY,
+    ) + MomentsRoutes.fullScreen
 
 /** Where the first-run notices may show: nothing else is asking there. */
 private val NOTICE_ROUTES = setOf(PantopusRoute.Place.path, PantopusRoute.Today.path)
@@ -3958,6 +3993,15 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
                 navController.openTabRoot(PantopusRoute.Mail, ChildRoutes.mailboxCards(pending.design))
                 DeepLinkRouter.consume()
             }
+            // "Send a card", and that card over it: Back is all the cards.
+            is DeepLinkRouter.Destination.Cards -> {
+                navController.navigate(ChildRoutes.CARD_SHEET) { launchSingleTop = true }
+                pending.slug?.let { slug ->
+                    val christmas = slug == CardSheetList.CHRISTMAS
+                    navController.navigate(if (christmas) ChildRoutes.mailboxCards(null) else ChildRoutes.cardPage(slug))
+                }
+                DeepLinkRouter.consume()
+            }
             // `/mailbox` ("Your mail is here", the morning summary) — the Mail tab at its Mailbox, at the top of Incoming.
             DeepLinkRouter.Destination.Mailbox -> {
                 navController.openTabRoot(PantopusRoute.Mail)
@@ -4622,7 +4666,8 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
                     val under =
                         when (backStackEntry?.destination?.route) {
                             in MomentsRoutes.fullScreen -> PantopusColors.momentStage
-                            ChildRoutes.MAILBOX_CARDS -> PantopusColors.cardDesk
+                            ChildRoutes.MAILBOX_CARDS, ChildRoutes.CARD_SHEET -> PantopusColors.cardDesk
+                            ChildRoutes.CARD_PAGE -> PantopusColors.tableNight
                             else -> PantopusColors.appSurface
                         }
                     Spacer(
@@ -5055,6 +5100,9 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
                             onStartVerify = { homeId, method -> navController.openPlaceVerify(method, homeId) },
                             onOpenVerificationStatus = { homeId -> navController.navigate(ChildRoutes.waitingRoom(homeId)) },
                             onOpenCards = { navController.navigate(ChildRoutes.mailboxCards(null)) },
+                            onOpenCardKind = { kind ->
+                                navController.navigate(kind?.let { ChildRoutes.card(it) } ?: ChildRoutes.CARD_SHEET)
+                            },
                             onOpenSentCard = { id -> navController.navigate(ChildRoutes.mailboxSentCard(id)) },
                             onOpenOffer = { deliveryId, homeId -> navController.navigate(MailOffersRoutes.offer(deliveryId, homeId)) },
                             onOpenWallet = { navController.navigate(ChildRoutes.WALLET) },
@@ -7108,6 +7156,32 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
                 ) {
                     PropertyCorrectionScreen(onBack = { navController.popBackStack() })
                 }
+                composable(ChildRoutes.CARD_SHEET) {
+                    // Launch cut #12 (cards), with #10 (Mailbox).
+                    if (!LaunchFeatures.holidayCards || !LaunchFeatures.mailbox) {
+                        return@composable LaunchCutPlaceholder("Cards", navController)
+                    }
+                    CardSheetScreen(
+                        onOpen = { kind, going -> navController.navigate(ChildRoutes.card(kind, going)) },
+                        onMade = { navController.navigate(ChildRoutes.cardPage(CARDS_MADE_SLUG)) },
+                        onBack = { navController.popBackStack() },
+                    )
+                }
+                composable(
+                    route = ChildRoutes.CARD_PAGE,
+                    arguments = listOf(navArgument(CardPageViewModel.SLUG_KEY) { type = NavType.StringType }),
+                ) {
+                    if (!LaunchFeatures.holidayCards || !LaunchFeatures.mailbox) {
+                        return@composable LaunchCutPlaceholder("Cards", navController)
+                    }
+                    CardPageScreen(
+                        onSheet = {
+                            navController.popBackStack()
+                            navController.navigate(ChildRoutes.CARD_SHEET) { launchSingleTop = true }
+                        },
+                        onBack = { navController.popBackStack() },
+                    )
+                }
                 mailComposable(
                     navController,
                     ChildRoutes.MAILBOX_CARDS,
@@ -8183,6 +8257,9 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
                 ) { entry ->
                     UniversalSearchScreen(
                         initialWords = entry.arguments?.getString(ChildRoutes.UNIVERSAL_SEARCH_WORDS_KEY).orEmpty(),
+                        onOpenCard = { kind, going ->
+                            navController.navigate(kind?.let { ChildRoutes.card(it, going) } ?: ChildRoutes.CARD_SHEET)
+                        },
                         onOpen = { destination ->
                             navController.navigate(routeForUniversalSearch(destination))
                         },
@@ -8459,6 +8536,9 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
                     if (!LaunchFeatures.businessDirectory) {
                         return@composable UniversalSearchScreen(
                             onOpen = { destination -> navController.navigate(routeForUniversalSearch(destination)) },
+                            onOpenCard = { kind, going ->
+                                navController.navigate(kind?.let { ChildRoutes.card(it, going) } ?: ChildRoutes.CARD_SHEET)
+                            },
                             onBack = { navController.popBackStack() },
                         )
                     }
@@ -8493,6 +8573,9 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
                                                     "me are looking for trusted local pros. $link",
                                         )
                                     }
+                                },
+                                onOpenCard = { kind, going ->
+                                    navController.navigate(kind?.let { ChildRoutes.card(it, going) } ?: ChildRoutes.CARD_SHEET)
                                 },
                             ),
                     )

@@ -1,6 +1,6 @@
 # The sheet: "What's it for?"
 
-December 23, 2026. The founder asked that anyone who comes for one card gets straight to it, as Pantopus grows from Christmas cards to about forty occasions. Of three designs they picked this one, "The sheet". The same day they picked how it begins: "Real cards first". It is on the website first, then iPhone, then Android.
+December 23, 2026. The founder asked that anyone who comes for one card gets straight to it, as Pantopus grows from Christmas cards to about forty occasions. Of three designs they picked this one, "The sheet". The same day they picked how it begins: "Real cards first". It is on the website and in the iPhone and Android apps.
 
 ## What it does
 
@@ -33,6 +33,18 @@ December 23, 2026. The founder asked that anyone who comes for one card gets str
 
 "Send a Christmas card" itself still leads members to their own maker, with photo, voice and stamps.
 
+## In the iPhone app
+
+"Send a card" is the same sheet, drawn by the app from the same list, on the card screens' own cream desk. It asks for no Face ID, since nothing on it is anyone's mail.
+
+- **Ways in:** four stamps in Mail under the Christmas cards, each straight to its card, with "See all"; a search for a card ("birthday card for my sister"), in "Order, book & shop" and across Pantopus; and Pantopus AI's buttons.
+- **A tap** on Christmas opens the app's own card screens. Every other card opens its page from the website inside the app, under the app's own bar: written, sealed, shared and taken back there exactly as on pantopus.com. So a new occasion reaches the app the day it is on the website.
+- **Cards you made here,** at the end of the sheet, brings back the links. Only that phone has them. They go when the account signs out or is deleted, as everything Pantopus saved on the phone does: the cards keep working, but can't be taken back any more. The question before signing out says so to someone who made one.
+- With large type the stamps stand three or two across instead of four.
+- **On an iPad** the sheet and a card's page fill the window, as the Christmas cards do; on the open Duo they take their half beside Mail. What is typed and a card half made stay when the device is turned or folded.
+
+The menu's row and the + button are unchanged; both need the founder's yes.
+
 ## How it works
 
 - `backend/services/cardSheet.js` is the list: a row for each occasion, with its name, place, days, lead, and the words people type for it. `GET /api/mailbox/cards/designs` sends it as `sheet`, for the website and for the apps, so a new kind, day or word needs no app build.
@@ -42,12 +54,24 @@ December 23, 2026. The founder asked that anyone who comes for one card gets str
 - `CardSheet.tsx` draws it, `cardSearch.ts` has the dates and the search, `stampTravel.ts` moves the tapped card or stamp to its place on the next page. `CardAnswer.tsx` is search's answer, `StampsRow` in `SendCardRow.tsx` is Mail's. All in `frontend/apps/web/src/components/mailbox/cards`.
 - The words for the card for any occasion, and a name like "Mom" for the envelope, go to the next page in the browser's own storage for that tab.
 - From a server without `sheet`, the page is made from the occasions that answer has. With `CARD_OCCASIONS=0`, or without the website's `card_table` key, `/cards` leads to `/cards/christmas`.
-
+- The iPhone: `CardSheetView` and what is beside it in `Features/Mailbox/HolidayCards/Sheet`. `CardSheetSearch.swift` and `CardSheetDays.swift` are `cardSearch.ts` in Swift, and Android has them in Kotlin: **a change to one is a change to all three.** `CardPageView` shows a card's page. It marks the page (`<html data-app="ios">`, which puts away the website's own links out), hands over the words and the name in that page's own storage, and opens links that leave the cards in the phone's browser sheet. `/cards/made` is the page behind "Cards you made here".
 - The assistant's buttons are `pantopus://cards` and `pantopus://cards/<page>` (`services/ai/appGuide.js`), only for a client that lists `card_sheet` among what it can show.
+
+## In the Android app
+
+"Send a card" is the same sheet, drawn by the app from the same list, on the card screens' own cream desk. It asks for no fingerprint, since nothing on it is anyone's mail.
+
+- **Ways in:** four stamps in Mail under the Christmas cards, each straight to its card, with "See all"; a search for a card ("birthday card for my sister"), in "Order, book & shop" and across Pantopus; and Pantopus AI's buttons (`pantopus://cards`, `pantopus://cards/<page>`).
+- **A tap** on Christmas opens the app's own card screens. Every other card opens its page from the website inside the app, under the app's own bar: written, sealed, shared and taken back there exactly as on pantopus.com. So a new occasion reaches the app the day it is on the website.
+- **What Android's web view lacks** the app gives the page: sharing, printing, and saving. A picture goes to the phone's photos, a birthday to its calendar app. The page is kept while the phone is turned or folded, so a card half made stays.
+- **Cards you made here,** at the end of the sheet, brings back the links. Only that phone has them. They go when the account signs out or is deleted: the cards keep working, but can't be taken back any more, and the question before signing out says so. Android's web view has one storage for the whole app, so a page that still finds another account's cards there clears them first.
+- **The website's own `/cards` links** go on to the browser, though Android hands the app every pantopus.com link: one can carry its sender's words and invite.
+
+The code is in `ui/screens/mailbox/cards/sheet`. `CardSheetSearch.kt` and `CardSheetDays.kt` are `cardSearch.ts` in Kotlin, and the iPhone has them in Swift: **a change to one is a change to all three.** `CardPage.kt` is a card's page, `CardPageScript.kt` what it is told (`<html data-app="android">` puts away the website's own links out), and `/cards/made` the page behind "Cards you made here". The menu's row and the + button are unchanged; both need the founder's yes.
 
 ## Privacy
 
-What someone types in the box is matched on their own device. The words aren't sent, logged, counted or put in an address.
+What someone types in the box is matched on their own device, on the website and in the apps. The words aren't sent, logged, counted or put in an address.
 
 When a search ends on an occasion with no card of its own, one thing is counted: which of our forty occasions it was, or "something we don't list". It is sent without the visitor's number, so it says what is missing and not who missed it.
 

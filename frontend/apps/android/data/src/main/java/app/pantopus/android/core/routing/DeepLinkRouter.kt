@@ -346,6 +346,12 @@ object DeepLinkRouter {
         data class SendCard(val design: String?) : Destination
 
         /**
+         * `/cards` — "Send a card", every occasion on one sheet; `/cards/:kind` — that card (`birthday`), from the assistant's
+         * buttons (on with Christmas cards). The website's own `/cards` links stay in the browser.
+         */
+        data class Cards(val slug: String?) : Destination
+
+        /**
          * `/mailbox` — the Mail tab (the Mail Day summary notification); also
          * `/app/mailbox/sent` (holiday_card_email_failed for several cards),
          * since Sent is a drawer of the Mailbox. Mirrors iOS `mailbox`.
@@ -880,7 +886,7 @@ object DeepLinkRouter {
             is Destination.Unboxing -> setOf(LaunchFeature.HOUSEHOLD_EXTRAS, LaunchFeature.MAILBOX)
             Destination.Mailbox, Destination.HomeMail, is Destination.MailItem, Destination.MailDay, Destination.VacationHold,
             Destination.Stamps,
-            is Destination.MailTask, is Destination.MailSentCard, is Destination.SendCard,
+            is Destination.MailTask, is Destination.MailSentCard, is Destination.SendCard, is Destination.Cards,
             -> setOf(LaunchFeature.MAILBOX)
             // A mailbox page the app has no route for (`/app/mailbox/vault`) is still the Mailbox.
             is Destination.Unknown -> if (isMailboxLink(destination.uri)) setOf(LaunchFeature.MAILBOX) else emptySet()
@@ -1262,6 +1268,13 @@ object DeepLinkRouter {
             "home" -> Destination.Home
             "nearby" -> if (segments.size == 1) Destination.Nearby else Destination.Unknown(raw)
             "notifications" -> Destination.Notifications
+            "cards" ->
+                when {
+                    // The website's own links go on to the browser: one can carry its sender's words and invite (`?card=&ref=`).
+                    scheme.startsWith("http") || segments.size > 2 -> Destination.Unknown(raw)
+                    !LaunchFeatures.mailbox || !LaunchFeatures.holidayCards -> Destination.Unknown(raw)
+                    else -> Destination.Cards(segments.getOrNull(1)?.takeIf(Paths::isSafeSegment))
+                }
             "today" ->
                 when {
                     segments.size == 1 -> Destination.TodayTab

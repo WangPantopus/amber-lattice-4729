@@ -1,6 +1,6 @@
 # Cards for every occasion: where it stands, and what comes next
 
-> **Since December 23, 2026.** "The next job" below has its design: the founder picked [the sheet](../card-sheet-2026-12-23/README.md), and it is built on the website first. The two sections on where people find a card and what gets in the way describe the page before it.
+> **Since December 23, 2026.** "The next job" below is done: the founder picked [the sheet](../card-sheet-2026-12-23/README.md), and it is on the website and in the iPhone and Android apps. The two sections on where people find a card and what gets in the way describe what was there before it. Next in their order is the red envelope ("After that"): ask the founder before starting it.
 
 Handoff, December 22, 2026, for the next session and for the founder. It builds on three pages: [cards without an account](../cards-without-an-account-2026-12-21/README.md), [the New Year card](../new-year-card-2026-12-22/README.md) and [cards for any day](../any-day-cards-2026-12-22/README.md).
 
@@ -28,12 +28,16 @@ Everything below is merged into `dev`. **None of it is in production.** The prom
 | [#6877](https://github.com/WangPantopus/amber-lattice-4729/pull/6877) | Your own picture on the front, with no account |
 | [#6879](https://github.com/WangPantopus/amber-lattice-4729/pull/6879) | Save a card as a picture, print it at home on one folded sheet, and a yearly birthday reminder in your own calendar |
 | [#6880](https://github.com/WangPantopus/amber-lattice-4729/pull/6880) | A Christmas card's link opens for someone whose old sign-in has ended. Before, it took them to the sign-in page |
+| [#6905](https://github.com/WangPantopus/amber-lattice-4729/pull/6905) | A card for any occasion, in its sender's own words |
+| [#6907](https://github.com/WangPantopus/amber-lattice-4729/pull/6907), [#6909](https://github.com/WangPantopus/amber-lattice-4729/pull/6909), [#6910](https://github.com/WangPantopus/amber-lattice-4729/pull/6910), [#6915](https://github.com/WangPantopus/amber-lattice-4729/pull/6915) | The sheet on the website: real cards first, a stamp for the rest, a box that finds a card; the ways in from Mail, search, the homepage and the assistant; what people looked for and didn't find |
+| [#6917](https://github.com/WangPantopus/amber-lattice-4729/pull/6917), [#6921](https://github.com/WangPantopus/amber-lattice-4729/pull/6921) | The sheet in the iPhone and Android apps |
+| [#6922](https://github.com/WangPantopus/amber-lattice-4729/pull/6922) | A card is whole on an iPad held upright |
 
 | Kind of card | Website | iPhone and Android |
 |---|---|---|
 | Christmas | 122 pictures, no account needed | Yes, signed in |
-| New Year, birthday, thank-you, "We've moved", Valentine's | Each on its own page, sent by link | No. The apps print "CHRISTMAS" on a card they don't know, so they need app work first |
-| Every other kind | Not built | Not built |
+| New Year, birthday, thank-you, "We've moved", Valentine's, and one for any occasion in the sender's own words | Each on its own page, sent by link | The same pages, inside the app, in builds from December 23 on |
+| Every other kind | The search knows it, and offers the card for any occasion with its name written under the picture | The same |
 
 A stamp, a front, a few beginnings and a way of opening are already drawn and written for 40 kinds. They are drafts, kept outside the repository ("What isn't here", below).
 
@@ -103,7 +107,7 @@ An earlier draft plan suggested leaving out Labor Day, April Fools' Day and Chil
 
 - **The red envelope,** for Lunar New Year: Saturday, February 6, 2027 (Korean families keep Sunday, February 7, and use white envelopes). No money in it: a blessing and a promise instead. It is taken with both hands and stays shut until New Year's morning. Chinese, Vietnamese and Korean speakers read the words before it goes live. Aim for January 25.
 - **Then by date:** Easter (March 28), Mother's Day (May 9), graduation, Memorial Day (May 31, quiet), Father's Day (June 20), Fourth of July, Labor Day (September 6), Halloween, Thanksgiving, next Christmas. The life events can come at any time.
-- **The phone apps.** The other kinds need work in both apps and new store builds.
+- **The phone apps** open every kind the website has. People get that with the next store builds.
 - **Home addresses:** a door people put up for friends' cards, and an address on the envelope. It waits for the founder's yes to new tables and other decisions.
 
 ## How it's built
