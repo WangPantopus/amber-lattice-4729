@@ -7,7 +7,7 @@
  */
 const supabaseAdmin = require('../config/supabaseAdmin');
 const gigStop = require('./gigStopService');
-const { priceStyle, money, cents, refuse, WAITING } = require('./gigPriceRules');
+const { priceStyle, offerExpiry, money, cents, refuse, WAITING } = require('./gigPriceRules');
 
 const ORDER = 'price_increase';
 const MAX_PRICE = 999999.99;
@@ -80,7 +80,11 @@ async function agree(gig, order, { actorId, sessionScope }) {
   const { data: offer, error } = await supabaseAdmin.from('GigBid').select('id, bid_amount').eq('gig_id', gig.id)
     .eq('user_id', order.requested_by).in('status', WAITING).limit(1).maybeSingle();
   if (error) throw new Error(error.message);
-  return offer ? { bidId: offer.id, amount: Number(offer.bid_amount) } : { settled: true };
+  if (!offer) return { settled: true };
+  // The database gave it 12 hours flat; the poster's night is not counted here either.
+  const expiresAt = await offerExpiry({ ...gig, engagement_mode: 'curated_offers', pay_type: 'fixed' });
+  await supabaseAdmin.from('GigBid').update({ expires_at: expiresAt }).eq('id', offer.id).in('status', WAITING);
+  return { bidId: offer.id, amount: Number(offer.bid_amount) };
 }
 
 module.exports = { ORDER, askRefusal, waitingAsk, agree, money };

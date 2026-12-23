@@ -28,6 +28,9 @@ import ChangeOrdersSection from '@/components/gig-detail/ChangeOrdersSection';
 import BidPanel from '@/components/gig-detail/BidPanel';
 import InstantAcceptButton from '@/components/gig-detail-v2/InstantAcceptButton';
 import OffersPanel from '@/components/gig-detail/OffersPanel';
+import SetPriceOffer from '@/components/gigs/SetPriceOffer';
+import OfferPicks from '@/components/gigs/OfferPicks';
+import NewPrice from '@/components/gigs/NewPrice';
 import CompletionFlow, { type CompletionFlowHandle } from '@/components/gig-detail/CompletionFlow';
 import GigStopRecoveryEntry from '@/components/gig-detail/GigStopRecoveryEntry';
 import GigHeader from '@/components/gig-detail/GigHeader';
@@ -261,6 +264,8 @@ export default function GigDetailsPage() {
   const isMyGig = isPoster || asBusiness;
 
   const budget = gig?.price || gig?.budget_min || 0;
+  const setPrice = gig?.price_style === 'set_price';
+  const newPriceHere = setPrice || gig?.price_style === 'need_now';
   const budgetMax = gig?.budget_max;
   const paymentStatusFromGig = String(gig?.payment_status || 'none');
 
@@ -313,7 +318,7 @@ export default function GigDetailsPage() {
 
     socket.emit('gig:join', { gigId });
 
-    const onStatusChange = () => void loadGigDetails();
+    const onStatusChange = () => { void loadGigDetails(); setOffersRefreshKey((k) => k + 1); };
     const onBidUpdate = () => { void loadGigDetails(); setOffersRefreshKey((k) => k + 1); };
     const onBidAccepted = () => { void loadGigDetails(); setOffersRefreshKey((k) => k + 1); };
     const onPaymentUpdate = () => void loadGigDetails();
@@ -530,7 +535,7 @@ export default function GigDetailsPage() {
               <div className="flex items-center justify-between">
                 <div>
                   <p className="text-sm text-app-text-secondary mb-1">
-                    {openToOffers ? 'Open to offers' : 'Budget'}
+                    {openToOffers ? 'Open to offers' : newPriceHere ? 'Price' : 'Budget'}
                   </p>
                   {openToOffers && aiBudgetRange ? (
                     <>
@@ -776,6 +781,7 @@ export default function GigDetailsPage() {
                   currentUserId={currentUserId}
                   paymentId={gig?.payment_id}
                   paymentStatus={gig?.payment_status}
+                  newPriceElsewhere={newPriceHere}
                 />
               </ErrorBoundary>
             )}
@@ -860,7 +866,14 @@ export default function GigDetailsPage() {
 
             {/* Offers panel (owner only) */}
             {/* Launch cut #4 (Open Gigs): offers, bids and instant-accept are hidden; the lifecycle above stays. */}
-            {launchFeatures.openGigs && <ErrorBoundary>
+            {newPriceHere && <ErrorBoundary>
+              <NewPrice gigId={gigId} price={budget} assigned={gigStatus === 'assigned'} isPoster={isMyGig} isWorker={iAmWorker}
+                currentUserId={currentUserId} onChanged={handleRefresh} refreshKey={offersRefreshKey} />
+            </ErrorBoundary>}
+            {launchFeatures.openGigs && setPrice && isMyGig && <ErrorBoundary>
+              <OfferPicks gigId={gigId} gigStatus={gigStatus} refreshKey={offersRefreshKey} />
+            </ErrorBoundary>}
+            {launchFeatures.openGigs && !setPrice && <ErrorBoundary>
               <OffersPanel
                 actorId={currentUserId}
                 gigId={gigId}
@@ -878,12 +891,16 @@ export default function GigDetailsPage() {
                 not bid on, as on the apps and gigs-v2: the first helper to accept gets it. */}
             {launchFeatures.openGigs && <ErrorBoundary>
               {gig?.engagement_mode === 'instant_accept' && gigStatus === 'open' && !isMyGig && currentUserId ? (
-                <InstantAcceptButton gigId={gigId} onAccepted={handleRefresh} />
-              ) : (
+                <InstantAcceptButton gigId={gigId} price={budget} onAccepted={handleRefresh} />
+              ) : setPrice ? (!isMyGig && (
+                <SetPriceOffer gigId={gigId} gigStatus={gigStatus} price={budget} currentUserId={currentUserId}
+                  onChanged={handleRefresh} onOpenChat={handleOpenGigChat} refreshKey={offersRefreshKey} />
+              )) : (
                 <BidPanel
                   gigId={gigId}
                   gigStatus={gigStatus}
                   gigPrice={budget}
+                  quotes={gig?.engagement_mode === 'quotes'}
                   isOwner={isMyGig}
                   currentUserId={currentUserId}
                   onBidChange={handleRefresh}
