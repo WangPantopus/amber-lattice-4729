@@ -43,7 +43,7 @@ struct CardSheetAnswers: View {
                     CardSheetHeading(found.person.map { "Also for \($0.said)" } ?? "Or one of these")
                     CardSheetGrid(columns: columns) {
                         ForEach(more) { kind in
-                            CardSheetTile(kind: kind, when: kind.whenWords(today: today)) {
+                            CardSheetTile(kind: kind, when: kind.answerWords(today: today)) {
                                 onOpen(kind, CardGoing(to: found.person?.name))
                             }
                         }
@@ -57,7 +57,7 @@ struct CardSheetAnswers: View {
     }
 
     private func answer(_ kind: CardSheetList.Kind) -> some View {
-        let when = kind.open ? kind.whenWords(today: today) : "Back in \(kind.dayLabel(today: today))"
+        let when = kind.answerWords(today: today)
         let line = [forWho, when].filter { !$0.isEmpty }.joined(separator: " · ")
         return large(
             title: kind.name,
@@ -152,12 +152,14 @@ struct CardSheetAnswers: View {
     }
 }
 
-/// A quiet way to the card for any occasion: under an answer, or after all the stamps.
+/// A quiet way to the card for any occasion: under an answer, or after all the stamps. `isCalm`: a hard day's own card,
+/// apart from the glad ones.
 struct CardSheetOwnRow: View {
     let kind: CardSheetList.Kind
-    var foot = "Your words"
+    var foot: String? = "Your words"
     let title: String
     var line: String?
+    var isCalm = false
     let onOpen: () -> Void
     @Environment(\.colorScheme) private var scheme
 
@@ -182,7 +184,8 @@ struct CardSheetOwnRow: View {
             .padding(.horizontal, 14)
             .padding(.vertical, Spacing.s2)
             .frame(maxWidth: 560, alignment: .leading)
-            .overlay(shape.strokeBorder(MailPaper.cardFieldEdge, style: StrokeStyle(lineWidth: 1.5, dash: [5, 4])))
+            .background(isCalm ? MailPaper.counter : .clear, in: shape)
+            .overlay(shape.strokeBorder(isCalm ? .clear : MailPaper.cardFieldEdge, style: StrokeStyle(lineWidth: 1.5, dash: [5, 4])))
             .contentShape(shape)
         }
         .buttonStyle(MailPieceButtonStyle())

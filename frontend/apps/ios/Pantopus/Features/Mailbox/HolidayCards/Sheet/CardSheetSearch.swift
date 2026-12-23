@@ -247,7 +247,9 @@ extension CardSheetSearch {
         guard let top = scored.first else { return Found(person: who(in: typed), own: theirs, ownFirst: true) }
         let likely = scored.filter { Double($0.match.score) >= Double(top.match.score) * 0.65 }
         let kinds = likely.compactMap(\.entry.kind).filter { $0.kind != CardSheetList.anyOccasion }
-        let person = who(in: typed, called: top.match.words)
+        // Someone has died: whoever is named may be the one who did ("my dad passed"), so nobody's name goes along.
+        let mourns = (top.entry.kind?.mourns ?? top.entry.later?.mourns) == true
+        let person = mourns ? nil : who(in: typed, called: top.match.words)
         // They said more than its own name ("50th anniversary").
         let saidMore = top.match.full && !top.match.whole
         if let later = top.entry.later {
