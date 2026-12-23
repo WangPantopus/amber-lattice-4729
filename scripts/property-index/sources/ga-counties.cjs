@@ -247,7 +247,7 @@ module.exports = severalLayers('ga-counties', [
   // A condominium's home is a row of its own, and its acres are the complex's.
   mapped({
     fips: '13059', state: 'GA', name: 'Clarke County', publisher: 'Athens-Clarke County Unified Government', dataset: 'parcels (CC BY 4.0)',
-    layer: 'https://enigma.accgov.com/server/rest/services/ACC_Parcels/FeatureServer/0', zones: () => censusZones('306'), areas: '2240', least: 30000,
+    layer: 'https://enigma.accgov.com/server/rest/services/ACC_Parcels/FeatureServer/0', zones: () => censusZones('306'), areas: '2240', least: 37600,
     number: 'PARCEL_NO', line: 'PAR_ADD', unit: 'unit', city: 'CITY', zip: 'ZIP', acres: 'ACRES', shared: { columns: ['FTR_CODE'], of: (row) => row.FTR_CODE === 'CONDO' },
     kind: { columns: ['FTR_CODE'], of: (row, unit) => (row.FTR_CODE === 'CONDO' ? [unit ? 'unit' : 'property', unit ? 'condo' : null] : /^(?:PARCEL|DEED_PARCEL|BLDG_ONLY)?$/.test(String(row.FTR_CODE ?? '').trim()) ? ['property', null] : ['other', null]) },
   }),

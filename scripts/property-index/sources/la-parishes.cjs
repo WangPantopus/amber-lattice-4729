@@ -192,7 +192,7 @@ module.exports = severalLayers('la-parishes', [
   // Its column SAL says who has a tax relief for age, disability or service, and PARCELTYPE whose taxes went unpaid: neither is ever asked for.
   mapped({
     fips: '22101', state: 'LA', name: 'St. Mary Parish', publisher: 'St. Mary Parish Government', dataset: 'parcels of November 2026',
-    layer: 'https://services9.arcgis.com/jGlVpYnGiHmSg9fR/arcgis/rest/services/SMP_Parcel_06032025/FeatureServer/100', zones: () => censusZones('703', '705'), homeLots: 1500, least: 28000,
+    layer: 'https://services9.arcgis.com/jGlVpYnGiHmSg9fR/arcgis/rest/services/SMP_Parcel_06032025/FeatureServer/100', zones: () => censusZones('703', '705'), homeLots: 1500, least: 31600,
     number: 'PIN', line: { columns: ['ADDRESS_NUMBER', 'STREET_DIRECTION', 'STREET_NAME'], of: (row) => (/^N\/?A$/i.test(String(row.STREET_NAME ?? 'N/A').trim()) ? '' : [row.ADDRESS_NUMBER, /^[NSEW]$/.test(row.STREET_DIRECTION || '') ? row.STREET_DIRECTION : '', row.STREET_NAME].filter(Boolean).join(' ')) },
     city: 'PHYS_CITY', assessed: 'ASSESSED_VALUE', drawnAcres: 'CALC_AC', kind: { columns: [], of: () => ['property', null] },
   }),

@@ -13,7 +13,7 @@ const use = (row) => { const said = String(row.Landuse ?? '').trim(); return USE
 module.exports = severalLayers('ak-yakutat', [
   mapped({
     fips: '02282', state: 'AK', name: 'Yakutat City and Borough', publisher: 'City and Borough of Yakutat', dataset: 'tax parcels',
-    layer: 'https://services2.arcgis.com/gRKiTtxkoTx0gERB/arcgis/rest/services/ParcelsOnline/FeatureServer/0', read: { pageSize: 1000 }, zones: () => censusZones('996', '995'), least: 400,
+    layer: 'https://services2.arcgis.com/gRKiTtxkoTx0gERB/arcgis/rest/services/ParcelsOnline/FeatureServer/0', read: { pageSize: 1000 }, zones: () => censusZones('996', '995'), least: 500,
     // Two numbers before a street are one lot's two houses: "123, 125 MAIN ST" is looked for by the first.
     number: 'ParcelID', line: { columns: ['PhysicalAddress'], of: (row) => String(row.PhysicalAddress ?? '').replace(/^\s*(\d+),\s*\d+ (?=[A-Z])/i, '$1 ') },
     market: 'TotalValue', land: 'LandValue', building: 'ImprovedValue', valueYear: 'TaxYear', drawnAcres: 'GISAcres',

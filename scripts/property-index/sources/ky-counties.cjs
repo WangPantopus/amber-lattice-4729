@@ -64,7 +64,7 @@ module.exports = severalLayers('ky-counties', [
   }),
   mapped({
     fips: '21163', state: 'KY', name: 'Meade County', publisher: 'Meade County 911', dataset: 'lot lines and 911 addresses',
-    layer: `${MEADE}5`, read: { oid: 'FID' }, zones: () => censusZones('401', '400', '402'), least: 9000,
+    layer: `${MEADE}5`, read: { oid: 'FID' }, zones: () => censusZones('401', '400', '402'), least: 11800,
     number: 'PIDN', drawnAcres: 'ACRES',
     list: {
       layer: `${MEADE}0`, columns: ['FULLADDRES', 'UNIT', 'Post_Comm', 'ZIPCODE', 'ADDTYPE'], line: (row) => row.FULLADDRES, unit: (row) => String(row.UNIT ?? '').replace(/^(?:APT|UNIT|LOT|STE)\.?\s*/i, ''), city: (row) => row.Post_Comm,

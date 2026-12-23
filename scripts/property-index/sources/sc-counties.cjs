@@ -153,14 +153,14 @@ module.exports = severalLayers('sc-counties', [
   }),
   mapped({
     fips: '45059', state: 'SC', name: 'Laurens County', publisher: 'Laurens County', dataset: 'parcels and addresses',
-    layer: `${LAURENS}4`, read: { outlines: true, pageSize: 1000 }, zones: () => censusZones('293', '296', '294'), areas: '2273', least: 30000,
+    layer: `${LAURENS}4`, read: { outlines: true, pageSize: 1000 }, zones: () => censusZones('293', '296', '294'), areas: '2273', least: 39000,
     number: 'TMS', sale: { price: plain('Sale_Price'), date: 'Sale_Date' },
     list: { layer: `${LAURENS}1`, columns: ['Address', 'Municipality', 'ZIPCode'], line: (row) => row.Address, city: (row) => row.Municipality, zip: (row) => row.ZIPCode, options: { pageSize: 1000 } },
   }),
   // Its parcels are of October 2024 and its addresses of July 2022.
   mapped({
     fips: '45023', state: 'SC', name: 'Chester County', publisher: 'Chester County', dataset: 'parcels of October 2024 and addresses',
-    layer: `${CHESTER}Parcels_10_7_24/FeatureServer/0`, read: { oid: 'FID' }, zones: () => censusZones('297', '290', '293'), slow: true, asOf: () => '2024-10-07', least: 11000,
+    layer: `${CHESTER}Parcels_10_7_24/FeatureServer/0`, read: { oid: 'FID' }, zones: () => censusZones('297', '290', '293'), slow: true, asOf: () => '2024-10-07', least: 14800,
     number: 'TAXMAP_NO', drawnAcres: 'GIS_ACRES', beds: 'Bedrooms', stories: 'Stories',
     list: { layer: `${CHESTER}Addresses/FeatureServer/0`, columns: ['FULLADDRES', 'APARTMENT', 'COMMUNITY', 'ZIP'], line: (row) => row.FULLADDRES, unit: (row) => row.APARTMENT, city: (row) => row.COMMUNITY, zip: (row) => row.ZIP, options: { oid: 'FID' } },
   }),
