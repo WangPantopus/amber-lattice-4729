@@ -6,7 +6,7 @@
 //   1. Check an address  AddressAutocomplete, or one tap on a sample, then three sourced facts and the photo from
 //                        above (GET /api/public/place, then the free repeat GET /api/public/home-record) → /start
 //   2. Make a plan       a title and an occasion → /plans?title=&occasion= (PublicPlanBuilder reads both)
-//   3. Send a card       the season's card first, then the photo and travelling cards → /cards
+//   3. Send a card       three stamps, the near days first, each → its own page; the button → /cards
 //   4. Check a business  live signed-out search of the public catalog and registries, or one tap on a sample →
 //                        claim links and /businesses
 //
@@ -107,7 +107,7 @@ function claimHref(c: api.businesses.PublicBusinessSearchCandidate): string {
   return api.hasActiveSession() ? dest : `/register?redirectTo=${encodeURIComponent(dest)}`;
 }
 
-/** The card door's three tiles: the season's card, then the photo and travelling cards, all opening /cards. */
+/** The card door's three tiles while its stamps can't be read: the season's card, then the photo and travelling cards, all opening /cards. */
 function cardTiles(spotlight: SeasonalSpotlight, mailTime: string): Array<{ title: string; sub: string }> {
   const sub: Record<OccasionPillId, string> = {
     seasonal:
@@ -126,6 +126,8 @@ function cardTiles(spotlight: SeasonalSpotlight, mailTime: string): Array<{ titl
 export interface HeroLookupProps {
   stats: HomePageData['stats'];
   spotlight: SeasonalSpotlight;
+  /** The card door's stamps, each straight to its card (homePageData); none while they can't be read. */
+  cardStamps?: HomePageData['cardStamps'];
   /** What founding gives a business, in the server's words (lib/site/businessFees). */
   foundingText?: string;
   /** The hero's words over the doors (server-rendered by HomeHero). */
@@ -138,7 +140,7 @@ export interface HeroLookupProps {
  * The hero's two columns: the words, the doors and the film on the left; a door's live result on the right. The result
  * has a column of its own so it never moves the doors when it opens.
  */
-export default function HeroLookup({ stats, spotlight, foundingText, intro, meta }: HeroLookupProps) {
+export default function HeroLookup({ stats, spotlight, cardStamps = [], foundingText, intro, meta }: HeroLookupProps) {
   const router = useRouter();
   const [door, setDoor] = useState<DoorKey>('address');
   const tabs = useRef<Array<HTMLButtonElement | null>>([]);
@@ -442,7 +444,14 @@ export default function HeroLookup({ stats, spotlight, foundingText, intro, meta
             {door === 'card' && (
               <div className={styles.doorForm}>
                 <div className={styles.cardTiles}>
-                  {cardTiles(spotlight, stats.mailDeliveryTime).map((tile) => (
+                  {cardStamps.map((one) => (
+                    <Link key={one.href} href={one.href} className={`${styles.cardTile} ${styles.stampTile}`} data-testid={`heroStamp.${one.href.split('/').pop()}`}>
+                      {/* eslint-disable-next-line @next/next/no-img-element */}
+                      <img src={`/holiday-cards/table/${one.stamp}`} alt="" width={242} height={300} loading="lazy" />
+                      <span><b>{one.title}</b>{one.line}</span>
+                    </Link>
+                  ))}
+                  {cardStamps.length ? null : cardTiles(spotlight, stats.mailDeliveryTime).map((tile) => (
                     <Link key={tile.title} href="/cards" className={styles.cardTile}>
                       <b>{tile.title}</b>
                       <span>{tile.sub}</span>

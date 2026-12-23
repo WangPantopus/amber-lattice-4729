@@ -814,6 +814,8 @@ export interface HolidayCards {
   };
   /** Cards for other days that can be made now (`new_year`), each on its own page, /cards/<slug>. Absent: none. */
   occasions?: { kind: string; slug: string; name: string; sealed_day: string | null }[];
+  /** "What's it for?": every occasion there is a card for, and the words people type for each. Absent on an older server. */
+  sheet?: CardSheetList;
   /**
    * The year-round photo card (December 13; server switches CARD_IMPROVEMENTS and CARD_EVERYDAY), present only while
    * the reader can send one now: the sender's own photo in one of the three plain frames, any day of the year. Its
@@ -936,6 +938,30 @@ export type CardKind = 'thank_you' | 'photo' | 'new_year' | 'valentines' | 'birt
 export type CardEnvelope = 'cream' | 'blush';
 /** A photo card's shape, cropped on the device: 4:5, 1:1 or 4:3. */
 export type CardShape = 'portrait' | 'square' | 'landscape';
+
+/** An occasion with a stamp on the sheet ("What's it for?"). Its place never changes; `open`: its card can be made now. */
+export type SheetKind = {
+  kind: string; slug: string; name: string; group: string; stamp: string; open: boolean; line?: string; quiet?: boolean;
+  /** Its next days ("2027-02-14"), soonest first, and what to say of one that can fall on either of two; or its season, from and to. */
+  days?: string[]; day_words?: Record<string, string>; season?: [string, string][];
+  /** The last day it can be sent, which may be after its own. */
+  until?: string;
+  /** How many days ahead it stands in "Coming up", and whether most people keep that day. */
+  lead?: number; most?: boolean;
+  /** What else people type for it, and words that mean another, each between commas; who it's usually for. */
+  words?: string; not?: string; fits?: string;
+};
+/** An occasion with no card of its own yet: the search knows it, and `says` goes on the card for any occasion. */
+export type SheetLater = { kind: string; name: string; says?: string; words: string; not?: string; quiet?: boolean };
+/** The sheet's list, the server's (services/cardSheet), on the public card list and on GET /api/mailbox/cards. */
+export type CardSheetList = {
+  groups: { id: string; name: string }[]; kinds: SheetKind[]; later: SheetLater[];
+  people: { id: string; words: string; name?: string; usual: string }[];
+  /** Words that say nothing of the occasion. */
+  filler: string;
+  /** Words that make it a card nobody writes on ("gift card"): a search for one isn't for these. */
+  other_cards?: string;
+};
 
 /** GET /api/mailbox/cards */
 export async function getHolidayCards(): Promise<HolidayCards> {

@@ -8,35 +8,20 @@
 // types stays on their device and never goes into an address.
 // ============================================================
 
-import { useEffect, useMemo, useRef, useState, type CSSProperties, type MouseEvent, type ReactNode } from 'react';
+import { useEffect, useMemo, useRef, useState, type MouseEvent, type ReactNode } from 'react';
 import Link from 'next/link';
 import { Search, X } from 'lucide-react';
 import * as api from '@pantopus/api';
 import type { CardSheetList, SheetKind } from '@/lib/publicShare';
-import { cardPicture, TABLE_ART } from './cardArt';
+import { cardPicture } from './cardArt';
+import { goToCard, type Going } from './cardGoing';
 import { withRef } from './cardLinks';
 import { dayFromHere, QUIET_CARD } from './cardOccasions';
 import { comingUp, dayLabel, findCards, whenWords } from './cardSearch';
-import { rememberCardTo, rememberCardWords } from './guestCards';
-import { sendStamp } from './stampTravel';
+import Stamp from './Stamp';
 import styles from './CardSheet.module.css';
 
 const ANY = 'any_occasion';
-
-/** A stamp. The pencil's foot takes a few words: what they typed, or whose words go on it. */
-function Stamp({ file, words }: { file: string; words?: string }) {
-  return (
-    <span className={styles.stamp}>
-      {/* eslint-disable-next-line @next/next/no-img-element */}
-      <img src={`${TABLE_ART}${file}`} alt="" width={242} height={300} />
-      {words ? <i aria-hidden="true" style={{ '--letters': Math.max(9, Math.min(24, [...words].length)) } as CSSProperties}>{words}</i> : null}
-    </span>
-  );
-}
-
-type Going = { words?: string; quiet?: boolean; to?: string | null };
-/** The last name this page put on an envelope: a card chosen afterwards for somebody else doesn't keep it. */
-let named = '';
 
 export default function CardSheet({ sheet, inviteCode, today: server, children }: {
   sheet: CardSheetList; inviteCode: string | null;
@@ -69,18 +54,12 @@ export default function CardSheet({ sheet, inviteCode, today: server, children }
   const groups = sheet.groups.map((group) => ({ ...group, kinds: sheet.kinds.filter((kind) => kind.group === group.id) })).filter((group) => group.kinds.length);
   const few = sheet.kinds.length < 20;
 
-  /** On the way to a card: who it's for and what it says go along on this device, and its stamp travels. */
-  const going = (kind: SheetKind, { words = '', quiet = false, to = null }: Going = {}) => (event: MouseEvent<HTMLAnchorElement>) => {
-    if (to || named) rememberCardTo(to ?? '');
-    named = to ?? '';
-    if (kind.kind === ANY) rememberCardWords(words, quiet);
-    sendStamp(kind.slug, event.currentTarget.querySelector('img'));
-  };
-  const link = (kind: SheetKind, with_: Going = {}) => ({ href: withRef(`/cards/${kind.slug}`, inviteCode), prefetch: false, onClick: going(kind, with_) });
-  const tile = (kind: SheetKind, when: string, with_: Going = {}) => (
+  const link = (kind: SheetKind, going: Going = {}) => ({ href: withRef(`/cards/${kind.slug}`, inviteCode), prefetch: false,
+    onClick: (event: MouseEvent<HTMLAnchorElement>) => goToCard(kind, going, event.currentTarget) });
+  const tile = (kind: SheetKind, when: string, going: Going = {}) => (
     <li key={kind.kind}>
-      <Link {...link(kind, with_)} className={styles.tile} data-testid={`sheet.${kind.slug}`}>
-        <Stamp file={kind.stamp} words={kind.kind === ANY ? 'Your words' : undefined} />
+      <Link {...link(kind, going)} className={styles.tile} data-testid={`sheet.${kind.slug}`}>
+        <Stamp className={styles.stamp} file={kind.stamp} words={kind.kind === ANY ? 'Your words' : undefined} />
         <b>{kind.name}</b>
         {when ? <span>{when}</span> : null}
       </Link>
@@ -89,7 +68,7 @@ export default function CardSheet({ sheet, inviteCode, today: server, children }
   const wide = (kind: SheetKind, words?: string) => (
     <li key={kind.kind} className={styles.wideCell}>
       <Link {...link(kind)} className={styles.wide} data-testid={`sheet.${kind.slug}`}>
-        <Stamp file={kind.stamp} words={words} />
+        <Stamp className={styles.stamp} file={kind.stamp} words={words} />
         <span><b>{kind.name}</b><span>{kind.line}</span></span>
       </Link>
     </li>
@@ -114,7 +93,7 @@ export default function CardSheet({ sheet, inviteCode, today: server, children }
         {hard
           // eslint-disable-next-line @next/next/no-img-element
           ? <img src={cardPicture(QUIET_CARD.design, 'thumb')} alt="" width={360} height={384} className={styles.quiet} />
-          : <Stamp file={own.stamp} words={name || 'Your words'} />}
+          : <Stamp className={styles.stamp} file={own.stamp} words={name || 'Your words'} />}
         <span>
           <b>{big ? title : `Or a card that says “${says}”`}</b>
           {big ? <span>{[forWho, line].filter(Boolean).join('. ')}</span> : null}
@@ -141,7 +120,7 @@ export default function CardSheet({ sheet, inviteCode, today: server, children }
         <div ref={answers} className={styles.found} data-testid="sheetFound">
           {lead ? (
             <Link {...link(lead, { to })} className={styles.best} data-testid={`sheetBest.${lead.slug}`}>
-              <Stamp file={lead.stamp} />
+              <Stamp className={styles.stamp} file={lead.stamp} />
               <span>
                 <b>{lead.name}</b>
                 <span>{[forWho, lead.open ? whenWords(lead, today) : `Back in ${dayLabel(lead, today)}`].filter(Boolean).join(' · ') || lead.line}</span>
@@ -166,7 +145,7 @@ export default function CardSheet({ sheet, inviteCode, today: server, children }
                 {soon.map((kind) => (
                   <li key={kind.kind}>
                     <Link {...link(kind)} data-testid={`sheetSoon.${kind.slug}`}>
-                      <Stamp file={kind.stamp} />
+                      <Stamp className={styles.stamp} file={kind.stamp} />
                       <span><b>{kind.name}</b><span>{whenWords(kind, today) || 'This season'}</span></span>
                     </Link>
                   </li>
@@ -184,7 +163,7 @@ export default function CardSheet({ sheet, inviteCode, today: server, children }
           ))}
           {own && !few ? (
             <Link {...link(own)} className={styles.also} data-testid="sheetNotHere">
-              <Stamp file={own.stamp} words="Your words" />
+              <Stamp className={styles.stamp} file={own.stamp} words="Your words" />
               <span><b>Not here?</b><span>Put your own words on a card.</span></span>
             </Link>
           ) : null}

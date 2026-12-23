@@ -24,6 +24,7 @@
 const { DateTime } = require('luxon');
 const cardOccasions = require('./cardOccasions');
 const holidayCards = require('./holidayCards');
+const { areLaunchFeaturesEnabled } = require('../utils/featureFlags');
 
 const GROUPS = [
   { id: 'any', name: 'Any day' },
@@ -139,11 +140,14 @@ const PEOPLE = [
 // Words that say nothing of the occasion.
 const FILLER = 'a an the for to my our your his her him their them of and or card cards ecard ecards e greeting greetings send sending write make need want is it its i im we have has who that this just get got getting some someone somebody s day happy free online from with on in at law';
 
+// Cards nobody writes on: a search for one ("gift card", "business cards") isn't for these.
+const OTHER_CARDS = 'gift business credit debit bank visa mastercard amex id identity sim memory sd punch loyalty rewards membership report score playing pokemon trading baseball sports yugioh green insurance medicare medicaid library transit bus metro index flash tarot postal phone calling graphics video key access medical vaccine social security';
+
 const WORDS_LIMIT = cardOccasions.occasionOf('any_occasion').own_words;
 if (KINDS.some((row) => [...(row.says || '')].length > WORDS_LIMIT)) throw new Error('What a card says must fit where its sender would write it');
 
 /**
- * The public list's `sheet`: { groups, kinds, later, people, filler }, by `timeZone` for the day and for whether a card can
+ * The public list's `sheet`: { groups, kinds, later, people, filler, other_cards }, by `timeZone` for the day and for whether a card can
  * be made now (`open`). One between its seasons keeps its place: its page says when it comes round.
  */
 function cardSheet(timeZone, now = new Date()) {
@@ -165,7 +169,14 @@ function cardSheet(timeZone, now = new Date()) {
       { kind, name, ...(says ? { says } : {}), words, ...(not ? { not } : {}), ...(quiet ? { quiet } : {}) })),
     people: PEOPLE,
     filler: FILLER,
+    other_cards: OTHER_CARDS,
   };
 }
 
-module.exports = { KINDS, GROUPS, PEOPLE, cardSheet };
+/** The cards that can be made now, by Pacific time: { kind, slug, name }. None while cards without an account are off. */
+function openCards(now = new Date()) {
+  if (!areLaunchFeaturesEnabled(['mailbox', 'holiday_cards', 'card_table']) || !cardOccasions.occasions().length) return [];
+  return cardSheet('America/Los_Angeles', now).kinds.filter((row) => row.open).map(({ kind, slug, name }) => ({ kind, slug, name }));
+}
+
+module.exports = { KINDS, GROUPS, PEOPLE, cardSheet, openCards };

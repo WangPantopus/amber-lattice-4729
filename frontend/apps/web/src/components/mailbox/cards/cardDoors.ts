@@ -8,12 +8,13 @@
 // by, on this browser's clock, and the card a new account joined for.
 // ============================================================
 
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
-import type { HolidayCards } from '@pantopus/api';
+import type { CardSheetList, HolidayCards } from '@pantopus/api';
 import { launchFeatures } from '@/lib/featureFlags';
 import { getWaitingHolidayCard } from '@/lib/mailbox-api';
 import { useHolidayCards, useMailboxDrawers } from '@/lib/mailbox-queries';
+import { sheetHere } from '@/lib/publicShare';
 import { deliveryState, sentWaiting } from '../MailboxHero';
 
 /**
@@ -57,12 +58,12 @@ import { cardEntry } from './cardKind';
 
 export { cardEntry };
 
-const NO_OCCASIONS: NonNullable<HolidayCards['occasions']> = [];
-/** The other days' cards (cardOccasions) that can be made now: they don't close when the season's cards do. */
-export function useOccasionCards(): NonNullable<HolidayCards['occasions']> {
-  const on = launchFeatures.holidayCards && launchFeatures.mailbox && launchFeatures.cardTable;
-  const { data } = useHolidayCards({ enabled: on });
-  return (on && data?.occasions) || NO_OCCASIONS;
+/** Every occasion there is a card for (the sheet, /cards), each made on its own page: they don't close when the season's cards do. */
+export function useCardSheet({ enabled = true, staleTime }: { enabled?: boolean; staleTime?: number } = {}): CardSheetList | null {
+  const on = launchFeatures.holidayCards && launchFeatures.mailbox && launchFeatures.cardTable && enabled;
+  const { data } = useHolidayCards({ enabled: on, ...(staleTime ? { staleTime } : {}) });
+  const sheet = on ? data?.sheet : undefined;
+  return useMemo(() => (sheet ? sheetHere(sheet) : null), [sheet]);
 }
 
 // The app's chrome (the tab and the sidebar) asks less often than the Mail screen does.

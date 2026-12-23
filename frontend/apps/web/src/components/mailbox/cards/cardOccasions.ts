@@ -23,13 +23,10 @@ export type OccasionWords = {
   /** While its day hasn't come; none on a card for any day, whose words are `after`. */
   before?: DayWords;
   after: DayWords;
-  /** Its name under its stamp on /cards. */
+  /** Its name under its stamp on /cards, from a server that doesn't send one (lib/publicShare sheetOf). */
   label: string;
-  /** On the Mail screen, the row that leads to its page while its day hasn't come. */
-  band?: { title: string; line: string };
-  /** The link's picture, 1200 × 630, and the card beside a line that leads here. */
+  /** The link's picture, 1200 × 630. */
   picture: { url: string; alt: string };
-  bandPicture: string;
   /** Beginnings for the note, not whole notes: what follows can only come from the person writing. */
   openers: string[];
   /** The sample "See how it opens" shows, and who it's from. */
@@ -92,9 +89,7 @@ const NEW_YEAR: OccasionWords = {
     opens: 'As soon as they tap the link you send.',
   },
   label: 'New Year',
-  band: { title: 'New Year’s is next', line: 'Write a card that opens at midnight' },
   picture: { url: '/holiday-cards/share/new-year-link.jpg', alt: 'A sealed envelope stamped “Do not open until midnight”, over a street of lit windows and fireworks' },
-  bandPicture: 'new-year-01',
   openers: ['This was the year we ', 'Next year I want us to ', 'I’m glad I got to ', 'Thank you for '],
   sample: { note: 'This was the year you taught me to make your soup. Next year, let’s make it together, in the same kitchen.', from: 'Clara' },
   postmark: '2026-12-31',
@@ -129,9 +124,7 @@ const VALENTINES: OccasionWords = {
     opens: 'As soon as they tap the link you send.',
   },
   label: 'Valentine’s',
-  band: { title: 'Valentine’s Day is next', line: 'Write a card that opens that morning' },
   picture: { url: '/holiday-cards/share/valentines-day-link.jpg', alt: 'A pink envelope with a heart stamp, beside a red front door with a heart on it' },
-  bandPicture: 'valentines-01',
   openers: ['I knew it when ', 'My favorite thing you do is ', 'I’d pick you again because ', 'Remember when we '],
   sample: { note: 'I knew it when you drove back in the rain for my umbrella and wouldn’t say why you were late. Still you.', from: 'Clara' },
   postmark: '2027-02-13',
@@ -159,7 +152,6 @@ const BIRTHDAY: OccasionWords = {
   },
   label: 'Birthday',
   picture: { url: '/holiday-cards/share/birthday-link.jpg', alt: 'An envelope with a birthday cake stamp, beside a blue front door with balloons on it' },
-  bandPicture: 'birthday-01',
   openers: ['I still laugh about ', 'You taught me ', 'Last year you ', 'This year I hope you '],
   sample: { note: 'I still laugh about the year the cake slid off the plate and you served it anyway. Same again on Saturday?', from: 'Clara' },
   art: { stamp: 'stamp-cake.webp', postmark: ANY_POSTMARK },
@@ -188,7 +180,6 @@ const THANKS: OccasionWords = {
   },
   label: 'Thank you',
   picture: { url: '/holiday-cards/share/thank-you-link.jpg', alt: 'An envelope with a jam jar stamp, beside a red front door with a jar of jam on the step' },
-  bandPicture: 'thanks-01',
   openers: ['Thank you for ', 'It meant a lot that ', 'Every time I use it, ', 'I noticed when you '],
   sample: { note: 'Thank you for driving me to every appointment and never once looking at the clock. I noticed.', from: 'Clara' },
   art: { stamp: 'stamp-jam.webp', postmark: ANY_POSTMARK },
@@ -211,7 +202,6 @@ const MOVED: OccasionWords = {
   },
   label: 'We’ve moved',
   picture: { url: '/holiday-cards/share/weve-moved-link.jpg', alt: 'An envelope with a house stamp, beside a green front door with a key in it and moving boxes on the step' },
-  bandPicture: 'moved-01',
   openers: ['Come see the ', 'The best thing about the new place is ', 'What I’ll miss about the old place is ', 'We finally have '],
   sample: { note: 'We finally have a kitchen you can turn around in. Come and see it before we unpack.', from: 'Clara', address: '214 Marigold Way\nTampa, FL 33600' },
   art: { stamp: 'stamp-house.webp', postmark: ANY_POSTMARK },
@@ -237,7 +227,6 @@ const ANY_OCCASION: OccasionWords = {
   },
   label: 'Something else',
   picture: { url: '/holiday-cards/share/any-occasion-link.jpg', alt: 'An envelope with a pencil stamp, beside a blue front door with a note taped to it' },
-  bandPicture: 'any-occasion-01',
   openers: ['I heard about ', 'I’ve been thinking about ', 'I wanted you to know ', 'I’m so glad you '],
   sample: { note: 'I heard you got the keys to the shop. I’ll be first in line on Saturday, with flowers and an empty stomach.', from: 'Clara' },
   art: { stamp: 'stamp-pencil.webp', postmark: ANY_POSTMARK },

@@ -2,10 +2,12 @@ import type { plans } from '@pantopus/api';
 import type { PublicPackage } from '@pantopus/types';
 import { cache } from 'react';
 import type { Metadata } from 'next';
-import type { CardEnvelope, CardJourneyGoal, HolidayCards } from '@pantopus/api';
+import type { CardEnvelope, CardJourneyGoal, CardSheetList, HolidayCards, SheetKind } from '@pantopus/api';
 import { ANDROID_PLAY_STORE_URL, API_BASE_URL, APP_NAME, IOS_APP_STORE_APP_ID, IOS_APP_STORE_URL, chosenUsername } from '@pantopus/utils';
 import { occasionWords } from '@/components/mailbox/cards/cardOccasions';
 import { launchFeatures } from '@/lib/featureFlags';
+
+export type { CardSheetList, SheetKind, SheetLater } from '@pantopus/api';
 
 const API_BASE = API_BASE_URL.replace(/\/+$/, '');
 
@@ -132,46 +134,26 @@ export type PublicOccasion = {
     & Pick<NonNullable<HolidayCards['photo_card']>, 'frames' | 'default_frame' | 'caption_limit' | 'shapes' | 'styles'>;
 };
 
-/** An occasion with a stamp on the sheet. Its place never changes; `open`: its card can be made now, by Pacific time. */
-export type SheetKind = {
-  kind: string; slug: string; name: string; group: string; stamp: string; open: boolean; line?: string; quiet?: boolean;
-  /** Its next days ("2027-02-14"), soonest first, and what to say of one that can fall on either of two; or its season, from and to. */
-  days?: string[]; day_words?: Record<string, string>; season?: [string, string][];
-  /** The last day it can be sent, which may be after its own. */
-  until?: string;
-  /** How many days ahead it stands in "Coming up", and whether most people keep that day. */
-  lead?: number; most?: boolean;
-  /** What else people type for it, and words that mean another, each between commas; who it's usually for. */
-  words?: string; not?: string; fits?: string;
-};
-/** An occasion with no card of its own yet: the search knows it, and `says` goes on the card for any occasion. */
-export type SheetLater = { kind: string; name: string; says?: string; words: string; not?: string; quiet?: boolean };
-export type CardSheetList = {
-  groups: { id: string; name: string }[]; kinds: SheetKind[]; later: SheetLater[];
-  people: { id: string; words: string; name?: string; usual: string }[];
-  /** Words that say nothing of the occasion. */
-  filler: string;
-};
-
 /** The days cards can be made for now, of those this build has words for (cardOccasions); and one by its page's name. */
 export const openOccasions = (data: Pick<PublicCardDesigns, 'occasions'> | null): PublicOccasion[] =>
   (data?.occasions ?? []).filter((occasion) => occasion.open && occasion.designs.length > 0 && Boolean(occasionWords(occasion.kind)));
 export const occasionBySlug = (data: Pick<PublicCardDesigns, 'occasions'> | null, slug: string): PublicOccasion | null =>
   (data?.occasions ?? []).find((occasion) => occasion.slug === slug && Boolean(occasionWords(occasion.kind))) ?? null;
 
+/** The sheet as this build can draw it: the occasions it has a page for, any other known to the search alone. */
+export function sheetHere(sheet: CardSheetList): CardSheetList {
+  const here = (row: SheetKind) => row.kind === 'christmas' || Boolean(occasionWords(row.kind));
+  return { ...sheet, kinds: sheet.kinds.filter(here),
+    later: [...sheet.later, ...sheet.kinds.filter((row) => !here(row)).map(({ kind, name, words = '', not, quiet }) => ({ kind, name, says: quiet ? undefined : name, words, not, quiet }))] };
+}
 /**
- * The sheet (/cards) as this build can draw it: the occasions it has a page for, any other known to the search alone. From
- * an answer without one (an older server) it's made from the occasions there are. Null while Christmas cards are all there is.
+ * The sheet (/cards), from the public list. From an answer without one (an older server) it's made from the occasions there
+ * are. Null while Christmas cards are all there is.
  */
 export function sheetOf(data: PublicCardDesigns | null): CardSheetList | null {
   const open = launchFeatures.cardTable ? openOccasions(data) : [];
   if (!data || !open.length) return null;
-  if (data.sheet) {
-    const here = (row: SheetKind) => row.kind === 'christmas' || Boolean(occasionWords(row.kind));
-    const { kinds, later } = data.sheet;
-    return { ...data.sheet, kinds: kinds.filter(here),
-      later: [...later, ...kinds.filter((row) => !here(row)).map(({ kind, name, words = '', not, quiet }) => ({ kind, name, says: quiet ? undefined : name, words, not, quiet }))] };
-  }
+  if (data.sheet) return sheetHere(data.sheet);
   const rows = open.map((one): SheetKind => ({ kind: one.kind, slug: one.slug, name: occasionWords(one.kind)!.label, stamp: occasionWords(one.kind)!.art.stamp, open: true,
     group: one.sealed_day ? 'year' : 'any', ...(one.sealed_day ? { days: [one.sealed_day], lead: 21 } : {}) }));
   const christmas: SheetKind = { kind: 'christmas', slug: 'christmas', name: 'Christmas', stamp: 'stamp-christmas.webp', group: 'year', open: data.open !== false, days: [`${data.year}-12-25`], lead: 45 };
