@@ -27,15 +27,18 @@ module.exports = oneLayer({
     const unit = (word(row.PropAddress_UnitNum) || '').replace(/^#\s*/, '');
     const address = name && /^[1-9]/.test(number) ? streetParts({ number, pre, name, suffix, post, unit }) : null;
     if (!address) return null;
-    // Georgia's digest classes: R residential, A agricultural, C commercial, I industrial, E exempt.
+    // Georgia's digest classes: R residential, A, J and V farm and forest, H historic, C commercial, I industrial, E exempt.
     const residential = /^R/.test(row.Property_Use || '');
     const built = year(row.YearBuilt);
-    const kind = !residential ? 'other' : address.unit && built ? 'unit' : built || positive(row.FMV_Building) ? 'property' : 'parcel';
-    const homeType = kind === 'unit' ? 'condo' : kind === 'property' && built ? 'house' : null;
+    // The digest gives a house's year and hardly ever another building's, so one with a year is a home whatever its class, and so may a farm's or a historic building be.
+    const building = positive(row.FMV_Building);
+    const lived = residential || (building && built) || (/^[AHJV]/.test(row.Property_Use || '') && building >= 20000);
+    const kind = !lived ? 'other' : address.unit && built ? 'unit' : built || building ? 'property' : 'parcel';
+    const homeType = !residential ? null : kind === 'unit' ? 'condo' : kind === 'property' && built ? 'house' : null;
     const facts = { parcel_number: String(row.PIN).replace(/\s+/g, ' ').trim(), county: COUNTY, fips: FIPS };
     put(facts, 'address_on_record', onRecord([number, pre, name, suffix, post].filter(Boolean).join(' '), unit));
     if (residential) put(facts, 'land_use', kind === 'parcel' ? 'Vacant residential land' : 'Residential');
-    if (residential) {
+    if (lived) {
       put(facts, 'year_built', built);
       put(facts, 'effective_year_built', year(row.Effective_YB));
     }

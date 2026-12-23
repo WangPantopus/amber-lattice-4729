@@ -38,12 +38,13 @@ module.exports = severalLayers('pa-counties', [
     least: 70000,
     key: (row) => row.ParcelPIN,
     record: (row, { today }) => {
-      // The dwelling codes have no list: 007 and 008 are the ones nearly every home has, and the rest cover shops, cabins and land with or without a building.
+      // The dwelling codes have no list: nearly every home has 007 or 008, and the rest cover shops, cabins and more, so what stands there isn't said, but for those that are words
+      // (GOV, CNT, MUN, STT and OTE, which no tax is paid on).
       const [code, building] = [word(row.DwellingCode), number(row.ImprovedValue)];
-      const kind = !building ? ['parcel', null] : /^00[78]$/.test(code || '') ? ['property', null] : ['other', null];
+      const kind = [!building ? 'parcel' : /^(?:GOV|CNT|MUN|STT|OTE)$/.test(code || '') ? 'other' : 'property', null];
       const { line, zip } = lackawannaLine(row.LOCATION);
       return homeRecord({
-        fips: '42069', county: 'Lackawanna County', number: row.ParcelPIN, line, zip, city: String(row.Municipality || '').replace(/ City$/i, (city) => (/dickson/i.test(row.Municipality) ? city : '')), kind: () => kind, words: { property: 'Residential', parcel: 'Vacant land' }[kind[0]],
+        fips: '42069', county: 'Lackawanna County', number: row.ParcelPIN, line, zip, city: String(row.Municipality || '').replace(/ City$/i, (city) => (/dickson/i.test(row.Municipality) ? city : '')), kind: () => kind, words: !building ? 'Vacant land' : /^00[78]$/.test(code || '') ? 'Residential' : null,
         assessed: number(row.TotalValue), land: number(row.LandValue), building, acres: row.ASSESSEDACRES,
       }, today);
     },

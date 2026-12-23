@@ -46,6 +46,8 @@ function kindOf(row, unit, splits) {
   const use = word(row.PrimaryParcelUse);
   // No use stated, or a county that gives land and building one value: what stands there isn't said.
   if (!use || (/^RES/i.test(use) && positive(row.TotalValue) && !positive(row.CommercialStructureValue))) return [splits && positive(row.ResidentialLandValue) ? 'parcel' : 'property', null];
+  // A farm or a home whose building's value is in another column: worth $20,000 or more, what stands there isn't said.
+  if (/^(?:RES|AG)/i.test(use) && row.CommercialStructureValue >= 20000) return ['property', null];
   return ['other', null];
 }
 

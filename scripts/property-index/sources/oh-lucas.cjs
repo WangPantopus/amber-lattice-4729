@@ -25,15 +25,17 @@ const FOUNDATIONS = { FULL: 'Full basement', PART: 'Part basement', CRAWL: 'Craw
 const WALLS = { 'METAL/VINYL': 'Metal or vinyl', 'PART MASONRY': 'Part masonry', WOOD: 'Wood', BRICK: 'Brick', 'STUC/DRVT': 'Stucco', 'CCB TILE': 'Concrete block or tile', STONE: 'Stone' };
 const SERVICES = { City: 'City', Well: 'Well', Septic: 'Septic' };
 
-// Ohio's land use codes: 510-515 a one-family dwelling (by lot size), 550 a condominium unit, 560 a mobile home, 520 and 530 two and three
+// Ohio's land use codes: 510-515 a one-family dwelling (by lot size), 550 a condominium unit, 560 a mobile home, 520-525 and 530-535 two and three
 // families, 401-403 apartments, 500-505 residential vacant land.
-function useOf(code, unit) {
+function useOf(code, unit, bedrooms) {
   const c = String(code || '').trim();
   if (/^51[0-5]$/.test(c)) return ['property', 'house'];
   if (c === '550') return unit ? ['unit', 'condo'] : ['property', 'townhouse'];
   if (c === '560') return ['property', 'mobile_home'];
-  if (c === '520' || c === '530') return ['building', 'multi_unit'];
+  if (/^5[23][0-5]$/.test(c)) return ['building', 'multi_unit'];
   if (/^40[1-3]$/.test(c)) return ['building', 'apartment'];
+  // Bedrooms in a building with a value on a farm, an exempt parcel or a lot still called vacant: a home, of a kind the class doesn't say.
+  if (bedrooms) return [unit ? 'unit' : 'property', null];
   if (/^50[0-5]$/.test(c)) return ['parcel', null];
   return ['other', null];
 }
@@ -56,7 +58,7 @@ function fromRow(row) {
   const address = /^[1-9]/.test(line) ? parse(line, unit) : null;
   const parcel = word(row.PARCELID);
   if (!address || !parcel) return null;
-  const [kind, homeType] = useOf(row.USEDC, address.unit);
+  const [kind, homeType] = useOf(row.USEDC, address.unit, positive(row.MARKETVAL_IMPR) && positive(row.BED_COUNT));
   const facts = { parcel_number: parcel, county: COUNTY, fips: FIPS };
   const home = kind === 'property' || kind === 'unit';
   put(facts, 'address_on_record', onRecord(line, word(row.UNIT) || ''));

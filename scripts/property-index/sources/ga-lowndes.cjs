@@ -23,7 +23,7 @@ module.exports = oneLayer({
   record: (row, { today }) => {
     const use = word(row.DIGCLASS) || '';
     const built = row.TIMP_VAL > 0;
-    const kind = !/^[RAV]$/.test(use) ? ['other', null] : row.HEATEDAREA > 0 ? ['property', null] : built ? ['other', null] : ['parcel', null];
+    const kind = !/^[RAV]$/.test(use) ? ['other', null] : row.HEATEDAREA > 0 || row.TIMP_VAL >= 20000 ? ['property', null] : built ? ['other', null] : ['parcel', null];
     return homeRecord({
       fips: FIPS, county: COUNTY, number: row.PARCEL_NO, line: [row.HOUSE_NO, row.STDIRECT, row.STREET_NAM, row.STTYPE].map(word).filter(Boolean).join(' '), kind: () => kind, words: kind[0] === 'parcel' ? 'Vacant land' : WORDS[use], code: WORDS[use] ? use : null,
       year: row.YR_BUILT, sqft: row.HEATEDAREA, market: row.CURR_VAL, building: row.TIMP_VAL, acres: row.TOTALACRES,

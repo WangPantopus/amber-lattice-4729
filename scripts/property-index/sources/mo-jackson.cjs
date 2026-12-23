@@ -17,13 +17,17 @@ const COUNTY = 'Jackson County';
 const TABLE = 'https://jcgis.jacksongov.org/arcgis/rest/services/ParcelViewer/ParcelsAscendRelate/MapServer/2';
 const COLUMNS = ['parcel_number', 'situs_address', 'situs_city', 'situs_zip', 'tcacode', 'total_sqft', 'landuse_cd', 'landuse_cd_descr', 'nbhd_name', 'year_built', 'num_stories', 'num_bedrooms', 'num_families', 'full_baths', 'half_baths', 'tot_sqf_l_area', 'eff_yr_built_csect', 'tax_year', 'Assessed_Value_Total', 'Market_Value_Total', 'Taxable_Value_Total', 'subdiv_name', 'Legal_Lines'];
 
-function useOf(words) {
+function useOf(words, unit, bedrooms) {
   const use = String(words || '').toUpperCase();
   if (use === 'SF RESIDENCE' || use === 'AG HOMESITE') return ['property', 'house'];
   if (use === 'SF CONDO') return ['unit', 'condo'];
   if (use === 'SF TOWNHOUSE') return ['property', 'townhouse'];
   if (use === 'DUPLEX' || use === 'TRIPLEX' || use === 'FOURPLEX' || use === 'CONV. HOUSE TO MF') return ['building', 'multi_unit'];
-  if (/APTS?\b|APARTMENT|MULTI-FAM/.test(use)) return ['building', 'apartment'];
+  if (/APTS?\b|APARTMENT|MULTI-FAM|^RES\. CO-OP/.test(use)) return ['building', 'apartment'];
+  // A mobile home taxed as its owner's personal property is named by its lot's use.
+  if (/^(PP )?MOBILE HOME( RES)?$|^AG W\/ PER\. PROP\. MH$/.test(use)) return ['property', 'mobile_home'];
+  // Bedrooms on a lot still called vacant, a farm's, a church's or a shop's, or a use that says housing: a home, of a kind it doesn't say.
+  if (bedrooms || /^SECTION (8|42) HOUSING|^RES&COM/.test(use)) return [unit ? 'unit' : 'property', null];
   if (/^VACANT |^RES VACANT/.test(use)) return ['parcel', null];
   return ['other', null];
 }
@@ -38,7 +42,7 @@ function fromRow(row) {
   const address = line ? parse(line) : null;
   const parcel = word(row.parcel_number);
   if (!address || !parcel) return null;
-  const [kind, homeType] = useOf(row.landuse_cd_descr);
+  const [kind, homeType] = useOf(row.landuse_cd_descr, address.unit, positive(row.num_bedrooms));
   const facts = { parcel_number: parcel, county: COUNTY, fips: FIPS };
   const home = kind === 'property' || kind === 'unit';
   put(facts, 'address_on_record', line);

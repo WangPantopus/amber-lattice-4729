@@ -26,7 +26,9 @@ function useOf(row, unit) {
   }
   if (category === 'MULTI FAMILY') return unit && /CONDO/.test(building) ? ['unit', 'condo'] : ['building', 'multi_unit'];
   if (/^APARTMENTS/.test(category)) return ['building', 'apartment'];
-  return ['other', null];
+  // Bedrooms in another category, or a building the City's words say is shops and homes together ("ROW MIXED-COM/RES-BLT AS RES"): a home, of a kind the category doesn't say.
+  const mixed = positive(row.total_livable_area) && /(MIXED|MXD) ?- ?(COM\/RES|RES\/COM)/.test(building);
+  return mixed || positive(row.number_of_bedrooms) ? [unit ? 'unit' : 'property', null] : ['other', null];
 }
 
 const inRange = (value, most) => {

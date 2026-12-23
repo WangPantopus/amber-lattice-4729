@@ -75,7 +75,10 @@ function fromRow(row, rooms, land) {
   const built = year(row.YEARBUILT);
   const living = positive(row.TOTSQFTLVG);
   const code = String(word(row.Building_SPTB_Code) || word(row.Land_State_Code) || land?.get(account) || '').toUpperCase();
-  const [kind, homeType] = useOf(code, address.unit, Boolean(built || living));
+  const room = rooms?.get(account);
+  let [kind, homeType] = useOf(code, address.unit, Boolean(built || living));
+  // Bedrooms in a building with a value (not a business's of over 8,000 square feet): a home, of a kind the code doesn't say. A farm account's area alone can be a workshop's.
+  if ((kind === 'parcel' || (kind === 'other' && !(living > 8000))) && positive(row.IMPVALUE) && whole(room?.fBedrooms, 15)) [kind, homeType] = [address.unit ? 'unit' : 'property', null];
   const facts = { parcel_number: account, county: COUNTY, fips: FIPS };
   const place = placeOf(row.SITUS);
   put(facts, 'address_on_record', onRecord(String(word(row.SITUS) || '').split(',')[0], row.SITUSAPT && !String(row.SITUS).includes(String(row.SITUSAPT)) ? row.SITUSAPT : ''));
@@ -85,7 +88,6 @@ function fromRow(row, rooms, land) {
   if (kind === 'property' || kind === 'unit' || kind === 'building') put(facts, 'year_built', built);
   if (kind === 'property' || kind === 'unit') {
     put(facts, 'living_sqft', living);
-    const room = rooms?.get(account);
     if (room) {
       put(facts, 'bedrooms', whole(room.fBedrooms, 15));
       const [full, half] = [whole(room.fPlumbing, 12), whole(room.fNumHalfBath, 6)];

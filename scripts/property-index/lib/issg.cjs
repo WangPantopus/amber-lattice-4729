@@ -93,7 +93,7 @@ const inRange = (value, most) => {
 // 599 and farm codes are a home of no named type when the Auditor has a dwelling card for the parcel, and land otherwise.
 const singleFamily = (code) => /^51[0-5]$/.test(code);
 
-function useOf(code, dwelling, unit) {
+function useOf(code, dwelling, unit, worth) {
   const c = String(code || '').trim();
   if (singleFamily(c)) return unit ? ['unit', 'condo'] : ['property', 'house'];
   if (/^55[0-5]$/.test(c)) return unit ? ['unit', 'condo'] : ['property', 'townhouse'];
@@ -101,13 +101,14 @@ function useOf(code, dwelling, unit) {
   if (/^5[23][0-5]$/.test(c)) return ['building', 'multi_unit'];
   if (/^40[1-3]$/.test(c)) return ['building', 'apartment'];
   if (/^(5\d\d|1\d\d)$/.test(c)) return dwelling ? ['property', null] : ['parcel', null];
-  return ['other', null];
+  // Bedrooms in a building with a value on a business's or an exempt parcel: a home, of a kind the code doesn't say.
+  return worth && positive(dwelling?.Bed_Rooms) ? [unit ? 'unit' : 'property', null] : ['other', null];
 }
 
 // "510-SINGLE FAMILY DWELLING" and "1-CONVENTIONAL": the code goes.
 const words = (text) => word(String(text ?? '').replace(/^\s*[\w.]+-\s*/, ''));
 
-function fromParcel({ FIPS, COUNTY, strictParcelIdentity, unitsOnCondosOnly }, row, place, dwelling, value, sale) {
+function fromParcel({ FIPS, COUNTY, strictParcelIdentity, unitsOnCondosOnly, repeats }, row, place, dwelling, value, sale) {
   const parcel = word(row.Parcel_Number);
   const number = String(place?.Number ?? '').trim();
   if (!parcel || !/^\d/.test(number) || /^0+$/.test(number)) return null;
@@ -119,7 +120,8 @@ function fromParcel({ FIPS, COUNTY, strictParcelIdentity, unitsOnCondosOnly }, r
   // A numbered single-family situs need not be a condo. The county must explicitly classify a condo.
   const code = value?.code;
   if (strictParcelIdentity && /^55[0-5]$/.test(code) && !address.unit) return null;
-  let [kind, homeType] = useOf(code, dwelling, address.unit);
+  // Where the county's rule is strict, a home on a business's parcel isn't given the parcel's lot and value, as a farm's isn't below.
+  let [kind, homeType] = useOf(code, dwelling, address.unit, !strictParcelIdentity && !repeats?.test(code) && positive(value?.improvement));
   if (strictParcelIdentity && address.unit && singleFamily(code)) [kind, homeType] = ['property', 'house'];
   // A building on an agricultural parcel does not make the farm's entire acreage and value a home's lot and value.
   if (strictParcelIdentity && /^1\d\d$/.test(code)) [kind, homeType] = ['parcel', null];
@@ -158,7 +160,7 @@ function fromParcel({ FIPS, COUNTY, strictParcelIdentity, unitsOnCondosOnly }, r
   return { id: `pp:${kind}:${FIPS}:${parcel}`, kind, home_type: homeType, address: { ...address, city: String(word(place.City) || '').toUpperCase(), zip: zipCode(place.ZipCode) }, facts };
 }
 
-async function* build({ FIPS, COUNTY, FILE, SOURCE, FOLDER, PUBLISHER, strictParcelIdentity, unitsOnCondosOnly, retries }, { work }) {
+async function* build({ FIPS, COUNTY, FILE, SOURCE, FOLDER, PUBLISHER, strictParcelIdentity, unitsOnCondosOnly, repeats, retries }, { work }) {
   const zip = path.join(work, SOURCE, FOLDER, path.basename(new URL(FILE).pathname));
   download(FILE, zip, {}, { retries });
   const asOf = zipDates(zip).get('Parcel.xml') || zipDates(zip).get('Parcel.xlsx');
@@ -235,7 +237,7 @@ async function* build({ FIPS, COUNTY, FILE, SOURCE, FOLDER, PUBLISHER, strictPar
     if (ambiguous.has(row.Parcel_Number)) continue;
     const value = values.get(row.Parcel_Number);
     if (strictParcelIdentity && singleFamily(value?.code) && !confirmedHouses.has(row.Parcel_Number)) continue;
-    const record = fromParcel({ FIPS, COUNTY, strictParcelIdentity, unitsOnCondosOnly }, row, places.get(row.Parcel_Number), dwellings.get(row.Parcel_Number), value, sales.get(row.Parcel_Number));
+    const record = fromParcel({ FIPS, COUNTY, strictParcelIdentity, unitsOnCondosOnly, repeats }, row, places.get(row.Parcel_Number), dwellings.get(row.Parcel_Number), value, sales.get(row.Parcel_Number));
     if (!record) noAddress += 1;
     else if (!records.has(record.id)) {
       // Read since the county went live: held off its screens until its new_columns switch is on (held.cjs).
@@ -274,10 +276,10 @@ const DICTIONARY = {
 
 /**
  * A county's connector: { fips, county, file, source, publisher, folder: its own under the source's, where one source reads several counties,
- * unitsOnCondosOnly: only a condominium's unit is one }.
+ * unitsOnCondosOnly: only a condominium's unit is one, repeats: the codes of accounts that repeat a home which has its own }.
  */
-function issgCounty({ fips, county, file, source, folder = '', publisher, strictParcelIdentity = false, unitsOnCondosOnly = false, retries }) {
-  const settings = { FIPS: fips, COUNTY: county, FILE: file, SOURCE: source, FOLDER: folder, PUBLISHER: publisher, strictParcelIdentity, unitsOnCondosOnly, retries };
+function issgCounty({ fips, county, file, source, folder = '', publisher, strictParcelIdentity = false, unitsOnCondosOnly = false, repeats = null, retries }) {
+  const settings = { FIPS: fips, COUNTY: county, FILE: file, SOURCE: source, FOLDER: folder, PUBLISHER: publisher, strictParcelIdentity, unitsOnCondosOnly, repeats, retries };
   return { build: (options) => build(settings, options), dictionary: DICTIONARY };
 }
 

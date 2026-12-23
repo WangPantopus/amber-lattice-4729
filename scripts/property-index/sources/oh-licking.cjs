@@ -46,7 +46,7 @@ function lastSale(row, today) {
 function recordOf({ row, number, code, place }, today) {
   const { address } = place;
   const dwelling = Boolean(positive(row.BEDROOMS) || positive(row.YEARBUILT));
-  let [kind, homeType] = landUse(code, { unit: address.unit, dwelling });
+  let [kind, homeType] = landUse(code, { unit: address.unit, dwelling, worth: positive(row.MKTIMPVAL) });
   if (homeType === 'house' && /^(?:MFD|Mobile) Home$/.test(row.DWELLING)) homeType = 'mobile_home';
   const home = kind === 'property' || kind === 'unit';
   const facts = { parcel_number: number, county: COUNTY, fips: FIPS };

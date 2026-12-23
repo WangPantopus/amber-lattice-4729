@@ -56,7 +56,7 @@ const inRange = (value, most) => {
 // vacant residential land and 599 other residential structures; 1xx is agricultural and 401-403 apartments. The county's own codes outside
 // that list (508, 518, 570) name no type: a parcel under one of them, under 599 or under a farm code is a home of no named type when the
 // Auditor has a dwelling card for it, and land otherwise.
-function useOf(code, dwelling, unit) {
+function useOf(code, dwelling, unit, worth) {
   const c = String(code || '').trim();
   if (/^51[0-5]$/.test(c)) return unit ? ['unit', 'condo'] : ['property', 'house'];
   if (/^55[0-5]$/.test(c)) return unit ? ['unit', 'condo'] : ['property', 'townhouse'];
@@ -64,7 +64,8 @@ function useOf(code, dwelling, unit) {
   if (/^5[23][0-5]$/.test(c)) return ['building', 'multi_unit'];
   if (/^40[1-3]$/.test(c)) return ['building', 'apartment'];
   if (/^(5\d\d|1\d\d)$/.test(c)) return dwelling ? ['property', null] : ['parcel', null];
-  return ['other', null];
+  // Bedrooms in a building with a value on a business's or an exempt parcel: a home, of a kind the code doesn't say.
+  return worth && positive(dwelling?.RMBED) ? [unit ? 'unit' : 'property', null] : ['other', null];
 }
 
 // "MAIN (SR 7)": the route number in brackets isn't part of the street people write. A trailing R marks a rear lot, not a direction.
@@ -85,7 +86,7 @@ function fromParcel(row, dwelling, value, sale) {
   const name = streetName(row.ADRSTR);
   const address = streetParts({ number, numberSuffix: numberSuffixOf(row.ADRADD), pre: row.ADRDIR, name, suffix: row.ADRSUF, post: postOf(row.ADRSUF2), unit });
   if (!address) return null;
-  const [kind, homeType] = useOf(row.LUC, dwelling, address.unit);
+  const [kind, homeType] = useOf(row.LUC, dwelling, address.unit, positive(value?.APRBLDG));
   const facts = { parcel_number: parcel, county: COUNTY, fips: FIPS };
   const home = kind === 'property' || kind === 'unit';
   put(facts, 'address_on_record', onRecord([number, numberSuffixOf(row.ADRADD), row.ADRDIR, name, row.ADRSUF, postOf(row.ADRSUF2)].map(word).filter(Boolean).join(' '), unit));

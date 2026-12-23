@@ -23,12 +23,15 @@ const COLUMNS = ['REID', 'PIN', 'PHYADDR_STR_NUM', 'PHYADDR_DIR_PFX', 'PHYADDR_S
 
 // The county's building types: R1 a single-family house (RL a log home, RM a modular one), R5 a townhouse, RH half of a duplex on its own parcel, R2,
 // RT and RQ two to four units, R3 and RS manufactured homes.
-function useOf(type, land) {
+function useOf(type, land, bedrooms) {
   const code = String(type || '').trim().toUpperCase().slice(0, 2);
   if (code === 'R1' || code === 'RL' || code === 'RM') return ['property', 'house'];
   if (code === 'R5' || code === 'RH') return ['property', 'townhouse'];
   if (code === 'R2' || code === 'RT' || code === 'RQ') return ['building', 'multi_unit'];
   if (code === 'R3' || code === 'RS') return ['property', 'mobile_home'];
+  // Land class A101 is apartments. Bedrooms in a building of any other type make it a home, of a kind the type doesn't say.
+  if (/APART/i.test(String(land || ''))) return ['building', 'apartment'];
+  if (bedrooms) return ['property', null];
   if (!code && /VACANT/i.test(String(land || ''))) return ['parcel', null];
   return ['other', null];
 }
@@ -42,7 +45,7 @@ function fromRow(row) {
   const address = streetParts({ number: row.PHYADDR_STR_NUM, pre: word(row.PHYADDR_DIR_PFX) || '', name: word(row.PHYADDR_STR) || '', suffix: word(row.PHYADDR_STR_TYPE) || '' });
   const parcel = word(row.REID);
   if (!address || !parcel) return null;
-  const [kind, homeType] = useOf(row.BLDG_TYPE, row.LAND_CLASS);
+  const [kind, homeType] = useOf(row.BLDG_TYPE, row.LAND_CLASS, positive(row.BEDROOMS));
   const facts = { parcel_number: word(row.PIN) || parcel, county: COUNTY, fips: FIPS };
   const home = kind === 'property';
   put(facts, 'address_on_record', onRecord([row.PHYADDR_STR_NUM, row.PHYADDR_DIR_PFX, row.PHYADDR_STR, row.PHYADDR_STR_TYPE].map(word).filter(Boolean).join(' ')));

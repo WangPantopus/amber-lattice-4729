@@ -28,7 +28,7 @@ const COUNTIES = {
 };
 const connectorOf = (fips) => {
   const [name, file] = COUNTIES[fips];
-  return issgCounty({ fips, county: `${name} County`, publisher: `${name} County Auditor`, source: 'oh-issg', folder: fips, file, unitsOnCondosOnly: true });
+  return issgCounty({ fips, county: `${name} County`, publisher: `${name} County Auditor`, source: 'oh-issg', folder: fips, file, unitsOnCondosOnly: true, repeats: fips === '39077' ? /^7/ : null }); // Huron gives a home's abatement (7xx) a parcel of its own.
 };
 
 const SQFT_AN_ACRE = 43560;

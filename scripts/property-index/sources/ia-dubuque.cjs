@@ -18,9 +18,11 @@ module.exports = oneLayer({
     // R: homes, A and AD: farms and their dwellings, M: five homes or more. A dwelling has a value of its own.
     const use = String(row.PropertyClass || '').trim();
     const lived = row.FullDwellingValue > 0;
-    const kind = use === 'M' ? ['building', 'apartment'] : lived && /^(?:R|A)/.test(use) ? ['property', null] : /^(?:R|A)$/.test(use) ? ['parcel', null] : ['other', null];
+    // Homes with a shop ("C, R"), and a farm with a building worth $20,000 or more: what stands there isn't said.
+    const farmhouse = /^A/.test(use) && row.FullBuildingValue >= 20000;
+    const kind = use === 'M' ? ['building', 'apartment'] : lived && /^[CI],/.test(use) ? ['building', null] : (lived && /^(?:R|A)/.test(use)) || farmhouse ? ['property', null] : /^(?:R|A)$/.test(use) ? ['parcel', null] : ['other', null];
     return homeRecord({
-      fips: FIPS, county: COUNTY, number: row.PIN, line: row.FullSitus, kind: () => kind, words: { apartment: 'Apartments' }[kind[1]] || { property: 'Residential', parcel: use === 'A' ? 'Farmland' : 'Vacant land' }[kind[0]], code: /^[A-Z](?:, [A-Z]+)?$/.test(use) && !/E/.test(use) ? use : null,
+      fips: FIPS, county: COUNTY, number: row.PIN, line: row.FullSitus, kind: () => kind, words: { apartment: 'Apartments' }[kind[1]] || { property: use === 'A' ? 'Agricultural' : 'Residential', building: 'Homes with a business', parcel: use === 'A' ? 'Farmland' : 'Vacant land' }[kind[0]], code: /^[A-Z](?:, [A-Z]+)?$/.test(use) && !/E/.test(use) ? use : null,
       market: row.FullTotalValue, land: row.FullLandValue, building: (row.FullBuildingValue || 0) + (row.FullDwellingValue || 0), valueYear: row.TaxYear, acres: row.NetAcres,
     }, today);
   },

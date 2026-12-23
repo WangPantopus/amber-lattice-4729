@@ -25,15 +25,23 @@ const USES = {
   170: 'Condos and other res classifications', 171: 'Condos attached', 172: 'Condos detached', 173: '2 unit project', 174: 'Separate sub-ids-project operated as lg apt', 175: 'Condos attached - age restricted', 176: 'Condos detached - age restricted', 180: 'Co-op', 182: 'Co-op on leased land',
 };
 
-function useOf(code, hasLiving) {
+// Bedrooms, but nobody's home: 067, 070 and 072 are time shares, 260 and 264 hotels.
+const GUESTS = new Set([67, 70, 72, 260, 264]);
+function useOf(code, hasLiving, unit, worth, bedrooms, units) {
   const n = Number(code);
   if ((n >= 90 && n <= 97) || n === 99) return ['property', 'mobile_home'];
   if (n === 114 || n === 118) return ['property', 'townhouse'];
-  if (n >= 109 && n <= 119) return ['property', 'house'];
+  // 887 is a single-family home under the Mills Act (a historic home's contract).
+  if ((n >= 109 && n <= 119) || n === 887) return ['property', 'house'];
   if (n === 120 || n === 130) return ['building', 'multi_unit'];
   if (n >= 140 && n <= 163) return ['building', 'apartment'];
   if ((n >= 170 && n <= 176) || n === 180 || n === 182) return ['unit', 'condo'];
-  if (n === 100 || n === 200 || (n >= 190 && n <= 193)) return hasLiving && n === 100 ? ['property', 'house'] : ['parcel', null];
+  if (n === 100 && hasLiving) return ['property', 'house'];
+  // 217 is a building of shops and homes, and 888 one under the Mills Act that isn't a single family's: the county counts the homes in each.
+  if (worth && units > 1 && (n === 217 || n === 888)) return ['building', units < 5 ? 'multi_unit' : 'apartment'];
+  // Bedrooms in a building with a value, or the one home in a 217: a home, of a kind the code doesn't say.
+  if (worth && (n === 217 || (bedrooms && !GUESTS.has(n)))) return [unit ? 'unit' : 'property', null];
+  if (n === 100 || n === 200 || (n >= 190 && n <= 193)) return ['parcel', null];
   return ['other', null];
 }
 
@@ -50,7 +58,7 @@ function fromRow(row, valueYear) {
   if (!address || !parcel) return null;
   const code = String(row.nucleus_use_cd ?? '').trim().padStart(3, '0');
   const living = positive(row.total_lvg_area);
-  const [kind, homeType] = useOf(code, Boolean(living));
+  const [kind, homeType] = useOf(code, Boolean(living), address.unit, positive(row.asr_impr), count(row.bedrooms, 15), Number(row.unitqty));
   const facts = { parcel_number: parcel, county: COUNTY, fips: FIPS };
   const home = kind === 'property' || kind === 'unit';
   put(facts, 'address_on_record', onRecord([row.situs_address, row.situs_fraction, row.situs_pre_dir, row.situs_street, row.situs_suffix, row.situs_post_dir].map(word).filter(Boolean).join(' '), unit));

@@ -33,6 +33,8 @@ function useOf(row, unit) {
   if (use === 'CONDO') return unit ? ['unit', 'condo'] : ['property', 'townhouse'];
   if (use === 'MFR') return ['building', 'multi_unit'];
   if (/^APT/.test(use)) return ['building', 'apartment'];
+  // Bedrooms in a business's building with a value: a home, of a kind the building use doesn't say.
+  if (positive(row.STRUC_VAL) && positive(row.BEDROOMS)) return [unit ? 'unit' : 'property', null];
   if (!use) return ['parcel', null];
   return ['other', null];
 }

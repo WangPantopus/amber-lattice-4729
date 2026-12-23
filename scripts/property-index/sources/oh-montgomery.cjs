@@ -33,13 +33,18 @@ const COLUMNS = {
 // Each table opens with a blank line, then its header.
 const table = (zip, name) => zipTable(zip, `*${name}.csv`, COLUMNS[name], { headerHas: 'PARID', backslashes: true });
 
-function useOf(code, hasUnit) {
+// Ohio's land use codes: 510-515 a one-family dwelling and 520-525 and 530-535 two and three families (by lot size), 550 a condominium unit, 560 a mobile home, 401-403 apartments.
+function useOf(code, hasUnit, bedrooms) {
   const c = String(code ?? '').trim();
-  if (c === '510' || c === '511') return hasUnit ? ['unit', 'condo'] : ['property', 'house'];
+  if (/^51[0-5]$/.test(c)) return hasUnit ? ['unit', 'condo'] : ['property', 'house'];
   if (c === '550') return hasUnit ? ['unit', 'condo'] : ['property', 'townhouse'];
-  if (c === '520' || c === '530') return ['building', 'multi_unit'];
+  if (/^5[23][0-5]$/.test(c)) return ['building', 'multi_unit'];
   if (c === '560') return ['property', 'mobile_home'];
-  if (/^(100|300|400|401|500|501|600|640)$/.test(c)) return ['parcel', null];
+  if (/^40[1-3]$/.test(c)) return ['building', 'apartment'];
+  // Bedrooms in a building with a value on a farm, an exempt or a business's parcel or a lot still called vacant: a home, of a kind the class doesn't say. An abatement's account (7xx)
+  // repeats the dwelling of a home that has its own.
+  if (bedrooms && !c.startsWith('7')) return [hasUnit ? 'unit' : 'property', null];
+  if (/^(100|300|400|500|501|600|640)$/.test(c)) return ['parcel', null];
   return ['other', null];
 }
 
@@ -58,7 +63,7 @@ function fromParcel(row, dwell, value, sale) {
   const address = streetParts({ number: row.ADRNO, name: row.ADRSTR, suffix: row.ADRSUF, post: row.ADRDIR, unit: secondary });
   if (!address || !parcel) return null;
   const use = row.LUC;
-  const [kind, homeType] = useOf(use, address.unit);
+  const [kind, homeType] = useOf(use, address.unit, positive(value?.APRBLDG) && positive(dwell?.B2));
   const facts = { parcel_number: parcel, county: COUNTY, fips: FIPS };
   const home = kind === 'property' || kind === 'unit';
   put(facts, 'address_on_record', onRecord([row.ADRNO, row.ADRSTR, row.ADRSUF, row.ADRDIR].filter(Boolean).join(' '), unit));

@@ -9,14 +9,16 @@ const { oneLayer, homeRecord } = require('../lib/one-layer.cjs');
 
 const [FIPS, COUNTY] = ['17043', 'DuPage County'];
 
-// Read from what each letter's parcels are: R and L are homes, A apartments, N a condominium's parking spaces and shared land, F farmland, S land with nothing on it.
+// Read from what each letter's parcels are: R and L are homes, A apartments, N a condominium's parking spaces and shared land, F farmland, S land with nothing on it, C shops and
+// offices, I works. What a building with another letter is isn't said.
 function kindOf(letter, built, unit) {
   if (letter === 'R' || letter === 'L') {
     if (!built) return ['parcel', null];
     return unit ? ['unit', 'condo'] : ['property', null];
   }
   if (letter === 'A') return built ? ['building', 'apartment'] : ['parcel', null];
-  return !built && (letter === 'F' || letter === 'S') ? ['parcel', null] : ['other', null];
+  if (built && !/^[CIN]$/.test(letter)) return [unit ? 'unit' : 'property', null];
+  return letter === 'F' || letter === 'S' ? ['parcel', null] : ['other', null];
 }
 
 module.exports = oneLayer({
@@ -36,7 +38,7 @@ module.exports = oneLayer({
     const deeded = /^Legal/.test(row.ACRE_SOURCE || '');
     return homeRecord({
       fips: FIPS, county: COUNTY, number: row.PIN, line, unit, city: row.PROPCITY, zip: row.PROPZIP, kind: () => [kind, home],
-      words: { property: 'Residential', unit: 'Condominium', building: 'Apartments', parcel: 'Vacant land' }[kind],
+      words: kind === 'parcel' ? 'Vacant land' : { R: unit ? 'Condominium' : 'Residential', L: unit ? 'Condominium' : 'Residential', A: 'Apartments' }[letter],
       assessed: row.REA017_FCV_TOTAL, land: row.REA017_FCV_LAND, building: row.REA017_FCV_IMP, acres: deeded ? row.ACREAGE : null, drawnAcres: pieces === 1 ? row.ACREAGE : null,
     }, today);
   },

@@ -249,12 +249,14 @@ const parcelKey = (number) => String(number ?? '').toUpperCase().replace(/[^A-Z0
  * the county describes a dwelling there, which on farmland is the farmhouse, and under another residential code a home whose kind isn't said.
  * @returns {[string, string|null]} The record's kind and home type
  */
-function landUse(code, { unit = '', dwelling = false } = {}) {
+function landUse(code, { unit = '', dwelling = false, worth = 0 } = {}) {
   if (/^51\d$/.test(code)) return ['property', 'house'];
   if (/^55[0-5]$/.test(code)) return unit ? ['unit', 'condo'] : ['property', 'townhouse'];
   if (/^(?:54\d|56[0-7])$/.test(code)) return ['property', 'mobile_home'];
   if (/^5[23]\d$/.test(code)) return ['building', 'multi_unit'];
   if (/^40[1-3]$/.test(code)) return ['building', 'apartment'];
+  // A farm, or a lot coded vacant, with a building worth $20,000 or more: what stands there isn't said.
+  if (!dwelling && worth >= 20000 && /^(?:1\d\d|50[0-5])$/.test(code)) return ['property', null];
   if (/^50[0-5]$/.test(code)) return ['parcel', null];
   if (dwelling && /^1\d\d$/.test(code)) return ['property', 'house'];
   if (dwelling && /^5\d\d$/.test(code)) return ['property', null];

@@ -45,7 +45,7 @@ module.exports = oneLayer({
     const alone = !(row.CardCount > 1);
     const [land, building] = [row.CurrentAppraisedLandValue || 0, row.CurrentAppraisedBuildingValue || 0];
     return homeRecord({
-      fips: FIPS, county: COUNTY, number: row.MAPNUMBER, line: lineOf(row), unit: row.StreetLot, city: row.StreetCommunity, zip: row.StreetZip, kind: (unit) => (home === 'condo' && !unit ? ['property', 'townhouse'] : kind === 'parcel' && building ? ['other', null] : [kind, home]),
+      fips: FIPS, county: COUNTY, number: row.MAPNUMBER, line: lineOf(row), unit: row.StreetLot, city: row.StreetCommunity, zip: row.StreetZip, kind: (unit) => (home === 'condo' && !unit ? ['property', 'townhouse'] : kind === 'parcel' && building ? [building >= 20000 && /RESID|MOBILE HOME LOT|FARM|UNDEVELOPED/i.test(row.LandUse || '') ? 'property' : 'other', null] : [kind, home]),
       words: String(row.LandUse || '').replace('COMMERCIIAL', 'COMMERCIAL').replace('BUSINEESS', 'BUSINESS'),
       ...(alone ? { year: row.YearBuilt, stories: row.StoryHeight, beds: row.BedRooms, full: row.FullBaths, half: row.HalfBaths } : {}),
       market: land + building, land, building, acres: row.Acreage, drawnSqft: row.area, shared: home === 'condo',
