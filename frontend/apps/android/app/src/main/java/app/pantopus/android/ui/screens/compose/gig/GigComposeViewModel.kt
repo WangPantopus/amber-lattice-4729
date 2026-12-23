@@ -186,6 +186,12 @@ open class GigComposeViewModel
         private var addressJob: Job? = null
         private var addressRevision = 0
 
+        init {
+            // Words brought from another screen ([WORDS_KEY]), unless this form already has its own.
+            val words = savedStateHandle.get<String>(WORDS_KEY)
+            if (!words.isNullOrBlank() && _state.value.form.describeText.isBlank()) setDescribeText(words)
+        }
+
         // MARK: - WizardModel
 
         override val chrome: WizardChrome
@@ -1393,6 +1399,9 @@ open class GigComposeViewModel
             /** Nav args set by a Home seasonal-checklist "Hire". */
             const val CHECKLIST_HOME_KEY = "checklistHome"
             const val CHECKLIST_ITEM_KEY = "checklistItem"
+
+            /** Nav arg: words to start the task from. */
+            const val WORDS_KEY = "words"
             internal const val CHECKLIST_LINK_FAILED_MESSAGE = "This task could not be marked on your seasonal checklist."
 
             /** P0.2 — `file_type` form field on `POST /api/files/upload`. */

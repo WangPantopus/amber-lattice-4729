@@ -1697,10 +1697,12 @@ private object ChildRoutes {
     const val COMPOSE_GIG_CATEGORY_KEY = "category"
     const val COMPOSE_GIG_CHECKLIST_HOME_KEY = GigComposeViewModel.CHECKLIST_HOME_KEY
     const val COMPOSE_GIG_CHECKLIST_ITEM_KEY = GigComposeViewModel.CHECKLIST_ITEM_KEY
+    const val COMPOSE_GIG_WORDS_KEY = GigComposeViewModel.WORDS_KEY
     const val COMPOSE_GIG =
         "gigs/compose?$COMPOSE_GIG_CATEGORY_KEY={$COMPOSE_GIG_CATEGORY_KEY}" +
             "&$COMPOSE_GIG_CHECKLIST_HOME_KEY={$COMPOSE_GIG_CHECKLIST_HOME_KEY}" +
-            "&$COMPOSE_GIG_CHECKLIST_ITEM_KEY={$COMPOSE_GIG_CHECKLIST_ITEM_KEY}"
+            "&$COMPOSE_GIG_CHECKLIST_ITEM_KEY={$COMPOSE_GIG_CHECKLIST_ITEM_KEY}" +
+            "&$COMPOSE_GIG_WORDS_KEY={$COMPOSE_GIG_WORDS_KEY}"
 
     /** Quick-post V1 single-screen gig form. Hub action chip entry point.
      *  A13.8 P4 — an optional `editGigId` arg turns the same screen into
@@ -2104,6 +2106,10 @@ private object ChildRoutes {
 
     /** Build the compose-gig path with the active category pre-fill. */
     fun composeGig(category: String): String = "gigs/compose?$COMPOSE_GIG_CATEGORY_KEY=${java.net.URLEncoder.encode(category, "UTF-8")}"
+
+    /** The composer with [words] to start from ("Post a task" on a request that found nobody). */
+    fun composeGigFrom(words: String): String =
+        composeGig(GigsCategory.All.key) + "&$COMPOSE_GIG_WORDS_KEY=${java.net.URLEncoder.encode(words, "UTF-8").replace("+", "%20")}"
 
     /** A seasonal-checklist "Hire": the category pre-fill plus the item to link the posted task to. */
     fun composeChecklistHire(
@@ -8363,6 +8369,7 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
                                 nullable = true
                                 defaultValue = null
                             },
+                            optionalStringNavArg(ChildRoutes.COMPOSE_GIG_WORDS_KEY),
                         ),
                 ) { entry ->
                     // Launch cut #4 (Open Gigs): hidden for the first launch.
@@ -9921,6 +9928,9 @@ fun RootTabScreen(inboxBadgeCount: Int = 0) {
                         onSell = { home -> navController.navigate(ChildRoutes.sellItem(home)) },
                         onLookFor = { home -> navController.navigate(ChildRoutes.want(home)) },
                         onPostAsk = { text -> navController.navigate(ChildRoutes.composePost(PulseIntent.All.key, prefillBody = text)) },
+                        onPostTask =
+                            { words: String -> navController.navigate(ChildRoutes.composeGigFrom(words)) }
+                                .takeIf { LaunchFeatures.openGigs },
                         onVerifyHome = { navController.openTabRoot(PantopusRoute.Place) },
                     )
                 }

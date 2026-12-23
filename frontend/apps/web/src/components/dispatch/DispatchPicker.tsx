@@ -9,6 +9,7 @@ import { dispatch as dispatchApi } from '@pantopus/api';
 import type { dispatch } from '@pantopus/api';
 import { apiError } from '@/components/money/money';
 import { dispatchErrorText, dispatchKeys, putDispatch, putRefusalDispatch } from '@/lib/dispatch';
+import { launchFeatures } from '@/lib/featureFlags';
 import { BusinessFace } from './ScopeSummary';
 import PeopleAsk, { CrewDayJoin, PARTS, WhenPicker, dayFromToday, windowOf } from './help/PeopleAsk';
 
@@ -43,7 +44,7 @@ function paidBeforeLine(c: dispatch.BusinessCandidate): string | null {
  * The draft, before anything is sent (spec §4 2A steps 2–3): a shop that sells it (Wave D's own page), the business
  * this person paid before (one tap), or the 2–3 businesses the server suggests, for the person to approve. Nothing
  * reaches a business until they press Send. With nobody to suggest, a calm ask on Pulse instead of an empty list
- * (D2-INV-4).
+ * (D2-INV-4), and "Post a task" while Open Gigs is on: paid help from people nearby is Gigs' (the founder, 2026-12-23).
  */
 export default function DispatchPicker({ answer }: { answer: dispatch.DispatchDraftAnswer }) {
   const router = useRouter();
@@ -162,6 +163,18 @@ export default function DispatchPicker({ answer }: { answer: dispatch.DispatchDr
       // Storage refused: the composer opens empty.
     }
     router.push('/app/feed?compose=1');
+  };
+
+  // Not for something to buy, nor for work a licence covers: a task like that takes bids only from licensed businesses.
+  const taskFits = launchFeatures.openGigs && !answer.license_required && answer.suggested_route !== 'wave_d_storefront';
+  const postTask = () => {
+    try {
+      // The scrubbed summary, not the words as typed: a task is public.
+      sessionStorage.setItem('task_words', value.scope?.summary || '');
+    } catch {
+      // Storage refused: the composer opens empty.
+    }
+    router.push('/app/gigs-v2/new');
   };
 
   const shopName = shop?.business?.name || 'this shop';
@@ -316,6 +329,15 @@ export default function DispatchPicker({ answer }: { answer: dispatch.DispatchDr
             className="mt-3 inline-flex min-h-[44px] items-center justify-center rounded-xl bg-primary-600 px-4 text-[15px] font-semibold text-white hover:bg-primary-700">
             Write it on Pulse
           </button>
+          {taskFits ? (
+            <div className="mt-4 border-t border-app-border-subtle pt-3">
+              <p className="text-[13px] leading-[18px] text-app-text-secondary">Want to pay someone for it? Post a task and people nearby send offers.</p>
+              <button type="button" data-testid="dispatch.postTask" onClick={postTask}
+                className="mt-2 inline-flex min-h-[44px] items-center justify-center rounded-xl border border-app-border bg-app-surface px-4 text-[15px] font-semibold text-app-text hover:bg-app-hover">
+                Post a task
+              </button>
+            </div>
+          ) : null}
         </section>
       ) : null}
 
