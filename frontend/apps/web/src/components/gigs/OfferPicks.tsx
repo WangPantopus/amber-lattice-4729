@@ -1,0 +1,134 @@
+'use client';
+
+// The poster's list on a set price: who said yes, who suggests another price, and one tap to pick or pass. The server
+// sorts it (verified homes first, then the posted price). Words and rules: docs/product/gigs-set-prices/README.md.
+
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { useRouter } from 'next/navigation';
+import { Home } from 'lucide-react';
+import * as api from '@pantopus/api';
+import { gigBidCheckoutUrl } from '@/components/gig-detail/GigBidCheckout';
+import UserIdentityLink from '@/components/user/UserIdentityLink';
+import { confirmStore } from '@/components/ui/confirm-store';
+import { toast } from '@/components/ui/toast-store';
+import { errorText, money, pickBy } from './priceWords';
+
+interface Offer {
+  id: string;
+  bid_amount: number | string;
+  message?: string | null;
+  status: string;
+  expires_at?: string | null;
+  is_suggested_price?: boolean;
+  bidder_verified_home?: boolean;
+  bidder_is_new?: boolean;
+  bidder_distance_miles?: number | null;
+  bidder?: {
+    id?: string; displayName?: string; handle?: string; href?: string; avatarUrl?: string | null;
+    average_rating?: number | null; review_count?: number | null; gigs_completed?: number | null; no_show_count?: number | null;
+  } | null;
+}
+
+const WAITING = ['pending', 'countered', 'pending_payment'];
+
+export default function OfferPicks({ gigId, gigStatus, refreshKey }: { gigId: string; gigStatus: string; refreshKey?: number }) {
+  const router = useRouter();
+  const [offers, setOffers] = useState<Offer[] | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState<string | null>(null);
+  const mounted = useRef(true);
+  useEffect(() => { mounted.current = true; return () => { mounted.current = false; }; }, []);
+
+  const load = useCallback(async () => {
+    try {
+      const { bids } = await api.gigs.getGigBids(gigId);
+      if (!mounted.current) return;
+      setOffers(bids as unknown as Offer[]);
+      setError(null);
+    } catch (failure) {
+      if (mounted.current) setError(errorText(failure, 'The offers could not be loaded.'));
+    }
+  }, [gigId]);
+  useEffect(() => { void load(); }, [load, gigStatus, refreshKey]);
+
+  const pass = async (offer: Offer, name: string) => {
+    const yes = await confirmStore.open({
+      title: `Pass on ${name}’s offer?`,
+      description: offer.is_suggested_price ? 'They’re told, and can still do it for your price.' : 'They’re told that you passed.',
+      confirmLabel: 'Pass',
+      variant: 'destructive',
+    });
+    if (!yes) return;
+    setBusy(offer.id);
+    try {
+      await api.gigs.rejectBid(gigId, offer.id);
+      toast.success(`You passed on ${name}’s offer.`);
+    } catch (failure) {
+      toast.error(errorText(failure, 'That didn’t go through. Please try again.'));
+    } finally {
+      await load();
+      if (mounted.current) setBusy(null);
+    }
+  };
+
+  const shown = (offers || []).filter((offer) => [...WAITING, 'accepted'].includes(offer.status));
+  const lapses = shown.filter((offer) => offer.status === 'pending' && offer.expires_at).map((offer) => String(offer.expires_at)).sort()[0];
+
+  return (
+    <section id="gig-offers" className="space-y-3 rounded-xl border border-app-border bg-app-surface p-6" aria-label="Offers" data-testid="offer-picks">
+      <h3 className="text-lg font-semibold text-app-text">Offers{shown.length ? ` (${shown.length})` : ''}</h3>
+      {error && (
+        <p role="alert" className="text-sm text-red-600">{error} <button type="button" className="font-semibold underline" onClick={() => void load()}>Try again</button></p>
+      )}
+      {gigStatus === 'open' && lapses && (
+        <p className="text-sm text-app-text-secondary">Pick by {pickBy(lapses)}, or the first offer lapses.</p>
+      )}
+      {!offers && !error && <p className="text-sm text-app-text-secondary">Loading offers…</p>}
+      {offers && !shown.length && <p className="text-sm text-app-text-secondary">Nobody has offered yet. We’ll tell you when someone does.</p>}
+      {shown.map((offer) => {
+        const who = offer.bidder || {};
+        const name = who.displayName || who.handle || 'A neighbor';
+        const finished = Number(who.gigs_completed) || 0;
+        const facts = [
+          offer.bidder_is_new !== false ? 'New here' : `${finished} finished ${finished === 1 ? 'task' : 'tasks'}`,
+          offer.bidder_is_new === false && Number(who.average_rating) > 0 ? `★ ${Number(who.average_rating).toFixed(1)} (${who.review_count || 0})` : null,
+          Number(who.no_show_count) > 0 ? `${who.no_show_count} no-show${Number(who.no_show_count) === 1 ? '' : 's'}` : null,
+          offer.bidder_distance_miles != null ? `${offer.bidder_distance_miles} mi away` : null,
+        ].filter(Boolean);
+        return (
+          <article key={offer.id} className="space-y-2 rounded-lg border border-app-border p-4">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              {who.handle && who.href === `/${who.handle}` ? (
+                <UserIdentityLink userId={who.id || null} username={who.handle} displayName={name} avatarUrl={who.avatarUrl || null}
+                  textClassName="font-semibold text-app-text hover:underline" />
+              ) : <span className="font-semibold text-app-text">{name}</span>}
+              <span className="text-sm font-semibold text-app-text">
+                {offer.is_suggested_price ? `Suggests ${money(offer.bid_amount)}` : `Yes to ${money(offer.bid_amount)}`}
+              </span>
+            </div>
+            <p className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-app-text-secondary">
+              {offer.bidder_verified_home && (
+                <span className="inline-flex items-center gap-1 font-semibold text-green-700"><Home className="h-3.5 w-3.5" aria-hidden />Verified home</span>
+              )}
+              <span>{facts.join(' · ')}</span>
+            </p>
+            {offer.message && <p className="text-sm text-app-text-strong">{offer.message}</p>}
+            {offer.status === 'accepted' && <p className="text-sm font-semibold text-green-700">Picked</p>}
+            {gigStatus === 'open' && WAITING.includes(offer.status) && (
+              <div className="flex gap-2 pt-1">
+                {offer.status !== 'pending_payment' && (
+                  <button type="button" disabled={busy !== null} onClick={() => void pass(offer, name)}
+                    className="flex-1 rounded-lg border border-app-border bg-app-surface py-2 text-sm font-medium text-app-text hover:bg-app-hover disabled:opacity-50">Pass</button>
+                )}
+                <button type="button" disabled={busy !== null} onClick={() => router.push(gigBidCheckoutUrl(gigId, offer.id))}
+                  className="flex-1 rounded-lg bg-primary-600 py-2 text-sm font-semibold text-white hover:bg-primary-700 disabled:opacity-50">
+                  {offer.status === 'pending_payment' ? 'Finish payment' : 'Pick'}
+                </button>
+              </div>
+            )}
+          </article>
+        );
+      })}
+    </section>
+  );
+}

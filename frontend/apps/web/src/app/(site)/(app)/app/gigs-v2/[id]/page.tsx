@@ -30,6 +30,9 @@ import GigStopRecoveryEntry from '@/components/gig-detail/GigStopRecoveryEntry';
 import PaymentSection from '@/components/gig-detail/PaymentSection';
 import QASection from '@/components/gig-detail/QASection';
 import ChangeOrdersSection from '@/components/gig-detail/ChangeOrdersSection';
+import SetPriceOffer from '@/components/gigs/SetPriceOffer';
+import OfferPicks from '@/components/gigs/OfferPicks';
+import NewPrice from '@/components/gigs/NewPrice';
 import DetailRow from '@/components/gig-detail/DetailRow';
 
 // V2 components (extracted from inline)
@@ -76,10 +79,11 @@ const MiniMap = dynamic(
 
 // ─── Constants ───────────────────────────────────────────────────────
 
-const ENGAGEMENT_LABELS: Record<string, { icon: string; label: string }> = {
-  instant_accept: { icon: '⚡', label: 'Instant Accept' },
-  curated_offers: { icon: '📋', label: 'Offers' },
+const WAY_LABELS: Record<string, { icon: string; label: string }> = {
+  set_price: { icon: '🏷️', label: 'Set price' },
+  need_now: { icon: '⚡', label: 'Need now' },
   quotes: { icon: '💼', label: 'Quotes' },
+  open_bids: { icon: '📋', label: 'Offers' },
 };
 
 
@@ -439,6 +443,8 @@ function GigDetailV2Content() {
   const [currentUser, setCurrentUser] = useState<any>(null);
   const [gig, setGig] = useState<any>(null);
   const [offersV2, setOffersV2] = useState<any[]>([]);
+  // Counts reads of the task, so the price panels read their own part again with it.
+  const [gigReads, setGigReads] = useState(0);
   const [offersLoading, setOffersLoading] = useState(false);
   const [loading, setLoading] = useState(true);
   const [gigPayment, setGigPayment] = useState<any>(null);
@@ -463,6 +469,8 @@ function GigDetailV2Content() {
   const iAmWorker = Boolean(currentUserId && String(acceptedBy) === String(currentUserId));
   const gigStatus = gig?.status || '';
   const engagementMode = gig?.engagement_mode || 'curated_offers';
+  const setPrice = gig?.price_style === 'set_price';
+  const newPriceHere = setPrice || gig?.price_style === 'need_now';
   const paymentStatus = (() => {
     const v = gigPayment?.payment_status ?? gigPayment?.status ?? gig?.payment_status;
     return typeof v === 'string' ? v : null;
@@ -484,7 +492,7 @@ function GigDetailV2Content() {
     if (!gigId || !current()) return;
     try {
       const result = await api.gigs.getGigById(gigId);
-      if (current()) setGig(result || null);
+      if (current()) { setGig(result || null); setGigReads((reads) => reads + 1); }
     } catch (err: any) {
       if (current()) toast.error(err?.message || 'Failed to load task');
     }
@@ -631,7 +639,7 @@ function GigDetailV2Content() {
     );
   }
 
-  const engInfo = ENGAGEMENT_LABELS[engagementMode] || ENGAGEMENT_LABELS.curated_offers;
+  const engInfo = WAY_LABELS[gig?.price_style || ''] || WAY_LABELS.open_bids;
 
   return (
     <div className="max-w-6xl mx-auto px-4 py-6">
@@ -727,7 +735,13 @@ function GigDetailV2Content() {
           {/* Instant accept for non-owner helpers */}
           {/* Launch cut #4 (Open Gigs): stranger instant-accept, Q&A, offers and bids are hidden. */}
           {launchFeatures.openGigs && engagementMode === 'instant_accept' && gigStatus === 'open' && !isMyGig && (
-            <InstantAcceptButtonComp gigId={gigId!} onAccepted={handleStatusChange} />
+            <InstantAcceptButtonComp gigId={gigId!} price={Number(gig.price || 0)} onAccepted={handleStatusChange} />
+          )}
+
+          {/* A set price: the helper's one-tap yes, in the same place. */}
+          {launchFeatures.openGigs && setPrice && !isMyGig && (
+            <SetPriceOffer gigId={gigId!} gigStatus={gigStatus} price={Number(gig.price || 0)} currentUserId={currentUserId}
+              onChanged={handleStatusChange} onOpenChat={handleOpenChat} refreshKey={gigReads} />
           )}
 
           {/* ETA tracker when assigned. Its Share Status link is the poster's or the worker's (the API answers 403 to
@@ -783,6 +797,7 @@ function GigDetailV2Content() {
               currentUserId={currentUserId}
               paymentId={gig?.payment_id}
               paymentStatus={gig?.payment_status}
+              newPriceElsewhere={newPriceHere}
             />
           )}
         </div>
@@ -790,7 +805,14 @@ function GigDetailV2Content() {
         {/* ── Right column (1/3) ── */}
         <div className="space-y-6">
           {/* Offers / Bids panel */}
-          {launchFeatures.openGigs && (engagementMode === 'curated_offers' || engagementMode === 'quotes') && isMyGig && (
+          {newPriceHere && (
+            <NewPrice gigId={gigId!} price={Number(gig.price || 0)} assigned={gigStatus === 'assigned'} isPoster={isMyGig}
+              isWorker={iAmWorker} currentUserId={currentUserId} onChanged={handleStatusChange} refreshKey={gigReads} />
+          )}
+
+          {launchFeatures.openGigs && setPrice && isMyGig && <OfferPicks gigId={gigId!} gigStatus={gigStatus} refreshKey={gigReads} />}
+
+          {launchFeatures.openGigs && !setPrice && (engagementMode === 'curated_offers' || engagementMode === 'quotes') && isMyGig && (
             <div className="bg-white border border-gray-200 rounded-2xl p-5">
               <OffersPanelV2Comp
                 offers={offersV2}
@@ -802,11 +824,12 @@ function GigDetailV2Content() {
             </div>
           )}
 
-          {launchFeatures.openGigs && (engagementMode === 'curated_offers' || engagementMode === 'quotes') && !isMyGig && (
+          {launchFeatures.openGigs && !setPrice && (engagementMode === 'curated_offers' || engagementMode === 'quotes') && !isMyGig && (
             <BidPanel
               gigId={gigId!}
               gigStatus={gigStatus}
               gigPrice={Number(gig.price || 0)}
+              quotes={engagementMode === 'quotes'}
               isOwner={false}
               currentUserId={currentUserId}
               onBidChange={handleStatusChange}

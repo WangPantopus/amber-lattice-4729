@@ -36,7 +36,7 @@ const PRICE_OPTIONS = [
 
 const ENGAGEMENT_OPTIONS = [
   { key: 'all', label: 'All' },
-  { key: 'instant_accept', label: '⚡ Instant' },
+  { key: 'instant_accept', label: '⚡ Need now' },
   { key: 'curated_offers', label: '📋 Offers' },
   { key: 'quotes', label: '💼 Quotes' },
 ] as const;

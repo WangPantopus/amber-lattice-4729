@@ -4,7 +4,7 @@ export type GigStopAction = 'cancel' | 'reopen_bidding' | 'worker_release' | 'cl
 /** 'fee': the owner's late cancel charges only the policy fee from the payment hold. */
 export type GigStopFinancialAction = 'none' | 'release' | 'refund' | 'fee';
 export type GigStopReason = 'changed_plans' | 'found_someone_else' | 'too_expensive'
-  | 'emergency' | 'other' | 'schedule_conflict' | 'unable_to_complete' | 'safety_concern';
+  | 'emergency' | 'other' | 'schedule_conflict' | 'unable_to_complete' | 'safety_concern' | 'bigger_than_described';
 
 export interface GigStopTerms {
   gigId: string;

@@ -10,6 +10,7 @@ import { GIG_CATEGORIES } from '@pantopus/ui-utils';
 import { buildGigShareUrl } from '@pantopus/utils';
 import LocationPicker, { type SelectedLocation } from '@/components/LocationPicker';
 import FileUpload from '@/components/FileUpload';
+import PriceStep, { EMPTY_PRICE, isLicensedCategory, priceFields, priceProblem, type PriceChoice } from '@/components/gigs/PriceStep';
 import { toast } from '@/components/ui/toast-store';
 import { InlineDraftHelper } from '@/components/ai-assistant';
 import type { BusinessMembership } from '@pantopus/types';
@@ -33,7 +34,16 @@ function PostTaskPageContent() {
   const [title, setTitle] = useState('');
   const [description, setDescription] = useState('');
   const [category, setCategory] = useState('General');
-  const [price, setPrice] = useState<string>('50');
+  const [choice, setChoice] = useState<PriceChoice>(EMPTY_PRICE);
+  const setPrice = useCallback((price: string) => setChoice((now) => ({ ...now, price })), []);
+  const setHours = useCallback((hours: number) => setChoice((now) => ({ ...now, hours })), []);
+  // Licensed work starts on quotes, everything else on a set price, until the person chooses.
+  const chooseCategory = useCallback((next: string) => {
+    setCategory(next);
+    if (!isEditMode) setChoice((now) => (now.way === 'need_now' ? now : { ...now, way: isLicensedCategory(next) ? 'quotes' : 'set_price' }));
+  }, [isEditMode]);
+  // A task posted under the older bidding keeps its own price field while it is edited.
+  const [olderPricing, setOlderPricing] = useState(false);
   const [deadline, setDeadline] = useState<string>('');
   const [estimatedDur, setEstimatedDur] = useState<string>('');
 
@@ -102,10 +112,12 @@ function PostTaskPageContent() {
         setTitle(g.title || '');
         setDescription(g.description || '');
         setCategory(g.category || 'General');
-        setPrice(g.price != null ? String(g.price) : '50');
+        setPrice(g.price != null ? String(g.price) : '');
+        setOlderPricing(g.price_style === 'open_bids');
+        setChoice((now) => ({ ...now, way: g.price_style === 'quotes' ? 'quotes' : g.price_style === 'need_now' ? 'need_now' : 'set_price' }));
         setIsUrgent(Boolean(g.is_urgent));
         setTags(Array.isArray(g.tags) ? g.tags.join(', ') : '');
-        setEstimatedDur(g.estimated_duration != null ? String(g.estimated_duration) : '');
+        if (g.estimated_duration != null) { setEstimatedDur(String(g.estimated_duration)); setHours(Number(g.estimated_duration)); }
         if (g.deadline) {
           const d = new Date(g.deadline);
           if (!isNaN(d.getTime())) {
@@ -159,12 +171,13 @@ function PostTaskPageContent() {
       if (data.title) setTitle(data.title);
       if (data.description) setDescription(data.description);
       if (data.price) setPrice(String(data.price));
-      if (data.category) setCategory(data.category);
+      if (data.category) chooseCategory(data.category);
+      if (['set_price', 'need_now', 'quotes'].includes(data.way)) setChoice((now) => ({ ...now, way: data.way }));
       if (Array.isArray(data.tags) && data.tags.length) {
         setTags(data.tags.join(', '));
       }
       if (data.is_urgent != null) setIsUrgent(Boolean(data.is_urgent));
-      if (data.estimated_duration != null) setEstimatedDur(String(data.estimated_duration));
+      if (data.estimated_duration != null) setHours(Number(data.estimated_duration));
       if (data.cancellation_policy) setCancellationPolicy(data.cancellation_policy);
       if (data.deadline) {
         const parsed = new Date(data.deadline);
@@ -221,10 +234,10 @@ function PostTaskPageContent() {
       if (data.title) setTitle(data.title);
       if (data.description) setDescription(data.description);
       if (data.price != null) setPrice(String(data.price));
-      if (data.category) setCategory(data.category);
+      if (data.category) chooseCategory(data.category);
       if (data.is_urgent != null) setIsUrgent(Boolean(data.is_urgent));
       if (data.tags?.length) setTags(data.tags.join(', '));
-      if (data.estimated_duration != null) setEstimatedDur(String(data.estimated_duration));
+      if (data.estimated_duration != null) setHours(Number(data.estimated_duration));
       if (data.cancellation_policy) setCancellationPolicy(data.cancellation_policy);
     } catch { /* ignore */ }
   }, []);
@@ -236,9 +249,9 @@ function PostTaskPageContent() {
   const removeItem = (idx: number) => setItems((prev) => prev.filter((_, i) => i !== idx));
 
   const parsedPrice = useMemo(() => {
-    const n = parseFloat(price);
+    const n = parseFloat(choice.price);
     return Number.isFinite(n) ? n : 0;
-  }, [price]);
+  }, [choice.price]);
 
   const parsedEstimatedDur = useMemo(() => {
     if (!estimatedDur.trim()) return null;
@@ -277,8 +290,9 @@ function PostTaskPageContent() {
       setError('Please fix the highlighted fields.');
       return;
     }
-    if (parsedPrice <= 0) {
-      setFieldErrors({ price: 'Budget must be greater than 0.' });
+    const problem = isEditMode ? (choice.way !== 'quotes' && parsedPrice <= 0 ? 'Set a price first.' : null) : priceProblem(choice);
+    if (problem) {
+      setFieldErrors({ price: problem });
       setError('Please fix the highlighted fields.');
       return;
     }
@@ -310,10 +324,10 @@ function PostTaskPageContent() {
     const payload: Record<string, any> = {
       title: title.trim(),
       description: description.trim(),
-      price: parsedPrice,
+      // A new task says how it was priced; an edit changes only the price and the length.
+      ...(isEditMode ? { price: parsedPrice, estimated_duration: olderPricing ? parsedEstimatedDur : choice.hours ?? null } : priceFields(choice)),
       category: category?.trim() || null,
       deadline: deadlineIso,
-      estimated_duration: parsedEstimatedDur,
       attachments: [] as string[],
       beneficiary_user_id: selectedBeneficiary || null,
       cancellation_policy: cancellationPolicy,
@@ -601,18 +615,18 @@ function PostTaskPageContent() {
               <InlineDraftHelper
                 mode="gig"
                 seed={description}
-                context={{ category, budgetHint: price ? `$${price}` : undefined }}
+                context={{ category, budgetHint: choice.price ? `$${choice.price}` : undefined }}
                 compact
                 onDraft={(fields) => {
                   if (fields.title) setTitle(fields.title);
                   if (fields.description) setDescription(fields.description);
                   if (fields.price) setPrice(fields.price);
-                  if (fields.category) setCategory(fields.category);
+                  if (fields.category) chooseCategory(fields.category);
                   if (fields.isUrgent) setIsUrgent(fields.isUrgent === 'true');
                   if (fields.tags) {
                     try { setTags(JSON.parse(fields.tags).join(', ')); } catch { setTags(fields.tags); }
                   }
-                  if (fields.estimatedDuration) setEstimatedDur(fields.estimatedDuration);
+                  if (fields.estimatedDuration) setHours(Number(fields.estimatedDuration));
                   if (fields.cancellationPolicy) setCancellationPolicy(fields.cancellationPolicy);
                 }}
               />
@@ -663,7 +677,7 @@ function PostTaskPageContent() {
                     <button
                       key={cat}
                       type="button"
-                      onClick={() => { setCategory(cat); setShowCategories(false); }}
+                      onClick={() => { chooseCategory(cat); setShowCategories(false); }}
                       className={`w-full flex items-center justify-between px-4 py-2.5 text-sm text-left hover:bg-app-hover transition ${
                         category === cat ? 'bg-blue-50 text-primary-600 font-semibold' : 'text-app-text-strong'
                       }`}
@@ -678,29 +692,39 @@ function PostTaskPageContent() {
               )}
               {fieldErrors.category ? <p className="mt-1 text-xs text-red-600">{fieldErrors.category}</p> : null}
             </div>
+            {olderPricing && <div>
+                <label className="block text-sm font-medium text-app-text-strong mb-2">Budget ($)</label>
+                <input
+                  type="number"
+                  min="0"
+                  step="0.01"
+                  value={choice.price}
+                  onChange={(e) => {
+                    setPrice(e.target.value);
+                    if (fieldErrors.price) {
+                      setFieldErrors((prev) => {
+                        const next = { ...prev };
+                        delete next.price;
+                        return next;
+                      });
+                    }
+                  }}
+                  placeholder="50"
+                  className={inputClass('price')}
+                />
+                {fieldErrors.price ? <p className="mt-1 text-xs text-red-600">{fieldErrors.price}</p> : null}
+              </div>}
+          </div>
+
+          {!olderPricing && (
             <div>
-              <label className="block text-sm font-medium text-app-text-strong mb-2">Budget ($)</label>
-              <input
-                type="number"
-                min="0"
-                step="0.01"
-                value={price}
-                onChange={(e) => {
-                  setPrice(e.target.value);
-                  if (fieldErrors.price) {
-                    setFieldErrors((prev) => {
-                      const next = { ...prev };
-                      delete next.price;
-                      return next;
-                    });
-                  }
-                }}
-                placeholder="50"
-                className={inputClass('price')}
-              />
+              <PriceStep value={choice} onChange={(next) => {
+                setChoice(next);
+                setFieldErrors(({ price: _price, ...rest }) => rest);
+              }} category={category} latitude={selectedLocation?.latitude} longitude={selectedLocation?.longitude} fixedWay={isEditMode} />
               {fieldErrors.price ? <p className="mt-1 text-xs text-red-600">{fieldErrors.price}</p> : null}
             </div>
-          </div>
+          )}
 
           {/* Urgency Toggle */}
           <div>
@@ -772,28 +796,28 @@ function PostTaskPageContent() {
                 className={inputClass('deadlineTime')}
               />
             </div>
-            <div>
-              <label className="block text-sm font-medium text-app-text-strong mb-2">Estimated Duration (hours)</label>
-              <input
-                type="number"
-                min="0"
-                step="0.5"
-                value={estimatedDur}
-                onChange={(e) => {
-                  setEstimatedDur(e.target.value);
-                  if (fieldErrors.estimated_duration) {
-                    setFieldErrors((prev) => {
-                      const next = { ...prev };
-                      delete next.estimated_duration;
-                      return next;
-                    });
-                  }
-                }}
-                placeholder="e.g., 2"
-                className={inputClass('estimated_duration')}
-              />
-              {fieldErrors.estimated_duration ? <p className="mt-1 text-xs text-red-600">{fieldErrors.estimated_duration}</p> : null}
-            </div>
+            {olderPricing && <div>
+                <label className="block text-sm font-medium text-app-text-strong mb-2">Estimated Duration (hours)</label>
+                <input
+                  type="number"
+                  min="0"
+                  step="0.5"
+                  value={estimatedDur}
+                  onChange={(e) => {
+                    setEstimatedDur(e.target.value);
+                    if (fieldErrors.estimated_duration) {
+                      setFieldErrors((prev) => {
+                        const next = { ...prev };
+                        delete next.estimated_duration;
+                        return next;
+                      });
+                    }
+                  }}
+                  placeholder="e.g., 2"
+                  className={inputClass('estimated_duration')}
+                />
+                {fieldErrors.estimated_duration ? <p className="mt-1 text-xs text-red-600">{fieldErrors.estimated_duration}</p> : null}
+              </div>}
           </div>
 
           {/* Items (for errands / pickup tasks) */}
