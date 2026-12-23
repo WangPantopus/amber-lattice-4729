@@ -12,7 +12,7 @@
 //   Harrisonburg, an independent city: the parcels and addresses behind its own property map, with lot (read December 23, 2026). "These real estate assessment records are public information", its Real Estate office
 //     says. Each address is matched to the parcel it stands on and says whether it's a home. The layer's state codes have no list, and the city's values are on a page for one home at a time
 //   Bath (Warm Springs, Hot Springs, Millboro): the county's parcels of May 2026 as the Central Shenandoah Planning District Commission posts them, no terms on them and "for planning purposes only" on its map (read December 23, 2026), with
-//     class, value and lot. Its columns for rooms, baths and years are empty, and the owner's name and mail are never asked for
+//     class, value, year built and lot. Its columns for size, rooms and baths are empty, and the owner's name and mail are never asked for
 //   Campbell (Rustburg, Altavista): the county GIS Office's own parcels and 911 addresses, only a disclaimer (read December 23, 2026), with its open real estate records: class, market value, the last sale, and each dwelling's year, size, stories, bedrooms and baths
 
 const path = require('node:path');
@@ -137,7 +137,7 @@ module.exports = severalLayers('va-counties', [
   mapped({
     fips: '51017', state: 'VA', name: 'Bath County', publisher: 'Bath County and the Central Shenandoah Planning District Commission', dataset: 'parcels of May 2026',
     layer: 'https://services2.arcgis.com/VkOe3q7u7LGe1XcE/arcgis/rest/services/BathCoVA_Parcels_20260529/FeatureServer/0', read: { oid: 'FID' }, zones: () => censusZones('244'), areas: '2283', least: 2500, slow: true,
-    number: 'PARCEL_IDF', line: { columns: ['MHSE_', 'MSTRT'], of: (row) => (Number(row.MHSE_) > 0 && !/^UNASSIGNED/i.test(row.MSTRT || '') ? `${Number(row.MHSE_)} ${row.MSTRT ?? ''}` : '') }, market: 'MTOTPR', land: 'MTOTLD', building: 'MIMPRV',
+    number: 'PARCEL_IDF', line: { columns: ['MHSE_', 'MSTRT'], of: (row) => (Number(row.MHSE_) > 0 && !/^UNASSIGNED/i.test(row.MSTRT || '') ? `${Number(row.MHSE_)} ${row.MSTRT ?? ''}` : '') }, market: 'MTOTPR', land: 'MTOTLD', building: 'MIMPRV', year: 'MYRBLT', acres: 'MACRE_',
     // Virginia's classes: 1 and 2 homes, 3 several homes, 4 business, 5 and 6 farms, 7 what isn't taxed.
     kind: { columns: ['MLUSE', 'MIMPRV'], of: (row) => {
       const [letter] = String(row.MLUSE ?? '');
