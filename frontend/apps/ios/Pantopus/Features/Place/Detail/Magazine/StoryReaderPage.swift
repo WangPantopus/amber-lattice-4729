@@ -117,11 +117,11 @@ struct StoryReaderPage: View {
         if let hero = reader.hero {
             StoryHeroView(
                 hero: hero,
-                compact: false,
                 ink: StoryHeroInk.paper(style.paper),
                 headline: story.headline,
                 fallback: story.pictureFallback,
-                onOpenLink: onOpenLink
+                onOpenLink: onOpenLink,
+                expandedMap: Binding { reader.expandedMap } set: { reader.expandedMap = $0 }
             )
             .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { heroFrame.rect = $0 }
             .id("hero")

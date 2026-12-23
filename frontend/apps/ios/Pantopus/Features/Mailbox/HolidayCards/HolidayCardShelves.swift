@@ -126,6 +126,8 @@ struct HolidayCardShelves: View {
     @State private var bleed = HolidayCardShelfBleed()
     /// The shelves that have come within two screens of view: their pictures load (and stay).
     @State private var near: Set<String> = []
+    /// These shelves stand where they opened, so where they are scrolled to counts (`shelfAtTop`).
+    @State private var stands = false
     @Environment(\.colorScheme) private var scheme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     /// A page across an iPad window: uniform frames from the page's margins (`HolidayCardShelfSizes(padColumn:)`).
@@ -138,6 +140,8 @@ struct HolidayCardShelves: View {
 
     /// A row shows its collection's first 10 cards.
     static let rowLength = 10
+    /// Under the page's top edge: the shelf across this line is the one being looked at.
+    private static let topEdge: CGFloat = 60
 
     var body: some View {
         let collections = cards.pickableCollections
@@ -166,6 +170,17 @@ struct HolidayCardShelves: View {
                     } action: { isNear in
                         if isNear { near.insert(collection.id) }
                     }
+                    .onGeometryChange(for: Bool.self) { proxy in
+                        let frame = proxy.frame(in: .scrollView)
+                        return frame.minY <= Self.topEdge && frame.maxY > Self.topEdge
+                    } action: { isAtTop in
+                        guard stands else { return }
+                        if isAtTop {
+                            viewModel.shelfAtTop = collection.id
+                        } else if viewModel.shelfAtTop == collection.id {
+                            viewModel.shelfAtTop = nil
+                        }
+                    }
             }
         }
         // The rows run out to the screen's edges, beyond the flow's column.
@@ -183,11 +198,15 @@ struct HolidayCardShelves: View {
         } action: { bleed = $0 }
         // Back from step 3, or opened with a card chosen: at the shelf that holds it.
         .onAppear {
-            guard viewModel.shelvesStart else { return }
+            guard viewModel.shelvesStart else { return standAgain() }
             viewModel.shelvesStart = false
             if let id = viewModel.designId, let shelf = cards.collection(holding: id) {
                 viewModel.shelfJump = HolidayCardShelfJump(collection: shelf.id, animated: false)
             }
+        }
+        .task {
+            try? await Task.sleep(for: .milliseconds(500))
+            stands = true
         }
         // The large cards' small pictures, and each of the first two shelves' first cards, before they show; the
         // rest load as their rows come near.
@@ -212,6 +231,12 @@ struct HolidayCardShelves: View {
                 if viewModel.largeDesign == nil { viewModel.rackZoomSource = nil }
             }
         }
+    }
+
+    /// The Mail tab draws its page anew when an iPad or the open Duo turns: at the shelf that was looked at.
+    private func standAgain() {
+        guard WideLayout.mayBeBigScreen, !stands, let shelf = viewModel.shelfAtTop else { return }
+        viewModel.shelfJump = HolidayCardShelfJump(collection: shelf, animated: false)
     }
 
     // MARK: One from each collection

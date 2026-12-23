@@ -153,6 +153,13 @@ final class HolidayCardFlowViewModel {
         }
     }
 
+    /// The pad for signing beside FROM is up (plan 8.2), and what is drawn on it so far; the "Help me write it" sheet is up.
+    /// Kept here: the Mail tab draws its page anew when an iPad or the open Duo turns, and they stay open.
+    var isSigning = false
+    @ObservationIgnored var signingStrokes: [[CGPoint]]?
+    var getsNoteHelp = false
+    /// The photo card's studio, while its page is drawn anew under it.
+    @ObservationIgnored var photoStudioWork: CardPhotoStudioWork?
     /// The card rack over Pick a card (plan Part 5): the picture it opened at, nil when it's closed.
     var largeDesign: HolidayCardDesign?
     /// Where each of the card shelves' rows was scrolled to (its first card in view), while Pick a card shows.
@@ -163,6 +170,8 @@ final class HolidayCardFlowViewModel {
     /// Pick a card has just opened: the card shelves go to the chosen card's shelf as they first show (card shelves B6),
     /// not again after the card rack or a collection's page.
     @ObservationIgnored var shelvesStart = true
+    /// The shelf at the top of the page now, nil over the first: where shelves drawn anew open again.
+    @ObservationIgnored var shelfAtTop: String?
     /// The collection whose page lies over the card shelves (card shelves B4); nil on the shelves.
     var shelfPage: String?
     /// The card on the card shelves the card rack grows out of (card shelves B8); nil opens it as before.
