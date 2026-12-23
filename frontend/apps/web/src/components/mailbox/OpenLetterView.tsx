@@ -694,12 +694,12 @@ function GuestKeepSheet({
     },
     'send-back': {
       title: `Send ${first} a Christmas card`,
-      intro: `Save ${first}’s card to your free Pantopus mailbox — your first 7 cards are free.`,
+      intro: `Save ${first}’s card to your free Pantopus mailbox, then send one of your own. By link it’s always free.`,
       cta: 'Save & send a card',
     },
     save: {
       title: 'Save to your mailbox',
-      intro: `Keep ${first}’s card on your Mantel, write back anytime, or send up to 7 free cards.`,
+      intro: `Keep ${first}’s card on your Mantel, write back anytime, or send a card of your own, free by link.`,
       cta: 'Save to my mailbox',
     },
   };

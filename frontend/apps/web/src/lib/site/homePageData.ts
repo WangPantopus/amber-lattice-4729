@@ -5,9 +5,9 @@
 //
 // - fees: the server's own sentences about what a business pays (businessFees.ts); null when unread, and a page then
 //   says FEES_UNREAD. Never a percentage typed into a page.
-// - cardsCatalogDisplay and freeCardsCount: from the public card list the /cards pages draw
-//   (GET /api/mailbox/cards/designs), kept an hour like the page. While it can't be read (cards off, or the server
-//   down) the fallbacks are what the page said before: "more than a hundred cards" and the first seven free.
+// - cardsCatalogDisplay: from the public card list the /cards pages draw (GET /api/mailbox/cards/designs), kept an hour
+//   like the page. While it can't be read (cards off, or the server down) the fallback is what the page said before:
+//   "more than a hundred cards".
 // - The other stats have no server read yet; each names where it comes from, and changing one changes every section.
 
 import { getSeasonalSpotlight, type SeasonalSpotlight } from '@/app/_components/seasonalSpotlight';
@@ -28,8 +28,6 @@ export interface HomePageData {
     homeFactsMax: number;
     /** Cards in the catalog, rounded down, e.g. "100+". */
     cardsCatalogDisplay: string;
-    /** Cards an account sends free before a stamp. */
-    freeCardsCount: number;
     /** When the mail comes, every morning in the mailbox's own time zone. */
     mailDeliveryTime: string;
   };
@@ -46,8 +44,6 @@ const BUSINESSES_DISPLAY = '30.9M+';
 const REGISTRIES_COUNT = 50;
 /** "Up to 86 facts about one home, from the county's own record" (the Place page). */
 const HOME_FACTS_MAX = 86;
-/** backend/services/mailStamps.js FREE_CARDS, for when the card list can't be read. */
-const FREE_CARDS = 7;
 /** What the page said before the card list was read: "more than a hundred cards". */
 const CARDS_CATALOG_FALLBACK = '100+';
 /** The morning mail (backend/services/mailDelivery.js). */
@@ -85,7 +81,6 @@ export async function getHomePageData(now: Date = new Date()): Promise<HomePageD
     fetchBizJson<PublicCardDesigns>('/api/mailbox/cards/designs', 3600),
   ]);
   const count = cardsInCatalog(cards.data);
-  const free = cards.data?.free_cards;
   const spotlight = getSeasonalSpotlight(now);
   return {
     fees,
@@ -94,7 +89,6 @@ export async function getHomePageData(now: Date = new Date()): Promise<HomePageD
       registriesCount: REGISTRIES_COUNT,
       homeFactsMax: HOME_FACTS_MAX,
       cardsCatalogDisplay: count ? catalogDisplay(count) : CARDS_CATALOG_FALLBACK,
-      freeCardsCount: typeof free === 'number' && free > 0 ? free : FREE_CARDS,
       mailDeliveryTime: MAIL_DELIVERY_TIME,
     },
     spotlight,

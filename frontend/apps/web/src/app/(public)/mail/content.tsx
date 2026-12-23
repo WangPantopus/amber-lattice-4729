@@ -41,7 +41,7 @@ function ChristmasCards() {
         </ul>
         <div>
           <Link className={styles.btnRed} href="/cards">
-            Send a card · your first 7 are free
+            Send a card · free by link
           </Link>
         </div>
       </div>
@@ -67,7 +67,7 @@ export const MAIL: PillarContent = {
     { value: '7:00 a.m.', label: 'mail arrives once a morning, in your own time zone' },
     { value: 'Three drawers', label: 'for you, your home and your business' },
     { value: 'Read for you', label: 'a short summary and the key facts of each letter' },
-    { value: 'First 7 free', label: 'Christmas cards, sealed until Christmas morning' },
+    { value: 'Free by link', label: 'Christmas cards, sealed until Christmas morning' },
   ],
   clip: { name: 'mail', label: 'The Mail tab: a Christmas card is written and sealed, then the morning mail arrives', caption: 'Mail · stamped, sealed, on time' },
   can: {

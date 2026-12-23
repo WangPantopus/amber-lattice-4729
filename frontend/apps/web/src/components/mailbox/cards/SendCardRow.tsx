@@ -31,10 +31,10 @@ function fanOf(data: HolidayCards): string[] {
   return [...picks, ...thanks.designs.map((d) => d.id)].filter((id, i, all) => all.indexOf(id) === i).slice(0, 3);
 }
 
-/** With digital stamps on: what's left to send with. */
-function stampsLine(stamps: HolidayCards['stamps']): string {
+/** With digital stamps on: what's left to send with, or with none, what still goes (a card by link, `link_free`). */
+function stampsLine(stamps: HolidayCards['stamps'], linkFree = false): string {
   if (!stamps) return 'Pick a picture and write a note.';
-  if (stamps.available === 0) return 'You’re out of stamps. Get a stamp book to send more.';
+  if (stamps.available === 0) return linkFree ? 'You’re out of stamps. A card by link is still free.' : 'You’re out of stamps. Get a stamp book to send more.';
   if (stamps.free_remaining > 0 && stamps.paid_remaining <= 0) {
     return `Pick a picture and write a note. ${stamps.free_remaining} free ${stamps.free_remaining === 1 ? 'card' : 'cards'} left.`;
   }
@@ -92,7 +92,7 @@ function StampsRow({ sheet }: { sheet: CardSheetList }) {
 function CardRow({ data }: { data: HolidayCards }) {
   const today = data.today && data.today.status !== 'withdrawn' ? data.today : null;
 
-  let line = data.postage_enabled ? stampsLine(data.stamps) : 'Pick a picture and write a note. One card a day.';
+  let line = data.postage_enabled ? stampsLine(data.stamps, data.link_free) : 'Pick a picture and write a note. One card a day.';
   if (today) {
     if (today.by_email) line = today.status === 'claimed' ? 'They joined Pantopus and have it.' : 'Waiting for them to open the email.';
     else if (today.status === 'delivered') line = 'In their mailbox now.';

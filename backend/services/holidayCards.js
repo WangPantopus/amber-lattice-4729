@@ -1299,6 +1299,8 @@ function sentSummary(mail, now = new Date()) {
     by_email: byEmail,
     // By link it also counts as by email (older apps read it that way); newer apps say it in link words.
     ...(card.by_link ? { by_link: true } : {}),
+    // It took no digital stamp (a card by link, routes/mailbox goesFreeByLink), so none comes back with it.
+    ...(card.free_link ? { no_stamp: true } : {}),
     // By email, set to go at 7 a.m. or on Christmas morning: when (older apps read it as waiting for them).
     ...(emailSendAt(mail) ? { email_send_at: emailSendAt(mail) } : {}),
     arrival: card.arrival || null,
@@ -1411,6 +1413,8 @@ function sentPiece(mail, { toName, toHousehold = false, senderName, zone, travel
     to_household: Boolean(toHousehold),
     by_email: byEmail,
     ...(card.by_link ? { by_link: true } : {}),
+    // It took no digital stamp, as in sentSummary.
+    ...(card.free_link ? { no_stamp: true } : {}),
     ...(trouble ? { email_status: trouble, email_to: mail.escrow_recipient_contact || null } : {}),
     // Set to go at 7 a.m. or on Christmas morning, by the sender's clock: when. Older apps read it as waiting for them.
     ...(isHolidayCard && status === 'email_waiting' && emailSendAt(mail) ? { email_send_at: emailSendAt(mail) } : {}),

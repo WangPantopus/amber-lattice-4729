@@ -12,7 +12,8 @@ export function takeBackMessage(error: MailboxApiError | null): string {
  * "Take your card back?": asked before a card is taken back, from the card flow (on its way, today's card) and from
  * Sent. With digital stamps on (`postage`) the card's stamp comes back. Otherwise taking back today's card frees the
  * day; an older one doesn't, so it doesn't say so. `notEmailed`: a card by email whose email hasn't gone out (set for
- * your 7 a.m. or Christmas morning, or it didn't go), so its link was never sent.
+ * your 7 a.m. or Christmas morning, or it didn't go), so its link was never sent. `noStamp`: it took no stamp (a card by
+ * link, SentHolidayCard `no_stamp`), so none comes back and the day was never its.
  */
 export function askTakeBack({
   byEmail,
@@ -20,12 +21,14 @@ export function askTakeBack({
   sentToday,
   postage = false,
   notEmailed = false,
+  noStamp = false,
 }: {
   byEmail: boolean;
   byLink?: boolean;
   sentToday: boolean;
   postage?: boolean;
   notEmailed?: boolean;
+  noStamp?: boolean;
 }): Promise<boolean> {
   const what = byLink
     ? 'Your link will say you took it back.'
@@ -36,7 +39,7 @@ export function askTakeBack({
         : 'It won’t go out with the morning mail.';
   return confirmStore.open({
     title: 'Take your card back?',
-    description: postage ? `${what} Its stamp comes back to you.` : sentToday ? `${what} You can send a card again today.` : what,
+    description: noStamp ? what : postage ? `${what} Its stamp comes back to you.` : sentToday ? `${what} You can send a card again today.` : what,
     confirmLabel: 'Take it back',
   });
 }

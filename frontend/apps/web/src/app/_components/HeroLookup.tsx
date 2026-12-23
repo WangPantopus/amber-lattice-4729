@@ -464,7 +464,7 @@ export default function HeroLookup({ stats, spotlight, cardStamps = [], founding
                   </Link>
                 </div>
                 <p className={styles.doorNote}>
-                  {stats.cardsCatalogDisplay} cards. They open on a real table in any browser, with no account. Your first {stats.freeCardsCount} are free.
+                  {stats.cardsCatalogDisplay} cards, free to send by link. They open on a real table in any browser, with no account.
                 </p>
               </div>
             )}
