@@ -233,10 +233,12 @@ fun SendCardScreen(
                 onBack = back,
                 order = stepOrder(season?.improved == true),
             )
-            // On the shelves the stamps left sit on the "To" line instead.
+            // On the shelves the stamps left sit on the "To" line instead. Neither shows over a card by link, which takes none.
+            val stampsLeft = stamps?.balance?.takeUnless { season?.hidesStamps(form) == true }
             if (!shelves) {
                 StampChip(
-                    stamps?.balance,
+                    stampsLeft,
+                    linkFree = season?.linkFree == true,
                     onOpen = getStamps,
                     modifier = Modifier.padding(horizontal = Spacing.s4, vertical = Spacing.s1),
                 )
@@ -259,7 +261,7 @@ fun SendCardScreen(
                         chosen = form.design,
                         to = form.to,
                         backNote = form.backNote(season.postageEnabled).takeIf { season.improved },
-                        stamps = stamps?.balance,
+                        stamps = stampsLeft,
                         onStamps = getStamps,
                         open = openCollection,
                         onOpen = { openCollection = it },
@@ -328,7 +330,8 @@ fun SendCardScreen(
                         form = form,
                         onSend = { sealing = true },
                         byLink = form.to is CardRecipient.Link,
-                        stamps = stamps?.balance,
+                        // A card by link takes no stamp, so nothing asks for one.
+                        stamps = stamps?.balance?.takeUnless { season?.goesFree(form) == true },
                         onGetStamps = getStamps,
                         ground = lookGround,
                         modifier = pinned,
@@ -337,7 +340,7 @@ fun SendCardScreen(
                     SealFooter(
                         to = sealTo,
                         form = form,
-                        stamps = stamps?.balance,
+                        stamps = stamps?.balance?.takeUnless { season?.goesFree(form) == true },
                         sealingNow = sealFromStep4,
                         onSend = viewModel::send,
                         onSealNow = {
@@ -441,6 +444,7 @@ fun SendCardScreen(
                 },
                 short = stampShort,
                 forMedia = stampsForMedia,
+                mediaLine = season?.linkMediaLine(form.to, needsBought = true) ?: MEDIA_NEEDS_BOUGHT_STAMP,
             )
         }
         listTakeBack?.let { card ->
@@ -456,10 +460,13 @@ fun SendCardScreen(
             )
         }
         if (confirmTakeBack) {
+            // By link it took no stamp: none comes back, and it was never the day's card.
+            val noStamp = (form.sent ?: season?.todaysCard)?.noStamp == true
             TakeBackDialog(
                 byEmail = (form.sent ?: season?.todaysCard)?.byEmail == true,
                 byLink = (form.sent ?: season?.todaysCard)?.byLink == true,
-                postage = season?.postageEnabled == true,
+                postage = season?.postageEnabled == true && !noStamp,
+                freesToday = !noStamp,
                 notEmailedYet = (form.sent ?: season?.todaysCard)?.emailSendAt != null,
                 onTakeBack = {
                     confirmTakeBack = false
@@ -524,11 +531,18 @@ private fun AnotherCardButtons(
 /** "Send this card to someone else" (plan Part 6). */
 internal const val SEND_THIS_CARD_AGAIN = "Send this card to someone else"
 
-/** Another card can go now (plan Part 6): a stamp left with digital stamps on, else today's card not used yet. */
+/**
+ * Another card can go now (plan Part 6): a stamp left with digital stamps on (or by link, with none), else today's card
+ * not used yet.
+ */
 internal fun HolidayCardsResponse?.canSendAnother(stamps: StampBalance?): Boolean {
     val season = this ?: return false
     if (!season.sendsNow) return false
-    return if (season.postageEnabled) (stamps?.available ?: season.stamps?.available ?: 0) > 0 else season.todaysCard == null
+    return if (season.postageEnabled) {
+        season.linkFree || (stamps?.available ?: season.stamps?.available ?: 0) > 0
+    } else {
+        season.todaysCard == null
+    }
 }
 
 /** What Look it over lies on under its pinned button: the card's cloth at the table, else the desk. */
@@ -645,6 +659,7 @@ private fun Steps(
                     improved = cards.improved,
                     cardName = cards.thankYouName(form.design) ?: CHRISTMAS_CARD,
                     joinReward = cards.showsJoinReward(),
+                    linkFree = cards.linkFree,
                 )
             }
         }
@@ -725,6 +740,7 @@ private fun Steps(
                                 design = form.design,
                                 modifier = Modifier.padding(top = 10.dp),
                                 media = cards.mediaSpendsBoughtStamp(form),
+                                free = cards.goesFree(form),
                             )
                         }
                     }
@@ -1034,10 +1050,10 @@ internal fun SentCardSection(
             }
         }
         Text(
-            if (cards.postageEnabled) {
-                "One digital stamp per card. Receiving and replies are free."
-            } else {
-                "One card a day. You can send another tomorrow."
+            when {
+                card.noStamp -> "Cards by link are always free. So are receiving and replying."
+                cards.postageEnabled -> "One digital stamp per card. Receiving and replies are free."
+                else -> "One card a day. You can send another tomorrow."
             },
             fontSize = 13.sp,
             lineHeight = 18.sp,
@@ -1186,15 +1202,16 @@ internal fun HolidayCardsResponse.photoCardDesign(): HolidayCardDesign? = photoC
 /**
  * What Write on the back can do with a photo (memories plan step 4): only with the key on, when `GET /cards` says photos
  * can be added now, and for one card to one person (a list goes without: one photo, one card). None when no bought
- * stamp is left and none can be bought (`media.bought_stamp` "unavailable"). A photo already added stays shown so it can
- * be removed.
+ * stamp is left and none can be bought (`media.bought_stamp` "unavailable"), unless the card may go by link, where a photo
+ * needs none. A photo already added stays shown so it can be removed.
  */
 private fun photoCalls(
     cards: HolidayCardsResponse,
     form: SendCardForm,
     viewModel: SendCardViewModel,
 ): CardPhotoCalls? {
-    val canAdd = LaunchFeatures.holidayCardMemories && cards.media?.photo?.usable == true && cards.mediaCanGo(form)
+    val canGo = cards.mediaCanGo(form) || cards.photoGoesFree(form)
+    val canAdd = LaunchFeatures.holidayCardMemories && cards.media?.photo?.usable == true && canGo
     if (!canAdd && form.photo == null) return null
     val drafts = viewModel.drafts
     return CardPhotoCalls(drafts::addPhoto, drafts::retryPhoto, drafts::removePhoto, drafts::onPhotoAlt, drafts::toggleMotion)

@@ -127,6 +127,8 @@ internal fun StampChip(
     balance: StampBalance?,
     onOpen: () -> Unit,
     modifier: Modifier = Modifier,
+    /** A card by link needs none (`link_free`). */
+    linkFree: Boolean = false,
 ) {
     val have = balance ?: return
     val shape = RoundedCornerShape(Radii.lg)
@@ -154,7 +156,8 @@ internal fun StampChip(
                 color = PantopusColors.cardTextStrong,
             )
             Text(
-                "${plural(have.paidRemaining.coerceAtLeast(0), "paid stamp")} · 1 stamp = 1 card",
+                "${plural(have.paidRemaining.coerceAtLeast(0), "paid stamp")} · " +
+                    if (linkFree) "a link needs none" else "1 stamp = 1 card",
                 fontSize = 12.5.sp,
                 lineHeight = 17.sp,
                 color = PantopusColors.cardTextQuiet,
@@ -193,10 +196,15 @@ internal fun StampPostageLine(
     media: Boolean = false,
     /** Of [count] cards on a list, those whose photo or greeting spends a bought stamp; 0 without one. */
     mediaCards: Int = 0,
+    /** A card by link with no greeting on it: it takes no stamp, whatever is left (`link_free`). */
+    free: Boolean = false,
 ) {
-    val have = balance ?: return
+    val have = balance?.takeUnless { free }
+    if (have == null && !free) return
     val boughtForMedia = minOf(count, maxOf(0, mediaCards))
-    val out = have.available < count || ((media || mediaCards > 0) && have.paidRemaining < maxOf(1, boughtForMedia))
+    val out =
+        have != null &&
+            (have.available < count || ((media || mediaCards > 0) && have.paidRemaining < maxOf(1, boughtForMedia)))
     val shape = RoundedCornerShape(Radii.lg)
     Row(
         modifier =
@@ -230,7 +238,11 @@ internal fun StampPostageLine(
                 color = PantopusColors.cardFooterInk,
             )
             Text(
-                if (count > 1) listPostageLine(have, count, boughtForMedia) else postageLine(have, media || mediaCards > 0),
+                when {
+                    have == null -> "$LINK_IS_FREE It takes no stamp."
+                    count > 1 -> listPostageLine(have, count, boughtForMedia)
+                    else -> postageLine(have, media || mediaCards > 0)
+                },
                 fontSize = 14.sp,
                 lineHeight = 19.sp,
                 color = if (out) PantopusColors.cardWax else PantopusColors.cardTextStrong,
@@ -392,8 +404,9 @@ internal fun StampBooksSheet(
     onDismiss: () -> Unit,
     /** Opened for a list whose cards need more stamps than are left. */
     short: StampShort? = null,
-    /** Opened for the card's photo or voice greeting, which need a bought stamp: the sheet says so first. */
+    /** Opened for the card's photo or voice greeting, which need a bought stamp: the sheet says so first ([mediaLine]). */
     forMedia: Boolean = false,
+    mediaLine: String = MEDIA_NEEDS_BOUGHT_STAMP,
 ) {
     val activity = LocalContext.current.activity()
     val balance = model.balance
@@ -426,7 +439,7 @@ internal fun StampBooksSheet(
                         modifier = Modifier.semantics { heading() },
                     )
                     Text(
-                        StampBookWords.line(thanks),
+                        listOfNotNull(StampBookWords.line(thanks), LINK_IS_FREE.takeIf { cards?.linkFree == true }).joinToString(" "),
                         fontSize = 15.sp,
                         lineHeight = 21.sp,
                         color = PantopusColors.cardTextQuiet,
@@ -453,7 +466,7 @@ internal fun StampBooksSheet(
             }
             if (forMedia) {
                 Text(
-                    MEDIA_NEEDS_BOUGHT_STAMP,
+                    mediaLine,
                     fontSize = 15.sp,
                     lineHeight = 20.sp,
                     fontWeight = FontWeight.SemiBold,
