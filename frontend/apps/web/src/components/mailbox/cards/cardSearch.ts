@@ -56,6 +56,11 @@ export function backOn(day: string, lead = 14): Date {
 }
 /** The month of that: "November". */
 export const backIn = (day: string, lead?: number): string => backOn(day, lead).toLocaleDateString('en-US', { month: 'long' });
+/** For one that can't be sent now: "Back in November"; '' for one without a day. */
+export function backWords(kind: Pick<SheetKind, 'days' | 'lead'>, today: string): string {
+  const next = nextDay(kind, today);
+  return next ? `Back in ${backIn(next.day, kind.lead)}` : '';
+}
 
 /** Letters alone: "Mother’s Day" and "mothers day" are one, "b-day" is "bday", and "quinceañera" is "quinceanera". */
 const plain = (text: string) => text.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/['’‘]/g, '').replace(/(^|[^a-z])([a-z])-(?=[a-z])/g, '$1$2').replace(/[^a-z0-9]+/g, ' ').trim();

@@ -10,14 +10,14 @@ December 23, 2026. The founder asked that anyone who comes for one card gets str
 - **Coming up** shows at most three days that are near, as real cards, soonest first. Each day has its own lead: Christmas 45 days, Valentine's 30, New Year 14. A day stays until it's over. With nothing near, the row isn't drawn.
 - **Any day** has two real cards in every season: Birthday, and **Your own picture**, which opens the card for any occasion on an empty frame with "Choose your photo".
 - **A real card** opens its page on the picture that was tapped, and lies down on the table there. "Picture made with AI" stands under one that was.
-- **More cards** has a stamp for every occasion that isn't a real card above. From twenty occasions on, the stamps stand in groups instead: Any day, With care, Big moments, Days of the year. There a stamp never leaves its place, and Coming up holds copies.
+- **More cards** has a stamp for every occasion that isn't a real card above. From twenty occasions on, the stamps stand in groups instead: Any day, With care, Big moments, Days of the year. There Coming up holds copies.
 - **Something else,** the pencil stamp, takes the sender's own words ([a card for any occasion](../any-day-cards-2026-12-22/README.md)).
 
 **Occasions with no card of their own yet.** The search knows all forty from the start. "Graduation" offers the card for any occasion with "Happy graduation" written under the picture, which the sender can change. So nobody's search ends with nothing.
 
 **A hard day.** Someone who types that a person died is never offered those words on a stamp, and the name they typed isn't put on the envelope, since it may be the one who died. They get a page with a quiet picture and quiet words around it. Quiet occasions are never in Coming up.
 
-**Between seasons** a stamp keeps its place and its page keeps its address. `/cards/new-year` in February says "Put away until December", offers a reminder for the person's own calendar, and leads to a card for any day. For the few days a late card can still be sent, the stamp says "Until Jan 10".
+**When a day is over** its cards come down (the founder, December 23, 2026: "we take Christmas cards down after 12/31"): no stamp on the sheet until they can be sent again. The box still finds them ("Back in November"), and their page keeps its address. `/cards/new-year` in February says "Put away until December", offers a reminder for the person's own calendar, and leads to a card for any day. For the few days a late card can still be sent, the stamp says "Until Jan 10".
 
 **Christmas has a page of its own,** `/cards/christmas`, with everything `/cards` had: the collections, the sample card, what sending costs. The extra thank-you cards are under the maker on `/cards/thank-you`.
 
@@ -43,7 +43,7 @@ December 23, 2026. The founder asked that anyone who comes for one card gets str
 - With large type the stamps stand three or two across instead of four.
 - **On an iPad** the sheet and a card's page fill the window, as the Christmas cards do; on the open Duo they take their half beside Mail. What is typed and a card half made stay when the device is turned or folded.
 
-The menu's row and the + button are unchanged; both need the founder's yes.
+**"Send a card" is under +** too (the founder, December 23, 2026), on all three apps: a tile of "Create or ask" on Today, a row of the new Pulse's own +. It opens the sheet. The menu's row stays the Christmas cards', and goes when they do.
 
 ## How it works
 
@@ -67,8 +67,7 @@ The menu's row and the + button are unchanged; both need the founder's yes.
 - **Cards you made here,** at the end of the sheet, brings back the links. Only that phone has them. They go when the account signs out or is deleted: the cards keep working, but can't be taken back any more, and the question before signing out says so. Android's web view has one storage for the whole app, so a page that still finds another account's cards there clears them first.
 - **The website's own `/cards` links** go on to the browser, though Android hands the app every pantopus.com link: one can carry its sender's words and invite.
 
-The code is in `ui/screens/mailbox/cards/sheet`. `CardSheetSearch.kt` and `CardSheetDays.kt` are `cardSearch.ts` in Kotlin, and the iPhone has them in Swift: **a change to one is a change to all three.** `CardPage.kt` is a card's page, `CardPageScript.kt` what it is told (`<html data-app="android">` puts away the website's own links out), and `/cards/made` the page behind "Cards you made here". The menu's row and the + button are unchanged; both need the founder's yes.
-
+The code is in `ui/screens/mailbox/cards/sheet`. `CardSheetSearch.kt` and `CardSheetDays.kt` are `cardSearch.ts` in Kotlin, and the iPhone has them in Swift: **a change to one is a change to all three.** `CardPage.kt` is a card's page, `CardPageScript.kt` what it is told (`<html data-app="android">` puts away the website's own links out), and `/cards/made` the page behind "Cards you made here".
 ## Privacy
 
 What someone types in the box is matched on their own device, on the website and in the apps. The words aren't sent, logged, counted or put in an address.

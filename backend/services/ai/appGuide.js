@@ -330,7 +330,7 @@ function sideMenu({ openGigs }) {
 /** The cards on the sheet (services/cardSheet), by the names on their stamps. */
 function cardsForAnyDay({ links }) {
   const names = openCards().filter((card) => card.kind !== 'any_occasion').map((card) => card.name).join(', ');
-  return `- Cards for any day (${names}, or one for any other occasion in their own words, such as a graduation, good luck or a sympathy card): they write it on its own page, seal it by hand and get a link to send themselves. Pantopus contacts nobody. It is free, neither person needs an account, it can be printed at home, and some can stay sealed until the day.${links ? ' Open the right one with occasion_card, or all_cards when no one card fits.' : ''} You can\'t write or send one for them. When someone has died, offer it plainly and suggest no words unless they ask.`;
+  return `- Cards for any day (${names}, or one for any other occasion in their own words, such as a graduation or good luck): "Send a card" under the + on Today and Pulse, and four of them in Mail with "See all". They write it on its own page, seal it by hand and get a link to send themselves. Pantopus contacts nobody. It is free, neither person needs an account, it can be printed at home, and some can stay sealed until the day.${links ? ' Open the right one with occasion_card, or all_cards when no one card fits.' : ''} You can\'t write or send one for them. When someone has died, offer it plainly and suggest no words unless they ask.`;
 }
 
 const POST_KINDS = 'Post kinds: questions (asks), recommendations, events, lost and found, heads-ups, deals, local updates, local wins and visitor guides';
