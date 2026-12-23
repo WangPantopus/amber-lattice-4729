@@ -67,7 +67,7 @@ async function countyPages(): Promise<string[]> {
   }
 }
 
-// Every Christmas card's page and, with the shelves on, each collection's page: from the one answer /cards itself
+// Every Christmas card's page, the page of all of them and, with the shelves on, each collection's: from the one answer /cards itself
 // reads (cached a minute), never a call per card. The backend answers 404 while Christmas cards are off.
 // A card's entry names its picture too, so the card can be found in a picture search.
 async function cardPages(): Promise<{ paths: string[]; pictures: Map<string, string> }> {
@@ -83,7 +83,7 @@ async function cardPages(): Promise<{ paths: string[]; pictures: Map<string, str
   // Another day's cards (New Year's) are made on one page, there while they can be sent.
   const occasions = launchFeatures.cardTable ? openOccasions(data) : [];
   return {
-    paths: [...occasions.map((o) => `/cards/${o.slug}`), ...cards.map((d) => `/cards/${d.slug}`), ...collections],
+    paths: ['/cards/christmas', ...occasions.map((o) => `/cards/${o.slug}`), ...cards.map((d) => `/cards/${d.slug}`), ...collections],
     pictures: new Map([
       ...occasions.map((o): [string, string] => [`/cards/${o.slug}`, `${SITE_URL}/holiday-cards/${o.designs[0].id}.jpg`]),
       ...cards.map((d): [string, string] => [`/cards/${d.slug}`, `${SITE_URL}/holiday-cards/${d.id}.jpg`]),

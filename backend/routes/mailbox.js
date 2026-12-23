@@ -42,6 +42,7 @@ const { maskContact } = require('../jobs/mailEscrowExpiry');
 // Christmas cards (launch key holiday_cards): the season's pictures, arrivals and the sealed note.
 const holidayCards = require('../services/holidayCards');
 const cardOccasions = require('../services/cardOccasions');
+const cardSheet = require('../services/cardSheet');
 // The travelling card (launch key card_travel): towns, journeys and pass-ons.
 const cardTravel = require('../services/cardTravel');
 const cardEmail = require('../services/cardEmail');
@@ -2653,6 +2654,9 @@ router.get('/cards/designs', (req, res) => {
     // Cards for other days (services/cardOccasions), each a page of its own (/cards/<slug>): its pictures, words and
     // days, and whether it can be sent now by Pacific time. Absent while they are off.
     ...(occasions.length ? { occasions } : {}),
+    // "What's it for?", the page every card starts from (services/cardSheet): every occasion's stamp, name, place and days,
+    // and what people type for it. Absent while those cards are off: Christmas is then all there is.
+    ...(occasions.length ? { sheet: cardSheet.cardSheet(mailDelivery.FALLBACK_TIME_ZONE) } : {}),
   });
 });
 

@@ -7,7 +7,7 @@
 //   public/holiday-cards/table/stamp-<name>.webp  the stamp on its envelope, on the paper every other stamp has
 //   public/holiday-cards/table/postmark-any.webp  the postmark without "CHRISTMAS"
 //   public/holiday-cards/table/blush-env-*.webp   a valentine's envelope, from the cream one
-//   public/holiday-cards/share/<name>-link.jpg    1200 × 630: what a message shows of the page, or of a card's link
+//   public/holiday-cards/share/<name>-link.jpg    1200 × 630: what a message shows of the page, or of a card's link; `cards`: of /cards
 //   public/holiday-cards/day/*.svg                the parts of the page a reader opens one on (DayScenes): cake, door, kiss
 //
 //   node frontend/apps/web/scripts/draw-occasion-art.mjs [--only birthday,thanks] [--out <folder>]
@@ -67,6 +67,10 @@ const STAMPS = {
   heart: { word: 'VALENTINE', bar: '#7c1d33', ink: '#ffe3dc', art: `${ground('#b5384f')}
     ${heart(18, 19.4, 1.24, '#ffd9cf')}${heartHalf(18, 19.4, 1.24, '#f6b9ae')}${heart(18, 19.1, 0.76, '#b5384f')}${heart(18, 18.9, 0.39, '#ffd9cf')}
     ${heart(4.6, 7.4, 0.17, '#e98f8c')}${heart(31.2, 6.6, 0.2, '#e98f8c')}${heart(5, 33.2, 0.2, '#e98f8c')}${heart(30.8, 33.8, 0.17, '#e98f8c')}` },
+  // Christmas cards wear "PANTOPUS POST" stamps; this one is theirs on the sheet of every occasion (/cards).
+  christmas: { word: 'CHRISTMAS', bar: '#0a3d5c', ink: '#eaf3f8', art: `${ground('#0f5678')}<path d="M0 40V33.6Q18 28.6 36 33.6V40Z" fill="#0b4766"/><circle cx="26.4" cy="8.8" r="3.2" fill="#f6d783"/>
+    ${[[5, 5.4], [11.6, 3.4], [31.6, 16.6], [4.2, 15.8], [30.6, 25.4], [6.4, 25.6], [19.4, 4.4]].map(([x, y]) => `<circle cx="${x}" cy="${y}" r=".42" fill="#dcebf3"/>`).join('')}
+    <path d="M18 6.6L23.6 15.6H21.4L26.4 23.6H23.6L29 33.4H7L12.4 23.6H9.6L14.6 15.6H12.4Z" fill="#e8f1f5"/><path d="M18 6.6L23.6 15.6H21.4L26.4 23.6H23.6L29 33.4H18Z" fill="#bcd3df"/><path d="M16.6 33.4H19.4V36.6H16.6Z" fill="#7c5438"/>` },
   // For whatever has no stamp of its own: a pencil, and a line just begun.
   pencil: { word: 'FOR YOU', light: true, bar: '#2b3f63', ink: '#fdf3dc', art: `${ground('#f3e8cf')}
     <path d="M4 31C6.7 27.6 8.1 33.6 10.7 30.4C12.9 27.8 13.6 33 16 30.6" fill="none" stroke="#2b3f63" stroke-width="1" stroke-linecap="round"/><path d="M19.4 31H31.6" stroke="#cdbb94" stroke-width=".8" stroke-dasharray="1.6 1.45"/>
@@ -135,6 +139,7 @@ const DAY_PARTS = {
 };
 
 const OCCASIONS = [
+  { kind: 'christmas', stamp: 'christmas', fronts: [] },
   { kind: 'new_year', stamp: 'fireworks', fronts: [] },
   { kind: 'birthday', stamp: 'cake', fronts: ['birthday-01', 'birthday-02'], link: 'birthday' },
   { kind: 'thanks', stamp: 'jam', fronts: ['thanks-01', 'thanks-02'], link: 'thank-you' },
@@ -221,6 +226,17 @@ async function linkPicture({ stamp, link, envelope = 'cream-', fronts }) {
   await sharp(await shot(1200, 630, body)).jpeg({ quality: 84, mozjpeg: true }).toFile(join(PUB, `share/${link}-link.jpg`));
 }
 
+/** What a message shows of /cards: its question over six of its stamps, on the table the cards lie on. */
+async function sheetPicture() {
+  const stamps = [['stamp-cake', 60, 262, -5], ['stamp-jam', 244, 246, 3], ['stamp-christmas', 428, 264, -2], ['stamp-fireworks', 612, 246, 4], ['stamp-heart', 796, 262, -3], ['stamp-pencil', 980, 248, 5]];
+  const of = (name) => `data:image/webp;base64,${readFileSync(join(PUB, `table/${name}.webp`)).toString('base64')}`;
+  const body = `<div style="position:absolute;inset:0;background:url(${data('table-cloth.webp')}) center/cover,#2d3b59;background-blend-mode:multiply"></div><div style="position:absolute;inset:0;background:radial-gradient(120% 100% at 50% 40%,transparent 40%,rgba(6,3,4,.5))"></div>
+  <div style="position:absolute;left:0;right:0;top:72px;text-align:center;font:400 92px/1.1 ui-serif,'New York',Georgia,serif;color:#fbf1dc">What’s it for?</div>
+  ${stamps.map(([name, x, y, turn]) => `<img src="${of(name)}" style="position:absolute;left:${x}px;top:${y}px;width:164px;transform:rotate(${turn}deg)">`).join('')}
+  <div style="position:absolute;left:0;right:0;bottom:66px;text-align:center;font:400 34px/1.2 ui-serif,'New York',Georgia,serif;color:rgba(246,236,217,.92)">A card for any occasion, written by you</div>`;
+  await sharp(await shot(1200, 630, body)).jpeg({ quality: 84, mozjpeg: true }).toFile(join(PUB, 'share/cards-link.jpg'));
+}
+
 if (!only) await postmark();
 if (!only) {
   mkdirSync(join(PUB, 'day'), { recursive: true });
@@ -239,4 +255,5 @@ for (const occasion of OCCASIONS.filter(({ kind }) => !only || only.includes(kin
   if (occasion.link) await linkPicture(occasion);
   console.log(occasion.kind, 'drawn');
 }
+if (!only || only.includes('sheet')) await sheetPicture();
 await browser.close();

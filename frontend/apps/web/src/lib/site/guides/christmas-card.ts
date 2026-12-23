@@ -57,7 +57,7 @@ export const christmasCard: Guide = {
     {
       h2: 'Sending a card with Pantopus',
       blocks: [
-        { p: 'Pantopus’s [Christmas cards](/cards) come in collections from the great paintings of the Nativity to Christmas with Santa. Pick one, turn it over, write a few words in ink, sign it with your finger and seal it by hand. You get a short link to text or email yourself, so the card comes from you. Nobody needs an account or an app, and it opens in any browser.' },
+        { p: 'Pantopus’s [Christmas cards](/cards/christmas) come in collections from the great paintings of the Nativity to Christmas with Santa. Pick one, turn it over, write a few words in ink, sign it with your finger and seal it by hand. You get a short link to text or email yourself, so the card comes from you. Nobody needs an account or an app, and it opens in any browser.' },
         { p: 'With a free account you can also add your own photo or your voice, send to someone on Pantopus by name so it arrives with their 7 a.m. mail, keep a card sealed until Christmas morning, or send one card to a list of up to 20 people. An account’s first 7 cards are free. You can take any card back until someone saves it.' },
       ],
     },
@@ -75,11 +75,11 @@ export const christmasCard: Guide = {
   pantopus: {
     title: 'A Christmas card they open by hand',
     text: 'Pick a card, write a few words, sign it and seal it. It can stay sealed until 7 a.m. on Christmas morning.',
-    href: '/cards',
+    href: '/cards/christmas',
     label: 'Send a card',
   },
   related: [
-    { href: '/cards', label: 'Christmas cards' },
+    { href: '/cards/christmas', label: 'Christmas cards' },
     { href: '/mail', label: 'Mail' },
     { href: '/guides/how-to-plan-a-get-together', label: 'How to plan a get-together' },
     { href: '/social-network', label: 'A social network of real people' },

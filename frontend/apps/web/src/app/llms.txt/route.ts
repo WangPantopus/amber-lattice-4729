@@ -36,6 +36,7 @@ const SITE_PAGES: [string, string, string][] = [
   ['/businesses/explore', 'Find a business', 'Local businesses with a published page on Pantopus, by place and kind, with hours, services, prices and reviews. Never a home-based business’s street.'],
   ['/list-your-business', 'List your business', 'Make a free page for a business in about a minute.'],
   ['/cards', 'Cards to send', 'Birthday, thank-you, Valentine’s, New Year, “We’ve moved” and Christmas cards, and one for any other occasion in your own words. Pick one or use your own picture, write on its back, seal it by hand and get a link to send yourself. Free, with no account for the sender or the reader.'],
+  ['/cards/christmas', 'Christmas cards', 'Every Christmas card, in collections from the great paintings of the Nativity to Christmas with Santa. Sent until December 31; they can be looked at all year.'],
   ['/download', 'Get the app', 'Pantopus is free on the App Store for iPhone and on Google Play for Android, and works in a browser.'],
   ['/pricing', 'Pricing', 'What is free (the app, an account, looking up an address) and what costs money.'],
   ['/help', 'Help', 'Where to find an answer: your account, your home, each part of the app, and how to reach support.'],

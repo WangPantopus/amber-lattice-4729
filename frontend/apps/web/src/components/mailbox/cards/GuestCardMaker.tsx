@@ -60,7 +60,7 @@ const shareWords = (card: MadeCard) =>
 /** A new address as it's typed: up to five short lines (the server checks it again). */
 const ADDRESS_MAX = 240;
 
-export default function GuestCardMaker({ design, table, year, mailedOn, words, after, onPreview, begin = 0, occasion = null, beforeDay = false, own = null, ownWords = '', onDone }: {
+export default function GuestCardMaker({ design, table, year, mailedOn, words, after, onPreview, begin = 0, occasion = null, beforeDay = false, own = null, ownWords = '', onDone, openers }: {
   design: PublicDesign;
   /** The card as the table draws it (its cloth, strip and envelope). */
   table: TableCard;
@@ -82,6 +82,8 @@ export default function GuestCardMaker({ design, table, year, mailedOn, words, a
   own?: Pick<PhotoCardMade, 'file' | 'frame' | 'caption'> | null;
   /** What a card for any occasion is for, in their words (the page asks; `design` has them as its line). */
   ownWords?: string;
+  /** Beginnings for the note, in place of its occasion's own. */
+  openers?: string[];
   /** Its card is sealed and put away: the page starts clean too. */
   onDone?: () => void;
 }) {
@@ -324,7 +326,7 @@ export default function GuestCardMaker({ design, table, year, mailedOn, words, a
               <div className={styles.openers}>
                 <span id="guest-openers">Not sure how to start?</span>
                 <div role="group" aria-labelledby="guest-openers">
-                  {(day?.openers ?? (thanks ? THANKS_OPENERS : OPENERS)).map((opener) => (
+                  {(openers ?? day?.openers ?? (thanks ? THANKS_OPENERS : OPENERS)).map((opener) => (
                     <button key={opener} type="button" className={styles.ghost} onClick={() => start(opener)}>{opener.trim()}…</button>
                   ))}
                 </div>

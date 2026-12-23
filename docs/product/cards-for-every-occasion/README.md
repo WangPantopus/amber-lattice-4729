@@ -1,5 +1,7 @@
 # Cards for every occasion: where it stands, and what comes next
 
+> **Since December 23, 2026.** "The next job" below has its design: the founder picked [the sheet](../card-sheet-2026-12-23/README.md), and it is built on the website first. The two sections on where people find a card and what gets in the way describe the page before it.
+
 Handoff, December 22, 2026, for the next session and for the founder. It builds on three pages: [cards without an account](../cards-without-an-account-2026-12-21/README.md), [the New Year card](../new-year-card-2026-12-22/README.md) and [cards for any day](../any-day-cards-2026-12-22/README.md).
 
 ## What we're trying to do

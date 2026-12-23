@@ -1227,7 +1227,7 @@ export default function OpenLetterView({ mailId, token, isCard = false, day = nu
     const unsigned = Boolean(card.guest);
     // Signed out, one goes back the way this one came: a card of their own and its link, with no account.
     const sendBackHere = signedIn === false && card.guest_send && !card.sealed
-      ? () => { rememberCardTo(letter.senderName); router.push(letter.card?.kind === 'thank_you' ? '/cards#shelf-thank-you-christmas' : '/cards'); }
+      ? () => { rememberCardTo(letter.senderName); router.push(letter.card?.kind === 'thank_you' ? '/cards/thank-you' : card.year === new Date().getFullYear() ? '/cards/christmas' : '/cards'); }
       : null;
     if (guestTableOpen && guestCard) {
       const guestSealed = guestCard.card.sealed;

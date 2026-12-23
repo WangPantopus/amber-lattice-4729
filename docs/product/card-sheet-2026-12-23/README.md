@@ -1,0 +1,41 @@
+# The sheet: "What's it for?"
+
+December 23, 2026. The founder asked that anyone who comes for one card gets straight to it, as Pantopus grows from Christmas cards to about forty occasions. Of three designs they picked this one, "The sheet". It is on the website first, then iPhone, then Android.
+
+## What it does
+
+`/cards` is one page with every occasion on it. A tap on a stamp opens that card's own page.
+
+- **A box** at the top finds a card from what people type: "birthday card for my sister", "xmas", "new address", "mom", with small spelling mistakes. The best answer is large, with "Write this card". The Back button brings back what was typed.
+- **Coming up** shows at most three days that are near, soonest first. Each day has its own lead: Christmas 45 days, Valentine's 30, New Year 14. A day stays until it's over. With nothing near, the row isn't drawn.
+- **Any day, With care, Big moments, Days of the year.** A stamp never leaves its place; Coming up holds copies. Birthday is first all year and has double room. A group shows once it has a card.
+- **Something else,** the pencil stamp, takes the sender's own words ([a card for any occasion](../any-day-cards-2026-12-22/README.md)).
+
+**Occasions with no card of their own yet.** The search knows all forty from the start. "Graduation" offers the card for any occasion with "Happy graduation" written under the picture, which the sender can change. So nobody's search ends with nothing.
+
+**A hard day.** Someone who types that a person died is never offered those words on a stamp, and the name they typed isn't put on the envelope, since it may be the one who died. They get a page with a quiet picture and quiet words around it. Quiet occasions are never in Coming up.
+
+**Between seasons** a stamp keeps its place and its page keeps its address. `/cards/new-year` in February says "Put away until December", offers a reminder for the person's own calendar, and leads to a card for any day. For the few days a late card can still be sent, the stamp says "Until Jan 10".
+
+**Christmas has a page of its own,** `/cards/christmas`, with everything `/cards` had: the collections, the sample card, what sending costs. The extra thank-you cards are under the maker on `/cards/thank-you`.
+
+## How it works
+
+- `backend/services/cardSheet.js` is the list: a row for each occasion, with its name, place, days, lead, and the words people type for it. `GET /api/mailbox/cards/designs` sends it as `sheet`, for the website and for the apps, so a new kind, day or word needs no app build.
+- `CardSheet.tsx` draws it, `cardSearch.ts` has the dates and the search, `stampTravel.ts` moves the tapped stamp to the corner of the next page. All in `frontend/apps/web/src/components/mailbox/cards`.
+- The words for the card for any occasion, and a name like "Mom" for the envelope, go to the next page in the browser's own storage for that tab.
+- From a server without `sheet`, the page is made from the occasions that answer has. With `CARD_OCCASIONS=0`, or without the website's `card_table` key, `/cards` leads to `/cards/christmas`.
+
+## Privacy
+
+What someone types in the box is matched on their own device. It isn't sent, logged, counted or put in an address.
+
+## To add an occasion
+
+1. Its card: a row in `cardOccasions.js`, its words in `cardOccasions.ts`, its art in `draw-occasion-art.mjs`.
+2. Its `stamp` and `line` on the row `cardSheet.js` already has for it. It then moves from the search to the sheet by itself.
+3. The [search guide](../../seo/README.md)'s checklist.
+
+## Every year
+
+`days` in `cardSheet.js` has 2027 and 2028. An occasion whose own row in `cardOccasions.js` isn't renewed stays put away.
