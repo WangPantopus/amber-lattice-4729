@@ -120,6 +120,8 @@ async function* build({ work, today }) {
     const fips = `05${code}`;
     const asOf = isoDate(date) || day;
     const { aged, stale_after_days: stands } = slowly(asOf, day);
+    // The values are the assessor's on the day the county's part was taken from its books.
+    const valueYear = Number(asOf.slice(0, 4));
     const records = [];
     const middles = new Map();
     for (const [number, { line, city, zip, type, building, land, whole, taxed, drawn, middle }] of parcels) {
@@ -128,7 +130,7 @@ async function* build({ work, today }) {
       if (kind[0] === 'parcel' && lines.get(line) > 1) continue;
       const alone = pieces.get(number) === 1;
       const made = homeRecord({
-        fips, county: name, number, line, city, zip, kind: () => kind, words: wordsOf(type), code: /^E/.test(type) ? null : type, market: whole, land, building,
+        fips, county: name, number, line, city, zip, kind: () => kind, words: wordsOf(type), code: /^E/.test(type) ? null : type, market: whole, land, building, valueYear,
         acres: taxed && (!alone || !drawn || (taxed > drawn / 2 && taxed < drawn * 2)) ? taxed : null, drawnAcres: alone ? drawn : null, aged,
       }, day);
       if (!made) continue;
@@ -144,7 +146,7 @@ async function* build({ work, today }) {
     placeNearby(records, ({ id }) => middles.get(id), { work, fips, state: 'AR', name });
     await zoneRecords(records, ({ id }) => middles.get(id), { name, zones });
     yield {
-      fips, state: 'AR', name, publisher: 'Arkansas GIS Office', dataset: 'statewide parcels from the county assessors (CC BY 4.0)', method: 'state', source: 'ar-parcels', title: 'State records', as_of: asOf > day ? day : asOf, stale_after_days: stands, records,
+      fips, state: 'AR', name, publisher: `${name} Assessor and the Arkansas GIS Office`, dataset: 'statewide parcels from the county assessors (CC BY 4.0)', method: 'state', source: 'ar-parcels', title: 'State records', as_of: asOf > day ? day : asOf, stale_after_days: stands, records,
     };
   }
   if (failed.length) throw new Error(`${failed.length} of ${counties.size} counties weren't built, for want of addresses: ${failed.join(', ')}`);
@@ -154,6 +156,6 @@ module.exports = {
   build,
   dictionary: {
     layer: 'the state\'s parcel file',
-    facts: { market_value: 'TotalValue', market_land_value: 'LandValue', market_building_value: 'ImpValue', lot_acres: ['TaxArea', 'Shape_Area'], land_use: 'ParcelType', county_use_code: 'ParcelType' },
+    facts: { market_value: 'TotalValue', market_land_value: 'LandValue', market_building_value: 'ImpValue', value_year: 'CAMADate', lot_acres: ['TaxArea', 'Shape_Area'], land_use: 'ParcelType', county_use_code: 'ParcelType' },
   },
 };
