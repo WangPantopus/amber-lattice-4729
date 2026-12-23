@@ -27,8 +27,9 @@ async function getJson(url, label) {
   }
 }
 
-/** A feature's middle as [x, y]: the server's own, or its outline's box's. Null when it has neither. */
+/** A feature's middle as [x, y]: the server's own, its outline's box's, or the point it is. Null when it has none. */
 function middleOf({ centroid, geometry }) {
+  if (Number.isFinite(geometry?.x) && Number.isFinite(geometry?.y)) return [geometry.x, geometry.y];
   const corners = (geometry?.rings || []).flat();
   const halfway = (axis) => {
     const along = corners.map((corner) => corner[axis]);
@@ -41,6 +42,12 @@ function middleOf({ centroid, geometry }) {
 // How far a roughly drawn outline may stray, and how finely its corners are written: about 300 feet, to the foot.
 const ROUGHLY = { feet: { maxAllowableOffset: '300', geometryPrecision: '0' }, degrees: { maxAllowableOffset: '0.001', geometryPrecision: '5' } };
 
+/** A layer's object IDs in order, for a server that's slow to put its rows in order or can't. */
+async function listedIds(url, where) {
+  const { objectIds } = await getJson(`${url}/query?${new URLSearchParams({ where, returnIdsOnly: 'true', f: 'json' })}`, 'A map layer\'s list of rows');
+  return (objectIds || []).sort((a, b) => a - b);
+}
+
 /**
  * A layer's rows in object ID order, so paging stays fast however large the layer is.
  * @param {string} url       The layer, ending in its number
@@ -49,7 +56,7 @@ const ROUGHLY = { feet: { maxAllowableOffset: '300', geometryPrecision: '0' }, d
  *   oid: the layer's object ID column, pageSize, optional: columns some layers don't have,
  *   centroids: a coordinate system's code (one in feet, or 4326 for longitude and latitude), for each row's shape's middle in it as `centroid`
  *     ([x, y], or null),
- *   outlines: the server doesn't work middles out, so they're the middles of roughly drawn outlines' boxes,
+ *   outlines: the server doesn't work middles out, so they're the middles of roughly drawn outlines' boxes, or the layer's points themselves,
  *   factor: how many times its usual page the server may send, where it says it can and `pageSize` asks for more,
  *   standard: the server's larger page for plain rows (its standardMaxRecordCount, 32,000), where `pageSize` asks for it,
  *   text: `oid` is a column of text to go by, for a table whose object IDs can't be paged on (rows that share one may be missed),
@@ -58,7 +65,7 @@ const ROUGHLY = { feet: { maxAllowableOffset: '300', geometryPrecision: '0' }, d
 async function* layerRows(url, fields, { where = '1=1', oid = 'OBJECTID', pageSize = 2000, optional = [], centroids = null, outlines = false, factor = null, standard = false, listed = false, text = false } = {}) {
   let last = text ? '' : -1;
   let rows = 0;
-  const ids = listed ? ((await getJson(`${url}/query?${new URLSearchParams({ where, returnIdsOnly: 'true', f: 'json' })}`, 'A map layer\'s list of rows')).objectIds || []).sort((a, b) => a - b) : null;
+  const ids = listed ? await listedIds(url, where) : null;
   let columns = fields;
   if (optional.length) {
     const info = await getJson(`${url}?f=json`, 'A map layer\'s description');
@@ -118,13 +125,13 @@ async function layerMiddles(url, field, options = {}) {
  * Mercator, which overstates areas away from the equator). Rings are summed with their signs, so holes come out.
  * @param {string} url    The layer, ending in its number
  * @param {string} outSR  The state plane system's code, in US feet
- * @param {object} [options] { pageSize, fields: columns to send with each area, such as a parcel number when the shapes are another layer's, oid: the layer's object ID column }
+ * @param {object} [options] { pageSize, fields: columns to send with each area, such as a parcel number when the shapes are another layer's, oid: the layer's object ID column, where: which of its rows }
  * @returns {AsyncGenerator<{ OBJECTID: number, area: number }>}
  */
-async function* layerAreas(url, outSR, { pageSize = 1000, fields = [], oid = 'OBJECTID' } = {}) {
+async function* layerAreas(url, outSR, { pageSize = 1000, fields = [], oid = 'OBJECTID', where = '1=1' } = {}) {
   let last = -1;
   for (;;) {
-    const query = new URLSearchParams({ where: `${oid} > ${last}`, outFields: [oid, ...fields].join(','), returnGeometry: 'true', outSR, orderByFields: oid, resultRecordCount: String(pageSize), f: 'json' });
+    const query = new URLSearchParams({ where: where === '1=1' ? `${oid} > ${last}` : `(${where}) AND ${oid} > ${last}`, outFields: [...new Set([oid, ...fields])].join(','), returnGeometry: 'true', outSR, orderByFields: oid, resultRecordCount: String(pageSize), f: 'json' });
     const page = await getJson(`${url}/query?${query}`, 'A parcel shape page');
     const features = page.features || [];
     if (!features.length) return;
@@ -145,15 +152,19 @@ async function* layerAreas(url, outSR, { pageSize = 1000, fields = [], oid = 'OB
  * clockwise, holes counterclockwise.
  * @param {string} url       The layer, ending in its number
  * @param {string[]} fields  The columns to send with each shape
+ * @param {object} [options] { where, oid, pageSize, listed: as layerRows takes them }
  * @returns {AsyncGenerator<{ attributes: object, rings: number[][][] }>}
  */
-async function* layerShapes(url, fields, { where = '1=1', oid = 'OBJECTID', pageSize = 1000 } = {}) {
+async function* layerShapes(url, fields, { where = '1=1', oid = 'OBJECTID', pageSize = 1000, listed = false } = {}) {
   let last = -1;
   let rows = 0;
+  const ids = listed ? await listedIds(url, where) : null;
   for (;;) {
+    const between = ids?.splice(0, pageSize);
+    if (between && !between.length) return;
     const query = new URLSearchParams({
-      where: `(${where}) AND ${oid} > ${last}`, outFields: [oid, ...fields].join(','), returnGeometry: 'true', outSR: '4326', geometryPrecision: '7',
-      orderByFields: oid, resultRecordCount: String(pageSize), f: 'json',
+      where: `(${where}) AND ${between ? `${oid} >= ${between[0]} AND ${oid} <= ${between[between.length - 1]}` : `${oid} > ${last}`}`, outFields: [...new Set([oid, ...fields])].join(','), returnGeometry: 'true', outSR: '4326', geometryPrecision: '7',
+      ...(between ? {} : { orderByFields: oid, resultRecordCount: String(pageSize) }), f: 'json',
     });
     const page = await getJson(`${url}/query?${query}`, `A parcel shape page at row ${rows}`);
     const features = page.features || [];

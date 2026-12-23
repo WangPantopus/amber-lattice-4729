@@ -62,6 +62,8 @@ function firstNumber(line) {
 function homeRecord(said, today) {
   // A post office box written after a street isn't part of it, and what follows a comma is read as the town unless it's a unit: "123 MAIN ST, APT #B".
   const line = word(said.line)?.toUpperCase().replace(/\s+/g, ' ').replace(/[ ,]+(?:P\.? ?O\.? ?BOX\b|BOX \d).*$/, '').replace(/ ?, ?(?=(?:APT|UNIT|STE|SUITE|SPC|TRLR)\b|#)/g, ' ');
+  // A telephone number someone typed where the address goes.
+  if (/\b\d{3}[-.]\d{3}[-.]\d{4}\b/.test(line || '')) return null;
   // "0N456" is a number on the baseline's own mile west of Chicago; any other zero is no number at all.
   const address = /^(?:[1-9]|0[NSEW]\d)/.test(line || '') ? parse(/^15/.test(said.fips) ? line : firstNumber(line), word(said.unit) || '') : null;
   if (!address?.name) return null;
@@ -164,7 +166,7 @@ function oneLayer(county) {
     if (count > 0 && total < 0.99 * count) throw new Error(`Only ${total} of ${name}'s ${count} rows were there to read`);
     if (before) await before(work);
     const drawn = new Map();
-    if (areas) for await (const { OBJECTID: id, area } of cached(path.join(work, dir, 'areas.jsonl.gz'), () => layerAreas(layer, areas, { pageSize: read.pageSize || 1000, oid: read.oid }))) drawn.set(id, area);
+    if (areas) for await (const { OBJECTID: id, area } of cached(path.join(work, dir, 'areas.jsonl.gz'), () => layerAreas(layer, areas, { pageSize: read.pageSize || 1000, oid: read.oid, where: read.where }))) drawn.set(id, area);
     const records = [];
     const middles = new Map();
     for (const [number, row] of rows) {

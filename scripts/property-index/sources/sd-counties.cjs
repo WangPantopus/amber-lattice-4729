@@ -1,9 +1,11 @@
 'use strict';
-// South Dakota's two largest counties (both read December 22, 2026):
+// South Dakota's three largest counties (the first two read December 22, 2026):
 //   Pennington (Rapid City): the Rapid City and Pennington County open data site's tax parcels and address points, "as is", for the user to judge, with no limit on use.
 //     Address, market values and acres. No use: its land code splits houses worth the same in two, and may say which are their owners', so it's never asked for
 //   Minnehaha (Sioux Falls): the City of Sioux Falls' addresses and parcels, CC BY 4.0, credited on the data sources page, with kind of home, year built and lot, and the
 //     county's own parcels outside the city, "as is", with address and lot. The county's values are left out: most say 2012, and the city's copy doesn't say when
+//   Lincoln (Sioux Falls' south, Harrisburg, Tea, Canton; read December 23, 2026): the city's, as in Minnehaha, and the county's own parcels outside it, "for reference", with address and lot. The county's
+//     classes say which homes are their owners', and its values come by class, so neither is asked for
 // No size, bedrooms, baths or sales. Owner, mailing and owner-occupied columns are never asked for.
 
 const path = require('node:path');
@@ -28,17 +30,17 @@ async function rapidCityPoints(work) {
   return listed;
 }
 
-/** Sioux Falls' addresses by parcel, the part of the city in this county. */
+/** Sioux Falls' addresses by parcel, the part of the city in one county. */
 const cityAddresses = new Map();
-async function readCity(work) {
+const readCity = (fips, county, least) => async (work) => {
   cityAddresses.clear();
-  const where = `COUNTY = 'Minnehaha' AND STATUS = 'Current'`;
-  for await (const row of cached(path.join(work, 'sd-counties', '46099', 'addresses.jsonl.gz'), () => layerRows(`${SIOUX_FALLS}0`, ['TAG', 'ADDRESS', 'ADDRESSNUM_SUF', 'UNITTYPE', 'ZIPCODE', 'YEARBUILT'], { where, pageSize: 1000 }))) {
+  const where = `COUNTY = '${county}' AND STATUS = 'Current'`;
+  for await (const row of cached(path.join(work, 'sd-counties', fips, 'addresses.jsonl.gz'), () => layerRows(`${SIOUX_FALLS}0`, ['TAG', 'ADDRESS', 'ADDRESSNUM_SUF', 'UNITTYPE', 'ZIPCODE', 'YEARBUILT'], { where, pageSize: 1000 }))) {
     if (!cityAddresses.has(row.TAG)) cityAddresses.set(row.TAG, []);
     cityAddresses.get(row.TAG).push({ line: row.ADDRESS, unit: /^(?:UNIT|APT)$/.test(row.UNITTYPE || '') ? row.ADDRESSNUM_SUF : '', city: 'SIOUX FALLS', zip: row.ZIPCODE, year: row.YEARBUILT });
   }
-  if (cityAddresses.size < 40000) throw new Error('Sioux Falls\' address list is no longer all there');
-}
+  if (cityAddresses.size < least) throw new Error('Sioux Falls\' address list is no longer all there');
+};
 
 // The city's words for what stands on a parcel: "11 - Single-Family".
 function cityKind(activity, unit) {
@@ -51,6 +53,24 @@ function cityKind(activity, unit) {
   if (/Condo/i.test(activity || '')) return unit ? ['unit', 'condo'] : ['property', 'townhouse'];
   return /^9\d/.test(activity || '') ? ['parcel', null] : ['other', null];
 }
+
+/** The city's part of one county: its parcels with their kind, and their addresses with year built. */
+const cityOf = (fips, county, least) => ({
+  fips, state: 'SD', name: `${county} County`, publisher: `City of Sioux Falls and ${county} County`, dataset: 'parcels and addresses (the City\'s: CC BY 4.0)',
+  layer: `${SIOUX_FALLS}1`,
+  columns: ['TAG', 'ACTIVITY', 'SQFT'],
+  read: { where: `COUNTY = '${county}'`, pageSize: 1000, outlines: true },
+  least,
+  zones: () => censusZones('570', '571'),
+  key: (row) => row.TAG,
+  record: (row, { today }) => {
+    const here = cityAddresses.get(row.TAG) || [];
+    const activity = word(row.ACTIVITY);
+    return parcelRecords({
+      fips, county: `${county} County`, number: row.TAG, kind: (unit) => cityKind(activity, unit), words: activity?.replace(/^\d+ - /, ''), year: here[0]?.year, sqftLot: row.SQFT,
+    }, here, today);
+  },
+});
 
 module.exports = severalLayers('sd-counties', [
   {
@@ -70,21 +90,8 @@ module.exports = severalLayers('sd-counties', [
     facts: { market_value: 'ValueTotal', market_land_value: 'ValueLand', market_building_value: ['ValueNAStructure', 'ValueAgStructure'], lot_acres: 'Acres' },
   },
   {
-    fips: '46099', state: 'SD', name: 'Minnehaha County', publisher: 'City of Sioux Falls and Minnehaha County', dataset: 'parcels and addresses (the City\'s: CC BY 4.0)',
-    layer: `${SIOUX_FALLS}1`,
-    columns: ['TAG', 'ACTIVITY', 'SQFT'],
-    read: { where: 'COUNTY = \'Minnehaha\'', pageSize: 1000, outlines: true },
-    least: 60000,
-    before: readCity,
-    zones: () => censusZones('570', '571'),
-    key: (row) => row.TAG,
-    record: (row, { today }) => {
-      const here = cityAddresses.get(row.TAG) || [];
-      const activity = word(row.ACTIVITY);
-      return parcelRecords({
-        fips: '46099', county: 'Minnehaha County', number: row.TAG, kind: (unit) => cityKind(activity, unit), words: activity?.replace(/^\d+ - /, ''), year: here[0]?.year, sqftLot: row.SQFT,
-      }, here, today);
-    },
+    ...cityOf('46099', 'Minnehaha', 60000),
+    before: readCity('46099', 'Minnehaha', 40000),
     finish: async (records, { work, today }) => {
       const seen = new Set(records.map(({ facts }) => facts.parcel_number));
       for await (const row of cached(path.join(work, 'sd-counties', '46099', 'outside.jsonl.gz'), () => layerRows('https://gis.minnehahacounty.gov/minnemap/rest/services/OpenData/MinnehahaCountyParcels/MapServer/0', ['TAG', 'FULL_ADDRESS', 'CITY', 'MRBDVC', 'TOTAL_ACREAGE'], { pageSize: 1000, centroids: '4326', outlines: true }))) {
@@ -97,5 +104,28 @@ module.exports = severalLayers('sd-counties', [
       }
     },
     facts: { year_built: 'YEARBUILT', lot_sqft: 'SQFT', lot_acres: 'TOTAL_ACREAGE' },
+  },
+  {
+    ...cityOf('46083', 'Lincoln', 12300),
+    before: readCity('46083', 'Lincoln', 11000),
+    // The county's own parcels, whose numbers aren't the city's: one at an address the city gave is the city's.
+    finish: async (records, { work, today }) => {
+      const at = ({ address }) => `${address.number}|${address.name}|${address.zip}`;
+      const seen = new Set(records.map(at));
+      const numbers = new Set();
+      const own = { pageSize: 1000, oid: 'Parcel.OBJECTID', centroids: '4326', outlines: true };
+      const columns = ['Parcel.PID', 'Parcel.Address', 'Parcel.PO_Zip', 'Parcel.SqFtCalc', 'GIS_Parcels.ReAcres', 'GIS_Parcels.SqFeet'];
+      for await (const row of cached(path.join(work, 'sd-counties', '46083', 'outside.jsonl.gz'), () => layerRows('https://gis.lincolncountysd.gov/arcgis/rest/services/ParcelRelate/MapServer/0', columns, own))) {
+        const number = String(row['Parcel.PID'] ?? '').trim();
+        if (!number || numbers.has(number)) continue;
+        numbers.add(number);
+        const [, city, zip] = /^(.*?)\s*-\s*(\d{5})/.exec(row['Parcel.PO_Zip'] || '') || [];
+        const made = homeRecord({
+          fips: '46083', county: 'Lincoln County', number, line: row['Parcel.Address'], city, zip, kind: () => ['property', null], sqftLot: row['GIS_Parcels.SqFeet'], acres: row['GIS_Parcels.ReAcres'], drawnSqft: row['Parcel.SqFtCalc'],
+        }, today);
+        if (made && !seen.has(at(made))) records.push(Object.assign(made, row.centroid ? { point: row.centroid } : {}));
+      }
+    },
+    facts: { year_built: 'YEARBUILT', lot_sqft: ['SQFT', 'GIS_Parcels.SqFeet', 'Parcel.SqFtCalc'], lot_acres: 'GIS_Parcels.ReAcres' },
   },
 ]);

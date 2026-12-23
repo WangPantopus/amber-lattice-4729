@@ -11,6 +11,7 @@
 //   Warren (Monmouth): the county's parcels with its tax roll's classes and values. The county charges for reports made to order
 //   Edgar (Paris) and Mercer (Aledo): the counties' parcels, Mercer's of September 2023. Edgar also sells its data, with no words on its use
 //   LaSalle (Ottawa, Streator, Peru): the parcels on the county's own map server, for reference
+//   Tazewell (Pekin, Morton, East Peoria): the county's own map server, no terms stated, with class and assessed values (read December 23, 2026)
 // Address, class (not Madison, McLean or Morgan) and lot; assessed values, a third of market value by law, in most; the last sale in seven; year built and size in Coles, Marion and part of Effingham.
 // No bedrooms or baths. Owner, mailing, exemption and owner-occupancy columns are never asked for.
 
@@ -186,5 +187,9 @@ module.exports = severalLayers('il-counties', [
   county('17187', 'Warren', 'services9.arcgis.com/RIfeUk3WiZQO2Wv1/arcgis/rest/services/Parcels_TaxRoll/FeatureServer/30', {
     code: { columns: ['Property_Class'], of: (row) => (Number(row.Property_Class) > 0 ? String(row.Property_Class).trim().padStart(4, '0') : null) }, land: ['Non_Farm_Land', 'Farm_Land', 'Farm_Homesite'], building: ['Non_Farm_Building', 'Farm_Building', 'Farm_Dwelling'], least: 5000,
     number: 'Parcel_Number', line: 'Site_Address_1', acres: 'Gross_Acreage', areas: '3436', zones: () => censusZones('614', '612'),
+  }),
+  county('17179', 'Tazewell', 'gis.tazewell-il.gov/arcgis/rest/services/AGS_tazewell_co_il_taxmap_view_noowner2/MapServer/1', {
+    code: 'class', land: ['non_farm_land', 'farm_land'], building: ['non_farm_building', 'farm_building'], least: 48000, number: 'parcel_number', line: 'site_address', ...townIn('site_csz'), acres: 'gross_acres', areas: '3436',
+    read: { outlines: true }, zones: () => censusZones('615', '616', '617'),
   }),
 ]);

@@ -9,6 +9,7 @@
 // read the older file's columns wherever the newest is blank, by parcel number. Where the newest file gives a lost column another way, that is
 // read instead: acres from a parcel's shape, a total from its land and building, a use's name or code from the last file that had both.
 // Most files give a property no ZIP or town: it is looked up by those of the nearest address on the state's own list (lib/nc-addresses.cjs).
+// Three counties' files have never given a street number: each of their parcels takes the address on that list that stands on it.
 
 const fs = require('node:fs');
 const path = require('node:path');
@@ -21,7 +22,9 @@ const { year, isoDate, zipCode, realUnit, onRecord } = require('../lib/addresses
 const { positive, put, word } = require('../lib/values.cjs');
 const { mapLot } = require('../lib/held.cjs');
 const { condoBuildings } = require('../lib/condos.cjs');
-const { addressList, fillPlaces } = require('../lib/nc-addresses.cjs');
+const { addressList, addressPoints, fillPlaces } = require('../lib/nc-addresses.cjs');
+const { shapeRings } = require('../lib/counties.cjs');
+const { measure, pointFinder, pointsAlone } = require('../lib/parcel-points.cjs');
 const { log } = require('../lib/log.cjs');
 
 const BUCKET = 'https://dit-cgia-gis-data.s3.amazonaws.com';
@@ -100,7 +103,7 @@ const FOOTINGS = { BASEMENT: 'Basement', 'CRAWL SPACE': 'Crawl space', FILL: 'Fi
 
 // Each parcel's largest building, in the county's own figures. How many it has goes on the record too.
 // Counties with a connector of their own, for the bedrooms and baths these parcels lack.
-const OWN_CONNECTOR = new Set(['37019', '37031', '37051', '37081', '37097', '37101', '37107', '37109', '37119', '37129', '37133', '37163', '37183']);
+const OWN_CONNECTOR = new Set(['37019', '37031', '37051', '37081', '37097', '37101', '37107', '37109', '37119', '37129', '37133', '37135', '37163', '37183']);
 
 async function buildingsOf(work, fips, lists) {
   const parcels = new Map();
@@ -225,8 +228,45 @@ const NO_TOTALS = new Set(['craven']);
 const USES_IN_OLDER_FILE = new Set(['craven', 'haywood']);
 // Fewer of its parcels than this with a street number and an older file isn't one that still has them.
 const OLDER_FILE_SHARE = 0.3;
-// No file OneMap holds for these has street numbers, back to 2015 (checked November 2026): they need the county's own file.
-const NEVER_NUMBERED = new Set(['franklin', 'orange', 'perquimans', 'richmond']);
+// No file OneMap holds for these has street numbers, back to 2015 (checked November 2026), nor has Orange's, which has a connector of its own.
+const NEVER_NUMBERED = new Set(['franklin', 'perquimans', 'richmond']);
+// Feet: how wide a square addresses are kept in while they're looked for.
+const SQUARE = 660;
+
+/**
+ * Each parcel's address, for a county whose file gives none: that of the state's address points standing on it. Map(parcel number -> { line, unit, zip, city }). A parcel with
+ * points of several street lines is left out, since nothing says which of them its facts are about; several units of one line are the building they share.
+ */
+async function standingAddresses(work, zip, name) {
+  const member = tableOf(zip, name).replace(/_pt\.dbf$/i, '_poly.dbf');
+  const points = addressPoints(work, name);
+  // Franklin's list gives four houses in ten a "unit" of their own: a unit is one only where others share its street line.
+  const units = new Map();
+  for (const { line, unit } of points) units.set(line, (units.get(line) || new Set()).add(unit));
+  const pointsIn = pointFinder(points, SQUARE);
+  const shapes = shapeRings(execFileSync('unzip', ['-p', zip, member.replace(/\.dbf$/i, '.shp')], { maxBuffer: 2 ** 31 - 1 }));
+  const parcels = new Map();
+  for await (const row of dbfRows(zip, member, ['PARNO', 'ALTPARNO'], { ...OPTIONAL, includeDeleted: true })) {
+    const { value: flat } = shapes.next();
+    const number = row && parcelOf(row);
+    if (!number || !flat?.length) continue;
+    const rings = flat.map((ring) => Array.from({ length: ring.length / 2 }, (_, i) => [ring[i * 2], ring[i * 2 + 1]]));
+    const here = pointsIn(rings, measure(rings).box);
+    if (parcels.has(number)) parcels.get(number).here.push(...here);
+    else parcels.set(number, { here });
+  }
+  pointsAlone([...parcels.values()]);
+  const standing = new Map();
+  let several = 0;
+  for (const [number, { alone }] of parcels) {
+    const on = [...new Set(alone)].map((at) => points[at]);
+    const lines = new Set(on.map(({ line }) => line.toUpperCase()));
+    if (lines.size > 1) several += 1;
+    if (lines.size === 1) standing.set(number, { ...on[0], unit: on.length === 1 && units.get(on[0].line).size > 1 ? on[0].unit : '' });
+  }
+  log(`${name}: ${standing.size} of ${parcels.size} parcels take the address standing on them; ${several} have several`);
+  return standing;
+}
 
 /** The newest older file that still has street numbers, as its rows by parcel number. Null when none does. */
 async function olderRows(work, name, older) {
@@ -318,6 +358,7 @@ async function countyEntry(work, lists, name, { key, date, older }, { useDescrip
   let noAddress = 0;
   const uses = USES_IN_OLDER_FILE.has(name) ? await olderUses(work, name, older) : null;
   const points = addresses ? pointsOf(zip, member) : null;
+  const standing = addresses && NEVER_NUMBERED.has(name) ? await standingAddresses(work, zip, name) : null;
   const nearby = new Map();
   const read = async (earlier) => {
     const columns = useDescriptions ? [...COLUMNS, 'PARUSEDSC2'] : COLUMNS;
@@ -339,6 +380,8 @@ async function countyEntry(work, lists, name, { key, date, older }, { useDescrip
         }
       }
       const whole = earlier ? { ...earlier.get(parcelOf(row)), ...filled(row) } : row;
+      const own = standing?.get(parcelOf(row));
+      if (own) Object.assign(whole, { SITEADD: own.line, SUNIT: own.unit, SCITY: own.city, SZIP: own.zip });
       if (addresses) whole.SITEADD = addresses.street(whole.SITEADD);
       if (positive(whole.IMPROVVAL)) valued += 1;
       const record = fromRow(whole, fips, county, buildings, unbuilt);
