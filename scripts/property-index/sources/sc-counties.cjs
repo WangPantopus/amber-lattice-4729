@@ -92,7 +92,7 @@ module.exports = severalLayers('sc-counties', [
     fips: '45073', state: 'SC', name: 'Oconee County', publisher: 'Oconee County', dataset: 'parcels and addresses',
     layer: `${OCONEE}CitizenServe/MapServer/1`, read: { pageSize: 1000 },
     columns: ['TMS_NUMBER', 'TMS_ACRES', 'GIS_ACRES'],
-    least: 34000,
+    least: 43600,
     before: async (work) => {
       const dir = path.join(work, 'sc-counties', '45073');
       const points = await addressPoints(path.join(dir, 'points.jsonl.gz'), `${OCONEE}AddressExternal/MapServer/0`, {
@@ -113,7 +113,7 @@ module.exports = severalLayers('sc-counties', [
     fips: '45053', state: 'SC', name: 'Jasper County', publisher: 'Jasper County', dataset: 'parcels and address points',
     layer: `${JASPER}6`,
     columns: ['DBO_Parcels_DeedAc', 'DBO_Parcels_GISAC', 'CAMA_Table_Year_Built', 'CAMA_Table_Consideration_', 'CAMA_Table_Instrmnt_Dt_YYYYMMDD', 'CAMA_Table_True_Sale_Code'],
-    least: 13000,
+    least: 28000,
     before: async (work) => {
       const dir = path.join(work, 'sc-counties', '45053');
       const points = await addressPoints(path.join(dir, 'points.jsonl.gz'), `${JASPER}7`, {

@@ -28,7 +28,7 @@ const COUNTIES = {
   '051': ['Holmes', 'West', 6100], '057': ['Itawamba', 'East', 9300], '059': ['Jackson', 'East', 51500], '061': ['Jasper', 'East', 7200], '063': ['Jefferson', 'West', 3600], '075': ['Lauderdale', 'East', 26000], '079': ['Leake', 'East', 8000], '085': ['Lincoln', 'West', 12500],
   '087': ['Lowndes', 'East', 19300], '089': ['Madison', 'West', 36900], '091': ['Marion', 'West', 3200], '103': ['Noxubee', 'East', 5000], '113': ['Pike', 'West', 15100], '115': ['Pontotoc', 'East', 10000], '117': ['Prentiss', 'East', 10000],
   '119': ['Quitman', 'West', 3000], '121': ['Rankin', 'West', 48800], '131': ['Stone', 'East', 5300], '135': ['Tallahatchie', 'West', 3700], '139': ['Tippah', 'East', 7900], '141': ['Tishomingo', 'East', 7100], '149': ['Warren', 'West', 16000], '151': ['Washington', 'West', 18600],
-  '155': ['Webster', 'East', 5000], '159': ['Winston', 'East', 100], '161': ['Yalobusha', 'West', 5100],
+  '155': ['Webster', 'East', 5000], '159': ['Winston', 'East', 11100], '161': ['Yalobusha', 'West', 5100],
 };
 
 // Eleven counties' lists of addresses. `columns` are those of the two that don't follow the state's standard, and `only` marks the two whose parcels' own street line isn't used: Harrison's is a house number

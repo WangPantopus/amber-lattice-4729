@@ -119,7 +119,7 @@ module.exports = severalLayers('ia-counties', [
   }),
   mapped({
     fips: '19127', state: 'IA', name: 'Marshall County', publisher: 'Marshall County', dataset: 'parcels',
-    layer: 'https://gis.marshallcountyia.gov/arcgis/rest/services/WebParcels/MapServer/0', read: { oid: 'OBJECTID_12', pageSize: 1000, outlines: true }, zones: () => censusZones('501', '500', '506', '502'), least: 12000,
+    layer: 'https://gis.marshallcountyia.gov/arcgis/rest/services/WebParcels/MapServer/0', read: { oid: 'OBJECTID_12', pageSize: 1000, outlines: true }, zones: () => censusZones('501', '500', '506', '502'), least: 14500,
     number: 'parcel_number', line: 'property_address', ...townLine('property_csz'), acres: 'gross_acres', market: 'assessed_value',
     kind: { columns: ['property_class'], of: (row) => {
       const said = String(row.property_class ?? '').trim();
@@ -130,7 +130,7 @@ module.exports = severalLayers('ia-counties', [
   // Its City column is partly the owner's, so the town comes from the map of ZIP codes.
   mapped({
     fips: '19099', state: 'IA', name: 'Jasper County', publisher: 'Jasper County', dataset: 'parcels',
-    layer: 'https://gis.jasperia.org/arcgis/rest/services/Public/Parcels/MapServer/0', read: { pageSize: 1000, outlines: true }, zones: () => censusZones('502', '500', '501'), areas: '3418', least: 13000,
+    layer: 'https://gis.jasperia.org/arcgis/rest/services/Public/Parcels/MapServer/0', read: { pageSize: 1000, outlines: true }, zones: () => censusZones('502', '500', '501'), areas: '3418', least: 14100,
     number: 'ParcelID', line: 'FullSitus', acres: 'NetAcres', ...lettered('PropClass', 'NumOfDwell'),
   }),
 ]);

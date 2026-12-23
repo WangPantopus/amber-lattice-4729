@@ -45,7 +45,7 @@ module.exports = severalLayers('va-counties', [
     fips: '51660', state: 'VA', name: 'City of Harrisonburg', publisher: 'City of Harrisonburg', dataset: 'parcels and addresses',
     layer: `${HARRISONBURG}0`,
     columns: ['TaxMapNum', 'SQFeet'],
-    least: 10000,
+    least: 13300,
     before: async (work) => {
       const dir = path.join(work, 'va-counties', '51660');
       const points = await addressPoints(path.join(dir, 'points.jsonl.gz'), `${HARRISONBURG}1`, {

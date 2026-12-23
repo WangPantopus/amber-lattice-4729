@@ -74,7 +74,7 @@ module.exports = severalLayers('or-counties', [
     fips: '41013', state: 'OR', name: 'Crook County', publisher: 'Crook County', dataset: 'open data tax lots and assessment tables',
     layer: `${CROOK}2`, read: { where: "ROLL_TYPE IN ('R', 'MS')" },
     columns: ['ACCOUNT', 'MAPTAXLOT', 'ROLL_TYPE', 'PROPERTY_CLASS', 'LAND_SIZE_ACRES'],
-    least: 10000,
+    least: 10800,
     before: crookTables,
     zones: () => censusZones('977'),
     key: (row) => row.ACCOUNT,

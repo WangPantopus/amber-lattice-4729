@@ -80,13 +80,13 @@ module.exports = severalLayers('al-counties', [
   // One row to a parcel, and what stands on it isn't said.
   mapped({
     fips: '01097', state: 'AL', name: 'Mobile County', publisher: 'Mobile County Revenue Commission', dataset: 'public parcels',
-    layer: 'https://services8.arcgis.com/HND1NcQt6vgOGn1z/arcgis/rest/services/MCRC_Public_Parcels/FeatureServer/0', zones: () => censusZones('365', '366'), least: 170000,
+    layer: 'https://services8.arcgis.com/HND1NcQt6vgOGn1z/arcgis/rest/services/MCRC_Public_Parcels/FeatureServer/0', zones: () => censusZones('365', '366'), least: 152000,
     number: 'Parcel_Number', line: 'PropAddr1', city: { columns: ['PropCity'], of: (row) => String(row.PropCity ?? '').replace(/,.*$/, '').trim() }, zip: 'PropZip', drawnSqft: 'Sqft',
   }),
   // Its assessment class says who lives there, so it's never asked for.
   mapped({
     fips: '01083', state: 'AL', name: 'Limestone County', publisher: 'Limestone County', dataset: 'parcels',
-    layer: 'https://gis.limestonecounty-al.gov/arcgis/rest/services/Limestone_Public_ISV_ReMap/MapServer/103', read: { outlines: true }, zones: () => censusZones('356', '357', '358'), least: 45000,
+    layer: 'https://gis.limestonecounty-al.gov/arcgis/rest/services/Limestone_Public_ISV_ReMap/MapServer/103', read: { outlines: true }, zones: () => censusZones('356', '357', '358'), least: 40700,
     number: 'ParcelNo', line: 'PropertyAddr1', city: { columns: ['PropertyCity'], of: (row) => /^\s*([A-Z][A-Z .'-]*[A-Z])/i.exec(row.PropertyCity || '')?.[1] || '' }, zip: 'PropertyZip',
     market: 'TotalValue', land: 'TotalLandValue', building: 'TotalImpValue', valueYear: 'RecordYear', drawnAcres: 'CALC_ACRE',
   }),

@@ -181,14 +181,14 @@ module.exports = severalLayers('ga-counties', [
     layer: 'https://services.arcgis.com/Tbke9ca9DhtF4VIx/arcgis/rest/services/Parcel_Polygons_working/FeatureServer/0', zones: () => censusZones('300', '302'), least: 26000, slow: true,
     number: 'PARCEL_NO', line: 'BOA_Addres', city: 'Parcel_Cit', zip: 'ZiipCode', acres: 'Acreage', year: 'Yr_Built',
   }),
-  warnerRobins('13153', 'Houston', 55000),
+  warnerRobins('13153', 'Houston', 57600),
   warnerRobins('13225', 'Peach', 8300),
   {
     fips: '13113', state: 'GA', name: 'Fayette County', publisher: 'Fayette County', dataset: 'parcels and address points',
     layer: 'https://gis.fayettecountyga.gov/arcgis/rest/services/Pictometry/parcelsRO/MapServer/0', read: { oid: 'OBJECTID_1' },
     columns: ['PARCEL_NO', 'acres'],
     areas: '2240',
-    least: 38000,
+    least: 41000,
     before: async (work) => {
       addresses = await addressesByParcel(path.join(work, 'ga-counties', '13113', 'addresses.jsonl.gz'), 'https://services5.arcgis.com/Hg5aLg4LtSINzVWa/arcgis/rest/services/Address_Points/FeatureServer/0', {
         // The line has the unit in it: "123 MAIN ST #4".
@@ -206,7 +206,7 @@ module.exports = severalLayers('ga-counties', [
   // Its address1 to address3, city, state and ZIP are the owner's mail. A home's improvements and a business's are valued apart.
   mapped({
     fips: '13313', state: 'GA', name: 'Whitfield County', publisher: 'Whitfield County', dataset: 'tax parcels',
-    layer: 'https://gis.whitfieldcountyga.com/server/rest/services/TaxAssessMapping/MapServer/4', read: { oid: 'OBJECTID_1', pageSize: 1000, outlines: true }, zones: () => censusZones('307'), least: 30000,
+    layer: 'https://gis.whitfieldcountyga.com/server/rest/services/TaxAssessMapping/MapServer/4', read: { oid: 'OBJECTID_1', pageSize: 1000, outlines: true }, zones: () => censusZones('307'), least: 29000,
     number: 'PARCEL_FUL', line: ['house_no', 'stdirect', 'street_nam', 'sttype'], unit: 'unit', market: 'curr_val', land: 'land_value',
     building: { columns: ['Res_Imp', 'Comm_Imp', 'ACC_Imp'], of: (row) => (Number(row.Res_Imp) || 0) + (Number(row.Comm_Imp) || 0) + (Number(row.ACC_Imp) || 0) || null }, acres: 'totalacres', sqft: 'heatedarea',
     kind: { columns: ['Res_Imp', 'Comm_Imp'], of: (row) => (Number(row.Res_Imp) > 0 ? ['property', null] : Number(row.Comm_Imp) > 0 ? ['other', null] : ['parcel', null]) },

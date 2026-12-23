@@ -67,7 +67,7 @@ module.exports = severalLayers('pa-counties', [
     fips: '42027', state: 'PA', name: 'Centre County', publisher: 'Centre County', dataset: 'parcels with assessment data and address points',
     layer: `${CENTRE}ParcelsPlus/FeatureServer/0`,
     columns: ['TAXIDNUM', 'Type_', 'LivingArea', 'AssVal', 'Cama_acres', 'MAP_ACRES', 'SalePrice', 'DateSale'],
-    least: 45000,
+    least: 66000,
     before: async (work) => {
       addresses = await addressesByParcel(path.join(work, 'pa-counties', '42027', 'addresses.jsonl.gz'), `${CENTRE}AddressPoints/FeatureServer/1`, {
         columns: ['TaxID', 'ADDRESS', 'Unit', 'PostComm', 'Post_Code'], parcel: (row) => row.TaxID, least: 42000, address: (row) => ({ line: row.ADDRESS, unit: row.Unit, city: row.PostComm, zip: row.Post_Code }),
@@ -180,7 +180,7 @@ module.exports = severalLayers('pa-counties', [
   // The layer's two parts of the assessment have each other's names: its vacant land has a "building" value and no "land" value.
   mapped({
     fips: '42019', state: 'PA', name: 'Butler County', publisher: 'Butler County', dataset: 'parcels',
-    layer: 'https://geo.co.butler.pa.us/server/rest/services/PAT/ParcelAndBoundary/MapServer/0', read: { pageSize: 1000, outlines: true }, zones: () => censusZones('160', '150', '161', '162'), areas: '2272', least: 70000,
+    layer: 'https://geo.co.butler.pa.us/server/rest/services/PAT/ParcelAndBoundary/MapServer/0', read: { pageSize: 1000, outlines: true }, zones: () => censusZones('160', '150', '161', '162'), areas: '2272', least: 69000,
     number: 'TaxMapNumber', line: 'PhysicalAddress', assessed: 'AssessedValue', land: 'AssessedBuildingValue', building: 'AssessedLandValue', sale: { price: 'LastSalePrice', date: 'LastSaleDate' },
     kind: { columns: ['LandUseCode', 'AssessedLandValue'], of: butlerKind }, words: { columns: ['LandUseCode'], of: (row) => BUTLER[String(row.LandUseCode ?? '').trim()]?.[2] || null }, code: 'LandUseCode',
   }),

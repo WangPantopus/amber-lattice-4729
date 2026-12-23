@@ -90,13 +90,13 @@ module.exports = severalLayers('ca-counties', [
   // Its net value is after the homeowner's exemption, and its tax, penalty and payment columns say what an owner owes, so none is asked for.
   mapped({
     fips: '06033', state: 'CA', name: 'Lake County', publisher: 'Lake County', dataset: 'parcels',
-    layer: 'https://gis.lakecountyca.gov/server/rest/services/Parcels/MapServer/0', read: { outlines: true }, zones: () => censusZones('954'), least: 45000,
+    layer: 'https://gis.lakecountyca.gov/server/rest/services/Parcels/MapServer/0', read: { outlines: true }, zones: () => censusZones('954'), least: 54000,
     number: 'PARCEL_NO', line: 'SITUS1', city: 'SITUSFULL', zip: 'SITUSZIP', assessed: both('LAND', 'STRUC'), land: 'LAND', building: 'STRUC', valueYear: 'TAXYEAR', year: 'BUILT', acres: 'ACRES',
     kind: { columns: ['STRUC', 'BUILT'], of: (row) => [Number(row.STRUC) > 0 || Number(row.BUILT) > 0 ? 'property' : 'parcel', null] },
   }),
   mapped({
     fips: '06045', state: 'CA', name: 'Mendocino County', publisher: 'Mendocino County', dataset: 'assessor parcels',
-    layer: 'https://services8.arcgis.com/vVsGmpWOxUEQGPFl/arcgis/rest/services/Assessors_Parcels/FeatureServer/0', read: { oid: 'FID' }, zones: () => censusZones('954', '955'), areas: '2226', least: 34000,
+    layer: 'https://services8.arcgis.com/vVsGmpWOxUEQGPFl/arcgis/rest/services/Assessors_Parcels/FeatureServer/0', read: { oid: 'FID' }, zones: () => censusZones('954', '955'), areas: '2226', least: 36600,
     number: 'APNFULL', line: ['SITUS_NO', 'SITUS_DIR', 'SITUS_ST', 'ST_TYPE'], unit: 'APT', city: 'SITUS_CTY', assessed: both('LANDV', 'IMPV'), land: 'LANDV', building: 'IMPV', acres: 'ACRES',
   }),
   mapped({
