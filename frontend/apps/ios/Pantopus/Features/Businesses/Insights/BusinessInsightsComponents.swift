@@ -180,7 +180,8 @@ struct BizInsightsKPIGrid: View {
     /// `count` tiles in a row; beside the open Duo's fold as many on one side of it as on the other (two and one of three).
     static func columns(_ count: Int, width: CGFloat, hinge: PlaceHinge?) -> [GridItem] {
         guard let hinge, count > 1, let sides = WideLayout.columns(width: width, hinge: hinge) else {
-            return Array(repeating: GridItem(.flexible(), spacing: Spacing.s3), count: count)
+            // In one row (a big screen) the tiles stand level at their tops: one can say more than the others.
+            return Array(repeating: GridItem(.flexible(), spacing: Spacing.s3, alignment: count > 2 ? .top : nil), count: count)
         }
         let leading = (count + 1) / 2
         return side(leading, in: sides.leadingWidth, then: sides.trailingX - sides.leadingWidth)
@@ -190,7 +191,7 @@ struct BizInsightsKPIGrid: View {
     /// `count` columns filling one side, with `gap` after the last of them.
     private static func side(_ count: Int, in width: CGFloat, then gap: CGFloat?) -> [GridItem] {
         let tile = (width - CGFloat(count - 1) * Spacing.s3) / CGFloat(count)
-        return (1...count).map { GridItem(.fixed(tile), spacing: $0 == count ? gap : Spacing.s3) }
+        return (1...count).map { GridItem(.fixed(tile), spacing: $0 == count ? gap : Spacing.s3, alignment: .top) }
     }
 
     var body: some View {
@@ -201,7 +202,7 @@ struct BizInsightsKPIGrid: View {
         let columns = Self.columns(count, width: width, hinge: wide ? hinge : nil)
         LazyVGrid(columns: columns, alignment: .leading, spacing: Spacing.s3) {
             ForEach(tiles) { tile in
-                tileView(tile)
+                tileView(tile, oneRow: wide)
             }
         }
         .frame(minWidth: 0, maxWidth: .infinity, alignment: .leading)
@@ -211,17 +212,22 @@ struct BizInsightsKPIGrid: View {
         .accessibilityIdentifier("insights.kpis")
     }
 
-    private func tileView(_ tile: BizInsightsKPI) -> some View {
+    /// `oneRow`: up to four across, where a tile is narrower than a phone's: its words stay whole, a little smaller.
+    private func tileView(_ tile: BizInsightsKPI, oneRow: Bool) -> some View {
         VStack(alignment: .leading, spacing: Spacing.s1) {
             HStack(spacing: Spacing.s2) {
                 Icon(tile.icon, size: 13, strokeWidth: 2, color: Theme.Color.business)
                 Text(tile.label)
                     .scaledFont(12.5, weight: .semibold)
                     .foregroundStyle(Theme.Color.appTextSecondary)
+                    .lineLimit(oneRow ? 1 : nil)
+                    .minimumScaleFactor(oneRow ? 0.7 : 1)
                 Spacer(minLength: Spacing.s1)
                 Text(tile.window)
                     .scaledFont(11)
                     .foregroundStyle(Theme.Color.appTextMuted)
+                    .lineLimit(oneRow ? 1 : nil)
+                    .minimumScaleFactor(oneRow ? 0.7 : 1)
             }
             Text(tile.value)
                 .scaledFont(22, weight: .bold)

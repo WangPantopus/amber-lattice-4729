@@ -225,6 +225,7 @@ public final class CommunityMailViewModel {
 
     public func load() async {
         if case .loaded = state { return }
+        if case .empty = state, WideLayout.mayBeBigScreen { return await fetchFeed() } // Drawn anew by a turn or a fold.
         state = .loading
         await fetchFeed()
     }

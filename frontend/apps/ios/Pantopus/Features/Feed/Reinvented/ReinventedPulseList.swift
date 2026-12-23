@@ -189,7 +189,7 @@ struct ReinventedPulseList: View {
             .animation(.easeOut(duration: 0.2), value: model.stale)
             .padding(.bottom, 120)
             .modifier(ReinventedRaisesSheet { list in
-                if model.place.found(list) { Task { model.landings += 1 } }
+                if model.place.found(list) { Task { await model.goBackToLine() } }
             })
         }
         .refreshable {
