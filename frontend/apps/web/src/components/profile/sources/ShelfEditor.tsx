@@ -8,6 +8,7 @@ import { extractApiError } from '@/lib/auth-utils';
 import Screen from './Screen';
 
 const MAX = 5;
+const WAITING = 'Wait for the pictures to finish adding.';
 const CAPTION_MAX = 40;
 
 type Item = {
@@ -41,6 +42,9 @@ export default function ShelfEditor({ onClose, onSaved }: { onClose: () => void;
   const [items, setItems] = useState<Item[]>([]);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const uploading = items.some((i) => i.uploading);
+  // The line about waiting goes once the pictures are in.
+  const shownError = error === WAITING && !uploading ? null : error;
   const picker = useRef<HTMLInputElement>(null);
   const live = useRef(true);
   const itemsRef = useRef(items);
@@ -129,7 +133,7 @@ export default function ShelfEditor({ onClose, onSaved }: { onClose: () => void;
   };
 
   const save = async () => {
-    if (items.some((i) => i.uploading)) { setError('Wait for the pictures to finish adding.'); return; }
+    if (uploading) { setError(WAITING); return; }
     const empty = items.find((i) => !i.caption.trim());
     if (empty) {
       setError('Write a few words under each picture.');
@@ -156,7 +160,7 @@ export default function ShelfEditor({ onClose, onSaved }: { onClose: () => void;
       title="Your shelf"
       footer={(
         <div className="flex flex-col gap-2">
-          {error ? <p role="alert" className="text-[0.875rem] leading-5 text-app-error">{error}</p> : null}
+          {shownError ? <p role="alert" className="text-[0.875rem] leading-5 text-app-error">{shownError}</p> : null}
           <button type="button" onClick={save} disabled={saving || read !== 'ready'} className="w-full min-h-[3rem] rounded-xl bg-primary-600 px-4 text-[1.0625rem] font-semibold text-white hover:bg-primary-700 disabled:opacity-60">
             {saving ? 'Saving…' : 'Save shelf'}
           </button>

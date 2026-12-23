@@ -772,6 +772,7 @@ export default function SourcesProfile({
 
   const ctx: BlockContext = {
     firstName, personId, viewerId, postsReadable, inert, target, pieces,
+    settled: ready,
     onEditRole: owner ? (role: ProfileRoleLine) => setRoleEdit({ role }) : null,
     onEditShelf: owner ? () => setShelfEdit(true) : null,
     onReread: inert ? null : onReread ?? onChanged,

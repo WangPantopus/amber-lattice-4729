@@ -207,12 +207,12 @@ class ProfileShelfEditorViewModel
                         return
                     }
                     _state.update { s ->
-                        s.copy(
-                            items =
-                                s.items.map {
-                                    if (it.key == key) it.copy(fileId = file.fileId, pictureUrl = file.url, uploading = false) else it
-                                },
-                        )
+                        val items =
+                            s.items.map {
+                                if (it.key == key) it.copy(fileId = file.fileId, pictureUrl = file.url, uploading = false) else it
+                            }
+                        // The line about waiting goes once the pictures are in.
+                        s.copy(items = items, problem = s.problem.takeUnless { it == WAITING && items.none { item -> item.uploading } })
                     }
                 }
                 is NetworkResult.Failure ->
@@ -279,7 +279,7 @@ class ProfileShelfEditorViewModel
             val s = _state.value
             if (s.saving) return
             if (s.items.any { it.uploading }) {
-                _state.update { it.copy(problem = "Wait for the pictures to finish adding.") }
+                _state.update { it.copy(problem = WAITING) }
                 return
             }
             s.items.firstOrNull { it.caption.isBlank() }?.let { empty ->
@@ -420,6 +420,9 @@ class ProfileShelfEditorViewModel
             const val MAX_DECODE_DIMENSION = 2048
             const val DEGREES_FULL_TURN = 360
             const val JPEG_QUALITY = 85
+
+            /** Said when Save comes before the pictures are in, and taken back once they are. */
+            const val WAITING = "Wait for the pictures to finish adding."
             val SPACES = Regex("\\s+")
         }
     }
