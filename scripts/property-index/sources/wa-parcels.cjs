@@ -1,10 +1,11 @@
 'use strict';
 // Washington: WaTech's Current Parcels (Washington State Geoportal), every county's tax parcels in one schema: situs address,
 // the Department of Revenue's land use code, and the assessor's land and building values (Washington assesses at 100% of
-// market value). The Geoportal's file geodatabase is read; it holds no owner columns. Since December 14, 2026 the state calls the layer open data, free to
+// market value). Lots are measured from the parcels' shapes. The Geoportal's file geodatabase is read; it holds no owner columns. Since December 14, 2026 the state calls the layer open data, free to
 // copy, change and redistribute for any purpose, commercial use included. Snohomish's own terms bar only commercial use of lists of individuals,
-// which this isn't (both read December 22, 2026). King bars passing its data on without permission and Spokane asks for an attestation, so those two
-// wait for the founder's yes. Clark, Pierce, Skagit, Kitsap and Walla Walla keep their own connectors, which have building facts.
+// which this isn't (both read December 22, 2026). King's own terms bar passing its data on without permission, and Spokane's
+// downloads ask for a signed statement about commercial use; nothing is read from either county, and the founder decided on December 23, 2026 that the state's copy of both may be used. Homes in
+// Seattle take their bedrooms, size, effective year and stories from the city's copy of King's building records (lib/local-rooms.cjs). Clark, Pierce, Skagit, Kitsap and Walla Walla keep their own connectors, which have building facts.
 
 const fs = require('node:fs');
 const path = require('node:path');
@@ -14,20 +15,24 @@ const { download } = require('../lib/tables.cjs');
 const { catalog, fieldNames, rows } = require('../lib/fgdb.cjs');
 const { zipCode, realUnit, onRecord } = require('../lib/addresses.cjs');
 const { positive, put, word } = require('../lib/values.cjs');
+const { mapLot } = require('../lib/held.cjs');
+const { measure } = require('../lib/parcel-points.cjs');
 const { condoBuildings } = require('../lib/condos.cjs');
+const { addLocalRooms } = require('../lib/local-rooms.cjs');
 const { log } = require('../lib/log.cjs');
 
 const FILE = 'https://www.arcgis.com/sharing/rest/content/items/0f4c2ca4b589499c8df7779a01bef002/data';
 const ITEM = 'https://www.arcgis.com/sharing/rest/content/items/0f4c2ca4b589499c8df7779a01bef002?f=json';
-const COLUMNS = ['FIPS_NR', 'COUNTY_NM', 'PARCEL_ID_NR', 'ORIG_PARCEL_ID', 'SITUS_ADDRESS', 'SUB_ADDRESS', 'SITUS_CITY_NM', 'SITUS_ZIP_NR', 'LANDUSE_CD', 'VALUE_LAND', 'VALUE_BLDG'];
+const COLUMNS = ['FIPS_NR', 'COUNTY_NM', 'PARCEL_ID_NR', 'ORIG_PARCEL_ID', 'SITUS_ADDRESS', 'SUB_ADDRESS', 'SITUS_CITY_NM', 'SITUS_ZIP_NR', 'LANDUSE_CD', 'VALUE_LAND', 'VALUE_BLDG', 'Shape', 'Shape_Area'];
+const MEASURED = 'Measured from the Washington State Geoportal\u2019s parcel map';
 const NAMES = {
   '001': 'Adams', '003': 'Asotin', '005': 'Benton', '007': 'Chelan', '009': 'Clallam', '011': 'Clark', '013': 'Columbia', '015': 'Cowlitz', '017': 'Douglas', '019': 'Ferry',
   '021': 'Franklin', '023': 'Garfield', '025': 'Grant', '027': 'Grays Harbor', '029': 'Island', '031': 'Jefferson', '033': 'King', '035': 'Kitsap', '037': 'Kittitas', '039': 'Klickitat',
   '041': 'Lewis', '043': 'Lincoln', '045': 'Mason', '047': 'Okanogan', '049': 'Pacific', '051': 'Pend Oreille', '053': 'Pierce', '055': 'San Juan', '057': 'Skagit', '059': 'Skamania',
   '061': 'Snohomish', '063': 'Spokane', '065': 'Stevens', '067': 'Thurston', '069': 'Wahkiakum', '071': 'Walla Walla', '073': 'Whatcom', '075': 'Whitman', '077': 'Yakima',
 };
-// Clark, Pierce, Skagit, Kitsap and Walla Walla have their own connectors; King and Spokane wait for an answer about their terms.
-const SKIPPED = new Set(['53011', '53053', '53057', '53035', '53071', '53033', '53063']);
+// Clark, Pierce, Skagit, Kitsap and Walla Walla have their own connectors.
+const SKIPPED = new Set(['53011', '53053', '53057', '53035', '53071']);
 
 // The Department of Revenue's land use codes: 11 single-family homes, 12 two to four units, 13 five or more, 14 condominiums,
 // 18 other residential, 19 vacation homes and cabins, 91 undeveloped land.
@@ -82,6 +87,38 @@ function geodatabase(folder) {
   return null;
 }
 
+/** A parcel's shape: its area, by the file's own measure, and the middle of its box, in feet. `several` when it's drawn in more than one. */
+function drawn(row, before) {
+  const area = positive(row.Shape_Area);
+  if (!row.Shape || !area) return before;
+  const { box: [left, bottom, right, top] } = measure(row.Shape);
+  const shape = { area, x: (left + right) / 2, y: (bottom + top) / 2, several: Boolean(before?.several) };
+  return before && !sameShape(before, shape) ? { ...before, several: true } : shape;
+}
+
+/** Drawn over each other, though the copies' corners can differ by a hair: middles within 5 feet and areas within 2 in 100. */
+const sameShape = (a, b) => Math.abs(a.x - b.x) < 5 && Math.abs(a.y - b.y) < 5 && Math.abs(a.area - b.area) < 0.02 * a.area;
+
+/**
+ * Lots from the map, in square feet (the state plane's, which stretches the state's north by less than two parts in a thousand). A parcel drawn in several
+ * shapes gets none, and neither do parcels drawn as one and the same shape (homes on a complex's land): each would claim it all. Returns how many got one.
+ */
+function addLots(records, shapes) {
+  const across = [...shapes.values()].sort((a, b) => a.x - b.x);
+  across.forEach((shape, i) => {
+    for (let j = i + 1; j < across.length && across[j].x - shape.x < 5; j += 1) if (sameShape(shape, across[j])) shape.shared = across[j].shared = true;
+  });
+  let count = 0;
+  for (const record of records) {
+    const shape = shapes.get(record.facts.parcel_number);
+    if (record.kind === 'unit' || !shape || shape.several || shape.shared || shape.area <= 200) continue;
+    record.facts.lot_sqft = Math.round(shape.area);
+    Object.assign(record, mapLot(record.facts, 'lot_sqft'));
+    count += 1;
+  }
+  return count;
+}
+
 async function* build({ work, compare = null }) {
   // A county build comparing its own record with this file (lib/agreement.cjs) asks for counties it otherwise leaves out.
   const only = compare || (process.env.PROPERTY_INDEX_ONLY || '').split(',').filter(Boolean);
@@ -107,21 +144,25 @@ async function* build({ work, compare = null }) {
     const fips = `53${code.slice(-3).padStart(3, '0')}`;
     if (!/^53\d{3}$/.test(fips) || (SKIPPED.has(fips) && !compare) || (only.length && !only.includes(fips))) continue;
     if (!NAMES[fips.slice(2)]) continue;
-    if (!counties.has(fips)) counties.set(fips, { name: `${NAMES[fips.slice(2)]} County`, records: new Map(), noAddress: 0 });
+    if (!counties.has(fips)) counties.set(fips, { name: `${NAMES[fips.slice(2)]} County`, records: new Map(), noAddress: 0, shapes: new Map() });
     const county = counties.get(fips);
+    const parcel = word(row.PARCEL_ID_NR) || word(row.ORIG_PARCEL_ID);
+    const shape = parcel && !compare && drawn(row, county.shapes.get(parcel));
+    if (shape) county.shapes.set(parcel, shape);
     const record = fromRow(row, fips, county.name);
     if (!record) county.noAddress += 1;
     else if (!county.records.has(record.id)) county.records.set(record.id, record);
   }
   fs.rmSync(dir, { recursive: true, force: true });
-  for (const [fips, { name, records: byId, noAddress }] of [...counties].sort()) {
+  for (const [fips, { name, records: byId, noAddress, shapes }] of [...counties].sort()) {
     const records = [...byId.values()];
-    log(`${name}: ${records.length} records, ${noAddress} without a street number`);
+    log(`${name}: ${records.length} records, ${noAddress} without a street number, ${addLots(records, shapes)} with a lot measured on the map`);
     if (!records.length) continue;
     for (const building of condoBuildings(records, { fips, county: name })) records.push(building);
-    yield {
-      fips, state: 'WA', name, publisher: `${name} Assessor, through the Washington State Geoportal (WaTech)`, dataset: 'Current Parcels', method: 'state', source: 'wa-parcels', title: 'State records', as_of: asOf, stale_after_days: 450, records,
-    };
+    yield await addLocalRooms({
+      fips, state: 'WA', name, publisher: `${name} Assessor, through the Washington State Geoportal (WaTech)`, dataset: 'Current Parcels', method: 'state', source: 'wa-parcels', title: 'State records', as_of: asOf, stale_after_days: 450,
+      held_from: { mapped_lots: { lot_sqft: MEASURED, lot_acres: MEASURED } }, records,
+    }, work);
     counties.set(fips, null);
   }
 }

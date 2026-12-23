@@ -19,6 +19,9 @@
 //     lots are measured on it
 //   Lee (Bishopville): the county's parcels and address points, as its public map draws them, with market value and lot (read December 23, 2026). The address list names occupants, who are never asked for
 // No limit on use is stated on any of them or on the county's own pages. Rooms only in Greenwood, and sales only in Dillon, Berkeley, Jasper and Laurens.
+//   Aiken (Aiken, North Augusta): the county's parcels and addresses on the City of Aiken's own map server, which the city offers for the public's use as they are, with market value, lot and what each address is for.
+//     The county Assessor's look-up page says its data isn't for "non-intended users"; nothing is read there, and the founder decided on December 23, 2026 that the city's copy may be used. Its class column says whether
+//     the owner lives there and is never asked for
 //   Cherokee (Gaffney): the parcels and 911 addresses the Appalachian Council of Governments posts, no limit stated; the addresses were put up for one check of them, which the founder said on December 23, 2026 may be used
 //   Kershaw (Camden): the county's public parcel boundaries, CC BY, credited on the data sources page, and its public addresses (read December 23, 2026). The license for files it sells says the opposite; the founder said that day
 //     that the entry on the data itself may be followed
@@ -27,7 +30,7 @@
 
 const path = require('node:path');
 const { severalLayers } = require('../lib/one-layer.cjs');
-const { mapped } = require('../lib/mapped-layer.cjs');
+const { mapped, withoutUnit } = require('../lib/mapped-layer.cjs');
 const { parcelRecords, homesFirst } = require('../lib/parcel-addresses.cjs');
 const { addressPoints, addressesByParcel, addressesByPlace } = require('../lib/address-lists.cjs');
 const { censusZones } = require('../lib/zip-zones.cjs');
@@ -74,6 +77,7 @@ function darlington(row) {
 // Jasper's market values: its land by the acre and by the lot, and its buildings.
 const JASPER_VALUES = ['CAMA_Table_Tot_Market_Acres', 'CAMA_Table_Tot_Market_Lots', 'CAMA_Table_Tot_Market_Bldgs'];
 const jasper = (row, from, to) => JASPER_VALUES.slice(from, to).reduce((total, name) => total + (Number(row[name]) || 0), 0) || null;
+const AIKEN = 'https://gis.cityofaikensc.gov/arcgis/rest/services/BaseMap/MapServer/';
 
 module.exports = severalLayers('sc-counties', [
   {
@@ -231,6 +235,16 @@ module.exports = severalLayers('sc-counties', [
     fips: '45075', state: 'SC', name: 'Orangeburg County', publisher: 'Orangeburg County GIS', dataset: 'public tax parcel map',
     layer: `${ORANGEBURG}0`, zones: () => censusZones('290', '291', '294', '298'), least: 34000,
     number: 'MAPBLOLOT', drawnAcres: 'CalculatedAcres', list: { layer: `${ORANGEBURG}1`, columns: ['PHYS_ADDR', 'ADD_ZIP', 'MAPBLOLOT'], parcel: (row) => row.MAPBLOLOT, line: (row) => row.PHYS_ADDR, zip: (row) => row.ADD_ZIP, options: { oid: 'OBJECTID_1', where: "AddStatus = 'ACTIVE'" } },
+  }),
+  mapped({
+    fips: '45003', state: 'SC', name: 'Aiken County', publisher: 'Aiken County and the City of Aiken', dataset: 'parcels and address points',
+    layer: `${AIKEN}20`, read: { pageSize: 1000, outlines: true }, zones: () => censusZones('298', '291', '290'), least: 81300,
+    number: 'PARCEL_ASR', acres: 'Acres', drawnAcres: 'Calc_Acres', market: 'TotalMarketValue', land: 'LandValue', building: 'ImprovementValue',
+    list: {
+      layer: `${AIKEN}44`, columns: ['WholeAddress', 'PAddApt', 'PAddCity', 'PAddZip', 'PAddDwelling', 'PAddUnitType', 'PARCEL_ASR'], parcel: (row) => row.PARCEL_ASR, options: { pageSize: 1000, where: "Status = 'ACTIVE' AND County = 'AIKEN COUNTY'" },
+      line: (row) => withoutUnit(row.WholeAddress, row.PAddApt), unit: (row) => row.PAddApt, city: (row) => row.PAddCity, zip: (row) => row.PAddZip, use: (row) => (row.PAddUnitType === 'APARTMENT' ? 'APARTMENT' : row.PAddDwelling),
+      homes: { 'RESIDENCE SINGLE FAM': ['property', 'house'], 'RESIDENCE MFD HOME': ['property', 'mobile_home'], APARTMENT: ['building', 'apartment'], 'BARN WITH APT': ['property', null], 'GARAGE WITH APT': ['property', null] },
+    },
   }),
   mapped({
     fips: '45031', state: 'SC', name: 'Darlington County', publisher: 'Darlington County', dataset: 'parcels',

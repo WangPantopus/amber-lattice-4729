@@ -4,6 +4,7 @@ const verificationAge = require('../utils/verificationAge');
 const logger = require('../utils/logger');
 const { nameUnlessMadeUp } = require('../utils/personalUsername');
 const { loadChatPeople, chatPersonRow, reviewerRow } = require('./chatPeople');
+const { blockedUserIds, isBlocked } = require('./blockService');
 const MESSAGES = {
   INVITE_SENDER_NOT_FOUND: 'This invitation attempt has not been found. Retry or cancel its original attempt.',
   INVITE_SENDER_CONFLICT: 'This attempt has different details. Recover its original invitation command.',
@@ -34,6 +35,7 @@ const MESSAGES = {
   INVITE_EMAIL_MISMATCH: 'This invitation is addressed to a different account.',
   INVITE_NOT_FOUND: 'Invitation not found.', INVITE_ALREADY_USED: 'This invitation is no longer available.',
   INVITE_EXPIRED: 'Invitation has expired.',
+  REQUEST_RECENTLY_DECLINED: 'This home declined your request. You can ask again 30 days after that, or someone there can invite you.',
   REQUEST_NOT_FOUND: 'Request not found.', REQUEST_NOT_PENDING: 'This request is no longer pending.',
   HOME_ADMISSION_CLOSED: 'This home is not accepting membership requests.',
   VERIFIED_OWNER_REQUIRED: 'This home needs a verified owner before you can request an invitation.',
@@ -146,12 +148,26 @@ async function listRequests(homeId,actorId,status='pending') {
   if (!Array.isArray(result.requests)) throw failure();
   // A requester with a Local Profile goes by it alone, with no first or last name: those belong to the private account
   // (chatPeople.reviewerRow, the same row shape and rule as review lists). Anyone else keeps the account row.
-  const people = await loadChatPeople(result.requests.map((request) => request?.requester?.id));
-  return result.requests.map((request) => (request?.requester ? { ...request, requester: reviewerRow(request.requester, people) } : request));
+  // Someone the reviewer blocked, or who blocked them, isn't listed for that reviewer.
+  const blocked = result.requests.length ? await blockedAround(actorId) : new Set();
+  const requests = result.requests.filter((request) => !blocked.has(request?.requester_user_id));
+  const people = await loadChatPeople(requests.map((request) => request?.requester?.id));
+  return requests.map((request) => (request?.requester ? { ...request, requester: reviewerRow(request.requester, people) } : request));
+}
+// Everyone on either side of a block with this person. Unreadable blocks stop the request rather than look like none.
+async function blockedAround(userId) {
+  try { return await blockedUserIds(userId); } catch (_) { throw failure(); }
+}
+// No notice or email goes out between two people when either has blocked the other. The inviter is told what any other
+// unconfirmed delivery says, never that they are blocked. A check that fails counts as blocked: nothing is sent.
+async function blockedInvitee(inviterUserId, inviteeUserId) {
+  if (!inviterUserId || !inviteeUserId) return false;
+  try { return await isBlocked(inviterUserId, inviteeUserId); } catch (_) { return true; }
 }
 async function notifyCreated(result,message) {
   if (result.replayed) return false;
   const invite = result.invitation;
+  if (await blockedInvitee(invite.invited_by, invite.invitee_user_id)) return false;
   const inviterName = await personName(invite.invited_by, 'Someone');
   let emailSent = false;
   if (result.delivery_email) {
@@ -172,9 +188,11 @@ async function notifyCreated(result,message) {
 async function notifySenderDelivery(result, message) {
   const invite = result.invitation;
   // A resend goes out in the original inviter's name, who may be another manager than the one resending.
-  const inviterName = await personName(await inviterId(invite.id), 'Someone');
+  const invitedBy = await inviterId(invite.id);
+  const inviterName = await personName(invitedBy, 'Someone');
   const proof = { email: result.delivery_email ? 'unconfirmed' : 'not_requested',
     in_app: invite.invitee_user_id ? 'unconfirmed' : 'not_requested' };
+  if (await blockedInvitee(invitedBy, invite.invitee_user_id)) return proof;
   if (result.delivery_email) {
     try {
       const delivery = await require('./emailService').sendHomeInviteEmail({ toEmail:result.delivery_email,
@@ -200,4 +218,4 @@ async function notifyAccepted(result,actorId) {
   } catch (err) { logger.error('Home invite acceptance notification failed after commit', { errorCode: err.code }); }
 }
 module.exports = { write, act, list, listRequests, deliverEmailInvitations, notifyCreated, notifySenderDelivery,
-  notifyAccepted, failure, personName, namePreview };
+  notifyAccepted, blockedAround, failure, personName, namePreview };

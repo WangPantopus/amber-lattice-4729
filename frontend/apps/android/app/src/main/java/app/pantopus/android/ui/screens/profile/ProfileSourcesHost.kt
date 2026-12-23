@@ -298,6 +298,7 @@ internal fun ProfileSourcesPage(
                 },
             onEditShelf = if (ownPage) ({ shelfEditor = UUID.randomUUID().toString() }) else null,
             onEditDoors = if (ownPage) ({ doorsEditor = UUID.randomUUID().toString() }) else null,
+            onAddPiece = if (ownPage) ({ openEditor(pieceId = null, offer = null) }) else null,
             onOpenYouMet = if (owner == null && preview == null && viewerId != null) ({ youMet = UUID.randomUUID().toString() }) else null,
             onLeaveCard =
                 if (owner == null && preview == null && canLeaveCard) {

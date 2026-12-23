@@ -627,6 +627,14 @@ export async function uploadBusinessMedia(
   return response.data;
 }
 
+/** A photo of something the business sells; it goes on an item when the item is saved with this `url` and `file_id`. */
+export async function uploadCatalogItemPhoto(businessId: string, file: any): Promise<{ url: string; file_id: string }> {
+  const formData = new FormData();
+  await appendMultipartFile(formData, 'file', file, 'catalog-item', 'image/jpeg');
+  const response = await apiClient.post(`/api/upload/catalog-item-media/${businessId}`, formData, { headers: { 'Content-Type': 'multipart/form-data' } });
+  return response.data;
+}
+
 /**
  * A photo for one of the business's mail campaigns (Wave E): POST /api/upload/mail-campaign-media/:businessId, for a
  * team member who may write campaigns (ads.manage). It is cropped to 16:9 (1600 × 900) and changes nothing on the

@@ -130,6 +130,8 @@ enum MailSentWords {
             : piece.byEmail
             ? "The link in their email will say you took it back."
             : "It won’t go out with the morning mail."
+        // By link it took no stamp, so none comes back, and it was never the day's card.
+        if piece.noStamp { return first }
         if postage { return "\(first) \(HolidayCardWords.stampComesBack)" }
         let sentToday = MailDates.parse(piece.sentAt).map { calendar.isDate($0, inSameDayAs: now) } ?? false
         return sentToday ? "\(first) You can send a card again today." : first

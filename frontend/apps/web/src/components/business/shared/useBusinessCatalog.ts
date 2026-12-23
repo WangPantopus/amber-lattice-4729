@@ -6,22 +6,27 @@ import * as api from '@pantopus/api';
 import type { CatalogItem } from '@pantopus/api';
 import { toast } from '@/components/ui/toast-store';
 
-const PAGE = 100;
-/** The whole catalog but what was archived: the dashboard's own answer stops at 50 items and leaves out most fields. */
-async function readCatalog(businessId: string) {
+const PAGE = 500;
+/** The whole catalog, or what was archived: the dashboard's own answer stops at 50 items and leaves out most fields. */
+async function readCatalog(businessId: string, archived = false) {
   const all: CatalogItem[] = [];
   for (let offset = 0; ; offset += PAGE) {
-    const { items } = await api.businesses.getCatalogItems(businessId, { limit: PAGE, offset });
+    const { items } = await api.businesses.getCatalogItems(businessId, { status: archived ? 'archived' : 'active,draft', limit: PAGE, offset });
     all.push(...(items || []));
     if ((items || []).length < PAGE) break;
   }
-  return [...new Map(all.map((item) => [item.id, item])).values()].filter((item) => item.status !== 'archived');
+  return [...new Map(all.map((item) => [item.id, item])).values()];
 }
 
 export const catalogKey = (businessId: string) => ['business-catalog', businessId] as const;
 
 export function useBusinessCatalog(businessId: string, enabled = true) {
   return useQuery({ queryKey: catalogKey(businessId), queryFn: () => readCatalog(businessId), staleTime: 0, retry: false, enabled });
+}
+
+/** What was archived, read only when someone looks for it. */
+export function useArchivedItems(businessId: string, enabled: boolean) {
+  return useQuery({ queryKey: [...catalogKey(businessId), 'archived'], queryFn: () => readCatalog(businessId, true), staleTime: 0, retry: false, enabled });
 }
 
 /** "Sold out" and back, in one tap: shown at once, put back if the server refuses. */

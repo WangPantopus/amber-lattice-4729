@@ -16,7 +16,6 @@ const logger = require('../../utils/logger');
 const settingsOf = require('./settings');
 
 const MAX_PAGE_ITEMS = 300;
-const PAGE_ITEMS = 20;
 const ORDERABLE_KINDS = ['product', 'menu_item'];
 const MIN_ORDERABLE_CENTS = 50;
 const COMMERCE_COLUMNS = 'category_id, is_orderable, fulfillment_modes, modifiers, track_inventory, stock_quantity, in_stock, prep_minutes';
@@ -38,27 +37,31 @@ function publicModifiers(modifiers) {
 
 /**
  * The page's catalog and its `commerce` object, read here in one go. `columns` is the page's own select list;
- * `featuredFirst`: how the page orders its items (featured first, or plain sort order). With ordering on, the page
- * carries the whole active catalog (up to 300 items), not only its first 20 (`limit`: how many while ordering is off).
- * Never throws: a catalog that couldn't be read is empty, with `unread` true.
- * @returns {Promise<{ items: object[], commerce: object|undefined, unread?: boolean }>}
+ * `featuredFirst`: how the page orders its items (featured first, or plain sort order). The page carries the active
+ * catalog, up to `most` items from `offset`, whether or not the business takes orders (`limit`: fewer while ordering is off),
+ * and `total` says how many there are. Never throws: a catalog that couldn't be read is empty, with `unread` true.
+ * @returns {Promise<{ items: object[], total: number, commerce: object|undefined, unread?: boolean }>}
  */
-async function forPage({ businessUserId, columns, featuredFirst = false, locations = [], profile = null, limit = PAGE_ITEMS }) {
-  const readItems = async (select, most) => {
-    let query = supabaseAdmin.from('BusinessCatalogItem').select(select).eq('business_user_id', businessUserId).eq('status', 'active');
+async function forPage({ businessUserId, columns, featuredFirst = false, locations = [], profile = null, most = MAX_PAGE_ITEMS, limit = most, offset = 0 }) {
+  let total = 0;
+  const readItems = async (select, size) => {
+    let query = supabaseAdmin.from('BusinessCatalogItem').select(select, { count: 'exact' }).eq('business_user_id', businessUserId).eq('status', 'active');
     if (featuredFirst) query = query.order('is_featured', { ascending: false });
-    const { data, error } = await query.order('sort_order').order('id').limit(most);
+    const { data, error, count } = await query.order('sort_order').order('id').range(offset, offset + size - 1);
+    // Asked for what comes after the last item: there is nothing there.
+    if (error?.code === 'PGRST103') return [];
     if (error) throw new Error(error.message);
+    total = count ?? offset + (data || []).length;
     return data || [];
   };
   // The page as it was before ordering: its first items, with none of the ordering keys.
   const plain = () => readItems(columns, limit)
-    .then((items) => ({ items, commerce: undefined }), () => ({ items: [], commerce: undefined, unread: true }));
+    .then((items) => ({ items, total, commerce: undefined }), () => ({ items: [], total: 0, commerce: undefined, unread: true }));
   try {
     const read = await settingsOf.read(businessUserId);
     if (!read.profile) return plain();
     const [rows, { data: categories }] = await Promise.all([
-      readItems(`${columns}, ${COMMERCE_COLUMNS}`, read.settings.ordering_enabled ? MAX_PAGE_ITEMS : limit),
+      readItems(`${columns}, ${COMMERCE_COLUMNS}`, read.settings.ordering_enabled ? most : limit),
       supabaseAdmin.from('BusinessCatalogCategory').select('id, name').eq('business_user_id', businessUserId).limit(500),
     ]);
     const categoryName = new Map((categories || []).map((c) => [c.id, c.name]));
@@ -81,7 +84,7 @@ async function forPage({ businessUserId, columns, featuredFirst = false, locatio
     });
     const pickup = locations.find((l) => l.id === (profile?.primary_location_id || read.profile.primary_location_id))
       || locations.find((l) => l.is_primary) || locations[0] || null;
-    return { items: decorated, commerce: settingsOf.publicView(read.settings, { payoutReady: read.payoutReady, openNow: pickup ? pickup.is_open_now : null }) };
+    return { items: decorated, total, commerce: settingsOf.publicView(read.settings, { payoutReady: read.payoutReady, openNow: pickup ? pickup.is_open_now : null }) };
   } catch (err) {
     logger.warn('businessCommerce.page_keys_unread', { businessUserId, error: err.message });
     return plain();

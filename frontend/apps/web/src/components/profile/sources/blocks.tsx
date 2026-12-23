@@ -6,7 +6,7 @@ import type {
   ProfileBadgeLine, ProfileBlock, ProfileCanDoBlock, ProfileCircleBlock, ProfileDoor, ProfileDoorsBlock, ProfileInCommonBlock,
   ProfileCardsBlock, ProfileInk, ProfileKnownForBlock, ProfileOpenDoorsBlock, ProfileKnownForLine, ProfileKnownForWriteBlock, ProfileKnownForHiddenBlock, ProfileLane, ProfileLinesForYouBlock, ProfileLink, ProfileLinesBlock, ProfileMore, ProfileMoreCloserBlock,
   ProfileOwnsBlock, ProfilePiece, ProfilePiecesBlock, ProfilePinnedPostsBlock, ProfilePromptsBlock,
-  ProfileRecordChartBlock, ProfileRings, ProfileRoleLine, ProfileRowsBlock, ProfileSaysBlock, ProfileShelfBlock, ProfileWorkRingsBlock,
+  ProfileRecordChartBlock, ProfileRings, ProfileRoleLine, ProfileRowsBlock, ProfileSaysBlock, ProfileShelfBlock, ProfileWallBlock, ProfileWorkRingsBlock,
 } from '@pantopus/api';
 import * as api from '@pantopus/api';
 import { extractApiError } from '@/lib/auth-utils';
@@ -16,6 +16,7 @@ import { promptText } from '@/lib/profilePrompts';
 import { HowLine, InkGlyph, InkLine, LineText, Opens, howText, inkOf, type Target } from './ink';
 import { RecordChart, WorkFan } from './RingArt';
 import Picture from './Picture';
+import Wall from './Wall';
 import { CircleFace } from './CircleView';
 import { KnownForLineCard, LineChoices, TakeBack, WhoRow } from './KnownFor';
 import { CardsForYou, dayText } from './Doors';
@@ -38,6 +39,10 @@ export interface BlockContext {
   settled: boolean;
   /** The month open over the page ("2026-08"), marked on the Record chart. */
   openedMonth?: string | null;
+  /** The header's rings, for their print on the wall. */
+  rings: ProfileRings;
+  /** The owner: "Hang your first picture" on their wall opens the piece editor. */
+  onAddPiece?: (() => void) | null;
   /** A door or Leave your card (phase 3): the page decides (sign in first, a card, a link). */
   onDoor: (door: ProfileDoor | { key: 'leave_card' }) => void;
   /** More closer's Ask to connect. */
@@ -1030,7 +1035,7 @@ function pinnedOf(blocks: ProfileBlock[]): ProfilePiece[] {
   return block?.pieces || [];
 }
 
-export function Blocks({ blocks, ctx, keyPrefix }: { blocks: ProfileBlock[]; ctx: BlockContext; keyPrefix: string }) {
+export function Blocks({ blocks, ctx, keyPrefix, opens = false }: { blocks: ProfileBlock[]; ctx: BlockContext; keyPrefix: string; /** These blocks open their tab. */ opens?: boolean }) {
   const out: ReactNode[] = [];
   for (let i = 0; i < blocks.length; i += 1) {
     const block = blocks[i];
@@ -1039,13 +1044,33 @@ export function Blocks({ blocks, ctx, keyPrefix }: { blocks: ProfileBlock[]; ctx
       out.push(<WorkLineBlock key={`${keyPrefix}-${block.id ?? i}`} rings={block as ProfileWorkRingsBlock} list={next} ctx={ctx} pinned={pinnedOf(blocks)} />);
       i += 1;
     } else {
-      out.push(<Block key={`${keyPrefix}-${block.id ?? i}`} block={block} ctx={ctx} />);
+      out.push(<Block key={`${keyPrefix}-${block.id ?? i}`} block={block} ctx={ctx} opens={opens && i === 0} />);
     }
   }
   return <>{out}</>;
 }
 
-export function Block({ block, ctx }: { block: ProfileBlock; ctx: BlockContext }) {
+/** The wall itself isn't printed. Its lines aren't written out anywhere else on this tab, so paper gets them plainly. */
+function PrintedLetters({ block }: { block: ProfileWallBlock }) {
+  const letters = (block.frames || []).filter((frame) => frame?.kind === 'letter' && frame.text?.trim());
+  if (letters.length === 0) return null;
+  return (
+    <div className="hidden print:block">
+      <Section title={block.title}>
+        <div className="flex flex-col gap-3.5">
+          {letters.map((frame) => (
+            <div key={frame.id} className="flex flex-col gap-1.5">
+              <LineText ink={inkOf(frame.ink)}>{frame.text}</LineText>
+              <HowLine>{[howText(inkOf(frame.ink)), frame.who?.name, frame.who?.did, frame.how].filter(Boolean).join(' · ')}</HowLine>
+            </div>
+          ))}
+        </div>
+      </Section>
+    </div>
+  );
+}
+
+export function Block({ block, ctx, opens = false }: { block: ProfileBlock; ctx: BlockContext; /** The first block of its tab. */ opens?: boolean }) {
   switch (block?.kind) {
     case 'lines': return <LinesBlock block={block as ProfileLinesBlock} ctx={ctx} />;
     case 'owns': return <LinesBlock block={block as ProfileOwnsBlock} ctx={ctx} />;
@@ -1054,6 +1079,19 @@ export function Block({ block, ctx }: { block: ProfileBlock; ctx: BlockContext }
     case 'in_common': return ctx.viewerId ? <InCommonBlock block={block as ProfileInCommonBlock} ctx={ctx} /> : null;
     case 'doors': return <DoorsBlock block={block as ProfileDoorsBlock} ctx={ctx} />;
     case 'shelf': return <ShelfBlock block={block as ProfileShelfBlock} ctx={ctx} />;
+    // Phones: edge to edge, flush under the tabs when it opens the page. Desktop: a card of its own.
+    case 'wall': return (
+      <>
+        <Wall
+          block={block as ProfileWallBlock}
+          rings={ctx.rings}
+          target={ctx.target}
+          onAdd={ctx.inert ? null : ctx.onAddPiece ?? null}
+          className={`-mx-5 lg:mx-0 lg:rounded-[1.25rem] ${opens ? '-mt-3 lg:mt-0' : ''}`}
+        />
+        <PrintedLetters block={block as ProfileWallBlock} />
+      </>
+    );
     case 'prompts': return <PromptsBlock block={block as ProfilePromptsBlock} ctx={ctx} />;
     case 'pinned_posts': {
       const id = (block as ProfilePinnedPostsBlock).user_id || ctx.personId;
@@ -1081,7 +1119,7 @@ const KNOWN_KINDS = new Set([
   'lines', 'owns', 'says', 'known_for', 'in_common', 'doors', 'shelf', 'prompts', 'pinned_posts', 'rows', 'can_do',
   // Not `notice` (CONTRACT "On by default"): a notice sends a phone user to pantopus.com; on the web it could only point
   // back at the page the person is already on, so the web skips it and names only what it really draws.
-  'pieces', 'work_rings', 'circle', 'record_chart', 'more_closer', 'known_for_write', 'known_for_hidden', 'lines_for_you', 'open_doors', 'cards',
+  'pieces', 'work_rings', 'circle', 'record_chart', 'more_closer', 'known_for_write', 'known_for_hidden', 'lines_for_you', 'open_doors', 'cards', 'wall',
 ]);
 
 /** True when this page can draw the block (a known kind). A tab of unknown kinds only is not drawn. */

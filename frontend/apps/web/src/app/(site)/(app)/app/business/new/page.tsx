@@ -13,9 +13,19 @@ import {
 } from '@/components/business/businessCategories';
 import type { EntityType } from '@pantopus/types';
 import ClaimFlow from '@/components/business/claim/ClaimFlow';
+import { websiteUrl } from '@/components/business/claim/parts';
+import { PageNameField, pageNameFrom } from '@/components/business/PageNameField';
 import { useFeatureFlagState } from '@/hooks/useFeatureFlag';
 
 const STEPS = ['Type', 'Basic Info', 'Location', 'Hours', 'Media', 'Review'] as const;
+const STEP_WORDS: Record<(typeof STEPS)[number], string> = {
+  Type: 'What you do, so the right customers find you.',
+  'Basic Info': 'What people see on your page. You can change most of it later.',
+  Location: 'Where customers come, or where you work from.',
+  Hours: 'When you are open. You can add holidays later.',
+  Media: 'A logo and a wide picture for the top of your page.',
+  Review: 'Check it, then publish. A draft stays hidden until you do.',
+};
 const DAY_NAMES = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'] as const;
 
 type HoursEntry = { day_of_week: number; open_time: string; close_time: string; is_closed: boolean };
@@ -133,12 +143,12 @@ function ManualBusinessWizard({
   const handleBasicInfoStep = async () => {
     if (!ensureAuthed()) return;
     if (!name.trim() || !username.trim() || !email.trim()) {
-      setError('Business name, username, and email are required.');
+      setError('Your business needs a name, a page address and an email.');
       return;
     }
 
     if (!/^[a-z0-9_]{3,30}$/.test(username.trim())) {
-      setError('Username must be 3–30 lowercase letters, numbers, or underscores.');
+      setError('A page address is 3 to 30 lowercase letters, numbers or underscores.');
       return;
     }
 
@@ -159,7 +169,8 @@ function ManualBusinessWizard({
           ? typedCategories
           : [chosenCategory, ...typedCategories],
         public_phone: phone.trim(),
-        website: website.trim(),
+        // "joes.com" is a website too: the server takes a whole web address.
+        website: website.trim() ? websiteUrl(website) : '',
       };
       let businessId = createdBusinessId;
       if (!businessId) {
@@ -278,6 +289,8 @@ function ManualBusinessWizard({
   const onNext = () => {
     if (currentStep === 'Type') {
       if (!name.trim()) { setError('Business name is required.'); return; }
+      // A page address to start from, until they type their own.
+      if (!username.trim() && !createdBusinessId) setUsername(pageNameFrom(name));
       return next();
     }
     if (currentStep === 'Basic Info') return void handleBasicInfoStep();
@@ -302,7 +315,7 @@ function ManualBusinessWizard({
 
         <div className="bg-app-surface rounded-xl border border-app-border p-5 sm:p-6">
           <h1 className="text-xl font-semibold text-app-text" data-testid="business-onboarding-heading">{currentStep}</h1>
-          <p className="text-sm text-app-text-secondary mt-1 mb-5">Business onboarding wizard</p>
+          <p className="text-sm text-app-text-secondary mt-1 mb-5">{STEP_WORDS[currentStep]}</p>
 
           {currentStep === 'Type' && (
             <div className="space-y-4">
@@ -358,13 +371,13 @@ function ManualBusinessWizard({
 
           {currentStep === 'Basic Info' && (
             <div className="space-y-4">
-              <Field label="Username *" disabled={!!createdBusinessId} value={username} onChange={(v) => setUsername(v.toLowerCase())} placeholder="mybusiness" />
+              <PageNameField disabled={!!createdBusinessId} value={username} onChange={setUsername} />
               <Field label="Email *" disabled={!!createdBusinessId} value={email} onChange={setEmail} type="email" placeholder="business@email.com" hint="Customers can write to you here. Your own email is fine." />
-              {createdBusinessId && <p className="text-xs text-app-text-secondary">Username and account email are fixed for this draft. You can still edit its profile below.</p>}
-              <Field label="Description" value={description} onChange={setDescription} placeholder="What does your business do?" />
-              <Field label="Categories (comma separated)" value={categories} onChange={setCategories} placeholder="Plumber, Emergency Repair" />
-              <Field label="Public Phone" value={phone} onChange={setPhone} placeholder="(555) 123-4567" />
-              <Field label="Website" value={website} onChange={setWebsite} placeholder="https://example.com" />
+              {createdBusinessId && <p className="text-xs text-app-text-secondary">The page address and email are set for this draft. You can still change the rest.</p>}
+              <Field label="Description" value={description} onChange={setDescription} placeholder="What you do, who you do it for, and what makes you different" multiline />
+              <Field label="More categories" value={categories} onChange={setCategories} placeholder="Plumber, Emergency repair" hint="What else people might look for. Separate them with commas." />
+              <Field label="Phone" value={phone} onChange={setPhone} type="tel" placeholder="(555) 123-4567" hint="Shown on your page, so customers can call." />
+              <Field label="Website" value={website} onChange={setWebsite} placeholder="example.com" />
             </div>
           )}
 
@@ -449,7 +462,7 @@ function ManualBusinessWizard({
               <ReviewRow label="What it does" value={BUSINESS_CATEGORY_CHOICES.find((c) => c.key === categoryKey && c.key !== 'other')?.label || 'Not set'} />
               <ReviewRow label="Business Type" value={businessTypeLabel(entityType)} />
               <ReviewRow label="Business Name" value={name} />
-              <ReviewRow label="Username" value={`@${username}`} />
+              <ReviewRow label="Page address" value={`@${username}`} />
               <ReviewRow label="Email" value={email} />
               <ReviewRow label="Description" value={description || 'Not set'} />
               <ReviewRow
@@ -504,6 +517,7 @@ function Field({
   type = 'text',
   disabled = false,
   hint,
+  multiline = false,
 }: {
   label: string;
   value: string;
@@ -512,18 +526,21 @@ function Field({
   type?: string;
   disabled?: boolean;
   hint?: string;
+  multiline?: boolean;
 }) {
   return (
     <label className="block">
       <span className="block text-sm font-medium text-app-text-strong mb-1">{label}</span>
-      <input
+      {multiline ? <textarea rows={4} disabled={disabled} value={value} onChange={(e) => onChange(e.target.value)} placeholder={placeholder}
+        className="w-full rounded-lg border border-app-border px-3 py-2 text-sm focus:ring-2 focus:ring-violet-500 focus:border-violet-500" />
+        : <input
         type={type}
         disabled={disabled}
         value={value}
         onChange={(e) => onChange(e.target.value)}
         placeholder={placeholder}
         className="w-full rounded-lg border border-app-border px-3 py-2 text-sm focus:ring-2 focus:ring-violet-500 focus:border-violet-500"
-      />
+      />}
       {hint && <span className="mt-1 block text-xs text-app-text-secondary">{hint}</span>}
     </label>
   );

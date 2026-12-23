@@ -263,7 +263,9 @@ async function detail(homeId, actorId) {
       homeWithRows(homeId, actorId, access, ['id']).then(again => embeddedRows(homeId, access, again, contextsAgain)),
       shownPeople(occupants, primary?.subject_id),
     ]);
-    const ownerAccount = primary ? memberAccount || userRef(settledValue(ownerRead), primary.subject_id) : null;
+    // An owner whose account was deleted has none to show; the Home still opens for everyone else.
+    const ownerRow = settledValue(ownerRead);
+    const ownerAccount = memberAccount || (ownerRow ? userRef(ownerRow, primary.subject_id) : null);
     const canDelete = settledValue(await deleteRead).allowed;
     const again = settledValue(rowsAgain);
     if (JSON.stringify(again.owners) !== JSON.stringify(owners) || JSON.stringify(again.occupants) !== JSON.stringify(occupants)

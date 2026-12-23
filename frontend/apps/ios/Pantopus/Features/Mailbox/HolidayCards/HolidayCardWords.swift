@@ -198,9 +198,9 @@ enum HolidayCardWords {
     }
 
     /// With digital stamps on: what's left to send with.
-    static func stampsLine(_ stamps: HolidayCardStamps?) -> String {
+    static func stampsLine(_ stamps: HolidayCardStamps?, linkFree: Bool = false) -> String {
         guard let stamps else { return "Pick a picture and write a note." }
-        if stamps.available == 0 { return "You’re out of stamps. Get a stamp book to send more." }
+        if stamps.available == 0 { return linkFree ? outButByLink : "You’re out of stamps. Get a stamp book to send more." }
         if stamps.freeRemaining > 0, stamps.paidRemaining <= 0 {
             return "Pick a picture and write a note. \(stamps.freeRemaining) free \(stamps.freeRemaining == 1 ? "card" : "cards") left."
         }
@@ -212,10 +212,11 @@ enum HolidayCardWords {
         today: SentHolidayCard?,
         postageEnabled: Bool = false,
         stamps: HolidayCardStamps? = nil,
+        linkFree: Bool = false,
         calendar: Calendar = .current
     ) -> String {
         guard let today else {
-            return postageEnabled ? stampsLine(stamps) : "Pick a picture and write a note. One card a day."
+            return postageEnabled ? stampsLine(stamps, linkFree: linkFree) : "Pick a picture and write a note. One card a day."
         }
         if today.byLink {
             return today.status == "claimed" ? "Someone opened your link and has it." : "Waiting for someone to open your link."
@@ -462,11 +463,17 @@ extension HolidayCardWords {
         )
     }
 
+    /// What a card by link costs its sender (`link_free`).
+    static let linkIsFree = "A card you send by link is free."
+
+    /// With no stamp left: what still goes (`link_free`).
+    static let outButByLink = "You’re out of stamps. A card by link is still free."
+
     /// Under "Send it by link": with `improved` it opens before they join.
-    static func linkLine(improved: Bool) -> String {
-        improved
+    static func linkLine(improved: Bool, free: Bool = false) -> String {
+        (free ? "Always free. " : "") + (improved
             ? "Text it, or paste it anywhere. They can open it right away, and save it to keep it."
-            : "Text it, or paste it anywhere. The first person to open it keeps the card."
+            : "Text it, or paste it anywhere. The first person to open it keeps the card.")
     }
 
     /// Under their email address: with `improved` they read it before joining. `card` is what it is called

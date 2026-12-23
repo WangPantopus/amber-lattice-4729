@@ -189,6 +189,29 @@ internal fun mapLine(map: Map<String, Any?>?): ProfileLine? {
     )
 }
 
+/** A frame on the wall, or null for a kind this app doesn't draw, or one with nothing in it. */
+private fun mapWallFrame(map: Map<String, Any?>): WallFrame? {
+    val kind = WallFrameKind.entries.firstOrNull { it.key == map.str("kind") }
+    val id = map.str("id")
+    val title = map.str("title")
+    if (kind == null || id == null || title == null) return null
+    return WallFrame(
+        id = id,
+        kind = kind,
+        ink = ProfileInk.fromApi(map.str("ink")),
+        title = title,
+        how = map.str("how"),
+        whenText = map.str("when"),
+        pictureUrl = map.str("picture_url")?.takeIf { it.startsWith("https://") || it.startsWith("http://") },
+        text = map.str("text"),
+        who =
+            map.obj("who")?.let { who ->
+                ProfileWho(who.str("name"), who.str("portrait_url"), who.str("did"), who.str("user_id"), who.str("username"))
+            },
+        link = mapLink(map.obj("link")),
+    ).takeIf { it.hasSomething() }
+}
+
 /** A role or school line's own fields (P2.6), or null when the line isn't one. */
 private fun mapRole(map: Map<String, Any?>): ProfileRole? {
     val relation = map.str("relation")?.takeIf { it == "worked" || it == "learned" } ?: return null
@@ -374,6 +397,17 @@ private fun mapBlock(
                 }.take(SHELF_MOST)
                 .takeIf { it.isNotEmpty() }
                 ?.let { ProfileBlock.Shelf(id, title, it) }
+        "wall" ->
+            ProfileBlock
+                .Wall(
+                    id = id,
+                    title = title,
+                    light = map.str("light") ?: "day",
+                    frames = map.objs("frames").mapNotNull(::mapWallFrame),
+                    more = mapMore(map.obj("more")),
+                    note = map.str("note"),
+                    add = map.obj("add")?.str("text"),
+                ).takeIf { it.frames.isNotEmpty() || it.add != null }
         "prompts" ->
             map
                 .objs("prompts")
