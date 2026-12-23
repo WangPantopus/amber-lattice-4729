@@ -248,20 +248,16 @@ struct ReinventedPostWindowHost: View {
 
     private func window(_ session: MomentsWatchSession, size frame: CGSize) -> some View {
         let laid = layout
+        // One layout in both cases: turned, the Moment goes on with what is open over it and the words typed under it.
+        let parts = laid.beside ? AnyLayout(HStackLayout(spacing: Spacing.s0)) : AnyLayout(VStackLayout(spacing: Spacing.s0))
         return VStack(spacing: Spacing.s0) {
             topBar(width: frame.width)
-            if laid.beside {
-                HStack(spacing: Spacing.s0) {
-                    viewer(session, card: laid.card)
-                    MomentBesideColumn(session: session)
-                        .frame(width: Self.column, height: laid.card.height)
-                }
-            } else {
-                // Upright, or on one screen of the open Duo: the column under the picture, in the same window.
+            parts {
                 viewer(session, card: laid.card)
-                    .frame(width: frame.width)
+                    .frame(width: laid.beside ? laid.card.width : frame.width)
+                // Upright, or on one screen of the open Duo, the column stands under the picture, in the same window.
                 MomentBesideColumn(session: session)
-                    .frame(width: frame.width, height: laid.column)
+                    .frame(width: laid.beside ? Self.column : frame.width, height: laid.beside ? laid.card.height : laid.column)
             }
         }
         .modifier(chrome(size: frame))
