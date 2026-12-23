@@ -1,14 +1,16 @@
 # The sheet: "What's it for?"
 
-December 23, 2026. The founder asked that anyone who comes for one card gets straight to it, as Pantopus grows from Christmas cards to about forty occasions. Of three designs they picked this one, "The sheet". It is on the website first, then iPhone, then Android.
+December 23, 2026. The founder asked that anyone who comes for one card gets straight to it, as Pantopus grows from Christmas cards to about forty occasions. Of three designs they picked this one, "The sheet". The same day they picked how it begins: "Real cards first". It is on the website first, then iPhone, then Android.
 
 ## What it does
 
-`/cards` is one page with every occasion on it. A tap on a stamp opens that card's own page.
+`/cards` is one page with every occasion on it, on cream paper. Choosing is on cream; writing and sealing are on the dark table, on the card's own page. At the top stand real cards, under them a stamp for every other occasion. A tap on either opens that card's own page.
 
 - **A box** at the top finds a card from what people type: "birthday card for my sister", "xmas", "new address", "mom", with small spelling mistakes. The best answer is large, with "Write this card". The Back button brings back what was typed.
-- **Coming up** shows at most three days that are near, soonest first. Each day has its own lead: Christmas 45 days, Valentine's 30, New Year 14. A day stays until it's over. With nothing near, the row isn't drawn.
-- **Any day, With care, Big moments, Days of the year.** A stamp never leaves its place; Coming up holds copies. Birthday is first all year and has double room. A group shows once it has a card.
+- **Coming up** shows at most three days that are near, as real cards, soonest first. Each day has its own lead: Christmas 45 days, Valentine's 30, New Year 14. A day stays until it's over. With nothing near, the row isn't drawn.
+- **Any day** has two real cards in every season: Birthday, and **Your own picture**, which opens the card for any occasion on an empty frame with "Choose your photo".
+- **A real card** opens its page on the picture that was tapped, and lies down on the table there. "Picture made with AI" stands under one that was.
+- **More cards** has a stamp for every occasion that isn't a real card above. From twenty occasions on, the stamps stand in groups instead: Any day, With care, Big moments, Days of the year. There a stamp never leaves its place, and Coming up holds copies.
 - **Something else,** the pencil stamp, takes the sender's own words ([a card for any occasion](../any-day-cards-2026-12-22/README.md)).
 
 **Occasions with no card of their own yet.** The search knows all forty from the start. "Graduation" offers the card for any occasion with "Happy graduation" written under the picture, which the sender can change. So nobody's search ends with nothing.
@@ -35,7 +37,9 @@ December 23, 2026. The founder asked that anyone who comes for one card gets str
 
 - `backend/services/cardSheet.js` is the list: a row for each occasion, with its name, place, days, lead, and the words people type for it. `GET /api/mailbox/cards/designs` sends it as `sheet`, for the website and for the apps, so a new kind, day or word needs no app build.
 - `GET /api/mailbox/cards` sends the same `sheet` to someone signed in, by their own clock: Mail, search and the apps read it there.
-- `CardSheet.tsx` draws it, `cardSearch.ts` has the dates and the search, `stampTravel.ts` moves the tapped stamp to the corner of the next page. `CardAnswer.tsx` is search's answer, `StampsRow` in `SendCardRow.tsx` is Mail's. All in `frontend/apps/web/src/components/mailbox/cards`.
+- Each occasion's `picture` there is its real card: the one its own page opens on, unless the row names another of that page's (Birthday, Christmas). `own_picture` is there while a card can have its sender's own.
+- The end of the address says which picture a card's page opens on: `/cards/birthday#thank-you-27`, and `/cards/any-occasion#yours` for one's own.
+- `CardSheet.tsx` draws it, `cardSearch.ts` has the dates and the search, `stampTravel.ts` moves the tapped card or stamp to its place on the next page. `CardAnswer.tsx` is search's answer, `StampsRow` in `SendCardRow.tsx` is Mail's. All in `frontend/apps/web/src/components/mailbox/cards`.
 - The words for the card for any occasion, and a name like "Mom" for the envelope, go to the next page in the browser's own storage for that tab.
 - From a server without `sheet`, the page is made from the occasions that answer has. With `CARD_OCCASIONS=0`, or without the website's `card_table` key, `/cards` leads to `/cards/christmas`.
 
@@ -54,7 +58,7 @@ The admin Funnel page has a line for `/cards`: how many came, how many left with
 ## To add an occasion
 
 1. Its card: a row in `cardOccasions.js`, its words in `cardOccasions.ts`, its art in `draw-occasion-art.mjs`.
-2. Its `stamp` and `line` on the row `cardSheet.js` already has for it. It then moves from the search to the sheet by itself.
+2. Its `stamp` and `line` on the row `cardSheet.js` already has for it, and a `picture` if its real card isn't the first of its page's. It then moves from the search to the sheet by itself.
 3. The [search guide](../../seo/README.md)'s checklist.
 
 ## Every year

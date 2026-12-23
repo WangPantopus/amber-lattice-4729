@@ -18,6 +18,8 @@
  *             "good luck" isn't "good news". `not`: a word that means another occasion ("chinese" is not New Year)
  *   fits      who it's usually for (PEOPLE), for a search that names only a person
  *   line      a few words for a large stamp
+ *   picture   which of its page's pictures stands for it as a real card at the top of the sheet (the founder's "Real cards
+ *             first", December 23, 2026: the near days and Birthday); none: the one its page opens on
  *
  * Nothing here is a person's: what someone types is matched on their own device and never sent.
  */
@@ -35,7 +37,7 @@ const GROUPS = [
 
 const KINDS = [
   // Birthday first in every season: more than half of all cards sold are birthday cards.
-  { kind: 'birthday', name: 'Birthday', group: 'any', stamp: 'stamp-cake.webp', line: 'They blow out a candle to open it', says: 'Happy birthday',
+  { kind: 'birthday', name: 'Birthday', group: 'any', stamp: 'stamp-cake.webp', line: 'They blow out a candle to open it', picture: 'thank-you-27', says: 'Happy birthday',
     words: 'bday, b-day, birthdays, born, cake, hbd, belated, turning, turns, years old, sweet sixteen, cumpleaños, 16, 18, 21, 30, 40, 50, 60, 70, 80, 90, 100', fits: 'mom dad parents partner friend sibling kid grand neighbor work teacher' },
   { kind: 'thanks', name: 'Thank you', group: 'any', stamp: 'stamp-jam.webp', line: 'Say what it was for', says: 'Thank you',
     words: 'thanks, thank, thankyou, thank yous, grateful, gratitude, appreciation, appreciate, gracias', fits: 'mom dad parents partner friend sibling grand neighbor work teacher' },
@@ -116,7 +118,7 @@ const KINDS = [
     words: 'turkey day, turkey, friendsgiving', fits: 'mom dad parents friend grand neighbor' },
   { kind: 'hanukkah', name: 'Hanukkah', group: 'year', says: 'Happy Hanukkah', days: ['2027-12-24', '2028-12-12'], lead: 14,
     words: 'chanukah, hannukah, chanukkah, menorah, dreidel', fits: 'friend kid grand' },
-  { kind: 'christmas', name: 'Christmas', group: 'year', stamp: 'stamp-christmas.webp', line: 'Pick one, write on the back and seal it', says: 'Merry Christmas', days: ['2026-12-25', '2027-12-25'], lead: 45, most: true,
+  { kind: 'christmas', name: 'Christmas', group: 'year', stamp: 'stamp-christmas.webp', line: 'Pick one, write on the back and seal it', picture: 'christmas-2026-110', says: 'Merry Christmas', days: ['2026-12-25', '2027-12-25'], lead: 45, most: true,
     words: 'merry christmas, xmas, x-mas, christmas eve, holiday, holidays, season greetings, seasons greetings, santa, navidad, noel, nativity', fits: 'mom dad parents partner friend sibling kid grand neighbor work teacher' },
   { kind: 'kwanzaa', name: 'Kwanzaa', group: 'year', says: 'Happy Kwanzaa', days: ['2026-12-26', '2027-12-26'], lead: 14,
     words: 'kinara', fits: 'friend' },
@@ -146,11 +148,25 @@ const OTHER_CARDS = 'gift business credit debit bank visa mastercard amex id ide
 const WORDS_LIMIT = cardOccasions.occasionOf('any_occasion').own_words;
 if (KINDS.some((row) => [...(row.says || '')].length > WORDS_LIMIT)) throw new Error('What a card says must fit where its sender would write it');
 
+// The sender's own picture in a frame, beside Birthday at the top: made on the page for any occasion.
+const OWN_PICTURE = { kind: 'any_occasion', name: 'Your own picture', line: 'In a frame, any occasion' };
+
+/** An occasion's picture as its own page has it: the one its row names, or the one its page opens on. */
+const pictureOf = (row, occasion) => (occasion ? holidayCards.occasionDesign(occasion, row.picture || occasion.designs[0].id)
+  : holidayCards.DESIGNS.find((design) => design.id === row.picture));
+if (KINDS.some((row) => row.picture && !pictureOf(row, cardOccasions.occasionOf(row.kind)))) throw new Error('A picture on the sheet must be one its own page has');
+/** What its real card is drawn with: { design }, and `note` where the picture has to say what made it. */
+function realCard(row, occasion) {
+  const design = pictureOf(row, occasion);
+  return design ? { picture: { design: design.id, ...(design.credit ? {} : { note: holidayCards.listedCredit(design) }) } } : {};
+}
+
 /**
- * The public list's `sheet`: { groups, kinds, later, people, filler, other_cards }, by `timeZone` for the day and for whether a card can
- * be made now (`open`). One between its seasons keeps its place: its page says when it comes round.
+ * The public list's `sheet`: { groups, kinds, later, people, filler, other_cards, own_picture }, by `timeZone` for the day and for
+ * whether a card can be made now (`open`). One between its seasons keeps its place: its page says when it comes round. `photo`:
+ * a card can have its sender's own picture now.
  */
-function cardSheet(timeZone, now = new Date()) {
+function cardSheet(timeZone, now = new Date(), { photo = false } = {}) {
   const made = new Map(cardOccasions.occasions().map((occasion) => [occasion.kind, occasion]));
   const today = DateTime.fromJSDate(now, { zone: timeZone }).toISODate();
   const dated = (days) => (days ? { days: days.filter((day) => day >= today) } : {});
@@ -160,7 +176,8 @@ function cardSheet(timeZone, now = new Date()) {
     kinds: KINDS.filter(stampOf).map(({ says: _says, days, ...row }) => {
       const occasion = made.get(row.kind);
       const until = (occasion || holidayCards.SEASON).closes_on;
-      return { ...row, slug: occasion ? occasion.slug : 'christmas', ...dated(days),
+      const { picture: _picture, ...shown } = row;
+      return { ...shown, slug: occasion ? occasion.slug : 'christmas', ...realCard(row, occasion), ...dated(days),
         // The last day it can be sent, which may be after its own (a late Christmas card).
         ...(until && until >= today ? { until } : {}),
         open: occasion ? cardOccasions.sendingWindow(occasion, timeZone, now) === 'open' : holidayCards.seasonOpen(timeZone, now) };
@@ -170,6 +187,7 @@ function cardSheet(timeZone, now = new Date()) {
     people: PEOPLE,
     filler: FILLER,
     other_cards: OTHER_CARDS,
+    ...(photo && made.has(OWN_PICTURE.kind) ? { own_picture: OWN_PICTURE } : {}),
   };
 }
 
