@@ -25,6 +25,8 @@ const AI_CARDS = [
   'moment',
   ...(launchFeatures.mailbox && launchFeatures.mailExtras ? ['letter'] : []),
   ...(launchFeatures.mailbox && launchFeatures.holidayCards ? ['christmas_card'] : []),
+  // Buttons to a card for any occasion, on its own page (/cards/birthday), while this build has those pages.
+  ...(launchFeatures.cardTable ? ['card_sheet'] : []),
   'identity',
   'dispatch',
 ];

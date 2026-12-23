@@ -475,6 +475,26 @@
   font-size: 0.76rem;
   color: var(--muted);
 }
+/* A stamp beside its name. */
+.stampTile {
+  grid-template-columns: 46px minmax(0, 1fr);
+  gap: 10px;
+  align-items: center;
+  align-content: center;
+  padding: 9px 11px 9px 9px;
+}
+.stampTile img {
+  display: block;
+  width: 46px;
+  height: auto;
+}
+.stampTile span {
+  line-height: 1.35;
+}
+.stampTile b {
+  display: block;
+  color: var(--text);
+}
 
 /* ---------- a door's result ---------- */
 /* Wide: beside the doors, over the left edge of the Earth, centred on them and never taller than they are (it

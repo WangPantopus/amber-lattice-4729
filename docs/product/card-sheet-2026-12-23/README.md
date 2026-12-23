@@ -19,12 +19,27 @@ December 23, 2026. The founder asked that anyone who comes for one card gets str
 
 **Christmas has a page of its own,** `/cards/christmas`, with everything `/cards` had: the collections, the sample card, what sending costs. The extra thank-you cards are under the maker on `/cards/thank-you`.
 
+## Ways in, on the website
+
+| Where | What it does |
+|---|---|
+| Mail, under "Send a Christmas card" | Four stamps, each straight to its card: the days that are near, then Birthday, Thank you and the pencil. "All the cards" opens the sheet |
+| Search | "Birthday card for my sister", "sympathy card" or just "Valentine's Day" answers with that card, over the businesses. "Gift card" and "business cards" don't |
+| The homepage's "Send a card" | Three stamps, the near days first, each straight to its card |
+| Pantopus AI | Knows the cards by name, and puts a button to the right one under its answer |
+| After a get-together | "Send Ana a thank-you card" opens the thank-you card with Ana's name |
+
+"Send a Christmas card" itself still leads members to their own maker, with photo, voice and stamps.
+
 ## How it works
 
 - `backend/services/cardSheet.js` is the list: a row for each occasion, with its name, place, days, lead, and the words people type for it. `GET /api/mailbox/cards/designs` sends it as `sheet`, for the website and for the apps, so a new kind, day or word needs no app build.
-- `CardSheet.tsx` draws it, `cardSearch.ts` has the dates and the search, `stampTravel.ts` moves the tapped stamp to the corner of the next page. All in `frontend/apps/web/src/components/mailbox/cards`.
+- `GET /api/mailbox/cards` sends the same `sheet` to someone signed in, by their own clock: Mail, search and the apps read it there.
+- `CardSheet.tsx` draws it, `cardSearch.ts` has the dates and the search, `stampTravel.ts` moves the tapped stamp to the corner of the next page. `CardAnswer.tsx` is search's answer, `StampsRow` in `SendCardRow.tsx` is Mail's. All in `frontend/apps/web/src/components/mailbox/cards`.
 - The words for the card for any occasion, and a name like "Mom" for the envelope, go to the next page in the browser's own storage for that tab.
 - From a server without `sheet`, the page is made from the occasions that answer has. With `CARD_OCCASIONS=0`, or without the website's `card_table` key, `/cards` leads to `/cards/christmas`.
+
+- The assistant's buttons are `pantopus://cards` and `pantopus://cards/<page>` (`services/ai/appGuide.js`), only for a client that lists `card_sheet` among what it can show.
 
 ## Privacy
 

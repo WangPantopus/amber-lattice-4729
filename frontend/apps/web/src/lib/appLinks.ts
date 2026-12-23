@@ -25,6 +25,7 @@ const FIXED: Record<string, string> = {
   'plans/new': '/app/plans/new',
   mailbox: '/app/mailbox/personal',
   'mailbox/cards': '/app/mailbox/cards',
+  cards: '/cards',
   wallet: '/app/wallet',
   'settings/payments': '/app/settings/payments',
   'settings/notifications': '/app/settings/notifications',
@@ -56,6 +57,9 @@ function pageFor(path: string, query: URLSearchParams): string | null {
   if (m) return `/app/plans/${m[1]}${m[2] ? '#requests' : ''}`;
   m = path.match(one(`chat/(${UUID})`));
   if (m) return `/app/chat/${m[1]}`;
+  // One occasion's card (backend/services/cardSheet), on its own page.
+  m = path.match(one('cards/([a-z][a-z-]{1,39})'));
+  if (m) return `/cards/${m[1]}`;
   // A piece of mail opens in Me and moves to its own drawer once it loads (mailbox/[drawer]/layout.tsx).
   m = path.match(one(`mailbox/(${UUID})`));
   if (m) return `/app/mailbox/${m[1]}`;
