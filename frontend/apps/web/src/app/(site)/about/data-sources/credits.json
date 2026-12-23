@@ -265,6 +265,14 @@
           "dataset": "Colorado Public Parcels. State of Colorado Public addresses were accessed on November 7, 2026 from https://gis.colorado.gov/public/rest/services/Address_and_Parcel"
         },
         {
+          "id": "ar-parcels",
+          "publisher": "Arkansas GIS Office and Arkansas’s county assessors",
+          "url": "https://geodata.gis.arkansas.gov/datasets/a137c0ad109e41a99f4d88ca96fbdc2a/about",
+          "license": "CC BY 4.0",
+          "license_url": "https://creativecommons.org/licenses/by/4.0/",
+          "dataset": "Parcel polygons, County Assessor Mapping Program. A tax record, not a legal boundary."
+        },
+        {
           "id": "in-gateway",
           "publisher": "Indiana Geographic Information Office, the Indiana Department of Local Government Finance, and Indiana's counties",
           "url": "https://gisdata.in.gov/server/rest/services/Hosted/Parcel_Boundaries_of_Indiana_Current/FeatureServer",
