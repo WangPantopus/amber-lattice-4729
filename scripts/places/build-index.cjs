@@ -27,6 +27,10 @@ const { encodeGeohash } = require('../../backend/utils/geohash');
 const placesIndex = require('../../backend/services/plans/placesIndexFormat');
 
 const GEOFABRIK_INDEX = 'https://download.geofabrik.de/index-v1-nogeom.json';
+// A month's build asks Geofabrik for over an hour, and their server can refuse every connection for some minutes (it did
+// on 2026-12-23). curl's plain --retry doesn't count a refused connection as worth another try; this waits up to ten
+// minutes for any failure.
+const CURL = ['-fsSL', '--retry', '10', '--retry-delay', '60', '--retry-all-errors'];
 
 function parseArgs(argv) {
   const opts = { pbf: [] };
@@ -48,12 +52,14 @@ function run(cmd, args) {
   execFileSync(cmd, args, { stdio: ['ignore', 'inherit', 'inherit'] });
 }
 
+/** What curl prints for these arguments. */
+function curl(...args) {
+  return execFileSync('curl', [...CURL, ...args], { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024, stdio: ['ignore', 'pipe', 'inherit'] });
+}
+
 /** Geofabrik's us/* extracts (the 50 states, DC, Puerto Rico, the US Virgin Islands), or the ones asked for. */
 async function geofabrikRegions(wanted) {
-  // With curl's retries, as the extracts below: one dropped connection shouldn't end the run.
-  const index = execFileSync('curl', ['-fsSL', '--retry', '5', '--retry-delay', '20', '--retry-all-errors', GEOFABRIK_INDEX],
-    { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 });
-  const all = JSON.parse(index).features.map((f) => f.properties).filter((p) => p.id.startsWith('us/'));
+  const all = JSON.parse(curl(GEOFABRIK_INDEX)).features.map((f) => f.properties).filter((p) => p.id.startsWith('us/'));
   const chosen = wanted ? all.filter((p) => wanted.includes(p.id)) : all;
   const missing = (wanted || []).filter((id) => !chosen.some((p) => p.id === id));
   if (missing.length) throw new Error(`Not in Geofabrik's index: ${missing.join(', ')}`);
@@ -71,8 +77,10 @@ function md5Of(file) {
 async function download(region, file) {
   for (let attempt = 1; ; attempt += 1) {
     try {
-      run('curl', ['-fsSL', '--retry', '5', '--retry-delay', '20', '-o', file, region.url]);
-      const expected = execFileSync('curl', ['-fsSL', '--retry', '5', `${region.url}.md5`], { encoding: 'utf8' }).split(/\s+/)[0];
+      // region.url is "…-latest", which leads to the day's dated file. The md5 is read beside that file: after the daily
+      // change Geofabrik's caches give the one of "…-latest" from the day before for up to ten minutes.
+      const dated = curl('-o', file, '-w', '%{url_effective}', region.url);
+      const expected = curl(`${dated}.md5`).split(/\s+/)[0];
       const actual = await md5Of(file);
       if (actual !== expected) throw new Error(`md5 ${actual}, Geofabrik says ${expected}`);
       return;
