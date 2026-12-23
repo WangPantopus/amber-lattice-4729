@@ -79,6 +79,13 @@ export default function LocationsTab({ locations, businessId, onUpdate, canManag
                   </div>
                   {locationUse(loc) && <div className="text-xs text-app-muted mt-1">{locationUse(loc)}</div>}
                   {loc.phone && <div className="text-xs text-app-muted mt-1">{loc.phone}</div>}
+                  {/* A place added on a phone has no pin until its owner says what it is (it may be a home), and nobody told them. */}
+                  {!loc.location && loc.location_type !== 'mailing_only' && (
+                    <p className="mt-2 text-xs text-amber-800" data-testid={`location-off-map-${loc.id}`}>
+                      Not on the map yet, so customers nearby won’t find it there.{' '}
+                      {canEdit && <button type="button" onClick={() => setEditing({ location: loc })} className="font-semibold underline">Say how you use this place</button>}
+                    </p>
+                  )}
                 </div>
                 <div className="flex shrink-0 items-center gap-3">
                   {canEdit && <button type="button" onClick={() => setEditing({ location: loc })} aria-label={`Edit ${loc.label || 'this location'}`}

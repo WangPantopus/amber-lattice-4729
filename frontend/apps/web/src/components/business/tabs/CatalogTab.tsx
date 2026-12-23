@@ -76,7 +76,8 @@ export default function CatalogTab({ catalog: initialCatalog, businessId, onUpda
   // The dashboard's rows stand in until the whole list is read, and if it can't be.
   const items = (list.data || initialCatalog) as ItemRow[];
   const [showArchived, setShowArchived] = useState(false);
-  const archived = useArchivedItems(businessId, showArchived);
+  // Read too when nothing is listed: when everything was archived, that is where it all is.
+  const archived = useArchivedItems(businessId, showArchived || (list.data?.length === 0));
   const bookable = bookingAvailable && items.some((item) => BOOKABLE.has(item.kind));
 
   /** A new item starts as what this business sells most of. */

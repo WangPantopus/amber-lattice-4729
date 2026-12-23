@@ -126,7 +126,7 @@ export default function ItemList({ businessId, items, categories, canEdit, canMa
 
   return (
     <div className="space-y-3">
-      {(items.length > 0 || archived.shown) && (
+      {(items.length > 0 || archived.shown || archived.items.length > 0) && (
         <div className="flex flex-wrap items-center gap-2" data-testid="catalog-filters">
           {(source.length > LONG || words) && (
             <div className="relative min-w-[200px] flex-1">
