@@ -6,7 +6,14 @@
 //   Walton (Monroe, Loganville): the county's parcels on the City of Monroe's account, with market value
 //   Bulloch (Statesboro), Spalding (Griffin): each county's own parcels
 //   Franklin (Carnesville, Lavonia), Greene (Greensboro, Lake Oconee), Morgan (Madison), Brantley (Nahunta) and Dade (Trenton): each county's own parcels, the last four with market value
-//   Ben Hill (Fitzgerald): the county's parcels as the Southern Georgia Regional Commission posts them for its public map
+//   Ben Hill (Fitzgerald) and Echols (Statenville): the county's parcels as the Southern Georgia Regional Commission posts them for its public map, the second with market value
+//   Harris (Hamilton, Pine Mountain): the county's parcels as the River Valley Regional Commission posts them
+//   Henry (McDonough, Stockbridge): the county's own map server, no terms stated, with its addresses
+//   Douglas (Douglasville): the county's parcels of February 2024. The county also sells them, with no words on their use
+//   Jackson (Jefferson, Commerce): the county's open data parcels
+//   Lee (Leesburg): the county's parcels of October 2026 with its Tax Assessor's facts (year built, size, stories, value) and its address points, "for information purposes only"
+//   Baldwin (Milledgeville): the county's parcels of February 2026, with class, "as is"
+//   Rockdale (Conyers): the county's parcels of April 2023, with year built
 //   No limit on use is stated on any but Muscogee's or on their counties' own pages
 // Address, ZIP and lot, measured from the map in Muscogee and Spalding. Columns that say whether a home has its owner's homestead exemption are never asked for.
 
@@ -15,9 +22,11 @@ const { severalLayers } = require('../lib/one-layer.cjs');
 const { mapped } = require('../lib/mapped-layer.cjs');
 const { censusZones } = require('../lib/zip-zones.cjs');
 const { parcelRecords } = require('../lib/parcel-addresses.cjs');
-const { addressPoints, addressesByPlace } = require('../lib/address-lists.cjs');
+const { addressPoints, addressesByPlace, addressesByParcel } = require('../lib/address-lists.cjs');
 
 const COLUMBUS = 'https://ccggisprod.columbusga.org/server/rest/services/';
+const HENRY = 'https://arcgis.co.henry.ga.us/server/rest/services/';
+const LEE = 'https://services7.arcgis.com/xWHrkwYCAX9v0Owj/arcgis/rest/services/';
 
 let addresses = null;
 module.exports = severalLayers('ga-counties', [
@@ -37,6 +46,23 @@ module.exports = severalLayers('ga-counties', [
     key: (row) => row.TaxPIN,
     record: (row, { today, pieces }) => parcelRecords({ fips: '13215', county: 'Muscogee County', number: row.TaxPIN, kind: () => ['property', null], drawnAcres: pieces === 1 ? row.GISAcreage : null }, addresses.get(String(row.TaxPIN).trim()) || [], today),
     facts: { lot_acres: 'GISAcreage' },
+  },
+  {
+    fips: '13151', state: 'GA', name: 'Henry County', publisher: 'Henry County', dataset: 'parcels and addresses',
+    layer: `${HENRY}Addresses__Parcels__Roads__Cities_MIL1/MapServer/5`, read: { listed: true, pageSize: 1000 },
+    columns: ['PARCEL_NO', 'FULLADDRES', 'UNIT', 'POSTALCITY', 'ZIP', 'ACREAGE_1'],
+    least: 85000,
+    before: async (work) => {
+      addresses = await addressesByParcel(path.join(work, 'ga-counties', '13151', 'addresses.jsonl.gz'), `${HENRY}Base_Layers/MapServer/0`, {
+        columns: ['PARCEL_NO', 'FullAddres', 'UNIT', 'Zip', 'PostalCity'], parcel: (row) => row.PARCEL_NO, least: 70000, address: (row) => ({ line: row.FullAddres, unit: row.UNIT, city: row.PostalCity, zip: row.Zip }),
+      });
+    },
+    key: (row) => row.PARCEL_NO,
+    record: (row, { today, pieces }) => parcelRecords(
+      { fips: '13151', county: 'Henry County', number: row.PARCEL_NO, kind: () => ['property', null], drawnAcres: pieces === 1 ? row.ACREAGE_1 : null },
+      addresses.get(String(row.PARCEL_NO).trim()) || [{ line: row.FULLADDRES, unit: row.UNIT, city: row.POSTALCITY, zip: row.ZIP }], today,
+    ),
+    facts: { lot_acres: 'ACREAGE_1' },
   },
   mapped({
     fips: '13045', state: 'GA', name: 'Carroll County', publisher: 'Carroll County and the City of Carrollton', dataset: 'parcels',
@@ -87,5 +113,60 @@ module.exports = severalLayers('ga-counties', [
     fips: '13083', state: 'GA', name: 'Dade County', publisher: 'Dade County', dataset: 'parcels',
     layer: 'https://services2.arcgis.com/9rZSWj5rVGcJbHoU/arcgis/rest/services/EPL_Map/FeatureServer/4', read: { oid: 'OBJECTID_1' }, zones: () => censusZones('307'), least: 5500, slow: true,
     number: 'PARCEL_NO', line: 'SITUS', market: 'CURR_VAL', acres: 'TOTALACRES',
+  }),
+  mapped({
+    fips: '13145', state: 'GA', name: 'Harris County', publisher: 'Harris County and the River Valley Regional Commission', dataset: 'parcels',
+    layer: 'https://services1.arcgis.com/Ug5xGQbHsD8zuZzM/arcgis/rest/services/Parcels10_2026/FeatureServer/0', read: { oid: 'FID' }, zones: () => censusZones('318', '319'), least: 11000,
+    number: 'PARCEL_NO', line: ['HOUSE_NO', 'STDIRECT', 'STREET_NAM', 'STTYPE'], unit: 'UNIT', acres: 'TOTALACRES',
+  }),
+  mapped({
+    fips: '13101', state: 'GA', name: 'Echols County', publisher: 'Echols County and the Southern Georgia Regional Commission', dataset: 'parcels',
+    layer: 'https://services5.arcgis.com/HA2thkMWRBDb77XN/arcgis/rest/services/Echols_Tax_Parcels/FeatureServer/11', read: { oid: 'FID' }, zones: () => censusZones('316', '318'), least: 1000,
+    number: 'PARCEL_NO', line: ['HOUSE_NO', 'STDIRECT', 'STREET_NAM', 'STTYPE'], unit: 'UNIT', market: 'CURR_VAL', acres: 'TOTALACRES',
+  }),
+  mapped({
+    fips: '13097', state: 'GA', name: 'Douglas County', publisher: 'Douglas County', dataset: 'parcels of February 2024',
+    layer: 'https://services.arcgis.com/S5A11uZvQ48OH97O/arcgis/rest/services/Parcels_County/FeatureServer/0', read: { oid: 'FID' }, zones: () => censusZones('301', '300', '303'), least: 42000, slow: true,
+    number: 'PIN', line: 'ADDRESS', zip: 'ZIPCODE', market: 'CURR_VAL', acres: 'TOTAL_ACRE', drawnAcres: 'ACREAGE_GI',
+  }),
+  mapped({
+    fips: '13157', state: 'GA', name: 'Jackson County', publisher: 'Jackson County', dataset: 'open data parcels',
+    layer: 'https://services8.arcgis.com/bcbi4lYRFOsss0F5/arcgis/rest/services/jackson_baselayers/FeatureServer/9', zones: () => censusZones('305', '306'), least: 32000,
+    number: 'PARCEL_NO', line: ['HOUSE_NO', 'STREET_NAM'], acres: 'TOTALACRES',
+  }),
+  {
+    fips: '13177', state: 'GA', name: 'Lee County', publisher: 'Lee County', dataset: 'parcels and address points',
+    layer: `${LEE}Parcels_10_23_26/FeatureServer/9`,
+    columns: ['PARCEL_ID', 'YearBuild', 'SqFt', 'Stories', 'TotalAcres', 'PropertyClass', 'LandValue', 'ImprovementValue'],
+    zones: () => censusZones('317', '398'),
+    least: 9000,
+    before: async (work) => {
+      addresses = await addressesByParcel(path.join(work, 'ga-counties', '13177', 'addresses.jsonl.gz'), `${LEE}AddressPoints/FeatureServer/0`, {
+        columns: ['PARCEL_ID', 'Address', 'Unit'], read: { oid: 'FID' }, parcel: (row) => row.PARCEL_ID, least: 9000, address: (row) => ({ line: row.Address, unit: row.Unit, city: '', zip: '' }),
+      });
+    },
+    key: (row) => row.PARCEL_ID,
+    record: (row, { today }) => {
+      const said = String(row.PropertyClass ?? '').trim();
+      const [land, building] = [Number(row.LandValue) || 0, Number(row.ImprovementValue) || 0];
+      const kind = /^(?:Commercial|Industrial|Exempt|Public Utility)/.test(said) ? ['other', null] : [Number(row.YearBuild) > 0 || building >= 20000 ? 'property' : 'parcel', null];
+      return parcelRecords({
+        fips: '13177', county: 'Lee County', number: row.PARCEL_ID, kind: () => kind, words: kind[0] === 'parcel' ? 'Vacant land' : /^(?:Residential|Commercial|Industrial|Agricultural)$/.exec(said)?.[0] || null, year: row.YearBuild, sqft: row.SqFt,
+        stories: /^(\d(?:\.5)?) Story/.exec(row.Stories || '')?.[1], market: land + building || null, land, building, acres: row.TotalAcres,
+      }, addresses.get(String(row.PARCEL_ID ?? '').trim()) || [], today);
+    },
+    facts: { land_use: 'PropertyClass', year_built: 'YearBuild', living_sqft: 'SqFt', stories: 'Stories', market_value: ['LandValue', 'ImprovementValue'], market_land_value: 'LandValue', market_building_value: 'ImprovementValue', lot_acres: 'TotalAcres' },
+  },
+  mapped({
+    fips: '13009', state: 'GA', name: 'Baldwin County', publisher: 'Baldwin County', dataset: 'parcels of February 2026',
+    layer: 'https://services7.arcgis.com/Da8HZMsU25Hzzob3/arcgis/rest/services/Parcels_Feb2026/FeatureServer/0', read: { oid: 'FID' }, zones: () => censusZones('310', '312'), least: 15000,
+    letters: true, number: 'Parcel_No', line: 'Address_Li', acres: 'Deeded_Acr', drawnAcres: 'Draw_Acres',
+    // A card is a building.
+    kind: { columns: ['Class', 'Total_Card'], of: (row) => (/^(?:Commercial|Industrial|Exempt|Utility)/.test(String(row.Class ?? '').trim()) ? ['other', null] : [Number(row.Total_Card) > 0 ? 'property' : 'parcel', null]) },
+  }),
+  mapped({
+    fips: '13247', state: 'GA', name: 'Rockdale County', publisher: 'Rockdale County', dataset: 'parcels of April 2023',
+    layer: 'https://services.arcgis.com/Tbke9ca9DhtF4VIx/arcgis/rest/services/Parcel_Polygons_working/FeatureServer/0', zones: () => censusZones('300', '302'), least: 26000, slow: true,
+    number: 'PARCEL_NO', line: 'BOA_Addres', city: 'Parcel_Cit', zip: 'ZiipCode', acres: 'Acreage', year: 'Yr_Built',
   }),
 ]);

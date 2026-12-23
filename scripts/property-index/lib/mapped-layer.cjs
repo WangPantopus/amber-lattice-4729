@@ -10,10 +10,11 @@ const FACTS = {
   building: 'building_value', valueYear: 'value_year', acres: 'lot_acres', sqftLot: 'lot_sqft', drawnAcres: 'lot_acres', drawnSqft: 'lot_sqft', code: 'county_use_code', words: 'land_use', zoning: 'zoning',
 };
 const columnsOf = (at) => (typeof at === 'string' ? [at] : Array.isArray(at) ? at.flatMap(columnsOf) : at?.columns || (at && typeof at === 'object' ? Object.values(at).flatMap(columnsOf) : []));
-/** A street address without the post office box written after it. */
-const street = (line) => (typeof line === 'string' ? line.replace(/[\s,]+P\.? ?O\.? ?BOX\b.*$/i, '') : line);
 /** What a row says: one column's value, several columns' words in order, or `of(row)`, with the `columns` it reads. */
 const read = (row, at) => (typeof at === 'string' ? row[at] : Array.isArray(at) ? at.map((part) => word(read(row, part))).filter(Boolean).join(' ') : at?.of ? at.of(row) : undefined);
+
+/** "123 A MAIN ST" as "123A MAIN ST"; "123 A ST" and "123 D HWY" are streets. */
+const withLetter = (line) => String(line ?? '').replace(/^\s*(\d+) +([A-D]) +(?!(?:ST|AVE|RD|DR|LN|CT|STREET|AVENUE|ROAD|HWY|HIGHWAY)\b)(?=[A-Z0-9]{3,} )/i, '$1$2 ');
 
 /**
  * An address in one column, its parts told apart by commas or "~" ("103 N MAIN ST, NEWTON, KS 67114"): { line, city, zip } for a county.
@@ -23,7 +24,7 @@ const read = (row, at) => (typeof at === 'string' ? row[at] : Array.isArray(at) 
  */
 function wholeAddress(column, state, towns = []) {
   const ending = new RegExp(`[,\\s]+${state}\\b\\.?[,\\s]*(\\d{5})?(?:-?\\d{4})?\\s*$`, 'i');
-  const town = towns.length ? new RegExp(`^(.*\\S)\\s+(${towns.join('|')})$`, 'i') : /^([^,~]*?)\s*[,~]+\s*([^,~]*?)\s*$/;
+  const town = towns.length ? new RegExp(`^(.*\\S)\\s+(${towns.join('|')})$`, 'i') : /^(.*?)\s*[,~]+\s*([^,~]*?)\s*$/;
   const split = (row) => {
     const text = String(row[column] ?? '').replace(/\s+/g, ' ').trim();
     const [, line = text.replace(ending, ''), city = ''] = town.exec(text.replace(ending, '')) || [];
@@ -39,13 +40,16 @@ function wholeAddress(column, state, towns = []) {
  *   number     The parcel number's column; `id` what tells a record apart, when the number alone doesn't
  *   line       The property's own street address: a column, several in order, or { columns, of: (row) => text }. So are unit, city, zip and each fact below
  *   year, effective, sqft, stories, beds, full, half, baths, market or assessed, land, building, valueYear, acres, sqftLot, drawnAcres, drawnSqft, code, words, zoning
- *   sale       { price, date, deed, words }, each a column; `good: { columns, of: (row) => boolean }` when the county says which sales are market ones
+ *              { columns: [], from: [names], of } reads them from another table the connector keeps (`before`)
+ *   sale       { price, date (or month), deed, words }, each a column; `good: { columns, of: (row) => boolean }` when the county says which sales are market ones
  *   kind       { columns, of: (row, unit) => [kind, home_type] }. Without it a parcel with a value for its land and none for a building is land, and anything else a property whose
  *              kind isn't known
  *   shared     { columns, of: (row) => boolean }: the land is a condominium's or its complex's
+ *   letters    A letter after the house number is the home's ("123 A MAIN ST" is 123A), where the county's lines show it: others there share the number
+ *   point      [longitude, latitude]: the columns that say where a parcel is, for a layer that gives no shapes
  */
 function mapped(county) {
-  const { number, id, line, unit, city, zip, sale = {}, kind, shared, ...rest } = county;
+  const { number, id, line, unit, city, zip, sale = {}, kind, shared, point, letters = false, ...rest } = county;
   const facts = Object.fromEntries(Object.keys(FACTS).filter((name) => rest[name] !== undefined).map((name) => [name, rest[name]]));
   for (const name of Object.keys(facts)) delete rest[name];
   // Shapes measured for the county (`areas`) give the lot where no column does.
@@ -63,7 +67,8 @@ function mapped(county) {
   };
   return {
     ...rest,
-    columns: [...new Set([number, id, line, unit, city, zip, kind, shared, ...Object.values(facts), sale.price, sale.date, sale.deed, ...[sale.words || []].flat(), sale.good].filter(Boolean).flatMap(columnsOf))],
+    columns: [...new Set([number, id, line, unit, city, zip, kind, shared, ...Object.values(facts), sale.price, sale.date, sale.month, sale.deed, ...[sale.words || []].flat(), sale.good, ...(point || [])].filter(Boolean).flatMap(columnsOf))],
+    ...(point ? { pointOf: (row) => (Number(row[point[1]]) > 0 ? [Number(row[point[0]]), Number(row[point[1]])] : null) } : {}),
     key: (row) => read(row, id || number),
     record: (row, { today, pieces, aged }) => {
       const told = Object.fromEntries(Object.entries(facts).map(([name, at]) => [name, read(row, at)]));
@@ -73,18 +78,18 @@ function mapped(county) {
       const own = String(read(row, number) ?? '').replace(/\s+/g, ' ').trim();
       if (!own) return null;
       return homeRecord({
-        fips: rest.fips, county: rest.name, number: own, ...(id ? { id: String(read(row, id)).replace(/\s+/g, '') } : {}), line: street(read(row, line)), unit: unit && read(row, unit), city: city && read(row, city), zip: zip && read(row, zip), ...told,
+        fips: rest.fips, county: rest.name, number: own, ...(id ? { id: String(read(row, id)).replace(/\s+/g, '') } : {}), line: letters ? withLetter(read(row, line)) : read(row, line), unit: unit && read(row, unit), city: city && read(row, city), zip: zip && read(row, zip), ...told,
         kind: (part) => what.of(row, part), words: told.words ?? (stands === 'parcel' ? 'Vacant land' : null),
         // A parcel drawn in several shapes has each one's size.
         drawnAcres: pieces === 1 ? told.drawnAcres : null, drawnSqft: pieces === 1 ? told.drawnSqft : null, shared: Boolean(shared?.of(row)), aged,
-        sale: sale.price && { price: read(row, sale.price), date: read(row, sale.date), deed: sale.deed && read(row, sale.deed), words: [sale.words || []].flat().map((at) => read(row, at)), market: Boolean(sale.good?.of(row)) },
+        sale: sale.price && { price: read(row, sale.price), date: read(row, sale.date), month: read(row, sale.month), deed: sale.deed && read(row, sale.deed), words: [sale.words || []].flat().map((at) => read(row, at)), market: Boolean(sale.good?.of(row)) },
       }, today);
     },
     facts: {
-      ...Object.fromEntries(Object.entries(facts).map(([name, at]) => [/^(land|building)$/.test(name) ? `${type}_${FACTS[name]}` : FACTS[name], columnsOf(at).length ? columnsOf(at) : 'its shape'])),
-      ...(sale.price ? { sale_price: columnsOf(sale.price), sale_date: columnsOf(sale.date) } : {}),
+      ...Object.fromEntries(Object.entries(facts).map(([name, at]) => [/^(land|building)$/.test(name) ? `${type}_${FACTS[name]}` : FACTS[name], at.from || (columnsOf(at).length ? columnsOf(at) : 'its shape')])),
+      ...(sale.price ? { sale_price: columnsOf(sale.price), ...(sale.month ? { sale_month: columnsOf(sale.month) } : { sale_date: columnsOf(sale.date) }) } : {}),
     },
   };
 }
 
-module.exports = { mapped, wholeAddress };
+module.exports = { mapped, wholeAddress, withLetter };

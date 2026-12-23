@@ -403,6 +403,13 @@
           "dataset": "Tax lots, improvements and property sales"
         },
         {
+          "id": "or-counties",
+          "publisher": "Umatilla County, Oregon",
+          "url": "https://services3.arcgis.com/tNPgIZWOB0Efvm0g/arcgis/rest/services/Tax_Lots/FeatureServer/0",
+          "license": "Free to use, with the county cited as the source",
+          "dataset": "Tax lots"
+        },
+        {
           "id": "sd-counties",
           "publisher": "City of Sioux Falls, South Dakota",
           "url": "https://gis.siouxfalls.gov/arcgis/rest/services/Data/Property/MapServer",

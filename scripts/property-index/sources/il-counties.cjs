@@ -6,8 +6,11 @@
 //   McLean (Bloomington, Normal): the county's open data parcels and addresses, "for display and reference purposes only". The addresses don't say which parcel
 //     they're on, so each is matched to the parcel it stands on
 //   Kankakee, Adams (Quincy), Coles (Charleston, Mattoon), Marion (Centralia, Salem), Woodford (Eureka), Effingham, Morgan (Jacksonville), Iroquois (Watseka), Shelby (Shelbyville), Jersey (Jerseyville),
-//     Douglas (Tuscola), Fulton (Canton), Wayne (Fairfield), Bond (Greenville), Lawrence (Lawrenceville) and Ford (Paxton): each county's parcels on ArcGIS Online, no limit on use stated on them or on the
-//     county's own pages
+//     Douglas (Tuscola), Fulton (Canton), Wayne (Fairfield), Bond (Greenville), Lawrence (Lawrenceville), Ford (Paxton), Randolph (Sparta, Chester) and Putnam (Granville): each county's parcels on ArcGIS
+//     Online, no limit on use stated on them or on the county's own pages
+//   Warren (Monmouth): the county's parcels with its tax roll's classes and values. The county charges for reports made to order
+//   Edgar (Paris) and Mercer (Aledo): the counties' parcels, Mercer's of September 2023. Edgar also sells its data, with no words on its use
+//   LaSalle (Ottawa, Streator, Peru): the parcels on the county's own map server, for reference
 // Address, class (not Madison, McLean or Morgan) and lot; assessed values, a third of market value by law, in most; the last sale in seven; year built and size in Coles, Marion and part of Effingham.
 // No bedrooms or baths. Owner, mailing, exemption and owner-occupancy columns are never asked for.
 
@@ -146,7 +149,7 @@ module.exports = severalLayers('il-counties', [
   county('17057', 'Fulton', 'services7.arcgis.com/O9Z7JkIFFJ6nOIIq/arcgis/rest/services/Parcels/FeatureServer/0', { read: { oid: 'OBJECTID_12' }, code: 'class', least: 11000, slow: true, number: 'PIN', line: 'site_addre', ...townIn('site_csz'), acres: 'gross_acre', drawnAcres: 'GIS_Acreag', zones: () => censusZones('614', '615', '616') }),
   county('17191', 'Wayne', 'services3.arcgis.com/uPUVi2srVxNIkSU7/arcgis/rest/services/Parcel_WayneIL/FeatureServer/0', {
     code: { columns: ['StateCodeClass'], of: (row) => (row.StateCodeClass ? String(row.StateCodeClass).padStart(4, '0') : null) }, land: ['NonFarmLandAssessedValue', 'FarmLandAssessedValue'], building: ['NonFarmImprovAssessedValue', 'FarmImprovAssessedValue'],
-    least: 6000, number: 'ParcelNumber', line: 'SitusAddress1', city: 'SitusCity', zip: 'SitusPostalCode', acres: 'TotalAcres', areas: '3435', zones: () => censusZones('628', '624', '629'),
+    least: 6000, number: 'TWELVE_DIGIT_PIN', line: 'SitusAddress1', city: 'SitusCity', zip: 'SitusPostalCode', acres: 'TotalAcres', areas: '3435', zones: () => censusZones('628', '624', '629'),
   }),
   // Bond's and Ford's farmland (0021) carries the address of the farm's house, miles away, so a field with nothing on it isn't read.
   county('17005', 'Bond', 'services.arcgis.com/VbP0KHITyLTMBTy3/arcgis/rest/services/Parcels/FeatureServer/0', {
@@ -161,5 +164,27 @@ module.exports = severalLayers('il-counties', [
   county('17053', 'Ford', 'services6.arcgis.com/rdrF6CgpwvNG5KF2/arcgis/rest/services/Parcels/FeatureServer/2', {
     read: { where: "PropertyUseCode <> '0021'" }, code: 'PropertyUseCode', land: ['LandValue', 'FarmLandValue'], building: ['ImprovementValue', 'FarmImprovementValue'], least: 5500, number: 'ParcelNumber', line: 'SiteAddress', ...townIn('SiteCityStateZip'), acres: 'StatedGrossAcres', drawnAcres: 'CalcAcres',
     sale: { price: 'LastSaleGrossPrice', date: 'LastSaleDate' }, zones: () => censusZones('609', '618', '617', '619'),
+  }),
+  county('17099', 'LaSalle', 'gis.lasallecounty.org/arcgis/rest/services/Lasalle_IL_PAT_TaxMap/MapServer/142', {
+    code: { columns: ['PROPCLASS'], of: (row) => /^\d{4}/.exec(row.PROPCLASS || '')?.[0] || null }, land: ['CurrentYearNonFLandVal', 'CurrentYearFLandVal'], building: ['CurrentYearNonFBldgVal', 'CurrentYearFBldgVal'], valueYear: 'ASSESSYEAR', least: 45000, number: 'PIN',
+    line: 'PhysicalADDRESS1', city: 'PhysicalCITY', zip: 'PhysicalZIP', acres: 'LOTACRES', areas: '3435', zones: () => censusZones('613', '605', '604'),
+    sale: { price: { columns: ['SALEPRICE', 'SALETYPE'], of: (row) => (/^BAD/i.test(row.SALETYPE || '') ? null : row.SALEPRICE) }, date: 'SALEDATE', words: 'DEEDTYPE', good: { columns: ['SALETYPE'], of: (row) => /^GOOD/i.test(row.SALETYPE || '') } },
+  }),
+  county('17157', 'Randolph', 'services5.arcgis.com/pweYHqdOby1TE9DD/arcgis/rest/services/PublishedFabric/FeatureServer/0', {
+    read: { oid: 'FID' }, code: 'class', land: ['non_farm_l', 'farm_land'], building: ['non_farm_b', 'farm_build'], least: 8000, number: 'parcel_num', line: 'site_addre', ...townIn('site_csz'), acres: 'gross_acre', zones: () => censusZones('622', '629'),
+  }),
+  county('17155', 'Putnam', 'services6.arcgis.com/Z2F3lckKXNBvWQZU/arcgis/rest/services/Parcel/FeatureServer/1', {
+    code: 'class', least: 2000, number: 'ParcelNumber', line: 'SiteAddress', ...townIn('SiteCityStateZip'), acres: 'TotalAcres', areas: '3436', sale: { price: 'LastSalePrice', date: 'LastSaleDate' }, zones: () => censusZones('613', '615'),
+  }),
+  county('17045', 'Edgar', 'services5.arcgis.com/6VdFeKk2GI4rFk2D/arcgis/rest/services/Reach_Parcels/FeatureServer/0', {
+    code: { columns: ['StateCodeClass'], of: (row) => (row.StateCodeClass ? String(row.StateCodeClass).trim().padStart(4, '0') : null) }, land: ['NonFarmLandAssessedValue', 'FarmLandAssessedValue'], building: ['NonFarmImprovAssessedValue', 'FarmImprovAssessedValue'], valueYear: 'TaxYear', least: 5000,
+    number: 'TWELVE_DIGIT_PIN', line: 'SitusAddress1', city: 'SitusCity', zip: { columns: ['SitusAddress2'], of: (row) => /\b(6[012]\d{3})\b/.exec(row.SitusAddress2 || '')?.[1] || '' }, acres: 'TotalAcres', areas: '3435', zones: () => censusZones('619', '618', '624'),
+  }),
+  county('17131', 'Mercer', 'services1.arcgis.com/p5CKEkDVdYePfy0g/arcgis/rest/services/Parcel/FeatureServer/39', {
+    code: 'class', least: 6000, slow: true, number: 'parcel_number', line: 'site_address', ...townIn('site_csz'), acres: 'gross_acres', drawnAcres: 'Acreage', zones: () => censusZones('612', '614'),
+  }),
+  county('17187', 'Warren', 'services9.arcgis.com/RIfeUk3WiZQO2Wv1/arcgis/rest/services/Parcels_TaxRoll/FeatureServer/30', {
+    code: { columns: ['Property_Class'], of: (row) => (Number(row.Property_Class) > 0 ? String(row.Property_Class).trim().padStart(4, '0') : null) }, land: ['Non_Farm_Land', 'Farm_Land', 'Farm_Homesite'], building: ['Non_Farm_Building', 'Farm_Building', 'Farm_Dwelling'], least: 5000,
+    number: 'Parcel_Number', line: 'Site_Address_1', acres: 'Gross_Acreage', areas: '3436', zones: () => censusZones('614', '612'),
   }),
 ]);

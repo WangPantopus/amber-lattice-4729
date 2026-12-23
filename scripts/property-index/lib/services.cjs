@@ -51,11 +51,14 @@ const ROUGHLY = { feet: { maxAllowableOffset: '300', geometryPrecision: '0' }, d
  *     ([x, y], or null),
  *   outlines: the server doesn't work middles out, so they're the middles of roughly drawn outlines' boxes,
  *   factor: how many times its usual page the server may send, where it says it can and `pageSize` asks for more,
- *   standard: the server's larger page for plain rows (its standardMaxRecordCount, 32,000), where `pageSize` asks for it }
+ *   standard: the server's larger page for plain rows (its standardMaxRecordCount, 32,000), where `pageSize` asks for it,
+ *   text: `oid` is a column of text to go by, for a table whose object IDs can't be paged on (rows that share one may be missed),
+ *   listed: the server is slow to put rows in order, so its object IDs are read first and the rows asked for between two of them }
  */
-async function* layerRows(url, fields, { where = '1=1', oid = 'OBJECTID', pageSize = 2000, optional = [], centroids = null, outlines = false, factor = null, standard = false } = {}) {
-  let last = -1;
+async function* layerRows(url, fields, { where = '1=1', oid = 'OBJECTID', pageSize = 2000, optional = [], centroids = null, outlines = false, factor = null, standard = false, listed = false, text = false } = {}) {
+  let last = text ? '' : -1;
   let rows = 0;
+  const ids = listed ? ((await getJson(`${url}/query?${new URLSearchParams({ where, returnIdsOnly: 'true', f: 'json' })}`, 'A map layer\'s list of rows')).objectIds || []).sort((a, b) => a - b) : null;
   let columns = fields;
   if (optional.length) {
     const info = await getJson(`${url}?f=json`, 'A map layer\'s description');
@@ -63,9 +66,11 @@ async function* layerRows(url, fields, { where = '1=1', oid = 'OBJECTID', pageSi
     columns = fields.filter((name) => names.has(name) || !optional.includes(name));
   }
   for (;;) {
+    const between = ids?.splice(0, pageSize);
+    if (between && !between.length) break;
+    const after = between ? `${oid} >= ${between[0]} AND ${oid} <= ${between[between.length - 1]}` : `${oid} > ${text ? `'${String(last).replace(/'/g, "''")}'` : last}`;
     const query = new URLSearchParams({
-      where: where ? `(${where}) AND ${oid} > ${last}` : `${oid} > ${last}`, outFields: [oid, ...columns].join(','), returnGeometry: 'false', orderByFields: oid,
-      resultRecordCount: String(pageSize), f: 'json', ...(factor ? { maxRecordCountFactor: String(factor) } : {}), ...(standard ? { resultType: 'standard' } : {}), ...(centroids ? { outSR: centroids } : {}),
+      where: where ? `(${where}) AND ${after}` : after, outFields: [...new Set([oid, ...columns])].join(','), returnGeometry: 'false', ...(between ? {} : { orderByFields: oid, resultRecordCount: String(pageSize) }), f: 'json', ...(factor ? { maxRecordCountFactor: String(factor) } : {}), ...(standard ? { resultType: 'standard' } : {}), ...(centroids ? { outSR: centroids } : {}),
       ...(centroids && (outlines ? { returnGeometry: 'true', ...ROUGHLY[centroids === '4326' ? 'degrees' : 'feet'] } : { returnCentroid: 'true' })),
     });
     const page = await getJson(`${url}/query?${query}`, `A map layer at row ${rows}`);

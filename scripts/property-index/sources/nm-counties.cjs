@@ -7,10 +7,13 @@
 //   Chaves (Roswell): lot
 //   Curry (Clovis): the county's parcels as the New Mexico Environment Department posts them, with class; the lot is measured on the map
 //   Los Alamos (Los Alamos, White Rock): what stands there, and lot
+//   Grant (Silver City, Bayard): the county's parcels; the lot is measured on the map
+//   Torrance (Moriarty, Estancia): what kind of account it is, and lot
 
 const { severalLayers } = require('../lib/one-layer.cjs');
 const { mapped } = require('../lib/mapped-layer.cjs');
 const { censusZones } = require('../lib/zip-zones.cjs');
+const { word } = require('../lib/values.cjs');
 
 const sum = (...columns) => ({ columns, of: (row) => columns.reduce((total, name) => total + (Number(row[name]) || 0), 0) || null });
 /** Otero's address ends with its town and ZIP, which are in columns of their own too: "123 CANAL AVE ALAMOGORDO 88310". */
@@ -63,5 +66,17 @@ module.exports = severalLayers('nm-counties', [
     layer: 'https://gis.losalamosnm.us/securegis/rest/services/parcelviewer/ParcelViewer_parcels_only_features/FeatureServer/0', zones: () => censusZones('875'), least: 7500,
     number: 'PIN', line: 'ADDRESS', drawnAcres: 'ACRES', kind: { columns: ['ACCT_TYPE'], of: losAlamos }, words: { columns: ['ACCT_TYPE'], of: (row) => LOS_ALAMOS[String(row.ACCT_TYPE ?? '').trim()]?.[1] || null },
     shared: { columns: ['ACCT_TYPE'], of: (row) => /^CONDO/.test(row.ACCT_TYPE || '') },
+  }),
+  mapped({
+    fips: '35057', state: 'NM', name: 'Torrance County', publisher: 'Torrance County', dataset: 'parcels',
+    layer: 'https://services3.arcgis.com/NXyIyzYCe9CL2ex9/arcgis/rest/services/Torrance_County/FeatureServer/5', zones: () => censusZones('870', '871', '883', '880'), least: 5000,
+    letters: true, number: 'AccountNo', line: ['STREETNO', 'STREETNAME'], acres: 'ACRES', sqftLot: 'LANDSQFT',
+    kind: { columns: ['ACCTTYPE'], of: (row) => ({ Vacant_Land: ['parcel', null], Residential: ['property', null], Agricultural: ['property', null], 'Improvement Only': ['property', null], Multi_Use: ['building', null] }[String(row.ACCTTYPE ?? '').trim()] || (word(row.ACCTTYPE) ? ['other', null] : ['property', null])) },
+    words: { columns: ['ACCTTYPE'], of: (row) => ({ Vacant_Land: 'Vacant land', Residential: 'Residential', Agricultural: 'Agricultural', Commercial: 'Commercial' }[String(row.ACCTTYPE ?? '').trim()] || null) },
+  }),
+  mapped({
+    fips: '35017', state: 'NM', name: 'Grant County', publisher: 'Grant County', dataset: 'parcels',
+    layer: 'https://services.arcgis.com/33TOOklri9xpic7U/arcgis/rest/services/Grant_County_Interactive_Parcel_Map/FeatureServer/0', read: { oid: 'FID' }, zones: () => censusZones('880', '878', '879'), areas: '2904', least: 11000,
+    number: 'GISAccount', line: 'Situs',
   }),
 ]);

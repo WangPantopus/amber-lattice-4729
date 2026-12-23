@@ -3,7 +3,14 @@
 //   Lackawanna (Scranton), its own map server: no terms stated on it, and the county site's terms page is blank
 //   Northumberland (Sunbury, Shamokin), "County-wide address and parcel data" for tax year 2027: no terms stated; the county's websites ask scripts to stay out and aren't read
 //   Bedford: the county's parcels on its ArcGIS Online, no terms stated there or on the county's GIS and assessment pages, with year built, living area and the last sale
-// Address, kind (Northumberland), the assessment of each county's old base year, lot, and Northumberland's and Bedford's last sales. No rooms, and year and size only in Bedford. ZIPs come from the Census
+//   Adams (Gettysburg, Hanover's edge), its own map server: only disclaimers. The county also sells the parcels ($300), with no words on their use
+//   Lycoming (Williamsport), its own map server: address and lot, only disclaimers
+//   Union (Lewisburg, Mifflinburg): the county's parcels with year built, size and the last sale; the state's clearinghouse gives the county's parcels as CC0
+//   Forest (Tionesta, Marienville): the county's parcels, for reference
+//   Fulton (McConnellsburg): the county's parcels, no terms stated. The county also sells its data, with no words on its use
+//   Northampton (Easton, Bethlehem's east, Nazareth): the county's own map server, with the Assessor's facts: year built, living area, stories, bedrooms, baths, assessed value (half of its 1995 value) and the last sale. No terms
+//     stated on it. The county also sells the same parcels by letter ($6,240), with no words on their use
+// Address, kind (Northumberland, Union), the assessment of each county's own base year (not Adams, Fulton or Lycoming), lot, and the last sale in Northumberland, Bedford, Adams, Union and Northampton. Rooms only in Northampton, and year and size only there and in Bedford and Union. ZIPs come from the Census
 // Bureau's ZIP areas. Owner, billing, residency and exemption columns are never asked for.
 
 const { word } = require('../lib/values.cjs');
@@ -78,5 +85,47 @@ module.exports = severalLayers('pa-counties', [
       const year = wholeYear(row.SALE_CENTU, row.SALE_YEAR);
       return /^(?:19|20)\d\d$/.test(year) && positive(row.SALE_MTH) ? `${year}-${String(row.SALE_MTH).padStart(2, '0')}-${String(positive(row.SALE_DAY) || 1).padStart(2, '0')}` : null;
     } } },
+  }),
+  // A dwelling is D, a business building B, and O the rest. A price of $1 is a transfer.
+  mapped({
+    fips: '42119', state: 'PA', name: 'Union County', publisher: 'Union County', dataset: 'parcels',
+    layer: 'https://services1.arcgis.com/oX0kbxItOpLtURFa/arcgis/rest/services/TylerUpdateNextGen_gdb/FeatureServer/18', zones: () => censusZones('178', '177', '170'), least: 14000, slow: true,
+    number: 'ParcelNumber', line: ['LocStreetNumber', 'LocStreetDirection', 'LocStreetName', 'LocStreetSuffix'], assessed: 'NewAssessedValue', land: 'NewAssessedLandValue', building: 'NewAssessedImprovementValue', acres: 'Acres', year: 'YearBuilt', sqft: 'FinishedArea',
+    code: 'LandUseCode', sale: { price: 'SalePrice', date: 'SaleDate' },
+    kind: { columns: ['MainBuildingType'], of: (row) => ({ D: ['property', null], B: ['other', null] }[String(row.MainBuildingType ?? '').trim()] || ['parcel', null]) },
+  }),
+  mapped({
+    fips: '42053', state: 'PA', name: 'Forest County', publisher: 'Forest County', dataset: 'parcels',
+    layer: 'https://services8.arcgis.com/3SC5aoxCO7AZDldv/arcgis/rest/services/10_12_26/FeatureServer/0', read: { oid: 'FID' }, zones: () => censusZones('163', '162', '158'), least: 6000,
+    number: 'PARCEL', line: 'XL_situs', assessed: 'TOTAL_VALU', land: 'LAND_VALUE', building: 'BLDG_VALUE', acres: 'ACRES',
+  }),
+  mapped({
+    fips: '42081', state: 'PA', name: 'Lycoming County', publisher: 'Lycoming County', dataset: 'parcels',
+    layer: 'https://gis.lyco.org/arcgis/rest/services/Parcels/FeatureServer/4', zones: () => censusZones('177', '178', '169', '170'), least: 38000,
+    number: 'PARCEL', line: 'SITUS', acres: 'DEED_ACRES',
+  }),
+  // Its kinds are letters without a list: R and A homes and farms, L and V lots and land, C and I business, and an X after any for what no tax is paid on.
+  mapped({
+    fips: '42001', state: 'PA', name: 'Adams County', publisher: 'Adams County', dataset: 'parcels',
+    layer: 'https://mapping.adamscountypa.gov/arcgis/rest/services/AGOL/CAMA_Parcels/MapServer/0', read: { outlines: true }, zones: () => censusZones('173', '172', '170'), least: 30000,
+    // "123 MAIN ST-1234": the road's own number, or the place's name, after the street.
+    letters: true, number: 'Parcel_ID', line: { columns: ['COMBINED_SITUS'], of: (row) => String(row.COMBINED_SITUS ?? '').replace(/\s*-\s*(?:\d{3,4}[A-Z]{0,2}\s*\+?|[A-Z][A-Z ]*(?:#.*)?)\s*$/i, '').replace(/\s*\+\s*$/, '') }, acres: 'DEEDED_ACRES', sale: { price: 'SALE_PRICE', date: 'SALE_DATE' },
+    kind: { columns: ['PROPERTY_TYPE'], of: (row) => {
+      const said = String(row.PROPERTY_TYPE ?? '').trim();
+      if (/^(?:L|V)/.test(said)) return ['parcel', null];
+      return /^[RA]/.test(said) || !said ? ['property', null] : ['other', null];
+    } },
+  }),
+  mapped({
+    fips: '42057', state: 'PA', name: 'Fulton County', publisher: 'Fulton County', dataset: 'parcels',
+    layer: 'https://services6.arcgis.com/pcp4UiBBXQK2kACC/arcgis/rest/services/Fulton_Parcels/FeatureServer/6', read: { oid: 'FID' }, zones: () => censusZones('172', '155', '166', '217'), least: 6000,
+    number: 'Parcel_Num', line: 'Location', acres: 'Deeded_Acr',
+  }),
+  mapped({
+    fips: '42095', state: 'PA', name: 'Northampton County', publisher: 'Northampton County', dataset: 'parcels with assessment data',
+    layer: 'https://gis.northamptoncounty.org/arcgisweb/rest/services/Addressing/ParcelCAMA/MapServer/0', read: { pageSize: 1000, outlines: true }, zones: () => censusZones('180', '181', '183'), least: 95000,
+    // A parcel with several accounts (a condominium's) has a row for each, told apart by the account's number. An "E" after it is about its taxes.
+    letters: true, number: 'PARCEL_ID', id: { columns: ['CAMA_ID'], of: (row) => String(row.CAMA_ID ?? '').trim().replace(/E$/, '').replace(/\s+/g, '-') || null }, line: 'LOCATION', assessed: 'TOTAL_ASSESSED_VALUE', land: 'LAND_ASSESSMENT', building: 'BUILDING_ASSESSMENT', acres: 'ASMT_ACREAGE',
+    drawnAcres: 'GIS_ACREAGE', year: 'RES_YEAR_BUILT', sqft: 'SQFT_LIVING_AREA', stories: 'NUMBER_OF_STORIES', beds: 'NUMBER_OF_BEDROOMS', full: 'NUMBER_OF_BATHS', half: 'NUMBER_HALF_BATHS', sale: { price: 'SALE_PRICE', date: 'SALE_DATE' },
   }),
 ]);

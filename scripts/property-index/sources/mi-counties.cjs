@@ -4,7 +4,11 @@
 //   Jackson, the Equalization office's tax parcels, posted again under a new name every few months: no terms stated
 //   Eaton, tagged open data, credit "ECGIS": no terms stated
 //   Grand Traverse, "intended to be used for public facing web maps and web applications", with the last sale
+//   Saginaw, the Saginaw Area GIS Authority's county parcels, "for information purposes only". The authority also sells the file, with no words on its use
 //   Mason, Oceana, Osceola, Cheboygan, Huron and Presque Isle, each its Equalization office's: no limit on use stated on them or on the county's own pages
+//   Emmet (Petoskey): the county's own public map server, address and lot. The county also sells its parcels, with no words on their use
+//   Gratiot (Alma, Ithaca): the county's parcels of 2024, address and lot, no terms stated
+//   Cass (Dowagiac), Newaygo (Fremont), Branch (Coldwater) and Benzie (Frankfort): the counties' parcels, Branch's on the City of Coldwater's account. Cass and Benzie also sell them, with no words on their use
 // Address, class, assessed value (half of market value by law) and lot. No year built, size, bedrooms or baths. Owner, mailing, taxable value and principal
 // residence columns are never asked for.
 
@@ -134,5 +138,88 @@ module.exports = severalLayers('mi-counties', [
     key: (row) => row.Parcel_ID,
     said: (row) => ({ number: row.Parcel_ID, line: row.PROP_ADDRE, code: row.ParClass, drawnSqft: row.area }),
     facts: { lot_sqft: 'its shape', county_use_code: 'ParClass' },
+  }),
+  county('26145', 'Saginaw County', {
+    layer: ONLINE('services3.arcgis.com/CmHnqlf5e6ltOCrY', 'County_Parcels/FeatureServer/1'),
+    columns: ['PIN', 'propstreetcombined', 'propcity', 'propzip', 'propclass', 'mborsev', 'totalacres'],
+    zones: () => censusZones('486', '484', '487', '488'),
+    least: 65000,
+    key: (row) => row.PIN,
+    said: (row) => ({ number: row.PIN, line: row.propstreetcombined, city: row.propcity, zip: row.propzip, code: row.propclass, assessed: row.mborsev, acres: row.totalacres }),
+    facts: { assessed_value: 'mborsev', lot_acres: 'totalacres', county_use_code: 'propclass' },
+  }),
+  county('26027', 'Cass County', {
+    layer: ONLINE('services3.arcgis.com/2Pxs2zBdOuEfbewK', 'county_parcels/FeatureServer/0'),
+    columns: ['Parcel_Num', 'Number', 'Direction', 'Street', 'AptUnit', 'CurrClass', 'SEV', 'AC', 'SalePrice', 'SaleDate'],
+    read: { oid: 'FID' },
+    zones: () => censusZones('490', '491', '493'),
+    areas: '2253',
+    least: 22000,
+    key: (row) => row.Parcel_Num,
+    // Its Physical, City and Zip hold the owner's mail as often as the property's.
+    said: (row) => ({ number: row.Parcel_Num, line: [Number(row.Number) || '', row.Direction, row.Street].map(word).filter(Boolean).join(' '), unit: row.AptUnit, code: row.CurrClass, assessed: Number(String(row.SEV ?? '').replace(/,/g, '')) || null, acres: row.AC, drawnSqft: row.area, sale: { price: row.SalePrice, date: row.SaleDate } }),
+    facts: { assessed_value: 'SEV', lot_acres: 'AC', lot_sqft: 'its shape', county_use_code: 'CurrClass', sale_price: 'SalePrice', sale_date: 'SaleDate' },
+  }),
+  county('26123', 'Newaygo County', {
+    layer: ONLINE('services6.arcgis.com/pcT1Mx8rlQHDmzpy', 'PivotPointParcelsNewaygo/FeatureServer/0'),
+    columns: ['PIN', 'P_ADDRESS', 'P_CITY', 'P_ZIP', 'CLASS', 'ASSESSED', 'CALC_ACRE'],
+    read: { pageSize: 1000 },
+    zones: () => censusZones('493', '494', '496'),
+    least: 25000,
+    key: (row) => row.PIN,
+    said: (row) => ({ number: row.PIN, line: row.P_ADDRESS, city: row.P_CITY, zip: row.P_ZIP, code: row.CLASS, assessed: row.ASSESSED, drawnAcres: row.CALC_ACRE }),
+    facts: { assessed_value: 'ASSESSED', lot_acres: 'CALC_ACRE', county_use_code: 'CLASS' },
+  }),
+  county('26023', 'Branch County', {
+    layer: ONLINE('services2.arcgis.com/OHynDFZ1SVDsGFwm', 'BranchCountyParcels/FeatureServer/191'),
+    columns: ['PARCELID', 'PARCEL_ADD', 'ACREAGE'],
+    read: { pageSize: 1000 },
+    // Its ZIP is the owner's.
+    zones: () => censusZones('490', '492'),
+    areas: '2253',
+    slow: true,
+    least: 11000,
+    key: (row) => (/\d/.test(row.PARCELID || '') ? row.PARCELID : null),
+    said: (row) => ({ number: row.PARCELID, line: row.PARCEL_ADD, acres: row.ACREAGE, drawnSqft: row.area }),
+    facts: { lot_acres: 'ACREAGE', lot_sqft: 'its shape' },
+  }),
+  county('26019', 'Benzie County', {
+    layer: ONLINE('services5.arcgis.com/lcdRo4JSOTVu3FMR', 'Benzie_County_Parcels/FeatureServer/1'),
+    columns: ['PNUM', 'PROPSTREET', 'PROPCSZ', 'PROPCLASS'],
+    read: { oid: 'FID' },
+    zones: () => censusZones('496'),
+    areas: '2252',
+    least: 11000,
+    key: (row) => row.PNUM,
+    said: (row) => ({
+      number: row.PNUM, line: String(row.PROPSTREET ?? '').replace(/\s*(?:\(.*\)|\*.*|\bTEMP\b.*)\s*$/i, '').replace(/^(\d+ [NSEW])\. /, '$1 '), city: /^\s*([^,]*),/.exec(row.PROPCSZ || '')?.[1], zip: /\b(49\d{3})\b/.exec(row.PROPCSZ || '')?.[1], code: /^\d{3}/.exec(row.PROPCLASS || '')?.[0], drawnSqft: row.area,
+    }),
+    facts: { lot_sqft: 'its shape', county_use_code: 'PROPCLASS' },
+  }),
+  county('26057', 'Gratiot County', {
+    layer: ONLINE('services.arcgis.com/RukRjumVrIALMGTk', 'Gratiot_Parcels_2024_view_read_only/FeatureServer/1'),
+    columns: ['PID', 'PropAddressCombined'],
+    zones: () => censusZones('488', '489', '486'),
+    areas: '2253',
+    slow: true,
+    least: 11000,
+    key: (row) => (/\d/.test(row.PID || '') ? row.PID : null),
+    said: (row) => ({ number: row.PID, line: row.PropAddressCombined, drawnSqft: row.area }),
+    facts: { lot_sqft: 'its shape' },
+  }),
+  county('26047', 'Emmet County', {
+    layer: 'https://gis.emmetcounty.org/arcgis/rest/services/ParcelPublicAccess/MapServer/13',
+    columns: ['PARCELID', 'SITEADDRESS'],
+    read: { pageSize: 1000, outlines: true },
+    zones: () => censusZones('497', '496'),
+    areas: '2252',
+    least: 17000,
+    key: (row) => (/\d/.test(row.PARCELID || '') ? row.PARCELID : null),
+    // "123 MAIN ST, PETOSKEY, MI, 49770"
+    said: (row) => {
+      const [line = '', ...rest] = String(row.SITEADDRESS ?? '').split(/,\s*/);
+      return { number: row.PARCELID, line, city: rest.length > 1 && !/^MI$/i.test(rest[0]) ? rest[0] : '', zip: /\b(49\d{3})\b/.exec(rest.join(' '))?.[1] || '', drawnSqft: row.area };
+    },
+    facts: { lot_sqft: 'its shape' },
   }),
 ]);
