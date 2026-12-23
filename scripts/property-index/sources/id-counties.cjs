@@ -109,4 +109,17 @@ module.exports = severalLayers('id-counties', [
       return [positive(row.WorkValue1) ? 'property' : 'parcel', null];
     } },
   }),
+  // One row a parcel, with its dwelling's facts. Its whole size counts the basement, so the floors above it are added up. "15" is a story and a half.
+  mapped({
+    fips: '16039', state: 'ID', name: 'Elmore County', publisher: 'Elmore County and the Idaho Transportation Department', dataset: 'parcels of May 2023',
+    layer: 'https://services1.arcgis.com/Qqv4dYPC8Vv8e3c3/arcgis/rest/services/D3_Parcels/FeatureServer/3', read: { oid: 'FID', pageSize: 1000 }, zones: () => censusZones('833', '836', '837'), asOf: () => '2023-05-31', slow: true, least: 7000,
+    number: 'PARCEL_ID', line: 'PM_PROP_AD', zip: 'PM_PROP_ZP', acres: 'PM_PV_ACRE', drawnAcres: 'Acres', year: 'IM_YR_BLT', beds: 'IM_BEDROOM', baths: 'IM_BATHRM',
+    stories: { columns: ['IM_STORIES'], of: (row) => { const said = Number(row.IM_STORIES) || 0; return said > 9 ? said / 10 : said || null; } },
+    sqft: { columns: ['IM_1ST_SQF', 'IM_2ND_SQF', 'IM_ATT_SQF'], of: (row) => ['IM_1ST_SQF', 'IM_2ND_SQF', 'IM_ATT_SQF'].reduce((sum, name) => sum + (Number(row[name]) || 0), 0) },
+    kind: { columns: ['PM_CATS', 'IM_YR_BLT', 'IM_UNITS', 'IM_DWELL_N'], of: (row) => {
+      const said = String(row.PM_CATS ?? '').replace(/\|/g, '||');
+      if (Number(row.IM_YR_BLT) > 1700) return Number(row.IM_UNITS) > 1 ? ['building', Number(row.IM_UNITS) > 4 ? 'apartment' : 'multi_unit'] : ['property', String(row.IM_DWELL_N).trim() === 'M' ? 'mobile_home' : null];
+      return HOMES.test(said) ? ['property', null] : [NOT_HOMES.test(said) ? 'other' : 'parcel', null];
+    } },
+  }),
 ]);

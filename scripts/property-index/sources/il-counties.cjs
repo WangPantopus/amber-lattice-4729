@@ -12,6 +12,7 @@
 //   Edgar (Paris) and Mercer (Aledo): the counties' parcels, Mercer's of September 2023. Edgar also sells its data, with no words on its use
 //   LaSalle (Ottawa, Streator, Peru): the parcels on the county's own map server, for reference
 //   Tazewell (Pekin, Morton, East Peoria): the county's own map server, no terms stated, with class and assessed values (read December 23, 2026)
+//   McDonough (Macomb) and Hancock (Carthage): the counties' parcels as Western Illinois University's GIS Center keeps them for the counties' public maps, "for reference purposes only" (read December 23, 2026)
 // Address, class (not Madison, McLean or Morgan) and lot; assessed values, a third of market value by law, in most; the last sale in seven; year built and size in Coles, Marion and part of Effingham.
 // No bedrooms or baths. Owner, mailing, exemption and owner-occupancy columns are never asked for.
 
@@ -191,5 +192,13 @@ module.exports = severalLayers('il-counties', [
   county('17179', 'Tazewell', 'gis.tazewell-il.gov/arcgis/rest/services/AGS_tazewell_co_il_taxmap_view_noowner2/MapServer/1', {
     code: 'class', land: ['non_farm_land', 'farm_land'], building: ['non_farm_building', 'farm_building'], least: 48000, number: 'parcel_number', line: 'site_address', ...townIn('site_csz'), acres: 'gross_acres', areas: '3436',
     read: { outlines: true }, zones: () => censusZones('615', '616', '617'),
+  }),
+  // As in Bond and Ford, their farmland (0021) carries the address of the farm's house.
+  county('17109', 'McDonough', 'gis.wiu.edu/arcgis/rest/services/mcdonough_highway/MapServer/21', {
+    read: { where: "class <> '0021'", outlines: true }, code: 'class', land: ['non_farm_land', 'farm_land'], building: ['non_farm_building', 'farm_building'], least: 9000, number: 'parcel_number', line: 'site_address', ...townIn('site_csz'), acres: 'gross_acres', areas: '3436',
+    zones: () => censusZones('614', '623'),
+  }),
+  county('17067', 'Hancock', 'services6.arcgis.com/BN5dINZZvv0oeIev/arcgis/rest/services/Hancock_Parcel/FeatureServer/54', {
+    read: { where: "class <> '0021'" }, code: 'class', land: ['non_farm_land', 'farm_land'], building: ['non_farm_building', 'farm_building'], least: 6000, number: 'parcel_number', line: 'site_address', ...townIn('site_csz'), acres: 'gross_acres', areas: '3436', zones: () => censusZones('623', '614'),
   }),
 ]);

@@ -6,7 +6,6 @@
 //   Walton (Monroe, Loganville): the county's parcels on the City of Monroe's account, with market value
 //   Bulloch (Statesboro), Spalding (Griffin): each county's own parcels
 //   Franklin (Carnesville, Lavonia), Greene (Greensboro, Lake Oconee), Morgan (Madison), Brantley (Nahunta) and Dade (Trenton): each county's own parcels, the last four with market value
-//   Ben Hill (Fitzgerald) and Echols (Statenville): the county's parcels as the Southern Georgia Regional Commission posts them for its public map, the second with market value
 //   Harris (Hamilton, Pine Mountain): the county's parcels as the River Valley Regional Commission posts them
 //   Henry (McDonough, Stockbridge): the county's own map server, no terms stated, with its addresses
 //   Douglas (Douglasville): the county's parcels of February 2024. The county also sells them, with no words on their use
@@ -18,7 +17,10 @@
 //     values don't add up, so they aren't read
 //   Fayette (Peachtree City, Fayetteville): the county's parcels on its own map server and its address points on ArcGIS Online, which say what each address is for (read December 23, 2026)
 //   Whitfield (Dalton): the county's own map server, with value and living area, "free of charge" and to be used without limit (read December 23, 2026). The county also sells a subscription with more in it
+//   Dooly (Vienna, Unadilla): the county's parcels, no limit stated on them, and its own terms of use say public records "are available for reuse" (read December 23, 2026), with address and lot
+//   Camden (Kingsland, St. Marys): the county's tax parcels for 2026 and its 911 addresses, only disclaimers (read December 23, 2026)
 //   No limit on use is stated on any but Muscogee's or on their counties' own pages
+// Not here: Ben Hill, Echols, Tift and their neighbors, which the Southern Georgia Regional Commission maps. Its map server's page for each service bars passing the data on without its consent.
 // Address, ZIP and lot, measured from the map in Muscogee and Spalding. Columns that say whether a home has its owner's homestead exemption are never asked for.
 
 const path = require('node:path');
@@ -32,6 +34,7 @@ const COLUMBUS = 'https://ccggisprod.columbusga.org/server/rest/services/';
 const HENRY = 'https://arcgis.co.henry.ga.us/server/rest/services/';
 const LEE = 'https://services7.arcgis.com/xWHrkwYCAX9v0Owj/arcgis/rest/services/';
 const FAYETTE = 'https://gis.fayettecountyga.gov/arcgis/rest/services/Pictometry/';
+const CAMDEN = 'https://services3.arcgis.com/feUM6sTOP0Mfde8s/ArcGIS/rest/services/';
 
 /** A county's part of the City of Warner Robins' parcels. */
 const warnerRobins = (fips, name, least) => mapped({
@@ -117,11 +120,6 @@ module.exports = severalLayers('ga-counties', [
     number: 'Parcel_No', line: ['house_no', 'stdirect', 'street_nam', 'sttype'], unit: 'unit', market: 'curr_val', acres: 'totalacres',
   }),
   mapped({
-    fips: '13017', state: 'GA', name: 'Ben Hill County', publisher: 'Ben Hill County and the Southern Georgia Regional Commission', dataset: 'parcels',
-    layer: 'https://services5.arcgis.com/HA2thkMWRBDb77XN/arcgis/rest/services/BH_Property/FeatureServer/1', read: { oid: 'OBJECTID_12' }, zones: () => censusZones('317'), least: 5500, slow: true,
-    number: 'PARCEL_NO', id: 'SKEY', line: ['HOUSE_NO', 'STDIRECT', 'STREET_NAM', 'STTYPE'], unit: 'UNIT', zip: 'ZIP', acres: 'TOTALACRES',
-  }),
-  mapped({
     fips: '13083', state: 'GA', name: 'Dade County', publisher: 'Dade County', dataset: 'parcels',
     layer: 'https://services2.arcgis.com/9rZSWj5rVGcJbHoU/arcgis/rest/services/EPL_Map/FeatureServer/4', read: { oid: 'OBJECTID_1' }, zones: () => censusZones('307'), least: 5500, slow: true,
     number: 'PARCEL_NO', line: 'SITUS', market: 'CURR_VAL', acres: 'TOTALACRES',
@@ -130,11 +128,6 @@ module.exports = severalLayers('ga-counties', [
     fips: '13145', state: 'GA', name: 'Harris County', publisher: 'Harris County and the River Valley Regional Commission', dataset: 'parcels',
     layer: 'https://services1.arcgis.com/Ug5xGQbHsD8zuZzM/arcgis/rest/services/Parcels10_2026/FeatureServer/0', read: { oid: 'FID' }, zones: () => censusZones('318', '319'), least: 11000,
     number: 'PARCEL_NO', line: ['HOUSE_NO', 'STDIRECT', 'STREET_NAM', 'STTYPE'], unit: 'UNIT', acres: 'TOTALACRES',
-  }),
-  mapped({
-    fips: '13101', state: 'GA', name: 'Echols County', publisher: 'Echols County and the Southern Georgia Regional Commission', dataset: 'parcels',
-    layer: 'https://services5.arcgis.com/HA2thkMWRBDb77XN/arcgis/rest/services/Echols_Tax_Parcels/FeatureServer/11', read: { oid: 'FID' }, zones: () => censusZones('316', '318'), least: 1000,
-    number: 'PARCEL_NO', line: ['HOUSE_NO', 'STDIRECT', 'STREET_NAM', 'STTYPE'], unit: 'UNIT', market: 'CURR_VAL', acres: 'TOTALACRES',
   }),
   mapped({
     fips: '13097', state: 'GA', name: 'Douglas County', publisher: 'Douglas County', dataset: 'parcels of February 2024',
@@ -210,5 +203,16 @@ module.exports = severalLayers('ga-counties', [
     number: 'PARCEL_FUL', line: ['house_no', 'stdirect', 'street_nam', 'sttype'], unit: 'unit', market: 'curr_val', land: 'land_value',
     building: { columns: ['Res_Imp', 'Comm_Imp', 'ACC_Imp'], of: (row) => (Number(row.Res_Imp) || 0) + (Number(row.Comm_Imp) || 0) + (Number(row.ACC_Imp) || 0) || null }, acres: 'totalacres', sqft: 'heatedarea',
     kind: { columns: ['Res_Imp', 'Comm_Imp'], of: (row) => (Number(row.Res_Imp) > 0 ? ['property', null] : Number(row.Comm_Imp) > 0 ? ['other', null] : ['parcel', null]) },
+  }),
+  mapped({
+    fips: '13039', state: 'GA', name: 'Camden County', publisher: 'Camden County', dataset: 'tax parcels and 911 addresses',
+    layer: `${CAMDEN}2025_Tax_Parcels/FeatureServer/0`, read: { oid: 'FID' }, zones: () => censusZones('315'), least: 18000,
+    number: 'GISParcel', drawnAcres: 'Calculated',
+    list: { layer: `${CAMDEN}Site_Addresses_1/FeatureServer/0`, columns: ['fulladdr', 'unitid', 'PSTLCITY', 'ZIP'], line: (row) => row.fulladdr, unit: (row) => row.unitid, city: (row) => row.PSTLCITY, zip: (row) => row.ZIP },
+  }),
+  mapped({
+    fips: '13093', state: 'GA', name: 'Dooly County', publisher: 'Dooly County', dataset: 'parcels',
+    layer: 'https://services9.arcgis.com/x9uoDq5JB3OouaRv/arcgis/rest/services/Parcel_Regions_w_WinGAP/FeatureServer/0', read: { oid: 'FID' }, zones: () => censusZones('310', '317'), least: 3000,
+    number: 'Parcel_No', id: 'Parcel_No', line: ['house_no', 'stdirect', 'street_nam', 'sttype'], unit: 'unit', acres: 'Deed_Acres', drawnAcres: 'Draw_Acres',
   }),
 ]);

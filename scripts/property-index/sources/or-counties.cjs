@@ -9,12 +9,13 @@
 //   Morrow (Boardman, Heppner): the county's tax lots with the Assessor's facts, no terms stated. Year built, bedrooms, baths and the last sale
 //   Crook (Prineville): the county's open data tax lots and assessment tables, "free of charge", on its own map server (read December 23, 2026). Year built, living area, stories, bedrooms, baths, real market
 //     value and the last sale. The CC-BY-SA tag on its data site's own entry is what the site software writes there, and none of its data says it
+//   Gilliam (Condon, Arlington): the county's tax lots on Harney County's account, as its own public map draws them, only disclaimers (read December 23, 2026), with year built
 //   Coos (Coos Bay, North Bend): the county's tax lots of February 2025 as the City of Coos Bay posts them, no terms stated on them or on the county's pages. Year built, bedrooms, baths and the last sale
 
 const path = require('node:path');
 const { layerRows, layerAreas, cached } = require('../lib/services.cjs');
 const { severalLayers } = require('../lib/one-layer.cjs');
-const { mapped } = require('../lib/mapped-layer.cjs');
+const { mapped, wholeAddress } = require('../lib/mapped-layer.cjs');
 const { censusZones } = require('../lib/zip-zones.cjs');
 const { oregonKind, oregonWords } = require('../lib/oregon.cjs');
 const { parcelRecords } = require('../lib/parcel-addresses.cjs');
@@ -132,5 +133,13 @@ module.exports = severalLayers('or-counties', [
     layer: 'https://gateway.maps.rlid.org/maps1/rest/services/Curry/GeneralMap/MapServer/20', read: { pageSize: 1000, outlines: true }, zones: () => censusZones('974', '975'), least: 8000,
     number: `${CURRY}Property`, line: `${CURRY}Situs_addr`, city: `${CURRY}Situs_City`, zip: `${CURRY}Situs_Zip`, market: `${CURRY}Roll_Rmv_Value`, land: `${CURRY}Roll_Land_Mkt`, building: `${CURRY}Roll_Total_Imp`, acres: `${CURRY}Tot_Acres`, code: `${CURRY}P_class`, year: `${CURRY}Yrblt`,
     sqft: `${CURRY}Living_Area`, sale: { price: `${CURRY}Sale_Price`, date: `${CURRY}Deed_Date`, words: `${CURRY}Deed_Type_` }, kind: lived(`${CURRY}P_class`, `${CURRY}Yrblt`, `${CURRY}Roll_Total_Imp`), words: saying(`${CURRY}P_class`, `${CURRY}Yrblt`, `${CURRY}Roll_Total_Imp`),
+  }),
+  // A row is a building on the lot. Barns, sheds and grain bins aren't read, so a lot's first row is its home, or the lot alone.
+  mapped({
+    fips: '41021', state: 'OR', name: 'Gilliam County', publisher: 'Gilliam County', dataset: 'tax lots',
+    layer: 'https://services3.arcgis.com/e3KSI9Py4B7m3xu6/arcgis/rest/services/Gilliam01_TL/FeatureServer/6', read: { where: "STAT_CLASS_DESC IS NULL OR STAT_CLASS_DESC LIKE 'RES %' OR STAT_CLASS_DESC LIKE 'MS %' OR STAT_CLASS_DESC LIKE 'Commercial%'" },
+    zones: () => censusZones('978', '970'), least: 600, number: 'MapTaxlot', ...wholeAddress('SITUS', 'OR', ['CONDON', 'ARLINGTON', 'LONEROCK', 'LONE ROCK', 'OLEX', 'MIKKALO', 'BLALOCK']), acres: 'TaxlotAcre', drawnAcres: 'MapAcres', year: 'YEAR_BUILT',
+    stories: { columns: ['STAT_CLASS_DESC'], of: (row) => ({ One: 1, Two: 2, 'One and': 1.5 }[/^RES (One and|One|Two)/i.exec(row.STAT_CLASS_DESC || '')?.[1]] || null) },
+    kind: { columns: ['STAT_CLASS_DESC'], of: (row) => { const said = String(row.STAT_CLASS_DESC ?? ''); return /^RES /.test(said) ? ['property', 'house'] : /^MS /.test(said) ? ['property', 'mobile_home'] : /^Commercial/.test(said) ? ['other', null] : ['parcel', null]; } },
   }),
 ]);
