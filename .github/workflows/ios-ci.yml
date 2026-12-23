@@ -127,9 +127,11 @@ jobs:
         # One file per process, as many at once as there are cores. SwiftFormat gives each rule a second plus a
         # millisecond per token on a file, with no option to change it, and its Linux build is slow enough when it
         # takes the whole folder at once that our longest files ran out ("wrap rule timed out") in four runs of six.
+        # Only a file that fails prints anything (`--quiet` would hide the reason as well).
         run: |
           set -euo pipefail
-          git ls-files -z '*.swift' | xargs -0 -n 1 -P "$(nproc)" swiftformat --lint --quiet
+          check='out=$(swiftformat --lint "$1" 2>&1) || { grep "error:" <<< "$out" || echo "$1: $out"; exit 1; }'
+          git ls-files -z '*.swift' | xargs -0 -n 1 -P "$(nproc)" bash -c "$check" _
           echo "✓ SwiftFormat: $(git ls-files '*.swift' | wc -l) files, none to change."
 
       # One of the two guards `make lint` runs locally: feature code goes
