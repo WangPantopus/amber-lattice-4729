@@ -11,7 +11,7 @@
 //     use. The parcels are read from a service it made for its animal control office and left open, which the founder said on December 23, 2026 may be used; the addresses from the one its public map draws. By their names the
 //     parcels' street, city and ZIP columns are the owner's mail, and the tax value and several counts depend on who lives there, so none is asked for
 //   Oconee (Seneca, Walhalla, Westminster): the county's own map server, no terms stated, with its addresses, each matched to the parcel it stands on, and what each is for (read December 23, 2026)
-//   Jasper (Hardeeville, Ridgeland): the county's own map server, no terms stated, with its addresses, year built on part of them and the last sale. Its size and room columns are empty (read December 23, 2026)
+//   Jasper (Hardeeville, Ridgeland): the county's own map server, no terms stated, with its addresses, market value, year built on part of them and the last sale. Its size and room columns are empty (read December 23, 2026)
 //   Laurens (Laurens, Clinton): the parcels and addresses of the county's own public parcel search, only disclaimers, with the last sale (read December 23, 2026). A neighbor of that map is marked for the county's
 //     staff and isn't read
 //   Chester: the county's parcels of October 2024 and its addresses, no terms stated, with address and lot (read December 23, 2026)
@@ -70,6 +70,10 @@ function darlington(row) {
   if (said === 'APARTMENTS') return ['building', 'apartment', 'Apartments'];
   return !said || /^(?:MHP|MIXED)$/.test(said) ? ['property', null, null] : ['other', null, null];
 }
+
+// Jasper's market values: its land by the acre and by the lot, and its buildings.
+const JASPER_VALUES = ['CAMA_Table_Tot_Market_Acres', 'CAMA_Table_Tot_Market_Lots', 'CAMA_Table_Tot_Market_Bldgs'];
+const jasper = (row, from, to) => JASPER_VALUES.slice(from, to).reduce((total, name) => total + (Number(row[name]) || 0), 0) || null;
 
 module.exports = severalLayers('sc-counties', [
   {
@@ -159,7 +163,7 @@ module.exports = severalLayers('sc-counties', [
   {
     fips: '45053', state: 'SC', name: 'Jasper County', publisher: 'Jasper County', dataset: 'parcels and address points',
     layer: `${JASPER}6`,
-    columns: ['DBO_Parcels_DeedAc', 'DBO_Parcels_GISAC', 'CAMA_Table_Year_Built', 'CAMA_Table_Consideration_', 'CAMA_Table_Instrmnt_Dt_YYYYMMDD', 'CAMA_Table_True_Sale_Code'],
+    columns: ['DBO_Parcels_DeedAc', 'DBO_Parcels_GISAC', 'CAMA_Table_Year_Built', ...JASPER_VALUES, 'CAMA_Table_Consideration_', 'CAMA_Table_Instrmnt_Dt_YYYYMMDD', 'CAMA_Table_True_Sale_Code'],
     least: 28000,
     before: async (work) => {
       const dir = path.join(work, 'sc-counties', '45053');
@@ -175,10 +179,13 @@ module.exports = severalLayers('sc-counties', [
       if (numbers.size !== 1 || !here[0].use) return null;
       return parcelRecords({
         fips: '45053', county: 'Jasper County', number: here[0].use, kind: () => ['property', null], year: row.CAMA_Table_Year_Built, acres: row.DBO_Parcels_DeedAc, drawnAcres: row.DBO_Parcels_GISAC,
+        market: jasper(row, 0, 3), land: jasper(row, 0, 2), building: jasper(row, 2, 3),
         sale: { price: row.CAMA_Table_Consideration_, date: String(row.CAMA_Table_Instrmnt_Dt_YYYYMMDD ?? ''), market: row.CAMA_Table_True_Sale_Code === 1 },
       }, here, today);
     },
-    facts: { year_built: 'CAMA_Table_Year_Built', lot_acres: ['DBO_Parcels_DeedAc', 'DBO_Parcels_GISAC'], sale_price: 'CAMA_Table_Consideration_', sale_date: 'CAMA_Table_Instrmnt_Dt_YYYYMMDD' },
+    facts: {
+      year_built: 'CAMA_Table_Year_Built', market_value: JASPER_VALUES, market_land_value: JASPER_VALUES.slice(0, 2), market_building_value: JASPER_VALUES[2], lot_acres: ['DBO_Parcels_DeedAc', 'DBO_Parcels_GISAC'], sale_price: 'CAMA_Table_Consideration_', sale_date: 'CAMA_Table_Instrmnt_Dt_YYYYMMDD',
+    },
   },
   mapped({
     fips: '45061', state: 'SC', name: 'Lee County', publisher: 'Lee County', dataset: 'parcels and addresses',
@@ -228,7 +235,7 @@ module.exports = severalLayers('sc-counties', [
   mapped({
     fips: '45031', state: 'SC', name: 'Darlington County', publisher: 'Darlington County', dataset: 'parcels',
     layer: 'https://services5.arcgis.com/8FJikaProY6O3ncx/arcgis/rest/services/PARCELS/FeatureServer/1', zones: () => censusZones('290', '295'), least: 21000,
-    number: 'MBP', line: ['E911_STNUM', 'E911_STREE'], drawnAcres: 'GIS_ACRES', year: 'YEAR_BUILT', market: 'TOT_MARKET',
+    number: 'MBP', line: ['E911_STNUM', 'E911_STREE'], drawnAcres: 'GIS_ACRES', year: 'YEAR_BUILT', beds: 'BED', market: 'TOT_MARKET',
     kind: { columns: ['TYPE', 'YEAR_BUILT'], of: (row) => darlington(row).slice(0, 2) }, words: { columns: ['TYPE', 'YEAR_BUILT'], of: (row) => darlington(row)[2] },
   }),
 ]);
