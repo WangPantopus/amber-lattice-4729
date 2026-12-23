@@ -399,7 +399,8 @@ export function cardBack(ctx: Ctx, details: ShareDetails, art: Art, fit: NoteFit
     const lineWidth = u * 85;
     ctx.save();
     ctx.beginPath();
-    ctx.rect(left - (u * 2), u * 9, lineWidth + (u * 4), u * 83.6);
+    // (From a little above the first line, for the tops of taller letters.)
+    ctx.rect(left - (u * 2), u * 5.5, lineWidth + (u * 4), u * 87.1);
     ctx.clip();
     ctx.globalCompositeOperation = 'multiply';
     ctx.fillStyle = '#1b2a5c';
@@ -701,9 +702,10 @@ export async function loadArt(design: string, sealed: boolean, cream = false, ow
 /** A thank-you card's cream envelope (Wave 5). */
 const creamEnvelope = (card: ShareCard): boolean => isCreamCard(card);
 
-export async function loadFonts() {
+/** `words`: what will be written, whose letters the pen may take from another hand (cardFont). A canvas waits for nothing. */
+export async function loadFonts(words = '') {
   await Promise.all([
-    document.fonts?.load(`48px ${PEN}`, 'Dear friend').catch(() => {}),
+    document.fonts?.load(`48px ${PEN}`, `Dear friend ${words}`).catch(() => {}),
     document.fonts?.load(`48px ${HAND}`, 'Come finish').catch(() => {}),
   ]);
 }
@@ -796,7 +798,7 @@ function addressSlip(ctx: Ctx, art: Art, address: string, x: number, y: number, 
  */
 export async function drawKeepsake(details: ShareDetails): Promise<Blob> {
   const { card, address, front } = details;
-  const [art] = await Promise.all([loadArt(card.design, false, creamEnvelope(card), front?.src ?? null), loadFonts()]);
+  const [art] = await Promise.all([loadArt(card.design, false, creamEnvelope(card), front?.src ?? null), loadFonts(`${details.note} ${details.fromName}`)]);
   const [width, height] = [800, address ? 640 : 590];
   const [canvas, ctx] = canvasOf(width, height);
   tableCloth(ctx, art, tableTint(card.table), width, height);
@@ -821,7 +823,7 @@ export const PRINT_SHEET = { width: 2550, height: 3300 } as const;
  */
 export async function drawPrintSheet(details: ShareDetails, credit: string | null = null): Promise<Blob> {
   const { card, address, front } = details;
-  const [art] = await Promise.all([loadArt(card.design, false, creamEnvelope(card), front?.src ?? null), loadFonts()]);
+  const [art] = await Promise.all([loadArt(card.design, false, creamEnvelope(card), front?.src ?? null), loadFonts(`${details.note} ${details.fromName}`)]);
   const [width, height] = [PRINT_SHEET.width / SCALE, PRINT_SHEET.height / SCALE];
   const [canvas, ctx] = canvasOf(width, height);
   ctx.fillStyle = '#ffffff';
@@ -870,7 +872,7 @@ export async function drawPrintSheet(details: ShareDetails, credit: string | nul
 export async function drawShareSet(details: ShareDetails, withNote: boolean): Promise<Blob[]> {
   const { card } = details;
   if (card.sealed) return [await drawSharePicture(details, 'post', false)];
-  const [art] = await Promise.all([loadArt(card.design, false, creamEnvelope(card)), loadFonts()]);
+  const [art] = await Promise.all([loadArt(card.design, false, creamEnvelope(card)), loadFonts(`${details.note} ${details.fromName}`)]);
   const [width, height] = SIZES.post;
   const showNote = withNote && Boolean(details.note.trim());
   const one = async (draw: (ctx: Ctx) => void) => {
@@ -895,7 +897,7 @@ export async function drawShareSet(details: ShareDetails, withNote: boolean): Pr
  */
 export async function drawSharePicture(details: ShareDetails, format: 'story' | 'post' | 'open', withNote: boolean): Promise<Blob> {
   const { card } = details;
-  const [art, , travelArt] = await Promise.all([loadArt(card.design, card.sealed, creamEnvelope(card)), loadFonts(), loadTravelArt(details)]);
+  const [art, , travelArt] = await Promise.all([loadArt(card.design, card.sealed, creamEnvelope(card)), loadFonts(`${details.note} ${details.fromName}`), loadTravelArt(details)]);
   const [width, height] = SIZES[format];
   const [canvas, ctx] = canvasOf(width, height);
   const story = format === 'story';
