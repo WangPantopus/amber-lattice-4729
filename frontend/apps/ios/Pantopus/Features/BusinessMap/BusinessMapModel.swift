@@ -33,6 +33,8 @@ final class BusinessMapModel {
     private(set) var region: MKCoordinateRegion?
     /// What stood in the middle of the part left open then.
     @ObservationIgnored private(set) var middle: CLLocationCoordinate2D?
+    /// The window changed its shape and the map hasn't come to rest since: what is to come back to the middle, and since when.
+    @ObservationIgnored var stays: (middle: CLLocationCoordinate2D, since: Date)?
     /// The map's size on screen, to know how far apart pins must be not to overlap, and the zoom.
     var mapSize: CGSize = .zero {
         didSet {
@@ -102,7 +104,7 @@ final class BusinessMapModel {
     @ObservationIgnored private var glidingUntil: Date?
     /// Where the map is on its way to, close in: a business just picked, a listing just opened or an address searched for.
     /// Nil once it is there, or on its way elsewhere.
-    @ObservationIgnored private var spot: CLLocationCoordinate2D?
+    @ObservationIgnored private(set) var spot: CLLocationCoordinate2D?
     /// Where a first visit opens, and what a search made elsewhere flies around, until the map has come to rest.
     @ObservationIgnored private var opensAt: CLLocationCoordinate2D?
     @ObservationIgnored var surroundings: Surroundings?
@@ -371,6 +373,7 @@ final class BusinessMapModel {
         glidingUntil = nil
         spot = nil
         surroundings = nil
+        stays = nil
         withAnimation(.easeInOut(duration: seconds)) { position = .region(target) }
     }
 

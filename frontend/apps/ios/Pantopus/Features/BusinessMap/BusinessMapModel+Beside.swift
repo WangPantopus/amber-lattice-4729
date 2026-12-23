@@ -87,8 +87,20 @@ extension BusinessMapModel {
         }
     }
 
-    /// The Duo was opened or turned, or a window made wider or narrower: what stood in the middle of the open part comes
-    /// back there, as near as it was.
+    /// The Duo was opened or turned, or a window made wider or narrower: what is in the middle now stays there, unless the
+    /// map is on its way elsewhere.
+    func keepMiddle() {
+        guard surroundings == nil, spot == nil else { return }
+        stays = middle.map { ($0, Date()) }
+    }
+
+    /// The map came to rest at its new size: what was in the middle, once. A rest long after is one of the person's own.
+    func takeKeptMiddle() -> CLLocationCoordinate2D? {
+        defer { stays = nil }
+        return stays.flatMap { $0.since.timeIntervalSinceNow > -2 ? $0.middle : nil }
+    }
+
+    /// What stood in the middle of the open part comes back there, as near as it was (`keepMiddle`).
     func bringBack(_ middle: CLLocationCoordinate2D) {
         guard let region else { return }
         let centre = centre(putting: middle, on: region.span, openTop: openPart.top, openBottom: openPart.bottom)

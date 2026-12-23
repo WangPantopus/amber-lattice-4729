@@ -41,7 +41,7 @@ extension BusinessMapView {
 
     /// How the list and the map share the window, as it is now.
     func sidesChanged(from before: BusinessMapSides?, to now: BusinessMapSides?, in geo: GeometryProxy) {
-        if before != now { changedSides = map.middle.map { ($0, Date()) } }
+        if before != now { map.keepMiddle() }
         map.openPart = openPart(in: geo, beside: now)
         map.sides = now
         flyThereAgain()
@@ -50,7 +50,7 @@ extension BusinessMapView {
     /// The map was drawn at another size: with the list still a sheet too, the Duo opened to be held upright.
     func resized(from before: CGSize, in geo: GeometryProxy, beside sides: BusinessMapSides?) {
         if WideLayout.mayBeBigScreen, before.width > 0 {
-            changedSides = map.middle.map { ($0, Date()) }
+            map.keepMiddle()
             map.openPart = openPart(in: geo, beside: sides)
         }
         flyThereAgain()
@@ -62,17 +62,14 @@ extension BusinessMapView {
         if let there = map.flyAroundAgain() { list.arrivalMoved(to: there) }
     }
 
-    /// The Duo was opened or turned, or a window made wider or narrower: what was in the middle would stand under the
-    /// list, which is on another side now. Once the map has come to rest at its new size, the picked pin, or else what was
-    /// in the middle, moves into the part left open. A rest long after is one of the person's own.
+    /// The window changed its shape: what was in the middle would stand under the list, which is on another side now. Once
+    /// the map has come to rest, the picked pin, or else what was in the middle, moves into the part left open.
     func bringBack(in geo: GeometryProxy, beside sides: BusinessMapSides?) {
-        guard let changed = changedSides else { return }
-        changedSides = nil
-        guard changed.at.timeIntervalSinceNow > -2 else { return }
+        guard let middle = map.takeKeptMiddle() else { return }
         if let chosen = map.chosen, !map.position.positionedByUser {
             glide(to: chosen.coordinate, in: geo, beside: sides)
         } else {
-            map.bringBack(changed.middle)
+            map.bringBack(middle)
         }
     }
 

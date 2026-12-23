@@ -36,9 +36,6 @@ struct BusinessMapView: View {
     @State private var suggestingBusiness = false
     /// The open Duo's fold, down this view.
     @State private var hinge: PlaceHinge?
-    /// The list's side of the window changed (`sidesChanged`) and the map hasn't come to rest since: what was in the
-    /// middle of the open part then, and when that was.
-    @State var changedSides: (middle: CLLocationCoordinate2D, at: Date)?
     /// How high the window is above the keyboard, for the suggestions of a big screen.
     @State var roomAboveKeyboard: CGFloat?
     /// Opened on a place, the map is drawn once it knows how much of it the list leaves open.
