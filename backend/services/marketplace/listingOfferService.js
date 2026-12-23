@@ -567,8 +567,8 @@ async function acceptOffer({ offerId, userId }) {
     throw err;
   }
 
-  // 0b. Hold the listing for this buyer: active -> pending_pickup ("promised to a buyer, awaiting handoff"; the
-  // listing_status enum has no 'reserved'). The update only matches an active listing, so two accepts can't both
+  // 0b. Hold the listing for this buyer: active -> pending_pickup ("promised to a buyer, awaiting handoff",
+  // which payment and trades look for; never 'reserved'). The update only matches an active listing, so two accepts can't both
   // win, and a failed write fails the accept instead of leaving the listing on sale.
   const { data: held, error: holdErr } = await supabaseAdmin
     .from('Listing')
