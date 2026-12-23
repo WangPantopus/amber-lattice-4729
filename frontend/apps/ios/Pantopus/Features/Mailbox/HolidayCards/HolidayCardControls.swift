@@ -231,9 +231,9 @@ struct HolidayCardRow: View {
                         stamps: cards.stamps,
                         linkFree: cards.linkFree
                     ))
-                        .font(.system(size: 13))
-                        .foregroundStyle(MailPaper.cardTextMuted)
-                        .fixedSize(horizontal: false, vertical: true)
+                    .font(.system(size: 13))
+                    .foregroundStyle(MailPaper.cardTextMuted)
+                    .fixedSize(horizontal: false, vertical: true)
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
                 Icon(.chevronRight, size: 20, color: MailPaper.cardFooter)
