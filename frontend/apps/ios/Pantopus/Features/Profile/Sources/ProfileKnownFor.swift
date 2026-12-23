@@ -228,6 +228,8 @@ struct ProfileKnownForScreen: View {
             .scaledFont(15)
             .foregroundStyle(Theme.Color.appTextSecondary)
             .fixedSize(horizontal: false, vertical: true)
+            // As wide as words read well in a page-wide sheet.
+            .frame(maxWidth: 680, alignment: .leading)
         }
         .padding(.horizontal, Spacing.s1)
     }

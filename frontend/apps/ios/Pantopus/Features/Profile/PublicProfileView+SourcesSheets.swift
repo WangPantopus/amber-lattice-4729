@@ -198,8 +198,8 @@ struct SourcesSheets: ViewModifier {
             },
             onClose: { page.handshakesOpen = false }
         )
-        .presentationDragIndicator(.visible)
-        .presentationSizingPageOnIPad()
+        .cardIdealHeight(520)
+        .presentationSizingPageFittedOnIPad([.large], dragIndicator: .visible)
     }
 
     /// "Leave your card for Maria" (board 20).

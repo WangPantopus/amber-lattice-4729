@@ -99,8 +99,9 @@ public struct KnownBusinessesView: View {
             )
         case let .loaded(businesses):
             if WideLayout.isBigScreen {
-                // On one page while the Duo is half folded, not across the crease.
+                // As wide as words read well, and on one page while the Duo is half folded, not across the crease.
                 note
+                    .frame(maxWidth: 680, alignment: .leading)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .besideFold()
             } else {

@@ -83,6 +83,7 @@ struct ProfileHandshakesList: View {
                 }
                 .padding(Spacing.s4)
             }
+            .tellsCardItsHeight()
             .background(Theme.Color.appBg)
             .profileColumn()
             .navigationTitle("Met in person")

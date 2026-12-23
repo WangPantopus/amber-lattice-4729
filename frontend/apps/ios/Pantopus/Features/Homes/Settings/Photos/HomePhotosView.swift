@@ -27,12 +27,8 @@ public struct HomePhotosView: View {
             onBack: onBack,
             header: { EmptyView() },
             body: {
-                EmptyState(
-                    icon: .image,
-                    headline: "Home photos",
-                    subcopy: "Store exterior and room photos in your home documents vault for insurance and maintenance records.",
-                    cta: .init(title: "Open documents") { onOpenDocuments() }
-                )
+                // In the middle of a big screen's page, as the other empty pages stand.
+                if WideLayout.isBigScreen { note.homeStateFrame() } else { note }
             },
             cta: {
                 Button(action: onOpenDocuments) {
@@ -53,5 +49,14 @@ public struct HomePhotosView: View {
         )
         .background(Theme.Color.appBg)
         .accessibilityIdentifier("homePhotos")
+    }
+
+    private var note: some View {
+        EmptyState(
+            icon: .image,
+            headline: "Home photos",
+            subcopy: "Store exterior and room photos in your home documents vault for insurance and maintenance records.",
+            cta: .init(title: "Open documents") { onOpenDocuments() }
+        )
     }
 }
