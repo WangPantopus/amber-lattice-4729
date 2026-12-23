@@ -24,6 +24,8 @@ struct SavedPlacesBesideMap<Rows: View>: View {
     /// The map's camera, kept here (for the whole list) rather than in the map, so turning or resizing between one
     /// column and two keeps where the person panned and zoomed to.
     @State private var camera: MapCameraPosition = .automatic
+    /// The person moved the map: it stays as they left it. Until then it shows every place, in every shape.
+    @State private var moved = false
 
     /// The list's width beside the map: a phone's, or up to the open Duo's fold.
     private var listWidth: CGFloat {
@@ -43,7 +45,7 @@ struct SavedPlacesBesideMap<Rows: View>: View {
                 .frame(width: wide ? listWidth : nil)
             if wide {
                 Rectangle().fill(Theme.Color.appBorder).frame(width: 1)
-                SavedPlacesMap(rows: rows, camera: $camera, onOpen: onOpen)
+                SavedPlacesMap(rows: rows, camera: $camera, moved: $moved, onOpen: onOpen)
                     // The map runs on under the Duo's fold; what it frames and its controls stay past it.
                     .safeAreaPadding(.leading, foldGap)
             }
@@ -52,7 +54,15 @@ struct SavedPlacesBesideMap<Rows: View>: View {
         .frame(minWidth: 0, maxWidth: .infinity, alignment: .leading)
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
         // A filter or a removal changes the places: frame the ones left.
-        .onChange(of: rows.map(\.id)) { _, _ in camera = .automatic }
+        .onChange(of: rows.map(\.id)) { _, _ in
+            camera = .automatic
+            moved = false
+        }
+        // A turned iPad: the map keeps its scale and loses the places at its sides, so it frames them again in its new shape.
+        .task(id: width) {
+            try? await Task.sleep(for: .milliseconds(350))
+            if !Task.isCancelled, !moved { camera = .automatic }
+        }
         .readsPlaceHinge($hinge)
         // On a window that holds both, the list and the map take its whole width. The open Duo asks too: its reading
         // column is narrower than the two (`wideColumnsScreen()` asks on an iPad only).
@@ -64,6 +74,7 @@ struct SavedPlacesBesideMap<Rows: View>: View {
 private struct SavedPlacesMap: View {
     let rows: [SavedPlaceRow]
     @Binding var camera: MapCameraPosition
+    @Binding var moved: Bool
     let onOpen: @MainActor (SavedPlaceRow) -> Void
 
     var body: some View {
@@ -84,8 +95,11 @@ private struct SavedPlacesMap: View {
             }
         }
         .mapStyle(.standard(pointsOfInterest: .excludingAll))
-        // Where the person moved the map, as a camera to come back to: a moved position carries none of its own.
-        .onMapCameraChange(frequency: .onEnd) { context in camera = .camera(context.camera) }
+        // Where the map rests, as a camera to come back to: a moved position carries none of its own.
+        .onMapCameraChange(frequency: .onEnd) { context in
+            if camera.positionedByUser { moved = true }
+            camera = .camera(context.camera)
+        }
         .accessibilityIdentifier("savedPlaces.map")
     }
 }
