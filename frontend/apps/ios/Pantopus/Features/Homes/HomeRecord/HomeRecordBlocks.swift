@@ -223,8 +223,7 @@ struct HomeRecordFactsBlock: View {
                         VStack(alignment: .leading, spacing: 2) {
                             Text(tile.label, style: .overline)
                                 .foregroundStyle(Theme.Color.appTextSecondary)
-                                .lineLimit(1)
-                                .minimumScaleFactor(0.8)
+                                .fixedSize(horizontal: false, vertical: true)
                             (Text(tile.value)
                                 .font(.system(size: 22, weight: .bold))
                                 .kerning(-0.33)
@@ -234,14 +233,16 @@ struct HomeRecordFactsBlock: View {
                                 .foregroundColor(Theme.Color.appTextSecondary))
                                 .lineLimit(1)
                                 .minimumScaleFactor(0.6)
+                                .layoutPriority(1)
                         }
                         .padding(.vertical, Spacing.s3)
                         .padding(.horizontal, 10)
-                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
                         .background(Theme.Color.appSurfaceSunken, in: RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
                         .accessibilityElement(children: .combine)
                     }
                 }
+                .fixedSize(horizontal: false, vertical: true)
             }
             if let line = facts.line, !line.isEmpty {
                 Text(line)
