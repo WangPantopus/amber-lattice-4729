@@ -133,6 +133,15 @@ function cardOccasionsEnabled(env = process.env) {
   return cardGuestSendEnabled(env) && isOn(env, 'CARD_OCCASIONS');
 }
 
+// The red envelope for Lunar New Year (founder, December 23, 2026; docs/product/red-envelope-2026-12-23), one of those cards.
+// CARD_RED_ENVELOPE is '1' (on) or '0' (off); unset, it is on for hosted staging and off everywhere else, until people who
+// speak Chinese, Vietnamese and Korean have read its blessings. Ones already made keep opening.
+function redEnvelopeEnabled(env = process.env) {
+  if (!cardOccasionsEnabled(env)) return false;
+  const value = String(env.CARD_RED_ENVELOPE || '').trim();
+  return value === '1' || (value !== '0' && env.APP_ENV === 'staging');
+}
+
 // The sender's own picture on the front of one of those cards (services/guestCardPhoto). It counts only while they are on
 // and photos on cards are (launch key holiday_card_memories), and CARD_GUEST_PHOTO=0 is its own emergency off: no new
 // ones, while cards already made keep opening with theirs.
@@ -363,6 +372,7 @@ module.exports = {
   cardGuestOpenEnabled,
   cardGuestSendEnabled,
   cardOccasionsEnabled,
+  redEnvelopeEnabled,
   cardGuestPhotoEnabled,
   cardMediaFreeLimit,
   LAUNCH_FEATURE_KEYS,

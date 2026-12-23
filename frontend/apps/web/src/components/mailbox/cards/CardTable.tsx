@@ -92,6 +92,8 @@ export type TableCard = {
   name?: string;
   strip?: string;
   envelope?: CardEnvelope;
+  /** A red envelope's blessing, by its id (redEnvelopes); such a card never lies on this table. */
+  blessing?: string | null;
   /** "We've moved": its sender's new address, on a slip that lies beside the card once it's turned over. */
   new_address?: string;
 };

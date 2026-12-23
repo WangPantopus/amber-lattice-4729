@@ -15,6 +15,7 @@ import { YOURS } from '@/components/mailbox/cards/cardLinks';
 import { beforeDayPacific, dayWords, occasionAnswers, occasionWords, todayPacific } from '@/components/mailbox/cards/cardOccasions';
 import { backIn } from '@/components/mailbox/cards/cardSearch';
 import { OccasionAwayPage, OccasionCardPage } from '@/components/mailbox/cards/OccasionCards';
+import RedEnvelopePage from '@/components/mailbox/cards/RedEnvelopePage';
 import { PublicCardPage, PublicCardsTrouble } from '@/components/mailbox/cards/PublicCards';
 import { launchFeatures } from '@/lib/featureFlags';
 import { cardsStoreLink, fetchPublicCardDesigns, fetchPublicSharedCard, getStoreDownloadCta, inPhoneApp, occasionBySlug, openThankYou, publicShelvesOn, retiredDesign, shareRefFrom, sheetOf, storePlatform } from '@/lib/publicShare';
@@ -61,7 +62,7 @@ async function pictureAsked(occasion: PublicOccasion, searchParams: CardPageProp
 }
 
 /** The occasions' pages. One leads to all the cards while those are switched off, so a link to it is never a dead end. */
-const OCCASION_PAGES = new Set(['birthday', 'thank-you', 'weve-moved', 'any-occasion', 'sympathy', 'new-year', 'valentines-day']);
+const OCCASION_PAGES = new Set(['birthday', 'thank-you', 'weve-moved', 'any-occasion', 'sympathy', 'new-year', 'lunar-new-year', 'valentines-day']);
 
 /** Its row on the sheet, for the day it comes round next while its cards can't be sent. */
 async function awayKind(kind: string) {
@@ -172,7 +173,8 @@ export default async function OneCardPage({ params, searchParams }: CardPageProp
     const before = beforeDayPacific(occasion.sealed_day, occasion.sealed_hour);
     return (
       <>
-        <OccasionCardPage occasion={occasion} inviteCode={inviteCode} picture={await pictureAsked(occasion, searchParams)} before={before} today={todayPacific()} more={occasion.kind === 'thanks' ? openThankYou((await fetchPublicCardDesigns()).data).designs : []} />
+        {occasion.kind === 'lunar_new_year' ? <RedEnvelopePage occasion={occasion} inviteCode={inviteCode} picture={await pictureAsked(occasion, searchParams)} before={before} today={todayPacific()} />
+          : <OccasionCardPage occasion={occasion} inviteCode={inviteCode} picture={await pictureAsked(occasion, searchParams)} before={before} today={todayPacific()} more={occasion.kind === 'thanks' ? openThankYou((await fetchPublicCardDesigns()).data).designs : []} />}
         <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: cardsJsonLd(siteFaqLd(occasionAnswers(words, before, Boolean(occasion.photo)))) }} />
         <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: cardsJsonLd(cardTrailLd([{ name: occasion.plural.charAt(0).toUpperCase() + occasion.plural.slice(1), path: `/cards/${occasion.slug}` }])) }} />
       </>

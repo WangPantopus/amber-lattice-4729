@@ -21,13 +21,15 @@
  * `reply`: the kind of card its reader is offered to send back once they've read it. `own_words`: its sender may say what
  * it's for in a few words of their own, at most this many letters ("Good luck, Mina"), written under the picture in place of
  * its line. They live in the card's private copy too, so nothing shows them before it's opened: not its link, its preview or
- * its page. (No more than the line under a sender's own picture holds: holidayCards PHOTO_CARD_CAPTION_LIMIT.)
+ * its page. (No more than the line under a sender's own picture holds: holidayCards PHOTO_CARD_CAPTION_LIMIT.) `blessings`: one
+ * of these is written at the head of the note, by whose New Year its envelope is for; it's kept as the words are. A design may
+ * have a `sealed_day` of its own, and a `name` for a card made with it. `photo: false`: its front can't be the sender's own picture.
  *
  * CARD_OCCASIONS=0 (featureFlags cardOccasionsEnabled) stops new ones and takes the pages away; cards already made keep
  * opening, which is why a read never asks the switch.
  */
 const { DateTime } = require('luxon');
-const { cardOccasionsEnabled } = require('../utils/featureFlags');
+const { cardOccasionsEnabled, redEnvelopeEnabled } = require('../utils/featureFlags');
 
 // The hour every card that waits for a day opens, but New Year's.
 const MORNING = 7;
@@ -105,6 +107,29 @@ const OCCASIONS = [
     ],
   },
   {
+    // A red envelope for Lunar New Year (founder, December 23, 2026; docs/product/red-envelope-2026-12-23). It never holds money:
+    // a blessing, and its sender's own words. Given from the old to the young, so what its reader is offered is a thank-you, never
+    // an envelope to send back. Korean families keep the day after (the new moon comes past midnight there), and give in white.
+    kind: 'lunar_new_year', slug: 'lunar-new-year', name: 'red envelope', plural: 'red envelopes', envelope: null,
+    entry: 'Send a red envelope', subject: 'A red envelope', replySubject: 'A reply to a red envelope',
+    strip: 'LUNAR NEW YEAR', year: 2027, tag: 'lunar_new_year_2027',
+    // Until the Lantern Festival, the last day they are given.
+    opens_on: '2026-12-23', closes_on: '2027-02-20', sealed_day: '2027-02-06', sealed_hour: MORNING, reply: 'thanks', photo: false,
+    blessings: {
+      chinese: ['year', 'fortune', 'health', 'peace', 'school', 'wishes'].flatMap((one) => [`hant-${one}`, `hans-${one}`]),
+      tet: ['vi-year', 'vi-prosper', 'vi-health', 'vi-wishes', 'vi-grow'],
+      seollal: ['ko-year', 'ko-health', 'ko-good'],
+      lunar: ['en-year', 'en-health', 'en-home'],
+    },
+    designs: [
+      { id: 'lunar-fu', caption: 'Chinese New Year', new_year: 'chinese', paper: '#fbf4e4', height: 1024, table: '#5e3330', mood: 'nostalgia' },
+      { id: 'lunar-fish', caption: 'Chinese New Year', new_year: 'chinese', paper: '#fbf4e4', height: 1024, table: '#5e3330', mood: 'nostalgia' },
+      { id: 'lunar-mai', caption: 'Tết', new_year: 'tet', paper: '#fbf4e4', height: 1024, table: '#5e3330', mood: 'nostalgia' },
+      { id: 'lunar-seollal', caption: 'Seollal', new_year: 'seollal', sealed_day: '2027-02-07', name: 'Seollal envelope', paper: '#fbf4e4', height: 1024, table: '#5e3330', mood: 'nostalgia' },
+      { id: 'lunar-goat', caption: 'Lunar New Year', new_year: 'lunar', paper: '#fbf4e4', height: 1024, table: '#5e3330', mood: 'nostalgia' },
+    ],
+  },
+  {
     // For someone who has lost a person (founder, December 23, 2026). Quiet from end to end: paintings before drawings, no day to
     // wait for, and nothing that asks its reader to answer.
     kind: 'sympathy', slug: 'sympathy', name: 'sympathy card', plural: 'sympathy cards', envelope: 'mist',
@@ -164,10 +189,10 @@ function dayOpens(day, timeZone, hour = 0) {
 /**
  * The day a card stays sealed until, as its send asks for it: the occasion's own unless `seal` is false, or, where the
  * sender may choose one (`pick_days`), `day`. { day } (null: it opens as soon as its link is sent, as one whose time has
- * already come does), or { refusal: 'CARD_DAY_INVALID' | 'CARD_DAY_TOO_FAR' }.
+ * already come does), or { refusal: 'CARD_DAY_INVALID' | 'CARD_DAY_TOO_FAR' }. `own`: its design's day, where it has one.
  */
-function sealedDay(occasion, { seal, day = null }, timeZone, now = new Date()) {
-  let asked = occasion.sealed_day && seal !== false ? occasion.sealed_day : null;
+function sealedDay(occasion, { seal, day = null, own = null }, timeZone, now = new Date()) {
+  let asked = occasion.sealed_day && seal !== false ? own || occasion.sealed_day : null;
   if (occasion.pick_days && day) {
     const picked = DateTime.fromISO(String(day), { zone: timeZone });
     if (!picked.isValid) return { refusal: 'CARD_DAY_INVALID' };
@@ -197,7 +222,7 @@ function cleanOwnWords(raw, limit) {
   return [...words].length > limit ? { refusal: 'CARD_WORDS_TOO_LONG' } : { words: words || null };
 }
 
-/** The occasions there are now: none while the switch is off. */
-const occasions = () => (cardOccasionsEnabled() ? OCCASIONS : []);
+/** The occasions there are now: none while the switch is off, and the red envelope only while its own is on. */
+const occasions = () => (cardOccasionsEnabled() ? OCCASIONS.filter(({ kind }) => kind !== 'lunar_new_year' || redEnvelopeEnabled()) : []);
 
 module.exports = { OCCASIONS, occasions, occasionOf, ownDesign, sendingWindow, dayOpens, sealedDay, cleanAddress, cleanOwnWords, ADDRESS_LINES, ADDRESS_LINE_LIMIT };

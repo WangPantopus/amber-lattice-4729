@@ -1626,7 +1626,9 @@ You asked on December 22 for cards for everything people send cards for, not jus
 - [x] Make it very easy to find the card you came for, on the website and in both phone apps, for every occasion on your list. On December 23 you picked [the sheet](docs/product/card-sheet-2026-12-23/README.md), beginning with real cards: the website ([#6907](https://github.com/WangPantopus/amber-lattice-4729/pull/6907), [#6915](https://github.com/WangPantopus/amber-lattice-4729/pull/6915)), iPhone ([#6917](https://github.com/WangPantopus/amber-lattice-4729/pull/6917)) and Android ([#6921](https://github.com/WangPantopus/amber-lattice-4729/pull/6921)). The phones get it with the next store builds.
 - [x] Decided on December 23: a day's cards come down when it's over (Christmas after December 31); "Send a card" goes under +; "New neighbor" is now "New home" and "Congrats" is "Congratulations"; sympathy is the next occasion.
 - [x] A sympathy card, `/cards/sympathy`: paintings first, a slate envelope, one tap to open, and help with what to write. Please read its words once before you promote ([what it says and why](docs/product/any-day-cards-2026-12-22/README.md)).
-- [ ] The red envelope for Lunar New Year (February 6), ready by about January 25: you said to start on December 23. Then the other days by date.
+- [x] The red envelope for Lunar New Year (February 6): built on the website, and in both phone apps through the same page. [What it does](docs/product/red-envelope-2026-12-23/README.md).
+- [ ] **You:** have someone who speaks Chinese, someone who speaks Vietnamese and someone who speaks Korean read [its words](docs/product/red-envelope-2026-12-23/README.md#the-words-to-read-first), best by January 11. It stays off in production until then; say so, and it is one small change to turn on.
+- [ ] The other days by date.
 
 These are yours:
 

@@ -933,7 +933,7 @@ export type CardFrame = 'heirloom' | 'midnight' | 'arch';
  * mailbox). A Christmas card's read has no `kind`. A kind an app doesn't know is drawn as these are
  * wherever they agree (its `name`, `strip` and `envelope`; no mantel, no share video).
  */
-export type CardKind = 'thank_you' | 'photo' | 'new_year' | 'valentines' | 'birthday' | 'thanks' | 'moved' | 'any_occasion' | 'sympathy';
+export type CardKind = 'thank_you' | 'photo' | 'new_year' | 'valentines' | 'birthday' | 'thanks' | 'moved' | 'any_occasion' | 'sympathy' | 'lunar_new_year';
 /** The envelope a card lies in, where it isn't the red one: cream linen, or a valentine's blush. */
 export type CardEnvelope = 'cream' | 'blush' | 'mist';
 /** A photo card's shape, cropped on the device: 4:5, 1:1 or 4:3. */

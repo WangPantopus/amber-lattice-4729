@@ -83,8 +83,8 @@ const KINDS = [
 
   { kind: 'new_year', name: 'New Year', group: 'year', stamp: 'stamp-fireworks.webp', line: 'It opens at midnight, where they are', says: 'Happy New Year', days: ['2027-01-01', '2028-01-01'], lead: 14, most: true,
     words: 'new years, new years eve, nye, 2027, midnight', not: 'chinese, lunar, korean, vietnamese, jewish, persian, islamic, tet, rosh, nowruz', fits: 'friend work neighbor' },
-  { kind: 'lunar_new_year', name: 'Lunar New Year', group: 'year', says: 'Happy Lunar New Year', days: ['2027-02-06', '2028-01-26'], lead: 24,
-    words: 'lunar, chinese new year, korean new year, vietnamese new year, red envelope, hongbao, hong bao, lai see, lucky money, tết, seollal, spring festival, cny', fits: 'mom dad kid grand friend' },
+  { kind: 'lunar_new_year', name: 'Lunar New Year', group: 'year', stamp: 'stamp-goat.webp', line: 'A red envelope, under the pillow until that morning', says: 'Happy Lunar New Year', days: ['2027-02-06', '2028-01-26'], lead: 24,
+    words: 'lunar, chinese new year, korean new year, vietnamese new year, red envelope, red envelopes, red packet, red packets, hongbao, hong bao, lai see, laisee, li xi, ang pao, angpao, sebaetdon, lucky money, tết, seollal, spring festival, cny, year of the goat, year of the sheep, year of the ram', fits: 'mom dad kid grand friend' },
   { kind: 'valentines', name: 'Valentine’s Day', group: 'year', stamp: 'stamp-heart.webp', line: 'Sealed with a kiss until that morning', says: 'With love', days: ['2027-02-14', '2028-02-14'], lead: 30, most: true,
     words: 'valentine, valentines, vday, v-day, love, love you, romantic, be mine, galentine, galentines, san valentín', fits: 'partner kid friend' },
   { kind: 'eid', name: 'Eid', group: 'year', says: 'Eid Mubarak', days: ['2027-03-10', '2028-02-27'], lead: 14, day_words: { '2027-03-10': 'Mar 9 or 10', '2028-02-27': 'Feb 26 or 27' },

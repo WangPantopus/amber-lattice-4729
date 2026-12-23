@@ -37,13 +37,15 @@
 .writing { position: absolute; left: 8cqw; right: 7cqw; top: 9cqw; height: 83.6cqw; }
 .from { position: absolute; left: 8cqw; right: 8cqw; top: 97cqw; display: flex; align-items: baseline; gap: 2cqw; }
 .from b { font: 2.3cqw/1 var(--card-serif); letter-spacing: 0.24em; color: #6a5f52; font-weight: 400; flex: none; }
+/* Letters of other alphabets stand taller than the pen's: the padding is room for them, or their tops are cut off (a Korean
+   grandmother then reads as another word). It moves nothing. */
 .from span {
   font-size: 6.4cqw; line-height: 1; color: #1b2a5c; mix-blend-mode: multiply; min-width: 0; overflow: hidden; white-space: nowrap;
-  text-overflow: ellipsis;
+  text-overflow: ellipsis; padding: 0.4em 0 0.3em; margin: -0.4em 0 -0.3em;
 }
 /* A signature (design plan 8.2): a 4:1 box 48% of the card wide where the name starts, its line (y = 72) on the
    baseline. The box has no height of its own, so FROM's baseline is its bottom edge. */
-.from .signed { position: relative; flex: none; width: 48cqw; height: 0; overflow: visible; }
+.from .signed { position: relative; flex: none; width: 48cqw; height: 0; padding: 0; margin: 0; overflow: visible; }
 .signInk { position: absolute; left: 0; bottom: -3.36cqw; width: 48cqw; height: 12cqw; mix-blend-mode: multiply; }
 .srOnly { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 .foot {
