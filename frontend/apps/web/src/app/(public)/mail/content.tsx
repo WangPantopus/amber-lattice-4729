@@ -210,7 +210,7 @@ export const MAIL: PillarContent = {
       { q: 'Will a sender know I opened their letter?', a: 'No. Sent mail never says whether a piece was opened.' },
       {
         q: 'How do I send a Christmas card?',
-        a: 'Pick a card, write a few words, sign it and seal it. It can stay sealed until 7:00 a.m. on Christmas morning, wherever they live. Your first seven are free.',
+        a: 'Pick a card, write a few words, sign it and seal it. It can stay sealed until 7:00 a.m. on Christmas morning, wherever they live. Sending it by its link is free. When we deliver it, your first seven are free.',
       },
     ],
   },
