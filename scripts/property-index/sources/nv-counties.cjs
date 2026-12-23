@@ -12,6 +12,9 @@
 //   Lyon (Fernley, Dayton, Yerington): the county's own map server, "accessible by the public", with year built, bedrooms, baths, assessed value, use and lot. Columns on tax caps, exemptions and net value are never asked for
 //   Carson City: the city's own map server, with address, use, assessed value and lot. Its terms ask whoever uses the data to answer for claims, which the founder accepted that day. A layer there that sets owners beside addresses isn't read
 
+//   Storey (Virginia City): the Assessor's parcels as the county's mapping contractor posts them for its photo viewer, no terms stated (read December 23, 2026), with use, living area and lot. Its value columns don't say whether they
+//     hold the taxable value or the assessed one, so none is read
+
 const path = require('node:path');
 const { severalLayers } = require('../lib/one-layer.cjs');
 const { mapped } = require('../lib/mapped-layer.cjs');
@@ -109,5 +112,11 @@ module.exports = severalLayers('nv-counties', [
     assessed: carsonSays(['market_total'], (here) => here.value?.market_total), land: carsonSays(['market_land'], (here) => here.value?.market_land), building: carsonSays(['market_building'], (here) => here.value?.market_building), valueYear: carsonSays(['parcel_year'], (here) => here.value?.parcel_year),
     code: carsonSays(['land_use'], (here) => here.land_use),
     kind: { columns: [], of: (row, unit) => nevada(carson.get(String(row.APN ?? '').trim())?.land_use, unit) }, words: { columns: [], of: (row) => use('land_use').words.of(carson.get(String(row.APN ?? '').trim()) || {}) },
+  }),
+  mapped({
+    fips: '32029', state: 'NV', name: 'Storey County', publisher: 'Storey County', dataset: 'Assessor parcels',
+    layer: 'https://services6.arcgis.com/uqDdpZNvJheIun5o/arcgis/rest/services/StoreyCo_Pictometry/FeatureServer/2', zones: () => censusZones('894', '895'), least: 3100,
+    number: 'parcel_number', // "123 MAIN ST - VIRGINIA RANCHES", "123 MAIN ST #101 - 105": the street alone.
+    line: { columns: ['phys_addr'], of: (row) => String(row.phys_addr ?? '').replace(/(?:\s+#\d+)?\s+-\s+.*$/, '') }, drawnAcres: 'py_mapped_acres', sqft: 'ResSqFt', ...use('py_use_code'),
   }),
 ]);
