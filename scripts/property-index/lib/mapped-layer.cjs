@@ -3,9 +3,10 @@
 
 const path = require('node:path');
 const { homeRecord } = require('./one-layer.cjs');
-const { addressPoints, addressesByPlace } = require('./address-lists.cjs');
+const { addressPoints, addressesByPlace, addressesByParcel } = require('./address-lists.cjs');
 const { parcelRecords, homesFirst } = require('./parcel-addresses.cjs');
 const { word, positive } = require('./values.cjs');
+const { zipCode } = require('./addresses.cjs');
 
 // The fact each column gives, for the dictionary.
 const FACTS = {
@@ -18,6 +19,12 @@ const read = (row, at) => (typeof at === 'string' ? row[at] : Array.isArray(at) 
 
 /** "123 A MAIN ST" as "123A MAIN ST"; "123 A ST" and "123 D HWY" are streets. */
 const withLetter = (line) => String(line ?? '').replace(/^\s*(\d+) +([A-D]) +(?!(?:ST|AVE|RD|DR|LN|CT|STREET|AVENUE|ROAD|HWY|HIGHWAY)\b)(?=[A-Z0-9]{3,} )/i, '$1$2 ');
+
+/** "123 MAIN ST NE # 4" with its unit, "4", in a column of its own: the street alone. */
+const withoutUnit = (line, unit) => {
+  const [text, last] = [line, unit].map((part) => String(part ?? '').replace(/\s+/g, ' ').trim().toUpperCase());
+  return last && text.endsWith(` ${last}`) ? text.slice(0, -last.length).replace(/[\s#]*(?:\b(?:UNIT|APT|STE|LOT))?[\s#]*$/, '') : text;
+};
 
 /**
  * An address in one column, its parts told apart by commas or "~" ("103 N MAIN ST, NEWTON, KS 67114"): { line, city, zip } for a county.
@@ -52,10 +59,12 @@ function wholeAddress(column, state, towns = []) {
  *   point      [longitude, latitude]: the columns that say where a parcel is, for a layer that gives no shapes
  *   list       { layer, columns, line, unit, city, zip, use, options }: the county's own address list, as addressPoints takes it, for parcels that give no address of their own. Each
  *              address goes to the parcel it stands on; `line` and `unit` above aren't given then. `use: (row) => 'home'` for an address people live at, where the list says, decides what
- *              stands there. A list that says which kind of home gives `homes`, { its word: [kind, home_type] }, and `use` returns the word
+ *              stands there. A list that says which kind of home gives `homes`, { its word: [kind, home_type] }, and `use` returns the word. A list that names the parcel gives
+ *              `parcel: (row) => its number`, as `number` writes it. A parcel the list has nothing for keeps the county's own `line`, where one is given beside the list
+ *   lines      { columns, of: (row) => [text] }: a parcel's addresses, where one column holds several
  */
 function mapped(county) {
-  const { number, id, line, unit, city, zip, sale = {}, kind, shared, point, letters = false, list, ...rest } = county;
+  const { number, id, line, unit, city, zip, sale = {}, kind, shared, point, letters = false, list, lines, ...rest } = county;
   const facts = Object.fromEntries(Object.keys(FACTS).filter((name) => rest[name] !== undefined).map((name) => [name, rest[name]]));
   for (const name of Object.keys(facts)) delete rest[name];
   // Shapes measured for the county (`areas`) give the lot where no column does.
@@ -76,6 +85,12 @@ function mapped(county) {
     await rest.before?.(work);
     const { layer, ...how } = list;
     const dir = path.join(work, 'placed', rest.fips);
+    if (list.parcel) {
+      const { columns, parcel, line: street, unit: part = () => '', city: town = () => '', zip: code = () => '', use, options } = how;
+      const address = (row) => ({ line: street(row), unit: part(row), city: word(town(row))?.toUpperCase() || '', zip: zipCode(code(row)), ...(use ? { use: use(row) } : {}) });
+      addresses = await addressesByParcel(path.join(dir, 'points.jsonl.gz'), layer, { columns, parcel, address, least: 0.5 * rest.least, read: options });
+      return;
+    }
     const points = await addressPoints(path.join(dir, 'points.jsonl.gz'), layer, how);
     if (points.length < 0.5 * rest.least) throw new Error(`${rest.name}'s address list has only ${points.length} addresses: it has changed`);
     addresses = await addressesByPlace(path.join(dir, 'shapes.jsonl.gz'), rest.layer, { field: number, points, read: { ...rest.read, outlines: undefined } });
@@ -83,7 +98,7 @@ function mapped(county) {
   return {
     ...rest,
     ...(list ? { before: placed } : {}),
-    columns: [...new Set([number, id, line, unit, city, zip, kind, shared, ...Object.values(facts), sale.price, sale.date, sale.month, sale.deed, ...[sale.words || []].flat(), sale.good, ...(point || [])].filter(Boolean).flatMap(columnsOf))],
+    columns: [...new Set([number, id, line, lines, unit, city, zip, kind, shared, ...Object.values(facts), sale.price, sale.date, sale.month, sale.deed, ...[sale.words || []].flat(), sale.good, ...(point || [])].filter(Boolean).flatMap(columnsOf))],
     ...(point ? { pointOf: (row) => (Number(row[point[1]]) > 0 ? [Number(row[point[0]]), Number(row[point[1]])] : null) } : {}),
     key: (row) => read(row, id || number),
     record: (row, { today, pieces, aged }) => {
@@ -100,8 +115,9 @@ function mapped(county) {
         drawnAcres: pieces === 1 ? told.drawnAcres : null, drawnSqft: pieces === 1 ? told.drawnSqft : null, shared: Boolean(shared?.of(row)), aged,
         sale: sale.price && { price: read(row, sale.price), date: read(row, sale.date), month: read(row, sale.month), deed: sale.deed && read(row, sale.deed), words: [sale.words || []].flat().map((at) => read(row, at)), market: Boolean(sale.good?.of(row)) },
       };
-      if (!list) return homeRecord(parcel, today);
-      const here = addresses.get(String(row[number]).trim()) || [];
+      if (lines) return parcelRecords(parcel, read(row, lines).map((text) => ({ line: text, unit: '', city: parcel.city, zip: parcel.zip })), today);
+      const here = (list && addresses.get(String(row[number]).trim())) || [];
+      if (!list || (line && !here.length)) return homeRecord(parcel, today);
       if (!list.use) return parcelRecords(parcel, here, today);
       const lived = list.homes ? here.map((address) => ({ ...address, said: list.homes[address.use], use: list.homes[address.use] ? 'home' : 'other' })) : here;
       const [homes, some] = homesFirst(lived);
@@ -116,4 +132,4 @@ function mapped(county) {
   };
 }
 
-module.exports = { mapped, wholeAddress, withLetter };
+module.exports = { mapped, wholeAddress, withLetter, withoutUnit };

@@ -15,6 +15,10 @@
 //   Mendocino (Ukiah, Fort Bragg; read December 23): the county's parcels with the Assessor's roll, whose user promises not to hold the county liable. Its class codes have no list
 //   Lake (Clearlake, Lakeport; read December 23): the county's own map server, "for general information purposes only", with the Assessor's roll and year built
 // Address and lot in all of them, and value in all but Trinity, Marin, Kings and Kern.
+// Read December 23, 2026. Their terms ask whoever uses the data to answer for claims that come of it, which the founder accepted that day:
+//   Stanislaus (Modesto): the county GIS's parcels and addresses, with what each address's land is used as, credited with the county's own disclaimer on the data sources page. Santa Cruz: the Assessor's parcels and the county's address
+//     points, with use and lot. Colusa: the county's tax parcels for 2026, with use, year built and lot
+//   San Benito asks the same and marks its data portal share-alike, so it isn't here
 
 const path = require('node:path');
 const { severalLayers, homeRecord } = require('../lib/one-layer.cjs');
@@ -84,6 +88,46 @@ async function kingsTables(work) {
     // "123 MAIN ST; UNIT B"
     address: (row) => { const [line, unit = ''] = String(row.ADDRESS ?? '').split(/\s*;\s*/); return { line, unit: unit.replace(/^(?:UNIT|APT|STE|SUITE|SPACE|SPC|#)\s*#?\s*/i, ''), city: '', zip: '' }; },
   });
+}
+
+/** A street address in several columns, the empty ones left out. */
+const pieces = (row, ...columns) => columns.map((name) => String(row[name] ?? '').trim()).filter(Boolean).join(' ');
+const STANISLAUS = 'https://services.arcgis.com/EeYBJFxLdUojipYa/arcgis/rest/services/';
+/** What Stanislaus says of an address's land: "Single Family W/Pool/Spa", "Has 10 To 29 Income Units", "Almond Orchard W/Clca & Res" (with a residence), "Vacant R-1". */
+function stanislaus(said) {
+  const words = String(said ?? '').trim();
+  if (/^(?:Single Family|Zero Lot Line)/i.test(words)) return 'house';
+  if (/^(?:Duplex|Has 4 To 9)/i.test(words)) return 'few';
+  if (/^Has \d+ (?:To|Or)/i.test(words)) return 'many';
+  if (/^(?:Mobilehome Site|Trailer Parks)/i.test(words)) return 'mobile';
+  if (/^Vacant|^Potential Subd(?! W\/Res)/i.test(words)) return 'land';
+  return !words || /\bRes\b|^Condo|^Residential|^Non-Uniform|^All Housing|^Under\/Over|^Family|^Rural/i.test(words) ? 'home' : 'other';
+}
+const SANTA_CRUZ = {
+  '020': ['property', 'house', 'Single-family home'], '021': ['property', null, 'Condominium'], '023': ['property', 'house', 'Single-family home'], '024': ['property', 'house', 'Single-family home'], '027': ['property', 'townhouse', 'Townhouse'], '028': ['property', 'house', 'Home with a second unit'],
+  '030': ['building', 'multi_unit', 'Duplex'], '031': ['property', null, 'Two homes'], '032': ['building', 'multi_unit', 'Three or four homes'], '033': ['building', 'multi_unit', 'Triplex'], '034': ['building', 'multi_unit', 'Fourplex'], '103': ['property', 'mobile_home', 'Manufactured home'],
+};
+/** Santa Cruz's use codes: 01x and 05x lots, 02x homes, 03x two to four homes, 04x apartments, 06x homesites, 09x shared land. */
+function santaCruz(row, unit) {
+  const [code] = /^\d{3}/.exec(row.USECDDESC || '') || [''];
+  if (code === '021' && unit) return ['unit', 'condo', 'Condominium'];
+  if (SANTA_CRUZ[code]) return SANTA_CRUZ[code];
+  if (/^04/.test(code)) return ['building', 'apartment', 'Apartments'];
+  if (/^06/.test(code) || code === '501') return ['property', null, 'Rural home'];
+  if (/^0[269]/.test(code)) return [code[1] === '9' ? 'parcel' : 'property', null, code[1] === '9' ? null : 'Residential'];
+  if (/^(?:01|05)/.test(code) || /VACANT|NO RESIDENCE/.test(row.USECDDESC || '')) return ['parcel', null, 'Vacant land'];
+  return [code ? 'other' : 'property', null, null];
+}
+/** Colusa's uses in words; a farm is a home's where a year built says a building stands there. */
+function colusa(row) {
+  const [said, built] = [String(row.LAND_USE_D ?? '').trim(), Number(row.YEAR_BUILT) > 1700];
+  if (/SINGLE FAM/.test(said)) return ['property', 'house', 'Single-family home'];
+  if (/^RESIDENTIAL - (?:DUPLEX|TRIPLEX)/.test(said)) return ['building', 'multi_unit', 'Two or three homes'];
+  if (/^RESIDENTIAL - MULTIPLE \(4/.test(said)) return ['building', 'apartment', 'Apartments'];
+  if (/^RESIDENTIAL - MOBILE/.test(said)) return ['property', 'mobile_home', 'Manufactured home'];
+  if (/VACANT|WASTE/.test(said)) return ['parcel', null, 'Vacant land'];
+  if (/^RESIDENTIAL/.test(said) || !said) return ['property', null, said ? 'Residential' : null];
+  return /^(?:AG|WILLIAMSON|SUPER)/.test(said) ? [built ? 'property' : 'parcel', null, 'Agricultural'] : ['other', null, null];
 }
 
 module.exports = severalLayers('ca-counties', [
@@ -210,4 +254,30 @@ module.exports = severalLayers('ca-counties', [
     },
     facts: { year_built: 'YearBuilt', stories: 'StoriesCnt', bedrooms: 'BedRooms', living_sqft: 'TOT_LIV_SP', lot_acres: 'Acres', lot_sqft: 'LandSqFt' },
   },
+  mapped({
+    fips: '06099', state: 'CA', name: 'Stanislaus County', publisher: 'Stanislaus County GIS', dataset: 'parcels and addresses', notice: 'GIS data supplied by Stanislaus County, as is: the disclaimer it comes with is on the data sources page',
+    layer: `${STANISLAUS}Public_Parcels/FeatureServer/0`, zones: () => censusZones('953', '956', '950', '952'), areas: '2227', least: 148200,
+    // Its stated area is in square feet, on under half its parcels.
+    number: 'APN', line: 'Situs_Address', zip: 'Situs_Zip', sqftLot: { columns: ['StatedArea'], of: (row) => (Number(row.StatedArea) >= 500 ? row.StatedArea : null) },
+    list: {
+      layer: `${STANISLAUS}Addresses_AGOL/FeatureServer/0`, columns: ['HOUSE_NUM', 'PRE_DIR', 'STREET', 'ST_SFX', 'POST_DIR', 'UNIT', 'ZIP', 'APN', 'LAND_USE_DESC'], parcel: (row) => row.APN,
+      line: (row) => pieces(row, 'HOUSE_NUM', 'PRE_DIR', 'STREET', 'ST_SFX', 'POST_DIR'), unit: (row) => row.UNIT, zip: (row) => row.ZIP, use: (row) => stanislaus(row.LAND_USE_DESC),
+      homes: { house: ['property', 'house'], few: ['building', 'multi_unit'], many: ['building', 'apartment'], mobile: ['property', 'mobile_home'], home: ['property', null], land: ['parcel', null] },
+    },
+  }),
+  mapped({
+    fips: '06087', state: 'CA', name: 'Santa Cruz County', publisher: 'County of Santa Cruz GIS and Assessor', dataset: 'assessor parcels and address points',
+    layer: 'https://services1.arcgis.com/jJfZghspGKh8J9Jm/arcgis/rest/services/Assessor_Parcels/FeatureServer/10', zones: () => censusZones('950', '940', '951'), least: 75800,
+    number: 'APNNODASH', line: 'SITEADD', zip: { columns: ['SITEADD2'], of: (row) => /\b(9\d{4})\b/.exec(row.SITEADD2 || '')?.[1] || '' }, acres: 'ACRES',
+    code: { columns: ['USECDDESC'], of: (row) => /^\d{3}/.exec(row.USECDDESC || '')?.[0] }, kind: { columns: ['USECDDESC'], of: (row, unit) => santaCruz(row, unit).slice(0, 2) }, words: { columns: ['USECDDESC'], of: (row) => santaCruz(row, '')[2] },
+    list: {
+      layer: 'https://gis.santacruzcountyca.gov/server/rest/services/data/MapServer/0', columns: ['SITNUMBER', 'SITSTREET', 'SITSTREETTYPE', 'SITUNIT', 'SITZIP', 'APNNODASH'], parcel: (row) => row.APNNODASH, line: (row) => pieces(row, 'SITNUMBER', 'SITSTREET', 'SITSTREETTYPE'), unit: (row) => row.SITUNIT, zip: (row) => row.SITZIP,
+    },
+  }),
+  mapped({
+    fips: '06011', state: 'CA', name: 'Colusa County', publisher: 'Colusa County', dataset: 'tax parcels for 2026',
+    layer: 'https://services5.arcgis.com/RHVBVx0fVmUtvfJV/arcgis/rest/services/Colusa_County_Tax_Parcels/FeatureServer/0', read: { oid: 'FID' }, zones: () => censusZones('959', '956', '957'), least: 6200,
+    number: 'APN', line: 'SITUS_1', zip: { columns: ['SITUS_2'], of: (row) => /\b(9\d{4})\b/.exec(row.SITUS_2 || '')?.[1] || '' }, acres: 'ACRES', year: 'YEAR_BUILT',
+    kind: { columns: ['LAND_USE_D', 'YEAR_BUILT'], of: (row) => colusa(row).slice(0, 2) }, words: { columns: ['LAND_USE_D', 'YEAR_BUILT'], of: (row) => colusa(row)[2] },
+  }),
 ]);

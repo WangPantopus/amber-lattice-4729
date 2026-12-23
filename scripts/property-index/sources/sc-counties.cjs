@@ -18,6 +18,7 @@
 //     lots are measured on it
 //   Lee (Bishopville): the county's parcels and address points, as its public map draws them, with market value and lot (read December 23, 2026). The address list names occupants, who are never asked for
 // No limit on use is stated on any of them or on the county's own pages. Rooms only in Greenwood, and sales only in Dillon, Berkeley, Jasper and Laurens.
+//   Cherokee (Gaffney): the parcels and 911 addresses the Appalachian Council of Governments posts, no limit stated; the addresses were put up for one check of them, which the founder said on December 23, 2026 may be used
 
 const path = require('node:path');
 const { severalLayers } = require('../lib/one-layer.cjs');
@@ -41,6 +42,8 @@ const OCONEE = 'https://arcserver2.oconeesc.com/arcgis/rest/services/';
 const JASPER = 'https://gis.jaspercountysc.gov/server/rest/services/JasperCountyWebMap_MIL1/MapServer/';
 
 let addresses = null;
+const APPALACHIAN = 'https://services.arcgis.com/EFxunwq1ilSJYCXa/arcgis/rest/services/';
+
 module.exports = severalLayers('sc-counties', [
   {
     fips: '45015', state: 'SC', name: 'Berkeley County', publisher: 'Berkeley County', dataset: 'parcels and address points',
@@ -173,5 +176,10 @@ module.exports = severalLayers('sc-counties', [
       line: (row) => `${row.HOUSE_NUM ?? ''} ${row.FULL_STREET_NAME ?? ''}`, unit: (row) => row.UNIT, city: (row) => row.COMMUNITY, zip: (row) => row.POSTAL_CODE, use: (row) => row.LOCATION_TYPE,
       homes: { 'SINGLE FAMILY': ['property', 'house'], MH: ['property', 'mobile_home'], 'MULTI-FAMILY': ['building', 'multi_unit'], LOT: ['parcel', null] },
     },
+  }),
+  mapped({
+    fips: '45021', state: 'SC', name: 'Cherokee County', publisher: 'Cherokee County and the Appalachian Council of Governments', dataset: 'parcels and 911 addresses',
+    layer: `${APPALACHIAN}ParcelsForOnline/FeatureServer/0`, zones: () => censusZones('293', '297'), areas: '2273', least: 25400,
+    number: 'PIN', list: { layer: `${APPALACHIAN}Cherokee_Address_Analysis_WFL1/FeatureServer/0`, columns: ['COMPLETE_A', 'UNIT', 'POSTAL_TOW', 'ZIPCODE'], line: (row) => row.COMPLETE_A, unit: (row) => row.UNIT, city: (row) => row.POSTAL_TOW, zip: (row) => row.ZIPCODE, options: { oid: 'FID' } },
   }),
 ]);

@@ -28,11 +28,16 @@
 //   No limit on use is stated on any but Muscogee's and Clarke's or on their counties' own pages
 // Not here: Ben Hill, Echols, Tift and their neighbors, which the Southern Georgia Regional Commission maps. Its map server's page for each service bars passing the data on without its consent.
 // Address, ZIP and lot, measured from the map in Muscogee and Spalding. Columns that say whether a home has its owner's homestead exemption are never asked for.
+// Read December 23, 2026, after the founder's yes of that day:
+//   Fulton (Atlanta): the county's own tax parcels for 2026, whose entry has no license, with use, lot and address. Its other years and its running copy are marked share-alike (CC BY-SA) and are never read
+//   Troup (LaGrange): the parcels and addresses of November 2026 on the City of LaGrange's account; the county website's terms speak of the website. Dawson (Dawsonville): the county's parcels and addresses, posted for its permit
+//     program, which its open data offers for new applications too. Glynn (Brunswick): the county GIS's own parcels and addresses, which it gives for download, with what each address is. Its server lets anyone change them: only read
 
 const path = require('node:path');
 const { severalLayers } = require('../lib/one-layer.cjs');
-const { mapped } = require('../lib/mapped-layer.cjs');
+const { mapped, withoutUnit } = require('../lib/mapped-layer.cjs');
 const { censusZones } = require('../lib/zip-zones.cjs');
+const { positive } = require('../lib/values.cjs');
 const { parcelRecords, homesFirst } = require('../lib/parcel-addresses.cjs');
 const { addressPoints, addressesByPlace, addressesByParcel } = require('../lib/address-lists.cjs');
 
@@ -51,6 +56,20 @@ const warnerRobins = (fips, name, least) => mapped({
 });
 
 let addresses = null;
+/** Fulton's land use codes, told by how many homes the county counts on each: 101 one on nearly all, 102 two, 103 three, 106 a condominium, 107 a townhouse, 110 a home in a planned development, 100 and 111 land. */
+const FULTON = {
+  101: ['property', 'house', 'Single-family home'], 102: ['building', 'multi_unit', 'Duplex'], 103: ['building', 'multi_unit', 'Triplex'], 107: ['property', 'townhouse', 'Townhouse'], 110: ['property', null, 'Residential'], 100: ['parcel', null, 'Vacant land'], 111: ['parcel', null, 'Vacant land'],
+};
+function fulton(row, unit) {
+  const code = String(row.LUCode ?? '').trim();
+  if (code === '106') return [...(unit ? ['unit', 'condo'] : ['property', null]), 'Condominium'];
+  if (/^2[A-Z]\d$/.test(code)) return ['building', 'apartment', 'Apartments'];
+  return FULTON[code] || (/^1/.test(code) ? [positive(row.LivUnits) ? 'property' : 'parcel', null, null] : ['other', null, null]);
+}
+const GLYNN = 'https://gis-web.glynncounty-ga.gov/gis-server/rest/services/';
+const TROUP = 'https://services.arcgis.com/V4Y8xIvXuYJiVZwF/arcgis/rest/services/';
+const DAWSON = 'https://services7.arcgis.com/Ptz860OPLeIY55cX/ArcGIS/rest/services/Energov_Layers_Update2021/FeatureServer/';
+
 module.exports = severalLayers('ga-counties', [
   {
     fips: '13215', state: 'GA', name: 'Muscogee County', publisher: 'Columbus Consolidated Government', dataset: 'parcels and addresses',
@@ -250,5 +269,33 @@ module.exports = severalLayers('ga-counties', [
     layer: 'https://enigma.accgov.com/server/rest/services/ACC_Parcels/FeatureServer/0', zones: () => censusZones('306'), areas: '2240', least: 37600,
     number: 'PARCEL_NO', line: 'PAR_ADD', unit: 'unit', city: 'CITY', zip: 'ZIP', acres: 'ACRES', shared: { columns: ['FTR_CODE'], of: (row) => row.FTR_CODE === 'CONDO' },
     kind: { columns: ['FTR_CODE'], of: (row, unit) => (row.FTR_CODE === 'CONDO' ? [unit ? 'unit' : 'property', unit ? 'condo' : null] : /^(?:PARCEL|DEED_PARCEL|BLDG_ONLY)?$/.test(String(row.FTR_CODE ?? '').trim()) ? ['property', null] : ['other', null]) },
+  }),
+  mapped({
+    fips: '13121', state: 'GA', name: 'Fulton County', publisher: 'Fulton County', dataset: 'tax parcels for 2026',
+    layer: 'https://services1.arcgis.com/AQDHTHDrZzfsFsB5/arcgis/rest/services/Tax_Parcels_2026/FeatureServer/0', zones: () => censusZones('300', '301', '302', '303'), least: 317000,
+    number: 'ParcelID', line: { columns: ['Address', 'AddrUntTyp', 'AddrUnit'], of: (row) => withoutUnit(row.Address, row.AddrUnit) }, unit: { columns: ['AddrUnit'], of: (row) => String(row.AddrUnit ?? '').replace(/\s+/g, '') }, acres: 'LandAcres',
+    code: 'LUCode', kind: { columns: ['LUCode', 'LivUnits'], of: (row, unit) => fulton(row, unit).slice(0, 2) }, words: { columns: ['LUCode', 'LivUnits'], of: (row) => fulton(row, '')[2] },
+  }),
+  mapped({
+    fips: '13127', state: 'GA', name: 'Glynn County', publisher: 'Glynn County GIS', dataset: 'parcels and address points',
+    layer: `${GLYNN}Parcels/Parcels/FeatureServer/0`, zones: () => censusZones('315'), areas: '2239', least: 45300,
+    number: 'PARCELID',
+    list: {
+      layer: `${GLYNN}Addresses/Addresses/FeatureServer/0`, columns: ['FULL_ADDRESS', 'UNIT_NUM', 'CITY', 'ZIP_POSTAL', 'PROPERTY_T', 'PARCELID'], parcel: (row) => row.PARCELID, line: (row) => row.FULL_ADDRESS, unit: (row) => row.UNIT_NUM, city: (row) => row.CITY, zip: (row) => row.ZIP_POSTAL,
+      use: (row) => String(row.PROPERTY_T ?? '').trim(), options: { oid: 'OBJECTID_12' },
+      homes: { SFR: ['property', 'house'], MULTI: ['property', null], DUPLEX: ['building', 'multi_unit'], 'TRI-PLEX': ['building', 'multi_unit'], APARTMENT: ['building', 'apartment'], MH: ['property', 'mobile_home'], MHP: ['property', 'mobile_home'], CNDO: ['property', null], MIXED: ['property', null], VL: ['parcel', null] },
+    },
+  }),
+  mapped({
+    fips: '13285', state: 'GA', name: 'Troup County', publisher: 'Troup County and the City of LaGrange', dataset: 'parcels and address points',
+    layer: `${TROUP}Address_Parcels/FeatureServer/1`, read: { oid: 'FID' }, zones: () => censusZones('302', '318', '317'), least: 29600,
+    number: 'Tax_Number', drawnAcres: 'Calculated',
+    list: { layer: `${TROUP}Address_Parcels/FeatureServer/0`, columns: ['COMPLETE_HOU_NUM', 'Unit_Number', 'CITY', 'ZIP'], line: (row) => row.COMPLETE_HOU_NUM, unit: (row) => row.Unit_Number, city: (row) => row.CITY, options: { oid: 'OBJECTID_1' } },
+  }),
+  mapped({
+    fips: '13085', state: 'GA', name: 'Dawson County', publisher: 'Dawson County', dataset: 'parcels and address points',
+    layer: `${DAWSON}3`, read: { oid: 'OBJECTID_1', pageSize: 1000 }, zones: () => censusZones('305', '301', '300'), areas: '2240', least: 15300,
+    number: 'PARCELID',
+    list: { layer: `${DAWSON}0`, columns: ['HOUSENUMBE', 'STREETNAME', 'APARTMENT'], line: (row) => `${row.HOUSENUMBE ?? ''} ${row.STREETNAME ?? ''}`, unit: (row) => row.APARTMENT, options: { oid: 'OBJECTID_12', where: "POINTTYPE = 'Building'", pageSize: 1000 } },
   }),
 ]);
