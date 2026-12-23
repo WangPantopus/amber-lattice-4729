@@ -2,6 +2,12 @@ name: CI
 
 # CI OK is the required check for every surface, including reusable mobile jobs.
 # Only job-level conditions skip unrelated work; the aggregate always reports.
+#
+# A run on dev or master leaves the iPhone jobs out: a server release waits for
+# this whole run, and GitHub can be short of Macs for hours. They run beside it
+# there (ios-push.yml), and the aggregate is called "Release checks OK". The
+# dev → master pull request reports on the same commit as dev's own run, so only
+# a run that includes the iPhone jobs may say CI OK.
 
 on:
   pull_request:
@@ -12,7 +18,7 @@ on:
 # A new PR push cancels its older run. On master the running build always
 # finishes; a newer merge waits as the single pending run (GitHub drops older
 # pending ones), so the latest master always gets a complete run without
-# queueing one full run per merge on the shared macOS runners.
+# queueing one full run per merge.
 concurrency:
   group: ci-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
@@ -320,9 +326,10 @@ jobs:
         working-directory: pantopus-seeder
         run: pytest tests/ -q
 
+  # Not on dev or master, where ios-push.yml runs them beside this run.
   ios:
     needs: changes
-    if: ${{ !cancelled() && (github.event_name == 'workflow_dispatch' || needs.changes.outputs.ios == 'true') }}
+    if: ${{ !cancelled() && github.ref != 'refs/heads/dev' && github.ref != 'refs/heads/master' && (github.event_name == 'workflow_dispatch' || needs.changes.outputs.ios == 'true') }}
     uses: ./.github/workflows/ios-ci.yml
 
   android:
@@ -370,7 +377,7 @@ jobs:
       cli-version: ${{ needs.infrastructure.outputs.database-cli }}
 
   ci-ok:
-    name: CI OK
+    name: ${{ (github.ref == 'refs/heads/dev' || github.ref == 'refs/heads/master') && 'Release checks OK' || 'CI OK' }}
     # Not always(): a cancelled run (a pull request's newer push) must end at once.
     # With always() its CI OK still waited for a runner, holding the concurrency
     # group, so the newer run sat pending behind a run that was already cancelled.
