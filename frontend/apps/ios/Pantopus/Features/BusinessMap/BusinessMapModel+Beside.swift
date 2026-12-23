@@ -77,14 +77,22 @@ extension BusinessMapModel {
         return Double((openAcross.lowerBound + openAcross.upperBound) / 2 / mapSize.width) - 0.5
     }
 
+    /// A place in the middle of the part left open, and the map's scale around it.
+    struct Middle {
+        let place: CLLocationCoordinate2D
+        let degreesPerPoint: Double
+    }
+
     /// What stands in the middle of the part left open, as the map is now.
-    var openMiddle: CLLocationCoordinate2D? {
-        region.map {
-            CLLocationCoordinate2D(
-                latitude: $0.center.latitude + (0.5 - Double((openPart.top + openPart.bottom) / 2)) * $0.span.latitudeDelta,
-                longitude: $0.center.longitude + besideShift * $0.span.longitudeDelta
-            )
-        }
+    var openMiddle: Middle? {
+        guard let region, mapSize.width > 0 else { return nil }
+        return Middle(
+            place: CLLocationCoordinate2D(
+                latitude: region.center.latitude + (0.5 - Double((openPart.top + openPart.bottom) / 2)) * region.span.latitudeDelta,
+                longitude: region.center.longitude + besideShift * region.span.longitudeDelta
+            ),
+            degreesPerPoint: region.span.longitudeDelta / Double(mapSize.width)
+        )
     }
 
     /// The Duo was opened or turned, or a window made wider or narrower: what is in the middle now stays there, unless the
@@ -95,17 +103,28 @@ extension BusinessMapModel {
     }
 
     /// The map came to rest at its new size: what was in the middle, once. A rest long after is one of the person's own.
-    func takeKeptMiddle() -> CLLocationCoordinate2D? {
+    func takeKeptMiddle() -> Middle? {
         defer { stays = nil }
         return stays.flatMap { $0.since.timeIntervalSinceNow > -2 ? $0.middle : nil }
     }
 
-    /// What stood in the middle of the open part comes back there, as near as it was (`keepMiddle`).
-    func bringBack(_ middle: CLLocationCoordinate2D) {
-        guard let region else { return }
-        let centre = centre(putting: middle, on: region.span, openTop: openPart.top, openBottom: openPart.bottom)
-        if ReinventedMapBox.near(centre, region.center) { return }
-        move(to: MKCoordinateRegion(center: centre, span: region.span), seconds: 0.45)
+    /// The picked pin, or else what stood in the middle of the open part, comes back there at the scale it had: MapKit fits
+    /// the area it was asked for into the new shape, and kept as it then stood the map went out a little with every turn.
+    func bringBack(_ kept: Middle, picked: CLLocationCoordinate2D?) {
+        guard let region, mapSize.width > 0, mapSize.height > 0 else { return }
+        let place = picked ?? kept.place
+        let span = MKCoordinateSpan(
+            latitudeDelta: min(kept.degreesPerPoint * cos(place.latitude * .pi / 180) * Double(mapSize.height), 140),
+            longitudeDelta: min(kept.degreesPerPoint * Double(mapSize.width), 300)
+        )
+        let centre = centre(putting: place, on: span, openTop: openPart.top, openBottom: openPart.bottom)
+        let sameScale = abs(span.longitudeDelta - region.span.longitudeDelta) < region.span.longitudeDelta / 50
+        if sameScale, ReinventedMapBox.near(centre, region.center) { return }
+        move(to: MKCoordinateRegion(center: centre, span: span), seconds: 0.45)
+        // Turned or folded on before it is there, this is still what stays.
+        middle = Middle(place: place, degreesPerPoint: kept.degreesPerPoint)
+        // As after a glide to a picked pin: what was read holds it still.
+        if picked != nil { glidingUntil = Date().addingTimeInterval(1.2) }
     }
 
     /// What shows of the area the map is on: the part beside the list, all of it where the list is a sheet.
