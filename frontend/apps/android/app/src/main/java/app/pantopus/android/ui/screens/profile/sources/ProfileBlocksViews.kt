@@ -185,6 +185,7 @@ internal fun SourcesBlock(
                 onOpen = open,
                 onAdd = actions.onAddPiece?.takeIf { actions.interactive },
                 opensPage = page.tabs.firstOrNull()?.blocks.orEmpty().none { it.waitsForOwner() },
+                readAt = page.readAt,
             )
         is ProfileBlock.Cards -> CardsForYouCard(block, actions.cardsForYou?.takeIf { actions.interactive })
         is ProfileBlock.Prompts -> PromptsCard(block)

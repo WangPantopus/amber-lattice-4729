@@ -117,12 +117,13 @@ internal fun ProfileWallBlock(
     onAdd: (() -> Unit)?,
     /** The wall is the first thing under the tabs: it sits flush against them. */
     opensPage: Boolean,
+    readAt: Long,
 ) {
     val density = LocalDensity.current
     val fontScale = density.fontScale.coerceAtMost(MOST_FONT_SCALE)
     val look = remember(block.light, fontScale) { WallLook(profileSky(block.light).phase, fontScale.coerceAtLeast(1f)) }
-    // A picture that didn't load takes its frame down with it.
-    var gone by remember(block) { mutableStateOf(emptySet<String>()) }
+    // A picture that didn't load takes its frame down with it, until the page is read again.
+    var gone by remember(block, readAt) { mutableStateOf(emptySet<String>()) }
     val frames = block.frames.filter { it.id !in gone }
     val add = block.add?.takeIf { onAdd != null }
     // The empty place was tapped: the next new picture is the one hung from there.

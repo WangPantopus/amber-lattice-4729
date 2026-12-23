@@ -925,7 +925,8 @@ function wallFor(ctx, record, sources, { on, sky, rings, nowMonth }) {
     .sort((a, b) => Number(Boolean(b.is_verified)) - Number(Boolean(a.is_verified)))
     .map((c) => {
       const until = monthOf(c.expiry_date);
-      const issued = [c.issuing_organization, monthLabel(monthOf(c.issue_date))].filter(Boolean).join(', ');
+      // As Record says it: who issued it and the year are the person's own words, so never on one Pantopus verified.
+      const issued = c.is_verified ? '' : [c.issuing_organization, String(c.issue_date || '').slice(0, 4)].filter(Boolean).join(', ');
       return { id: c.id, name: c.certification_name, ink: c.is_verified ? 'signed' : 'said',
         how: c.is_verified ? 'Verified by Pantopus' : `In ${first}'s words`, until: until ? `Good through ${monthLabel(until)}` : (issued || null) };
     });

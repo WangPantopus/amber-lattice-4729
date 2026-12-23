@@ -87,7 +87,7 @@ struct ProfileWallHanging: View {
     @ViewBuilder private var inside: some View {
         switch frame.kind {
         case .picture:
-            if let url = frame.pictureURL { ProfileWallPicture(url: url, first: index == 0, onGone: onGone) }
+            if let url = frame.pictureURL { ProfileWallPicture(url: url, first: index == 0, onGone: onGone).id(url) }
         case .letter:
             ProfileWallLetter(frame: frame, scale: look.scale)
         case .certificate:

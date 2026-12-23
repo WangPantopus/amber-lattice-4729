@@ -154,6 +154,7 @@ extension PublicProfileView {
             // Your own roles and schools while the server's ties are on (its "Asked of you" answered): pushed editor.
             editRole: isOwner && viewModel.previewAudience == nil && page.asks != nil ? { open(.role($0)) } : nil,
             rings: content.rings,
+            reads: page.reads,
             addPiece: isOwner && viewModel.previewAudience == nil ? { open(.piece(.new)) } : nil,
             // Your own shelf and doors: pushed editors (P3.1, P3.3).
             editShelf: isOwner && viewModel.previewAudience == nil ? { open(.shelf) } : nil,

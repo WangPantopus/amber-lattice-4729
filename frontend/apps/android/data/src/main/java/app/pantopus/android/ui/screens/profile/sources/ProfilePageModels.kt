@@ -715,6 +715,8 @@ data class ProfilePage(
     val previewAs: ProfileView?,
     /** The owner's preview as the server named it (`link`, `member`, `connection`, or a distance such as `nearby`). */
     val previewKey: String? = null,
+    /** When this copy was read: a read that brings the same page is still a new one, for pictures to try again. */
+    val readAt: Long = 0,
 ) {
     val isOwner: Boolean get() = view == ProfileView.Owner && previewAs == null
 }

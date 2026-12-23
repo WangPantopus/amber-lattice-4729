@@ -1050,6 +1050,26 @@ export function Blocks({ blocks, ctx, keyPrefix, opens = false }: { blocks: Prof
   return <>{out}</>;
 }
 
+/** The wall itself isn't printed. Its lines aren't written out anywhere else on this tab, so paper gets them plainly. */
+function PrintedLetters({ block }: { block: ProfileWallBlock }) {
+  const letters = (block.frames || []).filter((frame) => frame?.kind === 'letter' && frame.text?.trim());
+  if (letters.length === 0) return null;
+  return (
+    <div className="hidden print:block">
+      <Section title={block.title}>
+        <div className="flex flex-col gap-3.5">
+          {letters.map((frame) => (
+            <div key={frame.id} className="flex flex-col gap-1.5">
+              <LineText ink={inkOf(frame.ink)}>{frame.text}</LineText>
+              <HowLine>{[howText(inkOf(frame.ink)), frame.who?.name, frame.who?.did, frame.how].filter(Boolean).join(' · ')}</HowLine>
+            </div>
+          ))}
+        </div>
+      </Section>
+    </div>
+  );
+}
+
 export function Block({ block, ctx, opens = false }: { block: ProfileBlock; ctx: BlockContext; /** The first block of its tab. */ opens?: boolean }) {
   switch (block?.kind) {
     case 'lines': return <LinesBlock block={block as ProfileLinesBlock} ctx={ctx} />;
@@ -1061,13 +1081,16 @@ export function Block({ block, ctx, opens = false }: { block: ProfileBlock; ctx:
     case 'shelf': return <ShelfBlock block={block as ProfileShelfBlock} ctx={ctx} />;
     // Phones: edge to edge, flush under the tabs when it opens the page. Desktop: a card of its own.
     case 'wall': return (
-      <Wall
-        block={block as ProfileWallBlock}
-        rings={ctx.rings}
-        target={ctx.target}
-        onAdd={ctx.inert ? null : ctx.onAddPiece ?? null}
-        className={`-mx-5 lg:mx-0 lg:rounded-[1.25rem] ${opens ? '-mt-3 lg:mt-0' : ''}`}
-      />
+      <>
+        <Wall
+          block={block as ProfileWallBlock}
+          rings={ctx.rings}
+          target={ctx.target}
+          onAdd={ctx.inert ? null : ctx.onAddPiece ?? null}
+          className={`-mx-5 lg:mx-0 lg:rounded-[1.25rem] ${opens ? '-mt-3 lg:mt-0' : ''}`}
+        />
+        <PrintedLetters block={block as ProfileWallBlock} />
+      </>
     );
     case 'prompts': return <PromptsBlock block={block as ProfilePromptsBlock} ctx={ctx} />;
     case 'pinned_posts': {

@@ -33,6 +33,8 @@ struct ProfileBlockContext {
     var editRole: ((ProfileRoleEditorStart) -> Void)?
     /// The person's rings, for the print of them on the wall.
     var rings: ProfileRings?
+    /// How many times the page has been read.
+    var reads = 0
     /// Your own page: the empty place on your wall opens the piece editor.
     var addPiece: (() -> Void)?
     /// Your own page: open your shelf (P3.1) and your doors (P3.3), pushed.
@@ -187,6 +189,7 @@ struct ProfileBlockView: View {
                 title: block.title ?? "On \(context.firstName)\u{2019}s wall",
                 wall: wall,
                 rings: context.rings,
+                reads: context.reads,
                 onOpen: context.openLink,
                 onAdd: context.addPiece
             )

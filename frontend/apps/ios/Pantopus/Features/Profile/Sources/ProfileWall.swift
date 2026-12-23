@@ -17,6 +17,8 @@ struct ProfileWallBlock: View {
     let title: String
     let wall: ProfileWallDTO
     let rings: ProfileRings?
+    /// Goes up each time the page is read: pictures that didn't load are tried again.
+    var reads = 0
     let onOpen: (ProfilePageLinkDTO) -> Void
     /// Your own page: the empty place opens "Add a piece". Nil for anyone else, and in a preview.
     var onAdd: (() -> Void)?
@@ -74,6 +76,10 @@ struct ProfileWallBlock: View {
             .background(ProfileWallPlaster(light: light, dark: colorScheme == .dark, paint: look.colors.paint))
             .clipped()
             .onAppear { arrived = true }
+            .onChange(of: reads) { gone = [] }
+        } else if !gone.isEmpty {
+            // Nothing left to hang until the pictures are tried again.
+            Color.clear.frame(height: 0).onChange(of: reads) { gone = [] }
         }
     }
 

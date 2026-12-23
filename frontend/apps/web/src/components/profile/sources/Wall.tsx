@@ -148,7 +148,9 @@ export default function Wall({ block, rings, target, onAdd, className = '' }: {
   onAdd: (() => void) | null;
   className?: string;
 }) {
+  // Pictures that didn't load, until the page is read again.
   const [gone, setGone] = useState<string[]>([]);
+  useEffect(() => { setGone((list) => (list.length ? [] : list)); }, [block]);
   const walk = useRef<HTMLUListElement>(null);
   const [ends, setEnds] = useState({ start: true, end: true });
   const frames = (block.frames || []).filter((f) => f?.id && f.title && !gone.includes(f.id)
