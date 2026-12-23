@@ -38,6 +38,9 @@ public struct HolidayCardStamps: Decodable, Sendable, Hashable {
 /// now and today's card.
 public struct HolidayCardsResponse: Decodable, Sendable, Hashable {
     public let postageEnabled: Bool
+    /// A card by link takes no stamp, with its sender's own photo on it too; a voice greeting on it does (December 23,
+    /// 2026). False from older servers and with digital stamps off: a link costs what any card does.
+    public let linkFree: Bool
     /// Digital stamps left (postage on; nil when they couldn't be read).
     public let stamps: HolidayCardStamps?
     public let open: Bool
@@ -122,6 +125,7 @@ public struct HolidayCardsResponse: Decodable, Sendable, Hashable {
         case noteHelp = "note_help"
         case maxRecipients = "max_recipients"
         case postageEnabled = "postage_enabled"
+        case linkFree = "link_free"
         case closesOn = "closes_on"
         case messageLimit = "message_limit"
         case nextRoundAt = "next_round_at"
@@ -154,6 +158,7 @@ public struct HolidayCardsResponse: Decodable, Sendable, Hashable {
         christmasOpen = try c.decode(Bool.self, forKey: .open)
         open = christmasOpen || thankYou != nil || everyday != nil
         postageEnabled = (try? c.decodeIfPresent(Bool.self, forKey: .postageEnabled)) ?? false
+        linkFree = (try? c.decodeIfPresent(Bool.self, forKey: .linkFree)) ?? false
         stamps = try? c.decodeIfPresent(HolidayCardStamps.self, forKey: .stamps)
         holiday = (try? c.decodeIfPresent(String.self, forKey: .holiday)) ?? "christmas"
         year = (try? c.decodeIfPresent(Int.self, forKey: .year)) ?? 2026
@@ -188,12 +193,17 @@ public struct HolidayCardsResponse: Decodable, Sendable, Hashable {
     /// "Add a photo" shows (the server takes one now, and this build carries the memories), unless no bought stamp
     /// is left and none can be bought.
     var takesPhoto: Bool {
-        LaunchFeatures.holidayCardMemories && media?.photo?.usable == true && mediaStamp != .unavailable
+        photoUsable && mediaStamp != .unavailable
+    }
+
+    /// The server takes a photo now, whatever the stamps say: on a card by link it needs none (`linkFree`).
+    var photoUsable: Bool {
+        LaunchFeatures.holidayCardMemories && media?.photo?.usable == true
     }
 
     /// A Live Photo keeps its moving part (the server takes one now).
     var takesLivePhoto: Bool {
-        takesPhoto && media?.photo?.live?.usable == true
+        photoUsable && media?.photo?.live?.usable == true
     }
 
     /// The most bytes a Live Photo's moving part can be.
@@ -843,6 +853,8 @@ public struct SentHolidayCard: Decodable, Sendable, Hashable, Identifiable {
     public let byEmail: Bool
     /// By link, not to an address (`by_email` is true too, for older apps).
     public let byLink: Bool
+    /// It took no digital stamp (a card by link, `HolidayCardsResponse.linkFree`), so none comes back with it.
+    public let noStamp: Bool
     public let arrival: HolidayCardArrival?
     /// When it goes into their mailbox (nil by email).
     public let arrivesAt: String?
@@ -866,6 +878,7 @@ public struct SentHolidayCard: Decodable, Sendable, Hashable, Identifiable {
         case toName = "to_name"
         case byEmail = "by_email"
         case byLink = "by_link"
+        case noStamp = "no_stamp"
         case arrivesAt = "arrives_at"
         case arrivesOn = "arrives_on"
         case opensAt = "opens_at"
@@ -882,6 +895,7 @@ public struct SentHolidayCard: Decodable, Sendable, Hashable, Identifiable {
         toName = try? c.decodeIfPresent(String.self, forKey: .toName)
         byEmail = (try? c.decodeIfPresent(Bool.self, forKey: .byEmail)) ?? false
         byLink = (try? c.decodeIfPresent(Bool.self, forKey: .byLink)) ?? false
+        noStamp = (try? c.decodeIfPresent(Bool.self, forKey: .noStamp)) ?? false
         arrival = (try? c.decodeIfPresent(String.self, forKey: .arrival)).flatMap(HolidayCardArrival.init(rawValue:))
         arrivesAt = try? c.decodeIfPresent(String.self, forKey: .arrivesAt)
         arrivesOn = try? c.decodeIfPresent(String.self, forKey: .arrivesOn)
