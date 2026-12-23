@@ -801,11 +801,13 @@ async function main() {
   log(`businesses grouped in ${Math.round((Date.now() - foldStarted) / 1000)} s`);
 
   // 5. Privacy (07-data-design.md section 8 + Wave 1):
-  //    - Home-like, PO box, individual or no-house-number rows never show a street.
+  //    - Home-like, PO box, individual or no-house-number rows never show a street, nor do listings that are only a
+  //      person's name.
   //    - Unclaimed registry-only businesses and individuals get NO map coordinates (never on the map).
   //    - Home-like place listings move their point to the middle of their ZIP's storefronts.
   //    - Registry-only phones are flagged (phone_is_registry) so /find masks them and fillBlanks never publishes them.
   //    - Emails stay in businesses.parquet, never in the search file; private_people is never stored at all.
+  await permitPins.onlyPeople();
   await step('listings: shaped', `
     CREATE VIEW shaped AS SELECT g.* EXCLUDE (source_date),
       coalesce(addr.source_date, g.source_date) AS source_date,
@@ -823,6 +825,7 @@ async function main() {
       (place_phone_e164 IS NULL AND reg_phone_e164 IS NOT NULL) AS phone_is_registry,
       CASE WHEN place_phone_e164 IS NOT NULL AND reg_phone_e164 IS NOT NULL THEN reg_phone_e164 ELSE NULL END AS extra_reg_phone_e164,
       (is_individual
+        OR g.g IN (SELECT g FROM only_people)
         OR addr.street IS NULL
         OR NOT regexp_matches(addr.street, '^\\s*\\d')
         OR regexp_matches(lower(addr.street), '\\b(p\\.?\\s*o\\.?\\s*box|post office box)\\b')) AS no_street_to_show,
@@ -847,7 +850,7 @@ async function main() {
            WHEN s.home_like THEN coalesce(z.lng, z3.lng)
            ELSE s.lng_raw END AS lng
       FROM shaped s LEFT JOIN zip_middle z USING (zipcode) LEFT JOIN zip3_middle z3 ON z3.zip3 = substr(s.zipcode, 1, 3);
-    DROP VIEW shaped; DROP TABLE grouped;
+    DROP VIEW shaped; DROP TABLE grouped; DROP TABLE only_people;
   `);
 
   // 5.5. Public permits (Step 5): the storefronts no listing has, the only registry records with a point, and the

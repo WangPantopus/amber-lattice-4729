@@ -585,6 +585,7 @@ const ITS_OWN = { street: 's.street_raw', lat: 's.lat_raw', lng: 's.lng_raw', ho
  *   keep()       once `rows` is loaded: sets aside the allowed permits, and reads the names people have.
  *   place()      for each state while its registry file is here (validateRowAddresses): checks 2 and 3.
  *   groups()     while `ties` is still there: which business each permit is part of.
+ *   onlyPeople() once `grouped` is made: the listings that are a person's name and nothing else, as `only_people`.
  *   pin()        once `shown` is made: check 4 and the listings beside it, then the pins themselves, on `shown`.
  */
 function storefrontPins({ run, workDir, log }) {
@@ -639,6 +640,22 @@ function storefrontPins({ run, workDir, log }) {
   }
 
   const groups = () => run('CREATE TABLE permit_groups AS SELECT p.rid, coalesce(t.g, p.rid) AS g FROM permits p LEFT JOIN ties t USING (rid);');
+
+  /**
+   * Listings that are a person's name and nothing else: no kind, brand, phone, opening hours, store page or website of
+   * their own, at most a page on Facebook or the like. Nothing says there is a shop, and the street on such a page is
+   * often the person's home, so step 5 shows none and gives them no pin (07-data-design.md, 8.3).
+   */
+  async function onlyPeople() {
+    await run(`COPY (SELECT g, name FROM grouped WHERE has_place_listing AND category_code IS NULL AND coalesce(len(categories), 0) = 0
+        AND brand IS NULL AND place_phone_e164 IS NULL AND website_domain IS NULL AND hours_json IS NULL AND store_url IS NULL
+      ) TO ${literal(file('bare.ndjson'))} (FORMAT JSON);`);
+    const found = [];
+    for await (const { g, name } of readRows(file('bare.ndjson'))) if (isPersonName(name, people)) found.push({ g });
+    writeRows(file('only-people.ndjson'), found);
+    await run(`CREATE TABLE only_people AS SELECT g FROM read_json(${literal(file('only-people.ndjson'))}, format='newline_delimited', columns={g: 'BIGINT'});`);
+    log(`listings that are only a person's name, shown with no street and no pin: ${found.length}`);
+  }
 
   async function pin() {
     await run(`
@@ -751,7 +768,7 @@ function storefrontPins({ run, workDir, log }) {
     return report;
   }
 
-  return { keep, place, groups, pin };
+  return { keep, place, groups, onlyPeople, pin };
 }
 
 module.exports = { storefrontPins, nameProblem, isPersonName, displayName, displayStreet, firstAddress, kindOf, nameFit };
