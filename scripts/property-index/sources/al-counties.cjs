@@ -11,8 +11,10 @@
 //   Mobile: the Revenue Commission's own public parcels, "for information", with address and the lot its map measures (read December 23, 2026). The City of Mobile's copy asks for permission and isn't read
 //   Calhoun (Anniston, Jacksonville, Oxford): the parcels on the county's own map server, as its public viewer draws them "for tax purposes only and ... not for conveyance" (read December 23, 2026), with
 //     year built, value and the last sale. Its town and ZIP are the owner's and aren't asked for
+//   Walker (Jasper): the county's parcels of 2026 on the City of Jasper's mapping account, half with an address, only disclaimers (read December 23, 2026), with address and lot
+//   Tallapoosa (Alexander City, Dadeville): the county's parcels on the City of Alexander City's own map server, only disclaimers (read December 23, 2026), with appraised value
 //   Limestone (Athens): the county's own map server, with appraised value, only disclaimers (read December 23, 2026)
-// Address, appraised (market) value in the first two, Blount, Montgomery and Limestone, lot measured from the parcel map, the last sale in Lee and year built in Elmore. No size or rooms, and what a parcel is used for isn't said: a parcel with a
+// Address, appraised (market) value in the first two, Blount, Montgomery, Tallapoosa and Limestone, lot measured from the parcel map, the last sale in Lee and year built in Elmore. No size or rooms, and what a parcel is used for isn't said: a parcel with a
 // building is a property whose kind isn't known. Owner, mailing, exemption and assessed value columns are never asked for: the last says who lives in their own home.
 
 const { severalLayers, homeRecord } = require('../lib/one-layer.cjs');
@@ -104,5 +106,17 @@ module.exports = severalLayers('al-counties', [
     layer: 'https://gis.calhouncounty.org/arcgis/rest/services/ParcelViewer/MapServer/68', read: { outlines: true }, zones: () => censusZones('362', '360', '359', '352'), least: 48000,
     number: 'PARCEL_NUMBER', id: 'PARCEL_NUMBER', line: 'STREET_ADDRESS', market: 'TOTAL_VALUE', land: 'TOTAL_LAND_VALUE', building: 'TOTAL_IMPROVEMENT_VALUE', year: 'IMP_YEAR_BUILT', acres: 'DEEDED_ACRES', drawnAcres: 'CALCULATED_ACRES',
     sale: { price: 'SALE_PRICE', date: 'SALE_DATE', good: { columns: ['GOOD_SALE'], of: (row) => row.GOOD_SALE === 'Y' } },
+  }),
+  // The whole address is in P_ADDRESS1. Its city, state and ZIP are the owner's.
+  mapped({
+    fips: '01127', state: 'AL', name: 'Walker County', publisher: 'Walker County and the City of Jasper', dataset: 'parcels of 2026',
+    layer: 'https://services6.arcgis.com/AlyKLdp5jlmVkpxP/arcgis/rest/services/Parcels_2026/FeatureServer/1', read: { oid: 'FID' }, zones: () => censusZones('355', '350', '351'), least: 12000,
+    number: 'PARCEL_NUM', line: 'P_ADDRESS1', drawnAcres: 'CALC_ACRE',
+  }),
+  // A sale has only its year, so none is read, nor its use value and class ratio.
+  mapped({
+    fips: '01123', state: 'AL', name: 'Tallapoosa County', publisher: 'Tallapoosa County and the City of Alexander City', dataset: 'parcels',
+    layer: 'https://cityworks.alexandercityal.gov/arcgis/rest/services/AC_Parcels/FeatureServer/0', zones: () => censusZones('350', '368', '362', '360'), areas: '102629', least: 18000,
+    number: 'PARCEL_ID', line: 'P_ADDRESS', market: 'TOTALVALUE', land: 'TOTALLAND', building: 'TOTALBUILD',
   }),
 ]);

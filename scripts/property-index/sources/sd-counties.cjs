@@ -9,6 +9,7 @@
 //   Beadle (Huron), Edmunds (Ipswich), Codington (Watertown), Deuel, Hamlin, Kingsbury and Roberts: each county's parcels as the First District Association of Local Governments keeps them for its public
 //     map, which opens with only an "as is" notice (read December 23, 2026), with address, lot measured from the map, the assessed values in Beadle, Edmunds and Deuel, year built in the first two and recent sales in Beadle.
 //     A label that starts with a number and "!" marks a column its map shows only to paying members. Those are never asked for
+//   Grant (Milbank) and Moody (Flandreau): the same, with the total assessed value (read December 23, 2026)
 //   Dewey (Timber Lake, Eagle Butte): the county's own parcels, no terms stated (read December 23, 2026), with address and measured lot
 // No size, bedrooms or baths. Owner, mailing and owner-occupied columns, and land codes, which may say who lives there, are never asked for.
 
@@ -85,10 +86,21 @@ function streetAndTown(column) {
   };
   return { line: { columns: [column], of: (row) => read(row).line }, city: { columns: [column], of: (row) => read(row).town } };
 }
+/** "123 4TH ST (MILBANK)": the town is in brackets, not always closed. */
+const lineAndTown = (column) => ({
+  line: { columns: [column], of: (row) => String(row[column] ?? '').replace(/\(.*$/, '') },
+  city: { columns: [column], of: (row) => /\(\s*([A-Z]{3,}(?: [A-Z]{3,})*)\s*\)?\s*$/i.exec(row[column] || '')?.[1] || '' },
+});
+const ordinal = (number) => `${number}${/1[1-3]$/.test(number) ? 'TH' : { 1: 'ST', 2: 'ND', 3: 'RD' }[number.slice(-1)] || 'TH'}`;
+/** Eastern South Dakota numbers its country roads: avenues run north and south from 400, and streets across them from 200. A house on one is numbered from the other. */
+function numberedRoad(line) {
+  const [, house, road] = /^\s*(\d+)\s+([24]\d\d)(?:ST|ND|RD|TH)?\s*$/i.exec(line || '') || [];
+  return house ? `${house} ${ordinal(road)} ${road[0] === '4' ? 'AVE' : 'ST'}` : line;
+}
 /** One county of the First District's: its map's layer, the column with the property's address, and what else its map shows everyone. Lots are measured on the map: in towns "legal acres" counts them ("2"). */
 const firstDistrict = (fips, name, least, layer, address, said = {}, areas = '4457') => mapped({
   fips, state: 'SD', name: `${name} County`, publisher: `${name} County and the First District Association of Local Governments`, dataset: 'parcels',
-  layer: `https://www.1stdistrict.org/arcgis/rest/services/${name}/${layer}`, read: { outlines: true }, zones: () => censusZones('570', '572', '573', '574'), areas, least,
+  layer: `https://www.1stdistrict.org/arcgis/rest/services/${name}/${layer}`, read: { outlines: true }, zones: () => censusZones('570', '572', '573', '574'), areas, homeLots: 20000, least,
   number: 'RECORD', id: 'RECORD', ...streetAndTown(address), ...said,
 });
 
@@ -168,4 +180,7 @@ module.exports = severalLayers('sd-counties', [
     layer: 'https://services3.arcgis.com/VaWuldDb7HYFU2ja/arcgis/rest/services/DEWEY_COUNTY_LAYERS2/FeatureServer/4', zones: () => censusZones('576', '575'), areas: '4457', least: 700,
     number: 'PARCEL_NUMBER', line: ['HOUSE_NUMBER', 'ADDRESS'],
   }),
+  // Moody writes a country road by its number alone: "23512 480" is on 480th Avenue, "48012 235" on 235th Street.
+  firstDistrict('46051', 'Grant', 3000, 'grantmapnetpro/MapServer/16', 'INQ_STREET_NAME', { number: 'PARCEL', id: 'PARCEL', assessed: 'TOTAL_AV', ...lineAndTown('INQ_STREET_NAME') }),
+  firstDistrict('46101', 'Moody', 2500, 'moodymapnetpro2/MapServer/4', 'INQ_STREET_NAME', { number: 'PIN', id: 'PIN', assessed: 'TOTAL_AV', line: { columns: ['INQ_STREET_NAME'], of: (row) => numberedRoad(row.INQ_STREET_NAME) }, city: undefined }),
 ]);

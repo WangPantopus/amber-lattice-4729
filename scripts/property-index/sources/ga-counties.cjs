@@ -24,7 +24,8 @@
 //   Evans (Claxton): the county's own "master parcel layer" of February 2024, no limit stated, with address and lot (read December 23, 2026)
 //   Dooly (Vienna, Unadilla): the county's parcels, no limit stated on them, and its own terms of use say public records "are available for reuse" (read December 23, 2026), with address and lot
 //   Camden (Kingsland, St. Marys): the county's tax parcels for 2026 and its 911 addresses, only disclaimers (read December 23, 2026)
-//   No limit on use is stated on any but Muscogee's or on their counties' own pages
+//   Clarke (Athens): the consolidated government's own parcels, CC BY 4.0, credited on the data sources page, with address and lot (read December 23, 2026)
+//   No limit on use is stated on any but Muscogee's and Clarke's or on their counties' own pages
 // Not here: Ben Hill, Echols, Tift and their neighbors, which the Southern Georgia Regional Commission maps. Its map server's page for each service bars passing the data on without its consent.
 // Address, ZIP and lot, measured from the map in Muscogee and Spalding. Columns that say whether a home has its owner's homestead exemption are never asked for.
 
@@ -243,4 +244,11 @@ module.exports = severalLayers('ga-counties', [
     fips, state: 'GA', name, publisher: `${name} and the River Valley Regional Commission`, dataset: `parcels of ${month}`,
     layer: `${RIVER_VALLEY}${layer}`, read: { oid: 'FID' }, zones: () => censusZones('318', '310', '398', '319'), least, slow: true, number: 'Parcel_No', id: 'Parcel_No', line: ['house_no', 'stdirect', 'street_nam', 'sttype'], unit: 'unit', acres: 'Deed_Acres', drawnAcres: 'Draw_Acres',
   })),
+  // A condominium's home is a row of its own, and its acres are the complex's.
+  mapped({
+    fips: '13059', state: 'GA', name: 'Clarke County', publisher: 'Athens-Clarke County Unified Government', dataset: 'parcels (CC BY 4.0)',
+    layer: 'https://enigma.accgov.com/server/rest/services/ACC_Parcels/FeatureServer/0', zones: () => censusZones('306'), areas: '2240', least: 30000,
+    number: 'PARCEL_NO', line: 'PAR_ADD', unit: 'unit', city: 'CITY', zip: 'ZIP', acres: 'ACRES', shared: { columns: ['FTR_CODE'], of: (row) => row.FTR_CODE === 'CONDO' },
+    kind: { columns: ['FTR_CODE'], of: (row, unit) => (row.FTR_CODE === 'CONDO' ? [unit ? 'unit' : 'property', unit ? 'condo' : null] : /^(?:PARCEL|DEED_PARCEL|BLDG_ONLY)?$/.test(String(row.FTR_CODE ?? '').trim()) ? ['property', null] : ['other', null]) },
+  }),
 ]);

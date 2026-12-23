@@ -38,7 +38,7 @@ function wholeAddress(column, state, towns = []) {
 
 /**
  * @param {object} county
- *   fips, state, name, publisher, dataset, layer, least, read, zones, place, slow, notice, asOf, title, stale_after_days, before, finish  As oneLayer takes them (`read` its options)
+ *   fips, state, name, publisher, dataset, layer, least, read, zones, place, slow, homeLots, notice, asOf, title, stale_after_days, before, finish  As oneLayer takes them (`read` its options)
  *   areas      A map projection in feet to measure each parcel's shape in, for the lots no column gives
  *   number     The parcel number's column; `id` what tells a record apart, when the number alone doesn't
  *   line       The property's own street address: a column, several in order, or { columns, of: (row) => text }. So are unit, city, zip and each fact below
@@ -52,7 +52,7 @@ function wholeAddress(column, state, towns = []) {
  *   point      [longitude, latitude]: the columns that say where a parcel is, for a layer that gives no shapes
  *   list       { layer, columns, line, unit, city, zip, use, options }: the county's own address list, as addressPoints takes it, for parcels that give no address of their own. Each
  *              address goes to the parcel it stands on; `line` and `unit` above aren't given then. `use: (row) => 'home'` for an address people live at, where the list says, decides what
- *              stands there
+ *              stands there. A list that says which kind of home gives `homes`, { its word: [kind, home_type] }, and `use` returns the word
  */
 function mapped(county) {
   const { number, id, line, unit, city, zip, sale = {}, kind, shared, point, letters = false, list, ...rest } = county;
@@ -103,7 +103,10 @@ function mapped(county) {
       if (!list) return homeRecord(parcel, today);
       const here = addresses.get(String(row[number]).trim()) || [];
       if (!list.use) return parcelRecords(parcel, here, today);
-      const [homes, standing] = homesFirst(here);
+      const lived = list.homes ? here.map((address) => ({ ...address, said: list.homes[address.use], use: list.homes[address.use] ? 'home' : 'other' })) : here;
+      const [homes, some] = homesFirst(lived);
+      // Every address there of one kind says what stands there.
+      const standing = homes[0]?.said && homes.every(({ said }) => said === homes[0].said) ? homes[0].said : some;
       return parcelRecords({ ...parcel, kind: () => standing }, homes, today);
     },
     facts: {

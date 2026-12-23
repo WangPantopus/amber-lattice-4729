@@ -156,4 +156,10 @@ module.exports = severalLayers('or-counties', [
     number: 'MapTaxlot', acres: 'TaxlotAcre', drawnAcres: 'MapAcres',
     list: { layer: `${EASTERN}Grant03_address/FeatureServer/0`, columns: ['srcFullAdr', 'unit', 'postComm', 'zipCode'], line: (row) => row.srcFullAdr, unit: (row) => String(row.unit ?? '').replace(/^#\s*/, ''), city: (row) => row.postComm, zip: (row) => row.zipCode },
   }),
+  // Its city, state and ZIP are the property's: the owner's have an M_ before them, and are never asked for.
+  mapped({
+    fips: '41031', state: 'OR', name: 'Jefferson County', publisher: 'Jefferson County GIS Department', dataset: 'tax lots',
+    layer: 'https://services9.arcgis.com/dIA9AjOhvJOMDUJZ/arcgis/rest/services/Jefferson_County_Taxlots/FeatureServer/0', read: { oid: 'FID' }, zones: () => censusZones('977'), least: 7000,
+    number: 'MapTaxlot', id: ['MapTaxlot', 'ACCOUNT_ID'], line: ['HOUSE_NUMB', 'PRE_DIRECT', 'STREET_NAM', 'STREET_TYP', 'DIRECTION'], unit: 'UNIT_NUMBE', city: 'CITY', zip: 'ZIP', acres: 'ACRES', code: 'PROPERTY_C', kind: classed('PROPERTY_C'), words: said('PROPERTY_C'),
+  }),
 ]);
