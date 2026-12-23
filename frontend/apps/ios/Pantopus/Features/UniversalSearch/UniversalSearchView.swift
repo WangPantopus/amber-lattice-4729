@@ -19,6 +19,8 @@ import SwiftUI
 public struct UniversalSearchView: View {
     @State private var viewModel: UniversalSearchViewModel
     private let onOpen: @MainActor (UniversalSearchDestination) -> Void
+    /// A card to send ("birthday card"), or with no kind all of them; nil where cards aren't offered.
+    private let onOpenCard: (@MainActor (CardSheetList.Kind?, CardGoing) -> Void)?
     private let onBrowseNearbyBusinesses: @MainActor () -> Void
     private let onBack: @MainActor () -> Void
 
@@ -30,11 +32,13 @@ public struct UniversalSearchView: View {
     init(
         viewModel: UniversalSearchViewModel = UniversalSearchViewModel(),
         onOpen: @escaping @MainActor (UniversalSearchDestination) -> Void = { _ in },
+        onOpenCard: (@MainActor (CardSheetList.Kind?, CardGoing) -> Void)? = nil,
         onBrowseNearbyBusinesses: @escaping @MainActor () -> Void = {},
         onBack: @escaping @MainActor () -> Void = {}
     ) {
         _viewModel = State(initialValue: viewModel)
         self.onOpen = onOpen
+        self.onOpenCard = onOpenCard
         self.onBrowseNearbyBusinesses = onBrowseNearbyBusinesses
         self.onBack = onBack
     }
@@ -221,16 +225,19 @@ public struct UniversalSearchView: View {
         case .empty:
             promptSection(
                 identifier: "universalSearchEmpty",
-                headline: viewModel.beaconsUnavailable ? "Beacon search is off" : "No results found",
+                headline: viewModel.beaconsUnavailable ? "Beacon search is off" : card == nil ? "No results found" : "Nothing else found",
                 subcopy: viewModel.beaconsUnavailable
                     ? "Beacon discovery isn't enabled on this server yet. Try another tab."
                     : "Try a different search term or category."
             )
         case let .error(message):
-            ErrorState(headline: "Couldn't search", message: message) {
-                await viewModel.refresh()
+            VStack(spacing: Spacing.s0) {
+                cardAnswer
+                ErrorState(headline: "Couldn't search", message: message) {
+                    await viewModel.refresh()
+                }
+                .accessibilityIdentifier("universalSearchError")
             }
-            .accessibilityIdentifier("universalSearchError")
         }
     }
 
@@ -240,6 +247,7 @@ public struct UniversalSearchView: View {
         subcopy: String
     ) -> some View {
         VStack(spacing: Spacing.s0) {
+            cardAnswer
             if viewModel.activeTab == .businesses {
                 UniversalSearchBrowseNearbyCard(onTap: onBrowseNearbyBusinesses)
                     .padding(.horizontal, Spacing.s4)
@@ -253,6 +261,7 @@ public struct UniversalSearchView: View {
 
     private var shimmerSection: some View {
         ScrollView {
+            cardAnswer
             VStack(spacing: Spacing.s3) {
                 ForEach(0..<6, id: \.self) { _ in
                     HStack(spacing: Spacing.s3) {
@@ -276,6 +285,7 @@ public struct UniversalSearchView: View {
 
     private func resultsSection(_ sections: [UniversalSearchSection]) -> some View {
         ScrollView {
+            cardAnswer
             LazyVStack(alignment: .leading, spacing: Spacing.s0) {
                 if viewModel.activeTab == .businesses {
                     UniversalSearchBrowseNearbyCard(onTap: onBrowseNearbyBusinesses)
@@ -334,6 +344,35 @@ public struct UniversalSearchView: View {
         BusinessPageOpenSource.mark(.globalSearch, businessKey: item.business.id)
         StorefrontOpening.want(.item(item.id), businessId: item.business.id)
         onOpen(.business(businessId: item.business.id))
+    }
+}
+
+// MARK: - A card to send
+
+extension UniversalSearchView {
+    /// The card these words ask for, matched on this phone; "gift card" and "birthday cake" ask for none.
+    private var card: CardSearchAnswer.Answer? {
+        guard onOpenCard != nil, viewModel.activeTab == .all else { return nil }
+        return CardSearchAnswer.Answer(viewModel.query, in: HolidayCardDoors.shared.sheet)
+    }
+
+    /// It stands over whatever else the words find, and while they are still being looked for.
+    @ViewBuilder private var cardAnswer: some View {
+        if let card, let onOpenCard {
+            CardSearchAnswer(
+                answer: card,
+                onOpen: { kind, going in
+                    fieldFocused = false
+                    onOpenCard(kind, going)
+                },
+                onAll: {
+                    fieldFocused = false
+                    onOpenCard(nil, CardGoing())
+                }
+            )
+            .padding(.horizontal, Spacing.s4)
+            .padding(.top, Spacing.s3)
+        }
     }
 }
 

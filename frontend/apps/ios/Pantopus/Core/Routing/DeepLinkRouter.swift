@@ -219,6 +219,9 @@ final class DeepLinkRouter {
         /// `/app/mailbox/cards?design=` — sending a Christmas card, with the
         /// picture a public card page chose (on with Christmas cards).
         case mailCards(design: String?)
+        /// `/cards` — "Send a card", every occasion on one sheet; `/cards/:kind` — that card (`birthday`), from the
+        /// assistant's buttons. On with Christmas cards. The website's own `/cards` links stay in the browser.
+        case cards(slug: String?)
         /// `/mailbox` — the Mail tab (the Mail Day summary notification);
         /// also `/app/mailbox/sent` (holiday_card_email_failed for several
         /// cards), since Sent is a drawer of the Mailbox.
@@ -742,6 +745,11 @@ final class DeepLinkRouter {
                 open: planToken("open", in: comps),
                 spot: planToken("spot", in: comps)
             )
+        case "cards" where LaunchFeatures.mailbox && LaunchFeatures.holidayCards && segments.count <= 2:
+            // Not the website's own links, tapped in a chat: one can carry its sender's words and invite
+            // (`?card=&ref=`), for its page alone.
+            if url.scheme == "http" || url.scheme == "https" { return .unknown(url) }
+            return .cards(slug: segments.dropFirst().first)
         case "notifications":
             return .notifications
         case "support-trains", "support_train":

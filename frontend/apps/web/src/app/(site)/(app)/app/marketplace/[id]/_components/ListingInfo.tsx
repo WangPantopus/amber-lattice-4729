@@ -158,6 +158,19 @@ export default function ListingInfo({ listing }: ListingInfoProps) {
       <div className="bg-app-surface rounded-xl border border-app-border p-6 mb-6">
         <h2 className="text-lg font-semibold text-app-text mb-4">Details</h2>
         <div className="grid grid-cols-2 sm:grid-cols-3 gap-4">
+          {listing.ingredients && listing.ingredients.length > 0 && (
+            <div className="col-span-full">
+              <p className="text-xs text-app-text-secondary mb-0.5">Ingredients</p>
+              <p className="text-sm font-medium text-app-text break-words">{listing.ingredients.join(', ')}</p>
+            </div>
+          )}
+          {listing.best_by_date && (
+            <div>
+              <p className="text-xs text-app-text-secondary mb-0.5">Best by</p>
+              {/* A calendar day: read as local midnight, or it shows the day before in the Americas */}
+              <p className="text-sm font-medium text-app-text">{formatDate(`${listing.best_by_date}T00:00:00`)}</p>
+            </div>
+          )}
           {listing.layer && (
             <div>
               <p className="text-xs text-app-text-secondary mb-0.5">Layer</p>
@@ -186,7 +199,7 @@ export default function ListingInfo({ listing }: ListingInfoProps) {
           </div>
           {listing.expires_at && (
             <div>
-              <p className="text-xs text-app-text-secondary mb-0.5">Expires</p>
+              <p className="text-xs text-app-text-secondary mb-0.5">Listing expires</p>
               <p className="text-sm font-medium text-app-text">{formatDate(listing.expires_at)}</p>
             </div>
           )}

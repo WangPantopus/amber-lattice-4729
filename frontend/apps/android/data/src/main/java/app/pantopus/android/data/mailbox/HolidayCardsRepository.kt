@@ -1,6 +1,7 @@
 package app.pantopus.android.data.mailbox
 
 import android.content.Context
+import android.webkit.WebStorage
 import app.pantopus.android.core.LaunchFeatures
 import app.pantopus.android.data.api.models.mail_compose.MailRecipientDto
 import app.pantopus.android.data.api.models.mailbox.CardEmailedAgainResponse
@@ -10,10 +11,13 @@ import app.pantopus.android.data.api.models.mailbox.CardPassOnPreview
 import app.pantopus.android.data.api.models.mailbox.CardPassOnTakenBack
 import app.pantopus.android.data.api.models.mailbox.CardPublicRequest
 import app.pantopus.android.data.api.models.mailbox.CardPublicResponse
+import app.pantopus.android.data.api.models.mailbox.CardSheetList
 import app.pantopus.android.data.api.models.mailbox.CardSignature
 import app.pantopus.android.data.api.models.mailbox.CardSignatureBody
 import app.pantopus.android.data.api.models.mailbox.CardTownBody
 import app.pantopus.android.data.api.models.mailbox.CardTownsResponse
+import app.pantopus.android.data.api.models.mailbox.CardWantedBody
+import app.pantopus.android.data.api.models.mailbox.CardWantedMeta
 import app.pantopus.android.data.api.models.mailbox.HolidayCardArrivalsFor
 import app.pantopus.android.data.api.models.mailbox.HolidayCardListPreview
 import app.pantopus.android.data.api.models.mailbox.HolidayCardNoteHelpBody
@@ -37,10 +41,13 @@ import app.pantopus.android.data.api.models.mailbox.thankYouNow
 import app.pantopus.android.data.api.net.NetworkError
 import app.pantopus.android.data.api.net.NetworkResult
 import app.pantopus.android.data.api.net.safeApiCall
+import app.pantopus.android.data.api.services.CardCountApi
 import app.pantopus.android.data.api.services.HolidayCardsApi
 import app.pantopus.android.data.api.services.MailComposeApi
 import app.pantopus.android.data.auth.AuthRepository
+import com.squareup.moshi.Moshi
 import dagger.hilt.android.qualifiers.ApplicationContext
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.channels.BufferOverflow
 import kotlinx.coroutines.flow.Flow
@@ -51,10 +58,13 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
 import org.json.JSONObject
+import java.util.concurrent.CopyOnWriteArraySet
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -77,6 +87,8 @@ class HolidayCardsRepository
         private val api: HolidayCardsApi,
         private val composeApi: MailComposeApi,
         private val auth: AuthRepository,
+        private val counts: CardCountApi,
+        private val moshi: Moshi,
         @ApplicationContext context: Context,
     ) {
         /** The cards as last read; null until read, and while cards are off (the server answers 404). */
@@ -123,6 +135,54 @@ class HolidayCardsRepository
             return ThankYouCardEntry(entry, prefs.getString(THANK_YOU_CLOSE_KEY + account, null))
         }
 
+        /**
+         * The sheet for the signed-in account: this launch's answer once read, and until then (or offline) the one this phone
+         * last read for it.
+         */
+        val sheet: Flow<CardSheetList?> =
+            combine(latestFlow, answeredForFlow, auth.state) { cards, answeredFor, session ->
+                sheetFor(cards, answeredFor, (session as? AuthRepository.State.SignedIn)?.user?.id)
+            }.distinctUntilChanged()
+
+        /** [sheet] now. */
+        fun sheetNow(): CardSheetList? = sheetFor(latestFlow.value, answeredForFlow.value, signedInAccount())
+
+        private fun sheetFor(
+            cards: HolidayCardsResponse?,
+            answeredFor: String?,
+            account: String?,
+        ): CardSheetList? {
+            if (!LaunchFeatures.holidayCards || !LaunchFeatures.mailbox || account == null) return null
+            if (answeredFor == account) return cards?.sheet
+            val kept = prefs.getString(SHEET_KEY + account, null) ?: return null
+            return runCatching { moshi.adapter(CardSheetList::class.java).fromJson(kept) }.getOrNull()
+        }
+
+        private val madeFlow = MutableStateFlow(0)
+
+        /** How many cards the signed-in account made on this phone by link, as their pages last said: only it has their links. */
+        val cardsMade: Flow<Int> =
+            combine(madeFlow, auth.state) { _, session ->
+                (session as? AuthRepository.State.SignedIn)?.user?.id?.let { prefs.getInt(MADE_KEY + it, 0) } ?: 0
+            }.distinctUntilChanged()
+
+        fun noteCardsMade(count: Int) {
+            val account = signedInAccount() ?: return
+            prefs.edit().putInt(MADE_KEY + account, count).apply()
+            madeFlow.update { it + 1 }
+        }
+
+        /** Whose cards a card's page keeps on this phone. */
+        fun account(): String? = signedInAccount()
+
+        /**
+         * Someone looked on the sheet for an occasion there is no card of its own for: which of the server's own occasions, or
+         * "other". Never the words, and sent signed out, so it says what is missing and not who missed it.
+         */
+        suspend fun wanted(kind: String) {
+            safeApiCall { counts.wanted(CardWantedBody(meta = CardWantedMeta(wanted = kind))) }
+        }
+
         /** The welcome strip was shut (×) on this phone for the signed-in account (cards-next Wave 4.1). */
         fun welcomeShut(): Boolean = signedInAccount()?.let { prefs.getBoolean(WELCOME_SHUT_KEY + it, false) } == true
 
@@ -155,6 +215,7 @@ class HolidayCardsRepository
                     .putBoolean(OPEN_KEY + account, cardsOpen(latestFlow.value))
                     .putString(THANK_YOU_ENTRY_KEY + account, entry?.entry)
                     .putString(THANK_YOU_CLOSE_KEY + account, entry?.closesOn)
+                    .putString(SHEET_KEY + account, latestFlow.value?.sheet?.let(moshi.adapter(CardSheetList::class.java)::toJson))
                     .apply()
             }
             return result
@@ -515,6 +576,8 @@ class HolidayCardsRepository
             private const val THANK_YOU_CLOSE_KEY = "thank_you_closes."
             private const val WAITING_ASKED_KEY = "waiting_asked."
             private const val WELCOME_SHUT_KEY = "welcome_shut."
+            private const val SHEET_KEY = "sheet."
+            private const val MADE_KEY = "made."
 
             /**
              * Cards are open: exactly when the Mailbox shows its "Send a Christmas card" row at the top of Me (the keys
@@ -573,6 +636,24 @@ class HolidayCardsRepository
             fun showSentHandled() {
                 showSentFlow.resetReplayCache()
             }
+
+            /**
+             * What the cards' own pages kept on this phone (`CardPageScreen`): the links of the cards made here, the keys that
+             * take them back, and a card half written. The web view is only started for someone who opened one.
+             */
+            suspend fun forgetCardPages(context: Context) {
+                val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+                val counts = prefs.all.keys.filter { it.startsWith(MADE_KEY) }
+                if (counts.isEmpty()) return
+                prefs.edit().apply { counts.forEach(::remove) }.apply()
+                withContext(Dispatchers.Main) {
+                    pagesOpen.forEach { end -> end() }
+                    WebStorage.getInstance().deleteAllData()
+                }
+            }
+
+            /** How to end each of the cards' pages on screen now, on the main thread. */
+            val pagesOpen: MutableSet<() -> Unit> = CopyOnWriteArraySet()
 
             /**
              * Sign-out: nothing of this account's cards stays for the next one, and a read still on its way is dropped.

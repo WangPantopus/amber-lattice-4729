@@ -1,120 +1,129 @@
-/* The sheet (CardSheet): every occasion on one page. Its colours and serif are the public card pages' own (PublicCards.module.css
-   `.page`). Four stamps across on any phone; on a computer all of them on one screen. */
-.sheet { --soft: rgba(246, 236, 217, 0.9); --line: rgba(246, 236, 217, 0.24); --glass: rgba(20, 24, 38, 0.42); position: relative; width: 100%; max-width: 77.5rem; margin: 0 auto; box-sizing: border-box;
+/* The sheet (CardSheet): real cards first, and every other occasion as a stamp under them, on cream paper. Its colours and
+   serif are the public card pages' own (PublicCards.module.css `.page` and `.paper`). */
+.sheet { --sans: -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Segoe UI', Roboto, sans-serif; position: relative; width: 100%; max-width: 77.5rem; margin: 0 auto; box-sizing: border-box;
   padding: max(0.875rem, env(safe-area-inset-top, 0px)) max(1rem, env(safe-area-inset-right, 0px)) 0 max(1rem, env(safe-area-inset-left, 0px)); }
 .ask *, .places *, .found * { box-sizing: border-box; min-width: 0; }
 .places ul, .found ul { margin: 0; padding: 0; list-style: none; }
 .places a, .found a { color: inherit; text-decoration: none; -webkit-tap-highlight-color: transparent; }
 .places b, .found b { font-weight: 600; }
-.places h2, .found h2 { margin: 0 0 0.4375rem; font: 600 0.9375rem/1.25 -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Segoe UI', Roboto, sans-serif; color: var(--soft); }
+.places h2, .found h2 { margin: 0 0 0.4375rem; font: 600 0.9375rem/1.25 var(--sans); color: var(--cream-soft); }
 
 /* The question, and the box that understands whatever is typed. */
-.ask h1 { margin: 0; font: 400 1.75rem/1.15 var(--serif); color: #fbf1dc; text-align: center; }
-.find { position: relative; display: flex; align-items: center; gap: 0.5625rem; height: 3rem; margin-top: 0.625rem; padding: 0 0.25rem 0 0.8125rem; border: 1px solid var(--line); border-radius: 0.8125rem; background: rgba(14, 18, 32, 0.5); color: var(--soft); }
+.ask h1 { margin: 0; font: 400 1.75rem/1.15 var(--serif); text-align: center; }
+.find { position: relative; display: flex; align-items: center; gap: 0.5625rem; height: 2.875rem; margin-top: 0.5625rem; padding: 0 0.25rem 0 0.8125rem; border: 1px solid transparent; border-radius: 0.8125rem; background: #ebe4d4; color: var(--cream-soft); }
 .find:focus-within { border-color: var(--gold); box-shadow: 0 0 0 1px var(--gold); }
 .find svg { flex: none; width: 1.25rem; height: 1.25rem; }
 /* 16 px, or an iPhone zooms the page as it's tapped. */
-.sheet .find input { flex: 1; height: 100%; margin: 0; padding: 0; border: 0; background: none; color: var(--cream); font: 400 1rem/1.2 -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Segoe UI', Roboto, sans-serif; appearance: none; -webkit-appearance: none; }
+.sheet .find input { flex: 1; height: 100%; margin: 0; padding: 0; border: 0; background: none; color: var(--cream); font: 400 1rem/1.2 var(--sans); appearance: none; -webkit-appearance: none; }
 .sheet .find input:focus-visible { outline: none; }
-.find input::placeholder { color: rgba(246, 236, 217, 0.86); opacity: 1; }
+.find input::placeholder { color: #4e5563; opacity: 1; }
 .find input::-webkit-search-cancel-button { display: none; }
-.sheet .find button { flex: none; display: grid; place-items: center; width: 2.5rem; height: 2.5rem; padding: 0; border: 0; border-radius: 0.5rem; background: none; color: var(--soft); cursor: pointer; }
+.sheet .find button { flex: none; display: grid; place-items: center; width: 2.5rem; height: 2.5rem; padding: 0; border: 0; border-radius: 0.5rem; background: none; color: var(--cream-soft); cursor: pointer; }
 
-.places > * { margin-top: 1rem; }
+.places > *, .top > * + * { margin-top: 0.875rem; }
+
+/* A real card: its picture, what it's for and when. Two across on a phone; one alone lies across, three stand closer. */
+.cards { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 0.75rem; }
+.card { display: flex; flex-direction: column; height: 100%; padding: 0.5rem 0.5rem 0.5625rem; border: 1px solid var(--glass-line); border-radius: 0.875rem; background: var(--glass); box-shadow: 0 6px 16px rgba(70, 50, 20, 0.12); }
+.picture { display: block; flex: none; width: 100%; height: auto; aspect-ratio: 20 / 19; object-fit: cover; object-position: 50% 35%; border-radius: 0.25rem; box-shadow: 0 2px 6px rgba(70, 50, 20, 0.3); transition: transform 0.16s ease; }
+.card > .stamp { width: 60%; margin: 0 auto; }
+.card > span:last-child { display: block; margin-top: 0.5rem; }
+.card b { display: block; font-size: 0.9375rem; line-height: 1.2; }
+.card span span { display: block; margin-top: 0.125rem; font-size: 0.8125rem; line-height: 1.3; color: var(--cream-soft); }
+.soon .card span span { color: var(--gold); }
+.card small { display: block; margin-top: 0.125rem; font-size: 0.6875rem; line-height: 1.3; color: var(--cream-faint); }
+.sheet a:hover .picture { transform: translateY(-2px); }
+.sheet a:active .picture { transform: scale(0.98); }
+/* One's own picture: the frame it goes in, still empty. */
+.frame { position: relative; background: #efe6d6; }
+.card .frame > span { position: absolute; inset: 7%; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 0.3125rem; margin: 0; background: #e2d6c0; box-shadow: inset 0 0 0 1px #cdbfa4; color: #5b4a36; font-size: 0.75rem; line-height: 1.2; text-align: center; }
+.frame svg { width: 1.875rem; height: 1.875rem; stroke-width: 1.6; }
+@media (max-width: 599px) {
+  .cards[data-count='1'] .card { flex-direction: row; align-items: center; gap: 0.875rem; padding: 0.5rem; }
+  .cards[data-count='1'] .picture { width: 44%; }
+  .cards[data-count='1'] .card > span:last-child { margin-top: 0; }
+  .cards[data-count='1'] .card b { font: 400 1.375rem/1.12 var(--serif); }
+  .cards[data-count='1'] .card span span { margin-top: 0.25rem; font-size: 0.875rem; }
+  .cards[data-count='3'] { gap: 0.5rem; }
+  .cards[data-count='3'] .card { padding: 0.375rem 0.375rem 0.5rem; border-radius: 0.75rem; }
+  .cards[data-count='3'] .card b { font-size: 0.8125rem; }
+  .cards[data-count='3'] .card span span { font-size: 0.75rem; }
+}
+
+/* A stamp (Stamp) and its name: four across on any phone. */
 .grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 0.6875rem 0.375rem; align-items: start; }
-
-/* A stamp (Stamp) and its name. */
+.anyDay .grid { margin-top: 0.75rem; }
 .stamp { transition: transform 0.16s ease; }
 .tile { display: flex; flex-direction: column; align-items: center; width: 100%; text-align: center; border-radius: 0.5rem; }
 .tile .stamp { width: 80%; max-width: 5.25rem; }
-.tile b { margin-top: 0.1875rem; font-size: 0.8125rem; line-height: 1.18; color: var(--cream); }
-.tile > span:last-child:not(.stamp) { margin-top: 0.0625rem; font-size: 0.75rem; line-height: 1.25; color: var(--soft); }
+.tile b { margin-top: 0.1875rem; font-size: 0.8125rem; line-height: 1.18; }
+.tile > span:last-child:not(.stamp) { margin-top: 0.0625rem; font-size: 0.75rem; line-height: 1.25; color: var(--cream-soft); }
 .sheet a:hover .stamp { transform: translateY(-2px) rotate(-1.2deg); }
 .sheet a:active .stamp { transform: scale(0.96); }
 
-/* Coming up: one to three days, only while they're near. */
-.soon ul { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 0.5rem; }
-.soon a { display: flex; flex-direction: column; align-items: center; gap: 0.3125rem; width: 100%; height: 100%; padding: 0.5625rem 0.375rem 0.4375rem; border: 1px solid var(--line); border-radius: 0.875rem; background: var(--glass); text-align: center; }
-.soon a .stamp { width: 3.5rem; }
-.soon b { display: block; font-size: 0.875rem; line-height: 1.2; color: var(--cream); }
-.soon a span span { display: block; margin-top: 0.125rem; font-size: 0.8125rem; line-height: 1.25; color: #ecca80; }
-.sheet[data-soon='1'] .soon a, .sheet[data-soon='2'] .soon a { flex-direction: row; gap: 0.625rem; padding: 0.5rem 0.625rem; text-align: left; }
-.sheet[data-soon='1'] .soon a .stamp, .sheet[data-soon='2'] .soon a .stamp { width: 3.75rem; }
-.sheet[data-soon='1'] .soon b, .sheet[data-soon='2'] .soon b { font-size: 0.9375rem; }
-
-/* Birthday has double room: more than half of all cards sold are birthday cards. */
-.wideCell { grid-column: span 2; height: 100%; }
-.wide { display: flex; align-items: center; gap: 0.5625rem; width: 100%; height: 100%; min-height: 6.125rem; padding: 0.4375rem 0.5rem; border: 1px solid var(--line); border-radius: 0.875rem; background: var(--glass); }
-.wide .stamp { width: 4.25rem; }
-.wide b { display: block; font: 400 1.1875rem/1.1 var(--serif); color: #fbf1dc; }
-.wide > span > span { display: block; margin-top: 0.25rem; font-size: 0.78125rem; line-height: 1.3; color: var(--soft); text-wrap: balance; }
-/* While there are only a few, "Something else" fills its row. */
-@media (max-width: 599px) { .sheet[data-few] .any .wideCell:last-child { grid-column: 1 / -1; } .sheet[data-few] .any .wideCell:last-child .wide { min-height: 0; } }
-
 /* With care: a calm row of its own. */
-.places .care { padding: 0.625rem 0.5rem 0.6875rem; border-radius: 0.875rem; background: rgba(118, 126, 142, 0.2); }
+.places .care { padding: 0.625rem 0.5rem 0.6875rem; border-radius: 0.875rem; background: rgba(118, 126, 142, 0.14); }
 .care h2 { margin-left: 0.5rem; }
 
 /* What the box found: the answer large, then what comes close. */
 .found > * { margin-top: 1rem; }
-.best { display: flex; align-items: center; gap: 0.875rem; width: 100%; max-width: 35rem; padding: 0.875rem; border: 1px solid rgba(236, 202, 128, 0.62); border-radius: 1rem; background: rgba(14, 18, 32, 0.5); }
+.best { display: flex; align-items: center; gap: 0.875rem; width: 100%; max-width: 35rem; padding: 0.875rem; border: 1px solid var(--glass-line); border-radius: 1rem; background: var(--glass); box-shadow: 0 6px 16px rgba(70, 50, 20, 0.12); }
 .best .stamp { width: 6rem; }
-.best b { display: block; font: 400 1.5rem/1.12 var(--serif); color: #fbf1dc; overflow-wrap: anywhere; }
-.best > span:last-child > span { display: block; margin-top: 0.25rem; font-size: 0.875rem; line-height: 1.35; color: var(--soft); }
-.best em { display: inline-block; margin-top: 0.625rem; padding: 0.5625rem 0.9375rem; border-radius: 0.6875rem; background: var(--cream); color: var(--ink); font-style: normal; font-weight: 600; font-size: 0.9375rem; line-height: 1.2; }
-.quiet { flex: none; width: 6rem; height: auto; border-radius: 2px; box-shadow: 0 2px 8px rgba(0, 0, 0, 0.45); }
-.also { display: flex; align-items: center; gap: 0.75rem; width: 100%; max-width: 35rem; padding: 0.5625rem 0.875rem; border: 1.5px dashed rgba(246, 236, 217, 0.42); border-radius: 0.875rem; background: rgba(14, 18, 32, 0.34); }
+.best b { display: block; font: 400 1.5rem/1.12 var(--serif); overflow-wrap: anywhere; }
+.best > span:last-child > span { display: block; margin-top: 0.25rem; font-size: 0.875rem; line-height: 1.35; color: var(--cream-soft); }
+.best em { display: inline-block; margin-top: 0.625rem; padding: 0.5625rem 0.9375rem; border-radius: 0.6875rem; background: var(--gold); color: #fff7ed; font-style: normal; font-weight: 600; font-size: 0.9375rem; line-height: 1.2; }
+.quiet { flex: none; width: 6rem; height: auto; border-radius: 2px; box-shadow: 0 2px 6px rgba(70, 50, 20, 0.3); }
+.also { display: flex; align-items: center; gap: 0.75rem; width: 100%; max-width: 35rem; padding: 0.5625rem 0.875rem; border: 1.5px dashed #b9ab8d; border-radius: 0.875rem; }
 .also .stamp { width: 3.5rem; }
-.also b { display: block; font: 400 1.0625rem/1.25 var(--serif); color: #fbf1dc; overflow-wrap: anywhere; }
-.also > span:last-child > span { display: block; margin-top: 0.125rem; font-size: 0.875rem; line-height: 1.35; color: var(--soft); }
+.also b { display: block; font: 400 1.0625rem/1.25 var(--serif); overflow-wrap: anywhere; }
+.also > span:last-child > span { display: block; margin-top: 0.125rem; font-size: 0.875rem; line-height: 1.35; color: var(--cream-soft); }
+/* A hard day's card, while there are few: apart from the glad ones, on the grey "With care" has. */
+.calm { border: 0; background: rgba(118, 126, 142, 0.14); }
 
 .after { display: flex; flex-direction: column; gap: 1.25rem; max-width: 30rem; margin: 1.5rem auto 0; padding-bottom: max(2rem, env(safe-area-inset-bottom, 0px)); }
-.credit { margin: 1rem 0 0; font-size: 0.78125rem; line-height: 1.4; text-align: center; color: rgba(246, 236, 217, 0.86); }
+.credit { margin: 1rem 0 0; font-size: 0.78125rem; line-height: 1.4; text-align: center; color: var(--cream-faint); }
 
 @media (max-width: 345px) {
   .sheet { padding-left: 0.75rem; padding-right: 0.75rem; }
   .ask h1 { font-size: 1.5625rem; }
+  .cards { gap: 0.5rem; }
+  .card span span { font-size: 0.78125rem; }
+  .card small { font-size: 0.65625rem; }
   .grid { column-gap: 0.25rem; }
   .tile b { font-size: 0.75rem; }
   .tile > span:last-child:not(.stamp) { font-size: 0.71875rem; }
-  .soon b, .sheet[data-soon='2'] .soon b { font-size: 0.8125rem; }
-  .soon a span span { font-size: 0.75rem; }
-  .sheet[data-soon='2'] .soon a { gap: 0.4375rem; padding: 0.4375rem; }
-  .sheet[data-soon='2'] .soon a .stamp { width: 3rem; }
-  .wide { gap: 0.375rem; padding: 0.4375rem 0.375rem; }
-  .wide .stamp { width: 3.375rem; }
-  .wide b { font-size: 1.0625rem; }
-  .wide > span > span { font-size: 0.71875rem; }
 }
+/* A tablet or a computer: the real cards in one row, the stamps under them, all of it about the middle. */
 @media (min-width: 600px) {
   .sheet { padding-top: 2rem; padding-left: 2rem; padding-right: 2rem; }
-  .sheet[data-few] { max-width: 48rem; }
   .ask h1 { font-size: 2.25rem; }
-  .find { max-width: 30rem; margin-left: auto; margin-right: auto; }
+  .find { max-width: 30rem; margin: 0.75rem auto 0; }
   .places > * { margin-top: 1.5rem; }
+  .top { display: flex; flex-wrap: wrap; justify-content: center; gap: 1.25rem 1.75rem; }
+  .top > * + * { margin-top: 0; }
+  .sheet:not([data-few]) .top { justify-content: flex-start; }
+  .cards { grid-auto-columns: clamp(9.5rem, 19vw, 12.5rem); }
+  .cards .picture { aspect-ratio: 360 / 384; object-position: 50% 50%; }
+  .more h2 { text-align: center; }
+  .more .grid { display: flex; flex-wrap: wrap; justify-content: center; gap: 0.875rem 0.5rem; }
+  .more li { width: 6.75rem; }
+  .calm { width: fit-content; margin-left: auto; margin-right: auto; padding-right: 1.25rem; }
   .grid { grid-template-columns: repeat(8, minmax(0, 1fr)); }
-  .sheet[data-few] .grid { grid-template-columns: repeat(6, minmax(0, 1fr)); }
-  .soon ul { grid-auto-columns: minmax(0, 15rem); }
   .tile b { font-size: 0.875rem; }
   .tile > span:last-child:not(.stamp) { font-size: 0.8125rem; }
-  .best, .also { margin-left: auto; margin-right: auto; }
+  .found { max-width: 35rem; margin-left: auto; margin-right: auto; }
+  .found .grid { grid-template-columns: repeat(4, minmax(0, 1fr)); }
 }
-/* A computer: every stamp on one screen, nothing to scroll. */
+/* A computer, once there are many: Any day's stamps stand beside its cards, then the other groups. */
 @media (min-width: 1000px) {
-  .sheet:not([data-few]) { padding: 2.125rem 2.5rem 0; }
-  .sheet:not([data-few]) .ask { display: grid; grid-template-columns: auto minmax(0, 28.75rem); justify-content: space-between; align-items: center; }
-  .sheet:not([data-few]) .ask h1 { font-size: 2.625rem; text-align: left; }
-  .sheet:not([data-few]) .find { width: 100%; margin: 0; }
-  .sheet:not([data-few]) .places { display: grid; grid-template-columns: 12.875rem minmax(0, 1.2fr) minmax(0, 0.62fr) minmax(0, 1.08fr); gap: 0 1.5rem; align-items: start; margin-top: 1.5rem; }
-  .sheet:not([data-few])[data-soon='0'] .places { grid-template-columns: minmax(0, 1.08fr) minmax(0, 0.62fr) minmax(0, 1.08fr); }
-  .sheet:not([data-few]) .places > * { margin-top: 0; }
-  .sheet:not([data-few]) .places .year, .sheet:not([data-few]) .places .also { grid-column: 1 / -1; margin-top: 1.125rem; }
-  .sheet:not([data-few]) .places .care { margin-top: -0.75rem; padding: 0.75rem 0.375rem 0.875rem; }
-  .sheet:not([data-few]) .any .grid, .sheet:not([data-few]) .big .grid { grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 0.8125rem 0.25rem; }
-  .sheet:not([data-few]) .care .grid { grid-template-columns: 1fr 1fr; }
+  .sheet:not([data-few]) .cards { grid-auto-columns: 10rem; }
+  .sheet:not([data-few]) .anyDay { display: flex; gap: 1rem; }
+  .sheet:not([data-few]) .anyDay .grid { grid-template-columns: repeat(3, 5.75rem); align-content: start; margin-top: 0; }
+  .sheet:not([data-few]) .places { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 2fr); gap: 0 1.5rem; }
+  .sheet:not([data-few]) .top, .sheet:not([data-few]) .year, .sheet:not([data-few]) .places .also { grid-column: 1 / -1; }
+  .sheet:not([data-few]) .places .care { margin-top: 0.75rem; padding: 0.75rem 0.375rem 0.875rem; }
+  .sheet:not([data-few]) .care .grid { grid-template-columns: repeat(4, minmax(0, 1fr)); }
   .sheet:not([data-few]) .year .grid { grid-template-columns: repeat(12, minmax(0, 1fr)); gap: 0.8125rem 0.25rem; }
-  .sheet:not([data-few]) .soon ul { grid-auto-flow: row; }
-  .sheet:not([data-few]) .soon a { flex-direction: row; gap: 0.8125rem; padding: 0.5rem 0.75rem; text-align: left; }
   .sheet:not([data-few]) .tile .stamp { width: 4.5rem; }
   .sheet:not([data-few]) .places .also { width: auto; justify-self: start; padding-right: 1.25rem; }
   .sheet:not([data-few]) .places .also .stamp { width: 2.75rem; }

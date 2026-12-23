@@ -52,6 +52,9 @@ data class ListingDto(
     @Json(name = "archived_at") val archivedAt: String? = null,
     /** The seller, as the identity serializer shapes it (`GET /api/listings/:id`); null on list rows. */
     val creator: GigCreator? = null,
+    /** Food & Baked Goods: what its seller has to give. `bestByDate` is a calendar day ([ListingBestByDay]). */
+    val ingredients: List<String>? = null,
+    @Json(name = "best_by_date") val bestByDate: String? = null,
 )
 
 /**
@@ -147,6 +150,9 @@ data class CreateListingRequest(
     val meetupPreference: String? = null,
     val deliveryAvailable: Boolean = false,
     val isWanted: Boolean = false,
+    /** An offer of food needs both; the server refuses it without them. */
+    val ingredients: List<String>? = null,
+    val bestByDate: String? = null,
 )
 
 /** Envelope from `POST /api/listings` (status 201). */
@@ -178,6 +184,8 @@ data class UpdateListingRequest(
     val meetupPreference: String? = null,
     val deliveryAvailable: Boolean? = null,
     val isWanted: Boolean? = null,
+    val ingredients: List<String>? = null,
+    val bestByDate: String? = null,
 )
 
 /** Envelope from `PATCH /api/listings/:id`. */

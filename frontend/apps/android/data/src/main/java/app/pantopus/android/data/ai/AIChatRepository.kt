@@ -1,5 +1,6 @@
 package app.pantopus.android.data.ai
 
+import app.pantopus.android.core.LaunchFeatures
 import app.pantopus.android.core.security.AppLockManager
 import app.pantopus.android.data.BuildConfig
 import app.pantopus.android.data.api.models.ai.AIConversationMessagesResponse
@@ -43,10 +44,12 @@ private const val HTTP_TOO_MANY_REQUESTS = 429
  * thread ("Verify it's me" under a reply whose lookup needed it), then sends the question again. `dispatch`: the
  * "What do you need?" cards (draft, rebook, route), offered by the server only while it has dispatch on for the person.
  * `new_menu`: this app has the December 20 side menu and Business Mode, so the assistant names those when it says where
- * something is (the server takes at most 20 of these).
+ * something is (the server takes at most 20 of these). `card_sheet`: this app opens "Send a card" and each occasion's own
+ * card (`pantopus://cards/birthday`).
  */
 private val AI_CARDS =
-    listOf("pickup_schedule", "action", "link", "state", "memory", "follow_up", "rules", "identity_ask", "dispatch", "new_menu")
+    listOf("pickup_schedule", "action", "link", "state", "memory", "follow_up", "rules", "identity_ask", "dispatch", "new_menu") +
+        listOf("card_sheet").filter { LaunchFeatures.mailbox && LaunchFeatures.holidayCards }
 
 /**
  * [AI_CARDS] with the drafts this build opens in the app's own composers: a Moment, a letter and a Christmas card

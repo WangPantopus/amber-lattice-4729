@@ -5,6 +5,7 @@
 //   Rogers (Claremore, Catoosa, Owasso's east): the county's parcels of June 2024 on the City of Claremore's account, with year built and size, no limit on use stated there or on the county's own pages
 //   Kay (Ponca City): the county's parcels of April 2024, a quarter of them with an address. The county also sells its data, with no words on its use
 //   Garfield (Enid) and Woodward: the counties' parcels on the Cities of Enid's and Woodward's accounts, no limit on use stated there or on the counties' own pages
+//   McClain (Purcell, Newcastle, Blanchard): the county's parcels of May 2026 on a city's account, only accuracy disclaimers (read December 23, 2026)
 // Address, class, values and lot, the map's measure where the county gives no acres. No year built or size but in Rogers, and no bedrooms, baths or sales. The owner's name and mailing address (ADD1, CITY, ZIPCODE) are never asked for.
 
 const { severalLayers } = require('../lib/one-layer.cjs');
@@ -55,4 +56,5 @@ module.exports = severalLayers('ok-counties', [
     } },
   }),
   city('40071', 'Kay', 'Ponca City', 'https://services6.arcgis.com/1096yitfwoXld7mE/arcgis/rest/services/Basemap1/FeatureServer/0', { publisher: 'Kay County', zones: () => censusZones('746', '740'), least: 5000, slow: true }),
+  city('40087', 'McClain', 'Newcastle', 'https://services8.arcgis.com/Tkj64juGWKKHPp01/arcgis/rest/services/County_Parcels/FeatureServer/0', { publisher: 'McClain County', dataset: 'parcels of May 2026', read: { pageSize: 1000 }, zones: () => censusZones('730', '731', '748'), areas: '2268', least: 12000 }),
 ]);

@@ -50,6 +50,13 @@ struct ListingComposeSnapReviewStep: View {
         )
         SuggestedTitleField(viewModel: viewModel)
         SuggestedCategoryField(viewModel: viewModel)
+        if viewModel.asksItemKind {
+            SuggestedItemKindField(viewModel: viewModel)
+        }
+        if viewModel.needsFoodDetails {
+            FoodIngredientsField(viewModel: viewModel)
+            FoodBestByField(viewModel: viewModel)
+        }
         SuggestedPriceField(viewModel: viewModel)
         SuggestedConditionControl(viewModel: viewModel)
         PickupDeliveryPanel(viewModel: viewModel)
@@ -316,6 +323,73 @@ private struct CategoryChip: View {
         .buttonStyle(.plain)
         .accessibilityIdentifier("listingComposeSnapCategory_\(category.rawValue)")
         .accessibilityAddTraits(isSelected ? [.isButton, .isSelected] : .isButton)
+    }
+}
+
+/// What kind of item it is, as the photos suggest. The box opens the list.
+private struct SuggestedItemKindField: View {
+    @Bindable var viewModel: ListingComposeWizardViewModel
+
+    var body: some View {
+        ListingComposeItemKindMenu(viewModel: viewModel, identifier: "listingComposeSnapItemKind") {
+            SuggestedFieldShell(label: "Kind of item", showsAIBadge: viewModel.aiDraftApplied && viewModel.itemKind != nil) {
+                ChosenText(value: viewModel.itemKind?.label, placeholder: "Choose one")
+                Icon(.chevronDown, size: 14, color: Theme.Color.appTextMuted)
+            }
+        }
+    }
+}
+
+/// The two food details are the seller's to give: no photo shows what is in it.
+private struct FoodIngredientsField: View {
+    @Bindable var viewModel: ListingComposeWizardViewModel
+
+    var body: some View {
+        SuggestedFieldShell(
+            label: "Ingredients",
+            hint: viewModel.ingredientsProblem ?? "Separate them with commas.",
+            showsAIBadge: false,
+            isRequired: true,
+            holdsTextField: true
+        ) {
+            TextField(
+                "Flour, butter, eggs",
+                text: Binding(get: { viewModel.form.ingredients }, set: { viewModel.setIngredients($0) }),
+                axis: .vertical
+            )
+            .font(.system(size: 14, weight: .semibold))
+            .foregroundStyle(Theme.Color.appText)
+            .padding(.vertical, Spacing.s2)
+            .accessibilityLabel("Ingredients, required")
+            .accessibilityIdentifier("listingComposeSnapIngredients")
+        }
+    }
+}
+
+private struct FoodBestByField: View {
+    @Bindable var viewModel: ListingComposeWizardViewModel
+
+    var body: some View {
+        ListingComposeBestByButton(viewModel: viewModel, identifier: "listingComposeSnapBestBy") {
+            SuggestedFieldShell(label: "Best by", showsAIBadge: false, isRequired: true) {
+                Icon(.calendar, size: 14, color: Theme.Color.appTextSecondary)
+                ChosenText(value: ListingBestByDay.label(viewModel.form.bestByDay), placeholder: "Choose a date")
+            }
+        }
+    }
+}
+
+/// What was picked in a box that opens a choice, or what to do there.
+private struct ChosenText: View {
+    let value: String?
+    let placeholder: String
+
+    var body: some View {
+        Text(value ?? placeholder)
+            .font(.system(size: 14, weight: .semibold))
+            .foregroundStyle(value == nil ? Theme.Color.appTextMuted : Theme.Color.appText)
+            .multilineTextAlignment(.leading)
+            .frame(maxWidth: .infinity, alignment: .leading)
     }
 }
 
@@ -628,6 +702,7 @@ private struct SuggestedFieldShell<Content: View>: View {
     let label: String
     var hint: String?
     var showsAIBadge: Bool = true
+    var isRequired = false
     /// A tap anywhere in a box that holds a text field types there; the category chips' box has none.
     var holdsTextField = false
     @ViewBuilder let content: Content
@@ -642,7 +717,7 @@ private struct SuggestedFieldShell<Content: View>: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: Spacing.s2) {
-            SuggestedLabel(label: label, showsAIBadge: showsAIBadge)
+            SuggestedLabel(label: label, showsAIBadge: showsAIBadge, isRequired: isRequired)
             Group {
                 if holdsTextField {
                     box.typesInFieldOnTap()
@@ -668,13 +743,21 @@ private struct SuggestedFieldShell<Content: View>: View {
 private struct SuggestedLabel: View {
     let label: String
     var showsAIBadge: Bool = true
+    var isRequired = false
 
     var body: some View {
         HStack(alignment: .firstTextBaseline) {
-            Text(label)
-                .font(.system(size: 10.5, weight: .semibold))
-                .foregroundStyle(Theme.Color.appTextSecondary)
-                .textCase(.uppercase)
+            HStack(spacing: 2) {
+                Text(label)
+                    .foregroundStyle(Theme.Color.appTextSecondary)
+                    .textCase(.uppercase)
+                if isRequired {
+                    Text("*")
+                        .foregroundStyle(Theme.Color.error)
+                        .accessibilityHidden(true)
+                }
+            }
+            .font(.system(size: 10.5, weight: .semibold))
             Spacer()
             if showsAIBadge {
                 HStack(spacing: 3) {

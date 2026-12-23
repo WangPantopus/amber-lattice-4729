@@ -11,7 +11,13 @@
 //     use. By their names the parcels' street, city and ZIP columns are the owner's mail and the tax value depends on who lives there, so none is asked for. What stands on a parcel isn't said
 //   Oconee (Seneca, Walhalla, Westminster): the county's own map server, no terms stated, with its addresses, each matched to the parcel it stands on, and what each is for (read December 23, 2026)
 //   Jasper (Hardeeville, Ridgeland): the county's own map server, no terms stated, with its addresses, year built on part of them and the last sale. Its size and room columns are empty (read December 23, 2026)
-// No limit on use is stated on any of them or on the county's own pages. Rooms only in Greenwood, and sales only in Dillon, Berkeley and Jasper.
+//   Laurens (Laurens, Clinton): the parcels and addresses of the county's own public parcel search, only disclaimers, with the last sale (read December 23, 2026). A neighbor of that map is marked for the county's
+//     staff and isn't read
+//   Chester: the county's parcels of October 2024 and its addresses, no terms stated, with address and lot (read December 23, 2026)
+//   Edgefield (Edgefield, North Augusta's east): the county's parcels and address points, no terms stated, with what each address is for (read December 23, 2026). Its acre columns disagree with its map, so
+//     lots are measured on it
+//   Lee (Bishopville): the county's parcels and address points, as its public map draws them, with market value and lot (read December 23, 2026). The address list names occupants, who are never asked for
+// No limit on use is stated on any of them or on the county's own pages. Rooms only in Greenwood, and sales only in Dillon, Berkeley, Jasper and Laurens.
 
 const path = require('node:path');
 const { severalLayers } = require('../lib/one-layer.cjs');
@@ -20,6 +26,11 @@ const { parcelRecords, homesFirst } = require('../lib/parcel-addresses.cjs');
 const { addressPoints, addressesByParcel, addressesByPlace } = require('../lib/address-lists.cjs');
 const { censusZones } = require('../lib/zip-zones.cjs');
 const { kindInWords } = require('../lib/state-classes.cjs');
+
+const LAURENS = 'https://www.laurenscountygis.org/arcgis/rest/services/Pebble/LaurensCountyDataAug2025/MapServer/';
+const CHESTER = 'https://services8.arcgis.com/7uCc8YS9s04rg0sr/arcgis/rest/services/';
+const EDGEFIELD = 'https://services5.arcgis.com/GrsHGJ284Po4FBDs/arcgis/rest/services/';
+const LEE = 'https://services5.arcgis.com/zg6ovB2KKN8L0zFv/arcgis/rest/services/';
 
 /** "26,900" as a number. */
 const plain = (column) => ({ columns: [column], of: (row) => Number(String(row[column] ?? '').replace(/,/g, '')) || null });
@@ -133,4 +144,34 @@ module.exports = severalLayers('sc-counties', [
     },
     facts: { year_built: 'CAMA_Table_Year_Built', lot_acres: ['DBO_Parcels_DeedAc', 'DBO_Parcels_GISAC'], sale_price: 'CAMA_Table_Consideration_', sale_date: 'CAMA_Table_Instrmnt_Dt_YYYYMMDD' },
   },
+  mapped({
+    fips: '45061', state: 'SC', name: 'Lee County', publisher: 'Lee County', dataset: 'parcels and addresses',
+    layer: `${LEE}Web_Parcels/FeatureServer/0`, zones: () => censusZones('290', '291', '295', '291'), least: 10200,
+    number: 'Parcel_Polygons_PID', acres: 'Parcel_Polygons_DEEDAC', drawnAcres: 'Parcel_Polygons_GISAC',
+    market: sum('CAMA_TEMP_Tot_Market_Acres', 'CAMA_TEMP_Tot_Market_Bldgs', 'CAMA_TEMP_Tot_Market_Lots'), land: sum('CAMA_TEMP_Tot_Market_Acres', 'CAMA_TEMP_Tot_Market_Lots'), building: 'CAMA_TEMP_Tot_Market_Bldgs',
+    list: { layer: `${LEE}Address_Pts/FeatureServer/0`, columns: ['Full_add', 'Apt'], options: { oid: 'OBJECTID_1' }, line: (row) => row.Full_add, unit: (row) => String(row.Apt ?? '').replace(/^(?:APT|UNIT|LOT)\.?\s*/i, '') },
+  }),
+  mapped({
+    fips: '45059', state: 'SC', name: 'Laurens County', publisher: 'Laurens County', dataset: 'parcels and addresses',
+    layer: `${LAURENS}4`, read: { outlines: true, pageSize: 1000 }, zones: () => censusZones('293', '296', '294'), areas: '2273', least: 39000,
+    number: 'TMS', sale: { price: plain('Sale_Price'), date: 'Sale_Date' },
+    list: { layer: `${LAURENS}1`, columns: ['Address', 'Municipality', 'ZIPCode'], line: (row) => row.Address, city: (row) => row.Municipality, zip: (row) => row.ZIPCode, options: { pageSize: 1000 } },
+  }),
+  // Its parcels are of October 2024 and its addresses of July 2022.
+  mapped({
+    fips: '45023', state: 'SC', name: 'Chester County', publisher: 'Chester County', dataset: 'parcels of October 2024 and addresses',
+    layer: `${CHESTER}Parcels_10_7_24/FeatureServer/0`, read: { oid: 'FID' }, zones: () => censusZones('297', '290', '293'), slow: true, asOf: () => '2024-10-07', least: 14800,
+    number: 'TAXMAP_NO', drawnAcres: 'GIS_ACRES', beds: 'Bedrooms', stories: 'Stories',
+    list: { layer: `${CHESTER}Addresses/FeatureServer/0`, columns: ['FULLADDRES', 'APARTMENT', 'COMMUNITY', 'ZIP'], line: (row) => row.FULLADDRES, unit: (row) => row.APARTMENT, city: (row) => row.COMMUNITY, zip: (row) => row.ZIP, options: { oid: 'FID' } },
+  }),
+  mapped({
+    fips: '45037', state: 'SC', name: 'Edgefield County', publisher: 'Edgefield County', dataset: 'parcels and address points',
+    layer: `${EDGEFIELD}parcels/FeatureServer/0`, zones: () => censusZones('298', '291', '290', '296'), areas: '2273', least: 9000,
+    number: 'PIN',
+    list: {
+      layer: `${EDGEFIELD}Address_Point/FeatureServer/0`, columns: ['HOUSE_NUM', 'FULL_STREET_NAME', 'UNIT', 'COMMUNITY', 'POSTAL_CODE', 'LOCATION_TYPE'], options: { where: "STATUS = 'ACTIVE'" },
+      line: (row) => `${row.HOUSE_NUM ?? ''} ${row.FULL_STREET_NAME ?? ''}`, unit: (row) => row.UNIT, city: (row) => row.COMMUNITY, zip: (row) => row.POSTAL_CODE, use: (row) => row.LOCATION_TYPE,
+      homes: { 'SINGLE FAMILY': ['property', 'house'], MH: ['property', 'mobile_home'], 'MULTI-FAMILY': ['building', 'multi_unit'], LOT: ['parcel', null] },
+    },
+  }),
 ]);

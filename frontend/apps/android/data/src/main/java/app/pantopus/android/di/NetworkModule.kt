@@ -71,6 +71,7 @@ import app.pantopus.android.data.api.services.BusinessPostsApi
 import app.pantopus.android.data.api.services.BusinessQuotesApi
 import app.pantopus.android.data.api.services.BusinessTeamApi
 import app.pantopus.android.data.api.services.BusinessesApi
+import app.pantopus.android.data.api.services.CardCountApi
 import app.pantopus.android.data.api.services.CatalogImportApi
 import app.pantopus.android.data.api.services.ChatApi
 import app.pantopus.android.data.api.services.ConnectApi
@@ -724,6 +725,12 @@ object NetworkModule {
 
     @Provides @Singleton
     fun provideHolidayCardsApi(retrofit: Retrofit): HolidayCardsApi = retrofit.create(HolidayCardsApi::class.java)
+
+    /** Over the client with no account on it ([PUBLIC_SCHEDULING]). */
+    @Provides @Singleton
+    fun provideCardCountApi(
+        @Named(PUBLIC_SCHEDULING) retrofit: Retrofit,
+    ): CardCountApi = retrofit.create(CardCountApi::class.java)
 
     @Provides @Singleton
     fun provideMailboxV2Api(retrofit: Retrofit): MailboxV2Api = retrofit.create(MailboxV2Api::class.java)

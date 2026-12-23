@@ -27,6 +27,7 @@ const DISTRICT = 'the Southeast Tennessee Development District';
 // names are in small letters. `old`: its assessments are from before 2024. `dash`: its addresses are "STREET-NUMBER".
 const COUNTIES = {
   47003: { name: 'Bedford', layer: 'services5.arcgis.com/stdeQLycoro1cFrh/arcgis/rest/services/ParcelsNEW/FeatureServer/0', oid: 'FID', least: 13000, old: true },
+  47007: { name: 'Bledsoe', and: DISTRICT, layer: `${SOUTHEAST}Parcels_Joined_3_7_25/FeatureServer/0`, oid: 'FID', read: 'export', least: 5200 },
   47009: { name: 'Blount', layer: 'services3.arcgis.com/NIOS5f3vobGvnGtD/arcgis/rest/services/BlountParcels/FeatureServer/0' },
   47015: { name: 'Cannon', and: 'the Upper Cumberland Development District', layer: 'services1.arcgis.com/EMZFDxQzNQloLbAf/arcgis/rest/services/Parcels_Cannon_CAMA/FeatureServer/0', oid: 'FID', read: 'plain', least: 4500, old: true },
   47031: { name: 'Coffee', and: 'the City of Manchester\u2019s water and sewer department', layer: 'services8.arcgis.com/zy33d4XAzkBSw7Ve/arcgis/rest/services/Coffee_County_Parcels/FeatureServer/0', oid: 'FID', read: 'export', least: 20000, parts: true },
@@ -237,7 +238,33 @@ async function countyRelease(work, fips, today) {
 
 /** "MAIN ST 123": the number ends the line. A road's own number standing alone ("HWY 66") is no house's. */
 const numberLast = (column) => ({ columns: [column], of: (row) => siteLine({ ADDRESS: row[column] }) || '' });
-// Two counties whose layers aren't from the shared system, on their towns' accounts: Chester's from a table of the county's own, Hardin's with nothing but addresses, whose lots are measured on the map.
+const money = (text) => Number(String(text ?? '').replace(/[$,\s]/g, '')) || null;
+const dollars = (column) => ({ columns: [column], of: (row) => money(row[column]) });
+// Montgomery's building columns describe a parcel's first building. Where it has several, which one the address means isn't said.
+const alone = (column, of = (value) => value) => ({ columns: [column, 'TotalCards'], of: (row) => (row.TotalCards > 1 ? null : of(row[column])) });
+/** "2.1" is two baths and a half one. A bigger part ("2.5") could mean either thing. */
+const baths = (count) => {
+  const [full, half] = [Math.floor(Number(count) || 0), Math.round(((Number(count) || 0) % 1) * 10)];
+  return half <= 3 ? [full, half] : [];
+};
+function montgomeryKind(row) {
+  const type = word(row.BldgTypeDesc) || '';
+  const units = Number(row.NoUnits) || 0;
+  if (!type) return ['parcel', null];
+  if (/MANUFACTURED|^MH /.test(type)) return row.TotalCards > 1 ? ['building', null] : ['property', 'mobile_home'];
+  if (/^(?:ATYPICAL )?SINGLE FAMILY/.test(type)) return ['property', 'house'];
+  if (/^TOWN HSE/.test(type)) return units > 1 || row.TotalCards > 1 ? ['building', units > 4 || row.TotalCards > 4 ? 'apartment' : 'multi_unit'] : ['property', 'townhouse'];
+  if (/^MULTIPLE RESIDENCE/.test(type)) return ['building', units > 4 || row.TotalCards > 1 ? 'apartment' : 'multi_unit'];
+  if (/^APTS/.test(type)) return ['building', 'apartment'];
+  return /RESIDENTIAL UNITS/.test(type) ? ['building', null] : ['other', null];
+}
+// Land use 11 is "household units", alone or beside a farm's 81 or idle land's 91.
+const hamblenKind = (row) => {
+  const use = word(row.LANDUSE) || '';
+  if (/\b11\b/.test(use)) return positive(row.IMPVAL) ? ['property', null] : ['parcel', null];
+  return !use || /^(?:81|83|91|92|93|99)\b/.test(use) ? ['parcel', null] : ['other', null];
+};
+// Counties whose layers aren't in the shared system's columns. Chester's and Hardin's are on their towns' accounts: Chester's from a table of the county's own, Hardin's with nothing but addresses, whose lots are measured on the map.
 // The Comptroller says any company may use Hardin's parcels; it doesn't keep Chester's, and no limit on use is stated on them or on the county's own pages.
 const OTHERS = severalLayers('tn-counties', [
   mapped({
@@ -249,6 +276,29 @@ const OTHERS = severalLayers('tn-counties', [
     fips: '47071', state: 'TN', name: 'Hardin County', publisher: 'Hardin County and the City of Savannah', dataset: 'parcels',
     layer: 'https://services8.arcgis.com/QuuhNNKD3xQ6RqEv/arcgis/rest/services/Hardin_Parcels_(Public)/FeatureServer/12', zones: () => censusZones('383', '384'), areas: '2274', least: 12000, slow: true,
     number: 'ID', line: numberLast('ADDRESS'),
+  }),
+  // Montgomery (Clarksville): the Assessor's own "Public Parcels", which its site invites anyone to load, with the whole record: living area, baths and (for a few) bedrooms, the county's market values and the last sale.
+  // Its map viewer states only disclaimers (read December 23, 2026). A row is a building, and the first is the parcel's. Sellers, buyers, owners and mail are in the layer and never asked for.
+  mapped({
+    fips: '47125', state: 'TN', name: 'Montgomery County', publisher: 'Montgomery County Assessor of Property', dataset: 'public parcels',
+    layer: 'https://gis.montgomerytn.gov/gisserver/rest/services/PublicParcels/MapServer/0', read: { where: 'BldgCardNo <= 1', outlines: true }, zones: () => censusZones('370', '371', '422'), least: 70000,
+    number: 'ParcelNo', id: 'ParcelNo', line: 'PropertyAddress', city: 'PropertyCity', market: dollars('MktAppraisedValue'), land: dollars('MktLandValue'), building: dollars('TotalImprovementValue'), acres: 'DeedAcreage', drawnAcres: 'CalcAcreage',
+    year: alone('YearBuilt'), sqft: alone('LivingArea'), stories: alone('NoStories'), beds: alone('NoBeds'), full: alone('NoBaths', (count) => baths(count)[0]), half: alone('NoBaths', (count) => baths(count)[1]),
+    kind: { columns: ['BldgTypeDesc', 'NoUnits', 'TotalCards', 'VacantLand'], of: montgomeryKind }, words: { columns: ['BldgTypeDesc'], of: (row, unit) => USES[montgomeryKind(row, unit)[1]] || null },
+    // "Q": the county counts it as a market sale. Others are gifts, several parcels on one deed, or worse.
+    sale: { price: { columns: ['SalesPrice', 'ReasonCode'], of: (row) => (row.ReasonCode === 'Q' ? money(row.SalesPrice) : null) }, date: 'SalesDate', good: { columns: ['ReasonCode', 'SaleType'], of: (row) => row.ReasonCode === 'Q' && row.SaleType === 'IMPROVED' } },
+  }),
+  mapped({
+    fips: '47159', state: 'TN', name: 'Smith County', publisher: 'Smith County and the Upper Cumberland Development District', dataset: 'parcels of September 2024',
+    layer: 'https://services1.arcgis.com/EMZFDxQzNQloLbAf/arcgis/rest/services/Smith_Parcels_240930/FeatureServer/0', read: { oid: 'FID' }, zones: () => censusZones('370', '385', '371'), least: 7800, slow: true,
+    number: 'Parcel_Num', id: 'Parcel_Num', line: numberLast('Address'), acres: 'Deed_Acres',
+  }),
+  // Hamblen (Morristown): the county's parcels as Morristown-Hamblen GIS posts them, only disclaimers (read December 23, 2026). Its one sale is of the land before it was built on, and its ZIP is the owner's: neither is asked for.
+  mapped({
+    fips: '47063', state: 'TN', name: 'Hamblen County', publisher: 'Hamblen County and Morristown-Hamblen GIS', dataset: 'parcels and assessments',
+    layer: 'https://services.mh-gis.com/server/rest/services/ParcelPublishing/Parcels/FeatureServer/0', zones: () => censusZones('377', '378'), least: 23900,
+    number: 'GISLINK', id: 'GISLINK', line: { columns: ['ST_NUM', 'STREET'], of: (row) => siteLine(row) || '' }, market: 'APPRAISAL', land: 'LANDVAL', building: 'IMPVAL', acres: 'CAMADEEDAC', drawnAcres: 'CALC_ACRE', year: 'YRBLT', stories: 'STORIES',
+    kind: { columns: ['LANDUSE'], of: hamblenKind },
   }),
 ]);
 

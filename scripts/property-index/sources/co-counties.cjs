@@ -2,6 +2,7 @@
 // Colorado counties the state's own parcel file leaves out, from the counties' layers (read December 22, 2026).
 //   Las Animas (Trinidad): the county's parcels, with class and acres. The county's viewer and its Assessor's search carry disclaimers of accuracy and liability, and no limit on use
 //   Pueblo: the county's parcels of January 2026 with actual (market) values, and its addresses, as the City of Pueblo posts them, no terms stated. The county also sells its layers, with no words on their use
+// Not here: Moffat. The address on the City of Craig's copy of its parcels is where the owner gets mail: a third of its lines are on parcels far apart.
 // No year built, size, bedrooms, baths or sales. Owner and mailing columns, and the senior's exemption, are never asked for.
 
 const path = require('node:path');

@@ -29,6 +29,8 @@ internal class ListingComposeFormPersistence(
         handle[KEY_LOCATION_KIND] = form.locationKind?.name
         handle[KEY_LOCATION_LABEL] = form.locationLabel
         handle[KEY_BACKEND_CATEGORY] = form.backendCategory
+        handle[KEY_INGREDIENTS] = form.ingredients
+        handle[KEY_BEST_BY_DAY] = form.bestByDay
         handle[KEY_PRICE_SUGGESTION] =
             form.priceSuggestion?.let { suggestion ->
                 doubleArrayOf(suggestion.low, suggestion.median, suggestion.high)
@@ -89,6 +91,8 @@ internal class ListingComposeFormPersistence(
             locationKind = locationKind,
             locationLabel = locationLabel,
             backendCategory = backendCategory,
+            ingredients = handle.get<String>(KEY_INGREDIENTS).orEmpty(),
+            bestByDay = handle[KEY_BEST_BY_DAY],
             priceSuggestion = restorePriceSuggestion(),
         )
     }
@@ -122,6 +126,8 @@ internal class ListingComposeFormPersistence(
         const val KEY_LOCATION_KIND = "listingCompose.locationKind"
         const val KEY_LOCATION_LABEL = "listingCompose.locationLabel"
         const val KEY_BACKEND_CATEGORY = "listingCompose.backendCategory"
+        const val KEY_INGREDIENTS = "listingCompose.ingredients"
+        const val KEY_BEST_BY_DAY = "listingCompose.bestByDay"
         const val KEY_PRICE_SUGGESTION = "listingCompose.priceSuggestion"
         const val KEY_PRICE_BASIS = "listingCompose.priceBasis"
         const val KEY_PRICE_COMPARABLES = "listingCompose.priceComparables"

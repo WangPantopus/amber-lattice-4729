@@ -11,6 +11,8 @@
 //   Jefferson (Oskaloosa, Valley Falls): the county's parcels with the Appraiser's facts: year built, size, bedrooms, baths and value
 //   Sumner (Wellington): the county's homes of June 2023, with year built, bedrooms and baths
 //   Butler (El Dorado, Andover, Augusta) and Dickinson (Abilene): the counties' parcels, any lawful use, with credit on the data sources page
+//   Nemaha (Seneca, Sabetha) on the City of Sabetha's account, Mitchell (Beloit) and Harper (Anthony): the counties' parcels, the first and last with value (read December 23, 2026)
+//   Finney (Garden City): the county's parcels, with value (read December 23, 2026). Its land and building values don't add up to it, so they aren't read
 // None of them limits use, on the layer or on the county's own pages. No bedrooms or baths but in Jefferson and Sumner.
 
 const { severalLayers } = require('../lib/one-layer.cjs');
@@ -109,5 +111,25 @@ module.exports = severalLayers('ks-counties', [
     layer: 'https://services6.arcgis.com/1T9VnnU2vFIMRmpS/arcgis/rest/services/Parcels_ResNoMulti/FeatureServer/0', zones: () => censusZones('671', '670', '672'), least: 6500, slow: true,
     number: 'PID', ...wholeAddress('PropAddr', 'KS'), drawnAcres: 'GIS_Acres', year: 'YearBuilt', beds: 'Bedrooms', full: 'FullBaths', half: 'HalfBaths', stories: { columns: ['MSStyle'], of: (row) => ({ '1 Story': 1, '1 1/2 Story Finished': 1.5, '1 1/2 Story Unfinished': 1.5, '2 Story': 2 }[row.MSStyle] || null) },
     kind: { columns: ['ArchStyle'], of: () => ['property', null] },
+  }),
+  mapped({
+    fips: '20055', state: 'KS', name: 'Finney County', publisher: 'Finney County', dataset: 'parcels',
+    layer: 'https://services2.arcgis.com/PRSAN33Jrc6Rh3tB/arcgis/rest/services/Taxing_Units/FeatureServer/0', read: { oid: 'FID' }, zones: () => censusZones('678', '679'), areas: '3420', least: 10000,
+    number: 'ParcelID', ...wholeAddress('SitusAddre', 'KS'), market: 'FinalTotal', kind: byLetter('SUBCLASS'),
+  }),
+  mapped({
+    fips: '20131', state: 'KS', name: 'Nemaha County', publisher: 'Nemaha County and the City of Sabetha', dataset: 'parcels of January 2026',
+    layer: 'https://services7.arcgis.com/agXTwtJstuufpe9j/arcgis/rest/services/Parcels_Public/FeatureServer/0', read: { oid: 'FID' }, zones: () => censusZones('664', '665', '660'), areas: '3419', least: 4500,
+    number: 'KSPID', ...wholeAddress('PropertyAd', 'KS'), market: 'FinalTotal', acres: 'Acres', kind: byLetter('PropertyTy'),
+  }),
+  mapped({
+    fips: '20123', state: 'KS', name: 'Mitchell County', publisher: 'Mitchell County', dataset: 'parcels',
+    layer: 'https://services5.arcgis.com/Acs1p0HMMkJAKf35/arcgis/rest/services/MC_PARCEL/FeatureServer/1310', zones: () => censusZones('674', '676', '669', '675'), least: 3000,
+    number: 'PropertyNumber', ...wholeAddress('SitusAddress', 'KS'), acres: 'ACREAGE', kind: byLetter('fpropclass'),
+  }),
+  mapped({
+    fips: '20077', state: 'KS', name: 'Harper County', publisher: 'Harper County', dataset: 'parcels',
+    layer: 'https://services6.arcgis.com/GKq4RnDdbsaLi3mo/arcgis/rest/services/Parcels/FeatureServer/0', zones: () => censusZones('670', '671'), areas: '3420', least: 3300,
+    number: 'PID', ...wholeAddress('PropertyAddress', 'KS'), market: 'FinalTotal', land: 'FinalLand', building: 'FinalBuilding', valueYear: 'TaxYr1', acres: 'Acres', kind: byLetter('PropertyTypeCode'),
   }),
 ]);

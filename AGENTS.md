@@ -103,6 +103,8 @@ PRs, screenshots and chat. Preserve unrelated local work.
   button for Order, book & shop.
   Older addresses, `?tab=` links and notifications keep opening the matching segment or tab. None of it is behind a
   switch.
+  On December 23 the founder put "Send a card" under `+` (Create or ask, and the new Pulse's own), and said a day's cards
+  come down when it's over, as Christmas cards do after December 31.
   On December 21 the founder approved step 1 of "Pulse, made simple" for the new Pulse on iOS, Android and web (what
   was built: [docs/product/pulse-made-simple-2026-12-21](docs/product/pulse-made-simple-2026-12-21/README.md)). Two
   parts change the November 28 design: a swipe up in the small list opens it, and the small list has the whole list's

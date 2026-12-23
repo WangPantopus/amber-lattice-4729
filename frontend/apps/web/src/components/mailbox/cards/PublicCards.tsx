@@ -26,7 +26,7 @@ import { backIn } from './cardSearch';
 import { readPublicCardDraft, savePublicCardDraft } from './cardDraft';
 import { withRef } from './cardLinks';
 import GuestCardMaker, { CardsMadeHere } from './GuestCardMaker';
-import { landStamp } from './stampTravel';
+import { landHere } from './stampTravel';
 import { stampEntryIntent } from '@/lib/entryIntent';
 import { launchFeatures } from '@/lib/featureFlags';
 import styles from './PublicCards.module.css';
@@ -127,13 +127,13 @@ function SampleCardTable({
 
 /** The way back to the sheet, at the top of every page a stamp there opens. */
 export function AllTheCards({ inviteCode, className = '' }: { inviteCode: string | null; className?: string }) {
-  return <Link href={withRef('/cards', inviteCode)} className={`${styles.back} ${className}`} data-testid="publicCardsAll"><ChevronLeft aria-hidden="true" />All the cards</Link>;
+  return <Link href={withRef('/cards', inviteCode)} className={`${styles.back} ${className}`} data-web-only data-testid="publicCardsAll"><ChevronLeft aria-hidden="true" />All the cards</Link>;
 }
 
 /** The top of a card's page: the way back, and its stamp in the corner, where the one tapped on the sheet lands (stampTravel). */
 export function CardTop({ slug, stamp, inviteCode }: { slug: string; stamp: string; inviteCode: string | null }) {
   const corner = useRef<HTMLImageElement>(null);
-  useEffect(() => { landStamp(slug, corner.current); }, [slug]);
+  useEffect(() => { landHere('stamp', slug, corner.current); }, [slug]);
   return (
     <div className={styles.cardTop}>
       <AllTheCards inviteCode={inviteCode} />
@@ -147,11 +147,10 @@ export function CardTop({ slug, stamp, inviteCode }: { slug: string; stamp: stri
 export type CardsUp = { path: string; label: string };
 const UP: CardsUp = { path: '/cards', label: 'All the cards' };
 
-/** `dim`: less light on the table, under a page of small words. */
-export function TablePage({ table, dim = false, children }: { table?: string | null; dim?: boolean; children: ReactNode }) {
+export function TablePage({ table, children }: { table?: string | null; children: ReactNode }) {
   const edge = tableEdge(table ?? SLATE);
   return (
-    <main className={`${styles.page} ${dim ? styles.dim : ''}`} style={{ backgroundColor: edge, '--edge': edge } as CSSProperties} data-testid="publicCards">
+    <main className={styles.page} style={{ backgroundColor: edge, '--edge': edge } as CSSProperties} data-testid="publicCards">
       {/* Dark from the first paint, so the browser's own bars take the table's colour (over the site's own class on the body). */}
       <style>{`:root,:root body{background:${edge}}`}</style>
       <div className={styles.layers} aria-hidden="true" style={{ backgroundColor: edge }}>
@@ -165,10 +164,21 @@ export function TablePage({ table, dim = false, children }: { table?: string | n
   );
 }
 
+/** The page a card is chosen on: cream paper, where the card is then written and sealed on the dark table. */
+const PAPER = '#f6f1e7';
+export function PaperPage({ children }: { children: ReactNode }) {
+  return (
+    <main className={`${styles.page} ${styles.paper}`} data-testid="publicCards">
+      <style>{`:root,:root body{background:${PAPER}}`}</style>
+      {children}
+    </main>
+  );
+}
+
 // Under it, the way on from a card to the rest of Pantopus: the guide to sending one, what it costs, the app and help.
 export function Foot({ className = '', guide = true }: { className?: string; /** The guide is to Christmas cards: another day's page leaves it out. */ guide?: boolean }) {
   return (
-    <div className={`${styles.foot} ${className}`}>
+    <div className={`${styles.foot} ${className}`} data-web-only>
       <p>Pantopus — your household, organized. <Link href="/start">What is Pantopus?</Link></p>
       <nav className={styles.footLinks} aria-label="More of Pantopus">
         {guide ? <Link href="/guides/how-to-send-a-christmas-card-online">How to send a Christmas card online</Link> : null}
@@ -325,7 +335,7 @@ export function PublicCardPage({
                   Have an account? Sign in to add a photo or your voice
                 </Link>
                 {store ? <PreferTheApp store={store} label="Prefer the Pantopus app?" testId="publicCardGetApp" /> : null}
-                <Link href={withRef(up.path, inviteCode)} className={styles.link} data-testid="publicCardsAll">{up.label}</Link>
+                <Link href={withRef(up.path, inviteCode)} className={styles.link} data-web-only data-testid="publicCardsAll">{up.label}</Link>
                 <Foot />
               </>
             )}

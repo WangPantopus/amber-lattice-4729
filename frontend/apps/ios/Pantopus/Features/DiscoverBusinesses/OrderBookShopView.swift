@@ -25,6 +25,8 @@ struct OrderBookShopActions {
     let openRewards: @MainActor () -> Void
     /// Adding a home, for a person with nowhere to look yet.
     let addHome: @MainActor () -> Void
+    /// A card to send ("birthday card"), or with no kind all of them.
+    let openCard: @MainActor (CardSheetList.Kind?, CardGoing) -> Void
 }
 
 struct OrderBookShopView: View {
@@ -38,6 +40,7 @@ struct OrderBookShopView: View {
             LazyVStack(alignment: .leading, spacing: Spacing.s3) {
                 searchBox
                 chips
+                card
                 shortcuts
                 if model.intent == .quote, DispatchFlags.shared.isOn {
                     dispatchCard
@@ -256,6 +259,23 @@ struct OrderBookShopView: View {
                     .accessibilityIdentifier("orderBookShop.empty")
             }
             globalSearch
+        }
+    }
+
+    /// The card the words ask for ("birthday card for my sister"), matched on this phone, over what the shops have.
+    @ViewBuilder private var card: some View {
+        if let answer = CardSearchAnswer.Answer(model.query, in: HolidayCardDoors.shared.sheet) {
+            CardSearchAnswer(
+                answer: answer,
+                onOpen: { kind, going in
+                    fieldFocused = false
+                    actions.openCard(kind, going)
+                },
+                onAll: {
+                    fieldFocused = false
+                    actions.openCard(nil, CardGoing())
+                }
+            )
         }
     }
 

@@ -109,6 +109,25 @@ async function newestService(host, dateOf) {
   throw new Error('A map server no longer lists its parcels');
 }
 
+/**
+ * The newest of a layer's copies that has rows. A company that hosts counties' maps fills a second copy under another name, points the map there and empties the first, and may go back the next time.
+ * @param {string} host     The account's list of services
+ * @param {string[]} names  The copies' names
+ * @returns {Promise<{ url: string }>}
+ */
+async function filledCopy(host, names) {
+  const { services = [] } = await getJson(`${host}?f=json`, 'A map server\'s list');
+  const copies = [];
+  for (const name of names.filter((wanted) => services.some((service) => service.name === wanted))) {
+    const url = `${host}/${name}/FeatureServer/0`;
+    const { editingInfo = {} } = await getJson(`${url}?f=json`, 'A copy of a parcel layer');
+    const { count = 0 } = await getJson(`${url}/query?${new URLSearchParams({ where: '1=1', returnCountOnly: 'true', f: 'json' })}`, 'A copy\'s count');
+    if (count) copies.push({ url, edited: editingInfo.dataLastEditDate || editingInfo.lastEditDate || 0 });
+  }
+  if (!copies.length) throw new Error('No copy of a parcel layer has rows');
+  return { url: copies.sort((a, b) => b.edited - a.edited)[0].url };
+}
+
 /** Where each parcel stands on a map layer, by its number there: Map(number -> [longitude, latitude]). `options` go to layerRows. */
 async function layerMiddles(url, field, options = {}) {
   const middles = new Map();
@@ -254,4 +273,4 @@ async function* cached(file, source) {
   }
 }
 
-module.exports = { getJson, layerRows, newestService, layerMiddles, layerAreas, layerShapes, offsetRows, socrataRows, cartoRows, ckanRows, cached };
+module.exports = { getJson, layerRows, newestService, filledCopy, layerMiddles, layerAreas, layerShapes, offsetRows, socrataRows, cartoRows, ckanRows, cached };

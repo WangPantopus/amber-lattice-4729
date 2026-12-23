@@ -8,7 +8,8 @@
  * any occasion, `says` printed on it ("Happy graduation"). So building an occasion is its row there and a `stamp` here.
  *
  *   name      what it is called everywhere: under its stamp, in a search result, in the apps
- *   group     its place, which never changes (GROUPS). A `quiet` one is also never in Coming up, a reminder or Mail's row,
+ *   group     where it stands (GROUPS), while it can be sent: a day's cards come down when its days are over (founder, December
+ *             23, 2026: "we take Christmas cards down after 12/31"). A `quiet` one is also never in Coming up, a reminder or Mail's row,
  *             and nobody is offered their own words on a stamp beside it
  *   days      its next days, soonest first. `day_words`: what to say of one that can fall on either of two. `season`: from
  *             and to, for one that has no single day
@@ -17,7 +18,10 @@
  *   words     what else people type for it, a comma between two. All the words of one have to be there ("new job"), so
  *             "good luck" isn't "good news". `not`: a word that means another occasion ("chinese" is not New Year)
  *   fits      who it's usually for (PEOPLE), for a search that names only a person
+ *   mourns    somebody has died, and whoever is named may be the one who did ("my dad passed"): no name goes along from a search
  *   line      a few words for a large stamp
+ *   picture   which of its page's pictures stands for it as a real card at the top of the sheet (the founder's "Real cards
+ *             first", December 23, 2026: the near days and Birthday); none: the one its page opens on
  *
  * Nothing here is a person's: what someone types is matched on their own device and never sent.
  */
@@ -35,7 +39,7 @@ const GROUPS = [
 
 const KINDS = [
   // Birthday first in every season: more than half of all cards sold are birthday cards.
-  { kind: 'birthday', name: 'Birthday', group: 'any', stamp: 'stamp-cake.webp', line: 'They blow out a candle to open it', says: 'Happy birthday',
+  { kind: 'birthday', name: 'Birthday', group: 'any', stamp: 'stamp-cake.webp', line: 'They blow out a candle to open it', picture: 'thank-you-27', says: 'Happy birthday',
     words: 'bday, b-day, birthdays, born, cake, hbd, belated, turning, turns, years old, sweet sixteen, cumpleaños, 16, 18, 21, 30, 40, 50, 60, 70, 80, 90, 100', fits: 'mom dad parents partner friend sibling kid grand neighbor work teacher' },
   { kind: 'thanks', name: 'Thank you', group: 'any', stamp: 'stamp-jam.webp', line: 'Say what it was for', says: 'Thank you',
     words: 'thanks, thank, thankyou, thank yous, grateful, gratitude, appreciation, appreciate, gracias', fits: 'mom dad parents partner friend sibling grand neighbor work teacher' },
@@ -44,19 +48,20 @@ const KINDS = [
   { kind: 'sorry', name: 'I’m sorry', group: 'any', says: 'I’m sorry', quiet: true,
     words: 'sorry, apology, apologize, apologies, apologise, forgive, forgive me, forgiveness, regret', fits: 'partner friend sibling neighbor' },
   { kind: 'moved', name: 'We’ve moved', group: 'any', stamp: 'stamp-house.webp', line: 'With your new address, if you like', says: 'We’ve moved',
-    words: 'moved, moving, move, new address, change address, address, relocated, relocation, new house, new home, new apartment', not: 'neighbor, neighbour, neighbors, welcome', fits: 'friend neighbor work' },
-  { kind: 'welcome', name: 'New neighbor', group: 'any', says: 'Welcome',
-    words: 'welcome, neighbor moved, neighbors moved, housewarming', fits: 'neighbor' },
+    words: 'moved, moving, move, new address, change address, address, relocated, relocation, new house, new home, new apartment', not: 'neighbor, neighbour, neighbors, neighbours, welcome, first', fits: 'friend neighbor work' },
+  // Someone else's: a friend's first house, whoever moved in next door.
+  { kind: 'welcome', name: 'New home', group: 'any', says: 'Welcome home',
+    words: 'welcome, welcome home, housewarming, new neighbor, new neighbour, new neighbors, new neighbours, neighbor moved, neighbors moved, new house, new apartment, new place, first home, first house, bought house, bought home, homeowner', fits: 'neighbor friend sibling kid work' },
   // Whatever isn't here, in its sender's own words: always the last of these.
   { kind: 'any_occasion', name: 'Something else', group: 'any', stamp: 'stamp-pencil.webp', line: 'Put your own words on it', words: 'other, custom, own words, my own, blank, any occasion' },
 
-  { kind: 'sympathy', name: 'Sympathy', group: 'care', quiet: true,
-    words: 'condolence, condolences, sorry loss, loss, lost, died, dies, dead, death, dying, passed away, passing, funeral, memorial service, grief, grieving, mourning, bereavement, bereaved, miscarriage, stillbirth, stillborn, suicide, overdose, widow, widower, pésame', fits: 'mom dad friend sibling neighbor work grand' },
+  { kind: 'sympathy', name: 'Sympathy', group: 'care', stamp: 'stamp-candle.webp', line: 'A quiet picture, and your own words', quiet: true, mourns: true,
+    words: 'condolence, condolences, sorry loss, loss, lost, losing, lost baby, losing baby, died, dies, dead, death, death anniversary, deceased, dying, passed away, passing, funeral, memorial service, celebration of life, shiva, memory, remembering, rest in peace, rip, rainbow bridge, grief, grieving, mourning, bereavement, bereaved, miscarriage, stillbirth, stillborn, suicide, overdose, widow, widower, pésame', fits: 'mom dad friend sibling neighbor work grand' },
   { kind: 'get_well', name: 'Get well', group: 'care', says: 'Get well soon',
     words: 'get well soon, feel better, sick, ill, illness, hospital, surgery, operation, recovery, recovering, recover, cancer, chemo, flu, injury, injured, broken leg, broken arm, accident', fits: 'mom dad partner friend sibling kid grand neighbor work teacher' },
   { kind: 'thinking_of_you', name: 'Thinking of you', group: 'care', says: 'Thinking of you',
     words: 'thinking, encouragement, encourage, support, hang in there, divorce, divorced, breakup, broke up, lonely, hard time, anxiety, depression, depressed, laid off, fired, lost job, caregiver, hospice, terminal, rehab, deployed, deployment', fits: 'mom dad friend sibling kid grand neighbor work' },
-  { kind: 'memorial_day', name: 'Memorial Day', group: 'care', quiet: true, says: 'We remember', days: ['2027-05-31', '2028-05-29'],
+  { kind: 'memorial_day', name: 'Memorial Day', group: 'care', quiet: true, mourns: true, says: 'We remember', days: ['2027-05-31', '2028-05-29'],
     words: 'memorial, fallen, gold star, remembrance' },
 
   { kind: 'engagement', name: 'Engagement', group: 'big', says: 'You’re engaged',
@@ -73,8 +78,8 @@ const KINDS = [
     words: 'graduate, graduating, graduated, graduates, grad, diploma, degree, commencement, class of, graduación', fits: 'kid sibling friend' },
   { kind: 'retirement', name: 'Retirement', group: 'big', says: 'Happy retirement',
     words: 'retire, retiring, retired, retires', fits: 'mom dad work teacher friend' },
-  { kind: 'congratulations', name: 'Congrats', group: 'big', says: 'Congratulations',
-    words: 'congratulations, congratulation, congrats, well done, new job, promotion, promoted, proud, achievement, award, passed exam, passed test, good news, citizenship, new citizen', fits: 'friend sibling kid work neighbor' },
+  { kind: 'congratulations', name: 'Congratulations', group: 'big', says: 'Congratulations',
+    words: 'congratulation, congrats, well done, new job, promotion, promoted, proud, achievement, award, passed exam, passed test, good news, citizenship, new citizen', fits: 'friend sibling kid work neighbor' },
 
   { kind: 'new_year', name: 'New Year', group: 'year', stamp: 'stamp-fireworks.webp', line: 'It opens at midnight, where they are', says: 'Happy New Year', days: ['2027-01-01', '2028-01-01'], lead: 14, most: true,
     words: 'new years, new years eve, nye, 2027, midnight', not: 'chinese, lunar, korean, vietnamese, jewish, persian, islamic, tet, rosh, nowruz', fits: 'friend work neighbor' },
@@ -116,7 +121,7 @@ const KINDS = [
     words: 'turkey day, turkey, friendsgiving', fits: 'mom dad parents friend grand neighbor' },
   { kind: 'hanukkah', name: 'Hanukkah', group: 'year', says: 'Happy Hanukkah', days: ['2027-12-24', '2028-12-12'], lead: 14,
     words: 'chanukah, hannukah, chanukkah, menorah, dreidel', fits: 'friend kid grand' },
-  { kind: 'christmas', name: 'Christmas', group: 'year', stamp: 'stamp-christmas.webp', line: 'Pick one, write on the back and seal it', says: 'Merry Christmas', days: ['2026-12-25', '2027-12-25'], lead: 45, most: true,
+  { kind: 'christmas', name: 'Christmas', group: 'year', stamp: 'stamp-christmas.webp', line: 'Pick one, write on the back and seal it', picture: 'christmas-2026-110', says: 'Merry Christmas', days: ['2026-12-25', '2027-12-25'], lead: 45, most: true,
     words: 'merry christmas, xmas, x-mas, christmas eve, holiday, holidays, season greetings, seasons greetings, santa, navidad, noel, nativity', fits: 'mom dad parents partner friend sibling kid grand neighbor work teacher' },
   { kind: 'kwanzaa', name: 'Kwanzaa', group: 'year', says: 'Happy Kwanzaa', days: ['2026-12-26', '2027-12-26'], lead: 14,
     words: 'kinara', fits: 'friend' },
@@ -146,11 +151,25 @@ const OTHER_CARDS = 'gift business credit debit bank visa mastercard amex id ide
 const WORDS_LIMIT = cardOccasions.occasionOf('any_occasion').own_words;
 if (KINDS.some((row) => [...(row.says || '')].length > WORDS_LIMIT)) throw new Error('What a card says must fit where its sender would write it');
 
+// The sender's own picture in a frame, beside Birthday at the top: made on the page for any occasion.
+const OWN_PICTURE = { kind: 'any_occasion', name: 'Your own picture', line: 'In a frame, any occasion' };
+
+/** An occasion's picture as its own page has it: the one its row names, or the one its page opens on. */
+const pictureOf = (row, occasion) => (occasion ? holidayCards.occasionDesign(occasion, row.picture || occasion.designs[0].id)
+  : holidayCards.DESIGNS.find((design) => design.id === row.picture));
+if (KINDS.some((row) => row.picture && !pictureOf(row, cardOccasions.occasionOf(row.kind)))) throw new Error('A picture on the sheet must be one its own page has');
+/** What its real card is drawn with: { design }, and `note` where the picture has to say what made it. */
+function realCard(row, occasion) {
+  const design = pictureOf(row, occasion);
+  return design ? { picture: { design: design.id, ...(design.credit ? {} : { note: holidayCards.listedCredit(design) }) } } : {};
+}
+
 /**
- * The public list's `sheet`: { groups, kinds, later, people, filler, other_cards }, by `timeZone` for the day and for whether a card can
- * be made now (`open`). One between its seasons keeps its place: its page says when it comes round.
+ * The public list's `sheet`: { groups, kinds, later, people, filler, other_cards, own_picture }, by `timeZone` for the day and for
+ * whether a card can be made now (`open`). One whose days are over has no stamp on the sheet; the search still knows it, and
+ * its page says when it's back. `photo`: a card can have its sender's own picture now.
  */
-function cardSheet(timeZone, now = new Date()) {
+function cardSheet(timeZone, now = new Date(), { photo = false } = {}) {
   const made = new Map(cardOccasions.occasions().map((occasion) => [occasion.kind, occasion]));
   const today = DateTime.fromJSDate(now, { zone: timeZone }).toISODate();
   const dated = (days) => (days ? { days: days.filter((day) => day >= today) } : {});
@@ -160,16 +179,18 @@ function cardSheet(timeZone, now = new Date()) {
     kinds: KINDS.filter(stampOf).map(({ says: _says, days, ...row }) => {
       const occasion = made.get(row.kind);
       const until = (occasion || holidayCards.SEASON).closes_on;
-      return { ...row, slug: occasion ? occasion.slug : 'christmas', ...dated(days),
+      const { picture: _picture, ...shown } = row;
+      return { ...shown, slug: occasion ? occasion.slug : 'christmas', ...realCard(row, occasion), ...dated(days),
         // The last day it can be sent, which may be after its own (a late Christmas card).
         ...(until && until >= today ? { until } : {}),
         open: occasion ? cardOccasions.sendingWindow(occasion, timeZone, now) === 'open' : holidayCards.seasonOpen(timeZone, now) };
     }),
-    later: KINDS.filter((row) => !stampOf(row)).map(({ kind, name, says, words, not, quiet }) => (
-      { kind, name, ...(says ? { says } : {}), words, ...(not ? { not } : {}), ...(quiet ? { quiet } : {}) })),
+    later: KINDS.filter((row) => !stampOf(row)).map(({ kind, name, says, words, not, quiet, mourns }) => (
+      { kind, name, ...(says ? { says } : {}), words, ...(not ? { not } : {}), ...(quiet ? { quiet } : {}), ...(mourns ? { mourns } : {}) })),
     people: PEOPLE,
     filler: FILLER,
     other_cards: OTHER_CARDS,
+    ...(photo && made.has(OWN_PICTURE.kind) ? { own_picture: OWN_PICTURE } : {}),
   };
 }
 

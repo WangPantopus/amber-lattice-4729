@@ -12,6 +12,7 @@ const { mapLot } = require('./held.cjs');
 const { condoBuildings } = require('./condos.cjs');
 const { placeRecords, placeNearby } = require('./address-places.cjs');
 const { zoneRecords } = require('./zip-zones.cjs');
+const { settleHomeLots } = require('./home-lots.cjs');
 const { log } = require('./log.cjs');
 
 // Some counties redo their layer only now and then. It says what a home is worth and last sold for while it's under two years old, and what was built, and on how much land, until it's four.
@@ -138,12 +139,13 @@ function homeRecord(said, today) {
  *                                                       `record` as row.area; a parcel drawn in several shapes has none
  *   before: async (work) => void                        Reads the county's other tables, which `record` joins
  *   finish: async (records, { work, today }) => void           What else the county needs, once every record is made
+ *   homeLots                                            A home on several lots has a parcel for each, all with its address: the least one is worth there, for home-lots.cjs to tell the home from its other lots
  *   notice                                              The line its license asks to be shown with every record
  *   slow                                                The county redoes its layer only now and then: slowly() says for how long its records stand
  *   stale_after_days, title, method, parcelShapes, facts: the fact each column gives, for the dictionary
  */
 function oneLayer(county) {
-  const { fips, state, name, publisher, dataset, source, dir = source, layer: at, columns, key, record, least, read = {}, place = false, zones = null, areas = null, pointOf, asOf: dated, before, finish, stale_after_days: stale = 450, slow = false, notice, title, method = 'county', parcelShapes, facts } = county;
+  const { fips, state, name, publisher, dataset, source, dir = source, layer: at, columns, key, record, least, read = {}, place = false, zones = null, areas = null, pointOf, asOf: dated, before, finish, stale_after_days: stale = 450, slow = false, homeLots = 0, notice, title, method = 'county', parcelShapes, facts } = county;
   async function* build({ work, today }) {
     const day = today.toISOString().slice(0, 10);
     // A layer that doesn't say when it changed is as of the day it's read.
@@ -191,6 +193,7 @@ function oneLayer(county) {
     if (place) placeRecords(records, ({ id }) => middles.get(id), { work, fips, state, name, listed: place === true ? null : await place(work) });
     if (typeof zones === 'function') placeNearby(records, ({ id }) => middles.get(id), { work, fips, state, name });
     if (zones) await zoneRecords(records, ({ id }) => middles.get(id), { name, ...(typeof zones === 'function' ? { zones: await zones() } : zones) });
+    if (homeLots) log(`${name}: ${settleHomeLots(records, homeLots)} homes told from the other lots at their address`);
     yield {
       fips, state, name, publisher, dataset, method, source, as_of: asOf > day ? day : asOf, stale_after_days: stands, ...(title ? { title } : {}), ...(notice ? { notice } : {}), records,
     };

@@ -60,6 +60,18 @@ const shareWords = (card: MadeCard) =>
 /** A new address as it's typed: up to five short lines (the server checks it again). */
 const ADDRESS_MAX = 240;
 
+/** The open envelope a card lies on while it's chosen. */
+export function LyingEnvelope({ table }: { table: TableCard }) {
+  return (
+    <div className={styles.envelope} aria-hidden="true">
+      {['env-flap-in.webp', 'env-inside.webp', 'env-pocket-shadow.webp', 'env-pocket.webp'].map((name, i) => (
+        // eslint-disable-next-line @next/next/no-img-element
+        <img key={name} src={`/holiday-cards/table/${envelopeArt(table)}${name}`} alt="" className={i === 0 ? styles.flapIn : undefined} />
+      ))}
+    </div>
+  );
+}
+
 export default function GuestCardMaker({ design, table, year, mailedOn, words, after, onPreview, begin = 0, occasion = null, beforeDay = false, own = null, ownWords = '', onDone, openers }: {
   design: PublicDesign;
   /** The card as the table draws it (its cloth, strip and envelope). */
@@ -275,14 +287,8 @@ export default function GuestCardMaker({ design, table, year, mailedOn, words, a
   return (
     <>
       <div ref={top} className={`${styles.lying} ${writing ? styles.writing : ''}`} data-testid="guestCard">
-        <div className={styles.envelope} aria-hidden="true">
-          {/* eslint-disable @next/next/no-img-element */}
-          {['env-flap-in.webp', 'env-inside.webp', 'env-pocket-shadow.webp', 'env-pocket.webp'].map((name, i) => (
-            <img key={name} src={`/holiday-cards/table/${envelopeArt(table)}${name}`} alt="" className={i === 0 ? styles.flapIn : undefined} />
-          ))}
-          {/* eslint-enable @next/next/no-img-element */}
-        </div>
-        <div className={styles.card}>
+        <LyingEnvelope table={table} />
+        <div className={styles.card} data-lands>
           <CardFlip
             showBack={writing && showBack}
             front={(
@@ -343,7 +349,7 @@ export default function GuestCardMaker({ design, table, year, mailedOn, words, a
             <div className={styles.names}>
               <label className={styles.composeField}>
                 <span className={styles.composeLabel}>To</span>
-                <input type="text" value={to} maxLength={NAME_MAX} autoComplete="off" placeholder="Mom" className={styles.composeInput}
+                <input type="text" value={to} maxLength={NAME_MAX} autoComplete="off" placeholder={day?.toWhom ?? 'Mom'} className={styles.composeInput}
                   onChange={(event) => { requestId.current = null; setTo(event.target.value); }} data-testid="guestCardTo" />
               </label>
               <label className={styles.composeField}>
@@ -500,9 +506,9 @@ async function forgetAll(): Promise<void> {
   if (yes) forgetMadeCards();
 }
 
-/** The cards made on this device, each with its link again. Nothing shows until there is one. */
-export function CardsMadeHere() {
-  const [cards, setCards] = useState<MadeCard[]>([]);
+/** The cards made on this device, each with its link again. Until there is one nothing shows, or `empty` on a page of their own. */
+export function CardsMadeHere({ empty }: { empty?: string }) {
+  const [cards, setCards] = useState<MadeCard[] | null>(null);
   const [copied, setCopied] = useState<string | null>(null);
   const [all, setAll] = useState(false);
   useEffect(() => {
@@ -510,7 +516,7 @@ export function CardsMadeHere() {
     read();
     return onMadeCardsChange(read);
   }, []);
-  if (!cards.length) return null;
+  if (!cards?.length) return cards && empty ? <p className={styles.small}>{empty}</p> : null;
   const pass = async (card: MadeCard) => {
     const how = await handOn(card.link, shareWords(card));
     if (how !== 'shared' && how !== 'copied') return;
