@@ -15,7 +15,7 @@
 //   Wabash (Mount Carmel), Cumberland (Toledo, Neoga), Jasper (Newton), Hamilton (McLeansboro), Schuyler (Rushville), Edwards (Albion) and Brown (Mount Sterling): each county's own parcels, as its public map draws
 //     them, only disclaimers (read December 23, 2026), with class, assessed values (not Edwards) and, in Jasper and Schuyler, some last sales
 //   Christian (Taylorville, Pana): the county's own parcels, licensed "Public", with class and assessed values (read December 23, 2026)
-//   Henry (Kewanee, Geneseo), Jefferson (Mount Vernon), Clinton (Carlyle, Breese), Fayette (Vandalia), White (Carmi), Washington (Nashville) and Clay (Flora): the parcels each county's official public map
+//   Henry (Kewanee, Geneseo), Jefferson (Mount Vernon), Clinton (Carlyle, Breese), Fayette (Vandalia), White (Carmi), Washington (Nashville), Clay (Flora) and De Witt (Clinton): the parcels each county's official public map
 //     draws, "as is" (read December 23, 2026), with class and assessed values. Washington's sales have no dates. Some carry columns for exemptions and senior freezes, which are never asked for, nor Henry's
 //     Address, which is where owners get mail
 //   McDonough (Macomb) and Hancock (Carthage): the counties' parcels as Western Illinois University's GIS Center keeps them for the counties' public maps, "for reference purposes only" (read December 23, 2026)
@@ -235,7 +235,7 @@ module.exports = severalLayers('il-counties', [
   county('17009', 'Brown', 'services1.arcgis.com/aHxsJXn8GAlRIIIg/arcgis/rest/services/Parcels/FeatureServer/2', {
     read: { where: "class <> '0021'" }, code: 'class', land: ['non_farm_land', 'farm_land'], building: ['non_farm_building', 'farm_building'], least: 2300, number: 'parcel_number', line: 'site_address', ...townIn('site_csz'), acres: 'gross_acres', areas: '3436', zones: () => censusZones('623', '626'),
   }),
-  // Seven counties whose official public map a company, Sidwell, hosts "on behalf of" each: the layer that map draws. Farmland with nothing on it carries its farm's address, so it isn't read.
+  // Eight counties whose official public map a company, Sidwell, hosts "on behalf of" each: the layer that map draws. Farmland with nothing on it carries its farm's address, so it isn't read.
   county('17073', 'Henry', `${HOSTED}/Parcel_Henry/FeatureServer/0`, {
     read: { where: 'use_code <> 21' }, code: 'use_code', land: ['non_ag_land', 'ag_land'], building: ['non_ag_impr', 'ag_impr'], valueYear: 'parcel_year', least: 20100, number: 'parcel_number', line: 'location_addr', acres: 'gross_acres', areas: '3436', zones: () => censusZones('614', '612', '613'),
   }),
@@ -259,5 +259,9 @@ module.exports = severalLayers('il-counties', [
   county('17025', 'Clay', `${HOSTED}/Alldata_Clay/FeatureServer/0`, {
     read: { where: 'TSC_Property_Class <> 21' }, code: 'TSC_Property_Class', land: ['TSC_BOR_Non_Farm_Land', 'TSC_BOR_Farm_Land'], building: ['TSC_BOR_Non_Farm_Improvement', 'TSC_BOR_Farm_Improvement'], least: 6100, number: 'GIS_Parcel_Number', line: 'TSC_Site_Address', ...townIn('site_csz'), acres: 'TSC_Acreage',
     areas: '3436', zones: () => censusZones('628', '624'),
+  }),
+  // Its four values have only numbers for names: by class, the first two are land (homes', then farms'), the last two what's built on each.
+  county('17039', 'De Witt', `${HOSTED}/Parcel_DeWittIL/FeatureServer/0`, {
+    read: { oid: 'ObjectId', where: 'UseCode <> 21' }, code: 'UseCode', land: ['ValuationSlot1', 'ValuationSlot2'], building: ['ValuationSlot3', 'ValuationSlot4'], least: 6200, number: 'ParcelNumber', ...wholeAddress('SiteAddress', 'IL'), acres: 'Acreage2', areas: '3436', zones: () => censusZones('617', '625', '618'),
   }),
 ]);
