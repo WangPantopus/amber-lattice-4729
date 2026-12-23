@@ -1254,6 +1254,9 @@ extension RootTabView {
         case .card:
             // Every occasion on one sheet; Back from it is the tab it was asked on.
             model.openLink("pantopus://cards")
+        case .task:
+            // The composer over the task list, as a `/gigs/new` link opens it.
+            DeepLinkRouter.shared.handle(path: "/gigs/new")
         case .help:
             if DispatchFlags.shared.isOn {
                 model.askingForHelp = true
