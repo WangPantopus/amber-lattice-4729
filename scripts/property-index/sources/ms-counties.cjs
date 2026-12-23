@@ -6,7 +6,7 @@
 // their own, Attala and Amite, whose viewers have the user hold the county harmless, and those where few homes have a number (Neshoba, Montgomery, Walthall, Wilkinson, Franklin, Kemper, Issaquena).
 
 const { severalLayers } = require('../lib/one-layer.cjs');
-const { mapped } = require('../lib/mapped-layer.cjs');
+const { mapped, wholeAddress } = require('../lib/mapped-layer.cjs');
 const { censusZones } = require('../lib/zip-zones.cjs');
 const { positive } = require('../lib/values.cjs');
 
@@ -54,4 +54,12 @@ module.exports = severalLayers('ms-counties', [
   county('28053', 'Humphreys', 'services3.arcgis.com/DSeZO4zhaw3BGjZq/arcgis/rest/services/Humphreys_Service/FeatureServer/5', 2500),
   county('28125', 'Sharkey', 'services5.arcgis.com/D4rm687CfEvaamk9/arcgis/rest/services/SHARKEY_service/FeatureServer/11', 1500),
   county('28027', 'Coahoma', 'services3.arcgis.com/5G7jKR52EkSIM2EV/arcgis/rest/services/Coahoma_Service/FeatureServer/2', 7500),
+  county('28065', 'Jefferson Davis', 'services7.arcgis.com/Euxf7UkZe3D6QZAr/arcgis/rest/services/JEFFERSON_DAVIS_MAP_WFL1/FeatureServer/7', 3500, { number: 'PARCEL_ID_1' }),
+  county('28021', 'Claiborne', 'services2.arcgis.com/yORpI2ZlUXsQxdVi/arcgis/rest/services/PARCELS_2025_PublicView/FeatureServer/0', 2200, {
+    number: 'parcel_number', line: ['STREET_NUMBER', 'STREET_NAME'], market: 'TRUE_TOTAL_VALUE', land: undefined, building: undefined, acres: undefined,
+  }),
+  // Its address ends with the town. No values.
+  county('28025', 'Clay', 'services2.arcgis.com/kQPfxbSKhIDcSFXL/arcgis/rest/services/ClayCountyParcel/FeatureServer/6', 5500, {
+    ...wholeAddress('PHYSICAL_ADDRESS', 'MS', ['WEST POINT', 'PRAIRIE', 'WOODLAND', 'MANTEE', 'CEDAR BLUFF', 'PHEBA', 'MONTPELIER', 'MABEN']), market: undefined, land: undefined, building: undefined, drawnAcres: 'GIS_ACRES', drawnSqft: undefined,
+  }),
 ]);

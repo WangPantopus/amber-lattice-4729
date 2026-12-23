@@ -21,12 +21,15 @@ const LAYER = 'https://maps.cityofmadison.com/arcgis/rest/services/Public/OPEN_D
 const COLUMNS = ['Parcel', 'Address', 'PropertyClass', 'PropertyUse', 'HomeStyle', 'YearBuilt', 'Bedrooms', 'FullBaths', 'HalfBaths', 'TotalLivingArea', 'Basement', 'FinishedBasement', 'ExteriorWall1', 'Fireplaces', 'CentralAir', 'CurrentLand', 'CurrentImpr', 'CurrentTotal', 'TotalTaxes', 'LotSize', 'Zoning1', 'FirstFloor', 'SecondFloor', 'MoreThanOneBuild', 'AreaName'];
 const WALLS = { 'Aluminum/Vinyl': 'Aluminum or vinyl', Wood: 'Wood', Brick: 'Brick', Stucco: 'Stucco', Composition: 'Composition', 'Cement/Smart': 'Cement board', 'Masonry Facing': 'Masonry facing', Stone: 'Stone', Vinyl: 'Vinyl', 'Smart Board': 'Smart board', 'Cement board': 'Cement board' };
 
-function useOf(use, style, hasUnit) {
+function useOf(use, style, hasUnit, bedrooms) {
   const [u, s] = [String(use ?? '').trim(), String(style ?? '').trim()];
   if (u === 'Single family') return /Townhouse/.test(s) ? ['property', 'townhouse'] : ['property', 'house'];
   if (u === 'Condominium' || u === 'Condominium -other') return hasUnit ? ['unit', 'condo'] : ['property', 'townhouse'];
   if (u === '2 Unit' || u === '3 Unit') return ['building', 'multi_unit'];
-  if (u === 'Apartments' || u === 'Apartment & store') return ['building', 'apartment'];
+  // On their own, over a store, a tavern or an office, or in a condominium ("Condominium -apt").
+  if (/\b(apartments?|apts?)\b/i.test(u)) return ['building', 'apartment'];
+  // Bedrooms in a building with a value, or a shop with a house: a home, of a kind the use doesn't say.
+  if (bedrooms || u === 'Shop & house') return [hasUnit ? 'unit' : 'property', null];
   if (u === 'Vacant') return ['parcel', null];
   return ['other', null];
 }
@@ -36,7 +39,7 @@ function fromRow(row) {
   const address = line ? parse(line) : null;
   const parcel = word(row.Parcel);
   if (!address || !parcel) return null;
-  const [kind, homeType] = useOf(row.PropertyUse, row.HomeStyle, address.unit);
+  const [kind, homeType] = useOf(row.PropertyUse, row.HomeStyle, address.unit, positive(row.CurrentImpr) && positive(row.Bedrooms));
   const facts = { parcel_number: parcel, county: COUNTY, fips: FIPS };
   const home = kind === 'property' || kind === 'unit';
   put(facts, 'address_on_record', line);

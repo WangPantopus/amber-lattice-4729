@@ -113,6 +113,11 @@ extension BusinessMapModel {
         return BusinessMapWords.distance(meters: meters) + (origin.home ? " from home" : " away")
     }
 
+    /// The middle of what is seen of the map while it shows a region; nil when it shows a good part of the country.
+    var regionCenter: CLLocationCoordinate2D? {
+        openRegion.flatMap { $0.span.latitudeDelta < 4 ? $0.center : nil }
+    }
+
     // MARK: - What is drawn
 
     /// Leaflet's zoom for the area shown (the scale the server speaks): 0 is the world in 256 points.

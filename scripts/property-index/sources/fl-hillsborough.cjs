@@ -32,7 +32,7 @@ const MUNICIPALITIES = { U: 'Unincorporated Hillsborough County', A: 'Tampa', P:
 const NOT_A_DEED_OF_SALE = new Set(['QC', 'QD', 'QV', 'QS']);
 const NOT_THIS_SALE = new Set(['11', '13', '16', '34', '43', '98']);
 
-function useOf(code, hasUnit) {
+function useOf(code, hasUnit, bedrooms) {
   const c = String(code ?? '').trim();
   if (c === '0100') return hasUnit ? ['unit', 'condo'] : ['property', 'house'];
   if (c === '0106') return hasUnit ? ['unit', 'condo'] : ['property', 'townhouse'];
@@ -43,7 +43,8 @@ function useOf(code, hasUnit) {
   if (c.startsWith('08')) return ['building', 'multi_unit'];
   if (c.startsWith('03')) return ['building', 'apartment'];
   if (c.startsWith('00')) return ['parcel', null];
-  return ['other', null];
+  // Bedrooms on a farm, over a shop or in another use, but not a hotel's (39), a hospital's (73) or a care home's (74, 78): a home, of a kind the use doesn't say.
+  return bedrooms && (hasUnit || !/^(?:39|73|74|78)/.test(c)) ? [hasUnit ? 'unit' : 'property', null] : ['other', null];
 }
 
 const inRange = (value, most) => {
@@ -55,7 +56,7 @@ function fromRow(row, files) {
   const address = streetParts({ number: row.str_num, pre: row.str_pfx, name: row.str, suffix: row.str_sfx, unit: realUnit(row.str_unit) });
   const parcel = word(row.FOLIO);
   if (!address || !parcel) return null;
-  const [kind, homeType] = useOf(row.DOR_CODE, address.unit);
+  const [kind, homeType] = useOf(row.DOR_CODE, address.unit, positive(row.tBEDS));
   const facts = { parcel_number: parcel, county: COUNTY, fips: FIPS };
   const home = kind === 'property' || kind === 'unit';
   put(facts, 'address_on_record', onRecord(word(row.SITE_ADDR), row.str_unit));

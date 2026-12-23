@@ -33,7 +33,10 @@ function useOf(row, unit) {
   if (code === 180 || code === 181 || code === 182) return ['property', 'mobile_home'];
   if (code === 120) return ['building', 'multi_unit'];
   if (code === 130 || code === 150) return ['building', 'apartment'];
-  if (code >= 800 && code < 1000 && code !== 970) return ['parcel', null];
+  // A farm, a woodlot or a shop whose card has bedrooms, or a farm's or woodlot's with a living area, has a home on it, unless its building has no value: one since torn down.
+  const land = code >= 800 && code < 1000 && code !== 970;
+  if (positive(row.BuildingValue) && (positive(row.NoOfBedrooms) || (land && positive(row.LivingArea)))) return unit ? ['unit', null] : ['property', /\bWIDE$|^PARK MODEL/.test(words) ? 'mobile_home' : null];
+  if (land) return ['parcel', null];
   return ['other', null];
 }
 

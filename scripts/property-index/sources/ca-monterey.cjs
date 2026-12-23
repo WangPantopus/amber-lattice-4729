@@ -22,13 +22,15 @@ const POINTS = 'https://maps.co.monterey.ca.us/server/rest/services/Locations/Ad
 const SHAPES = 'https://services2.arcgis.com/nOGTdfb4kF4dZljH/arcgis/rest/services/Parcels/FeatureServer/0';
 const BUILDING_COLUMNS = ['ASMTNUM', 'YEAR_BUILT', 'EFF_YEAR', 'BLDG_SQFT', 'NUM_BDRM', 'NUM_BATH_F', 'NUM_BATH_H', 'LAND_SQFT', 'ACRES', 'BLDNG_TYPE', 'LAND_USE'];
 
-// The county's own words for a building. A single-family lot's (1C) unnamed building with bedrooms is a home too.
-function kindOf(type, use) {
+// The county's own words for a building. Those of a single-family lot (1C) and of a condominium (2G) are often left unnamed.
+function kindOf(type, use, bedrooms) {
   if (type === 'Single Family Residence' || (!type && /^1C/.test(use))) return ['property', 'house'];
-  if (type === 'Condo SFR') return ['unit', 'condo'];
+  if (type === 'Condo SFR' || (!type && /^2G/.test(use))) return ['unit', 'condo'];
   if (type === 'Mobile Home SFR' || type === 'MH') return ['property', 'mobile_home'];
   if (/^(?:Duplex|Triplex|Fourplex)$/.test(type)) return ['building', 'multi_unit'];
-  return /^Multi-Res/.test(type) ? ['building', 'apartment'] : ['other', null];
+  if (/^Multi-Res/.test(type)) return ['building', 'apartment'];
+  // Any other building with bedrooms is a home whose kind isn't said.
+  return bedrooms > 0 ? ['property', null] : ['other', null];
 }
 const WORDS = { house: 'Single-family home', condo: 'Condominium', townhouse: 'Condominium', mobile_home: 'Manufactured home', multi_unit: 'Two to four homes', apartment: 'Apartments' };
 
@@ -51,17 +53,19 @@ async function* build({ work, today }) {
   for await (const row of table('addresses', 'PARCEL_SITUS_ADDRESS', ['APN', 'ASMTNUM', 'SITUS_ST_NUM', 'SITUS_ST_DIRX', 'STREET', 'SITUS_ST_TYPE', 'SITUS_APT', 'SITUS_CITY', 'SITUS_ZIP'])) {
     total += 1;
     if (records.has(row.ASMTNUM)) continue;
-    const here = (buildings.get(row.ASMTNUM) || []).map((building) => ({ ...building, kind: kindOf(word(building.BLDNG_TYPE) || '', word(building.LAND_USE) || '') }));
-    const homes = here.filter(({ kind }) => kind[1]);
+    const here = (buildings.get(row.ASMTNUM) || []).map((building) => ({ ...building, kind: kindOf(word(building.BLDNG_TYPE) || '', word(building.LAND_USE) || '', building.NUM_BDRM) }));
+    const named = here.filter(({ kind }) => kind[1]);
+    const homes = named.length ? named : here.filter(({ kind }) => kind[0] === 'property');
     // Where a parcel has several homes, which one the address means isn't said.
     const [home] = homes.length === 1 ? homes : [];
-    const kind = homes[0]?.kind || (here.length ? ['other', null] : ['parcel', null]);
     const value = values.get(row.ASMTNUM) || {};
     const [land, building] = [positive(value.LAND_VAL), (positive(value.STRUCT_VALUE) || 0) + (positive(value.MFG_HOME_VAL) || 0) || null];
-    if (kind[0] === 'parcel' && building) kind.splice(0, 2, 'other', null);
+    // One account in six with a building value has no row in the table of buildings: a manufactured home has a value of its own, and what the others are isn't said.
+    const unlisted = positive(value.MFG_HOME_VAL) ? ['property', 'mobile_home'] : [building ? 'property' : 'parcel', null];
+    const kind = homes[0]?.kind || (here.length ? ['other', null] : unlisted);
     const made = homeRecord({
       fips: FIPS, county: COUNTY, number: row.ASMTNUM, line: [row.SITUS_ST_NUM, row.SITUS_ST_DIRX, row.STREET, row.SITUS_ST_TYPE].map(word).filter(Boolean).join(' '), unit: row.SITUS_APT, city: row.SITUS_CITY, zip: row.SITUS_ZIP,
-      kind: (unit) => (kind[1] === 'condo' && !unit ? ['property', 'townhouse'] : kind), words: WORDS[kind[1]] || (kind[0] === 'parcel' ? 'Vacant land' : null), code: here[0]?.LAND_USE,
+      kind: (unit) => (kind[1] === 'condo' && !unit ? ['property', 'townhouse'] : unit && kind[0] === 'property' && !kind[1] ? ['unit', null] : kind), words: WORDS[kind[1]] || (kind[0] === 'parcel' ? 'Vacant land' : null), code: here[0]?.LAND_USE,
       year: home?.YEAR_BUILT, effective: home?.EFF_YEAR, sqft: home?.BLDG_SQFT, beds: home?.NUM_BDRM, full: home?.NUM_BATH_F, half: home?.NUM_BATH_H,
       assessed: (land || 0) + (building || 0), land, building, acres: here[0]?.ACRES, sqftLot: here[0]?.LAND_SQFT, drawnSqft: drawn.get(row.APN), shared: kind[1] === 'condo',
     }, day);

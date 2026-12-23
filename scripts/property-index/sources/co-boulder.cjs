@@ -33,7 +33,7 @@ const SALE_COLUMNS = ['strap', 'deedNum', 'Tdate', 'deed_type', 'price'];
 
 // Colorado's building class codes, as the manual's land class note reads them: 12xx residential, 92x0 an exempt owner's
 // residence, 4277 and 1277 a farm or ranch residence.
-function useOf(building, land, unit) {
+function useOf(building, land, unit, worth) {
   const code = String(building?.bldgClass || '');
   const design = String(building?.designCodeDscr || '').toUpperCase();
   if (code === '1230') return unit ? ['unit', 'condo'] : ['property', 'townhouse'];
@@ -45,7 +45,11 @@ function useOf(building, land, unit) {
     if (unit) return ['unit', 'condo'];
     return /TWNHM|TOWNHOUSE|PAIRED|PATIO/.test(design) ? ['property', 'townhouse'] : ['property', 'house'];
   }
-  if (building?.finished) return ['other', null];
+  // An exempt owner's apartments and condominiums have classes of their own (9237, 9249): the design names them.
+  if (building?.finished && / APTS$/.test(design)) return ['building', 'apartment'];
+  if (building?.finished && / CONDO$/.test(design)) return unit ? ['unit', 'condo'] : ['property', 'townhouse'];
+  // Bedrooms in another finished building with a value (a flat over a shop, a church's house): a home, of a kind its class doesn't say.
+  if (building?.finished) return worth && positive(building.nbrBedRoom) ? [unit ? 'unit' : 'property', null] : ['other', null];
   return /^0/.test(String(land?.landClass || '')) ? ['parcel', null] : ['other', null];
 }
 
@@ -85,7 +89,7 @@ function fromRow(row, { building, land, value, sale }) {
   const address = streetParts({ number: row.str_num, pre: word(row.str_pfx) || '', name: word(row.str) || '', suffix: word(row.str_sfx) || '', unit });
   const account = word(row.strap);
   if (!address || !account) return null;
-  const [kind, homeType] = useOf(building, land, address.unit);
+  const [kind, homeType] = useOf(building, land, address.unit, positive(value?.totalActualVal) > (positive(value?.LandAcutalVal) || 0));
   const facts = { parcel_number: word(row.folio) || account, county: COUNTY, fips: FIPS };
   const home = kind === 'property' || kind === 'unit';
   put(facts, 'address_on_record', onRecord([row.str_num, row.str_pfx, row.str, row.str_sfx].map(word).filter(Boolean).join(' '), unit));

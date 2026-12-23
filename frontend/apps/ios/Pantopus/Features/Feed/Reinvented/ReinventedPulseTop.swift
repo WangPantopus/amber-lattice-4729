@@ -22,6 +22,8 @@ struct ReinventedPulseTopLine: View {
     var onClearPlace: () -> Void = {}
     /// The line is narrow (a 402 pt iPhone): Map | Atlas draw as icons so the town keeps its name (lead, BRIEF 9).
     @State private var compactSwitch = false
+    /// At the accessibility sizes they are icons on every phone: the two words alone left the rest of the line no room.
+    @Environment(\.dynamicTypeSize) private var textSize
 
     /// The place searched in the lens, while Around me shows it.
     private var searched: ReinventedSearchedPlace.Place? {
@@ -58,6 +60,9 @@ struct ReinventedPulseTopLine: View {
         }
         .frame(height: 44)
         .padding(.horizontal, Spacing.s3)
+        // As wide as the screen gives it, whatever stands in it: a line wider than the phone took the list along, off the right
+        // edge, and was then wide enough for the words that made it wider still.
+        .frame(minWidth: 0, maxWidth: .infinity, alignment: .leading)
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { compactSwitch = $0 < 420 }
         .contentShape(Rectangle())
         .gesture(pullDown)
@@ -143,7 +148,7 @@ struct ReinventedPulseTopLine: View {
     private func switchButton(_ title: String, icon: PantopusIcon, on: Bool, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             Group {
-                if compactSwitch {
+                if compactSwitch || textSize.isAccessibilitySize {
                     Icon(icon, size: 16, strokeWidth: 2.2, color: on ? Color.white : Theme.Color.appText)
                 } else {
                     Text(title)

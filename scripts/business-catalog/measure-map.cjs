@@ -15,6 +15,9 @@
 'use strict';
 
 process.env.LOG_LEVEL = process.env.LOG_LEVEL || 'warn';
+// Loaded with the OpenStreetMap shops, and asked for nothing here: the corrections are the empty ones below.
+process.env.SUPABASE_URL = process.env.SUPABASE_URL || 'http://127.0.0.1:9';
+process.env.SUPABASE_SERVICE_ROLE_KEY = process.env.SUPABASE_SERVICE_ROLE_KEY || 'unused';
 const catalog = require('../../backend/services/businessCatalog');
 const { listingsForMap } = require('../../backend/services/businessMap/map');
 
@@ -101,6 +104,8 @@ async function runConcurrentLoad({ views, concurrency, durationSec, enforceSlo }
         if (err.message?.includes('not answered in time')) timeouts += 1;
         else errors += 1;
       }
+      // An answer from memory would otherwise keep the ones that wait for a reading thread or a file waiting to the end.
+      await new Promise(setImmediate);
     }
   });
   await Promise.all(workers);

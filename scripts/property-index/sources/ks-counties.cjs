@@ -6,13 +6,18 @@
 //   Franklin (Ottawa): the county's parcels, whose lots are measured on the map
 //   Cowley (Winfield, Arkansas City): the county's parcels on the City of Arkansas City's account, with year built and value
 //   Atchison: the county's parcels, with values
+//   McPherson (McPherson, Lindsborg): the county's parcels
+//   Leavenworth (Leavenworth, Lansing, Basehor): the county's parcels, with value. The county also sells its layers, with no words on their use
+//   Jefferson (Oskaloosa, Valley Falls): the county's parcels with the Appraiser's facts: year built, size, bedrooms, baths and value
+//   Sumner (Wellington): the county's homes of June 2023, with year built, bedrooms and baths
 //   Butler (El Dorado, Andover, Augusta) and Dickinson (Abilene): the counties' parcels, any lawful use, with credit on the data sources page
-// None of them limits use, on the layer or on the county's own pages. No bedrooms or baths.
+// None of them limits use, on the layer or on the county's own pages. No bedrooms or baths but in Jefferson and Sumner.
 
 const { severalLayers } = require('../lib/one-layer.cjs');
 const { mapped, wholeAddress } = require('../lib/mapped-layer.cjs');
 const { censusZones } = require('../lib/zip-zones.cjs');
 const { kindInWords } = require('../lib/state-classes.cjs');
+const { word } = require('../lib/values.cjs');
 
 /** Kansas's property classes, by their letter: R residential, V a vacant lot, F a farmstead home, M a manufactured home on someone else's land, A farmland. */
 const byLetter = (column) => ({ columns: [column], of: (row, unit) => {
@@ -80,5 +85,29 @@ module.exports = severalLayers('ks-counties', [
     fips: '20005', state: 'KS', name: 'Atchison County', publisher: 'Atchison County', dataset: 'parcels',
     layer: 'https://services3.arcgis.com/gP4crPvPyCTHFhOo/arcgis/rest/services/AT24_Parcel/FeatureServer/0', read: { oid: 'FID' }, zones: () => censusZones('660', '664', '665'), least: 6500,
     number: 'PropertyNu', ...wholeAddress('SitusAddre', 'KS'), market: 'RP_AprTot', land: 'RP_AprLand', building: 'RP_AprBldg', drawnSqft: 'SqFt', kind: byLetter('fpropclass'),
+  }),
+  mapped({
+    fips: '20113', state: 'KS', name: 'McPherson County', publisher: 'McPherson County', dataset: 'parcels',
+    layer: 'https://services8.arcgis.com/5ehLV5DLlzhyV3k5/arcgis/rest/services/Ownership_Online_Map/FeatureServer/1', read: { oid: 'FID' }, zones: () => censusZones('674', '671', '675'), least: 9000,
+    number: 'ParcelNum', ...wholeAddress('PropAddres', 'KS'), acres: 'Acres', drawnAcres: 'Area_Acres', kind: byLetter('PropertyTy'), words: { columns: ['Property_1'], of: (row) => (/^(?:Residential|Agricultural|Farm|Commercial|Vacant)/.test(row.Property_1 || '') ? row.Property_1 : null) },
+  }),
+  mapped({
+    fips: '20103', state: 'KS', name: 'Leavenworth County', publisher: 'Leavenworth County', dataset: 'parcels',
+    layer: 'https://services9.arcgis.com/YvdlPN5z971EmeG3/arcgis/rest/services/Parcel_Boundaries/FeatureServer/0', zones: () => censusZones('660', '661'), least: 24000,
+    number: 'PID', ...wholeAddress('SiteAddr', 'KS'), market: 'RP_AprTot', drawnAcres: 'ACRES',
+    // What it's used for, in the words of the American Planning Association's functions.
+    kind: { columns: ['LBCS'], of: (row, unit) => (/farm|agri/i.test(row.LBCS || '') ? ['property', null] : word(row.LBCS) ? kindInWords(row.LBCS, unit) : ['property', null]) },
+  }),
+  mapped({
+    fips: '20087', state: 'KS', name: 'Jefferson County', publisher: 'Jefferson County', dataset: 'parcels',
+    layer: 'https://services1.arcgis.com/tpr1e2h7Rmn9C5oc/arcgis/rest/services/AGOL_JFKSBaseMapLayers/FeatureServer/3', zones: () => censusZones('660', '665', '664'), least: 7000,
+    number: 'PID', ...wholeAddress('PropertyAddress', 'KS'), market: 'RP_AprTot', land: 'RP_AprLand', building: 'RP_AprBldg', acres: 'Acres_1', drawnAcres: 'ACRES', year: 'fyrblt', sqft: 'ftla', beds: 'frmbed', full: 'fbathfull', half: 'fbathhalf',
+    kind: { columns: ['PropertyTypeCode', 'frmbed', 'RP_AprBldg'], of: (row, unit) => (Number(row.frmbed) > 0 || (row.PropertyTypeCode === 'A' && Number(row.RP_AprBldg) >= 20000) ? ['property', null] : byLetter('PropertyTypeCode').of(row, unit)) },
+  }),
+  mapped({
+    fips: '20191', state: 'KS', name: 'Sumner County', publisher: 'Sumner County', dataset: 'homes of June 2023',
+    layer: 'https://services6.arcgis.com/1T9VnnU2vFIMRmpS/arcgis/rest/services/Parcels_ResNoMulti/FeatureServer/0', zones: () => censusZones('671', '670', '672'), least: 6500, slow: true,
+    number: 'PID', ...wholeAddress('PropAddr', 'KS'), drawnAcres: 'GIS_Acres', year: 'YearBuilt', beds: 'Bedrooms', full: 'FullBaths', half: 'HalfBaths', stories: { columns: ['MSStyle'], of: (row) => ({ '1 Story': 1, '1 1/2 Story Finished': 1.5, '1 1/2 Story Unfinished': 1.5, '2 Story': 2 }[row.MSStyle] || null) },
+    kind: { columns: ['ArchStyle'], of: () => ['property', null] },
   }),
 ]);

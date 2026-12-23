@@ -21,7 +21,7 @@ const CRANSTON = 'https://arcgisserver.cranstonri.org/arcgis/rest/services/Parce
 const FACTS = ['ParcAddress', 'MuniUseCode', 'MuniUseCodeDesc', 'YearBuilt', 'LivingArea', 'NumBathrooms', 'NumHalfBaths', 'NumFloors', 'NumBldgs', 'AreaSF', 'UnitNum'];
 
 // Providence's use codes: 01 a house, 02 two to five homes, 03 apartments, 04 homes with a shop, 13 residential land, 14 business land, 23 a condominium, 24 a business one.
-const PROVIDENCE_USES = { '01': ['property', 'house'], '02': ['building', 'multi_unit'], '03': ['building', 'apartment'], 13: ['parcel', null], 14: ['parcel', null], 12: ['parcel', null], 23: ['unit', 'condo'] };
+const PROVIDENCE_USES = { '01': ['property', 'house'], '02': ['building', 'multi_unit'], '03': ['building', 'apartment'], '04': ['building', null], 13: ['parcel', null], 14: ['parcel', null], 12: ['parcel', null], 23: ['unit', 'condo'] };
 /** Cranston's words for a use: "SINGLE FAM MDL01", "RES CONDO MDL05". */
 function cranstonUse(use) {
   if (/^SINGLE /.test(use)) return ['property', 'house'];

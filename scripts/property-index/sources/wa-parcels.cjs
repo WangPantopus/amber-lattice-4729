@@ -35,6 +35,9 @@ const USES = {
   11: ['property', 'house', 'Single-family residence'], 12: ['building', 'multi_unit', 'Two to four units'], 13: ['building', 'apartment', 'Five or more units'],
   14: ['unit', 'condo', 'Residential condominium'], 18: ['property', null, 'Other residential'], 19: ['property', 'house', 'Vacation home or cabin'], 91: ['parcel', null, 'Undeveloped land'],
 };
+// 81 and 83 farms, 88, 92 and 95 forest, 94 open space, 91 and 99 undeveloped: many have a house, and none of these codes says so. With a building worth $20,000 or more,
+// what stands there isn't said.
+const OPEN_LAND = { 81: 'Farmland', 83: 'Farmland', 88: 'Forest land', 91: null, 92: 'Forest land', 94: 'Open space', 95: 'Forest land', 99: null };
 
 // Chelan's and Asotin's situs is the whole mailing line, "<street> <town>, WA <ZIP>", and the reader stops at the comma, so
 // the town read as the street's last word and nobody typing their street found their home. The town has its own column: it
@@ -53,15 +56,15 @@ function fromRow(row, fips, county) {
   const parcel = word(row.PARCEL_ID_NR) || word(row.ORIG_PARCEL_ID);
   if (!parsed || !parcel) return null;
   const code = Number(String(row.LANDUSE_CD ?? '').trim().slice(0, 2));
-  let [kind, homeType, useWord] = USES[code] || ['other', null, null];
+  const [land, building] = [positive(row.VALUE_LAND), positive(row.VALUE_BLDG)];
+  let [kind, homeType, useWord] = USES[code] || ['other', null, OPEN_LAND[code]];
+  if (code in OPEN_LAND && building >= 20000) [kind, useWord] = ['property', OPEN_LAND[code]];
   // A unit number on a single-family code is a condominium's unit, owned on its own.
-  if (parsed.unit && kind === 'property') [kind, homeType] = ['unit', 'condo'];
+  if (parsed.unit && kind === 'property' && !(code in OPEN_LAND)) [kind, homeType] = ['unit', 'condo'];
   const facts = { parcel_number: parcel, county, fips };
   put(facts, 'address_on_record', onRecord(row.SITUS_ADDRESS, unit));
   put(facts, 'land_use', useWord);
   put(facts, 'county_use_code', word(row.LANDUSE_CD));
-  const land = positive(row.VALUE_LAND);
-  const building = positive(row.VALUE_BLDG);
   if (land || building) facts.market_value = (land || 0) + (building || 0);
   put(facts, 'market_land_value', land);
   put(facts, 'market_building_value', building);

@@ -34,6 +34,8 @@ struct ReinventedPulseList: View {
     var plansHere = 0
     /// "Back to where I am" (2026-12-04): the full list kept a part of the map away from the person's own place.
     var onBackToOwnPlace: (() -> Void)?
+    /// "See what's near me" found where they are, and the map is about to fly there.
+    var onNearMe: () -> Void = {}
     /// Tapping a citation chip on the grounded Ask-the-Map answer card.
     var onAskCitation: ((PulseAskCitation) -> Void)?
     /// 1-tap recovery when Ask-the-Map found matches in All time.
@@ -137,7 +139,7 @@ struct ReinventedPulseList: View {
     @ViewBuilder private var aboveRows: some View {
         // "See what's near me" (2026-11-30): no Home and no location shared yet; the location is asked on a tap.
         if let nearMeMap, ReinventedNearMeChip.offered(reach: model.reach, searched: nearMeMap.searched.place) {
-            ReinventedNearMeChip(map: nearMeMap).padding(.horizontal, Spacing.s3)
+            ReinventedNearMeChip(map: nearMeMap, onFound: onNearMe).padding(.horizontal, Spacing.s3)
         }
         // The place searched in the lens, at the top of its list (2026-11-29).
         if model.reach == "around", let place = nearMeMap?.searched.place {

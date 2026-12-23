@@ -20,15 +20,17 @@ const SALES = `${SERVICE}/8`;
 const ACCOUNT_COLUMNS = ['TaxLot', 'Address', 'House_Number', 'Direction', 'Street_Name', 'Street_Type', 'Unit_Number', 'City', 'Zip', 'Subdivision'];
 const BUILDING_COLUMNS = ['Taxlot', 'Land_Size_Acres', 'Year_Appr', 'Property_Class', 'Stat_Class_1', 'Stat_Class_Desc_1', 'Total_Sqft_1', 'Year_Built_1', 'Garage_Sqft_1', 'Bedrooms', 'Bathrooms'];
 
-function useOf(propertyClass, words, hasUnit) {
+function useOf(propertyClass, words, hasUnit, bedrooms) {
   const [c, w] = [String(propertyClass ?? ''), String(words ?? '').toUpperCase()];
   if (/MANUF|MOBILE/.test(w)) return ['property', 'mobile_home'];
   if (/CONDO/.test(w)) return hasUnit ? ['unit', 'condo'] : ['property', 'townhouse'];
   if (/TOWN/.test(w)) return ['property', 'townhouse'];
   if (/DUPLEX|TRIPLEX|FOURPLEX|MULTI/.test(w)) return ['building', 'multi_unit'];
-  if (/^7/.test(c)) return ['building', 'apartment'];
+  if (/^7/.test(c) || /^DWELLINGS - APARTMENT|^\d+ - \d+ UNITS/.test(w)) return ['building', 'apartment'];
   if (/WIDE/.test(w)) return ['property', 'mobile_home'];
   if (/STORY|SPLIT|LEVEL/.test(w)) return hasUnit ? ['unit', 'condo'] : ['property', 'house'];
+  // Bedrooms with a building's value where the words name only a shed or nothing, or a second small home ("Class 3 ADU"): a home, of a kind the words don't say.
+  if (bedrooms || /\bADU\b|TINY HOME/.test(w)) return [hasUnit ? 'unit' : 'property', null];
   if (c.endsWith('0') || !c || !w) return ['parcel', null];
   return ['other', null];
 }
@@ -38,19 +40,20 @@ function fromAccount(row, building, value, sale, valueYear) {
   const address = streetParts({ number: row.House_Number, pre: row.Direction, name: row.Street_Name, suffix: row.Street_Type, unit });
   const parcel = word(row.TaxLot);
   if (!address || !parcel) return null;
-  const [kind, homeType] = useOf(building?.Property_Class, building?.Stat_Class_Desc_1, address.unit);
+  const [kind, homeType] = useOf(building?.Property_Class, building?.Stat_Class_Desc_1, address.unit, positive(value?.RMV_Impr) && positive(building?.Bedrooms));
   const facts = { parcel_number: parcel, county: COUNTY, fips: FIPS };
   const home = kind === 'property' || kind === 'unit';
   put(facts, 'address_on_record', onRecord(word(row.Address), row.Unit_Number));
   put(facts, 'land_use', word(building?.Stat_Class_Desc_1));
   put(facts, 'property_class', word(building?.Property_Class));
   put(facts, 'subdivision', word(row.Subdivision));
-  if (building && (home || kind === 'building')) put(facts, 'year_built', year(building.Year_Built_1));
+  // Where the kind isn't said, the building listed first is a shed or a second small home: its year, size and garage aren't the home's.
+  if (building && homeType) put(facts, 'year_built', year(building.Year_Built_1));
   if (building && home) {
-    put(facts, 'living_sqft', positive(building.Total_Sqft_1));
+    if (homeType) put(facts, 'living_sqft', positive(building.Total_Sqft_1));
     put(facts, 'bedrooms', positive(building.Bedrooms));
     put(facts, 'bathrooms', positive(building.Bathrooms));
-    put(facts, 'garage_sqft', positive(building.Garage_Sqft_1));
+    if (homeType) put(facts, 'garage_sqft', positive(building.Garage_Sqft_1));
   } else if (building && kind === 'building') put(facts, 'gross_sqft', positive(building.Total_Sqft_1));
   if (building && kind !== 'unit') put(facts, 'lot_acres', positive(building.Land_Size_Acres));
   if (value) {

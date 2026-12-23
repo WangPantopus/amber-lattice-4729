@@ -104,7 +104,7 @@ function recordOf(parcel, { fips, name, wkid, latitude, today, shared, dwellings
   const { row, number, code, dwellings: count, place } = parcel;
   const { address } = place;
   const one = count === 1;
-  const [kind, homeType] = landUse(code, { unit: address.unit, dwelling: one && Boolean(positive(row.PPLivingArea)) });
+  const [kind, homeType] = landUse(code, { unit: address.unit, dwelling: one && Boolean(positive(row.PPLivingArea)), worth: positive(row.PPImprValue) });
   const home = kind === 'property' || kind === 'unit';
   const facts = { parcel_number: number, county: name, fips };
   put(facts, 'address_on_record', place.line);

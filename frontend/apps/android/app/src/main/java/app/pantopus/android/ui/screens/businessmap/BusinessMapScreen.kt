@@ -407,6 +407,7 @@ fun BusinessMapScreen(
     if (suggesting) {
         BusinessSuggestSheet(
             initialName = state.searched,
+            near = state.regionCenter,
             onSubmit = { request -> viewModel.submitMissingBusiness(request) },
             onDismiss = { suggesting = false },
         )

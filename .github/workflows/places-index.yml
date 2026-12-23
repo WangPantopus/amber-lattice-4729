@@ -32,6 +32,9 @@ concurrency:
   group: places-index-${{ github.event_name == 'pull_request' && github.ref || 'publish' }}
   cancel-in-progress: false
 
+# GitHub runs some of its machines at Amazon, and Geofabrik refuses most of Amazon's addresses: from November 6 to
+# December 22, 2026, 7 of the 8 builds that got such a machine couldn't connect at all, and all 22 at Azure could. So a
+# build first asks Geofabrik whether it serves this machine, and where it doesn't, the next job builds on another one.
 jobs:
   build:
     name: Build the index
@@ -39,22 +42,38 @@ jobs:
     # An hour as a rule. On December 4 Geofabrik was five times slower than that, and 240 minutes ended it at area 45 of 53.
     # GitHub ends a job after 360.
     timeout-minutes: 350
-    steps:
+    outputs: &outcome
+      refused: ${{ steps.geofabrik.outputs.refused }}
+    steps: &build
+      - name: Ask Geofabrik whether it serves this machine
+        id: geofabrik
+        run: |
+          # The third machine builds whatever the answer, so a run that no machine could do still ends red.
+          if ! curl -fsS -o /dev/null -r 0-0 --max-time 30 --retry 2 --retry-delay 10 --retry-all-errors \
+              https://download.geofabrik.de/index-v1-nogeom.json && [[ "${LAST_MACHINE:-}" != true ]]; then
+            echo "::notice::This machine can't reach Geofabrik, so the next job builds on another."
+            echo "refused=true" >> "$GITHUB_OUTPUT"
+          fi
+
       - uses: actions/checkout@v5
+        if: ${{ !steps.geofabrik.outputs.refused }}
 
       # The build needs no packages (no pnpm install, so no package cache).
       - uses: actions/setup-node@v5
+        if: ${{ !steps.geofabrik.outputs.refused }}
         with:
           node-version: "22"
           package-manager-cache: false
 
       - name: Install osmium
+        if: ${{ !steps.geofabrik.outputs.refused }}
         run: |
           sudo apt-get update -q
           sudo apt-get install -y -q osmium-tool
           osmium --version | head -1
 
       - name: Build
+        if: ${{ !steps.geofabrik.outputs.refused }}
         env:
           REGIONS: ${{ github.event_name == 'pull_request' && 'us/rhode-island,us/district-of-columbia' || inputs.regions }}
         run: |
@@ -68,21 +87,44 @@ jobs:
           ls -la "$RUNNER_TEMP/places-index"
 
       - name: Check S3 venues mirror dry-run
-        if: github.event_name == 'pull_request'
+        if: ${{ !steps.geofabrik.outputs.refused && github.event_name == 'pull_request' }}
         run: |
           node --check scripts/places/mirror-venues-s3.cjs
           node scripts/places/mirror-venues-s3.cjs "$RUNNER_TEMP/places-index"
 
       - uses: actions/upload-artifact@v6
+        if: ${{ !steps.geofabrik.outputs.refused }}
         with:
           name: places-index
           path: ${{ runner.temp }}/places-index
           retention-days: 7
 
+  second:
+    name: Build the index on a second machine
+    needs: build
+    if: needs.build.outputs.refused
+    runs-on: ubuntu-24.04
+    timeout-minutes: 350
+    outputs: *outcome
+    steps: *build
+
+  third:
+    name: Build the index on a third machine
+    needs: second
+    if: needs.second.outputs.refused
+    runs-on: ubuntu-24.04
+    timeout-minutes: 350
+    env:
+      LAST_MACHINE: true
+    steps: *build
+
   publish:
     name: Publish the index
-    needs: build
-    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/master' && (github.event_name == 'schedule' || inputs.publish)
+    needs: [build, second, third]
+    # Without a status check of its own, this job would be skipped along with the machines that weren't needed.
+    if: >-
+      !cancelled() && !failure() &&
+      github.event_name != 'pull_request' && github.ref == 'refs/heads/master' && (github.event_name == 'schedule' || inputs.publish)
     runs-on: ubuntu-24.04
     permissions:
       contents: write

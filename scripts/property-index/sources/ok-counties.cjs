@@ -2,8 +2,10 @@
 // Oklahoma counties from their parcels' own map layer (read December 22, 2026). The Assessor's values are fair cash value, before the state's cap on yearly rises.
 //   Wagoner (Wagoner, Coweta, Broken Arrow's east): the county's parcels on its ArcGIS Online, no limit on use stated there or on the county's own pages. A third of its
 //     parcels have a street address
+//   Rogers (Claremore, Catoosa, Owasso's east): the county's parcels of June 2024 on the City of Claremore's account, with year built and size, no limit on use stated there or on the county's own pages
+//   Kay (Ponca City): the county's parcels of April 2024, a quarter of them with an address. The county also sells its data, with no words on its use
 //   Garfield (Enid) and Woodward: the counties' parcels on the Cities of Enid's and Woodward's accounts, no limit on use stated there or on the counties' own pages
-// Address, class, values and lot, the map's measure where the county gives no acres. No year built, size, bedrooms, baths or sales. The owner's name and mailing address (ADD1, CITY, ZIPCODE) are never asked for.
+// Address, class, values and lot, the map's measure where the county gives no acres. No year built or size but in Rogers, and no bedrooms, baths or sales. The owner's name and mailing address (ADD1, CITY, ZIPCODE) are never asked for.
 
 const { severalLayers } = require('../lib/one-layer.cjs');
 const { mapped } = require('../lib/mapped-layer.cjs');
@@ -41,4 +43,16 @@ module.exports = severalLayers('ok-counties', [
   city('40153', 'Woodward', 'Woodward', 'https://services9.arcgis.com/PZDYj8nlIDAHxNx4/arcgis/rest/services/New2026Parcel/FeatureServer/0', {
     read: { oid: 'FID', where: "NOT (propclass = 'RA' AND imprvalue = 0 AND mobhvalue = 0)" }, zones: () => censusZones('738', '737'), least: 5000,
   }),
+  mapped({
+    fips: '40131', state: 'OK', name: 'Rogers County', publisher: 'Rogers County and the City of Claremore', dataset: 'parcels of June 2024',
+    layer: 'https://services5.arcgis.com/BUoxS2VZPVgU09Nu/arcgis/rest/services/Claremore_Disaster_Map/FeatureServer/6', read: { pageSize: 1000 }, zones: () => censusZones('740', '743', '741'), areas: '2267', least: 17000, slow: true,
+    number: 'ACCOUNT', line: { columns: ['SITUS'], of: (row) => String(row.SITUS ?? '').replace(/\s+UNIT\s*$/i, '') }, year: 'YEARBUILT', sqft: 'TOTALAREA',
+    // RR, RRP and RA are homes and farms in the country, UR and URP homes in town, RC and UC business; a building has a year. A P after either is a lot in a plat.
+    kind: { columns: ['PROPERTYC', 'YEARBUILT'], of: (row) => {
+      const said = String(row.PROPERTYC ?? '').trim();
+      if (said && !/^(?:R|U)[RA]/.test(said)) return ['other', null];
+      return [Number(row.YEARBUILT) > 0 ? 'property' : 'parcel', null];
+    } },
+  }),
+  city('40071', 'Kay', 'Ponca City', 'https://services6.arcgis.com/1096yitfwoXld7mE/arcgis/rest/services/Basemap1/FeatureServer/0', { publisher: 'Kay County', zones: () => censusZones('746', '740'), least: 5000, slow: true }),
 ]);

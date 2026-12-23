@@ -114,7 +114,7 @@ struct BusinessMapView: View {
                 BusinessBeacon.send(.mapCardOpen, businessId: marker.businessUserId, source: .businessMap)
             }
         }
-        .sheet(isPresented: $suggestingBusiness) { BusinessMapSuggestSheet(initialName: list.searched) }
+        .sheet(isPresented: $suggestingBusiness) { BusinessMapSuggestSheet(initialName: list.searched, near: map.regionCenter) }
         .offlineBanner(isOffline: !NetworkMonitor.shared.isOnline)
         .accessibilityIdentifier("businessMap")
     }

@@ -22,9 +22,8 @@ struct DispatchNeedSheet: View {
     @State private var path: [Route] = []
     /// 2C: "Snap & Forget" selling, from the ask.
     @State private var selling = false
-    /// The Pulse ask under way. The sheet's own, so its words and photos stay when an iPad's window narrows and the card
-    /// becomes a phone's sheet.
-    @State private var pulseAsk: PulseComposeViewModel?
+    /// The Pulse ask under way: the sheet's own, so its words and photos stay when an iPad's window narrows.
+    @State private var pulseAsk: PulseComposeSession?
     /// What the step shows is this tall: an iPad's card is as tall. The first step's usual height until it is measured.
     @State private var height: CGFloat = 440
     @FocusState private var typing: Bool
@@ -67,10 +66,11 @@ struct DispatchNeedSheet: View {
                     DispatchDetailView(dispatchId: id) { path.removeAll() }
                         .toolbar(.hidden, for: .navigationBar)
                 case let .pulseAsk(text):
-                    // D2-INV-4: nobody to ask, so a calm ask in the existing Pulse composer, theirs to edit or drop.
-                    PulseComposeView(
-                        viewModel: pulseAsk ?? PulseComposeViewModel(intent: .ask, prefillBody: text),
-                        managesDismiss: false,
+                    // D2-INV-4: nobody to ask, so a calm ask in the Pulse composer, which first asks where it goes.
+                    PulseComposeFlowView(
+                        prefillFeedIntent: .ask,
+                        prefillBody: text,
+                        session: pulseAsk,
                         onCancel: { path.removeAll() },
                         onPosted: { _ in onClose() }
                     )
@@ -423,7 +423,7 @@ extension DispatchNeedSheet {
                     .background(Theme.Color.appSurfaceSunken, in: RoundedRectangle(cornerRadius: Radii.md, style: .continuous))
                     .fixedSize(horizontal: false, vertical: true)
                 PrimaryButton(title: "Ask on Pulse") {
-                    pulseAsk = PulseComposeViewModel(intent: .ask, prefillBody: text)
+                    pulseAsk = PulseComposeSession()
                     path.append(.pulseAsk(text))
                 }
                 .accessibilityIdentifier("dispatch.need.pulseAsk")

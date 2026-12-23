@@ -1281,6 +1281,10 @@ router.post('/', verifyToken, passOfHeadsUp, validate(createPostSchema), async (
     const requestedVisibility = postAs !== 'persona' && visibility === 'followers'
       ? 'connections'
       : visibility;
+    // The author's choice limits who sees the post: one for their connections goes to them, never to the people around a
+    // place or to everyone, whatever audience or targets came with it.
+    const connectionsOnly = requestedVisibility === 'connections';
+    if (connectionsOnly && [...LOCAL_AUDIENCES, 'public'].includes(requestedAudience)) requestedAudience = 'connections';
     if (postAs === 'persona' && !isPersonaEnabled()) {
       return res.status(404).json({ error: 'Beacons are not enabled.' });
     }
@@ -1486,7 +1490,7 @@ router.post('/', verifyToken, passOfHeadsUp, validate(createPostSchema), async (
 
     // ── v1.1: Place posting eligibility gate ──
     const placeAudiences = ['nearby', 'neighborhood', 'saved_place', 'target_area'];
-    const isPlacePost = postAs !== 'persona' && (
+    const isPlacePost = postAs !== 'persona' && !connectionsOnly && (
       placeAudiences.includes(requestedAudience) ||
       (distributionTargets && distributionTargets.includes('place'))
     );
@@ -1745,7 +1749,7 @@ router.post('/', verifyToken, passOfHeadsUp, validate(createPostSchema), async (
     }
 
     // v1.1: Compute distribution_targets from audience + cross-post toggles
-    if (distributionTargets && distributionTargets.length > 0) {
+    if (distributionTargets && distributionTargets.length > 0 && !connectionsOnly) {
       // Explicit distribution_targets from client takes precedence
       postData.distribution_targets = distributionTargets;
     } else {

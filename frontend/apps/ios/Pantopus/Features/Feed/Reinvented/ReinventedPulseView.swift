@@ -27,6 +27,8 @@ struct ReinventedPulseView: View {
     @State private var strip = ReinventedStripModel()
     /// Opens at the size the person last chose by hand (`ReinventedSheetSize`); half at first.
     @State var height: Height = ReinventedSheetSize.kept
+    @State var cameOpen = ReinventedSheetSize.kept == .full
+    @Environment(\.scenePhase) private var phase
     @State private var showsFilters = false
     private let filterStore = ReinventedPulseFilterStore.shared
     /// My Atlas (CONTRACT 6e, `ReinventedAtlas`): the switch's third choice, and the kept Moment opened from it.
@@ -86,8 +88,10 @@ struct ReinventedPulseView: View {
                 leading: sideBySide ? map.listWindow.frame?.maxX ?? 0 : 0
             ))
             // The list follows what the map shows (PHASE-6 B): when the map rests, the sheet moves, or Atlas closes.
-            .onChange(of: map.rests) { _, _ in follow(in: geo, sideBySide: sideBySide) }
+            .onChange(of: map.rests) { _, _ in follow(in: geo, sideBySide: sideBySide, moved: true) }
+            .onChange(of: model.load) { _, _ in answered(in: geo, sideBySide: sideBySide) }
             .onChange(of: height) { _, _ in follow(in: geo, sideBySide: sideBySide) }
+            .onChange(of: phase) { _, now in if now == .active { lookAgain(in: geo, sideBySide: sideBySide) } }
             .onChange(of: inAtlas) { _, _ in follow(in: geo, sideBySide: sideBySide) }
             .onChange(of: model.reach) { _, reach in
                 // Close circle or Explore: the place searched goes (a search from there comes back to Around me).
@@ -169,13 +173,8 @@ struct ReinventedPulseView: View {
         .modifier(MomentPinboardListSheet())
     }
 
-    /// + asks "Moment or Post?" (`ReinventedCreateChooser`), then opens the Studio or the Pulse composer.
-    private var addButton: some View {
-        addButton(small: false)
-    }
-
-    /// `small`: in the sheet's header at full (PHASE-6 A4), still 44 pt to the finger.
-    private func addButton(small: Bool) -> some View {
+    /// + asks "Moment or Post?" (`ReinventedCreateChooser`). `small`: in the sheet's header at full, still 44 pt to the finger.
+    private func addButton(small: Bool = false) -> some View {
         ReinventedAddButton(small: small)
     }
 
@@ -340,7 +339,7 @@ extension ReinventedPulseView {
             lineDimmed: !inAtlas && model.box != nil && model.counting,
             accessory: retryButton,
             content: panelContent,
-            add: addButton,
+            add: addButton(),
             rail: rail,
             place: map.listWindow
         ) { if filtering { showsFilters = true } }
@@ -454,6 +453,7 @@ extension ReinventedPulseView {
                 nearMeMap: map,
                 plansHere: plansHere,
                 onBackToOwnPlace: backToOwnPlace,
+                onNearMe: goNearMe,
                 onAskCitation: openAskCitation,
                 onSwitchAllTime: switchAskToAllTime
             )

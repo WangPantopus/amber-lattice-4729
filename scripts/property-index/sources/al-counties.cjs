@@ -5,7 +5,10 @@
 //   Lee (Auburn, Opelika), the County Commission's GIS office: "does not represent legally recorded maps or surveys", with no limit on use
 //   Elmore (Wetumpka, Millbrook) and Autauga (Prattville): the counties' parcels on the City of Prattville's account, with only disclaimers on the city's and counties' pages
 //   Blount (Oneonta): the county's parcels on the City of Oneonta's account, with no limit on use stated on them or on the county's own pages
-// Address, appraised (market) value in the first two and Blount, lot measured from the parcel map, the last sale in Lee and year built in Elmore. No size or rooms, and what a parcel is used for isn't said: a parcel with a
+//   St. Clair (Pell City, Moody, Springville): the county's own map server, with year built, value and the last sale, no terms stated. The county also sells its layers, with no words on their use
+//   Montgomery: the county's parcels for tax year 2026 as the City of Montgomery's map server gives them: no terms stated by either
+//   Etowah (Gadsden): the county's parcels as the City of Gadsden's map server gives them, half with an address: no terms stated
+// Address, appraised (market) value in the first two, Blount and Montgomery, lot measured from the parcel map, the last sale in Lee and year built in Elmore. No size or rooms, and what a parcel is used for isn't said: a parcel with a
 // building is a property whose kind isn't known. Owner, mailing, exemption and assessed value columns are never asked for: the last says who lives in their own home.
 
 const { severalLayers, homeRecord } = require('../lib/one-layer.cjs');
@@ -61,5 +64,22 @@ module.exports = severalLayers('al-counties', [
     layer: 'https://services5.arcgis.com/MXVrt4nfGKuC8vSj/arcgis/rest/services/OneontaZoning/FeatureServer/0', zones: () => censusZones('350', '351', '359', '352'), least: 18000,
     number: 'ParcelNum', line: { columns: ['Conc_Addy'], of: (row) => String(row.Conc_Addy ?? '').replace(/\s+35\d{3}\s*$/, '') }, zip: 'Post_Code',
     market: { columns: ['LandValue', 'Improvem_1'], of: (row) => (Number(row.LandValue) || 0) + (Number(row.Improvem_1) || 0) || null }, land: 'LandValue', building: 'Improvem_1', acres: 'DeededAcre', drawnAcres: 'Calculated',
+  }),
+  mapped({
+    fips: '01101', state: 'AL', name: 'Montgomery County', publisher: 'Montgomery County and the City of Montgomery', dataset: 'parcels',
+    layer: 'https://gis.montgomeryal.gov/server/rest/services/Parcels/MapServer/0', zones: () => censusZones('361', '360'), least: 80000,
+    number: 'ParcelNo', line: 'PropertyAddr1', city: 'PropertyCity', zip: 'PropertyZip', market: 'TotalValue', land: 'TotalLandValue', building: 'TotalImpValue', valueYear: 'RecordYear', drawnAcres: 'Calc_Acre',
+  }),
+  mapped({
+    fips: '01055', state: 'AL', name: 'Etowah County', publisher: 'Etowah County and the City of Gadsden', dataset: 'parcels',
+    layer: 'https://coggis.cityofgadsden.com/arcgis/rest/services/Overlays/TaxParcel/MapServer/0', read: { pageSize: 1000 }, point: ['Longitude', 'Latitude'], zones: () => censusZones('359', '350', '351', '362'), least: 14000,
+    number: 'PARCELID', line: 'SiteAddress', drawnAcres: 'Acres',
+  }),
+  // Its city, state and ZIP are the owner's.
+  mapped({
+    fips: '01115', state: 'AL', name: 'St. Clair County', publisher: 'St. Clair County', dataset: 'parcels',
+    layer: 'https://map.stclairco.com/arcgis/rest/services/OwnerParcel_Ingen/MapServer/16', read: { pageSize: 1000, outlines: true }, zones: () => censusZones('350', '351', '359', '352'), least: 35000,
+    number: 'PARCELID', line: 'STREET_ADDRESS', market: 'TOTAL_VALUE', land: 'TOTAL_LAND_VALUE', building: 'TOTAL_IMPROVEMENT_VALUE', year: 'IMP_YEAR_BUILT', acres: 'DEEDED_ACRES', drawnAcres: 'CALCULATED_ACRES',
+    sale: { price: 'SALE_PRICE', date: 'SALE_DATE', good: { columns: ['GOOD_SALE'], of: (row) => row.GOOD_SALE === 'Y' } },
   }),
 ]);

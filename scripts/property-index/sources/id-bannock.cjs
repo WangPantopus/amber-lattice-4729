@@ -26,8 +26,8 @@ module.exports = oneLayer({
     const [, line, city, zip] = /^([^,]+), *([^,]+), *ID *(\d{5})?/i.exec(row.SitusAddress || '') || [];
     const [beds, baths] = [inRange(onFloors(row, 'BDR', 1), 12), inRange(onFloors(row, 'BATH', 0.25), 12)];
     const built = row.YEAR_BUILT > 1700 && row.YEAR_BUILT <= Number(today.slice(0, 4)) + 1;
-    // No use code: a building with bedrooms is a home, and one without may be a shop.
-    const kind = beds ? ['property', 'house'] : built ? ['property', null] : [row.CurMktValueImpv > 0 ? 'other' : 'parcel', null];
+    // No use code: a building with bedrooms is a home, and what one without is isn't said.
+    const kind = beds ? ['property', 'house'] : [built || row.CurMktValueImpv > 0 ? 'property' : 'parcel', null];
     const made = homeRecord({
       fips: FIPS, county: COUNTY, number: row.PARCEL_NO, line, city, zip, kind: () => kind, words: beds ? 'Residential' : kind[0] === 'parcel' ? 'Vacant land' : null,
       year: built ? row.YEAR_BUILT : null, sqft: ['FIRST_SQFT', 'SECOND_SQF', 'THIRD_SQFT'].reduce((sum, floor) => sum + (positive(row[floor]) || 0), 0), beds, baths,

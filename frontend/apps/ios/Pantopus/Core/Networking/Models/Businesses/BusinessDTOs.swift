@@ -1107,7 +1107,7 @@ public struct BusinessMutationMessageResponse: Decodable, Sendable, Hashable {
 
 /// One day row for `PUT …/hours` — `weeklyHoursSchema`
 /// (`backend/routes/businesses.js:207`).
-public struct SetBusinessHoursDayRequest: Encodable, Sendable, Hashable {
+public struct SetBusinessHoursDayRequest: Codable, Sendable, Hashable {
     public let dayOfWeek: Int
     public let openTime: String?
     public let closeTime: String?

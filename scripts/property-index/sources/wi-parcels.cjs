@@ -23,10 +23,11 @@ const COLUMNS = ['PARCELID', 'TAXPARCELID', 'TAXROLLYEAR', 'SITEADRESS', 'UNITTY
 // Cities with a connector of their own in these counties: Milwaukee (55079) and Madison (55025).
 const OWN_CONNECTOR = new Set(['55079', '55025']);
 
-// Wisconsin's property classes: 1 residential. An improvement value says something stands there; the class doesn't.
+// Wisconsin's property classes: 1 residential. An improvement value says something stands there; the class doesn't. A farm's house is in class 7, with its
+// barns (Wis. Stat. 70.32(2)(c)1m), so a building valued there may be a home or not.
 function useOf(row, unit) {
   const classes = String(row.PROPCLASS ?? '').split(',').map((part) => part.trim());
-  if (!classes.includes('1')) return ['other', null];
+  if (!classes.includes('1')) return classes.includes('7') && positive(row.IMPVALUE) ? ['property', null] : ['other', null];
   if (!positive(row.IMPVALUE)) return ['parcel', null];
   return unit ? ['unit', 'condo'] : ['property', null];
 }

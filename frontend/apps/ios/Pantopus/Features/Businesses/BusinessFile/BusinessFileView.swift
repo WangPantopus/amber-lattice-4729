@@ -144,17 +144,32 @@ public struct BusinessFileView: View {
                         )
                         .placeColumn(.leading, order: 0)
                     }
+                    let website = others.first { $0.key == "website" && $0.status != "hidden" }?.value?.claimTrimmed
+                    if let website {
+                        let gap = official.isEmpty ? Spacing.s0 : Spacing.s4
+                        BusinessFileWebsiteCard(
+                            website: website,
+                            check: viewModel.website,
+                            work: viewModel.websiteWork,
+                            onCheck: { Task { await viewModel.checkWebsite() } },
+                            onTake: { changes in Task { await viewModel.take(changes) } }
+                        )
+                        .padding(.top, gap)
+                        .placeColumn(.leading, order: 1, trimsTop: gap)
+                    }
+                    // What stands at the top of the left column before the lines.
+                    let isBelow = !official.isEmpty || website != nil
                     ForEach(Array(others.enumerated()), id: \.element.id) { index, line in
                         // The gap under the card above it; the first card of all has the page's own.
-                        let gap = official.isEmpty && index == 0 ? Spacing.s0 : Spacing.s4
-                        let onLeft = index.isMultiple(of: 2) && (official.isEmpty || index >= 2)
+                        let gap = !isBelow && index == 0 ? Spacing.s0 : Spacing.s4
+                        let onLeft = index.isMultiple(of: 2) && (!isBelow || index >= 2)
                         card(for: line)
                             .padding(.top, gap)
-                            .placeColumn(onLeft ? .leading : .trailing, order: 1 + index, trimsTop: gap)
+                            .placeColumn(onLeft ? .leading : .trailing, order: 2 + index, trimsTop: gap)
                     }
                     howFixingWorks
                         .padding(.top, Spacing.s4)
-                        .placeColumn(.leading, order: 1 + others.count, trimsTop: Spacing.s4)
+                        .placeColumn(.leading, order: 2 + others.count, trimsTop: Spacing.s4)
                 }
             }
             .padding(.top, Spacing.s4)
@@ -357,6 +372,90 @@ enum BusinessTrustTone {
         case "warn": "Ends soon"
         case "bad": "Problem"
         default: "Good"
+        }
+    }
+}
+
+// MARK: - From your website
+
+/// The business's own website, read when the owner asks: what it says differently, taken a line at a time or all at once.
+private struct BusinessFileWebsiteCard: View {
+    let website: String
+    let check: BusinessWebsiteCheck?
+    /// `read`, `all` or the key of the line being saved.
+    let work: String?
+    let onCheck: () -> Void
+    let onTake: ([BusinessWebsiteChange]) -> Void
+
+    private var changes: [BusinessWebsiteChange] {
+        check?.changes ?? []
+    }
+
+    private var domain: String {
+        website.replacingOccurrences(of: "^https?://(www\\.)?|/$", with: "", options: [.regularExpression, .caseInsensitive])
+    }
+
+    var body: some View {
+        BusinessFileCard {
+            Text("From your website", style: .overline)
+                .foregroundStyle(Theme.Color.appTextSecondary)
+                .accessibilityAddTraits(.isHeader)
+            note(.globe, "See if \(domain) has a newer phone, email or hours, and use them here.")
+            ForEach(changes) { change in
+                Divider()
+                line(change)
+            }
+            if let message = check?.message {
+                note(.info, message)
+                    .accessibilityIdentifier("businessFile.website.message")
+            }
+            if changes.count > 1 {
+                BusinessFileButton(title: "Use all \(changes.count)", style: .primary, isWorking: work == "all") {
+                    onTake(changes)
+                }
+                .accessibilityIdentifier("businessFile.website.useAll")
+            }
+            BusinessFileButton(
+                title: check == nil ? "Check your website" : "Check again",
+                style: .outline,
+                isWorking: work == "read",
+                action: onCheck
+            )
+            .accessibilityIdentifier("businessFile.website.check")
+        }
+        .disabled(work != nil)
+        .accessibilityIdentifier("businessFile.website")
+    }
+
+    private func note(_ icon: PantopusIcon, _ text: String) -> some View {
+        HStack(alignment: .top, spacing: Spacing.s2) {
+            Icon(icon, size: 16, color: Theme.Color.appTextSecondary).accessibilityHidden(true)
+            Text(text)
+                .scaledFont(16)
+                .foregroundStyle(Theme.Color.appTextSecondary)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        .accessibilityElement(children: .combine)
+    }
+
+    private func line(_ change: BusinessWebsiteChange) -> some View {
+        VStack(alignment: .leading, spacing: Spacing.s2) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(change.label)
+                    .scaledFont(12)
+                    .foregroundStyle(Theme.Color.appTextSecondary)
+                Text(change.found)
+                    .scaledFont(17, weight: .semibold)
+                    .foregroundStyle(Theme.Color.appText)
+                    .fixedSize(horizontal: false, vertical: true)
+                Text(change.now.map { "Your page says \($0)" } ?? "Your page has none")
+                    .scaledFont(14)
+                    .foregroundStyle(Theme.Color.appTextSecondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            .accessibilityElement(children: .combine)
+            BusinessFileButton(title: "Use this", style: .outline, isWorking: work == change.key) { onTake([change]) }
+                .accessibilityIdentifier("businessFile.website.\(change.key).use")
         }
     }
 }

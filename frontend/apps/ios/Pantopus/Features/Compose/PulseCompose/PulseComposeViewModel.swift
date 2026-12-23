@@ -1442,16 +1442,13 @@ public final class PulseComposeViewModel {
                 purpose: purposeTag
             )
         case .announce:
-            // Flow mode: the "Who can see this" radio governs visibility.
-            // Legacy single-screen mode keeps the announce-audience chips.
-            let announceVis = isFlowMode ? vis : announceAudience.backendVisibility
             let dealBusiness = trimmedValue(.dealBusinessName)
             let isDeal = postType == "deal"
             base = PostCreateRequest(
                 content: bodyValue,
                 title: titleValue.isEmpty ? nil : titleValue,
                 postType: postType,
-                visibility: announceVis,
+                visibility: vis,
                 postAs: postAs,
                 safetyAlertKind: postType == "alert" ? safetyAlertKind?.rawValue : nil,
                 dealExpiresAt: isDeal ? dealExpiresAt.map(dealExpiryTimestamp(from:)) : nil,
@@ -1529,18 +1526,20 @@ public final class PulseComposeViewModel {
         return activeIntent.purpose
     }
 
+    /// Who the author lets see the post. An announcement written without a place chosen first shows two choices, its own
+    /// "Audience" and "Who can see this": "Connections" in the second one wins, being the narrower.
     private var effectiveVisibility: String {
         if postingTarget?.isNetworkTarget == true { return PulseComposeVisibility.connections.rawValue }
+        if !isFlowMode, activeIntent == .announce, visibility != .connections { return announceAudience.backendVisibility }
         return visibility.rawValue
     }
 
     var effectiveAudience: String {
         if postingTarget?.isNetworkTarget == true { return "connections" }
         if penNameChosen != nil { return "nearby" }
-        // Place target with the "Connections" radio selected — the post
-        // should reach the network, not the neighborhood.
-        if isFlowMode, visibility == .connections { return "connections" }
-        return "nearby"
+        // "Connections" (and an announcement's "Followers") reaches the network, not the people nearby, with or without a
+        // place chosen first.
+        return ["connections", "followers"].contains(effectiveVisibility) ? "connections" : "nearby"
     }
 
     private func mergeTargetContext(into base: PostCreateRequest) -> PostCreateRequest {

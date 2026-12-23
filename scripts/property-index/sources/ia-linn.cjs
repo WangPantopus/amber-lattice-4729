@@ -21,6 +21,9 @@ module.exports = oneLayer({
     const kind = (unit) => {
       if (/^RESIDENTIAL$|^AG DWELLING/.test(use) && built) return unit ? ['unit', 'condo'] : ['property', 'house'];
       if (use === 'RESIDENTIAL (MR R3+)' && built) return ['building', 'multi_unit'];
+      // "COMMERCIAL, RESIDENTIAL": homes with a shop. And a farm with a building worth $20,000 or more: what stands there isn't said.
+      if (built && /, (?:RESIDENTIAL|MR R3)/.test(use)) return ['building', null];
+      if (/^AGRICULTURE/.test(use) && row.ValueAssessedImproved >= 20000) return ['property', null];
       return !built && /^(?:RESIDENTIAL|AGRICULTURE)/.test(use) ? ['parcel', null] : ['other', null];
     };
     return homeRecord({

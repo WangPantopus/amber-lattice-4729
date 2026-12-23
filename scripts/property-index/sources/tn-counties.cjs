@@ -32,6 +32,7 @@ const COUNTIES = {
   47031: { name: 'Coffee', and: 'the City of Manchester\u2019s water and sewer department', layer: 'services8.arcgis.com/zy33d4XAzkBSw7Ve/arcgis/rest/services/Coffee_County_Parcels/FeatureServer/0', oid: 'FID', read: 'export', least: 20000, parts: true },
   47035: { name: 'Cumberland', and: 'the Upper Cumberland Development District', layer: 'services1.arcgis.com/EMZFDxQzNQloLbAf/arcgis/rest/services/Parcels_CAMA/FeatureServer/0', oid: 'FID', read: 'plain', least: 25000, old: true },
   47041: { name: 'DeKalb', and: 'its emergency communications district', layer: 'services.arcgis.com/2QY00t5f63eKIqeg/arcgis/rest/services/Parcels/FeatureServer/0', read: 'plain', least: 8000, lower: true },
+  47047: { name: 'Fayette', layer: 'services1.arcgis.com/ugpC6Yksa0QOxbEI/arcgis/rest/services/Districts_wRoads_ArcGIS_online/FeatureServer/3', least: 13000, old: true },
   47051: { name: 'Franklin', and: 'the City of Winchester', layer: 'services8.arcgis.com/wdfTR9YtFQnql9l3/arcgis/rest/services/Parcels_Countywide/FeatureServer/0', oid: 'FID', least: 15000 },
   47053: { name: 'Gibson', and: 'the Gibson County Utility District', layer: 'services2.arcgis.com/NFbnhi2zVCqLZSH6/arcgis/rest/services/Parcels/FeatureServer/0', least: 18000 },
   47059: { name: 'Greene', layer: 'services8.arcgis.com/wJODWgtP5NZSwn3k/arcgis/rest/services/Greene_County_Official_Zoning_Map_WFL1/FeatureServer/19', read: 'export', least: 25000 },
@@ -45,6 +46,7 @@ const COUNTIES = {
   47117: { name: 'Marshall', and: 'the City of Lewisburg', layer: 'services8.arcgis.com/E68Q0SbRw4wetYwA/arcgis/rest/services/Marshall_Co_Parcels_w_Assessment/FeatureServer/0', read: 'export', least: 11000 },
   47119: { name: 'Maury', and: 'the City of Columbia', layer: 'services6.arcgis.com/ubRvNDgGwwJuZMcL/arcgis/rest/services/Parcels/FeatureServer/1', oid: 'FID' },
   47121: { name: 'Meigs', and: DISTRICT, layer: `${SOUTHEAST}Meigs_Parcels_Joined_3_7_25/FeatureServer/0`, oid: 'FID', read: 'export', least: 4500 },
+  47123: { name: 'Monroe', layer: 'services9.arcgis.com/ce7KWJtkyRqyMe6X/arcgis/rest/services/Parcels_Update/FeatureServer/0', oid: 'FID', least: 18000 },
   47131: { name: 'Obion', and: 'Union City', layer: 'services2.arcgis.com/DbbLhLFEB4kIrNAR/arcgis/rest/services/Parcels/FeatureServer/0', least: 11000, old: true },
   47139: { name: 'Polk', and: DISTRICT, layer: `${SOUTHEAST}Polk_Parcels_424/FeatureServer/0`, oid: 'FID', read: 'export', least: 6500 },
   47143: { name: 'Rhea', and: DISTRICT, layer: `${SOUTHEAST}Rhea_Parcels_Joined_3_7_25/FeatureServer/0`, oid: 'FID', read: 'export', least: 11000 },
@@ -74,20 +76,24 @@ const USES = { house: HOUSE, townhouse: 'Townhouse', condo: 'Condominium', mobil
 // The system's improvement types: 01, 05 and 51 "Single Family", 03 "Special_Res", 07 "Rental", 09 "Exceptional", 47 "Prefab", 04 "Townhouse", 08 "Condo
 // Res", 12 "Condo Com" (condominiums rented by the night, in Sevier), 02 "Duplex", 06 and 10 "Apartment", 50 "Manufactured". A cabin let to visitors
 // is assessed as commercial, so the building's type says what it is, not the parcel's class.
-function kindOf(type, unit, { vacant, mobile }) {
+// Land classed 00 (homes), 10 and 11 (farms), 12 (forest) or 13 (open space).
+const HOME_LAND = /^(?:00|10|11|12|13)\b/;
+function kindOf(type, unit, { vacant, mobile, built, landClass }) {
   if (/^(?:01|03|05|07|09|47|51)$/.test(type)) return ['property', 'house'];
   if (type === '04') return ['property', 'townhouse'];
   if (type === '08' || type === '12') return unit ? ['unit', 'condo'] : ['property', 'townhouse'];
   if (type === '50' || (!type && mobile)) return ['property', 'mobile_home'];
   if (type === '02') return ['building', 'multi_unit'];
   if (type === '06' || type === '10') return ['building', 'apartment'];
+  // Some buildings are only a value. Worth $20,000 or more on land classed for homes or farms, what stands there isn't said.
+  if (!type && built >= 20000 && HOME_LAND.test(landClass)) return ['property', null];
   return !type && vacant ? ['parcel', null] : ['other', null];
 }
 
-/** What stands on a parcel whose layer says nothing of its building: a value for one, on land classed 00 (homes), 10 or 11 (farms). */
+/** What stands on a parcel whose layer says nothing of its building: a value for one, on land classed for homes or farms. */
 function plainKind(row) {
   if (!positive(row.IMPVAL)) return positive(row.NUM_MH) ? ['property', 'mobile_home'] : ['parcel', null];
-  return /^(?:00|10|11|12|13)\b/.test(String(row.CLASS ?? '').trim()) ? ['property', null] : ['other', null];
+  return HOME_LAND.test(String(row.CLASS ?? '').trim()) ? ['property', null] : ['other', null];
 }
 
 // "059G A 007.00", with the interest's number after it when the parcel holds several: from "090 059G A 00700 000 2027", which ends in the tax year.
@@ -125,7 +131,7 @@ function sharedSystem(fips, county, row, { pieces, today, read, old, dash, acres
   const address = line && parse(line);
   if (!address?.name) return null;
   const type = String(row.IMPTYPE ?? '').trim();
-  const [kind, homeType] = read === 'plain' ? plainKind(row) : kindOf(type, address.unit, { vacant: !positive(row.BLDGS), mobile: positive(row.NUM_MH) });
+  const [kind, homeType] = read === 'plain' ? plainKind(row) : kindOf(type, address.unit, { vacant: !positive(row.BLDGS), mobile: positive(row.NUM_MH), built: positive(row.IMPVAL), landClass: String(row.CLASS ?? row.PROPTYPE ?? '').trim() });
   const home = kind === 'property' || kind === 'unit';
   // The columns describe the first building. Where a parcel has several, which one the address means isn't said.
   const one = Number(row.BLDGS) <= 1;

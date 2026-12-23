@@ -179,13 +179,15 @@ internal interface AddressSuggestionsEntryPoint {
 /**
  * Suggestions for one street field, living as long as the screen. With [nearHomeId], suggestions near that home come
  * first (the stored My Homes has its point); without it, near the person's default Home, or their first Home with a
- * point (FASTVERIFY section 11: every address field passes a search area). Null in previews and snapshot tests, which
- * have no app graph: the field then works as a plain text field.
+ * point (FASTVERIFY section 11: every address field passes a search area). [near] (latitude to longitude) goes before
+ * both, for a screen about a place on the map. Null in previews and snapshot tests, which have no app graph: the field
+ * then works as a plain text field.
  */
 @Composable
 fun rememberAddressSuggestions(
     nearHomeId: String? = null,
     streetOnly: Boolean = true,
+    near: Pair<Double, Double>? = null,
 ): AddressSuggestions? {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -196,8 +198,8 @@ fun rememberAddressSuggestions(
             }.getOrNull()
         }
     val suggestions = remember(graph, scope, streetOnly) { graph?.let { AddressSuggestions(it.geoApi(), scope, streetOnly) } }
-    LaunchedEffect(suggestions, nearHomeId) {
-        if (suggestions != null) suggestions.near = graph?.homePoint(nearHomeId)
+    LaunchedEffect(suggestions, nearHomeId, near) {
+        if (suggestions != null) suggestions.near = near ?: graph?.homePoint(nearHomeId)
     }
     return suggestions
 }

@@ -21,16 +21,18 @@ const LAYER = 'https://socogis.sonomacounty.ca.gov/map/rest/services/CRAPublic/P
 const COLUMNS = ['OBJECTID', 'APN', 'UseCode', 'UseCodeDescription', 'LandSizeAcres', 'LandSizeSqft', 'HasPool', 'SitusStreetNo', 'SitusDirection', 'SitusStreetName', 'SitusStreetType', 'SitusUnitNumber', 'Value601RollYear', 'Value601Land', 'Value601Structure', 'BuildingPrimarySize', 'BuildingPrimaryStories', 'BuildingPrimaryYearBuilt', 'BuildingPrimaryEffectiveYear', 'BuildingPrimaryTotalRooms', 'BuildingPrimaryBedRooms', 'BuildingPrimaryBaths', 'BuildingPrimaryHalfBaths', 'BuildingPrimaryFirePlaces', 'SaleRecordingDate', 'SaleSalesPrice'];
 
 // What stands on a parcel, from the Assessor's use words (a parcel's words name it whole: "SFD W/GRANNY UNIT" is a house with a second unit).
-function useOf(words, unit) {
+function useOf(words, unit, built, bedrooms) {
   const w = String(words || '').toUpperCase();
-  if (/VACANT|COMMON AREA|RAW SUBDIVISION|WILDCAT|RIGHT-OF-WAY|PRIVATE ROAD|^PASTURE$|TIMBER|^HARDWOODS AND CHAPARRAL$/.test(w)) return ['parcel', null];
-  if (/MANUFACTURED HOM|MOBILE HOME/.test(w) && !/PARK/.test(w)) return ['property', 'mobile_home'];
+  // Bedrooms in a building with a value (a vineyard's, a flat over a shop, a lot since built on): a home, of a kind the words don't say. A hotel's or an inn's are its guests'.
+  const home = built && !/HOTEL|MOTEL|\bINN\b/.test(w) && (bedrooms || /LIVE\/WORK|RESIDENTIAL UNITS/.test(w)) ? [unit ? 'unit' : 'property', null] : null;
+  if (/VACANT|COMMON AREA|RAW SUBDIVISION|WILDCAT|RIGHT-OF-WAY|PRIVATE ROAD|^PASTURE$|TIMBER|^HARDWOODS AND CHAPARRAL$/.test(w)) return home || ['parcel', null];
+  if (/MANUFACTURED ?HOM|MOBILE HOME/.test(w) && !/PARK/.test(w)) return ['property', 'mobile_home'];
   if (/^CONDOMINIUM UNIT/.test(w)) return unit ? ['unit', 'condo'] : ['property', 'townhouse'];
   if (/^ATTACHED UNIT|^DUET/.test(w)) return unit ? ['unit', 'condo'] : ['property', 'townhouse'];
   if (/DUPLEX|TRIPLEX|FOURPLEX|2 OR MORE RES|TWO SFD|[34] UNITS/.test(w)) return ['building', 'multi_unit'];
-  if (/RES UNITS|APARTMENT/.test(w)) return ['building', 'apartment'];
+  if (/RES UNITS|APARTMENT|\bAPTS$|^(\d+-\d+|OVER \d+) (RES )?UNIT/.test(w)) return ['building', 'apartment'];
   if (/SINGLE FAMILY|SINGLE RES|SFD|DETACHED UNIT|W\/RES|WITH RESIDENCE|RESTRICTED DWE|W\/ ?RESID/.test(w)) return unit ? ['unit', 'condo'] : ['property', 'house'];
-  return ['other', null];
+  return home || ['other', null];
 }
 
 function fromRow(row) {
@@ -38,7 +40,7 @@ function fromRow(row) {
   const address = streetParts({ number: row.SitusStreetNo, pre: row.SitusDirection, name: word(row.SitusStreetName), suffix: word(row.SitusStreetType), unit });
   const parcel = word(row.APN);
   if (!address || !parcel) return null;
-  const [kind, homeType] = useOf(row.UseCodeDescription, address.unit);
+  const [kind, homeType] = useOf(row.UseCodeDescription, address.unit, positive(row.Value601Structure), positive(row.BuildingPrimaryBedRooms) <= 15 && !(positive(row.BuildingPrimarySize) > 8000) && positive(row.BuildingPrimaryBedRooms));
   const facts = { parcel_number: parcel, county: COUNTY, fips: FIPS };
   const home = kind === 'property' || kind === 'unit';
   put(facts, 'address_on_record', onRecord([row.SitusStreetNo, row.SitusDirection, row.SitusStreetName, row.SitusStreetType].map(word).filter(Boolean).join(' '), unit));

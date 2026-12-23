@@ -587,6 +587,14 @@ These are the plan's rules, made exact by what the data showed.
 
    A contractor's or a person's own licence hides the address whatever a list
    or a permit says.
+
+   A listing that is a person's name and nothing else is home-like too, and no
+   permit shows it (the founder's decision, December 22, 2026): no kind of
+   business, brand, phone, opening hours, store page or website of its own, at
+   most a page on Facebook or the like. The street on such a page is often the
+   person's home. A name counts as a person's when many of the licensed people
+   the build reads share its first and its last word
+   (`scripts/business-catalog/lib/storefronts.cjs`, `onlyPeople`).
 4. **A PO box is shown as city and ZIP.** 15.5% of active licences give one.
 5. **A home on Pantopus still blocks a business from listing there**, as
    today.

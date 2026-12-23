@@ -19,7 +19,8 @@ jobs:
   quality:
     name: Lint, test, assemble
     runs-on: ubuntu-24.04
-    timeout-minutes: 60
+    # Usually 30 to 45 minutes, up to 57 on a slow runner (December 2026).
+    timeout-minutes: 90
 
     steps:
       - uses: actions/checkout@v5
@@ -129,7 +130,8 @@ jobs:
   instrumented:
     name: Instrumented tests (emulator)
     runs-on: ubuntu-24.04
-    timeout-minutes: 40
+    # Usually about 30 minutes; one was stopped at 40 with no test failing (December 2026).
+    timeout-minutes: 60
 
     steps:
       - uses: actions/checkout@v5

@@ -135,7 +135,10 @@ async function buildCounty(work, year, [name, number, fips], singleUnitHouses) {
   let noAddress = 0;
   for await (const row of zipTable(zip, table, COLUMNS)) {
     const use = String(row.DOR_UC || '').padStart(3, '0');
-    const [kind, homeType] = USES[use] || ['other', null];
+    let [kind, homeType] = USES[use] || ['other', null];
+    // A farm (050 to 069), open land (099) or a building of mixed use (012) with homes counted on it and a year: one may be the address's. On a shop or an office the count is
+    // filler in some counties (one for every office in St. Johns).
+    if (/^0(?:12|5\d|6\d|99)$/.test(use) && positive(row.NO_RES_UNTS) && positive(row.ACT_YR_BLT)) kind = 'property';
     const parsed = readAddress(row.PHY_ADDR1, row.PHY_ADDR2, kind);
     if (!parsed) {
       noAddress += 1;

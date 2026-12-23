@@ -23,7 +23,7 @@ const COLUMNS = ['PARID', 'PROPERTYHOUSENUM', 'PROPERTYFRACTION', 'PROPERTYADDRE
 
 const BASEMENTS = { Full: 'Full basement', Part: 'Partial basement', 'Slab/Piers': 'Slab or piers', Crawl: 'Crawl space' };
 
-function useOf(words, unit) {
+function useOf(words, unit, bedrooms) {
   const use = String(words || '').toUpperCase();
   if (/^SINGLE FAMILY$|^GENERAL FARM|^OTHER RESIDENTIAL STRUCTURE/.test(use)) return ['property', 'house'];
   if (use === 'TOWNHOUSE' || use === 'ROWHOUSE') return ['property', 'townhouse'];
@@ -31,6 +31,10 @@ function useOf(words, unit) {
   if (/^MOBILE HOME/.test(use)) return ['property', 'mobile_home'];
   if (/^(TWO|THREE|FOUR) FAMILY$/.test(use)) return ['building', 'multi_unit'];
   if (/APART/.test(use)) return unit ? ['other', null] : ['building', 'apartment'];
+  // Bedrooms in a building on a farm, over a shop or on a lot still called vacant: a home, of a kind the use doesn't say.
+  if (bedrooms) return [unit ? 'unit' : 'property', null];
+  // "RETL/APT'S OVER": homes over a shop.
+  if (/APT'?S? OVER/.test(use)) return [unit ? 'unit' : 'building', null];
   if (/^VACANT LAND|^BUILDERS LOT/.test(use)) return ['parcel', null];
   return ['other', null];
 }
@@ -49,7 +53,7 @@ function fromRow(row) {
   const address = streetParts({ number: row.PROPERTYHOUSENUM, numberSuffix: word(row.PROPERTYFRACTION) || '', name: word(row.PROPERTYADDRESS) || '', unit });
   const parcel = word(row.PARID);
   if (!address || !parcel) return null;
-  const [kind, homeType] = useOf(row.USEDESC, address.unit);
+  const [kind, homeType] = useOf(row.USEDESC, address.unit, positive(row.COUNTYBUILDING) && positive(row.BEDROOMS));
   const facts = { parcel_number: parcel, county: COUNTY, fips: FIPS };
   const home = kind === 'property' || kind === 'unit';
   put(facts, 'address_on_record', onRecord([row.PROPERTYHOUSENUM, row.PROPERTYFRACTION, row.PROPERTYADDRESS].map(word).filter(Boolean).join(' '), unit));

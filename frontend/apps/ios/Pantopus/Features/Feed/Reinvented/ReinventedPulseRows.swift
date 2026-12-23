@@ -284,11 +284,36 @@ extension ReinventedPulseModel {
 
 extension ReinventedPulseModel {
     /// The band the server puts Explore's items under after a thin Around me.
-    static let elsewhereBand = "elsewhere"
+    nonisolated static let elsewhereBand = "elsewhere"
 
     /// Nothing of the reader's own area: no item, or only "Alive elsewhere · Explore", which the server adds after a
     /// thin Around me. The wider first look looks past that shelf.
     var isLocallyEmpty: Bool {
         items.allSatisfy { $0.band == Self.elsewhereBand }
+    }
+
+    /// Everything within reach, as drawn, has something of the person's own area.
+    var holdsOwnArea: Bool {
+        items.contains(where: \.isOfOwnArea)
+    }
+}
+
+extension ReinventedListItemDTO {
+    /// Under one of the distance headings of Around me's whole list. The person's own new post put on top and a notice for
+    /// everyone have none; posts without a place and Explore's shelf have their own.
+    var isOfOwnArea: Bool {
+        band != nil && band != "no_place" && band != ReinventedPulseModel.elsewhereBand
+    }
+}
+
+extension ReinventedListResponse {
+    /// The whole list has something of the person's own area; never without a place to read around.
+    var holdsOwnArea: Bool {
+        !needsPlace && items.contains(where: \.isOfOwnArea)
+    }
+
+    /// It holds anything besides Explore's shelf.
+    var holdsRows: Bool {
+        items.contains { $0.band != ReinventedPulseModel.elsewhereBand }
     }
 }

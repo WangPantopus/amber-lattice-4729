@@ -35,9 +35,12 @@ function useOf(occupancy, landClass, unit, row) {
   if (/^(sgl-fam|single-family|mobile home housing)/i.test(o)) return unit ? ['unit', 'condo'] : ['property', /^mobile/i.test(o) ? 'mobile_home' : 'house'];
   if (/^townhouse$/i.test(o)) return unit ? ['unit', 'condo'] : ['property', 'townhouse'];
   if (/^condominium$/i.test(o)) return unit ? ['unit', 'condo'] : ['property', 'townhouse'];
-  if (/^(two|three|four|five|six|seven)-family/i.test(o)) return ['building', 'multi_unit'];
+  // "RES_3+Units" is the assessors' class for three homes or more, whose occupancy they don't always give.
+  if (/^(two|three|four|five|six|seven)-family/i.test(o) || (/^res_3\+units$/i.test(String(landClass || '').trim()) && /^unknown$/i.test(o))) return ['building', 'multi_unit'];
   if (/^apartment$/i.test(o)) return ['building', 'apartment'];
   if (residential && /^unknown$/i.test(o) && positive(row.total_bedrooms) && positive(row.main_tla)) return unit ? ['unit', 'condo'] : ['property', 'house'];
+  // Bedrooms in a building with a value, where the occupancy names only sheds, a shop or a church: a home, of a kind it doesn't say.
+  if (positive(row.total_bedrooms) && (positive(row.I_CY_FullDwellingValue) || positive(row.I_CY_FullBuildingValue))) return [unit ? 'unit' : 'property', null];
   if (residential && /^(vacant|detached structures|unknown|flood way)/i.test(o)) return ['parcel', null];
   return ['other', null];
 }

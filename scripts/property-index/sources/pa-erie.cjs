@@ -30,7 +30,8 @@ function kindOf(code, unit) {
   if (/^R-7\d$/.test(code)) return ['property', 'mobile_home'];
   if (/^R-(?:20|30|90)$/.test(code)) return ['building', 'multi_unit'];
   if (/^A-/.test(code)) return ['building', 'apartment'];
-  if (/^F-/.test(code)) return ['property', null];
+  // A farm, and R-40 and R-61, a few homes the county's list doesn't explain.
+  if (/^F-|^R-(?:40|61)$/.test(code)) return ['property', null];
   return /^(?:R-00|V-[124]0)$/.test(code) ? ['parcel', null] : ['other', null];
 }
 const WORDS = { house: 'Single-family home', townhouse: 'Condominium', mobile_home: 'Manufactured home', multi_unit: 'Several homes', apartment: 'Apartments' };
