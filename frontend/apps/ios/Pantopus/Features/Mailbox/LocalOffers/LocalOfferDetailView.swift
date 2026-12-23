@@ -107,18 +107,6 @@ struct LocalOfferDetailView: View {
                 HomeOfferSettingsSheet(homeId: homeId)
             }
         }
-        .confirmationDialog(
-            "Stop offers from \(viewModel.offer?.business.name ?? "this business")?",
-            isPresented: $viewModel.open.confirmsStop,
-            titleVisibility: .visible
-        ) {
-            Button("Stop offers", role: .destructive) { Task { await viewModel.stopBusiness() } }
-            Button("Cancel", role: .cancel) {}
-        } message: {
-            Text(viewModel.homeId == nil
-                ? "You won't get mail from this business again."
-                : "Your household won't get offers from this business again. Unopened ones leave now.")
-        }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("localOfferDetail")
     }
@@ -445,6 +433,19 @@ private extension LocalOfferDetailView {
             .buttonStyle(.plain)
             .disabled(viewModel.isStopping)
             .accessibilityIdentifier("localOfferDetail.stop")
+            // On its button: where it opens as a card (an iPad, the open Duo) it points at it.
+            .confirmationDialog(
+                "Stop offers from \(viewModel.offer?.business.name ?? "this business")?",
+                isPresented: $viewModel.open.confirmsStop,
+                titleVisibility: .visible
+            ) {
+                Button("Stop offers", role: .destructive) { Task { await viewModel.stopBusiness() } }
+                Button("Cancel", role: .cancel) {}
+            } message: {
+                Text(viewModel.homeId == nil
+                    ? "You won't get mail from this business again."
+                    : "Your household won't get offers from this business again. Unopened ones leave now.")
+            }
             if viewModel.homeId != nil {
                 Button {
                     viewModel.open.settings = true

@@ -136,6 +136,8 @@ final class BookingsInboxViewModel {
         await loadSummary()
         // Business Mode may have asked for the requests meanwhile ("1 booking request"): the list just read stays on screen.
         await fetch(quietly: phase == .ready)
+        // Its page was put away while it read (another link came in): the next one reads, with no error there wasn't.
+        if Task.isCancelled, phase != .ready { (didLoad, phase) = (false, .loading) }
     }
 
     func refresh() async {

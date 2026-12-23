@@ -115,7 +115,7 @@ struct MomentLayersOverlay: View {
                     MomentPlayOverlay(moment: moment, picture: picture, bands: !onPost)
                 }
                 if moment.kind != .text, !moment.layers.dots.isEmpty {
-                    MomentDotsOverlay(moment: moment, picture: picture)
+                    MomentDotsOverlay(moment: moment, picture: picture, bars: !onPost)
                 }
                 MomentPinsOverlay(moment: moment, picture: picture) // Pins on the photo (8b): only where replies show.
             }
@@ -130,6 +130,8 @@ struct MomentLayersOverlay: View {
 struct MomentDotsOverlay: View {
     let moment: MomentDTO
     let picture: CGSize?
+    /// The viewer's own name, caption and reply box lie over the picture.
+    var bars = true
     private let prompt = MomentDotPrompt.shared
 
     var body: some View {
@@ -165,16 +167,21 @@ struct MomentDotsOverlay: View {
                     // A video fills the screen past its edges (a 9:16 video by about 45 points a side on an iPhone):
                     // the card stays inside the part that shows.
                     let shown = MomentLayerScreen.shown(in: geo)
-                    MomentDotCard(moment: moment, dot: open)
-                        // One card per dot (I-H13): without its own identity a tap on a second dot kept the first
-                        // dot's card and its read.
-                        .id("\(moment.id)/\(open.id)")
-                        .frame(width: min(shown.width - 32, 280))
-                        .fixedSize(horizontal: false, vertical: true)
-                        .position(
-                            x: min(max(x, shown.minX + 156), max(shown.maxX - 156, shown.minX + 156)),
-                            y: y > geo.size.height * 0.55 ? y - (open.kind == .thing ? 150 : 96) : y + (open.kind == .thing ? 150 : 96)
-                        )
+                    if WideLayout.isBigScreen {
+                        MomentDotCardInRoom(moment: moment, dot: open, at: CGPoint(x: x, y: y), shown: shown, bars: bars)
+                            .id("\(moment.id)/\(open.id)")
+                    } else {
+                        MomentDotCard(moment: moment, dot: open)
+                            // One card per dot (I-H13): without its own identity a tap on a second dot kept the first
+                            // dot's card and its read.
+                            .id("\(moment.id)/\(open.id)")
+                            .frame(width: min(shown.width - 32, 280))
+                            .fixedSize(horizontal: false, vertical: true)
+                            .position(
+                                x: min(max(x, shown.minX + 156), max(shown.maxX - 156, shown.minX + 156)),
+                                y: y > geo.size.height * 0.55 ? y - (open.kind == .thing ? 150 : 96) : y + (open.kind == .thing ? 150 : 96)
+                            )
+                    }
                 }
             }
         }

@@ -173,3 +173,46 @@ struct MomentDotCard: View {
         }
     }
 }
+
+/// An open mark's card on an iPad or the open Duo: whole inside the picture, however small its window is, and clear of the
+/// name over it and the caption and reply box under it. Taller than that, it scrolls.
+struct MomentDotCardInRoom: View {
+    let moment: MomentDTO
+    let dot: MomentDotDTO
+    /// Where the mark is, and the part of the picture that shows, both in the layer's own coordinates.
+    let at: CGPoint
+    let shown: CGRect
+    let bars: Bool
+    @State private var height: CGFloat = 0
+
+    /// In a small window the caption and the reply box stand under the picture.
+    private var room: CGRect {
+        let isSmall = shown.width < 260
+        let top: CGFloat = bars ? (isSmall ? 56 : 84) : 8
+        let bottom: CGFloat = bars && !isSmall ? 112 : 8
+        let side: CGFloat = isSmall ? 8 : 16
+        return CGRect(
+            x: shown.minX + side,
+            y: shown.minY + top,
+            width: max(80, shown.width - side * 2),
+            height: max(80, shown.height - top - bottom)
+        )
+    }
+
+    var body: some View {
+        let width = min(room.width, 280)
+        let tall = min(height > 0 ? height : room.height, room.height)
+        let y = at.y > room.midY ? at.y - tall / 2 - 28 : at.y + tall / 2 + 28
+        ScrollView {
+            MomentDotCard(moment: moment, dot: dot)
+                .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height = $0 }
+        }
+        .scrollBounceBehavior(.basedOnSize)
+        .frame(width: width, height: tall)
+        .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+        .position(
+            x: min(max(at.x, room.minX + width / 2), room.maxX - width / 2),
+            y: min(max(y, room.minY + tall / 2), room.maxY - tall / 2)
+        )
+    }
+}

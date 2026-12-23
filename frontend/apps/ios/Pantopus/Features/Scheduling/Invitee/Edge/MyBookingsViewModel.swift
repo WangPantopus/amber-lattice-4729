@@ -72,6 +72,8 @@ final class MyBookingsViewModel {
         }
         didLoad = true
         await fetch()
+        // Its page was put away while it read: the next one reads, with no error there wasn't.
+        if Task.isCancelled, case .error = state { (didLoad, state) = (false, .loading) }
     }
 
     /// Back from a booking that may have been made, moved, cancelled or paid for.

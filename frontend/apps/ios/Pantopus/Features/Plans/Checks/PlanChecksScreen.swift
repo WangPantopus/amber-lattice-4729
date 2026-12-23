@@ -61,12 +61,6 @@ struct PlanChecksScreen: View {
         .sheet(item: $refunding) { row in
             PlanRefundCheckSheet(row: row) { amount in await model.refund(row, amount: amount) }
         }
-        .confirmationDialog("Send a check to", isPresented: $picksGuest, titleVisibility: .visible) {
-            ForEach(model.list?.rows ?? []) { row in
-                Button(row.name) { sending = row }
-            }
-            Button("Cancel", role: .cancel) {}
-        }
         .overlay(alignment: .bottom) { toastView }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("planChecks")
@@ -120,6 +114,13 @@ struct PlanChecksScreen: View {
                 .planButton(.primary)
                 .disabled(list.rows.isEmpty)
                 .accessibilityIdentifier("planSendCheck")
+                // On its button: where it opens as a card (an iPad, the open Duo) it points at it.
+                .confirmationDialog("Send a check to", isPresented: $picksGuest, titleVisibility: .visible) {
+                    ForEach(list.rows) { row in
+                        Button(row.name) { sending = row }
+                    }
+                    Button("Cancel", role: .cancel) {}
+                }
                 .padBottomActionWidth()
                 .besideFold()
                 .padding(.horizontal, Spacing.s4)

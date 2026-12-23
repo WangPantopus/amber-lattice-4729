@@ -198,6 +198,10 @@ private struct SheetFitsContentOnIPad: ViewModifier {
     @State private var wasCard: Bool?
     /// On a Duo: what the content needs at the sheet's width; 0 until it is measured.
     @State private var ownHeight: CGFloat = 0
+    /// The Duo was turned or folded with the keyboard up: the system puts the sheet back to its own height then and leaves
+    /// it there, its fields under the keyboard. It stands at full height until the typing ends.
+    @State private var turnedTyping = false
+    @State private var sheetWidth: CGFloat = 0
     /// Less than the shortest sheet there is: content that says nothing of its height (a `NavigationStack` without
     /// `.frame(idealHeight:)`) asks for next to nothing, and keeps a phone's heights.
     private static let leastHeight: CGFloat = 120
@@ -234,14 +238,28 @@ private struct SheetFitsContentOnIPad: ViewModifier {
             }
             .sheetLeavesScreenColumn()
             .environment(\.sheetFollowsContent, WideLayout.isBigScreen)
-            .presentationDetents(WideLayout.isBigScreen && ownHeight >= Self.leastHeight ? [.height(ownHeight), .large] : detents)
+            .presentationDetents(duoDetents(detents))
             .presentationDragIndicator(dragIndicator)
+            .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width in
+                if sheetWidth > 0, width != sheetWidth, isTyping { turnedTyping = true }
+                sheetWidth = width
+            }
+            .onChange(of: isTyping) { _, typing in if !typing { turnedTyping = false } }
         } else {
             // They never change here.
             content
                 .sheetLeavesScreenColumn()
                 .modifier(rules)
         }
+    }
+
+    private var isTyping: Bool {
+        TextEditingState.shared.isEditing(in: sceneID)
+    }
+
+    private func duoDetents(_ detents: Set<PresentationDetent>) -> Set<PresentationDetent> {
+        if turnedTyping { return [.large] }
+        return WideLayout.isBigScreen && ownHeight >= Self.leastHeight ? [.height(ownHeight), .large] : detents
     }
 
     /// An iPad whose app window is regular width. The sheet's own width class isn't the window's: a form sheet can be compact

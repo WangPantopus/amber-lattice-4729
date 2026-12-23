@@ -59,6 +59,10 @@ struct BusinessPaymentDetailSheet: View {
     /// The iPad card's height at the default text size: the figures with the refund form under them, or alone.
     @ScaledMetric(relativeTo: .body) private var refundHeight: CGFloat = 700
     @ScaledMetric(relativeTo: .body) private var figuresHeight: CGFloat = 440
+    /// What the loaded figures and the refund form take: a sale with tax and a tip has more lines, and its button was cut.
+    @State private var linesHeight: CGFloat = 0
+    /// The title and Done over them.
+    private static let barHeight: CGFloat = 64
 
     var body: some View {
         page
@@ -96,7 +100,7 @@ struct BusinessPaymentDetailSheet: View {
                     }
                     .overlay(alignment: .bottom) { toastOverlay }
             }
-            .frame(idealHeight: viewModel.canRefund ? refundHeight : figuresHeight)
+            .frame(idealHeight: linesHeight > 0 ? linesHeight + Self.barHeight : viewModel.canRefund ? refundHeight : figuresHeight)
             .presentationDetentsFittingContentOnIPad([.medium, .large], dragIndicator: .visible)
             .keepsTypedWords(!viewModel.partText.isEmpty || !viewModel.note.isEmpty, isBusy: viewModel.isRefunding)
             // Done drops a refund being written without asking, so Esc is Done only while nothing was typed in it.
@@ -159,6 +163,7 @@ struct BusinessPaymentDetailSheet: View {
                         }
                     }
                     .padding(Spacing.s4)
+                    .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { linesHeight = $0 }
                 }
             }
         }
