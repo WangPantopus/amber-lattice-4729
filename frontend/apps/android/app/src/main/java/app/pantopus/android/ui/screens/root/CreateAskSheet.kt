@@ -51,6 +51,8 @@ data class CreateAskOptions(
     val onStartPlan: (() -> Unit)?,
     /** Send a card (founder, 2026-12-23): every occasion there is a card for, while there are any. */
     val onSendCard: (() -> Unit)?,
+    /** Post a task: the task composer, while Open Gigs is on (launch cut #4). */
+    val onPostTask: (() -> Unit)?,
     /** Find help or quotes: What do you need? while it is on for the person, else the search for local pros. */
     val onFindHelp: () -> Unit,
     val findHelpMatches: Boolean,
@@ -121,6 +123,9 @@ fun CreateAskSheet(
                             "createAsk.card",
                             pick(it),
                         )
+                    },
+                    options.onPostTask?.let {
+                        CreateTile(PantopusIcon.Briefcase, "Post a task", "Say what you need and get offers", "createAsk.task", pick(it))
                     },
                     CreateTile(
                         PantopusIcon.Sparkles,
