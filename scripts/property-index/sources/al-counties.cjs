@@ -9,6 +9,8 @@
 //   Montgomery: the county's parcels for tax year 2026 as the City of Montgomery's map server gives them: no terms stated by either
 //   Etowah (Gadsden): the county's parcels as the City of Gadsden's map server gives them, half with an address: no terms stated
 //   Mobile: the Revenue Commission's own public parcels, "for information", with address and the lot its map measures (read December 23, 2026). The City of Mobile's copy asks for permission and isn't read
+//   Calhoun (Anniston, Jacksonville, Oxford): the parcels on the county's own map server, as its public viewer draws them "for tax purposes only and ... not for conveyance" (read December 23, 2026), with
+//     year built, value and the last sale. Its town and ZIP are the owner's and aren't asked for
 //   Limestone (Athens): the county's own map server, with appraised value, only disclaimers (read December 23, 2026)
 // Address, appraised (market) value in the first two, Blount, Montgomery and Limestone, lot measured from the parcel map, the last sale in Lee and year built in Elmore. No size or rooms, and what a parcel is used for isn't said: a parcel with a
 // building is a property whose kind isn't known. Owner, mailing, exemption and assessed value columns are never asked for: the last says who lives in their own home.
@@ -95,6 +97,12 @@ module.exports = severalLayers('al-counties', [
     fips: '01115', state: 'AL', name: 'St. Clair County', publisher: 'St. Clair County', dataset: 'parcels',
     layer: 'https://map.stclairco.com/arcgis/rest/services/OwnerParcel_Ingen/MapServer/16', read: { pageSize: 1000, outlines: true }, zones: () => censusZones('350', '351', '359', '352'), least: 35000,
     number: 'PARCELID', line: 'STREET_ADDRESS', market: 'TOTAL_VALUE', land: 'TOTAL_LAND_VALUE', building: 'TOTAL_IMPROVEMENT_VALUE', year: 'IMP_YEAR_BUILT', acres: 'DEEDED_ACRES', drawnAcres: 'CALCULATED_ACRES',
+    sale: { price: 'SALE_PRICE', date: 'SALE_DATE', good: { columns: ['GOOD_SALE'], of: (row) => row.GOOD_SALE === 'Y' } },
+  }),
+  mapped({
+    fips: '01015', state: 'AL', name: 'Calhoun County', publisher: 'Calhoun County', dataset: 'parcels',
+    layer: 'https://gis.calhouncounty.org/arcgis/rest/services/ParcelViewer/MapServer/68', read: { outlines: true }, zones: () => censusZones('362', '360', '359', '352'), least: 48000,
+    number: 'PARCEL_NUMBER', id: 'PARCEL_NUMBER', line: 'STREET_ADDRESS', market: 'TOTAL_VALUE', land: 'TOTAL_LAND_VALUE', building: 'TOTAL_IMPROVEMENT_VALUE', year: 'IMP_YEAR_BUILT', acres: 'DEEDED_ACRES', drawnAcres: 'CALCULATED_ACRES',
     sale: { price: 'SALE_PRICE', date: 'SALE_DATE', good: { columns: ['GOOD_SALE'], of: (row) => row.GOOD_SALE === 'Y' } },
   }),
 ]);

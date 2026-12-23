@@ -4,6 +4,8 @@
 //   White Pine (Ely): the Assessor's facts: year built, living area, stories and assessed value (Nevada assesses at 35% of taxable value)
 //   Lincoln (Pioche, Caliente): living area and the last sale. Its value columns don't say what they hold, so none is read
 //   Pershing (Lovelock): address, use and lot, and living area for one home in three
+//   Nye (Pahrump, Tonopah): the county's parcels on the public map Sidwell hosts on its behalf, "as is" (read December 23, 2026), with use, lot, year built and living area
+//   Humboldt (Winnemucca): the parcels and address points the Assessor's public map draws, with use and lot (read December 23, 2026)
 // Counties in Nevada share one list of use codes; Lincoln's layer gives its words beside them.
 
 const { severalLayers } = require('../lib/one-layer.cjs');
@@ -31,6 +33,8 @@ const use = (column) => ({
   words: { columns: [column], of: (row) => { const [kind, home] = nevada(row[column], ''); return WORDS[home] || (kind === 'parcel' ? (/^[26]/.test(row[column]) && ![600, 610].includes(Number(row[column])) ? 'Land with no home on it' : 'Vacant land') : null); } },
 });
 
+const HUMBOLDT = 'https://services7.arcgis.com/cbx6hozJyAREK9DB/arcgis/rest/services/';
+
 module.exports = severalLayers('nv-counties', [
   mapped({
     fips: '32033', state: 'NV', name: 'White Pine County', publisher: 'White Pine County', dataset: 'parcels',
@@ -48,5 +52,16 @@ module.exports = severalLayers('nv-counties', [
     fips: '32027', state: 'NV', name: 'Pershing County', publisher: 'Pershing County', dataset: 'parcels',
     layer: 'https://services9.arcgis.com/qOD0sKAJC4zVpWPR/arcgis/rest/services/Landbase/FeatureServer/5', zones: () => censusZones('894', '898'), least: 2000,
     number: 'APN_NODASH', line: [{ columns: ['Loc1'], of: (row) => (Number(row.Loc1) > 0 ? String(row.Loc1) : '') }, 'Dir', 'street_name'], unit: 'unit', acres: 'py_mapped_acres', sqft: 'ResSqFt', ...use('py_use_code'),
+  }),
+  mapped({
+    fips: '32013', state: 'NV', name: 'Humboldt County', publisher: 'Humboldt County Assessor', dataset: 'parcels and addresses',
+    layer: `${HUMBOLDT}SidwellParcels/FeatureServer/0`, read: { oid: 'FID' }, zones: () => censusZones('894', '898'), least: 7200,
+    number: 'PIN', drawnAcres: 'PACRES', ...use('YLDUSE'),
+    list: { layer: `${HUMBOLDT}HC_Address_Points/FeatureServer/0`, columns: ['Label', 'APT', 'SPACE'], options: { oid: 'FID' }, line: (row) => row.Label, unit: (row) => row.APT || row.SPACE },
+  }),
+  mapped({
+    fips: '32023', state: 'NV', name: 'Nye County', publisher: 'Nye County', dataset: 'parcels',
+    layer: 'https://services.arcgis.com/4YineAQdtmx0tv46/arcgis/rest/services/Parcel_Nye/FeatureServer/0', zones: () => censusZones('890', '893', '894'), least: 50600,
+    number: 'PARCELID', line: [{ columns: ['Loc1'], of: (row) => (Number(row.Loc1) > 0 ? String(Number(row.Loc1)) : '') }, 'Dir', 'street_name'], unit: 'unit', acres: 'py_mapped_acres', sqft: 'ResSqFt', year: 'year_of_construction', ...use('py_use_code'),
   }),
 ]);

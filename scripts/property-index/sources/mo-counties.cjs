@@ -6,13 +6,17 @@
 //   Cole (Jefferson City): the county's parcels with the Assessor's facts: year built, living area, stories, bedrooms, baths and last year's appraised value
 //   Jasper (Joplin, Carthage, Webb City): the county's parcels of April 2025 on the City of Joplin's account
 //   Callaway (Fulton) on the City of Fulton's account, and Osage (Linn) from its 911 office: the counties' parcels, with year built and living area. Osage's assessor also sells the data, with no words on its use
-//   St. Francois (Farmington, Park Hills) and Scott (Sikeston, Scott City): the counties' parcels on the Southeast Missouri Regional Planning Commission's map server
+//   St. Francois (Farmington, Park Hills), Scott (Sikeston, Scott City), and (read December 23, 2026) Cape Girardeau (Cape Girardeau, Jackson), Perry (Perryville), Madison (Fredericktown) and Iron (Ironton): the
+//     counties' parcels on the Southeast Missouri Regional Planning Commission's map server. Its address lists for Iron carry people's names and telephone numbers and are never read
+//   Warren (Warrenton, Wright City): the county's parcels of November 2023 from its 911 center, with year built and living area (read December 23, 2026)
+//   Bollinger (Marble Hill): the county assessor's own parcels of November 2026, with year built and living area (read December 23, 2026). Its sale prices are left out: Missouri keeps them private
 // None limits use, on the layer or on the county's own pages. Address and acres, and nothing about the house but in Cole, Callaway and Osage. The owner's columns are never asked for.
 
 const { severalLayers } = require('../lib/one-layer.cjs');
 const { mapped, wholeAddress } = require('../lib/mapped-layer.cjs');
 const { censusZones } = require('../lib/zip-zones.cjs');
 
+const SOUTHEAST = 'https://maps.semogis.com/server/rest/services/';
 const sum = (...columns) => ({ columns, of: (row) => columns.reduce((total, name) => total + (Number(row[name]) || 0), 0) || null });
 
 /** "1 Story Ranch", "One and a Half Story": how many. */
@@ -92,5 +96,38 @@ module.exports = severalLayers('mo-counties', [
     fips: '29151', state: 'MO', name: 'Osage County', publisher: 'Osage County', dataset: 'parcels',
     layer: 'https://services2.arcgis.com/bHCR7EW2rtRWmtnn/arcgis/rest/services/OsageCo_Parcels/FeatureServer/0', read: { oid: 'FID' }, zones: () => censusZones('650', '651', '650'), least: 5000,
     number: 'PIN', line: 'SITUS_ADDR', acres: 'DEEDED_ACR', year: 'RESYEARBLT', sqft: 'RESTLA', stories: storiesOf('RESSTYLE'), ...classWords('CLASS', 'RESYEARBLT'),
+  }),
+  mapped({
+    fips: '29017', state: 'MO', name: 'Bollinger County', publisher: 'Bollinger County Assessor', dataset: 'parcels of November 2026',
+    layer: 'https://services6.arcgis.com/TyNXxLVlxt6cnCY2/arcgis/rest/services/bollingerparcels_BOCO/FeatureServer/0', read: { oid: 'FID' }, zones: () => censusZones('637', '636', '639'), least: 5000,
+    // "HWY 34 / HWY 34 E 7": the road, then more about it.
+    number: 'PID', line: { columns: ['HOUSENUM', 'ADDRESS'], of: (row) => { const number = /^\s*(\d+)/.exec(row.HOUSENUM || '')?.[1]; return number ? `${number} ${String(row.ADDRESS ?? '').split(' / ')[0].trim()}` : ''; } },
+    acres: 'LANDACRES', year: 'RESYEARBLT', sqft: 'RESTLA', stories: storiesOf('RESSTYLE'), ...classWords('PCLCLASS', 'RESYEARBLT'),
+  }),
+  mapped({
+    fips: '29219', state: 'MO', name: 'Warren County', publisher: 'Warren County 911', dataset: 'parcels of November 2023',
+    layer: 'https://services9.arcgis.com/cBq8sJQnlaTIjTBI/arcgis/rest/services/WarrenCoMO_parcels_051321/FeatureServer/7', read: { oid: 'FID' }, zones: () => censusZones('633', '630'), asOf: () => '2023-11-17', slow: true, least: 15700,
+    number: 'PID', line: 'SITUS_ADDR', acres: 'DEEDED_ACR', drawnAcres: 'GIS_ACRE', year: 'RESYEARBLT', sqft: 'RESTLA', stories: storiesOf('RESSTYLE'), ...classWords('CLASS', 'RESYEARBLT'),
+  }),
+  // "123 CO.RD.456"
+  mapped({
+    fips: '29031', state: 'MO', name: 'Cape Girardeau County', publisher: 'Cape Girardeau County and the Southeast Missouri Regional Planning Commission', dataset: 'parcels',
+    layer: `${SOUTHEAST}CapeGirardeau_CO/CapeCo_PublicBase/MapServer/1`, read: { outlines: true }, zones: () => censusZones('637', '630', '636'), least: 24000,
+    number: 'PIN', id: 'PIN', line: { columns: ['Main_Locat'], of: (row) => String(row.Main_Locat ?? '').replace(/\./g, ' ') }, acres: 'LEGAL_ACRE', drawnAcres: 'CALC_ACRE',
+  }),
+  mapped({
+    fips: '29157', state: 'MO', name: 'Perry County', publisher: 'Perry County and the Southeast Missouri Regional Planning Commission', dataset: 'parcels',
+    layer: `${SOUTHEAST}Perry_CO/PerryCo_PublicBase/MapServer/39`, read: { outlines: true }, zones: () => censusZones('637', '636'), least: 7300,
+    number: 'Parcel_Number', line: 'Site_Address', acres: 'Assessed_Acres', drawnAcres: 'GIS_AC',
+  }),
+  mapped({
+    fips: '29123', state: 'MO', name: 'Madison County', publisher: 'Madison County and the Southeast Missouri Regional Planning Commission', dataset: 'parcels',
+    layer: `${SOUTHEAST}Madison_CO/MadisonCo_Assessment/MapServer/5`, read: { oid: 'OBJECTID_1', outlines: true }, zones: () => censusZones('636', '637', '639'), least: 4000,
+    number: 'FormattedP', line: 'LocationSt', drawnAcres: 'MappedAcre',
+  }),
+  mapped({
+    fips: '29093', state: 'MO', name: 'Iron County', publisher: 'Iron County and the Southeast Missouri Regional Planning Commission', dataset: 'parcels',
+    layer: `${SOUTHEAST}Iron_CO/IronCo_Assessment/MapServer/0`, read: { outlines: true }, zones: () => censusZones('636', '654', '639'), least: 3800,
+    number: 'Parcel_Number', line: { columns: ['Site_No', 'Site_Street'], of: (row) => (/^\s*\d+[A-Z]?\s*$/i.test(row.Site_No || '') ? `${String(row.Site_No).trim()} ${row.Site_Street ?? ''}` : '') }, acres: 'Assess_Acres', drawnAcres: 'GIS_AC',
   }),
 ]);

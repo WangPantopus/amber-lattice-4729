@@ -9,6 +9,7 @@
 //   Emmet (Petoskey): the county's own public map server, address and lot. The county also sells its parcels, with no words on their use
 //   Gratiot (Alma, Ithaca): the county's parcels of 2024, address and lot, no terms stated
 //   Cass (Dowagiac), Newaygo (Fremont), Branch (Coldwater) and Benzie (Frankfort): the counties' parcels, Branch's on the City of Coldwater's account. Cass and Benzie also sell them, with no words on their use
+//   Lenawee (Adrian, Tecumseh): the county's public parcels, "made available as a public service", address and lot (read December 23, 2026)
 // Address, class, assessed value (half of market value by law) and lot. No year built, size, bedrooms or baths. Owner, mailing, taxable value and principal
 // residence columns are never asked for.
 
@@ -221,5 +222,19 @@ module.exports = severalLayers('mi-counties', [
       return { number: row.PARCELID, line, city: rest.length > 1 && !/^MI$/i.test(rest[0]) ? rest[0] : '', zip: /\b(49\d{3})\b/.exec(rest.join(' '))?.[1] || '', drawnSqft: row.area };
     },
     facts: { lot_sqft: 'its shape' },
+  }),
+  // "BLK" marks a block's number, given where a parcel has none of its own.
+  county('26091', 'Lenawee County', {
+    layer: ONLINE('services6.arcgis.com/mjEvhc9AE3ceAXtG', 'Lenawee_Parcels_Public/FeatureServer/2'),
+    columns: ['TAXID', 'PRADDCOMB', 'PRADDRAPT', 'PRADDRCITY', 'PRADDRZIP', 'ACREREC', 'ACRECALC'],
+    read: { oid: 'FID', where: "STATUS = 'Active'" },
+    zones: () => censusZones('492', '491', '481', '482'),
+    least: 36300,
+    key: (row) => row.TAXID,
+    said: (row) => ({
+      number: row.TAXID, line: /\bBLK\b/i.test(`${row.PRADDCOMB} ${row.PRADDRAPT}`) ? null : row.PRADDCOMB, unit: /^\s*(?:(?:APT|UNIT|LOT|#)\s*)?#?([A-Z]?\d+[A-Z]?|[A-Z])\s*$/i.exec(row.PRADDRAPT || '')?.[1] || '', city: row.PRADDRCITY, zip: row.PRADDRZIP,
+      acres: row.ACREREC, drawnAcres: row.ACRECALC,
+    }),
+    facts: { lot_acres: ['ACREREC', 'ACRECALC'] },
   }),
 ]);

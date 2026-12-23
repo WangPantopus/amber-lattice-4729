@@ -11,6 +11,7 @@
 //     use. By their names the parcels' street, city and ZIP columns are the owner's mail and the tax value depends on who lives there, so none is asked for. What stands on a parcel isn't said
 //   Oconee (Seneca, Walhalla, Westminster): the county's own map server, no terms stated, with its addresses, each matched to the parcel it stands on, and what each is for (read December 23, 2026)
 //   Jasper (Hardeeville, Ridgeland): the county's own map server, no terms stated, with its addresses, year built on part of them and the last sale. Its size and room columns are empty (read December 23, 2026)
+//   Lee (Bishopville): the county's parcels and address points, as its public map draws them, with market value and lot (read December 23, 2026). The address list names occupants, who are never asked for
 // No limit on use is stated on any of them or on the county's own pages. Rooms only in Greenwood, and sales only in Dillon, Berkeley and Jasper.
 
 const path = require('node:path');
@@ -20,6 +21,8 @@ const { parcelRecords, homesFirst } = require('../lib/parcel-addresses.cjs');
 const { addressPoints, addressesByParcel, addressesByPlace } = require('../lib/address-lists.cjs');
 const { censusZones } = require('../lib/zip-zones.cjs');
 const { kindInWords } = require('../lib/state-classes.cjs');
+
+const LEE = 'https://services5.arcgis.com/zg6ovB2KKN8L0zFv/arcgis/rest/services/';
 
 /** "26,900" as a number. */
 const plain = (column) => ({ columns: [column], of: (row) => Number(String(row[column] ?? '').replace(/,/g, '')) || null });
@@ -133,4 +136,11 @@ module.exports = severalLayers('sc-counties', [
     },
     facts: { year_built: 'CAMA_Table_Year_Built', lot_acres: ['DBO_Parcels_DeedAc', 'DBO_Parcels_GISAC'], sale_price: 'CAMA_Table_Consideration_', sale_date: 'CAMA_Table_Instrmnt_Dt_YYYYMMDD' },
   },
+  mapped({
+    fips: '45061', state: 'SC', name: 'Lee County', publisher: 'Lee County', dataset: 'parcels and addresses',
+    layer: `${LEE}Web_Parcels/FeatureServer/0`, zones: () => censusZones('290', '291', '295', '291'), least: 10200,
+    number: 'Parcel_Polygons_PID', acres: 'Parcel_Polygons_DEEDAC', drawnAcres: 'Parcel_Polygons_GISAC',
+    market: sum('CAMA_TEMP_Tot_Market_Acres', 'CAMA_TEMP_Tot_Market_Bldgs', 'CAMA_TEMP_Tot_Market_Lots'), land: sum('CAMA_TEMP_Tot_Market_Acres', 'CAMA_TEMP_Tot_Market_Lots'), building: 'CAMA_TEMP_Tot_Market_Bldgs',
+    list: { layer: `${LEE}Address_Pts/FeatureServer/0`, columns: ['Full_add', 'Apt'], options: { oid: 'OBJECTID_1' }, line: (row) => row.Full_add, unit: (row) => String(row.Apt ?? '').replace(/^(?:APT|UNIT|LOT)\.?\s*/i, '') },
+  }),
 ]);
