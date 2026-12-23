@@ -184,14 +184,9 @@ struct BusinessMapView: View {
         .dynamicTypeSize(...DynamicTypeSize.accessibility1)
         .padding(.top, Spacing.s2)
         .padding(.bottom, Spacing.s2)
-        // Measured, so the sheet's full rest and the rail follow the person's text size.
-        .background {
-            GeometryReader { geo in
-                Color.clear
-                    .onAppear { headerHeight = geo.size.height }
-                    .onChange(of: geo.size.height) { _, now in headerHeight = now }
-            }
-        }
+        // Measured, so the sheet's full rest and the rail follow the person's text size. (Read as it appeared, it stayed at
+        // nothing on an iPad, and the list's own top line stood under the search box.)
+        .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { headerHeight = $0 }
         .overlay(alignment: .topLeading) { suggestOverlay.frame(maxWidth: sides?.line) }
         .overlay(alignment: .bottom) {
             // Moved by its own height under the chips: an alignment guide isn't followed in an overlay's conditional

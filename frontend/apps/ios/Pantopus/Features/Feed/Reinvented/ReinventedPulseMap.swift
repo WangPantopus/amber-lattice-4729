@@ -421,13 +421,7 @@ struct ReinventedPulseMap: View {
             model.moving = false
             model.moved(to: context.region)
         }
-        .background {
-            GeometryReader { geo in
-                Color.clear
-                    .onAppear { model.mapSize = geo.size }
-                    .onChange(of: geo.size) { _, size in model.mapSize = size }
-            }
-        }
+        .onGeometryChange(for: CGSize.self) { $0.size } action: { model.mapSize = $0 }
         .accessibilityIdentifier("reinventedPulse.map")
     }
 }
