@@ -1,5 +1,5 @@
 'use strict';
-// South Carolina counties from parcel layers on their own, or their county seat's, ArcGIS Online accounts (all read December 22, 2026). Owner and mailing columns are never asked for, nor
+// South Carolina counties from parcel layers on their own, or their county seat's, map servers and ArcGIS Online accounts (all read December 22, 2026). Owner and mailing columns are never asked for, nor
 // the assessed and taxable values, class counts and class words, which say whether the owner lives there (South Carolina assesses those homes at 4%, others at 6%).
 //   Florence: the county's tax parcels, on the City of Florence's account, with lot
 //   Newberry: the county's parcels, with lot, and market value and year built on part of them
@@ -7,10 +7,15 @@
 //   Hampton: the county's parcels, with market value
 //   Greenwood: the county's parcels as the state's Revenue and Fiscal Affairs Office posts them, with year built, size, bedrooms, baths and market value. The county fills data requests at no charge
 //   Dillon: the county's parcels as the Pee Dee Regional Council of Governments posts them, with the last sale and year built on part of them
-// No limit on use is stated on any of them or on the county's own pages. Rooms only in Greenwood, and sales only in Dillon.
+//   Berkeley: the parcels and the address points the county's public map draws, on its own map server, updated every night, with lot and last sale. It also sells its data, and states no price and no limit on
+//     use. By their names the parcels' street, city and ZIP columns are the owner's mail and the tax value depends on who lives there, so none is asked for. What stands on a parcel isn't said
+// No limit on use is stated on any of them or on the county's own pages. Rooms only in Greenwood, and sales only in Dillon and Berkeley.
 
+const path = require('node:path');
 const { severalLayers } = require('../lib/one-layer.cjs');
 const { mapped } = require('../lib/mapped-layer.cjs');
+const { parcelRecords } = require('../lib/parcel-addresses.cjs');
+const { addressesByParcel } = require('../lib/address-lists.cjs');
 const { censusZones } = require('../lib/zip-zones.cjs');
 const { kindInWords } = require('../lib/state-classes.cjs');
 
@@ -18,7 +23,28 @@ const { kindInWords } = require('../lib/state-classes.cjs');
 const plain = (column) => ({ columns: [column], of: (row) => Number(String(row[column] ?? '').replace(/,/g, '')) || null });
 const sum = (...columns) => ({ columns, of: (row) => columns.reduce((total, name) => total + (Number(row[name]) || 0), 0) || null });
 
+const BERKELEY = 'https://gis.berkeleycountysc.gov/arcgis/rest/services/desktop/internet_map/MapServer/';
+
+let addresses = null;
 module.exports = severalLayers('sc-counties', [
+  {
+    fips: '45015', state: 'SC', name: 'Berkeley County', publisher: 'Berkeley County', dataset: 'parcels and address points',
+    layer: `${BERKELEY}4`, read: { oid: 'OBJECTID_1', pageSize: 1000 },
+    columns: ['O_TMS', 'ParcelID', 'TotalAcres', 'SalePrice', 'SaleDate', 'DeedBook', 'DeedPage', 'Shape.STArea()'],
+    least: 95000,
+    before: async (work) => {
+      addresses = await addressesByParcel(path.join(work, 'sc-counties', '45015', 'addresses.jsonl.gz'), `${BERKELEY}0`, {
+        columns: ['TMS_GIS', 'ADDRESS', 'CITY', 'ZIP'], parcel: (row) => row.TMS_GIS, least: 80000, read: { pageSize: 1000 }, address: (row) => ({ line: row.ADDRESS, city: row.CITY, zip: row.ZIP }),
+      });
+    },
+    key: (row) => row.O_TMS,
+    record: (row, { today, pieces }) => parcelRecords({
+      fips: '45015', county: 'Berkeley County', number: row.ParcelID, kind: () => ['property', null], acres: row.TotalAcres, drawnSqft: pieces === 1 ? row['Shape.STArea()'] : null,
+      // The deed's book and page tell one deed for several lots from a sale of each.
+      sale: { price: row.SalePrice, date: row.SaleDate, deed: row.DeedBook && row.DeedPage ? `${row.DeedBook}-${row.DeedPage}` : null },
+    }, addresses.get(String(row.O_TMS).trim()) || [], today),
+    facts: { lot_acres: 'TotalAcres', lot_sqft: 'Shape.STArea()', sale_price: 'SalePrice', sale_date: 'SaleDate', sale_document: ['DeedBook', 'DeedPage'] },
+  },
   mapped({
     fips: '45041', state: 'SC', name: 'Florence County', publisher: 'Florence County and the City of Florence', dataset: 'tax parcels',
     layer: 'https://services1.arcgis.com/40L6yX6OtdCifNez/arcgis/rest/services/County_Tax_Parcel/FeatureServer/0', zones: () => censusZones('295', '291'), least: 40000,
