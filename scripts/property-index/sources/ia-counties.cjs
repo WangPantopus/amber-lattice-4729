@@ -2,13 +2,43 @@
 // Iowa counties from their parcels' own map layer (read December 22, 2026). An Iowa assessment is the property's full market value, by law.
 //   Cerro Gordo (Mason City, Clear Lake): the county GIS office's parcels from its Tyler tax system: only "as is" disclaimers are stated
 //   Winneshiek (Decorah): the county's parcels, with class and acres, and no limit on use stated on them or on the county's own pages
-// Address, value (Cerro Gordo) and acres. No year built, size, bedrooms, baths or sales. The deed and contract holders' columns are never asked for.
+//   Buchanan (Independence): the county's parcels as the City of Independence posts them, with class and acres, no terms stated
+//   Van Buren (Keosauqua): the county's parcels, with class and value, no terms stated
+//   Wapello (Ottumwa) and Mahaska (Oskaloosa): the counties' parcels on their county seats' accounts, and Floyd (Charles City) on its own: no terms stated on any. Wapello and Mahaska also sell theirs, with no
+//     words on their use
+//   Black Hawk (Waterloo, Cedar Falls): the county's parcels, with class and value, with only a disclaimer stated
+//   Dallas (West Des Moines, Waukee, Adel): the parcels on the county's own map server, with class, value, living area and stories, no terms stated
+// Address and acres in all of them, and value in Cerro Gordo, Van Buren, Black Hawk and Dallas. No year built, bedrooms, baths or sales, and size only in Dallas. The deed and contract holders' columns are never asked for.
 
+const path = require('node:path');
+const { layerRows, cached } = require('../lib/services.cjs');
 const { severalLayers } = require('../lib/one-layer.cjs');
-const { mapped } = require('../lib/mapped-layer.cjs');
+const { mapped, wholeAddress } = require('../lib/mapped-layer.cjs');
 const { censusZones } = require('../lib/zip-zones.cjs');
 
 const sum = (...columns) => ({ columns, of: (row) => columns.reduce((total, name) => total + (Number(row[name]) || 0), 0) || null });
+/** The town and ZIP of "WATERLOO, IA 50701". */
+const townLine = (column) => ({ city: { columns: [column], of: (row) => /^\s*(.*?),?\s+IA\b/i.exec(row[column] || '')?.[1] || '' }, zip: { columns: [column], of: (row) => /\b(5\d{4})\b/.exec(row[column] || '')?.[1] || '' } });
+/** What an Iowa class letter and the dwelling's own value say: R homes, A farms, M three homes and more, C business, I industry. A home or a farm with no dwelling is land. */
+const lettered = (column, dwelling) => ({
+  kind: { columns: [column, dwelling], of: (row) => {
+    const letter = String(row[column] ?? '').trim()[0]?.toUpperCase();
+    if (letter === 'M') return ['building', 'apartment'];
+    return /^[RA]$/.test(letter || '') ? [Number(row[dwelling]) > 0 ? 'property' : 'parcel', null] : ['other', null];
+  } },
+  words: { columns: [column], of: (row) => ({ R: 'Residential', A: 'Agricultural', M: 'Apartments', C: 'Commercial', I: 'Industrial' }[String(row[column] ?? '').trim()[0]?.toUpperCase()] || null) },
+});
+
+const DALLAS = 'https://gis.dallascountyiowa.gov/arcgis/rest/services/';
+const letters = lettered('PropertyClass', 'FullDwellingValue');
+// Dallas's homes are in a layer of their own: parcel number -> its living area and style. Where a parcel has several, which one the address means isn't said.
+const dallas = new Map();
+async function dallasHomes(work) {
+  dallas.clear();
+  const homes = () => layerRows(`${DALLAS}Assessor/ResidentialParcelInfo/MapServer/70`, ['PARCELID', 'TotalLivingArea', 'StoryHeight', 'RecCount'], { pageSize: 1000 });
+  for await (const row of cached(path.join(work, 'ia-counties', '19049', 'homes.jsonl.gz'), homes)) if (Number(row.RecCount) === 1) dallas.set(row.PARCELID, row);
+  if (dallas.size < 30000) throw new Error('Dallas County\'s list of homes is no longer all there');
+}
 
 module.exports = severalLayers('ia-counties', [
   mapped({
@@ -24,5 +54,58 @@ module.exports = severalLayers('ia-counties', [
     number: 'PIN', line: 'location', city: 'city', acres: 'grossacres',
     kind: { columns: ['class'], of: (row) => (/^[RA]$/.test(String(row.class ?? '').trim()) ? ['property', null] : ['other', null]) },
     words: { columns: ['class'], of: (row) => ({ R: 'Residential', A: 'Agricultural', C: 'Commercial', I: 'Industrial' }[String(row.class ?? '').trim()] || null) },
+  }),
+  // R homes, A bare farmland and "A, AD" with a farmhouse, M three homes and more, C business, I industry.
+  mapped({
+    fips: '19019', state: 'IA', name: 'Buchanan County', publisher: 'Buchanan County and the City of Independence', dataset: 'parcels',
+    layer: 'https://services2.arcgis.com/tYzMC5F5v21mpREX/arcgis/rest/services/Independence_Parcels/FeatureServer/0', zones: () => censusZones('506', '523', '522'), areas: '3417', least: 8000,
+    number: 'PIN', line: 'SitusAddress', city: 'Situs_City', acres: 'Acreage',
+    kind: { columns: ['PropertyClass'], of: (row) => ({ R: ['property', null], A: ['parcel', null], 'A, AD': ['property', null], M: ['building', 'apartment'], 'C, R': ['building', null] }[String(row.PropertyClass ?? '').trim()] || ['other', null]) },
+    words: { columns: ['PropertyClass'], of: (row) => ({ R: 'Residential', A: 'Agricultural', 'A, AD': 'Farm', M: 'Apartments', C: 'Commercial', I: 'Industrial' }[String(row.PropertyClass ?? '').trim()] || null) },
+  }),
+  mapped({
+    fips: '19177', state: 'IA', name: 'Van Buren County', publisher: 'Van Buren County', dataset: 'parcels',
+    layer: 'https://services7.arcgis.com/LyehP2GGSSSIG2rN/arcgis/rest/services/Master/FeatureServer/17', zones: () => censusZones('525', '526'), areas: '3418', least: 3500,
+    number: 'PIN', ...wholeAddress('ADDRESS', 'IA', ['KEOSAUQUA', 'BONAPARTE', 'FARMINGTON', 'STOCKPORT', 'MILTON', 'DOUDS', 'LEANDO', 'CANTRIL', 'BIRMINGHAM', 'M(?:OUN)?T STERLING', 'SELMA', 'HILLSBORO', 'LIBERTYVILLE', 'ELDON', 'FAIRFIELD']), acres: 'TOTAL_ACRES', market: 'TOTAL_VALUE', land: 'TOTAL_LNDVAL', building: sum('TOTAL_DWLVAL', 'TOTAL_BLDVAL'),
+    kind: { columns: ['CLASS', 'TOTAL_DWELLINGS', 'TOTAL_BLDVAL', 'TOTAL_DWLVAL'], of: (row) => {
+      const built = Number(row.TOTAL_BLDVAL) > 0 || Number(row.TOTAL_DWLVAL) > 0;
+      if (/^Res 3/.test(row.CLASS || '')) return ['building', 'apartment'];
+      if (/^(?:Residential|Agricultural)$/.test(String(row.CLASS ?? '').trim())) return Number(row.TOTAL_DWELLINGS) > 0 ? ['property', null] : built && row.CLASS === 'Residential' ? ['property', null] : ['parcel', null];
+      return ['other', null];
+    } },
+    words: { columns: ['CLASS'], of: (row) => (/^(?:Residential|Agricultural|Commercial|Industrial)$/.test(String(row.CLASS ?? '').trim()) ? row.CLASS : null) },
+  }),
+  mapped({
+    fips: '19013', state: 'IA', name: 'Black Hawk County', publisher: 'Black Hawk County', dataset: 'parcels',
+    layer: 'https://services5.arcgis.com/ya62ECiavqTkK0wv/arcgis/rest/services/ParcelFabricPublished_gdb/FeatureServer/15', zones: () => censusZones('506', '507'), least: 42000,
+    number: 'parcel', line: 'propertyad', ...townLine('property_2'), acres: 'acres', market: sum('landval', 'bldgval', 'dwlgval'), land: 'landval', building: sum('dwlgval', 'bldgval'), ...lettered('class_subc', 'dwlgval'),
+  }),
+  mapped({
+    fips: '19049', state: 'IA', name: 'Dallas County', publisher: 'Dallas County', dataset: 'parcels',
+    layer: `${DALLAS}Public/Parcels/MapServer/0`, read: { pageSize: 1000, outlines: true }, before: dallasHomes, zones: () => censusZones('500', '502', '503', '501'), least: 36000,
+    number: 'PARCELID', line: ['SitusStreetNumber', 'SitusPreDirection', 'SitusStreetName', 'SitusStreetType', 'SitusPostDirection'], unit: 'SitusUnit', city: 'SitusCityName', zip: 'SitusPostalCode', acres: 'NetAcres', market: 'FullTotalValue', land: 'FullLandValue',
+    building: sum('FullDwellingValue', 'FullBuildingValue'), sqft: { columns: [], from: ['TotalLivingArea'], of: (row) => dallas.get(row.PARCELID)?.TotalLivingArea },
+    stories: { columns: [], from: ['StoryHeight'], of: (row) => { const [, whole, top, of] = /^(\d)(?: (\d)\/(\d))? Story/.exec(dallas.get(row.PARCELID)?.StoryHeight || '') || []; return whole ? Number(whole) + (top ? top / of : 0) : null; } },
+    kind: { columns: ['PropertyClass', 'FullDwellingValue'], of: (row) => {
+      const style = dallas.get(row.PARCELID)?.StoryHeight || '';
+      return /Townhouse/.test(style) ? ['property', 'townhouse'] : /^Mfd Home/.test(style) ? ['property', 'mobile_home'] : /Story|^Split/.test(style) ? ['property', 'house'] : letters.kind.of(row);
+    } }, words: letters.words,
+  }),
+  mapped({
+    fips: '19179', state: 'IA', name: 'Wapello County', publisher: 'Wapello County and the City of Ottumwa', dataset: 'parcels',
+    layer: 'https://services3.arcgis.com/aLwLS213i9i4uE4V/arcgis/rest/services/Zoning_Districts/FeatureServer/1', read: { oid: 'FID' }, zones: () => censusZones('525', '526'), areas: '3418', least: 11000, slow: true,
+    number: 'Parcel', line: [{ columns: ['HOUSENUM'], of: (row) => String(row.HOUSENUM ?? '').trim() }, 'ADDRESS'], acres: 'DEEDEDACRE',
+  }),
+  mapped({
+    fips: '19123', state: 'IA', name: 'Mahaska County', publisher: 'Mahaska County and the City of Oskaloosa', dataset: 'parcels of September 2023',
+    layer: 'https://services7.arcgis.com/zJyxPPclxiaGtLK4/arcgis/rest/services/Oskaloosa_Zoning_Map_WFL1/FeatureServer/6', read: { oid: 'FID' }, zones: () => censusZones('525', '501', '502', '500'), least: 6500, slow: true,
+    number: 'PARCELID', line: 'LOCATION', acres: 'Acres',
+    kind: { columns: ['CLASS'], of: (row) => ({ R: ['property', null], A: ['property', null], M: ['building', 'apartment'] }[String(row.CLASS ?? '').trim()[0]] || (row.CLASS ? ['other', null] : ['property', null])) },
+  }),
+  mapped({
+    fips: '19067', state: 'IA', name: 'Floyd County', publisher: 'Floyd County', dataset: 'parcels',
+    layer: 'https://services7.arcgis.com/FVmz1L0MP7r0hO4r/arcgis/rest/services/Parcels/FeatureServer/0', read: { pageSize: 1000 }, zones: () => censusZones('506', '504', '506'), areas: '3417', least: 4500,
+    number: 'PARCELID', line: 'LOCATION', acres: 'NETACRES',
+    kind: { columns: ['CLASS'], of: (row) => ({ R: ['property', null], A: ['property', null], M: ['building', 'apartment'] }[String(row.CLASS ?? '').trim()[0]] || (row.CLASS ? ['other', null] : ['property', null])) },
   }),
 ]);

@@ -8,7 +8,9 @@
 //   Calcasieu (Lake Charles, Sulphur): the Police Jury's open data parcels and addresses, no terms stated
 //   Bossier (Bossier City): the parish's parcels on the City of Bossier City's account; the parish calls its information public domain
 //   Washington (Bogalusa, Franklinton): the parish's parcels from its 911 district, no terms stated
-// St. Tammany's and Calcasieu's addresses don't say which parcel they're on, so each is matched to the parcel it stands on. Owner and occupant columns are never asked for.
+//   Lafayette: the Assessor's parcels on the Lafayette Consolidated Government's own map server, "as is", for any use: what stands there and its assessed value (a tenth of a home's market value by law)
+//   Caddo (Shreveport): the parish's lots with their assessed values, on the City of Shreveport's account, no terms stated
+// St. Tammany's and Calcasieu's addresses don't say which parcel they're on, so each is matched to the parcel it stands on. Owner and occupant columns are never asked for, nor Lafayette's homestead and taxable values and what kind of owner or tax status a property has.
 
 const path = require('node:path');
 const { severalLayers, homeRecord } = require('../lib/one-layer.cjs');
@@ -49,6 +51,21 @@ const placed = (fips, points, columns, parcels, field, read) => async (work) => 
   const listed = await addressPoints(path.join(dir, 'points.jsonl.gz'), points, columns);
   addresses = await addressesByPlace(path.join(dir, 'shapes.jsonl.gz'), parcels, { field, points: listed, read });
 };
+
+/** Lafayette lists every building on a parcel: "Single Family Residence (Res) IM, Storage Shed (Res) (No Value)". */
+function lafayette(row, unit) {
+  const said = String(row.BLD_TYPE_DESCR ?? '');
+  const homes = (said.match(/Single Family|Story Residence|Modular|Old House|Duplex|Triplex|Fourplex|Townhouse|Condo|Apartment|wide\b|Mobile Home/gi) || []).length;
+  if (/Apartment/i.test(said)) return ['building', 'apartment'];
+  if (/Duplex|Triplex|Fourplex/i.test(said)) return ['building', 'multi_unit'];
+  if (/Condo/i.test(said)) return unit ? ['unit', 'condo'] : ['property', 'townhouse'];
+  if (/Townhouse/i.test(said)) return ['property', 'townhouse'];
+  if (homes > 1) return ['property', null];
+  if (/Single Family|Story Residence|Modular|Old House/i.test(said)) return ['property', 'house'];
+  if (/wide\b|Mobile Home/i.test(said)) return ['property', 'mobile_home'];
+  // Nothing listed on it: a lot. Anything else is a business building, or a shed on its own.
+  return !/[a-z]/i.test(said) ? [/^(?:Residential|Agri|Vacant)/.test(row.LAND_USE_DESC || '') || !row.LAND_USE_DESC ? 'parcel' : 'other', null] : ['other', null];
+}
 
 let addresses = null;
 const pieces = new Map();
@@ -149,5 +166,19 @@ module.exports = severalLayers('la-parishes', [
     fips: '22117', state: 'LA', name: 'Washington Parish', publisher: 'Washington Parish Communications District', dataset: 'parcels of March 2024',
     layer: 'https://services7.arcgis.com/yE0LOKocwREqepjx/arcgis/rest/services/Parcels_Public_view_March_2024/FeatureServer/0', zones: () => censusZones('704'), least: 16000, slow: true,
     number: 'PARCEL_ID', line: ['PHYSICAL_A', 'PHYSICAL_S'], drawnAcres: 'ACREAGE',
+  }),
+  mapped({
+    fips: '22055', state: 'LA', name: 'Lafayette Parish', publisher: 'Lafayette Parish Assessor and Lafayette Consolidated Government', dataset: 'parcels',
+    layer: 'https://maps.lafayettela.gov/arcgis/rest/services/BaseLayers/LCG_Parcels_withCAMA_Data/FeatureServer/0', read: { oid: 'OBJECTID_1', pageSize: 1000 }, zones: () => censusZones('705'), areas: '3452', least: 85000,
+    letters: true, number: 'ASMNTNUM', line: { columns: ['PROPERTY_LOCATION'], of: (row) => String(row.PROPERTY_LOCATION ?? '').split(',')[0] }, assessed: 'TOT_ASSESSED_VALUE',
+    kind: { columns: ['BLD_TYPE_DESCR', 'LAND_USE_DESC'], of: lafayette }, words: { columns: ['LAND_USE_DESC'], of: (row) => String(row.LAND_USE_DESC ?? '').replace(/,\s*$/, '').replace(/^Row$|^Civic.*|^Educational$/, '') || null },
+  }),
+  mapped({
+    fips: '22017', state: 'LA', name: 'Caddo Parish', publisher: 'Caddo Parish Assessor and the City of Shreveport', dataset: 'parish lots',
+    layer: 'https://services3.arcgis.com/cEsSI6IR59h5UGE4/arcgis/rest/services/Parish_Lots/FeatureServer/0', zones: () => censusZones('711', '710'), areas: '3451', least: 85000,
+    // A house on a street with no name has "NONE" for one, and some lines end with the place's name.
+    number: 'GEOGNO', line: { columns: ['PROP_ADDRESS'], of: (row) => (/^\S+ NONE$/i.test(row.PROP_ADDRESS || '') ? null : String(row.PROP_ADDRESS ?? '').replace(/,\s*[A-Z .]+$/i, '')) }, assessed: { columns: ['LAND_VALUE', 'IMPROVED_VALUE'], of: (row) => (Number(row.LAND_VALUE) || 0) + (Number(row.IMPROVED_VALUE) || 0) || null }, land: 'LAND_VALUE', building: 'IMPROVED_VALUE',
+    // The values are a tenth of a home's, so a building's is a small number.
+    kind: { columns: ['LAND_VALUE', 'IMPROVED_VALUE'], of: (row) => [Number(row.LAND_VALUE) > 0 && !(Number(row.IMPROVED_VALUE) > 0) ? 'parcel' : 'property', null] },
   }),
 ]);

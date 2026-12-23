@@ -29,6 +29,8 @@ function standing(records, asOf, day) {
   return days;
 }
 
+const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
+
 /** A count, or null when it's none or more than a home has. */
 const inRange = (value, most) => {
   const count = positive(value);
@@ -45,13 +47,23 @@ const inRange = (value, most) => {
  *   year, effective, sqft, stories, beds, full, half, baths (a total, where the county gives only that)
  *   market or assessed, land, building, valueYear: the county's values, of the kind it says they are
  *   acres, sqftLot: the lot as the county states it; drawnAcres, drawnSqft: as its map measures it; shared: the land is a condominium's or its complex's
- *   zoning; sale: { price, date, deed, market, words: what the county calls the deed }; aged: the layer is too old for values and sales
+ *   zoning; sale: { price, date (or month, "2025-03", where that's all it says), deed, market, words: what the county calls the deed }; aged: the layer is too old for values and sales
  * @param {string} today  YYYY-MM-DD
  */
+/**
+ * "123-125 MAIN ST", "123 -25 MAIN ST" and "123 & 125 MAIN ST" are looked for by their first number. "74-123" in the Coachella Valley and Hawaii's "73-1234" are one number, whose second part is the longer.
+ */
+function firstNumber(line) {
+  const [, first, sign, second] = /^(\d+) ?(-|&|AND\b) ?(\d+) (?=\S)/.exec(line) || [];
+  if (!first || (sign === '-' && second.length > first.length)) return line;
+  return `${first} ${line.replace(/^\d+ ?(?:-|&|AND) ?\d+ /, '')}`;
+}
+
 function homeRecord(said, today) {
-  const line = word(said.line)?.toUpperCase().replace(/\s+/g, ' ');
+  // A post office box written after a street isn't part of it, and what follows a comma is read as the town unless it's a unit: "123 MAIN ST, APT #B".
+  const line = word(said.line)?.toUpperCase().replace(/\s+/g, ' ').replace(/[ ,]+(?:P\.? ?O\.? ?BOX\b|BOX \d).*$/, '').replace(/ ?, ?(?=(?:APT|UNIT|STE|SUITE|SPC|TRLR)\b|#)/g, ' ');
   // "0N456" is a number on the baseline's own mile west of Chicago; any other zero is no number at all.
-  const address = /^(?:[1-9]|0[NSEW]\d)/.test(line || '') ? parse(line, word(said.unit) || '') : null;
+  const address = /^(?:[1-9]|0[NSEW]\d)/.test(line || '') ? parse(/^15/.test(said.fips) ? line : firstNumber(line), word(said.unit) || '') : null;
   if (!address?.name) return null;
   const [kind, homeType] = said.kind(address.unit);
   const home = kind === 'property' || kind === 'unit';
@@ -89,9 +101,12 @@ function homeRecord(said, today) {
     else if (drawnSqft > 200) mapped = mapLot(Object.assign(facts, { lot_sqft: Math.round(drawnSqft) }), 'lot_sqft');
   }
   const sold = isoDate(said.sale?.date);
-  if (sold && !said.aged && sold <= today && isHomeSale(said.sale.price, ...(said.sale.words || []))) {
+  // Some counties give only the month.
+  const month = sold ? null : /^(?:19|20)\d\d-(?:0[1-9]|1[0-2])$/.exec(said.sale?.month || '')?.[0];
+  if ((sold || month) && !said.aged && (sold || month) <= today && isHomeSale(said.sale.price, ...(said.sale.words || []))) {
     facts.sale_price = Number(said.sale.price);
-    facts.sale_date = sold;
+    if (sold) facts.sale_date = sold;
+    else facts.sale_month = `${MONTHS[Number(month.slice(5)) - 1]} ${month.slice(0, 4)}`;
     put(facts, 'sale_document', word(said.sale.deed));
     if (said.sale.market) facts.sale_market = true;
   }

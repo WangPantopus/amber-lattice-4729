@@ -1,17 +1,88 @@
 'use strict';
-// California counties from parcel layers on their own ArcGIS Online accounts, with only disclaimers stated (all read December 22, 2026). Assessed values are Proposition 13's: a home's price
+// California counties from parcel layers on their own ArcGIS Online accounts or map servers, with only disclaimers stated or none (all read December 22, 2026). Assessed values are Proposition 13's: a home's price
 // when it was last bought, raised by at most 2% a year. Owner and mailing columns and the homeowner's exemption, which says who lives there, are never asked for.
 //   Imperial (El Centro, Brawley): the county's parcels with the Assessor's roll
 //   Del Norte (Crescent City): the county's parcels with the Assessor's roll, "for public and private use"
 //   Trinity (Weaverville): the county's parcels, "available for use by anyone"
-// Address, lot and, in the first two, value. No year built, size, bedrooms, baths or sales.
+//   Butte (Chico, Oroville, Paradise): the parcels on the county's own map server with the Assessor's facts: year built, size, bedrooms, baths and value. The county's other parcel layer is given "as is"
+//   Calaveras (Angels Camp, Arnold): the county's open data parcels with the Assessor's facts: year built, size, bedrooms and value. Its bath column doesn't say what it counts, so it isn't read
+//   Mariposa: the county's assessment tables, for reference: year built, size, bedrooms, baths, value and the last confirmed sale
+//   Marin (San Rafael, Novato): the county's open data parcels and addresses, "as is". Address and lot only: the Assessor's facts are in a viewer's layer of a site that bars reaching for what it doesn't offer
+//   Kings (Hanford, Lemoore): the parcels and addresses behind the county's own public parcel viewer, "AS IS": year built, stories and bedrooms, and the living area its parcels had in December 2023. The Assessor
+//     offers the map "to the public at no cost", and sells a shape file. The bath column doesn't say what it counts, so it isn't read
+//   Kern (Bakersfield): the City of Bakersfield's own parcels and address points, which go past the city line, "for display purposes only" and no replacement for recorded documents. The county's own roll is sold
+//     under terms the founder hasn't agreed to, and none of it is read
+// Address and lot in all of them, and value in all but Trinity, Marin, Kings and Kern.
 
-const { severalLayers } = require('../lib/one-layer.cjs');
-const { mapped } = require('../lib/mapped-layer.cjs');
+const path = require('node:path');
+const { severalLayers, homeRecord } = require('../lib/one-layer.cjs');
+const { mapped, withLetter } = require('../lib/mapped-layer.cjs');
 const { censusZones } = require('../lib/zip-zones.cjs');
+const { layerRows, cached } = require('../lib/services.cjs');
+const { isoDate } = require('../lib/addresses.cjs');
+const { positive, word } = require('../lib/values.cjs');
+const { parcelRecords } = require('../lib/parcel-addresses.cjs');
+const { addressesByParcel } = require('../lib/address-lists.cjs');
+
+const MARIPOSA = 'https://services2.arcgis.com/wEula7SYiezXcdRv/arcgis/rest/services/Parcels_Public_View/FeatureServer/';
+const KINGS = 'https://services3.arcgis.com/24gLq1DBBzDfd0cZ/arcgis/rest/services/';
+const BAKERSFIELD = 'https://gis.bakersfieldcity.us/webmaps/rest/services/General/';
+const MARIN = 'https://services6.arcgis.com/T8eS7sop5hLmgRRH/arcgis/rest/services/';
+const BUILT = 20000;
+
+/** Butte's use codes have no list. Nearly all of RS, RC and R2 to R4 have bedrooms, and none of RV: those are read by their letters. Elsewhere bedrooms, or a building of some worth, say people may live there. */
+function butteKind(row) {
+  const code = String(row.Use_Code ?? '').trim();
+  const lived = positive(row.NumBedrooms) || positive(row.Impr_Vl) >= BUILT;
+  if (code === 'RV') return ['parcel', null];
+  if (code === 'RS') return ['property', lived ? 'house' : null];
+  if (code === 'RM') return ['property', 'mobile_home'];
+  if (/^R[234]$/.test(code)) return ['building', 'multi_unit'];
+  if (code === 'RA' && lived) return ['building', 'apartment'];
+  if (/^[RA]/.test(code)) return [lived ? 'property' : 'parcel', null];
+  return /^[CI]/.test(code) && !(positive(row.NumBedrooms) && !positive(row.Impr_Vl)) ? ['other', null] : [lived ? 'property' : 'parcel', null];
+}
+/** Calaveras's codes have no list either: 1100 has a home on nearly every parcel, 1000 on none, and 3000 to 6999 are businesses. */
+function calaverasKind(row) {
+  const code = String(row.LandUse1 ?? '').trim();
+  const lived = positive(row.BedRooms) || positive(row.STRCTVALUE) >= BUILT;
+  if (code === '1100') return ['property', lived ? 'house' : null];
+  if (/^[3-6]\d{3}$/.test(code) && !positive(row.BedRooms)) return ['other', null];
+  return [lived ? 'property' : 'parcel', null];
+}
+
+let addresses = null;
+let mariposa = null;
+/** Mariposa's tables, each a row to an assessment number or several. */
+async function mariposaTables(work) {
+  const dir = path.join(work, 'ca-counties', '06043');
+  const table = async (number, columns, each) => { for await (const row of cached(path.join(dir, `${number}.jsonl.gz`), () => layerRows(`${MARIPOSA}${number}`, columns))) if (word(row.Asmt)) each(String(row.Asmt).trim(), row); };
+  mariposa = { homes: new Map(), lines: new Map(), sales: new Map() };
+  await table(1, ['Asmt', 'YearBuilt', 'BuildingSize', 'BedRooms', 'BathRooms', 'HalfBaths', 'StoriesCnt'], (key, row) => mariposa.homes.set(key, [...(mariposa.homes.get(key) || []), row]));
+  await table(2, ['Asmt', 'StreetNum', 'StreetDirection', 'Street', 'StreetType', 'SpaceApt', 'Community', 'Zip'], (key, row) => { if (word(row.StreetNum) && !mariposa.lines.has(key)) mariposa.lines.set(key, row); });
+  await table(5, ['Asmt', 'IsGroupSale', 'SaleDate', 'ConfirmedSalesPrice'], (key, row) => {
+    const date = isoDate(row.SaleDate);
+    if (!date || !positive(row.ConfirmedSalesPrice) || /^(?:Y|1|T)/i.test(String(row.IsGroupSale ?? ''))) return;
+    if (!mariposa.sales.has(key) || date > mariposa.sales.get(key).date) mariposa.sales.set(key, { date, price: row.ConfirmedSalesPrice });
+  });
+  if (mariposa.homes.size < 9000 || mariposa.lines.size < 9000) throw new Error('Mariposa\'s tables are no longer all there');
+}
 
 /** Land and building, added up. */
 const both = (land, building) => ({ columns: [land, building], of: (row) => (Number(row[land]) || 0) + (Number(row[building]) || 0) || null });
+
+/** Kings's living areas, by parcel, as of December 2023: [the size, the year of the building it's of]. */
+const living = new Map();
+async function kingsTables(work) {
+  const dir = path.join(work, 'ca-counties', '06031');
+  living.clear();
+  for await (const row of cached(path.join(dir, 'living.jsonl.gz'), () => layerRows(`${KINGS}Parcels/FeatureServer/0`, ['APN', 'TOT_LIV_SP', 'YR_BUILT']))) if (positive(row.TOT_LIV_SP)) living.set(row.APN, [row.TOT_LIV_SP, Number(row.YR_BUILT)]);
+  addresses = await addressesByParcel(path.join(dir, 'addresses.jsonl.gz'), `${KINGS}Address_Public_view/FeatureServer/4`, {
+    columns: ['APN', 'ADDRESS'], read: { oid: 'OBJECTID_1' }, parcel: (row) => row.APN, least: 33000,
+    // "123 MAIN ST; UNIT B"
+    address: (row) => { const [line, unit = ''] = String(row.ADDRESS ?? '').split(/\s*;\s*/); return { line, unit: unit.replace(/^(?:UNIT|APT|STE|SUITE|SPACE|SPC|#)\s*#?\s*/i, ''), city: '', zip: '' }; },
+  });
+}
 
 module.exports = severalLayers('ca-counties', [
   mapped({
@@ -30,4 +101,99 @@ module.exports = severalLayers('ca-counties', [
     // AddressStr, AddressCit and AddressZip are where the tax bill goes.
     number: 'Asmt', line: ['StreetNum', 'StreetDire', 'Street', 'StreetType'], city: 'Community', zip: 'Zip', assessed: 'TotalAsses', land: 'Land', building: 'Structure',
   }),
+  mapped({
+    fips: '06007', state: 'CA', name: 'Butte County', publisher: 'County of Butte', dataset: 'parcels',
+    layer: 'https://gisportal.buttecounty.net/arcgis/rest/services/Parcels/MapServer/0', least: 70000,
+    number: 'APN', line: ['S_House', 'S_Str_Dir', 'S_Str', 'S_Str_Suf'], unit: 'S_Unit', city: 'S_Cty', zip: 'S_ZIP', assessed: both('Land_Vl', 'Impr_Vl'), land: 'Land_Vl', building: 'Impr_Vl', valueYear: 'Ass_Yr', sqftLot: 'Lt_SqFt', code: 'Use_Code',
+    year: 'Yr_Blt', effective: 'Eff_Yr', sqft: 'BldgSize', beds: 'NumBedrooms', full: 'NumFullBath', half: 'NumHalfBath', kind: { columns: ['Use_Code', 'NumBedrooms', 'Impr_Vl'], of: butteKind },
+  }),
+  mapped({
+    fips: '06009', state: 'CA', name: 'Calaveras County', publisher: 'County of Calaveras', dataset: 'open data parcels',
+    layer: 'https://services6.arcgis.com/rNuo8nvF17v2dPFX/arcgis/rest/services/GISPARCELS_PUBLIC/FeatureServer/0', zones: () => censusZones('952'), least: 24000,
+    number: 'ASMT', line: 'SITUS1', city: { columns: ['SITUS2'], of: (row) => String(row.SITUS2 ?? '').replace(/\s+CA\b.*$/i, '') }, assessed: both('LANDVALUE', 'STRCTVALUE'), land: 'LANDVALUE', building: 'STRCTVALUE', valueYear: 'TAXYEAR', acres: 'Acres', drawnAcres: 'GIS_ACRES', zoning: 'ZONING', code: 'LandUse1',
+    year: 'YearBuilt', sqft: 'BuildingSize', beds: 'BedRooms', stories: 'StoriesCnt', kind: { columns: ['LandUse1', 'BedRooms', 'STRCTVALUE'], of: calaverasKind },
+  }),
+  {
+    fips: '06043', state: 'CA', name: 'Mariposa County', publisher: 'County of Mariposa', dataset: 'assessment tables',
+    layer: `${MARIPOSA}6`,
+    columns: ['Asmt', 'Acres', 'Land', 'Structure'],
+    least: 9000,
+    before: mariposaTables,
+    key: (row) => row.Asmt,
+    record: (row, { today }) => {
+      const key = String(row.Asmt).trim();
+      const line = mariposa.lines.get(key);
+      if (!line) return null;
+      const homes = mariposa.homes.get(key) || [];
+      // Several buildings on a parcel: which one the address means isn't said.
+      const home = homes.length === 1 ? homes[0] : {};
+      const built = homes.some((each) => positive(each.BedRooms) || positive(each.BuildingSize)) || positive(row.Structure) >= BUILT;
+      return homeRecord({
+        fips: '06043', county: 'Mariposa County', number: key, line: withLetter([line.StreetNum, line.StreetDirection, line.Street, line.StreetType].map((part) => word(part)).filter(Boolean).join(' ')), unit: line.SpaceApt, city: line.Community, zip: line.Zip,
+        kind: () => [built ? 'property' : 'parcel', null], words: built ? null : 'Vacant land', year: home.YearBuilt, sqft: home.BuildingSize, stories: home.StoriesCnt, beds: home.BedRooms, full: home.BathRooms, half: home.HalfBaths,
+        assessed: (Number(row.Land) || 0) + (Number(row.Structure) || 0) || null, land: row.Land, building: row.Structure, acres: row.Acres, sale: mariposa.sales.get(key),
+      }, today);
+    },
+    facts: {
+      year_built: 'YearBuilt', living_sqft: 'BuildingSize', stories: 'StoriesCnt', bedrooms: 'BedRooms', full_baths: 'BathRooms', half_baths: 'HalfBaths', assessed_value: ['Land', 'Structure'], assessed_land_value: 'Land', assessed_building_value: 'Structure', lot_acres: 'Acres',
+      sale_price: 'ConfirmedSalesPrice', sale_date: 'SaleDate',
+    },
+  },
+  {
+    fips: '06041', state: 'CA', name: 'Marin County', publisher: 'County of Marin', dataset: 'open data parcels and addresses',
+    layer: `${MARIN}PARCEL1/FeatureServer/0`,
+    columns: ['Parcel', 'Acres'],
+    least: 70000,
+    before: async (work) => {
+      addresses = await addressesByParcel(path.join(work, 'ca-counties', '06041', 'addresses.jsonl.gz'), `${MARIN}SITUS_ADDRESS_POINT/FeatureServer/0`, {
+        columns: ['Parcel', 'Number', 'Fraction', 'PreDir', 'Street', 'Suffix', 'PostDir', 'UnitCode', 'Unit', 'ZipCode'], parcel: (row) => row.Parcel, least: 60000,
+        // A boat's slip and a building's common parts aren't homes.
+        address: (row) => (/^(?:SLIP|COMN)$/.test(row.UnitCode || '') ? null : { line: withLetter([row.Number, row.Fraction, row.PreDir, row.Street, row.Suffix, row.PostDir].map((part) => word(part)).filter(Boolean).join(' ')), unit: row.Unit, city: '', zip: row.ZipCode }),
+      });
+    },
+    key: (row) => row.Parcel,
+    record: (row, { today, pieces }) => parcelRecords({ fips: '06041', county: 'Marin County', number: row.Parcel, kind: () => ['property', null], drawnAcres: pieces === 1 ? row.Acres : null }, addresses.get(String(row.Parcel).trim()) || [], today),
+    facts: { lot_acres: 'Acres' },
+  },
+  {
+    fips: '06029', state: 'CA', name: 'Kern County', publisher: 'City of Bakersfield', dataset: 'parcels and address points',
+    layer: `${BAKERSFIELD}Cadastre/MapServer/1`,
+    columns: ['APN_ID'],
+    read: { pageSize: 1000 },
+    areas: '2229',
+    least: 130000,
+    before: async (work) => {
+      addresses = await addressesByParcel(path.join(work, 'ca-counties', '06029', 'addresses.jsonl.gz'), `${BAKERSFIELD}Addresses/MapServer/0`, {
+        columns: ['APN', 'ADDRESS', 'UNIT', 'CITY', 'ZIP', 'Class'], parcel: (row) => row.APN, least: 130000, read: { pageSize: 300 },
+        // A meter, a sump and a street's planting have points too.
+        address: (row) => (/^(?:Utility|Sump|LandScape)$/.test(row.Class || '') ? null : { line: row.ADDRESS, unit: row.UNIT, city: /^BAK/i.test(row.CITY || '') ? 'BAKERSFIELD' : row.CITY, zip: row.ZIP, use: row.Class }),
+      });
+    },
+    key: (row) => row.APN_ID,
+    record: (row, { today, pieces }) => {
+      const here = addresses.get(String(row.APN_ID).trim()) || [];
+      const homes = here.filter(({ use }) => use === 'Residential');
+      const kind = homes.length || !here.length ? ['property', null] : [here.every(({ use }) => use === 'Undeveloped') ? 'parcel' : 'other', null];
+      return parcelRecords({ fips: '06029', county: 'Kern County', number: row.APN_ID, kind: () => kind, words: { property: 'Residential', parcel: 'Vacant land' }[kind[0]] || null, drawnSqft: pieces === 1 ? row.area : null }, homes.length ? homes : here, today);
+    },
+    facts: { land_use: 'Class', lot_sqft: 'its shape' },
+  },
+  {
+    fips: '06031', state: 'CA', name: 'Kings County', publisher: 'County of Kings', dataset: 'parcels and addresses',
+    layer: `${KINGS}Parcel_view/FeatureServer/143`,
+    columns: ['APN', 'Acres', 'LandSqFt', 'YearBuilt', 'StoriesCnt', 'BedRooms'],
+    zones: () => censusZones('932', '936'),
+    least: 33000,
+    before: kingsTables,
+    key: (row) => row.APN,
+    record: (row, { today }) => {
+      const [sqft, year] = living.get(row.APN) || [];
+      return parcelRecords({
+        fips: '06031', county: 'Kings County', number: row.APN, kind: () => ['property', null], year: row.YearBuilt, stories: Number(row.StoriesCnt) <= 4 ? row.StoriesCnt : null, beds: row.BedRooms,
+        // Of the building that stood there in 2023, so only where it's still the one that does.
+        sqft: year && year === Number(row.YearBuilt) ? sqft : null, acres: row.Acres, sqftLot: row.LandSqFt,
+      }, addresses.get(String(row.APN ?? '').trim()) || [], today);
+    },
+    facts: { year_built: 'YearBuilt', stories: 'StoriesCnt', bedrooms: 'BedRooms', living_sqft: 'TOT_LIV_SP', lot_acres: 'Acres', lot_sqft: 'LandSqFt' },
+  },
 ]);

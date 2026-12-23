@@ -5,11 +5,14 @@
 //   Newberry: the county's parcels, with lot, and market value and year built on part of them
 //   Barnwell: the county's parcel data, with market values, and size and year built on part of it. Its columns for rooms are empty
 //   Hampton: the county's parcels, with market value
-// No limit on use is stated on any of them or on the county's own pages. No bedrooms, baths or sales.
+//   Greenwood: the county's parcels as the state's Revenue and Fiscal Affairs Office posts them, with year built, size, bedrooms, baths and market value. The county fills data requests at no charge
+//   Dillon: the county's parcels as the Pee Dee Regional Council of Governments posts them, with the last sale and year built on part of them
+// No limit on use is stated on any of them or on the county's own pages. Rooms only in Greenwood, and sales only in Dillon.
 
 const { severalLayers } = require('../lib/one-layer.cjs');
 const { mapped } = require('../lib/mapped-layer.cjs');
 const { censusZones } = require('../lib/zip-zones.cjs');
+const { kindInWords } = require('../lib/state-classes.cjs');
 
 /** "26,900" as a number. */
 const plain = (column) => ({ columns: [column], of: (row) => Number(String(row[column] ?? '').replace(/,/g, '')) || null });
@@ -36,5 +39,22 @@ module.exports = severalLayers('sc-counties', [
     fips: '45049', state: 'SC', name: 'Hampton County', publisher: 'Hampton County', dataset: 'parcels',
     layer: 'https://services8.arcgis.com/6eabNhFouHU5vuYk/arcgis/rest/services/AGOL_gdb/FeatureServer/1', zones: () => censusZones('299'), areas: '2273', least: 7000,
     number: 'TMS', line: ['Street_Number_E911', 'Street_Name_E911'], market: plain('Tot_Market_Appr'), acres: plain('Tot_Number_Acres'),
+  }),
+  mapped({
+    fips: '45047', state: 'SC', name: 'Greenwood County', publisher: 'Greenwood County and the South Carolina Revenue and Fiscal Affairs Office', dataset: 'parcels',
+    layer: 'https://services9.arcgis.com/RvqSyw3diI7dTKo5/arcgis/rest/services/Greenwood_McCormick_Web_Map_Feature_Layers/FeatureServer/7', read: { oid: 'FID' }, zones: () => censusZones('296', '298'), least: 26000, slow: true,
+    number: 'PIN', line: 'SiteAddres', year: 'YearBuilt', sqft: 'SqFt', beds: 'Bedrooms', full: 'Bathrooms', half: 'HalfBaths', acres: 'DeedAcres', drawnAcres: 'CALCACRES', market: 'MarketVa_2', land: 'MarketValu', building: 'MarketVa_1',
+    // Residential, Farm/Timber, Multi-Family, Mobile Home, Commercial, Other. A home or a farm with no building of any worth is land, and most of the Multi-Family ones are a home in a row, on a lot of its own.
+    kind: { columns: ['PropType', 'YearBuilt', 'MarketVa_1', 'SqFt'], of: (row, unit) => {
+      const said = String(row.PropType ?? '').trim();
+      const built = Number(row.YearBuilt) > 0 || Number(row.MarketVa_1) > 0;
+      return !said ? [built ? 'property' : 'parcel', null] : /^(?:Residential|Farm)/.test(said) && !built ? ['parcel', null] : said === 'Farm/Timber' || (said === 'Multi-Family' && Number(row.SqFt) <= 3000 && Number(row.MarketVa_1) < 300000) ? ['property', null] : kindInWords(said, unit);
+    } },
+    words: { columns: ['PropType'], of: (row) => (/^Other$/i.test(String(row.PropType ?? '').trim()) ? null : row.PropType) },
+  }),
+  mapped({
+    fips: '45033', state: 'SC', name: 'Dillon County', publisher: 'Dillon County and the Pee Dee Regional Council of Governments', dataset: 'parcels',
+    layer: 'https://services3.arcgis.com/kIUSrhB16MDdazrs/arcgis/rest/services/Dillon_County_Parcels2026/FeatureServer/0', read: { oid: 'FID' }, zones: () => censusZones('295'), least: 7000,
+    number: 'CAMA_PIN', line: { columns: ['taxDescrip'], of: (row) => String(row.taxDescrip ?? '').split(/[;:]/)[0] }, year: 'taxYearBui', acres: { columns: ['Acreage'], of: (row) => /^\s*(\d*\.?\d+)/.exec(row.Acreage || '')?.[1] || null }, sale: { price: plain('taxSalesPr'), date: { columns: ['taxSaleDat'], of: (row) => String(row.taxSaleDat ?? '').split(' ')[0] } },
   }),
 ]);
