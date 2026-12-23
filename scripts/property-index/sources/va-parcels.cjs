@@ -31,9 +31,10 @@ const POINT_COLUMNS = ['ADDRNUM', 'ADDRNUMSUF', 'FULLNAME', 'UNITTYPE', 'UNITID'
 
 // These keep their own connectors, which have more.
 const SERVED = new Set(['51041', '51087', '51095', '51121', '51137', '51145', '51161', '51540', '51760']);
-// Their own terms limit reuse, so the state's copy isn't used either (the founder's rule of November 8): Albemarle, Fairfax County,
-// Fredericksburg and Salem. Lee's parcels carry no numbers, Martinsville's date from 2017, and Waynesboro's table comes from a data vendor.
-const LEFT_OUT = new Set(['51003', '51059', '51630', '51775', '51105', '51690', '51820']);
+// Their own terms limit reuse, so the state's copy isn't used either (the founder's rule of November 8): Albemarle, Fredericksburg and
+// Salem. Fairfax County's terms limit use to internal purposes too; the founder decided on December 23, 2026 that the state's copy of it may be used.
+// Lee's parcels carry no numbers, Martinsville's date from 2017, and Waynesboro's table comes from a data vendor.
+const LEFT_OUT = new Set(['51003', '51630', '51775', '51105', '51690', '51820']);
 // Four towns send their own parcels, which their counties' leave out.
 const TOWNS = {
   5105544: { county: '51019', table: 'Bedford_Town', at: 'LocAddr', words: ['LandDes1'], use: 'PCDesc', lot: 'LegalAc', legal: 'legal_desc', price: 'Sale1Amt', sold: 'Sale1D' },
