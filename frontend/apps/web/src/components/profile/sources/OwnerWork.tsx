@@ -188,8 +188,9 @@ export default function OwnerWork({ round, onAdd, onAddRole, onOffer, onCounts, 
             <h2 className={`${overline} px-5 pt-4 pb-1`}>Pantopus saw these</h2>
             <ul className="divide-y divide-app">
               {offered.map((offer) => (
-                <li key={`${offer.kind}-${offer.id}`} className="flex items-center gap-3 px-5 py-3">
-                  <span className="min-w-0 flex-1">
+                // The button goes under the words where large text leaves no room beside them.
+                <li key={`${offer.kind}-${offer.id}`} className="flex flex-wrap items-center gap-x-3 gap-y-2 px-5 py-3">
+                  <span className="min-w-0 grow basis-[9rem]">
                     <span className="block text-[0.9375rem] leading-5 font-semibold text-app [overflow-wrap:anywhere]">{offer.title}</span>
                     <span className="block text-[0.8125rem] leading-[1.125rem] text-app-secondary [overflow-wrap:anywhere]">{offer.text}</span>
                   </span>

@@ -92,6 +92,12 @@ export const queryKeys = {
   // ── Other people ──────────────────────────────────────────
   /** What one person shares, as their profile reads it; app/[username]/PublicProfileClient.tsx. */
   person: (id: string) => ['people', id] as const,
+  /**
+   * A person's profile and page as this session last read them, by the name or id in the address: shown at once on a
+   * return, then read again. Yours are dropped when you edit your profile.
+   */
+  peopleSeen: () => ['people-seen'] as const,
+  personSeen: (identifier: string, what: 'profile' | 'page') => ['people-seen', identifier, what] as const,
   personPortfolio: (id: string) => ['people', id, 'portfolio'] as const,
   personPosts: (id: string) => ['people', id, 'posts'] as const,
   personReviews: (id: string) => ['people', id, 'reviews'] as const,

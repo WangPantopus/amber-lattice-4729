@@ -74,7 +74,7 @@ struct ProfileSourcesHeader<Actions: View>: View {
                         .foregroundStyle(Theme.Color.appTextSecondary)
                         .multilineTextAlignment(.center)
                         .fixedSize(horizontal: false, vertical: true)
-                        .accessibilityLabel("\(headline). Said")
+                        .accessibilityLabel(ProfileSourceLine.spokenJoin(headline, "Said"))
                 }
                 if header.place != nil || seenAs != nil {
                     ProfilePlaceLine(place: header.place, seenAs: seenAs)

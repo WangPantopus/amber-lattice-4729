@@ -2,6 +2,7 @@
 
 import {
   createContext,
+  startTransition,
   useContext,
   useCallback,
   useEffect,
@@ -172,13 +173,16 @@ export function SocketProvider({ children }: { children: ReactNode }) {
 
       socketRef.current = nextSocket;
       socketTokenRef.current = authToken;
-      setSocket(nextSocket);
+      // A transition: everything under this provider reads its value, and a change of it before the page's own scripts
+      // arrive made React drop the page the server drew, for the spinner, and start it over (its open tab lost). As a
+      // transition it waits for the page to take over first.
+      startTransition(() => setSocket(nextSocket));
 
       nextSocket.on('connect', () => {
         unreachableSince = 0;
         if (socketRef.current !== nextSocket) return;
         console.log('[Socket] Connected:', nextSocket.id);
-        setConnected(true);
+        startTransition(() => setConnected(true));
       });
 
       nextSocket.on('disconnect', (reason) => {

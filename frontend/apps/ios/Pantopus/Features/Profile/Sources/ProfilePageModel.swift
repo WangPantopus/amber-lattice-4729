@@ -32,7 +32,7 @@ struct ProfileSourcesContent: Equatable {
         rings = ProfileRings(from: raw.from, now: raw.now, lanes: [.home: raw.home, .work: raw.work, .others: raw.others])
         let owner = page.view == "owner"
         let firstName = page.header.firstName
-        tabs = page.tabs.compactMap { tab in
+        var shown: [ProfileSourcesTab] = page.tabs.compactMap { tab in
             // The owner's Work stays even when empty: it is where "Add a piece" and the offered jobs are (SPEC 2A).
             guard let key = ProfileSourcesTab.Key(rawValue: tab.key), !tab.blocks.isEmpty || (owner && key == .work) else {
                 return nil
@@ -40,6 +40,12 @@ struct ProfileSourcesContent: Equatable {
             let blocks = owner && key == .person ? Self.withOwnShelfAndDoors(tab.blocks, firstName: firstName) : tab.blocks
             return ProfileSourcesTab(key: key, title: tab.title, blocks: blocks)
         }
+        // The server leaves out a Work with nothing in it. Your own page keeps the tab, as the web and Android do, or
+        // someone new would have nowhere to add their first piece.
+        if owner, !shown.isEmpty, !shown.contains(where: { $0.key == .work }) {
+            shown.insert(ProfileSourcesTab(key: .work, title: "Work", blocks: []), at: 1)
+        }
+        tabs = shown
     }
 
     /// The tab a link names, when it was sent.

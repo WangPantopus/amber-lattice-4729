@@ -84,6 +84,18 @@ function toPortfolioEntries(files: Array<Record<string, any>> | undefined): Port
 const PEOPLE_FRESH_MS = 5 * 60 * 1000;
 const POSTS_PAGE = 20;
 
+/** What this session read of someone in the last five minutes, or null (the store apps keep a page as long). */
+function seenLately(client, identifier: string, what: 'profile' | 'page') {
+  const state = client.getQueryState(queryKeys.personSeen(identifier, what));
+  return state?.data && Date.now() - state.dataUpdatedAt < PEOPLE_FRESH_MS ? state.data : null;
+}
+
+/** No answer, or the server's own trouble: worth asking again. Any other status is the answer. */
+function mayPass(err: unknown): boolean {
+  const status = (err as { statusCode?: number } | null)?.statusCode;
+  return !status || status >= 500;
+}
+
 const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 
 /** Preview as on the profile with sources: today's audiences as the page's views (contract 1). */
@@ -142,21 +154,28 @@ function ProfileContent({ username, initialProfile, initialPage = null, ownerHom
   // What you saw of this person last time, for the first frame.
   const [kept] = useState(() => {
     const id = initialProfile?.id;
-    return id ? {
-      portfolio: queryClient.getQueryData(queryKeys.personPortfolio(id)),
-      posts: queryClient.getQueryData(queryKeys.personPosts(id)),
-      reviews: queryClient.getQueryData(queryKeys.personReviews(id)),
-    } : {};
+    return {
+      ...(id ? {
+        portfolio: queryClient.getQueryData(queryKeys.personPortfolio(id)),
+        posts: queryClient.getQueryData(queryKeys.personPosts(id)),
+        reviews: queryClient.getQueryData(queryKeys.personReviews(id)),
+      } : {}),
+      profile: seenLately(queryClient, profileIdentifier, 'profile'),
+      page: seenLately(queryClient, profileIdentifier, 'page'),
+    };
   });
   const read = useCallback((queryKey, queryFn) =>
     queryClient.fetchQuery({ queryKey, queryFn, staleTime: PEOPLE_FRESH_MS }), [queryClient]);
   const forgetPerson = useCallback((id) => {
     if (id) void queryClient.invalidateQueries({ queryKey: queryKeys.person(id) });
-  }, [queryClient]);
+    // Where the two of you stand changed: the page kept from before may show too much, or too little.
+    queryClient.removeQueries({ queryKey: queryKeys.personSeen(profileIdentifier, 'page') });
+    queryClient.removeQueries({ queryKey: queryKeys.personSeen(profileIdentifier, 'profile') });
+  }, [queryClient, profileIdentifier]);
 
-  const [profile, setProfile] = useState<PublicProfileData | null>(initialProfile);
+  const [profile, setProfile] = useState<PublicProfileData | null>(initialProfile ?? kept.profile);
   const [currentUser, setCurrentUser] = useState<User | null>(null);
-  const [loading, setLoading] = useState(!initialProfile);
+  const [loading, setLoading] = useState(!(initialProfile ?? kept.profile));
   // A failed read that is not a 404 must not claim the profile doesn't exist.
   const [loadFailed, setLoadFailed] = useState(false);
   const [profileRestricted, setProfileRestricted] = useState(false);
@@ -246,6 +265,8 @@ function ProfileContent({ username, initialProfile, initialPage = null, ownerHom
     () => (launchFeatures.profileSources ? { viewer: 'anon', page: isProfilePage(initialPage) ? initialPage : null } : null));
   // Bumped when the viewer's standing changes (connected, disconnected, blocked): the page is read again.
   const [sourcesRound, setSourcesRound] = useState(0);
+  // The viewer's own read of the page didn't come back (asked twice): the page on screen stays, with a way to try again.
+  const [sourcesFailed, setSourcesFailed] = useState(false);
 
   // Reviews state
   const [reviews, setReviews] = useState<Review[]>(() => kept.reviews?.reviews || []);
@@ -337,6 +358,7 @@ function ProfileContent({ username, initialProfile, initialPage = null, ownerHom
         : await api.users.getProfileByUsername(profileIdentifier);
       if (!current()) return;
       setProfile(profileData as PublicProfileData);
+      queryClient.setQueryData(queryKeys.personSeen(profileIdentifier, 'profile'), profileData);
 
       if (profileData.reviews && profileData.reviews.length > 0) {
         setReviews(profileData.reviews as unknown as Review[]);
@@ -373,7 +395,7 @@ function ProfileContent({ username, initialProfile, initialPage = null, ownerHom
     } finally {
       if (current()) setLoading(false);
     }
-  }, [loadCurrentUser, profileIdentifier, captureAction]);
+  }, [loadCurrentUser, profileIdentifier, captureAction, queryClient]);
 
   const loadRelationshipStatus = useCallback(async () => {
     if (!profile?.id) return;
@@ -536,28 +558,31 @@ function ProfileContent({ username, initialProfile, initialPage = null, ownerHom
   useEffect(() => {
     // The server preview is anonymous. A signed-in viewer needs their own
     // access check (including blocks), even when that preview succeeded.
-    setProfile(initialProfile);
-    setLoading(!initialProfile);
+    const start = initialProfile ?? kept.profile;
+    setProfile(start);
+    setLoading(!start);
     const current = captureAction();
     void loadCurrentUser().then((viewer) => {
       if (!current()) return;
-      if (!initialProfile || (getAuthToken() && viewer?.id !== initialProfile.id)) {
+      // Signed out: the server's copy is the page.
+      if (initialProfile && !getAuthToken()) return;
+      // The page every visitor gets (or your last one of this person) stays on screen until your own answer comes, and
+      // a refusal takes it down: it used to give way to a spinner in between. Without one there is nothing to keep.
+      const standsIn = launchFeatures.profileSources && Boolean(start) && (isProfilePage(initialPage) || isProfilePage(kept.page));
+      if (!standsIn && !(viewer?.id && viewer.id === start?.id)) {
         setProfile(null);
         setLoading(true);
-        void loadProfile();
-      } else if (viewer?.id === initialProfile.id) {
-        // Your own read (your home's check, your city) replaces the signed-out copy; the header stays meanwhile.
-        void loadProfile();
       }
+      void loadProfile();
     });
-  }, [profileIdentifier, loadProfile, loadCurrentUser, initialProfile, captureAction]);
+  }, [profileIdentifier, loadProfile, loadCurrentUser, initialProfile, initialPage, kept, captureAction]);
 
 
+  // Once a person and viewer: the profile read again in place asks nothing new of where the two of you stand.
+  const relationshipWith = profile?.id && currentUser?.id && currentUser.id !== profile.id ? `${currentUser.id}:${profile.id}` : null;
   useEffect(() => {
-    if (currentUser && profile && currentUser.id !== profile.id) {
-      loadRelationshipStatus();
-    }
-  }, [currentUser, profile, loadRelationshipStatus]);
+    if (relationshipWith) loadRelationshipStatus();
+  }, [relationshipWith, loadRelationshipStatus]);
 
   // Whose profile-with-sources page should show: 'anon' signed out (the page read while rendering), the signed-in
   // account once it is read (with the round, so a change of standing reads again), null while that isn't known yet.
@@ -574,14 +599,27 @@ function ProfileContent({ username, initialProfile, initialPage = null, ownerHom
     }
     const current = captureAction();
     let live = true;
+    setSourcesFailed(false);
     // Started inside a promise so any failure, even a missing read, falls back to today's profile.
-    Promise.resolve().then(() => api.profilePage.getPage(profileIdentifier)).then(
-      (page) => { if (live && current()) setSources({ viewer: sourcesViewer, page: isProfilePage(page) ? page : null }); },
-      // Switched off, an older server or a failed read: today's profile.
-      () => { if (live && current()) setSources({ viewer: sourcesViewer, page: null }); },
-    );
+    const read = () => Promise.resolve().then(() => api.profilePage.getPage(profileIdentifier));
+    read()
+      .catch((err) => (mayPass(err) ? new Promise((resolve) => { window.setTimeout(resolve, 700); }).then(read) : Promise.reject(err)))
+      .then(
+        (page) => {
+          if (!live || !current()) return;
+          setSources({ viewer: sourcesViewer, page: isProfilePage(page) ? page : null });
+          if (isProfilePage(page)) queryClient.setQueryData(queryKeys.personSeen(profileIdentifier, 'page'), page);
+        },
+        (err) => {
+          if (!live || !current()) return;
+          // The connection, not the page: what is on screen stays (or, with nothing to keep, today's profile shows).
+          if (mayPass(err) && standInRef.current) setSourcesFailed(true);
+          // Switched off or an older server: today's profile.
+          else setSources({ viewer: sourcesViewer, page: null });
+        },
+      );
     return () => { live = false; };
-  }, [sourcesViewer, profileIdentifier, initialPage, captureAction]);
+  }, [sourcesViewer, profileIdentifier, initialPage, captureAction, queryClient]);
   // After the owner changes their Work: read the page again in place (no spinner), keeping it if the read fails.
   const refreshSources = useCallback(() => {
     const viewer = sourcesViewer;
@@ -592,6 +630,13 @@ function ProfileContent({ username, initialProfile, initialPage = null, ownerHom
     );
   }, [sourcesViewer, profileIdentifier]);
   const sourcesPending = launchFeatures.profileSources && (sourcesViewer === null || sources?.viewer !== sourcesViewer);
+  // What is on screen while this viewer's page is read: their own from before (their standing just changed, or they were
+  // here in the last few minutes), else the page every visitor gets. Nothing of someone they blocked.
+  const pageBefore = sources?.page && sources.viewer !== 'anon' && sources.viewer.split(':')[0] === String(currentUser?.id) ? sources.page : null;
+  const standIn = sourcesPending && connectionState !== 'blocked'
+    ? pageBefore ?? (isProfilePage(kept.page) ? kept.page : null) ?? (isProfilePage(initialPage) ? initialPage : null) : null;
+  const standInRef = useRef(standIn);
+  standInRef.current = standIn;
   const shownSources = launchFeatures.profileSources && !sourcesPending ? sources?.page ?? null : null;
   // Whether today's profile is the page drawn: false while the profile with sources is (or is still being read).
   const todaysPage = !(launchFeatures.profileSources && (sourcesPending || Boolean(shownSources)));
@@ -861,7 +906,7 @@ function ProfileContent({ username, initialProfile, initialPage = null, ownerHom
         // relationship, follow included).
         await queryClient.cancelQueries({ queryKey: queryKeys.personPosts(targetId) });
         queryClient.removeQueries({ queryKey: queryKeys.personPosts(targetId) });
-        if (current()) await Promise.all([loadProfile(), loadUserPosts()]);
+        if (current()) await Promise.all([loadProfile(), loadUserPosts(), loadRelationshipStatus()]);
       }
     } catch (err: unknown) {
       if (current()) toast.error(err instanceof Error && err.message ? err.message : 'Couldn’t answer this request. Try again.');
@@ -1171,8 +1216,8 @@ function ProfileContent({ username, initialProfile, initialPage = null, ownerHom
     return <BusinessPublicProfile username={username} currentUser={currentUser} />;
   }
 
-  // The profile with sources is read for this viewer before either page shows, so neither flashes.
-  if (sourcesPending) {
+  // Nothing to keep on screen while this viewer's page is read (or a card or a preview, which are never a stand-in).
+  if (sourcesPending && (!standIn || cardView || previewAudience)) {
     return (
       <div className="flex items-center justify-center py-20" role="status">
         <div className="text-center">
@@ -1702,7 +1747,7 @@ function ProfileContent({ username, initialProfile, initialPage = null, ownerHom
 
   // The profile with sources: the server's page for this viewer (or, in Preview as, that audience's page), with today's
   // buttons, sheets and owner sections around it.
-  const sourcesPage = previewing ? (previewReady ? preview?.page ?? null : null) : shownSources;
+  const sourcesPage = previewing ? (previewReady ? preview?.page ?? null : null) : shownSources ?? standIn;
   const sourcesContent = sourcesPage ? (
     <SourcesProfile
       page={sourcesPage}
@@ -1741,7 +1786,7 @@ function ProfileContent({ username, initialProfile, initialPage = null, ownerHom
       onReport={isOwnProfile && !previewing ? null : handleReport}
       onChanged={isOwnProfile && !previewing ? refreshSources : null}
       onReread={previewing ? null : refreshSources}
-      ready={mounted}
+      ready={mounted && !sourcesPending}
       onShare={showOwnerOnly ? () => void handleShare() : null}
       viewerFace={currentUser && !previewing ? {
         name: currentUser.name || [currentUser.firstName, currentUser.lastName].filter(Boolean).join(' ') || currentUser.username || 'You',
@@ -1780,6 +1825,14 @@ function ProfileContent({ username, initialProfile, initialPage = null, ownerHom
       <div className="mx-auto w-full max-w-2xl lg:max-w-6xl px-5 lg:px-8 pt-2 pb-8">
         {topRow}
         {previewBanner}
+        {sourcesFailed && standIn && !previewing ? (
+          <div role="status" className="mb-3 rounded-2xl border border-app bg-surface py-2 pl-4 pr-1.5 flex items-center gap-3">
+            <p className="min-w-0 flex-1 text-[0.8125rem] leading-[1.125rem] text-app-secondary">
+              {isOwnProfile ? 'Couldn’t load your own view of this page.' : 'Couldn’t load everything you can see here.'}
+            </p>
+            <button type="button" onClick={() => setSourcesRound((n) => n + 1)} className="min-h-[2.75rem] px-3 text-[0.9375rem] font-semibold text-app-link hover:underline">Try again</button>
+          </div>
+        ) : null}
         {previewBody ?? sourcesContent ?? (
           // Phones: one column in the drawings' order. Desktop: who they are and how to say hi on the left, what
           // they share on the right.

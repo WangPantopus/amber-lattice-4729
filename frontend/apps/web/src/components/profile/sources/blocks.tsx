@@ -215,8 +215,8 @@ function LinesBlock({ block, ctx }: { block: ProfileLinesBlock | ProfileOwnsBloc
           {lines.map((line, i) => {
             const role = line as unknown as ProfileRoleLine;
             return (
-              <li key={role.id || i} className="flex items-start gap-2">
-                <div className="min-w-0 flex-1"><InkLine line={line} target={ctx.target(line.link)} /></div>
+              <li key={role.id || i} className="flex flex-wrap items-start gap-x-2 gap-y-1">
+                <div className="min-w-0 grow basis-[9rem]"><InkLine line={line} target={ctx.target(line.link)} /></div>
                 {role.id ? (
                   <button type="button" onClick={() => ctx.onEditRole!(role)} aria-label={`Change ${role.title || line.text}`} className="shrink-0 -mt-1 min-h-[2.75rem] px-2 text-[0.8125rem] font-semibold text-app-link hover:underline">
                     Change
@@ -733,16 +733,19 @@ function PieceRow({ piece, ctx, month }: { piece: ProfilePiece; ctx: BlockContex
   return (
     <Opens target={target} className={`${rowClass} !px-3`}>
       <span className="flex w-full items-center gap-3">
-        {cover ? (
-          <span className="relative block w-[3.25rem] h-[3.25rem] shrink-0 overflow-hidden rounded-[10px] bg-app-surface-sunken">
-            <Picture src={cover} onFail={() => setCoverFailed(true)} className="absolute inset-0 w-full h-full object-cover" />
-          </span>
-        ) : null}
-        <span className="min-w-0 flex-1">
-          <span className="block text-[0.9375rem] leading-5 font-semibold text-app [overflow-wrap:anywhere]">{piece.title}</span>
-          <span className="mt-0.5 flex items-start gap-1.5 text-xs leading-4 text-app-muted">
-            <InkGlyph ink={ink} inline />
-            <span className="[overflow-wrap:anywhere]">{meta}</span>
+        {/* The words go under the cover where large text leaves no room beside it. */}
+        <span className="min-w-0 flex-1 flex flex-wrap items-center gap-x-3 gap-y-2">
+          {cover ? (
+            <span className="relative block w-[3.25rem] h-[3.25rem] shrink-0 overflow-hidden rounded-[10px] bg-app-surface-sunken">
+              <Picture src={cover} onFail={() => setCoverFailed(true)} className="absolute inset-0 w-full h-full object-cover" />
+            </span>
+          ) : null}
+          <span className="min-w-0 grow basis-[9rem]">
+            <span className="block text-[0.9375rem] leading-5 font-semibold text-app [overflow-wrap:anywhere]">{piece.title}</span>
+            <span className="mt-0.5 flex items-start gap-1.5 text-xs leading-4 text-app-muted">
+              <InkGlyph ink={ink} inline />
+              <span className="[overflow-wrap:anywhere]">{meta}</span>
+            </span>
           </span>
         </span>
         {target ? chevron : null}
@@ -910,7 +913,7 @@ function PiecesBlock({ block, ctx }: { block: ProfilePiecesBlock; ctx: BlockCont
         </div>
         <PieceCard piece={first} ctx={ctx} big />
         {rest.length > 0 ? (
-          <div className="mt-1 grid grid-cols-[repeat(auto-fit,minmax(9rem,1fr))] gap-3">
+          <div className="mt-1 grid grid-cols-[repeat(auto-fit,minmax(9rem,1fr))] items-start gap-3">
             {rest.map((piece) => <PieceCard key={piece.id} piece={piece} ctx={ctx} big={false} />)}
           </div>
         ) : null}

@@ -18,6 +18,7 @@ import { overline } from './blocks';
 export type PieceEditorStart = { kind: 'new' } | { kind: 'offer'; offer: ProfilePieceOffer } | { kind: 'edit'; piece: Piece };
 
 const LIMIT = 12;
+const WAITING = 'Wait for the files to finish adding.';
 const TITLE_MAX = 60;
 const WORDS_MAX = 280;
 const ROLE_MAX = 40;
@@ -338,6 +339,8 @@ function Editor({ start, onClose, onSaved, onRemoved, skillsSuggested, pinnedCou
   const used = items.length + links.length;
   const full = used >= LIMIT;
   const uploading = items.some((i) => i.state === 'uploading');
+  // The line about waiting goes once the files are in.
+  const shownError = error === WAITING && !uploading ? null : error;
   const isDraft = editing ? Boolean(editing.draft) : true;
 
   // ── Uploads, one call a file through today's path; a retry lands once (client_request_id). ──
@@ -450,7 +453,7 @@ function Editor({ start, onClose, onSaved, onRemoved, skillsSuggested, pinnedCou
   const save = async (draft: boolean) => {
     if (!title.trim()) { setError('Give the piece a title.'); return; }
     if (placeRead.error) { setError(placeRead.error); return; }
-    if (uploading) { setError('Wait for the files to finish adding.'); return; }
+    if (uploading) { setError(WAITING); return; }
     if (!editing && draft && queued.length > 0
       && !window.confirm('Save it as a draft? The people you named are asked only once the piece is on your Work, so they aren’t kept with a draft.')) return;
     setSaving(draft ? 'draft' : 'work');
@@ -531,7 +534,7 @@ function Editor({ start, onClose, onSaved, onRemoved, skillsSuggested, pinnedCou
   const primaryText = editing && !isDraft ? 'Save changes' : 'Add to Work';
   const footer = (
     <div className="flex flex-col gap-2">
-      {error ? <p role="alert" className="text-[0.875rem] leading-5 text-app-error">{error}</p> : null}
+      {shownError ? <p role="alert" className="text-[0.875rem] leading-5 text-app-error">{shownError}</p> : null}
       <button
         type="button"
         onClick={() => save(false)}
