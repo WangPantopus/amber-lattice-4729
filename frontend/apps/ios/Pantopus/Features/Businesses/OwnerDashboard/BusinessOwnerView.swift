@@ -650,7 +650,7 @@ struct OwnerEditFrame: View {
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
         // On a window that holds two columns the dashboard takes the window's whole width (`WideColumns`).
         .wideColumnsScreen()
-        .overlay(alignment: .bottom) {
+        .footBar {
             OwnerDock(onPreview: onPreview, onEditPage: onEditPage, canEdit: content.allows("profile.edit"))
         }
         .accessibilityIdentifier("businessOwner.edit")
@@ -1425,14 +1425,8 @@ struct OwnerDock: View {
     let onPreview: @MainActor () -> Void
     let onEditPage: @MainActor () -> Void
     var canEdit = true
-    @Environment(\.appSceneID) private var sceneID
 
     var body: some View {
-        // It would lie on the box a review is answered in: the open Duo held sideways has little room over its keyboard.
-        if !(WideLayout.isBigScreen && TextEditingState.shared.isEditing(in: sceneID)) { bar }
-    }
-
-    private var bar: some View {
         HStack(spacing: Spacing.s2) {
             Button { onPreview() } label: {
                 dockLabel(icon: .eye, title: "Preview", tint: Theme.Color.appText)

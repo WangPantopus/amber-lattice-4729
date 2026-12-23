@@ -529,7 +529,7 @@ struct BusinessProfileLoadedView: View {
         .background(Theme.Color.appBg)
         // On an iPad window that holds two columns the banner and the sections take the window's whole width.
         .wideColumnsScreen()
-        .overlay(alignment: .bottom) {
+        .footBar {
             VStack(spacing: Spacing.s2) {
                 if let bag, let onOpenBag {
                     StorefrontBagBar(bag: bag, action: onOpenBag)
