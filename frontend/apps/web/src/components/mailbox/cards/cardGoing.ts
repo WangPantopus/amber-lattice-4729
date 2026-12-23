@@ -1,10 +1,10 @@
 /**
  * On the way to a card from a stamp, wherever the stamp is (the sheet, Mail, search): who it's for and what it says go along
- * on this device, never in the address, and the stamp travels to the corner of its page (stampTravel).
+ * on this device, never in the address, and what was tapped travels to its place on that card's page (stampTravel).
  */
 import type { SheetKind } from '@pantopus/api';
 import { rememberCardTo, rememberCardWords } from './guestCards';
-import { sendStamp } from './stampTravel';
+import { sendAlong } from './stampTravel';
 
 export type Going = {
   /** For the card for any occasion: what to write under its picture, and whether it's for a hard day. */
@@ -19,5 +19,5 @@ export function goToCard(kind: Pick<SheetKind, 'kind' | 'slug'>, { words = '', q
   if (to || named) rememberCardTo(to ?? '');
   named = to ?? '';
   if (kind.kind === 'any_occasion') rememberCardWords(words, quiet);
-  sendStamp(kind.slug, from.querySelector('img'));
+  sendAlong(kind.slug, from);
 }

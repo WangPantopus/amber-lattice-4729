@@ -26,7 +26,7 @@ import { backIn } from './cardSearch';
 import { readPublicCardDraft, savePublicCardDraft } from './cardDraft';
 import { withRef } from './cardLinks';
 import GuestCardMaker, { CardsMadeHere } from './GuestCardMaker';
-import { landStamp } from './stampTravel';
+import { landHere } from './stampTravel';
 import { stampEntryIntent } from '@/lib/entryIntent';
 import { launchFeatures } from '@/lib/featureFlags';
 import styles from './PublicCards.module.css';
@@ -133,7 +133,7 @@ export function AllTheCards({ inviteCode, className = '' }: { inviteCode: string
 /** The top of a card's page: the way back, and its stamp in the corner, where the one tapped on the sheet lands (stampTravel). */
 export function CardTop({ slug, stamp, inviteCode }: { slug: string; stamp: string; inviteCode: string | null }) {
   const corner = useRef<HTMLImageElement>(null);
-  useEffect(() => { landStamp(slug, corner.current); }, [slug]);
+  useEffect(() => { landHere('stamp', slug, corner.current); }, [slug]);
   return (
     <div className={styles.cardTop}>
       <AllTheCards inviteCode={inviteCode} />
@@ -147,11 +147,10 @@ export function CardTop({ slug, stamp, inviteCode }: { slug: string; stamp: stri
 export type CardsUp = { path: string; label: string };
 const UP: CardsUp = { path: '/cards', label: 'All the cards' };
 
-/** `dim`: less light on the table, under a page of small words. */
-export function TablePage({ table, dim = false, children }: { table?: string | null; dim?: boolean; children: ReactNode }) {
+export function TablePage({ table, children }: { table?: string | null; children: ReactNode }) {
   const edge = tableEdge(table ?? SLATE);
   return (
-    <main className={`${styles.page} ${dim ? styles.dim : ''}`} style={{ backgroundColor: edge, '--edge': edge } as CSSProperties} data-testid="publicCards">
+    <main className={styles.page} style={{ backgroundColor: edge, '--edge': edge } as CSSProperties} data-testid="publicCards">
       {/* Dark from the first paint, so the browser's own bars take the table's colour (over the site's own class on the body). */}
       <style>{`:root,:root body{background:${edge}}`}</style>
       <div className={styles.layers} aria-hidden="true" style={{ backgroundColor: edge }}>
@@ -160,6 +159,17 @@ export function TablePage({ table, dim = false, children }: { table?: string | n
         <div className={styles.vignette} />
         <div className={styles.grain} style={{ backgroundImage: `url(${art('grain.png')})` }} />
       </div>
+      {children}
+    </main>
+  );
+}
+
+/** The page a card is chosen on: cream paper, where the card is then written and sealed on the dark table. */
+const PAPER = '#f6f1e7';
+export function PaperPage({ children }: { children: ReactNode }) {
+  return (
+    <main className={`${styles.page} ${styles.paper}`} data-testid="publicCards">
+      <style>{`:root,:root body{background:${PAPER}}`}</style>
       {children}
     </main>
   );

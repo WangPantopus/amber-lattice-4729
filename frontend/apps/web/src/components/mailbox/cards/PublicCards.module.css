@@ -7,10 +7,14 @@
   --serif: ui-serif, 'New York', Georgia, 'Times New Roman', serif;
   font: 0.9375rem/1.35 -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Segoe UI', Roboto, sans-serif;
 }
+/* The page a card is chosen on (PaperPage): the same names, in ink on cream paper. `--gold` is its wax red. The same on a device set
+   to dark, as every public page here is. */
+.paper { color-scheme: light; --cream: #14161a; --cream-soft: #3f4654; --cream-faint: #5d6270; --glass: #fdfaf2; --glass-line: #e5dac4; --gold: #8b1d1d; }
+.page.paper .ghost:hover { background: #f5efe3; }
+.paper .made li img { box-shadow: 0 2px 6px rgba(70, 50, 20, 0.3); }
 .layers { position: fixed; inset: 0; overflow: hidden; pointer-events: none; }
 .table { position: absolute; inset: -14px; background-size: cover; background-position: 50% 50%; background-blend-mode: multiply; }
 .light { position: absolute; inset: -40px; background-size: 100% 100%; mix-blend-mode: soft-light; opacity: 0.88; }
-.dim .light { opacity: 0.3; }
 .vignette { position: absolute; inset: 0; background: radial-gradient(120% 88% at 46% 40%, rgba(0, 0, 0, 0) 44%, rgba(6, 3, 4, 0.46) 100%); }
 .grain { position: absolute; inset: 0; background-size: 128px 128px; opacity: 0.36; mix-blend-mode: overlay; }
 .page a:focus-visible, .page button:focus-visible, .page input:focus-visible, .page textarea:focus-visible { outline: 2px solid var(--gold); outline-offset: 2px; }
@@ -197,6 +201,10 @@
   border: 1.5px dashed rgba(246, 236, 217, 0.62); border-radius: 0.25rem; background: var(--glass); color: var(--cream); font-family: inherit; font-size: 0.6875rem; font-weight: 600; line-height: 1.1; cursor: pointer; transition: background 0.15s ease; }
 .page .pickOwn:hover { background: rgba(246, 236, 217, 0.16); }
 .pickOwn svg { width: 1.125rem; height: 1.125rem; }
+.page .pickOwn[data-picked] { border-color: transparent; box-shadow: 0 0 0 2px var(--edge, #1c2233), 0 0 0 4px var(--gold); }
+/* The empty frame on the table (OccasionCards FrameWaits): 1cqw is 1% of the card's width. */
+.frameWaits { position: absolute; inset: 5cqw; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2cqw; box-sizing: border-box; border: 0.5cqw dashed #a99877; color: #5b4a36; font: 600 5.4cqw/1.2 -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Segoe UI', Roboto, sans-serif; }
+.frameWaits svg { width: 13cqw; height: 13cqw; stroke-width: 1.5; }
 .ownLinks { display: flex; flex-wrap: wrap; justify-content: center; gap: 0.25rem 1.25rem; margin: 0.5rem 0 0; }
 @media (max-width: 599px) {
   .occasion { gap: 0.875rem; padding-top: max(0.5rem, env(safe-area-inset-top, 0px)); }

@@ -1,6 +1,6 @@
 // ============================================================
-// /cards — "What's it for?" (CardSheet; the founder's pick of December 23, 2026): a stamp for every occasion there is a
-// card for, near days first, and a box that finds one. Where a shared picture's slip sends people ("Send one at
+// /cards — "What's it for?" (CardSheet; the founder's picks of December 23, 2026): the near days, Birthday and one's own
+// picture as real cards, every other occasion as a stamp, and a box that finds one. Where a shared picture's slip sends people ("Send one at
 // pantopus.com/cards"). The Christmas cards have a page of their own, /cards/christmas. Public and indexable. Hidden
 // unless Christmas cards are on (the server's /api/mailbox/cards/designs answers 404 otherwise). ?ref= is the invite code
 // of whoever shared it, kept for sign-up.
@@ -13,7 +13,7 @@ import CardSheet from '@/components/mailbox/cards/CardSheet';
 import { withRef } from '@/components/mailbox/cards/cardLinks';
 import { todayPacific } from '@/components/mailbox/cards/cardOccasions';
 import { CardsMadeHere } from '@/components/mailbox/cards/GuestCardMaker';
-import { Foot, HowSendingWorks, PublicCardsTrouble, TablePage } from '@/components/mailbox/cards/PublicCards';
+import { Foot, HowSendingWorks, PaperPage, PublicCardsTrouble } from '@/components/mailbox/cards/PublicCards';
 import { fetchPublicCardDesigns, shareRefFrom, sheetOf } from '@/lib/publicShare';
 import { cardTrailLd, cardsJsonLd, sheetLd } from './_lib/structuredData';
 
@@ -37,7 +37,7 @@ export const metadata: Metadata = {
   twitter: { card: 'summary_large_image', title: TITLE, description: DESCRIPTION, images: [IMAGE.url] },
 };
 
-export const viewport: Viewport = { width: 'device-width', initialScale: 1, themeColor: '#171e2d' };
+export const viewport: Viewport = { width: 'device-width', initialScale: 1, themeColor: '#f6f1e7' };
 
 export default async function CardsPage({ searchParams }: { searchParams: Promise<{ ref?: string | string[] }> }) {
   const { data, status } = await fetchPublicCardDesigns();
@@ -49,13 +49,13 @@ export default async function CardsPage({ searchParams }: { searchParams: Promis
   if (!sheet) redirect(withRef('/cards/christmas', inviteCode));
   return (
     <>
-      <TablePage dim>
+      <PaperPage>
         <CardSheet sheet={sheet} inviteCode={inviteCode} today={todayPacific()}>
           <CardsMadeHere />
           <HowSendingWorks freeCards={null} guestSend media={false} ownPicture={data.occasions?.some((one) => one.photo)} />
           <Foot guide={false} />
         </CardSheet>
-      </TablePage>
+      </PaperPage>
       <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: cardsJsonLd(sheetLd(sheet)) }} />
       <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: cardsJsonLd(cardTrailLd([])) }} />
     </>

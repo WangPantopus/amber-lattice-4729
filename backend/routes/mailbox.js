@@ -2503,7 +2503,7 @@ router.get('/cards', verifyToken, async (req, res) => {
       ...(cardGuestSendOn() && occasions.length ? { occasions } : {}),
       // "What's it for?" by their own clock (services/cardSheet), as on the public list: every occasion, its page and the
       // words people type for it, for Mail, search and the apps' own sheet.
-      ...(cardGuestSendOn() && occasions.length ? { sheet: cardSheet.cardSheet(timeZone, now) } : {}),
+      ...(cardGuestSendOn() && occasions.length ? { sheet: cardSheet.cardSheet(timeZone, now, { photo: cardGuestPhotoOn() }) } : {}),
       // "{first name}’s card is on your mantel" (Wave 4.1): the card, whose it is, whether they can write back to it,
       // and the stamps they can send with (null when the balance can't be read). Absent: no strip.
       ...(welcome ? { welcome: { ...welcome, stamps: stamps ? stamps.available : null } } : {}),
@@ -2659,7 +2659,7 @@ router.get('/cards/designs', (req, res) => {
     ...(occasions.length ? { occasions } : {}),
     // "What's it for?", the page every card starts from (services/cardSheet): every occasion's stamp, name, place and days,
     // and what people type for it. Absent while those cards are off: Christmas is then all there is.
-    ...(occasions.length ? { sheet: cardSheet.cardSheet(mailDelivery.FALLBACK_TIME_ZONE) } : {}),
+    ...(occasions.length ? { sheet: cardSheet.cardSheet(mailDelivery.FALLBACK_TIME_ZONE, new Date(), { photo: cardGuestPhotoOn() }) } : {}),
   });
 });
 

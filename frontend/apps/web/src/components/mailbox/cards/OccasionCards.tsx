@@ -15,16 +15,19 @@ import type { PublicOccasion, SheetKind } from '@/lib/publicShare';
 import { cardPicture, longDay } from './cardArt';
 import CardDay from './CardDay';
 import { cardHand } from './cardFont';
+import { PaperFront } from './CardPaper';
 import { dayOpensHere, dayWords, occasionAnswers, occasionWords, QUIET_CARD } from './cardOccasions';
 import CardAway from './CardAway';
 import { backIn } from './cardSearch';
 import CardTable, { preloadTable, type TableCard } from './CardTable';
-import GuestCardMaker from './GuestCardMaker';
+import GuestCardMaker, { CardsMadeHere, LyingEnvelope } from './GuestCardMaker';
 import { FRAME_NAMES, PhotoFrontContext, type PhotoFront } from './PhotoCardFront';
 import PhotoCardStudio, { type PhotoCardMade } from './PhotoCardStudio';
 import { readPublicCardDraft } from './cardDraft';
+import { YOURS } from './cardLinks';
 import { cardWordsHere, quietCardHere, rememberCardWords } from './guestCards';
 import { CardTop, Foot, MoreThankYouCards, TablePage, type PublicDesign } from './PublicCards';
+import { landHere } from './stampTravel';
 import styles from './PublicCards.module.css';
 
 type OccasionDesign = PublicOccasion['designs'][number];
@@ -77,9 +80,36 @@ function OccasionSample({ occasion, table, mailedOn, onWrite, onClose }: { occas
   return <>{page}{opened || night ? onTable : null}</>;
 }
 
-export function OccasionCardPage({ occasion, inviteCode, before: server, today, more = [] }: {
+/** "Your own picture" on the sheet, before there is one: the frame it goes in waits on the table. */
+function FrameWaits({ table, mailedOn, onChoose }: { table: TableCard; mailedOn: string; onChoose: () => void }) {
+  return (
+    <>
+      <div className={styles.lying} data-testid="occasionFrame">
+        <LyingEnvelope table={table} />
+        <div className={styles.card} data-lands>
+          <button type="button" className={styles.lyingButton} onClick={onChoose} aria-label="Choose your photo">
+            <PaperFront design={table.design} caption={table.caption} paper={table.paper} year={table.year} mailedOn={mailedOn} strip={table.strip} />
+          </button>
+        </div>
+      </div>
+      <div className={styles.side}>
+        <div className={styles.makerBar}>
+          <button type="button" className={styles.primary} onClick={onChoose} data-testid="occasionFrameChoose">Choose your photo</button>
+        </div>
+        <div className={styles.actions}>
+          <p className={styles.small}>It stays on this device until you seal the card. Then only people with its link can see it.</p>
+          <CardsMadeHere />
+        </div>
+      </div>
+    </>
+  );
+}
+
+export function OccasionCardPage({ occasion, inviteCode, picture: tapped = null, before: server, today, more = [] }: {
   occasion: PublicOccasion;
   inviteCode: string | null;
+  /** The picture it opens on, by the address: the real card tapped on the sheet, or `YOURS` for a frame for their own. */
+  picture?: string | null;
   /** Its day hasn't come, by the server's clock (beforeDayPacific). */
   before: boolean;
   /** The day the server draws the page for, for a postmark that is the same in the browser. */
@@ -89,13 +119,17 @@ export function OccasionCardPage({ occasion, inviteCode, before: server, today, 
 }) {
   const words = occasionWords(occasion.kind);
   const before = useBeforeDay(occasion.sealed_day, occasion.sealed_hour ?? 0, server);
-  const [picked, setPicked] = useState(occasion.designs[0].id);
+  const [picked, setPicked] = useState((occasion.designs.find((one) => one.id === tapped) ?? occasion.designs[0]).id);
   // Their own picture on the front, while the server offers it: nothing of it leaves this device before the card is sealed.
   const { photo } = occasion;
   const [own, setOwn] = useState<OwnPicture | null>(null);
   const [framing, setFraming] = useState<ComponentProps<typeof PhotoCardStudio>['initial']>(null);
   const chooser = useRef<HTMLInputElement>(null);
   useEffect(() => () => { if (own) URL.revokeObjectURL(own.url); }, [own]);
+  // They came to use their own: a frame waits for it, until they choose it or one of ours.
+  const [asked, setAsked] = useState(tapped === YOURS);
+  const page = useRef<HTMLDivElement>(null);
+  useEffect(() => { landHere('card', occasion.slug, page.current?.querySelector<HTMLElement>('[data-lands]') ?? null); }, [occasion.slug]);
   // A card for any occasion says what it's for, as they put it here or where they came from (rememberCardWords): the line
   // under its picture, their own picture's too.
   const [said, setSaid] = useState('');
@@ -115,16 +149,18 @@ export function OccasionCardPage({ occasion, inviteCode, before: server, today, 
   useEffect(() => { api.recordFunnelEvent('card_door_viewed', { page: 'occasion', occasion: occasion.kind }); }, [occasion.kind]);
   if (!words) return null;
   const mine = photo && picked === photo.design ? framed : null;
-  const picture: OccasionDesign = mine && photo ? { id: photo.design, number: null, caption: mine.caption, paper: photo.paper, table: photo.table, mood: photo.mood }
+  const waits = Boolean(photo) && asked && !own;
+  const picture: OccasionDesign = (mine || waits) && photo ? { id: photo.design, number: null, caption: mine?.caption ?? '', paper: photo.paper, table: photo.table, mood: photo.mood }
     : occasion.designs.find((one) => one.id === picked) ?? occasion.designs[0];
   const design = line ? { ...picture, caption: line } : picture;
-  const front: PhotoFront | null = mine ? { design: design.id, frame: mine.frame, caption: mine.caption || null, aspect: mine.aspect, src: mine.url } : null;
+  const front: PhotoFront | null = mine ? { design: design.id, frame: mine.frame, caption: mine.caption || null, aspect: mine.aspect, src: mine.url }
+    : waits && photo ? { design: design.id, frame: photo.default_frame, caption: line || null, aspect: null, src: null, crop: <span className={styles.frameWaits}><ImagePlus aria-hidden="true" />Your photo here</span> } : null;
   const table = tableCardOf(occasion, design);
   const day = dayWords(words, before);
   const mailedOn = words.postmark ?? today;
   return (
     <TablePage table={design.table}>
-      <div className={`${styles.one} ${styles.occasion}`} data-testid={`occasionCards.${occasion.slug}`} data-quiet={quiet || undefined}>
+      <div ref={page} className={`${styles.one} ${styles.occasion}`} data-testid={`occasionCards.${occasion.slug}`} data-quiet={quiet || undefined}>
         <CardTop slug={occasion.slug} stamp={words.art.stamp} inviteCode={inviteCode} />
         <header className={styles.occasionHead}>
           <h1>{quiet ? QUIET_CARD.heading : day.heading}</h1>
@@ -145,14 +181,14 @@ export function OccasionCardPage({ occasion, inviteCode, before: server, today, 
                 <img src={own.url} alt="Your picture" width={360} height={384} />
               </label>
             ) : photo ? (
-              <button type="button" className={styles.pickOwn} onClick={() => chooser.current?.click()} aria-label="Use your own picture" data-testid="occasionOwn">
+              <button type="button" className={styles.pickOwn} onClick={() => chooser.current?.click()} aria-label="Use your own picture" data-picked={waits || undefined} data-testid="occasionOwn">
                 <ImagePlus aria-hidden="true" />
                 <span aria-hidden="true">Yours</span>
               </button>
             ) : null}
             {occasion.designs.map((one) => (
               <label key={one.id}>
-                <input type="radio" name="occasion-picture" value={one.id} checked={one.id === design.id} onChange={() => setPicked(one.id)} />
+                <input type="radio" name="occasion-picture" value={one.id} checked={one.id === design.id} onChange={() => { setPicked(one.id); setAsked(false); }} />
                 {/* eslint-disable-next-line @next/next/no-img-element */}
                 <img src={cardPicture(one.id, 'thumb')} alt={one.caption} width={360} height={384} />
               </label>
@@ -161,6 +197,7 @@ export function OccasionCardPage({ occasion, inviteCode, before: server, today, 
           {photo ? <input ref={chooser} type="file" accept="image/*" hidden data-testid="occasionOwnFile" onChange={(event) => { const file = event.target.files?.[0]; event.target.value = ''; if (file) setFraming({ file }); }} /> : null}
         </header>
         <PhotoFrontContext.Provider value={front}>
+        {waits ? <FrameWaits table={table} mailedOn={mailedOn} onChoose={() => chooser.current?.click()} /> : (
         <GuestCardMaker
           occasion={occasion}
           own={mine}
@@ -188,6 +225,7 @@ export function OccasionCardPage({ occasion, inviteCode, before: server, today, 
           openers={quiet ? QUIET_CARD.openers : undefined}
           after={null}
         />
+        )}
         </PhotoFrontContext.Provider>
       </div>
       <MoreThankYouCards designs={more} inviteCode={inviteCode} />

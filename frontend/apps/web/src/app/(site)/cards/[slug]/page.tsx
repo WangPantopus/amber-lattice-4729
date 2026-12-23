@@ -11,12 +11,14 @@ import { headers } from 'next/headers';
 import { notFound, permanentRedirect, redirect } from 'next/navigation';
 import { SITE_URL, siteFaqLd } from '@/lib/site/jsonLd';
 import { tableEdge } from '@/components/mailbox/cards/cardArt';
+import { YOURS } from '@/components/mailbox/cards/cardLinks';
 import { beforeDayPacific, dayWords, occasionAnswers, occasionWords, todayPacific } from '@/components/mailbox/cards/cardOccasions';
 import { backIn } from '@/components/mailbox/cards/cardSearch';
 import { OccasionAwayPage, OccasionCardPage } from '@/components/mailbox/cards/OccasionCards';
 import { PublicCardPage, PublicCardsTrouble } from '@/components/mailbox/cards/PublicCards';
 import { launchFeatures } from '@/lib/featureFlags';
 import { cardsStoreLink, fetchPublicCardDesigns, fetchPublicSharedCard, getStoreDownloadCta, occasionBySlug, openThankYou, publicShelvesOn, retiredDesign, shareRefFrom, sheetOf, storePlatform } from '@/lib/publicShare';
+import type { PublicOccasion } from '@/lib/publicShare';
 import type { PublicCardsStore } from '@/components/mailbox/cards/PublicCards';
 import { cardDescription, cardLd, cardTrailLd, cardsJsonLd, CHRISTMAS_STEP, collectionOf, hasTwin } from '../_lib/structuredData';
 
@@ -27,7 +29,7 @@ export const dynamic = 'force-dynamic';
 
 type CardPageProps = {
   params: Promise<{ slug: string }>;
-  searchParams: Promise<{ ref?: string | string[]; card?: string | string[] }>;
+  searchParams: Promise<{ ref?: string | string[]; card?: string | string[]; /** An occasion's page: the picture it opens on. */ picture?: string | string[] }>;
 };
 
 /**
@@ -49,6 +51,13 @@ async function sharedCardFor(slug: string, searchParams: CardPageProps['searchPa
  */
 async function occasionFor(slug: string) {
   return launchFeatures.cardTable ? occasionBySlug((await fetchPublicCardDesigns()).data, slug) : null;
+}
+
+/** The picture an occasion's page opens on, by its address: one of its own, or `YOURS` while a card can have its sender's; else null. */
+async function pictureAsked(occasion: PublicOccasion, searchParams: CardPageProps['searchParams']): Promise<string | null> {
+  const raw = (await searchParams).picture;
+  const asked = Array.isArray(raw) ? raw[0] : raw;
+  return asked && (asked === YOURS ? occasion.photo : occasion.designs.some((one) => one.id === asked)) ? asked : null;
 }
 
 /** The occasions' pages. One leads to all the cards while those are switched off, so a link to it is never a dead end. */
@@ -137,11 +146,13 @@ export async function generateMetadata({ params, searchParams }: CardPageProps):
   };
 }
 
-export async function generateViewport({ params }: CardPageProps): Promise<Viewport> {
+export async function generateViewport({ params, searchParams }: CardPageProps): Promise<Viewport> {
   const { slug } = await params;
   const occasion = await occasionFor(slug);
+  const asked = occasion ? await pictureAsked(occasion, searchParams) : null;
+  const first = asked === YOURS ? occasion?.photo : occasion?.designs.find((one) => one.id === asked) ?? occasion?.designs[0];
   const { design, retired } = await designFor(slug);
-  return { width: 'device-width', initialScale: 1, themeColor: tableEdge((occasion?.designs[0] ?? design ?? retired)?.table) };
+  return { width: 'device-width', initialScale: 1, themeColor: tableEdge((first ?? design ?? retired)?.table) };
 }
 
 export default async function OneCardPage({ params, searchParams }: CardPageProps) {
@@ -159,7 +170,7 @@ export default async function OneCardPage({ params, searchParams }: CardPageProp
     const before = beforeDayPacific(occasion.sealed_day, occasion.sealed_hour);
     return (
       <>
-        <OccasionCardPage occasion={occasion} inviteCode={inviteCode} before={before} today={todayPacific()} more={occasion.kind === 'thanks' ? openThankYou((await fetchPublicCardDesigns()).data).designs : []} />
+        <OccasionCardPage occasion={occasion} inviteCode={inviteCode} picture={await pictureAsked(occasion, searchParams)} before={before} today={todayPacific()} more={occasion.kind === 'thanks' ? openThankYou((await fetchPublicCardDesigns()).data).designs : []} />
         <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: cardsJsonLd(siteFaqLd(occasionAnswers(words, before, Boolean(occasion.photo)))) }} />
         <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: cardsJsonLd(cardTrailLd([{ name: occasion.plural.charAt(0).toUpperCase() + occasion.plural.slice(1), path: `/cards/${occasion.slug}` }])) }} />
       </>

@@ -950,6 +950,8 @@ export type SheetKind = {
   lead?: number; most?: boolean;
   /** What else people type for it, and words that mean another, each between commas; who it's usually for. */
   words?: string; not?: string; fits?: string;
+  /** The picture on its real card, at the top of the sheet, and what has to stand under it ("Picture made with AI"). Absent on an older server. */
+  picture?: { design: string; note?: string };
 };
 /** An occasion with no card of its own yet: the search knows it, and `says` goes on the card for any occasion. */
 export type SheetLater = { kind: string; name: string; says?: string; words: string; not?: string; quiet?: boolean };
@@ -961,6 +963,8 @@ export type CardSheetList = {
   filler: string;
   /** Words that make it a card nobody writes on ("gift card"): a search for one isn't for these. */
   other_cards?: string;
+  /** The sender's own picture in a frame, on the card of this `kind`. Absent while a card can't have one. */
+  own_picture?: { kind: string; name: string; line: string };
 };
 
 /** GET /api/mailbox/cards */

@@ -1,27 +1,30 @@
 'use client';
 
 // ============================================================
-// "What's it for?" (/cards), the page every card starts from: the sheet the founder picked on December 23, 2026
-// (docs/product/card-sheet-2026-12-23). A box that understands what is typed, up to three days that are near, then every
-// occasion in a place that never changes. A tap opens that card's own page, and its stamp goes along to the corner there.
+// "What's it for?" (/cards), the page every card starts from: the founder's sheet with "Real cards first", both picked on
+// December 23, 2026 (docs/product/card-sheet-2026-12-23). A box that understands what is typed, then real cards: up to three
+// days that are near, Birthday, and one's own picture. Every other occasion is a stamp under them. A tap opens that card's own
+// page, and the card or the stamp goes along to its place there.
 // The occasions, their days and the words people type for them are the server's (lib/publicShare `sheet`); what someone
 // types stays on their device and never goes into an address.
 // ============================================================
 
 import { useEffect, useMemo, useRef, useState, type MouseEvent, type ReactNode } from 'react';
 import Link from 'next/link';
-import { Search, X } from 'lucide-react';
+import { Image as Picture, Search, X } from 'lucide-react';
 import * as api from '@pantopus/api';
 import type { CardSheetList, SheetKind } from '@/lib/publicShare';
 import { cardPicture } from './cardArt';
 import { goToCard, type Going } from './cardGoing';
-import { withRef } from './cardLinks';
+import { onPicture, withRef, YOURS } from './cardLinks';
 import { dayFromHere, QUIET_CARD } from './cardOccasions';
 import { comingUp, dayLabel, findCards, whenWords } from './cardSearch';
 import Stamp from './Stamp';
 import styles from './CardSheet.module.css';
 
 const ANY = 'any_occasion';
+/** Fewer than this and the stamps need no groups. */
+const MANY = 20;
 
 export default function CardSheet({ sheet, inviteCode, today: server, children }: {
   sheet: CardSheetList; inviteCode: string | null;
@@ -60,11 +63,28 @@ export default function CardSheet({ sheet, inviteCode, today: server, children }
   }, [missing]);
   const soon = useMemo(() => comingUp(sheet.kinds, today), [sheet, today]);
   const own = sheet.kinds.find((kind) => kind.kind === ANY && kind.open) ?? null;
-  const groups = sheet.groups.map((group) => ({ ...group, kinds: sheet.kinds.filter((kind) => kind.group === group.id) })).filter((group) => group.kinds.length);
-  const few = sheet.kinds.length < 20;
+  // Birthday is a real card in every season (more than half of all cards sold are birthday cards), and so is one's own picture.
+  const birthday = sheet.kinds.find((kind) => kind.kind === 'birthday' && kind.open) ?? null;
+  const yours = sheet.own_picture ? sheet.kinds.find((kind) => kind.kind === sheet.own_picture?.kind && kind.open) ?? null : null;
+  // The stamps: while there are few, the ones that aren't real cards above; then every one, in the group it never leaves.
+  const few = sheet.kinds.length < MANY;
+  const others = sheet.kinds.filter((kind) => kind !== birthday && !(few && soon.includes(kind)));
+  const anyDay = few ? [] : others.filter((kind) => kind.group === 'any');
+  const groups = (few ? [{ id: 'more', name: 'More cards', kinds: others }] : sheet.groups.filter((group) => group.id !== 'any').map((group) => ({ ...group, kinds: others.filter((kind) => kind.group === group.id) })))
+    .filter((group) => group.kinds.length);
 
-  const link = (kind: SheetKind, going: Going = {}) => ({ href: withRef(`/cards/${kind.slug}`, inviteCode), prefetch: false,
+  /** `picture`: which of its page's pictures it opens on, or `YOURS`. */
+  const link = (kind: SheetKind, going: Going = {}, picture = '') => ({ href: onPicture(withRef(`/cards/${kind.slug}`, inviteCode), picture), prefetch: false,
     onClick: (event: MouseEvent<HTMLAnchorElement>) => goToCard(kind, going, event.currentTarget) });
+  const real = (kind: SheetKind, line: string | undefined, id: string) => (
+    <li key={kind.kind}>
+      <Link {...link(kind, {}, kind.kind === 'christmas' ? '' : kind.picture?.design)} className={styles.card} data-testid={id}>
+        {/* eslint-disable-next-line @next/next/no-img-element */}
+        {kind.picture ? <img src={cardPicture(kind.picture.design, 'thumb')} alt="" width={360} height={384} className={styles.picture} data-card /> : <Stamp className={styles.stamp} file={kind.stamp} />}
+        <span><b>{kind.name}</b>{line ? <span>{line}</span> : null}{kind.picture?.note ? <small>{kind.picture.note}</small> : null}</span>
+      </Link>
+    </li>
+  );
   const tile = (kind: SheetKind, when: string, going: Going = {}) => (
     <li key={kind.kind}>
       <Link {...link(kind, going)} className={styles.tile} data-testid={`sheet.${kind.slug}`}>
@@ -74,20 +94,12 @@ export default function CardSheet({ sheet, inviteCode, today: server, children }
       </Link>
     </li>
   );
-  const wide = (kind: SheetKind, words?: string) => (
-    <li key={kind.kind} className={styles.wideCell}>
-      <Link {...link(kind)} className={styles.wide} data-testid={`sheet.${kind.slug}`}>
-        <Stamp className={styles.stamp} file={kind.stamp} words={words} />
-        <span><b>{kind.name}</b><span>{kind.line}</span></span>
-      </Link>
-    </li>
-  );
 
   const forWho = found?.person ? `For ${found.person.said}` : '';
   const to = found?.person?.name ?? null;
-  const [best, ...others] = found?.kinds ?? [];
+  const [best, ...close] = found?.kinds ?? [];
   const lead = found && !found.ownFirst ? best : undefined;
-  const more = found ? (lead ? others : found.kinds).slice(0, lead ? 7 : 8) : [];
+  const more = found ? (lead ? close : found.kinds).slice(0, lead ? 7 : 8) : [];
 
   /** The card for any occasion, as the answer or under it. */
   const ownAnswer = (big: boolean) => {
@@ -113,7 +125,7 @@ export default function CardSheet({ sheet, inviteCode, today: server, children }
   };
 
   return (
-    <div className={styles.sheet} data-few={few || undefined} data-soon={soon.length} data-testid="cardSheet">
+    <div className={styles.sheet} data-few={few || undefined} data-testid="cardSheet">
       <form className={styles.ask} role="search" onSubmit={(event) => { event.preventDefault(); answers.current?.querySelector<HTMLAnchorElement>('a')?.click(); }}>
         <h1 id="card-sheet">What’s it for?</h1>
         <div className={styles.find}>
@@ -147,27 +159,37 @@ export default function CardSheet({ sheet, inviteCode, today: server, children }
         </div>
       ) : (
         <nav aria-labelledby="card-sheet" className={styles.places}>
-          {soon.length ? (
-            <section className={styles.soon} data-testid="sheetSoon">
-              <h2>Coming up</h2>
-              <ul>
-                {soon.map((kind) => (
-                  <li key={kind.kind}>
-                    <Link {...link(kind)} data-testid={`sheetSoon.${kind.slug}`}>
-                      <Stamp className={styles.stamp} file={kind.stamp} />
-                      <span><b>{kind.name}</b><span>{whenWords(kind, today) || 'This season'}</span></span>
-                    </Link>
-                  </li>
-                ))}
-              </ul>
-            </section>
-          ) : null}
+          <div className={styles.top}>
+            {soon.length ? (
+              <section className={styles.soon} data-testid="sheetSoon">
+                <h2>Coming up</h2>
+                <ul className={styles.cards} data-count={soon.length}>{soon.map((kind) => real(kind, whenWords(kind, today) || 'This season', `sheetSoon.${kind.slug}`))}</ul>
+              </section>
+            ) : null}
+            {birthday || yours ? (
+              <section data-testid="sheetGroup.any">
+                <h2>Any day</h2>
+                <div className={styles.anyDay}>
+                  <ul className={styles.cards} data-count={birthday && yours ? 2 : 1}>
+                    {birthday ? real(birthday, birthday.line, `sheet.${birthday.slug}`) : null}
+                    {yours && sheet.own_picture ? (
+                      <li>
+                        <Link {...link(yours, {}, YOURS)} className={styles.card} data-testid="sheet.yours">
+                          <span className={`${styles.picture} ${styles.frame}`} aria-hidden="true" data-card><span><Picture />Your photo here</span></span>
+                          <span><b>{sheet.own_picture.name}</b><span>{sheet.own_picture.line}</span></span>
+                        </Link>
+                      </li>
+                    ) : null}
+                  </ul>
+                  {anyDay.length ? <ul className={styles.grid}>{anyDay.map((kind) => tile(kind, dayLabel(kind, today)))}</ul> : null}
+                </div>
+              </section>
+            ) : null}
+          </div>
           {groups.map((group) => (
             <section key={group.id} className={styles[group.id]} data-testid={`sheetGroup.${group.id}`}>
               <h2>{group.name}</h2>
-              <ul className={styles.grid}>
-                {group.kinds.map((kind) => (kind.kind === 'birthday' || (few && kind.kind === ANY) ? wide(kind, kind.kind === ANY ? 'Your words' : undefined) : tile(kind, dayLabel(kind, today))))}
-              </ul>
+              <ul className={styles.grid}>{group.kinds.map((kind) => tile(kind, dayLabel(kind, today)))}</ul>
             </section>
           ))}
           {own && !few ? (
