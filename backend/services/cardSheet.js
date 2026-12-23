@@ -18,6 +18,7 @@
  *   words     what else people type for it, a comma between two. All the words of one have to be there ("new job"), so
  *             "good luck" isn't "good news". `not`: a word that means another occasion ("chinese" is not New Year)
  *   fits      who it's usually for (PEOPLE), for a search that names only a person
+ *   mourns    somebody has died, and whoever is named may be the one who did ("my dad passed"): no name goes along from a search
  *   line      a few words for a large stamp
  *   picture   which of its page's pictures stands for it as a real card at the top of the sheet (the founder's "Real cards
  *             first", December 23, 2026: the near days and Birthday); none: the one its page opens on
@@ -54,13 +55,13 @@ const KINDS = [
   // Whatever isn't here, in its sender's own words: always the last of these.
   { kind: 'any_occasion', name: 'Something else', group: 'any', stamp: 'stamp-pencil.webp', line: 'Put your own words on it', words: 'other, custom, own words, my own, blank, any occasion' },
 
-  { kind: 'sympathy', name: 'Sympathy', group: 'care', quiet: true,
-    words: 'condolence, condolences, sorry loss, loss, lost, died, dies, dead, death, dying, passed away, passing, funeral, memorial service, grief, grieving, mourning, bereavement, bereaved, miscarriage, stillbirth, stillborn, suicide, overdose, widow, widower, pésame', fits: 'mom dad friend sibling neighbor work grand' },
+  { kind: 'sympathy', name: 'Sympathy', group: 'care', stamp: 'stamp-candle.webp', line: 'A quiet picture, and your own words', quiet: true, mourns: true,
+    words: 'condolence, condolences, sorry loss, loss, lost, losing, lost baby, losing baby, died, dies, dead, death, death anniversary, deceased, dying, passed away, passing, funeral, memorial service, celebration of life, shiva, memory, remembering, rest in peace, rip, rainbow bridge, grief, grieving, mourning, bereavement, bereaved, miscarriage, stillbirth, stillborn, suicide, overdose, widow, widower, pésame', fits: 'mom dad friend sibling neighbor work grand' },
   { kind: 'get_well', name: 'Get well', group: 'care', says: 'Get well soon',
     words: 'get well soon, feel better, sick, ill, illness, hospital, surgery, operation, recovery, recovering, recover, cancer, chemo, flu, injury, injured, broken leg, broken arm, accident', fits: 'mom dad partner friend sibling kid grand neighbor work teacher' },
   { kind: 'thinking_of_you', name: 'Thinking of you', group: 'care', says: 'Thinking of you',
     words: 'thinking, encouragement, encourage, support, hang in there, divorce, divorced, breakup, broke up, lonely, hard time, anxiety, depression, depressed, laid off, fired, lost job, caregiver, hospice, terminal, rehab, deployed, deployment', fits: 'mom dad friend sibling kid grand neighbor work' },
-  { kind: 'memorial_day', name: 'Memorial Day', group: 'care', quiet: true, says: 'We remember', days: ['2027-05-31', '2028-05-29'],
+  { kind: 'memorial_day', name: 'Memorial Day', group: 'care', quiet: true, mourns: true, says: 'We remember', days: ['2027-05-31', '2028-05-29'],
     words: 'memorial, fallen, gold star, remembrance' },
 
   { kind: 'engagement', name: 'Engagement', group: 'big', says: 'You’re engaged',
@@ -184,8 +185,8 @@ function cardSheet(timeZone, now = new Date(), { photo = false } = {}) {
         ...(until && until >= today ? { until } : {}),
         open: occasion ? cardOccasions.sendingWindow(occasion, timeZone, now) === 'open' : holidayCards.seasonOpen(timeZone, now) };
     }),
-    later: KINDS.filter((row) => !stampOf(row)).map(({ kind, name, says, words, not, quiet }) => (
-      { kind, name, ...(says ? { says } : {}), words, ...(not ? { not } : {}), ...(quiet ? { quiet } : {}) })),
+    later: KINDS.filter((row) => !stampOf(row)).map(({ kind, name, says, words, not, quiet, mourns }) => (
+      { kind, name, ...(says ? { says } : {}), words, ...(not ? { not } : {}), ...(quiet ? { quiet } : {}), ...(mourns ? { mourns } : {}) })),
     people: PEOPLE,
     filler: FILLER,
     other_cards: OTHER_CARDS,

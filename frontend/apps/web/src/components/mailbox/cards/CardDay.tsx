@@ -24,7 +24,7 @@ import styles from './CardDay.module.css';
 type Letter = EscrowedMailView['mail'];
 
 /** The table's cloth under an envelope, by the kind of card in it. */
-const CLOTHS: Record<string, string> = { birthday: '#704b51', valentines: '#7d3f4b', thanks: '#6e4b30', any_occasion: '#3b4c6e' };
+const CLOTHS: Record<string, string> = { birthday: '#704b51', valentines: '#7d3f4b', thanks: '#6e4b30', any_occasion: '#3b4c6e', sympathy: '#434e5c' };
 
 /** "Saturday, January 16, at 7 a.m.", by this browser's clock: the end of a sentence, with its period. */
 function opensAt(until: string): string {
@@ -166,7 +166,7 @@ export default function CardDay({ kind, letter, readAt = 0, reminderHref, openin
       <div className={styles.words}>
         {letter ? (
           <>
-            <h1>{cheering && words?.cheer ? words.cheer(to) : `A ${name} for ${to || 'you'}`}</h1>
+            <h1>{cheering && words?.cheer ? words.cheer(to) : words?.title ? words.title(to) : `A ${name} for ${to || 'you'}`}</h1>
             <p>From {sender}</p>
           </>
         ) : null}

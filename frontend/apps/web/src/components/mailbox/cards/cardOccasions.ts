@@ -29,6 +29,8 @@ export type OccasionWords = {
   picture: { url: string; alt: string };
   /** Beginnings for the note, not whole notes: what follows can only come from the person writing. */
   openers: string[];
+  /** An example of who it's to, in place of "Mom". */
+  toWhom?: string;
   /** The sample "See how it opens" shows, and who it's from. */
   sample: { note: string; from: string; address?: string };
   /** The day on the postmark of a card nobody has sent yet; none: today. */
@@ -45,6 +47,8 @@ export type OccasionWords = {
   share?: (address: boolean) => string;
   /** What its reader does to open it: on the button, and in a hint over it. */
   open: { button: string; hint?: string };
+  /** The page's own first words, in place of "A {name} for Mom". */
+  title?: (to: string | null) => string;
   /** The page once it's opened: "Happy birthday, Mom!". */
   cheer?: (to: string | null) => string;
   /** What its reader is offered to send back, where the server names a page for it. */
@@ -54,7 +58,7 @@ export type OccasionWords = {
 };
 
 /** The colour at the edges of each kind's own page, which the browser's bars take: a street at night, a dark room, a porch at dusk, the table. */
-const PAGE_COLORS: Record<string, string> = { new_year: '#0b1030', birthday: '#241019', moved: '#3a444a', valentines: '#2e161a', thanks: '#281b10', any_occasion: '#1b2233' };
+const PAGE_COLORS: Record<string, string> = { new_year: '#0b1030', birthday: '#241019', moved: '#3a444a', valentines: '#2e161a', thanks: '#281b10', any_occasion: '#1b2233', sympathy: '#1c2229' };
 export const dayColor = (kind: string): string => PAGE_COLORS[kind] ?? '#171e2d';
 /** The hour a sealed one opens: midnight for New Year, 7 a.m. for any other (the server's cardOccasions `sealed_hour`). */
 export const cardOpensHour = (kind: string): number => (kind === 'new_year' ? 0 : 7);
@@ -68,7 +72,8 @@ const WHO = { q: 'Who can read it?', a: 'Anyone who has the link, so send it onl
 const OWN_PICTURE = { q: 'Can I put my own picture on it?', a: 'Yes. Choose the first picture, “Yours”, and place your photo in a frame. Only people with the link can see it, and it’s removed after the card’s 90 days, or as soon as you take the card back.' };
 const PRINT = { q: 'Can I print it?', a: 'Yes. Once it’s sealed, choose “Save or print”. It’s one sheet of ordinary paper, printed on one side, that folds twice into a card for an A2 envelope. Whoever you send it to can print it too.' };
 const LASTS = { q: 'How long does it last?', a: 'The link works for 90 days from the day the card can be opened. To keep the card, save it as a picture or print it.' };
-const free = (what: string) => ({ q: 'Is it free?', a: `Yes. Making ${what}, sending it and opening it are free, with no account and no app for either of you.` });
+const FREE = 'Is it free?';
+const free = (what: string) => ({ q: FREE, a: `Yes. Making ${what}, sending it and opening it are free, with no account and no app for either of you.` });
 const ANY_POSTMARK = 'postmark-any.webp';
 
 const NEW_YEAR: OccasionWords = {
@@ -247,6 +252,36 @@ const ANY_OCCASION: OccasionWords = {
   ],
 };
 
+/**
+ * For someone who has lost a person (December 23, 2026). What grief groups and studies say hurts is kept out of every word here:
+ * no comfort explained, no advice, nobody hurried, and nothing asks for an answer. What helps is in the question on what to write.
+ */
+const SYMPATHY: OccasionWords = {
+  after: {
+    pageTitle: 'Free sympathy card to write and send online | Pantopus',
+    shareTitle: 'A sympathy card, in your own words',
+    description: 'A quiet card for someone who has lost a person, with help on what to write. Send its link, or print it at home. Free, with no account.',
+    heading: 'A sympathy card, in your own words',
+    lead: 'Take your time. It opens with one tap, and nothing on it asks them to answer.',
+    opens: 'As soon as they tap the link you send.',
+  },
+  label: 'Sympathy',
+  picture: { url: '/holiday-cards/share/sympathy-link.jpg', alt: 'A pale envelope with a candle stamp, beside a blue front door at dusk with supper left on the step' },
+  openers: ['I remember when ', 'I’m so sorry about ', 'I don’t have the right words, but ', 'I’ll come by on '],
+  toWhom: 'Jo and family',
+  sample: { note: 'Your dad fixed my bike every summer and never let me pay him. I think about that a lot. I’m bringing supper on Thursday. No need to answer.', from: 'Clara' },
+  art: { stamp: 'stamp-candle.webp', postmark: ANY_POSTMARK },
+  share: () => 'I’m thinking of you. I wrote you a card:',
+  open: { button: 'Open the card' },
+  title: (to) => `For ${to || 'you'}`,
+  questions: [
+    { q: 'What should I write?', a: 'Name the person who died, and tell one thing you remember about them. If you have no words, say so. Offer something you can really do, with a day: “I’ll bring supper on Thursday.”' },
+    { q: 'Is it too late to send one?', a: 'No. There’s no deadline. A card that comes months later, when others have stopped asking, can mean the most.' },
+    { q: 'Do they have to answer?', a: 'No. The card doesn’t ask for a reply, and we don’t remind anyone.' },
+    { q: 'How do I send it?', a: SEND }, NEEDS, free('a sympathy card'), WHO, PRINT, LASTS,
+  ],
+};
+
 /** The same card, for someone who came for a hard day that has no card of its own yet (CardSheet): a quiet picture, and nothing cheerful around it. */
 export const QUIET_CARD = {
   design: 'thank-you-23',
@@ -257,7 +292,7 @@ export const QUIET_CARD = {
   openers: ['I’ve been thinking about ', 'I’ll always remember ', 'I wanted you to know ', 'You don’t have to '],
 };
 
-const WORDS: Record<string, OccasionWords> = { new_year: NEW_YEAR, valentines: VALENTINES, birthday: BIRTHDAY, thanks: THANKS, moved: MOVED, any_occasion: ANY_OCCASION };
+const WORDS: Record<string, OccasionWords> = { new_year: NEW_YEAR, valentines: VALENTINES, birthday: BIRTHDAY, thanks: THANKS, moved: MOVED, sympathy: SYMPATHY, any_occasion: ANY_OCCASION };
 
 /** This build's words for a kind of card, or null when it has none. */
 export const occasionWords = (kind: string | null | undefined): OccasionWords | null => (kind && WORDS[kind]) || null;
@@ -273,7 +308,8 @@ export function occasionShareWords(name: string, to: string, opens: string | nul
 export const occasionAnswers = (words: OccasionWords, before: boolean, ownPicture = false): { q: string; a: string }[] => {
   const all = words.questions.map(({ q, a }) => ({ q, a: a ?? dayWords(words, before).opens }));
   // Right after "Is it free?", where its front can be the sender's own picture.
-  return ownPicture ? [...all.slice(0, 1), OWN_PICTURE, ...all.slice(1)] : all;
+  const at = all.findIndex(({ q }) => q === FREE) + 1;
+  return ownPicture ? [...all.slice(0, at), OWN_PICTURE, ...all.slice(at)] : all;
 };
 
 /** This hour of this day ("2027-02-14", 7) by this browser's clock, in ms. */

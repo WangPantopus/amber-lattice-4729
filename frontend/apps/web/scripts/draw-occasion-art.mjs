@@ -6,7 +6,8 @@
 //   public/holiday-cards/<design>.jpg, -thumb.jpg 960 × 1024 and 360 × 384
 //   public/holiday-cards/table/stamp-<name>.webp  the stamp on its envelope, on the paper every other stamp has
 //   public/holiday-cards/table/postmark-any.webp  the postmark without "CHRISTMAS"
-//   public/holiday-cards/table/blush-env-*.webp   a valentine's envelope, from the cream one
+//   public/holiday-cards/table/blush-env-*.webp   a valentine's envelope, from the cream one; mist-env-*: a sympathy card's, lined in slate
+//   public/holiday-cards/table/wax-slate*.webp      and its seal, from the red one
 //   public/holiday-cards/share/<name>-link.jpg    1200 × 630: what a message shows of the page, or of a card's link; `cards`: of /cards
 //   public/holiday-cards/day/*.svg                the parts of the page a reader opens one on (DayScenes): cake, door, kiss
 //
@@ -71,6 +72,10 @@ const STAMPS = {
   christmas: { word: 'CHRISTMAS', bar: '#0a3d5c', ink: '#eaf3f8', art: `${ground('#0f5678')}<path d="M0 40V33.6Q18 28.6 36 33.6V40Z" fill="#0b4766"/><circle cx="26.4" cy="8.8" r="3.2" fill="#f6d783"/>
     ${[[5, 5.4], [11.6, 3.4], [31.6, 16.6], [4.2, 15.8], [30.6, 25.4], [6.4, 25.6], [19.4, 4.4]].map(([x, y]) => `<circle cx="${x}" cy="${y}" r=".42" fill="#dcebf3"/>`).join('')}
     <path d="M18 6.6L23.6 15.6H21.4L26.4 23.6H23.6L29 33.4H7L12.4 23.6H9.6L14.6 15.6H12.4Z" fill="#e8f1f5"/><path d="M18 6.6L23.6 15.6H21.4L26.4 23.6H23.6L29 33.4H18Z" fill="#bcd3df"/><path d="M16.6 33.4H19.4V36.6H16.6Z" fill="#7c5438"/>` },
+  // For someone who has lost a person: one candle, and nothing else.
+  candle: { word: 'WITH SYMPATHY', small: true, bar: '#2f3742', ink: '#ece6d8', art: `${ground('#566272')}
+    <circle cx="18" cy="14.4" r="10.4" fill="#69768a"/><circle cx="18" cy="14.4" r="6.6" fill="#8390a3"/>${flame(18, 18.2, 7.4, '#f2cf86', '#fff7dc')}<rect x="14.6" y="19" width="6.8" height="16" fill="#efe8d8"/><path d="M18 19H21.4V35H18Z" fill="#dcd3be"/>
+    <path d="M14.6 19C14.6 21.6 16.2 21.4 16.2 19ZM18.8 19C18.8 22.6 20.8 22.4 20.8 19Z" fill="#fbf7ec"/><path d="M9.6 35H26.4V37.2H9.6Z" fill="#39434f"/>` },
   // For whatever has no stamp of its own: a pencil, and a line just begun.
   pencil: { word: 'FOR YOU', light: true, bar: '#2b3f63', ink: '#fdf3dc', art: `${ground('#f3e8cf')}
     <path d="M4 31C6.7 27.6 8.1 33.6 10.7 30.4C12.9 27.8 13.6 33 16 30.6" fill="none" stroke="#2b3f63" stroke-width="1" stroke-linecap="round"/><path d="M19.4 31H31.6" stroke="#cdbb94" stroke-width=".8" stroke-dasharray="1.6 1.45"/>
@@ -82,7 +87,7 @@ const panel = (x, y, w, h) => `<rect x="${x}" y="${y}" width="${w}" height="${h}
 const fern = (x, pot, leaf, dark) => `<g transform="translate(${x} 0)"><g fill="none" stroke-linecap="round" stroke-width="7">${[[-30, 292, 1], [-20, 268, 0], [-6, 254, 1], [10, 256, 0], [24, 272, 1], [32, 296, 0]].map(([dx, y, k]) => `<path d="M0 346Q${dx * 0.35} ${y + 34} ${dx} ${y}" stroke="${k ? leaf : dark}"/>`).join('')}</g><path d="M-24 340H24L18 392H-18Z" fill="${pot}"/><path d="M0 340H24L18 392H0Z" fill="rgba(0,0,0,.13)"/><rect x="-27" y="334" width="54" height="11" rx="2" fill="${pot}"/><rect x="-27" y="342" width="54" height="3" fill="rgba(0,0,0,.16)"/></g>`;
 const box = (x, y, w, h, c = '#d2a368') => `<rect x="${x}" y="${y}" width="${w}" height="${h}" fill="${c}"/><rect x="${x + w * 0.62}" y="${y}" width="${w * 0.38}" height="${h}" fill="rgba(0,0,0,.08)"/><rect x="${x + w / 2 - 5}" y="${y}" width="10" height="${h * 0.42}" fill="#efd9ae"/><path d="M${x} ${y + 1}H${x + w}" stroke="rgba(0,0,0,.18)" stroke-width="2"/>`;
 const balloon = (x, y, c, to) => `<path d="M${x} ${y + 27}Q${(x + to[0]) / 2 + 6} ${(y + to[1]) / 2 + 20} ${to[0]} ${to[1]}" stroke="#f7efdc" stroke-width="1.5" fill="none"/><path d="M${x - 4} ${y + 31}L${x} ${y + 25}L${x + 4} ${y + 31}Z" fill="${c}"/><ellipse cx="${x}" cy="${y}" rx="21" ry="26" fill="${c}"/><path d="M${x + 3} ${y - 25.6}A21 26 0 0 1 ${x + 3} ${y + 25.6}A30 34 0 0 0 ${x + 3} ${y - 25.6}Z" fill="rgba(0,0,0,.10)"/><ellipse cx="${x - 8}" cy="${y - 10}" rx="4" ry="7" fill="rgba(255,255,255,.42)" transform="rotate(20 ${x - 8} ${y - 10})"/>`;
-function porch({ wall, line, trim = '#fff6e6', door, number, mat = 'WELCOME', dress = '', left = '', right = '', onMat = '', key = false }) {
+function porch({ wall, line, trim = '#fff6e6', door, number, mat = 'WELCOME', dress = '', left = '', right = '', onMat = '', key = false, over = '' }) {
   return `<rect width="404" height="430" fill="${wall}"/><path d="${Array.from({ length: 20 }, (_, i) => `M0 ${i * 20 + 12}H404`).join('')}" stroke="${line}" stroke-width="2.4"/>
   <rect x="106" y="16" width="192" height="15" fill="${trim}"/><path d="M106 31H298" stroke="rgba(0,0,0,.24)" stroke-width="2.4"/><rect x="112" y="31" width="180" height="351" fill="${trim}"/><path d="M127 382V46H277V382" fill="none" stroke="rgba(0,0,0,.2)" stroke-width="2"/>
   <rect x="128" y="47" width="148" height="335" fill="${door}"/>${panel(142, 61, 52, 116)}${panel(210, 61, 52, 116)}${panel(142, 254, 52, 112)}${panel(210, 254, 52, 112)}<path d="M202 47H276V382H202Z" fill="rgba(0,0,0,.09)"/>
@@ -91,11 +96,17 @@ function porch({ wall, line, trim = '#fff6e6', door, number, mat = 'WELCOME', dr
   <g transform="translate(202 ${dress ? 192 : 128})" font-family="Georgia,'Times New Roman',serif" font-weight="700" font-size="${dress ? 27 : 46}" text-anchor="middle" letter-spacing="2"><text x="1.4" y="2" fill="rgba(60,40,8,.7)">${number}</text><text fill="#f0cf7c">${number}</text></g>${dress}
   <path d="M342 104H360L356 138H346Z" fill="#ffe7a6"/><path d="M338 104L351 91L364 104ZM345 138H357V143H345ZM349.4 84H352.6V92H349.4Z" fill="#2a2520"/><path d="M336 82H352" stroke="#2a2520" stroke-width="3"/>
   <rect x="0" y="404" width="404" height="26" fill="#8f8675"/><rect x="60" y="382" width="284" height="24" fill="#b9b1a0"/><rect x="60" y="382" width="284" height="7" fill="#d3cbb9"/>
-  <path d="M136 388H268L282 420H122Z" fill="#7a5a3a"/><path d="M141 392H263L274 416H130Z" fill="none" stroke="#c7a878" stroke-width="1.6"/><text x="202" y="410" text-anchor="middle" font-family="Georgia,serif" font-weight="700" font-size="${mat.length > 9 ? 11 : 13.6}" letter-spacing="3" fill="#ecd9b0">${mat}</text>${left}${right}${onMat}`;
+  <path d="M136 388H268L282 420H122Z" fill="#7a5a3a"/><path d="M141 392H263L274 416H130Z" fill="none" stroke="#c7a878" stroke-width="1.6"/><text x="202" y="410" text-anchor="middle" font-family="Georgia,serif" font-weight="700" font-size="${mat.length > 9 ? 11 : 13.6}" letter-spacing="3" fill="#ecd9b0">${mat}</text>${left}${right}${onMat}${over}`;
 }
 const present = '<g transform="translate(66 330)"><rect width="58" height="62" fill="#e2b04a"/><rect x="29" width="29" height="62" fill="rgba(0,0,0,.09)"/><rect x="-4" y="-6" width="66" height="15" fill="#edc05e"/><rect x="24" y="-6" width="11" height="68" fill="#c0392f"/><path d="M29 -6C14 -28 -2 -20 6 -8ZM29 -6C44 -28 60 -20 52 -8Z" fill="#c0392f"/><path d="M29 -6C20 -18 12 -18 12 -11ZM29 -6C38 -18 46 -18 46 -11Z" fill="#8f261f"/></g>';
 const jar = '<g transform="translate(202 322) scale(2.5)"><path d="M-12 5H12C14 6.4 15 8.4 15 10.6V24C15 26.6 13.4 28 11 28H-11C-13.4 28 -15 26.6 -15 24V10.6C-15 8.4 -14 6.4 -12 5Z" fill="#a82b41"/><path d="M0 5H12C14 6.4 15 8.4 15 10.6V24C15 26.6 13.4 28 11 28H0Z" fill="#8c2036"/><path d="M-14 -3H14C15 0 15 3 14 6H-14C-15 3 -15 0 -14 -3Z" fill="#fff6e6"/><path d="M-10.6 -3H-7V6H-10.6ZM-3.6 -3H0V6H-3.6ZM3.4 -3H7V6H3.4ZM10.4 -3H13.6V6H10.4Z" fill="#c9455a"/><path d="M-14.6 .4H14.6V3H-14.6Z" fill="#c9455a" opacity=".5"/><rect x="-9" y="11" width="18" height="11.4" rx=".8" fill="#fff6e6"/><path d="M-5.4 14.8H5.4M-5.4 18H2.6" stroke="#a82b41" stroke-width="1.3" stroke-linecap="round"/></g>';
 const roses = `<g transform="translate(74 0)"><path d="M-24 340H24L18 392H-18Z" fill="#7c3f34"/><path d="M0 340H24L18 392H0Z" fill="rgba(0,0,0,.14)"/><rect x="-27" y="334" width="54" height="11" rx="2" fill="#7c3f34"/><path d="M-4 336C-30 320 -34 296 -22 280C-8 262 14 264 24 282C34 300 26 326 4 336Z" fill="#3f7a4a"/><path d="M4 336C26 326 34 300 24 282C18 271 8 266 0 266V336Z" fill="rgba(0,0,0,.12)"/>${[[-16, 288], [4, 276], [18, 296], [-6, 306], [12, 318], [-20, 312]].map(([x, y], i) => `<circle cx="${x}" cy="${y}" r="9" fill="${i % 2 ? '#d94a5c' : '#f0a3a3'}"/><path d="M${x - 5} ${y}A5 5 0 0 1 ${x + 5} ${y}M${x - 2.4} ${y + 1}A2.4 2.4 0 0 0 ${x + 2.4} ${y + 1}" stroke="rgba(80,10,20,.38)" stroke-width="1.8" fill="none"/>`).join('')}</g>`;
+// Supper left on the step, under its lid, on a folded cloth.
+const supper = `<g transform="translate(202 402)"><ellipse cy="1" rx="78" ry="8" fill="rgba(0,0,0,.26)"/><path d="M-70 -9H62L74 3H-62Z" fill="#e9e3d3"/><path d="M-58 -9L-49 3M-44 -9L-35 3M44 -9L55 3M52 -9L63 3" stroke="#8d9aa6" stroke-width="3"/>
+  <path d="M-58 -31H-70Q-75 -31 -75 -26.5Q-75 -22 -70 -22H-56ZM58 -31H70Q75 -31 75 -26.5Q75 -22 70 -22H56Z" fill="#a9573f"/><path d="M-58 -39H58L50 -9Q49 -4 43 -4H-43Q-49 -4 -50 -9Z" fill="#c06a4c"/><path d="M4 -39H58L50 -9Q49 -4 43 -4H4Z" fill="rgba(60,16,8,.12)"/><rect x="-62" y="-44" width="124" height="8" rx="4" fill="#d98a6a"/>
+  <path d="M-55 -44Q-48 -70 0 -72Q48 -70 55 -44Z" fill="#cb7655"/><path d="M4 -72Q48 -70 55 -44H4Z" fill="rgba(60,16,8,.1)"/><path d="M-41 -52Q-32 -62 -8 -65" fill="none" stroke="#eab49c" stroke-width="3" stroke-linecap="round"/><ellipse cy="-74" rx="10" ry="6" fill="#a9573f"/><ellipse cy="-76" rx="7.4" ry="3.6" fill="#d98a6a"/></g>`;
+// Evening: all of it darker, but the lamp by the door.
+const evening = `<rect x="-60" width="960" height="430" fill="#1a2438" opacity=".38"/><defs><radialGradient id="lamp"><stop offset="0" stop-color="#ffdf9a" stop-opacity=".78"/><stop offset=".3" stop-color="#ffcf80" stop-opacity=".3"/><stop offset="1" stop-color="#ffcf80" stop-opacity="0"/></radialGradient></defs><circle cx="351" cy="121" r="170" fill="url(#lamp)"/><path d="M342 104H360L356 138H346Z" fill="#fff3cc"/>`;
 // A note taped to the door, with the pencil it was written with.
 const doorNote = `<g transform="rotate(-2.4 202 116)"><rect x="165" y="70" width="74" height="90" fill="rgba(0,0,0,.22)" transform="translate(2.4 3)"/><rect x="165" y="70" width="74" height="90" fill="#fff6e6"/><path d="M174 92C180 86 184 98 190 91C195 85.6 198 97 204 91C209 86 212 96 217 91M174 106H229M174 118H226M174 130H206" fill="none" stroke="#2b3f63" stroke-width="2.6" stroke-linecap="round"/>${heart(222, 143, 0.62, '#c4583a')}<rect x="188" y="62" width="28" height="13" fill="#f0cf7c" opacity=".86" transform="rotate(4 202 68)"/></g>`;
 const PORCHES = {
@@ -103,6 +114,7 @@ const PORCHES = {
   'thanks-02': { wall: '#ead9b8', line: '#d9c69f', door: '#8c2f2a', number: '58', left: fern(68, '#4d7487', '#6aa062', '#4d8450'), right: '', onMat: jar },
   'moved-02': { wall: '#b9c7ab', line: '#a5b596', door: '#1f6d5b', number: '214', mat: 'HELLO', key: true, left: `${box(16, 330, 74, 62)}${box(28, 278, 54, 52, '#dcb37a')}`, right: fern(338, '#d9d2c0', '#5f9a5c', '#467e4b') },
   'any-occasion-02': { wall: '#d9cdb6', line: '#c7b99d', door: '#2b3f63', number: '33', dress: doorNote, left: fern(68, '#c4583a', '#6aa062', '#4d8450') },
+  'sympathy-02': { wall: '#a3adb6', line: '#929da8', trim: '#ece9e0', door: '#3c4d60', number: '41', mat: '', onMat: supper, over: evening },
   'valentines-02': { wall: '#e3b9a4', line: '#d2a48e', door: '#9c2436', number: '7', dress: `<g transform="translate(202 112) scale(4.6)"><path d="${HEART}" fill="none" stroke="#f3a9a6" stroke-width="3.1"/><path d="${HEART}" fill="none" stroke="#fff0ea" stroke-width="1" stroke-dasharray="1.2 1.9"/></g>`, left: roses, right: '' },
 };
 
@@ -145,6 +157,7 @@ const OCCASIONS = [
   { kind: 'thanks', stamp: 'jam', fronts: ['thanks-01', 'thanks-02'], link: 'thank-you' },
   { kind: 'moved', stamp: 'house', fronts: ['moved-01', 'moved-02'], link: 'weve-moved' },
   { kind: 'valentines', stamp: 'heart', fronts: ['valentines-01', 'valentines-02'], link: 'valentines-day', envelope: 'blush-' },
+  { kind: 'sympathy', stamp: 'candle', fronts: ['sympathy-01', 'sympathy-02'], link: 'sympathy', envelope: 'mist-' },
   { kind: 'any_occasion', stamp: 'pencil', fronts: ['any-occasion-01', 'any-occasion-02'], link: 'any-occasion' },
 ];
 
@@ -196,24 +209,43 @@ async function postmark() {
   await sharp(Buffer.from(url.split(',')[1], 'base64')).webp({ quality: 92 }).toFile(join(PUB, 'table/postmark-any.webp'));
 }
 
-/** A valentine's envelope: the cream one, blushing. Its parts keep their names, so the table draws them as any other's. */
-const BLUSH = { r: 246, g: 176, b: 178 };
-async function blushEnvelope() {
+/**
+ * Another day's envelope, from the cream one: its paper in a `tint` and, with a `lining` (from its dark to its light), the red
+ * and gold inside it too. The parts keep their names, so the table draws them as any other's.
+ */
+const ENVELOPES = {
+  blush: { tint: { r: 246, g: 176, b: 178 } },
+  // For a sympathy card: nothing red or gold about it.
+  mist: { tint: { r: 226, g: 226, b: 222 }, lining: [{ r: 58, g: 68, b: 81 }, { r: 164, g: 175, b: 187 }], wax: ['slate', { r: 22, g: 29, b: 38 }, { r: 150, g: 164, b: 182 }] },
+};
+async function tintedEnvelope(name) {
+  const { tint, lining, wax } = ENVELOPES[name];
   for (const part of ['env-front', 'env-pocket', 'env-flap-out', 'env-flap-in', 'env-inside', 'env-flap-gold', 'env-pocket-shadow', 'env-flap-shadow']) {
     const source = join(TABLE, `cream-${part}.webp`);
     // The gold on the flap and the soft shadows stay as they are.
-    if (/gold|shadow/.test(part)) { writeFileSync(join(PUB, `table/blush-${part}.webp`), readFileSync(source)); continue; }
+    if (/gold|shadow/.test(part)) { writeFileSync(join(PUB, `table/${name}-${part}.webp`), readFileSync(source)); continue; }
     const { data: pixels, info } = await sharp(source).ensureAlpha().raw().toBuffer({ resolveWithObject: true });
     for (let i = 0; i < pixels.length; i += 4) {
-      const [r, g, b] = [pixels[i], pixels[i + 1], pixels[i + 2]];
-      // Only the cream paper is tinted: the lining's own red and gold are left alone.
-      const paper = Math.max(0, Math.min(1, 1 - (Math.max(r, g, b) - Math.min(r, g, b) - 48) / 40));
-      const light = (0.3 * r + 0.59 * g + 0.11 * b) / 232;
-      pixels[i] = Math.round(r + (Math.min(255, BLUSH.r * light) - r) * paper);
-      pixels[i + 1] = Math.round(g + (Math.min(255, BLUSH.g * light) - g) * paper);
-      pixels[i + 2] = Math.round(b + (Math.min(255, BLUSH.b * light) - b) * paper);
+      const now = [pixels[i], pixels[i + 1], pixels[i + 2]];
+      // The cream paper is tinted; what has a colour of its own is the lining.
+      const paper = Math.max(0, Math.min(1, 1 - (Math.max(...now) - Math.min(...now) - 48) / 40));
+      const light = 0.3 * now[0] + 0.59 * now[1] + 0.11 * now[2];
+      const deep = Math.max(0, Math.min(1, (light - 30) / 140));
+      ['r', 'g', 'b'].forEach((c, k) => {
+        const inside = lining ? lining[0][c] + (lining[1][c] - lining[0][c]) * deep : now[k];
+        pixels[i + k] = Math.round(inside + (Math.min(255, (tint[c] * light) / 232) - inside) * paper);
+      });
     }
-    await sharp(pixels, { raw: info }).webp({ quality: 80, alphaQuality: 90 }).toFile(join(PUB, `table/blush-${part}.webp`));
+    await sharp(pixels, { raw: info }).webp({ quality: 80, alphaQuality: 90 }).toFile(join(PUB, `table/${name}-${part}.webp`));
+  }
+  // Its own seal: the red one's light and shade, from the dark to the light of its `wax`.
+  for (const cracked of wax ? ['', '-cracked'] : []) {
+    const { data: pixels, info } = await sharp(join(TABLE, `wax-red${cracked}.webp`)).ensureAlpha().raw().toBuffer({ resolveWithObject: true });
+    for (let i = 0; i < pixels.length; i += 4) {
+      const light = Math.min(1, (0.45 * pixels[i] + 0.35 * pixels[i + 1] + 0.2 * pixels[i + 2]) / 190);
+      ['r', 'g', 'b'].forEach((c, k) => { pixels[i + k] = Math.round(wax[1][c] + (wax[2][c] - wax[1][c]) * light); });
+    }
+    await sharp(pixels, { raw: info }).webp({ quality: 84, alphaQuality: 92 }).toFile(join(PUB, `table/wax-${wax[0]}${cracked}.webp`));
   }
 }
 
@@ -242,7 +274,8 @@ if (!only) {
   mkdirSync(join(PUB, 'day'), { recursive: true });
   for (const [name, text] of Object.entries(DAY_PARTS)) writeFileSync(join(PUB, `day/${name}.svg`), `${tidy(text)}\n`);
 }
-if (!only || only.includes('valentines')) await blushEnvelope();
+if (!only || only.includes('valentines')) await tintedEnvelope('blush');
+if (!only || only.includes('sympathy')) await tintedEnvelope('mist');
 for (const occasion of OCCASIONS.filter(({ kind }) => !only || only.includes(kind))) {
   await stampFile(occasion.stamp);
   for (const [i, id] of occasion.fronts.entries()) {

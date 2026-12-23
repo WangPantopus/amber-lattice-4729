@@ -131,6 +131,8 @@
   color: #ecd7a4; text-align: center; text-transform: uppercase; border-radius: calc(var(--ew) * 0.012); white-space: pre;
 }
 .stage[data-envelope='cream'] .sealedMark { border-color: #a5352b; color: #a5352b; }
+/* A sympathy card's envelope: nothing red on it. */
+.stage[data-seal='slate'] .kind, .stage[data-seal='slate'] .sealedMark { border-color: #46566a; color: #46566a; }
 
 /* The card */
 .card {

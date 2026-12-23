@@ -13,6 +13,7 @@ December 22, 2026. The founder asked for cards for every occasion. The [New Year
 | `/cards/weve-moved` | Right away | Turns a key and the door opens |
 | `/cards/valentines-day` | At 7 a.m. on February 14, or right away if its sender says so. It can be sent through that day | Presses and holds a kiss |
 | `/cards/any-occasion` (December 23) | Right away, or at 7 a.m. on a day its sender picks, up to 60 days ahead | Taps the envelope |
+| `/cards/sympathy` (December 23) | Right away | Taps the envelope |
 
 **Making one.** Pick a front, write on the back (a few beginnings are offered, never a finished note), sign it, seal it by hand, send the link. "See how it opens" plays the real opening with a sample card.
 
@@ -28,6 +29,14 @@ December 22, 2026. The founder asked for cards for every occasion. The [New Year
 
 **A card for any occasion.** Whatever has no card of its own: its sender says what it's for in up to 40 letters ("Good luck, Mina", "Quinceañera"), and the words are written under the picture, over a small "FOR YOU". Left empty, the picture keeps its own line. The words are kept beside the note in the card's private copy, so nothing shows them before the card is opened: the link, its preview and its page say only that it's a card. It opens plainly, since it may be for a hard day.
 
+**A sympathy card.** For someone who has lost a person, and quiet from end to end: a slate envelope with a candle stamp, one tap, and nothing on it moves. Four of its six pictures are paintings, and they come first. The rules it is written by, for whoever changes a word of it:
+
+- Never explain the loss or give advice: no "at least", "a better place", "everything happens for a reason" or "stay strong".
+- Nothing asks its reader to answer. The card says none is needed, offers no "send one back", and nobody is told whether it was opened.
+- It is never put forward: not in "Coming up", not on the homepage, not in `/cards`' description. On the sheet it stands in a grey row of its own.
+- A search never puts a name on it. "My dad passed away" isn't a card for Dad (`mourns` in `backend/services/cardSheet.js`, read by all three searches).
+- What to write is one answer on its page: name the person who died, tell one thing you remember, say so if you have no words, offer something with a day. And it is never too late.
+
 ## How it works
 
 - `backend/services/cardOccasions.js` has a row for each: its days, the hour it opens (`sealed_hour`), how far ahead its sender may choose a day (`pick_days`), whether it can carry an address (`address`), whether its sender says what it's for (`own_words`, how many letters) and which kind of card answers it (`reply`). Its words are in `frontend/apps/web/src/components/mailbox/cards/cardOccasions.ts`.
@@ -41,7 +50,7 @@ December 22, 2026. The founder asked for cards for every occasion. The [New Year
 
 ## The pictures
 
-Each kind has two drawings, the picture on its stamp and a front door, and four museum paintings that other cards already use, each with a line of its own. The drawings, stamps, envelopes, link pictures and the parts that move all come from `frontend/apps/web/scripts/draw-occasion-art.mjs`. An AI drew them, and the page says "Picture made with AI" under each.
+Each kind has two drawings, the picture on its stamp and a front door, and four museum paintings that other cards already use, each with a line of its own. An envelope that isn't cream (`envelope` on the row) is the cream one in other colours: a valentine's `blush`, a sympathy card's `mist` with its lining and seal in slate. The drawings, stamps, envelopes, link pictures and the parts that move all come from `frontend/apps/web/scripts/draw-occasion-art.mjs`. An AI drew them, and the page says "Picture made with AI" under each.
 
 ## The switch
 
