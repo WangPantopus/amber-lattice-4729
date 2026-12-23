@@ -148,15 +148,18 @@ interface GigsApi {
     ): GigsBrowseResponse
 
     /**
-     * `GET /api/gigs/price-benchmark` — completed-gig price percentiles
-     * for a category. Route `backend/routes/gigs.js:2985`. `lat`/`lng`
-     * are accepted but unused server-side in the MVP.
+     * `GET /api/gigs/price-benchmark` — the typical price for a kind of job
+     * (the backend's category name, e.g. "Pet Care"). Route
+     * `backend/routes/gigs.js:3314`. With `duration_hours`: finished tasks
+     * nearby of about that length when there are three, else our starting
+     * range.
      */
     @GET("api/gigs/price-benchmark")
     suspend fun priceBenchmark(
         @Query("category") category: String,
         @Query("lat") lat: Double? = null,
         @Query("lng") lng: Double? = null,
+        @Query("duration_hours") durationHours: Double? = null,
     ): PriceBenchmarkResponse
 
     /**
@@ -434,8 +437,9 @@ interface GigsApi {
 
     /**
      * `POST /api/gigs/:gigId/change-orders/:orderId/approve` — the
-     * counterparty approves; price deltas apply to the gig. Route
-     * `backend/routes/gigs.js:6828`.
+     * counterparty approves. For a new price the poster agrees to, the hold is
+     * released first: 202 `HOLD_RELEASING` means ask again, and `next` names
+     * the offer to accept. Route `backend/routes/gigs.js:6550`.
      */
     @POST("api/gigs/{gigId}/change-orders/{orderId}/approve")
     suspend fun approveChangeOrder(

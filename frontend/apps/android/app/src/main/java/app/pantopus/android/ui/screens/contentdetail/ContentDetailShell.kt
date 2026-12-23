@@ -82,6 +82,8 @@ fun ContentDetailShell(
     onBack: () -> Unit,
     onPrimaryAction: () -> Unit = {},
     onSecondaryAction: (() -> Unit)? = null,
+    /** The dock's text button ([ContentDetailDock.quiet]). */
+    onQuietAction: () -> Unit = {},
     onRetry: () -> Unit = {},
     onMessageCounterparty: (() -> Unit)? = null,
     /** Opens the counterparty's profile from their photo and name. */
@@ -118,6 +120,7 @@ fun ContentDetailShell(
                     onBack = onBack,
                     onPrimaryAction = onPrimaryAction,
                     onSecondaryAction = onSecondaryAction,
+                    onQuietAction = onQuietAction,
                     onMessageCounterparty = onMessageCounterparty,
                     onOpenCounterparty = onOpenCounterparty,
                     overflowItems = overflowItems,
@@ -212,6 +215,7 @@ private fun LoadedFrame(
     onBack: () -> Unit,
     onPrimaryAction: () -> Unit,
     onSecondaryAction: (() -> Unit)?,
+    onQuietAction: () -> Unit,
     onMessageCounterparty: (() -> Unit)?,
     onOpenCounterparty: ((String) -> Unit)?,
     overflowItems: List<ContentDetailOverflowItem>,
@@ -285,6 +289,7 @@ private fun LoadedFrame(
             dock = content.dock,
             onPrimary = onPrimaryAction,
             onSecondary = onSecondaryAction,
+            onQuiet = onQuietAction,
             modifier = Modifier.align(Alignment.BottomCenter),
         )
     }
@@ -1662,6 +1667,7 @@ private fun StickyDock(
     dock: ContentDetailDock,
     onPrimary: () -> Unit,
     onSecondary: (() -> Unit)?,
+    onQuiet: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     Column(
@@ -1672,8 +1678,9 @@ private fun StickyDock(
                 .testTag("contentDetailDock"),
     ) {
         Box(modifier = Modifier.fillMaxWidth().height(1.dp).background(PantopusColors.appBorder))
+        val bottom = if (dock.quiet == null) Spacing.s6 else 0.dp
         Row(
-            modifier = Modifier.fillMaxWidth().padding(start = Spacing.s4, end = Spacing.s4, top = Spacing.s3, bottom = Spacing.s6),
+            modifier = Modifier.fillMaxWidth().padding(start = Spacing.s4, end = Spacing.s4, top = Spacing.s3, bottom = bottom),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(10.dp),
         ) {
@@ -1740,6 +1747,26 @@ private fun StickyDock(
                 Text(text = dock.primary.label, fontSize = 14.5.sp, fontWeight = FontWeight.Bold, color = primaryFg)
             }
         }
+        dock.quiet?.let { quiet -> QuietDockButton(quiet, onQuiet) }
+    }
+}
+
+@Composable
+private fun QuietDockButton(
+    button: ContentDetailDockButton,
+    onClick: () -> Unit,
+) {
+    Box(
+        modifier =
+            Modifier
+                .fillMaxWidth()
+                .clickable(enabled = button.enabled, role = Role.Button, onClick = onClick)
+                .heightIn(min = 48.dp)
+                .padding(bottom = Spacing.s2)
+                .testTag("contentDetailDockQuiet"),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(text = button.label, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = PantopusColors.primary600)
     }
 }
 

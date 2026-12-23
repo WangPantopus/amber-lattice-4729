@@ -97,21 +97,20 @@ class GigComposeSnapshotTest {
     fun compose_gig_step_3_budget() {
         paparazzi.snapshot {
             Frame {
-                HeadlineBlock("Set your budget")
-                SubcopyBlock("Pick a price model. Helpers see this on the gig card.")
-                Column(verticalArrangement = Arrangement.spacedBy(Spacing.s2)) {
-                    GigComposeBudgetType.entries.forEach { type ->
-                        StaticRadioRow(
-                            label = type.label,
-                            subcopy = type.subcopy(),
-                            isSelected = type == GigComposeBudgetType.Fixed,
-                        )
-                    }
-                }
-                FormFieldsBlock {
-                    StaticLabeledValue(label = "Min total", value = "$60")
-                    StaticLabeledValue(label = "Max total", value = "Optional")
-                }
+                HeadlineBlock("Price")
+                SubcopyBlock("Helpers see this on the task.")
+                GigPriceFields(
+                    choice =
+                        GigPriceChoice(
+                            way = GigEngagementMode.CuratedOffers,
+                            length = GigTaskLength.OneHour,
+                            price = "60",
+                            typicalPrice = "Typical: $50 to $90 for about an hour. Our estimate, not prices from your area.",
+                        ),
+                    onLength = {},
+                    onWay = {},
+                    onPrice = {},
+                )
             }
         }
     }
@@ -178,7 +177,7 @@ class GigComposeSnapshotTest {
                                 "Need three IKEA Lack shelves mounted on drywall — studs marked.",
                             ),
                             ReviewSummaryRow("Photos", "2 photos"),
-                            ReviewSummaryRow("Budget", "$60"),
+                            ReviewSummaryRow("Price", "$60"),
                             ReviewSummaryRow("Schedule", "Sat, Apr 13 · 10:00 AM"),
                             ReviewSummaryRow("Location", "Your saved address"),
                         ),

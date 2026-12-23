@@ -69,6 +69,7 @@ import app.pantopus.android.ui.screens.gigs.GigFilterSheet
 import app.pantopus.android.ui.screens.gigs.GigRow
 import app.pantopus.android.ui.screens.gigs.GigsCategory
 import app.pantopus.android.ui.screens.gigs.GigsSort
+import app.pantopus.android.ui.screens.gigs.offerCount
 import app.pantopus.android.ui.screens.shared.map_list_hybrid.MapListHybridDetent
 import app.pantopus.android.ui.screens.shared.map_list_hybrid.MapListHybridShell
 import app.pantopus.android.ui.screens.shared.map_list_hybrid.MapListHybridShellStaticPreview
@@ -823,7 +824,7 @@ internal fun TaskRailCard(
                                 .padding(horizontal = 6.dp, vertical = 1.dp),
                     ) {
                         Text(
-                            text = "${item.bidCount} ${if (item.bidCount == 1) "bid" else "bids"}",
+                            text = offerCount(item.priceStyle, item.bidCount),
                             fontSize = 9.sp,
                             fontWeight = FontWeight.Bold,
                             color = PantopusColors.warning,

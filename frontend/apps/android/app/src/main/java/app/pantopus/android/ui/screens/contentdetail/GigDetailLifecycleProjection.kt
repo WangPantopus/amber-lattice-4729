@@ -87,7 +87,7 @@ private fun currentGigDock(
             status == "open" && !owner -> dock.primary
             else -> ContentDetailDockButton(lockedDockLabel(gig, status, owner, viewer), PantopusIcon.Lock, enabled = false)
         }
-    return ContentDetailDock(secondary, primary)
+    return ContentDetailDock(secondary, primary, dock.quiet.takeIf { status == "open" && !owner })
 }
 
 /**

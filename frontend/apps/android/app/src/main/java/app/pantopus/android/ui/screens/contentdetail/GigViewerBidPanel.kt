@@ -32,6 +32,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import app.pantopus.android.ui.screens.gigs.offerWord
 import app.pantopus.android.ui.theme.PantopusColors
 import app.pantopus.android.ui.theme.PantopusIcon
 import app.pantopus.android.ui.theme.PantopusIconImage
@@ -63,6 +64,7 @@ fun GigViewerBidPanel(
     val status = row.status?.lowercase(Locale.US).orEmpty()
     val amount = moneyLabel(row.bidAmount ?: 0.0)
     val counter = moneyLabel(row.counterAmount ?: 0.0)
+    val word = offerWord(viewModel.gigSnapshot()?.priceStyle)
     val hasPendingCounter = viewModel.viewerHasPendingCounter()
     val canEdit = viewModel.viewerCanEditBid()
 
@@ -76,7 +78,7 @@ fun GigViewerBidPanel(
         verticalArrangement = Arrangement.spacedBy(Spacing.s3),
     ) {
         Text(
-            text = "Your bid",
+            text = "Your $word",
             fontSize = 15.sp,
             fontWeight = FontWeight.Bold,
             color = PantopusColors.appText,
@@ -161,7 +163,7 @@ fun GigViewerBidPanel(
                         horizontalArrangement = Arrangement.spacedBy(Spacing.s2),
                     ) {
                         ViewerBidButton(
-                            label = "Update bid",
+                            label = "Update $word",
                             icon = PantopusIcon.Pencil,
                             primary = true,
                             enabled = !inFlight,
@@ -186,9 +188,9 @@ fun GigViewerBidPanel(
                     Text(
                         text =
                             if (status == "accepted") {
-                                "This bid was accepted — the task details are below."
+                                "This $word was accepted — the task details are below."
                             } else {
-                                "This task is no longer taking bid changes."
+                                "This task is no longer taking $word changes."
                             },
                         fontSize = 12.sp,
                         color = PantopusColors.appTextSecondary,
@@ -201,7 +203,7 @@ fun GigViewerBidPanel(
     if (confirmWithdraw) {
         AlertDialog(
             onDismissRequest = { confirmWithdraw = false },
-            title = { Text("Withdraw your bid?") },
+            title = { Text("Withdraw your $word?") },
             text = { Text("The poster is notified and $amount is removed from this task.") },
             confirmButton = {
                 TextButton(
@@ -211,11 +213,11 @@ fun GigViewerBidPanel(
                     },
                     modifier = Modifier.testTag("gigDetail.yourBid.withdraw.confirm"),
                 ) {
-                    Text("Withdraw bid", color = PantopusColors.error)
+                    Text("Withdraw $word", color = PantopusColors.error)
                 }
             },
             dismissButton = {
-                TextButton(onClick = { confirmWithdraw = false }) { Text("Keep bid") }
+                TextButton(onClick = { confirmWithdraw = false }) { Text("Keep $word") }
             },
         )
     }
@@ -224,7 +226,7 @@ fun GigViewerBidPanel(
         AlertDialog(
             onDismissRequest = { confirmDecline = false },
             title = { Text("Decline this counter-offer?") },
-            text = { Text("Your original bid of $amount stays active.") },
+            text = { Text("Your original $word of $amount stays active.") },
             confirmButton = {
                 TextButton(
                     onClick = {

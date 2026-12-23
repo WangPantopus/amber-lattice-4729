@@ -41,6 +41,8 @@ data class GigInstantAcceptResponse(
     val gig: GigDto? = null,
     val paymentRequired: Boolean? = null,
     val requiresPaymentSetup: Boolean? = null,
+    /** The money is held on the poster's saved card already. */
+    val paymentHeld: Boolean? = null,
     val isSetupIntent: Boolean? = null,
     val payment: GigBidAcceptResponse.PaymentPayload? = null,
     val publishableKey: String? = null,
@@ -224,10 +226,26 @@ data class GigChangeOrdersResponse(
     @Json(name = "change_orders") val changeOrders: List<GigChangeOrderDto> = emptyList(),
 )
 
-/** Envelope from the change-order mutations (`{ change_order }`). */
+/**
+ * Envelope from the change-order mutations (`{ change_order }`). Agreeing to a new price also answers [next], or 202
+ * with [code] `HOLD_RELEASING` while the first amount is still being let go: ask again.
+ */
 @JsonClass(generateAdapter = true)
 data class GigChangeOrderMutationResponse(
     @Json(name = "change_order") val changeOrder: GigChangeOrderDto? = null,
+    val next: GigNewPriceNextDto? = null,
+    val code: String? = null,
+    val message: String? = null,
+) {
+    val isReleasing: Boolean get() = code == "HOLD_RELEASING"
+}
+
+/** What comes after a yes to a new price: the usual accept step for the helper's offer, waiting at that price. */
+@JsonClass(generateAdapter = true)
+data class GigNewPriceNextDto(
+    val action: String? = null,
+    @Json(name = "bid_id") val bidId: String? = null,
+    val amount: Double? = null,
 )
 
 /**

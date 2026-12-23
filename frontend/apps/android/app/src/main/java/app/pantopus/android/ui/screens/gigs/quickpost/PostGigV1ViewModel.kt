@@ -12,11 +12,17 @@ import app.pantopus.android.data.api.models.gigs.CreateGigBody
 import app.pantopus.android.data.api.models.gigs.CreateGigLocation
 import app.pantopus.android.data.api.models.gigs.GigDto
 import app.pantopus.android.data.api.models.gigs.GigItemDto
+import app.pantopus.android.data.api.models.gigs.GigPriceStyle
 import app.pantopus.android.data.api.net.NetworkResult
 import app.pantopus.android.data.api.net.safeApiCall
 import app.pantopus.android.data.api.services.GeoApi
 import app.pantopus.android.data.files.FilesRepository
 import app.pantopus.android.data.gigs.GigsRepository
+import app.pantopus.android.ui.screens.compose.gig.GigComposeCategory
+import app.pantopus.android.ui.screens.compose.gig.GigEngagementMode
+import app.pantopus.android.ui.screens.compose.gig.GigHoldCard
+import app.pantopus.android.ui.screens.compose.gig.GigTaskLength
+import app.pantopus.android.ui.screens.compose.gig.typicalPrice
 import app.pantopus.android.ui.screens.gigs.GigsCategory
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.Job
@@ -31,6 +37,7 @@ import java.time.ZoneId
 import java.util.UUID
 import javax.inject.Inject
 
+/** The older bidding's price types, only for editing a task posted that way; a new task uses [GigEngagementMode]. */
 enum class PostGigV1PriceType(
     val label: String,
     val unitLabel: String?,
@@ -117,6 +124,14 @@ data class PostGigV1Form(
     val description: String = "",
     val price: String = "",
     val priceType: PostGigV1PriceType = PostGigV1PriceType.Flat,
+    /** New task: the way of posting the person chose; null keeps the one its category opens on. */
+    val chosenWay: GigEngagementMode? = null,
+    /** New task: how long it will take; null until one is chosen. */
+    val length: GigTaskLength? = null,
+    /** New task: the card a Need now task is held on. */
+    val holdCard: GigHoldCard? = null,
+    /** Edit only: how the task's price works, as the server says it. A task keeps the way it was posted. */
+    val priceStyle: String? = null,
     val scheduledAt: LocalDateTime = LocalDateTime.now().plusDays(1),
     val location: String = "",
     /** Set once [location] is a picked suggestion (or the edited task's unchanged address); typing clears it. */
@@ -142,6 +157,10 @@ data class PostGigV1Form(
                 .filter { it.isNotEmpty() }
                 .take(PostGigV1SampleData.MAX_TAGS)
 
+    /** How a new task is posted (docs/product/gigs-set-prices). */
+    val way: GigEngagementMode
+        get() = chosenWay ?: GigEngagementMode.opensOn(GigComposeCategory.fromRawKey(category.key))
+
     /** RN keeps only items with a name (`useGigForm.ts:346`). */
     val validItems: List<PostGigV1Item>
         get() = items.filter { it.name.isNotBlank() }
@@ -153,6 +172,8 @@ data class PostGigV1Form(
                 description.isNotBlank() ||
                 price.isNotBlank() ||
                 priceType != PostGigV1PriceType.Flat ||
+                chosenWay != null ||
+                length != null ||
                 location.isNotBlank() ||
                 photos.isNotEmpty() ||
                 cancellationPolicy != PostGigV1CancellationPolicy.Standard ||
@@ -184,6 +205,8 @@ sealed interface PostGigV1UiState {
         val addressSuggestions: List<GeoSuggestion> = emptyList(),
         val isFindingAddress: Boolean = false,
         val addressSearchError: String? = null,
+        /** New task: the typical range for its kind and length; null when there is none to show. */
+        val typicalPrice: String? = null,
     ) : PostGigV1UiState {
         /** P0.2 — true while any photo upload is still in flight. */
         val hasUploadsInFlight: Boolean = form.photos.any { it.status == PostGigV1PhotoStatus.Uploading }
@@ -240,6 +263,7 @@ class PostGigV1ViewModel
 
         private var addressJob: Job? = null
         private var addressRevision = 0
+        private var typicalPriceJob: Job? = null
 
         // P0.2 — picked-photo bytes (for retry) + per-tile upload jobs.
         private val pendingPhotoBytes = mutableMapOf<String, PostGigV1PickedPhoto>()
@@ -282,6 +306,36 @@ class PostGigV1ViewModel
 
         fun updateCategory(category: GigsCategory) {
             updateForm { it.copy(category = category) }
+            fetchTypicalPrice()
+        }
+
+        // MARK: - The price step of a new task
+
+        fun selectWay(way: GigEngagementMode) {
+            updateForm { it.copy(chosenWay = way) }
+        }
+
+        fun selectLength(length: GigTaskLength) {
+            updateForm { it.copy(length = length) }
+            fetchTypicalPrice()
+        }
+
+        fun setHoldCard(card: GigHoldCard?) {
+            updateForm { it.copy(holdCard = card) }
+        }
+
+        /** The range under the price, for this kind of job and length, near its address when it has one. */
+        private fun fetchTypicalPrice() {
+            typicalPriceJob?.cancel()
+            updateContent { it.copy(typicalPrice = null) }
+            val form = (_state.value as? PostGigV1UiState.Content)?.form ?: return
+            if (isEditMode || form.length == null) return
+            typicalPriceJob =
+                viewModelScope.launch {
+                    val category = GigComposeCategory.fromRawKey(form.category.key)
+                    val text = repo.typicalPrice(category, form.length, form.place?.latitude, form.place?.longitude)
+                    updateContent { it.copy(typicalPrice = text) }
+                }
         }
 
         fun updateTitle(title: String) {
@@ -362,6 +416,7 @@ class PostGigV1ViewModel
                             isFindingAddress = false,
                         )
                     }
+                    fetchTypicalPrice()
                 }
         }
 
@@ -574,6 +629,7 @@ class PostGigV1ViewModel
                 description = gig.description.orEmpty(),
                 price = if (priceType == PostGigV1PriceType.Free) "" else formatPrice(gig.price),
                 priceType = priceType,
+                priceStyle = gig.priceStyle,
                 scheduledAt = parseScheduledStart(gig.scheduledStart) ?: PostGigV1Form().scheduledAt,
                 location = gig.exactAddress ?: gig.pickupAddress ?: "",
                 photos =
@@ -670,7 +726,8 @@ class PostGigV1ViewModel
          * schema doesn't take). The location is the picked suggestion's point,
          * so neighbors near that address see the task; an edit sends it only
          * when a new address was picked, so an unchanged one keeps its stored
-         * point, city, state and zip. Pay-type maps Flat→`fixed`,
+         * point, city, state and zip. A new task's price comes from its
+         * [PostGigV1Form.way]; an edit's from its pay-type: Flat→`fixed`,
          * Hourly→`hourly`, Free→`offers` with a true `price: 0` — the
          * backend schema accepts zero (`Joi.number().min(0)`,
          * `backend/routes/gigs.js:428` / `:644`).
@@ -679,23 +736,8 @@ class PostGigV1ViewModel
             form: PostGigV1Form,
             forEdit: Boolean = false,
         ): CreateGigBody {
-            val trimmedPrice = form.price.trim().toDoubleOrNull() ?: 0.0
-            val payType: String
-            val price: Double
-            when (form.priceType) {
-                PostGigV1PriceType.Flat -> {
-                    payType = "fixed"
-                    price = if (trimmedPrice > 0.0) trimmedPrice else 1.0
-                }
-                PostGigV1PriceType.Hourly -> {
-                    payType = "hourly"
-                    price = if (trimmedPrice > 0.0) trimmedPrice else 1.0
-                }
-                PostGigV1PriceType.Free -> {
-                    payType = "offers"
-                    price = 0.0
-                }
-            }
+            val (payType, price) = if (forEdit) editedPrice(form) else postedPrice(form)
+            val needNow = !forEdit && form.way == GigEngagementMode.InstantAccept
             val tags = form.parsedTags
             val items = form.validItems.map { it.toDto() }
             return CreateGigBody(
@@ -704,8 +746,12 @@ class PostGigV1ViewModel
                 category = form.categoryForBody(),
                 price = price,
                 payType = payType,
-                scheduleType = "scheduled",
-                scheduledStart = form.scheduledAt.atZone(ZoneId.systemDefault()).toInstant().toString(),
+                // Need now starts when someone accepts it, and tells people nearby at once.
+                scheduleType = if (needNow) "asap" else "scheduled",
+                scheduledStart = if (needNow) null else form.scheduledAt.atZone(ZoneId.systemDefault()).toInstant().toString(),
+                startsAsap = true.takeIf { needNow },
+                engagementMode = if (forEdit) null else form.way.wireValue,
+                holdPaymentMethodId = form.holdCard?.id.takeIf { needNow },
                 taskFormat = null,
                 // P0.2 — uploaded photo URLs ride as attachments. P4 — edit
                 // sends `[]` (not omission) so removing every photo persists.
@@ -722,7 +768,8 @@ class PostGigV1ViewModel
                 cancellationPolicy = form.cancellationPolicy.wire,
                 isUrgent = if (forEdit) form.isUrgent else form.isUrgent.takeIf { it },
                 tags = if (forEdit) tags else tags.ifEmpty { null },
-                estimatedDuration = form.estimatedDuration.trim().toDoubleOrNull()?.takeIf { it > 0.0 },
+                estimatedDuration =
+                    if (forEdit) form.estimatedDuration.trim().toDoubleOrNull()?.takeIf { it > 0.0 } else form.length?.hours,
                 items = if (forEdit) items else items.ifEmpty { null },
                 location =
                     form.place?.takeUnless { forEdit && it == loadedPlace }?.let { place ->
@@ -738,6 +785,20 @@ class PostGigV1ViewModel
                     },
             )
         }
+
+        private fun enteredPrice(form: PostGigV1Form): Double = form.price.trim().toDoubleOrNull()?.takeIf { it > 0.0 } ?: 1.0
+
+        /** `pay_type` and price of a new task. */
+        private fun postedPrice(form: PostGigV1Form): Pair<String, Double> =
+            form.way.payType to (if (form.way.asksPrice) enteredPrice(form) else 0.0)
+
+        /** `pay_type` and price of an edited task, which keeps the way it was posted. */
+        private fun editedPrice(form: PostGigV1Form): Pair<String, Double> =
+            when (form.priceType) {
+                PostGigV1PriceType.Flat -> "fixed" to enteredPrice(form)
+                PostGigV1PriceType.Hourly -> "hourly" to enteredPrice(form)
+                PostGigV1PriceType.Free -> "offers" to 0.0
+            }
 
         private fun PostGigV1Item.toDto(): GigItemDto =
             GigItemDto(
@@ -774,15 +835,9 @@ class PostGigV1ViewModel
                         "Description must be at least ${PostGigV1SampleData.DESCRIPTION_MIN_LENGTH} characters.",
                     )
             }
-            if (form.priceType != PostGigV1PriceType.Free) {
-                val price = form.price.trim()
-                if (price.isEmpty()) {
-                    errors += PostGigV1ValidationError(PostGigV1Field.Price, "Enter a price, or pick Open to offers.")
-                } else if ((price.toDoubleOrNull() ?: 0.0) <= 0.0) {
-                    errors += PostGigV1ValidationError(PostGigV1Field.Price, "Price must be greater than zero.")
-                }
-            }
-            if (!form.scheduledAt.isAfter(now)) {
+            priceError(form)?.let { errors += PostGigV1ValidationError(PostGigV1Field.Price, it) }
+            val needNow = !isEditMode && form.way == GigEngagementMode.InstantAccept
+            if (!needNow && !form.scheduledAt.isAfter(now)) {
                 errors += PostGigV1ValidationError(PostGigV1Field.DateTime, "Date is in the past. Pick a future time.")
             }
             if (form.location.isBlank()) {
@@ -802,6 +857,20 @@ class PostGigV1ViewModel
             return errors
         }
 
+        private fun priceError(form: PostGigV1Form): String? {
+            val asksPrice = if (isEditMode) form.priceType != PostGigV1PriceType.Free else form.way.asksPrice
+            val entered = form.price.trim()
+            val olderBidding = isEditMode && form.keepsBidding
+            return when {
+                !asksPrice -> null
+                entered.isEmpty() -> if (olderBidding) "Enter a price, or pick Open to offers." else "Set a price first."
+                (entered.toDoubleOrNull() ?: 0.0) <= 0.0 -> "Price must be greater than zero."
+                !isEditMode && form.way == GigEngagementMode.InstantAccept && form.holdCard == null ->
+                    "Choose the card to hold the money on."
+                else -> null
+            }
+        }
+
         companion object {
             /** P0.2 — `file_type` form field on `POST /api/files/upload`. */
             private const val GIG_PHOTO_FILE_TYPE = "gig_photo"
@@ -814,6 +883,10 @@ class PostGigV1ViewModel
             private const val ADDRESS_SEARCH_DEBOUNCE_MILLIS = 300L
         }
     }
+
+/** Edit only: the task was posted under the older bidding and keeps its price types. */
+internal val PostGigV1Form.keepsBidding: Boolean
+    get() = priceStyle !in setOf(GigPriceStyle.SET_PRICE, GigPriceStyle.NEED_NOW, GigPriceStyle.QUOTES)
 
 /** A resolved suggestion as the task's place, or null when it has no usable point. */
 private fun NormalizedAddress.toPlace(fallbackAddress: String): PostGigV1Place? {

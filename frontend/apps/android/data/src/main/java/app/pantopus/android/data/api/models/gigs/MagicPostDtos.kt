@@ -24,6 +24,8 @@ data class MagicPostBody(
     @Json(name = "source_flow") val sourceFlow: String = "magic",
     /** "instant_accept" | "curated_offers" | "quotes". */
     @Json(name = "engagement_mode") val engagementMode: String? = null,
+    /** The saved card a paid Need now task is held on when someone accepts. */
+    @Json(name = "hold_payment_method_id") val holdPaymentMethodId: String? = null,
     /** T6.0b — "in_person" | "drop_off" | "remote" | "hybrid". */
     @Json(name = "task_format") val taskFormat: String? = null,
     @Json(name = "ai_confidence") val aiConfidence: Double? = null,

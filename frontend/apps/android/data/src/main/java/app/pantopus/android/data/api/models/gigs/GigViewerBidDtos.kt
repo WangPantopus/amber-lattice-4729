@@ -1,6 +1,7 @@
 package app.pantopus.android.data.api.models.gigs
 
 import app.pantopus.android.data.api.models.offers.BidDto
+import com.squareup.moshi.Json
 import com.squareup.moshi.JsonClass
 
 /**
@@ -16,6 +17,8 @@ import com.squareup.moshi.JsonClass
 @JsonClass(generateAdapter = true)
 data class GigMyBidResponse(
     val bid: BidDto? = null,
+    /** This person has suggested another price on this task, in whatever offer that was: it is allowed once. */
+    @Json(name = "price_suggested") val priceSuggested: Boolean? = null,
 )
 
 /**

@@ -28,9 +28,8 @@ import org.junit.Before
 import org.junit.Test
 
 /**
- * P1.G — price-benchmark hint in the composer budget step: fetch on
- * entry with a category, silent hide on failure / zero comparables, and
- * refresh on re-entry using the task address.
+ * The typical range under the price: read once a length is chosen, near the
+ * task's address, worded by where it comes from, and silent when there is none.
  */
 @OptIn(ExperimentalCoroutinesApi::class)
 class GigComposeBenchmarkTest {
@@ -69,105 +68,54 @@ class GigComposeBenchmarkTest {
             mockk(relaxed = true),
         )
 
-    private fun benchmark(
-        comparableCount: Int = 12,
-        low: Double? = 40.0,
-        median: Double? = 75.0,
-        high: Double? = 120.0,
-    ) = PriceBenchmarkDto(
-        low = low,
-        median = median,
-        high = high,
-        basis = "completed_tasks",
-        comparableCount = comparableCount,
-        category = "handyman",
-    )
+    private fun range(
+        source: String? = "local",
+        low: Double? = 35.0,
+        high: Double? = 55.0,
+    ) = PriceBenchmarkDto(low = low, high = high, source = source)
 
     @Test
-    fun fetch_with_category_populates_hint() =
+    fun choosing_a_length_reads_the_range_near_the_task() =
         runTest {
-            coEvery { repo.priceBenchmark("handyman", 21.3069, -157.8583) } returns
-                NetworkResult.Success(PriceBenchmarkResponse(benchmark()))
+            coEvery { repo.priceBenchmark("Pet Care", 21.3069, -157.8583, 1.0) } returns
+                NetworkResult.Success(PriceBenchmarkResponse(range()))
             val vm = makeVm()
-            vm.selectCategory(GigComposeCategory.Handyman)
-            vm.fetchPriceBenchmark()
-            val hint = vm.state.value.priceBenchmark
-            assertEquals(
-                "Similar handyman tasks nearby: \$40–\$120 · median \$75",
-                hint?.hintText,
-            )
-            assertEquals("completed tasks", hint?.basis)
+            vm.selectCategory(GigComposeCategory.PetCare)
+            vm.selectLength(GigTaskLength.OneHour)
+            assertEquals("Neighbors paid \$35 to \$55 for about an hour.", vm.state.value.typicalPrice)
+            assertEquals("The range never fills in the price.", "", vm.state.value.form.price)
         }
 
     @Test
-    fun fetch_without_category_is_a_noop() =
+    fun nothing_is_read_without_a_category_or_a_length() =
         runTest {
             val vm = makeVm()
-            vm.fetchPriceBenchmark()
-            assertNull(vm.state.value.priceBenchmark)
-            coVerify(exactly = 0) { repo.priceBenchmark(any(), any(), any()) }
-        }
-
-    @Test
-    fun zero_comparables_hides_the_hint() =
-        runTest {
-            coEvery { repo.priceBenchmark("handyman", 21.3069, -157.8583) } returns
-                NetworkResult.Success(PriceBenchmarkResponse(benchmark(comparableCount = 0)))
-            val vm = makeVm()
+            vm.selectLength(GigTaskLength.OneHour)
             vm.selectCategory(GigComposeCategory.Handyman)
-            vm.fetchPriceBenchmark()
-            assertNull(vm.state.value.priceBenchmark)
-        }
-
-    @Test
-    fun missing_percentiles_hide_the_hint() =
-        runTest {
-            coEvery { repo.priceBenchmark("handyman", 21.3069, -157.8583) } returns
-                NetworkResult.Success(PriceBenchmarkResponse(benchmark(median = null)))
-            val vm = makeVm()
-            vm.selectCategory(GigComposeCategory.Handyman)
-            vm.fetchPriceBenchmark()
-            assertNull(vm.state.value.priceBenchmark)
+            vm.selectLength(GigTaskLength.NotSure)
+            assertNull(vm.state.value.typicalPrice)
+            coVerify(exactly = 0) { repo.priceBenchmark(any(), any(), any(), any()) }
         }
 
     @Test
     fun fetch_failure_is_silent() =
         runTest {
-            coEvery { repo.priceBenchmark("handyman", 21.3069, -157.8583) } returns
+            coEvery { repo.priceBenchmark("Handyman", 21.3069, -157.8583, 2.0) } returns
                 NetworkResult.Failure(NetworkError.Server(500, null))
             val vm = makeVm()
             vm.selectCategory(GigComposeCategory.Handyman)
-            vm.fetchPriceBenchmark()
-            assertNull(vm.state.value.priceBenchmark)
-            assertNull("Benchmark failures never surface an error banner", vm.state.value.errorMessage)
+            vm.selectLength(GigTaskLength.TwoHours)
+            assertNull(vm.state.value.typicalPrice)
+            assertNull("A missing range never surfaces an error banner", vm.state.value.errorMessage)
         }
 
     @Test
-    fun refetch_uses_current_task_address() =
-        runTest {
-            coEvery { repo.priceBenchmark("handyman", 21.3069, -157.8583) } returns
-                NetworkResult.Success(PriceBenchmarkResponse(benchmark()))
-            coEvery { repo.priceBenchmark("cleaning", 21.3069, -157.8583) } returns
-                NetworkResult.Success(PriceBenchmarkResponse(benchmark()))
-            val vm = makeVm()
-            vm.selectCategory(GigComposeCategory.Handyman)
-            vm.fetchPriceBenchmark()
-            vm.fetchPriceBenchmark()
-            coVerify(exactly = 2) { repo.priceBenchmark("handyman", 21.3069, -157.8583) }
-            // A category change re-arms the fetch.
-            vm.selectCategory(GigComposeCategory.Cleaning)
-            vm.fetchPriceBenchmark()
-            coVerify(exactly = 1) { repo.priceBenchmark("cleaning", 21.3069, -157.8583) }
-        }
-
-    @Test
-    fun cents_render_with_two_decimals() {
-        val hint =
-            GigComposeViewModel.projectBenchmark(
-                "Pet care",
-                PriceBenchmarkDto(low = 22.5, median = 30.0, high = 47.25, basis = null, comparableCount = 3),
-            )
-        assertEquals("Similar pet care tasks nearby: \$22.50–\$47.25 · median \$30", hint?.hintText)
-        assertNull(hint?.basis)
+    fun our_estimate_is_never_called_a_local_price() {
+        assertEquals(
+            "Typical: \$22.50 to \$47.25 for about 30 minutes. Our estimate, not prices from your area.",
+            typicalPriceText(range(source = "estimate", low = 22.5, high = 47.25), GigTaskLength.HalfHour),
+        )
+        assertNull(typicalPriceText(range(high = null), GigTaskLength.OneHour))
+        assertNull(typicalPriceText(range(source = null), GigTaskLength.OneHour))
     }
 }

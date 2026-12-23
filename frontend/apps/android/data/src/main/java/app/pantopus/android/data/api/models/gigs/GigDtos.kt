@@ -7,6 +7,22 @@ import app.pantopus.android.data.api.models.payments.PaymentIntentSheetParamsDto
 import com.squareup.moshi.Json
 import com.squareup.moshi.JsonClass
 
+/**
+ * How a task's price works, as the server says it in `price_style` on every reply about it
+ * (`backend/services/gigPriceRules.js`, docs/product/gigs-set-prices). The app never works it out itself; null is an
+ * older server's reply and reads as the older bidding.
+ */
+object GigPriceStyle {
+    /** The poster's price: helpers say yes to it, or suggest a higher one once, and the poster picks. */
+    const val SET_PRICE = "set_price"
+
+    /** The poster's price: the first person with a verified home who accepts has the job. */
+    const val NEED_NOW = "need_now"
+
+    /** Each helper names a price. */
+    const val QUOTES = "quotes"
+}
+
 /** Privacy-safe coarse location surfaced on map / in-bounds responses. */
 @JsonClass(generateAdapter = true)
 data class GigApproxLocation(
@@ -89,6 +105,8 @@ data class GigDto(
     // (`backend/routes/gigs.js:5769`), mirrored on the detail button.
     @Json(name = "last_worker_reminder_at") val lastWorkerReminderAt: String? = null,
     @Json(name = "engagement_mode") val engagementMode: String? = null,
+    /** How its price works: one of [GigPriceStyle], or `open_bids` for the older bidding. */
+    @Json(name = "price_style") val priceStyle: String? = null,
     @Json(name = "schedule_type") val scheduleType: String? = null,
     @Json(name = "pay_type") val payType: String? = null,
     @Json(name = "task_archetype") val taskArchetype: String? = null,
@@ -134,6 +152,9 @@ data class GigDto(
     @Json(name = "User") val legacyCreator: GigCreator? = null,
 ) {
     fun posterIdentity(): GigCreator? = creator ?: legacyCreator
+
+    /** The poster's price stands: helpers say yes to it (`set_price`) or the first to accept has the job (`need_now`). */
+    val hasPostedPrice: Boolean get() = priceStyle == GigPriceStyle.SET_PRICE || priceStyle == GigPriceStyle.NEED_NOW
 
     /** The backend's own gate on `/status` + `/active-status`. */
     fun usesLiveFulfillment(): Boolean = isUrgent == true || startsAsap == true
@@ -229,6 +250,14 @@ data class GigBidDto(
     val bidder: GigCreator? = null,
     @Json(name = "User") val legacyBidder: GigCreator? = null,
     @Json(name = "gig_id") val gigId: String? = null,
+    /** An offer on a set price suggests another one, or says yes to the posted one. */
+    @Json(name = "is_suggested_price") val isSuggestedPrice: Boolean? = null,
+    @Json(name = "bidder_verified_home") val bidderVerifiedHome: Boolean? = null,
+    /** No finished task yet: "New here". */
+    @Json(name = "bidder_is_new") val bidderIsNew: Boolean? = null,
+    @Json(name = "bidder_distance_miles") val bidderDistanceMiles: Double? = null,
+    /** When the offer lapses if nobody is picked. */
+    @Json(name = "expires_at") val expiresAt: String? = null,
 ) {
     fun bidderIdentity(): GigCreator? = bidder ?: legacyBidder
 
@@ -323,6 +352,8 @@ data class PlaceBidBody(
     @Json(name = "bid_amount") val bidAmount: Double,
     val message: String? = null,
     @Json(name = "proposed_time") val proposedTime: String? = null,
+    /** A yes to the price on the screen: refused (409 `PRICE_CHANGED`) when the price has moved since. */
+    @Json(name = "at_posted_price") val atPostedPrice: Boolean? = null,
 )
 
 /** `POST /api/gigs/:gigId/bids` envelope. */
@@ -434,6 +465,12 @@ data class CreateGigBody(
     @Json(name = "estimated_duration") val estimatedDuration: Double? = null,
     /** Errand / shopping line items (`gigs.js:487`). */
     val items: List<GigItemDto>? = null,
+    /** "instant_accept" | "curated_offers" | "quotes"; an edit omits it, as a task keeps the way it was posted. */
+    @Json(name = "engagement_mode") val engagementMode: String? = null,
+    /** Need now: people nearby hear of it at once. */
+    @Json(name = "starts_asap") val startsAsap: Boolean? = null,
+    /** The saved card a paid Need now task is held on when someone accepts. */
+    @Json(name = "hold_payment_method_id") val holdPaymentMethodId: String? = null,
     /** Required on create; an edit omits it to keep the stored point. */
     val location: CreateGigLocation?,
 )

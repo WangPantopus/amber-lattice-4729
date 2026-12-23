@@ -19,6 +19,7 @@ import app.pantopus.android.data.api.models.gigs.GigCreator
 import app.pantopus.android.data.api.models.gigs.GigDto
 import app.pantopus.android.data.api.models.gigs.GigFulfillmentStatus
 import app.pantopus.android.data.api.models.gigs.GigPaymentResponse
+import app.pantopus.android.data.api.models.gigs.GigPriceStyle
 import app.pantopus.android.data.api.models.gigs.GigQuestionDto
 import app.pantopus.android.data.api.models.gigs.GigReportReason
 import app.pantopus.android.data.api.models.gigs.PlaceBidBody
@@ -36,8 +37,10 @@ import app.pantopus.android.data.auth.AuthRepository
 import app.pantopus.android.data.businesses.BusinessTeamRepository
 import app.pantopus.android.data.files.FilesRepository
 import app.pantopus.android.data.gigs.GigOwnerActionsRepository
+import app.pantopus.android.data.gigs.GigStopValidation
 import app.pantopus.android.data.gigs.GigViewerBidRepository
 import app.pantopus.android.data.gigs.GigsRepository
+import app.pantopus.android.data.moments.serverCode
 import app.pantopus.android.data.offers.OffersRepository
 import app.pantopus.android.data.payments.PaymentsRepository
 import app.pantopus.android.data.realtime.SocketManager
@@ -48,7 +51,10 @@ import app.pantopus.android.ui.screens.gigs.authorization.GigAssignedAuthorizati
 import app.pantopus.android.ui.screens.gigs.checkout.GigBidCheckoutCoordinator
 import app.pantopus.android.ui.screens.gigs.checkout.GigCheckoutIdentity
 import app.pantopus.android.ui.screens.gigs.checkout.GigPaymentIdentitySource
+import app.pantopus.android.ui.screens.gigs.gigMoney
 import app.pantopus.android.ui.screens.gigs.isOpenToOffers
+import app.pantopus.android.ui.screens.gigs.offerCount
+import app.pantopus.android.ui.screens.gigs.offerWord
 import app.pantopus.android.ui.screens.gigs.refunds.GigRefundCoordinator
 import app.pantopus.android.ui.screens.gigs.refunds.GigRefundFactory
 import app.pantopus.android.ui.screens.marketplace.ListingGradient
@@ -56,6 +62,7 @@ import app.pantopus.android.ui.screens.settings.payments.CheckoutOutcome
 import app.pantopus.android.ui.theme.PantopusIcon
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
@@ -103,6 +110,8 @@ data class GigActiveTaskUi(
      * (`POST /worker-release`, `backend/routes/gigs.js:5954`).
      */
     val showCantMakeIt: Boolean = false,
+    /** Need now, before the start: whether the money is held for the helper yet ([needNowLine]). */
+    val needNowLine: String? = null,
 )
 
 /** What the owner confirms: the worker's name and, on a paid task, the held amount confirming releases. */
@@ -222,9 +231,9 @@ class GigDetailViewModel
             }
 
             /**
-             * Instant-accept gate (Phase 5, work item 3): mirrors
-             * `POST /instant-accept` preconditions — `engagement_mode ==
-             * "instant_accept"`, still `open`, and viewer ≠ owner.
+             * Need now gate: mirrors `POST /instant-accept` preconditions —
+             * still `open`, and viewer ≠ owner. A reply without `price_style`
+             * (an older server) goes by its `engagement_mode`.
              */
             fun viewerCanInstantAccept(
                 gig: GigDto,
@@ -232,8 +241,8 @@ class GigDetailViewModel
             ): Boolean {
                 if (currentUserId.isNullOrEmpty()) return false
                 if (gig.userId == currentUserId) return false
-                if (gig.engagementMode != "instant_accept") return false
-                return gig.status?.lowercase() == "open"
+                val needNow = gig.priceStyle?.let { it == GigPriceStyle.NEED_NOW } ?: (gig.engagementMode == "instant_accept")
+                return needNow && gig.status?.lowercase() == "open"
             }
 
             /**
@@ -340,6 +349,13 @@ class GigDetailViewModel
 
             /** True when this gig's owner surface should ask for ranked offers. */
             internal fun usesScoredOffers(gig: GigDto): Boolean = gig.engagementMode?.lowercase() in SCORED_OFFER_MODES
+
+            /** While an agreed new price waits for the first amount to be let go (202 `HOLD_RELEASING`): how often, and how many times. */
+            private const val RELEASE_ASKS = 10
+            private const val RELEASE_WAIT_MS = 2_000L
+
+            /** Refusals that send a helper to set up payouts first. */
+            private val PAYOUTS_FIRST = setOf("payout_onboarding_required", "payout_required")
 
             /** The helper said they are coming (`worker_ack_status`). */
             private val ON_THE_WAY = listOf("starting_now", "running_late")
@@ -473,6 +489,9 @@ class GigDetailViewModel
             if (action == "cancel") requestCancelPreview()
         }
 
+        /** Leaving a job that was bigger than described: the usual way to leave, with that reason chosen. */
+        fun leaveBiggerTask() = taskStop.open(gigId, "worker_release", GigStopValidation.BIGGER_THAN_DESCRIBED)
+
         fun openTaskStopRecovery() = taskStop.openRecovery(gigId)
 
         private var paymentGeneration = 0
@@ -506,6 +525,10 @@ class GigDetailViewModel
         private val _changeOrders = MutableStateFlow<List<GigChangeOrderDto>>(emptyList())
         val changeOrders: StateFlow<List<GigChangeOrderDto>> = _changeOrders.asStateFlow()
 
+        /** "Bigger than described": where the one new price stands for this viewer; null when there is nothing to show. */
+        private val _newPrice = MutableStateFlow<GigNewPrice?>(null)
+        val newPrice: StateFlow<GigNewPrice?> = _newPrice.asStateFlow()
+
         /** Change-order id whose approve / reject / withdraw is in flight. */
         private val _changeOrderActionInFlight = MutableStateFlow<String?>(null)
         val changeOrderActionInFlight: StateFlow<String?> = _changeOrderActionInFlight.asStateFlow()
@@ -538,6 +561,7 @@ class GigDetailViewModel
                 checkoutIdentities::permitsAnonymousRead,
                 onAccepted = { _, _ -> silentRefetch() },
                 onCanceled = { silentRefetch() },
+                offerWord = { offerWord(rawGig?.priceStyle) },
             )
 
         private var pendingCheckout: PendingCheckout? = null
@@ -909,7 +933,7 @@ class GigDetailViewModel
                         if (showLoading) {
                             _state.value = ContentDetailUiState.Error(result.error.displayMessage("Couldn't load detail."))
                         } else if (viewerIsOwner) {
-                            _bidsReadError.value = result.error.displayMessage("Couldn't refresh bids.")
+                            _bidsReadError.value = result.error.displayMessage("Couldn't refresh ${offerWord(rawGig?.priceStyle, 2)}.")
                         }
                     }
                 }
@@ -968,7 +992,7 @@ class GigDetailViewModel
                     bidsResult.data.bids
                 }
                 is NetworkResult.Failure -> {
-                    _bidsReadError.value = bidsResult.error.displayMessage("Couldn't load bids.")
+                    _bidsReadError.value = bidsResult.error.displayMessage("Couldn't load ${offerWord(gig.priceStyle, 2)}.")
                     _bids.value
                 }
             }
@@ -1038,20 +1062,36 @@ class GigDetailViewModel
             refreshPayment(gig, uid)
             refreshChangeOrders(gig, uid)
             refreshFulfillment(gig, uid)
-            _state.value =
-                ContentDetailUiState.Loaded(
-                    Projection.project(
-                        gig,
-                        bids,
-                        canMarkDelivered,
-                        canTip,
-                        uid,
-                        canInstantAccept,
-                        Projection.ownerPanelHandlesBids(gig, viewerIsOwner),
-                        viewerCanEditBid(),
-                        ownerBidsUnavailable = viewerIsOwner && _bidsReadError.value != null && bids.isEmpty(),
-                    ),
+            val content =
+                Projection.project(
+                    gig,
+                    bids,
+                    canMarkDelivered,
+                    canTip,
+                    uid,
+                    canInstantAccept,
+                    Projection.ownerPanelHandlesBids(gig, viewerIsOwner),
+                    viewerCanEditBid(),
+                    ownerBidsUnavailable = viewerIsOwner && _bidsReadError.value != null && bids.isEmpty(),
                 )
+            _state.value = ContentDetailUiState.Loaded(holdStart(viewerDock(content, gig)))
+        }
+
+        /** On a set price the dock answers for this helper: say yes, or which offer of theirs is waiting. */
+        private fun viewerDock(
+            content: ContentDetailContent,
+            gig: GigDto,
+        ): ContentDetailContent {
+            val answers = LaunchFeatures.openGigs && !viewerIsOwner && gig.status?.lowercase() == "open"
+            if (!answers || gig.priceStyle != GigPriceStyle.SET_PRICE) return content
+            return content.copy(dock = setPriceDock(gig, _viewerBid.value, priceSuggested))
+        }
+
+        /** Start waits while the helper's new price has no answer. */
+        private fun holdStart(content: ContentDetailContent): ContentDetailContent {
+            if (!canStartTask()) return content
+            val primary = content.dock.primary.copy(enabled = _newPrice.value !is GigNewPrice.Waiting)
+            return content.copy(dock = content.dock.copy(primary = primary))
         }
 
         // MARK: - Viewer's own bid
@@ -1071,9 +1111,11 @@ class GigDetailViewModel
             val uid = currentUserId()
             if (uid == null || uid == gig.userId) {
                 _viewerBid.value = null
+                priceSuggested = false
                 return
             }
             val myBid = viewerBidRepo.myBid(gigId)
+            if (myBid is NetworkResult.Success) priceSuggested = myBid.data.priceSuggested == true
             // A successful `bid: null` is authoritative, so the common
             // "hasn't bid" case stays a single request; only a *failed*
             // call or a countered bid needs the my-bids enrichment.
@@ -1087,6 +1129,85 @@ class GigDetailViewModel
                 }
             }
             _viewerBid.value = bid
+        }
+
+        // MARK: - A set price (docs/product/gigs-set-prices)
+
+        /** This helper has suggested another price on this task before; it is allowed once. */
+        private var priceSuggested = false
+
+        /** True when the dock's main button says yes to the price. */
+        fun canSayYes(): Boolean {
+            val gig = rawGig ?: return false
+            val waiting = _viewerBid.value?.isWaiting == true
+            return gig.priceStyle == GigPriceStyle.SET_PRICE && gig.status?.lowercase() == "open" && !viewerIsOwner && !waiting
+        }
+
+        /** The page's own panels stand in for the older bidding's on a set price. */
+        fun isSetPrice(): Boolean = rawGig?.priceStyle == GigPriceStyle.SET_PRICE
+
+        /**
+         * "I'll do it for $40", or "Do it for $40 instead" on an offer that suggested more. Sent as a yes to the price on
+         * the screen, so a price that has moved since is refused and shown.
+         */
+        fun sayYesToPrice() {
+            val price = rawGig?.price ?: return
+            val waiting = _viewerBid.value?.takeIf { viewerCanEditBid() }
+            sendOffer(done = "You said yes to ${gigMoney(price)}.") {
+                if (waiting != null) {
+                    offersRepo.updateBid(gigId, waiting.id, UpdateBidBody(bidAmount = price))
+                } else {
+                    repo.placeBid(gigId, PlaceBidBody(bidAmount = price, atPostedPrice = true))
+                }
+            }
+        }
+
+        /** A higher price with a reason, once. */
+        fun suggestPrice(
+            amount: Double,
+            why: String,
+            onFailure: (String) -> Unit,
+            onResult: (Boolean) -> Unit,
+        ) = sendOffer(done = "They'll see your price.", onFailure = onFailure, onResult = onResult) {
+            repo.placeBid(gigId, PlaceBidBody(bidAmount = amount, message = why))
+        }
+
+        private fun sendOffer(
+            done: String,
+            onFailure: ((String) -> Unit)? = null,
+            onResult: (Boolean) -> Unit = {},
+            call: suspend () -> NetworkResult<Any>,
+        ) {
+            if (_viewerBidActionInFlight.value) {
+                onResult(false)
+                return
+            }
+            _viewerBidActionInFlight.value = true
+            viewModelScope.launch {
+                val result = call()
+                _viewerBidActionInFlight.value = false
+                when (result) {
+                    is NetworkResult.Success -> {
+                        _lifecycleEvents.emit(GigLifecycleEvent.Toast(done))
+                        load()
+                    }
+                    is NetworkResult.Failure -> refused(result.error, onFailure)
+                }
+                onResult(result is NetworkResult.Success)
+            }
+        }
+
+        /** Shows the server's sentence, or the way to set up payouts; when the task has moved on, shows how it stands now. */
+        private suspend fun refused(
+            error: NetworkError,
+            onFailure: ((String) -> Unit)? = null,
+        ) {
+            when {
+                error.serverCode in PAYOUTS_FIRST -> _lifecycleEvents.emit(GigLifecycleEvent.SetUpPayouts)
+                onFailure != null -> onFailure(error.message)
+                else -> _lifecycleEvents.emit(GigLifecycleEvent.Toast(error.message, isError = true))
+            }
+            if (error.code == java.net.HttpURLConnection.HTTP_CONFLICT) silentRefetch()
         }
 
         /**
@@ -1186,7 +1307,8 @@ class GigDetailViewModel
                 when (result) {
                     is NetworkResult.Success -> {
                         _viewerBid.value = null
-                        _lifecycleEvents.emit(GigLifecycleEvent.Toast("Bid withdrawn."))
+                        val done = if (isSetPrice()) "You took your offer back." else "${viewerOfferWord()} withdrawn."
+                        _lifecycleEvents.emit(GigLifecycleEvent.Toast(done))
                         load()
                     }
                     is NetworkResult.Failure ->
@@ -1194,6 +1316,9 @@ class GigDetailViewModel
                 }
             }
         }
+
+        /** "Bid", or "Quote" on a task that asks for quotes. */
+        fun viewerOfferWord(): String = offerWord(rawGig?.priceStyle).replaceFirstChar { it.uppercase() }
 
         /**
          * Accept the poster's counter-offer —
@@ -1262,8 +1387,19 @@ class GigDetailViewModel
                 runningLate = runningLate,
                 lateEtaMinutes = if (runningLate) gig.workerAckEtaMinutes else null,
                 showCantMakeIt = workerCanRelease(gig, uid),
+                needNowLine = helperNeedNowLine(gig, uid),
             )
         }
+
+        private fun helperNeedNowLine(
+            gig: GigDto,
+            uid: String?,
+        ): String? =
+            if (gig.priceStyle == GigPriceStyle.NEED_NOW && workerCanRelease(gig, uid)) {
+                needNowLine(gig.price, held = gig.paymentStatus?.lowercase() == "authorized")
+            } else {
+                null
+            }
 
         /** 5b — late badge for both roles while the ack is still relevant. */
         private fun isLifecycleParticipantLate(
@@ -1432,13 +1568,82 @@ class GigDetailViewModel
             val status = gig.status?.lowercase()
             if (!participant || (status != "assigned" && status != "in_progress")) {
                 _changeOrders.value = emptyList()
+                _newPrice.value = null
                 return
             }
             viewModelScope.launch {
                 when (val result = repo.changeOrders(gigId)) {
-                    is NetworkResult.Success -> _changeOrders.value = result.data.changeOrders
+                    is NetworkResult.Success -> {
+                        _changeOrders.value = result.data.changeOrders
+                        _newPrice.value = gigNewPrice(gig, result.data.changeOrders, uid)
+                        (_state.value as? ContentDetailUiState.Loaded)?.let { loaded ->
+                            _state.value = loaded.copy(content = holdStart(loaded.content))
+                        }
+                    }
                     is NetworkResult.Failure -> Unit
                 }
+            }
+        }
+
+        // MARK: - Bigger than described (docs/product/gigs-set-prices)
+
+        /** The assigned helper asks for a new total before starting, once a task. */
+        fun askForNewPrice(
+            total: Double,
+            why: String,
+            onFailure: (String) -> Unit,
+            onResult: (Boolean) -> Unit,
+        ) {
+            val price = rawGig?.price ?: return onResult(false)
+            val more = Math.round((total - price) * 100.0) / 100.0
+            viewModelScope.launch {
+                val result = repo.createChangeOrder(gigId, GigChangeOrderType.PriceIncrease.wireValue, why, amountChange = more)
+                when (result) {
+                    is NetworkResult.Success -> {
+                        _lifecycleEvents.emit(GigLifecycleEvent.Toast("They'll see your new price."))
+                        silentRefetch()
+                    }
+                    is NetworkResult.Failure -> refused(result.error, onFailure)
+                }
+                onResult(result is NetworkResult.Success)
+            }
+        }
+
+        fun takeBackNewPrice(orderId: String) = changeOrderAction(orderId, "You took it back.") { repo.withdrawChangeOrder(gigId, orderId) }
+
+        fun keepAgreedPrice(orderId: String) =
+            changeOrderAction(orderId, "You're keeping it at ${gigMoney(rawGig?.price ?: 0.0)}.") { repo.rejectChangeOrder(gigId, orderId) }
+
+        /**
+         * The poster agrees: the server lets the first amount go and answers with the helper's offer at the new price,
+         * which then goes straight through the usual accept and payment step. While the hold is being released it asks again.
+         */
+        fun agreeToNewPrice(orderId: String) {
+            if (_changeOrderActionInFlight.value != null || bidCheckout.state.value.blocksNewBidActions) return
+            _changeOrderActionInFlight.value = orderId
+            viewModelScope.launch {
+                var result = repo.approveChangeOrder(gigId, orderId)
+                var asks = 0
+                while (result is NetworkResult.Success && result.data.isReleasing && asks < RELEASE_ASKS) {
+                    delay(RELEASE_WAIT_MS)
+                    result = repo.approveChangeOrder(gigId, orderId)
+                    asks++
+                }
+                _changeOrderActionInFlight.value = null
+                when (result) {
+                    is NetworkResult.Success -> {
+                        val offer = result.data.next?.takeIf { it.action == "accept_offer" }?.bidId
+                        if (offer != null) {
+                            bidCheckout.start(gigId, offer)
+                        } else if (result.data.isReleasing) {
+                            val wait = result.data.message ?: "The first amount is still being released. Try again in a minute."
+                            _lifecycleEvents.emit(GigLifecycleEvent.Toast(wait, isError = true))
+                        }
+                    }
+                    is NetworkResult.Failure ->
+                        _lifecycleEvents.emit(GigLifecycleEvent.Toast(result.error.message, isError = true))
+                }
+                silentRefetch()
             }
         }
 
@@ -1537,10 +1742,12 @@ class GigDetailViewModel
         /**
          * Why a price change can't be proposed or approved on this task, or null when it can. The server refuses
          * every price change for now (`PAID_PRICE_CHANGE_UNAVAILABLE`); the sentence says whether the task has a
-         * live payment hold (a payment that isn't canceled or fully refunded).
+         * live payment hold (a payment that isn't canceled or fully refunded). Empty where the price is the poster's:
+         * a new price has its own panel there ([GigNewPrice]), so there is nothing to explain.
          */
         fun priceChangeUnavailableReason(): String {
             val gig = rawGig
+            if (gig?.hasPostedPrice == true && LaunchFeatures.openGigs) return ""
             val held = gig?.paymentId != null && gig.paymentStatus?.lowercase() !in setOf("canceled", "refunded_full")
             return if (held) {
                 "Price changes aren't available once a task has a payment hold."
@@ -1872,7 +2079,10 @@ class GigDetailViewModel
         }
 
         /** Owner rejects a bid after the confirm step; the row dims. */
-        fun rejectBidAsOwner(bidId: String) {
+        fun rejectBidAsOwner(
+            bidId: String,
+            done: String = "${viewerOfferWord()} rejected",
+        ) {
             if (_bidActionInFlight.value != null || bidCheckout.state.value.blocksNewBidActions) return
             _bidActionInFlight.value = bidId
             viewModelScope.launch {
@@ -1880,7 +2090,7 @@ class GigDetailViewModel
                     is NetworkResult.Success -> {
                         // This endpoint confirms the rejection with a message, not a bid payload.
                         _bids.value = _bids.value.map { if (it.id == bidId) it.copy(status = "rejected") else it }
-                        _lifecycleEvents.emit(GigLifecycleEvent.Toast("Bid rejected"))
+                        _lifecycleEvents.emit(GigLifecycleEvent.Toast(done))
                         _bidActionInFlight.value = null
                         silentRefetch()
                     }
@@ -1950,14 +2160,17 @@ class GigDetailViewModel
                             pendingCheckout = PendingCheckout.InstantAccept
                             _lifecycleEvents.emit(GigLifecycleEvent.PresentPaymentSheet(params))
                         } else {
-                            _lifecycleEvents.emit(GigLifecycleEvent.Toast("Task accepted — it's yours"))
+                            val held = result.data.paymentHeld ?: (result.data.requiresPaymentSetup != true)
+                            val price = rawGig?.price
+                            val isWaiting = !held && (price ?: 0.0) > 0.0
+                            _lifecycleEvents.emit(GigLifecycleEvent.Toast(needNowLine(price, held), isError = isWaiting))
                             _instantAcceptInFlight.value = false
                         }
                         load()
                     }
                     is NetworkResult.Failure -> {
                         _instantAcceptInFlight.value = false
-                        _lifecycleEvents.emit(GigLifecycleEvent.Toast(result.error.message, isError = true))
+                        refused(result.error)
                     }
                 }
             }
@@ -2462,7 +2675,8 @@ class GigDetailViewModel
                 val current = currentGigDetail(content, gig, viewerUserId, canMarkDelivered, canTip)
                 // Launch cut #4 (Open Gigs): no bids to call unavailable.
                 return if (ownerBidsUnavailable && gig.status?.lowercase() == "open" && LaunchFeatures.openGigs) {
-                    current.copy(statusPill = current.statusPill?.copy(label = "Open · Bids unavailable"))
+                    val answers = offerWord(gig.priceStyle, 2).replaceFirstChar { it.uppercase() }
+                    current.copy(statusPill = current.statusPill?.copy(label = "Open · $answers unavailable"))
                 } else {
                     current
                 }
@@ -2524,10 +2738,10 @@ class GigDetailViewModel
              * bid" and the "Your bid" panel below carries Withdraw and the
              * counter responses.
              */
-            val updateBidDock =
+            private fun updateBidDock(gig: GigDto) =
                 ContentDetailDock(
                     secondary = ContentDetailDockButton(label = "Message", icon = PantopusIcon.Send),
-                    primary = ContentDetailDockButton(label = "Update bid", icon = PantopusIcon.Pencil),
+                    primary = ContentDetailDockButton(label = "Update ${offerWord(gig.priceStyle)}", icon = PantopusIcon.Pencil),
                 )
 
             @Suppress("CyclomaticComplexMethod", "LongParameterList")
@@ -2562,7 +2776,7 @@ class GigDetailViewModel
                             ),
                         meta = metaPieces.takeIf { it.isNotEmpty() }?.joinToString(" · "),
                         priceLine = priceLine,
-                        priceCaption = if (priceLine != null && !openToOffers) "budget" else null,
+                        priceCaption = if (priceLine != null && !openToOffers) GigPriceCopy.priceCaption(gig) else null,
                     )
                 val statStrip = statRows(gig)
                 val modules =
@@ -2606,7 +2820,7 @@ class GigDetailViewModel
                             add(
                                 ContentDetailModule.Bids(
                                     id = "bids",
-                                    title = "$bidCount ${if (bidCount == 1) "bid" else "bids"}",
+                                    title = offerCount(gig.priceStyle, bidCount),
                                     sub = bidRangeSub(bids),
                                     bids = bids.map { projectBid(it) },
                                 ),
@@ -2618,6 +2832,7 @@ class GigDetailViewModel
                             gig.status?.lowercase() == "open" &&
                             (viewerUserId == null || viewerUserId != gig.userId)
                         ) {
+                            val (title, subtitle) = GigPriceCopy.beFirst(gig)
                             add(
                                 ContentDetailModule.Callout(
                                     id = "be-first",
@@ -2625,17 +2840,17 @@ class GigDetailViewModel
                                     tone = ContentDetailModule.Callout.Tone.Dashed,
                                     icon = PantopusIcon.HandCoins,
                                     iconTone = ContentDetailModule.Callout.IconTone.Primary,
-                                    title = "Be the first to bid",
-                                    subtitle = "Review the task and send an offer if you can help.",
+                                    title = title,
+                                    subtitle = subtitle,
                                 ),
                             )
                         }
                     }
                 val statusLabel =
-                    if (bidCount > 0) {
-                        "Open · $bidCount ${if (bidCount == 1) "bid" else "bids"}"
-                    } else {
-                        "Open · No bids yet"
+                    when {
+                        bidCount > 0 -> "Open · ${offerCount(gig.priceStyle, bidCount)}"
+                        gig.priceStyle == GigPriceStyle.NEED_NOW -> "Open · Need now"
+                        else -> "Open · No ${offerWord(gig.priceStyle, 2)} yet"
                     }
                 // The assigned worker viewing an in-progress task gets the
                 // completion affordance (→ Delivery Proof sheet) instead of
@@ -2659,14 +2874,14 @@ class GigDetailViewModel
                         // Phase 5 work item 3 — instant-accept primary CTA.
                         ContentDetailDock(
                             secondary = ContentDetailDockButton(label = "Message", icon = PantopusIcon.Send),
-                            primary = ContentDetailDockButton(label = "Accept this task", icon = PantopusIcon.Zap),
+                            primary = ContentDetailDockButton(label = GigPriceCopy.acceptLabel(gig), icon = PantopusIcon.Zap),
                         )
                     } else if (viewerCanUpdateBid) {
-                        updateBidDock
+                        updateBidDock(gig)
                     } else {
                         ContentDetailDock(
                             secondary = ContentDetailDockButton(label = "Message", icon = PantopusIcon.Send),
-                            primary = ContentDetailDockButton(label = "Place bid"),
+                            primary = ContentDetailDockButton(label = GigPriceCopy.answerLabel(gig)),
                         )
                     }
                 return ContentDetailContent(
@@ -2808,7 +3023,7 @@ class GigDetailViewModel
                         categoryChip = null,
                         meta = metaPieces.takeIf { it.isNotEmpty() }?.joinToString(" · "),
                         priceLine = priceLine,
-                        priceCaption = if (openToOffers) null else gigV1PriceCaption(priceLine, awarded),
+                        priceCaption = if (openToOffers) null else gigV1PriceCaption(gig, priceLine, awarded),
                     )
                 val modules =
                     buildList {
@@ -2822,8 +3037,10 @@ class GigDetailViewModel
                                     iconTone = ContentDetailModule.Callout.IconTone.Success,
                                     title = awardWinnerName(gig, bids)?.let { "Awarded to $it" } ?: "Awarded",
                                     subtitle =
-                                        listOfNotNull(relativeAgo(gig.acceptedAt), "bidding now closed")
-                                            .joinToString(" · "),
+                                        listOfNotNull(
+                                            relativeAgo(gig.acceptedAt),
+                                            if (gig.hasPostedPrice) "no longer taking offers" else "bidding now closed",
+                                        ).joinToString(" · "),
                                 ),
                             )
                         }
@@ -2835,7 +3052,7 @@ class GigDetailViewModel
                             add(
                                 ContentDetailModule.Bids(
                                     id = "bids",
-                                    title = "$bidCount ${if (bidCount == 1) "bid" else "bids"}",
+                                    title = offerCount(gig.priceStyle, bidCount),
                                     sub = if (awarded) "closed" else null,
                                     bids = bids.map { projectBid(it, if (awarded) gig.acceptedBy else null) },
                                 ),
@@ -2850,7 +3067,7 @@ class GigDetailViewModel
                     counterparty = posterCounterparty(gig, viewerUserId),
                     modules = modules,
                     trustCapsules = emptyList(),
-                    dock = gigV1Dock(canTip = canTip, awarded = awarded, viewerCanUpdateBid = viewerCanUpdateBid),
+                    dock = gigV1Dock(gig, canTip = canTip, awarded = awarded, viewerCanUpdateBid = viewerCanUpdateBid),
                 )
             }
 
@@ -2872,6 +3089,7 @@ class GigDetailViewModel
                 }
 
             private fun gigV1Dock(
+                gig: GigDto,
                 canTip: Boolean,
                 awarded: Boolean,
                 viewerCanUpdateBid: Boolean = false,
@@ -2883,11 +3101,11 @@ class GigDetailViewModel
                             secondary = ContentDetailDockButton(label = "Message", icon = PantopusIcon.Send),
                             primary = ContentDetailDockButton(label = "Bidding closed", icon = PantopusIcon.Lock, enabled = false),
                         )
-                    viewerCanUpdateBid -> updateBidDock
+                    viewerCanUpdateBid -> updateBidDock(gig)
                     else ->
                         ContentDetailDock(
                             secondary = ContentDetailDockButton(label = "Message", icon = PantopusIcon.Send),
-                            primary = ContentDetailDockButton(label = "Place bid"),
+                            primary = ContentDetailDockButton(label = GigPriceCopy.answerLabel(gig)),
                         )
                 }
 
@@ -3002,14 +3220,7 @@ class GigDetailViewModel
                     )
                 }
                 // Launch cut #4 (Open Gigs): the bidding format (instant accept / offers / quotes) isn't shown.
-                gig.engagementMode?.takeIf { it.isNotEmpty() && LaunchFeatures.openGigs }?.let { engagement ->
-                    out.add(
-                        ContentDetailStat(
-                            engagement.replace('_', ' ').replaceFirstChar { it.uppercase() },
-                            "mode",
-                        ),
-                    )
-                }
+                GigPriceCopy.mode(gig)?.takeIf { LaunchFeatures.openGigs }?.let { out.add(ContentDetailStat(it, "mode")) }
                 return out.take(3)
             }
 
@@ -3032,11 +3243,12 @@ class GigDetailViewModel
     }
 
 private fun gigV1PriceCaption(
+    gig: GigDto,
     priceLine: String?,
     awarded: Boolean,
 ): String? =
     when {
         priceLine == null -> null
-        awarded -> "winning bid"
-        else -> "budget"
+        awarded && !gig.hasPostedPrice -> "winning ${offerWord(gig.priceStyle)}"
+        else -> GigPriceCopy.priceCaption(gig)
     }

@@ -55,9 +55,8 @@ data class PriceBenchmarkResponse(
 )
 
 /**
- * 25th/50th/75th percentile of completed-gig prices in the category
- * (`backend/services/gig/gigPricingService.js`). `comparableCount == 0`
- * flags the cold-start regional default — the composer hides the hint.
+ * The typical price of a job of one kind (`backend/services/gig/gigPricingService.js`). Asked with a length, [source] is
+ * `local` (what neighbors paid nearby) or `estimate` (our own starting range).
  */
 @JsonClass(generateAdapter = true)
 data class PriceBenchmarkDto(
@@ -67,6 +66,7 @@ data class PriceBenchmarkDto(
     val basis: String? = null,
     @Json(name = "comparable_count") val comparableCount: Int? = null,
     val category: String? = null,
+    val source: String? = null,
 )
 
 /** Body for `POST /api/gigs/:gigId/dismiss` ("Not interested"). */
