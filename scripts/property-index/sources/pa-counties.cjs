@@ -12,6 +12,8 @@
 //     stated on it. The county also sells the same parcels by letter ($6,240), with no words on their use
 //   Centre (State College, Bellefonte): the county's own "standard parcel file PLUS sale price and assessed value" and its address points, "as is" (read December 23, 2026), with living area and the last sale. The
 //     CC-BY-SA tag on its data site's own entry is what the site software writes there, and none of its data says it
+//   Bradford (Towanda, Sayre): the county's tax parcels, posted again under a new date now and then, with only disclaimers, and its address list as the state's clearinghouse gives it, with no constraint stated
+//     (read December 23, 2026), with lot and the last sale. The county also sells its data, with no words on its use
 //   Butler (Cranberry, Butler, Zelienople): the county's own map server, only disclaimers (read December 23, 2026). The county also sells its data, with no words on its use
 //   Clinton (Lock Haven, Mill Hall): the county's own map server, no terms stated (read December 23, 2026). The county also sells a subscription to its assessment pages, with no words on its use
 // Address, kind (Northumberland, Union, Butler), the assessment of each county's own base year (not Adams, Fulton or Lycoming), lot, and the last sale in Northumberland, Bedford, Adams, Union, Northampton, Butler and Clinton. Rooms only in Northampton, and year and size only there and in Bedford and Union. ZIPs come from the Census
@@ -22,6 +24,7 @@ const { word } = require('../lib/values.cjs');
 const { severalLayers, homeRecord } = require('../lib/one-layer.cjs');
 const { censusZones } = require('../lib/zip-zones.cjs');
 const { mapped } = require('../lib/mapped-layer.cjs');
+const { newestService } = require('../lib/services.cjs');
 const { parcelRecords } = require('../lib/parcel-addresses.cjs');
 const { addressesByParcel } = require('../lib/address-lists.cjs');
 const { positive } = require('../lib/values.cjs');
@@ -177,6 +180,26 @@ module.exports = severalLayers('pa-counties', [
     letters: true, number: 'PARCEL_ID', id: { columns: ['CAMA_ID'], of: (row) => String(row.CAMA_ID ?? '').trim().replace(/E$/, '').replace(/\s+/g, '-') || null }, line: 'LOCATION', assessed: 'TOTAL_ASSESSED_VALUE', land: 'LAND_ASSESSMENT', building: 'BUILDING_ASSESSMENT', acres: 'ASMT_ACREAGE',
     drawnAcres: 'GIS_ACREAGE', year: 'RES_YEAR_BUILT', sqft: 'SQFT_LIVING_AREA', stories: 'NUMBER_OF_STORIES', beds: 'NUMBER_OF_BEDROOMS', full: 'NUMBER_OF_BATHS', half: 'NUMBER_HALF_BATHS', sale: { price: 'SALE_PRICE', date: 'SALE_DATE' },
   }),
+  // Its use codes have no list, and its address, city, state and ZIP are the owner's. The clearinghouse's copy of the parcels asks for an indemnity and isn't read.
+  {
+    fips: '42015', state: 'PA', name: 'Bradford County', publisher: 'Bradford County', dataset: 'tax parcels and addresses',
+    layer: async () => { const { url, date } = await newestService('https://services8.arcgis.com/bSNrOyyLV2jNLiBS/arcgis/rest/services', (name) => /^TaxParcels(\d\d)(\d\d)(\d{4})$/.exec(name)?.slice(1).join('-').replace(/^(\d\d)-(\d\d)-(\d{4})$/, '$3-$1-$2')); return { url: `${url}/1`, date }; },
+    asOf: (about, posted) => posted,
+    columns: ['ParcelJoin', 'ACREAGE', 'PRICE', 'SALEDATE', 'Instrument'],
+    least: 15000,
+    before: async (work) => {
+      addresses = await addressesByParcel(path.join(work, 'pa-counties', '42015', 'addresses.jsonl.gz'), 'https://mapservices.pasda.psu.edu/server/rest/services/pasda/BradfordCounty/MapServer/0', {
+        // A parcel number under 10 has lost its first zero.
+        columns: ['PARCEL', 'FullAddr', 'UNITNUMB', 'PO', 'ZIP'], read: { oid: 'OBJECTID_1', pageSize: 1000 }, parcel: (row) => (Number(row.PARCEL) > 0 ? String(row.PARCEL).trim().padStart(16, '0') : null), least: 18000,
+        address: (row) => ({ line: row.FullAddr, unit: row.UNITNUMB, city: row.PO, zip: row.ZIP }),
+      });
+    },
+    key: (row) => row.ParcelJoin,
+    record: (row, { today }) => parcelRecords({
+      fips: '42015', county: 'Bradford County', number: row.ParcelJoin, kind: () => ['property', null], acres: row.ACREAGE, sale: { price: row.PRICE, date: row.SALEDATE, deed: row.Instrument },
+    }, addresses.get(String(row.ParcelJoin ?? '').trim()) || [], today),
+    facts: { lot_acres: 'ACREAGE', sale_price: 'PRICE', sale_date: 'SALEDATE', sale_document: 'Instrument' },
+  },
   // The layer's two parts of the assessment have each other's names: its vacant land has a "building" value and no "land" value.
   mapped({
     fips: '42019', state: 'PA', name: 'Butler County', publisher: 'Butler County', dataset: 'parcels',
