@@ -32,6 +32,7 @@ import retrofit2.http.Query
  *
  * iOS twin: `Core/Networking/Endpoints/BusinessCatalogEndpoints.swift`.
  */
+@Suppress("TooManyFunctions")
 interface BusinessCatalogApi {
     /**
      * `GET /api/businesses/:businessId/catalog/categories` — active
