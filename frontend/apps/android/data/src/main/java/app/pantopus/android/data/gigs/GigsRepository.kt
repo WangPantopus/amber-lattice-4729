@@ -65,6 +65,7 @@ class GigsRepository
     @Inject
     constructor(
         private val api: GigsApi,
+        private val adultAsk: GigAdultAsk,
     ) {
         @Suppress("LongParameterList")
         suspend fun list(
@@ -154,7 +155,8 @@ class GigsRepository
         suspend fun magicDraft(body: MagicDraftRequest): NetworkResult<MagicDraftResponse> = safeApiCall { api.magicDraft(body) }
 
         /** `POST /api/gigs/magic-post` — A12.8 wizard submission with an undo window. */
-        suspend fun magicPost(body: MagicPostBody): NetworkResult<MagicPostResponse> = safeApiCall { api.magicPost(body) }
+        suspend fun magicPost(body: MagicPostBody): NetworkResult<MagicPostResponse> =
+            adultAsk.asking { safeApiCall { api.magicPost(body) } }
 
         /** `POST /api/gigs/:gigId/undo` — undo a just-posted gig within its window. */
         suspend fun undoMagicPost(gigId: String): NetworkResult<MagicUndoResponse> = safeApiCall { api.undoMagicPost(gigId) }
@@ -206,7 +208,7 @@ class GigsRepository
         suspend fun placeBid(
             gigId: String,
             body: PlaceBidBody,
-        ): NetworkResult<PlaceBidResponse> = safeApiCall { api.placeBid(gigId, body) }
+        ): NetworkResult<PlaceBidResponse> = adultAsk.asking { safeApiCall { api.placeBid(gigId, body) } }
 
         suspend fun acceptBid(
             gigId: String,
@@ -241,7 +243,8 @@ class GigsRepository
         ): NetworkResult<GigBidMutationResponse> = safeApiCall { api.declineCounterOffer(gigId, bidId) }
 
         /** `POST /api/gigs/:gigId/instant-accept` — claim an instant-accept task. */
-        suspend fun instantAccept(gigId: String): NetworkResult<GigInstantAcceptResponse> = safeApiCall { api.instantAccept(gigId) }
+        suspend fun instantAccept(gigId: String): NetworkResult<GigInstantAcceptResponse> =
+            adultAsk.asking { safeApiCall { api.instantAccept(gigId) } }
 
         /** `POST /api/gigs/:gigId/worker-ack` — assigned worker's "I'm on it". */
         suspend fun workerAck(
@@ -380,7 +383,8 @@ class GigsRepository
         ): NetworkResult<CompleteGigResponse> = safeApiCall { api.cancelGig(gigId, CancelGigBody(reason = reason)) }
 
         /** `POST /api/gigs` — create a new gig. */
-        suspend fun create(body: CreateGigBody): NetworkResult<CreateGigResponse> = safeApiCall { api.createGig(body) }
+        suspend fun create(body: CreateGigBody): NetworkResult<CreateGigResponse> =
+            adultAsk.asking { safeApiCall { api.createGig(body) } }
 
         /** `PATCH /api/gigs/:id` — owner edits an open gig (A13.8 P4 edit mode). */
         suspend fun update(

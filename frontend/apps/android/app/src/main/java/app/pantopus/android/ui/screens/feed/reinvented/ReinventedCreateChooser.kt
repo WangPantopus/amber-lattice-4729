@@ -80,12 +80,14 @@ enum class ReinventedCreateKind(
 
 /**
  * What the chooser adds below Moment and Post (nav simplification, BRIEF section 9, N3), each only while it is on:
- * "Start a Plan" (`plans`), "Send a card" (founder, 2026-12-23), "Find help or quotes" (What do you need?, else the business
- * search) and, for a person with a business, "Posting for <Business>? Switch to Business →".
+ * "Start a Plan" (`plans`), "Send a card" (founder, 2026-12-23), "Post a task" (Open Gigs, launch cut #4), "Find help or
+ * quotes" (What do you need?, else the business search) and, for a person with a business, "Posting for <Business>?
+ * Switch to Business →".
  */
 data class ReinventedCreateMore(
     val onStartPlan: (() -> Unit)? = null,
     val onSendCard: (() -> Unit)? = null,
+    val onPostTask: (() -> Unit)? = null,
     val onFindHelp: (() -> Unit)? = null,
     val findHelpMatches: Boolean = false,
     val ownerBusiness: String? = null,
@@ -166,6 +168,9 @@ internal fun ReinventedCreateChooser(
             }
             more?.onSendCard?.let { card ->
                 MoreChoice(PantopusIcon.Mail, "Send a card", "A birthday, a thank-you, or your own words", "card") { pick(card) }
+            }
+            more?.onPostTask?.let { task ->
+                MoreChoice(PantopusIcon.Briefcase, "Post a task", "Say what you need and get offers", "task") { pick(task) }
             }
             more?.onFindHelp?.let { help ->
                 MoreChoice(
