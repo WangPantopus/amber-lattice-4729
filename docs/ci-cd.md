@@ -8,12 +8,29 @@ fails the aggregate. Path filtering happens at the job level: a PR runs the
 surfaces it changes (a workflow change counts for iOS, Android and the seeder only when it is `ci.yml` or
 that surface's own workflow), and a push to `master` or `dev` runs the surfaces changed
 since that branch's last successful CI run (not just its previous commit: GitHub drops
-pending runs, and their merges must still be tested). A manual run validates every surface. A PR's
+pending runs, and their merges must still be tested). A manual run validates every surface (on `dev`
+and `master` all but iOS, see below). A PR's
 newer push cancels its older run, which ends at once (`CI OK` is skipped for a
 cancelled run rather than waiting for a runner). On `master` a running build is never cancelled:
 a newer merge waits as the single pending run (GitHub drops older pending ones), so
 the latest commit always gets a complete run. Database replay joins the aggregate
 only after the verified baseline is adopted.
+
+**On `dev` and `master` the iPhone jobs run beside CI, not inside it** (the founder's decision, December 22,
+2026). A server release waits for the whole CI run on those branches, and GitHub can leave an iPhone job
+without a Mac for hours and then drop it. That kept every server change off staging for most of a day: 14
+runs on `dev` finished, and in all 14 everything except iPhone jobs was green.
+
+- A CI run on `dev` or `master`, one started by hand too, covers every surface except iOS. Its aggregate is
+  called `Release checks OK`, and a server release needs it.
+- `ios-push.yml` (**iOS CI on dev and master**) runs the iPhone jobs for the same merges and shows their
+  result on the commit. No release waits for it. As in CI, one run goes at a time per branch and is never
+  cancelled. It tests when the iPhone app or its workflows changed since its own last green run on the
+  branch, so what a failed or dropped run left open is tested again with the next merge. To run the jobs by
+  hand, start **iOS CI**.
+- A pull request still needs the iPhone jobs for its `CI OK`, and so does the `dev` → `master` one. That
+  pull request reports on the same commit as `dev`'s own run, so the two results have different names: only
+  a run that includes the iPhone jobs says `CI OK`.
 
 The backend job also checks Following activity against disposable PostgreSQL
 and PostgREST containers with synthetic fixtures. This tests real filtering,
@@ -32,7 +49,7 @@ the diff; do not increase tolerance to hide a failure.
 
 iOS builds the test bundle once for the runner's architecture, preserves symlinks in a tar artifact, then runs
 that same bundle on iOS 18.5 simulators: iPhone 16 for pull requests (to spare the
-shared macOS runners), and iPhone 16, iPhone 16 Pro and iPhone SE on `master` and
+shared macOS runners), and iPhone 16, iPhone 16 Pro and iPhone SE on `dev`, `master` and
 manual runs. Swift packages (about 3.7 GB) are cached from `master` only; pull
 requests restore that copy but never save their own, which no other pull request
 could use and which evicted the other caches. The build skips the index store and
@@ -95,7 +112,7 @@ together when deciding compute size. Swap occupancy alone does not establish
 memory exhaustion, and the provider's disk-credit balance is not exposed by
 this scrape endpoint.
 
-1. CI succeeds on a `master` (production) or `dev` (staging) commit.
+1. CI succeeds on a `master` (production) or `dev` (staging) commit. The iPhone jobs aren't part of that run.
 2. Deploy Backend verifies the exact commit against the latest CI run and branch
    head (or the overdue rule below). A manual dispatch has the same requirement;
    PR/fork runs cannot deploy.
