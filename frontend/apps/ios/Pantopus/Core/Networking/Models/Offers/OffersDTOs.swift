@@ -76,6 +76,11 @@ public struct BidDTO: Decodable, Sendable, Hashable, Identifiable {
     /// Highest peer bid amount on the same gig. Combined with
     /// `your_rank`, surfaces the "Outbid" chip.
     public let topPrice: Double?
+    /// The task's price when this offer was made; nil on older bids and
+    /// wherever the task had no set price.
+    public let postedPrice: Double?
+    /// The server's word for a suggested price, where a reply carries it.
+    private let suggestsPrice: Bool?
 
     public init(
         id: String,
@@ -97,7 +102,9 @@ public struct BidDTO: Decodable, Sendable, Hashable, Identifiable {
         bidder: BidderUserDTO? = nil,
         shortlisted: Bool? = nil,
         yourRank: Int? = nil,
-        topPrice: Double? = nil
+        topPrice: Double? = nil,
+        postedPrice: Double? = nil,
+        suggestsPrice: Bool? = nil
     ) {
         self.id = id
         self.gigId = gigId
@@ -119,6 +126,15 @@ public struct BidDTO: Decodable, Sendable, Hashable, Identifiable {
         self.shortlisted = shortlisted
         self.yourRank = yourRank
         self.topPrice = topPrice
+        self.postedPrice = postedPrice
+        self.suggestsPrice = suggestsPrice
+    }
+
+    /// The helper suggested another price than the posted one.
+    public var isSuggestedPrice: Bool {
+        if let suggestsPrice { return suggestsPrice }
+        guard let postedPrice, let bidAmount else { return false }
+        return postedPrice != bidAmount
     }
 
     enum CodingKeys: String, CodingKey {
@@ -137,6 +153,8 @@ public struct BidDTO: Decodable, Sendable, Hashable, Identifiable {
         case withdrawalReason = "withdrawal_reason"
         case yourRank = "your_rank"
         case topPrice = "top_price"
+        case postedPrice = "posted_price"
+        case suggestsPrice = "is_suggested_price"
     }
 }
 

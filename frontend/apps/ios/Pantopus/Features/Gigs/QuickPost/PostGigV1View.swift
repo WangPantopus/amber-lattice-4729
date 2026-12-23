@@ -99,22 +99,7 @@ public struct PostGigV1View: View {
             )
         }
 
-        FormFieldGroup("Pay") {
-            PostGigV1PriceField(
-                value: Binding(
-                    get: { viewModel.state.form.price },
-                    set: { viewModel.updatePrice($0) }
-                ),
-                unit: viewModel.state.form.priceType.unitLabel,
-                isDisabled: viewModel.state.form.priceType == .free,
-                error: viewModel.error(for: .price)
-            )
-
-            PostGigV1RadioRow(
-                selected: viewModel.state.form.priceType,
-                onSelect: viewModel.updatePriceType
-            )
-        }
+        payGroup
 
         FormFieldGroup("When") {
             PostGigV1DateField(
@@ -168,17 +153,20 @@ public struct PostGigV1View: View {
                 deadline: viewModel.state.form.deadline
             ) { viewModel.updateDeadline($0) }
 
-            PantopusTextField(
-                "Estimated duration (hours)",
-                text: Binding(
-                    get: { viewModel.state.form.estimatedDuration },
-                    set: { viewModel.updateEstimatedDuration($0) }
-                ),
-                placeholder: "1.5",
-                state: fieldState(.estimatedDuration),
-                keyboardType: .decimalPad,
-                identifier: "postGigV1_estimatedDuration"
-            )
+            // A new task says how long with its price.
+            if viewModel.isEditMode {
+                PantopusTextField(
+                    "Estimated duration (hours)",
+                    text: Binding(
+                        get: { viewModel.state.form.estimatedDuration },
+                        set: { viewModel.updateEstimatedDuration($0) }
+                    ),
+                    placeholder: "1.5",
+                    state: fieldState(.estimatedDuration),
+                    keyboardType: .decimalPad,
+                    identifier: "postGigV1_estimatedDuration"
+                )
+            }
 
             PantopusTextField(
                 "Tags",
@@ -222,6 +210,46 @@ public struct PostGigV1View: View {
         }
 
         PostGigV1LegacyStamp()
+    }
+
+    /// A new task gets the price step both composers share. An edit keeps the way the task was posted: its price where
+    /// the poster named one, nothing where helpers quote, and the older price types on an older-bidding task.
+    @ViewBuilder private var payGroup: some View {
+        let form = viewModel.state.form
+        if !viewModel.isEditMode {
+            FormFieldGroup("Pay") {
+                GigPriceFields(
+                    model: viewModel.priceStep,
+                    choice: Binding(get: { viewModel.state.form.pricing }, set: { viewModel.updatePricing($0) }),
+                    style: form.newStyle,
+                    job: GigPriceFields.Job(
+                        category: form.category == .all ? nil : form.category.rawValue,
+                        latitude: form.place?.latitude,
+                        longitude: form.place?.longitude
+                    ),
+                    priceError: viewModel.error(for: .price),
+                    cardError: viewModel.error(for: .card)
+                )
+            }
+        } else if form.storedStyle != .quotes {
+            FormFieldGroup("Pay") {
+                PostGigV1PriceField(
+                    value: Binding(
+                        get: { viewModel.state.form.price },
+                        set: { viewModel.updatePrice($0) }
+                    ),
+                    unit: form.priceType.unitLabel,
+                    isDisabled: form.priceType == .free,
+                    error: viewModel.error(for: .price)
+                )
+                if form.storedStyle?.hasPostersPrice != true {
+                    PostGigV1RadioRow(
+                        selected: form.priceType,
+                        onSelect: viewModel.updatePriceType
+                    )
+                }
+            }
+        }
     }
 
     private func handlePicked(_ items: [PhotosPickerItem]) {

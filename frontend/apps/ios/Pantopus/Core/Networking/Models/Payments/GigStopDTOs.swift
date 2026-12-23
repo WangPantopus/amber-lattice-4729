@@ -27,6 +27,8 @@ enum GigStopReason: String, Codable, CaseIterable {
     case scheduleConflict = "schedule_conflict"
     case unableToComplete = "unable_to_complete"
     case safetyConcern = "safety_concern"
+    /// The assigned helper, before starting: they asked for a new price and the poster kept the agreed one.
+    case biggerThanDescribed = "bigger_than_described"
 
     var label: String {
         switch self {
@@ -38,7 +40,13 @@ enum GigStopReason: String, Codable, CaseIterable {
         case .scheduleConflict: "Schedule conflict"
         case .unableToComplete: "Unable to complete"
         case .safetyConcern: "Safety concern"
+        case .biggerThanDescribed: "Bigger than described"
         }
+    }
+
+    /// The reasons offered for an action. Only a helper leaving a price the poster set can call it bigger than described.
+    static func choices(for action: GigStopAction, hasPostersPrice: Bool) -> [GigStopReason] {
+        allCases.filter { $0 != .biggerThanDescribed || (action == .workerRelease && hasPostersPrice) }
     }
 }
 

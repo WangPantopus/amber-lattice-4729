@@ -99,19 +99,28 @@ private struct WithdrawBidSheet: View {
     @State private var selected: WithdrawBidReason?
     @Environment(\.dismiss) private var dismiss
 
+    /// Nobody underprices the poster's own price.
+    private var reasons: [WithdrawBidReason] {
+        WithdrawBidReason.allCases.filter { !target.isOffer || $0 != .underpriced }
+    }
+
     var body: some View {
         VStack(alignment: .leading, spacing: Spacing.s4) {
             VStack(alignment: .leading, spacing: Spacing.s2) {
-                Text("Withdraw bid")
+                Text(target.isOffer ? "Take it back" : "Withdraw bid")
                     .pantopusTextStyle(.h3)
                     .foregroundStyle(Theme.Color.appText)
-                Text("Why are you withdrawing your bid on \(target.gigTitle)?")
+                Text(
+                    target.isOffer
+                        ? "Why are you taking back your offer on \(target.gigTitle)?"
+                        : "Why are you withdrawing your bid on \(target.gigTitle)?"
+                )
                     .pantopusTextStyle(.small)
                     .foregroundStyle(Theme.Color.appTextSecondary)
             }
 
             VStack(spacing: Spacing.s2) {
-                ForEach(WithdrawBidReason.allCases, id: \.rawValue) { reason in
+                ForEach(reasons, id: \.rawValue) { reason in
                     Button {
                         selected = reason
                     } label: {
@@ -171,7 +180,7 @@ private struct WithdrawBidSheet: View {
                     onConfirm(selected)
                     dismiss()
                 } label: {
-                    Text("Withdraw bid")
+                    Text(target.isOffer ? "Take it back" : "Withdraw bid")
                         .font(.system(size: 14, weight: .semibold))
                         .foregroundStyle(.white)
                         .padding(.vertical, Spacing.s3)

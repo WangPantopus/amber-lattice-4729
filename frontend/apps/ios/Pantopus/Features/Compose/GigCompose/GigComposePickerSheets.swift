@@ -497,7 +497,7 @@ private struct GigPolicySheet: View {
                 }
                 SheetInfoNote(
                     icon: .info,
-                    text: "Most people pick Moderate — it protects you without scaring off bidders.",
+                    text: "Most people pick Moderate — it protects you without scaring off helpers.",
                     tint: Theme.Color.primary700,
                     background: Theme.Color.primary50
                 )
@@ -1127,63 +1127,28 @@ private struct GigWhereSheet: View {
 
 // MARK: - Sheet 8: Effort (A12.8 step-1 module prompt)
 
-/// Small stepper sheet for the optional effort estimate ("~2 hours").
+/// Small sheet for the optional effort estimate: the price step's question.
 private struct GigEffortSheet: View {
     let viewModel: GigComposeViewModel
 
-    @State private var hours: Double = 2
+    @State private var length: GigTaskLength?
 
     var body: some View {
         PickerSheetScaffold(
             testID: "gigPicker.effortSheet",
             title: "Effort",
-            subtitle: "Roughly how long should this take?",
             applyLabel: "Set estimate",
             applyIdentifier: "gigPicker.effortApply",
             onApply: apply,
             onClose: viewModel.dismissPicker
         ) {
-            HStack(spacing: Spacing.s3) {
-                Icon(.timer, size: 18, strokeWidth: 2.2, color: Theme.Color.primaryInk)
-                    .frame(width: 36, height: 36)
-                    .background(Theme.Color.primary50)
-                    .clipShape(RoundedRectangle(cornerRadius: Radii.md, style: .continuous))
-                Text(hoursLabel)
-                    .font(.system(size: 16, weight: .bold))
-                    .foregroundStyle(Theme.Color.appText)
-                Spacer(minLength: Spacing.s0)
-                Stepper("", value: $hours, in: 0.5...24, step: 0.5)
-                    .labelsHidden()
-                    .accessibilityIdentifier("gigPicker.effortStepper")
-                    .accessibilityLabel("Estimated hours: \(hoursLabel)")
-            }
-            .padding(Spacing.s3)
-            .background(Theme.Color.appSurface)
-            .clipShape(RoundedRectangle(cornerRadius: Radii.lg, style: .continuous))
-            .overlay(
-                RoundedRectangle(cornerRadius: Radii.lg, style: .continuous)
-                    .stroke(Theme.Color.appBorder, lineWidth: 1)
-            )
+            GigLengthPicker(length: $length)
         }
-        .onAppear {
-            if let existing = Double(viewModel.form.estimatedHours), existing > 0 {
-                hours = existing
-            }
-        }
-    }
-
-    private var hoursLabel: String {
-        let rendered = hours.truncatingRemainder(dividingBy: 1) == 0
-            ? String(Int(hours))
-            : String(format: "%.1f", hours)
-        return "~\(rendered) hour\(hours == 1 ? "" : "s")"
+        .onAppear { length = viewModel.form.pricing.length }
     }
 
     private func apply() {
-        let rendered = hours.truncatingRemainder(dividingBy: 1) == 0
-            ? String(Int(hours))
-            : String(format: "%.1f", hours)
-        viewModel.setEstimatedHours(rendered)
+        viewModel.updateForm { $0.pricing.length = length }
         viewModel.dismissPicker()
     }
 }

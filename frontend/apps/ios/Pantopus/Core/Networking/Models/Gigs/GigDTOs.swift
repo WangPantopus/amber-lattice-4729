@@ -86,6 +86,8 @@ public struct GigDTO: Decodable, Sendable, Hashable, Identifiable {
     /// fulfillment routes on `is_urgent || starts_asap` (`gigs.js:8703`).
     public let startsAsap: Bool?
     public let creator: GigCreator?
+    /// How the price works, as the server says it. Nil from an older server.
+    public let priceStyle: GigPriceStyle?
 
     enum CodingKeys: String, CodingKey {
         case id, title, description, price, category, status
@@ -131,6 +133,7 @@ public struct GigDTO: Decodable, Sendable, Hashable, Identifiable {
         case startsAsap = "starts_asap"
         case creator
         case legacyCreator = "User"
+        case priceStyle = "price_style"
     }
 
     public init(from decoder: any Decoder) throws {
@@ -186,6 +189,8 @@ public struct GigDTO: Decodable, Sendable, Hashable, Identifiable {
         startsAsap = try c.decodeIfPresent(Bool.self, forKey: .startsAsap)
         creator = try c.decodeIfPresent(GigCreator.self, forKey: .creator)
             ?? c.decodeIfPresent(GigCreator.self, forKey: .legacyCreator)
+        // A style this build doesn't know reads as none, never as a task that can't open.
+        priceStyle = try? c.decodeIfPresent(GigPriceStyle.self, forKey: .priceStyle)
     }
 
     public init(
@@ -234,7 +239,8 @@ public struct GigDTO: Decodable, Sendable, Hashable, Identifiable {
         items: [GigItemDTO]? = nil,
         startsAsap: Bool? = nil,
         paymentId: String? = nil,
-        completionReview: String? = nil
+        completionReview: String? = nil,
+        priceStyle: GigPriceStyle? = nil
     ) {
         self.id = id
         self.title = title
@@ -282,6 +288,7 @@ public struct GigDTO: Decodable, Sendable, Hashable, Identifiable {
         self.estimatedDuration = estimatedDuration
         self.items = items
         self.startsAsap = startsAsap
+        self.priceStyle = priceStyle
     }
 }
 
@@ -509,6 +516,16 @@ public struct GigBidDTO: Decodable, Sendable, Hashable, Identifiable {
     /// `pending` / `accepted` / `declined` for the counter round-trip.
     public let counterStatus: String?
     public let bidder: GigCreator?
+    /// When the offer lapses if nobody is picked.
+    public let expiresAt: String?
+    /// The task's price when the offer was made; nil where the task had no set price.
+    public let postedPrice: Double?
+    /// The helper suggested another price, with `message` as the reason.
+    public let isSuggestedPrice: Bool?
+    public let bidderVerifiedHome: Bool?
+    /// No finished tasks yet.
+    public let bidderIsNew: Bool?
+    public let bidderDistanceMiles: Double?
 
     enum CodingKeys: String, CodingKey {
         case id
@@ -523,6 +540,12 @@ public struct GigBidDTO: Decodable, Sendable, Hashable, Identifiable {
         case counterStatus = "counter_status"
         case bidder
         case legacyBidder = "User"
+        case expiresAt = "expires_at"
+        case postedPrice = "posted_price"
+        case isSuggestedPrice = "is_suggested_price"
+        case bidderVerifiedHome = "bidder_verified_home"
+        case bidderIsNew = "bidder_is_new"
+        case bidderDistanceMiles = "bidder_distance_miles"
     }
 
     public init(from decoder: any Decoder) throws {
@@ -539,6 +562,12 @@ public struct GigBidDTO: Decodable, Sendable, Hashable, Identifiable {
         counterStatus = try c.decodeIfPresent(String.self, forKey: .counterStatus)
         bidder = try c.decodeIfPresent(GigCreator.self, forKey: .bidder)
             ?? c.decodeIfPresent(GigCreator.self, forKey: .legacyBidder)
+        expiresAt = try c.decodeIfPresent(String.self, forKey: .expiresAt)
+        postedPrice = try c.decodeIfPresent(Double.self, forKey: .postedPrice)
+        isSuggestedPrice = try c.decodeIfPresent(Bool.self, forKey: .isSuggestedPrice)
+        bidderVerifiedHome = try c.decodeIfPresent(Bool.self, forKey: .bidderVerifiedHome)
+        bidderIsNew = try c.decodeIfPresent(Bool.self, forKey: .bidderIsNew)
+        bidderDistanceMiles = try c.decodeIfPresent(Double.self, forKey: .bidderDistanceMiles)
     }
 
     public init(
@@ -552,7 +581,13 @@ public struct GigBidDTO: Decodable, Sendable, Hashable, Identifiable {
         bidder: GigCreator?,
         counterAmount: Double? = nil,
         counterStatus: String? = nil,
-        gigId: String? = nil
+        gigId: String? = nil,
+        expiresAt: String? = nil,
+        postedPrice: Double? = nil,
+        isSuggestedPrice: Bool? = nil,
+        bidderVerifiedHome: Bool? = nil,
+        bidderIsNew: Bool? = nil,
+        bidderDistanceMiles: Double? = nil
     ) {
         self.id = id
         self.gigId = gigId
@@ -565,6 +600,12 @@ public struct GigBidDTO: Decodable, Sendable, Hashable, Identifiable {
         self.bidder = bidder
         self.counterAmount = counterAmount
         self.counterStatus = counterStatus
+        self.expiresAt = expiresAt
+        self.postedPrice = postedPrice
+        self.isSuggestedPrice = isSuggestedPrice
+        self.bidderVerifiedHome = bidderVerifiedHome
+        self.bidderIsNew = bidderIsNew
+        self.bidderDistanceMiles = bidderDistanceMiles
     }
 }
 
@@ -743,6 +784,10 @@ public struct CreateGigBody: Encodable, Sendable, Equatable {
     public let estimatedDuration: Double?
     /// Errand / shopping line items (`gigs.js:487`).
     public let items: [GigItemDTO]?
+    /// `GigPriceStyle.engagementMode`: how helpers take the task.
+    public let engagementMode: String?
+    /// The saved card a Need now price is held on once someone accepts.
+    public let holdPaymentMethodId: String?
     public let location: CreateGigLocation
 
     public init(
@@ -761,6 +806,8 @@ public struct CreateGigBody: Encodable, Sendable, Equatable {
         tags: [String]? = nil,
         estimatedDuration: Double? = nil,
         items: [GigItemDTO]? = nil,
+        engagementMode: String? = nil,
+        holdPaymentMethodId: String? = nil,
         location: CreateGigLocation
     ) {
         self.title = title
@@ -778,12 +825,16 @@ public struct CreateGigBody: Encodable, Sendable, Equatable {
         self.tags = tags
         self.estimatedDuration = estimatedDuration
         self.items = items
+        self.engagementMode = engagementMode
+        self.holdPaymentMethodId = holdPaymentMethodId
         self.location = location
     }
 
     enum CodingKeys: String, CodingKey {
         case title, description, category, price
         case payType = "pay_type"
+        case engagementMode = "engagement_mode"
+        case holdPaymentMethodId = "hold_payment_method_id"
         case scheduleType = "schedule_type"
         case scheduledStart = "scheduled_start"
         case taskFormat = "task_format"
@@ -920,8 +971,8 @@ public struct CreateGigResponse: Decodable, Sendable {
 
 /// Response from `POST /api/gigs/:gigId/instant-accept`
 /// (`backend/routes/gigsV2.js:64`). On success the gig is already
-/// `assigned`; for paid gigs the *poster* still has to authorize
-/// payment, so the helper just refreshes the detail.
+/// `assigned`, with the price held on the poster's saved card
+/// (`paymentHeld`) or, without that hold, the poster asked to authorize it.
 public struct GigInstantAcceptResponse: Decodable, Sendable {
     public let message: String?
     public let gig: GigDTO?
@@ -929,6 +980,7 @@ public struct GigInstantAcceptResponse: Decodable, Sendable {
     public let requiresPaymentSetup: Bool?
     public let isSetupIntent: Bool?
     public let payment: GigBidAcceptResponse.PaymentPayload?
+    public let paymentHeld: Bool?
 }
 
 /// Response from `POST /api/gigs/:gigId/worker-ack`.
@@ -1218,11 +1270,16 @@ public struct GigChangeOrdersResponse: Decodable, Sendable {
 }
 
 /// Envelope from the change-order create / approve / reject / withdraw
-/// mutations — `{change_order}`.
+/// mutations — `{change_order}`. Agreeing to a new price also answers `next`,
+/// or 202 `HOLD_RELEASING` while the first amount is still being released.
 public struct GigChangeOrderMutationResponse: Decodable, Sendable {
     public let changeOrder: GigChangeOrderDTO?
+    public let next: GigNewPriceNextStep?
+    public let code: String?
+    public let message: String?
 
     enum CodingKeys: String, CodingKey {
+        case next, code, message
         case changeOrder = "change_order"
     }
 }
