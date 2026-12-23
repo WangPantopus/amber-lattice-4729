@@ -179,6 +179,14 @@
           "dataset": "Tax parcels and 2024 building records"
         },
         {
+          "id": "ga-counties",
+          "publisher": "Athens-Clarke County Unified Government, Georgia",
+          "url": "https://enigma.accgov.com/server/rest/services/ACC_Parcels/FeatureServer/0",
+          "license": "CC BY 4.0",
+          "license_url": "https://creativecommons.org/licenses/by/4.0/",
+          "dataset": "Parcels"
+        },
+        {
           "id": "dc-dc",
           "publisher": "District of Columbia",
           "url": "https://opendata.dc.gov",
@@ -407,6 +415,13 @@
           "publisher": "Umatilla County, Oregon",
           "url": "https://services3.arcgis.com/tNPgIZWOB0Efvm0g/arcgis/rest/services/Tax_Lots/FeatureServer/0",
           "license": "Free to use, with the county cited as the source",
+          "dataset": "Tax lots"
+        },
+        {
+          "id": "or-counties#jefferson",
+          "publisher": "Jefferson County GIS Department, Oregon",
+          "url": "https://services9.arcgis.com/dIA9AjOhvJOMDUJZ/arcgis/rest/services/Jefferson_County_Taxlots/FeatureServer/0",
+          "license": "Open to use, with credit",
           "dataset": "Tax lots"
         },
         {
