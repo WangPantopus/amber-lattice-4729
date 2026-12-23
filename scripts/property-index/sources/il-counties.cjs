@@ -28,6 +28,10 @@
 //   Greene (Carrollton, White Hall, Roodhouse): the county's parcels as Western Illinois University's GIS Center posts them for the counties' 911 board, no terms stated, with class and lot (read December 23, 2026)
 //   Vermilion (Danville): the "Tax Parcels (Public)" the City of Danville posts, over half the county, no terms stated, with class and lot (read December 23, 2026)
 
+//   Sangamon (Springfield, Chatham, Rochester): the county GIS's own map server: its parcels, and the address points it keeps for permits, with class and lot (read December 23, 2026). Its entry for the parcels is a disclaimer ("no
+//     liability whatsoever associated with the use or misuse of this data") that ends "All Rights Reserved"; the founder said that day to use it. Its download page wants a sign-in and isn't used. The class comes from a table of tax year
+//     2022, older than the parcels and addresses. The same table has owners, billing, mortgage, exemption and tax sale columns, and none is ever asked for
+
 const path = require('node:path');
 const { word } = require('../lib/values.cjs');
 const { severalLayers, homeRecord } = require('../lib/one-layer.cjs');
@@ -68,6 +72,19 @@ const MCLEAN = 'https://www.mcgisweb.org/mcgc/rest/services/OpenData/';
 let addresses = null;
 /** Lee's columns, each under its table's name. */
 const LEE = (name) => `dbo_gis_data_${name}`;
+
+const SANGAMON = 'https://sangis.co.sangamon.il.us/server/rest/services/';
+const [SANG_LOT, SANG_2022] = [(name) => `SOA.SANGIS.Parcel_Poly.${name}`, (name) => `SOA.SANGIS.Reg_ptinfo.${name}`];
+const sangClass = (row) => String(row[SANG_2022('ClassCode')] ?? '').trim();
+/** Sangamon's class of 2022: the 40s homes, 11 a farm's homestead, 60 and the 80s business. A lot that was vacant then has an address now, or it isn't here, and 95 isn't explained: what stands there isn't said. */
+const sangamon = (row) => {
+  const said = sangClass(row);
+  if (/^4\d$/.test(said)) return ['property', null, 'Residential'];
+  if (said === '11') return ['property', null, 'Farm'];
+  return /^(?:6|8)\d$/.test(said) ? ['other', null, said[0] === '6' ? 'Commercial' : 'Industrial'] : ['property', null, null];
+};
+const joined = (...parts) => parts.map((part) => String(part ?? '').trim()).filter(Boolean).join(' ');
+const FRACTION = /^\d\/\d$/;
 
 module.exports = severalLayers('il-counties', [
   {
@@ -285,5 +302,17 @@ module.exports = severalLayers('il-counties', [
   }),
   county('17061', 'Greene', 'services6.arcgis.com/BN5dINZZvv0oeIev/arcgis/rest/services/West_Central_basemap/FeatureServer/13', {
     publisher: 'Greene County and Western Illinois University', code: 'UseCode', least: 5000, number: 'ParcelNumb', ...wholeAddress('SiteAddres', 'IL'), acres: 'Acreage', zones: () => censusZones('620', '626'), areas: '3436',
+  }),
+  mapped({
+    fips: '17167', state: 'IL', name: 'Sangamon County', publisher: 'Sangamon County GIS', dataset: 'parcels and address points',
+    layer: `${SANGAMON}SangCadastral/MapServer/3`, read: { oid: SANG_LOT('OID'), outlines: true, pageSize: 1000 }, zones: () => censusZones('626', '627', '625'), areas: '3436', least: 75000,
+    // A home's address in the table of 2022 stands where no address point does.
+    number: SANG_LOT('PIN'), line: { columns: ['PropHouseNo', 'PropDir', 'PropStreet', 'ClassCode'].map(SANG_2022), of: (row) => (/^(?:4\d|11)$/.test(sangClass(row)) && Number(row[SANG_2022('PropHouseNo')]) > 0 ? joined(Number(row[SANG_2022('PropHouseNo')]), row[SANG_2022('PropDir')], row[SANG_2022('PropStreet')]) : '') },
+    drawnAcres: SANG_LOT('TOTACRES'), kind: { columns: [SANG_2022('ClassCode')], of: (row) => sangamon(row).slice(0, 2) }, words: { columns: [SANG_2022('ClassCode')], of: (row) => sangamon(row)[2] },
+    list: {
+      layer: `${SANGAMON}SangamonCountyEPL/MapServer/0`, columns: ['HN', 'HNSFFX', 'PREDIR', 'STNAME', 'STTYPE', 'SUFDIR', 'ZIP', 'PO_CITY'],
+      // What follows a house number is an apartment's, unless it's a half.
+      line: (row) => joined(row.HN, FRACTION.test(joined(row.HNSFFX)) ? row.HNSFFX : '', row.PREDIR, row.STNAME, row.STTYPE, row.SUFDIR), unit: (row) => (FRACTION.test(joined(row.HNSFFX)) ? '' : joined(row.HNSFFX)), city: (row) => row.PO_CITY, zip: (row) => row.ZIP,
+    },
   }),
 ]);
