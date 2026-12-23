@@ -17,6 +17,8 @@ export const PACKAGES = join(REPO, 'frontend/packages');
 export const IOS_DESIGN = join(REPO, 'frontend/apps/ios/Pantopus/Core/Design');
 export const IOS_COLORSETS = join(REPO, 'frontend/apps/ios/Pantopus/Resources/Assets.xcassets/Colors');
 export const ANDROID_THEME = join(REPO, 'frontend/apps/android/app/src/main/java/app/pantopus/android/ui/theme');
+// The colors sit in the data module, which draws with them too.
+export const ANDROID_COLORS = join(REPO, 'frontend/apps/android/data/src/main/java/app/pantopus/android/ui/theme/Color.kt');
 
 /** `require` rooted at the web app, so the build borrows its toolchain. */
 export const webRequire = createRequire(join(WEB, 'package.json'));

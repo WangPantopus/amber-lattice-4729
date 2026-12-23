@@ -20,6 +20,7 @@ import app.pantopus.android.core.routing.DeepLinkRouter
 import app.pantopus.android.core.routing.HomeTaskNotificationRoute
 import app.pantopus.android.data.auth.TokenStorage
 import app.pantopus.android.data.chats.ActiveChatThread
+import app.pantopus.android.data.notifications.DeliveredNotifications
 import com.google.firebase.messaging.RemoteMessage
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.runBlocking
@@ -51,7 +52,7 @@ class NotificationDispatcher
         @ApplicationContext private val appContext: Context,
         private val activeChatThread: ActiveChatThread,
         private val tokens: TokenStorage,
-    ) {
+    ) : DeliveredNotifications {
         /** Channels match the four top-level families the backend emits. */
         enum class Channel(
             val id: String,
@@ -279,7 +280,7 @@ class NotificationDispatcher
          * next person on the device never reads the last account's notifications.
          */
         @Synchronized
-        fun clearDelivered() {
+        override fun clearDelivered() {
             runCatching { NotificationManagerCompat.from(appContext).cancelAll() }
                 .onFailure { Timber.w(it, "Failed to clear delivered notifications") }
         }

@@ -22,6 +22,7 @@ import app.pantopus.android.data.api.models.notifications.LiveCardDto
 import app.pantopus.android.data.api.models.notifications.LiveCardKind
 import app.pantopus.android.data.api.models.notifications.LiveCardStateDto
 import app.pantopus.android.data.api.models.orders.BuyerOrderDto
+import app.pantopus.android.data.orders.OrderCards
 import app.pantopus.android.ui.theme.PantopusColors
 import dagger.hilt.android.qualifiers.ApplicationContext
 import timber.log.Timber
@@ -45,13 +46,13 @@ class OrderCardNotifier
     constructor(
         @ApplicationContext private val appContext: Context,
         private val link: LiveCardLink,
-    ) {
+    ) : OrderCards {
         private val prefs by lazy { appContext.getSharedPreferences("order_cards", Context.MODE_PRIVATE) }
         private val manager by lazy { NotificationManagerCompat.from(appContext) }
 
         /** Where an order stands, as the server just said it. */
         @Synchronized
-        fun follow(order: BuyerOrderDto) {
+        override fun follow(order: BuyerOrderDto) {
             // No words: it was never sent, or the server is from before live cards.
             val card = order.card?.takeIf { it.state != null } ?: return
             val showing = showing(order.id)
