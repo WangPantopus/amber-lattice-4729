@@ -9,6 +9,8 @@
 //   Sitka: the borough's own parcels of March 2026, with use, value and lot; its website's terms, for personal or non-commercial use, speak of the website, which the founder said that day may be read so. Its exempt and taxable values are
 //     never asked for
 
+//   Wrangell: the borough's own parcels, "for planning purposes only", with use, value and lot. Dillingham: the city's own parcels, only disclaimers, on a site it calls open data, with use, value and lot; the villages around it aren't in them
+
 const { severalLayers } = require('../lib/one-layer.cjs');
 const { mapped, withoutUnit } = require('../lib/mapped-layer.cjs');
 const { censusZones } = require('../lib/zip-zones.cjs');
@@ -33,11 +35,14 @@ function matsu(row, unit) {
   return { DPLX: ['building', 'multi_unit', 'Duplex'], MLTF: ['building', 'apartment', 'Apartments'], VACL: ['parcel', null, 'Vacant land'], LIHT: ['property', null, null] }[said] || [said ? 'other' : 'property', null, null];
 }
 
-/** Sitka's uses: "R - Residential", "V - Vacant Land", "M - Mobile Home", "A - Apartment", "Condominiums". */
-const sitka = (row) => {
-  const said = String(row.Use_Code ?? '').trim();
+/** The uses Sitka, Wrangell and Dillingham write: "R - Residential", "V - Vacant Land", "M - Mobile Home", "A - Apartment", "Condominiums". */
+const southeast = (text) => {
+  const said = String(text ?? '').trim();
   return { R: ['property', null, 'Residential'], V: ['parcel', null, 'Vacant land'], M: ['property', 'mobile_home', 'Manufactured home'], A: ['building', 'apartment', 'Apartments'], MP: ['property', null, null] }[/^([A-Z]{1,2}) -/.exec(said)?.[1]] || (/^Condo/.test(said) ? ['property', null, 'Condominium'] : [said ? 'other' : 'property', null, null]);
 };
+/** "123 MAIN ST DILLINGHAM, AK 99576", with or without its commas, up to the town. An address in another town is the owner's. */
+const upTo = (town, column) => ({ columns: [column], of: (row) => { const text = String(row[column] ?? '').replace(/\s+/g, ' ').trim(); return /\bANCHORAGE\b/i.test(text) ? '' : text.replace(new RegExp(`[\\s,]+${town}\\b.*$`, 'i'), ''); } });
+const usedAs = (column) => ({ kind: { columns: [column], of: (row) => southeast(row[column]).slice(0, 2) }, words: { columns: [column], of: (row) => southeast(row[column])[2] } });
 
 module.exports = severalLayers('ak-boroughs', [
   mapped({
@@ -63,6 +68,16 @@ module.exports = severalLayers('ak-boroughs', [
     fips: '02220', state: 'AK', name: 'Sitka City and Borough', publisher: 'City and Borough of Sitka', dataset: 'parcels of March 2026',
     layer: 'https://services7.arcgis.com/EozEvrS4g3SEhtG3/arcgis/rest/services/CBS_Parcels_March_2026/FeatureServer/0', read: { oid: 'FID' }, zones: () => censusZones('998'), areas: '102631', least: 2800,
     number: 'Parcel_Num', line: ['House_Numb', 'Pre_Direct', 'Street_Nam', 'Post_Type', 'Post_Direc'], unit: 'Unit', market: amount('Total_Asse'), land: amount('Land_Asses'), building: amount('Improved_A'), valueYear: amount('Tax_Year'),
-    kind: { columns: ['Use_Code'], of: (row) => sitka(row).slice(0, 2) }, words: { columns: ['Use_Code'], of: (row) => sitka(row)[2] },
+    ...usedAs('Use_Code'),
+  }),
+  mapped({
+    fips: '02275', state: 'AK', name: 'Wrangell City and Borough', publisher: 'City and Borough of Wrangell', dataset: 'parcels',
+    layer: 'https://services7.arcgis.com/7cBSaoaaRaH5ojZy/arcgis/rest/services/Parcels/FeatureServer/0', zones: () => censusZones('999'), areas: '102631', least: 700,
+    number: 'PARCELNUM', line: upTo('WRANGELL', 'ST_ADDRES'), market: 'TOTAL_VALUE', land: 'LAND_VALUE', building: 'IMPR_VALUE', ...usedAs('USE_CODE'),
+  }),
+  mapped({
+    fips: '02070', state: 'AK', name: 'Dillingham Census Area', publisher: 'City of Dillingham', dataset: 'parcels',
+    layer: 'https://services3.arcgis.com/gdLTz4xpy5IxwbSz/arcgis/rest/services/ParcelsOnline/FeatureServer/0', zones: () => censusZones('995'), least: 900,
+    number: 'ParcelID', line: upTo('DILLINGHAM', 'StreetAddress'), acres: 'Acres', market: 'TotalValue', land: 'LandValue', building: 'ImprovedValue', ...usedAs('LandUse'),
   }),
 ]);
